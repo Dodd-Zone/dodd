@@ -83,7 +83,7 @@ flow("feed.list", { server: "empty" }, async ({ page, phone, go }) => {
   const EVENTS = [
     ["11:48", "Task", 'ATLAS-139 "Duplicate refund on retry" closed', "Agent", "/tasks?task=T-0001"],
     ["11:02", "Review", 'Answered "Ship the NOVA rate table before or after the freeze?": After', "Me", "/review?tab=history&item=question%3AQ-nova0001"],
-    ["09:12", "Session", '"Retry payouts after bank timeout" started', "Agent", "/sessions?id=c1a0de00-0000-4000-8000-000000000001"],
+    ["09:12", "Session", '"Retry payouts after bank timeout" started', "Agent", "/sessions?session=claude-code:c1a0de00-0000-4000-8000-000000000001"],
     ["08:40", "Release", "core 0.61.0 installed", "", "/system?tab=versions"],
     ["07:00", "Job", "daily-brief ran", "Job", "/system?job=daily-brief&run="],
     ["03:00", "Job", "ledger-check failed: The report folder can't be read", "Job", "/system?job=ledger-check&run="],
@@ -126,7 +126,7 @@ flow("feed.records", desktop, async ({ page, go }) => {
   // What each kind of row opens, as the page shows it. Review does not list lessons or questions in its history yet.
   for (const [words, address, there] of [
     ["closed", "/tasks?task=T-0001", "Duplicate refund on retry"],
-    ["Retry payouts after", "/sessions?id=c1a0de00-0000-4000-8000-000000000001", "Retry payouts after bank timeout"],
+    ["Retry payouts after", "/sessions?session=claude-code:c1a0de00-0000-4000-8000-000000000001", "Retry payouts after bank timeout"],
     ["installed", "/system?tab=versions", "Dodd core"],
     ["ledger-check", "/system?job=ledger-check&run=", "Run of"],
     ["Step", "/roadmaps/payments-2027#stream-core", "Core"],

@@ -27,7 +27,7 @@ import { runsBySessionId } from "@/lib/jobs";
 import { sessionTracking } from "@/lib/data/tasks";
 import { isStaging } from "@/lib/staging";
 import type { SessionOrigin } from "@/lib/session-origin";
-import { FURTHER_MAX, furtherHomes, homeUnreadable, NONE_FURTHER, nothing, sameDir, sessionFiles, TRANSCRIPT_DIR, usedHomes, type FurtherHomes, type HomeRead } from "@/lib/data/session-homes";
+import { furtherHomes, homeUnreadable, NONE_FURTHER, nothing, sameDir, sessionFiles, TRANSCRIPT_DIR, usedHomes, type FurtherHomes, type HomeRead } from "@/lib/data/session-homes";
 
 const SCRIPT_TIMEOUT_MS = 20_000;
 const FAST_CACHE_MS = 30_000;
@@ -348,10 +348,14 @@ export function sessionTreeHomes() {
   const scoped = workspaceSessionMode();
   return (["claude", "codex"] as const).flatMap((tool) => {
     const primary = sessionHome(tool, scoped);
+    const listed = configuredHomes(tool, primary, scoped) ?? [""];
+    // The ones that Providers and the tabs count, too. A listed home that is missing or can't be looked into takes no place among them, but it should be there, so it is named.
+    const used = new Set(usedHomes(tool, listed.filter(Boolean)));
+    const isAway = (home: string) => !home || !fs.existsSync(home) || homeUnreadable(home, TRANSCRIPT_DIR[tool]);
     return [
-      // No primary home: this agent was never used here. A home the owner has listed should be there.
+      // No primary home: this agent was never used here.
       { tool, home: primary, away: false, scoped },
-      ...(configuredHomes(tool, primary, scoped) ?? [""]).slice(0, FURTHER_MAX).map((home) => ({ tool, home, away: !home || !fs.existsSync(home), scoped })),
+      ...listed.map((home) => ({ tool, home, away: !used.has(home) && isAway(home), scoped })).filter(({ home, away }) => away || used.has(home)),
     ];
   });
 }

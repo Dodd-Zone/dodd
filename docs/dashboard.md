@@ -88,7 +88,7 @@ destinations, always in this order, then the owner (`identity.name`) and "Instan
   (Missions when Tasks is hidden).
 - **Knowledge**: the Library's sections: Library (`/library`), Lessons, Proposals,
   and Health (`/library/<section>`).
-- **Activity**: Sessions (`/sessions`) and Feed (`/activity`, the activity feed).
+- **Activity**: Sessions (`/sessions`, of every agent on this computer) and Feed (`/activity`, the activity feed).
 - **System**: Jobs (`/system`), Versions and updates (`/system?tab=versions`: the core and
   every installed pack) and Providers (`/system?tab=providers`). A pack's own pages
   (`/packs/<pack>/<page>`) mark System too.
@@ -203,8 +203,7 @@ The look is Carbon, the v0.50 design system.
   for what it could not show as usual: `LoadingBlock`, `EmptyBlock`, `ErrorBlock`
   (names its source) and `PartialBlock` (each part's outcome in words). Each is an
   icon and a word with an accessible name; empty and error look different on
-  purpose. Page-level loading is `PageLoading`, which the Sessions pages now use
-  too. `app/error.tsx` is the error boundary inside the shell: a page that throws
+  purpose. Page-level loading is `PageLoading`. `app/error.tsx` is the error boundary inside the shell: a page that throws
   shows it instead of Next's default page (digest only, never the message), with
   Try again (it refreshes the route's server render, then resets; `reset()` alone
   re-renders the failed response) and a link to Today. `app/global-error.tsx` covers
@@ -226,11 +225,11 @@ The look is Carbon, the v0.50 design system.
   control that opened it (`lib/use-modal-focus.ts`). One that comes up while the reader types
   takes the focus itself, not a button, so the next space or Enter doesn't answer it unread. The Inspector does the same where it
   is a sheet; beside the list it closes on Escape too (not while a dialog or the palette is
-  open or focus is in a text field) and returns focus to the row. The Sessions detail is the
+  open or focus is in a text field) and returns focus to the row. The open session is in the
   shared Inspector too.
 - **One history contract for details** (`lib/use-detail-param.ts`). Every detail is in the
   address: `/tasks?task=`, `/inbox?note=`, `/missions?mission=`, `/review/activation?group=`,
-  `/sessions?id=`, `/system?job=`, and `?task=` on Today and a roadmap. Opening one from
+  `/sessions?session=`, `/system?job=`, and `?task=` on Today and a roadmap. Opening one from
   the list adds a history entry, so Back (a phone's back gesture) closes it, also when the
   first choice is made with the arrow keys; switching to another
   record replaces it, so one Back still returns to the list. The ✕ and Escape go
@@ -242,7 +241,7 @@ The look is Carbon, the v0.50 design system.
   is read again, so a delete or a status change made just before closing shows (Today is
   the exception: it shows such a change after a reload), unless the dashboard doesn't answer or
   is a newer build: Next would then load the whole page anew, and what was typed would be gone. Today, a
-  roadmap, System and Sessions write the address with the browser's own history (their
+  roadmap and System write the address with the browser's own history (their
   server render does not read it). A page with no register column (Today, a roadmap)
   shows the Inspector as the sheet at every width (`overlay`).
 - **One way to keep filters in the address** (`lib/filter-params.ts`). A page describes its
@@ -1078,30 +1077,40 @@ source uses the state kit's error and partial blocks.
 
 ### Sessions `/sessions`
 
-Activity's Sessions tab (frame 0171): the top bar's context line counts the sessions
-and the untracked ones; one tools row holds the search, the project, the kinds (All,
-Interactive, Scheduled, Untracked) and the agent switch (Claude Code, Codex), the last
-two as joined controls with counts. A strip says how many sessions of the last 7 days
-no task or session log records, with Show them. The sessions are one register with a
-header row (session, project, kind, model, started, length, cost, tracking):
-interactive sessions grouped by the day they started, on the workspace's clock ("Today · 15 Dec",
-"Yesterday · 14 Dec", a weekday and date within the week, then the month; a session resumed today stays
-under the day it started), then the scheduled runs grouped by job with their cost; each row names the session id and, with several transcript folders, the folder.
-On a phone each is a stacked row. The agent switch shows the number of visible sessions.
-**Filters** opens the project and kind controls. When every visible session is untracked,
-the count in the header replaces the notice. A list that cannot be read, is still loading, or is
-empty uses the state kit's error, loading and empty blocks. The detail of a session
-opens in the shared Inspector: beside the list above 1240px, a sheet below that, and a
-full page with Back on a phone. Escape closes it.
+The sessions of every agent on this computer in one list, newest first, built with the page kit (frame `0056`,
+`components/sessions/SessionsList.tsx`, `lib/pages/sessions.ts`). The rows come from the same list as `GET /api/sessions/list`.
 
-One tab per agent harness that has at least one session on this machine. A
-transcript folder that does not exist (the agent never ran here) counts as no
-sessions, not as an error:
+**Whose sessions.** The list begins with your own: the ones you started, in Claude Code, Codex or T3 Code. A session that an agent or a
+job started stands only under **Started by**: Agents, or All. An agent started it when its first message says so (T3 Code marks a
+message that no person typed), and a job's run always counts as an agent's.
 
-| Tab | Address | Transcripts |
-| --- | --- | --- |
-| Claude Code | `/sessions` (or `/sessions/claude`) | `~/.claude/projects/` (or `CLAUDE_CONFIG_DIR`) |
-| Codex | `/sessions/codex` | `~/.codex/sessions/` (or `CODEX_HOME`), named from Codex's `session_index.jsonl` |
+**A row** is where the session ran (Claude Code, Codex, T3 Code, Job), its project and the key of its task, its title, its last
+activity, how long it was worked on (pauses over 30 minutes left out) and "Working now" while something was written in the last 10
+minutes. A job's run is called by its job. The project is the task's, else the one of the mission that its session log lies under.
+"2 subagents" unfolds the agents that a session started, below it; the count of the list doesn't include them.
+
+**Search and filters** are all in the address: `q`, `where` (`claude-code`, `codex`, `t3`, `job`), `project` (keys, or `none`), `status`
+(`active`, `past`), `by` (`agents`, `all`; without it: Me), `limit` (50, up to 500 with Show more) and `session`, the open one
+(`<where>:<id>`; the id alone decides, so an older link still finds a session). A value that a filter doesn't have finds nothing, and the
+page says which one it is. The search reads what was said, by you, the agent and its subagents, and shows the newest place under the title. Its index
+is built by itself in `.dodd/cache/sessions-index/` when somebody first looks; until it is whole, a line says "Searched 120 of 200
+sessions". Secret-looking values are masked in it.
+
+No event says that a session began or went on, so the page reads the list again every minute while it is in view.
+
+**A session** opens beside the list: the conversation and its tool calls (a tablist: one Tab stop, the arrow keys, Home and End
+move between them), errors and blocked calls in full, one line of numbers (turns, errors, tokens), and a button that copies the command to resume
+it (`cd "<folder>"; claude --resume <id>`, or `codex resume <id>`). The text of the conversation is shown as written.
+
+**What can't be read is named** above the list, and the rest stays: a transcript folder, a file in one, the history of job runs,
+the session logs. A folder that does not exist (the agent never ran here) is no error. Sessions of Antigravity are not in this list.
+
+Old addresses lead here: `/sessions/codex` and `/sessions/claude` to the filter Where, `?id=` to the open session.
+
+| Agent | Transcripts |
+| --- | --- |
+| Claude Code | `~/.claude/projects/` (or `CLAUDE_CONFIG_DIR`) |
+| Codex | `~/.codex/sessions/` (or `CODEX_HOME`), named from Codex's `session_index.jsonl` |
 
 **More than one transcript folder.** A tool that keeps a separate Claude config
 dir or Codex home per profile (T3 Code does) writes its sessions outside the
@@ -1117,9 +1126,8 @@ agentHomes:
     extraHomes: ['<absolute path of a Codex home, the one that holds sessions/>']
 ```
 
-The tabs, the search and Untracked then read every folder. A session id found
-in more than one folder shows once, from the first (the default folder before
-the extra ones). Rows and the detail name the folder they came from. Only
+The list, the search and "untracked sessions" on Today then read every folder. A session id found
+in more than one folder shows once, from the file written last. Only
 absolute folders that hold `projects/` (Claude) or `sessions/` (Codex) count, up to
 10 per agent; a repeat of the default folder is skipped. With the key unset, a
 workspace-scoped dashboard or an unreadable registry, nothing changes. Session logs
@@ -1127,50 +1135,9 @@ link by session id, so `session_log_write` marks a session from any folder as tr
 Resume a session from an extra folder with that folder as `CLAUDE_CONFIG_DIR` (or
 `CODEX_HOME`) in the shell.
 
-With only one agent there are no tabs. Each tab has its own list, filters,
-search and detail. The rest of this section is the Claude Code tab; the Codex
-tab follows.
-
-**Kinds:**
-- All;
-- Interactive;
-- Scheduled (job runs, grouped by job, with their cost);
-- Untracked: interactive sessions from the last 7 days that no task, session log
-  or dismissal covers. A session log is any session folder's `summary.md`, `handoff.md` or
-  `interaction-log.md` with the session's id as `session_id` or an older `claude_session`, `codex_session` or `antigravity_session` key, under a mission.
-
-**Filtering.** Type to filter by label, project, id and model. Press Enter to
-search the full text of every transcript: your messages, Claude's replies, tool
-inputs and outputs. A conversation of any length is searched (a short one is not
-hidden), and only the newest search's results are shown: a slower earlier answer is
-dropped.
-
-**Detail:**
-- the conversation (Conversation and Tool calls are a tablist: one Tab stop, the
-  arrow keys, Home and End move between them);
-- tool calls, with errors and blocked calls in full;
-- one compact line of stats (turns, errors, blocked, tokens with the output share,
-  compactions) between the tracking panel and the tabs, and topics;
-- a copy-resume button (`cd "<folder>"; claude --resume <id>`, for PowerShell or
-  bash).
-
-Tracking buttons link the session to a task, make a task from it, or dismiss it.
-
-Secret-looking values are masked in search snippets and tool summaries. The text
-of the conversation itself is shown as written.
-
-**The Codex tab** has the same list, search and detail, with these differences:
-- **Kinds:** All; Yours (started from the Codex CLI, app or IDE extension); From
-  Claude Code (tasks the codex plugin handed over).
-- **What a session shows:** what you typed, without the context Codex adds as
-  user messages (environment, `AGENTS.md`, IDE context); Codex's replies; tool
-  calls (a non-zero exit code is an error); tokens, with cached input apart.
-  Codex records no cost and no refused calls, so there is no cost or "blocked".
-- **Hidden:** subagent threads and sessions with nothing typed, as on the Claude
-  Code tab.
-- **Resume:** `cd "<folder>"; codex resume <id>`.
-- **Not tracked:** Codex sessions are not linked to tasks or session logs, and
-  are not in Untracked or Needs you.
+**Untracked** sessions, which Today counts under Clean up, are interactive sessions of Claude Code from the last 7 days that no task, session log
+or dismissal covers. A session log is any session folder's `summary.md`, `handoff.md` or
+`interaction-log.md` with the session's id as `session_id` or an older `claude_session`, `codex_session` or `antigravity_session` key, under a mission.
 
 ### Versions and updates `/system?tab=versions`
 
@@ -1973,7 +1940,7 @@ against fixture pages that break exactly one rule and pages that keep it):
 | 9 | `projects.hub` | Every hub tab |
 | 10 | `missions.roadmaps` | The mission inspector and its title, roadmaps |
 | 11 | `library`, `library.own-change`, `library.day` | The Library pages, an item beside the list; its own changes without a reload; days in the workspace's zone |
-| 12 | `inbound.sessions` | Inbound Details, a session's inspector, Back |
+| 12 | `inbound.details`, `inbound.returned`, `sessions.tabs` | Inbound Details, returned records, the two tabs of an open session |
 | 13 | `palette` | Ctrl K, More, Search, query, Enter, Escape |
 | 14 | `empty` | Every main route in the empty workspace, and capture |
 | 15 | `layout.sweep` | 25 routes at four widths: clipping and reachability |
@@ -1990,6 +1957,7 @@ against fixture pages that break exactly one rule and pages that keep it):
 | 33 | `jobs.*` | The Jobs list: groups, states, schedules in the workspace's zone, old addresses, the read every minute with typed text, the switches, the scheduler's states, what can't be read, and Retry on a phone ten times. Its own server and workspace |
 | 37 | `library.*` | The Library list: filters, old addresses, Mark all read, the open document, typed text that is never lost, and files that can't be read. Its own server and workspace |
 | 38 | `review.list` and the other `review.*` of that file | The Review queue and its panel: every kind read and decided, changed or decided elsewhere while open, late answers, a double press, posting in public, failures, stores that can't be read, a file that can't be shown, the window and the phone. Its own servers and workspaces, and a stub for `gh` |
+| 42 | `sessions.*` of that file | The Sessions list: whose sessions, addresses old and new, the search and a slow answer, subagents, the open session, Show more, and a session that begins while the page is open. Its own servers and homes |
 
 **Known failures.** A bug that exists today is a step wrapped in `bug("B01", title, fn, { on, reason })`
 and listed by id in `e2e/known-bugs.json`. While the id is listed the step must fail (the run stays
@@ -2053,7 +2021,6 @@ choice is kept in the browser's storage, key `dodd.shortcuts`); Ctrl K and Esc a
 | `o` / Enter | Inbound | Open the item in a new tab |
 | Ctrl S | task notes, inbox editor | Save |
 | Ctrl Enter | task comment | Send |
-| Enter | Sessions filter | Full-text search; Esc clears it |
 
 Dropdowns take arrow keys, Home and End, typeahead, Enter, Space and Esc. The date
 picker takes the arrows (day and week), Page Up and Page Down (month), Enter, Space

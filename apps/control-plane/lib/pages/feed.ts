@@ -10,7 +10,6 @@ import { loadFeed, type FeedQuery } from "@/lib/data/feed";
 import { sessionAgentOf } from "@/lib/data/sessions";
 import { getJobsService } from "@/lib/jobs";
 import { directChild, inboxItemName } from "@/lib/safe-slug";
-import { agentPath, sessionAgent } from "@/lib/session-agents";
 import { NONE } from "@/lib/filter-params";
 import { MOST, readFeedAddress, sentence, SENTENCES, type Part } from "./feed-words";
 import { pageLoader } from "./page-view";
@@ -95,7 +94,9 @@ function recordsOf() {
         // The data knows a start without a transcript: it leads to the session's log, or nowhere.
         if (href?.startsWith("/library?item=")) return href;
         const agent = event !== "session.started" ? sessionAgentOf(ref) : /[?&]session=([\w-]+):/.exec(href ?? "")?.[1];
-        return agent && sessionAgent(agent) ? `${agentPath(sessionAgent(agent)!.id)}?id=${id}` : null; // what the Sessions page reads today
+        // Antigravity's are not on the Sessions page.
+        const where = agent === "claude" ? "claude-code" : agent === "codex" ? agent : null;
+        return where && `/sessions?session=${where}:${id}`;
       }
       case "decision": {
         if (!isIn(path.join(STATE_ROOT, "decisions"), `${ref}.json`)) return null;

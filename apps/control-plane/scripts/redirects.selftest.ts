@@ -89,8 +89,10 @@ const ADDRESSES: [string, string, string][] = [
   ["/library/project-context?project=atlas", "/projects?project=atlas", "/projects?project=atlas"],
   ["/library/project-context?project=An%20old%20label", "/projects?project=An+old+label", "/projects?project=An+old+label"],
   ["/sessions", "", ""],
-  ["/sessions/codex", "", "/sessions?where=codex"],
-  ["/sessions/codex?id=s-1", "", "/sessions?id=s-1&where=codex&session=codex%3As-1"],
+  ["/sessions/codex", "/sessions?where=codex", "/sessions?where=codex"],
+  ["/sessions/codex?id=s-1", "/sessions?id=s-1&where=codex&session=codex%3As-1", "/sessions?id=s-1&where=codex&session=codex%3As-1"],
+  ["/sessions/claude", "/sessions?where=claude-code", "/sessions?where=claude-code"],
+  ["/sessions/claude?id=s-1", "/sessions?id=s-1&session=claude-code%3As-1", "/sessions?id=s-1&session=claude-code%3As-1"],
   ["/status", "/system?tab=versions", "/system?tab=versions"],
   ["/packs", "/system?tab=versions", "/system?tab=versions"],
   ["/packs?pack=notes", "/system?pack=notes&tab=versions", "/system?pack=notes&tab=versions"],
@@ -133,7 +135,7 @@ void (async () => {
   check("today: a new address opens today's page for the record, and today's pages stay", () => follow(now, routes, 1));
   check("after the redesign: an old address opens what replaced it", () => follow(activeRedirects((f) => later.includes(f)), later, 2));
   check("the page files the rows name are today's, the new record pages, or replaced already", () => {
-    const replaced = ["library/next/page.tsx", "library/knowledge/page.tsx"];
+    const replaced = ["library/next/page.tsx", "library/knowledge/page.tsx", "sessions/[agent]/page.tsx"];
     for (const f of replaced) assert.ok(!routes.includes(f), `${f} is back`);
     for (const f of new Set(ROWS.flatMap((r) => [r.with, r.without]).filter((x): x is string => !!x))) assert.ok(routes.includes(f) || added.includes(f) || replaced.includes(f), f);
   });

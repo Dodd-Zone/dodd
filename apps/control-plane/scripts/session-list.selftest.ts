@@ -7,6 +7,7 @@
 
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { mock } from "node:test";
@@ -285,6 +286,46 @@ async function nothingLost() {
         bumpContentGeneration();
       }
     });
+    await test("a folder of session logs that can't be opened is named, and what the others say stays", async () => {
+      const { bumpContentGeneration } = await import("../lib/content-watch");
+      const missions = path.join(workspace, "content", "missions");
+      const logged = path.join(missions, "2026-12-10-cliff", "sessions", "2026-12-12-turnstone", "summary.md");
+      const locked = path.join(missions, "2026-12-13-locked");
+      fs.mkdirSync(path.dirname(logged), { recursive: true });
+      fs.writeFileSync(logged, `---\nsession_id: ${n(4)}\n---\n# Logged\n`);
+      fs.mkdirSync(path.join(locked, "sessions"), { recursive: true });
+      fs.writeFileSync(path.join(locked, "README.md"), "---\nstatus: active\n---\n# Locked\n");
+      const logs = async () => { const l = await list(); return [l.sources.filter((s) => s.where === "logs").map((s) => s.reason), l.rows.find((r) => r.id.endsWith(n(4)))?.mission]; };
+      bumpContentGeneration();
+      const allow = denied(path.join(locked, "sessions"));
+      syncBuiltinESMExports();
+      try {
+        assert.deepEqual(await logs(), [["A folder of session logs can't be opened, so some missions may be missing."], "2026-12-10-cliff"]);
+        assert.deepEqual([(await detail(`claude-code:${n(4)}`)).d, (await detail(`claude-code:${n(8)}`)).d].map((d) => [d.mission, d.logsUnread]), [["2026-12-10-cliff", false], [null, true]]);
+      } finally {
+        allow();
+        syncBuiltinESMExports();
+        bumpContentGeneration();
+      }
+      assert.deepEqual(await logs(), [[], "2026-12-10-cliff"], "it is whole again");
+      for (const dir of [path.dirname(logged), locked]) fs.rmSync(dir, { recursive: true });
+      bumpContentGeneration();
+    });
+    await test("a listed home that is missing takes no place of the ten that are read, and is named", async () => {
+      const homes = Array.from({ length: 11 }, (_, i) => path.join(tmp, `many-${i}`));
+      const empty = dir("many-empty");
+      homes.slice(1).forEach((home, i) => claude(home, n(40 + i), [{ m: 30 + i, me: `Which bay does the sandpiper of home ${i + 1} like` }]));
+      fs.writeFileSync(machine, `version: 1\nagentHomes:\n  claude:\n    extraHomes: ${JSON.stringify([homes[0], empty, ...homes.slice(1)])}\n`);
+      forgetSessions();
+      try {
+        const l = await list("?by=all&limit=100");
+        assert.deepEqual(homes.slice(1).map((_, i) => l.rows.some((r) => r.id.endsWith(n(40 + i)))), Array(10).fill(true), "the tenth, too");
+        assert.match(l.sources.find((s) => s.where === "claude-code")!.reason, /^1 of its 12 folders can't be read\./, "the missing one; one without a session folder is only not used");
+      } finally {
+        fs.writeFileSync(machine, registry);
+        forgetSessions();
+      }
+    });
     await test("a reader that fails tells no path, neither in the answer nor in the log", async () => {
       const said: string[] = [];
       const exists = fs.existsSync;
@@ -376,7 +417,7 @@ async function main() {
     const { children, ...mine } = row(ID.mine);
     assert.deepEqual(mine, {
       id: `claude-code:${ID.mine}`, where: "claude-code", tool: "claude", title: "Where do the puffins of the northern cliff nest this year", startedBy: "me",
-      startedAt: at(0), lastAt: at(60), live: false, activeMs: 5 * 60_000, project: "BIRDS", task: task.id, mission: null, parent: null, matches: null, excerpt: null,
+      startedAt: at(0), lastAt: at(60), live: false, activeMs: 5 * 60_000, project: "BIRDS", task: task.id, taskKey: "BIRDS-1", mission: null, parent: null, matches: null, excerpt: null,
     });
     const child = { live: false, matches: null, excerpt: null };
     assert.deepEqual(children, [

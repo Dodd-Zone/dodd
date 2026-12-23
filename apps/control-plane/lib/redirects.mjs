@@ -70,6 +70,9 @@ export const ROWS = [
   { from: "/library/project-context", to: "/projects" },
   { from: "/library/next", to: "/tasks", without: "library/next/page.tsx" }, // next steps are tasks now (D18)
   { from: "/library/knowledge", to: "/library/health", without: "library/knowledge/page.tsx" },
+  // The list calls it by its whole name.
+  { from: "/sessions/claude", has: [has("id", "(?<id>.+)")], to: "/sessions?session=claude-code::id", without: AGENT },
+  { from: "/sessions/claude", to: "/sessions?where=claude-code", without: AGENT },
   { from: "/sessions/:agent", has: [has("id", "(?<id>.+)")], to: "/sessions?where=:agent&session=:agent::id", without: AGENT },
   { from: "/sessions/:agent", to: "/sessions?where=:agent", without: AGENT },
   { from: "/status", to: "/system?tab=versions" },
