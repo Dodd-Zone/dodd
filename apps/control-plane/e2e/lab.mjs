@@ -53,7 +53,9 @@ if (!values["skip-build"]) {
   console.log(`lab: building into ${DIST}`);
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "dodd-lab-build-"));
   const before = fs.readFileSync(tsconfig); // `next build` rewrites it
+  const build = new AbortController();
   const tidy = () => {
+    build.abort();
     fs.writeFileSync(tsconfig, before);
     fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   };
@@ -61,7 +63,7 @@ if (!values["skip-build"]) {
   for (const [signal, end] of ends) process.on(signal, end);
   fs.writeFileSync(path.join(home, "dodd.config.yaml"), "moduleRoots: []\n");
   try {
-    await buildDashboardAsync({ app: APP, env: dashboardEnv({ home, dist: DIST, extra: { DODD_SKIP_BUILD_TYPECHECK: "1", DODD_EXAMPLE_PAGES: "1" } }) });
+    await buildDashboardAsync({ app: APP, signal: build.signal, env: dashboardEnv({ home, dist: DIST, extra: { DODD_SKIP_BUILD_TYPECHECK: "1", DODD_EXAMPLE_PAGES: "1" } }) });
   } catch (e) {
     console.error(e.message);
     process.exitCode = 2;

@@ -174,6 +174,18 @@ const still = async (page) => {
   });
 };
 
+/** A page that shows where the workspace is shows a made-up place: the real one has another name each time, and the user of this computer in it. */
+const madeUpPlace = (page, root) => page.evaluate((places) => {
+  const change = (text) => places.reduce((all, place) => all.replaceAll(place, "/made-up"), text);
+  const nodes = document.createTreeWalker(document.documentElement, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+  for (let node = nodes.nextNode(); node; node = nodes.nextNode()) {
+    if (node.parentElement?.closest("script, style")) continue;
+    if (node.nodeType === Node.TEXT_NODE) { if (change(node.data) !== node.data) node.data = change(node.data); } else {
+      for (const name of ["title", "aria-label", "placeholder"]) { const text = node.getAttribute(name); if (text && change(text) !== text) node.setAttribute(name, change(text)); }
+    }
+  }
+}, [root, root.replaceAll("\\", "/")]);
+
 /**
  * The window as high as all there is to scroll, so that a picture shows the whole page. Under an open dialog or menu it stays as it is, and
  * where a panel takes the whole screen of a phone, only what is in the panel counts. True if there is more than fits in a picture.
@@ -248,6 +260,7 @@ export async function openState({ row, page: shared }, name, spec, browser) {
         await spec.act?.({ ...kit, page, ctx, atNow, eventually, loseRefresh: (words) => loseRefresh(page, words) });
         await expectShown(page, spec);
         await (spec.hold ? still(page) : settle(page));
+        await madeUpPlace(page, root);
       } catch (e) {
         throw new Error(`${row} ${name} at ${width}px: ${e.message.split("\n")[0]}${problems.length ? ` (in the browser: ${problems[0]})` : ""}`);
       }
