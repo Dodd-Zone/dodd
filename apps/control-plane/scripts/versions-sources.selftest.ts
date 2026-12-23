@@ -170,9 +170,6 @@ async function main() {
 
     const sources: Source[] = [
       { rel: "dodd.config.yaml", junk: "moduleRoots: 5\n", named: /dodd\.config\.yaml/, empty: ["missing"], all: true, of: PACKS, never: (p) => { assert.equal(p.packsRead, false, "never \"No pack is installed\""); noAdvice(p); } },
-      // The line that can't be read holds a setting: the place is said, and never the line.
-      { rel: "dodd.config.yaml", junk: 'modules:\n  fx-charts:\n    config:\n      apiKey: "value-of-fx-charts" oops\n', named: /dodd\.config\.yaml/, empty: ["missing"], all: true, of: PACKS, never: (p, open) => { assert.ok(!JSON.stringify([p, open]).includes("value-of-fx-charts"), "no setting in the message"); assert.match(names(p), /not valid YAML at line 4, column \d+\./); } },
-      { rel: `${GIT_AT}/dodd.pack.yaml`, named: /dodd\.pack\.yaml/, empty: ["missing"], of: [GIT], never: (p, open) => { assert.equal(row(p, GIT)?.state.label, "Unavailable", "held, and never on"); assert.equal(open[GIT]!.kind, "held"); } },
       ...[`${GIT_AT}/modules`, "packs/fx-off/modules"].map((rel): Source => ({ rel, folder: true, named: /the folder of fx-/, of: [rel.includes("fx-off") ? "fx-off" : GIT], never: (p) => { assert.equal(p.packsRead, false); noAdvice(p); } })),
       { rel: ".dodd/machine.yaml", junk: "version: 1\npackOverrides: [\n", named: /\.dodd\/machine\.yaml/, empty: ["missing"], all: true, of: PACKS, never: (p) => { assert.equal(row(p, CONTRACT_PACK_ID)?.state.label, "Unavailable", "held, and never on"); noAdvice(p); } },
       { rel: "dodd.packs.lock.json", named: /dodd\.packs\.lock\.json/, empty: ["missing"], all: true, of: PACKS, never: (p) => { assert.equal(row(p, CONTRACT_PACK_ID)?.state.label, "Unavailable"); noAdvice(p); } },
@@ -191,6 +188,8 @@ async function main() {
     for (const [rel, junk] of [[".dodd/cache/updates/release-check.json", "{}"], [".dodd/cache/updates/release-check.json", "[]"], [".dodd/updates/status.json", '{"state":5}'], [".dodd/migrations.json", "null"]] as const) {
       await breaks({ ...sources.find((s) => s.rel === rel)!, junk }, ["damaged"], good, before);
     }
+    // The line that can't be read holds a setting: the place is said, and never the line.
+    await breaks({ rel: "dodd.config.yaml", junk: 'modules:\n  fx-charts:\n    config:\n      apiKey: "value-of-fx-charts" oops\n', named: /dodd\.config\.yaml/, all: true, of: PACKS, never: (p, open) => { assert.ok(!JSON.stringify([p, open]).includes("value-of-fx-charts"), "no setting in the message"); assert.match(JSON.stringify(p.partial), /not valid YAML at line 4, column \d+\./); } }, ["damaged"], good, before);
     // A registry that has lost the very word for the packs: the pack host takes every pack as on, and the page says why.
     await breaks({ rel: ".dodd/machine.yaml", named: /\.dodd\/machine\.yaml/, of: PACKS, never: (p) => assert.equal(row(p, CONTRACT_PACK_ID)?.state.kind, first.rows.find((r) => r.id === CONTRACT_PACK_ID)!.state.kind) }, ["damaged"], good, before);
     // Settings that were saved and could not be opened since: once the rights are repaired the page is right again, without another save.

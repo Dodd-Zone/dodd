@@ -195,6 +195,9 @@ async function main() {
     for (const { id } of page.rows) assert.equal((await loadVersion(id)).row?.id, id, "each one opens");
     assert.equal((await loadVersion(CONTRACT_PACK_ID)).kind, "pack");
     assert.equal((await loadVersion("fx-incompat")).kind, "held");
+    const torn = await loadVersion("damaged-pack"); // its dodd.pack.yaml can't be read
+    assert.deepEqual([torn.kind, torn.modules, torn.jobs], ["held", [], []]);
+    assert.ok(torn.why && torn.words.length, "it says why, in the words of the check too");
     assert.equal(readFiles(), filesBefore, "reading the page writes nothing");
     // A checkout whose changes `git status` can't count is not called clean: the row, the panel and a notice say so.
     const checkout = path.join(ws, "packs", "legacy-pack");
