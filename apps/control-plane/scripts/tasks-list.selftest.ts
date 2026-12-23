@@ -67,7 +67,7 @@ test("the Tasks list", async () => {
   assert.deepEqual([[...plain.titles].sort(), plain.count], [[...OPEN].sort(), "7 of 9"]);
   assert.deepEqual(plain.groups, ["Can't be read · 1", "ATLAS · 3", "HOME · 2", "No project · 1"]);
   assert.match(plain.html, /1 of 4/, "the progress of ATLAS: one of four is done, and the dropped one is not among them");
-  assert.deepEqual(draw("q=rotate").groups, ["ATLAS · 3"], "the header counts the group, not what the search leaves");
+  assert.deepEqual(draw("q=rotate").groups, ["ATLAS · 1"], "the header counts what is found, as the toolbar does");
   // By due date the project with the earliest one comes first, also "No project"; in any other order they stand as in the settings.
   const late = [...ROWS, task("Pay the hosting", "todo", { project: "HOME", due: "2026-12-10" }), task("Return the parcel", "todo", { due: "2026-12-12" })];
   assert.deepEqual(draw("", late).groups, ["Can't be read · 1", "HOME · 3", "No project · 2", "ATLAS · 3"]);
@@ -146,11 +146,11 @@ test("the Tasks list", async () => {
   // More than one page of rows, and a link to a task far down: its row is there.
   const many = Array.from({ length: 130 }, (_, i) => task(`Task ${i}`, "todo", { project: i < 70 ? "ATLAS" : "HOME", due: `2027-01-${String(1 + (i % 28)).padStart(2, "0")}` }));
   const long = draw("", many);
-  assert.deepEqual([long.rows.length, long.count, long.groups], [50, "50 of 130", ["ATLAS · 70"]]);
+  assert.deepEqual([long.rows.length, long.count, long.groups], [50, "130 of 130", ["ATLAS · 70"]]);
   const last = many[69]!;
   const linked = draw(`group=none&sort=title&task=${last.id}`, many);
   assert.ok(linked.rows.some((r) => r.includes("data-selected") && r.includes(last.id)) || linked.html.includes(`${last.id}</`), "the open task's row is drawn");
-  assert.equal(linked.rows.length, Number(linked.count!.split(" ")[0]));
+  assert.deepEqual([linked.rows.length % 50, linked.count], [0, "130 of 130"]);
 
   // Nothing at all, nothing found, and settings that were ignored.
   assert.match(draw("", []).html, /No tasks yet.*<button[^>]*>.*Create task/s);

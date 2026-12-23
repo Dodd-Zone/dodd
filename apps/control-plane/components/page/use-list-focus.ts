@@ -104,6 +104,8 @@ export function useListFocus(pageSize: number, ready: boolean, open?: string | n
       queueMicrotask(() => {
         if (!list.current?.offsetParent) return;
         keep(marked());
+        // Not under the toolbar, which stays in view beside a record.
+        marked()?.scrollIntoView({ block: "nearest" });
         now.now = scrolled();
       });
       return;
@@ -113,7 +115,12 @@ export function useListFocus(pageSize: number, ready: boolean, open?: string | n
     if (kept) sessionStorage.removeItem(key);
     const beside = opened.current?.id === id ? opened.current : null;
     const place = beside?.was ?? (kept ? (JSON.parse(kept) as Place).tops : null);
-    queueMicrotask(() => (place && (old.covered || String(beside?.now) === String(old.tops)) ? scrollTo(place) : keep(old.marked)));
+    queueMicrotask(() => {
+      // The focus was in the record: it goes to the row of that one, not to the row that was opened first.
+      if (!document.activeElement || document.activeElement === document.body) old.marked?.querySelector<HTMLElement>(LINK)?.focus({ preventScroll: true });
+      if (place && (old.covered || String(beside?.now) === String(old.tops))) scrollTo(place);
+      else keep(old.marked);
+    });
   });
 
   return {

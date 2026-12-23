@@ -47,8 +47,8 @@ function Ready({ view }: { view?: PageView<LibraryPage> }) {
   );
 }
 
-/** Marks the unread reports among the rows that are drawn, and no others. */
-function MarkAllRead({ read, shown, found, onChanged }: { read: boolean; shown: ListedDocument[]; found: ListedDocument[]; onChanged: () => void }) {
+/** Marks the unread reports among the rows that are drawn, and no others. Without one there is no button: "Unread reports" leads to them. */
+function MarkAllRead({ shown, found, onChanged }: { shown: ListedDocument[]; found: ListedDocument[]; onChanged: () => void }) {
   const [busy, setBusy] = useState(false);
   const ids = shown.filter(isUnread).map((d) => d.id);
   const more = found.filter(isUnread).length - ids.length;
@@ -66,9 +66,10 @@ function MarkAllRead({ read, shown, found, onChanged }: { read: boolean; shown: 
       onChanged();
     }
   };
+  if (!ids.length && !busy) return null;
   return (
     <InlineConfirm
-      trigger={<Button disabledReason={ids.length ? undefined : !read ? "The documents are not read yet" : more > 0 ? "To see the unread ones, choose Unread reports" : "No unread report in this list"}>Mark all read</Button>}
+      trigger={<Button>Mark all read</Button>}
       question={`Mark ${counted(ids.length, "report")} read?${more > 0 ? ` ${more} more are under Show more.` : ""}`}
       confirmLabel="Mark read" busy={busy} busyLabel="Marking…" onConfirm={() => void mark()}
     />
@@ -116,7 +117,7 @@ export function LibraryList({ view }: { view?: Loading<LibraryPage> }) {
       fields={(read) => libraryFields(read, hits)}
       events="/api/library/events"
       record={{ id, of: (d) => d.id, open }}
-      toolbar={(shown, found, read) => ({ action: <MarkAllRead read={read !== undefined} shown={shown} found={found} onChanged={readAll} /> })}
+      toolbar={(shown, found) => ({ action: <MarkAllRead shown={shown} found={found} onChanged={readAll} /> })}
       ready={(read) => <Ready view={read as PageView<LibraryPage> | undefined} />}
       reread={reread}
       searching={searching ? "Searching the text of the documents…" : undefined}
@@ -142,7 +143,7 @@ export function LibraryList({ view }: { view?: Loading<LibraryPage> }) {
         <Row
           key={d.id} {...link(d.id)} title={d.title}
           lead={<span className="dodd-library-type"><Tag label={typeLabel(d.kind)} kind="kind" />{isUnread(d) ? <span data-part="unread" role="img" aria-label="Unread" /> : null}</span>}
-          meta={[d.project ? <Key key="project" value={d.project} /> : null, <Time key="at" value={d.at} {...clock} format="ago" exact={false} />]}
+          meta={[d.project ? <Key key="project" value={d.project} /> : null, <Time key="at" value={d.at} {...clock} format="ago" exact="row" />]}
         />
       )}
       panel={held ? ({ rows, partial, asOf }) => (

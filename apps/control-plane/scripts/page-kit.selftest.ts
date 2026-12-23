@@ -2,11 +2,14 @@
 //   - a page's loader never throws: a failed read has the page's own fields blank, and says what failed and why;
 //   - it lets the page go out before it reads;
 //   - the fields of a list say which rows match, and a link with several projects or a value that no record has still works;
+//   - its numbers are of what is found, its times say the exact one, and no style is imported twice;
 //   - a list is drawn as empty, filtered away, failed or read in part, and never one for the other;
 //   - a record says whether it is there, missing, failed or read in part, and each looks different;
 //   - the example page is no route of a normal build.
 // The rest is in e2e/specs/27-page-kit.spec.mjs and 31-page-kit-record.spec.mjs. Run: node --import tsx scripts/page-kit.selftest.ts
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { test } from "node:test";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -89,6 +92,11 @@ test("a list says whether it is empty, filtered away, failed or read in part", a
   assert.deepEqual([full.rows, full.count], [2, "2 of 3"]);
   const inside = draw({}, "?project=BOREAL&status=all", { fixed: { project: "ATLAS" } });
   assert.deepEqual([inside.rows, inside.count, /aria-label="Project/.test(inside.html)], [1, "1 of 1", false], "a fixed project is not the address's");
+  // The toolbar and the headers say how many are found, not how many are drawn, and what a page gives as the number of a group is not used.
+  const heads = (html: string) => [...html.matchAll(/<h2[^>]*data-part="label"(.*?)<\/h2>/gs)].map((m) => m[1]!.replace(/^[^>]*>|<[^>]*>/g, ""));
+  const byProject = { of: (r: Item) => r.project, order: ["ATLAS"], head: (id: string, all: unknown[]) => ({ label: id, level: 2, count: all.length }) };
+  const paged = draw({ rows: Array.from({ length: 7 }, (_, i) => ({ title: `Item ${i}`, project: "ATLAS", state: i ? "todo" : "done" })) }, "", { pageSize: 4, groups: byProject });
+  assert.deepEqual([paged.rows, paged.count, heads(paged.html), /Show 2 more/.test(paged.html)], [4, "6 of 7", ["ATLAS · 6"], true]);
   const first = draw(undefined as never, "?project=GONE", { view: undefined });
   assert.match(first.html, /dodd-skeleton.*Loading items/s);
   assert.match(first.html, /aria-label="Project" role="combobox"[^>]*>.{0,300}?data-part="value"[^>]*>GONE</s, "the toolbar is there before the rows, with the project of the link");
@@ -114,10 +122,22 @@ const loadItem = recordLoader<Item>("item", async (id) => {
   return found ? { ...found, partial: found.project === "BOREAL" ? [{ name: "steps.yaml", reason: "bad header" }] : [] } : null;
 });
 
+test("the rows of every list say the exact time, and no style is imported twice", () => {
+  const root = path.join(import.meta.dirname, "..");
+  const files = fs.globSync("components/**/*.tsx", { cwd: root }).map((name) => ({ name, text: fs.readFileSync(path.join(root, name), "utf8") }));
+  const lists = files.filter(({ text }) => /<(ListPage|Row)\b/.test(text));
+  assert.ok(lists.length > 6);
+  assert.deepEqual(lists.filter(({ text }) => text.includes("exact={false}")).map(({ name }) => name), []);
+  const styles = [...fs.readFileSync(path.join(root, "app/globals.css"), "utf8").matchAll(/^@import "([^"]+)"/gm)].map((m) => m[1]);
+  assert.deepEqual(styles.filter((s, i) => styles.indexOf(s) !== i), []);
+});
+
 test("a record is there, missing, failed or read in part", async () => {
   const [good, gone, bad] = [await loadItem(ITEMS[0]!.title), await loadItem("x"), await loadItem("locked")];
   assert.deepEqual([good.project, good.missing, good.error], ["ATLAS", undefined, undefined]);
-  assert.deepEqual([gone.missing, gone.error], [true, undefined]);
+  assert.deepEqual([gone.missing, gone.trashed, gone.error], [true, undefined, undefined]);
+  const thrown = await recordLoader<Item>("item", async () => ({ trashed: "Old plan" }))("x");
+  assert.deepEqual([thrown.missing, thrown.trashed], [true, "Old plan"]);
   assert.deepEqual([bad.missing, bad.error], [undefined, { name: "item", reason: "The file is locked" }]);
   const asked = await recordRoute(loadItem)(new Request("http://x/read?id=Write%20the%20notes"));
   assert.equal(asked.headers.get("cache-control"), "no-store");

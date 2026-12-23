@@ -64,7 +64,7 @@ export function LessonsList({ view }: { view?: Loading<LessonsPage> }) {
             <Tag key="rung" label={RUNG[l.rung]} />,
             number(l.deliveries, "delivery", "deliveries"),
             number(l.recurrences, "recurrence"),
-            l.last ? <Time key="last" value={l.last} {...clock} format="ago" exact={false} /> : l.deliveries === null ? "–" : "Never",
+            l.last ? <Time key="last" value={l.last} {...clock} format="ago" exact="row" /> : l.deliveries === null ? "–" : "Never",
           ]}
           status={l.state === "inactive" ? { kind: "skipped", label: word(l.status) } : l.state === "waiting" ? { kind: "waiting", label: "Waiting" } : STATE[l.state]}
         />
