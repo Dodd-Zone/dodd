@@ -31,4 +31,4 @@ project.yaml has another id. An HTML file in the project's folder that isn't in 
 `overview`, `tasks`, `settings`, `access` and `app` were never free.
 
 **A report** has a line over it with its name and path, when it changed, and in a fold its size and hash; **Reload** loads it
-anew. How reports and apps are isolated: [project-hub.md](../project-hub.md).
+anew. The line and the report are always from the same version of the file; a change shows when the page is read again. How reports and apps are isolated: [project-hub.md](../project-hub.md).

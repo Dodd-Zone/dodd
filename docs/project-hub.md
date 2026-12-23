@@ -137,8 +137,8 @@ links here.
 
 Project markup and code never run in the dashboard's origin. Each report or app is a document of
 its own, built by the dashboard (its head, the View Kit, then the project's markup) and served by
-`GET /api/projects/<KEY>/documents/<tab>`, or `documents/app?rev=<approved digest>` for the app
-(409 for any other revision: a working change is never served). A refusal is a plain error document under the same policy, shown in the frame. Manifests are read leniently: another project's invalid `project.yaml` does not block this one; this project's own invalid manifest is a 409 error document. The response carries the policy in
+`GET /api/projects/<KEY>/documents/<tab>?v=<version>` (409 when the report is another one by now; without `v` the one of now), or
+`documents/app?rev=<approved digest>` for the app (409 for any other revision: a working change is never served). A refusal is a plain error document under the same policy, shown in the frame. Manifests are read leniently: another project's invalid `project.yaml` does not block this one; this project's own invalid manifest is a 409 error document. The response carries the policy in
 its headers, so it holds even when the URL is opened directly in a tab:
 
 ```
@@ -163,7 +163,9 @@ The page shows it in `<iframe sandbox="allow-scripts" referrerpolicy="no-referre
 - Whether a document is a report or the app is decided by the server, never by the markup.
 - One frame shows one document. The page knows a document by the hash of all it is made of (the file, the kit's styles,
   the approved app), so when any of that changes the page takes a new frame, and as long as nothing changes it keeps the
-  one that is there. **Reload** and **Retry** take a new one, too. A new frame has to earn the owner's focus again, and the
+  one that is there. The time, size and hash of a report come from the same reading as that version, and the frame asks for
+  this version only. When the server refuses it, because the file changed since or the page came back from the browser's
+  memory, the page is read again. **Reload** and **Retry** take a new frame, too. A new frame has to earn the owner's focus again, and the
   page never gives focus to a frame by itself, because that would count as the owner's input.
 - A report with a script of its own is shown with a notice that what the script draws is missing.
 - `content/_kit/dodd-kit.css` (at most 64 KiB) is appended to the kit's styles. One that is larger,

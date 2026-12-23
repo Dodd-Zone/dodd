@@ -2,6 +2,7 @@
 // What they read, with each source missing, damaged and not allowed: scripts/project-own-tabs.selftest.ts. The isolation of the frame is
 // ops/scripts/project-isolation.acceptance.mjs.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -86,6 +87,46 @@ flow("own.report", { server: "empty" }, async ({ page, phone, go, shot }) => {
   await heading(page).waitFor();
 });
 
+// The file changes and nothing tells the page: what stands in the frame and what the page says about it are of one version all the same.
+flow("own.report-version", { server: "empty" }, async ({ page, go }) => {
+  const same = async (title) => {
+    await eventually(async () => assert.equal(await heading(page).innerText(), title));
+    await body(page).locator("[data-part='facts'] code").filter({ hasText: createHash("sha256").update(fs.readFileSync(path.join(ws, REPORT))).digest("hex") }).waitFor({ state: "attached" });
+    assert.equal(await alert(page, "didn't start").count(), 0);
+  };
+  put(REPORT, report("Payments audit, December"));
+  const looks = [];
+  page.on("request", (r) => { if (r.url().includes("/api/health?scope=web")) looks.push(r.url()); });
+  await go(url("audit"));
+  await same("Payments audit, December");
+  await page.waitForTimeout(500);
+  assert.equal(looks.length, 0, "a report that comes as it was read is not read twice");
+
+  // While the owner is on another tab.
+  await page.getByRole("navigation", { name: /: tabs$/ }).getByRole("link", { name: "Missions", exact: true }).click();
+  await page.waitForURL(/tab=missions/);
+  put(REPORT, report("Payments audit, corrected", "<script>draw()</script>"));
+  await page.goBack();
+  await same("Payments audit, corrected");
+  await alert(page, "This report has a script of its own").waitFor();
+
+  // While its frame is on the way.
+  let arrived, release;
+  const asked = new Promise((r) => { arrived = r; }), held = new Promise((r) => { release = r; });
+  await page.route("**/documents/audit*", async (route) => {
+    arrived();
+    await held;
+    await route.continue();
+  });
+  await page.getByRole("button", { name: "Reload" }).click();
+  await asked;
+  await eventually(async () => assert.equal(await page.getByRole("button", { name: "Reloading…" }).count(), 0));
+  put(REPORT, report("Payments audit, final"));
+  release();
+  await same("Payments audit, final");
+  assert.equal(await alert(page, "This report has a script of its own").count(), 0);
+});
+
 flow("own.report-fails", desktop, async ({ page, go, shot }) => {
   put(REPORT, report("Payments audit, December", "<script>draw()</script>"));
   let held = true;
@@ -149,6 +190,15 @@ flow("own.app", desktop, async ({ page, go, shot }) => {
   await heading(page).waitFor();
   assert.equal(await body(page).locator("[data-fallback]").count(), 0);
 
+  // Approved on another device while the owner is on another tab.
+  await page.getByRole("navigation", { name: /: tabs$/ }).getByRole("link", { name: "Missions", exact: true }).click();
+  await page.waitForURL(/tab=missions/);
+  put(`${APP}/index.html`, app("Payout desk 3"));
+  approveApp(ws);
+  await page.goBack();
+  await eventually(async () => assert.equal(await heading(page).innerText(), "Payout desk 3"));
+  assert.equal(await body(page).locator("[data-fallback]").count(), 0);
+
   // What it may not do is said in the words of App access.
   await inside(page).getByRole("button", { name: "Read a task" }).click();
   const refused = alert(page, "The app has no access to “Read project tasks”.");
@@ -163,7 +213,7 @@ flow("own.app", desktop, async ({ page, go, shot }) => {
   assert.equal(await frame(page).count(), 0);
   await shot("closed");
   await closed.getByRole("button", { name: "Retry" }).press("Enter");
-  await eventually(async () => assert.equal(await heading(page).innerText(), "Payout desk 2"));
+  await eventually(async () => assert.equal(await heading(page).innerText(), "Payout desk 3"));
 });
 
 flow("own.questions", { server: "empty" }, async ({ page, phone, go, shot }) => {

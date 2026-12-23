@@ -39,6 +39,7 @@ export interface Mount {
 }
 
 const sha256 = (data: Buffer | string) => createHash("sha256").update(data).digest("hex");
+const provenanceOf = ({ bytes, modifiedAt }: { bytes: Buffer; modifiedAt: string }) => ({ sha256: sha256(bytes), bytes: bytes.length, modifiedAt });
 const reasonOf = (error: unknown) => {
   const code = error instanceof ProjectFileError ? error.code : "unreadable";
   return ({ missing: "The file does not exist.", linked: "The path runs through a link; links are not followed.", outside: "The path leaves the project folder.",
@@ -49,8 +50,7 @@ const reasonOf = (error: unknown) => {
 function mount(dir: string, id: string, label: string, relative: string): Mount {
   try {
     if (!relative.endsWith(".html")) throw new ProjectFileError("invalid");
-    const { bytes, modifiedAt } = readProjectFile(dir, relative, REPORT_MAX_BYTES);
-    return { id, label, path: relative, state: "ok", provenance: { sha256: sha256(bytes), bytes: bytes.length, modifiedAt } };
+    return { id, label, path: relative, state: "ok", provenance: provenanceOf(readProjectFile(dir, relative, REPORT_MAX_BYTES)) };
   } catch (error) {
     return { id, label, path: relative, state: "unavailable", reason: reasonOf(error), missing: error instanceof ProjectFileError && error.code === "missing" };
   }
@@ -155,19 +155,39 @@ export function errorDocument(title: string, reason: string): { html: string; ha
   return { html: `<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><title>${text(title)}</title><style>${css}</style></head><body><main role="alert" data-error><h1>${text(title)}</h1><p>${text(reason)}</p></main></body></html>\n`, hashes: [] };
 }
 
-/** Whether a report brings a script that would run elsewhere: here none does, so what it draws is missing. */
-export const bringsScript = (markup: string) => /<script\b(?![^>]*\stype\s*=\s*["']?(?:application\/(?:[\w.+-]*\+)?json|text\/(?:plain|template|x-)))/i.test(markup.replace(/<!--[\s\S]*?-->/g, ""));
+/** The tag of a script that only holds data. */
+const HOLDS_DATA = /\stype\s*=\s*["']?(?:application\/(?:[\w.+-]*\+)?json|text\/(?:plain|template|x-))/i;
+/** Whether a report brings a script that would run elsewhere: here none does, so what it draws is missing. Read once from start to end. */
+export function bringsScript(markup: string): boolean {
+  const next = /<!--|<script\b[^>]*/gi, end = /<\/script/gi;
+  for (let found; (found = next.exec(markup)); ) {
+    if (found[0] === "<!--") {
+      const close = markup.indexOf("-->", found.index + 2); // "<!-->" is a whole comment
+      if (close < 0) return false;
+      next.lastIndex = close + 3;
+    } else {
+      if (!HOLDS_DATA.test(found[0])) return true;
+      end.lastIndex = next.lastIndex;
+      if (!end.test(markup)) return false;
+      next.lastIndex = end.lastIndex;
+    }
+  }
+  return false;
+}
 /** What a document is made of: another one needs a new frame. */
 export const versionOf = (html: string) => sha256(html);
 
-/** A report tab's document, or why it cannot be shown. */
-export function reportDocument(workspaceRoot: string, record: ManifestRecord, tab: string): { ok: true; html: string; hashes: string[]; ownScript: boolean } | { ok: false; status: number; reason: string } {
+export interface ReportDocument { ok: true; html: string; hashes: string[]; version: string; provenance: NonNullable<Mount["provenance"]>; ownScript: boolean; kitNotice?: string }
+
+/** A report tab's document and what is said about it, from one reading of its file, or why it cannot be shown. `version`: only this one. */
+export function reportDocument(workspaceRoot: string, record: ManifestRecord, tab: string, version?: string | null): ReportDocument | { ok: false; status: number; reason: string } {
   const found = projectMounts(workspaceRoot, record).mounts.find((m) => m.id === tab);
   if (!found) return { ok: false, status: 404, reason: "No such tab." };
   if (found.state !== "ok") return { ok: false, status: 409, reason: found.reason ?? "Unavailable." };
-  const markup = readProjectFile(path.join(workspaceRoot, record.directory), found.path, REPORT_MAX_BYTES).bytes.toString("utf8");
-  const doc = buildDocument({ markup, mode: "report", title: found.label, accent: record.manifest.branding?.accent, overrideCss: kitOverride(workspaceRoot).css });
-  return { ok: true, ...doc, ownScript: bringsScript(markup) };
+  const file = readProjectFile(path.join(workspaceRoot, record.directory), found.path, REPORT_MAX_BYTES), markup = file.bytes.toString("utf8"), kit = kitOverride(workspaceRoot);
+  const doc = buildDocument({ markup, mode: "report", title: found.label, accent: record.manifest.branding?.accent, overrideCss: kit.css }), is = versionOf(doc.html);
+  if (version && version !== is) return { ok: false, status: 409, reason: "The report has changed since this page was read." };
+  return { ok: true, ...doc, version: is, provenance: provenanceOf(file), ownScript: bringsScript(markup), kitNotice: kit.notice };
 }
 
 /** The app's document from the approved objects only; `rev` must be the approved digest. */
