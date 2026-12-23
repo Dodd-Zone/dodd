@@ -57,7 +57,7 @@ function check(name, body, { view = "desktop", cases = false, whole = false, cli
         }[does];
         Object.defineProperty(navigator, "clipboard", { value: writeText && { writeText } });
       }, clipboard);
-      const ex = await openExamples(page, { cases, sections: whole || cases ? [] : SECTIONS });
+      const ex = await openExamples(page, { cases, sections: whole || cases ? undefined : SECTIONS });
       const host = (action, value) => page.evaluate(([a, v]) => globalThis.doddHost[a](v), [action, value]);
       await body({ page, ex, host, events: () => page.evaluate(() => globalThis.doddEvents), copied: () => page.evaluate(() => globalThis.doddCopied) });
       assert.deepEqual(errors, []);

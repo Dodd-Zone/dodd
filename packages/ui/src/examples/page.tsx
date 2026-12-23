@@ -46,7 +46,7 @@ function Page() {
   const wanted = new URLSearchParams(location.search).get('sections')?.split(',');
   const shown = wanted ? examples.filter((e) => wanted.includes(id(e.component))) : examples;
   // Said on the page, so that a test with a wrong name fails at once.
-  const missing = wanted?.filter((name) => !examples.some((e) => id(e.component) === name)).join(', ');
+  const missing = wanted?.filter((name) => !examples.some((e) => id(e.component) === name)).map((name) => `"${name}"`).join(', ');
   const components = [...new Set(shown.map((e) => e.component))];
   return (
     <main data-missing={missing || undefined}>

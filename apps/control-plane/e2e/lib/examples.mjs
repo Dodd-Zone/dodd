@@ -32,7 +32,7 @@ after(async () => { await browser?.close(); });
 
 /** `ex(component, example)` finds an example, `plain(component, example)` its plain HTML form; `events()` is what the examples reported.
  *  The page is the whole one, unless `sections` names the components it holds: use `checkOn` for that. */
-export function check(name, body, { view = "desktop", sections = [], ...context } = {}) {
+export function check(name, body, { view = "desktop", sections, ...context } = {}) {
   test(name, { timeout: 240_000 }, async () => {
     await place();
     let ctx;
@@ -55,7 +55,7 @@ export function check(name, body, { view = "desktop", sections = [], ...context 
 }
 
 /** `const check = checkOn("toast", "save-bar")` at the top of a spec: its tests load only these components. A test about the whole page says `whole: true`. */
-export const checkOn = (...sections) => (name, body, { whole = false, ...options } = {}) => check(name, body, { ...options, sections: whole ? [] : sections });
+export const checkOn = (...sections) => (name, body, { whole = false, ...options } = {}) => check(name, body, { ...options, sections: whole ? undefined : sections });
 
 /** A colour token as the browser reports it. */
 export const rgb = (token) => { const hex = cssVariables[`--dodd-color-${token}`]; return `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(", ")})`; };

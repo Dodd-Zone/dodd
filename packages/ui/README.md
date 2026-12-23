@@ -220,7 +220,8 @@ host. On a phone (at most 760px wide, or a coarse pointer) every target is at le
 
 A browser spec names the components it checks once, at its top: `const check = checkOn("toast", "save-bar")` from `e2e/lib/examples.mjs`. Its tests then load
 only these sections (`?sections=toast,save-bar`), so a new component doesn't make them slower. A test about the whole page adds `whole: true`. A section or an
-example that isn't on the page fails at once, with its name.
+example that isn't on the page fails at once, with its name. Only `ex()` and `plain()` check that: a selector of your own, such as
+`page.locator("[data-component=menu]")`, silently finds nothing when the section of that component isn't loaded.
 
 ### Link button
 
