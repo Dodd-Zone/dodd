@@ -85,6 +85,14 @@ async function main() {
     { source: "feed", srcLabel: "The feed", type: "mail", key: "mail-1", title: "Just mail", age_iso: DAY(9) },
   ] });
   put("content/tasks/settings.yaml", "projects:\n  - {key: AA, name: Atlas}\n  - {key: BB, name: Beacon}\n");
+  const feedback = await import("@dodd/tasks/feedback");
+  const report = (n: number, fields: object, by: object = { who: "agent", label: "claude", session: `claude:${SESSION}` }) =>
+    feedback.addFeedback(at(".dodd"), feedback.parseNewFeedback({ kind: "looks-wrong", ...fields }), by as never, null, new Date(DAY(n))).id;
+  const MARK = "made-up-marker-7f3a", HAPPENED = `The Save button is cut off\r\n  **not bold** a${String.fromCodePoint(0x202e)}b ${MARK}`, DETAILS = `\tTypeError: <b>x</b>\n  at ${MARK}`;
+  const cut = report(10, { happened: HAPPENED, expected: `All of it. ${MARK}`, page: `Tasks ${MARK}`, record: "/tasks?task=T-0001", details: DETAILS });
+  const plain = report(11, { kind: "idea", happened: "A shorter list" }, { who: "agent", label: null, session: null });
+  const mine = report(12, { happened: "My own" }, { who: "me", label: null, session: null }), before = report(12, { happened: "Kept before" });
+  feedback.decideFeedback(at(".dodd"), before, "keep", feedback.feedbackDigest(feedback.getFeedback(at(".dodd"), before)!), new Date(DAY(13)));
   put(`content/${LOG}`, `---\nsession_id: ${SESSION}\nharness: claude-code\nstatus: completed\n---\n\n# The ports session\n`);
 
   const tasks = await import("@dodd/tasks");
@@ -170,6 +178,7 @@ async function main() {
     const READS: Record<string, string[]> = {
       "node:crypto": ["randomUUID"], "node:fs": ["default"], "node:path": ["default"], "next/server": ["NextResponse"],
       "@dodd/tasks": ["Decision", "Task", "answerPreconditionOf", "findSessionLogs", "projectResolver", "readDecisions", "shownQuestionDigest", "taskResolver"],
+      "@dodd/tasks/feedback": ["FeedbackReport", "dashboardAddress", "feedbackDigest", "feedbackTitle", "getFeedback", "readFeedback"], "@/lib/feedback-words": ["FEEDBACK_KIND_NAMES"],
       "@dodd/jobs": ["discoverJobDefinitions", "loadWorkspaceConfig"],
       "@dodd/lessons": ["ActivationRecord", "ApprovalEntry", "ID_RE", "LESSONS_DIR", "QueueItem", "PendingReview", "ProposalItem", "Triggers", "broadPrompts", "changesAskedOf", "currentLesson", "currentSetPreview", "entryProblem", "heldOrder", "lessonFromCandidate", "lessonNames", "parseFrontmatter", "readActivationState", "readProposals", "readQueue", "shownDigest", "splitFrontmatter", "validateLesson"],
       "@dodd/lessons/session-roots": ["parseSessionPath", "sessionIdsInHead"],
@@ -210,7 +219,7 @@ async function main() {
     assert.deepEqual(queue.unread, []);
     assert.equal(queue.partial, false);
     assert.deepEqual(queue.items.map((i) => i.id).sort(), [
-      "activation:check:AA/main", "activation:skill:claude/one", "activation:skill:claude/two|restore", "candidate:c-known", "candidate:c-new", "inbound:feed/deploy-1", "lesson:beta", "lesson:gamma",
+      "activation:check:AA/main", "activation:skill:claude/one", "activation:skill:claude/two|restore", "candidate:c-known", "candidate:c-new", `feedback:${cut}`, `feedback:${plain}`, "inbound:feed/deploy-1", "lesson:beta", "lesson:gamma",
       "proposal:p-1", "proposal:p-2", ...[byTask, byJob, byRealJob, bySession, byGhost].map((q) => `question:${q.id}`), `update:AA/${proposed.id}`, `update:AA/${moved.id}`, `update:BB/${set.id}`,
     ].sort());
     const dates = queue.items.map((i) => i.waitingSince), dated = dates.filter((d) => d !== null);
@@ -233,6 +242,8 @@ async function main() {
     assert.deepEqual(of("proposal:p-1"), [null, { kind: "source", ref: "dodd-improve", label: "dodd-improve", href: null }], "a skill's report, not a job's");
     assert.deepEqual(of(`update:BB/${set.id}`), ["BB", null]);
     assert.deepEqual(of("activation:check:AA/main"), ["AA", null]);
+    assert.deepEqual(of(`feedback:${cut}`), [null, { kind: "agent", ref: "claude", label: 'Agent "claude"', href: session.href }], "in quotation marks: it is the agent's own word");
+    assert.deepEqual(of(`feedback:${plain}`), [null, { kind: "agent", ref: "agent", label: "An agent", href: null }]);
     assert.deepEqual(of("inbound:feed/deploy-1"), [null, { kind: "source", ref: "feed", label: "The feed", href: "/inbound?tab=feed" }]);
   });
   await check("owner actions: a shared one once under the newer roadmap; a closed task's, complete and archived roadmaps' not at all", () => {
@@ -282,6 +293,7 @@ async function main() {
       // A revision that is returned to never changes.
       activation: (i) => (i.id.endsWith("|restore") ? false : i.id.includes("check:") ? activation.observeCheck(workspace, { key: "check:AA/main", commands: [{ label: "verify", command: "pnpm test --all" }] }) : skill("one", "Third.")),
       proposal: (i) => editItem(".dodd/proposals/queue.json", ref(i), (x) => { x.draft.summary += " Really."; }),
+      feedback: (i) => { const file = `.dodd/feedback/${ref(i)}/report.json`; put(file, { ...JSON.parse(read(file)), details: "Something else" }); },
     },
     decided: {
       question: (i) => tasks.claimAnswer(stateDir, ref(i), { choice: "No", expected: "unanswered", requestId: "click-0009" }),
@@ -304,6 +316,7 @@ async function main() {
         activation.approveGroup(workspace, { group, expectedCurrentDigest: current!.digest, expectedApprovedDigest: approved?.effectiveDigest ?? null });
       },
       proposal: (i) => lessons.rejectProposal(workspace, ref(i), ""),
+      feedback: (i) => feedback.decideFeedback(stateDir, ref(i), "keep", feedback.feedbackDigest(feedback.getFeedback(stateDir, ref(i))!)),
     },
   };
   await check("every action's route accepts exactly its body; once the item changed or was decided it says which, and writes nothing", async () => {
@@ -755,6 +768,58 @@ async function main() {
     assert.equal(await shown(`${persian}${u(0x200c)} ${u(0x645, 0x200d, 0x200d, 0x645)} ${u(0x1f468, 0x200d)}!`), `${persian}[U+200C] ${u(0x645)}[U+200D][U+200D]${u(0x645)} ${u(0x1f468)}[U+200D]!`, "at the end of a word, twice, and after an emoji");
     restore(clean);
   });
+  await check("a report is shown whole and as it was written, in no other way than as text, with what can't be seen written out; its address is a link only as a page of the dashboard", async () => {
+    const clean = snapshot(), item = await full(`feedback:${cut}`), file = `.dodd/feedback/${cut}/report.json`;
+    assert.equal(item.item.title, `The Save button is cut off`);
+    assert.equal(item.summary, null, "a summary would be read as Markdown");
+    assert.deepEqual(item.texts, [
+      { label: "What happened", value: `The Save button is cut off\n  **not bold** a[U+202E]b ${MARK}`, code: false }, { label: "What was expected", value: `All of it. ${MARK}`, code: false },
+      { label: "Technical details", value: DETAILS, code: true },
+    ]);
+    assert.deepEqual(item.facts, [{ label: "Kind", value: "Looks wrong", href: null }, { label: "Page", value: `Tasks ${MARK}`, href: null }, { label: "Address", value: "/tasks?task=T-0001", href: "/tasks?task=T-0001" }]);
+    assert.deepEqual([fact(item, "Report"), fact(item, "Written"), fact(item, "Picture"), fact(item, "Shown as")], [cut, "2026-12-10", undefined, feedback.feedbackDigest(feedback.getFeedback(stateDir, cut)!)]);
+    const short = await full(`feedback:${plain}`);
+    assert.deepEqual([short.texts.map((t) => t.label), short.facts], [["What happened"], [{ label: "Kind", value: "Idea", href: null }]], "what a report doesn't say isn't there");
+    for (const record of ["//example.com/a", "javascript:alert(1)", "https://example.com/a", "/tasks/../x"]) {
+      put(file, { ...JSON.parse(clean.get(file)!.bytes.toString("utf8")), record });
+      assert.deepEqual((await full(`feedback:${cut}`)).facts[2], { label: "Address", value: record, href: null }, record);
+    }
+    restore(clean);
+  });
+
+  await check("a report's text stands in exactly one file, also after Keep; of a rejected one the time is left and that one was rejected; nothing of it is logged", async () => {
+    const clean = snapshot(), printed: string[] = [], real = { log: console.log, info: console.info, warn: console.warn, error: console.error, debug: console.debug }, out = process.stdout.write;
+    const note = (...a: unknown[]) => { printed.push(a.map(String).join(" ")); };
+    const decide = async (action: string) => {
+      Object.assign(console, Object.fromEntries(Object.keys(real).map((k) => [k, note])));
+      process.stdout.write = ((s: string) => { printed.push(String(s)); return true; }) as typeof process.stdout.write;
+      try {
+        const old = await send({ path: `/api/feedback/${cut}`, body: { action, expected: "0".repeat(64) } }), done = await send(reviewRequest(byId(`feedback:${cut}`).actions.find((a) => a.id === action)!, { confirm: true }));
+        await loadReviewQueue();
+        await loadReviewHistoryItem(`feedback:${cut}`);
+        return [old.status, JSON.stringify(old.body).includes(MARK), done.status];
+      } finally {
+        Object.assign(console, real);
+        process.stdout.write = out;
+      }
+    };
+    const holding = (text: string) => [...snapshot()].filter(([, f]) => f.bytes.includes(text)).map(([rel]) => rel);
+    const lines = (was: Snapshot) => changed(was, snapshot()).filter((f) => f.startsWith(".dodd/activity/")).flatMap((f) => read(f).slice(was.get(f)?.bytes.toString("utf8").length ?? 0).split("\n").filter(Boolean)).map((l) => JSON.parse(l) as Record<string, string>);
+    const report = `.dodd/feedback/${cut}/report.json`;
+    assert.deepEqual(holding(MARK), [report]);
+    assert.deepEqual(await decide("keep"), [409, false, 200]);
+    assert.deepEqual([holding(MARK), JSON.parse(read(report)).details], [[report], DETAILS], "kept, character for character");
+    assert.deepEqual(lines(clean).map(({ at: _, ...l }) => l), [{ kind: "feedback.kept", ref: cut, title: "Feedback report kept", actor: "dashboard" }]);
+    assert.doesNotMatch(printed.join("\n"), new RegExp(MARK));
+    restore(clean);
+    printed.length = 0;
+    assert.deepEqual(await decide("reject"), [409, false, 200]);
+    assert.deepEqual([holding(MARK), holding(cut), fs.existsSync(at(`.dodd/feedback/${cut}`))], [[], [], false]);
+    assert.deepEqual(lines(clean).map(({ at: when, ...l }) => [l, /^\d{4}-/.test(when)]), [[{ kind: "feedback.rejected", title: "Feedback report rejected", actor: "dashboard" }, true]]);
+    assert.doesNotMatch(printed.join("\n"), new RegExp(`${MARK}|${cut}`));
+    restore(clean);
+  });
+
   await check("the merge targets are the ones that exist, each bound to its text: the route takes one as it is given", async () => {
     const clean = snapshot();
     put("content/vault/lessons/broken/README.md", "No frontmatter here.\n");
@@ -853,6 +918,7 @@ async function main() {
     const clean = snapshot(), view = async (id: string) => { const { status, body } = await itemRoute(id); return [status, body.status, "decidedAt" in body ? body.decidedAt : undefined]; };
     const time = /^\d{4}-\d\d-\d\dT[\d:.]+Z$/;
     assert.deepEqual(await view("candidate:c-gone"), [200, "decided", null], "decided, and the store kept no time");
+    assert.deepEqual(await view(`feedback:${before}`), [200, "decided", DAY(13)]);
     for (const item of [...queue.items, ...queue.held]) {
       const action = item.actions.find((a) => a.primary && !("href" in a.call)) ?? item.actions.find((a) => !("href" in a.call));
       if (!action || action.id === "reconcile") continue;
@@ -864,19 +930,22 @@ async function main() {
       assert.match(String(at), time, item.id);
       restore(clean);
     }
-    for (const id of ["candidate:never", `question:Q-000000`, "lesson:never", "activation:skill:claude/never", "inbound:feed/never", "feedback:x", "nonsense", "update:AA/x"]) assert.deepEqual(await view(id), [404, "unknown", undefined], id);
+    for (const id of ["candidate:never", `question:Q-000000`, "lesson:never", "activation:skill:claude/never", "inbound:feed/never", "feedback:x", "feedback:F-000000000000", `feedback:${mine}`, "nonsense", "update:AA/x"]) assert.deepEqual(await view(id), [404, "unknown", undefined], id);
     assert.equal((await itemRoute("")).status, 400);
     const unread = async (id: string) => { const { status, body } = await itemRoute(id); assert.ok(status === 503 && body.status === "unread", `${id}: ${JSON.stringify(body)}`); return body.reason; };
     put(`.dodd/decisions/${byTask.id}.json`, { ...JSON.parse(read(`.dodd/decisions/${byTask.id}.json`)), context: 7 });
     assert.equal(await unread(`question:${byTask.id}`), "Its record is damaged, so it can't be shown.");
     put(".dodd/lessons/queue.json", "{");
     put(`.dodd/decisions/${byJob.id}.json`, "{");
+    put(`.dodd/feedback/${cut}/report.json`, "{");
     fs.rmSync(lessons.activationsFile(workspace));
     assert.equal(await unread("candidate:c-new"), "The lesson candidates can't be read.");
     assert.equal(await unread(`question:${byJob.id}`), `The question ${byJob.id} can't be shown: its file can't be read.`);
     assert.match(await unread("lesson:beta"), /^Lessons are paused on this machine\. /);
     assert.deepEqual(await view("question:Q-000000"), [404, "unknown", undefined], "another question's damage says nothing about this one");
     assert.equal((await full("proposal:p-1")).item.id, "proposal:p-1", "and the other stores aren't asked");
+    assert.equal(await unread(`feedback:${cut}`), `The feedback report ${cut} can't be shown: it is damaged or from a newer Dodd.`);
+    assert.deepEqual([(await full(`feedback:${plain}`)).status, (await view("feedback:F-000000000000"))[1]], ["waiting", "unknown"], "nor does another report's");
     restore(clean);
   });
 
@@ -979,6 +1048,9 @@ async function main() {
       ["update", "1 knowledge update can't be read.", () => put(`.dodd/knowledge-updates/${proposed.id}.json`, "{")],
       ["update", "The knowledge updates can't be read.", () => put("project-context.yaml", "version: [")],
       ["inbound", "The feed can't be read.", () => put(".dodd/cache/feed.json", "{")],
+      ["feedback", `The feedback report ${cut} can't be shown: it is damaged or from a newer Dodd.`, () => put(`.dodd/feedback/${cut}/report.json`, `{"happened": "${MARK}`)],
+      ["feedback", `The feedback report ${cut} can't be shown: it was made by a newer Dodd.`, () => put(`.dodd/feedback/${cut}/report.json`, { schema: 2, id: cut })],
+      ["feedback", "The feedback reports can't be read.", () => { fs.rmSync(at(".dodd/feedback"), { recursive: true }); put(".dodd/feedback", "in the way"); }],
       ["roadmap", "The roadmap r-new can't be read in full.", () => put("content/roadmaps/r-new/roadmap.json", "{")],
       ["roadmap", "The roadmap r-new can't be read in full.", () => put("content/roadmaps/r-new/roadmap.json", { title: "r-new", streams: [{ file: "lost.json" }] })],
     ];
@@ -988,7 +1060,7 @@ async function main() {
       const q = await loadReviewQueue();
       assert.deepEqual(q.unread, [{ source, reason }], reason);
       assert.equal(q.partial, source !== "roadmap", reason);
-      const lost = source === "question" ? [`question:${byJob.id}`] : reason.startsWith("1 ") ? [`update:AA/${proposed.id}`] : queue.items.filter((i) => i.kind === source).map((i) => i.id);
+      const lost = source === "question" ? [`question:${byJob.id}`] : reason.includes(cut) ? [`feedback:${cut}`] : reason.startsWith("1 ") ? [`update:AA/${proposed.id}`] : queue.items.filter((i) => i.kind === source).map((i) => i.id);
       assert.deepEqual(q.items.map((i) => i.id), queue.items.map((i) => i.id).filter((id) => !lost.includes(id)), reason);
       assert.doesNotMatch(JSON.stringify(q.unread), /[A-Za-z]:[\\/]|\/(?:tmp|var|home|Users)\//);
       restore(clean);
@@ -1162,6 +1234,34 @@ async function main() {
         assert.equal(await see(id), "waiting", `${rel} is fine again`);
       }
     }
+    // A feedback report. Nobody writes one while it is read, so each state is what the disk says.
+    const id = `feedback:${cut}`, folder = ".dodd/feedback", rel = `${folder}/${cut}/report.json`, whole = byId(id).actions.map((a) => reviewRequest(a, { confirm: true }));
+    const reports = async () => { const q = await loadReviewQueue(); return [q.items.filter((i) => i.kind === "feedback").map((i) => i.id), q.unread.filter((u) => u.source === "feedback").map((u) => u.reason), q.items.length]; };
+    const both = [id, `feedback:${plain}`], others = queue.items.length - 2, UNREAD = `The feedback report ${cut} can't be shown: it`;
+    /** What is done to the files, or the path nobody may read. */
+    const cases: [string, unknown[], string, number, (() => void) | string][] = [
+      ["no folder", [[], [], others], "unknown", 409, () => fs.rmSync(at(folder), { recursive: true })],
+      ["no report", [[both[1]], [], others + 1], "unknown", 409, () => fs.rmSync(at(`${folder}/${cut}`), { recursive: true })],
+      ["damaged", [[both[1]], [`${UNREAD} is damaged or from a newer Dodd.`], others + 1], `${UNREAD} is damaged or from a newer Dodd.`, 409, () => put(rel, "{")],
+      ["not allowed", [[both[1]], [`${UNREAD} can't be read.`], others + 1], `${UNREAD} can't be read.`, 500, rel],
+      ["no access to its folder", [[both[1]], [`${UNREAD} can't be read.`], others + 1], `${UNREAD} can't be read.`, 500, `${folder}/${cut}`],
+      ["no access to all", [[], ["The feedback reports can't be read."], others], "The feedback reports can't be read.", 500, folder],
+    ];
+    for (const [what, listed, item, status, broken] of cases) {
+      if (typeof broken !== "string") broken();
+      const was = snapshot(), under = <T>(run: () => Promise<T>) => (typeof broken === "string" ? denied(broken, run) : run());
+      assert.deepEqual(await under(async () => [await reports(), await see(id)]), [listed, item], what);
+      assert.deepEqual([changed(was, snapshot()), fs.existsSync(at(folder))], [[], what !== "no folder"], `${what}: reading makes nothing`);
+      for (const call of whole) {
+        const r = await under(() => send(call));
+        assert.ok(r.status === status || (what === "damaged" && r.status === 400), `${what}: ${JSON.stringify(r)}`); // a damaged one can't be kept at all
+        assert.doesNotMatch(JSON.stringify(r.body), /\.dodd|[A-Za-z]:[\\/]|EACCES: |made-up/, what);
+      }
+      assert.deepEqual(changed(was, snapshot()), [], `${what}: Keep and Reject do nothing`);
+      restore(clean);
+      assert.deepEqual([await reports(), await see(id)], [[both, [], others + 2], "waiting"], `after ${what}: fine again`);
+    }
+
     // The file that an update changes: it can be declined whatever became of it, and the item says what that is.
     const file = "content/projects/aa/a-new.md", word = async () => (await full(update)).item.state.word;
     assert.equal(await denied(file, word), "A file can't be changed here");

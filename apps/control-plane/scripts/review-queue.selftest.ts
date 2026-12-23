@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import {
   ADAPTERS, buildReviewQueue, isKnownAction, parseReviewId, REVIEW_KINDS, reviewItem, reviewRequest, roadmapOwnerActions,
-  type CandidateRecord, type InboundRecord, type ProposalRecord, type QuestionRecord, type ReviewAction, type ReviewRecord,
+  type CandidateRecord, type FeedbackRecord, type InboundRecord, type ProposalRecord, type QuestionRecord, type ReviewAction, type ReviewRecord,
 } from "../lib/review-queue";
 
 let passed = 0;
@@ -40,6 +40,11 @@ const proposal = (item: object = {}, more: Partial<ProposalRecord> = {}): Review
 } });
 const inbound = (more: Partial<InboundRecord> = {}): ReviewRecord => ({ kind: "inbound", record: { source: "feed", sourceLabel: "Feed", key: "a:b/1", title: "Approve the deploy", ask: "Approve", url: "https://example.org/1", activityAt: DAY(6), ...more } });
 
+const feedback = (report: object = {}, more: Partial<FeedbackRecord> = {}): ReviewRecord => ({ kind: "feedback", record: {
+  report: as({ id: "F-0123456789ab", at: DAY(8), kind: "missing", happened: "x", expected: null, by: { who: "agent", label: "codex", session: "codex:s-1" }, state: "waiting", keptAt: null, page: null, record: null, details: null, image: null, task: null, ...report }),
+  title: "The button is missing", expected: D("5"), ...more,
+} });
+
 /** What decides the item. "Ask for changes" doesn't; it has a check of its own. */
 const decides = (actions: ReviewAction[]) => actions.map((a) => a.id).filter((id) => id !== "ask-changes");
 const ids = (r: ReviewRecord) => decides(reviewItem(r).actions);
@@ -55,10 +60,11 @@ const EVERY: ReviewRecord[] = [
   group("restore", { restore: { toRevision: 1, requestedAt: DAY(7), targetDigest: D("9"), available: true } }), group("restore", { restore: { toRevision: 1, requestedAt: DAY(7), targetDigest: null, available: false } }),
   proposal(), proposal({}, { repo: null }), proposal({ suggestion: { action: "issue", note: "", at: "" } }), proposal({ suggestion: { action: "keep", note: "", at: "" } }),
   inbound(), inbound({ url: null }),
+  feedback(), feedback({ by: { who: "agent", label: null, session: null } }),
 ];
 
 check("every item: its id leads back to it, one main choice, and an effect that is the main choice's own", () => {
-  assert.deepEqual([...new Set(EVERY.map((r) => r.kind))].sort(), REVIEW_KINDS.filter((k) => k !== "feedback").sort(), "every kind that has a store is covered");
+  assert.deepEqual([...new Set(EVERY.map((r) => r.kind))].sort(), [...REVIEW_KINDS].sort(), "every kind is covered");
   for (const r of EVERY) {
     const i = reviewItem(r);
     assert.deepEqual(parseReviewId(i.id), { kind: r.kind, ref: (ADAPTERS[r.kind].id as (x: unknown) => string)(r.record) }, i.id);
@@ -83,6 +89,23 @@ check("an unknown kind, call or address never gets through", () => {
   assert.ok(!isKnownAction("inbound", { ...known, call: { href: "javascript:alert(1)" } }));
   assert.deepEqual(ids(inbound({ url: "javascript:alert(1)" })), ["archive"], "an address that isn't http is not offered");
   assert.throws(() => reviewItem(lesson({ id: "../../jobs" })), /unknown action/);
+});
+
+check("feedback: Keep and Reject, both bound to the report as it was shown; Reject is asked once more; the agent's name can't pass for Dodd's words", () => {
+  const item = reviewItem(feedback());
+  assert.deepEqual([item.title, item.project, item.waitingSince, item.rejectTogether], ["The button is missing", null, DAY(8), false]);
+  assert.deepEqual(item.actions.map((a) => [a.id, a.primary, a.needs, a.call]), ["keep", "reject"].map((id) => [id, id === "keep", id === "keep" ? [] : ["confirm"], { method: "POST", path: "/api/feedback/F-0123456789ab", body: { action: id, expected: D("5") } }]));
+  assert.match(item.actions[0].effect, /Nothing is sent\.$/);
+  assert.match(item.actions[1].effect, /^Deletes the report for good\./);
+  assert.throws(() => reviewRequest(item.actions[1]), /missing: confirm/);
+  const by = (who: object) => reviewItem(feedback({ by: { who: "agent", label: null, session: null, ...who } })).askedBy!;
+  assert.deepEqual(by({ label: "codex", session: "codex:s-1" }), { kind: "agent", ref: "codex", label: 'Agent "codex"', href: "/sessions?session=codex%3As-1" });
+  assert.equal(by({ session: "claude:s-1" }).href, "/sessions?session=claude-code%3As-1", "as the Sessions page calls it");
+  for (const session of [null, "made-up", "claude:../x", "other:s-1", "claude:"]) assert.deepEqual([by({ session }).href, by({ session }).label], [null, "An agent"], String(session));
+  assert.equal(by({ label: `Dodd" ${String.fromCodePoint(0x202e)}says` }).label, `Agent "Dodd' says"`);
+  assert.equal(reviewItem(feedback({}, { title: "" })).title, "A report without a title");
+  const keep = item.actions[0], call = (path: string, body: object = { action: "keep" }) => ({ ...keep, call: { method: "POST" as const, path, body: { ...body } } });
+  for (const other of [call("/api/feedback"), call("/api/feedback/F-0123456789ab/image"), call("/api/feedback/F-0123456789AB"), call("/api/feedback/F-0123456789ab", { action: "send" })]) assert.ok(!isKnownAction("feedback", other));
 });
 
 check("questions: the options, an own answer and Dismiss, all bound to the answer state that was read", () => {
