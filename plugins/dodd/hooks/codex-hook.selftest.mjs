@@ -200,6 +200,8 @@ try {
   check("tool MCP: a tool lesson for an MCP tool is additionalContext", ctxOf(mcp).includes("mcp-one") && validFor("PreToolUse", mcp.out), mcp.raw);
   const browser = runHook("tool", base("PreToolUse", { tool_name: "mcp__playwright__browser_navigate", tool_input: { url: "http://localhost:38472/library/lessons" } }));
   check("tool MCP: a browser tool on the lessons pages is blocked", browser.out?.hookSpecificOutput?.permissionDecision === "deny" && /a scripted browser stays away/.test(browser.out.hookSpecificOutput.permissionDecisionReason), browser.raw);
+  const review = runHook("tool", base("PreToolUse", { tool_name: "mcp__playwright__browser_navigate", tool_input: { url: "http://localhost:38472/review?item=a" } }));
+  check("tool MCP: a browser tool on the Review page is blocked", review.out?.hookSpecificOutput?.permissionDecision === "deny" && /a scripted browser stays away/.test(review.out.hookSpecificOutput.permissionDecisionReason), review.raw);
   const other = runHook("tool", base("PreToolUse", { tool_name: "web_search", tool_input: { query: "production.db" } }));
   check("tool: a tool outside the matcher's set gets no output", other.status === 0 && other.raw === "", other.raw);
   check("tool: no session facts written by the tool hook", !fs.existsSync(factsFile(SID)));

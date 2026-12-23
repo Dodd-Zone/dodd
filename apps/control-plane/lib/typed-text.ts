@@ -51,6 +51,19 @@ export function read<T>(text: string | null, nothing: T): T {
 /** For the setter, once `typed` is sent: the form is empty again, unless something else was typed since. */
 export const afterSending = <T>(typed: T, nothing: T) => (now: T) => (JSON.stringify(now) === JSON.stringify(typed) ? nothing : now);
 
+/** The names that begin with `prefix` and have a text, without the prefix. */
+export function typedNames(prefix: string): string[] {
+  const names = new Set(refused.keys()), own = keyOf("");
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i)!;
+      if (key.startsWith(own)) names.add(key.slice(own.length));
+    }
+  } catch { /* no storage */ }
+  return [...names].filter((name) => name.startsWith(prefix)).map((name) => name.slice(prefix.length));
+}
+export const forgetTyped = (name: string) => keep(name, null);
+
 function subscribe(drawn: () => void) {
   forms.add(drawn);
   window.addEventListener("storage", drawn); // the same form in another tab

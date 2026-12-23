@@ -195,7 +195,7 @@
    Running blue, Blocked or Failed coral, Waiting or Late amber, Done or Applied
    emerald, Protected violet, Off a muted tint. Existing page tags share
    this shape and keep their own status colors. */
-.sev-chip, .kind-chip, .status-badge, .pill, .s-chip, .rv-chip, .ib-state-tag, .jtag, .ss-tag, .inv-status, .inv-ticket, .tk-tag, .sd-toolchip, .mr-status, .c-tag {
+.sev-chip, .kind-chip, .status-badge, .pill, .s-chip, .rv-chip, .ib-state-tag, .jtag, .inv-status, .inv-ticket, .tk-tag, .sd-toolchip, .mr-status, .c-tag {
   --c: var(--fg-2);
   --t: var(--surface-2);
   display: inline-flex;
@@ -258,16 +258,6 @@
 .c-seg-item[aria-pressed="true"], .c-seg-item[aria-current="page"] { background: var(--surface-2); color: var(--fg); }
 .c-seg-count { color: var(--fg-3); font: 500 12px/16px var(--font-mono); font-variant-numeric: tabular-nums; }
 .c-seg-item[aria-pressed="true"] .c-seg-count, .c-seg-item[aria-current="page"] .c-seg-count { color: var(--fg-2); }
-
-.c-btn.compact-filters-toggle { display: none; }
-.compact-filters { display: contents; }
-@media (max-width: 760px) {
-  .c-btn.compact-filters-toggle { display: inline-flex; flex: none; min-height: 44px; }
-  .compact-filters { display: none; }
-  .compact-filters[data-open] { display: flex; flex: 0 0 100%; min-width: 0; flex-wrap: wrap; gap: 8px; }
-  .compact-filters .c-seg { flex-wrap: wrap; }
-  .compact-filters .c-seg-item { flex: 1 0 auto; }
-}
 
 /* ---- Filter chips (FilterChips): square, with counts ----
    One row; on a phone it scrolls sideways with a fade at the end. */

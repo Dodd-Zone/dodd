@@ -1,0 +1,30 @@
+/* The Sessions list (components/sessions/SessionsList.tsx) on the page kit. Built on the @dodd/ui tokens. */
+
+/* A subagent stands below its session: its row begins where that one's key does, and its title further in. */
+.dodd-row.dodd-subagent > [data-part='lead'] { color: var(--dodd-color-text-muted); }
+.dodd-row.dodd-subagent > [data-part='main'] { padding-inline-start: var(--dodd-space-xl); }
+.dodd-row.dodd-subagent > [data-part='main'] > [data-part='title'] { color: var(--dodd-color-text-secondary); font-weight: var(--dodd-type-body-weight); }
+
+/* What the search found in a session: two lines of it, with the words that were typed set apart as in the transcript. */
+.dodd-session-excerpt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.dodd-session-excerpt > mark { border-radius: var(--dodd-radius-sm); background: var(--dodd-color-tint-amber); color: var(--dodd-color-text); }
+
+/* The arrow stands after the number, as in frame 0056. */
+.dodd-page[data-list='sessions'] .dodd-row > [data-part='actions'] [data-part='label'] { display: inline-flex; align-items: center; gap: var(--dodd-space-xs); white-space: nowrap; }
+.dodd-page[data-list='sessions'] .dodd-row > [data-part='actions'] button[aria-expanded='true'] svg { rotate: 180deg; }
+
+/* A search is on its way. The words stand over the first row and take no room, so nothing moves. */
+.dodd-page[data-list='sessions'] .dodd-toolbar [data-part='searching'] { position: absolute; z-index: 1; inset: calc(100% + var(--dodd-space-md)) var(--dodd-space-md) auto auto; white-space: nowrap; background: var(--dodd-color-canvas); color: var(--dodd-color-text); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
+
+/* Where rows are cards, as in the frame: the keys, then the state and where it ran at the end of that line. */
+@container (max-width: 750px) {
+  .dodd-page[data-list='sessions'] .dodd-row > [data-part='key'] { order: -3; }
+  .dodd-page[data-list='sessions'] .dodd-row > [data-part='status'] { order: -2; margin-inline-start: auto; }
+  .dodd-page[data-list='sessions'] .dodd-row > [data-part='lead'] { order: -1; }
+  .dodd-page[data-list='sessions'] .dodd-row:not(:has(> [data-part='status'])) > [data-part='lead'] { margin-inline-start: auto; }
+  .dodd-page[data-list='sessions'] .dodd-row.dodd-subagent { margin-inline-start: var(--dodd-space-lg); }
+  .dodd-page[data-list='sessions'] .dodd-row.dodd-subagent > [data-part='lead'] { margin-inline-start: 0; order: -3; }
+  .dodd-row.dodd-subagent > [data-part='main'] { padding-inline-start: 0; }
+  /* The arrow ends where the tag above it does, and what is pressed is higher than the line it stands on. */
+  .dodd-page[data-list='sessions'] .dodd-row > [data-part='actions'] { margin: calc(-1 * var(--dodd-space-md)) calc(-1 * var(--dodd-space-md)) calc(-1 * var(--dodd-space-md)) auto; }
+}

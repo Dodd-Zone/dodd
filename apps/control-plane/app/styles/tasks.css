@@ -48,25 +48,6 @@
 .tk-tag button:focus-visible { outline: 2px solid var(--accent); }
 .sel-option[data-action] .sel-option-label { color: var(--accent); display: inline-flex; align-items: center; gap: 6px; }
 
-/* The new-project dialog. */
-.tk-modal { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; max-height: calc(100dvh - 32px); width: min(520px, calc(100vw - 32px)); }
-.tk-modal .capture-header { display: flex; align-items: center; justify-content: space-between; }
-.tk-modal .tk-modal-body { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; }
-.tk-modal textarea, .tk-modal .tk-field input {
-  font: inherit; font-size: 13px; color: var(--fg); background: var(--field-ground); border: 1px solid var(--line-strong);
-  border-radius: var(--radius-lg); padding: 6px 10px; color-scheme: dark; resize: vertical;
-}
-.tk-modal textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-line); }
-.tk-field em { font-style: normal; font-size: 12px; }
-.tk-key-input { font-family: var(--font-mono, monospace) !important; letter-spacing: 0.06em; max-width: 160px; }
-.tk-swatches { display: flex; gap: 8px; flex-wrap: wrap; }
-.tk-modal .tk-swatches .tk-swatch { appearance: none; width: 24px; height: 24px; min-height: 0; margin: 0; border-radius: 50%; border: 2px solid transparent; cursor: pointer; padding: 0; }
-.tk-modal .tk-swatches .tk-swatch:checked { border-color: var(--fg); box-shadow: 0 0 0 2px var(--surface-0); }
-.tk-modal .tk-swatch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-@media (max-width: 760px) {
-  .tk-modal .tk-swatches .tk-swatch { width: 44px; height: 44px; }
-}
-
 /* Tasks, Settings (/tasks/settings). */
 /* Frame 0155: the sections in a side list, each section a panel, and a save bar pinned to the bottom while there is
    something to save. Frame 0156 (phone): the side list is one chip row; the bar sits above the tab bar. */

@@ -165,7 +165,7 @@ export function Board({ label, columns, cards, onMove, as, headingLevel: level =
 
   // ---- The pointer. A mouse takes the card anywhere, a finger only by the handle: elsewhere it scrolls.
   // Moves and the release can come faster than the board is drawn, so what they need stands here and not in `held`.
-  const press = useRef<{ card: string; pointer: number; x: number; y: number; left: number; top: number; width: number; now: { x: number; y: number }; lifted?: { to: string | null } } | null>(null);
+  const press = useRef<{ card: string; pointer: number; finger: boolean; x: number; y: number; left: number; top: number; width: number; now: { x: number; y: number }; lifted?: { to: string | null } } | null>(null);
   const dragged = useRef(false);
   const onPointerDown = (e: PointerEvent) => {
     const el = (e.target as Element).closest<HTMLElement>(CARD);
@@ -175,11 +175,12 @@ export function Board({ label, columns, cards, onMove, as, headingLevel: level =
     if (!movable || !el || !card || textOf(card.fixed) || e.button !== 0 || held) return;
     if (e.pointerType !== 'mouse' && !(e.target as Element).closest("[data-part='handle']")) return;
     const box = el.getBoundingClientRect();
-    press.current = { card: card.id, pointer: e.pointerId, x: e.clientX, y: e.clientY, left: box.left, top: box.top, width: box.width, now: { x: e.clientX, y: e.clientY } };
+    press.current = { card: card.id, pointer: e.pointerId, finger: e.pointerType !== 'mouse', x: e.clientX, y: e.clientY, left: box.left, top: box.top, width: box.width, now: { x: e.clientX, y: e.clientY } };
   };
-  const columnAt = (x: number, y: number) => {
+  const columnAt = ({ now: { x, y }, finger }: NonNullable<typeof press.current>) => {
     const board = scroller.current!.getBoundingClientRect();
-    if (x < board.left - EDGE || x > board.right + EDGE || y < board.top - EDGE || y > board.bottom + EDGE) return null;
+    const beside = finger ? EDGE : 0;
+    if (x < board.left - beside || x > board.right + beside || y < board.top - EDGE || y > board.bottom + EDGE) return null;
     // A finger at the edge of a phone is beside the board, and means the column that begins there.
     const inside = Math.min(Math.max(x, board.left + 1), board.right - 1);
     const over = Array.from(scroller.current!.children).findIndex((el) => { const r = el.getBoundingClientRect(); return inside >= r.left && inside <= r.right; });
@@ -193,7 +194,7 @@ export function Board({ label, columns, cards, onMove, as, headingLevel: level =
   /** Marks the column that the card is over now. */
   const over = () => {
     const p = press.current!;
-    const to = columnAt(p.now.x, p.now.y);
+    const to = columnAt(p);
     if (p.lifted?.to === to) return;
     p.lifted = { to };
     setHeld({ id: p.card, to, by: 'pointer' });
@@ -218,7 +219,8 @@ export function Board({ label, columns, cards, onMove, as, headingLevel: level =
     if (e.type === 'lostpointercapture' && e.target !== scroller.current) return;
     press.current = null;
     if (!p.lifted) return;
-    if (e.type === 'pointerup') drop({ id: p.card, to: columnAt(e.clientX, e.clientY), by: 'pointer' });
+    p.now = { x: e.clientX, y: e.clientY };
+    if (e.type === 'pointerup') drop({ id: p.card, to: columnAt(p), by: 'pointer' });
     else cancel(false);
   };
 

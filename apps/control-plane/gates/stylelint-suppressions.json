@@ -4,12 +4,7 @@
       "count": 1
     },
     "selector-disallowed-list": {
-      "count": 158
-    }
-  },
-  "apps/control-plane/app/projects/[key]/tabs/context/project-context.module.css": {
-    "selector-disallowed-list": {
-      "count": 3
+      "count": 136
     }
   },
   "apps/control-plane/app/styles/atlas.css": {
@@ -30,12 +25,12 @@
       "count": 1
     },
     "selector-disallowed-list": {
-      "count": 11
+      "count": 15
     }
   },
   "apps/control-plane/app/styles/controls.css": {
     "selector-disallowed-list": {
-      "count": 20
+      "count": 40
     }
   },
   "apps/control-plane/app/styles/dodd-library.css": {
@@ -75,7 +70,7 @@
   },
   "apps/control-plane/app/styles/page-frame.css": {
     "selector-disallowed-list": {
-      "count": 7
+      "count": 6
     }
   },
   "apps/control-plane/app/styles/primitives.css": {
@@ -111,12 +106,12 @@
       "count": 2
     },
     "selector-disallowed-list": {
-      "count": 210
+      "count": 118
     }
   },
   "apps/control-plane/app/styles/shell.css": {
     "selector-disallowed-list": {
-      "count": 32
+      "count": 33
     }
   },
   "apps/control-plane/app/styles/state-kit.css": {
@@ -126,7 +121,7 @@
   },
   "apps/control-plane/app/styles/status.css": {
     "selector-disallowed-list": {
-      "count": 6
+      "count": 27
     }
   },
   "apps/control-plane/app/styles/surfaces.css": {
@@ -136,17 +131,17 @@
   },
   "apps/control-plane/app/styles/system.css": {
     "selector-disallowed-list": {
-      "count": 75
+      "count": 23
     }
   },
   "apps/control-plane/app/styles/tasks.css": {
     "selector-disallowed-list": {
-      "count": 156
+      "count": 356
     }
   },
   "apps/control-plane/app/styles/text.css": {
     "selector-disallowed-list": {
-      "count": 32
+      "count": 33
     }
   }
 }

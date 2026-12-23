@@ -146,6 +146,8 @@
 @container (max-width: 560px) {
   .dodd-board > [data-part='columns'] { grid-auto-columns: 84%; gap: var(--dodd-space-sm); overscroll-behavior-x: contain; scroll-snap-type: x proximity; }
   .dodd-board [data-part='column'] { scroll-snap-align: start; }
+  /* Else each small step at the edge snaps back, and a finger doesn't take the board along. */
+  .dodd-board[data-dragging] > [data-part='columns'] { scroll-snap-type: none; }
 }
 
 @media (forced-colors: active) {

@@ -9,9 +9,10 @@ import { useRouter } from "next/navigation";
 import { Inspector } from "@/components/ui/Inspector";
 import { closeDetail } from "@/lib/use-detail-param";
 import type { ReviewItem } from "@/lib/review-index";
+import { stampInZone } from "@/lib/zone-time";
 import { RoleTag } from "./RoleTag";
 
-export function ReceiptInspector({ item, kindLabel }: { item: ReviewItem; kindLabel: string; open: true }) {
+export function ReceiptInspector({ item, kindLabel, timeZone }: { item: ReviewItem; kindLabel: string; open: true; timeZone?: string }) {
   const router = useRouter();
   return (
     <Inspector
@@ -25,7 +26,7 @@ export function ReceiptInspector({ item, kindLabel }: { item: ReviewItem; kindLa
       <p className="rv-receipt-state"><RoleTag role={item.role} glyph={item.glyph} word={item.word} /></p>
       <dl className="rv-facts-list">
         {item.where ? <div><dt>Where</dt><dd>{item.where}</dd></div> : null}
-        {item.when ? <div><dt>When</dt><dd><time dateTime={item.when}>{item.when.slice(0, 16).replace("T", " ")}</time></dd></div> : null}
+        {item.when ? <div><dt>When</dt><dd><time dateTime={item.when}>{stampInZone(item.when, timeZone) || item.when}</time></dd></div> : null}
         <div><dt>Record</dt><dd>{item.detail}</dd></div>
       </dl>
       <p className="rv-receipt-note">History is read-only: nothing can be undone or retried from here. The review page shows the outcome of every file.</p>

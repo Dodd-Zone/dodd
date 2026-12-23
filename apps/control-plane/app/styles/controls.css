@@ -10,7 +10,7 @@
 .sel .i { color: var(--fg-3); flex: none; }
 .tp-trigger { min-width: 150px; }
 .tp-trigger { min-width: 120px; }
-.tk-field .sel, .ll-field .sel { width: 100%; }
+.ll-field .sel { width: 100%; }
 
 .pop {
   position: fixed;

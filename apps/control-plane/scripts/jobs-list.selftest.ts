@@ -2,6 +2,7 @@
 //   - a row's state is one rule: failing is the counter's (this scheduler runs it, it is on, its latest run failed), and each
 //     state that a row names is one that ?status= finds, or none;
 //   - a schedule is told at the time it is in the workspace, days included, and with the job's own zone where that can't be said;
+//   - what is wrong with a job, a run's state, tokens and the clocks of a schedule are said in words (components/jobs/troubles.ts);
 //   - the jobs stand by source and purpose, whatever their state is.
 // The rest is in e2e/specs/33-jobs-list.spec.mjs. Run: node --import tsx scripts/jobs-list.selftest.ts
 import assert from "node:assert/strict";
@@ -9,8 +10,8 @@ import { test } from "node:test";
 import { describeCron } from "../lib/format/display";
 import { CORE_SOURCE, inJobOrder, OTHER_GROUP, purposeOf, sourceForDir } from "../lib/job-groups";
 import { SCHEDULER_REASONS, SCHEDULER_STATES } from "@dodd/core-lib/embedded-scheduler";
-import { jobFails, jobRunner, jobStatus, jobSummary, runsLine, whyOff } from "../lib/job-health";
-import { scheduleWords, shiftCron, wouldRun } from "../lib/job-schedule";
+import { jobFails, jobRunner, jobStatus, jobSummary, runsLine, runStatus, tokenWords, whyOff } from "../lib/job-health";
+import { clockWords, scheduleWords, shiftCron, wouldRun } from "../lib/job-schedule";
 import type { JobState } from "../lib/types";
 
 const state = (over: Partial<Omit<JobState, "lastRun">> & { lastRun?: unknown } = {}) =>
@@ -36,7 +37,39 @@ test("a job's state is one rule", () => {
   assert.equal(says({ scheduleError: "no such zone" }), "Not scheduled on");
   assert.equal(says({ scheduleError: "no such zone", late: true }), "Not scheduled on", "why it is late");
   assert.equal(says(null), "State unknown");
+  assert.deepEqual(jobStatus({ state: null, restart: "added" }, true), { kind: "waiting", label: "Restart needed", is: [] }, "a new job has no state before the restart");
+  assert.equal(jobStatus({ state: state(), restart: "changed" }, true).label, "On", "the old definition still runs");
   assert.equal(says({}, true, "frequency: Required"), "Can't be read");
+});
+
+test("what is wrong with a job", async () => {
+  (globalThis as { React?: unknown }).React = await import("react");
+  const { troubles } = await import("../components/jobs/troubles");
+  const clock = { now: Date.parse("2026-12-23T10:00:00Z"), timeZone: "Asia/Yerevan" };
+  const wrong = (over: Parameters<typeof state>[0] | null, more: Partial<Parameters<typeof troubles>[0]> = {}) => troubles({ state: over && state(over), restart: null, starts: true, ...more }, clock).map((t) => [t.tone, t.text, t.more?.reason]);
+  assert.deepEqual(wrong({}), []);
+  assert.deepEqual(wrong(null), [], "what can't be read is said elsewhere");
+  assert.deepEqual(wrong({ lastRun: { status: "failed", error: "exit 1: the index is locked" } }), [["error", "The last run failed: exit 1: the index is locked", undefined]]);
+  assert.deepEqual(wrong({ lastRun: { status: "failed", error: "exit 1\nat line 3" }, consecutiveFailures: 3 }), [["error", "The last 3 runs failed: exit 1", "exit 1\nat line 3"]], "a long error is whole in the fold");
+  assert.deepEqual(wrong({ lastRun: { status: "failed", error: null } }), [["error", "The last run failed.", undefined]]);
+  assert.deepEqual(wrong({ lastRun: { status: "failed", error: "x" }, enabled: false }), [], "one that is off is not failing");
+  const late = { late: true, nextDueAt: "2026-12-23T07:00:00Z" };
+  assert.deepEqual(wrong(late), [["warning", "It was due 3h ago, and no run has started.", undefined]]);
+  assert.deepEqual(wrong(late, { starts: false }), [], "nothing was due to start it");
+  assert.deepEqual(wrong({ ...late, scheduleError: "no such zone" }), [["warning", "Dodd can't use its schedule, so it does not start by itself.", "no such zone"]], "why it is late, and not both");
+  assert.deepEqual(wrong({ lastRun: { status: "success", degraded: true, deniedTools: ["WebFetch", "Bash", "WebFetch"] } }), [["warning", "The last run ended, but its agent was refused WebFetch ×2, Bash. Check what it made.", undefined]]);
+  assert.match(wrong({ lastRun: { status: "success", degraded: true, deniedTools: null, error: "no report" } })[0]![1]!, /report could not be read: no report\. Check/);
+  assert.deepEqual(wrong({}, { restart: "changed" }).map((t) => t[0]), ["warning"]);
+  assert.deepEqual(wrong(null, { restart: "added" }).map((t) => t[0]), ["info"]);
+  assert.deepEqual(wrong(null, { invalid: "frequency: Required" }).map((t) => t[2]), ["frequency: Required"]);
+  assert.deepEqual([wrong({}, { invalid: "x" }), wrong(null, { invalid: "x" })].map(([t]) => /version from before stays in use/.test(String(t![1]))), [true, false], "it goes on until Dodd is started again");
+});
+
+test("what came of a run, and what it took", () => {
+  const run = (outcome: Parameters<typeof runStatus>[0]["outcome"], over = {}) => { const { kind, label } = runStatus({ outcome, degraded: false, lockBusy: false, ...over }); return `${kind} ${label}`; };
+  assert.deepEqual([run("completed"), run("completed", { degraded: true }), run("failed"), run("interrupted"), run("refused"), run("running"), run("missed"), run("skipped"), run("skipped", { lockBusy: true })],
+    ["done Success", "attention Check result", "failed Failed", "failed Interrupted", "failed Refused", "running Running", "skipped Missed", "skipped Skipped", "skipped Not started"]);
+  assert.deepEqual([999, 1000, 12_400, 99_999, 100_000, 400_000, 1_250_000].map(tokenWords), ["999", "1K", "12K", "100K", "0.1M", "0.4M", "1.3M"]);
 });
 
 test("failing is what the counter of failing jobs counts", () => {
@@ -116,6 +149,16 @@ test("a schedule at the time it is here", () => {
   // The clock change between now and the next run: what the next run says is what counts.
   assert.equal(words("0 7 * * *", "UTC", "Europe/Berlin"), "Daily at 08:00");
   assert.equal(words("0 7 * * *", "UTC", "Europe/Berlin", "2027-04-01T07:00:00Z"), "Daily at 09:00");
+});
+
+test("the clocks of a schedule", () => {
+  const now = Date.parse("2026-12-23T10:00:00Z");
+  const clocks = (cron: string | null, timezone?: string, zone = "Asia/Yerevan") => clockWords({ cron, timezone, nextDueAt: null }, zone, now);
+  assert.equal(clocks("0 3 * * *", "Asia/Yerevan"), "23:00 UTC · 03:00 your time");
+  assert.equal(clocks("0 23 * * *", "UTC"), "23:00 UTC · 03:00 your time");
+  assert.equal(clocks("0 8 * * *", "Europe/Berlin"), "08:00 Europe/Berlin · 07:00 UTC · 11:00 your time");
+  assert.equal(clocks("0 3 * * *", "UTC", "UTC"), "03:00 UTC", "the owner lives by it");
+  for (const cron of ["*/15 * * * *", "0 9,17 * * *", "nonsense", null]) assert.equal(clocks(cron, "UTC"), null, String(cron));
 });
 
 test("by source and purpose, whatever the state is", () => {

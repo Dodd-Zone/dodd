@@ -108,8 +108,6 @@ small { font-size: var(--text-label-sm); }
 time,
 .s-count,
 .tab-count,
-.sessions-count,
-.ss-kind-count,
 .tbl-group-count,
 .tbl-num,
 .ac-row-when,

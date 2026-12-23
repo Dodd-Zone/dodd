@@ -15,15 +15,17 @@ export const STATE_WORD: Record<PendingState, { word: string; glyph: string; rol
 };
 
 export const PROBLEM_WORD: Record<string, string> = {
-  "linked-member": "a file is a link or junction",
-  "binary-member": "a file is not UTF-8 text",
+  "linked-member": "a file is only a link to another place",
+  "binary-member": "a file isn't text",
   "member-too-large": "a file is over 64 KiB",
   "too-many": "more than 50 files",
   "too-large": "over 512 KiB in total",
-  "case-collision": "two paths differ only by case",
+  "case-collision": "two file names differ only in upper and lower case",
   "bad-path": "a path is not allowed",
   "bad-command": "a command is not valid",
   changing: "it was changing while it was read",
+  alias: "it is a second link to another skill",
+  "outside-root": "it is a link that leads out of its folder",
 };
 
 export const KIND_WORD = { skill: "Skill", check: "Check", view: "App" } as const;
@@ -69,6 +71,7 @@ export interface Approval {
   blocked: string | null;
 }
 
+const STOPS: Record<PendingGroup["kind"], string> = { skill: "Agents no longer get this skill.", check: "These commands no longer run when an agent finishes its work.", view: "The dashboard no longer shows this app." };
 /** The request the button sends. Both digests are the ones the page showed: the route refuses anything else (stale). */
 export function approvalOf(g: PendingGroup): Approval {
   const approvedDigest = g.approved?.effectiveDigest ?? null;
@@ -84,13 +87,13 @@ export function approvalOf(g: PendingGroup): Approval {
   }
   const gone = g.current === null;
   const label = g.state === "removal" || (g.state === "damaged" && gone) ? "Approve removal" : "Approve revision";
-  const blocked = g.state === "invalid" ? `${PROBLEM_WORD[g.current?.problem ?? ""] ?? "it cannot be read"}: fix the group first.` : null;
+  const blocked = g.state === "invalid" ? `${PROBLEM_WORD[g.current?.problem ?? ""] ?? "it cannot be read"}. Fix this first.` : null;
   return {
     action: "approve", label,
     effect: g.state === "removal" || (g.state === "damaged" && gone)
-      ? "Stops delivering the group. The files it held are not touched."
-      : g.state === "damaged" ? (g.kind === "check" ? "Replaces the damaged approval: from now on the Stop hook runs this command list." : "Replaces the damaged approval with exactly the files shown here, from now on, on this machine.")
-      : g.kind === "check" ? "From now on the Stop hook runs this command list." : "Delivers exactly the files shown here, from now on, on this machine.",
+      ? `${STOPS[g.kind]} The files it held are not touched.`
+      : g.state === "damaged" ? (g.kind === "check" ? "Replaces the damaged approval: from now on these commands run each time an agent finishes its work." : "Replaces the damaged approval with exactly the files shown here, from now on, on this machine.")
+      : g.kind === "check" ? "From now on these commands run each time an agent finishes its work." : "Delivers exactly the files shown here, from now on, on this machine.",
     body: { action: "approve", group: g.group, expectedCurrentDigest: g.current?.digest ?? null, expectedApprovedDigest: approvedDigest, confirmed: true },
     blocked,
   };

@@ -156,10 +156,11 @@ describe("Board", { concurrency: true }, () => {
     assert.ok((await board.locator("[data-card=orbit-31]").boundingBox()).height >= 44);
     await board.scrollIntoViewIfNeeded();
     const touch = await page.context().newCDPSession(page);
-    const drag = async (from, to, pause = 0) => {
+    const drag = async (from, to, pause = 0, hold = 0) => {
       const at = (type, x, y) => touch.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
       await at("touchStart", ...from);
       for (let i = 1; i <= 6; i += 1) await at("touchMove", from[0] + ((to[0] - from[0]) * i) / 6, from[1] + ((to[1] - from[1]) * i) / 6), await page.waitForTimeout(pause);
+      await page.waitForTimeout(hold);
       await at("touchEnd");
     };
     const columns = board.locator("[data-part=columns]");
@@ -179,11 +180,13 @@ describe("Board", { concurrency: true }, () => {
     const grip = await middle(handle(board, "ATLAS-142"));
     await drag(grip, [350, grip[1]]); // the edge of the phone, a little beside the board, where the next column begins
     await eventually(async () => assert.deepEqual(await events(), ["move:atlas-142:doing"]));
-    // A slow finger too, back to the first column.
+    // A slow finger that stays at the edge takes the board along to the last column, and back to the first.
+    const resting = async (locator) => { let was; return eventually(async () => { const now = await middle(locator); const same = String(now) === String(was); was = now; assert.ok(same && now[0] > 16 && now[0] < 344); return now; }); };
     await toStart();
-    await board.locator("[data-column=todo] [data-card=orbit-31]").waitFor();
-    const other = await middle(handle(board, "ORBIT-31"));
-    await drag(other, [350, other[1]], 60);
-    await eventually(async () => assert.match((await events()).at(-1), /^move:orbit-31:(doing|blocked)$/)); // the edge takes the board along
+    for (const [edge, column] of [[350, "done"], [10, "todo"]]) {
+      const other = await resting(handle(board, "ORBIT-31"));
+      await drag(other, [edge, other[1]], 40, 3000);
+      await eventually(async () => assert.equal((await events()).at(-1), `move:orbit-31:${column}`));
+    }
   }, { view: "phone" });
 });

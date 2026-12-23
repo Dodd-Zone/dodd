@@ -32,6 +32,14 @@ function factsOf(svc: JobsService, defined: JobDefinition, runs: JobDefinition |
   };
 }
 
+/** Of one job that runs: since when it is on, and what the last run of its agent took. */
+export function runningFacts(name: string): Pick<JobFacts["jobs"][string], "onSince" | "lastTokens"> {
+  const svc = getJobsService();
+  const runs = runningJobs(svc).find((job) => job.name === name);
+  const { onSince, lastTokens } = runs ? factsOf(svc, runs, runs) : { onSince: null, lastTokens: null };
+  return { onSince, lastTokens };
+}
+
 export async function loadJobFacts(): Promise<JobFacts> {
   const facts: JobFacts = { jobs: {}, failing: 0, unread: [] };
   const unread = (source: string, reason: string) => void facts.unread.push({ source, reason });
