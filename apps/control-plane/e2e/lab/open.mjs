@@ -118,9 +118,13 @@ async function holding(base, words, cut) {
 
 /** From now on what a refresh reads is lost on its way from the line on that holds `words`. */
 const loseRefresh = (page, words) => page.route((url) => url.searchParams.has("_rsc"), async (route) => {
-  const response = await route.fetch();
-  const lines = (await response.text()).split("\n");
-  await route.fulfill({ response, body: lines.filter((line) => !line.includes(words)).join("\n") });
+  try {
+    const response = await route.fetch();
+    const lines = (await response.text()).split("\n");
+    await route.fulfill({ response, body: lines.filter((line) => !line.includes(words)).join("\n") });
+  } catch { // the page was closed while it read a link ahead; an error here would end the whole command
+    await route.abort().catch(() => {});
+  }
 });
 
 const find = (page, what) => (typeof what === "function" ? what(page) : page.getByText(what)).filter({ visible: true }).first();
@@ -159,7 +163,7 @@ const still = async (page) => {
 
 /**
  * The window as high as all there is to scroll, so that a picture shows the whole page. Under an open dialog or menu it stays as it is, and
- * where a panel takes the whole screen of a phone, only what is in the panel counts.
+ * where a panel takes the whole screen of a phone, only what is in the panel counts. True if there is more than fits in a picture.
  */
 async function unroll(page) {
   for (let i = 0; i < 3; i++) {
@@ -173,21 +177,25 @@ async function unroll(page) {
         .filter((e) => e === document.documentElement || /auto|scroll/.test(getComputedStyle(e).overflowY)).map((e) => e.scrollHeight - e.clientHeight));
     });
     const { width, height } = page.viewportSize();
-    if (more < 1 || height >= MOST) return;
+    if (more < 1) return false;
+    if (height >= MOST) return true;
     await page.setViewportSize({ width, height: Math.min(MOST, height + more) });
   }
+  return false;
 }
-const MOST = 4000;
+/** The highest picture. The first 50 rows of a list and what is below them fit on a phone. */
+export const MOST = 9000;
 
 /**
  * Makes the workspace of a state and starts its dashboard. `open(width)` gives a page that shows the state, in a window of that size, and
- * throws when it doesn't come to that; `picture(width)` gives the PNG. Call `close` at the end. A state whose `act` changes files
+ * throws when it doesn't come to that; `picture(width)` gives the PNG, `cut` names the widths whose page is higher, and `errors` what broke in the browser. Call `close` at the end. A state whose `act` changes files
  * (`once: true`) can be opened a single time.
  */
 export async function openState({ row, page: shared }, name, spec, browser) {
   const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-lab-")));
   const stops = [() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })];
-  const close = async () => { for (const stop of stops.splice(0).reverse()) await stop(); };
+  let closing;
+  const close = () => (closing ??= (async () => { for (const stop of stops.reverse()) await stop(); })());
   try {
     const { kit, env } = writeState(shared, spec, root);
     const home = path.join(root, "home");
@@ -208,6 +216,8 @@ export async function openState({ row, page: shared }, name, spec, browser) {
       ({ base } = proxy);
     }
     const url = `${base}${spec.url ?? shared.url}`;
+    const cut = [];
+    const errors = [];
 
     const open = async (width) => {
       const size = SIZES[width];
@@ -217,7 +227,7 @@ export async function openState({ row, page: shared }, name, spec, browser) {
       const page = await ctx.newPage();
       page.setDefaultTimeout(15_000);
       const problems = [];
-      page.on("pageerror", (e) => problems.push(e.message));
+      page.on("pageerror", (e) => { problems.push(e.message); errors.push(e.message); });
       try {
         await spec.before?.(page);
         await page.goto(url, { waitUntil: spec.hold ? "commit" : "load", timeout: 45_000 });
@@ -233,14 +243,14 @@ export async function openState({ row, page: shared }, name, spec, browser) {
     /** The state is looked at before and after, so what is in the picture is the state. */
     const picture = async (width) => {
       const page = await open(width);
-      await unroll(page);
+      if (await unroll(page)) cut.push(width);
       await page.mouse.move(0, 0);
       const png = await page.screenshot({ animations: "disabled", caret: "hide" });
       await expectShown(page, spec).catch((e) => { throw new Error(`${row} ${name} at ${width}px, after its picture: ${e.message}`); });
       await page.context().close();
       return png;
     };
-    return { url, kit, open, picture, close };
+    return { url, kit, open, picture, cut, errors, close };
   } catch (e) {
     await close();
     throw e;

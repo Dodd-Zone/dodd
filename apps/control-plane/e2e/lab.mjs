@@ -20,7 +20,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import playwright from "playwright-core";
 import { buildDashboardAsync, dashboardEnv, launchBrowser } from "../../../ops/scripts/lib/dashboard-harness.mjs";
-import { APP, DIST, openState, SIZES, STEADY } from "./lab/open.mjs";
+import { APP, DIST, MOST, openState, SIZES, STEADY } from "./lab/open.mjs";
 import { find, LAB } from "./lab/rows.mjs";
 import { collect, dataOf, report } from "./lab/texts.mjs";
 
@@ -35,7 +35,7 @@ if (command === "list") {
     const all = Object.entries(states);
     const ready = all.filter(([, s]) => s.ready).map(([n]) => n);
     const rest = all.filter(([, s]) => !s.ready);
-    return `| ${row} | ${name} | ${all.length} | ${ready.join(", ") || "none"} | ${page ? rest.map(([n, s]) => `${n}: ${s.why}`).join("; ") : `waits for ${step}: ${rest.map(([n]) => n).join(", ")}`} |`;
+    return `| ${row} | ${name} | ${all.length} | ${ready.join(", ") || "none"} | ${page ? rest.map(([n, s]) => `${n}: ${s.why}`).join("; ") : `waits for its states (${step}): ${rest.map(([n]) => n).join(", ")}`} |`;
   })].join("\n"));
   process.exit(0);
 }
@@ -56,54 +56,76 @@ if (!values["skip-build"]) {
   fs.writeFileSync(path.join(home, "dodd.config.yaml"), "moduleRoots: []\n");
   try {
     await buildDashboardAsync({ app: APP, env: dashboardEnv({ home, dist: DIST, extra: { DODD_SKIP_BUILD_TYPECHECK: "1", DODD_EXAMPLE_PAGES: "1" } }) });
+  } catch (e) {
+    console.error(e.message);
+    process.exitCode = 2;
   } finally {
     fs.writeFileSync(tsconfig, before);
     fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
+  if (process.exitCode) stop(`the build failed. Only one command at a time can build into ${DIST}: if another one does, wait for it, then use --skip-build`);
 }
 
-const browser = await launchBrowser(playwright, values.browser, STEADY);
+// Playwright would end this process on Ctrl-C itself, before the dashboards are stopped.
+const browser = await launchBrowser(playwright, values.browser, { args: STEADY, handleSIGINT: false, handleSIGTERM: false });
 const jobs = chosen.flatMap((row) => row.names.map((name) => ({ row, name, spec: row.states[name].spec })));
+const queue = [...jobs];
+/** Also the ones that are still starting. */
 const running = new Set();
-for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143]]) process.on(signal, async () => { for (const state of running) await state.close(); await browser.close(); process.exit(code); });
+let ended = false;
+for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143]]) process.on(signal, async () => {
+  ended = true;
+  queue.length = 0;
+  for (const state of running) await state.then((s) => s.close(), () => {});
+  await browser.close();
+  process.exit(code);
+});
 const use = async ({ row, name, spec }, body) => {
-  const state = await openState(row, name, spec, browser);
-  running.add(state);
-  try { return await body(state); } finally { running.delete(state); await state.close(); }
+  const opening = openState(row, name, spec, browser);
+  running.add(opening);
+  try {
+    const state = await opening;
+    try { return await body(state); } finally { await state.close(); }
+  } finally { running.delete(opening); }
 };
 
 if (command === "open") {
   if (jobs.length > 1 && words.length < 2) jobs.splice(1);
   await use(jobs[0], async ({ url }) => {
-    console.log(`lab: ${jobs[0].row.row} ${jobs[0].name}: ${url}${jobs[0].spec.act ? "\nlab: this state also needs steps on the page (`act` in e2e/lab/states)" : ""}\nlab: Ctrl-C ends it`);
+    console.log(`lab: ${jobs[0].row.row} ${jobs[0].name}: ${url}${jobs[0].spec.act || jobs[0].spec.before ? "\nlab: this state also needs steps in the browser (`act` or `before` in e2e/lab/states)" : ""}\nlab: Ctrl-C ends it`);
     await new Promise(() => {});
   });
 }
 
 const said = [];
-let failed = 0;
+const failed = [];
 const one = async (job) => {
   const { row, name } = job;
   const from = performance.now();
   const files = [];
+  const cut = [];
+  const errors = new Set();
+  const fileOf = (width) => path.join(out, row.row, name === "default" ? `${width}.png` : `state-${name}${width === 1920 ? "" : `-${width}`}.png`);
+  if (command === "pictures") for (const width of widths) fs.rmSync(fileOf(width), { force: true }); // an old picture must not pass for this one
   try {
     // A state that changes files while the page is open needs a workspace for each width.
     for (const some of job.spec.once ? widths.map((w) => [w]) : [widths]) await use(job, async (state) => {
       for (const width of some) {
         if (command === "pictures") {
-          const file = path.join(out, row.row, name === "default" ? `${width}.png` : `state-${name}${width === 1920 ? "" : `-${width}`}.png`);
-          fs.rmSync(file, { force: true }); // an old picture must not pass for this one
-          files.push([file, await state.picture(width)]);
+          files.push([fileOf(width), await state.picture(width)]);
         } else {
           const page = await state.open(width);
           if (command === "texts") said.push({ row: row.row, name: row.name, state: name, texts: await collect(page), data: dataOf(state.kit.ws) });
           await page.context().close();
         }
       }
+      cut.push(...state.cut);
+      for (const error of state.errors) errors.add(error);
     });
-    console.log(`ok   ${row.row} ${name} (${Math.round(performance.now() - from)} ms)`);
+    console.log(`ok   ${row.row} ${name} (${Math.round(performance.now() - from)} ms)${cut.length ? `, the page goes on below the picture's ${MOST}px at ${cut.join(", ")}px` : ""}${errors.size ? `, with an error in the browser: ${[...errors].join("; ")}` : ""}`);
   } catch (e) {
-    failed++;
+    if (ended) return;
+    failed.push(`${row.row} ${name}`);
     console.log(`FAIL ${e.message}`);
   }
   for (const [file, png] of files) {
@@ -111,13 +133,13 @@ const one = async (job) => {
     fs.writeFileSync(file, png);
   }
 };
-const queue = [...jobs];
 await Promise.all(Array.from({ length: Math.max(1, Number(values["at-once"]) || 1) }, async () => { while (queue.length) await one(queue.shift()); }));
+if (ended) await new Promise(() => {}); // the signal ends it
 await browser.close();
 if (command === "texts") {
   const order = (s) => jobs.findIndex((j) => j.row.row === s.row && j.name === s.state);
   fs.mkdirSync(out, { recursive: true });
-  fs.writeFileSync(path.join(out, "texts.md"), report(said.sort((a, b) => order(a) - order(b))));
+  fs.writeFileSync(path.join(out, "texts.md"), report(said.sort((a, b) => order(a) - order(b)), failed));
 }
-console.log(`lab: ${jobs.length - failed} of ${jobs.length} states reached${command === "check" ? "" : `, files in ${out}`}`);
-process.exit(failed ? 1 : 0);
+console.log(`lab: ${jobs.length - failed.length} of ${jobs.length} states reached${command === "check" ? "" : `, files in ${out}`}`);
+process.exit(failed.length ? 1 : 0);

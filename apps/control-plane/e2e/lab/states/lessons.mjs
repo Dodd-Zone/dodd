@@ -34,8 +34,8 @@ export const P23 = {
       expect: ["Lessons can't be read now. These are the ones from before.", USED],
     },
     "unknown-record": { url: at("never-there"), expect: "There is no lesson with this name." },
-    long: { change: ({ ws }) => writeLesson(ws, "a-long-one", `${"A lesson whose title goes on for as long as anybody could type it ".repeat(3)}${"without-a-place-to-break-".repeat(6)}`, { summary: "One sentence that never ends. ".repeat(8).trim() }), url: at("a-long-one"), expect: "A lesson whose title goes on" },
-    one: { change: (kit) => { kit.remove(FOLDER); writeLesson(kit.ws, "the-only-one", "The only lesson", {}); approveAll(kit); }, expect: "The only lesson", never: USED },
+    long: { change: ({ ws }) => writeLesson(ws, "a-long-one", `${"A lesson whose title goes on for as long as anybody could type it ".repeat(3)}${"without-a-place-to-break-".repeat(6)}`, { always: true, summary: "One sentence that never ends. ".repeat(8).trim() }), url: at("a-long-one"), expect: "A lesson whose title goes on" },
+    one: { change: (kit) => { kit.remove(FOLDER); writeLesson(kit.ws, "the-only-one", "The only lesson", { always: true }); approveAll(kit); }, expect: "The only lesson", never: USED },
     many: { change: (kit) => { for (let i = 1; i <= 150; i++) writeLesson(kit.ws, `more-${i}`, `Lesson ${i} of many`, { always: true }); approveAll(kit); }, expect: "Show 50 more" },
     "change-fails": {
       url: at("prefer-small-prs"),

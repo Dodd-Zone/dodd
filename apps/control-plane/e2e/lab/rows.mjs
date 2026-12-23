@@ -1,5 +1,5 @@
 // Every row of the redesign's acceptance list with its states. A row whose page has a file in states/ is ready as far as that file says;
-// any other waits for the step that builds its page. `common` are the states that every page has.
+// any other waits for its states, which come with the step it names. `common` are the states that every page has.
 import { P05 } from "./states/tasks.mjs";
 import { P12 } from "./states/roadmaps.mjs";
 import { P14 } from "./states/inbox.mjs";
@@ -75,7 +75,7 @@ export const LAB = ROWS.map(({ states, ...row }) => {
   return {
     ...row, page,
     states: Object.fromEntries(names.map((name) => {
-      const spec = page ? page.states[name] : `waits for ${row.step}`;
+      const spec = page ? page.states[name] : `waits for its states (${row.step})`;
       if (!spec) throw new Error(`${row.row} ${name}: its page says nothing about this state (e2e/lab/states)`);
       return [name, typeof spec === "string" ? { ready: false, why: spec } : { ready: true, spec }];
     })),
@@ -88,11 +88,11 @@ export function find(words) {
   const chosen = rows === "all" ? LAB.filter((r) => r.page) : (rows ?? "").split(",").map((id) => LAB.find((r) => r.row === id) ?? stop(`no row called "${id}"`));
   return chosen.map((r) => {
     for (const name of names) {
-      const state = r.states[name] ?? stop(`${r.row} has no state called "${name}". It has: ${Object.keys(r.states).join(", ")}`);
+      const state = (Object.hasOwn(r.states, name) && r.states[name]) || stop(`${r.row} has no state called "${name}". It has: ${Object.keys(r.states).join(", ")}`);
       if (!state.ready) stop(`${r.row} ${name} ${state.why}`);
     }
     const ready = Object.keys(r.states).filter((name) => r.states[name].ready);
-    if (!ready.length) stop(`${r.row} waits for ${r.step}`);
+    if (!ready.length) stop(`${r.row} waits for its states (${r.step})`);
     return { ...r, names: names.length ? names : ready };
   });
 }

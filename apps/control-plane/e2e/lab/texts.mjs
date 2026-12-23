@@ -15,13 +15,15 @@ export const collect = (page) => page.evaluate(() => {
   const clean = (text) => text.replace(/\s+/g, " ").trim();
   const word = (list, e, other) => list.find(([selector]) => e.closest(selector))?.[1] ?? other;
   const found = [{ text: clean(document.title), kind: "title of the tab", place: "browser", hidden: false }];
-  const add = (e, text, kind) => { if (/\p{L}/u.test(text)) found.push({ text: clean(text), kind, place: word(PLACES, e, "page"), hidden: !e.checkVisibility({ visibilityProperty: true }) }); };
+  const add = (e, text, kind) => { if (/\p{L}/u.test(text)) found.push({ text: clean(text), kind, place: word(PLACES, e, "page"), hidden: !seen(e) }); };
+  const seen = (e) => e.checkVisibility({ visibilityProperty: true });
   const own = (e) => [...e.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && /\p{L}/u.test(n.data));
   const walk = (e, inside) => {
     if (e.matches("script, style, template, noscript, [hidden][id^='S:']")) return;
     for (const [name, kind] of Object.entries(NAMES)) if (e.hasAttribute(name)) add(e, e.getAttribute(name), kind);
     if (e.matches("input[type='submit'], input[type='button']")) add(e, e.value, "button");
     const target = e.matches("a[href], button, summary, [role='button']");
+    if (inside && !seen(e) && seen(e.parentElement)) inside = false; // the text around a hidden one does not have it
     const says = own(e) && (!inside || target);
     if (says) add(e, e.innerText ?? e.textContent, word(KINDS, e, "text"));
     for (const child of e.children) walk(child, inside || says);
@@ -38,8 +40,9 @@ const INSIDE = /\b(needs-you|register|producer|schema|frontmatter|drain)\b/i;
 const SYMBOLS = /!(?=\s|$)|\p{Extended_Pictographic}|[←-⇿▲▼►◄✓✗✕]/u;
 const marksOf = (text) => [[GONE, 4], [INSIDE, 1], [SYMBOLS, 8]].flatMap(([word, rule]) => { const hit = word.exec(text)?.[0]; return hit ? [`rule ${rule}: ${hit}`] : []; });
 
-/** The same for "Open project", "open projects" and "Opened project.". Numbers count as one. */
-const stem = (text) => text.toLowerCase().replace(/\d[\d,.]*/g, "0").split(/[^\p{L}\p{N}]+/u).filter(Boolean).map((w) => (w.length > 3 ? w.replace(/(ing|ed|es|s|e)$/, "") : w)).join(" ");
+const ending = (w) => (w.length > 3 ? w.replace(/(ies|ing|ed|es|s|e|y)$/, "") : w);
+/** The same for "Open project", "open projects" and "Opened project.", also for Retry and Retries, Status and Statuses, Stop and Stopped. */
+const stem = (text) => text.toLowerCase().replace(/\d[\d,.]*/g, "0").split(/[^\p{L}\p{N}]+/u).filter(Boolean).map((w) => ending(ending(w)).replace(/(.)\1$/, "$1")).join(" ");
 const shape = (text) => text.replace(/\d[\d,.]*/g, "0");
 const cell = (text) => text.replaceAll("|", "\\|").replaceAll("\n", " ");
 
@@ -50,8 +53,8 @@ export function dataOf(ws) {
 }
 const isData = (text, data) => (text.split(" ").length > 2 || /^[A-Z]{2,}(-\d+)?$/.test(text)) && data.includes(text);
 
-/** `said`: [{ row, name, state, texts, data }], one for each state and size that was read. */
-export function report(said) {
+/** `said`: [{ row, name, state, texts, data }], one for each state and size that was read. `failed`: the states that were not reached. */
+export function report(said, failed = []) {
   const texts = new Map();
   const data = new Set();
   for (const { row, state, texts: all, data: made } of said) {
@@ -70,7 +73,9 @@ export function report(said) {
   // "1 task" beside "2 tasks" is right as it is.
   const twins = (text) => (/\d/.test(text) ? [] : [...same.get(stem(text))].filter((other) => other !== shape(text)));
   const rows = [...new Set(said.map((s) => s.row))];
-  const out = [`# Texts of ${rows.join(", ")}`, "", `${lines.length} texts, ${data.size} more come from the made-up data. A text that differs only in its numbers stands here once.`, ""];
+  const out = [`# Texts of ${rows.join(", ")}`, "", `${lines.length} texts, ${data.size} more come from the made-up data. A text that differs only in its numbers stands here once.`, "",
+    "Not in here: the choices of a menu that is closed, and what only a press or a hover adds to the page.", "",
+    ...(failed.length ? [`**Not reached, so their texts are missing:** ${failed.join(", ")}`, ""] : [])];
   for (const row of rows) {
     out.push(`## ${row} ${said.find((s) => s.row === row).name}`, "", "| Text | Kind | Place | States | Look at |", "|---|---|---|---|---|");
     const all = new Set(said.filter((s) => s.row === row).map((s) => s.state));

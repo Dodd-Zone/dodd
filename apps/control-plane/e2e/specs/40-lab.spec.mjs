@@ -33,7 +33,7 @@ const projects = pages.find((r) => r.row === "P16");
 
 test("lab.same: the same state is the same picture, also while the page loads", { timeout: 120_000 }, async () => {
   // The browser of the other specs draws round corners a little differently each time.
-  const own = await launchBrowser(playwright, process.env.E2E_BROWSER, STEADY);
+  const own = await launchBrowser(playwright, process.env.E2E_BROWSER, { args: STEADY });
   try {
     for (const name of ["loading", "source-unreadable"]) {
       const { spec } = projects.states[name];
