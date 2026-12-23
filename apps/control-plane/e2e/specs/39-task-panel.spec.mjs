@@ -323,7 +323,7 @@ flow("task.comment", desktop, async ({ page, go }) => {
   await page.route(at, async (route) => { await route.fetch(); await route.abort(); });
   await comment(page).press("Control+Enter");
   await panel(page).locator(".dodd-task-comments").getByText("And one more").waitFor();
-  await eventually(async () => assert.deepEqual([await comment(page).inputValue(), await panel(page).getByText(/Not saved/).count(), await panel(page).getByText("Sending…").count()], ["", 0, 0]));
+  await eventually(async () => assert.deepEqual([await comment(page).inputValue(), await panel(page).getByText(/Not saved/).count(), await panel(page).locator("[data-part='out']").count()], ["", 0, 0]));
   assert.equal(await panel(page).locator(".dodd-task-comments").getByText("And one more").count(), 1);
   await page.unroute(at);
 
