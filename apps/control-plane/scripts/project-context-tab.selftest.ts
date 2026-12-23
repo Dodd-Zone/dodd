@@ -234,5 +234,5 @@ async function main() {
   console.log(`context tab: ${passed} checks passed`);
 }
 
-if (ASKED) void read(...(JSON.parse(ASKED) as [string, string, string])).then((answer) => { console.log(JSON.stringify(answer)); process.exit(0); });
+if (ASKED) void read(...(JSON.parse(ASKED) as [string, string, string])).then((answer) => { process.stdout.write(JSON.stringify(answer), () => process.exit(0)); }); // an exit cuts a long answer off where a pipe is written later, as on Linux
 else void main();
