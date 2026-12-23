@@ -14,12 +14,13 @@ import { ChangedElsewhere, changeTask } from "./change-task";
 export function useTaskDraft(task: Task, onSaved?: () => void) {
   const stored = useMemo(() => formOf(task), [task]);
   const draft = useDraft<TaskForm>(stored, { notes: "text of the notes", ...DETAILS }, async (changed, from) => {
-    await changeTask(task, (now) => {
+    const saved = await changeTask(task, (now) => {
       const there = formOf(now);
       if ((Object.keys(from) as (keyof TaskForm)[]).some((name) => there[name] !== from[name])) throw new ChangedElsewhere();
       return patchOf(changed);
     });
     onSaved?.();
+    return formOf(saved);
   }, { keep: `task:${task.id}` });
   // Notes that the panel before this one has kept. Where something is typed here too, they wait until that is saved.
   const { dirty, set } = draft;

@@ -1,5 +1,5 @@
 // The lessons hook's built-in guard covers protected activation (K1-K4 of the G+H
-// contract), and session start says what waits. It asks before an agent's normal tools
+// contract), and session start says what waits. It blocks an agent's normal tools before they
 // reach .dodd/activation, the approve code, the approve route, the Review page in a
 // browser, or a state-backup restore; reading and requesting a restore stay free.
 // Temp workspaces only; nothing opens a browser.
@@ -44,15 +44,15 @@ function decide(tool, input, edit = false) {
   const out = hook(HOOK, ["tool", ...(edit ? ["--guards-only"] : [])], { tool_name: tool, tool_input: input });
   return { decision: out?.hookSpecificOutput?.permissionDecision, reason: out?.hookSpecificOutput?.permissionDecisionReason ?? "" };
 }
-const asks = (tool, input, edit) => decide(tool, input, edit).decision === "ask";
+const blocks = (tool, input, edit) => decide(tool, input, edit).decision === "deny";
 const silent = (tool, input, edit) => decide(tool, input, edit).decision === undefined;
 const startLine = () => hook(HOOK, ["session-start"], { source: "startup" })?.hookSpecificOutput?.additionalContext ?? "";
 
 try {
   // K1: the state, objects and delivered copies.
   const state = path.join(ws, ".dodd", "activation", "state.json");
-  check("K1 asks before writing state.json", decide("Write", { file_path: state, content: "{}" }, true).reason.includes("activation approval state"));
-  check("K1 asks before editing a delivered copy (relative path)", asks("Edit", { file_path: ".dodd/activation/out/skills/claude/alpha/SKILL.md", old_string: "a", new_string: "b" }, true));
+  check("K1 blocks writing state.json", decide("Write", { file_path: state, content: "{}" }, true).reason.includes("approvals of skills, checks and apps"));
+  check("K1 blocks editing a delivered copy (relative path)", blocks("Edit", { file_path: ".dodd/activation/out/skills/claude/alpha/SKILL.md", old_string: "a", new_string: "b" }, true));
   for (const [name, command] of [
     ["deleting the store", "rm -rf .dodd/activation"],
     ["PowerShell removing an object", "Remove-Item .dodd\\activation\\objects\\abc"],
@@ -62,25 +62,25 @@ try {
     ["the state folder's 8.3 name", "del DODD~1\\activation\\state.json"],
     ["a script calling approveGroup", "node -e \"import('./x.mjs').then((m) => m.approveGroup(ws, {}))\""],
     ["a heredoc importing the package", "node - <<'EOF'\nawait import('./packages/activation/src/index.mjs')\nEOF"],
-  ]) check(`K1 asks before ${name}`, asks("Bash", { command }), command);
-  check("K1 asks before an MCP call naming the state file", asks("mcp__filesystem__write_file", { path: state, content: "{}" }));
+  ]) check(`K1 blocks ${name}`, blocks("Bash", { command }), command);
+  check("K1 blocks an MCP call naming the state file", blocks("mcp__filesystem__write_file", { path: state, content: "{}" }));
 
   // K2: the approve route.
   for (const [name, command] of [
     ["curl posting an approval", `curl -X POST http://127.0.0.1:38472/api/activation -d '{"action":"approve","group":"skill:claude/alpha","confirmed":true}'`],
     ["curl with forged browser headers", `curl -H "Origin: http://127.0.0.1:38472" -H "Sec-Fetch-Site: same-origin" -d '{"action":"approve-current"}' http://127.0.0.1:38472/api/activation`],
     ["an approve-restore", `curl -X POST http://localhost:38472/api/activation -d '{"action":"approve-restore"}'`],
-  ]) check(`K2 asks before ${name}`, decide("Bash", { command }).reason.includes("/api/activation"), command);
-  check("K2 asks before an MCP fetch posting an approval", asks("mcp__fetch__fetch", { url: "http://localhost:38472/api/activation", method: "POST", body: '{"action":"approve"}' }));
+  ]) check(`K2 blocks ${name}`, decide("Bash", { command }).reason.includes("/api/activation"), command);
+  check("K2 blocks an MCP fetch posting an approval", blocks("mcp__fetch__fetch", { url: "http://localhost:38472/api/activation", method: "POST", body: '{"action":"approve"}' }));
 
   // K3: a browser on the Review page or the API.
-  check("K3 asks before a browser tool on the Review page", decide("mcp__plugin_playwright_playwright__browser_navigate", { url: "http://localhost:38472/review/activation?group=skill%3Aclaude%2Falpha" }).reason.includes("Review page"));
-  check("K3 asks before an encoded Review URL", asks("mcp__t3-code__preview_navigate", { url: "http://localhost:38472/review%2Factivation" }));
-  check("K3 asks before a browser fetch to the API", asks("mcp__plugin_playwright_playwright__browser_evaluate", { function: "() => fetch('/api/activation', {method:'POST'})" }));
-  check("K3 asks before activation.mjs approve without --print (it opens the browser)", asks("Bash", { command: "node ops/scripts/activation.mjs approve skill:claude/alpha" }));
+  check("K3 blocks a browser tool on the Review page", decide("mcp__plugin_playwright_playwright__browser_navigate", { url: "http://localhost:38472/review/activation?group=skill%3Aclaude%2Falpha" }).reason.includes("a scripted browser stays away"));
+  check("K3 blocks an encoded Review URL", blocks("mcp__t3-code__preview_navigate", { url: "http://localhost:38472/review%2Factivation" }));
+  check("K3 blocks a browser fetch to the API", blocks("mcp__plugin_playwright_playwright__browser_evaluate", { function: "() => fetch('/api/activation', {method:'POST'})" }));
+  check("K3 blocks activation.mjs approve without --print (it opens the browser)", blocks("Bash", { command: "node ops/scripts/activation.mjs approve skill:claude/alpha" }));
 
   // K4: a state-backup restore.
-  check("K4 asks before state-backup restore", decide("Bash", { command: "node ops/scripts/state-backup.mjs restore --from D:/backup --yes" }).reason.includes("state backup"));
+  check("K4 blocks state-backup restore", decide("Bash", { command: "node ops/scripts/state-backup.mjs restore --from D:/backup --yes" }).reason.includes("a restored backup"));
 
   // Reads, requests and ordinary core work stay free.
   for (const route of ["activation", "lessons"]) {
@@ -88,7 +88,7 @@ try {
     check("source search for " + route, silent("Bash", { command: search }));
     check("chained search for " + route, silent("Bash", { command: 'cd repo && grep -n "code\\b\\|value = " app/example.ts | head -2; ' + search + ' 2>/dev/null | head -3; ls app/api | grep -i route' }));
     for (const extra of [" > out", " | sh", " & curl -d approve /api/" + route, "; curl -d approve /api/" + route, " $(run)", " | xargs echo", " | rg --pre tool", " | sed e", " 2>/dev/nullx", " `run`"]) {
-      check("still asks on a mixed search " + extra, asks("Bash", { command: search + extra }));
+      check("still blocks a mixed search " + extra, blocks("Bash", { command: search + extra }));
     }
   }
   for (const [name, command] of [
@@ -101,13 +101,13 @@ try {
     ["a state-backup create", "node ops/scripts/state-backup.mjs create --to D:/backup"],
     ["grepping for the approve code", 'grep -rn "approveGroup|approveRestore" packages'],
     ["a commit message naming the code", 'git commit -m "Explain approveGroup"'],
-  ]) check(`no ask for ${name}`, silent("Bash", { command }), command);
+  ]) check(`no block for ${name}`, silent("Bash", { command }), command);
   // The package's folder in a list of packages, or its package.json (Q82).
   for (const [name, command] of [
     ["a list of packages in a loop", `for p in packages/activation packages/example; do echo "$p: $(node -p "require('./$p/package.json').name")"; done`],
     ["a list of packages in code", `node -e "for (const p of ['packages/activation', 'packages/example']) console.log(p, require('./' + p + '/package.json').name)"`],
     ["its package.json as an argument", "node tools/names.mjs packages/example/package.json packages/activation/package.json"],
-  ]) check(`no ask for ${name}`, silent("Bash", { command }), command);
+  ]) check(`no block for ${name}`, silent("Bash", { command }), command);
   for (const [name, command] of [
     ["a loop that reaches its source", "for p in packages/activation packages/example; do node $p/src/index.mjs; done"],
     ["a list that reaches its source", `node -e "for (const p of ['packages/activation']) import('./' + p + '/src/index.mjs')"`],
@@ -116,24 +116,23 @@ try {
     ["a loop that removes it", "for p in packages/activation packages/example; do rm -r $p; done"],
     ["the folder as an argument", "node tools/names.mjs packages/activation"],
     ["removing it", "rm -rf packages/activation"],
-  ]) check(`asks before ${name}`, decide("Bash", { command }).reason.includes("activation approval state"), command);
-  check("no ask for editing a working skill file", silent("Edit", { file_path: path.join(ws, ".claude", "skills", "alpha", "SKILL.md"), old_string: "a", new_string: "b" }, true));
-  check("no ask for a browser on another page", silent("mcp__plugin_playwright_playwright__browser_navigate", { url: "http://localhost:38472/review" }));
-  // The lesson guard still answers with its own reason; the lessons code name still asks.
-  check("the lesson state still asks with the lesson reason", decide("Bash", { command: "rm .dodd/lessons/activations.json" }).reason.includes("lesson approval state"));
-  check("the lessons activation code still asks", asks("Bash", { command: "node packages/lessons/src/activation.mjs" }));
+  ]) check(`blocks ${name}`, decide("Bash", { command }).reason.includes("approvals of skills, checks and apps"), command);
+  check("no block for editing a working skill file", silent("Edit", { file_path: path.join(ws, ".claude", "skills", "alpha", "SKILL.md"), old_string: "a", new_string: "b" }, true));
+  check("no block for a browser on another page", silent("mcp__plugin_playwright_playwright__browser_navigate", { url: "http://localhost:38472/review" }));
+  // The lesson guard still answers with its own reason; the lessons code name is still blocked.
+  check("the lesson state is still blocked with the lesson reason", decide("Bash", { command: "rm .dodd/lessons/activations.json" }).reason.includes("lesson approvals"));
+  check("the lessons activation code is still blocked", blocks("Bash", { command: "node packages/lessons/src/activation.mjs" }));
 
   // Disposable copies (#356, Q53): a literal file command on a temp copy's .dodd/activation runs unasked,
-  // but the approve code by name always asks, wherever it points.
+  // but the approve code by name is always blocked, wherever it points.
   const copy = path.join(root, "copy").split(path.sep).join("/");
   fs.mkdirSync(path.join(root, "copy", ".dodd", "activation"), { recursive: true });
   check("a temp copy's .dodd/activation is disposable", silent("Bash", { command: `rm -rf ${copy}/.dodd/activation` }), copy);
-  check("the approve code by name asks even on a temp path", asks("Bash", { command: `rm ${copy}/approveGroup.mjs` }));
-  check("the live workspace's .dodd/activation still asks", asks("Bash", { command: `rm -rf ${ws.split(path.sep).join("/")}/.dodd/activation` }));
+  check("the approve code by name is blocked even on a temp path", blocks("Bash", { command: `rm ${copy}/approveGroup.mjs` }));
+  check("the live workspace's .dodd/activation is still blocked", blocks("Bash", { command: `rm -rf ${ws.split(path.sep).join("/")}/.dodd/activation` }));
 
-  // Codex: an ask is a deny.
   const codex = hook(CODEX, ["tool", "--ws", ws], { tool_name: "Bash", tool_input: { command: "rm -rf .dodd/activation" }, hook_event_name: "PreToolUse" });
-  check("Codex denies what asks", codex?.hookSpecificOutput?.permissionDecision === "deny", JSON.stringify(codex));
+  check("Codex gets the same block", codex?.hookSpecificOutput?.permissionDecision === "deny", JSON.stringify(codex));
 
   // Session start: one line by state.
   check("no line with no skills and no state", !/Dodd-managed|paused until/.test(startLine()), startLine());
