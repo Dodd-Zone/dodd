@@ -181,6 +181,13 @@ flow("record.elsewhere", { kinds: ["desktop"] }, async ({ page, base, go }) => {
   const elsewhere = (change) => page.request.post(`${base}${FROM}`, { data: { id, ...change } });
   const save = bar(page).getByRole("button", { name: /Save|Retry/ });
   await go(`${URL_}?task=${id}`);
+  // The list is read again after a refused save, and the record with it: that could find the task again before Retry is pressed. So the list waits.
+  let listMayCome;
+  const pressed = new Promise((done) => { listMayCome = done; });
+  await page.route((url) => url.pathname === URL_ && url.searchParams.has("_rsc"), async (route) => {
+    await pressed;
+    await route.continue().catch(() => {}); // dropped
+  });
   await note(page).fill("Mine");
   await elsewhere({ note: "From another window" });
   // Nothing has read the record since: only the save itself can find out.
@@ -202,9 +209,9 @@ flow("record.elsewhere", { kinds: ["desktop"] }, async ({ page, base, go }) => {
   await lost.waitFor();
   assert.equal(await note(page).inputValue(), "Mine");
   await elsewhere({ gone: false });
-  // The Retry of this alert: the one of the Save bar would save. The list is still being read, and can find the task again before the press.
-  await lost.getByRole("button", { name: "Retry" }).press("Enter", { timeout: 3000 }).catch(async (err) => { if (await lost.count()) throw err; });
+  await lost.getByRole("button", { name: "Retry" }).press("Enter"); // the one of the Save bar would save
   await lost.waitFor({ state: "detached" });
+  listMayCome();
   await bar(page).getByText("Could not save: The task is gone").waitFor(); // it is no longer busy with the save before
   await save.press("Enter");
   await bar(page).getByText("Saved", { exact: true }).waitFor();
