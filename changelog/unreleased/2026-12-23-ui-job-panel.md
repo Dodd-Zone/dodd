@@ -16,3 +16,5 @@ summary: "The open job on System > Jobs is rebuilt — what is wrong comes first
   replaces a note that was changed elsewhere without saying so.
 - A run of a job whose definition is broken still opens.
 - On a phone an open job is read again every minute, as on a wide screen. Before, it stood still until it was closed.
+- While `dodd.config.yaml` can't be used, an open job says that its switch, schedule and note are not known, and shows no defaults
+  in their place. When no answer comes to Run now, it says that the job may be running.
