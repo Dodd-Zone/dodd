@@ -46,6 +46,11 @@ main > .dodd-page { padding: var(--frame-pt) var(--frame-px) var(--dodd-space-xx
   main:has(.dodd-page[data-panel]) { container-type: size; }
   .dodd-page > [data-part='panel'] { position: sticky; top: 0; height: 100cqb; margin-block: calc(-1 * var(--frame-pt)) calc(-1 * var(--dodd-space-xxl)); }
   .dodd-page > [data-part='panel'] > * { box-sizing: border-box; height: 100%; }
+  /* Beside it the toolbar stays in view: an open record moves the rows, never the filters out of sight. It covers the room above it, too. */
+  .dodd-page[data-panel] > [data-part='list'] > .dodd-toolbar { position: sticky; top: var(--frame-pt); z-index: 2; }
+  .dodd-page[data-panel] > [data-part='list'] > .dodd-toolbar::before { content: ''; position: absolute; inset-inline: 0; bottom: 100%; height: var(--frame-pt); background: var(--dodd-color-canvas); }
+  .dodd-page[data-panel] > [data-part='list'] > .dodd-toolbar > :is([data-part='tools'], [data-part='selection']) { background: var(--dodd-color-canvas); }
+  .dodd-page[data-panel] > [data-part='list'] :is(.dodd-row, .dodd-row a) { scroll-margin-top: calc(var(--frame-pt) + var(--dodd-size-control-phone) + var(--dodd-space-lg)); }
 }
 
 /* ---- The filters that only a link sets, each with a cross ---- */
@@ -55,8 +60,8 @@ main > .dodd-page { padding: var(--frame-pt) var(--frame-px) var(--dodd-space-xx
 .dodd-page .dodd-toolbar :is([data-part='wide'], [data-part='middle']) { display: contents; }
 @container (max-width: 600px) { .dodd-page .dodd-toolbar [data-part='wide'] { display: none; } }
 @container (max-width: 400px) { .dodd-page .dodd-toolbar [data-part='middle'] { display: none; } }
-/* All of it on one line at 1280px: the search gives way. */
-@container (min-width: 751px) and (max-width: 1140px) { .dodd-page .dodd-toolbar > [data-part='tools'] > [data-part='search'] { flex-basis: 90px; } }
+/* All of it on one line at 1280px, and beside an open record at 1920px: the search gives way. */
+@container (min-width: 751px) and (max-width: 1200px) { .dodd-page .dodd-toolbar > [data-part='tools'] > [data-part='search'] { flex-basis: 90px; } }
 /* A toolbar with such parts needs about 1010px for one line. With less it folds as at 750px (toolbar.css asks for its own width), and its
    line still ends where the rows do. */
 @property --toolbar-rest { syntax: '<length>'; inherits: true; initial-value: 0px; }
@@ -120,6 +125,8 @@ main > .dodd-page { padding: var(--frame-pt) var(--frame-px) var(--dodd-space-xx
 
 /* ---- Where the toolbar folds, as in toolbar.css ---- */
 @container (max-width: 750px) {
+  /* The open filters are as high as half of the list: they scroll away with it. */
+  .dodd-page[data-panel] > [data-part='list'] > .dodd-toolbar:has([data-part='filters'][data-open]) { position: relative; top: auto; }
   .dodd-page > [data-part='list'] > [data-part='head'] { border-inline-width: var(--dodd-border-width); border-radius: var(--dodd-radius-md); }
   .dodd-page > [data-part='list'] > [data-part='head'] + .dodd-skeleton { margin-top: var(--dodd-space-sm); }
   /* The rows are cards there, each in a frame of its own. */

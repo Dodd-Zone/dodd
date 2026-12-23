@@ -12,7 +12,7 @@ import { ListPage, type RowClock } from "@/components/page/ListPage";
 import type { Loading } from "@/components/page/use-page-view";
 import { ViewTabs } from "@/components/page/ViewTabs";
 import { filterHref, NONE, one, readFilters, writeFilters } from "@/lib/filter-params";
-import { isSet, matching, specOf } from "@/lib/pages/list-spec";
+import { matching, specOf } from "@/lib/pages/list-spec";
 import { groupOf, TASK_GROUPS, taskFields, UNREADABLE, type TaskGroup, type TasksView } from "@/lib/pages/task-fields";
 import { counted, firstNames } from "@/lib/pages/words";
 import type { Task } from "@/lib/tasks-client";
@@ -36,19 +36,19 @@ function statusOf(t: Task, view: TasksView, { now, timeZone }: RowClock): { kind
 }
 
 /**
- * A group's header: its name, how many of all its tasks are open, and how far it is. What was dropped was never done, so it is not in the
- * progress. `found`: the rows it shows, where the owner chose a status. They are its count then, as they need not be open.
+ * A group's header: its name, how many of its tasks are found, and how far all of it is. What was dropped was never done, so it is not in the
+ * progress.
  */
-function headOf(view: TasksView, by: TaskGroup, id: string, tasks: Task[], found?: Task[]): Omit<GroupHeaderProps, "children"> {
-  if (id === UNREADABLE) return { label: "Can't be read", level: 2, count: (found ?? tasks).length };
+function headOf(view: TasksView, by: TaskGroup, id: string, tasks: Task[], found: Task[]): Omit<GroupHeaderProps, "children"> {
+  if (id === UNREADABLE) return { label: "Can't be read", level: 2, count: found.length };
   const names = { project: "No project", status: id, priority: "No priority", owner: id === "ai" ? "Agent" : "Me" };
   const known = by === "project" ? view.projects.find((p) => p.value === id && p.group === "project")?.value : by === "status" ? view.statuses.find((s) => s.id === id)?.label : by === "priority" ? view.priorities.find((p) => p.id === id)?.label : undefined;
   const label = known ?? (id === NONE || by === "owner" ? names[by] : id);
-  if (by === "status") return { label, level: 2, count: (found ?? tasks).length };
+  if (by === "status") return { label, level: 2, count: found.length };
   const kept = tasks.filter((t) => t.status !== "dropped").map(categoryOfTask);
   const is = (category: TaskCategory) => kept.filter((c) => c === category).length;
   return {
-    label, mono: by === "project" && Boolean(known), level: 2, count: (found ?? tasks.filter(isOpen)).length,
+    label, mono: by === "project" && Boolean(known), level: 2, count: found.length,
     progress: { total: kept.length, done: is("closed"), running: is("active"), waiting: is("waiting"), blocked: is("blocked") },
   };
 }
@@ -91,11 +91,6 @@ export function TasksList({ view }: { view?: Loading<TasksView> }) {
   const show = (view: string) => writeFilters(SHAPE, { view, group: "" });
   const viewAt = (view: string) => filterHref(SHAPE, `${path}?${query}`, { view, group: "" });
   const views = <ViewTabs views={[{ id: "list", label: "List", icon: "list", href: viewAt("list") }, { id: "board", label: "Board", icon: "layout-kanban", href: viewAt("board") }]} current={shape.view} onSelect={show} />;
-  /** The status filter is not where it begins, so what a group shows need not be its open tasks. */
-  const byStatus = (read: TasksView) => {
-    const { status } = taskFields(read, board);
-    return isSet(status!, readFilters(specOf({ status: status! }), query).status!);
-  };
   const choices = [...TASK_GROUPS, NONE].filter((g) => g !== group && !(board && g === "status"));
 
   return (
@@ -108,7 +103,7 @@ export function TasksList({ view }: { view?: Loading<TasksView> }) {
       groups={(read) => (group === NONE ? undefined : {
         of: groupOf(read, group),
         order: [UNREADABLE, ...(group === "owner" ? ["me", "ai"] : group === "project" ? read.projects.map((p) => p.value) : (group === "status" ? read.statuses : read.priorities).map((x) => x.id)), NONE],
-        head: (id, tasks, found) => headOf(read, group, id, tasks, byStatus(read) ? found : undefined),
+        head: (id, tasks, found) => headOf(read, group, id, tasks, found),
         keep: `tasks:${group}`,
       })}
       skeleton={{ rows: 12, group: !board && group !== NONE }}

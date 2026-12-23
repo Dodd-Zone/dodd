@@ -21,6 +21,7 @@ import { useGroupFolds } from "./use-group-folds";
 import { useListAddress } from "./use-list-address";
 import { useListFocus } from "./use-list-focus";
 import { useListSteps, type OpenRecord } from "./use-list-steps";
+import { usePanelEntry } from "./use-panel-entry";
 import { usePhone } from "./use-phone";
 import { usePageRefresh } from "./use-page-refresh";
 import { usePageView, type Loading } from "./use-page-view";
@@ -35,6 +36,7 @@ type RowOf<V extends { rows: unknown[] }> = V["rows"][number];
 
 /**
  * `head` gets every row of the group, also those the filters hide, so its progress does not change with them, and the ones that are found.
+ * Where it gives a `count`, the header says how many are found: what stands under it, drawn already or not.
  * `order`: the groups that have a place of their own; the others come after them, as their rows do. `keep`: the name under which this
  * browser keeps which groups are closed. `within`: the group a group lies in, for lists of two levels; its groups must come one after the other.
  */
@@ -81,7 +83,7 @@ export interface ListPageProps<V extends { rows: unknown[] }, R = RowOf<V>> {
   pageSize?: number;
   /** The rows without content of the first load: about as many as come, `note` if they have a second line, and `group` if a header stands above them. */
   skeleton?: Pick<SkeletonOptions, "rows" | "note"> & { group?: boolean };
-  /** What else stands in the toolbar. A function where it is about the rows: the ones that are drawn, and all that are found. Before they are read `view` is undefined. */
+  /** What else stands in the toolbar. A function where it is about the rows: the ones that are drawn, and all that are found. Before they are read `view` is undefined. A button that can do nothing now is left out. */
   toolbar?: Toolbar | ((shown: R[], found: R[], view: V | undefined) => Toolbar);
   /** The found records drawn another way in place of the rows, such as a board. It says itself how many it shows. */
   draw?: (rows: R[], view: V) => ReactNode;
@@ -139,6 +141,7 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
     return { id, rows };
   }).filter(({ rows }) => rows.length);
   const shown = drawn.reduce((n, { rows }) => n + rows.length, 0);
+  const enter = usePanelEntry(list, record?.id);
   useListSteps(list, record, record ? drawn.flatMap(({ rows }) => rows.map((r) => record.of(r))) : []);
   const host = useMemo(() => ({ list, rows: good?.rows ?? [], asOf: good?.asOf, changed: again }), [list, good, again]);
 
@@ -161,9 +164,13 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
     fold(open);
     setLimit(open ? limit + n : Math.max(pageSize, limit - n));
   };
+  const headOf = ({ of: groupOf, head }: Pick<ListGroups<R>, "of" | "head">, id: string, all: R[]) => {
+    const given = head(id, scope.filter((r) => groupOf(r) === id), all);
+    return typeof given.count === "number" ? { ...given, count: all.length } : given;
+  };
   const group = ({ id, rows }: { id: string; rows: R[] }) => {
     const all = grouped.get(id)!;
-    const head = groups!.head(id, scope.filter((r) => groups!.of(r) === id), all);
+    const head = headOf(groups!, id, all);
     const folds = groups!.keep ? { open: unfolded(id), onOpenChange: folding(all.length, (open) => fold(id, open)) } : {};
     return <GroupHeader key={id} {...head} {...folds}>{rowList(String(head.label), rows)}</GroupHeader>;
   };
@@ -189,7 +196,8 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
           sort={control("sort")[0]?.control}
           active={changed.filter(([, field]) => field.kind === "filter").length}
           onClear={changed.length ? () => set(first) : undefined}
-          shown={draw ? undefined : good ? shown : view ? null : undefined}
+          // How many are found, not how many of them are drawn: "Show 50 more" says that.
+          shown={draw ? undefined : good ? found.length : view ? null : undefined}
           total={good ? scope.length : null}
           {...(typeof toolbar === "function" ? toolbar(drawn.flatMap(({ rows }) => rows), found, good ?? undefined) : toolbar)}
         />
@@ -216,11 +224,11 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
         ) : null}
         {!view && headed ? <div data-part="head" aria-hidden="true" /> : null}
         {view ? null : <Skeleton label={`Loading ${many}`} layout={layout} {...empty} />}
-        <div ref={list} data-part="rows" role="group" aria-label={Many} tabIndex={-1} className="dodd-focus" {...watch}>
+        <div ref={list} data-part="rows" role="group" aria-label={Many} tabIndex={-1} className="dodd-focus" {...watch} onClick={enter}>
           {!groups ? drawn.map(({ rows }) => rowList(Many, rows)) : !within ? drawn.map(group) : [...new Set(drawn.map(({ id }) => outerOf(id)))].map((id) => {
             const all = found.filter((r) => within.of(r) === id);
             const folds = within.keep ? { open: outer.isOpen(id), onOpenChange: folding(all.filter((r) => unfolded(groups.of(r))).length, (open) => outer.fold(id, open)) } : {};
-            return <GroupHeader key={id} {...within.head(id, scope.filter((r) => within.of(r) === id), all)} {...folds}>{drawn.filter((g) => outerOf(g.id) === id).map(group)}</GroupHeader>;
+            return <GroupHeader key={id} {...headOf(within, id, all)} {...folds}>{drawn.filter((g) => outerOf(g.id) === id).map(group)}</GroupHeader>;
           })}
           {draw && good && found.length ? draw(found, good) : null}
           {good && !scope.length && !partial.length && !view?.error ? <EmptyState text={none ?? `No ${many} yet`} action={start} /> : null}

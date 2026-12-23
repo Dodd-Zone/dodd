@@ -4,11 +4,10 @@
 
 import Link from "next/link";
 import type { ComponentProps } from "react";
-import { Icon, OwnerMark, Row, Status, Tag } from "@dodd/ui";
+import { Icon, OwnerMark, Row, Status, Tag, Time } from "@dodd/ui";
 import type { RowClock } from "@/components/page/ListPage";
 import type { FeedEvent } from "@/lib/pages/feed";
 import { plain, TYPES, WHO, type Part } from "@/lib/pages/feed-words";
-import { stampInZone } from "@/lib/zone-time";
 
 export const FEED_LAYOUT = { lead: 140, cells: [68, 24] };
 
@@ -29,11 +28,11 @@ function Who({ who, by }: Pick<FeedEvent, "who" | "by">) {
 }
 
 /** Without a `key` of its own: the list gives it one. */
-export function FeedRow({ event: { id, at, type, say, who, by, href }, timeZone }: { event: FeedEvent; timeZone: RowClock["timeZone"] }) {
+export function FeedRow({ event: { id, at, type, say, who, by, href }, clock }: { event: FeedEvent; clock: RowClock }) {
   return (
     <Row
       href={href} title={plain(say)} as={Sentence} linkProps={{ say, "data-event": id }}
-      lead={<><time dateTime={at}>{stampInZone(at, timeZone).slice(-5)}</time><Tag label={TYPES[type]} kind="kind" /></>}
+      lead={<><Time value={at} {...clock} format="time" exact="row" /><Tag label={TYPES[type]} kind="kind" /></>}
       meta={[who || by ? <Who key="who" who={who} by={by} /> : null, href ? <Icon key="arrow" name="chevron-right" /> : null]}
     />
   );

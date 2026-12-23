@@ -46,7 +46,7 @@ export function InboxList({ view }: { view?: Loading<InboxPage> }) {
         return (
           <Row
             key={n.id} {...link(n.id)} title={n.title}
-            meta={[<Time key="when" value={agoValue(n.when)} {...clock} format="ago" exact={false} />, source ? <Tag key="source" label={source} kind="source" /> : null]}
+            meta={[<Time key="when" value={agoValue(n.when)} {...clock} format="ago" exact="row" />, source ? <Tag key="source" label={source} kind="source" /> : null]}
             // A note that waits says so by standing here; beside it, only what has a result has a status.
             status={n.status === "waiting" ? undefined : STATUS[n.status]}
           />

@@ -202,10 +202,10 @@ flow("tasks.address", desktop, async ({ page, go }) => {
   assert.equal(query(page), "?group=owner", "a press on the view that is open changes nothing");
   assert.deepEqual(await headers(page), ["Me · 12", "Agent · 12"]);
   await go(url("?status=all&group=status"));
-  assert.deepEqual(await expectCount(page), [50, 61]);
+  assert.deepEqual([await expectCount(page), await rows(page).count()], [[61, 61], 50]);
   assert.deepEqual(await headers(page), ["To do · 17", "Doing · 4", "Blocked · 1", "Waiting · 2", "Done · 36"], "a header counts all of its tasks, also those not drawn yet");
   await page.getByRole("button", { name: /Show .*more/ }).click();
-  assert.deepEqual(await expectCount(page), [61, 61]);
+  assert.deepEqual([await expectCount(page), await rows(page).count()], [[61, 61], 61]);
   assert.equal((await headers(page)).at(-1), "Dropped · 1");
 });
 
@@ -275,6 +275,49 @@ flow("tasks.panel", desktop, async ({ page, go }) => {
   await page.keyboard.press("Escape");
   await eventually(() => assert.equal(asked(page, "task"), null));
   assert.equal(writeTasks(ws)["NOVA-84"], numbers["NOVA-84"]); // as it was
+});
+
+// With the keys only: Enter leads into the open task, Escape back to its row. The mouse leaves the focus where it was.
+flow("tasks.into", desktop, async ({ page, go }) => {
+  const inTitle = () => page.evaluate(() => document.activeElement.matches(".c-inspector h2"));
+  await go(url());
+  const names = await links(page).allTextContents();
+  await links(page).nth(1).press("Enter");
+  await eventually(async () => assert.equal(await inTitle(), true, "Enter goes to the title of the task"));
+  await page.keyboard.press("j");
+  await eventually(async () => assert.equal(await focused(page), names[2]));
+  await page.keyboard.press("Enter");
+  await eventually(async () => assert.equal(await inTitle(), true, "also where the task is open already"));
+  await settle(page);
+  assert.equal(await inTitle(), true, "and it stays there when the text of the task is read");
+  await page.keyboard.press("Escape");
+  await panel(page).waitFor({ state: "detached" });
+  await eventually(async () => assert.equal(await focused(page), names[2], "Escape goes back to the row of this task"));
+  await links(page).nth(3).click();
+  await panel(page).getByText(names[3], { exact: true }).first().waitFor();
+  assert.equal(await inTitle(), false);
+});
+
+// Beside an open task the toolbar stays in view on one line, and never covers the open row.
+flow("tasks.beside", desktop, async ({ page, go }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await go(url("?status=all"));
+  const box = (s) => page.locator(s).first().evaluate((e) => { const b = e.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, height: b.height }; });
+  const tools = ".dodd-toolbar > [data-part='tools']";
+  await links(page).nth(30).click();
+  await panel(page).waitFor();
+  for (const [press, height] of [[null, 1080], ["j", 1080], ["j", 1080], [null, 700]]) {
+    await page.setViewportSize({ width: 1920, height });
+    if (press) await page.keyboard.press(press);
+    await eventually(async () => {
+      const [bar, top, open] = [await box(".topbar"), await box(tools), await box(".dodd-row[data-selected]")];
+      assert.ok(top.top >= bar.bottom - 1 && top.height < 60, `one line, under the top bar: ${JSON.stringify([bar, top])}`);
+      if (height === 1080) assert.ok(open.top >= top.bottom - 1 && open.bottom <= height, `the open row is in view: ${JSON.stringify([top, open])}`);
+    });
+  }
+  // A page that is scrolled goes under the whole toolbar, not between it and the tabs.
+  const at = await page.locator(tools).evaluate((e) => { const b = e.getBoundingClientRect(); return [b.left + 40, b.top - 4]; });
+  assert.equal(await page.evaluate(([x, y]) => Boolean(document.elementFromPoint(x, y)?.closest(".dodd-row")), at), false);
 });
 
 // Up to 1240px the open task lies over the list. It is the same panel there: what is typed, the focus and the place in the text stay.
@@ -367,7 +410,7 @@ flow("tasks.many", desktop, async ({ page, go, t }) => {
       await go(url("?status=all"));
       times.push(Math.round(await page.evaluate(() => globalThis.firstRow)));
     }
-    assert.deepEqual(await expectCount(page), [50, 461]);
+    assert.deepEqual(await expectCount(page), [461, 461]);
     t.diagnostic(`461 tasks, first rows after ${times.join(", ")} ms`);
     assert.ok(Math.min(...times) < 1500, `first rows after ${times} ms`);
     const before = Date.now();

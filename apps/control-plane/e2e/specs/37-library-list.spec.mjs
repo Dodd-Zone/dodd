@@ -362,7 +362,7 @@ flow("library.list", { server: "empty" }, async ({ page, phone, go }) => {
     new PerformanceObserver((l) => { for (const e of l.getEntries()) globalThis.shift += e.value; }).observe({ type: "layout-shift", buffered: true });
   });
   await openList(page, go, url());
-  assert.deepEqual(await expectCount(page), [50, ALL]);
+  assert.deepEqual(await expectCount(page), [ALL, ALL]);
   const shift = await page.evaluate(() => globalThis.shift);
   assert.ok(shift < 0.05, `layout shift ${shift}`);
   assert.deepEqual((await links(page).allTextContents()).filter((title) => /^(Content|Check|Ask)/.test(title)).slice(0, 7), ["Content health 14", "Content health 13", "Content health 12", "Content health 11", "Content health 10", "Check payout retries on weekends", "Ask about reverse charge"], "what changed last stands first");
@@ -460,7 +460,7 @@ flow("library.address", desktop, async ({ page, go }) => {
   assert.equal((await link.boundingBox()).y, y);
   await go(url("?tag=gone"));
   await page.getByRole("button", { name: "Tag: gone, remove this filter" }).press("Enter");
-  await eventually(async () => assert.deepEqual(await expectCount(page), [50, ALL]));
+  await eventually(async () => assert.deepEqual(await expectCount(page), [ALL, ALL]));
   // A word that stands only in the text of a document. Until the answer is there the page doesn't say that there is none.
   let look;
   const looked = new Promise((resolve) => { look = resolve; });
@@ -514,7 +514,7 @@ flow("library.address", desktop, async ({ page, go }) => {
   // One that no filter can say.
   await go(url("?view=stale"));
   await page.getByText("That view no longer exists; showing everything").waitFor();
-  assert.deepEqual(await expectCount(page), [50, ALL]);
+  assert.deepEqual(await expectCount(page), [ALL, ALL]);
   await page.getByRole("button", { name: "Dismiss" }).click();
   await eventually(() => assert.equal(page.url(), url()));
   await eventually(async () => assert.equal(await focused(page), "Documents", "the list has the focus"));
@@ -569,12 +569,12 @@ flow("library.mark-all-read", desktop, async ({ page, go }) => {
     await press("Mark all read");
     await afterWrite(page, dashboard.base, () => page.getByRole("button", { name: "Mark read", exact: true }).press("Enter"));
     await eventually(async () => assert.equal(await rows(page).getByRole("img", { name: "Unread" }).count(), 0));
-    await page.getByText("No unread report in this list").waitFor();
-    assert.equal(await line(), high, "the reason moves nothing");
+    await page.getByRole("button", { name: "Mark all read" }).waitFor({ state: "detached" });
+    assert.equal(await line(), high, "the button goes, and nothing moves");
+    await eventually(async () => assert.equal(await focused(page), "Search the library", "and the focus stays in the toolbar"));
     assert.deepEqual(before.map((was, i) => [i + 1, was, header(i + 1)]).filter(([, was, now]) => was !== now).map(([i]) => i), [11, 13], "only the two that were shown");
     await page.getByRole("link", { name: `Unread reports · ${UNREAD - 2}` }).waitFor();
     assert.match(await said(page, "Content health 13"), /7h ago$/, "a report keeps its age and its place");
-    assert.equal(await page.getByRole("button", { name: "Mark all read" }).getAttribute("aria-disabled"), "true", "there is nothing left to mark");
   } finally {
     writeLibrary(ws);
   }
@@ -590,7 +590,7 @@ flow("library.unreadable", desktop, async ({ page, go }) => {
     fs.writeFileSync(broken, "---\ntitle: Ledger: with a colon\n---\n\nText.\n");
     await go(url());
     await page.getByText(/^The details at the top of 1 document can't be read: content\/missions\/2026-12-03-broken\/README\.md/).waitFor();
-    assert.deepEqual(await expectCount(page), [50, ALL + 1], "it is listed all the same");
+    assert.deepEqual(await expectCount(page), [ALL + 1, ALL + 1], "it is listed all the same");
     fs.rmSync(path.dirname(broken), { recursive: true });
     await page.getByText("The details at the top of 1 document").waitFor({ state: "detached" });
 
@@ -613,7 +613,7 @@ flow("library.unreadable", desktop, async ({ page, go }) => {
     fs.renameSync(away, vault);
     await panel(page).getByRole("button", { name: "Retry" }).press("Enter");
     await panel(page).getByRole("heading", { name: "Round payouts at the invoice, not at the line" }).waitFor();
-    await eventually(async () => assert.deepEqual(await expectCount(page), [50, ALL]));
+    await eventually(async () => assert.deepEqual(await expectCount(page), [ALL, ALL]));
     assert.ok(await panel(page).evaluate((e) => e.contains(document.activeElement)), "the focus stays in the panel");
 
     // The document itself can't be read: a line in the panel, and Retry.

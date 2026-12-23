@@ -5,7 +5,7 @@ import { isTypingTarget, singleKeyAllowed } from "@/lib/shortcuts";
 
 const LINK = "a[data-part='title']";
 /** Where the record stands beside its list, and not over it. As in app/styles/dodd-page.css. */
-const BESIDE = "(min-width: 1241px)";
+export const BESIDE = "(min-width: 1241px)";
 
 export interface OpenRecord<R> {
   /** Its id, while one is open. */
