@@ -12,7 +12,7 @@
 //   - Toast: a polite live region; every tone has an icon and a word;
 //   - LineDiff: two gutters, text markers, screen-reader words, a focusable
 //     scroll region, the inexact note when the diff fell back;
-//   - PhoneTabs: Today, Review, Capture, Work, More with aria-current on the
+//   - PhoneTabs: Overview, Review, Capture, Work, More with aria-current on the
 //     current destination and More marked as opening a dialog;
 //   - RailNav: the mark, seven destinations without key boxes or page rows, expanded and collapsed, the
 //     owner at the foot; MoreSheet (0186): Search, Refresh and Feedback, the sections,
@@ -88,7 +88,7 @@ check("Button: no reason shown while enabled", () => {
 
 check("Field: label, hint and error are wired to the control", () => {
   const m = html(
-    h(Field, { label: "Task title", hint: "Shown on Today", error: "Required", required: true, children: (p) => h("input", { ...p, defaultValue: "" }) }),
+    h(Field, { label: "Task title", hint: "Shown on Tasks", error: "Required", required: true, children: (p) => h("input", { ...p, defaultValue: "" }) }),
   );
   const id = attr(m, /<input id="([^"]+)"/);
   assert.ok(id);
@@ -173,7 +173,7 @@ check("PhoneTabs: five tabs, current destination marked, More opens a dialog", (
   const nav = resolveNav().destinations;
   const m = html(h(PhoneTabs, { nav, current: "work", currentPage: "tasks", badges: {}, packs: [], onCapture: () => {} }));
   const labels = [...m.matchAll(/data-part="tab"[^>]*>.*?<span data-part="label">([^<]+)<\/span>/g)].map((x) => x[1]);
-  assert.deepEqual(labels, ["Today", "Review", "Capture", "Work", "More"]);
+  assert.deepEqual(labels, ["Overview", "Review", "Capture", "Work", "More"]);
   assert.match(m, /<a class="dodd-focus" data-part="tab" data-page="work" data-current="true" aria-current="page" href="\/tasks">/);
   assert.equal((m.match(/aria-current=/g) ?? []).length, 1, "one current tab");
   assert.match(m, /aria-haspopup="dialog" aria-expanded="false"/);
@@ -242,7 +242,7 @@ check("RailNav: the mark, seven destinations, the collapse button and the owner;
 check("RailNav collapsed: every entry keeps its name, with a tooltip; the owner is initials that say who", () => {
   const m = rail({ collapsed: true, current: "work", counts: { review: { count: 4, partial: false } } });
   assert.match(m, /data-state="collapsed"/);
-  const labels = ["Today", "Review", "Projects", "Work", "Knowledge", "Activity", "System"];
+  const labels = ["Overview", "Review", "Projects", "Work", "Knowledge", "Activity", "System"];
   assert.deepEqual([...m.matchAll(/<span data-part="label">([^<]+)<\/span>/g)].map((x) => x[1]), labels);
   assert.deepEqual([...m.matchAll(/class="dodd-tip"[^>]*>([^<]+)</g)].map((x) => x[1]), [...labels, "Expand sidebar", "Feedback", "D. Chen · Instance: atlas-studio"]);
   assert.match(m, /<svg class="dodd-mark" width="24"/);
@@ -262,7 +262,7 @@ check("The styles of the owner's line in the phone's More exist", () => {
   for (const name of ["dodd-more-owner", "dodd-more-dot"]) assert.ok(source.includes(`"${name}"`) && css.includes(`.${name} {`), name);
 });
 
-check("RailNav: the current destination is the page (Today) or holds it (the others)", () => {
+check("RailNav: the current destination is the page (Overview) or holds it (the others)", () => {
   const marks = (current: string) =>
     [...rail({ current }).matchAll(/<a [^>]*aria-current="([^"]+)"[^>]*data-page="([^"]+)"|<a [^>]*data-page="([^"]+)"[^>]*aria-current="([^"]+)"/g)].map((m) => `${m[2] ?? m[3]}=${m[1] ?? m[4]}`);
   assert.deepEqual(marks("today"), ["today=page"]);
@@ -271,7 +271,7 @@ check("RailNav: the current destination is the page (Today) or holds it (the oth
   assert.deepEqual(marks(""), [], "nothing outside a destination");
 });
 
-check("DestinationTabs: the destination's pages as links, the current one marked; none for Today", () => {
+check("DestinationTabs: the destination's pages as links, the current one marked; none for Overview", () => {
   const nav = resolveNav().destinations;
   const m = html(h(DestinationTabs, { nav, address: "/library/lessons", badges: {} }));
   assert.match(m, /<nav aria-label="Knowledge pages" class="dodd-tabs">/);

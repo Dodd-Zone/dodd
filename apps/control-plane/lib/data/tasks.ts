@@ -53,7 +53,7 @@ export function inboxNotes() {
 }
 
 /** The workspace's calendar date (YYYY-MM-DD on the machine that holds the workspace), for every count that
- *  depends on today. Today computes with it, and Tasks hands it to the browser (lib/pages/tasks.ts) rather
+ *  depends on today. Overview computes with it, and Tasks hands it to the browser (lib/pages/tasks.ts) rather
  *  than reading the browser's clock, so both pages count overdue and due today against the same day even
  *  when the dashboard is opened from another time zone. */
 export function workspaceToday(): string {

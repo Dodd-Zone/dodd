@@ -165,7 +165,7 @@ Examples of the boundary:
 All five work fields are optional: a task without them loads and saves as before.
 
 **Dates must exist.** `due` and `scheduled` are checked on every write (the dashboard API, the MCP
-`task_create` and `task_update` tools, Quick add): a value that is not a calendar day is refused with a
+`task_create` and `task_update` tools, Create task): a value that is not a calendar day is refused with a
 message saying why: "use YYYY-MM-DD" (`20270203`, `2027-2-3`), "no year 0026: use a four-digit year
 from 1000", "no month 13: use 01 to 12" or "not a real date: February 2027 has no day 30". Core 0.60 and
 earlier saved such a date and showed it as the day it
@@ -176,8 +176,8 @@ written; a patch that does not set `due` or `scheduled` still saves, and one tha
 **A broken file is one broken task.** A task file that cannot be read or parsed (a Git conflict in its frontmatter,
 an empty or cut-off file, blank lines before the opening `---`) shows as an open task named "Broken task file: <file>", with the reason in its notes and in `broken`.
 The other tasks load as usual. What it was due can't be known, so it comes first in every list, the brief says
-"Broken task files: 1 (T-0042)", Today lists it under Needs you, and `task_list` names it in `broken_files` whatever the filter. Dodd refuses to change it until the file is repaired by hand.
-A comment, and an answer sent from today's question form, go to their own files and are kept. The stand-in's `updated` is a word that no file matches,
+"Broken task files: 1 (T-0042)", Overview names it under its numbers, and `task_list` names it in `broken_files` whatever the filter. Dodd refuses to change it until the file is repaired by hand.
+A comment, and an answer to a question, go to their own files and are kept. The stand-in's `updated` is a word that no file matches,
 so an edit made from it is refused as changed (HTTP 409) once the file is repaired. An edit without `if_updated` has no such check: `task_update` then replaces what it names.
 Notes with a zero byte in them are refused, because the file would count as broken.
 A question from a task key that Dodd cannot match is refused while a broken file may be the one that carries the key.
@@ -230,7 +230,7 @@ priorities:                       # highest first
   task id is taken (the MCP tools, `task_get`), its key works too.
 - **Categories** say what a status means: `open` (to pick up; new tasks start in
   the first one), `active` (in progress), `waiting` (on someone else; keeps
-  `waiting_on`), `blocked`, `closed` (finished; sets `done_at`). Today, the board,
+  `waiting_on`), `blocked`, `closed` (finished; sets `done_at`). Overview, the board,
   the counts, the brief and "ready for an agent" (which also skips a task scheduled for a later day) use the category, never the
   status name. Keep at least one `open` and one `closed` status.
 - **The default project** (`defaultProject`, a key from `projects`) is where a
@@ -263,7 +263,7 @@ the same moment are both kept; when the lock stays taken, the add is refused as 
 
 `buildCounts()` (`@dodd/tasks/counts`) is the one counter for waiting, overdue, due today, open and failing jobs,
 in total and per project. It takes plain lists (tasks, waiting items with opening and closing times, job runs) and
-the owner's time zone, and reads nothing itself. The dashboard serves it as `GET /api/counts`; no page uses it yet.
+the owner's time zone, and reads nothing itself. The dashboard serves it as `GET /api/counts`, and Overview (`/`) shows it.
 
 **Each number** has `now`, `yesterday` and `days` (14 values, oldest first, today last). `now` is the current state,
 so it matches the Tasks list with the same filter. A day before today is the state at the end of that day in the
@@ -373,13 +373,14 @@ For questions that can wait for you. Each is one JSON file under
 - A question can name what it rests on: `references`, at most 10 paths, and `sessions`, at
   most 10 session ids. Paths are kept and shown as text; Dodd never opens them. An older Dodd
   ignores both fields and still reads and answers the question.
-- Open questions show in Needs you, with one button per option. Those buttons
-  and the Roadmap page answer with the state they showed and a request id
+- Overview counts the open questions. The Roadmap page has a button per option for a question of its own; the
+  others are for Review, whose page doesn't list questions yet, so until it does they are answered with
+  `POST /api/decisions/<id>/answer`. A button answers with the state it showed and a request id
   (numbered answers, below): a double click is an exact retry, and a stale page
   or a second button gets 409 instead of replacing an answer.
 - Where the answer goes depends on who asked:
   - **a task**: the answer arrives as a comment on the task (numbered answers,
-    from Needs you and Roadmap), or is appended to its notes (older forms and
+    from a roadmap), or is appended to its notes (older forms and
     API clients that send only `{ choice }`);
   - **a Claude job**: the answer is added to its next run's prompt, and marked
     delivered only when that run succeeds;
@@ -886,7 +887,7 @@ workspace points at the core checkout.
 
 | Tool | Does |
 | --- | --- |
-| `dodd_brief` | A short picture of now: today's tasks, Needs you, job health, untracked sessions, active missions. The whole response, including optional summary lines and the footer, stays within 3000 characters: each section keeps its place and shrinks to counts (most urgent rows first, "and N more") before anything is cut, so jobs, sessions and active missions survive a long task list. Fetched from the dashboard's `/api/brief` when its `x-dodd-workspace` header (an opaque hash of the real paths of the dashboard's content and state folders) names this server's own workspace, so a second content tree whose `.dodd` links to the same state folder is another workspace; built from files if the dashboard is down or serves another workspace (a standalone server for a second workspace reaching the default dashboard), so another workspace's tasks and next actions never show here, and then job health, Needs you and sessions read "unknown" with the reason in the footer, never as all clear. Worktrees that need the owner come through Needs you from the Worktrees pack, when it is installed. An open PR counts as needing attention only after 7 days with no activity. It never runs git itself ([worktrees.md](worktrees.md), "Attention report"). Each task group shows its count (`Overdue: 3`), and that count is the work scope of the same name ([dashboard.md](dashboard.md), "Work scopes"): `task_list` with `scope` returns those records. A task in two groups is listed once and the second group says how many are "listed above". A "Next actions" section lists what sessions left to do next (their `presence_set` `next` line, with the task and session; up to three, newest first), so a new session sees what to resume; sessions that left none are not listed. |
+| `dodd_brief` | A short picture of now: today's tasks, Needs you, job health, untracked sessions, active missions. The whole response, including optional summary lines and the footer, stays within 3000 characters: each section keeps its place and shrinks to counts (most urgent rows first, "and N more") before anything is cut, so jobs, sessions and active missions survive a long task list. Fetched from the dashboard's `/api/brief` when its `x-dodd-workspace` header (an opaque hash of the real paths of the dashboard's content and state folders) names this server's own workspace, so a second content tree whose `.dodd` links to the same state folder is another workspace; built from files if the dashboard is down or serves another workspace (a standalone server for a second workspace reaching the default dashboard), so another workspace's tasks and next actions never show here, and then job health, Needs you and sessions read "unknown" with the reason in the footer, never as all clear. The line "Not checked" names what the dashboard could not read: questions, jobs, sessions, releases, and session logs (the first three, and how many more). Worktrees that need the owner come through Needs you from the Worktrees pack, when it is installed. An open PR counts as needing attention only after 7 days with no activity. It never runs git itself ([worktrees.md](worktrees.md), "Attention report"). Each task group shows its count (`Overdue: 3`), and that count is the work scope of the same name ([dashboard.md](dashboard.md), "Work scopes"): `task_list` with `scope` returns those records. A task in two groups is listed once and the second group says how many are "listed above". A "Next actions" section lists what sessions left to do next (their `presence_set` `next` line, with the task and session; up to three, newest first), so a new session sees what to resume; sessions that left none are not listed. |
 | `task_list` | Filtered task list. `scope` (the work scopes in [dashboard.md](dashboard.md), "Work scopes") returns the records behind a count the brief or the dashboard shows. `project` takes a key, name or alias and lists the tasks still filed under an alias the project absorbed; `unfiled: true` lists the tasks with no project. |
 | `task_get` | One task with its comments. `resume` gives the command that reopens each linked session, for the agent it ran in (from the task's worker, its presence record, then the session's log; with no record, Claude Code). A record that names Claude Code for a version 7 id is passed over, since Claude Code gives out version 4 ids. A session whose command isn't known is listed in `resume_unknown`. |
 | `task_create` | Create a task. |

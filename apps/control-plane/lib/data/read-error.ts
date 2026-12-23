@@ -18,5 +18,8 @@ export function why(err: unknown): string {
 /** The same for a reason that a package gives as text: "EACCES: permission denied, open 'C:\\…'". */
 export const withoutPath = (reason: string) => reason.replace(/\b(E[A-Z]+): .*/s, "the system says $1");
 
+/** Why a change could not be written, for the page. The whole message goes into the log. */
+export const cantWrite = (what: string, err: unknown): string => `${what} can't be written now${ofSystem(err) ? ` (${codeOf(err)})` : ""}. Try again.`;
+
 /** `file`: its place in content/. */
 export const cantRead = (file: string, err: unknown): string => `content/${file} can't be read: ${why(err)}. ${ofSystem(err) ? "Check" : "Correct"} the file, then retry.`;

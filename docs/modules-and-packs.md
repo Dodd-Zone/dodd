@@ -72,7 +72,8 @@ failed. The dashboard shows that state.
 
 ### contributes.overview
 
-A Sources card on Today.
+A card of the former start page. The dashboard still checks the entry, but no page draws it: Overview (`/`) has no source
+cards, and the records are on the source's Inbound tab or the pack's page.
 
 | Key | Meaning |
 | --- | --- |
@@ -95,7 +96,7 @@ A Needs you rule: `{id, rule, source}`. The rules the dashboard knows today:
 
 ### Package snapshots
 
-An installed package can publish a dashboard page and a Today card without declaring an Inbound source:
+An installed package can publish a dashboard page without declaring an Inbound source:
 
 ```yaml
 contributes:
@@ -111,8 +112,8 @@ A producer in the package writes UTF-8 JSON atomically to
 ```
 
 The page appears in the package menu. Its HTML fragment supports custom layout, embedded CSS
-and data images in a sandboxed frame. Scripts and forms are disabled. Set `today: true` to
-show the optional plain-text summary in a Dodd card that links to the page. The dashboard
+and data images in a sandboxed frame. Scripts and forms are disabled. `today: true` and the optional plain-text
+`summary` are accepted but shown nowhere since Overview replaced the start page's cards. The dashboard
 reads the last published snapshot on each server render. A missing file gives a waiting state;
 malformed or oversized files (over 1 MiB) give a read error. The package owns refresh timing
 and can include a timestamp or freshness message. Source-based pages continue to use
@@ -146,7 +147,7 @@ The [GitHub pack](https://github.com/Dodd-Zone/dodd-pack-github) owns the GitHub
 and attention callback. Unpack a built release under `<org>/packages/dodd-pack-github`
 or another persistent directory, run
 `node <github-pack>/dist/install.mjs --workspace <workspace>`, and restart the dashboard.
-Its optional `github-reviews` page publishes a review snapshot with a Today summary.
+Its optional `github-reviews` page publishes a review snapshot.
 The pack README documents installation and the refresh command.
 
 A pack is a folder of module folders in its own repository, pointed to by `moduleRoots`.
@@ -277,7 +278,7 @@ Inbound tab: "could not read" when it has no rows, "N+" when it has some. Cached
 must avoid network calls. An optional `attention(id, source)` callback returns a notice,
 a list of notices, or null. The host supplies the notice ID and source. Each notice in a
 list carries its own `key` (letters, digits, `. _ : -`), which the host appends to the
-rule's ID. Today lists the 20 most severe; the rest become one row, "N more from <source>",
+rule's ID. The brief takes the 20 most severe; the rest become one row, "N more from <source>",
 with the most severe hidden severity, linking to the pack page that shows the source (or
 its Inbound tab). A list may hold at most 200 notices; a longer list, a notice without a
 key or a repeated key is reported as a failed check.
@@ -287,7 +288,7 @@ and on Work rows. It receives `{id, key, repo, branch, worktree, pr, status}` fo
 and returns chips by task ID: `{label, tone?, icon?, title?}`, where `label` is at most
 40 characters, `tone` is `ok`, `warn` or `danger`, `icon` is one of the host's chip
 icons (`DASHBOARD_ICONS` in `@dodd/core-lib/dashboard-table`) and `title` is the tooltip.
-It is synchronous and must answer from a cache: the Tasks page, Today and roadmap pages call it
+It is synchronous and must answer from a cache: the Tasks page and roadmap pages call it
 on every render, so a slow callback slows each of them. Chips for tasks it was not asked about are
 dropped; a callback that throws or answers badly adds nothing. With the pack absent or off
 there are no chips. See the dashboard provider types and the GitHub implementation for the
@@ -1018,7 +1019,7 @@ The rule does not apply in a workspace with no lock and no `packOverrides`. Ther
 files and manifest-less folders load exactly as before. A damaged `dodd.pack.yaml` is
 still held: before v0.50 such a naming file was ignored and its pack loaded.
 
-A held folder contributes no jobs, Inbound sources, Today tiles, pages, providers, startup
+A held folder contributes no jobs, Inbound sources, tiles, pages, providers, startup
 entries, pack services or Antigravity skills and agents. Discovery writes nothing. The
 pack's `dodd.config.yaml` settings, caches, `.dodd/packs/<id>/` folder, run state and
 history stay where they are, and the pack returns unchanged once its identity is clear.

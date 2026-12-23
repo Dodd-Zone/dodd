@@ -59,7 +59,7 @@ async function main() {
     fs.mkdirSync(path.join(workspace, ".dodd"), { recursive: true });
 
     const { GET } = await import("../app/api/sessions/route");
-    const { cachedSessionList, sessionAgentOf, sessionResumeInfo, sessionAgentTabs, untrackedSessions } = await import("../lib/data/sessions");
+    const { sessionAgentOf, sessionResumeInfo, sessionAgentTabs, untrackedSessions } = await import("../lib/data/sessions");
     const get = (query = "") => GET(new Request("http://localhost/api/sessions" + query));
     const rows = async (query = "") => (await (await get(query)).json()) as Array<{ sessionId: string; root?: string; tracked?: boolean }>;
     const ids = async (query = "") => (await rows(query)).map((r) => r.sessionId).sort();
@@ -173,11 +173,8 @@ async function main() {
       claudeTranscript(claudeA, moved, "delta", project);
       claudeTranscript(claudeA, homeless, "echo", null);
       const there = async (id: string) => (await sessionResumeInfo(id))?.cwdExists;
-      // The list Today shows is kept for half a minute. (Its own limit: nothing before this asked for it.)
-      const inList = async () => ((await cachedSessionList(["--since", "7d", "--limit", "32"])) as { sessionId: string; cwdExists?: boolean }[]).find((r) => r.sessionId === moved)?.cwdExists;
-      assert.deepEqual([await there(moved), await inList()], [true, true]);
+      assert.equal(await there(moved), true);
       fs.rmdirSync(project);
-      assert.equal(await inList(), false, "nor from a list that was kept");
       assert.equal(await there(moved), false, "the folder is gone: a resume command must not lead into it");
       assert.equal((await (await get("?detail=" + moved)).json()).cwdExists, false, "nor on the Sessions page");
       fs.mkdirSync(project);
@@ -186,31 +183,27 @@ async function main() {
       assert.deepEqual([await there(homeless), await there(homeless)], [false, false]);
     }
 
-    // One session log that can't be read: the sessions stay, and the log is named, not the agent.
+    // One session log that can't be read takes no session out of the untracked ones, and none in.
     {
-      const { recentSessions } = await import("../lib/data/continuity-sessions");
       const { bumpContentGeneration } = await import("../lib/content-watch");
       const broken = path.join(workspace, "content", "missions", "general", "sessions", "2026-12-14-broken");
       const file = path.join(broken, "summary.md");
-      const named = "content/missions/general/sessions/2026-12-14-broken/summary.md";
       const read = async () => {
         bumpContentGeneration(); // the logs were read a moment ago
-        const recent = await recentSessions(20_000);
-        return { ids: recent.sessions.map((s) => s.sessionId).sort(), unreadable: recent.unreadable, untracked: (await untrackedSessions()).map((s) => s.sessionId).sort() };
+        return (await untrackedSessions()).map((s) => s.sessionId).sort();
       };
       fs.mkdirSync(broken);
       const whole = await read();
-      assert.ok(whole.ids.includes(ID.onlyA), "there are sessions to keep");
-      assert.deepEqual(whole.unreadable, [], "a log folder without a summary is nothing to say");
+      assert.ok(whole.includes(ID.onlyA), "there are sessions to keep");
       // A folder where the file should be fails on every system.
       fs.mkdirSync(file);
-      assert.deepEqual(await read(), { ...whole, unreadable: [named] }, "damaged");
+      assert.deepEqual(await read(), whole, "damaged");
       fs.rmdirSync(file);
       fs.writeFileSync(file, `---\nsession_id: ${ID.onlyA}\n---\n# Logged\n`);
       fs.chmodSync(file, 0);
       let open = true;
       try { fs.readFileSync(file); } catch { open = false; }
-      if (!open) assert.deepEqual(await read(), { ...whole, unreadable: [named] }, "not allowed");
+      if (!open) assert.deepEqual(await read(), whole, "not allowed");
       fs.rmSync(broken, { recursive: true });
     }
 

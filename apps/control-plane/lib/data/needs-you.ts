@@ -15,7 +15,7 @@ import { getLessonsState } from "@/lib/data/lessons";
 import { releasesWaiting } from "@/lib/data/install";
 import { sessionTracking, taskStore } from "@/lib/data/tasks";
 import { SessionReaderTimeout, unreadableAgents, untrackedSessions } from "@/lib/data/sessions";
-import { unreadLogNames } from "@/lib/pages/words";
+import { counted } from "@/lib/pages/words";
 import { schedulerRunning, schedulerState } from "@/lib/scheduler-state";
 import { allJobsPaused } from "@/lib/jobs";
 import { timed } from "@/lib/perf";
@@ -99,9 +99,11 @@ export async function loadNeedsYou() {
   // A home that can't be listed answers "no sessions", so it is asked about too (untrackedSessions reads Claude Code's).
   const sessionsFailed = untracked.status === "rejected" ? !(untracked.reason instanceof SessionReaderTimeout) : unreadableAgents().includes("claude");
   if (sessionsFailed) unchecked.push("sessions");
-  // A session log that can't be read is named: its session may be counted as untracked.
+  // A session log that can't be read is named: its session may be counted as untracked. Of many, the first three: the brief has little room.
   try {
-    unchecked.push(...unreadLogNames(sessionTracking().unreadLogs));
+    const { unreadLogs: logs } = sessionTracking();
+    unchecked.push(...logs.slice(0, 3).map((rel) => `content/${rel}`));
+    if (logs.length > 3) unchecked.push(counted(logs.length - 3, "more session log"));
   } catch {
     if (!sessionsFailed) unchecked.push("sessions");
   }
