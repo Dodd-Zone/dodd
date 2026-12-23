@@ -127,10 +127,10 @@ flow("page.reads.project", { server: "empty" }, async ({ page, go, kind }) => {
   assert.deepEqual(await opened(page, go, url), [], "opening the project sends only GET");
   assert.deepEqual(snapshot(), files, "opening the project changes no file");
   assert.equal(feedRequests, asked, "opening the project asks no feed");
-  await shows(page, /No value yet: press Refresh[\s\S]*No feed value cached/);
+  await shows(page, /Value unavailable[\s\S]*No feed value cached/);
 
   await press(page, "Refresh feed values");
-  await shows(page, /42[\s\S]*Fetched just now[\s\S]*Feed values fetched just now/);
+  await shows(page, /42[\s\S]*Feed values fetched just now/);
 
   const cached = snapshot();
   const after1 = feedRequests;

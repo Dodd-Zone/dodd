@@ -298,6 +298,39 @@ The host checks the entry path and contract and reports load failures through co
 diagnostics. Failed source reads are displayed as errors. A missing optional package creates
 no source. Restart after installing or rebuilding provider code.
 
+#### Worktree facts
+
+A row of a provider's source may carry `worktree`, facts about one git worktree
+(`WorktreeFact` in `apps/control-plane/lib/dashboard-provider.ts`): `repo`, `project` (a
+project key, name or alias, or null), `branch`, `path`, `changed`, `unpushed`, `merged`,
+`removable`, `missing`, `task`, `session` and `changedAt`. The source result may carry
+`worktreeFacts: { unread: [] }`: it says the rows carry facts, also when there are none,
+and names in path-free sentences what could not be read. Without `fetchedAt`, rows or
+reasons it means that there is no scan yet. An older host ignores both.
+
+`GET /api/projects/<KEY>/worktrees?limit=<1-100>` (default 5) answers from the providers'
+cached sources alone:
+
+| Field | What it holds |
+| --- | --- |
+| `state` | `ok`; `off`: no source gives worktrees (when not every pack could be read, `unread` says so); `old`: a source with the id `worktrees` (or rows of type `worktree`) without facts; `waiting`: no scan yet |
+| `rows` | `repo, branch, path, changed, unpushed, merged, removable, missing, changedAt`, `task` (`id, key, title, href`, or null), `usedBy` (`session, where, href`, or null) |
+| `total`, `scannedAt`, `stale`, `more`, `unread` | all rows of the project; the oldest scan time; a stale source; the pack page; `{ source, reason }` for what could not be read |
+
+A row belongs to the project its `project` names, never one guessed from its path. An
+exact key wins; a name that two projects share belongs to neither, and those rows are
+counted in `unread`. A row with a value of the wrong kind (`changedAt` and `fetchedAt`
+are ISO times with nothing around them), or a row of type `worktree` without facts in a
+source that gives them, is left out and counted. A failed source is named: as the pack's
+list when its id is `worktrees` or its pack has given facts since the dashboard started,
+else by its label, as one that may list worktrees. Beside a source with facts, an old one
+and one without a scan are named too. `usedBy` is only a
+session that works now (presence, the last 10 minutes): one in that checkout, else one that
+pushed from it, else the one that made it unless it works in another listed worktree. Rows
+in use come first, then those with changed files, then the rest, removable ones last.
+A presence record of the wrong form is skipped and counted. When `unread` is not empty, an
+empty `rows` does not mean that there are no worktrees.
+
 ### `contributes.services`
 
 A module can register background services or launchers in `dodd.module.yaml` under `contributes.services`:

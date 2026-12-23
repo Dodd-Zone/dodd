@@ -43,6 +43,8 @@ try {
   ]) check(`asks: ${name}`, asks("Bash", { command }), command);
   check("asks: a fetch tool posting to the grant route", asks("mcp__web__fetch", { url: "http://127.0.0.1:3000/api/projects/ATLAS/app/grants", method: "POST" }));
   check("asks: a browser tool on the Access tab", asks("mcp__t3-code__preview_navigate", { url: "http://127.0.0.1:3000/projects/ATLAS?tab=access" }));
+  check("asks: a browser tool on the Settings tab, which holds App access", asks("mcp__t3-code__preview_navigate", { url: "http://127.0.0.1:3000/projects/ATLAS?tab=settings#access" }));
+  check("asks: a browser tool on the Settings tab's old name", asks("mcp__playwright__browser_navigate", { url: "http://127.0.0.1:3000/projects/ATLAS?tab=configuration" }));
   check("asks: a browser tool on the Access tab with another parameter first", asks("mcp__playwright__browser_navigate", { url: "http://127.0.0.1:3000/projects/ATLAS?x=1&tab=access" }));
   // The action route: a forged page request could echo the confirm digest (council P6 on #365).
   for (const [name, command] of [
