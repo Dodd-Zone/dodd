@@ -12,7 +12,7 @@ import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
 import { escapeIsBack } from "../lib/device.mjs";
 import { expectAccessible, expectWidths, focused, links, openList, rows } from "../lib/list-page.mjs";
 import { eventually } from "../lib/page.mjs";
-import { expectRecord, heading, panel } from "../lib/record.mjs";
+import { expectRecord, heading, panel, settled } from "../lib/record.mjs";
 import { flow } from "../lib/spec.mjs";
 
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-versions-list-")));
@@ -235,6 +235,7 @@ flow("versions.stopped", { server: "empty" }, async ({ page, phone, go }) => {
   await expectNotClipped(page);
   await expectAccessible(page);
   if (phone) await expectTargets(page, { scope: "main", allow: ".dodd-row" });
+  await settled(page); // this record refuses early presses on a page of its own too
   await page.getByRole("link", { name: "Open Versions and updates" }).click();
   await page.waitForURL((u) => u.search === "?tab=versions&pack=notes");
   await heading(page).filter({ hasText: "notes" }).waitFor();
