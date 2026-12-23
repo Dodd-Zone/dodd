@@ -188,10 +188,10 @@ so the adapter builds every answer from the known fields only:
 - PreToolUse: `permissionDecision: "deny"` with a reason, and `additionalContext`
   for tool lessons. Codex has no `ask` (it rejects it, and `allow` without
   `updatedInput`). **A Dodd guard that would ask the user is a deny in Codex**,
-  with its reason and a line saying the user can run the call themselves after
-  reviewing it: the guards that ask (a guard lesson with `guard: ask`, the
-  built-in approval guard, a release hold, outward text with a finding) stay
-  closed rather than open. `DODD_OUTWARD_GUARD=0`, `DODD_GIT_GUARD=0` and
+  with its reason and a line telling the agent to give the user the exact command, who
+  can run it in a terminal: what asks elsewhere (a guard lesson with `guard: ask`, the few
+  exact commands of the built-in approval guard and of a release hold,
+  [lessons.md](lessons.md), "The guard") stays closed rather than open. `DODD_OUTWARD_GUARD=0`, `DODD_GIT_GUARD=0` and
   `DODD_LESSONS_TOOL=0` turn their part off.
 - Stop: `{ "decision": "block", "reason": ... }` (Codex continues the turn with
   the reason), or `{ "systemMessage": ... }` when verify ran out of time, else `{}`.

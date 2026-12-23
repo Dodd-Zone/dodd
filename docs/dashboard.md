@@ -608,27 +608,25 @@ decision for you") and the brief; a question belongs to the first stream whose s
 task. In the brief a complete or archived roadmap's leftovers do not count (`countsAsWaiting`);
 its own page still shows them.
 
-A roadmap uses the shared page frame (`components/ui/PageFrame.tsx`, frame `0104`). It opens
-under a heading with a record key line (slug and kind) and, on a phone, Back. Under it a summary card shows done, total and
-percent, the status, drift and ready counts, the done steps without proof, and a stacked
-progress bar with a count for each status. Dropped steps have their own count, outside done
-and total, and the Open filter leaves them out. Streams follow as panels with their own header bar. Steps,
-filters, the phases, "Waiting on you" and
-the task inspector (a task chip opens the Tasks page's inspector as a sheet, `?task=`;
-Back closes it) are unchanged; so is every other URL. A slug with no roadmap shows an
-empty-state block with a way back, with HTTP 404 like every other missing page. Each stream is a fold (a `<details>`): open while it has
-steps left, shut when it is done, and a search or a filter other than Open opens all;
-its Mission link opens the mission inspector, and Document opens the mission file. On a
-phone (frame `0134`) the stream cards are left out, since the stream headers repeat them,
-a step is its title and status on one row with its task under it, and the controls are
-44px.
+A roadmap's own page (frame `0055`, `components/roadmaps/RoadmapPage.tsx`) says where the plan stands, stream by stream,
+and writes nothing of the workspace. The header has the state, the percent done, a "Drifting" warning when steps disagree with
+their tasks (press it for what it means) and, with more than one stream, a card per stream that opens it. The toolbar searches
+steps and shows Open (the default), Done or All; both are in the address, as is the open task (`?task=`). Each stream is a fold,
+open while it has open steps, with its count, its progress and its mission; a finished one is folded. A step is one row: its
+state, title, task key, pull requests, how late it is, or "Decide in Review" when a question waits for you. A row with a task
+opens it over the page, in the panel of the Tasks page; a step without a task is no link. A dropped step is in no count and shows only under All. `j`/`k`
+step through the rows, `#stream-<id>` and `#phase-<stream>-<phase>` open the stream they point into, and the page reads again
+by itself when a roadmap file changes. A stream, task or section that can't be read is named where it would stand, and the rest
+stays. An unknown roadmap answers 404.
 
-Opening a roadmap only reads. A step's GitHub pull request links show the cached state
-(`.dodd/cache/roadmap-prs.json`, or the newer Inbound GitHub result), and the summary card
-says how long ago it was checked, or that it was not. Its **Refresh** button asks `gh`
-(`POST /api/roadmaps/pr-status`, 25 pull requests a press, longest ago first, and it says how many
-are left; a merged one is not asked again) and says so when `gh` is missing, offline or refused. Nothing refreshes
-them on a timer.
+Owner actions are not on this page: they are in Review ("Owner actions of roadmaps"), where questions are answered too.
+
+Opening a roadmap only reads. A step's GitHub pull request links show the cached state from two files,
+`.dodd/cache/roadmap-prs.json` and the Inbound GitHub result, read by one reader (`@dodd/roadmaps/pr-states`): the newer
+wins, and merged stays merged. A state older than a day says so. The header says how long ago it was checked, or that it was
+not. Its **Refresh** button asks `gh` (`POST /api/roadmaps/pr-status`, 25 pull requests a press, longest ago first, and it
+says how many are left; a merged one is not asked again) and says so when `gh` is missing, offline or refused. Nothing
+refreshes them on a timer.
 
 ### Tasks `/tasks`
 
@@ -1831,9 +1829,12 @@ are at the top of the file.
   An `act` that changes a file while the page is open waits for `listening()` first, and says `once: true`.
   A fixture that is a program of its own is started with `run("<file>", ...)`: it gets the same clock, and counted ids.
 - **It stays in its workspace.** The dashboard of a state refuses to run a job, to update and to restart, also with `open`.
-- **Add a page:** copy `states/projects.mjs`, name its export like its row, and say something about every state of the row. The file is found by itself.
+- **Add a page:** copy `states/projects.mjs`, name its export like its row, and say something about every state of the row. The file is found by itself; `states/` holds nothing but such files.
 - **In CI** only `e2e/fixtures/lab.selftest.mjs` (the list is whole, the files are the same on every run) and
   `e2e/specs/40-lab.spec.mjs` run: each page's usual state, that no other state's words are on it, and one state twice.
+- **Every state of every page** takes minutes, so it runs only by name, in three parts side by side: `gh workflow run
+  browser-specs.yml --ref <branch> -f specs=lab-all-1`, and the same with `lab-all-2` and `lab-all-3`. A state that isn't
+  reached, or that has an error in the browser, is a failed test with its name.
 
 ## Acceptance runner
 

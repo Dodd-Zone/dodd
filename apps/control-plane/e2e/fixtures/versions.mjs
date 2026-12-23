@@ -1,8 +1,8 @@
 // A workspace whose packs stand in every state of System > Versions and updates. Each pack is a git repository of its own with release
 // tags, as an installed pack is. Made-up names only; nothing here has a remote.
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { ownGit } from "./own-git.mjs";
 
 const CORE = JSON.parse(fs.readFileSync(new URL("../../../../package.json", import.meta.url), "utf8")).version;
 const state = (ws, ...rel) => path.join(ws, ".dodd", ...rel);
@@ -11,7 +11,7 @@ const put = (file, body) => {
   fs.writeFileSync(file, typeof body === "string" ? body : `${JSON.stringify(body, null, 2)}\n`);
 };
 const ago = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
-const git = (dir, ...args) => execFileSync("git", ["-C", dir, "-c", "user.name=Fixture", "-c", "user.email=fixture", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", ...args], { stdio: "ignore", windowsHide: true });
+const git = (dir, ...args) => ownGit(dir, args);
 
 /** A pack at `version`; `newer` is a release that its tags know already. */
 function pack(ws, id, version, { newer, label, host = ">=0.41.0 <1.0.0", pages = [], jobs = [] } = {}) {
