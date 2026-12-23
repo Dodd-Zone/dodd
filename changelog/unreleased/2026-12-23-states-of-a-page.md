@@ -12,4 +12,4 @@ summary: "For people who build Dodd: one command opens a dashboard page in any o
 - `texts` writes every heading, label, button, tooltip, message, tab title and name for screen readers into one file, with its
   place. It marks words that the redesign took away and texts that differ only in case or ending.
 
-Projects, Tasks, Roadmaps, Inbox, Library, Feed, Jobs and Providers have their states. Nothing changes in an installed Dodd.
+Projects, Tasks, Roadmaps, Inbox, Library, Lessons, Feed, Jobs and Providers have their states. Nothing changes in an installed Dodd.
