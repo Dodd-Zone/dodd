@@ -205,11 +205,11 @@ flow("record.elsewhere", { kinds: ["desktop"] }, async ({ page, base, go }) => {
   const refused = page.waitForResponse((r) => r.request().method() !== "GET" && new URL(r.url()).pathname === FROM);
   await save.press("Enter");
   assert.equal((await refused).ok(), false); // reading alone can also find out: the task comes back only after the save had its answer
-  const lost = panel(page).getByRole("alert").filter({ hasText: "This task is not there any more" });
+  const lost = panel(page).locator(".dodd-alert").filter({ hasText: "This task is not there any more" }); // its role is on the words alone, without the button
   await lost.waitFor();
   assert.equal(await note(page).inputValue(), "Mine");
   await elsewhere({ gone: false });
-  await lost.getByRole("button", { name: "Retry" }).press("Enter"); // the one of the Save bar would save
+  await lost.getByRole("button", { name: "Retry", exact: true }).press("Enter"); // the one of the Save bar would save
   await lost.waitFor({ state: "detached" });
   listMayCome();
   await bar(page).getByText("Could not save: The task is gone").waitFor(); // it is no longer busy with the save before
