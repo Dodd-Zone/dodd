@@ -19,7 +19,7 @@ export type PropertyState = (typeof PROPERTY_STATES)[number];
 
 export interface PropertyOption extends ListOption {
   /** The mark of a status, beside its word. */
-  kind?: StatusName;
+  status?: StatusName;
   /** Asked before the host hears of this choice: "Put this mission on hold? Its tasks stay open." */
   confirm?: Pick<InlineConfirmProps, 'question' | 'confirmLabel' | 'tone'>;
 }
@@ -104,7 +104,7 @@ function Chip(props: PropertyChipProps): ReactElement {
   const shown = saving && next !== undefined ? next : current;
   const option = options.find((o) => valueOf(o) === shown);
   const word = (saving ? '' : textOf(text)) || (option ? labelOf(option) : shown || NO_TEXT);
-  const mark = option?.kind ?? kind;
+  const mark = option?.status ?? kind;
   /** Announced when a change has worked: the word on the button alone is not. */
   const [saved, setSaved] = useState(false);
   const before = useRef(state);

@@ -21,7 +21,7 @@ test('examples: each one renders, and no name is used twice', () => {
   assert.equal(new Set(names).size, names.length);
 });
 
-const OPTIONS = [{ value: 'draft', label: 'Draft' }, { value: 'active', label: 'Active', kind: 'active' as const }, { value: 'hold', label: 'On hold' }];
+const OPTIONS = [{ value: 'draft', label: 'Draft' }, { value: 'active', label: 'Active', status: 'active' as const }, { value: 'hold', label: 'On hold' }];
 const chip = (props: Partial<PropertyChipProps> = {}) => render(createElement(PropertyChip, { label: 'Status', value: 'active', options: OPTIONS, onChoose: () => {}, ...props }));
 
 test('Property chip: read-only unless the host takes the choice; then a named button with the word and a chevron', () => {

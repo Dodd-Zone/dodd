@@ -16,17 +16,17 @@ const nothing = () => {};
 const LONG = 'Preserve the idempotency key of every payout across retries, also when the bank answers after the cut-off time';
 
 const TASK_STATUS: PropertyOption[] = [
-  { value: 'todo', label: 'To do', kind: 'todo' }, { value: 'doing', label: 'Doing', kind: 'running' }, { value: 'waiting', label: 'Waiting', kind: 'waiting' }, { value: 'done', label: 'Done', kind: 'done' },
+  { value: 'todo', label: 'To do', status: 'todo' }, { value: 'doing', label: 'Doing', status: 'running' }, { value: 'waiting', label: 'Waiting', status: 'waiting' }, { value: 'done', label: 'Done', status: 'done' },
 ];
 const OWNER: PropertyOption[] = [{ value: 'me', label: 'Me' }, { value: 'agent', label: 'Agent' }];
 const PRIORITY: PropertyOption[] = [{ value: 'p1', label: 'P1' }, { value: 'p2', label: 'P2' }, { value: 'p3', label: 'P3' }];
 const PROJECT: PropertyOption[] = [{ value: 'atlas', recordKey: 'ATLAS', label: 'Payments' }, { value: 'nova', recordKey: 'NOVA', label: 'Billing' }];
 /** The mission's own words: only a change that others notice is asked about. */
 const MISSION_STATUS: PropertyOption[] = [
-  { value: 'draft', label: 'Draft', kind: 'todo' },
-  { value: 'active', label: 'Active', kind: 'active' },
-  { value: 'on-hold', label: 'On hold', kind: 'waiting', confirm: { question: 'Put this mission on hold? Its 3 tasks stay open.', confirmLabel: 'Put on hold' } },
-  { value: 'complete', label: 'Complete', kind: 'done', confirm: { question: 'Complete this mission? It leaves the active list.', confirmLabel: 'Complete' } },
+  { value: 'draft', label: 'Draft', status: 'todo' },
+  { value: 'active', label: 'Active', status: 'active' },
+  { value: 'on-hold', label: 'On hold', status: 'waiting', confirm: { question: 'Put this mission on hold? Its 3 tasks stay open.', confirmLabel: 'Put on hold' } },
+  { value: 'complete', label: 'Complete', status: 'done', confirm: { question: 'Complete this mission? It leaves the active list.', confirmLabel: 'Complete' } },
 ];
 
 const line = (name: string, node: ReactElement, frame = ''): Example => ({ component: 'Properties line', name, frame, node });

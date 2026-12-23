@@ -652,7 +652,7 @@ React only. What a record is, in small boxes. A chip is text until the host pass
 | Component | Props | Knobs | Parts |
 | --- | --- | --- | --- |
 | **Properties line** | `label`, `children`: chips, and other small controls such as a date picker | | |
-| **Property chip** | `label`, `value`, `text`, `kind`, `mono`, `options` (those of a Select, with `kind` for the mark of a status and `confirm` for a question), `onChoose`, `state` (`idle`, `saving`, `failed`, `changed`), `next`, `message`, `onRetry`, `record`, `loading`, `open` | `--property-height` | `control` or `fact`, `value`, `saving`, `spoken` |
+| **Property chip** | `label`, `value`, `text`, `kind`, `mono`, `options` (those of a Select, with `status` for its mark and `confirm` for a question), `onChoose`, `state` (`idle`, `saving`, `failed`, `changed`), `next`, `message`, `onRetry`, `record`, `loading`, `open` | `--property-height` | `control` or `fact`, `value`, `saving`, `spoken` |
 
 - The chip saves nothing. `onChoose(value, from)` also says which value was shown, for a host that saves only over that one. Set `state="saving"` and `next` in it: the chip then shows the new word, and
   opens nothing until the host is done. After `failed` it shows `value` again, with the reason and Retry.
