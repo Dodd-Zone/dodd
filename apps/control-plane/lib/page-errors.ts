@@ -116,6 +116,7 @@ export const ROUTES: readonly string[] = [
   "tasks/trash",
   "tasks/usage",
   "ties",
+  "versions/record",
   "views",
   "workspace-config",
 ];

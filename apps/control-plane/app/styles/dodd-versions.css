@@ -1,5 +1,5 @@
-/* System > Versions and updates (components/versions/): the versions in a row, the sections under the rows, and what the core's panel
-   says. The parts are @dodd/ui's and bring their own style. Built on the @dodd/ui tokens. */
+/* System > Versions and updates (components/versions/): the versions in a row, the sections under the rows, and an open
+   row. The parts are @dodd/ui's and bring their own style. Built on the @dodd/ui tokens. */
 .dodd-row [data-part='version'] { color: var(--dodd-color-text-secondary); font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); white-space: nowrap; }
 .dodd-row [data-part='version'][data-newer] { color: var(--dodd-color-emerald); }
 
@@ -10,7 +10,7 @@
 .dodd-versions section { min-width: 0; }
 .dodd-versions section > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--dodd-space-sm); margin-bottom: var(--dodd-space-md); }
 .dodd-versions h2 { margin: 0; color: var(--dodd-color-text); font: var(--dodd-type-section-title-weight) var(--dodd-type-section-title-size) / var(--dodd-type-section-title-line) var(--dodd-type-section-title-family); }
-:is(.dodd-versions, .dodd-versions-core) p { max-width: var(--dodd-size-reading-width); margin: 0; color: var(--dodd-color-text-secondary); font: var(--dodd-type-body-weight) var(--dodd-type-body-size) / var(--dodd-type-body-line) var(--dodd-type-body-family); }
+.dodd-versions p { max-width: var(--dodd-size-reading-width); margin: 0; color: var(--dodd-color-text-secondary); font: var(--dodd-type-body-weight) var(--dodd-type-body-size) / var(--dodd-type-body-line) var(--dodd-type-body-family); }
 .dodd-versions ul { display: grid; gap: var(--dodd-space-lg); margin: 0; padding: 0; list-style: none; }
 .dodd-versions li { display: grid; gap: var(--dodd-space-sm); min-width: 0; }
 .dodd-versions li > div:first-child { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dodd-space-xs) var(--dodd-space-md); }
@@ -36,7 +36,16 @@
 .dodd-versions [data-part='setting'] { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--dodd-space-md) var(--dodd-space-xl); }
 .dodd-versions [data-part='setting'] > p { flex: 1 1 320px; }
 
-.dodd-versions-panel { display: grid; gap: var(--dodd-space-lg); padding: var(--dodd-space-lg); }
-.dodd-versions-core { display: grid; gap: var(--dodd-space-xl); }
-.dodd-versions-core section { display: grid; gap: var(--dodd-space-sm); min-width: 0; }
-.dodd-versions-core h3 { margin: 0; color: var(--dodd-color-text); font: var(--dodd-type-row-title-weight) var(--dodd-type-row-title-size) / var(--dodd-type-row-title-line) var(--dodd-type-row-title-family); }
+/* An open row: what it is, why it does not run, and the fold with its folder and its modules. */
+.dodd-version-first:empty { display: none; }
+.dodd-version-text { max-width: var(--dodd-size-reading-width); margin: 0; color: var(--dodd-color-text-secondary); font: var(--dodd-type-body-weight) var(--dodd-type-body-size) / var(--dodd-type-body-line) var(--dodd-type-body-family); overflow-wrap: anywhere; }
+:is(.dodd-version-text, .dodd-version-details) code { color: var(--dodd-color-text); font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-body-line) var(--dodd-type-mono-family); overflow-wrap: anywhere; }
+.dodd-version-details dt, .dodd-version-details :is(h3, h4) { overflow-wrap: anywhere; }
+.dodd-version-details dt code { color: inherit; }
+.dodd-version-details .dodd-facts > div { align-items: baseline; }
+/* The text of the path stands under the other values; its button reaches out to the left. */
+.dodd-version-details .dodd-path { margin-inline-start: calc(-1 * var(--dodd-space-sm)); }
+.dodd-row.dodd-version-on { flex-wrap: nowrap; }
+.dodd-row.dodd-version-on > [data-part='main'] { flex: 1 1 0; }
+.dodd-version-details section { margin-top: var(--dodd-space-lg); }
+.dodd-version-details :is(h3, h4) { margin: 0 0 var(--dodd-space-sm); color: var(--dodd-color-text); font: var(--dodd-type-row-title-weight) var(--dodd-type-row-title-size) / var(--dodd-type-row-title-line) var(--dodd-type-row-title-family); }
