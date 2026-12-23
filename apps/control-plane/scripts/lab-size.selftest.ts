@@ -1,4 +1,4 @@
-// @selftest react-server slow
+// @selftest react-server, slow
 // Self-test: the big made-up workspace (e2e/fixtures/lab-size.mjs, mode `lab` of the generator).
 //   - the same time gives the same files, byte for byte;
 //   - every count that it promises is what the dashboard's own readers find, and so are its uneven spots;
