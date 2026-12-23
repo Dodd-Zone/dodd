@@ -155,6 +155,7 @@ flow("review.read", both, async ({ page, phone, go, shot }) => {
     const item = q.items.find((i) => i.kind === kind && i.decidable);
     await openRow(page, item.title);
     await eventually(() => assert.equal(query(page).get("item"), item.id));
+    await eventually(async () => assert.ok((await page.title()).startsWith(item.title.slice(0, 30)), `the tab says “${item.title}”: ${await page.title()}`));
     for (const action of item.actions.filter((a) => !a.onlyWith && !a.needs.includes("target"))) await button(page, action.label).waitFor();
     const effects = await bar(page).locator("[data-part='effect']").allTextContents();
     for (const action of item.actions.filter((a) => !a.onlyWith && !a.needs.includes("target"))) assert.ok(effects.some((t) => t.startsWith(action.effect)), `${kind}: “${action.label}” says what it does`);

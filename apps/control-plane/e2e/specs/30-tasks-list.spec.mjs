@@ -225,9 +225,27 @@ flow("tasks.address", desktop, async ({ page, go }) => {
   assert.equal((await headers(page)).at(-1), "Dropped · 1");
 });
 
-// The browser's tab names the page by its place in the menu.
+/** The tab keeps the title of the open task: Next writes the server's own, with the id in it, some time after a load or a new reading. */
+const titled = async (page, title) => {
+  const said = `${title} · Work · Tasks · Dodd`;
+  await eventually(async () => assert.equal(await page.title(), said));
+  await page.waitForTimeout(1500);
+  assert.equal(await page.title(), said, "and still does a moment later");
+};
+
 flow("tasks.tab", desktop, async ({ page, go }) => {
-  await go(url());
+  await go(url(`?task=${id("ATLAS-143")}`));
+  await titled(page, "Audit idempotency key TTL in webhook wo…");
+  // The browser makes several spaces one. The page must not answer that for ever.
+  await go(url("?task=a%20%20b"));
+  await titled(page, "a b");
+  // A finished task is not among the open ones, and its panel is there all the same.
+  const dir = path.join(ws, "content", "tasks");
+  const done = fs.readdirSync(dir).find((f) => fs.readFileSync(path.join(dir, f), "utf8").includes("Finished step 2 of ATLAS"));
+  await go(url(`?task=${done.slice(0, 6)}`));
+  await titled(page, "Finished step 2 of ATLAS");
+  await page.keyboard.press("Escape");
+  await panel(page).waitFor({ state: "detached" });
   await eventually(async () => assert.equal(await page.title(), "Work · Tasks · Dodd"));
   await page.getByRole("link", { name: "Inbox", exact: true }).first().click();
   await eventually(async () => assert.equal(await page.title(), "Work · Inbox · Dodd"));
@@ -264,6 +282,7 @@ flow("tasks.panel", desktop, async ({ page, go }) => {
   writeTask(ws, numbers["NOVA-84"], { key: "NOVA-84", title: "Backfill, by somebody else", project: "NOVA", priority: "p2", due: 3, body: "Their words.\n" });
   await page.getByRole("link", { name: "Backfill, by somebody else" }).waitFor();
   assert.equal(await notes.inputValue(), "My own unsaved words", "a newer file does not replace what is typed");
+  await titled(page, "Backfill, by somebody else");
   // Away to the next row and back, and after a reload, it is still there.
   await row(page, "Renamed outside").click();
   await panel(page).getByText("Renamed outside").first().waitFor();
