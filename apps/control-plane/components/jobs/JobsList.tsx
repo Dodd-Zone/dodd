@@ -4,7 +4,7 @@
 // and, inside that, by what it is for. A row opens the job beside the list. What a row's state is, and what ?status= finds, is one rule:
 // lib/job-health.ts. Pinned by scripts/jobs-list.selftest.ts and e2e/specs/33-jobs-list.spec.mjs.
 
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import type { ReactNode } from "react";
 import { InlineAlert, Row, RunDots, Status, Tag, Time, type RunState } from "@dodd/ui";
 import { ListPage, type RowClock } from "@/components/page/ListPage";
@@ -97,10 +97,14 @@ function SchedulerAlerts({ view: { rows, scheduler, paused, configError } }: { v
   );
 }
 
+/** ?run=: one run of the open job, as the Feed links to it. */
+const PARTS = ["run"];
+
 export function JobsList({ view }: { view?: Loading<JobsView> }) {
   const router = useRouter();
   const refresh = () => void refreshWhenBack(router);
-  const { id, open, close, link } = useOpenRecord("job");
+  const { id, open, close, link } = useOpenRecord("job", PARTS);
+  const run = useSearchParams().get("run");
   const pause = usePauseAll(view, refresh);
   const [typed, type] = useTypedJobs();
   return (
@@ -127,7 +131,7 @@ export function JobsList({ view }: { view?: Loading<JobsView> }) {
           <SchedulerAlerts view={read} />
         </>
       )}
-      panel={id ? (read) => <JobPanel key={id} id={id} job={read.rows.find((j) => j.id === id)} view={read} typed={typed[id]} onType={type} onClose={close} onChanged={refresh} /> : undefined}
+      panel={id ? (read) => <JobPanel key={id} id={id} run={run} job={read.rows.find((j) => j.id === id)} view={read} typed={typed[id]} onType={type} onClose={close} onChanged={refresh} /> : undefined}
     />
   );
 }
