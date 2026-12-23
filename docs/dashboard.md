@@ -94,7 +94,7 @@ destinations, always in this order, then the owner (`identity.name`) and "Instan
   installed pack; a pack's pages are under it) and Providers (`/system?tab=providers`).
 - The rail follows the address: a mission's page marks Work, whatever project it
   belongs to. Old addresses redirect: `/pulse` to Jobs, `/system?tab=activity` to
-  Feed (with `?days=` and `?area=`).
+  Feed (its `?days=` and `?area=` become `?since=` and `?type=`).
 - An address that moves is one row in `lib/redirects.mjs`. A row can wait for a page
   file: `/tasks/<id>` opens `/tasks?task=<id>` until that page exists, and `/status`
   opens `/system?tab=versions` once its own page is deleted. The pages of the redesign
@@ -1666,19 +1666,28 @@ sent anywhere.** A backup that includes `.dodd` includes them; an older Dodd ign
   (the MCP tool `feedback_report`) waits until `POST /api/feedback/<id> { action: "keep" | "reject",
   expected: <digest> }`; reject deletes it for good. At most 20 wait at a time.
 
-**Feed** (`/activity`, Activity's second tab; the empty window uses the state kit's empty block): up to 1000 events: task, inbox, decision, session,
-job and mission changes from `.dodd/activity/`, plus job runs from run-state, as one
-table grouped by day: time, area (a failed or degraded run says so in words), the
-event, its record (a link where it has one) and who did it (you in the dashboard,
-Claude through the MCP server, the scheduler, a script). 100 at a time, with Show more.
-On phones, **Filters** shows the selected area and opens both period and area controls.
-Filter with:
-- `?days=1|7|30|90` and `?area=task|inbox|decision|session|job|mission`, two joined
-  controls with a count per area;
-- `?q=`, the text filter.
+**Feed** (`/activity`, Activity's second tab, on the page kit): what changed, newest first, and who did it. It only reads.
+The rows stand under their day (Today, Yesterday, "19 Dec", in the workspace's time zone). A row is the clock time, the
+type, one sentence and who (Me, Agent, Job, or the name the record has); all of it is one link to the record. A failed job
+run has a red cross and the word "failed".
+- The sentence follows the row's `event`, so it doesn't change with what became of the record later. An event this version
+  doesn't know shows the entry's title.
+- A record that is gone has no link, nor has a row whose note's file name belongs to a newer note. A note that left the
+  Inbox leads to its place there (`/inbox?status=processed|archived&note=`). Every link stays on this dashboard.
+- `?q=` (the search), `?type=` (task, mission, roadmap, review, inbox, session, job, release; several with commas),
+  `?project=` (keys; `none` is "No project") and `?who=me|agent|job` are the toolbar. Clear takes them away.
+- `?limit=` is what **Show more** raises, by 50 up to 500. After that the page says to search or filter for older events.
+- `?since=24h|7d|30d|90d` has no control. The page says the range ("The last 7 days"), with a Clear of its own.
+- `?days=` and `?area=`, the names of v0.50 to v0.60, move to `?since=` and `?type=` (`decision` is `review` now).
+- The server filters, so a new choice is read again; without an answer the rows from before stay, with Retry. "N of M" stands
+  in the toolbar only when all events are on the page. A source that can't be read (damaged, or not allowed) is
+  named above the rows, and the others stay; a missing one is empty.
+- New lines of the activity log and installed updates appear by themselves (`GET /api/feed/events`), job runs and sessions with the next
+  read. They don't move the row under the pointer or with the focus, or what is being read further down.
+- An empty "Who: Me" says since when Dodd records who did something.
 
-**The feed's read** (`GET /api/feed`, for the redesigned Feed, Overview and a project's page; today's page doesn't
-use it): `?type=` (task, mission, roadmap, review, inbox, session, job, release), `?project=` (keys; `none` is a row
+**The feed's read** (`GET /api/feed`, for the Overview and a project's page; Feed calls
+its loader): `?type=` (task, mission, roadmap, review, inbox, session, job, release), `?project=` (keys; `none` is a row
 without one), `?who=me|agent|job`, `?since=24h|7d|30d|90d`, `?q=`, `?before=` (the `next` of the page before) and
 `?limit=` (50, at most 100; the page's own loader takes 500). It answers `{rows, next, partial, unread}`; a row is
 `{id, at, type, title, detail, who, whoLabel, project, href, event, ref, change}`, and its `id` is the same at the next
