@@ -11,7 +11,7 @@ import { readme, RETRIES, works, writeMissions } from "../fixtures/missions.mjs"
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
 import { expectAccessible, focused } from "../lib/list-page.mjs";
 import { eventually } from "../lib/page.mjs";
-import { settled } from "../lib/record.mjs";
+import { scrolled, settled } from "../lib/record.mjs";
 import { flow } from "../lib/spec.mjs";
 
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-mission-page-")));
@@ -226,12 +226,12 @@ flow("mission.page-stays", { server: "empty", kinds: ["desktop"] }, async ({ pag
     await eventually(async () => assert.equal(await tasks.getByRole("listitem").count(), 11));
     const row = tasks.getByRole("link", { name: "Tell partners about the new limits" });
     await row.focus();
-    const at = await page.evaluate(() => window.scrollY);
-    assert.ok(at > 0, "the page is scrolled");
+    const at = await scrolled(page);
+    assert.ok(at.some((px) => px > 0), "the page is scrolled");
 
     await change("Written under the reader.");
     assert.match(await focused(page), /Tell partners about the new limits/);
-    assert.equal(await page.evaluate(() => window.scrollY), at);
+    assert.deepEqual(await scrolled(page), at);
     assert.equal(await tasks.getByRole("listitem").count(), 11);
 
     await row.press("Enter");
