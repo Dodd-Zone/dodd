@@ -1,14 +1,18 @@
 // The lessons hook's built-in guard covers the pack on/off switch (v0.50 package 2.4): it asks before an agent's
 // normal tools call the switch route, write the private machine registry (.dodd/machine.yaml, where packOverrides
 // live) or click the switch in a browser tool, and leaves reads and ordinary dashboard checks alone. The same for the
-// pack lock and the pack trust record. Temp workspace only; nothing opens a browser.
+// pack lock and the pack trust record. A question names every reason that applies. Temp workspace only; nothing opens a
+// browser.
 //
 //   node plugins/dodd/hooks/pack-guard.selftest.mjs
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { syncBuiltinESMExports } from "node:module";
 import { fileURLToPath } from "node:url";
+import threads from "node:worker_threads";
+import { createBaseline } from "../../../packages/lessons/src/activation.mjs";
 import { runLessons } from "./lessons-hook.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -162,7 +166,7 @@ try {
   check("an MCP shell showing the trust preview does not ask", silent("mcp__shell__run", { command: "dodd packs trust acme/pack" }));
   check("an MCP shell taking trust away does not ask", silent("mcp__shell__run", { command: "dodd packs untrust acme" }));
 
-  // The record comes last: a call that also has another reason asks for that one, with the same text as without the record.
+  // The record comes last: a call that also has another reason names that one first, with the same text as without the record.
   const lockFile = path.join(ws, "dodd.packs.lock.json");
   const TRUST = `dodd packs trust acme/pack --write ${PLAN}`;
   for (const [name, text, command] of [
@@ -172,12 +176,12 @@ try {
     ["the switch route", /pack on\/off switch/, "rm dodd.packs.trust.json; curl -X POST http://127.0.0.1:38472/api/packs/acme/enabled"],
   ]) {
     const { reason } = decide("Bash", { command });
-    check(`the record and ${name}: asks for the other one`, text.test(reason) && !/pack trust record/.test(reason), reason);
+    check(`the record and ${name}: names both, the other one first`, text.test(reason.split(" | ")[0]) && /pack trust record/.test(reason.split(" | ")[1]), reason);
   }
   for (const files of [[trustFile, lockFile], [lockFile, trustFile]]) {
-    check("an MCP call with the record and the lock asks for the lock", /writes the pack lock/.test(decide("mcp__filesystem__edit_files", { files: files.map((p) => ({ path: p })) }).reason));
+    check("an MCP call with the record and the lock names the lock, then the record", /writes the pack lock.* \| .*pack trust record/.test(decide("mcp__filesystem__edit_files", { files: files.map((p) => ({ path: p })) }).reason));
   }
-  check("an MCP call with the trust command and the lock asks for the lock", /writes the pack lock/.test(decide("mcp__shell__run", { command: TRUST, log: lockFile }).reason));
+  check("an MCP call with the trust command and the lock names the lock, then the record", /writes the pack lock.* \| .*pack trust record/.test(decide("mcp__shell__run", { command: TRUST, log: lockFile }).reason));
 
   // A long text beside the record does not cost the question.
   const long = "word/".repeat(20000);
@@ -222,6 +226,82 @@ try {
       out = String(e);
     }
     check("arguments that can't be written as text still ask", /pack trust record/.test(out), out);
+  }
+
+  {
+    // A question names every reason that applies, in the order of the checks and each once.
+    const ask = (tool_name, tool_input, harness) => {
+      const out = runLessons("tool", { session_id: "pg", cwd: ws, tool_name, tool_input }, { env: { ...ENV, DODD_HOME: ws, DODD_HARNESS: harness ?? "" }, guardsOnly: true })?.hookSpecificOutput;
+      return { decision: out?.permissionDecision, reason: out?.permissionDecisionReason ?? "" };
+    };
+    const bash = (command) => ask("Bash", { command });
+    const LOCK = bash("rm dodd.packs.lock.json").reason;
+    const PACK = bash("rm .dodd/machine.yaml").reason;
+    const STATE = bash("rm .dodd/lessons/notes.txt").reason;
+    const RECORD = bash("rm dodd.packs.trust.json").reason;
+    check("one reason keeps its text", LOCK === "Dodd: this call writes the pack lock (dodd.packs.lock.json, or `dodd packs lock --write`), which decides which pack bytes may load. Pinning or adopting a pack is the user's confirmation: run `dodd packs lock --preview` and give the user the write command.", LOCK);
+    const three = "rm dodd.packs.trust.json; rm .dodd/machine.yaml; rm dodd.packs.lock.json";
+    check("a command with three reasons names all three", bash(three).reason === [PACK, LOCK, RECORD].join(" | "), bash(three).reason);
+    check("a step with two reasons names both", bash("rm dodd.packs.lock.json .dodd/lessons/notes.txt").reason === [STATE, LOCK].join(" | "));
+    check("two steps with the same reason name it once", bash("rm dodd.packs.lock.json; mv a.json dodd.packs.lock.json").reason === LOCK);
+    check("an MCP call with two files names both", ask("mcp__filesystem__move_file", { source: "dodd.packs.lock.json", destination: ".dodd/machine.yaml" }).reason === [LOCK, PACK].join(" | "));
+    const copy = path.join(root, "copy").replace(/\\/g, "/");
+    fs.mkdirSync(path.join(copy, ".dodd", "lessons"), { recursive: true });
+    check("the state of a temp copy is no reason beside another one", bash(`echo dodd packs lock --write > ${copy}/.dodd/lessons/notes.txt`).reason === LOCK);
+    const shell = decide("Bash", { command: three }, false, CODEX);
+    check("Codex blocks it and names all three", shell.decision === "deny" && shell.reason.startsWith([PACK, LOCK, RECORD].join(" | ")) && shell.reason.includes("Codex hooks cannot ask"), shell.reason);
+    check("Antigravity's calls name all three", ask("Bash", { command: three }, "antigravity").reason === [PACK, LOCK, RECORD].join(" | "));
+
+    // What doesn't fit, or could not be looked for, leaves a sentence that names the call.
+    const NOTE = /^Dodd: more reasons may apply to this call \([0-9a-f]{12}\)\. Read all of it before you allow it\.$/;
+    const all = "rm dodd.packs.trust.json dodd.packs.lock.json .dodd/machine.yaml .dodd/lessons/x .dodd/activation/x .dodd/knowledge-updates/x .dodd/project-grants.json";
+    const long = bash(all).reason;
+    const parts = long.split(" | ");
+    check("reasons that don't all fit: whole ones, then the sentence", long.length <= 1200 && parts.length > 3 && parts[0] === STATE && NOTE.test(parts.at(-1)) && parts.slice(0, -1).every((p) => p.startsWith("Dodd: this call") && p.endsWith(".")), long);
+    check("the sentence names the call", bash(all).reason === long && bash(`${all} y`).reason.split(" | ").at(-1) !== parts.at(-1));
+    const Real = threads.Worker;
+    const withWorker = (Fake, run) => {
+      threads.Worker = Fake;
+      syncBuiltinESMExports();
+      try {
+        return run();
+      } finally {
+        threads.Worker = Real;
+        syncBuiltinESMExports();
+      }
+    };
+    class None {
+      constructor() {
+        throw new Error("no worker");
+      }
+    }
+    class Silent extends Real {
+      constructor() {
+        super("setInterval(() => {}, 1000)", { eval: true });
+      }
+    }
+    for (const [name, Fake] of [["can't start", None], ["doesn't answer", Silent]]) {
+      const [one, other] = withWorker(Fake, () => [bash(three).reason, bash("rm .dodd/machine.yaml").reason]).map((r) => r.split(" | "));
+      check(`a search that ${name}: the first reason, then the sentence`, one.length === 2 && one[0] === PACK && NOTE.test(one[1]) && other[0] === PACK && NOTE.test(other[1]) && one[1] !== other[1] && one.join(" | ").length < 600, JSON.stringify([one, other]));
+    }
+
+    // Lesson guards come after the built-in reasons; a deny stays one.
+    const lessons = path.join(ws, "content", "vault", "lessons");
+    for (const [id, guard, word] of [["first-guard", "ask", "lock"], ["second-guard", "deny", "machine"]]) {
+      fs.mkdirSync(path.join(lessons, id), { recursive: true });
+      fs.writeFileSync(path.join(lessons, id, "README.md"), ["---", "type: lesson", `id: ${id}`, `title: ${id}`, "category: behaviour", "status: active", "severity: high", "created: 2026-12-01", "last_verified: 2026-12-01", `guard: ${guard}`, `summary: Check the ${word} file first.`, "triggers:", "  tools:", "    - ^Bash$", "  input:", `    - ${word}`, "---", "Body.", ""].join("\n"));
+    }
+    createBaseline(ws, (id) => fs.readFileSync(path.join(lessons, id, "README.md"), "utf8"));
+    const FIRST = "Dodd lesson first-guard: Check the lock file first.";
+    const SECOND = "Dodd lesson second-guard: Check the machine file first.";
+    const asked = bash("rm dodd.packs.lock.json");
+    check("a lesson guard comes after the built-in reason", asked.decision === "ask" && asked.reason === [LOCK, FIRST].join(" | "), asked.reason);
+    const denied = bash(three);
+    check("a lesson's deny stays a deny beside every reason", denied.decision === "deny" && denied.reason === [PACK, LOCK, RECORD, FIRST, SECOND].join(" | "), denied.reason);
+    const cut = bash(`${all}; echo machine`);
+    check("a deny that doesn't fit stays a deny, with the sentence", cut.decision === "deny" && NOTE.test(cut.reason.split(" | ").at(-1)) && cut.reason.length <= 1200, cut.reason);
+    fs.rmSync(path.join(ws, "content", "vault"), { recursive: true });
+    fs.rmSync(path.join(ws, ".dodd", "lessons"), { recursive: true });
   }
 
   // A protected name in a text that a here-document saves asks, as everywhere else.

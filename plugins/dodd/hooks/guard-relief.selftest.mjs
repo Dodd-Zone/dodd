@@ -110,6 +110,11 @@ try {
   asks("--yes from a substitution", "Bash", bash(`${G} $(echo --yes) --confirm abc123`));
   asks("--yes from backticks", "Bash", bash(`${G} \`echo --yes\` --confirm abc123`));
   asks("--yes through xargs", "Bash", bash(`echo --yes --confirm abc123 | xargs ${G}`));
+  asks("words from a file through xargs", "Bash", bash("xargs -a words.txt node ops/scripts/pack-grant.mjs"));
+  asks("words from a file through xargs in PowerShell", "PowerShell", bash("xargs -a words.txt dodd pack-grant"));
+  asks("words from a pipe through xargs", "Bash", bash("cat words.txt | xargs dodd pack-grant"));
+  asks("words through xargs in an MCP shell tool", "mcp__shell__run_command", { command: "cat words.txt | xargs dodd pack-grant" });
+  silent("a search for xargs in the grant's script", "Bash", bash("grep -n xargs ops/scripts/pack-grant.mjs"));
   asks("--yes from a PowerShell array", "PowerShell", bash(`${G} @('--yes') --confirm abc123`));
   asks("--yes from a PowerShell comma list", "PowerShell", bash(`${G} x,--yes --confirm abc123`));
   asks("--yes from a PowerShell variable", "PowerShell", bash(`${G} $y --confirm abc123`));
