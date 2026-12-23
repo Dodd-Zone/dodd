@@ -101,7 +101,7 @@ export function getLessonsState(): LessonsState {
   };
 }
 
-/** Knowledge health, with wiki-links in `sources:` resolved through the Reader's own index. */
+/** Knowledge health, with wiki-links in `sources:` resolved through the Library's own index. */
 export function getKnowledgeHealth(): { report: KnowledgeHealth; count: number } {
   const report = knowledgeHealth(WORKSPACE_ROOT, { linkExists: (name) => resolveWikiLink(name) !== null });
   return { report, count: healthProblemCount(report) };

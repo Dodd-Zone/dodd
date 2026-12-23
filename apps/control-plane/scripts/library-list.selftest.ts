@@ -44,7 +44,7 @@ test("the rows and the ready-made filters", () => {
     ["Last 7 days", undefined, "/library?updated=7d"],
   ]);
   assert.deepEqual(links(draw("", { counts: {}, active: undefined }).html).map((l) => l[1]), [undefined, undefined], "no number and no status, and none made up");
-  assert.deepEqual(links(draw("item=inbox/n.md").html).map((l) => l[2]).at(-1), "/library?updated=7d&item=inbox%2Fn.md", "the open document stays");
+  assert.deepEqual(links(draw("item=inbox/n.md").html).find((l) => l[0] === "Last 7 days")![2], "/library?updated=7d&item=inbox%2Fn.md", "the open document stays");
   // The one that is set is marked and takes only its own filters away.
   const set = (query: string) => [...draw(query).html.matchAll(/<a [^>]*aria-current="true"[^>]*href="([^"]*)"|<a [^>]*href="([^"]*)"[^>]*aria-current="true"/g)].map((m) => (m[1] ?? m[2])!.replaceAll("&amp;", "&"));
   assert.deepEqual(["", "type=report", "type=report&status=unread", "type=report&status=unread&updated=7d&q=health&item=inbox/n.md"].map(set), [[], [], ["/library"], ["/library?updated=7d&q=health&item=inbox%2Fn.md", "/library?type=report&status=unread&q=health&item=inbox%2Fn.md"]]);
@@ -64,7 +64,10 @@ test("the rows and the ready-made filters", () => {
     [true, false, false, false, false],
   );
   assert.match(draw("", { headers: [{ name: "content/a.md", reason: "why" }] }).html, /The details at the top of 1 document can(?:'|&#x27;)t be read: content\/a\.md\. Its title and project may be missing\./);
-  assert.match(draw("item=missions/a/README.md").panel, /Mission<\/h2><p class="c-inspector-meta">changed 3d ago/);
+  const open = draw("item=missions/a/README.md").panel;
+  for (const words of ["Audit payouts", ">Mission<", ">3 days ago<", "content/missions/a/README.md", "Loading"]) assert.ok(open.includes(words), `what the row knows stands there while the rest is read: ${words}`);
+  assert.match(open, /href="\/missions\?mission=a"[^>]*>(<[^>]*>)*Open mission/);
+  assert.match(open, /href="\/library\/item\/missions\/a\/README\.md"/);
 });
 
 test("search, filters and sort", () => {

@@ -6,6 +6,7 @@ import { NextResponse } from "next/server";
 
 import { safeResolve } from "@/lib/fs-utils";
 import { writeReviewed } from "@/lib/capture";
+import { why } from "@/lib/data/read-error";
 import { makeLogger } from "@/lib/logger";
 
 const log = makeLogger("reports");
@@ -22,7 +23,12 @@ export async function POST(req: Request): Promise<NextResponse> {
   const filePath = safeResolve(id);
   if (!filePath) return NextResponse.json({ error: "forbidden" }, { status: 403 });
   if (!fs.existsSync(filePath)) return NextResponse.json({ error: "not found" }, { status: 404 });
-  writeReviewed(filePath, reviewed);
+  try {
+    writeReviewed(filePath, reviewed);
+  } catch (err) {
+    log.error("report not marked", { id, error: (err as Error).message });
+    return NextResponse.json({ error: `Its file can't be written: ${why(err)}` }, { status: 500 });
+  }
   log.info(`report marked ${reviewed === false ? "unread" : "read"}`, { id });
   return NextResponse.json({ ok: true, id, reviewed: reviewed !== false });
 }

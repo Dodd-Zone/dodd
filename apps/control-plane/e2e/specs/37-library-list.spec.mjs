@@ -7,10 +7,11 @@ import path from "node:path";
 import { after, before } from "node:test";
 import { fileURLToPath } from "node:url";
 import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
-import { DOCUMENTS, fileOf, idOf, IN_VAULT, REPORTS, UNREAD, writeLibrary, writeNote } from "../fixtures/library.mjs";
+import { DOCUMENTS, fileOf, idOf, IN_VAULT, REPORTS, UNREAD, writeDocument, writeLibrary, writeNote } from "../fixtures/library.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
-import { expectAccessible, expectCount, expectWholeScreen, expectWidths, focused, links, openList, rows } from "../lib/list-page.mjs";
+import { expectAccessible, expectCount, expectWidths, focused, links, openList, rows } from "../lib/list-page.mjs";
 import { afterWrite, eventually, settle } from "../lib/page.mjs";
+import { settled } from "../lib/record.mjs";
 import { flow } from "../lib/spec.mjs";
 
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-library-list-")));
@@ -39,10 +40,9 @@ const row = (page, words) => rows(page).filter({ hasText: words });
 const AUDIT = "Audit the ATLAS payout rounding";
 /** The row of the mission, not that of its session, which has the same words in its title. */
 const audit = (page) => page.locator(".dodd-page .dodd-row a[data-part='title']").filter({ hasText: new RegExp(`^${AUDIT}`) });
-const panel = (page) => page.locator(".c-inspector");
-const button = (page, name) => panel(page).getByRole("button", { name, exact: true });
+const panel = (page) => page.locator(".dodd-panel");
+const text = (page) => page.locator(".dodd-document > [data-part='text']");
 const search = (page) => page.getByRole("searchbox", { name: "Search the library" });
-const answer = (page, name) => page.getByRole("alertdialog").getByRole("button", { name, exact: true }).press("Enter");
 const said = async (page, words) => (await row(page, words).innerText()).replace(/\s+/g, " ");
 const GONE = "This document no longer exists. It was moved, renamed or deleted.";
 const NOTE = "2026-12-20-reverse-charge";
@@ -93,7 +93,8 @@ flow("library.list", { server: "empty" }, async ({ page, phone, go }) => {
   assert.ok(await panel(page).getByRole("button", { name: "Mark read" }).isVisible(), "opening does not mark it read");
   if (!phone && (await page.evaluate(() => innerWidth)) > 1240) await eventually(async () => assert.equal(await page.evaluate(() => document.activeElement.matches("[data-part='panel'] h2")), true, "Enter leads to the title of the document"));
   if (phone) {
-    await expectWholeScreen(panel(page), "the document takes the whole screen");
+    assert.equal(await row(page, first).isVisible(), false, "the document is the page");
+    assert.equal((await panel(page).boundingBox()).width, 390);
   } else {
     await expectAccessible(page);
     assert.notEqual(await row(page, first).getAttribute("data-selected"), null, "the open row is marked");
@@ -117,10 +118,10 @@ flow("library.phone", { server: "empty", kinds: ["phone"] }, async ({ page, go }
     await page.setViewportSize({ width, height: 844 });
     for (const q of ["", at(idOf.mission("2026-12-01-payout-audit")), at(idOf.note(NOTE))]) {
       await go(url(q));
-      if (q) await panel(page).locator(".markdown h1").waitFor();
+      if (q) await text(page).waitFor();
       await expectNotClipped(page);
-      await expectTargets(page, { scope: q ? ".c-inspector" : "main", allow: ".dodd-row, .markdown a" });
-      const wide = await page.evaluate(() => Math.max(...[document.documentElement, ...document.querySelectorAll(".app, .page-container, main, .c-inspector-body")].map((e) => e.scrollWidth - e.clientWidth)));
+      await expectTargets(page, { scope: q ? ".dodd-panel" : "main", allow: ".dodd-row, .dodd-document a" });
+      const wide = await page.evaluate(() => Math.max(...[document.documentElement, ...document.querySelectorAll(".app, .page-container, main, .dodd-panel")].map((e) => e.scrollWidth - e.clientWidth)));
       assert.ok(wide < 1, `${q || "the list"} at ${width}px scrolls sideways by ${wide}px`);
     }
   }
@@ -203,7 +204,7 @@ flow("library.address", desktop, async ({ page, go }) => {
   // The ready-made filters say how many there are, and what they show is that many. Filters are no steps of Back, and one read is enough.
   await go("about:blank");
   await go(url(at(idOf.report(14))));
-  await panel(page).locator(".markdown").waitFor();
+  await text(page).waitFor();
   const reads = [];
   page.on("request", (r) => r.url().includes("/library?") && reads.push(r.url()));
   for (const [name, says, q] of [["Unread reports", UNREAD, "type=report&status=unread"], ["Active missions", 2, "type=mission&status=active"]]) {
@@ -231,9 +232,6 @@ flow("library.address", desktop, async ({ page, go }) => {
     await eventually(() => assert.equal(query(page), now, old));
     assert.equal(await page.getByText("That view no longer exists").count(), 0, old);
   }
-  await go(`${dashboard.base}/library/item/${VAULT_ITEM}`);
-  await eventually(() => assert.equal(query(page), `?item=${VAULT_ITEM}`));
-  await panel(page).getByRole("heading", { name: "Round payouts at the invoice, not at the line" }).waitFor();
   await go(url(`?view=inbox&item=${idOf.note(NOTE)}`));
   await page.waitForURL("**/inbox?note=**");
   // One that no filter can say.
@@ -245,11 +243,13 @@ flow("library.address", desktop, async ({ page, go }) => {
   await eventually(async () => assert.equal(await focused(page), "Documents", "the list has the focus"));
 });
 
-// What a document leads to: another one, by its link, and Back to the first; its status, its deletion, and one that is gone.
+// What a document leads to: another one, by its link, and Back to the first; the page where it is worked with, and one that is gone.
 flow("library.document", desktop, async ({ page, go }) => {
   const mission = idOf.mission("2026-12-01-payout-audit");
   await go(url("?type=mission"));
   await audit(page).click();
+  await panel(page).locator("a.wiki-link").first().waitFor();
+  await settled(page);
   await panel(page).locator("a.wiki-link").first().click();
   await panel(page).getByRole("heading", { name: "Round payouts at the invoice, not at the line" }).waitFor();
   assert.deepEqual([item(page), await rows(page).count()], [VAULT_ITEM, 4], "the filters stay");
@@ -262,14 +262,87 @@ flow("library.document", desktop, async ({ page, go }) => {
 
   // A note is only read here. What can be done with it is in the Inbox.
   await go(url(at(idOf.note(NOTE))));
-  await panel(page).getByRole("link", { name: "Open in the Inbox" }).waitFor();
+  await panel(page).getByRole("link", { name: "Open in Inbox" }).waitFor();
   for (const name of ["Process", "Edit", /^Delete note/]) assert.equal(await panel(page).getByRole("button", { name }).count(), 0, String(name));
-  await panel(page).getByRole("link", { name: "Open in the Inbox" }).click();
+  await panel(page).getByRole("link", { name: "Open in Inbox" }).press("Enter");
   await page.waitForURL((u) => u.pathname === "/inbox" && u.searchParams.get("note") === idOf.note(NOTE));
-  await button(page, "Edit note").waitFor();
+  await page.locator(".c-inspector").getByRole("button", { name: "Edit note", exact: true }).waitFor();
   await go(url(at("vault/never/README.md")));
   await panel(page).getByText(GONE).waitFor();
   await expectAccessible(page);
+});
+
+// Everything that one document can have: what replaced it, a table and a picture, its fields, its sessions, and what links it.
+flow("library.parts", { server: "empty" }, async ({ page, phone, go, shot }) => {
+  const OLD = "vault/decisions/parts-old/README.md", NEW = "vault/decisions/parts-new/README.md", MISSION = "missions/2026-12-20-parts/README.md";
+  const words = ["Counterparty", "Reconciliation", "Acknowledgement", "Representative", "Authorisation", "Classification", "Responsibility", "Correspondence"];
+  const log = (day, name = "summary.md") => `missions/2026-12-20-parts/sessions/2026-12-${day}-look/${name}`;
+  try {
+    writeDocument(ws, OLD, { title: "Round at the line", date: "2026-10-01", sources: [idOf.report(14), "https://example.com/rules"] }, [
+      "See [the newer one](../parts-new/README.md), [a log](run.log) and [[never-written]].", "![The new button](shot.png)", "![The old one](gone.png)",
+      `| ${words.join(" | ")} |\n|${"---|".repeat(8)}\n| ${words.map((w) => w.toLowerCase()).join(" | ")} |`,
+    ].join("\n\n"));
+    fs.writeFileSync(path.join(path.dirname(fileOf(ws, OLD)), "shot.png"), Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64"));
+    writeDocument(ws, NEW, { title: "Round at the invoice", date: "2026-11-01", supersedes: "[[parts-old]]" }, "Why it changed.");
+    writeDocument(ws, MISSION, { type: "mission", title: "Mission with parts", status: "active", project: "ATLAS", created: "2026-12-20" }, "It follows [[parts-old]].");
+    for (const day of ["20", "21", "22"]) writeDocument(ws, log(day), { title: `Look of the ${day}th`, date: `2026-12-${day}` }, "What was done.");
+    writeDocument(ws, log("21", "learnings.md"), { title: "What was learned" }, "It rounds twice.");
+    await eventually(async () => {
+      await go(url(at(OLD)));
+      await panel(page).getByText("Replaced by “Round at the invoice”.").waitFor({ timeout: 2000 });
+    }, { timeout: 45_000, every: 500 });
+
+    // Links and pictures beside it lead there, or say that they don't.
+    for (const said of ["a log (not in the Library)", "never-written (no document has this name)", "The old one (this picture is not there)"]) await text(page).getByText(said).waitFor();
+    await eventually(async () => assert.ok(await page.getByRole("img", { name: "The new button" }).evaluate((e) => e.complete && e.naturalWidth > 0), "the picture is drawn"));
+    // No column of a table is narrower than its longest word; what is too wide scrolls in its own box.
+    const table = await text(page).locator("[data-part='table']").evaluate((box) => ({
+      broken: [...box.querySelectorAll("th, td")].filter((c) => { const r = document.createRange(); r.selectNodeContents(c); return new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size > 1; }).map((c) => c.textContent),
+      scrolls: box.scrollWidth > box.clientWidth, page: document.documentElement.scrollWidth - innerWidth,
+    }));
+    assert.deepEqual([table.broken, table.page < 1, !phone || table.scrolls], [[], true, true]);
+    await expectNotClipped(page);
+    await shot("old");
+    await panel(page).locator("summary", { hasText: "Sources" }).press("Enter");
+    assert.deepEqual(await panel(page).getByRole("link", { name: /example\.com|content-health/ }).count(), 2);
+    await panel(page).locator("summary", { hasText: "Linked from" }).press("Enter");
+    await panel(page).getByRole("link", { name: "Mission with parts" }).waitFor();
+    await expectAccessible(page);
+
+    // The one that replaced it opens in the same place, and Back returns.
+    await panel(page).getByRole("link", { name: "Open the newer one" }).press("Enter");
+    await panel(page).getByRole("heading", { name: "Round at the invoice", exact: true }).waitFor();
+    assert.equal(item(page), NEW);
+    await page.goBack();
+    await panel(page).getByRole("heading", { name: "Round at the line", exact: true }).waitFor();
+
+    // A mission lists its sessions, the newest first; each knows the ones around it, and its other file is as whole as the rest.
+    await go(url(at(MISSION)));
+    const sessions = panel(page).locator(".dodd-panel-section", { has: page.getByRole("heading", { name: /^Sessions/ }) });
+    await eventually(async () => assert.deepEqual(await sessions.locator(".dodd-row a[data-part='title']").allTextContents(), ["Look of the 22th", "Look of the 21th", "Look of the 20th"]));
+    await panel(page).getByRole("link", { name: "Open mission", exact: true }).waitFor();
+    await shot("mission");
+    await sessions.getByRole("link", { name: "Look of the 21th" }).press("Enter");
+    await panel(page).getByRole("link", { name: "Look of the 20th" }).waitFor();
+    await panel(page).getByRole("link", { name: "Look of the 22th" }).waitFor();
+    await panel(page).getByRole("link", { name: "learnings.md" }).press("Enter");
+    await panel(page).getByRole("heading", { name: "What was learned", exact: true }).waitFor();
+    await panel(page).getByText("It rounds twice.").waitFor();
+
+    // The whole page: the same document, whose links lead to other whole pages.
+    await go(`${dashboard.base}/library/item/${OLD}`);
+    await page.getByRole("heading", { name: "Round at the line", exact: true }).first().waitFor();
+    await expectNotClipped(page);
+    await expectAccessible(page);
+    await shot("page");
+    await page.getByRole("link", { name: "Open the newer one" }).press("Enter");
+    await page.waitForURL(`**/library/item/${NEW}`);
+    await page.getByText("Why it changed.").waitFor();
+    await go(`${dashboard.base}/library/item/vault/never/README.md`);
+    await page.getByText(GONE).waitFor();
+  } finally {
+    for (const id of [OLD, NEW, MISSION]) fs.rmSync(path.dirname(fileOf(ws, id)), { recursive: true, force: true });
+  }
 });
 
 // Mark all read asks first, with the number, and marks only what the list shows.
@@ -327,20 +400,22 @@ flow("library.unreadable", desktop, async ({ page, go }) => {
     await expectAccessible(page);
     // A document in there is not gone: it can't be read now.
     await go(url(at(VAULT_ITEM)));
-    await panel(page).getByText("This document can't be read now").waitFor();
+    await panel(page).getByText("This document can't be read", { exact: true }).waitFor();
     assert.equal(await panel(page).getByText(GONE).count(), 0);
     fs.rmSync(vault);
     fs.renameSync(away, vault);
     await panel(page).getByRole("button", { name: "Retry" }).press("Enter");
     await panel(page).getByRole("heading", { name: "Round payouts at the invoice, not at the line" }).waitFor();
-    await eventually(async () => assert.deepEqual(await expectCount(page), [ALL, ALL]));
     assert.ok(await panel(page).evaluate((e) => e.contains(document.activeElement)), "the focus stays in the panel");
+    // The list has its own Retry, which looks at the whole folder again.
+    await page.getByRole("button", { name: "Retry" }).press("Enter");
+    await eventually(async () => assert.deepEqual(await expectCount(page), [ALL, ALL]));
 
     // The document itself can't be read: a line in the panel, and Retry.
-    await page.route("**/api/items/render?*", (route) => route.fulfill({ status: 500, body: "{}" }));
+    await page.route("**/api/library/record?*", (route) => route.fulfill({ status: 500, body: "{}" }));
     await go(url(at(idOf.report(14))));
     await panel(page).getByText("This document can't be read", { exact: true }).waitFor();
-    await page.unroute("**/api/items/render?*");
+    await page.unroute("**/api/library/record?*");
     await panel(page).getByRole("button", { name: "Retry" }).press("Enter");
     await panel(page).getByText("The quarterly zanzibar check found nothing.").waitFor();
     // The search in the texts fails: titles are still searched, and the page says so.
@@ -365,7 +440,7 @@ flow("library.widths", desktop, async ({ page, go }) => {
   await go(url());
   await expectWidths(page);
   await go(url(at(idOf.mission("2026-12-01-payout-audit"))));
-  await panel(page).locator(".markdown").waitFor();
+  await text(page).waitFor();
   for (const width of [1280, 1440, 1920, 2560]) {
     await page.setViewportSize({ width, height: 1080 });
     await expectNotClipped(page);
