@@ -28,3 +28,15 @@
 /* The row "Feedback" in the phone's More, shaped as the rows above it. */
 .dodd-more-feedback { display: flex; }
 .dodd-more-feedback > button { flex: 1; justify-content: flex-start; min-height: 48px; padding-inline: var(--dodd-space-lg); border-radius: 0; }
+
+/* System > Feedback (components/feedback/, frame 0062): the kind's colour, and what a report holds. */
+.dodd-tag.feedback-looks-wrong > [data-part='label'] { background: var(--dodd-color-tint-amber); color: var(--dodd-color-amber); }
+.dodd-tag.feedback-doesnt-work > [data-part='label'] { background: var(--dodd-color-tint-coral); color: var(--dodd-color-coral); }
+.dodd-tag.feedback-missing > [data-part='label'] { background: var(--dodd-color-tint-blue); color: var(--dodd-color-blue); }
+.dodd-tag.feedback-confusing > [data-part='label'] { background: var(--dodd-color-tint-violet); color: var(--dodd-color-violet); }
+.dodd-tag.feedback-idea > [data-part='label'] { background: var(--dodd-color-tint-emerald); color: var(--dodd-color-emerald); }
+.dodd-page .dodd-row > [data-part='lead'] .dodd-tag.feedback-kind { --tag-width: 96px; }
+.feedback-sent { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dodd-space-md); color: var(--dodd-color-text-muted); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
+.feedback-said { margin: 0; color: var(--dodd-color-text-secondary); white-space: pre-wrap; overflow-wrap: anywhere; }
+.feedback-picture { max-width: 100%; height: auto; border: var(--dodd-border-width) solid var(--dodd-color-separator); border-radius: var(--dodd-radius-md); }
+.feedback-waits { margin: 0; color: var(--dodd-color-text-secondary); }

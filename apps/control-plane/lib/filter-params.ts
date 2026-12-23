@@ -14,6 +14,7 @@
 //   readFilters(SPEC, useSearchParams())   every value: defaults filled in, unknown values dropped (not where `any` is set)
 //   filterHref(SPEC, here, patch)          the address with the patch applied, for a link
 //   writeFilters(SPEC, patch)              the same, written with replaceState: no history entry
+//   pushFilters(SPEC, patch)               the same with one, for Back
 //
 // Several values are comma separated (so a value cannot hold a comma), `none`
 // is the unfiled project, and a default is left out of the address. What the
@@ -84,6 +85,11 @@ export function filterHref<S extends FilterSpec>(spec: S, here: string, patch: P
   // A comma is legal in a query, and project=A,B reads better than A%2CB.
   const query = u.searchParams.toString().replace(/%2C/g, ",");
   return `${u.pathname}${query ? `?${query}` : ""}${u.hash}`;
+}
+
+/** The same with an entry of its own in the history, for a change that Back should undo, such as another view of the page. */
+export function pushFilters<S extends FilterSpec>(spec: S, patch: Partial<FilterValues<S>>): void {
+  window.history.pushState(null, "", filterHref(spec, window.location.href, patch));
 }
 
 /**

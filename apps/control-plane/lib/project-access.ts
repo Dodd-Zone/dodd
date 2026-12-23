@@ -3,6 +3,8 @@
 // grant a click would send, and nothing else. Nothing here grants anything: only the owner's click
 // on the tab does, through POST /api/projects/<KEY>/app/grants.
 
+import { pausedLine } from "@/lib/review-paused";
+
 export type CapKind = "action" | "save" | "feed" | "trigger";
 export type CapReason = "not-registered" | "not-granted" | "not-configured" | "not-declared";
 
@@ -28,6 +30,20 @@ export interface AccessRow {
   note?: string;
   /** Granted for an earlier revision of the app: offered, never ticked. */
   earlier: boolean;
+}
+
+/** Why nothing of an app runs, whether something is wrong with it, and where it is decided: at this app, or for all of them. */
+const CLOSED = {
+  none: { words: pausedLine("activation", false), wrong: false, all: true },
+  corrupt: { words: pausedLine("activation", true), wrong: true, all: true },
+  unapproved: { words: "Waiting for approval", wrong: false, all: false },
+  damaged: { words: "The approved copy of this app is damaged, so it doesn't run.", wrong: true, all: false },
+  invalid: { words: "The approved app is not valid, so it doesn't run.", wrong: true, all: false },
+};
+export const appReviewHref = (key: string) => `/review?item=${encodeURIComponent(`activation:view:${key}/app`)}`;
+export function closedApp(key: string, app: { status: keyof typeof CLOSED; reason?: string }): { words: string; wrong: boolean; href: string } {
+  const { words, wrong, all } = CLOSED[app.status];
+  return { words: app.reason ? `${words} (${app.reason})` : words, wrong, href: all ? "/review?kind=activation" : appReviewHref(key) };
 }
 
 const ACTION: Record<string, [title: string, effect: string]> = {
