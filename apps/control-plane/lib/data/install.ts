@@ -48,7 +48,8 @@ export interface InstallStatus {
   ahead: number | null;
   /** The newest v* tag above this version, if git has one locally. */
   newerRelease: string | null;
-  uncommitted: number;
+  /** Files `git status` lists. Null: it failed or took too long, so nobody knows; 0 only when it answered. */
+  uncommitted: number | null;
   migrations: MigrationRow[];
   migrationsError: string | null;
   /** Modules skipped for their requires.core, or with a malformed range. */
@@ -82,7 +83,8 @@ export interface PackRelease {
   newerRelease: string | null;
   /** HEAD is exactly at this release tag (prod takes only releases). */
   atTag: string | null;
-  uncommitted: number;
+  /** As for the core: null is not known. */
+  uncommitted: number | null;
   revision: string | null;
 }
 
@@ -149,6 +151,9 @@ async function gitIn(dir: string, args: string[]): Promise<string | null> {
   }
 }
 
+/** How many files `git status --porcelain` lists; null when there is no answer. */
+const changesIn = (status: string | null): number | null => (status === null ? null : status.split("\n").filter(Boolean).length);
+
 const versionsOf = (tags: string | null) =>
   (tags ?? "")
     .split("\n")
@@ -185,7 +190,7 @@ export async function packReleases(moduleRoots: string[]): Promise<PackRelease[]
         version,
         newerRelease: version && latest && compareVersions(latest, version) > 0 ? latest : null,
         atTag: at ? at.replace(/^v/, "") : null,
-        uncommitted: dirty ? dirty.split("\n").filter(Boolean).length : 0,
+        uncommitted: changesIn(dirty),
         revision,
       };
     }),
@@ -333,7 +338,8 @@ export async function getInstallStatus(): Promise<InstallStatus> {
     behind: behind ?? null,
     ahead: ahead ?? null,
     newerRelease,
-    uncommitted: status ? status.split("\n").filter(Boolean).length : 0,
+    // A release artifact has no git and nothing to change.
+    uncommitted: artifact ? 0 : changesIn(status),
     migrations: mig.rows,
     migrationsError: mig.error,
     packProblems,
