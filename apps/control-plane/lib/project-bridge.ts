@@ -6,9 +6,9 @@ export const MAX_MESSAGE = 64 * 1024;
 export const READ_ACTIONS = new Set(["task.get", "project.feed.read"]);
 const DASHBOARD_PATH = /^\/(projects\/[A-Z][A-Z0-9]{1,9}(\?tab=[a-z0-9_-]{1,64})?|tasks\?task=[A-Za-z0-9-]{1,40}|missions(\/[A-Za-z0-9._-]{1,120})?|roadmaps\/[A-Za-z0-9._-]{1,120}|library(\/[A-Za-z0-9._/-]{0,200})?(\?[A-Za-z0-9=&%._~-]{0,400})?|review)$/;
 // A frame never moves the owner onto an approval page in the middle of what they are doing: only the
-// Review list itself, and no knowledge-update review, lessons page or project Access tab (where grants are
-// made and taken back).
-const APPROVAL_PATH = /^\/(review\/|library\/project-context\/updates|library\/lessons|projects\/[A-Z][A-Z0-9]{1,9}\?tab=access$)/;
+// Review list itself, and no knowledge-update review, lessons page or project Settings (where grants are
+// made and taken back; access and configuration are its old names).
+const APPROVAL_PATH = /^\/(review\/|library\/project-context\/updates|library\/lessons|projects\/[A-Z][A-Z0-9]{1,9}\?tab=(access|settings|configuration)$)/;
 
 /** Where a `navigate` message may go: a dashboard path, an https link to confirm, or nowhere. */
 export function navigationTarget(href: unknown): { kind: "dashboard" | "external"; href: string } | null {

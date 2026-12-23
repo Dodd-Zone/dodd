@@ -1,5 +1,5 @@
 // @selftest react-server
-// Self-test (G9, frames 0121-0126): the Access tab's rows and the grant a click sends. The rows come from the
+// Self-test (G9, frames 0121-0126): the rows of App access and the grant a click sends. The rows come from the
 // real capability list of a temporary workspace with an approved app; the grant that nextGrant builds is accepted
 // by the real grant route as an owner click, keeps what was granted, adds only what was ticked, and a revoke
 // removes only what was named. Nothing is ever granted without a request that is the page's own click.
