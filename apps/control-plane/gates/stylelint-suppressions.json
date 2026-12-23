@@ -85,7 +85,7 @@
   },
   "apps/control-plane/app/styles/page-frame.css": {
     "selector-disallowed-list": {
-      "count": 9
+      "count": 8
     }
   },
   "apps/control-plane/app/styles/primitives.css": {
@@ -154,7 +154,7 @@
   },
   "apps/control-plane/app/styles/system.css": {
     "selector-disallowed-list": {
-      "count": 113
+      "count": 75
     }
   },
   "apps/control-plane/app/styles/tasks.css": {
