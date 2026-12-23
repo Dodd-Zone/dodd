@@ -7,15 +7,16 @@ import { readStores } from "@/lib/data/review-queue";
 import { renderMarkdown } from "@/lib/markdown";
 import { pageLoader, type PageError, type PageView } from "@/lib/pages/page-view";
 import { recordLoader } from "@/lib/pages/record-view";
+import { counted } from "@/lib/pages/words";
 import type { ReviewHistoryRow } from "@/lib/review-history";
-import { reviewItem, updateWaits, type ReviewQueueItem } from "@/lib/review-queue";
+import { isCounted, reviewItem, updateWaits, type ReviewQueueItem } from "@/lib/review-queue";
 import type { CleanHtml } from "@dodd/ui/document/html";
 
 /** How many decided updates stand under Recent. */
 const RECENT = 6;
 
-/** `decidable`: it counts under "Waiting on me", as everywhere (lib/review-queue.ts). */
-export type WaitingUpdate = Pick<ReviewQueueItem, "id" | "title" | "effect" | "waitingSince" | "state" | "decidable">;
+/** `counts`: under "Waiting on me" and in Review, too (`isCounted`). One that can't be applied any more only waits to be closed. */
+export type WaitingUpdate = Pick<ReviewQueueItem, "id" | "title" | "effect" | "waitingSince" | "state"> & { counts: boolean };
 export type DecidedUpdate = Pick<ReviewHistoryRow, "id" | "title" | "outcome" | "decidedBy" | "decidedAt">;
 export interface Updates { waiting: WaitingUpdate[]; decided: DecidedUpdate[]; /** All that were decided, and whether there may be more. */ total: number; atLeast: boolean }
 export interface ContextView extends Omit<ProjectKnowledge, "unread"> {
@@ -27,15 +28,21 @@ export interface ContextView extends Omit<ProjectKnowledge, "unread"> {
 /** Updates that wait, of this project. */
 async function waitingOf(key: string): Promise<{ items: (WaitingUpdate & { paths: string[] })[]; unread: PageError[] }> {
   const { records, unread } = await readStores("update");
-  return {
-    items: records.flatMap((r) => {
-      if (r.kind !== "update" || !updateWaits(r.record.update)) return [];
-      const { id, effect, waitingSince, state, project, decidable } = reviewItem(r);
+  let damaged = 0;
+  const items = records.flatMap((r) => {
+    if (r.kind !== "update" || !updateWaits(r.record.update)) return [];
+    try {
+      const item = reviewItem(r), { id, effect, waitingSince, state } = item;
       // On the project's own page the reason says enough; Review asks "Apply … to the knowledge of ATLAS?".
-      return project === key ? [{ id, title: r.record.update.reason, effect, waitingSince, state, decidable, paths: r.record.update.paths }] : [];
-    }).sort((a, b) => (a.waitingSince ?? "").localeCompare(b.waitingSince ?? "")),
-    unread: unread.filter((u) => !u.elsewhere).map(({ reason }) => ({ name: "Waiting updates", reason })),
-  };
+      return item.project === key ? [{ id, title: r.record.update.reason, effect, waitingSince, state, counts: isCounted(item), paths: r.record.update.paths }] : [];
+    } catch {
+      damaged += 1; // One damaged record must not hide the others.
+      return [];
+    }
+  }).sort((a, b) => (a.waitingSince ?? "").localeCompare(b.waitingSince ?? ""));
+  const reasons = unread.filter((u) => !u.elsewhere).map((u) => u.reason);
+  if (damaged) reasons.push(`${counted(damaged, "knowledge update")} can't be read. Whose isn't known.`);
+  return { items, unread: reasons.map((reason) => ({ name: "Waiting updates", reason })) };
 }
 
 const loadUpdates = pageLoader("The updates", { waiting: [], decided: [], total: 0, atLeast: false } as Updates, async (key: string) => {

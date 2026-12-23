@@ -15,9 +15,8 @@ import type { ProjectWorktrees } from "@/lib/project-worktrees";
 import { widgetFeeds } from "@/lib/project-widgets";
 import { loadProjectTasks } from "../tasks/load";
 
-/** How many rows a part shows; its heading leads to the rest. */
-/** Every worktree of the project, as far as anybody reads down: the Overview shows the first few and the rest on a press. */
-const TASKS = 8, WORKTREES = 60, EVENTS = 8;
+/** How many rows a part gets. The heading of the tasks and the events leads to the rest; of the worktrees the first few show, and the others on a press. */
+const TASKS = 8, WORKTREES = 500, EVENTS = 8;
 
 export interface Fact { id: string; label: string; state: "ok" | "invalid" | "revoked"; value?: string; unit?: string; asOf?: string }
 export interface Facts { facts: Fact[]; /** How old the values of the feeds are; null: none comes from a feed. */ feeds: string | null }

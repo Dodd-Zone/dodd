@@ -18,7 +18,7 @@ import type { PageView } from "@/lib/pages/page-view";
 import type { TabProject } from "@/lib/pages/project-tab";
 import { counted } from "@/lib/pages/words";
 import type { ContextView } from "./load";
-import { mainTag, sourceKind, tagOf, WaitingRow } from "./source";
+import { mainTag, sourceKind, tagOf, waitingCount, WaitingRow } from "./source";
 
 const enc = encodeURIComponent;
 const BY = { me: "by me", agent: "by an agent", job: "by a job" } as const;
@@ -48,14 +48,23 @@ function Group({ label, sources, link }: { label: string; sources: ContextSource
 
 /** Enter searches; the cross and an empty field show all sources again. */
 function Search({ project, query, wholeWord, results, onSearch }: { project: string; query: string; wholeWord: boolean; results?: number; onSearch: (query: string, wholeWord: boolean) => void }) {
-  const [typed, setTyped] = useState({ text: query, of: query });
-  // Back and forward change the address under the field.
-  if (typed.of !== query) setTyped({ text: query, of: query });
+  const [typed, setTyped] = useState({ text: query, of: query, asked: [] as string[] });
+  // The answer to a search from here leaves the field alone, because somebody may have typed on. Back and Forward change the address under it.
+  if (typed.of !== query) {
+    const answered = typed.asked.indexOf(query);
+    setTyped({ text: answered < 0 ? query : typed.text, of: query, asked: answered < 0 ? [] : typed.asked.slice(answered + 1) });
+  }
+  /** What the address says once every search from here is answered. */
+  const last = typed.asked.at(-1) ?? query;
+  const ask = (text: string, q: string) => {
+    setTyped({ ...typed, text, asked: q === last ? typed.asked : [...typed.asked, q] });
+    onSearch(q, q ? wholeWord : false);
+  };
   return (
-    <form role="search" onSubmit={(e) => { e.preventDefault(); onSearch(typed.text.trim(), wholeWord); }}>
+    <form role="search" onSubmit={(e) => { e.preventDefault(); ask(typed.text, typed.text.trim()); }}>
       <SearchField
         name="q" label={`Search in the sources of ${project}`} maxLength={500} value={typed.text} results={results}
-        onChange={(e) => { const text = e.target.value; setTyped({ text, of: query }); if (!text && query) onSearch("", false); }}
+        onChange={(e) => { const text = e.target.value; if (!text && last) ask("", ""); else setTyped({ ...typed, text }); }}
       />
     </form>
   );
@@ -65,7 +74,7 @@ export function ContextTab({ project, view }: { project: TabProject; view: PageV
   const { key } = project;
   const { clock } = useProjectPage();
   const { asOf, changed } = useContext(ListContext);
-  const { purpose, folders, sources, total, found, related, query, wholeWord, partial } = view;
+  const { purpose, folders, byHeader, sources, total, found, related, moreRelated, query, wholeWord, partial } = view;
   const updates = useLast(view.updates);
   const list = useRef<HTMLDivElement>(null);
   const kind = useMemo(() => sourceKind(key), [key]);
@@ -100,8 +109,8 @@ export function ContextTab({ project, view }: { project: TabProject; view: PageV
             <section aria-label="Sources" data-part="all">
               <SectionHeader level={2} title="Sources" />
               {sources.length ? <><Group label="Shared" sources={shared} link={link} /><Group label="Own" sources={own} link={link} /></>
-                : partial.length ? null : <EmptyState text={`${key} has no sources yet. A document becomes one when its header names the project, or project-context.yaml lists it.`} />}
-              {total > sources.length ? <p data-part="more">{sources.length} of {total} sources. The search looks into all of them.</p> : null}
+                : partial.length ? null : <EmptyState text={`${key} has no sources yet. A document becomes one when ${byHeader ? "its header names the project, or " : ""}project-context.yaml lists it.`} />}
+              {total > sources.length ? <p data-part="more">{sources.length} of {total} sources; a newer one may be missing here. The search looks into all of them.</p> : null}
             </section>
           </div>
         </div>
@@ -113,7 +122,7 @@ export function ContextTab({ project, view }: { project: TabProject; view: PageV
               <p data-part="setup">{counted(total, "source")}{total === sources.length && total ? `: ${own.length} own, ${shared.length} shared` : ""} · readable folders: {folders.length ? folders.map((f, i) => <span key={f}>{i ? ", " : ""}<code>{f}</code></span>) : "none"}</p>
             </div>
           </section>
-          <Part id="updates" title="Waiting updates" view={updates} count={(v) => v.waiting.filter((u) => u.decidable).length || undefined} none={(v) => (v.waiting.length ? null : `No updates wait for ${key}`)} rows={2}>
+          <Part id="updates" title="Waiting updates" view={updates} count={(v) => waitingCount(v.waiting)} none={(v) => (v.waiting.length ? null : `No updates wait for ${key}`)} rows={2}>
             {(v) => <RowList label="Waiting updates">{v.waiting.map((u) => <WaitingRow key={u.id} update={u} />)}</RowList>}
           </Part>
           {updates && !updates.error && updates.total ? <p data-part="decided"><TextLink as={Link} href={history} kind="more" label={`${updates.total}${updates.atLeast ? "+" : ""} decided ${updates.total === 1 && !updates.atLeast ? "update" : "updates"}`} /></p> : null}
@@ -124,6 +133,7 @@ export function ContextTab({ project, view }: { project: TabProject; view: PageV
                 {related.map((r, i) => <Row key={`${r.key} ${i}`} as={Link} href={`/projects/${enc(r.key)}?tab=context`} recordKey={r.key} title={r.name ?? r.key} note={r.why} />)}
               </RowList>
             ) : <EmptyState text="No project is named as related" />}
+            {moreRelated ? <p data-part="more">{moreRelated} more in project-context.yaml.</p> : null}
           </section>
           {updates && !updates.error && updates.decided.length ? (
             <section aria-label="Recent" data-part="recent">

@@ -80,6 +80,34 @@ flow("context.search", { server: "empty" }, async ({ page, go }) => {
   assert.deepEqual([query(page).get("q"), query(page).get("word"), query(page).get("tab")], [null, null, "context"]);
 });
 
+flow("context.typed", desktop, async ({ page, go }) => {
+  // Each answer waits until it is let go: what was typed in the meantime stays.
+  let letGo = () => {}, held = null;
+  await page.route((to) => to.searchParams.has("_rsc"), async (route) => { await held; await route.continue().catch(() => {}); });
+  const late = () => { held = new Promise((done) => { letGo = done; }); };
+  await go(url("&q=retry"));
+  const field = tab(page).getByRole("searchbox", { name: "Search in the sources of ATLAS" }), found = part(page, "Matching evidence");
+  await found.waitFor();
+  late();
+  await field.fill("");
+  await field.pressSequentially("ban");
+  letGo();
+  await found.waitFor({ state: "detached" });
+  assert.equal(await field.inputValue(), "ban", "the answer to the clearing leaves the next word alone");
+  late();
+  await field.press("Enter");
+  await field.pressSequentially("k b");
+  letGo();
+  await says(found, /Who to ask at the banks/);
+  assert.deepEqual([query(page).get("q"), await field.inputValue()], ["ban", "bank b"]);
+  await field.press("Enter");
+  await eventually(() => assert.equal(query(page).get("q"), "bank b"));
+  await page.goBack();
+  await eventually(async () => assert.deepEqual([query(page).get("q"), await field.inputValue()], ["ban", "ban"]));
+  await page.goForward();
+  await eventually(async () => assert.equal(await field.inputValue(), "bank b"));
+});
+
 flow("context.source", { server: "empty" }, async ({ page, phone, go }) => {
   await go(url("&q=retry"));
   const row = part(page, "Matching evidence").getByRole("link", { name: "Retry policy for payouts" });
@@ -120,6 +148,15 @@ flow("context.trouble", desktop, async ({ page, go }) => {
     assert.doesNotMatch(await text(panel(page)), /This document is empty/);
   } finally {
     fs.writeFileSync(file, RETRY);
+  }
+  // An update that can't be applied any more keeps its row and leaves the number.
+  const runbook = path.join(ws, "content", fileOf("dead-letters")), asked = fs.readFileSync(runbook);
+  fs.writeFileSync(runbook, "# Written anew since\n");
+  try {
+    await go(url());
+    await says(part(page, "Waiting updates"), /^Waiting updates Name the bank before a replay/);
+  } finally {
+    fs.writeFileSync(runbook, asked);
   }
   const registry = path.join(ws, "project-context.yaml"), kept = fs.readFileSync(registry);
   fs.writeFileSync(registry, "version: [");

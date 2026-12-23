@@ -58,14 +58,15 @@ async function main() {
   };
   /** `rel` as `text` says while `fn` runs; null takes it away. */
   const changed = (rel: string, text: string | Buffer | null, fn: () => void) => {
-    const kept = `${workspace}-kept`;
-    fs.renameSync(at(rel), kept);
+    const kept = `${workspace}-kept`, was = fs.existsSync(at(rel));
+    if (was) fs.renameSync(at(rel), kept);
     try {
+      if (text !== null) fs.mkdirSync(path.dirname(at(rel)), { recursive: true });
       if (text !== null) fs.writeFileSync(at(rel), text);
       fn();
     } finally {
       fs.rmSync(at(rel), { recursive: true, force: true });
-      fs.renameSync(kept, at(rel));
+      if (was) fs.renameSync(kept, at(rel));
     }
   };
   const RETRY = "retry-policy", retryFile = `content/${fileOf(RETRY)}`;
@@ -94,16 +95,17 @@ async function main() {
     assert.deepEqual(updates!.decided.map((u) => u.outcome), ["applied", "applied"]);
   });
 
-  check("an update whose file is gone still waits, and the header counts it the same way", () => {
-    const waits = ({ updates, onMe }: Answer) => [updates!.waiting.filter((u) => u.decidable).length, onMe];
+  check("an update that can't be applied any more stays in the list and leaves the number, here as under \"Waiting on me\"", () => {
+    const waits = ({ updates, onMe }: Answer) => [updates!.waiting.length, updates!.waiting.filter((u) => u.counts).length, onMe!];
     // The header counts the project's questions as well.
-    const before = waits(whole);
-    assert.deepEqual([before[0], before[1]! >= 1], [1, true]);
+    const [, , before] = waits(whole);
+    assert.deepEqual(waits(whole), [1, 1, before]);
     changed(`content/${fileOf("dead-letters")}`, null, () => {
       const gone = ask();
-      assert.deepEqual(waits(gone), before);
+      assert.deepEqual(waits(gone), [1, 0, before! - 1]);
       assert.equal(gone.updates!.waiting[0]!.state.word, "A file isn't available");
     });
+    changed(`content/${fileOf("dead-letters")}`, "# Written anew since\n", () => assert.deepEqual(waits(ask()), [1, 0, before! - 1]));
   });
 
   check("one source in full: its text, what its header says, where it is from", () => {
@@ -122,7 +124,7 @@ async function main() {
   });
 
   check("a long source is whole, past the parts it is read in", () => {
-    const long = `# Long\n\n${Array.from({ length: 4000 }, (_, i) => `Line ${i} of it.`).join("\n")}\n`;
+    const long = `# Long\n\n${Array.from({ length: 4000 }, (_, i) => `Line ${i} of it.`).join("\r\n")}\r\n`;
     changed(retryFile, long, () => assert.equal(ask({ source: RETRY }).source!.text, long));
   });
 
@@ -135,6 +137,16 @@ async function main() {
     assert.equal(ask({ address: "q=retr" }).view.found!.total, 3);
     assert.deepEqual(ask({ address: "q=retr&word=1" }).view.found, { rows: [], total: 0 });
     assert.equal(ask({ address: "q=%20%20" }).view.found, null, "blanks search nothing");
+    // A list above a line, far from the start: no header, and the match stands in it.
+    changed(retryFile, `# Long\n\n${"Nothing here.\n".repeat(400)}\nAnimals:\n- a zebra\n---\nAfter the line.\n`, () => assert.match(ask({ address: "q=zebra" }).view.found!.rows[0]!.words, /zebra/));
+  });
+
+  check("more related projects than are listed are said", () => {
+    const relationships = Array.from({ length: 60 }, (_, i) => ({ from: "ATLAS", to: "NOVA", type: "related_to", note: `Reason ${i}` }));
+    changed("project-context.yaml", JSON.stringify({ version: 1, relationships }), () => {
+      const { view } = ask();
+      assert.deepEqual([view.error, view.related.length, view.moreRelated], [undefined, 50, 10]);
+    });
   });
 
   check("nothing of another project: neither its sources nor its updates", () => {
@@ -155,6 +167,22 @@ async function main() {
     });
     changed("project-context.yaml", "version: [", () => assert.match(ask().view.error!.reason, /project-context\.yaml can't be opened, is damaged/));
     assert.ok(ask({}, [{ op: "openSync", match: "project-context.yaml" }]).view.error);
+  });
+
+  check("another file that is damaged or shut is named, not project-context.yaml", () => {
+    const why = (a: Answer) => a.view.error?.reason ?? "";
+    for (const [rel, names] of [
+      ["content/projects/nova/project.yaml", /content\/projects\/nova\/project\.yaml is invalid/], [".dodd/machine.yaml", /^\.dodd\/machine\.yaml can't be opened/],
+      ["content/tasks/settings.yaml", /^content\/tasks\/settings\.yaml can't be opened/], ["dodd.config.yaml", /^dodd\.config\.yaml can't be opened/],
+    ] as const) changed(rel, "version: [", () => {
+      const broken = ask({ source: RETRY });
+      assert.match(why(broken), names);
+      assert.doesNotMatch(why(broken), /project-context\.yaml/);
+    });
+    changed("content/tasks/settings.yaml", "statuses: []\n", () => {
+      const settings = "content/tasks/settings.yaml";
+      assert.match(why(ask({}, [{ op: "openSync", match: settings }, { op: "readFileSync", match: settings }])), /^content\/tasks\/settings\.yaml can't be opened/);
+    });
   });
 
   check("a source that is gone, shut, too large or no text says it on its row, in the search and when it is open", () => {

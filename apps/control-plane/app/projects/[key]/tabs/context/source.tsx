@@ -16,6 +16,8 @@ import type { OpenedSource, WaitingUpdate } from "./load";
 export const tagOf = ({ shared }: ContextSource) => <Tag key="whose" kind="kind" label={shared ? "Shared" : "Own"} />;
 export const mainTag = ({ main }: ContextSource) => (main ? <Tag key="main" kind="kind" label="Main" /> : null);
 
+export const waitingCount = (updates: WaitingUpdate[]) => updates.filter((u) => u.counts).length || undefined;
+
 /** An update that waits, on its way to Review, where it is decided. That it waits is said by the heading; a state is said when something is wrong. */
 export function WaitingRow({ update: { id, title, effect, waitingSince, state } }: { update: WaitingUpdate }) {
   const { clock } = useProjectPage();
@@ -77,7 +79,7 @@ function Source({ source, level }: { source: OpenedSource; level: 2 | 3 }) {
         {why ? <InlineAlert tone="error" text="This source can't be shown" sources={[{ name: path, reason: why }]} /> : null}
         <Revision source={source} />
       </div>
-      {waiting.length ? <PanelSection title="Waiting updates" count={waiting.length} level={level}><RowList label="Waiting updates of this source">{waiting.map((u) => <WaitingRow key={u.id} update={u} />)}</RowList></PanelSection> : null}
+      {waiting.length ? <PanelSection title="Waiting updates" count={waitingCount(waiting)} level={level}><RowList label="Waiting updates of this source">{waiting.map((u) => <WaitingRow key={u.id} update={u} />)}</RowList></PanelSection> : null}
       {why ? null : (
         <div className="dodd-panel-section"><Views>
           <TabPanel tab="formatted"><Text source={source} level={level} /></TabPanel>

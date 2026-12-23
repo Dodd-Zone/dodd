@@ -29,6 +29,8 @@ export interface ProjectKnowledge {
   purpose: string | null;
   /** Folders of the workspace that a source may come from. */
   folders: string[];
+  /** A document whose header names the project is a source, too. */
+  byHeader: boolean;
   /** Newest first. */
   sources: ContextSource[];
   /** More than `sources` holds, where the list ends early. */
@@ -36,6 +38,8 @@ export interface ProjectKnowledge {
   /** null: nothing is searched. */
   found: { rows: FoundSource[]; total: number } | null;
   related: RelatedProject[];
+  /** How many `related` leaves out. */
+  moreRelated: number;
   /** What could not be read, by name. */
   unread: PageError[];
 }
@@ -79,8 +83,10 @@ const newestFirst = (a: ContextSource, b: ContextSource) => (b.at ?? "").localeC
 const HEADER = /^---\n[\s\S]*?\n---(?:\n|$)/, HEADER_END = /^[^\n]*\n(?:[\w-]+:[^\n]*\n|\s+\S[^\n]*\n|- [^\n]*\n)+---(?:\n|$)/;
 
 /** What stands around a match, in plain words: without the file's header, and without its title, which the row has already. */
-export function wordsAround({ excerpt, offset }: { excerpt: string; offset: number }, title: string): string {
-  const text = excerpt.replace(/\r\n/g, "\n").replace(offset ? HEADER_END : HEADER, "").trimStart()
+export function wordsAround({ excerpt, offset }: { excerpt: string; offset: number }, title: string, query: string): string {
+  const all = excerpt.replace(/\r\n/g, "\n"), rest = all.replace(offset ? HEADER_END : HEADER, "");
+  // A list above a line in the middle of a text looks like the end of a header, too: what holds the match stays.
+  const text = (offset && !rest.toLowerCase().includes(query.toLowerCase()) ? all : rest).trimStart()
     .replace(/^# +(.*)(?:\n|$)/, (line, name: string) => (name.trim() === title ? "" : line)).replace(/^[\s|:-]+$/gm, "").replace(/\|/g, " ");
   const words = cutAtWord(excerpt.length < EXCERPT ? plainWords(text) : plainWordsOfCut(text), 200);
   return offset && words ? `…${words}` : words;
@@ -92,18 +98,24 @@ function whyRelated({ from, type, note }: ProjectRelationship, key: string): str
   return type === "shares_infrastructure" ? "Shares servers or services" : "Related";
 }
 
-/** The words of the knowledge service are for its callers; the ones that a person can act on are these. */
+/** The knowledge service has one code for several files, and which one it means stands only in its words. These are the ones that don't name the
+ *  file; the others pass as they are, because a guess would send the reader to a file that is fine. */
+const FILES: [says: RegExp, file: string][] = [
+  [/^(project-context\.yaml must|Project metadata must|An alias may not|Source IDs must|exceptProjects applies|A primary source must|Relationships must)/, "project-context.yaml can't be opened, is damaged, or names a project that doesn't exist."],
+  [/^The private machine registry/, ".dodd/machine.yaml can't be opened or is damaged."],
+  [/^The workspace content visibility policy/, "dodd.config.yaml can't be opened or is damaged."],
+  [/^Task project settings/, "content/tasks/settings.yaml can't be opened or is damaged."],
+];
 function said(error: unknown): Error {
   if (!(error instanceof ProjectContextError)) return error as Error;
-  if (error.code === "registry_invalid") return new Error("project-context.yaml can't be opened, is damaged, or names a project that doesn't exist. Correct it, then retry.");
-  if (error.code === "settings_invalid") return new Error("The task settings, or the file of a project, can't be read. Correct it, then retry.");
-  return new Error(error.message);
+  if (error.code !== "registry_invalid" && error.code !== "settings_invalid") return new Error(error.message);
+  return new Error(`${FILES.find(([says]) => says.test(error.message))?.[1] ?? error.message} Correct it, then retry.`);
 }
 
 export function readKnowledge(root: string, key: string, { query = "", wholeWord = false }: { query?: string; wholeWord?: boolean } = {}): ProjectKnowledge {
   try {
     const service = createProjectContextService({ workspaceRoot: root });
-    const { project, sources, totalSources, areas, relationships, discoveryTruncated, unresolvedPrimary = [] } = service.get(key);
+    const { project, sources, totalSources, areas, relationships, totalRelationships, discovery, discoveryTruncated, unresolvedPrimary = [] } = service.get(key);
     const names = new Map(loadTaskSettings(path.join(root, "content")).projects.map((p) => [p.key, p.name]));
     const unread: PageError[] = [];
     if (discoveryTruncated) unread.push({ name: "Some documents", reason: "A folder can't be opened, or there are more documents than are looked through. Which ones are missing here isn't known." });
@@ -113,14 +125,14 @@ export function readKnowledge(root: string, key: string, { query = "", wholeWord
     const unreadable = new Map<string, SourceStatus>();
     if (query) {
       const hits = service.search({ project: key, query: query.slice(0, 500), wholeWord, limit: 50, maxChars: PAGE });
-      found = { rows: hits.results.map((hit) => ({ ...sourceOf(hit.source), words: wordsAround(hit, hit.source.title) })), total: hits.totalMatches };
+      found = { rows: hits.results.map((hit) => ({ ...sourceOf(hit.source), words: wordsAround(hit, hit.source.title, query) })), total: hits.totalMatches };
       unread.push(...hits.unavailable.map((s) => ({ name: s.title, reason: TROUBLE[s.status]?.[1] ?? "It can't be read." })));
       for (const s of hits.unavailable) unreadable.set(s.id, s.status);
       const more = hits.unavailableCount - hits.unavailable.length;
       if (more > 0) unread.push({ name: `${more} more`, reason: "They can't be read either." });
     }
     return {
-      purpose: project.purpose || project.description || null, folders: areas, sources: sources.map((s) => sourceOf({ ...s, status: unreadable.get(s.id) ?? s.status })).sort(newestFirst), total: totalSources, found, unread,
+      purpose: project.purpose || project.description || null, folders: areas, byHeader: discovery === "frontmatter", moreRelated: totalRelationships - relationships.length, sources: sources.map((s) => sourceOf({ ...s, status: unreadable.get(s.id) ?? s.status })).sort(newestFirst), total: totalSources, found, unread,
       related: relationships.map((r) => {
         const other = r.from === key ? r.to : r.from;
         return { key: other, name: names.get(other) ?? null, why: whyRelated(r, key) };
