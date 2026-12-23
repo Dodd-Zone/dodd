@@ -8,13 +8,17 @@
   min-width: 0;
   overflow: hidden;
   color: var(--dodd-color-text-muted);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  /* Two lines at most: beside an open job, or on a small screen, one is not enough. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 .dodd-job[data-selected] [data-part='summary'] { color: var(--dodd-color-text-secondary); }
 .dodd-job-none { color: var(--dodd-color-text-muted); }
 /* Each group is a list of its own: their columns line up because none is wider than another. The widths are those of JobsList.tsx. */
 @container (width > 960px) {
+  /* The newest run stands under the newest one of the others, also where there are fewer. */
+  .dodd-job [data-part='cell']:has(> .dodd-run-dots) { justify-content: end; }
   .dodd-job [data-part='cell']:nth-child(1) { max-width: 120px; }
   .dodd-job [data-part='cell']:nth-child(2) { max-width: 184px; }
   .dodd-job [data-part='cell']:nth-child(3) { max-width: 128px; }
@@ -47,3 +51,10 @@ main > .dodd-jobs-health { padding: 0 var(--frame-px) var(--dodd-space-xxl); }
   .dodd-disclosure[data-variant='section'][open]:has(.dodd-job) > [data-part='content'] { margin-block: 0; }
   .dodd-disclosure[data-variant='section']:has(.dodd-job) + .dodd-disclosure[data-variant='section'] { margin-top: var(--dodd-space-sm); }
 }
+
+/* The open job: the run that a link names stands first, then one sentence of what the job does with the rest in a fold. */
+section.dodd-job-run { display: grid; gap: var(--dodd-space-sm); margin-top: 0; padding-bottom: var(--dodd-space-md); border-bottom: var(--dodd-border-width) solid var(--dodd-color-separator); }
+section.dodd-job-run > h3 { margin: 0; color: var(--dodd-color-text); font: var(--dodd-type-row-title-weight) var(--dodd-type-row-title-size) / var(--dodd-type-row-title-line) var(--dodd-type-row-title-family); }
+.dodd-job-run > p { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dodd-space-sm); color: var(--dodd-color-text-muted); }
+section.dodd-job-about { display: grid; gap: var(--dodd-space-sm); }
+.dodd-job-about > p { font-size: 16px; }

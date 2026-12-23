@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
 import { fileOf, writeMany, writeTask, writeTasks } from "../fixtures/tasks.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
-import { count, expectAccessible, expectCount, expectWidths, focused, links, openList, rows } from "../lib/list-page.mjs";
+import { count, expectAccessible, expectCount, expectWholeScreen, expectWidths, focused, links, openList, rows } from "../lib/list-page.mjs";
 import { afterWrite, eventually, settle } from "../lib/page.mjs";
 import { flow } from "../lib/spec.mjs";
 
@@ -86,8 +86,7 @@ flow("tasks.list", { server: "empty" }, async ({ page, phone, go }) => {
   await panel(page).getByText("Notes of ATLAS-143").waitFor();
   assert.equal(query(page), `?task=${id("ATLAS-143")}`);
   if (phone) {
-    const box = await panel(page).boundingBox();
-    assert.deepEqual([box.x, box.y, box.width, box.height], [0, 0, 390, 844], "the task takes the whole screen");
+    await expectWholeScreen(panel(page), "the task takes the whole screen");
     await page.goBack();
   } else {
     await expectAccessible(page);

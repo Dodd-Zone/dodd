@@ -353,10 +353,10 @@ repeated reads cheap.
 - **`reuseWhileUnchanged`** (`lib/content-watch.ts`)
   - Watches the content folders recursively.
   - Reuses a computed result (item list, report list, link index, content
-    health, next steps, missions by session) while nothing has changed, for at
+    health, missions by session) while nothing has changed, for at
     most 30 seconds.
   - On Windows, a change event counts only if the file's modification time moved,
-    because reads also raise events there.
+    because reads also raise events there. Elsewhere new rights of a file count too.
   - A dashboard write bumps the generation at once.
 - **Parsed documents** (`lib/data/doc-cache.ts`): keyed by path and modification
   time, at most 4000.
