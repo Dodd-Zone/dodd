@@ -14,8 +14,12 @@ const REFUSALS = {
   'receipt-stale': 'the recorded dashboard build does not match the installed files',
   'config-error': 'the launch adapter could not accept this setup. Fix what it names',
 };
-/** What a shell reads as something else inside double quotes, and control characters. */
-const SHELL_READS = /[$`"%!\u0000-\u001f\u007f-\u009f]/;
+/** What a shell reads as something else inside double quotes (PowerShell takes curly quotes for them too), and
+ *  control characters. */
+const SHELL_READS = /[$`"%!\u201c-\u201e\u0000-\u001f\u007f-\u009f]/;
+/** On Windows a backslash at the end meets the closing quote, and two at the start are read as one. Elsewhere
+ *  any backslash can be read as an escape. */
+const garbles = p => SHELL_READS.test(p) || (process.platform === 'win32' ? p.endsWith('\\') || p.startsWith('\\\\') : p.includes('\\'));
 /**
  * What helps when the build is missing or old, with the command on a line of its own. A launcher that names a
  * build script (`buildEntry`, what `prepare` runs) is built with it. For any other, only its own `check` knows,
@@ -25,7 +29,7 @@ const SHELL_READS = /[$`"%!\u0000-\u001f\u007f-\u009f]/;
 function buildAdvice({ entry, buildEntry, ws, core, port }) {
   const script = buildEntry || entry;
   const [atWs, atCore] = [path.resolve(ws), path.resolve(core)];
-  if ([script, atWs, atCore].some(p => SHELL_READS.test(p))) {
+  if ([script, atWs, atCore].some(garbles)) {
     const named = script.replace(/[\u0000-\u001f\u007f-\u009f]/g, '');
     const what = buildEntry ? `build script (${named})` : `check (${named}) for how to build`;
     return `No command is shown, because a shell would read one of its paths differently. Run the launch adapter's ${what} for this workspace, then start again.`;

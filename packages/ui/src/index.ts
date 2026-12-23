@@ -57,6 +57,10 @@ export { RecordHeader, type RecordHeaderProps } from './record-header/RecordHead
 export { recordHeaderHtml, type RecordHeaderOptions } from './record-header/tree.ts';
 export { LocalTabs, TabList, TabPanel, type LocalTabsProps, type TabPanelProps } from './local-tabs/LocalTabs.tsx';
 export { localTabsHtml, type LocalTab, type LocalTabsHtmlOptions, type TabListOptions } from './local-tabs/tree.ts';
+export { AppliedConfirmation, type AppliedConfirmationProps } from './applied-confirmation/AppliedConfirmation.tsx';
+export { DecisionBar, DECISION_STATES, type Decision, type DecisionBarProps, type DecisionChoice, type DecisionState } from './decision-bar/DecisionBar.tsx';
+export { PropertiesLine, type PropertiesLineProps } from './properties/PropertiesLine.tsx';
+export { PropertyChip, PROPERTY_STATES, type PropertyChipProps, type PropertyOption, type PropertyState } from './properties/PropertyChip.tsx';
 export { SectionHeader, type SectionHeaderProps } from './section-header/SectionHeader.tsx';
 export { sectionHeaderHtml, type HeadingLevel, type SectionHeaderOptions } from './section-header/tree.ts';
 export { FormRow, FormSection, type FormSectionProps } from './form-section/FormSection.tsx';
@@ -70,6 +74,7 @@ export { codeBlockHtml, type CodeBlockOptions } from './code-block/tree.ts';
 export { CompareFiles, COMPARE_LAYOUTS, type ComparedFile, type CompareFilesProps, type CompareLayout } from './compare-files/CompareFiles.tsx';
 export { diffLines, type DiffLine, type LineDiff, type LineKind } from './compare-files/diff.ts';
 export { Log, type LogProps } from './log/Log.tsx';
+export { Transcript, type ToolCall, type TranscriptEntry, type TranscriptProps } from './transcript/Transcript.tsx';
 export { usePressGuard } from './use-press-guard.ts';
 export { Button, BUTTON_VARIANTS, type ButtonProps, type ButtonVariant } from './button/Button.tsx';
 export { TextLink, type TextLinkProps } from './text-link/TextLink.tsx';

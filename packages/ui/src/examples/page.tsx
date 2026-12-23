@@ -11,11 +11,13 @@ import { pathExamples } from './paths.tsx';
 import { feedbackExamples } from './feedback.tsx';
 import { readingExamples } from './reading.tsx';
 import { compareExamples } from './compare.tsx';
+import { transcriptExamples } from './transcript.tsx';
 import { cases } from './cases.tsx';
 import { inputExamples } from './inputs.tsx';
 import { listExamples } from './lists.tsx';
 import { numberExamples } from './numbers.tsx';
 import { panelExamples } from './panels.tsx';
+import { decisionExamples } from './decisions.tsx';
 import { rowExamples } from './rows.tsx';
 import { scheduleExamples } from './schedules.tsx';
 import { selectExamples } from './selects.tsx';
@@ -38,8 +40,10 @@ const examples = [
   ...listExamples,
   ...feedbackExamples,
   ...panelExamples,
+  ...decisionExamples,
   ...readingExamples,
   ...compareExamples,
+  ...transcriptExamples,
 ];
 
 const id = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
