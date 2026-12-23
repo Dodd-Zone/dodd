@@ -96,6 +96,11 @@ export function TasksList({ view }: { view?: Loading<TasksView> }) {
     const { status } = taskFields(read, board);
     return isSet(status!, readFilters(specOf({ status: status! }), query).status!);
   };
+  /** By due date the projects stand by their first task, too: what is overdue is not below a project without a date. The other groups have an order of their own. */
+  const byDate = (read: TasksView) => {
+    const { sort } = taskFields(read, board);
+    return group === "project" && readFilters(specOf({ sort: sort! }), query).sort === "due";
+  };
   const choices = [...TASK_GROUPS, NONE].filter((g) => g !== group && !(board && g === "status"));
 
   return (
@@ -107,7 +112,7 @@ export function TasksList({ view }: { view?: Loading<TasksView> }) {
       events="/api/roadmaps/events"
       groups={(read) => (group === NONE ? undefined : {
         of: groupOf(read, group),
-        order: [UNREADABLE, ...(group === "owner" ? ["me", "ai"] : group === "project" ? read.projects.map((p) => p.value) : (group === "status" ? read.statuses : read.priorities).map((x) => x.id)), NONE],
+        order: byDate(read) ? [UNREADABLE] : [UNREADABLE, ...(group === "owner" ? ["me", "ai"] : group === "project" ? read.projects.map((p) => p.value) : (group === "status" ? read.statuses : read.priorities).map((x) => x.id)), NONE],
         head: (id, tasks, found) => headOf(read, group, id, tasks, byStatus(read) ? found : undefined),
         keep: `tasks:${group}`,
       })}
