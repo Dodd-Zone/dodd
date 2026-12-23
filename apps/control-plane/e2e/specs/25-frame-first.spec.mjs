@@ -226,7 +226,7 @@ for (const kind of ["desktop", "phone"]) {
       await shot(page, `${kind}-arrived`);
       assert.deepEqual(values, first, "the same numbers as at the first load");
       const late = await boxes(page);
-      // With a one-digit Inbound count nothing moves at all: its tab held the width.
+      // With a one-digit Inbound count and up to two digits at the Inbox nothing moves at all: their tabs held the width.
       for (const name of ["rail", "phone", "words", "tabs", "main"]) assert.deepEqual(late[name], early[name], `${name} did not move`);
       assert.deepEqual(problems, [], "no console error and no hydration warning");
     } finally {

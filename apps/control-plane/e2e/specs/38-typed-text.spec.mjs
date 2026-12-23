@@ -2,6 +2,7 @@
 // asks before it throws it away. The same for a task is in 39-task-panel.spec.mjs, for a note of the Inbox in 32-inbox-list.spec.mjs.
 import assert from "node:assert/strict";
 import { eventually, settle } from "../lib/page.mjs";
+import { settled } from "../lib/record.mjs";
 import { flow } from "../lib/spec.mjs";
 
 const kept = (page) => page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("dodd.typed:")));
@@ -67,7 +68,8 @@ flow("typed.process", { server: "rw", kinds: ["desktop"] }, async ({ page, base,
   const title = page.locator(".dodd-panel").getByLabel("Title", { exact: true });
   await settle(page);
   await title.fill("A better title");
-  await page.keyboard.press("Escape");
+  await settled(page);
+  await page.getByRole("button", { name: "Close panel" }).click();
   await page.waitForURL((u) => u.pathname === "/library"); // closing leads back to where the note was opened from
   await go(`/inbox?note=${encodeURIComponent(note.id)}`);
   await eventually(async () => assert.equal(await title.inputValue(), "A better title"));

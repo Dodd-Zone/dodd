@@ -10,6 +10,7 @@ const button = (page, name) => panel(page).getByRole("button", { name, exact: tr
 const typed = (page) => panel(page).getByLabel("Title", { exact: true });
 /** The title of frame 0041 is typed, and its project is chosen. */
 const fill = async (page) => {
+  await settled(page); // a press on the panel, or on the list of a field in it, counts only then
   await typed(page).fill("Confirm reverse-charge wording with the accountant");
   await panel(page).getByRole("combobox", { name: "Project" }).fill("NOVA");
   await page.getByRole("option", { name: /NOVA/ }).first().click();
@@ -36,25 +37,26 @@ export const P14 = {
     "note-gone": { url: "/inbox?note=inbox/never-there.md", expect: "This note is no longer in the Inbox. It was filed as something else, or deleted for good." },
     "went-away": {
       once: true, url: open,
-      act: async ({ page, ws }) => { await typed(page).fill("Ask about reverse charge before Friday"); fs.rmSync(fileOf(ws, "reverse-charge")); },
+      act: async ({ page, ws, listening }) => { await listening(); await typed(page).fill("Ask about reverse charge before Friday"); fs.rmSync(fileOf(ws, "reverse-charge")); },
       expect: ["This note is no longer in the Inbox. What you see is from before.", "Typed and not saved", "Ask about reverse charge before Friday"],
     },
     all: { url: "/inbox?status=all", expect: [NOTE, "Waiting", "Processed", "Archived"] },
     processed: { url: "/inbox?note=inbox/bank-holidays.md&status=processed", expect: ["Task created: Move the payout window on bank holidays", "Open T-0003"], never: "Creates a task" },
     "task-deleted": { url: "/inbox?note=inbox/old-logo.md&status=processed", expect: "It became the task T-0099, which has been deleted since." },
-    created: { once: true, url: open, change: withProject, act: ({ page }) => create(page), expect: ["Task created: Confirm reverse-charge wording with the accountant", /Open T-\d+/] },
+    created: { once: true, url: open, change: withProject, act: ({ page }) => create(page), expect: ["Task created: Confirm reverse-charge wording with the accountant", /Open T-\d+/], never: "Creates a task" },
     archived: { url: "/inbox?note=inbox/duplicate.md&status=archived", expect: ["The same as the note on Bank B", "Move back to the Inbox"] },
     // On a phone the caption says what the preview shows.
     process: { url: open, change: withProject, act: async ({ page }) => { await fill(page); if (await button(page, "Preview").count()) await button(page, "Preview").press("Enter"); }, expect: ["Creates a task for you in NOVA."] },
     "other-kind": {
       url: open,
-      act: async ({ page }) => { await panel(page).getByRole("combobox", { name: "Kind" }).press("Enter"); await page.getByRole("option", { name: "Learning", exact: true }).click(); },
+      act: async ({ page }) => { await settled(page); await panel(page).getByRole("combobox", { name: "Kind" }).press("Enter"); await page.getByRole("option", { name: "Learning", exact: true }).click(); },
       expect: ["Moves the note into a new item: Learning.", "File name"],
     },
     unsaved: { url: open, act: ({ page }) => edit(page, "Ask only about services."), expect: ["1 unsaved change: text of the note", "Discard"] },
     "changed-elsewhere": {
       once: true, url: open,
-      act: async ({ page, ws }) => {
+      act: async ({ page, ws, listening }) => {
+        await listening();
         await edit(page, "Ask only about services.");
         const file = fileOf(ws, "reverse-charge");
         fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace(/\n---\n[\s\S]*$/, "\n---\n\nWritten by an agent meanwhile.\n"));

@@ -116,6 +116,8 @@
 .dodd-tabs > a:focus-visible { outline: 0; }
 .dodd-tabs > a:focus-visible::after { content: ''; position: absolute; inset: 4px -6px; border-radius: var(--dodd-radius-sm); outline: var(--dodd-focus-width) solid var(--dodd-focus-color); }
 .dodd-tabs [data-part='count'] { color: var(--dodd-color-text-muted); font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); font-variant-numeric: tabular-nums; }
+/* Often ten notes or more wait: with one digit or two, the tabs beside it stay where they were while the number was on its way. */
+.dodd-tabs > [data-page='inbox'] > [data-part='count'] { min-width: 2ch; }
 .dodd-tabs [data-tone='warn'] { color: var(--dodd-color-amber); }
 .canvas > .dodd-tabs { padding-inline: var(--frame-px); }
 
