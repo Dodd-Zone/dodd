@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { actionExamples } from './actions.tsx';
 import { chartExamples } from './charts.tsx';
 import { dateExamples } from './dates.tsx';
+import { pathExamples } from './paths.tsx';
 import { feedbackExamples } from './feedback.tsx';
 import { readingExamples } from './reading.tsx';
 import { compareExamples } from './compare.tsx';
@@ -27,6 +28,7 @@ const examples = [
   ...selectExamples,
   ...sheetExamples,
   ...dateExamples,
+  ...pathExamples,
   ...rowExamples,
   ...listExamples,
   ...feedbackExamples,
