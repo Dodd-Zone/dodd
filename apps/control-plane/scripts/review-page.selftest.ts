@@ -218,8 +218,8 @@ async function main() {
 
   await check("several: only what may be rejected together, as it was chosen, 50 at a time; each that didn't go through is named, and only what can be tried again stays", async () => {
     const { cameWords, chosenOf, closable, declineEach, notAmong, rejectChosen } = await import("../lib/review-several");
-    const some = all.flatMap((i) => chosenOf(i) ?? []);
-    assert.deepEqual([notAmong(some, all), notAmong(some, all.filter((i) => i.id !== some[0]!.id)), notAmong([], [])], [0, 1, 0]);
+    const picked = all.flatMap((i) => chosenOf(i) ?? []);
+    assert.deepEqual([notAmong(picked, all), notAmong(picked, all.filter((i) => i.id !== picked[0]!.id)), notAmong([], [])], [0, 1, 0]);
     for (const item of all) assert.equal(chosenOf(item)?.expected ?? null, item.rejectTogether ? (item.actions.find((a) => a.id === "reject")!.call as { body: { expected: string } }).body.expected : null, item.id);
     assert.deepEqual([...new Set(all.filter(chosenOf).map((i) => i.kind))].sort(), ["candidate", "proposal"]);
     const real = globalThis.fetch, sent: { items: { id: string; expected: string }[]; reason: string }[] = [];
