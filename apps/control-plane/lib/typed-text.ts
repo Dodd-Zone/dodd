@@ -1,8 +1,8 @@
 "use client";
 
 // What is typed and not sent yet, kept in this browser under a name. It outlives the form it was typed in: another record, Back, closing,
-// another page, a reload. It goes when it is sent or thrown away. The notes of a task and of the Inbox are kept by task-draft.ts and
-// note-draft.ts, as they are compared with a file.
+// another page, a reload. It goes when it is sent or thrown away. The notes of the Inbox are kept by note-draft.ts, as they
+// are compared with a file.
 
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 
@@ -72,6 +72,29 @@ function subscribe(drawn: () => void) {
     window.removeEventListener("storage", drawn);
   };
 }
+
+let tab = "";
+/**
+ * This tab, also after a reload. A tab duplicated from it is another one: the name is in the tab's storage, which a duplicate copies,
+ * only between one page and the next.
+ */
+export function tabId(): string {
+  if (tab) return tab;
+  tab = Math.random().toString(36).slice(2);
+  try {
+    tab = sessionStorage.getItem("dodd.tab") ?? tab;
+    sessionStorage.removeItem("dodd.tab");
+    window.addEventListener("pagehide", () => sessionStorage.setItem("dodd.tab", tab));
+    window.addEventListener("pageshow", () => sessionStorage.removeItem("dodd.tab")); // back from the browser's cache
+  } catch {
+    // no storage: then this window is a tab of its own each time
+  }
+  return tab;
+}
+// Taken as the page loads: a duplicate can be made at any time after.
+if (typeof window !== "undefined") tabId();
+/** What is sent is noted with its tab until the answer comes. After this long another tab may ask what became of it: the one that sent it is gone. */
+export const LOST_MS = 60_000;
 
 /** As useState, for text that must not be lost. `nothing`: the form in which nothing is typed yet; then nothing is kept. */
 export function useTyped<T>(name: string, nothing: T): [T, (next: T | ((now: T) => T)) => void] {

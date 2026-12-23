@@ -281,6 +281,7 @@ describe("The sheet of a phone", { concurrency: true }, () => {
   }, { view: "phone" });
 
   check("a narrower and a wider window while it is open: what is typed and the focus stay", async ({ page, ex, events }) => {
+    await standStill(page);
     const example = ex("combobox", "nothing-chosen");
     const [control, search] = [example.locator("[data-part=control]"), example.locator("[data-part=search]")];
     await control.click();
@@ -295,7 +296,10 @@ describe("The sheet of a phone", { concurrency: true }, () => {
     assert.deepEqual(await events(), ["project:orbit"]);
     const select = ex("select", "closed");
     const button = select.locator("[data-part=control]");
+    // The page scrolls to it, so this press can land where the first one did. As a second press of that one it would be refused.
+    await page.clock.runFor(600);
     await button.click();
+    assert.equal(await expanded(button), "true");
     await page.setViewportSize({ width: 360, height: 780 });
     await select.getByRole("dialog").waitFor();
     assert.ok(await focused(select.getByRole("listbox")));

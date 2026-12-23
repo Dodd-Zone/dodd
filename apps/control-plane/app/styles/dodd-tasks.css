@@ -13,6 +13,17 @@
 .dodd-task-saved { max-height: 320px; margin: 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--dodd-color-text-secondary); font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); }
 .dodd-task-unsaved > p { display: flex; align-items: center; justify-content: space-between; gap: var(--dodd-space-sm); margin: 0; }
 
+/* The board, over @dodd/ui's: a column takes what the window leaves under the toolbar, and its cards scroll in it. */
+.dodd-page .dodd-board { --board-height: max(320px, calc(100dvh - 216px)); margin-top: var(--dodd-space-md); }
+.dodd-page .dodd-board .dodd-time,
+.dodd-page .dodd-board .dodd-time > time { font: inherit; }
+/* More columns at that side. */
+.dodd-page .dodd-board:is([data-more-before], [data-more-after]) > [data-part='columns'] { mask-image: linear-gradient(to right, transparent, var(--dodd-color-text) var(--fade-start, 0px), var(--dodd-color-text) calc(100% - var(--fade-end, 0px)), transparent); }
+.dodd-page .dodd-board[data-more-before] { --fade-start: var(--dodd-space-xl); }
+.dodd-page .dodd-board[data-more-after] { --fade-end: var(--dodd-space-xl); }
+.dodd-board-left { margin: var(--dodd-space-md) 0 0; color: var(--dodd-color-text-muted); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
+.dodd-board-left .dodd-link { text-decoration: underline; }
+
 /* Create task, over @dodd/ui's Dialog. */
 .dodd-create-task { --dialog-width: 680px; --form-section-padding: var(--dodd-space-md); }
 .dodd-create-task > [data-part='box'] > [data-part='body'] { scroll-padding-block: var(--dodd-space-lg); }

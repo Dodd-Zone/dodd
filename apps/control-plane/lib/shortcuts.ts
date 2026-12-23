@@ -61,6 +61,11 @@ export interface KeyLike {
   target?: unknown;
 }
 
+/** A dialog that is open above the page: a modal `<dialog>`, or one of the shell's own. The panel of a record is none, also as a sheet. */
+function dialogOpen(): boolean {
+  return typeof document !== "undefined" && document.querySelector("dialog[open], .modal-backdrop") !== null;
+}
+
 /** A field the person is typing in: a letter there is text, never a shortcut. */
 export function isTypingTarget(target: unknown): boolean {
   const el = target as { tagName?: string; isContentEditable?: boolean } | null;
@@ -70,21 +75,22 @@ export function isTypingTarget(target: unknown): boolean {
 
 /**
  * Whether a plain key press may run a single-key shortcut: the shortcuts are on, no one has handled the key,
- * no modifier is held, and the focus is not in a field.
+ * no modifier is held, the focus is not in a field, and no dialog is open.
  */
 export function singleKeyAllowed(e: KeyLike, storage: KeyStorage | null = browserStorage()): boolean {
   if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return false;
-  if (isTypingTarget(e.target)) return false;
+  if (isTypingTarget(e.target) || dialogOpen()) return false;
   return shortcutsOn(storage);
 }
 
 /**
  * For a page's own key handler (Inbound, Library): a single-character key is a shortcut and goes through
  * singleKeyAllowed, so the switch turns it off; a named key (Enter, Escape) stays on, but is still not taken
- * from a field, from a dialog above the page or from a press with a modifier.
+ * from a field, while a dialog is open or from a press with a modifier.
  */
 export function pageKeyAllowed(e: KeyLike & { key: string }, storage: KeyStorage | null = browserStorage()): boolean {
-  if ((e.target as Partial<Element> | null)?.closest?.(".modal-backdrop")) return false;
+  // Also by where the press was: a key that has just closed one of the shell's dialogs is still the dialog's.
+  if ((e.target as Partial<Element> | null)?.closest?.(".modal-backdrop") || dialogOpen()) return false;
   if (e.key.length === 1) return singleKeyAllowed(e, storage);
   return !(e.ctrlKey || e.metaKey || e.altKey) && !isTypingTarget(e.target);
 }

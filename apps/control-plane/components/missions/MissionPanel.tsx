@@ -3,7 +3,7 @@
 // One mission: its header and its sections, for the panel beside the list. What waits and who works on it comes from the ties.
 
 import Link from "next/link";
-import { useContext, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { Button, Disclosure, Key, PanelSection, Progress, Row, RowList, Status, TaskRow, TextLink, Time, WorkingNow, timeWords, type StatusName } from "@dodd/ui";
 import { LinkedRecords } from "@/components/page/LinkedRecords";
 import { ListContext } from "@/components/page/record-context";
@@ -91,7 +91,8 @@ function Checkpoints({ mission: { slug, streams, partial }, ...at }: { mission: 
               <Row key={c.id} as={Link} lead={<Status {...STEP[c.status]} />} title={c.title} href={c.task && taskHref(c.task.id)} note={noteOf(c, clock)} meta={[c.task?.key ? <Key value={c.task.key} /> : null]} />
             ))}
           </RowList>
-          <TextLink as={Link} kind="more" href={streamHref(s)} label={`Open in ${s.roadmapTitle}`} />
+          {/* The name says which stream: several can be of one roadmap. */}
+          <TextLink as={Link} kind="more" href={streamHref(s)} label={`Open in ${s.roadmapTitle}`} aria-label={`Open in ${s.roadmapTitle}: ${s.title}`} />
         </Disclosure>
       ))}
     </PanelSection>
@@ -101,12 +102,19 @@ function Checkpoints({ mission: { slug, streams, partial }, ...at }: { mission: 
 function OpenTasks({ mission: { slug, tasks, partial }, ...at }: { mission: RecordView<MissionRecord> } & At) {
   const [all, setAll] = useState(false);
   const { clock } = useTie(slug);
+  const rows = useRef<HTMLDivElement>(null);
+  // The button goes away: the focus goes to the first task that it brought.
+  useEffect(() => {
+    if (all) rows.current?.querySelectorAll<HTMLElement>(".dodd-row a[href]")[FIRST_TASKS]?.focus({ preventScroll: true });
+  }, [all]);
   return (
     <PanelSection title="Open tasks" count={tasks.length || !partial.length ? tasks.length : undefined} {...at}>
       {tasks.length ? (
-        <RowList label="Open tasks" layout={TASK_COLUMNS}>
-          {tasks.slice(0, all ? undefined : FIRST_TASKS).map((t) => <TaskRow key={t.id} as={Link} {...clock} href={taskHref(t.id)} recordKey={t.key ?? t.id} title={t.title} owner={t.owner} due={t.due} status={t.state} />)}
-        </RowList>
+        <div ref={rows}>
+          <RowList label="Open tasks" layout={TASK_COLUMNS}>
+            {tasks.slice(0, all ? undefined : FIRST_TASKS).map((t) => <TaskRow key={t.id} as={Link} {...clock} href={taskHref(t.id)} recordKey={t.key ?? t.id} title={t.title} owner={t.owner} due={t.due} status={t.state} />)}
+          </RowList>
+        </div>
       ) : <p className="dodd-none">{partial.length ? "None that can be read." : "No open task names this mission."}</p>}
       {!all && tasks.length > FIRST_TASKS ? <div><Button variant="quiet" onClick={() => setAll(true)}>Show all {tasks.length}</Button></div> : null}
     </PanelSection>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, type MouseEvent, type RefObject } from "react";
-import { BESIDE } from "./use-list-steps";
+import { BESIDE, RECORD } from "./use-list-steps";
 
 /**
  * The keyboard's way from a row into its record beside the list: Enter on the row opens it and goes to its title, and does so too when it is
@@ -27,7 +27,7 @@ export function usePanelEntry(list: RefObject<HTMLElement | null>, id: string | 
   return (e: MouseEvent) => {
     const link = (e.target as Element).closest("a[data-part='title']");
     const byKey = link && e.detail === 0 && !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey);
-    const open = Boolean(link?.closest(".dodd-row[data-selected]"));
+    const open = Boolean(link?.closest(`${RECORD}[data-selected]`));
     asked.current = byKey && !open ? link : null;
     if (byKey && open) enter();
   };
