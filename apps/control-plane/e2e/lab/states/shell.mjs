@@ -23,7 +23,8 @@ const inFile = (file, from, to) => {
   if (!text.includes(from)) throw new Error(`${path.basename(file)} does not say ${JSON.stringify(from)}`);
   fs.writeFileSync(file, text.replace(from, () => to));
 };
-const fails = (page, at, error) => page.route((url) => url.pathname === at, (route) => (route.request().method() === "GET" ? route.fallback() : route.fulfill({ status: 500, json: { error } })));
+/** Nothing is changed at this address any more; with `reads` nothing is read there either. */
+const fails = (page, at, error, { reads = false } = {}) => page.route((url) => url.pathname === at, (route) => (!reads && route.request().method() === "GET" ? route.fallback() : route.fulfill({ status: 500, json: { error } })));
 
 // ---- the menu --------------------------------------------------------------------------------------------
 const named = (name, instance) => ({ put }) => put("dodd.config.yaml", `moduleRoots: []\nidentity:\n  name: ${name}\n  initials: AL\ninstance:\n  name: ${instance}\n`);
@@ -135,7 +136,11 @@ export const S04 = {
     "discard-asked": { act: noted((page) => page.locator("#capture-cancel").press("Enter")), expect: ["Discard what you typed?", "Keep editing"] },
     "save-fails": {
       act: noted(async (page) => { await fails(page, "/api/inbox", "The note can't be written now (EACCES)."); await page.locator("#capture-submit").press("Enter"); }),
-      expect: ["Not saved", `The note can't be written now (EACCES). The note is back in the box: “${NOTE}”`],
+      expect: ["Not saved", `The note can't be written now (EACCES). It is not among the waiting notes of the Inbox. The note is back in the box: “${NOTE}”`],
+    },
+    "not-known": {
+      act: noted(async (page) => { await fails(page, "/api/inbox", "The Inbox can't be reached now.", { reads: true }); await page.locator("#capture-submit").press("Enter"); }),
+      expect: ["Not known if saved", /the Inbox can't be read\. The note is kept here\.$/],
     },
     saved: { once: true, act: noted((page) => page.locator("#capture-submit").press("Enter")), expect: `Saved to Inbox: ${NOTE}` },
     "full-form": { act: ({ page }) => capture(page).then(() => page.locator("#capture-more").press("Enter")), expect: ["Capture new item", "Destination"] },
