@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { count, expectAccessible, focused, links, rows } from "../lib/list-page.mjs";
 import { eventually } from "../lib/page.mjs";
-import { expectRecord, heading, openRow, panel, query, scrolled, settled, whileFailing } from "../lib/record.mjs";
+import { expectRecord, heading, openRow, panel, query, scrolled, settled, watchWrites, whileFailing } from "../lib/record.mjs";
 import { flow } from "../lib/spec.mjs";
 
 const URL_ = "/page-kit-record";
@@ -425,6 +425,12 @@ flow("record.rename", { kinds: ["desktop"] }, async ({ page, base, go }) => {
     await heading(page).getByRole("button", { name: from }).press("Enter");
     await field.fill(to);
   };
+  // An emptied title is not sent: the old one is back.
+  const writes = watchWrites(page);
+  await edit("Remove the old importer, part 3", "   ");
+  await field.press("Enter");
+  await heading(page).getByRole("button", { name: "Remove the old importer, part 3" }).waitFor();
+  assert.deepEqual(writes(), []);
   await edit("Remove the old importer, part 3", "please refuse");
   await field.press("Enter");
   await panel(page).getByText("Could not save the title: The file is locked").waitFor();
