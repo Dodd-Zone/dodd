@@ -12,7 +12,7 @@
 export const ROUTES: readonly string[] = [
   "activation", "activity", "brief", "bulk-read", "counts", "decisions", "decisions/[id]/answer", "decisions/[id]/withdraw", "feed",
   "feed/events", "feedback", "feedback/[id]", "feedback/[id]/image", "feedback/context", "fs", "health", "health/content", "health/events", "health/problem", "inbound",
-  "inbound/archive", "inbox", "inbox/archive", "inbox/events", "inbox/note", "inbox/record", "inbox/restore", "inbox/triage", "install/history", "install/update", "items", "items/create",
+  "inbound/archive", "inbound/promote", "inbox", "inbox/archive", "inbox/events", "inbox/note", "inbox/record", "inbox/restore", "inbox/triage", "install/history", "install/update", "items", "items/create",
   "items/move-inbox", "items/preview", "items/render", "jobs", "jobs/[name]", "jobs/[name]/enabled", "jobs/[name]/log", "jobs/[name]/note",
   "jobs/[name]/schedule", "jobs/[name]/trigger", "jobs/facts", "jobs/outside", "jobs/pause", "knowledge-updates", "lesson", "lessons", "lessons/[id]", "lessons/candidates",
   "library/events", "library/picture", "library/record", "missions/events", "missions/move", "missions/record", "overview/events", "packs/[id]/enabled",
