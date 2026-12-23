@@ -9,7 +9,8 @@ import { deriveCard, type Card } from "@/lib/fs-utils";
  *  different set of keys, and callers narrow what they need. */
 type Frontmatter = Record<string, unknown>;
 
-// Parsed-markdown cache, keyed by path AND mtime.
+// Parsed-markdown cache, keyed by path AND mtime (and ctime, for a change of rights;
+// not on Windows, where reading can move it).
 //
 // The content tier is 314 markdown documents, and `itemsList()` /
 // `reportsList()` read and parse every one of them on every request:
@@ -45,6 +46,8 @@ export interface ParsedDoc {
 
 interface Entry {
   mtimeMs: number;
+  /** Moves with the file's rights: one that may not be read any more is not answered from here. */
+  ctimeMs: number;
   doc: ParsedDoc;
 }
 
@@ -63,15 +66,17 @@ let misses = 0;
  *  file has not changed. Returns null if the file cannot be stat-ed. */
 export function readDoc(filePath: string): ParsedDoc | null {
   let mtimeMs: number;
+  let ctimeMs: number;
   try {
-    mtimeMs = fs.statSync(filePath).mtimeMs;
+    ({ mtimeMs, ctimeMs } = fs.statSync(filePath));
+    if (process.platform === "win32") ctimeMs = 0;
   } catch {
     cache.delete(filePath);
     return null;
   }
 
   const cached = cache.get(filePath);
-  if (cached && cached.mtimeMs === mtimeMs) {
+  if (cached && cached.mtimeMs === mtimeMs && cached.ctimeMs === ctimeMs) {
     hits++;
     return cached.doc;
   }
@@ -103,7 +108,7 @@ export function readDoc(filePath: string): ParsedDoc | null {
     const oldest = cache.keys().next();
     if (!oldest.done) cache.delete(oldest.value);
   }
-  cache.set(filePath, { mtimeMs, doc });
+  cache.set(filePath, { mtimeMs, ctimeMs, doc });
   return doc;
 }
 

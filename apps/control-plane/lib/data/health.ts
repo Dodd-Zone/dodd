@@ -17,7 +17,7 @@ import { localDate } from "@dodd/tasks/derive";
 import { brokenMarkdownLinksAsync } from "../../../../ops/scripts/lib/markdown-link-check.mjs";
 import { CONTENT_DIRS, CONTENT_ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { loadContentModel } from "@/lib/content-model";
-import { reuseWhileUnchanged } from "@/lib/content-watch";
+import { bumpContentGeneration, reuseWhileUnchanged } from "@/lib/content-watch";
 import { contentHealth, getContentHealth } from "@/lib/data/content-health";
 import { readDoc } from "@/lib/data/doc-cache";
 import { getKnowledgeHealth } from "@/lib/data/lessons";
@@ -143,6 +143,8 @@ function findGaps(): Gap[] {
     };
     walk(folder);
   }
+  // The watcher doesn't hear that a folder may be read again: nothing read beside a gap is used a second time.
+  if (gaps.length) bumpContentGeneration();
   return gaps;
 }
 

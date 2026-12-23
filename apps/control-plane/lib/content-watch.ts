@@ -8,7 +8,8 @@ import "server-only";
 // something last changed; a result computed after that is reused.
 //
 // "Changed" means a file was added, removed or renamed, or its modification
-// time moved. On Windows the watcher also reports a file being READ (its
+// time moved, or its rights did (its change time, which Windows doesn't keep
+// apart from reads). On Windows the watcher also reports a file being READ (its
 // last-access time), so a 'change' event counts only when the file's mtime is
 // newer than what it reports: otherwise building the link index, which reads
 // every document, would invalidate itself.
@@ -67,8 +68,9 @@ function onEvent(root: string, type: string, filename: string | Buffer | null) {
   }
   try {
     const st = fs.statSync(path.join(root, String(filename)));
-    // A read only moves the access time; a write moves the mtime.
-    if (st.isFile() && st.mtimeMs > s.lastChangeAt) s.lastChangeAt = st.mtimeMs;
+    // A read only moves the access time; a write moves the mtime, new rights only the ctime.
+    const at = process.platform === "win32" ? st.mtimeMs : Math.max(st.mtimeMs, st.ctimeMs);
+    if (st.isFile() && at > s.lastChangeAt) s.lastChangeAt = at;
   } catch {
     s.lastChangeAt = Date.now(); // gone: a delete reported as a change
   }
@@ -103,6 +105,20 @@ function watching(roots: string[]): boolean {
   return ok;
 }
 
+/** When a root, or something directly in it, last changed. The watcher says nothing of a folder's new rights, and can lose a
+ *  folder that a file stood in for. */
+function topChangedAt(roots: string[]): number {
+  const at = (file: string) => {
+    const st = fs.statSync(file, { throwIfNoEntry: false });
+    return !st ? 0 : process.platform === "win32" ? st.mtimeMs : Math.max(st.mtimeMs, st.ctimeMs);
+  };
+  try {
+    return Math.max(...roots.flatMap((root) => [at(root), ...fs.readdirSync(root).map((name) => at(path.join(root, name)))]));
+  } catch {
+    return Infinity; // a root that can't be read: nothing is reused
+  }
+}
+
 const memo = new Map<string, { startedAt: number; value: unknown }>();
 
 /** `compute()`, reused while nothing under `roots` changed since it started
@@ -113,7 +129,7 @@ export function reuseWhileUnchanged<T>(key: string, roots: string[], compute: ()
   if (!watching(roots)) return compute();
   const hit = memo.get(key);
   const now = Date.now();
-  if (hit && state().lastChangeAt < hit.startedAt && now - hit.startedAt < MAX_AGE_MS) return fresh(hit.value as T);
+  if (hit && now - hit.startedAt < MAX_AGE_MS && Math.max(state().lastChangeAt, topChangedAt(roots)) < hit.startedAt) return fresh(hit.value as T);
   // A change while computing has an mtime after startedAt, so the next call
   // computes again.
   const startedAt = now;
