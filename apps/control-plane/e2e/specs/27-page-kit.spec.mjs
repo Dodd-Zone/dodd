@@ -163,7 +163,8 @@ flow("page-kit.first-load", {}, async ({ page, ctx, base }) => {
   const shift = await page.evaluate(() => globalThis.shift);
   assert.ok(shift < 0.05, `layout shift ${shift}`);
 
-  // The toolbar works before the rows are there: what is typed and the project of a link stay.
+  // The toolbar works before the rows are there: what is typed and the project of a link stay. The rows come late enough for a busy machine.
+  await show(ctx, base, "slower");
   await page.goto(`${URL_}?project=ATLAS`, { waitUntil: "commit" });
   await search(page).waitFor();
   await page.waitForFunction(() => Object.keys(document.querySelector(".dodd-page input[type='search']") ?? {}).some((k) => k.startsWith("__reactFiber")));
