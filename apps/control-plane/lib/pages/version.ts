@@ -44,7 +44,7 @@ const sentence = (text: string) => text[0]!.toUpperCase() + text.slice(1);
 const releaseText = ({ atTag, uncommitted }: { atTag: string | null; uncommitted: number }) => (atTag ? `At v${atTag}, ${counted(uncommitted)}` : `${sentence(releaseTagText({ atTag }))}${uncommitted ? `, ${counted(uncommitted)}` : ""}`);
 const newest = (row: VersionRow): Detail => ({ label: "Newest release", value: row.newest ?? row.newestNote ?? ([NOT_CHECKED, CHECK_FAILED].includes(row.state.label) ? row.state.label : "Not known") });
 
-function coreRelease(row: VersionRow, s: InstallStatus | null): Detail[] {
+export function coreRelease(row: VersionRow, s: InstallStatus | null): Detail[] {
   if (!s) return [];
   const commits = [s.ahead ? `${s.ahead} not on origin/main` : "", s.behind ? `${s.behind} behind it` : ""].filter(Boolean).join(", ");
   return [

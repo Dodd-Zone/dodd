@@ -129,7 +129,7 @@ flow("versions.addresses", desktop, async ({ page, go }) => {
   await go(url("&pack=core"));
   await panel(page).getByRole("heading", { name: "Full check" }).waitFor();
   await go(url("&pack=maps"));
-  await panel(page).getByText(/outside the tested range/).first().waitFor();
+  await panel(page).getByText(/It is made for core/).waitFor();
   await go(url("&pack=never-there"));
   await panel(page).getByText('There is no pack "never-there" in this workspace.').waitFor();
   // Typed over by hand, and the history: Back closes, Forward opens.

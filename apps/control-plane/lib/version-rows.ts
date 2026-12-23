@@ -89,7 +89,7 @@ export function whyStopped({ code, message }: PackStateRow["reasons"][number], u
 
 /** The state of a pack that does not run. */
 function stopped(st: PackStateRow): Pick<VersionRow, "state" | "reasons"> {
-  const reasons = isPackOff(st) ? [] : st.reasons.map(whyStopped);
+  const reasons = isPackOff(st) ? [] : st.reasons.map((r) => whyStopped(r));
   const state: Record<Exclude<PackStateRow["state"], "active">, VersionState> = {
     disabled: { kind: "off", label: "Off" },
     incompatible: { kind: "failed", label: "Not compatible" },

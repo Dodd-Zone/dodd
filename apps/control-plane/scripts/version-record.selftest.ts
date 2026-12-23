@@ -11,6 +11,7 @@ import fs from "node:fs";
 import { registerHooks } from "node:module";
 import path from "node:path";
 import { after, before, test } from "node:test";
+import type { InstallStatus } from "../lib/data/install";
 import type { loadVersion as Load } from "../lib/pages/version";
 import type { loadVersionsPage as LoadPage } from "../lib/pages/versions";
 // @ts-expect-error plain ESM fixture without type declarations
@@ -117,6 +118,20 @@ test("the core, and one that is not there", async () => {
   assert.ok(fact(core, "Installed"));
   assert.equal(fact(core, "Newest release"), "Not checked yet");
   for (const id of ["never-there", "", "../core", "__proto__"]) assert.equal((await loadVersion(id)).missing, true, `${id} is not installed`);
+});
+
+test("the release of the core: a release folder, a checkout and the development copy", async () => {
+  const { coreRelease } = await import("../lib/pages/version");
+  const { versionRows } = await import("../lib/version-rows");
+  const said = (over: Partial<InstallStatus>) => {
+    const s = { version: "0.65.0", instance: null, layout: "versions", branch: null, behind: null, ahead: null, newerRelease: null, uncommitted: 0, migrations: [], packProblems: [], packNotes: [], packs: [], atTag: "0.65.0", lastCheck: null, lastUpdate: null, lastCliUpgrade: null, staging: false, ...over } as unknown as InstallStatus;
+    return Object.fromEntries(coreRelease(versionRows(s, [])[0]!, s).filter((f) => f.value !== null).map((f) => [f.label, f.value]));
+  };
+  assert.deepEqual(said({}), { Installed: "0.65.0", "Newest release": "Not checked yet", Release: "At v0.65.0, no local changes" }, "a release folder has no branch and no commits");
+  const checkout = said({ layout: "single", branch: "main", ahead: 2, behind: 1, uncommitted: 3, atTag: null, instance: { name: "desk", kind: "personal" } as InstallStatus["instance"] });
+  assert.deepEqual([checkout.Branch, checkout.Commits, checkout.Instance], ["main", "2 not on origin/main, 1 behind it", "desk (personal)"]);
+  assert.match(checkout.Release!, /3 local changes$/);
+  assert.equal(said({ staging: true }).Release, "The development copy");
 });
 
 test("two packs with one name: each address opens its own folder", async () => {

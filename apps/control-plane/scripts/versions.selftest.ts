@@ -113,7 +113,7 @@ test("the rows of the packs", () => {
     pack("backups", "disabled", { reasons: [{ code: "disabled", message: "turned off" }] as PackStateRow["reasons"] }),
     pack("mail", "legacy", { reasons: [{ code: "legacy", message: "it has no manifest" }] as PackStateRow["reasons"], switchable: false }),
     pack("maps", "incompatible", { reasons: [{ code: "host", message: "core 0.65.0 is outside the tested range >=0.66.0" }] as PackStateRow["reasons"], switchBlocked: "it can't run" }),
-    pack("music", "broken", { reasons: [{ code: "x", message: "its manifest is damaged" }] as unknown as PackStateRow["reasons"] }),
+    pack("music", "broken", { reasons: [{ code: "x", message: "dodd.pack.yaml: 'id' is missing" }] as unknown as PackStateRow["reasons"] }),
   ];
   const rows = versionRows(s, states, [{ id: "worktrees", dir: "C:/x/b/tools", version: "0.4.0" }, { id: "notes", dir: "C:/x/packs/notes", version: "0.1.0" }], { worktrees: { pages: 1, jobs: 5, jobsOn: 3 }, notes: { pages: 0, jobs: 0, jobsOn: 0 } }, NOW);
   assert.deepEqual(rows.map((r) => [r.id, r.installed, r.newest, r.state.label]), [
@@ -128,7 +128,7 @@ test("the rows of the packs", () => {
   ]);
   const by = Object.fromEntries(rows.map((r) => [r.id, r]));
   assert.deepEqual([by.worktrees!.facts, by.notes!.facts, by.github!.facts], ["1 page · 3 of 5 jobs on", null, null]);
-  assert.deepEqual([by.backups!.reasons, by.mail!.reasons, by.maps!.reasons], [[], ["It has no manifest"], ["It is made for core >=0.66.0, and this is 0.65.0"]]);
+  assert.deepEqual([by.backups!.reasons, by.mail!.reasons, by.maps!.reasons, by.music!.reasons], [[], ["It has no manifest"], ["It is made for core >=0.66.0, and this is 0.65.0"], ["It can't be loaded. Its panel says why."]]);
   assert.deepEqual([by.core!.switch, by.mail!.switch, by.maps!.switch], [null, null, { state: "incompatible", blocked: "it can't run" }]);
   assert.deepEqual(waitingUpdates(rows), ["backups 1.5.0"], "a pack that is off is updated with the others");
 
