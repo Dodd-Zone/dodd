@@ -87,8 +87,8 @@ function recordsOf() {
         return isIn(path.join(CONTENT_ROOT, "roadmaps"), slug) ? `/roadmaps/${encodeURIComponent(slug)}${stream ? `#stream-${stream.replace(/[^a-zA-Z0-9_-]+/g, "-")}` : ""}` : null;
       }
       case "inbox":
-        // Without an address the name belongs to a newer note by now, and of a deleted one nothing says that.
-        if (!href || event === "inbox.deleted") return null;
+        // The data gives a ref only while the note of that name is the row's own. Its address is no sign: a note that left the Inbox has none.
+        if (event === "inbox.deleted") return null;
         if (ref.startsWith("inbox/triaged/")) return left(ref);
         return isNote(ref) ? `/inbox?note=${id}` : null;
       case "session": {
