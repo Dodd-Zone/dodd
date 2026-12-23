@@ -133,8 +133,8 @@ describe("Board", { concurrency: true }, () => {
       await at("touchEnd");
     };
     const columns = board.locator("[data-part=columns]");
-    // It starts at its open card, which stands in the last column.
-    const toStart = async () => { await columns.evaluate((el) => { el.scrollLeft = 0; }); await eventually(async () => assert.equal(await columns.evaluate((el) => el.scrollLeft), 0)); };
+    // It starts at its open card, which stands in the last column. After a swipe the columns run on for a moment, so it is there when it stays there.
+    const toStart = () => eventually(async () => assert.equal(await columns.evaluate((el) => { const was = el.scrollLeft; el.scrollLeft = 0; return was; }), 0));
     await toStart();
     const card = await middle(board.locator("[data-card=orbit-31]"));
     await drag(card, [20, card[1]]);
