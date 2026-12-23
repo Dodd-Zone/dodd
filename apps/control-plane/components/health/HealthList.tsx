@@ -20,7 +20,6 @@ const GROUPS: Record<Exclude<HealthGroup, "passing">, string> = { "needs-you": "
 
 function statusOf({ count, severity, group }: ListedProblem): { kind: StatusName; label: string } {
   if (count === null) return { kind: "unknown", label: "Could not run" };
-  if (severity === "bad") return { kind: "failed", label: "Error" };
   if (severity === "warn") return { kind: "attention", label: group === "needs-you" ? "Attention" : "Warning" };
   return severity === "info" ? { kind: "todo", label: "Info" } : { kind: "healthy", label: "Clean" };
 }

@@ -54,7 +54,7 @@ flow("health.list", { server: "empty" }, async ({ page, phone, go }) => {
   assert.deepEqual(await links(page).allTextContents(), WRONG.map(([, title]) => title));
   for (const [of, title, n] of WRONG) {
     assert.equal(await group(page, of).getByRole("link", { name: title, exact: true }).count(), 1, `${title} is under ${of}`);
-    const word = title.startsWith("Project files") ? "Error" : { "Needs you": "Attention", "Agents can fix": "Warning", "For information": "Info" }[of];
+    const word = { "Needs you": "Attention", "Agents can fix": "Warning", "For information": "Info" }[of];
     assert.equal((await said(page, title)).replace(" affected", ""), `${n} | ${word}`);
   }
   assert.equal(await rows(page).locator("a, button").count(), WRONG.length, "one row is one link");

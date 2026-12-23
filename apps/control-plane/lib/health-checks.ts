@@ -2,7 +2,7 @@
 // Pure: lib/data/health.ts finds the items, this says what each check means and where it belongs.
 
 export type HealthGroup = "needs-you" | "agents" | "info" | "passing";
-export type HealthSeverity = "bad" | "warn" | "info" | "ok";
+export type HealthSeverity = "warn" | "info" | "ok";
 
 export interface HealthItem { title: string; detail: string | null; href: string | null; since: string | null }
 
@@ -46,7 +46,7 @@ const CHECKS = [
   ["lessons", "agents", "warn", "Lesson problems", "Lessons with a mistake, a dead source, a missing successor or a twin.", AGENTS],
   ["inbox-old", "agents", "warn", "Old inbox notes", "Notes that have waited in the inbox for more than two weeks.", "Agents sort them when you ask for a triage."],
   ["roadmaps", "agents", "warn", "Roadmap problems", "Roadmaps with an error, a missing task or a part nobody has updated.", AGENTS],
-  ["project-files", "agents", "bad", "Project files that can't be read", "A project whose settings file doesn't load.", "An agent repairs the file."],
+  ["project-files", "agents", "warn", "Project files that can't be read", "A project whose settings file doesn't load.", "An agent repairs the file."],
   ["known-issues", "info", "info", "Known issues not seen recently", "Issues still marked open that haven't come up for a long time.", "The monthly maintenance asks whether to close them."],
   ["loaded-size", "info", "info", "What every session loads", "Files that each session reads first are missing, unapproved or too large.", "An agent shortens or repairs them; you approve outside imports."],
   ["activation", "info", "info", "Activation not delivered", "Skills, checks or apps that are withheld from sessions.", "Each row says why; an agent can repair it."],
