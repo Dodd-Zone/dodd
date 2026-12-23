@@ -20,7 +20,7 @@ const put = (rel, text) => {
   fs.mkdirSync(path.dirname(path.join(ws, rel)), { recursive: true });
   fs.writeFileSync(path.join(ws, rel), text);
 };
-const mission = (slug, project, title) => put(`content/missions/${slug}/README.md`, `---\nstatus: active\nproject: ${project}\n---\n\n# ${title}\n`);
+const mission = (slug, project, title) => put(`content/missions/${slug}/README.md`, `---\nstatus: active\nproject: ${project}\nupdated: "${new Date().toLocaleDateString("sv")}"\n---\n\n# ${title}\n`);
 const repos = (...ids) => `repos:\n${ids.map((id) => `  - {id: ${id}, remote: example/${id}}\n`).join("")}`;
 const desktop = { server: "empty", kinds: ["desktop"] };
 const LONG = "The payments platform and all of its connectors for banks, cards and wallets, EU";
@@ -98,7 +98,7 @@ const changed = async (rel, content, run) => {
 
 flow("project.header", { server: "empty" }, async ({ page, phone, go }) => {
   await go(url());
-  await eventually(async () => assert.match(await text(header(page)), /ATLAS Needs attention Last activity (just now|\d+[mh] ago).* Payments platform/));
+  await eventually(async () => assert.match(await text(header(page)), /ATLAS Needs attention Last activity (just now|\d+( min|h) ago).* Payments platform/));
   if (!phone) assert.equal(await page.locator(".topbar").getByRole("link", { name: "Projects", exact: true }).first().getAttribute("href"), "/projects");
   const metric = async (label) => text(header(page).locator(".dodd-metric").filter({ hasText: label }));
   await eventually(async () => {

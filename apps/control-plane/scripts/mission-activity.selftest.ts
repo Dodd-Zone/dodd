@@ -48,6 +48,8 @@ test("a file's time counts only up to the end of the day it was recorded for", a
   assert.equal(recorded("2026-12-01-a", {}), "2026-12-01");
   assert.equal(recorded("2026-12-01-a", { created: "2026-12-01", updated: "2026-12-07" }), "2026-12-07", "the latest one");
   assert.equal(recorded("a", { started: new Date("2026-12-03T00:00:00Z") }), "2026-12-03", "a date without quotes");
+  const inYerevan = (updated: unknown) => new Date(recordedAt({ slug: "a", data: { updated }, mtime: at("2026-12-20T10:00:00Z") }, "Asia/Yerevan")).toISOString();
+  for (const value of ["2026-12-07T01:30:00+04:00", new Date("2026-12-07T01:30:00+04:00"), "2026-12-07", new Date("2026-12-07")]) assert.equal(inYerevan(value), "2026-12-07T19:59:59.000Z", `${String(value)}: the workspace's day, however it was written`);
   assert.equal(recorded("a", { created: "{{DATE}}", date: 5 }), "2026-12-20", "none that can be used");
 
   assert.equal(lastActivityOf(5, [3, 9], [{ updated: "1970-01-01T00:00:00.007Z" }, { updated: "soon" }]), 9);
@@ -63,6 +65,14 @@ test("the same time on every page, also after a fresh checkout", async () => {
   mission("2026-12-02-by-session", "", "2026-12-02T08:00:00Z");
   put("content/missions/2026-12-02-by-session/sessions/2026-12-05-one/summary.md", "# One\n", "2026-12-05T08:00:00Z");
   mission("by-itself", "created: 2026-12-03\n", "2026-12-03T08:00:00Z");
+  // A time with an offset, without quotes: a YAML reader may give a text or a date.
+  mission("by-time", "updated: 2026-12-04T01:30:00+04:00\n", "2026-12-04T08:00:00Z");
+  // A folder without a README is no mission, but a task that names it is not of its project's own mission.
+  put("content/tasks/settings.yaml", "projects:\n  - { key: BB, name: Nova, link: missions/by-itself }\n", "2026-12-01T08:00:00Z");
+  put("content/missions/no-readme/notes.md", "Notes\n", "2026-12-01T08:00:00Z");
+  put("content/tasks/T-0002-task.md", '---\nid: T-0002\ntitle: Elsewhere\nstatus: todo\nowner: me\nproject: BB\ncreated: 2026-12-01T08:00:00Z\nupdated: 2026-12-10T08:00:00Z\nlinks: ["[[no-readme]]"]\n---\n', "2026-12-10T08:00:00Z");
+  // A copy deeper in a session's folder is not its log.
+  put("content/missions/2026-12-02-by-session/sessions/2026-12-05-one/2026-12-09-old/summary.md", "# Old\n", "2026-12-09T08:00:00Z");
   // The task is another project's, and names the mission.
   put("content/tasks/T-0001-task.md", '---\nid: T-0001\ntitle: Work\nstatus: todo\nowner: me\nproject: BB\ncreated: 2026-12-01T08:00:00Z\nupdated: 2026-12-08T08:00:00Z\nlinks: ["[[by-task]]"]\n---\n', "2026-12-08T08:00:00Z");
 
@@ -79,7 +89,8 @@ test("the same time on every page, also after a fresh checkout", async () => {
     return { times, order: tab.rows.map((m) => m.slug) };
   };
   const before = await read();
-  assert.deepEqual(before.times, { "by-task": "2026-12-08T08:00:00.000Z", "2026-12-02-by-session": "2026-12-05T08:00:00.000Z", "by-itself": "2026-12-03T08:00:00.000Z" });
+  assert.deepEqual(before.times, { "by-task": "2026-12-08T08:00:00.000Z", "2026-12-02-by-session": "2026-12-05T08:00:00.000Z", "by-itself": "2026-12-03T08:00:00.000Z", "by-time": before.times["by-time"] });
+  assert.ok(before.times["by-time"]! <= "2026-12-04T08:00:00.000Z");
 
   redate(path.join(root, "content"), new Date("2026-12-20T08:00:00Z"));
   const fresh = await read();
@@ -87,5 +98,5 @@ test("the same time on every page, also after a fresh checkout", async () => {
   const { dateInZone } = await import("../lib/zone-time");
   const { workspaceTimeZone } = await import("../lib/data/tasks");
   const days = Object.fromEntries(Object.entries(fresh.times).map(([slug, t]) => [slug, dateInZone(t, workspaceTimeZone())]));
-  assert.deepEqual(days, { "by-task": "2026-12-08", "2026-12-02-by-session": "2026-12-05", "by-itself": "2026-12-03" }, "and still on their own days");
+  assert.deepEqual(days, { "by-task": "2026-12-08", "2026-12-02-by-session": "2026-12-05", "by-itself": "2026-12-03", "by-time": dateInZone("2026-12-03T21:30:00Z", workspaceTimeZone()) }, "and still on their own days");
 });

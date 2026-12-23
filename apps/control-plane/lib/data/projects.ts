@@ -9,11 +9,11 @@ import path from "node:path";
 import { listDecisions, loadTaskSettings, projectResolver } from "@dodd/tasks";
 import { readProjectDocuments, ProjectRegistryError, type InvalidProjectManifest, type ManifestRecord } from "@dodd/core-lib/project-identity";
 import { WORKSPACE_ROOT, CONTENT_ROOT, STATE_ROOT } from "@/lib/config";
-import { readListing } from "@/lib/data/doc-cache";
+import { missionRecorded, missionSlugs } from "@/lib/data/missions";
 import { getItems } from "@/lib/data/server";
 import { taskStore, workspaceTimeZone, workspaceToday } from "@/lib/data/tasks";
 import { displayTitle } from "@/lib/format/display";
-import { lastActivityOf, loggedAt, recordedAt, tasksByMission } from "@/lib/mission-activity";
+import { lastActivityOf, loggedAt, tasksByMission } from "@/lib/mission-activity";
 import { buildProjects } from "@/lib/projects-model";
 import { missionHomes } from "@/lib/ties";
 
@@ -53,17 +53,17 @@ export async function loadProjects(): Promise<ProjectsRead> {
     })();
     const timeZone = workspaceTimeZone();
     const sessions = items.flatMap((i) => {
-      const [, mission, folder] = (i.kind === "session" && /^missions\/([^/]+)\/sessions\/([^/]+)/.exec(i.id)) || [];
+      const [, mission, folder] = (i.kind === "session" && /^missions\/([^/]+)\/sessions\/([^/]+)\/summary\.md$/.exec(i.id)) || [];
       return mission && folder ? [{ id: i.id, title: displayTitle(i).replace(/^Session:\s*/i, ""), mission, mtime: loggedAt(folder, i.mtime, timeZone) }] : [];
     });
     const missions = items.filter((i) => i.kind === "mission").map((i) => {
       const slug = (i as { slug?: string }).slug ?? i.id.split("/").slice(-2, -1)[0] ?? i.id;
       return {
         id: i.id, slug, title: displayTitle(i).replace(/^Mission:\s*/i, ""), status: i.status, project: (i as { project?: string }).project,
-        mtime: recordedAt({ slug, data: readListing(path.join(CONTENT_ROOT, i.id))?.data ?? {}, mtime: i.mtime }, timeZone),
+        mtime: missionRecorded(slug, i.mtime),
       };
     });
-    const tasksOf = tasksByMission(tasks.filter((t) => !t.broken), missions.map((m) => m.slug), missionHomes(settings.projects));
+    const tasksOf = tasksByMission(tasks.filter((t) => !t.broken), missions.length ? missionSlugs() : [], missionHomes(settings.projects));
     return {
       ok: true,
       records: canonical,

@@ -25,16 +25,20 @@ function pinDates(data: Record<string, unknown>): void {
   }
 }
 
-/** The README with another status. Only that line changes; a header that the change by line would not get right is written anew as a whole. */
+/** A status on a line of its own: its name, the value, and a comment after it. */
+const STATUS_LINE = /^(status[ \t]*:)[ \t]*(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s"'#][^\r\n#]*?)?([ \t]+#[^\r\n]*|[ \t]*)$/m;
+
+/** The README with another status and nothing else changed: only the value, else its line or a new one. Each is used only if the file then reads the same but for the status; if none does, the header is written anew as a whole. */
 function withStatus(raw: string, status: string): string {
-  try {
-    const patched = patchFrontmatter(raw, { status });
-    const was = parseFrontmatter(raw), is = parseFrontmatter(patched);
-    if (is.content === was.content && isDeepStrictEqual(is.data, { ...was.data, status })) return patched;
-  } catch {
-    // written anew below
-  }
   const { data, content } = parseFrontmatter(raw);
+  for (const change of [() => raw.replace(STATUS_LINE, (_, name: string, rest: string) => `${name} ${status}${rest}`), () => patchFrontmatter(raw, { status })]) {
+    try {
+      const changed = change(), is = parseFrontmatter(changed);
+      if (is.content === content && isDeepStrictEqual(is.data, { ...data, status })) return changed;
+    } catch {
+      // the next way
+    }
+  }
   data.status = status;
   pinDates(data);
   return stringifyFrontmatter(content, data);

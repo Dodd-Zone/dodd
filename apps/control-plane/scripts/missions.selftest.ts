@@ -277,8 +277,10 @@ check("a change of status changes its line and nothing else", async () => {
   const header = "type: mission\ntitle: 'Webhook: replay'\nstatus: active\ncreated: 2026-12-01\nupdated: \"2026-12-02\"\ntags: [api, \"retry\"]   # two\naliases:\n  - hooks\n";
   const whole = `---\n${header}---\n\n# A heading\n\nstatus: active\n\nNo line end`;
   for (const text of [whole, whole.replaceAll("\n", "\r\n")]) assert.equal(await moved(text), text.replace("status: active", "status: complete"));
+  assert.equal(await moved("---\nstatus: active   # until the bank answers\n  # asked on Monday\ntitle: Replay\n---\n"), "---\nstatus: complete   # until the bank answers\n  # asked on Monday\ntitle: Replay\n---\n", "comments stay");
   assert.equal(await moved("---\nstatus: 'active'\n---\n"), "---\nstatus: complete\n---\n");
   assert.equal(await moved("---\ntitle: Replay\n---\n\nText\n"), "---\ntitle: Replay\nstatus: complete\n---\n\nText\n", "none before");
+  assert.equal(await moved("---\ntitle: Replay\n---\n\nstatus: active\n"), "---\ntitle: Replay\nstatus: complete\n---\n\nstatus: active\n", "the same words in the text are no status");
   assert.equal(await moved("# Replay\n"), "---\nstatus: complete\n---\n# Replay\n", "no header before");
   // A key in quotes and a header in one line are not found by line: the header is written anew then, with everything it held.
   const { parseFrontmatter } = await import("../lib/frontmatter.mjs");

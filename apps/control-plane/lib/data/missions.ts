@@ -17,6 +17,7 @@ import { streamsByMission, type MissionStream } from "@/lib/mission-checkpoints"
 import type { PageError } from "@/lib/pages/page-view";
 import { missionHomes } from "@/lib/ties";
 import { someRefused } from "./counts";
+import { readListing } from "./doc-cache";
 import { cantRead, codeOf, withoutPath } from "./read-error";
 import { loadRoadmap } from "./roadmaps";
 import { taskStore, workspaceTimeZone } from "./tasks";
@@ -45,6 +46,9 @@ const text = (value: unknown) => (typeof value === "string" ? value.trim() : "")
 export const missionStatusOf = (value: unknown) => text(value) || "draft";
 export const readmeOf = (slug: string) => `missions/${slug}/README.md`;
 
+/** When the mission itself was last recorded, for every page that shows it. `mtime`: of its README. */
+export const missionRecorded = (slug: string, mtime: number): number => recordedAt({ slug, data: readListing(at(readmeOf(slug)))?.data ?? {}, mtime }, workspaceTimeZone());
+
 /** A mission; `null` where there is none, and the reason where its file can't be read. `slug`: one of missionSlugs(). */
 export function readMission(slug: string): Mission | { unread: string } | null {
   const file = readmeOf(slug);
@@ -54,7 +58,7 @@ export function readMission(slug: string): Mission | { unread: string } | null {
     const { data, body } = splitFrontmatter(fs.readFileSync(at(file), "utf8"));
     const project = text(data.project);
     return {
-      slug, title: displayTitle({ title: text(data.title) || (deriveCard(body).h1 ?? ""), slug }), recorded: recordedAt({ slug, data, mtime: stat.mtimeMs }, workspaceTimeZone()),
+      slug, title: displayTitle({ title: text(data.title) || (deriveCard(body).h1 ?? ""), slug }), recorded: missionRecorded(slug, stat.mtimeMs),
       status: missionStatusOf(data.status), ...(/^[A-Z][A-Z0-9]{1,9}$/.test(project) ? { project } : {}),
     };
   } catch (err) {

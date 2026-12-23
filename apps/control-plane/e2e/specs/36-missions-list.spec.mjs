@@ -315,8 +315,10 @@ flow("missions.unread", desktop, async ({ page, go }) => {
     await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
     await answered;
   };
-  await readAgain(["update", "activation", "lesson", "inbound", "jobs", "question", "presence"]);
-  await page.getByText("Some of this page can't be read: Questions, Agents", { exact: true }).waitFor();
+  await readAgain(["update", "activation", "lesson", "inbound", "jobs", "question", "candidate", "proposal"]);
+  await page.getByText("Some of this page can't be read: Questions, Lesson candidates, Ideas", { exact: true }).waitFor(); // as on Review
+  await readAgain(["review", "presence"]);
+  await page.getByText("Some of this page can't be read: What waits for you, Agents", { exact: true }).waitFor(); // as on a project's page
   await readAgain(["update", "activation", "lesson", "inbound", "jobs"]);
   await eventually(async () => assert.deepEqual(await page.locator(".dodd-page .dodd-alert").allInnerTexts(), [], "nothing of a mission is missing"));
   assert.match(await said(page, PAYOUTS), /1 waiting/);
