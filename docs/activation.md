@@ -157,9 +157,9 @@ by its next Stop hook.
 At session start the lessons hook adds one line when something waits (by kind, with what it
 means for the session) and one line while the state is `none` or `corrupt`: "Dodd-managed
 skills, Stop-hook checks and project apps are paused until the user approves the current set".
-It reads the state only. The built-in guard asks before a tool reaches `.dodd/activation/`, the
-approve code, the approve route, the Review page in a browser, or `state-backup restore`
-([lessons.md](lessons.md), "The guard"). In Codex an ask is a deny.
+It reads the state only. The built-in guard blocks a tool call that reaches `.dodd/activation/`, the
+approve code, the approve route or the Review page in a browser, and asks before
+`state-backup restore` ([lessons.md](lessons.md), "The guard"). In Codex an ask is a deny.
 
 ## Upgrading to 0.52
 
