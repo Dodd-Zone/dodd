@@ -24,7 +24,7 @@ export interface Facts { facts: Fact[]; /** How old the values of the feeds are;
 export type RecentTask = Pick<Task, "id" | "key" | "title" | "owner" | "status" | "due">;
 export interface RecentTasks extends Pick<TasksView, "statuses"> { rows: RecentTask[] }
 export type RoadmapProgress = Pick<ListedRoadmap, "slug" | "title" | "counts">;
-/** null: no pack brings worktrees. */
+/** null: no pack brings worktrees, or the installed one is too old to say whose they are. */
 export interface Worktrees { worktrees: Pick<ProjectWorktrees, "state" | "rows" | "total"> | null }
 
 export interface Overview {
@@ -83,7 +83,7 @@ const loadWorktrees = pageLoader("Worktrees", { worktrees: null } as Worktrees, 
   const read = loadProjectWorktrees(key, WORKTREES);
   if (!read) return { worktrees: null };
   const { state, rows, total, unread } = read;
-  return { worktrees: state === "off" ? null : { state, rows, total }, partial: unread.map(({ source, reason }) => ({ name: source === "project" ? "content/projects" : source, reason })) };
+  return { worktrees: state === "off" || state === "old" ? null : { state, rows, total }, partial: unread.map(({ source, reason }) => ({ name: source === "project" ? "content/projects" : source, reason })) };
 });
 
 const loadActivity = pageLoader("Recent activity", { rows: [] as FeedEvent[] }, async (key: string) => {
