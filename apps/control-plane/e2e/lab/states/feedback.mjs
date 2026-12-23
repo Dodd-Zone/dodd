@@ -43,7 +43,7 @@ export const S06 = {
         await dialog(page).getByRole("button", { name: "Remove image" }).click();
         await dialog(page).getByRole("button", { name: "Remove page and record" }).click();
       }),
-      expect: "Upload image", never: "Tasks · T-0004",
+      expect: "Upload image", never: "Page and record",
     },
     "file-refused": { act: then((page) => choose(page, "note.txt", "text/plain", Buffer.from("x"))), expect: "note.txt is not a PNG, JPEG or WebP image." },
     "details-changed": { act: then((page) => field(page, "Technical details").fill("Only what I want to keep.")), expect: (page) => page.locator("dialog textarea").filter({ hasText: "Only what I want to keep." }) },
