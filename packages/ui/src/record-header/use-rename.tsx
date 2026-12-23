@@ -26,12 +26,13 @@ export function useRename({ title, record, blank, onRename, renaming = false, re
   const button = useRef<HTMLButtonElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const sent = useRef<string | null>(null);
+  const sentFor = useRef<unknown>(null);
   const leave = useRef<(() => void) | null>(null);
   const keepFocus = useLostFocus(() => button.current);
   const id = useId();
   const failed = textOf(renameError);
   const now = textOf(title);
-  const said = useSavedWords(renaming ? 'saving' : failed ? 'failed' : 'idle', `Title: ${renaming ? sent.current ?? now : textOr(title, blank)}`, record);
+  const said = useSavedWords(renaming ? 'saving' : failed ? 'failed' : 'idle', renaming && sent.current !== null && sentFor.current === record ? `Title: ${sent.current}` : null, record);
 
   if (edit && edit.record !== record) setEdit(null);
   else if (edit && edit.saving !== renaming) setEdit(renaming || failed ? { ...edit, saving: renaming } : null);
@@ -72,6 +73,7 @@ export function useRename({ title, record, blank, onRename, renaming = false, re
     // Nothing was typed: the record may have got another title meanwhile, and the old one must not come back.
     if (!next || next === oneLine(now) || next === edit?.before) return setEdit(null);
     sent.current = next;
+    sentFor.current = record;
     onRename(next);
   };
   const onKeyDown = (e: KeyboardEvent) => {

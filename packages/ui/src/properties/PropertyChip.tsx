@@ -107,7 +107,8 @@ function Chip(props: PropertyChipProps): ReactElement {
   const word = (saving ? '' : textOf(text)) || (option ? labelOf(option) : shown || NO_TEXT);
   const mark = option?.status ?? kind;
   /** Announced when a change has worked: the word on the button alone is not. */
-  const said = useSavedWords(state, `${name}: ${word}`);
+  // Without `next` the chip still shows the value from before, which is not what was sent.
+  const said = useSavedWords(state, saving && next !== undefined ? `${name}: ${word}` : null);
 
   const content = (
     <span data-part="value" dir="auto">

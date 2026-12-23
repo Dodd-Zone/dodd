@@ -54,7 +54,7 @@ function Due({ task, today, words }: { task: Task; today: string; words: (day: s
   useLeaveGuard(over !== null ? "due date" : null, "task");
   const settle = () => { if (field.current?.validity.valid !== false) setOver(null); };
   const other = over !== null && over !== shown;
-  const said = useSavedWords(busy ? "saving" : problem ? "failed" : "idle", `Due: ${words(shown)}`, task.id);
+  const said = useSavedWords(busy ? "saving" : problem ? "failed" : "idle", next === undefined ? null : `Due: ${words(next)}`, task.id);
   return (
     <span className="dodd-task-due" onInput={() => setOver((was) => was ?? shown)} onBlur={() => setTimeout(settle)} onKeyUp={(e) => { if (e.key === "Enter" || e.key === "Escape") settle(); }}>
       <DatePicker ref={field} label="Due" value={over ?? shown} today={today} overdue={!busy && !other && isOpen(task) && now !== "" && now < today} aria-busy={busy || undefined} onValueChange={(to) => { setOver(null); choose(to, now, ...(next === undefined ? [] : [next])); }} />

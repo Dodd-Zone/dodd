@@ -16,7 +16,7 @@ export function MissionStatus({ mission: { slug, title, statuses }, status }: { 
   const { change, busy, error } = useChange();
   const [before, setBefore] = useState(status);
   const [next, setNext] = useState(status);
-  const said = useSavedWords(busy ? "saving" : error ? "failed" : "idle", `Status: ${statusWord(busy ? next : status)}`, slug);
+  const said = useSavedWords(busy ? "saving" : error ? "failed" : "idle", busy ? `Status: ${statusWord(next)}` : null, slug);
   const move = async (to: string) => {
     const word = statusWord(to);
     if (!(await askConfirm(`“${title}” goes from ${statusWord(status)} to ${word}.\n\nThis changes the status in its README.`, { title: `Change the status to ${word}?`, confirmLabel: `Make it ${word}` }))) return;
