@@ -19,7 +19,7 @@ const row = (page, id) => rows(page).filter({ hasText: id });
 flow("record.open", {}, async ({ page, phone, go }) => {
   await expectRecord(page, go, { url: `${URL_}?status=open`, param: "task", name: "Retry failed payouts, part 5", noun: "task", from: FROM, phone });
   await go(`${URL_}?task=T-0004`);
-  await panel(page).getByText("Some of this task could not be read").waitFor();
+  await panel(page).getByText("Some of this task can't be read").waitFor();
   await panel(page).getByText("Step 30").waitFor();
   const [alert, text] = await panel(page).evaluate((e) => [".dodd-alert", "h2, h3"].map((s) => Math.round(e.querySelector(s).getBoundingClientRect().left)));
   assert.equal(alert, text, "the warning stands in line with the title");
@@ -153,6 +153,34 @@ flow("record.after-change", { kinds: ["desktop"] }, async ({ page, go }) => {
     await page.waitForURL((url) => url.searchParams.get("task") !== id);
     await eventually(async () => assert.deepEqual([await row(page, id).count(), await count(page)], [0, `${total - 1} of 40`], `${id}: the row and the count are new also for somebody who moved on`));
   }
+});
+
+flow("record.two-changes", { kinds: ["desktop"] }, async ({ page, go }) => {
+  await go(URL_);
+  // The list is read again after each change. The first answer comes once the second change has been made, which it does not know, and
+  // the second one comes after the address has changed, so Next drops it.
+  let second = false;
+  let asked = 0;
+  await page.route((url) => url.pathname === URL_ && url.searchParams.has("_rsc"), async (route) => {
+    const n = ++asked;
+    if (n === 1) {
+      const response = await route.fetch();
+      await eventually(() => assert.ok(second));
+      return route.fulfill({ response });
+    }
+    if (n === 2) await new Promise((done) => setTimeout(done, 3000));
+    await route.continue().catch(() => {}); // dropped
+  });
+  const [id, name] = ["T-0024", "Check the backup of the ledger, part 4"];
+  const opened = await openRow(page, name);
+  await panel(page).getByRole("button", { name: "Mark as done" }).press("Enter");
+  await panel(page).getByRole("button", { name: "Open again" }).press("Enter");
+  await panel(page).getByRole("button", { name: "Mark as done" }).waitFor();
+  second = true;
+  await row(page, id).filter({ hasText: "Done" }).waitFor();
+  await opened.focus();
+  await page.keyboard.press("ArrowDown");
+  await row(page, id).filter({ hasText: "To do" }).waitFor();
 });
 
 flow("record.elsewhere", { kinds: ["desktop"] }, async ({ page, base, go }) => {
@@ -300,7 +328,7 @@ flow("record.draft", {}, async ({ page, base, phone, go }) => {
   assert.equal(page.url(), list, "one step back, not two");
 });
 
-flow("record.rename", { kinds: ["desktop"] }, async ({ page, go }) => {
+flow("record.rename", { kinds: ["desktop"] }, async ({ page, base, go }) => {
   await go(URL_);
   await openRow(page, "Remove the old importer, part 3");
   const field = panel(page).getByRole("textbox", { name: "Title" });
@@ -315,6 +343,21 @@ flow("record.rename", { kinds: ["desktop"] }, async ({ page, go }) => {
   await field.fill("Remove the importer");
   await page.goBack();
   await row(page, "T-0021").filter({ hasText: "Remove the importer" }).waitFor();
+  // Renamed elsewhere while somebody types: nothing is replaced unseen, and what was typed stays.
+  const elsewhere = (change) => page.request.post(`${base}${FROM}`, { data: { id: "T-0021", ...change } });
+  await openRow(page, "Remove the importer");
+  await edit("Remove the importer", "Mine");
+  await elsewhere({ title: "From another window" });
+  await settled(page);
+  await panel(page).getByRole("button", { name: "Mark as done" }).evaluate((e) => e.click()); // the focus stays in the field
+  await row(page, "T-0021").filter({ hasText: "From another window" }).waitFor();
+  assert.equal(await field.inputValue(), "Mine");
+  await field.press("Enter");
+  await panel(page).getByText("Could not save the title: It was changed elsewhere").waitFor();
+  await field.press("Escape");
+  await edit("From another window", "Mine after all");
+  await field.press("Enter");
+  await row(page, "T-0021").filter({ hasText: "Mine after all" }).waitFor();
   // An agent's task keeps its title.
   await openRow(page, "Write the release notes");
   await panel(page).getByText("Step 1", { exact: true }).waitFor();
@@ -335,7 +378,7 @@ flow("record.page", {}, async ({ page, ctx, base, phone, go }) => {
   await page.waitForURL(`**${URL_}`);
   await show(ctx, base, "failed");
   await go(`${URL_}/T-0013`);
-  await panel(page).getByRole("alert").filter({ hasText: "This task could not be read" }).waitFor();
+  await panel(page).getByRole("alert").filter({ hasText: "This task can't be read" }).waitFor();
   await show(ctx, base, "ready");
   await panel(page).getByRole("button", { name: "Retry" }).press("Enter");
   await heading(page).filter({ hasText: "Compare two ways" }).waitFor();

@@ -19,6 +19,7 @@ export function usePageRefresh(asOf: string | undefined, events?: string) {
   const [tick, setTick] = useState(0);
   const [changes, setChanges] = useState(0);
   const asked = useRef(0);
+  const askedAt = useRef(0);
   const read = useRef(0);
   const latest = useRef(refresh);
   useEffect(() => { latest.current = refresh; });
@@ -53,8 +54,11 @@ export function usePageRefresh(asOf: string | undefined, events?: string) {
   }, [events]);
 
   useEffect(() => {
-    read.current = asked.current;
-    if (changes === asked.current) own.current = false;
+    // A view that was read before the last change may still arrive after it.
+    if (asOf && Date.parse(asOf) >= askedAt.current) {
+      read.current = asked.current;
+      if (changes === asked.current) own.current = false;
+    }
     const clock = setInterval(() => setTick(Date.now()), 60_000);
     return () => clearInterval(clock);
   }, [asOf]); // eslint-disable-line react-hooks/exhaustive-deps -- `changes` as it is when the page has been read
@@ -64,6 +68,7 @@ export function usePageRefresh(asOf: string | undefined, events?: string) {
     if (changes === read.current) return;
     const soon = setTimeout(() => {
       asked.current = changes;
+      askedAt.current = Date.now();
       latest.current();
     }, own.current ? 0 : TOGETHER_MS);
     return () => clearTimeout(soon);

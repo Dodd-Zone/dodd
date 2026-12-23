@@ -141,12 +141,12 @@ test("each of them looks different, on the record's own page", async () => {
   assert.match(good, /<h2[^>]*>.*Project/s);
   assert.match(good, /aria-label="Location".*ATLAS.*aria-current="page">Retry failed payouts/s, "the trail ends with it");
   assert.doesNotMatch(good, /role="alert"|All items/);
-  assert.match(await draw("Write the notes"), /Some of this item could not be read.*steps\.yaml.*BOREAL/s);
+  assert.match(await draw("Write the notes"), /Some of this item can(?:'|&#x27;)t be read.*steps\.yaml.*BOREAL/s);
   const gone = await draw("x");
   assert.match(gone, /No item called “x”.*href="\/items"[^>]*>.*All items/s);
   assert.doesNotMatch(gone, /Retry|Project/);
   const bad = await draw("locked");
-  assert.match(bad, /This item could not be read.*The file is locked/s);
+  assert.match(bad, /This item can(?:'|&#x27;)t be read.*The file is locked/s);
   assert.match(bad, /Retry/);
 });
 

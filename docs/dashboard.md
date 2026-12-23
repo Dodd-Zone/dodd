@@ -515,7 +515,8 @@ return <MissionPage slug={slug} view={loadMission(slug)} />;
   and loading, missing, failed and partly read. The record is read again whenever its list is.
 - **A change** goes through `useChange()`: `await change(() => moveMission(…))`. Afterwards the record, its row and the
   counts are read again, also after a failure and when somebody has moved on meanwhile; a failure is then a toast. A title that can be
-  edited is the kind's `rename`, decided for each record: `(task) => (task.owner === "me" ? (title) => … : undefined)`.
+  edited is the kind's `rename`, decided for each record: `(task) => (task.owner === "me" ? (title, before) => … : undefined)`; `before`
+  is the title that stood there when the editing began, for the route to refuse when it is another one by now.
 - **A control in the header**, such as a status that is a button, is what `header` returns as `status`: a component of its own,
   so that it can call `useChange()`.
 - **The footer** stays in view: `<RecordFooter>` in a section puts a decision or Delete there. A `<DraftBar>` goes there by itself.

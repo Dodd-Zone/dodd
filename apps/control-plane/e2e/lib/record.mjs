@@ -102,7 +102,7 @@ export async function expectRecord(page, go, { url, param, name, noun, from, pho
   link.searchParams.set(param, id);
   await whileFailing(page, from, async () => {
     await go(link.href);
-    await panel(page).getByRole("alert").filter({ hasText: `This ${noun} could not be read` }).waitFor();
+    await panel(page).getByRole("alert").filter({ hasText: `This ${noun} can't be read` }).waitFor();
   });
   await panel(page).getByRole("button", { name: "Retry" }).press("Enter");
   await heading(page).filter({ hasText: name }).waitFor();

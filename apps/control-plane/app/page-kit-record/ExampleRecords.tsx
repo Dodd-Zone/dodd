@@ -30,7 +30,7 @@ const TASK: RecordKind<ExampleRecord, ExampleTask> = {
   of: (row) => row.id,
   known: (row) => ({ title: row.title, recordKey: row.id, status: STATUS[row.status] }),
   header: (task) => ({ title: task.title, recordKey: task.id, status: STATUS[task.status], facts: [task.project === NONE ? null : task.project] }),
-  rename: (task) => (task.owner === "me" ? (title) => send({ id: task.id, title, expected: { title: task.title } }) : undefined),
+  rename: (task) => (task.owner === "me" ? (title, before) => send({ id: task.id, title, expected: { title: before } }) : undefined),
   sections: (task, at) => (
     <>
       <PanelSection title="Status" {...at}><Finish task={task} /></PanelSection>

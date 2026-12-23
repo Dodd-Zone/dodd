@@ -7,7 +7,7 @@
 
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { useContext, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { InlineAlert, refuseSecondPress, SidePanel, usePanelForm, type RecordHeaderProps } from "@dodd/ui";
 import { leave } from "@/components/shell/leave-guard";
 import { usePhoneBack } from "@/components/shell/TopBar";
@@ -33,8 +33,8 @@ export interface RecordKind<T extends object, R = never> {
   /** What the row knows already, shown while the rest is read. */
   known?: (row: R) => RecordHeaderProps;
   header: (record: T) => RecordHeaderProps;
-  /** What saves a new title, or nothing for a record that keeps its own: `(task) => (task.owner === "me" ? (title) => renameTask(task, title) : undefined)`. */
-  rename?: (record: T) => ((title: string) => Promise<unknown>) | undefined;
+  /** What saves a new title, or nothing for a record that keeps its own: `(task) => (task.owner === "me" ? (title, before) => renameTask(task, title, before) : undefined)`. `before`: the title that stood there when the editing began. Where another one stands there by now, refuse. */
+  rename?: (record: T) => ((title: string, before: string) => Promise<unknown>) | undefined;
   /** PanelSections, each with `{...at}`, the level of its heading. A control in them changes the record with useChange(), and a form is a useDraft() with a <DraftBar>. */
   sections: (record: T, at: { level: 2 | 3 }) => ReactNode;
 }
@@ -121,9 +121,21 @@ export function RecordFrame<T extends object>({ kind, id, read, known, panel }: 
   const renaming = useChangeOf(context);
   const rename = record ? kind.rename?.(record) : undefined;
   const [renamed, setRenamed] = useState<string | null>(null);
+  // The field of the package keeps the title it began with to itself. Each editing has a field of its own, which takes the focus at once.
+  const begun = useRef<{ field: EventTarget | null; before: string }>({ field: null, before: title });
+  const newest = useRef(title);
+  useEffect(() => { newest.current = title; });
+  useEffect(() => {
+    const at = footer?.closest(".dodd-panel");
+    const on = ({ target }: Event) => {
+      if (target !== begun.current.field && (target as Element).matches("[data-part='edit'] > textarea")) begun.current = { field: target, before: newest.current };
+    };
+    at?.addEventListener("focusin", on);
+    return () => at?.removeEventListener("focusin", on);
+  }, [footer]);
   const onRename = (to: string) => {
     setRenamed(id);
-    void renaming.change(() => rename!(to), `Could not save the title of “${title}”`);
+    void renaming.change(() => rename!(to, begun.current.before), `Could not save the title of “${title}”`);
   };
   return (
     <RecordContext.Provider value={context}>
@@ -132,13 +144,13 @@ export function RecordFrame<T extends object>({ kind, id, read, known, panel }: 
         {...(panel ?? { form: "page", level: 1, takeFocus: false })}
         {...(rename ? { onRename, ...(renamed === id ? { renaming: renaming.busy, renameError: renaming.error && `Could not save the title: ${renaming.error}` } : {}) } : {})}
         className={(record ? rename : kind.rename) && "dodd-renamable"} record={id} state={state} onRetry={() => void again()} retrying={reading}
-        message={state === "missing" ? `No ${noun} called “${id}”. It may have been renamed or deleted.` : gone ? `This ${noun} is not there any more. It may have been renamed or deleted. What you see is from before.` : record ? `This ${noun} could not be read again. What you see is from before.` : `This ${noun} could not be read`}
+        message={state === "missing" ? `No ${noun} called “${id}”. It may have been renamed or deleted.` : gone ? `This ${noun} is not there any more. It may have been renamed or deleted. What you see is from before.` : record ? `This ${noun} can't be read now. What you see is from before.` : `This ${noun} can't be read`}
         sources={error && [error]}
         footer={<div ref={setFooter} data-part="slot" />}
       >
         {record ? (
           <>
-            {record.partial.length ? <div className="dodd-panel-section"><InlineAlert tone="partial" text={`Some of this ${noun} could not be read`} sources={record.partial} onRetry={() => void again()} retrying={reading} focusAfter={sections} /></div> : null}
+            {record.partial.length ? <div className="dodd-panel-section"><InlineAlert tone="partial" text={`Some of this ${noun} can't be read`} sources={record.partial} onRetry={() => void again()} retrying={reading} focusAfter={sections} /></div> : null}
             <div ref={sections} data-part="sections" tabIndex={-1} className="dodd-focus">{kind.sections(record, { level: panel ? 3 : 2 })}</div>
           </>
         ) : null}
