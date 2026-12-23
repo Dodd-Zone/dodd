@@ -470,7 +470,7 @@ flow("tasks.create", { server: "empty" }, async ({ page, phone, go }) => {
   // Refused: nothing is lost, and it says why.
   await page.route(isNew, (route) => route.fulfill({ status: 500, json: { error: "The file is locked" } }));
   await submit();
-  await dialog.getByText("The task was not made: The file is locked").waitFor();
+  await dialog.getByText("The task was not created: The file is locked").waitFor();
   assert.equal(await text("Title").inputValue(), "Call the bank");
   await page.unroute(isNew);
 

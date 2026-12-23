@@ -101,12 +101,12 @@ export function CreateTask({ open, view, project, onClose, onCreated }: { open: 
       const { fields: at, rest } = problemsOf(err instanceof ApiError ? err.issues : []);
       const known = Object.values(at), name = `“${form.title.trim()}”`;
       if (!shown.current) {
-        toast(err instanceof TypeError ? `The dashboard did not answer, so it is not known whether ${name} was made.` : `${name} was not made: ${[...known, ...rest].join("; ") || (err as Error).message}`, { tone: "error" });
+        toast(err instanceof TypeError ? `The dashboard did not answer, so it is not known whether ${name} was created.` : `${name} was not created: ${[...known, ...rest].join("; ") || (err as Error).message}`, { tone: "error" });
         return;
       }
       if (known.length) refuse(at);
-      if (err instanceof TypeError) setFailed("The dashboard did not answer, so it is not known whether the task was made. Look in the list before you try again.");
-      else if (rest.length || !known.length) setFailed(`The task was not made: ${rest.join("; ") || (err as Error).message}`);
+      if (err instanceof TypeError) setFailed("The dashboard did not answer, so it is not known whether the task was created. Look in the list before you try again.");
+      else if (rest.length || !known.length) setFailed(`The task was not created: ${rest.join("; ") || (err as Error).message}`);
     } finally {
       sending.current = false;
       setBusy(false);
