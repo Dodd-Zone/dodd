@@ -57,8 +57,11 @@ export interface BriefInput {
   untracked: { count: number; labels: string[] } | null;
   /** Needs you rows, most urgent first; null when only the dashboard can compute them. */
   needsYou: { title: string; reason: string }[] | null;
-  /** Sources that could not be read, so the brief says unknown instead of nothing. */
+  /** Sources that could not be read, so the brief says unknown instead of nothing. With "decisions", `decisions`
+   *  holds the ones that could be read. */
   unread?: ("tasks" | "decisions" | "missions")[];
+  /** What Needs you could not consult, by name ("jobs", "questions"): it is then never "Nothing.". */
+  notChecked?: readonly string[];
   /** The files-only result cannot inspect dashboard sources. */
   dashboardUnavailable?: boolean;
   /** Next actions sessions left behind; sessions without one are not listed. null or absent: none known. */
@@ -203,9 +206,10 @@ function renderBody(input: BriefInput, c: Caps): string {
   }
 
   L.push("", "## Needs you");
-  if (unread.has("decisions")) L.push("Questions waiting for an answer: unknown (they could not be read).");
+  const short = unread.has("decisions");
+  if (short && !questions.length) L.push("Questions waiting for an answer: unknown (they could not be read).");
   else if (questions.length) {
-    L.push(`Questions waiting for an answer: ${questions.length}`);
+    L.push(`Questions waiting for an answer: ${short ? `at least ${questions.length} (not all could be read)` : questions.length}`);
     for (const q of questions.slice(0, c.decisions)) {
       L.push(`- ${q.id} ${clip(q.question, c.title)} [${clip(q.options.join(" / "), 150)}]`);
     }
@@ -218,8 +222,9 @@ function renderBody(input: BriefInput, c: Caps): string {
       for (const n of others.slice(0, c.others)) L.push(`- ${clip(n.title, 50)}: ${clip(n.reason, 60)}`);
       if (others.length > c.others) L.push(`- and ${others.length - c.others} more`);
     }
-    if (!others.length && !questions.length && !unread.has("decisions")) L.push("Nothing.");
+    if (!others.length && !questions.length && !short && !input.notChecked?.length) L.push("Nothing.");
   }
+  if (input.notChecked?.length) L.push(`Not checked: ${input.notChecked.join(", ")}.`);
 
   L.push("", "## Jobs");
   if (input.jobs === null) L.push(input.dashboardUnavailable

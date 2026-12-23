@@ -248,7 +248,7 @@ async function main() {
     // A project file that doesn't load is what its check is for: a row more.
     ["a project", "content/projects/orbit/project.yaml", { "project-files": "2" }, { "project-files": "2", activation: "1+" }, /projects\/orbit: /],
     ["content.yaml", "content.yaml", { "mission-status": "–" }, { "mission-status": "–" }, /^content\.yaml: /],
-    ["the approvals of lessons", ".dodd/lessons/activations.json", { "lessons-unverified": "–", lessons: some }, { "lessons-unverified": "–", lessons: some }, /^lessons: The approval state/],
+    ["the approvals of lessons", ".dodd/lessons/activations.json", { "lessons-unverified": "–", lessons: some }, { "lessons-unverified": "–", lessons: some }, /^lessons: The record of approved lessons/],
     ["the activation", ".dodd/activation/state.json", { activation: "–" }, { activation: "–" }, /^activation: /],
     ["CLAUDE.md", "CLAUDE.md", {}, { "loaded-size": "–" }, /^CLAUDE\.md: /],
   ];

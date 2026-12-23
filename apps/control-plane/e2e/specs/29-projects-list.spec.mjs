@@ -68,7 +68,7 @@ flow("projects.list", { server: "empty" }, async ({ page, phone, go }) => {
   assert.deepEqual((await links(page).allTextContents()).slice(0, 5), ["Payments platform", "Invoice tax engine", "Webhook delivery", "Identity service", "Metrics pipeline"]);
   const first = await rows(page).first().innerText();
   let from = 0;
-  for (const words of ["ATLAS", "Payments platform", "9 open", "1 overdue", "2 decisions", "min ago", "Needs attention"]) {
+  for (const words of ["ATLAS", "Payments platform", "9 open", "1 overdue", "2 waiting", "min ago", "Needs attention"]) {
     const at = first.indexOf(words, phone ? from : 0);
     assert.ok(at >= 0, `"${words}" in its place in "${first}"`);
     from = at;
@@ -178,7 +178,7 @@ flow("projects.unreadable", desktop, async ({ page, go }) => {
     await page.getByText("Check the folder .dodd/decisions, then retry.").waitFor({ state: "attached" });
     assert.deepEqual(await expectCount(page), [10, 12]);
     const first = await rows(page).first().innerText();
-    for (const words of ["– decisions", "1 overdue", "Needs attention"]) assert.ok(first.includes(words), `"${words}" in "${first}"`);
+    for (const words of ["– waiting", "1 overdue", "Needs attention"]) assert.ok(first.includes(words), `"${words}" in "${first}"`);
     assert.equal(await rows(page).filter({ hasText: "Quiet" }).count(), 0, "nothing is called quiet while the decisions are not known");
     assert.equal(await line(page).innerText(), "12 projects · 6 tasks without a project");
   } finally {

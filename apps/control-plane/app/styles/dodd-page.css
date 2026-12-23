@@ -55,6 +55,10 @@ main > .dodd-page { padding: var(--frame-pt) var(--frame-px) var(--dodd-space-xx
   .dodd-page[data-panel] > [data-part='list'] :is(.dodd-row, .dodd-row a, summary) { scroll-margin-top: calc(var(--toolbar-height, 0px) + var(--dodd-space-xs)); }
 }
 
+/* While several are chosen, what is done to them stays in view, however far down the rows are. */
+.dodd-page > [data-part='list'] > .dodd-toolbar:has(> [data-part='selection']) { position: sticky; top: 0; z-index: 2; background: var(--dodd-color-canvas); }
+.dodd-page > [data-part='list']:has(> .dodd-toolbar > [data-part='selection']) :is(.dodd-row, .dodd-row :is(a, input)) { scroll-margin-top: calc(var(--toolbar-height, 0px) + var(--dodd-space-xs)); }
+
 /* ---- The filters that only a link sets, each with a cross ---- */
 .dodd-page [data-part='links'] { display: flex; flex-wrap: wrap; gap: var(--dodd-space-sm); margin-block: var(--dodd-space-md); }
 
@@ -134,7 +138,8 @@ body:has(.dodd-page) #palette-results [aria-selected='true'] { background: var(-
   /* The open filters stand under the buttons that come after them, so Tab goes there last. */
   .dodd-page .dodd-toolbar > [data-part='tools'] { reading-flow: flex-visual; }
   /* Beside "Filters" and the page's button little room is left to type in: the search takes the line while it has focus. It shrinks a
-     moment later, so that a press on what moved still lands. */
-  .dodd-page .dodd-toolbar > [data-part='tools']:has([data-part='end'] button) > [data-part='search'] { transition: flex-basis 0s 300ms; }
-  .dodd-page .dodd-toolbar > [data-part='tools']:has([data-part='end'] button) > [data-part='search']:focus-within { flex-basis: 100%; transition: none; }
+     moment later, so that a press on what moved still lands. In the Library, whose button comes and goes with what is found, it always does:
+     a button that arrives while somebody types must not move the rows. */
+  .dodd-page :is([data-list='documents'] .dodd-toolbar, .dodd-toolbar:has([data-part='end'] button)) > [data-part='tools'] > [data-part='search'] { transition: flex-basis 0s 300ms; }
+  .dodd-page :is([data-list='documents'] .dodd-toolbar, .dodd-toolbar:has([data-part='end'] button)) > [data-part='tools'] > [data-part='search']:focus-within { flex-basis: 100%; transition: none; }
 }

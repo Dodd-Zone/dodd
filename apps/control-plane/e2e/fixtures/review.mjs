@@ -115,4 +115,14 @@ export async function seedReview(ws, { kinds = true } = {}) {
   put(ws, "content/roadmaps/orbit-launch/roadmap.json", { title: "Orbit launch", project: "ORBIT", owner_actions: [{ title: "Sign the store agreement", why: "The launch waits for it" }] });
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await seedReview(process.argv[2], { kinds: process.argv[3] !== "stores" });
+/** More updates that can only be declined: the file of each has changed since. */
+export async function addLeftovers(ws, sources = ["ports", "hosts", "runbook"]) {
+  const context = (await import("@dodd/project-context")).createProjectContextService({ workspaceRoot: ws });
+  for (const id of sources) {
+    const file = fileOf(ws, `content/projects/orbit/${id}.md`), was = fs.readFileSync(file, "utf8");
+    context.proposeUpdate({ project: "ORBIT", sourceId: id, expectedDigest: sha(was), text: `${was}\nMore.\n`, reason: `Leftover of ${id}` });
+    fs.writeFileSync(file, `${was}\nChanged elsewhere.\n`);
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await (process.argv[3] === "leftovers" ? addLeftovers(process.argv[2]) : seedReview(process.argv[2], { kinds: process.argv[3] !== "stores" }));

@@ -21,6 +21,7 @@ import type { ProjectUpdateSummary } from "@dodd/project-context";
 import type { PendingReview } from "@dodd/lessons";
 import type { PendingGroup, Receipt } from "@dodd/activation";
 import { inboundLink } from "@dodd/core-lib/inbound-contract";
+import { pausedWords } from "@/lib/review-paused";
 import { reviewState, type ReviewRole } from "@/lib/review-state";
 
 export interface ReviewItem {
@@ -146,9 +147,9 @@ export function buildReviewIndex(input: ReviewInput): ReviewIndex {
   const paused = input.lessons?.paused ?? 0;
   if (paused !== 0) {
     needs.push({
-      key: "lessons-paused", kind: "lessons-paused", title: "Lessons paused on this machine",
-      word: paused < 0 ? "Lessons paused: the approval state is damaged" : "Lessons paused: not approved on this machine", glyph: "▲", role: "warn",
-      detail: "No lesson is given to agents until you approve the current set. Approving again restores lesson delivery.", where: "This machine", when: null, href: "/review/lessons",
+      key: "lessons-paused", kind: "lessons-paused", title: pausedWords("lesson", paused < 0).title,
+      word: pausedWords("lesson", paused < 0).why, glyph: "▲", role: "warn",
+      detail: pausedWords("lesson", paused < 0).effect, where: "This machine", when: null, href: "/review/lessons",
       paused: paused < 0 ? "damaged" : "setup", action: paused < 0 ? "Review and approve again" : SETUP_ACTION,
     });
   }
@@ -156,9 +157,9 @@ export function buildReviewIndex(input: ReviewInput): ReviewIndex {
   const actPaused = act !== null && act.status !== "ok";
   if (actPaused) {
     needs.push({
-      key: "activation-paused", kind: "activation-paused", title: "Activation paused on this machine",
-      word: act.status === "corrupt" ? "Activation paused: the approval state is damaged" : "Activation paused: not approved on this machine", glyph: "▲", role: "warn",
-      detail: "Dodd-managed skills, Stop-hook checks and project apps are not delivered until you approve the current set.", where: "This machine", when: null, href: "/review/activation",
+      key: "activation-paused", kind: "activation-paused", title: pausedWords("activation", act.status === "corrupt").title,
+      word: pausedWords("activation", act.status === "corrupt").why, glyph: "▲", role: "warn",
+      detail: pausedWords("activation", act.status === "corrupt").effect, where: "This machine", when: null, href: "/review/activation",
       paused: act.status === "corrupt" ? "damaged" : "setup", action: act.status === "corrupt" ? "Review and approve again" : SETUP_ACTION,
     });
   }
