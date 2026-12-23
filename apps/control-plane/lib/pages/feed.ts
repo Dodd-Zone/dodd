@@ -92,9 +92,9 @@ function recordsOf() {
         if (ref.startsWith("inbox/triaged/")) return left(ref);
         return isNote(ref) ? `/inbox?note=${id}` : null;
       case "session": {
-        // A row of the agents' own store has a transcript; a line of the log can name one that is gone.
-        const ofLog = event !== "session.started" || row.title.startsWith(`Session ${ref.slice(0, 8)} started (`);
-        const agent = ofLog ? sessionAgentOf(ref) : /[?&]session=(\w+):/.exec(href ?? "")?.[1];
+        // The data knows a start without a transcript: it leads to the session's log, or nowhere.
+        if (href?.startsWith("/library?item=")) return href;
+        const agent = event !== "session.started" ? sessionAgentOf(ref) : /[?&]session=([\w-]+):/.exec(href ?? "")?.[1];
         return agent && sessionAgent(agent) ? `${agentPath(sessionAgent(agent)!.id)}?id=${id}` : null; // what the Sessions page reads today
       }
       case "decision": {

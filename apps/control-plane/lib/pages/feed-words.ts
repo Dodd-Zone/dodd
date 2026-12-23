@@ -42,7 +42,8 @@ const REVIEW_KINDS: Record<string, string> = { lesson: "lesson", candidate: "sug
 const quoted = (words: string) => `"${words}"`;
 const after = (words: string | null | undefined) => (words ? `: ${words}` : "");
 const key = (text: string): Part => ({ text, as: "key" });
-const movedTo = ({ change }: FeedRow) => (change && "to" in change ? ` moved to ${change.to}` : " changed its status");
+/** The detail has the statuses in words, as "Doing -> On hold"; `change` has their ids. */
+const movedTo = ({ change, detail }: FeedRow) => (change && "to" in change ? ` moved to ${/ -> (.+)$/.exec(detail ?? "")?.[1] ?? change.to}` : " changed its status");
 /** A property of a note is "property:<its name>". */
 const fields = ({ change }: FeedRow, names: Record<string, string>) => after(change && "fields" in change ? change.fields.map((f) => (Object.hasOwn(names, f) ? names[f] : f.replace(/^property:/, ""))).join(", ") : null);
 /** "ATLAS-7 Its title", as the task store names a task. */
@@ -63,8 +64,9 @@ function ofJob(words: RegExp, says: (row: FeedRow, word: string) => Say[]) {
     return [key(word ? row.title.slice(0, -word.length) : row.title), ...says(row, word)];
   };
 }
-/** "since 02:00 PM", as the server's language writes it, is "since 14:00". */
-const clock24 = (words: string) => words.replace(/(\d{2}):(\d{2})\s?([AP])M/i, (_, h: string, m: string, half: string) => `${String((Number(h) % 12) + (half.toUpperCase() === "P" ? 12 : 0)).padStart(2, "0")}:${m}`);
+/** " failed", and for several runs " failed 41 of 120 times". Their detail begins with "since 10:00". */
+const again = (word: string) => new RegExp(` ${word}(?: \\d+(?: of \\d+)? times)?$`);
+const why = (word: string, detail: string | null) => (word.endsWith(" times") && detail ? ` ${detail}` : after(detail));
 const TRIGGERS: Record<string, string> = { manual: " by hand", catchup: " late, to catch up" };
 const plainly = ({ title, detail }: FeedRow): Say[] => [title, after(detail)];
 
@@ -111,16 +113,21 @@ export const SENTENCES: Record<string, (row: FeedRow) => Say[]> = {
     const tasks = /^became (.+)$/.exec(detail ?? "")?.[1]?.split(", ") ?? [];
     return tasks.length ? [`Note ${quoted(title)} became `, ...tasks.flatMap((id, i) => [...(i ? [", "] : []), key(id)])] : [`Note ${quoted(title)} processed`];
   },
-  // A session without a name of its own, and the log's line of a start, begin with its number.
-  "session.started": ({ title, ref }) => {
+  // A session without a name of its own, and the log's line of a start, begin with its number. Several of them are one row.
+  "session.started": ({ title, ref, detail }) => {
+    if (!ref && /^\d+ sessions started/.test(title)) return [title, detail ? ` ${detail}` : ""];
     const number = ref ? `Session ${ref.slice(0, 8)}` : /^Session [\da-f]{8}(?= started \(|$)/.exec(title)?.[0];
     return [number && title.startsWith(number) ? `${number} started${/ started \([\w-]+\)( in .+)$/.exec(title)?.[1] ?? ""}` : `${quoted(title)} started`];
   },
-  "session.dismissed": ({ ref, detail }) => [`${ref ? `Session ${ref.slice(0, 8)}` : "A session"} dismissed${after(detail)}`],
-  "job.ran": ofJob(/ ran(?: \d+ times)?$/, ({ detail }, word) => [`${word || " ran"}${Object.hasOwn(TRIGGERS, detail ?? "") ? TRIGGERS[detail!] : detail?.startsWith("since ") ? ` ${clock24(detail)}` : ""}`]),
-  "job.degraded": ofJob(/ ran degraded$/, () => [" ran degraded"]),
-  "job.skipped": ofJob(/ skipped$/, ({ detail }) => [" skipped", after(detail)]),
-  "job.failed": ofJob(/ failed$/, ({ detail }) => [" ", { text: detail ? "failed:" : "failed", as: "failed" }, detail ? ` ${detail}` : ""]),
+  "session.dismissed": ({ title, ref, detail }) => [`${!/^session \S+ dismissed$/i.test(title) ? quoted(title) : ref ? `Session ${ref.slice(0, 8)}` : "A session"} dismissed${after(detail)}`],
+  "job.ran": ofJob(/ ran(?: \d+ times)?$/, ({ detail }, word) => [`${word || " ran"}${Object.hasOwn(TRIGGERS, detail ?? "") ? TRIGGERS[detail!] : detail?.startsWith("since ") ? ` ${detail}` : ""}`]),
+  "job.degraded": ofJob(again("ran degraded"), ({ detail }, word) => [word || " ran degraded", why(word, detail)]),
+  "job.skipped": ofJob(again("skipped"), ({ detail }, word) => [word || " skipped", why(word, detail)]),
+  "job.failed": ofJob(again("failed"), ({ detail }, word) => {
+    const says = why(word, detail);
+    // The colon after one failure is a part of the red word.
+    return [" ", { text: `${word.trim() || "failed"}${says.startsWith(":") ? ":" : ""}`, as: "failed" }, says.replace(/^:/, "")];
+  }),
   // An older Dodd wrote "enabled" for both: the entry's words say which.
   "job.enabled": ofJob(/ switched (?:on|off)$/, ({ detail }, word) => [word, after(detail)]),
   "job.disabled": ofJob(/ switched off$/, ({ detail }) => [" switched off", after(detail)]),
