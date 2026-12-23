@@ -98,7 +98,7 @@ export function MissionRow({ progress, session, lastActivity, waiting, now, time
       meta={[
         session ? <WorkingNow {...session} now={now} timeZone={timeZone} as={row.as} of={textOf(row.title)} /> : null,
         time(lastActivity, 'ago', { now, timeZone }),
-        waiting && waiting.count !== 0 ? <RowFact text={`${countOf(waiting.count) ?? NO_TEXT} waiting`} href={waiting.href} tone="attention" as={row.as} /> : null,
+        waiting && waiting.count !== 0 ? <RowFact text={`${countOf(waiting.count) ?? NO_TEXT} waiting`} href={waiting.href} tone="attention" as={row.as} of={textOf(row.title)} /> : null,
       ]}
     />
   );
