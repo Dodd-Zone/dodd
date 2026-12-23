@@ -53,15 +53,6 @@ const minute = async (page) => {
   assert.ok(read, "the page is read again");
   await read.finished();
 };
-/** The same until the page shows it: a reading that was under way before the change answers with what was there before it. */
-const minuteShows = async (page, target) => {
-  for (let turn = 1; turn < 3; turn++) {
-    await minute(page);
-    if (await target.waitFor({ timeout: 5000 }).then(() => true, () => false)) return;
-  }
-  await minute(page);
-  await target.waitFor();
-};
 
 flow("jobs.list", { server: "empty" }, async ({ page, phone, go }) => {
   await page.addInitScript(() => {
@@ -207,7 +198,8 @@ flow("jobs.typed", desktop, async ({ page, go }) => {
 
     await note(page).fill("Half a sentence more");
     fs.renameSync(file, away);
-    await minuteShows(page, panel(page).getByText("This job is no longer in the workspace. What you typed is still here."));
+    await minute(page);
+    await panel(page).getByText("This job is no longer in the workspace. What you typed is still here.").waitFor();
     assert.equal(await note(page).inputValue(), "Half a sentence more");
     fs.renameSync(away, file);
     await minute(page);
@@ -251,7 +243,8 @@ flow("jobs.drafts", desktop, async ({ page, go }) => {
     await panel(page).getByText("What stands here was read before.").waitFor({ state: "detached" });
 
     fs.renameSync(file, away);
-    await minuteShows(page, panel(page).getByText("This job is no longer in the workspace. What you typed is still here."));
+    await minute(page);
+    await panel(page).getByText("This job is no longer in the workspace. What you typed is still here.").waitFor();
     await kept("while the job is away");
     assert.equal(await panel(page).getByRole("button", { name: "Save schedule" }).isDisabled(), true);
     fs.renameSync(away, file);
