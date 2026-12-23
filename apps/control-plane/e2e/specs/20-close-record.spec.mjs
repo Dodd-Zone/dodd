@@ -199,6 +199,7 @@ flow("address.stale-status", { server: "rw" }, async ({ page, phone, base, go })
   const status = page.locator(".dodd-panel").getByRole("combobox", { name: "Status" });
   await status.waitFor({ state: "visible" });
   await settle(page);
+  await settled(page);
   // Hold the page's own re-reads, so the close always lands while the one after the save is in flight.
   await page.route(/\/tasks\?/, async (route) => {
     if (route.request().headers().rsc) await new Promise((r) => setTimeout(r, 1500));

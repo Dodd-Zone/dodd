@@ -27,7 +27,7 @@ flow("tasks.drafts", { server: "rw", parallel: true, timeout: 180_000 }, async (
     }
     await go(`/?task=${task.id}`);
     await page.locator(DETAIL).last().getByRole("button", { name: /^Edit$/ }).click();
-    await page.getByLabel("Notes").waitFor();
+    await page.getByRole("textbox", { name: "Notes", exact: true }).waitFor();
     return task;
   };
   const patched = (id) => page.waitForResponse((r) => r.request().method() === "PATCH" && r.url().endsWith(`/api/tasks/${id}`));
@@ -39,7 +39,7 @@ flow("tasks.drafts", { server: "rw", parallel: true, timeout: 180_000 }, async (
   // V60-11: notes typed while a save is out stay a draft, and Done saves them.
   {
     const t = await open(800);
-    const notes = page.getByLabel("Notes");
+    const notes = page.getByRole("textbox", { name: "Notes", exact: true });
     await notes.fill("draft A");
     const first = patched(t.id);
     await notes.press("Control+s");
@@ -79,7 +79,7 @@ flow("tasks.drafts", { server: "rw", parallel: true, timeout: 180_000 }, async (
     await page.getByLabel("Estimate").fill("45m");
     const conflict = await write(() => page.getByLabel("Estimate").press("Tab"));
     assert.equal(conflict.status(), 409);
-    const notes = page.getByLabel("Notes");
+    const notes = page.getByRole("textbox", { name: "Notes", exact: true });
     await eventually(async () => assert.equal((await notes.inputValue()).trim(), "from tab A", "after the conflict the editor kept the old notes"));
     await notes.press("Control+End");
     await notes.pressSequentially(" plus B");
@@ -90,7 +90,7 @@ flow("tasks.drafts", { server: "rw", parallel: true, timeout: 180_000 }, async (
   // V60-12, dirty notes: after a conflict nothing saves until the user chooses; then the choice is what is saved.
   {
     const t = await open();
-    const notes = page.getByLabel("Notes");
+    const notes = page.getByRole("textbox", { name: "Notes", exact: true });
     await notes.fill("mine");
     const other = await page.request.patch(`${api}/${t.id}`, { data: { body: "theirs", ifUpdated: t.updated } });
     assert.ok(other.ok(), "the other tab's save");
@@ -118,14 +118,14 @@ flow("tasks.drafts", { server: "rw", parallel: true, timeout: 180_000 }, async (
   // V60-12, after a reload: a conflict shown before it is still shown, and Done still saves nothing.
   {
     const t = await open();
-    const notes = page.getByLabel("Notes");
+    const notes = page.getByRole("textbox", { name: "Notes", exact: true });
     await notes.fill("mine");
     const other = await page.request.patch(`${api}/${t.id}`, { data: { body: "theirs", ifUpdated: t.updated } });
     assert.ok(other.ok(), "the other tab's save");
     assert.equal((await write(() => notes.press("Control+s"))).status(), 409);
     await go(`/?task=${t.id}`);
-    await page.getByLabel("Notes").waitFor();
-    assert.equal(await page.getByLabel("Notes").inputValue(), "mine", "the draft did not survive the reload");
+    await page.getByRole("textbox", { name: "Notes", exact: true }).waitFor();
+    assert.equal(await page.getByRole("textbox", { name: "Notes", exact: true }).inputValue(), "mine", "the draft did not survive the reload");
     await page.getByRole("alert").filter({ hasText: "changed somewhere else while you were editing" }).waitFor({ state: "visible", timeout: 5_000 }).catch(() => assert.fail("the conflict was forgotten after a reload"));
     await done().click();
     await page.waitForTimeout(500);
@@ -136,7 +136,7 @@ flow("tasks.drafts", { server: "rw", parallel: true, timeout: 180_000 }, async (
   // V60-12, one tab: a field save's reply carries the notes as the file stores them; that is no conflict.
   {
     const t = await open(800);
-    const notes = page.getByLabel("Notes");
+    const notes = page.getByRole("textbox", { name: "Notes", exact: true });
     await notes.fill("hello");
     await write(() => notes.press("Control+s"));
     await page.getByLabel("Estimate").fill("30m");
@@ -157,7 +157,7 @@ flow("tasks.drafts", { server: "rw", parallel: true, timeout: 180_000 }, async (
   // so what is typed next goes on in the same line.
   {
     const t = await open();
-    const notes = page.getByLabel("Notes");
+    const notes = page.getByRole("textbox", { name: "Notes", exact: true });
     await notes.fill("hello");
     await write(() => notes.press("Control+s"));
     await page.getByLabel("Estimate").fill("30m");
@@ -245,7 +245,7 @@ flow("tasks.drafts", { server: "rw", parallel: true, timeout: 180_000 }, async (
   // V60-12, a notes save whose reply was lost (a reload): the draft equals the saved notes, so it is no conflict.
   {
     const t = await open(2_500);
-    const notes = page.getByLabel("Notes");
+    const notes = page.getByRole("textbox", { name: "Notes", exact: true });
     await notes.fill("alpha");
     await notes.press("Control+s");
     await eventually(async () => assert.equal((await read(t.id)).body, "\nalpha\n"));
@@ -257,7 +257,7 @@ flow("tasks.drafts", { server: "rw", parallel: true, timeout: 180_000 }, async (
   // V60-12, away and back during a slow notes save (desktop): the draft that already saved is no conflict.
   if (!phone) {
     const t = await open(2_500);
-    const notes = page.getByLabel("Notes");
+    const notes = page.getByRole("textbox", { name: "Notes", exact: true });
     await notes.fill("alpha");
     await notes.press("Control+s");
     await eventually(async () => assert.equal((await read(t.id)).body, "\nalpha\n"));
@@ -293,7 +293,7 @@ flow("tasks.drafts", { server: "rw", parallel: true, timeout: 180_000 }, async (
   // V60-12, notes left by switching tasks during a slow save: once saved, no stored draft is left to show a false conflict.
   if (!phone) {
     const t = await open(2_500);
-    await page.getByLabel("Notes").fill("alpha");
+    await page.getByRole("textbox", { name: "Notes", exact: true }).fill("alpha");
     const late = patched(t.id);
     await away(); // the blur saves; this editor closes
     await late;
@@ -312,7 +312,7 @@ flow("tasks.drafts", { server: "rw", parallel: true, timeout: 180_000 }, async (
   // V60-12, a notes conflict whose saved notes are the text sent counts as saved: no error, and one Done closes.
   {
     const t = await open();
-    const notes = page.getByLabel("Notes");
+    const notes = page.getByRole("textbox", { name: "Notes", exact: true });
     await notes.fill("same text");
     assert.ok((await page.request.patch(`${api}/${t.id}`, { data: { body: "same text", ifUpdated: t.updated } })).ok(), "the other tab's save");
     assert.equal((await write(() => notes.press("Control+s"))).status(), 409);
@@ -357,7 +357,7 @@ flow("tasks.drafts", { server: "rw", parallel: true, timeout: 180_000 }, async (
       if (r.method() === "PATCH" && r.url().endsWith(`/api/tasks/${t.id}`)) sent++;
     };
     page.on("request", count);
-    const notes = page.getByLabel("Notes");
+    const notes = page.getByRole("textbox", { name: "Notes", exact: true });
     await notes.fill("alpha");
     const first = patched(t.id);
     await notes.press("Control+s");
@@ -392,7 +392,7 @@ flow("tasks.drafts", { server: "rw", parallel: true, timeout: 180_000 }, async (
   // V60-80: one tap on Done, straight from dirty notes, saves them and closes the editor.
   {
     const t = await open(800);
-    await page.getByLabel("Notes").fill("one tap");
+    await page.getByRole("textbox", { name: "Notes", exact: true }).fill("one tap");
     if (phone) await done().tap();
     else await done().click();
     await readMode().catch(() => assert.fail("one tap on Done saved the notes but left the editor open"));

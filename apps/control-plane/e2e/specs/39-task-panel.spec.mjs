@@ -44,6 +44,7 @@ const notes = (page) => panel(page).getByRole("textbox", { name: "Notes", exact:
 const comment = (page) => panel(page).getByRole("textbox", { name: "Add a comment" });
 const bar = (page) => panel(page).getByRole("group", { name: "Save changes" });
 const choose = async (page, name, value) => {
+  await settled(page); // of the choice before, for the same reason
   await chip(page, name).click();
   await page.getByRole("option", { name: value }).click();
 };
@@ -52,7 +53,9 @@ const open = async (page, key) => {
   await panel(page).getByText(`Notes of ${key}`).first().waitFor();
   await settled(page);
 };
-const isTask = (key) => (u) => u.pathname === `/api/tasks/${id(key)}`;
+/** The address of a task's file. One function for each: `unroute` only takes away what was given to `route`. */
+const of = {};
+const isTask = (key) => (of[key] ??= (u) => u.pathname === `/api/tasks/${id(key)}`);
 /** Holds back every write to a task until the returned function is called. */
 async function hold(page, key) {
   let go;
@@ -110,7 +113,7 @@ flow("task.looks", { server: "empty" }, async ({ page, phone, go }) => {
   await go(url(`?task=${AGENTS}`));
   await panel(page).getByText("Agent task · read-only").waitFor();
   assert.deepEqual([await button(page, "Edit").count(), await button(page, "Delete").count(), await panel(page).getByRole("combobox").count(), await panel(page).getByRole("checkbox").evaluateAll((all) => all.every((e) => e.disabled))], [0, 0, 0, true]);
-  await panel(page).getByText(/^Working now/).first().waitFor();
+  await panel(page).getByText(/Agent working now/).first().waitFor();
   assert.ok(await comment(page).isEditable());
 });
 
@@ -297,7 +300,7 @@ flow("task.delete", desktop, async ({ page, go }) => {
   await eventually(async () => assert.equal(await row(page, "ATLAS-154").count(), 0));
   assert.equal(new URL(page.url()).searchParams.get("task"), id("ATLAS-163"));
   await panel(page).getByText("Notes of ATLAS-163").waitFor();
-  await undo.click();
+  await undo.press("Enter");
   await row(page, "ATLAS-154").waitFor();
   await page.unroute(isTask("ATLAS-154"));
 
@@ -317,7 +320,7 @@ flow("task.page", { server: "empty" }, async ({ page, phone, go }) => {
   if (phone) await go(url(`/${MINE}`));
   else {
     await go(url(`?task=${MINE}`));
-    await panel(page).getByRole("link", { name: "Open full page" }).click();
+    await panel(page).getByRole("link", { name: "Open full page" }).press("Enter");
   }
   await page.waitForURL(`**/tasks/${MINE}`);
   await page.getByRole("heading", { level: 1, name: "Retry failed payouts after bank timeout" }).waitFor();
@@ -335,6 +338,6 @@ flow("task.page", { server: "empty" }, async ({ page, phone, go }) => {
   await press(page, "Delete");
   await press(page, "Move to trash");
   await page.waitForURL("**/tasks");
-  await page.getByRole("button", { name: "Undo" }).click();
+  await page.getByRole("button", { name: "Undo" }).press("Enter");
   await row(page, "NOVA-104").waitFor();
 });

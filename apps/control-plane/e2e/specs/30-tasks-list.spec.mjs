@@ -10,6 +10,7 @@ import { fileOf, writeMany, writeTask, writeTasks } from "../fixtures/tasks.mjs"
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
 import { count, expectAccessible, expectCount, expectWidths, focused, links, openList, rows } from "../lib/list-page.mjs";
 import { afterWrite, eventually, settle } from "../lib/page.mjs";
+import { settled } from "../lib/record.mjs";
 import { flow } from "../lib/spec.mjs";
 
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-tasks-list-")));
@@ -92,6 +93,7 @@ flow("tasks.list", { server: "empty" }, async ({ page, phone, go }) => {
   } else {
     await expectAccessible(page);
     assert.equal(await rows(page).first().getAttribute("data-selected") !== null, true, "the open row is marked");
+    await page.mouse.move(0, 0); // it rests where the cross is now, and Escape first takes away its tip
     await page.keyboard.press("Escape");
   }
   await panel(page).waitFor({ state: "detached" });
@@ -242,6 +244,7 @@ flow("tasks.panel", desktop, async ({ page, go }) => {
   await row(page, "ORBIT-67").scrollIntoViewIfNeeded();
   await row(page, "ORBIT-67").click();
   await panel(page).getByText("Notes of ORBIT-67").waitFor();
+  await settled(page);
   const was = await top();
 
   // A write from the panel: the row follows, the list does not move, and a comment that is being typed stays.
@@ -315,7 +318,7 @@ flow("tasks.into", desktop, async ({ page, go }) => {
   await eventually(async () => assert.equal(await focused(page), names[3], "Escape goes back to the row of this task"));
   await links(page).nth(3).click();
   await panel(page).getByText(names[3], { exact: true }).first().waitFor();
-  assert.equal(await inTitle(), false);
+  await eventually(async () => assert.equal(await inTitle(), true, "a click leads there, too"));
 });
 
 // Beside an open task the toolbar stays in view on one line, and never covers the open row.
@@ -438,6 +441,8 @@ flow("tasks.broken", desktop, async ({ page, go }) => {
     assert.doesNotMatch(said, /[Oo]verdue|Jan|Me\b|To do/);
     await expectAccessible(page);
     await rows(page).first().click();
+    await panel(page).locator("summary", { hasText: "Details" }).waitFor();
+    await settled(page);
     await panel(page).locator("summary", { hasText: "Details" }).click();
     await panel(page).getByText(/Repair the file by hand/).first().waitFor();
     await go(url("?unfiled=1"));

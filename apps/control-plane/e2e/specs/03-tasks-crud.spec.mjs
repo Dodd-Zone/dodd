@@ -2,6 +2,7 @@
 // render. What an open task does is spec 39.
 import assert from "node:assert/strict";
 import { expectNotClipped, expectPersisted, expectTargets } from "../lib/assertions.mjs";
+import { settled } from "../lib/record.mjs";
 import { flow } from "../lib/spec.mjs";
 
 const DETAIL = ".dodd-panel";
@@ -22,6 +23,7 @@ flow("tasks.crud", { server: "rw", parallel: true }, async ({ page, kind, phone,
 
   // Edit the title, change the status, comment: all three survive a reload.
   if (phone) await expectTargets(page, { scope: DETAIL });
+  await settled(page);
   await inspector.getByRole("button", { name: title, exact: true }).click();
   await inspector.locator("[data-part='edit'] > textarea").fill(`${title} edited`);
   await page.keyboard.press("Enter");

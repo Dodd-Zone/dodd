@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { settled } from "../lib/record.mjs";
 import { flow } from "../lib/spec.mjs";
 import { eventually, settle } from "../lib/page.mjs";
 
@@ -42,7 +43,10 @@ flow("Add project validation and color selection", {}, async ({ page, go }) => {
 
 flow("Owner options use their visible names", {}, async ({ page, go }) => {
   await go("/tasks?task=T-0008");
-  await page.getByRole("combobox", { name: "Owner", exact: true }).filter({ hasText: "Me" }).last().click();
+  const owner = page.locator(".dodd-panel").getByRole("combobox", { name: "Owner", exact: true });
+  await owner.waitFor();
+  await settled(page);
+  await owner.click();
   assert.deepEqual(await page.getByRole("option").allInnerTexts(), ["Me", "Agent"]);
 });
 
@@ -73,8 +77,11 @@ flow("The agenda changes only the owner's tasks and keeps the waiting queue reac
   assert.match(await now.innerText(), /cold start/);
   assert.equal(await now.getByRole("button", { name: /^(Mark as|Done|Reschedule)/ }).count(), 0);
   const mine = page.getByRole("group", { name: /Reconcile the Q4 staging deploy checklist/ });
+  // They show under the mouse.
+  await mine.hover();
   assert.equal(await mine.getByRole("button", { name: /^(Mark as Doing|Done)$/ }).count(), 2);
   const agents = page.getByRole("group", { name: /Draft the migration notes/ });
+  await agents.hover();
   assert.deepEqual(await agents.getByRole("button").allInnerTexts(), ["Open"]);
   const needs = page.locator(".td-needs");
   const total = await needs.locator(".td-need").count();

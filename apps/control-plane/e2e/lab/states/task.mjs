@@ -31,7 +31,11 @@ export const P06 = {
       once: true,
       act: async ({ page, ws, atNow }) => {
         await edit(page);
-        atNow(() => writeTask(ws, 4, { key: "ATLAS-142", title: TITLE, status: "doing", project: "ATLAS", priority: "p1", body: "Written by somebody else meanwhile.\n", created: "2026-12-20T10:00:00.000Z" }));
+        atNow(() => writeTask(ws, 4, { key: "ATLAS-142", title: TITLE, status: "doing", project: "ATLAS", priority: "p1", body: "Written by somebody else meanwhile.\n" }));
+        // A minute later than the version that is open: the clock of the fixtures stands still.
+        const file = fileOf(ws, 4);
+        fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace(/^updated: "(.+)"$/m, (_, time) => `updated: "${new Date(Date.parse(time) + 60_000).toISOString()}"`));
+        await panel(page).getByRole("button", { name: "Save", exact: true }).press("Enter");
       },
       expect: ["The notes as they are saved now", "Written by somebody else meanwhile."],
     },
