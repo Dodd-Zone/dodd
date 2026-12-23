@@ -15,6 +15,10 @@ You are asked only about these commands, each alone in its call and written exac
 
 The question shows the whole command and a short code, so an answer that is remembered for a session does not fit another command. In Codex, which can't ask, these commands are blocked and you run them in a terminal.
 
+- The guard also protects the pack trust record, `dodd.packs.trust.json`. The preview, reading the file and `dodd packs untrust` go through.
+- It stops fewer commands that only read files or only name something in a text.
+- A block or a question names every reason that applies. When not every reason fits or could be looked for, a sentence at the end says so.
+- The guard answers in time on long commands.
 - A message to another T3 thread may name these things, and an agent may commit the pack lock as it is with `commit-content.mjs`.
 - While a release is being prepared, a merge into another branch than `main` and `stage` goes through, and other sessions' merges into `stage` are blocked instead of asked about.
 - Text for a public repository with a local path or a private name in it is blocked instead of asked about.
@@ -23,4 +27,4 @@ The question shows the whole command and a short code, so an answer that is reme
 A lesson of yours with `guard: ask` asks as before.
 
 ## Upgrade steps
-- **After:** start new agent sessions, so that they use the new guard hooks.
+- **After:** start a new Claude Code, Codex or Antigravity session, so that it uses the updated guard.

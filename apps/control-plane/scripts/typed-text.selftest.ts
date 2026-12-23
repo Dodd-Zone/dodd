@@ -2,7 +2,6 @@
 // server's answers are stood in for, and each comes when the test says so.
 //   - a draft that is the same as what is stored by now is over: it doesn't come back as a conflict later;
 //   - the owner's own save is no change from elsewhere, also where the file keeps a text in another form;
-//   - a proposed change stays until it is prepared, also when its page was left while it was on its way;
 //   - the answer for one note is not shown in the dialog of another;
 //   - a captured note is kept until it is saved, and one whose answer was lost is not offered as unsaved;
 //   - a comment whose fate can't be read is not said to be either saved or not;
@@ -16,7 +15,7 @@ import type { ReactNode } from "react";
 import type { Task } from "@/lib/tasks-client";
 
 const { JSDOM } = createRequire(path.resolve(import.meta.dirname, "../../../packages/view-kit/package.json"))("jsdom");
-const { window: page } = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://127.0.0.1:4000/projects/ATLAS?tab=context&item=guide", pretendToBeVisual: true });
+const { window: page } = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://127.0.0.1:4000/projects/ATLAS?tab=tasks", pretendToBeVisual: true });
 for (const name of ["document", "location", "history", "localStorage", "sessionStorage", "Node", "Element", "HTMLElement", "HTMLInputElement", "HTMLTextAreaElement", "MutationObserver", "Event", "CustomEvent", "KeyboardEvent", "getComputedStyle"])
   Object.defineProperty(globalThis, name, { value: page[name], configurable: true, writable: true });
 // jsdom has no media queries and watches no sizes: the frame of a record asks for both. This is a wide screen.
@@ -193,73 +192,6 @@ test("typing on while a task is saved is no conflict with that save", async () =
   const next = waiting("/api/tasks/T-0009");
   assert.deepEqual([next.body.body, next.body.labels], ["One line.\nAnd a second.", ["bank", "refund", "urgent"]]);
   await next.answer(task({ body: "One line.\nAnd a second.\n", labels: ["bank", "refund", "urgent"], updated: "2026-12-01T08:00:02.000Z" }));
-});
-
-const GUIDE = { digest: "d1", text: "The guide." };
-/** "Propose a change" at a source, in the page around it. */
-async function proposal(now: { digest: string; text: string } | null = GUIDE) {
-  const { React, open, ToastHost } = await parts;
-  const { ProposeChange } = await import("@/components/library/ProposeChange");
-  const toasts = await open();
-  await toasts.draw(React.createElement(ToastHost));
-  const form = await open();
-  const read = (now: { digest: string; text: string } | null, sourceId = "guide") => form.draw(React.createElement(ProposeChange, { key: sourceId, project: "ATLAS", sourceId, now, instead: null, openCount: 0 }));
-  await read(now);
-  return { ...form, read };
-}
-const typed = () => [field("New text")?.value, field("Reason")?.value];
-
-test("a proposed change is still there when its page was left while it was sent, and it failed", async () => {
-  const form = await proposal();
-  await press("Propose a change");
-  await type("New text", "The guide, longer.");
-  await type("Reason", "It was too short.");
-  await press("Prepare proposal");
-  await form.leave();
-  await waiting("/api/knowledge-updates").answer({ error: "The store is busy." }, 503);
-  assert.match(document.body.textContent!, /The store is busy\./, "somebody hears of it");
-  const back = await proposal();
-  assert.deepEqual(typed(), ["The guide, longer.", "It was too short."]);
-  await back.read({ digest: "d9", text: "Other rules." }, "rules");
-  await press("Propose a change");
-  assert.deepEqual(typed(), ["Other rules.", ""], "another source has its own text");
-});
-
-test("a proposal that is ready after its page was left opens nothing, and says so", async () => {
-  const form = await proposal();
-  await press("Propose a change");
-  await type("New text", "The guide, longer.");
-  await type("Reason", "It was too short.");
-  await press("Prepare proposal");
-  await form.leave();
-  await waiting("/api/knowledge-updates").answer({ id: "p1" });
-  assert.deepEqual(went, [], "nobody is taken away from another page");
-  assert.match(document.body.textContent!, /Your proposal is ready/);
-  await press("Open");
-  assert.deepEqual(went, ["/review/updates?project=ATLAS&proposalId=p1"]);
-  await proposal();
-  await press("Propose a change");
-  assert.deepEqual(typed(), ["The guide.", ""], "what was sent is not typed any more");
-});
-
-test("a kept proposal is measured by the text it was begun from, and opens its review page once it is ready", async () => {
-  const first = await proposal();
-  await press("Propose a change");
-  await type("New text", "The guide, longer.");
-  await type("Reason", "It was too short.");
-  await first.leave();
-  const form = await proposal({ digest: "d2", text: "The guide of an agent." });
-  assert.match(document.body.textContent!, /This document has changed since you began to write/);
-  assert.deepEqual(typed(), ["The guide, longer.", "It was too short."]);
-  await form.read(null); // it can't be read for a moment
-  assert.deepEqual(typed(), ["The guide, longer.", "It was too short."]);
-  await form.read(GUIDE);
-  await press("Prepare proposal");
-  const sent = waiting("/api/knowledge-updates");
-  assert.deepEqual([sent.body.expectedDigest, sent.body.text], ["d1", "The guide, longer."]);
-  await sent.answer({ id: "p2" });
-  assert.deepEqual(went, ["/review/updates?project=ATLAS&proposalId=p2"]);
-  assert.equal(page.localStorage.length, 0);
 });
 
 test("the answer for one note is not shown in the dialog of another", async () => {

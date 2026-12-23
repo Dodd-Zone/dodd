@@ -103,7 +103,7 @@ export function processingCounts(): { inbox: number; openTasks: number } {
 }
 
 /** Which sessions belong to a task, a mission log, or were dismissed. */
-export function sessionTracking(tasks: Task[] = taskStore().list()): SessionTracking & { logsUnread: boolean } {
+export function sessionTracking(tasks: Task[] = taskStore().list()): SessionTracking & { logsUnread: boolean; unreadLogs: string[] } {
   // Reading every session log is the slow part; it is reused until something
   // under missions/ changes (lib/content-watch.ts). Only the folders that
   // exist are watched: a missing one would turn the reuse off. A read that
@@ -112,11 +112,11 @@ export function sessionTracking(tasks: Task[] = taskStore().list()): SessionTrac
     "missions-by-session",
     SESSION_TOPS.map((d) => path.join(CONTENT_ROOT, d)).filter((d) => fs.existsSync(d)),
     () => {
-      let unread = false;
-      const missions = missionsBySession(CONTENT_ROOT, () => (unread = true));
-      return { missions, unread };
+      const unread = new Set<string>();
+      const missions = missionsBySession(CONTENT_ROOT, (rel) => unread.add(rel));
+      return { missions, unread: [...unread] };
     },
-    (found) => !found.unread,
+    (found) => !found.unread.length,
   );
-  return { tasks: tasksBySession(tasks), missions: logs.missions, logsUnread: logs.unread, dismissed: dismissedSessions(STATE_ROOT) };
+  return { tasks: tasksBySession(tasks), missions: logs.missions, logsUnread: logs.unread.length > 0, unreadLogs: logs.unread, dismissed: dismissedSessions(STATE_ROOT) };
 }

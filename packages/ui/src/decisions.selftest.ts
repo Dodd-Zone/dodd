@@ -109,6 +109,7 @@ test('Applied confirmation: its place for words is there before the words; a que
   assert.equal(applied({ text: null }), '<div class="dodd-applied" data-state="none"><div data-part="words" role="status"></div></div>');
   assert.equal(textInMarkup(applied({ text: null, waiting: 0, action: 'Back' })), '');
   assert.equal(textInMarkup(applied({ waiting: 0, action: 'Back' })), 'SavedQueue clear · nothing waits for youBack');
+  assert.equal(textInMarkup(applied({ waiting: 2, onNext: () => {}, nextLabel: 'Next · 2 left to close' })), 'SavedNext · 2 left to close');
   for (const waiting of [null, NaN, -1, {}, undefined] as never[]) assert.equal(textInMarkup(applied({ waiting, onNext: () => {} })), 'Saved');
   assert.match(applied({ text: '', already: true }), /data-state="already"/);
 });

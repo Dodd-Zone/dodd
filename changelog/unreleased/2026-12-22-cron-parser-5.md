@@ -1,11 +1,11 @@
 ---
 type: Changed
-summary: "Job schedules are planned with cron-parser 5 — the library that works out a job's last and next run moves from 4.9.0 to 5.10.7; saved schedules keep working and keep their run times."
+summary: "Job schedules are planned with a newer library — saved schedules keep working and keep their run times."
 ---
 
 ## What changed
 
-- Catch-up, the next run on the dashboard and the check of a new schedule use cron-parser 5. node-cron still starts the
+- Catch-up, the next run on the dashboard and the check of a new schedule use cron-parser 5.10.7 (before: 4.9.0). node-cron still starts the
   jobs, as before.
 - Two ways to write a schedule that version 5 reads differently are translated for it, so nothing has to be edited: a
   value listed twice (`0,0`, `0,7`, `1,MON`, `*,5`), and a full range beside the other day field (`0 9 */1 * 1`,
