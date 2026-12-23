@@ -12,7 +12,7 @@ import { toast } from "@/components/shell/ToastHost";
 import type { ReviewRow } from "@/lib/pages/review";
 import { counted } from "@/lib/pages/words";
 import type { ReviewQueueItem } from "@/lib/review-queue";
-import { cameWords, chosenOf, closable, declineEach, rejectChosen, type Came, type Chosen } from "@/lib/review-several";
+import { cameWords, chosenOf, closable, declineEach, notAmong, rejectChosen, type Came, type Chosen } from "@/lib/review-several";
 import { afterSending, useTyped } from "@/lib/typed-text";
 
 type Trouble = { text: string; sources: Came["named"] } | null;
@@ -92,12 +92,15 @@ export function useSeveral() {
       </span>
     );
   };
-  const notes = (
-    <>
-      {choosing ? <p className="rq-line rq-hint">Lesson candidates and ideas can be rejected together. Everything else is decided by itself.</p> : null}
-      {trouble ? <Troubled trouble={trouble} hide={hide} /> : null}
-    </>
-  );
+  const notes = (found: readonly ReviewRow[]) => {
+    const unseen = notAmong(chosen ?? [], found.flatMap((r) => r.item ?? []));
+    return (
+      <>
+        {choosing ? <p className="rq-line rq-hint">Lesson candidates and ideas can be rejected together. Everything else is decided by itself.{unseen ? ` ${unseen} of the ${n} chosen ${unseen === 1 ? "isn't" : "aren't"} in the list you see.` : ""}</p> : null}
+        {trouble ? <Troubled trouble={trouble} hide={hide} /> : null}
+      </>
+    );
+  };
   return { choosing, toolbar, pick, notes };
 }
 

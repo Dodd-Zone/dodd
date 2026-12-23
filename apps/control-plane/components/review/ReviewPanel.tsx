@@ -9,7 +9,7 @@ import { useSearchParams } from "next/navigation";
 import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Button, CodeBlock, Combobox, CompareFiles, DecisionBar, Disclosure, Document, Field, InlineAlert, LinkButton, LocalTabs, NOTHING_TYPED, PanelSection, Path, RiskMark, RowFact, TabList, TabPanel, Tag, TextLink, Time, timeWords,
-  type ComparedFile, type Decision, type RecordHeaderProps, type StatusName,
+  type ComparedFile, type Decision, type DecisionTyped, type RecordHeaderProps, type StatusName,
 } from "@dodd/ui";
 import { RecordFooter } from "@/components/page/DraftBar";
 import { ListContext, RecordContext } from "@/components/page/record-context";
@@ -22,8 +22,9 @@ import type { OpenedItem, ReviewRow } from "@/lib/pages/review";
 import { itemHref } from "@/lib/pages/review-links";
 import { counted } from "@/lib/pages/words";
 import { barOf, lookUp, NOT_POSTED, readPosting, requestOf, sendDecision, unshown, type Outcome, type Posting } from "@/lib/review-decision";
-import { ADVICE, COUNTED, KIND_NAMES, type ReviewFile, type ReviewGroup, type ReviewQueueItem } from "@/lib/review-queue";
+import { ADVICE, askedWord, COUNTED, KIND_NAMES, type ReviewFile, type ReviewGroup, type ReviewQueueItem } from "@/lib/review-queue";
 import type { ReviewRole } from "@/lib/review-state";
+import { cutAtAddresses } from "@/lib/safe-href";
 import { afterSending, useTyped } from "@/lib/typed-text";
 import { AtLeast, DecisionsContext } from "./decisions";
 
@@ -45,7 +46,7 @@ const headerOf = (item: ReviewQueueItem): RecordHeaderProps => ({
   title: item.title, recordKey: item.project ?? undefined, status: statusOf(item),
   facts: [
     <Tag key="kind" kind="kind" label={KIND_NAMES[item.kind][0]} />,
-    item.askedBy ? <span key="by" className="rq-by">Asked by <RowFact as={Link} text={askerOf(item.askedBy)} href={item.askedBy.href} /></span> : null,
+    item.askedBy ? <span key="by" className="rq-by">{askedWord(item.kind)} <RowFact as={Link} text={askerOf(item.askedBy)} href={item.askedBy.href} /></span> : null,
     item.waitingSince ? <Since key="since" value={item.waitingSince} format="waited" /> : null,
     item.risk ? <RiskMark key="risk" risk={item.risk} /> : null,
   ],
@@ -67,6 +68,11 @@ export const REVIEW_ITEM: RecordKind<OpenedItem, ReviewRow> = {
   header: ({ item, files }) => (item ? { ...headerOf(item), tabs: files.length ? <Panes files={files}><TabList label="Parts of this item" /></Panes> : undefined } : { title: "Already decided" }),
   sections: (opened, at) => (opened.item ? <Item key={opened.item.id} opened={opened} item={opened.item} {...at} /> : <Decided at={opened.decided?.at ?? null} />),
 };
+
+/** Something is typed: a field that was filled and emptied again holds nothing. */
+const holdsText = ({ note, texts }: DecisionTyped) => Boolean(note.trim() || Object.values(texts).some((t) => t.trim()));
+/** Without the fields that are empty again, so that a form in which nothing is left isn't kept. */
+const withoutEmpty = (typed: DecisionTyped): DecisionTyped => ({ ...typed, texts: Object.fromEntries(Object.entries(typed.texts).filter(([, t]) => t !== "")) });
 
 /** What is typed for an item, kept by its id: nothing asks before somebody leaves, and it stands there again, also after the page was loaded anew. */
 const useTypedFor = (id: string) => useTyped(`review:${id}`, NOTHING_TYPED);
@@ -149,7 +155,7 @@ function ToPost({ posting: { repo, title, body, findings, lines }, level }: { po
 
 const changeOf = ({ before, proposed, fault }: ReviewFile) => (fault ? "can't be shown" : before === null ? "new" : proposed === null ? "goes away" : "changes");
 
-function Summary({ opened: { text, evidence: { references, sessions }, facts, texts, changes, remark, revision, files }, item, level }: { opened: OpenedItem; item: ReviewQueueItem; level: 2 | 3 }) {
+function Summary({ opened: { text, evidence: { references, sessions, said }, facts, texts, changes, remark, revision, files }, item, level }: { opened: OpenedItem; item: ReviewQueueItem; level: 2 | 3 }) {
   const { changesAsked, suggested } = item;
   const clock = useClock();
   const pictures = useRef<HTMLElement>(null);
@@ -159,13 +165,14 @@ function Summary({ opened: { text, evidence: { references, sessions }, facts, te
     <>
       {item.decidable ? null : <div className="dodd-panel-section"><InlineAlert tone="warning" text={item.effect} /></div>}
       {changesAsked ? <div className="dodd-panel-section"><InlineAlert tone="info" text={`You asked for changes ${timeWords({ value: changesAsked.at, ...clock, format: "ago" })?.text ?? ""}: “${changesAsked.note}”`} /></div> : null}
-      {text !== null ? <PanelSection title="What is asked" level={level}><Document ref={pictures} html={text} headingLevel={level === 2 ? 3 : 4} />{remark ? <p className="rq-line">{remark}</p> : null}</PanelSection> : null}
+      {text !== null ? <PanelSection title="What is asked" level={level}><Document ref={pictures} html={text} headingLevel={level === 2 ? 3 : 4} /></PanelSection> : null}
+      {remark ? <div className="dodd-panel-section"><p className="rq-line rq-by">{remark}</p></div> : null}
       {facts.length ? (
         <div className="dodd-panel-section">
-          <dl className="rq-facts">{facts.map((f) => <div key={f.label}><dt>{f.label}</dt><dd>{f.href ? <TextLink as={Link} href={f.href} label={f.value} /> : f.value}</dd></div>)}</dl>
+          <dl className="rq-facts">{facts.map((f) => <div key={f.label}><dt>{f.label}</dt><dd>{f.href ? <TextLink as={Link} href={f.href} className="rq-way" label={f.value} /> : f.value}</dd></div>)}</dl>
         </div>
       ) : null}
-      {texts.map((t) => <PanelSection key={t.label} title={t.label} level={level}>{t.code ? <CodeBlock code={t.value} numbers={false} /> : <p className="rq-line rq-written">{t.value}</p>}</PanelSection>)}
+      {texts.map((t) => <PanelSection key={t.label} title={t.label} level={level}>{t.code ? <CodeBlock code={t.value} numbers={false} /> : <p className="rq-line rq-written rq-theirs">{t.value}</p>}</PanelSection>)}
       {changes.length ? (
         <PanelSection title="What changes" count={changes.length} level={level}>
           <dl className="rq-facts">{changes.map((c) => <div key={c.label}><dt>{c.label}</dt><dd><del>{c.before || "none"}</del> <ins>{c.after || "none"}</ins></dd></div>)}</dl>
@@ -189,11 +196,12 @@ function Summary({ opened: { text, evidence: { references, sessions }, facts, te
           {suggested.edits?.length ? <dl className="rq-facts">{suggested.edits.map((e) => <div key={e.label}><dt>{e.label}</dt><dd>{e.value}</dd></div>)}</dl> : null}
         </PanelSection>
       ) : null}
-      {references.length + sessions.length ? (
-        <PanelSection title="Evidence" count={references.length + sessions.length} level={level}>
+      {references.length + sessions.length + said.length ? (
+        <PanelSection title="Evidence" count={references.length + sessions.length + said.length} level={level}>
           <ul className="rq-list">
             {sessions.map((s) => <li key={s.ref}>{s.href ? <TextLink as={Link} href={s.href} label={s.label} /> : s.label}</li>)}
-            {references.map((r) => <li key={r.path}><Path path={r.path} /></li>)}
+            {references.map((r) => <li key={r.path}>{r.href ? <TextLink as={Link} href={r.href} label={r.path} /> : <Path path={r.path} />}</li>)}
+            {said.map((s, i) => <li key={`${i} ${s}`} dir="auto">{cutAtAddresses(s).map((part, at) => (at % 2 ? <TextLink key={at} kind="external" href={part} label={part} /> : part))}</li>)}
           </ul>
         </PanelSection>
       ) : null}
@@ -237,7 +245,7 @@ function Bar({ opened, item, posting, onPosting }: { opened: OpenedItem; item: R
   const shown = opened.decided && !(sent && (sent.state === "applied" || sent.state === "already" || sent.state === "busy")) ? { state: "already" as const, message: `${when(opened.decided.at)}. Nothing was written again` } : sent;
 
   useNothingTyped(id, Boolean(opened.decided));
-  useKeptText(JSON.stringify(typed) !== JSON.stringify(NOTHING_TYPED));
+  useKeptText(holdsText(typed));
 
   // The order at the moment of the decision: the row is gone from the list by the time the next one opens.
   const order = useRef<string[]>([]);
@@ -320,7 +328,7 @@ function Bar({ opened, item, posting, onPosting }: { opened: OpenedItem; item: R
   return (
     <div className="rq-bar">
       <DecisionBar
-        {...bar} choices={choices} record={id} revision={opened.shown} state={shown?.state ?? "open"} message={shown?.message} onDecide={onDecide} typed={typed} onTyped={setTyped}
+        {...bar} choices={choices} record={id} revision={opened.shown} state={shown?.state ?? "open"} message={shown?.message} onDecide={onDecide} typed={typed} onTyped={(now) => setTyped(withoutEmpty(now))}
         revisionNote={sent?.still ? sent.message?.replace(/\.$/, "") : undefined}
         onReview={() => {
           if (sent?.still) decisions.set(id, null);
@@ -328,7 +336,7 @@ function Bar({ opened, item, posting, onPosting }: { opened: OpenedItem; item: R
           for (let box = document.querySelector(".dodd-panel"); box; box = box.parentElement) if (box.scrollTop > 0) return box.scrollTo({ top: 0 });
         }}
         onCheck={() => void (async () => { decisions.set(id, { state: "busy", message: "Looking up what became of it…" }); await end(await lookUp(id)); })()}
-        after={{ waiting: left.length || (others || atLeast || !opened.decided ? undefined : 0), onNext: next, action: decisions.queue ? <LinkButton as={Link} href={decisions.queue} label="What waits" /> : undefined, onAnnounced: sent && !sent.heed ? () => setAnnounced(true) : undefined }}
+        after={{ nextLabel: same.length && item.leftover ? `Next · ${same.length} left to close` : undefined, waiting: left.length || (others || atLeast || !opened.decided ? undefined : 0), onNext: next, action: decisions.queue ? <LinkButton as={Link} href={decisions.queue} label="What waits" /> : undefined, onAnnounced: sent && !sent.heed ? () => setAnnounced(true) : undefined }}
       >
         {bar.picks ? (
           <Field label="Merge into" help={target ? undefined : "Choose one, and what merging does stands beside its button."}>

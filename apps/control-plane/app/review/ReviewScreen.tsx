@@ -29,13 +29,15 @@ function KindFilter({ items, kind }: { items: ReviewItem[]; kind: ReviewFilter |
   );
 }
 
-export function ReviewScreen({ index, kind = null, item = null, now }: {
+export function ReviewScreen({ index, kind = null, item = null, now, timeZone }: {
   index: Pick<ReviewIndex, "history" | "unchecked">;
   /** ?kind=: show only this kind. */
   kind?: ReviewFilter | null;
   /** ?item=: the row whose receipt is open. */
   item?: string | null;
   now?: Date;
+  /** The workspace's, for the days and times. */
+  timeZone?: string;
 }) {
   const all = index.history;
   const shown = kind ? all.filter((i) => FILTER_OF[i.kind] === kind) : all;
@@ -56,6 +58,7 @@ export function ReviewScreen({ index, kind = null, item = null, now }: {
             label="History"
             items={shown}
             now={now}
+            timeZone={timeZone}
             statusHead="Outcome"
             selected={open?.key ?? null}
             hrefOf={(i) => hrefOf({ ...(kind ? { kind } : {}), item: i.key })}
@@ -63,7 +66,7 @@ export function ReviewScreen({ index, kind = null, item = null, now }: {
             emptyNote={kind ? "Choose All to see every kind." : "Applied updates and their receipts appear here."}
           />
         }
-        inspector={open ? <ReceiptInspector item={open} kindLabel={FILTER_LABEL[FILTER_OF[open.kind]]} open key={open.key} /> : undefined}
+        inspector={open ? <ReceiptInspector item={open} timeZone={timeZone} kindLabel={FILTER_LABEL[FILTER_OF[open.kind]]} open key={open.key} /> : undefined}
       />
     </section>
   );
