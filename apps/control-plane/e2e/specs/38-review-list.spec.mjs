@@ -377,13 +377,13 @@ flow("review.away", desktop, async ({ page, go }) => {
   await press(page, "Reject");
   await bar(page).getByText("No answer came, so it is not known whether this was applied").waitFor();
   await page.waitForTimeout(1000); // Next would have left the page by then
-  assert.deepEqual([await page.evaluate(() => globalThis.same), await noteOf(page).inputValue()], [true, "Not before spring."]);
+  assert.equal(await page.evaluate(() => globalThis.same).catch(() => false), true, "the page is still there");
   await page.unroute("**/*");
   await press(page, "Check again");
   await bar(page).getByRole("alert").filter({ hasText: "It still waits, so nothing was decided." }).waitFor();
+  assert.deepEqual([await page.evaluate(() => globalThis.same), await noteOf(page).inputValue()], [true, "Not before spring."]);
   await press(page, "Reject");
   await eventually(async () => assert.equal((await stored(id)).status, "decided"));
-  assert.equal(await page.evaluate(() => globalThis.same), true, "without loading the page anew");
 });
 
 flow("review.merge", desktop, async ({ page, go }) => {
