@@ -43,6 +43,8 @@ inputs below are committed, and `pnpm --filter @dodd/ui build` rewrites them.
 | `@dodd/ui/colour-field`, `/editable-collection` | A colour, and a list of things in an order of their own, each with its `.css`. See "Colours and collections". |
 | `@dodd/ui/schedule-editor` | When something runs, with `schedule-editor.css`. See "Schedules". |
 | `@dodd/ui/sheet`, `/sheet.css` | What a phone opens over the page. `useCloseRequest` (Back for what is open) and `usePhone` come from `@dodd/ui`. See "Sheets, and Back on a phone". |
+| `@dodd/ui/dialog`, `/dialog.css` | A modal for one task: in the middle of a wide window, at the lower edge of a phone. It is a `Sheet` (with `sheet.css`) and takes a `footer`. |
+| `@dodd/ui/file-button` | `<FileButton accept="image/png" inputLabel="Image file" onFile={pick}>Upload image</FileButton>`: a `Button` that opens the file chooser. |
 | `@dodd/ui/toast`, `/inline-alert`, `/freshness`, `/form-section`, `/save-bar` | The feedback and form components, each with its `.css`; `/inline-alert/html` and `/freshness/html` are the plain forms. See "Feedback and forms". |
 | `@dodd/ui/document`, `/code-block` | The reading components, each with its `.css`; `/document/html` and `/code-block/html` are the plain forms. See "Reading". |
 

@@ -1,0 +1,13 @@
+/* Dialog: a Sheet that stands in the middle of a wide window. Needs sheet.css. Knob: --dialog-width. Parts: box, head, actions. */
+.dodd-sheet.dodd-dialog > [data-part='box'] > [data-part='head'] > [data-part='actions'] { flex: none; }
+
+@media (min-width: 761px) {
+  .dodd-sheet.dodd-dialog[open] { justify-content: center; align-items: center; }
+  .dodd-sheet.dodd-dialog > [data-part='box'] {
+    width: min(var(--dialog-width, 560px), 100% - 2 * var(--dodd-space-xl));
+    max-height: 92%;
+    padding-top: var(--dodd-space-md);
+    border: var(--dodd-border-width) solid var(--dodd-color-separator);
+    border-radius: var(--dodd-radius-md);
+  }
+}
