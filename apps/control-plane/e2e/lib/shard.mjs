@@ -49,7 +49,7 @@ export const SECONDS = {
   "32-ui-sheet": 17,
   "08-settings": 16,
   "18-tasks-views": 15,
-  "12-inbound-sessions": 14,
+  "12-inbound": 11,
   "26-ui-feedback": 14,
   "04-tasks-from-roadmap": 13,
   "22-ui-numbers": 13,

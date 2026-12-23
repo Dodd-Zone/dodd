@@ -1,52 +1,32 @@
-// The Sessions list on the page kit (what every list does is spec 27): whose sessions it shows, its search, its subagents and the open session,
-// over made-up homes of its own.
+// The Sessions list on the page kit (what every list does is spec 27): whose sessions it shows, its search and its subagents, over
+// made-up homes. The open session is spec 43.
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
 import { after, before } from "node:test";
-import { fileURLToPath } from "node:url";
-import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
-import { AGENTS, claudeId, codexId, files, OWN, RETRY, REVIEWER, SUBAGENT, SUBAGENTS, writeClaude, writeMany, writeNoSessions, writeSessions } from "../fixtures/sessions.mjs";
+import { AGENTS, claudeId, codexId, OWN, RETRY, REVIEWER, SUBAGENT, SUBAGENTS, writeClaude, writeMany, writeNoSessions, writeSessions } from "../fixtures/sessions.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
 import { count, expectAccessible, expectCount, expectWidths, focused, links, openList, rows } from "../lib/list-page.mjs";
 import { eventually } from "../lib/page.mjs";
+import { NO_TRANSCRIPT, query, row, sessionDashboards } from "../lib/sessions-page.mjs";
 import { flow } from "../lib/spec.mjs";
 
-const app = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-sessions-list-")));
+const { serve, homesOf, keepAlive, stop } = sessionDashboards("dodd-sessions-list-");
 const desktop = { server: "empty", kinds: ["desktop"] };
-const homesOf = (name) => path.join(root, name, "homes");
-async function serve(name, write) {
-  const ws = path.join(root, name, "ws");
-  fs.mkdirSync(ws, { recursive: true });
-  const none = Object.fromEntries(["AGY_HOME", "ANTIGRAVITY_HOME"].map((key) => [key, path.join(homesOf(name), key)]));
-  return startDashboard({ app, env: dashboardEnv({ home: ws, dist: ".next-e2e", extra: { DODD_WIDGET: "0", ...none, ...write(ws, homesOf(name)) } }) });
-}
-let main, many, nothing, alive;
+let main, many, nothing;
 before(async () => {
   main = await serve("main", writeSessions);
   many = await serve("many", (ws, homes) => { const env = writeNoSessions(ws, homes); writeMany(homes, 120); return env; });
   nothing = await serve("nothing", writeNoSessions);
-  // A session that nobody writes again counts as working for 10 minutes.
-  const { retry } = files(homesOf("main"));
-  alive = setInterval(() => fs.utimesSync(retry, new Date(), new Date()), 60_000);
+  keepAlive("main");
 });
-after(() => {
-  clearInterval(alive);
-  for (const dashboard of [main, many, nothing]) dashboard?.stop();
-  fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-});
+after(stop);
 
 const [NEWEST, LOG, WEBHOOK, RATES, QUEUE] = OWN;
-const url = (query = "") => `${main.base}/sessions${query}`;
-const query = (page) => decodeURIComponent(new URL(page.url()).search);
-const row = (page, words) => rows(page).filter({ hasText: words }).first();
+const url = (words = "") => `${main.base}/sessions${words}`;
 const said = async (page, words) => (await row(page, words).innerText()).replace(/\s+/g, " ").trim();
 const search = (page) => page.getByRole("searchbox", { name: "Search sessions" });
 const total = (page, n) => eventually(async () => assert.equal(await rows(page).count(), n));
 const titles = (page) => links(page).allTextContents();
-const panel = (page) => page.locator(".c-inspector");
+const panel = (page) => page.locator(".dodd-panel");
 const toggle = (page) => page.getByRole("button", { name: `2 subagents of ${NEWEST}` });
 /** The search answers from an index that a program of its own builds after the first question. */
 const searched = (page) => eventually(async () => assert.equal(await page.getByText(/^Searched \d+ of/).count(), 0), { timeout: 30_000 });
@@ -220,7 +200,7 @@ flow("sessions.record", { server: "empty" }, async ({ page, phone, go }) => {
   if (!phone) assert.equal(await row(page, WEBHOOK).locator("a").getAttribute("aria-current"), "true");
   for (const gone of [`claude-code:${claudeId(999)}`, "nonsense"]) {
     await go(url(`?session=${gone}`));
-    await panel(page).getByText("Session not found").waitFor();
+    await panel(page).getByText(NO_TRANSCRIPT).waitFor();
   }
 });
 

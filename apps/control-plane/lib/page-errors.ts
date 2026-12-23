@@ -104,6 +104,7 @@ export const ROUTES: readonly string[] = [
   "sessions",
   "sessions/[id]/track",
   "sessions/list",
+  "sessions/record",
   "tags",
   "tasks",
   "tasks/[id]",

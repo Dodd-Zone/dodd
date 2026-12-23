@@ -525,8 +525,9 @@ export interface SessionDetail {
 
 /** One block of a reply: text, or a run of tool calls (name -> count). */
 export type SessionReplyPart =
-  | { type: "text"; text: string; truncated?: boolean }
-  | { type: "tools"; calls: Record<string, number> };
+  /** `timestamp` and `list` only for a session asked for by its address: when it was said, and the first 100 calls of the run. */
+  | { type: "text"; text: string; truncated?: boolean; timestamp?: string | null }
+  | { type: "tools"; calls: Record<string, number>; list?: SessionToolCall[] };
 
 export type SessionMessage =
   | { role: "user"; timestamp: string | null; text: string; truncated?: boolean; command?: boolean }

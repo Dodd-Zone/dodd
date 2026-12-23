@@ -1,4 +1,4 @@
-// A made-up workspace with the sessions of frame 0056, for e2e/specs/42-sessions-list.spec.mjs: seven that the owner started, in Claude Code,
+// A made-up workspace with the sessions of frame 0056, for the specs 42 and 43 and the page's states in the lab: seven that the owner started, in Claude Code,
 // Codex and T3 Code, two with subagents, and three that nobody typed: a job's run and two that an agent started. All of it lies in the
 // workspace and in `homes`: no real session is read.
 import fs from "node:fs";
@@ -53,13 +53,37 @@ const claudeLines = (id, cwd, lines, more = {}) => lines.map(({ at, me, text }) 
 export function writeClaude(root, id, said, { ago = 0, minutes = 20, entrypoint = "cli", talk = false, end = Date.now() - ago } = {}) {
   write(claudeFile(root, id), claudeLines(id, path.join(root, "atlas-api"), timed(end, minutes, said, talk), { entrypoint }), end);
 }
+/** The one of the frame, minute by minute: what was asked, the tools between the answers (one call failed, one was refused) and a file. */
+const TALK = [
+  [0, "me", TITLES.retry],
+  [1, "agent", "I'll look at the retry code first."],
+  [2, "Read", { file_path: "services/atlas-api/retry.ts" }], [2, "Read", { file_path: "services/atlas-api/worker.ts" }], [3, "Grep", { pattern: "nextRetryDelayMs" }],
+  [6, "agent", "The worker hits a hard request timeout on the calls to Bank B before the third attempt. A ceiling of 900 seconds lets every attempt run:\n\n```services/atlas-api/retry.ts\nexport function nextRetryDelayMs(attempt: number): number {\n  const backoffMs = 30_000 * Math.pow(4, attempt - 1);\n  return Math.min(backoffMs, 900_000);\n}\n```"],
+  [19, "me", "Keep the same key on a timeout."],
+  [21, "Bash", { command: "npm test -- retry" }, "1 of 18 tests failed: the key changes on the second attempt"], [22, "Bash", { command: "git push" }, "Claude requested permissions to use Bash, but you haven't granted it yet."],
+  [26, "agent", "The key is now made once for each payout, before the first request. `git push` waits for your permission."],
+  [38, "me", "Do the tests pass?"],
+  [40, "Bash", { command: "npm test -- retry" }],
+  [48, "agent", "Yes, all 18 of them. The one for a timeout of Bank B is new."],
+];
+function writeTalk(root, id, end) {
+  const lines = TALK.flatMap(([minute, what, said, refusal], i) => {
+    const at = new Date(end - (48 - minute) * MINUTE).toISOString();
+    if (typeof said === "string") return claudeLines(id, path.join(root, "atlas-api"), [{ at, me: what === "me", text: said }]);
+    const [call, answer] = claudeLines(id, path.join(root, "atlas-api"), [{ at, me: false }, { at, me: true }]);
+    call.message.content = [{ type: "tool_use", id: `call-${i}`, name: what, input: said }];
+    answer.message.content = [{ type: "tool_result", tool_use_id: `call-${i}`, content: refusal ?? "Done.", is_error: Boolean(refusal) }];
+    return [call, answer];
+  });
+  write(claudeFile(root, id), lines, end);
+}
 function writeSubagent(root, parent, name, description, said, { ago, minutes, finished }) {
   const base = path.join(homesOf(root).claude, "projects", "atlas-api", parent, "subagents", name);
   const end = Date.now() - ago;
   write(`${base}.jsonl`, claudeLines(parent, path.join(root, "atlas-api"), timed(end, minutes, said), { isSidechain: true, agentId: name.slice(6) }), end);
   fs.writeFileSync(`${base}.meta.json`, JSON.stringify({ description, finished }));
 }
-function writeCodex(root, id, said, { ago, minutes, parent, originator = "codex-tui" }) {
+export function writeCodex(root, id, said, { ago, minutes, parent, originator = "codex-tui" }) {
   const end = Date.now() - ago;
   const lines = timed(end, minutes, said);
   const meta = { id, session_id: id, timestamp: lines[0].at, cwd: path.join(root, "helix"), originator, cli_version: "0.159.0", source: "cli", ...(parent ? { thread_source: "subagent", parent_thread_id: parent, source: { subagent: { thread_spawn: { parent_thread_id: parent, depth: 1, agent_nickname: "Ohm" } } } } : {}) };
@@ -88,7 +112,7 @@ export function writeNoSessions(ws, root) {
 /** Writes all of it, and returns the environment a dashboard needs to see it. */
 export function writeSessions(ws, root) {
   const env = writeNoSessions(ws, root);
-  writeClaude(root, claudeId(1), [TITLES.retry, "The worker hits a hard request timeout on the calls to Bank B before the third attempt."], { ago: MINUTE, minutes: 48 });
+  writeTalk(root, claudeId(1), Date.now() - MINUTE);
   writeSubagent(root, claudeId(1), SCAN, SUBAGENTS[0], ["Read the log of Bank B", "Found 14 settlement calls that ran into the gateway limit."], { ago: 31 * MINUTE, minutes: 14, finished: true });
   writeSubagent(root, claudeId(1), KEYS, SUBAGENTS[1], ["Check the idempotency keys", "Reading the client."], { ago: 2 * MINUTE, minutes: 19 });
   writeCodex(root, codexId(1), [TITLES.log, "Two of the five retries never ran."], { ago: DAY, minutes: 22 });
@@ -107,9 +131,15 @@ export function writeSessions(ws, root) {
   const tasks = [["ATLAS-142", "ATLAS", claudeId(1)], ["HELIX-214", "HELIX", codexId(2)], ["PULSE-088", "PULSE", claudeId(4)], ["NOVA-88", "NOVA", claudeId(3)], ["VERGE-31", "VERGE", claudeId(6)], ["ORBIT-44", "ORBIT", claudeId(2)]];
   tasks.forEach(([key, project, id], i) => writeTask(ws, i + 1, { key, title: `Work on ${key}`, project, sessions: [id] }));
   put(path.join(ws, "content", "missions", "payouts-reliability", "README.md"), '---\ntype: mission\ntitle: "Payouts reliability"\nstatus: active\nproject: ATLAS\n---\n\nMade up.\n');
-  put(path.join(ws, "content", "missions", "payouts-reliability", "sessions", "2026-12-21-log-review", "summary.md"), `---\nschema: 3\nsession_id: ${codexId(1)}\nharness: codex\n---\n\n# The log of Bank B\n\nMade up.\n`);
+  for (const [folder, id, harness, title] of [["2026-12-21-log-review", codexId(1), "codex", "The log of Bank B"], ["2026-12-22-retry", claudeId(1), "claude-code", "Retries after a timeout"]]) {
+    put(path.join(ws, "content", "missions", "payouts-reliability", "sessions", folder, "summary.md"), `---\nschema: 3\nsession_id: ${id}\nharness: ${harness}\n---\n\n# ${title}\n\nMade up.\n`);
+  }
+  put(path.join(ROADMAP(ws), "README.md"), "---\ntype: roadmap\ntitle: Payments 2027\n---\n");
+  put(path.join(ROADMAP(ws), "streams", "retries.yaml"), 'stream: retries\ntitle: Retries and backoff\nphases:\n  - id: "1"\n    title: Work\n    items:\n      - { id: a, title: Retry after a timeout, status: doing, task: ATLAS-142 }\n');
   return env;
 }
+/** The roadmap that the task of the live session is a step of. */
+export const ROADMAP = (ws) => path.join(ws, "content", "roadmaps", "payments-2027");
 
 /** `count` short sessions of the owner's, half an hour apart, the newest one first. */
 export function writeMany(root, count) {
