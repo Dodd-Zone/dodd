@@ -7,7 +7,30 @@
 .rm-page { padding: var(--frame-pt) var(--frame-px) 64px; height: 100%; overflow: auto; }
 .rm-sub-inline { color: var(--fg-3); font-size: 13px; }
 
-.rm-page .mbar { margin-top: 16px; }
+/* The row over the steps: a filter and which steps are shown. */
+.mbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 16px 0 12px; }
+.a-field { flex: 1 1 240px; min-width: 0; }
+.a-seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: var(--radius); overflow: hidden; background: var(--surface-1); }
+.a-seg button {
+  min-height: 34px;
+  padding: 0 12px;
+  border: 0;
+  border-right: 1px solid var(--line);
+  background: transparent;
+  color: var(--fg-3);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.a-seg button:last-child { border-right: 0; }
+.a-seg button[aria-pressed="true"] { background: var(--surface-3); color: var(--fg); }
+.a-seg button:hover { color: var(--fg); }
+.a-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+@media (max-width: 760px) {
+  .a-field { min-height: 44px; flex: 1 1 0; }
+  .a-seg button { min-height: 44px; }
+}
 .rm-page > .st { margin: 16px 0; }
 .rm-key { font-family: var(--font-mono); font-size: 13px; }
 .rm-live { display: inline-flex; align-items: center; gap: 6px; color: var(--fg-3); font-size: 12px; }

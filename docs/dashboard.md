@@ -239,7 +239,8 @@ The look is Carbon, the v0.50 design system.
   was open is kept), after a deep link, in a new tab, after another site, and in a browser
   without the Navigation API, so closing never leaves the dashboard. The page you land on
   is read again, so a delete or a status change made just before closing shows (Today is
-  the exception: it shows such a change after a reload). Today, a
+  the exception: it shows such a change after a reload), unless the dashboard doesn't answer or
+  is a newer build: Next would then load the whole page anew, and what was typed would be gone. Today, a
   roadmap, System and Sessions write the address with the browser's own history (their
   server render does not read it). A page with no register column (Today, a roadmap)
   shows the Inspector as the sheet at every width (`overlay`).
@@ -390,27 +391,26 @@ closes a dialog, `1`-`9` go to a page.
 
 ### Missions `/missions`
 
-A register of every mission, with the inspector beside it.
-On phones, **Filters** beside search opens the status and project controls.
-The map of territories was dropped in v0.53; an old `/missions?view=map` link shows the register.
+The list of missions, built with the page kit (frame `0044`, `components/missions/MissionsList.tsx`). An old
+`/missions?view=map` link shows the same list.
 
-**Register.** One row per mission (frames `0158`, `0105`): title with its project and folder
-name and what needs you under it, status (a glyph and a word), open task count, checkpoints
-(done of total, or "none"), the next step (its most urgent open task) and an **Inspect**
-control; on a phone each row is a card. The title and the Inspect control both open the mission inspector
-(`/missions?mission=<slug>`, frame `0103`); the mission's own document is one link inside
-the inspector, not the title. The Inspect control is 44px or more on every screen and says
-what it opens. The inspector opens beside the register, or as a sheet at 1240px and under,
-and a full page with Back on a phone.
+**List.** One row per mission: its project's key, title, checkpoints (done of all, a bar for the rest), when something of it last
+changed (its README, a session's log or one of its tasks), whether an agent works on it now, how many decisions wait on you,
+and its status. The search matches the title, the folder's name and the project; the filters are Project and
+Status (Active unless you choose another), the orders last activity, progress and title. All of it is in the address:
+`q`, `project` (keys, or `none`), `status` (`draft`, `active`, `on-hold`, `complete`, a word of your own, `all`), `sort`.
+A mission whose README can't be read has no status, so it is named above the list instead of standing in it.
 
-**Inspector and checkpoints.** A checkpoint is a step of a roadmap stream whose `mission`
-names the mission (a stream with none belongs to its roadmap's one mission, when the roadmap
-names exactly one); the inspector reads the same resolved roadmaps as `/roadmaps`, so nothing
-is stored. It lists the checkpoints by stream with their status words, the dependency path of
-open steps that wait on something unresolved, a completion preview (Not ready until every
-checkpoint is done; the decision stays yours), the open tasks and the Needs-you flags. It only
-reads. Verified checkpoints arrive with the checkpoint engine, not in v0.53. An unknown slug
-says so; a roadmap that cannot be read is named, not hidden.
+**A mission** opens beside the list (`/missions?mission=<slug>`):
+- **Status** is a button with every status of the content model. After a confirmation the README is changed, and the panel, the
+  row and the counts show the new one. A failed change says why beside the button and keeps the old one; when somebody else has changed
+  it meanwhile, nothing is replaced (`POST /api/missions/move` answers 409 when `fromStatus` is another one by now).
+- **Waiting on me** and **Agent working now** come from `GET /api/ties`, which the browser reads after the page (`useTies`).
+- **Checkpoints by stream.** A checkpoint is a step of a roadmap stream whose `mission` names the mission (a stream with none
+  belongs to its roadmap's one mission, when the roadmap names exactly one). Nothing is stored: they are the steps `/roadmaps` shows. The
+  first stream with work left is open. A step says whether it can begin, or what it waits on;
+  an open one without a task also whose it is and by when.
+- **Open tasks**, the most urgent first, and **Linked records**: the project, the roadmaps and the README in the Library.
 
 **What belongs to a mission.**
 - A task belongs to a mission when its `links` has `[[<the mission's folder
@@ -420,14 +420,7 @@ says so; a roadmap that cannot be read is named, not hidden.
   shows on the one its task project's `link` is about, when that is a mission.
 - A mission whose README has `project: <KEY>` shows that key, and the project
   filter matches it.
-- A flag is a Needs-you item that names one of the mission's tasks, numbered with
-  its rank on Today.
-- "Open ground" holds the Needs-you items that name no mission task and the open
-  tasks that belong to no mission; it sits above the register on the Active view.
-
-**Toolbar.** A filter box (matches title and folder name), a status switch with counts
-(Active, the default, Draft, On hold, Complete) and, when any mission has a `project:`, a
-project filter. The page is built to work with a handful of missions and with fifty or more.
+- What waits on you is at the mission as "Ties" below says. What belongs to no mission is on Review and Tasks.
 
 ### Projects `/projects`, `/projects/<KEY>`
 
@@ -545,6 +538,9 @@ return <MissionPage slug={slug} view={loadMission(slug)} />;
 - What is typed stays through every reading, a failed save and a record that is gone, a field that was
   changed elsewhere is named before it is replaced, and leaving asks first: a link, Back, another record, a key, closing the
   window. Code that navigates by itself calls `leave(() => router.push(…))` (`components/shell/leave-guard.ts`).
+- **What waits and who works** is `const ties = useTies()`: `<TiesNote ties={ties} asOf={asOf} />` in the page's `notes`, `ties.now` in its
+  rows, and `TiesContext` for the record. It is read after the page, with every reading of it and once a minute.
+- **Links to other records** are `<LinkedRecords links={[{ what: "Project", label, href }]} />`, the last section.
 - **A tab** inside a page replaces the history entry (`PageTabs`), so Back leaves the page.
 - **A toast** is `toast("Archived")` from `components/shell/ToastHost.tsx`, on any page.
 
@@ -1522,21 +1518,22 @@ which can be restored takes the most time, so a changed task or question doesn't
 Reading decides and writes nothing.
 
 **Ties.** `GET /api/ties` says what waits for you and which agents work, per project, mission
-and roadmap step, for the next pages (no page uses it yet). `?project=<key>`,
+and roadmap step, for the pages that show it in their rows (Missions). `?project=<key>`,
 `?mission=<slug>` or `?roadmap=<slug>` gives that part of the full answer:
 `{ projects, missions, steps, partial, unread }`, each of the first three a map of
 `{ waiting, working }`; steps are keyed `<roadmap>/<stream id>:<step id>` (a step's id is its
 own within its stream only), and a key without anything is left out, as is a step without an id.
 
 - `waiting` holds the items of the list above that can be decided now, oldest first, so a
-  project's number is the list filtered by that project.
+  project's number is the list filtered by that project. Each has `since` and `askedBy`
+  (`label`, and `task` when a task asked and gets the answer).
 - An item is at its own project; at the missions and steps of the task that asked, or, for one
   found in a session's log, of the tasks that name that session (`sessions`,
   `worker.session`; none when those are of different missions); and at the mission in whose
   folder it was found (for a session's question, each mission that holds a log of it).
-- A task is at the missions it names (`[[<slug>]]`, or `project: <slug>`) and at the steps that
-  use it.
-- `working` holds the sessions working now (the last 10 minutes). One that names a task
+- A task is at the missions it names (`[[<slug>]]`, or `project: <slug>`), or, when it names none,
+  at the one its task project's `link` is about; and at the steps that use it.
+- `working` holds the sessions working now (the last 10 minutes), each with `startedAt`. One that names a task
   (`presence_set` `task`, its id or key) is at that task, open or closed, and at no place when
   the name leads to none. Otherwise it is on the task "Today" would show it on. Either way it
   takes that task's project, missions and steps. A session without a task is at the projects
