@@ -243,8 +243,9 @@ async function main() {
     v8.setFlagsFromString("--expose-gc");
     const gc = vm.runInNewContext("gc") as () => void;
     const alive = () => held.filter((ref) => ref.deref()).length;
-    for (let i = 0; i < 20 && alive(); i++) {
-      await turn();
+    // A compression still running for a client that went away holds its response a while on a slow machine.
+    for (const until = Date.now() + 10_000; alive() && Date.now() < until; ) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
       gc();
     }
     const left = alive();
