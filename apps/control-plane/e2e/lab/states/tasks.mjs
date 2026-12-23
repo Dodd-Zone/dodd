@@ -14,7 +14,7 @@ export const P05 = {
     "filter-chip": { url: "/tasks?due=overdue", expect: ["Due: overdue", "Audit idempotency key TTL in webhook worker"], never: "Rotate staging gateway signing secret" },
     "filter-sheet": {
       // In a narrow page the filters stand behind one button, as choices that are all to be seen.
-      act: async ({ page }) => { const one = page.getByRole("button", { name: "Filters", exact: true }); await ((await one.isVisible()) ? one : page.getByRole("button", { name: /^Owner/ })).click(); },
+      act: async ({ page }) => { const one = page.getByRole("button", { name: "Filters", exact: true }); await ((await one.isVisible()) ? one : page.getByRole("combobox", { name: /^Owner/ })).click(); },
       expect: (page) => page.getByRole("option", { name: "Agent", exact: true }).or(page.getByRole("radio", { name: "Agent", exact: true }).locator("..")),
     },
     loading: { hold: "Audit idempotency key", expect: "Loading tasks", never: "Audit idempotency key" },

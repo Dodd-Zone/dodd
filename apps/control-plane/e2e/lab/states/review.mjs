@@ -1,9 +1,7 @@
 // P02 and P03, what waits on the Review page and one item of each kind. The fixture writes through the packages of the app, so it is a program.
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { addIdea, addQuestion, put, writeLesson } from "../../fixtures/review.mjs";
 
-const FIXTURE = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "fixtures", "review.mjs");
 const FIRST = "Which port does the ORBIT preview use?";
 const at = (id) => `/review?item=${encodeURIComponent(id)}`;
 const QUESTION = at("question:Q-port00");
@@ -11,7 +9,12 @@ const bar = (page) => page.locator(".dodd-panel").getByRole("group", { name: "De
 const press = async (page, name) => { await bar(page).getByRole("button", { name, exact: true }).press("Enter"); };
 /** The choice of the bar, which is there only once the item can be decided. */
 const choice = (name) => (page) => bar(page).getByRole("button", { name, exact: true });
-const write = ({ run }) => run(FIXTURE, "kinds");
+/** Nothing leaves the workspace: there is no `gh` where the dashboard looks for it. */
+const seed = (what) => ({ root, run }) => {
+  run("review.mjs", what);
+  return { env: { DODD_GH_BIN: path.join(root, "no-gh.mjs") } };
+};
+const write = seed("kinds");
 const later = "waits for the second part of this page (RD-52)";
 
 export const P02 = {
@@ -42,7 +45,7 @@ export const P02 = {
     },
     "several-chosen": later,
     loading: { hold: "Check the port first", expect: "Loading items", never: "Check the port first" },
-    empty: { write: ({ run }) => run(FIXTURE, "stores"), expect: "Nothing waits for you" },
+    empty: { write: seed("stores"), expect: "Nothing waits for you" },
     "no-match": { url: "/review?q=nothing-like-it", expect: ["No items match these filters", "Clear filters"] },
     "source-unreadable": { change: ({ ws }) => put(ws, ".dodd/lessons/queue.json", "{"), expect: ["Some of this page can't be read: Lesson candidates", FIRST] },
     unreadable: { cut: "Check the port first", expect: ["Items can't be read", "Retry"], never: "Check the port first" },
@@ -53,7 +56,7 @@ export const P02 = {
     },
     "unknown-record": { url: at("question:Q-neverasked"), expect: "Nothing waits under this address." },
     long: { change: ({ ws }) => addQuestion(ws, "long", `${"A question that goes on for as long as anybody could type it, and then some, ".repeat(4)}${"without-a-place-to-break-".repeat(6)}?`, { options: ["An answer that takes a whole sentence, because nobody could say it in fewer words", "No"], hours: 60 }), url: at("question:Q-long00"), expect: /^A question that goes on/ },
-    one: { write: ({ run, ws }) => { run(FIXTURE, "stores"); addQuestion(ws, "only", "The only question?"); }, expect: "The only question?" },
+    one: { write: seed("stores"), change: ({ ws }) => { addQuestion(ws, "only", "The only question?"); }, expect: "The only question?" },
     many: { change: ({ ws }) => { for (let i = 1; i <= 120; i++) addIdea(ws, `p-many-${i}`, `Idea ${i} of many`, { hours: 100 + i }); }, expect: "Show 50 more" },
     "change-fails": "the same as decision-fails",
     offline: { url: QUESTION, act: async ({ page, ctx }) => { await choice("Port 4200")(page).waitFor(); await ctx.setOffline(true); await press(page, "Port 4200"); }, expect: /No answer came, so it is not known whether this was applied/ },

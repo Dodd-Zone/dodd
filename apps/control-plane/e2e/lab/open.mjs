@@ -1,5 +1,6 @@
 // Opens a page of the dashboard in one of its states: a made-up workspace, a dashboard on it whose clock stands still, and a browser page
 // that is only handed out once it shows what the state promises. Used by ../lab.mjs and ../specs/40-lab.spec.mjs; the states are in states/.
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
@@ -34,6 +35,10 @@ export function atNow(write) {
   try { return write(); } finally { globalThis.Date = Real; }
 }
 
+/** What makes a program run on the made-up computer (computer.cjs). */
+const COMPUTER = path.join(HERE, "computer.cjs");
+const LAB_NOW = new Date(NOW).toISOString();
+
 /** What a state's functions get to change the workspace with. Paths are inside it. */
 const tools = (root) => {
   const ws = path.join(root, "ws");
@@ -51,6 +56,14 @@ const tools = (root) => {
       if (folder) put(rel, ""); else fs.mkdirSync(at(rel), { recursive: true });
     },
     remove: (rel) => fs.rmSync(at(rel), { recursive: true, force: true }),
+    /** Runs a fixture that is a program of its own, on the made-up computer: its first argument is the workspace. */
+    run: (fixture, ...args) => {
+      const home = path.join(root, "home");
+      const { status, stderr } = spawnSync(process.execPath, ["--require", COMPUTER, "--import", "tsx", path.join(APP, "e2e", "fixtures", fixture), ws, ...args], {
+        cwd: APP, encoding: "utf8", windowsHide: true, env: { ...process.env, HOME: home, USERPROFILE: home, DODD_LAB_NOW: LAB_NOW, DODD_LAB_IDS: "1" },
+      });
+      if (status !== 0) throw new Error(`${fixture} could not write the workspace: ${stderr}`);
+    },
   };
 };
 
@@ -205,7 +218,7 @@ export async function openState({ row, page: shared }, name, spec, browser) {
       app: APP,
       env: dashboardEnv({ home: kit.ws, dist: DIST, extra: {
         DODD_WIDGET: "0", TZ: "UTC", HOME: home, USERPROFILE: home, ...homes, ...env, ...spec.env,
-        DODD_LAB_NOW: new Date(NOW).toISOString(), NODE_OPTIONS: `--require ${JSON.stringify(path.join(HERE, "computer.cjs").replaceAll("\\", "/"))}`,
+        DODD_LAB_NOW: LAB_NOW, NODE_OPTIONS: `--require ${JSON.stringify(COMPUTER.replaceAll("\\", "/"))}`,
       } }),
     });
     stops.push(() => dashboard.stop());

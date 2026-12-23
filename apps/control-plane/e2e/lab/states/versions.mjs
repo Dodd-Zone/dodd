@@ -15,7 +15,14 @@ const failed = { state: "failed", phase: "prepare", error: "No space left on the
 
 export const P28 = {
   url: "/system?tab=versions",
-  write: ({ ws }) => writeVersions(ws),
+  // Each pack is a git repository: its commits are from the time of the workspace too.
+  write: ({ ws }) => {
+    const { GIT_AUTHOR_DATE, GIT_COMMITTER_DATE } = process.env;
+    Object.assign(process.env, { GIT_AUTHOR_DATE: ago(0), GIT_COMMITTER_DATE: ago(0) });
+    try { writeVersions(ws); } finally {
+      for (const [key, was] of Object.entries({ GIT_AUTHOR_DATE, GIT_COMMITTER_DATE })) if (was === undefined) delete process.env[key]; else process.env[key] = was;
+    }
+  },
   states: {
     default: { before: updating(null), expect: ["backups", "Update ready", "3 pack updates are ready. The dashboard restarts after the update."] },
     "up-to-date": { change: ({ put }) => put("dodd.config.yaml", config("worktrees")), expect: ["worktrees", "Up to date"], never: "Update ready" },
@@ -45,7 +52,7 @@ export const P28 = {
     one: "the same as up-to-date",
     many: "not on this page: nobody has more than a handful of packs, and it has no Show more",
     "change-fails": {
-      before: updating(STOPPING, { status: 409, json: { error: "A job is running.", blockers: ["nightly-backup"] } }),
+      before: updating(null, { status: 409, json: { error: "A job is running.", blockers: ["nightly-backup"] } }),
       act: restart,
       expect: "nightly-backup",
     },
