@@ -862,6 +862,28 @@ describe("Inline confirm", { concurrency: true }, () => {
     assert.deepEqual(await events(), ["trash"]);
   });
 
+  check("opened by the host while somebody types: the next Space and Enter answer nothing, and Escape gives the field back", async ({ page, ex, events }) => {
+    const example = ex("inline-confirm", "opened-while-somebody-types");
+    const field = example.getByRole("textbox", { name: "Comment on ATLAS-142" });
+    const question = example.getByRole("group", { name: /^Move to trash/ });
+    await field.focus();
+    await page.keyboard.type("Half a");
+    await page.evaluate(() => globalThis.doddAsk());
+    await question.waitFor();
+    assert.ok(await focused(question), "the question itself, neither of its buttons");
+    await page.keyboard.press("Space");
+    await page.keyboard.press("Enter");
+    assert.deepEqual([await question.count(), await events()], [1, []]);
+    await page.keyboard.press("Escape");
+    await question.waitFor({ state: "detached" });
+    assert.ok(await focused(field));
+    assert.equal(await field.inputValue(), "Half a");
+    // After a press on its own button it is Cancel, as ever.
+    await example.getByRole("button", { name: "Delete" }).click();
+    await question.waitFor();
+    assert.ok(await focused(question.getByRole("button", { name: "Cancel" })));
+  });
+
   check("a question drawn open takes no focus, and leaves focus that is elsewhere alone", async ({ page, ex }) => {
     assert.ok(await page.evaluate(() => document.activeElement === document.body));
     const idle = ex("inline-confirm", "idle");

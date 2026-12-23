@@ -39,6 +39,7 @@ inputs below are committed, and `pnpm --filter @dodd/ui build` rewrites them.
 | `@dodd/ui/field`, `/text-field`, `/search-field`, `/choice`, `/choice-chips`, `/switch` | The input components, each with its `.css`; `/search-field/html` is the plain form. See "Inputs". |
 | `@dodd/ui/select`, `/multi-select`, `/combobox` | The inputs that open a list, with `select.css` and `combobox.css`. See "Inputs that open a list". |
 | `@dodd/ui/date-picker`, `/time-picker` | A day and a time, typed or picked, each with its `.css` and with `combobox.css`. See "Dates and times". |
+| `@dodd/ui/path-picker` | A file or a folder by its path, with `path-picker.css`. See "Paths". |
 | `@dodd/ui/sheet`, `/sheet.css` | What a phone opens over the page. `useCloseRequest` (Back for what is open) and `usePhone` come from `@dodd/ui`. See "Sheets, and Back on a phone". |
 | `@dodd/ui/toast`, `/inline-alert`, `/freshness`, `/form-section`, `/save-bar` | The feedback and form components, each with its `.css`; `/inline-alert/html` and `/freshness/html` are the plain forms. See "Feedback and forms". |
 | `@dodd/ui/document`, `/code-block` | The reading components, each with its `.css`; `/document/html` and `/code-block/html` are the plain forms. See "Reading". |
@@ -173,7 +174,7 @@ host. On a phone (at most 760px wide, or a coarse pointer) every target is at le
 
 | Component | Props | Knobs | Parts |
 | --- | --- | --- | --- |
-| **Button** | `variant` (`primary`, one per screen; `secondary`, the default; `quiet`; `destructive`), `icon`, `label`, `size="phone"` for 44px everywhere, `busy` with `busyLabel`, `disabledReason`, `aria-label` for a longer name; the rest goes to the `<button>`, `className` to the wrapper | `--button-height`, `--button-padding`, `--button-gap` | `control`, `content`, `label`, `busy`, `reason`, `tip` |
+| **Button** | `variant` (`primary`, one per screen; `secondary`, the default; `quiet`; `destructive`), `icon`, `label`, `size="phone"` for 44px everywhere, `busy` with `busyLabel`, `disabledReason` with `blocked`, `aria-label` for a longer name; the rest goes to the `<button>`, `className` to the wrapper | `--button-height`, `--button-padding`, `--button-gap` | `control`, `content`, `label`, `busy`, `reason`, `tip` |
 | **Text link** | `href`, `label`, `kind` (`inline`, `external`, `page`, `filter` with `count`, `more`), `as` for the host's router link | `--link-gap` | `label`, `count` |
 | **Tooltip** | `text`, `side`, `align`, `className`, one control as the child | `--tooltip-max-width` | `tip` |
 | **Copy button** | `value`, `label` (its name and tooltip), `words`, `align="end"` (plain form), `write`, `onResult`, `ref` | `--copy-size` | `control`, `label`, `words`, `glyph`, `result`, `tip`, `live` |
@@ -184,7 +185,8 @@ host. On a phone (at most 760px wide, or a coarse pointer) every target is at le
 - An icon-only button needs a `label`: leaving it out is a type error, and a blank one throws. It is the accessible name and the tooltip.
 - A text button that repeats in rows can carry a longer name, such as `aria-label="Run now, night-reconcile"` on "Run now". It must contain
   the visible text, or the button throws; while `busyLabel` shows, that is the name.
-- There is no plain `disabled`. `disabledReason` disables the button and shows why in text under it. A busy or
+- There is no plain `disabled`. `disabledReason` disables the button and shows why in text under it. With `blocked`, for a reason that
+  nobody can do anything about here, the text is amber and has a sign. A busy or
   disabled button stays focusable (`aria-disabled`) and refuses the press.
 - `busyLabel` reserves its width from the start, so the button does not change size when the work begins.
 - `side="right"` puts a tooltip beside its control: in a narrow column of controls, one underneath would cover the next.
@@ -213,7 +215,8 @@ host. On a phone (at most 760px wide, or a coarse pointer) every target is at le
   plain form the host's own script does that.
 - A menu takes focus when it opens and gives it back to its button. Up, Down, Home, End, Enter, Escape and Tab work as in any menu.
   When the host closes it or removes the focused item, focus goes to the button or to a remaining item.
-- An inline confirm puts focus on Cancel, and ignores the pointer on its action for half a second, so a double-click on the trigger never
+- An inline confirm puts focus on Cancel. When the host opens it while somebody types, focus goes to the question itself, so the next Space or Enter answers nothing.
+  It ignores the pointer on its action for half a second, so a double-click on the trigger never
   confirms. The half second runs from when the question appears; a refused press does not start it again, so repeated taps confirm in the end.
   Where one confirm serves changing records, pass the record's id as `record`: an open question closes when it changes. One confirm for
   several rows also needs `key={record}` and a host that keeps which record it asks about: `open={askedFor === id}`, and on closing
@@ -294,13 +297,17 @@ The same contract. A **Field** gives one input its label, help and error; the in
 | --- | --- | --- | --- |
 | **Select** (`select.css`) | `options` (`value`, `label`, `disabled`, `recordKey`, `hint`), `value` or `defaultValue`, `onValueChange`, `label`, `placeholder`, `name`, `loading`, `empty`, `open`, `defaultOpen`, `onOpenChange`, and every other prop of the `<button>` | `--select-max-width`, `--select-list-height`, `--input-height` | `control`, `line`, `name`, `between`, `value`, `count`, `spoken`; of the list `box`, `list`, `option`, `tick`, `key`, `text`, `hint`, `note`, `said`, and in a sheet `body` |
 | **MultiSelect** (`select.css`) | the same, with a list as `value` | the same | the same |
-| **Combobox** (`combobox.css` and `select.css`) | the same without `label`, with `multiple`, and every other prop of the `<input>` | `--combobox-gap`, `--input-height` | `frame`, `chip`, `chosen`, `remove`, `control`, `spoken`, and in a sheet `search` |
+| **Combobox** (`combobox.css` and `select.css`) | the same without `label`, with `multiple`, `freeText`, and every other prop of the `<input>` | `--combobox-gap`, `--input-height` | `frame`, `chip`, `chosen`, `remove`, `control`, `spoken`, and in a sheet `search` |
 
 - All three need `text-field.css`, `sheet.css`, `button.css` and `focus.css` too.
 - **Which one:** Select for up to about ten options, Combobox for more or for records. Combobox only chooses: a text that is no option is not
   taken, and Escape or going on puts the chosen one back. Emptied, a single one is `null`; in a sheet only its "Clear" does that, which it has
   where nothing is `required`, and "Close" keeps the choice.
 - A `value` of `undefined` means uncontrolled, also when it comes later. For "nothing chosen" pass `null`, or `[]` with several.
+- With `freeText` a Combobox takes any text, such as a new label, and its options are suggestions: Enter, a comma (with `multiple`) or going on
+  keeps it, Escape drops it. A function says what is kept (`(t) => t.replace(/^#/, '')`). A text that names an option is that option.
+  **With `multiple`, Enter takes a suggestion that matches before the text itself**: "Add …" stands under it, a comma or going on takes the text. What is
+  chosen already is not suggested. With one value the text comes first and a suggestion is an arrow away.
 - `label` stands in the button before the value ("Status: Open", "Type · 3") and names it: use it in a toolbar. In a Field leave it out.
 - `value` may be what a link brought: a Select takes a list too and names all of it, and a value that no option has is shown as it is, kept
   and posted. The next choice takes its place. An empty list is the option whose value is `''`, where there is one.
@@ -398,6 +405,26 @@ A panel that is no dialog calls the hook instead: `useCloseRequest(open, () => s
   week, Page Up and Page Down to another month, with Shift to another year. On a phone they are a sheet with a text field of its own.
 
 `src/examples/dates.tsx` has the examples, `src/dates.selftest.ts` the self-test and `apps/control-plane/e2e/specs/29-ui-dates.spec.mjs` the browser tests.
+
+### Paths
+
+```tsx
+<Field label="Folder"><PathPicker foldersOnly value={path} onValueChange={setPath} listing={listing} browseError={error} onBrowse={load} missing={gone} /></Field>
+```
+
+| Component | Props | Knobs | Parts |
+| --- | --- | --- | --- |
+| **PathPicker** (`path-picker.css`) | `value` or `defaultValue` (`''` for none), `onValueChange`, `listing` (`path`, `parent`, `entries` with `name`, `path` and `kind`, `places`, `truncated`), `onBrowse`, `browseError`, `foldersOnly`, `missing`, `name`, `open`, `defaultOpen`, `onOpenChange`, and every other prop of the `<input>` | `--input-height`, `--select-list-height` | `frame`, `control`, `missing`; the list has those of Select, and in a sheet `search` |
+
+- It needs what a Combobox needs. It reads nothing itself: `onBrowse` asks for a folder (without one, for the first place), and the host answers
+  with a new `listing` or a `browseError`. Give it only the answer to the last question. Until then it says "Loading…", and nothing of the
+  folder before can be taken.
+- A folder opens and the list stays; "Use this folder" takes the one that is shown. A path that is typed or pasted goes to its folder. Enter takes
+  what it names there, a folder too (a press on the folder opens it), **else the first entry that matches**: "Use …" stands under those.
+  Going on keeps the typed path itself, also when nobody could list it. The host checks it.
+- A folder that was only opened is not taken, and a word without a separator only looks for something. Escape brings the chosen path back.
+
+`src/examples/paths.tsx` has the examples, `src/paths.selftest.ts` the self-test and `apps/control-plane/e2e/specs/30-ui-paths.spec.mjs` the browser tests.
 
 ## Rows and lists
 
@@ -618,6 +645,67 @@ The same contract. One record, in the same elements everywhere: a column beside 
 - A `count` of `null` could not be read: "–", never 0.
 
 `src/examples/panels.tsx` has the examples, `src/panels.selftest.ts` the self-test and `apps/control-plane/e2e/specs/27-ui-panel.spec.mjs` the browser tests.
+
+## Properties line and Property chip
+
+React only. What a record is, in small boxes. A chip is text until the host passes `onChoose`; then it is a button that opens the list of a Select, on a phone in a `Sheet`, which Back closes.
+
+```tsx
+<PropertiesLine label="Properties of ATLAS-142">
+  <PropertyChip label="Status" value={task.status} options={statuses} onChoose={save} state={saving} next={wanted} message={problem} onRetry={again} />
+  <PropertyChip label="Due" value="24 Dec" />
+</PropertiesLine>
+<RecordHeader title={mission.title} status={<PropertyChip label="Status" record={mission.id} value={mission.status} options={…} onChoose={save} />} />
+```
+
+| Component | Props | Knobs | Parts |
+| --- | --- | --- | --- |
+| **Properties line** | `label`, `children`: chips, and other small controls such as a date picker | | |
+| **Property chip** | `label`, `value`, `text`, `kind`, `mono`, `options` (those of a Select, with `status` for its mark and `confirm` for a question), `onChoose`, `state` (`idle`, `saving`, `failed`, `changed`), `next`, `message`, `onRetry`, `record`, `loading`, `open` | `--property-height` | `control` or `fact`, `value`, `saving`, `spoken` |
+
+- The chip saves nothing. `onChoose(value, from)` also says which value was shown, for a host that saves only over that one. Set `state="saving"` and `next` in it: the chip then shows the new word, and
+  opens nothing until the host is done. After `failed` it shows `value` again, with the reason and Retry.
+- An option with `confirm` is asked about first. The question closes when `value` changes under it, and the chip says "Changed elsewhere"; it closes without a word when `record` changes.
+- In a line, the question or the error of a chip stands under all chips. Alone it stands beside it.
+- Pass `record` for a chip that stands alone on a page: nothing that was asked about one record is answered for the next. In a Side panel or a Record header their own `record` does that.
+
+## Decision bar and Applied confirmation
+
+React only. The choices for one record, for the `footer` of a Side panel or the end of a page. The bar knows no kind of record and writes nothing.
+
+```tsx
+<DecisionBar
+  record={item.id} revision={item.revision} revisionLabel="r4" state={state} message={message}
+  choices={[
+    { id: 'approve', label: 'Approve', effect: 'Delivered to every session', tone: 'primary', needs: ['reviewed'] },
+    { id: 'decline', label: 'Decline', effect: 'The change is dropped', confirm: 'Decline this change? It is dropped.' },
+  ]}
+  checks={[{ id: 'reviewed', label: 'I reviewed this revision' }]} note={{ label: 'Note' }}
+  onDecide={send} onCheck={lookUp} after={{ waiting: 3, onNext: openNext, onAnnounced: openNext }}
+/>
+```
+
+| Component | Props | Knobs | Parts |
+| --- | --- | --- | --- |
+| **Decision bar** | `choices` (`id`, `label`, `effect`, `tone`, `needs`, `needsNote`, `field`, `blocked`, `confirm`), `onDecide`, `state`, `message`, `record`, `revision`, `revisionLabel`, `revisionNote`, `onReview`, `checks`, `note`, `children`, `onCheck`, `after`, `label` | `--decision-gap`, `--decision-note-height` | `line`, `status`, `glyph`, `revision`, `needs`, `choices`, `choice`, `effect` |
+| **Applied confirmation** | `text`, `already`, `waiting`, `onNext`, `action`, `onAnnounced` | `--applied-gap` | `words`, `glyph`, `text`, `clear` |
+
+- `onDecide({ choice, revision, checks, note, text })` is called once per decision. Set `state="busy"` in it, and check `revision` when you save.
+  Return the promise of the work (an `async` function does): until it settles, the bar sends nothing more, also when `busy` comes late.
+- States of the host: `open`, `busy`, `applied`, `already` (nothing was written again), `failed` (everything typed and ticked stays, and "Try “Decline” again"
+  sends the same once more, until something is ticked or typed; with `children` there is no such button, as the bar can't see what changed in them) and
+  `uncertain` (no answer came: only "Check again", never a second decision). The bar adds two of its own: a question, and a changed revision.
+- `state` and `message` belong to one record, and only the host knows which: keep them with its id, `state={sent?.id === item.id ? sent.state : 'open'}`. Otherwise the next record stands there as applied, or shows the error of the one before.
+- When `revision` changes, the ticks go and the choices wait until somebody presses Review. A typed text stays. When `record` changes, everything goes.
+- Give every choice an `effect`. What it still needs stands under its button, in words; on a phone in place of the effect.
+- `blocked` says that nobody can do this here ("Needs core 0.66"), in amber, with a sign. It is not for a step that somebody still has to do, such as
+  "Pick the idea to merge into": begin such a picker with the best match and name it in the `effect`, or leave the choice out until something is picked.
+- `onAnnounced` comes 2 seconds after the words, and not after a press on Next. Open the next item in it, not in `onDecide`.
+  Keep the decided record open until then, also when it has left your list. Otherwise the panel says that the record is missing, and nobody sees the result.
+- The way on in `after.action` is a `LinkButton`.
+- Applied confirmation alone: keep it mounted with `text={null}`, or the words are not announced. A count that is not known is no "Queue clear".
+
+`src/examples/decisions.tsx` has the examples of these four, `src/decisions.selftest.ts` the self-test and `apps/control-plane/e2e/specs/29-ui-decision.spec.mjs` the browser tests.
 
 ## Reading
 
