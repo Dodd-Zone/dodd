@@ -408,7 +408,8 @@ A mission whose README can't be read has no status, so it is named above the lis
 - **Waiting on me** and **Agent working now** come from `GET /api/ties`, which the browser reads after the page (`useTies`).
 - **Checkpoints by stream.** A checkpoint is a step of a roadmap stream whose `mission` names the mission (a stream with none
   belongs to its roadmap's one mission, when the roadmap names exactly one). Nothing is stored: they are the steps `/roadmaps` shows. The
-  first stream with work left is open. A step says whether it can begin, or what it waits on.
+  first stream with work left is open. A step says whether it can begin, or what it waits on;
+  an open one without a task also whose it is and by when.
 - **Open tasks**, the most urgent first, and **Linked records**: the project, the roadmaps and the README in the Library.
 
 **What belongs to a mission.**
@@ -1526,8 +1527,8 @@ own within its stream only), and a key without anything is left out, as is a ste
   found in a session's log, of the tasks that name that session (`sessions`,
   `worker.session`; none when those are of different missions); and at the mission in whose
   folder it was found (for a session's question, each mission that holds a log of it).
-- A task is at the missions it names (`[[<slug>]]`, or `project: <slug>`) and at the steps that
-  use it.
+- A task is at the missions it names (`[[<slug>]]`, or `project: <slug>`), or, when it names none,
+  at the one its task project's `link` is about; and at the steps that use it.
 - `working` holds the sessions working now (the last 10 minutes), each with `startedAt`. One that names a task
   (`presence_set` `task`, its id or key) is at that task, open or closed, and at no place when
   the name leads to none. Otherwise it is on the task "Today" would show it on. Either way it
