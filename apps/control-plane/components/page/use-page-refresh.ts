@@ -2,6 +2,8 @@
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
+import { dateInZone } from "@/lib/zone-time";
 import { useRefresh } from "./use-refresh";
 
 /** Changes that come together are one refresh. */
@@ -11,15 +13,20 @@ const TOGETHER_MS = 150;
  * Reads the page again when `events`, an event stream, says that something changed, and when it is back after it was lost. What
  * the browser holds (focus, scroll, typed text) stays. `now` moves on by itself, for the times in the rows. `changed` says that this
  * page changed something itself: it is read again at once, and once more where Next dropped that, because the address or the page changed in the meantime.
+ * After midnight it is read again, too: what was due today is overdue then. `source`: what the page handed over, a new one for each reading.
  */
-export function usePageRefresh(asOf: string | undefined, events?: string) {
+export function usePageRefresh(asOf: string | undefined, events?: string, source?: unknown) {
   const router = useRouter();
   const query = useSearchParams().toString();
+  const timeZone = useWorkspaceZone();
   const [refreshing, refresh] = useRefresh();
   const [tick, setTick] = useState(0);
   const [changes, setChanges] = useState(0);
   const asked = useRef(0);
-  const askedAt = useRef(0);
+  /** What stood here when the page was last asked for: its rows may arrive after that, and know nothing of the change. */
+  const before = useRef<unknown>(null);
+  const newest = useRef(source);
+  useEffect(() => { newest.current = source; });
   const read = useRef(0);
   const latest = useRef(refresh);
   useEffect(() => { latest.current = refresh; });
@@ -54,12 +61,14 @@ export function usePageRefresh(asOf: string | undefined, events?: string) {
   }, [events]);
 
   useEffect(() => {
-    // A view that was read before the last change may still arrive after it.
-    if (asOf && Date.parse(asOf) >= askedAt.current) {
+    if (source === undefined || source !== before.current) {
       read.current = asked.current;
       if (changes === asked.current) own.current = false;
     }
-    const clock = setInterval(() => setTick(Date.now()), 60_000);
+    const clock = setInterval(() => {
+      setTick(Date.now());
+      if (asOf && dateInZone(Date.now(), timeZone) !== dateInZone(asOf, timeZone)) setChanges((n) => n + 1);
+    }, 60_000);
     return () => clearInterval(clock);
   }, [asOf]); // eslint-disable-line react-hooks/exhaustive-deps -- `changes` as it is when the page has been read
 
@@ -68,7 +77,7 @@ export function usePageRefresh(asOf: string | undefined, events?: string) {
     if (changes === read.current) return;
     const soon = setTimeout(() => {
       asked.current = changes;
-      askedAt.current = Date.now();
+      before.current = newest.current;
       latest.current();
     }, own.current ? 0 : TOGETHER_MS);
     return () => clearTimeout(soon);

@@ -9,7 +9,7 @@
 }
 
 @media (min-width: 761px) and (max-width: 1240px) {
-  /* The sheet covers the window. A container around it would hold it inside, so the page takes the scrollbar's width from RecordPanel. */
+  /* The sheet covers the window. A container around it would hold it inside, so the page takes the scrollbar's width from ListPage. */
   .canvas:has(> main > .dodd-page[data-panel]) { container-type: normal; }
   main > .dodd-page[data-panel] { padding-inline-end: calc(var(--frame-px) - var(--page-scrollbar, 0px)); }
 }
