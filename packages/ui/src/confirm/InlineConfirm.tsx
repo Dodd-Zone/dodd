@@ -5,6 +5,7 @@ import { spinnerTree } from '../button/spinner.ts';
 import { ownPresses, useMergedRef } from '../host-events.ts';
 import { OpenQuestions } from '../open-questions.ts';
 import { toReact } from '../react.ts';
+import { TYPING } from '../typing.ts';
 import { useOpen, type OpenProps } from '../use-open.ts';
 import { usePressGuard } from '../use-press-guard.ts';
 
@@ -64,7 +65,7 @@ function useToldWhenGone(root: RefObject<HTMLElement | null>, asked: boolean, cl
 
 /**
  * One question before a costly or risky action. Focus goes to Cancel when it opens and back to where it came
- * from when it closes. Escape cancels. Style it with `confirm.css`, `button.css` and `tooltip.css`.
+ * from when it closes; to the question itself when the host opens it while somebody types, so that the next key answers nothing. Escape cancels. Style it with `confirm.css`, `button.css` and `tooltip.css`.
  */
 export function InlineConfirm(props: InlineConfirmProps): ReactElement | null {
   const { question, confirmLabel, cancelLabel = 'Cancel', tone = 'plain', layout = 'row', busy = false, busyLabel = 'Working…', record, trigger, onConfirm, className } = props;
@@ -95,7 +96,7 @@ export function InlineConfirm(props: InlineConfirmProps): ReactElement | null {
     const active = document.activeElement;
     if (view === 'confirming') {
       from.current ??= { element: active === document.body ? null : active };
-      cancel.current?.focus();
+      (active?.matches(TYPING) ? root : cancel).current?.focus();
       return;
     }
     // Focus that has since moved elsewhere on the page is left there.
@@ -104,7 +105,8 @@ export function InlineConfirm(props: InlineConfirmProps): ReactElement | null {
       if (ours) status.current?.focus();
       return;
     }
-    const back = button.current ?? from.current?.element;
+    const came = from.current?.element;
+    const back = came?.isConnected && came.matches(TYPING) ? came : button.current ?? came;
     from.current = null;
     if (ours && back instanceof HTMLElement && back.isConnected) back.focus();
   }, [view, looked]);
@@ -135,11 +137,11 @@ export function InlineConfirm(props: InlineConfirmProps): ReactElement | null {
   return (
     <div
       ref={root}
-      className={className ? `dodd-confirm ${className}` : 'dodd-confirm'}
+      className={['dodd-confirm', view === 'confirming' && 'dodd-focus', className].filter(Boolean).join(' ')}
       data-state={view}
       data-tone={tone}
       data-layout={layout}
-      {...(view === 'confirming' ? { role: 'group', 'aria-labelledby': id } : {})}
+      {...(view === 'confirming' ? { role: 'group', 'aria-labelledby': id, tabIndex: -1 } : {})}
       onFocus={() => { if (view !== 'idle') from.current ??= { element: null }; }}
       onClick={ownPresses.onClick}
       onKeyDown={onKeyDown}

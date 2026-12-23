@@ -220,7 +220,7 @@ function closedWaiting(shared: ReviewInput, now: Date, unread: CountsUnread[]): 
     const store = taskStore(), settings = store.settings(), resolve = projectResolver(settings), known = new Set(settings.projects.map((p) => p.key));
     projectKey = (label) => { const key = resolve(label); return key && known.has(key) ? key : null; };
     tasks = store.list();
-    failed = someRefused(tasks);
+    failed = Boolean(settings.error) || someRefused(tasks); // the right to read settings.yaml can come back without a new date too
   } catch { failed = true; /* named with the tasks: a question then has no project */ }
 
   read("question", "Past questions can't be read.", () => {
@@ -255,8 +255,9 @@ function closedWaiting(shared: ReviewInput, now: Date, unread: CountsUnread[]): 
     }
   });
   for (const u of shared.updates) {
-    // A set of files that was applied and changed since was decided too.
-    if (u.appliedAt && !isOpen(u)) out.push({ kind: "update", project: projectKey(u.project) ?? u.project, opened: u.createdAt, closed: u.appliedAt, decided: true });
+    // A set of files that was applied and changed since was decided too, and so was a declined update.
+    const closed = u.declined?.at ?? u.appliedAt;
+    if (closed && !isOpen(u)) out.push({ kind: "update", project: projectKey(u.project) ?? u.project, opened: u.createdAt, closed, decided: true });
   }
   return { items: out, failed };
 }

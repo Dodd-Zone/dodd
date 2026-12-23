@@ -66,6 +66,10 @@ export function windowsConsoleLaunch(start) {
  *  user's screen or launch a dashboard for a test workspace. */
 export const noBrowser = (env = process.env) => env?.DODD_NO_BROWSER === '1' || process.env.DODD_NO_BROWSER === '1';
 
+/** The opener's arguments. cmd.exe gets them as they stand, and a bare & would end its command: the address
+ *  is quoted then (OPEN_PATH_RE lets no quote or % into it). */
+export const openerArgs = (opener, url) => (opener === 'cmd.exe' ? ['/d', '/c', 'start', '""', url.includes('&') ? `"${url}"` : url] : [url]);
+
 /** Open the dashboard (a page of it with `path`, checked by dodd.mjs), starting it first when needed.
  *  With DODD_NO_BROWSER=1 it only prints the URL: no port probe, no start, no opener. */
 export async function openLocal({ port, opener, env, start, workspace, path: page = '', verify = null }) {
@@ -103,8 +107,7 @@ export async function openLocal({ port, opener, env, start, workspace, path: pag
     console.error(`Port ${port}: dashboard ownership for this workspace is unverified; left alone. Open its known URL manually or start the owning workspace explicitly.`);
     return 2;
   }
-  const args = opener === 'cmd.exe' ? ['/d', '/c', 'start', '""', url] : [url];
-  if (!opener || run(opener, args, { env: withoutMcpBridgeCredentials(env), windowsVerbatimArguments: opener === 'cmd.exe' }) !== 0) {
+  if (!opener || run(opener, openerArgs(opener, url), { env: withoutMcpBridgeCredentials(env), windowsVerbatimArguments: opener === 'cmd.exe' }) !== 0) {
     console.log('Open this URL in your browser:', url);
   }
   return 0;

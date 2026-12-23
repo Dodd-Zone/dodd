@@ -1,1 +1,5 @@
-export { default } from "@/components/shell/PageLoading";
+import { Feed } from "@/components/activity/Feed";
+
+export default function Loading() {
+  return <Feed />;
+}

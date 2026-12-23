@@ -31,12 +31,12 @@ flow("phone.filters", phone, async ({ page, go }) => {
   const filters = page.getByRole("button", { name: /^Filters/ });
   await go("/activity");
   await filters.click();
-  const area = page.getByRole("group", { name: "Area" });
-  await area.getByRole("link", { name: /^Decision/ }).click();
-  await page.waitForURL((url) => url.searchParams.get("area") === "decision");
+  await page.getByRole("combobox", { name: /^Type/ }).click();
+  await page.getByRole("option", { name: "Review", exact: true }).click();
+  await page.waitForURL((url) => url.searchParams.get("type") === "review");
   await page.reload();
   await filters.waitFor();
-  assert.match(await filters.innerText(), /Decision/);
+  assert.match(await filters.innerText(), /1/);
 
   await go("/sessions");
   await filters.waitFor();
@@ -68,7 +68,6 @@ flow("phone.filters", phone, async ({ page, go }) => {
 flow("phone.table-headers", phone, async ({ page, go }) => {
   for (const [path, table, expected] of [
     ["/packs", "Installed packs", ["Pack", "Version", "State"]],
-    ["/activity", "Activity, newest first", ["Time", "Area", "Event", "Record"]],
   ]) {
     await go(path);
     const grid = page.getByRole("table", { name: table, exact: true });

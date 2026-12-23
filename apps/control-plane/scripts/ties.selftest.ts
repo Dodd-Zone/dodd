@@ -106,7 +106,7 @@ async function main() {
   const parent = agent(1, { task: worked.id, branch: "feat/build", startedAt: began });
   agent(2, { task: worked.id, parent });
   agent(3, { task: worked.id, parent: agent(4, { task: worked.id, parent }) });
-  const other = agent(5, { task: asking.id, parent, harness: "codex" });
+  const other = agent(5, { task: asking.id, parent, harness: "codex", startedAt: "some time ago" });
   const inRepo = agent(6, { repo: "example/atlas", branch: "feat/loose" });
   agent(7, { repo: "example/unknown" });
   const inOlder = agent(10, { repo: "Example/Beacon" });
@@ -115,7 +115,7 @@ async function main() {
 
   const { loadTies } = await import("../lib/data/ties");
   const { loadReviewQueue } = await import("../lib/data/review-queue");
-  const { filterTies } = await import("../lib/ties");
+  const { buildTies, filterTies } = await import("../lib/ties");
   const { closeContentWatchers } = await import("../lib/content-watch");
   const { GET } = await import("../app/api/ties/route");
   const fresh = async () => { closeContentWatchers(); return loadTies(); };
@@ -174,12 +174,18 @@ async function main() {
     assert.deepEqual(sessions(ties.projects.BB.working), [inOlder], "an older project file lists the repository");
     assert.ok(!sessions(ties.projects.AA.working).includes(gone));
     assert.deepEqual(ties.steps["first/main:b"].working[0], {
-      session: parent, where: "claude-code", href: `/sessions?session=claude-code%3A${parent}`, startedAt: began,
-      task: { id: worked.id, key: worked.key, title: "Build it" }, branch: "feat/build",
+      session: parent, where: "claude-code", href: `/sessions?session=claude-code%3A${parent}`,
+      task: { id: worked.id, key: worked.key, title: "Build it" }, branch: "feat/build", startedAt: began,
     });
     const rows = Object.fromEntries(ties.projects.AA.working.map((a) => [a.session, a]));
     assert.deepEqual([rows[other].where, rows[other].branch], ["codex", null]);
     assert.deepEqual([rows[inRepo].task, rows[inRepo].branch], [null, "feat/loose"]);
+    assert.deepEqual([rows[other].startedAt, rows[inRepo].startedAt], [null, null], "a time that isn't one, and none");
+    for (const text of ["started 3", "5", "/home/x/1", "2026-02-30T10:00:00.000Z", "2026-12-20", "2026-12-20T10:00:00", 5, {}]) {
+      const { working } = buildTies({ items: [], foundIn: new Map(), tasks: [], projectKey: () => null, missions: new Set(), homes: new Map(), steps: new Map(), repos: new Map([["a/b", ["AA"]]]),
+        presence: [{ session: "s", state: "working", lastSeen: began, repo: "a/b", startedAt: text }] as never, unread: [] }).projects.AA;
+      assert.equal(working[0].startedAt, null, JSON.stringify(text));
+    }
   });
   await check("the filtered answers are parts of the full one, from the function and the route", async () => {
     const ask = async (query: string) => {
@@ -312,6 +318,27 @@ async function main() {
     assert.ok(!sessions(next.projects.AA.working).includes(late));
     rewrite(decision, "Use the old port?", "Use the new port?");
     rewrite(stream, '"c"', '"b"');
+  });
+
+  await check("a roadmap whose streams folder is a link shows a change made behind the link", async () => {
+    const folder = at("content/roadmaps/behind"), file = "elsewhere-streams/one.json";
+    const stream = (id: string) => ({ title: "One", phases: [{ id: "1", title: "One", items: [{ id, title: "L", status: "todo", task: asking.id }] }] });
+    put(file, stream("before"));
+    fs.mkdirSync(folder);
+    fs.symlinkSync(at("elsewhere-streams"), path.join(folder, "streams"), "junction");
+    // A circle: the reader takes no such folder, and the look at the dates must end.
+    fs.symlinkSync(folder, path.join(folder, "round"), "junction");
+    const steps = async () => Object.keys((await loadTies()).steps).filter((key) => key.startsWith("behind/"));
+    try {
+      quiet();
+      await steps();
+      assert.deepEqual(await steps(), ["behind/one:before"]);
+      fs.writeFileSync(at(file), JSON.stringify(stream("after")));
+      assert.deepEqual(await steps(), ["behind/one:after"]);
+    } finally {
+      fs.rmSync(folder, { recursive: true });
+      fs.rmSync(at("elsewhere-streams"), { recursive: true });
+    }
   });
 
   // ---- each source missing: that is empty, not unread. Back with an old date, it shows again.
@@ -449,6 +476,18 @@ async function main() {
     const [now, again] = once({ op: "readFileSync", match: at(`content/tasks/${file}`) });
     assert.ok(reasons(now).includes("1 task file can't be read.") && places(Q, now).length < places(Q).length, JSON.stringify(places(Q, now)));
     assert.deepEqual([again.unread, places(Q, again)], [[], places(Q)]);
+  });
+  await check("not allowed once: the settings are named, and a question is back at the project only they know at the next read", () => {
+    const task = store.create({ title: "Only in the settings", project: "BB" });
+    const asked = tasks.askDecision(stateDir, { question: "Still BB?", options: ["Yes", "No"], asked_by: { kind: "task", ref: task.id } }, { resolveTask: tasks.taskResolver(store) }), S = `question:${asked.id}`;
+    try {
+      const [now, again] = once({ op: "readFileSync", match: at("content/tasks/settings.yaml") });
+      assert.ok(reasons(now).includes("The task settings can't be read."), JSON.stringify(now.unread));
+      assert.deepEqual([places(S, now), again.unread, places(S, again)], [[], [], ["projects/BB"]]);
+    } finally {
+      fs.rmSync(at(`.dodd/decisions/${asked.id}.json`));
+      fs.rmSync(at(`content/${task.path}`));
+    }
   });
   await check("not allowed once: a mission's sessions are named, and what they ask is back at the next read", () => {
     logged(ALPHA, "twice", TWICE);

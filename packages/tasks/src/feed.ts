@@ -26,7 +26,14 @@ export interface FeedRow {
   /** The canonical project key. */
   project: string | null;
   href: string | null;
+  /** What happened, as the record says it, never from the title: the log's own kind, "area.verb". */
+  event: string;
+  /** The record it is about, as its store names it: T-0002, a question's id, inbox/<file>, a job, a session. */
+  ref: string | null;
+  /** What changed, where the record says it. */
+  change: FeedChange;
 }
+export type FeedChange = { from: string; to: string } | { fields: string[] } | null;
 export interface FeedUnread { source: string; reason: string }
 export interface Feed { rows: FeedRow[]; next: string | null; partial: boolean; unread: FeedUnread[] }
 export interface FeedQuery {
@@ -45,7 +52,10 @@ export interface FeedQuery {
 export interface FeedAbout { kind: "task" | "mission" | "roadmap" | "question" | "project" | "session"; ref: string }
 /** A row before its project is known. `hidden`: it only keeps another record of the same event out.
  *  `repeats`: a line of the log that may come again with the same id. */
-export type FeedDraft = Omit<FeedRow, "project"> & { about?: FeedAbout; hidden?: boolean; repeats?: boolean };
+export type FeedDraft = Omit<FeedRow, "project"> & { about?: FeedAbout; hidden?: boolean; repeats?: boolean } & FeedSaid;
+/** What the line stored, for the loader to check the row against its record. `choice`: the answer or the
+ *  reason of a line that doesn't say which of the two it is. */
+interface FeedSaid { captured?: string; categories?: ActivityEvent["categories"]; choice?: string }
 
 const PAGE = 50;
 /** What the route allows, and what the page's own loader allows (its "Show more" raises the limit). */
@@ -62,6 +72,57 @@ const iso = (v: unknown): string | null => { const ms = typeof v === "string" ? 
 const enc = encodeURIComponent;
 const sessionId = (where: string, id: string) => `session:${where}:${id}`;
 export const sessionHref = (where: string, id: string) => `/sessions?session=${where}:${enc(id)}`;
+
+/** An error may quote a path of this computer: only its last name stays. An apostrophe inside a name
+ *  ("O'Brien") doesn't end the path. */
+export const noPaths = (text: string) =>
+  text
+    .replace(/file:\/\/\/?(?=[A-Za-z]:)|file:\/\/(?=\/)/g, "")
+    .replace(/(?:(?<![A-Za-z])[A-Za-z]:[\\/]|\\\\|(?<=^|[\s'"(=:,[<`])\/(?=[^\s/'"]+\/))(?:[^'"]|'(?=\w))*/g, (found) => found.replace(/[\\/]+$/, "").split(/[\\/]/).pop()!);
+
+/** The kinds whose detail is "<from> -> <to>". */
+const STATUS_KINDS = new Set(["task.status", "mission.status", "roadmap.step"]);
+
+/** One word of an older note line: "title", "content" or a property's name. A rename holds spaces. */
+const NOTE_PART = /^[a-z][a-z0-9_-]*$/i;
+
+/** What changed, where the line says it: a status from one to another, or the fields that were edited. */
+function changeOf(e: ActivityEvent): FeedChange {
+  const detail = typeof e.detail === "string" ? e.detail : "";
+  if (STATUS_KINDS.has(e.kind)) {
+    const m = /^(.+?) -> (.+)$/.exec(detail);
+    return m ? { from: m[1]!, to: m[2]! } : null;
+  }
+  if (e.kind === "task.edited") return detail ? { fields: detail.split(", ") } : null;
+  if (e.kind !== "inbox.edited") return null;
+  if (Array.isArray(e.fields)) return { fields: e.fields.map(String) };
+  // An older line has words only: split where they can mean one thing.
+  const parts = detail.split(", ");
+  if (!parts.every((p) => NOTE_PART.test(p))) return null;
+  return { fields: parts.map((p) => (p === "title" ? p : p === "content" ? "text" : `property:${p}`)) };
+}
+
+/** 0.65.0 and older wrote "answered" for a withdrawal too, and "enabled" for switching a job off. */
+function saidBy(e: ActivityEvent): Pick<FeedDraft, "event"> & FeedSaid {
+  const text = (v: unknown) => (typeof v === "string" && v ? v : undefined);
+  const stored = e.categories && typeof e.categories === "object" ? { from: text(e.categories.from), to: text(e.categories.to) } : undefined;
+  const kept = { ...(text(e.captured) ? { captured: e.captured } : {}), ...(stored ? { categories: stored } : {}) };
+  // Neither is claimed until the loader has asked the question.
+  if (e.kind === "decision.answered" && e.outcome !== "answered") return { event: "decision.closed", choice: String(e.detail ?? ""), ...kept };
+  // The writer's own ending, after the job's name.
+  if (e.kind === "job.enabled" && e.title.endsWith(" switched off")) return { event: "job.disabled", ...kept };
+  return { event: e.kind, ...kept };
+}
+
+/** A change of status that closes a task, or opens a closed one again, says so. By the categories the line
+ *  stored; an older line's statuses are looked up with `now`, and both must still be there. */
+export function feedTaskStatus(row: FeedDraft, now: (status: string) => string | undefined): FeedDraft {
+  const c = row.change;
+  if (row.event !== "task.status" || !c || !("from" in c)) return row;
+  const { from, to } = row.categories ?? { from: now(c.from), to: now(c.to) };
+  if (!from || !to || (from === "closed") === (to === "closed")) return row;
+  return { ...row, event: to === "closed" ? "task.closed" : "task.reopened" };
+}
 
 /** Never "me" by guess: only what the dashboard's own page sent. A script or an unknown writer is null. */
 function whoOf(e: ActivityEvent): [FeedWho | null, string | null] {
@@ -111,7 +172,7 @@ function placed(e: ActivityEvent): Pick<FeedDraft, "type" | "href" | "about"> | 
  *  listed at its time, so a later edit neither moves the row nor changes which row an earlier one is in. */
 const COLLAPSE_MS = 15 * 60 * 1000;
 /** Decisions an item can get once: a repeated request records the same one again. */
-const ONCE = new Set(["review.rejected", "review.merged", "review.task", "review.lesson", "review.issue", "review.done"]);
+const ONCE = new Set(["review.rejected", "review.declined", "review.merged", "review.task", "review.lesson", "review.issue", "review.done"]);
 
 /** The rows of one month of the log. A line that doesn't parse is left out. */
 export function feedLogRows(text: string): FeedDraft[] {
@@ -134,7 +195,7 @@ export function feedLogRows(text: string): FeedDraft[] {
     const key = e.kind === "task.edited" ? JSON.stringify([e.ref, e.actor, e.via]) : null;
     if (burst && key === burst.key && Date.parse(e.at) - burst.from < COLLAPSE_MS) {
       const fields = new Set([...(burst.row.detail ?? "").split(", "), ...String(e.detail ?? "").split(", ")].filter(Boolean));
-      Object.assign(burst.row, { title: line(e.title), detail: line([...fields].join(", ")) });
+      Object.assign(burst.row, { title: line(e.title), detail: line([...fields].join(", ")), change: fields.size ? { fields: [...fields] } : null });
       continue;
     }
     burst = null;
@@ -150,7 +211,7 @@ export function feedLogRows(text: string): FeedDraft[] {
       id = sessionId(where, e.ref ?? "");
       place.href = sessionHref(where, e.ref ?? "");
     }
-    const row: FeedDraft = { id, at: e.at, title: line(e.title), detail: e.detail ? line(String(e.detail)) : null, who, whoLabel, ...place, ...(repeats ? { repeats } : {}) };
+    const row: FeedDraft = { id, at: e.at, title: line(e.title), detail: e.detail ? line(String(e.detail)) : null, who, whoLabel, ...place, ...(repeats ? { repeats } : {}), ...saidBy(e), ref: e.ref || null, change: changeOf(e) };
     out.push(row);
     if (key) burst = { row, key, from: Date.parse(e.at) };
   }
@@ -181,10 +242,11 @@ export function feedRunRows(runs: FeedRun[], asOf?: string): FeedDraft[] {
     const failed = r.status === "skipped" || r.status === "failed";
     const routine = r.status === "success" && !r.degraded && r.trigger === "cron";
     const word = r.status === "success" ? (r.degraded ? "ran degraded" : "ran") : r.status === "skipped" ? "skipped" : "failed";
-    const detail = failed ? r.error?.split("\n")[0] : r.trigger !== "cron" ? r.trigger : undefined;
+    const detail = failed ? noPaths(r.error?.split("\n")[0] ?? "") : r.trigger !== "cron" ? r.trigger : undefined;
+    const event = r.status === "success" ? (r.degraded ? "job.degraded" : "job.ran") : r.status === "skipped" ? "job.skipped" : "job.failed";
     const row: FeedDraft = {
       id: `run:${r.job}:${r.id}`, at, type: "job", title: line(`${r.name} ${word}`), detail: detail ? line(detail) : null,
-      who: "job", whoLabel: r.job, href: `/system?job=${enc(r.job)}&run=${enc(String(r.id))}`,
+      who: "job", whoLabel: r.job, href: `/system?job=${enc(r.job)}&run=${enc(String(r.id))}`, event, ref: r.job, change: null,
     };
     if (!routine) {
       out.push(row);
@@ -223,7 +285,7 @@ export function feedSessionRows(sessions: FeedSession[]): FeedDraft[] {
     return [{
       id: sessionId(s.agent, s.sessionId), at, type: "session" as const, title: line(s.label || `Session ${s.sessionId.slice(0, 8)}`, 200), detail: null,
       who: "agent" as const, whoLabel: HARNESS[s.agent] ?? s.agent, href: sessionHref(s.agent, s.sessionId),
-      about: { kind: "session" as const, ref: s.sessionId }, ...(s.hidden ? { hidden: true } : {}),
+      about: { kind: "session" as const, ref: s.sessionId }, ...(s.hidden ? { hidden: true } : {}), event: "session.started", ref: s.sessionId, change: null,
     }];
   });
 }
@@ -252,17 +314,17 @@ export function isFeedReceipt(value: unknown): value is FeedReceipt {
 export function feedReleaseRows(receipts: FeedReceipt[]): FeedDraft[] {
   const updates = receipts.filter((r) => r.source === "updater" && r.state === "updated" && Array.isArray(r.what) && r.what.length);
   const rows = new Map<string, FeedDraft>();
-  const add = (key: string, at: string | null, changes: { name: string; from: string | null; to: string }[]) => {
+  const add = (key: string, attempt: string | undefined, at: string | null, changes: { name: string; from: string | null; to: string }[]) => {
     if (!at || !changes.length) return;
     const core = changes.find((c) => c.name === "core");
     const title = core ? `Installed core ${core.to}` : changes.length === 1 ? `Installed ${changes[0]!.name} ${changes[0]!.to}` : `Installed ${changes.length} pack releases`;
     rows.set(key, {
       id: `release:${key}`, at, type: "release", title, detail: line(changes.map((c) => `${c.name} ${c.from ?? "new"} -> ${c.to}`).join(", ")),
-      who: null, whoLabel: null, href: "/system?tab=versions",
+      who: null, whoLabel: null, href: "/system?tab=versions", event: "release.installed", ref: attempt ?? null, change: null,
     });
   };
   for (const u of updates) {
-    add(u.attempt ?? u.at!, iso(u.at), u.what!.flatMap((w) => {
+    add(u.attempt ?? u.at!, u.attempt, iso(u.at), u.what!.flatMap((w) => {
       const m = /^(\S+) (\S+) -> (\S+)$/.exec(String(w));
       return m ? [{ name: m[1]!, from: m[2]!, to: m[3]! }] : [];
     }));
@@ -272,7 +334,7 @@ export function feedReleaseRows(receipts: FeedReceipt[]): FeedDraft[] {
     const at = iso(r.at);
     // The upgrade a one-click update ran itself, from before receipts named their attempt.
     if (!at || updates.some((u) => (iso(u.startedAt) ?? "~") <= at && at <= (iso(u.at) ?? ""))) continue;
-    add(`cli:${at}`, at, (r.after ?? []).flatMap((a) => {
+    add(`cli:${at}`, r.attempt, at, (r.after ?? []).flatMap((a) => {
       const from = r.before?.find((b) => b.name === a.name)?.version ?? null;
       return a.version && a.version !== from ? [{ name: a.name, from, to: a.version }] : [];
     }));
@@ -349,7 +411,7 @@ export function buildFeed(drafts: FeedDraft[], unread: FeedUnread[], query: Feed
     .sort((a, b) => (a.at === b.at ? (a.id < b.id ? 1 : a.id > b.id ? -1 : 0) : a.at < b.at ? 1 : -1));
   const page = matching.slice(0, limit);
   return {
-    rows: page.map((d) => ({ id: d.id, at: d.at, type: d.type, title: d.title, detail: d.detail, who: d.who, whoLabel: d.whoLabel, project: project(d), href: d.href })),
+    rows: page.map((d) => ({ id: d.id, at: d.at, type: d.type, title: d.title, detail: d.detail, who: d.who, whoLabel: d.whoLabel, project: project(d), href: d.href, event: d.event, ref: d.ref, change: d.change })),
     next: matching.length > limit ? cursorOf({ ...page[page.length - 1]!, asOf: feedAsOf(query, now) }) : null,
     partial: unread.length > 0,
     unread,

@@ -31,10 +31,10 @@ export interface TieAgent {
   /** The harness the session runs in. */
   where: string;
   href: string;
-  /** ISO time the session began; null when its record doesn't say. */
-  startedAt: string | null;
   task: { id: string; key: string | null; title: string } | null;
   branch: string | null;
+  /** When the session's record was first written, ISO 8601 in UTC; null: the record doesn't say. */
+  startedAt: string | null;
 }
 export interface Tie {
   /** Only what can be decided now, oldest first: its length is the count. */
@@ -56,7 +56,7 @@ export interface Ties {
 }
 
 /** A presence record, as much of it as the ties need (@dodd/core-lib/presence). */
-export type TieRecord = PresenceLike & { harness?: string; startedAt?: string; parent?: string; repo?: string | null };
+export type TieRecord = PresenceLike & { harness?: string; parent?: string; repo?: string | null; startedAt?: string };
 
 export interface TiesInput {
   /** The Review list's items, oldest first. */
@@ -82,6 +82,12 @@ export const missionHomes = (projects: readonly { key: string; link?: string }[]
   new Map(projects.flatMap((p) => { const slug = /^missions\/([^/]+)\/?$/.exec(p.link ?? "")?.[1]; return slug ? [[p.key, slug] as const] : []; }));
 
 const line = (s: string) => { const t = s.replace(/\s+/g, " ").trim(); return t.length > 200 ? `${t.slice(0, 199)}…` : t; };
+
+/** Dodd writes the time as toISOString() does. A record is a file anybody can edit, so any other text is no time. */
+const startOf = (value: unknown) => {
+  const ms = typeof value === "string" ? Date.parse(value) : NaN;
+  return Number.isFinite(ms) && new Date(ms).toISOString() === value ? value : null;
+};
 
 export function buildTies(input: TiesInput): Ties {
   const { projectKey, missions, homes, steps, repos, presence } = input;
@@ -164,9 +170,9 @@ export function buildTies(input: TiesInput): Ties {
       session: p.session,
       where,
       href: `/sessions?${new URLSearchParams({ session: `${where}:${p.session}` })}`,
-      startedAt: p.startedAt ?? null,
       task: task ? { id: task.id, key: task.key ?? null, title: line(task.title) } : null,
       branch,
+      startedAt: startOf(p.startedAt),
     };
     const projects = task ? [projectKey(task.project)] : named ? [] : repos.get(p.repo?.toLowerCase() ?? "") ?? [];
     place(projects, task ? [task] : [], [], (tie) => tie.working.push(agent));

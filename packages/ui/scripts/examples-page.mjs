@@ -15,7 +15,7 @@ const CSS = [
   'sparkline/sparkline', 'metric/metric', 'value-widget/value-widget', 'progress/progress', 'steps/steps',
   'run-dots/run-dots', 'health-strip/health-strip', 'flow-chart/flow-chart',
   'row/row', 'disclosure/disclosure', 'toolbar/toolbar', 'show-more/show-more', 'empty-state/empty-state', 'skeleton/skeleton',
-  'copy/copy', 'path/path', 'menu/menu', 'confirm/confirm',
+  'copy/copy', 'path/path', 'menu/menu', 'confirm/confirm', 'properties/properties', 'applied-confirmation/applied-confirmation', 'decision-bar/decision-bar',
   'toast/toast', 'inline-alert/inline-alert', 'freshness/freshness', 'form-section/form-section', 'save-bar/save-bar',
   'section-header/section-header', 'local-tabs/local-tabs', 'record-header/record-header', 'side-panel/side-panel',
   'document/document', 'code-block/code-block', 'compare-files/compare-files', 'log/log', 'transcript/transcript',

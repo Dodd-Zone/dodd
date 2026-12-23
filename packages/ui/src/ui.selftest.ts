@@ -28,6 +28,7 @@ import './rows.selftest.ts';
 import './lists.selftest.ts';
 import './feedback.selftest.ts';
 import './panels.selftest.ts';
+import './decisions.selftest.ts';
 import './reading.selftest.ts';
 import './compare.selftest.ts';
 import './transcript.selftest.ts';

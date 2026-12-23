@@ -12,8 +12,14 @@ import { ghEnvFor } from '../../../packages/core-lib/src/gh-accounts.mjs';
 const MAX_ANSWER = 1 << 28;
 const CORE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 
-function start(args, { env, ...options }) {
-  const all = { encoding: 'utf8', env, maxBuffer: MAX_ANSWER, windowsHide: true, ...options };
+let limit = { at: Infinity, now: Date.now };
+/** Everything this process starts through waitAtMost has to end by <at> on the clock <now>: for a job that must end in time. endBy() lifts it. */
+export const endBy = (at = Infinity, now = Date.now) => { limit = { at, now }; };
+/** <ms>, or what is left until the limit of endBy when that is less. Never 0: spawnSync takes that for "no limit". */
+export const waitAtMost = (ms) => Math.max(1, Math.min(ms, limit.at - limit.now()));
+
+function start(args, { env, timeout = 30_000, ...options }) {
+  const all = { encoding: 'utf8', env, maxBuffer: MAX_ANSWER, windowsHide: true, timeout: waitAtMost(timeout), ...options };
   return env.DODD_GH_BIN ? spawnSync(process.execPath, [env.DODD_GH_BIN, ...args], all) : spawnSync('gh', args, { ...all, cwd: CORE_ROOT });
 }
 
