@@ -68,7 +68,7 @@ loaded" and keeps the button. Pictures from the workspace, built-in `data:` pict
 the dashboard's own host (as the browser knows it, so also through a tunnel) load as usual. With
 `DODD_CSP=enforce` only `https:` pictures can load, as `img-src` says; an `http:` one reports that it
 could not be loaded. The code is `lib/outside-pictures.ts`, used through
-`components/ui/RenderedMarkdown.tsx` and `RenderedDocument.tsx`, the only components that put rendered Markdown into a page.
+`components/ui/RenderedMarkdown.tsx`, the only component that puts rendered Markdown into a page.
 
 ## Layout
 
@@ -759,26 +759,15 @@ destination's tabs (Library, Lessons, Proposals, Health); Dodd's own install is 
 - **Old addresses:** `?view=` and `?kind=` become the filters that show the same. A view that no filter can say, such as
   Today or Stale watch, shows everything and says so. `?layout=feed` is the list itself.
 
-**The document** is the same beside the list and on its own page, `/library/item/<id>` (Open full page). Any file of the
-workspace's content opens there, also one the list doesn't have, such as another file of a session.
+**The document** has these tools: a status picker for missions (it edits the `status:` frontmatter in place); Copy path;
+Mark read for reports (or `m`); Process, Edit and Delete for the notes that wait in the Inbox.
 
-- **Its header** has the title, type, age and place, which a press copies. A report says whether it was read, with **Mark
-  read** or **Mark unread** (or `m`); a failure says why. Everything else is changed where it is worked with, and the
-  header leads there: Open mission, Open in Inbox, Open in Lessons, Open roadmap, Open the task.
-- **Above the text** a line says what replaced it (`superseded_by:` there or `supersedes:` in the newer one). What else its
-  header holds is in the fold Details.
-- **Under the text:** a mission's sessions, the newest first; for a file of a session, the sessions before and after it and its
-  other files; the mission, project, job and tags; and in folds the sources, what cites it, the links out, what links it and
-  what it replaces.
-- **Links** to other documents open in the same place, and Back returns. Hover or focus shows a preview. Links and pictures
-  that count from the document's own folder work as well (`GET /api/library/picture`: a picture by its bytes, at most 10 MB). One
-  that leads nowhere is plain text that says so.
-
+Its details fold holds properties, links out and linked from. Hovering a `[[wiki-link]]` shows a preview. A broken link
+offers to create the missing item.
 A `[[name]]` matches an item's path, slug, file name, title, session or mission
 folder, or one of its frontmatter `aliases:`. When several items match, the one
 whose own slug, file name or title it is wins, then one that lists it as an alias,
 then the most recently changed.
-
 - **Sources:** an item with `sources:` in its frontmatter shows them, each opening
   its item. One that is missing, out of range or changed since it was cited is
   marked ([lessons.md](lessons.md), "Source citations").
@@ -805,6 +794,18 @@ time. Windows says when a file system has no change date (FAT, exFAT); macOS and
 Linux give the modification date for it, and some network mounts (sshfs, for example)
 have no real change date either, so there a file replaced by one of the same size and
 date is not seen until it changes again. The number beside Review is not kept.
+
+**The inbox editor** edits a brain-dump note: its file name, title, properties,
+content and links.
+- What you type is kept in this browser until you save or discard it: also when the list or the note changes, at another
+  window width, on another page, after a reload, and when the note is gone. Opening another document, closing this one
+  and Cancel ask before they discard it.
+- What you type while a save is on its way stays in the form, marked as not saved yet, and a property that is filled in
+  but not added is saved, too.
+- When the note changed on the disk meanwhile, Save writes nothing and moves your text onto the newer version. Where both
+  changed the same part it shows the newer one, and Save waits: only "Replace it with mine" puts your text in its place.
+- Renaming the file rewrites every `[[link]]` to it in other documents.
+- "Link from…" writes a link into another document, after you confirm.
 
 `/library?view=inbox` redirects to [Inbox](#inbox-inbox), keeping `?item=` when it is an inbox note.
 
@@ -935,7 +936,7 @@ processed, archived or deleted (`GET /api/inbox/events`), and no note opens by i
 - **Process** makes a task (**Title** and **Project**) or another kind of item (its domain and file name). **Preview**
   shows what would be made; nothing is written before **Create** (`POST /api/inbox/triage`, `POST /api/items/move-inbox`).
   The panel then says what was made, with a link to it. Pressing it in a second tab returns the task the note already
-  became and creates nothing more.
+  became and creates nothing more. **Process** at a note in the Library leads here, too.
 - **Archive** moves the note to `inbox/triaged/`, with a reason if you give one (`POST /api/inbox/archive`). **Undo** in the
   message takes it back, and so does **Move back to the Inbox** at the archived note, on any later day (`POST
   /api/inbox/restore`).
@@ -1725,7 +1726,7 @@ load. A store that can't be read is named in `unread`.
 
 | Action | Where | Writes |
 | --- | --- | --- |
-| Brain dump | Capture in the top bar, key `n`, the palette, the phone's Capture tab: the capture dialog. | It opens as the brain dump: one box (`POST /api/inbox`). Enter or Save saves; Shift Enter adds a line. It writes `content/inbox/<date>-<slug>.md`; text up to the first `:` becomes the name, else the first words. **More options** shows **Capture new item**: a new typed item (mission, roadmap, decision, learning, lesson) from the `content.yaml` capture spec; an inbox note from there is written by the brain-dump path too. |
+| Brain dump | Capture in the top bar, key `n`, the palette, the phone's Capture tab: the capture dialog. | It opens as the brain dump: one box (`POST /api/inbox`). Enter or Save saves; Shift Enter adds a line. It writes `content/inbox/<date>-<slug>.md`; text up to the first `:` becomes the name, else the first words. **More options** shows **Capture new item**: a new typed item (mission, roadmap, decision, learning, lesson) from the `content.yaml` capture spec; an inbox note from there is written by the brain-dump path too. A broken Library link opens the full form with its slug. |
 
 Capture opens on Inbox when that kind is available. The slug is derived from the
 title unless you enter a slug. In the Inbox, Process asks what to make
@@ -1919,7 +1920,7 @@ against fixture pages that break exactly one rule and pages that keep it):
 | 32 | `inbox.*` | The Inbox list: waiting, processed and archived notes, the open note and its actions, text that stays while the list changes, and files that can't be read. Its own server and workspace |
 | 33 | `jobs.*` | The Jobs list: groups, states, schedules in the workspace's zone, old addresses, the read every minute with typed text, the switches, the scheduler's states, what can't be read, and Retry on a phone ten times. Its own server and workspace |
 | 36 | `overview.*` | Overview: its numbers and where they lead, quiet, late and unread, changes that show without a reload, new entries, keys, widths, old addresses. Its own servers and workspaces |
-| 37 | `library.*` | The Library list: filters, old addresses, Mark all read, the open document, and files that can't be read. Its own server and workspace |
+| 37 | `library.*` | The Library list: filters, old addresses, Mark all read, the open document, typed text that is never lost, and files that can't be read. Its own server and workspace |
 | 38 | `review.list` and the other `review.*` of that file | The Review queue and its panel: every kind read and decided, changed or decided elsewhere while open, late answers, a double press, posting in public, failures, stores that can't be read, a file that can't be shown, the window and the phone. Its own servers and workspaces, and a stub for `gh` |
 
 **Known failures.** A bug that exists today is a step wrapped in `bug("B01", title, fn, { on, reason })`
@@ -2035,6 +2036,7 @@ Ids are workspace-relative paths without `content/`, for example
 | `GET /items/preview?id=` | Hover card. |
 | `POST /items/create` | Capture a typed item: `{kind, slug, title?, domain?}`. |
 | `POST /items/move-inbox` | Turn an inbox note into a typed item. **Deletes the note.** |
+| `POST /items/link` | Append `- [[to\|title]]` under `## Related` in `from`. |
 | `POST /missions/move` | Set a mission's `status:`. |
 | `GET /search?q&limit` | Full-text search, at most 200 results. `only=ids` answers the ids of all results. |
 | `GET /tags` | Tags in use. |
@@ -2042,8 +2044,6 @@ Ids are workspace-relative paths without `content/`, for example
 | `GET /health/problem?id=` | One of them, for its panel. |
 | `GET /health/events` | An event stream: one message, at most every two seconds, after something under `content/` changed on disk. |
 | `GET /views` | The views of `views.yaml`. |
-| `GET /library/record?id=` | One document as its panel and its page show it. |
-| `GET /library/picture?id=` | A picture that lies beside a document. |
 | `GET /library/events` | An event stream: one message, at most every two seconds, after a document changed on disk. |
 | `POST /library/events` | The next read looks at every file again: what Retry asks for. Writes nothing. |
 
