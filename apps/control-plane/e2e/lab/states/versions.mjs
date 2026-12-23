@@ -1,7 +1,11 @@
 // P28, the core and the packs with their versions, and the open pack: the ones of frame 0050. Nothing here can update, restart or check for
 // real: what could is answered by the state.
+import fs from "node:fs";
+import path from "node:path";
 import { ago, writeCheck, writeUpdate, writeVersions } from "../../fixtures/versions.mjs";
 
+/** Only the rows say it. The name of a pack is in the menu too, which has to stand while the page still loads. */
+const ROWS = "outside the tested range";
 const at = (id) => `/system?tab=versions&pack=${id}`;
 const config = (...packs) => `moduleRoots:${packs.length ? packs.map((id) => `\n  - packs/${id}/modules`).join("") : " []"}\n`;
 /** Answers what asks how an update stands, and every press that would begin one. */
@@ -24,10 +28,10 @@ export const P28 = {
     }
   },
   states: {
-    default: { before: updating(null), expect: ["backups", "Update ready", "3 pack updates are ready. The dashboard restarts after the update."] },
+    default: { before: updating(null), expect: ["backups", "Update ready", "backups 1.5.0 and Disk space 0.4.0 are ready. The dashboard restarts after the update."] },
     "up-to-date": { change: ({ put }) => put("dodd.config.yaml", config("worktrees")), expect: ["worktrees", "Up to date"], never: "Update ready" },
     "update-ready": "the same as default",
-    held: { change: ({ remove }) => remove("packs/disk-space/dodd.pack.yaml"), expect: "Held" },
+    held: "not on this page: the pack check tells the dashboard of no such pack",
     "outside-version": { url: at("maps"), expect: /outside the tested range/ },
     off: { url: at("notes"), expect: (page) => page.locator(".rg-inspector").getByText("Off", { exact: true }) },
     pack: { url: at("worktrees"), expect: ["Open page", "Open in Jobs"] },
@@ -37,18 +41,21 @@ export const P28 = {
     "rolled-back": { change: ({ ws }) => writeUpdate(ws, { state: "rolled-back", error: "The build of the dashboard failed" }), expect: "The version from before is back." },
     restart: { before: updating(STOPPING), act: restart, expect: "The dashboard is restarting." },
     "check-failed": { change: ({ ws }) => writeCheck(ws, { worktrees: { fetchError: "the network is down", latest: null } }), expect: "The last release check could not reach every release." },
-    loading: { hold: "worktrees", expect: "Loading versions", never: "worktrees" },
+    loading: { hold: ROWS, expect: "Loading versions", never: "backups" },
     empty: { change: ({ put }) => put("dodd.config.yaml", config()), expect: "No pack is installed", never: "worktrees" },
     "no-match": "not on this page: it has no search and no filter",
     "source-unreadable": { change: ({ put }) => put("dodd.config.yaml", "moduleRoots: 5\n"), expect: "Some of this page can't be read: dodd.config.yaml" },
-    unreadable: { cut: "worktrees", expect: ["Versions can't be read", "Retry"], never: "worktrees" },
+    unreadable: { cut: ROWS, expect: ["Versions can't be read", "Retry"], never: "backups" },
     "old-data": {
       change: ({ remove }) => remove("packs/notes"),
-      act: async ({ page, loseRefresh }) => { await loseRefresh("worktrees"); await page.getByRole("button", { name: "Retry" }).first().press("Enter"); },
+      act: async ({ page, loseRefresh }) => { await loseRefresh(ROWS); await page.getByRole("button", { name: "Retry" }).first().press("Enter"); },
       expect: ["Versions can't be read now. These are the ones from before.", "worktrees"],
     },
     "unknown-record": { url: at("never-there"), expect: 'There is no pack "never-there" in this workspace.' },
-    long: { change: ({ ws }) => writeUpdate(ws, { ...failed, error: `The log says: ${"the disk of this computer has no room for the next version ".repeat(5)}${"without-a-place-to-break-".repeat(6)}` }), expect: /The log says: the disk of this computer/ },
+    long: {
+      change: ({ ws }) => { const file = path.join(ws, "packs", "disk-space", "dodd.pack.yaml"); fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace("label: Disk space", `label: ${"A pack whose name goes on for as long as anybody could type it ".repeat(3)}${"without-a-place-to-break-".repeat(6)}`)); },
+      url: at("disk-space"), expect: /^A pack whose name goes on/,
+    },
     one: "the same as up-to-date",
     many: "not on this page: nobody has more than a handful of packs, and it has no Show more",
     "change-fails": {

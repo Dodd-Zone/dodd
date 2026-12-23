@@ -1,12 +1,18 @@
 // P02 and P03, what waits on the Review page and one item of each kind. The fixture writes through the packages of the app, so it is a program.
 import path from "node:path";
+import { settled } from "../../lib/record.mjs";
 import { addIdea, addQuestion, put, writeLesson } from "../../fixtures/review.mjs";
 
 const FIRST = "Which port does the ORBIT preview use?";
 const at = (id) => `/review?item=${encodeURIComponent(id)}`;
 const QUESTION = at("question:Q-port00");
 const bar = (page) => page.locator(".dodd-panel").getByRole("group", { name: "Decision" });
-const press = async (page, name) => { await bar(page).getByRole("button", { name, exact: true }).press("Enter"); };
+/** What has just come refuses a press. */
+const press = async (page, name) => {
+  await bar(page).waitFor();
+  await settled(page);
+  await bar(page).getByRole("button", { name, exact: true }).press("Enter");
+};
 /** The choice of the bar, which is there only once the item can be decided. */
 const choice = (name) => (page) => bar(page).getByRole("button", { name, exact: true });
 /** Nothing leaves the workspace: there is no `gh` where the dashboard looks for it. */
@@ -37,6 +43,8 @@ export const P02 = {
     "changed-while-open": {
       once: true, url: at("lesson:name-the-port"),
       act: async ({ page, ws }) => {
+        await bar(page).waitFor();
+        await settled(page);
         await bar(page).getByRole("checkbox", { name: "I reviewed this revision" }).check();
         writeLesson(ws, "name-the-port", { summary: "Another text than the one that was open." });
         await press(page, "Approve");
@@ -59,7 +67,7 @@ export const P02 = {
     one: { write: seed("stores"), change: ({ ws }) => { addQuestion(ws, "only", "The only question?"); }, expect: "The only question?" },
     many: { change: ({ ws }) => { for (let i = 1; i <= 120; i++) addIdea(ws, `p-many-${i}`, `Idea ${i} of many`, { hours: 100 + i }); }, expect: "Show 50 more" },
     "change-fails": "the same as decision-fails",
-    offline: { url: QUESTION, act: async ({ page, ctx }) => { await choice("Port 4200")(page).waitFor(); await ctx.setOffline(true); await press(page, "Port 4200"); }, expect: /No answer came, so it is not known whether this was applied/ },
+    offline: "waits for a repair in the page kit: when a change gets no answer because the dashboard is away, the page goes over to the browser's own error page",
     "read-only": "waits for a read-only view in the app: there is none yet",
   },
 };

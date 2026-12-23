@@ -1754,6 +1754,7 @@ are at the top of the file.
 - **Add a state** in `e2e/lab/states/<page>.mjs`: `url`, `change` (what to change in the files), `act` (what to do on the
   page), `expect` and `never` (what it has to show, and what not). A state that can't be shown yet is a text that says what it
   waits for. `hold: "<words>"` keeps the page loading from there on, `cut` ends the answer there.
+  A fixture that is a program of its own is started with `run("<file>", ...)`: it gets the same clock, and counted ids.
 - **Add a page:** copy `states/projects.mjs`, say something about every state of its row, and enter it in `PAGES` in `e2e/lab/rows.mjs`.
 - **In CI** only `e2e/fixtures/lab.selftest.mjs` (the list is whole, the files are the same on every run) and
   `e2e/specs/40-lab.spec.mjs` run: each page's usual state, that no other state's words are on it, and one state twice.

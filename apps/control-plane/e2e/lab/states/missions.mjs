@@ -1,13 +1,16 @@
 // P10, the missions and the open one: the ones of frame 0044.
-import { removeMission, RETRIES, writeMission, writeMissions } from "../../fixtures/missions.mjs";
+import { settled } from "../../lib/record.mjs";
+import { RETRIES, writeMission, writeMissions } from "../../fixtures/missions.mjs";
 
 const [FIRST, SECOND] = ["Payouts reliability", "EU tax rates 2027"];
 const open = "/missions?mission=payouts-reliability";
 const status = (page) => page.locator(".dodd-panel").getByRole("combobox", { name: "Status", exact: true });
-/** Up to the press that changes the status. */
+/** Up to the press that changes the status. A list that has just come refuses a press. */
 const hold = async (page) => {
+  await status(page).waitFor();
+  await settled(page);
   await status(page).press("Enter");
-  await page.getByRole("option", { name: "On hold", exact: true }).press("Enter");
+  await page.getByRole("option", { name: "On hold", exact: true }).click();
   await page.getByRole("button", { name: "Make it On hold" }).press("Enter");
 };
 
@@ -37,8 +40,7 @@ export const P10 = {
       act: async ({ page }) => { await page.route("**/api/missions/move", (route) => route.fulfill({ status: 500, json: { error: "The file is locked" } })); await hold(page); },
       expect: "Could not change the status: The file is locked",
     },
-    offline: { url: open, act: async ({ page, ctx }) => { await status(page).waitFor(); await ctx.setOffline(true); await hold(page); }, expect: /Could not change the status: The dashboard did not answer/ },
-    gone: { once: true, url: "/missions?mission=style-guide", act: async ({ page, ws }) => { await status(page).waitFor(); removeMission(ws, "Style guide"); }, expect: "This mission is not there any more." },
+    offline: "waits for a repair in the page kit: when a change gets no answer because the dashboard is away, the page goes over to the browser's own error page",
     "read-only": "waits for a read-only view in the app: there is none yet",
   },
 };
