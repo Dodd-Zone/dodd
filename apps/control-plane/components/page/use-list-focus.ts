@@ -12,7 +12,14 @@ interface Place {
   href: string;
   limit: number;
   tops: number[];
+  /** Its title, for rows with the same address, such as the steps of a roadmap. */
+  title?: string;
 }
+/** The row that was opened; one with its address when its title is gone. */
+const openedRow = (rows: Element[], { href, title }: Place) => {
+  const same = rows.map((row) => row.querySelector<HTMLElement>(LINK)).filter((a) => a?.getAttribute("href") === href);
+  return same.find((a) => a!.textContent === title) ?? same[0];
+};
 /** Where a list was left, by its entry in the history: only Back and Forward come to the same entry again. */
 const placeKey = () => {
   const key = (window as unknown as { navigation?: NavigationLike }).navigation?.currentEntry?.key;
@@ -45,7 +52,7 @@ export function useListFocus(pageSize: number, ready: boolean, open?: string | n
     if (place && ready && limit >= place.limit) {
       back.current = null;
       sessionStorage.removeItem(placeKey() ?? "");
-      rows().map((row) => row.querySelector<HTMLElement>(LINK)).find((a) => a?.getAttribute("href") === place.href)?.focus({ preventScroll: true });
+      openedRow(rows(), place)?.focus({ preventScroll: true });
       scrollTo(place.tops);
     }
     // React reports no blur for an element it removes, so this still names one that is gone.
@@ -103,7 +110,7 @@ export function useListFocus(pageSize: number, ready: boolean, open?: string | n
         const href = (e.target as Element).closest(LINK)?.getAttribute("href");
         const key = placeKey();
         if (open || !href || !key || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-        sessionStorage.setItem(key, JSON.stringify({ href, limit, tops: scrolled() } satisfies Place));
+        sessionStorage.setItem(key, JSON.stringify({ href, limit, tops: scrolled(), title: (e.target as Element).closest(LINK)?.textContent ?? undefined } satisfies Place));
       },
     },
   };
