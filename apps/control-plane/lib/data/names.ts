@@ -464,6 +464,8 @@ function readSessions(): Promise<Loaded> {
         rows.push(...page.rows);
         sources = page.sources;
         before = page.next ?? undefined;
+        // While the list is fresh a page is made without waiting for anything: other requests get their turn here.
+        if (before) await new Promise((resolve) => setImmediate(resolve));
       } while (before);
       return loaded(
         rows.map((r) => ({ kind: "session", id: r.id, title: r.title, hint: r.where, href: address("/sessions", "session", r.id), keys: [r.id.slice(r.id.indexOf(":") + 1), r.id], closed: false, at: Date.parse(r.lastAt ?? r.startedAt ?? "") || 0 })),
