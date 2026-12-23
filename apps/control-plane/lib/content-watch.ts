@@ -108,7 +108,7 @@ const memo = new Map<string, { startedAt: number; value: unknown }>();
 /** `compute()`, reused while nothing under `roots` changed since it started
  *  (and for at most 30 s). Arrays come back as a fresh copy so a caller
  *  sorting or filtering in place cannot change what the next request sees. */
-export function reuseWhileUnchanged<T>(key: string, roots: string[], compute: () => T): T {
+export function reuseWhileUnchanged<T>(key: string, roots: string[], compute: () => T, keep: (value: T) => boolean = () => true): T {
   const fresh = (v: T) => (Array.isArray(v) ? ([...v] as T) : v);
   if (!watching(roots)) return compute();
   const hit = memo.get(key);
@@ -118,6 +118,7 @@ export function reuseWhileUnchanged<T>(key: string, roots: string[], compute: ()
   // computes again.
   const startedAt = now;
   const value = compute();
-  memo.set(key, { startedAt, value });
+  if (keep(value)) memo.set(key, { startedAt, value });
+  else memo.delete(key);
   return fresh(value);
 }

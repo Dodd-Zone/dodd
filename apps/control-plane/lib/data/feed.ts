@@ -292,17 +292,22 @@ function projects(settings: () => Settings, unread: FeedUnread[]): (about: FeedA
     return projectResolver(s);
   });
   // The stores list what they can read and don't throw for the rest.
-  const tasks = once("tasks", () => {
+  const listed = once("tasks", () => {
     const list = taskStore().list();
     if (list.some((t) => t.broken)) cannot(unread, "tasks", "A task can't be read, so some rows have no project.");
-    return new Map(list.map((t) => [t.id, t.project]));
+    return list;
   });
+  const tasks = once("tasks", () => new Map(listed()?.map((t) => [t.id, t.project])));
   const questions = once("questions", () => {
     const { decisions, unread: skipped } = readDecisions(STATE_ROOT);
     if (skipped.length) cannot(unread, "questions", "A question can't be read, so some rows have no project.");
     return new Map(decisions.map((d) => [d.id, d.task_id ?? (d.asked_by.kind === "task" ? d.asked_by.ref : null)]));
   });
-  const tracking = once("sessions", () => sessionTracking());
+  const tracking = once("sessions", () => {
+    const found = sessionTracking(listed() ?? []);
+    if (found.logsUnread) cannot(unread, "sessions", "A session log can't be read, so some rows have no project.");
+    return found;
+  });
   const canonical = (value: unknown) => (typeof value === "string" && value.trim() ? resolver()?.(value) ?? null : null);
   const ofTask = (id: string | null | undefined) => (id ? canonical(tasks()?.get(id)) : null);
   const ofMission = (slug: string | undefined) => {
@@ -322,13 +327,15 @@ function projects(settings: () => Settings, unread: FeedUnread[]): (about: FeedA
       case "question": return ofTask(questions()?.get(ref));
       case "project": return canonical(ref);
       case "roadmap": {
-        // getRoadmap doesn't throw for what it can't read: a damaged file comes back as `error`, a refused folder as none.
+        // getRoadmap doesn't throw for all it can't read: a damaged file comes back as `error`, on the roadmap or on a
+        // stream, an unread mission as `projectUnread`, a refused folder as none.
         let roadmap: ReturnType<typeof getRoadmap> = null;
         let whole = false;
         try {
           roadmap = getRoadmap(CONTENT_ROOT, STATE_ROOT, ref);
           const dir = directChild(path.join(CONTENT_ROOT, "roadmaps"), ref);
-          whole = !roadmap?.error && !(dir && refused(path.join(dir, "roadmap.yaml")));
+          whole = !roadmap?.error && !roadmap?.projectUnread && !roadmap?.streams.some((s) => s.error)
+            && !(dir && ["roadmap.yaml", "streams"].some((name) => refused(path.join(dir, name))));
         } catch {
           /* named below */
         }

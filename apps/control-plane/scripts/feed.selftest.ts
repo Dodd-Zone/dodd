@@ -314,7 +314,9 @@ async function main() {
     store.update(moved.id, { status: "done" });
     const written = fs.readFileSync(at(`.dodd/activity/${new Date().toISOString().slice(0, 7)}.jsonl`), "utf8").trim().split("\n").at(-1)!;
     assert.deepEqual((JSON.parse(written) as { categories?: object }).categories, { from: "open", to: "closed" });
+    await wait(); // rows of one millisecond have no order among themselves
     old({ kind: "task.status", ref: moved.id, title: "Old move", detail: "todo -> done" });
+    await wait();
     old({ kind: "task.status", ref: moved.id, title: "Old move, status gone", detail: "done -> shipped" });
     const story = async () => (await all()).rows.filter((r) => r.ref === moved.id && r.event !== "task.created").map((r) => [r.title.replace(`${moved.key ?? moved.id} `, ""), r.event]).reverse();
     assert.deepEqual(await story(), [["Status story", "task.closed"], ["Old move", "task.closed"], ["Old move, status gone", "task.status"]]);

@@ -11,5 +11,6 @@ summary: "A row of the feed read says what happened, to which record and what ch
 - In the feed, a job's error keeps only the last name of each path. A note's row names and opens a note only when it
   is certainly that note; for lines already written, that is mostly the captures. Archived notes have no address.
 - A row claims no more than the record shows: an older "answered" line can read as `decision.closed`.
-- A damaged or refused log, task settings, project file, task, roadmap, question or note is now named in `unread`.
+- A damaged or refused log, task settings, project file, task, session log, roadmap (also a stream of one, or the
+  mission that says its project), question or note is now named in `unread`.
   A task settings file that may not be read is no longer read as the defaults without a word.
