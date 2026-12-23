@@ -15,6 +15,7 @@ import { itemsList } from "@/lib/scan";
 import { sessionIndex, type IndexFile } from "@/lib/data/session-index";
 import { sessionDetail, SessionNotFoundError, sessionToolOf, sessionTreeHomes, sessionTrees, withRuns, withTracking, type SessionTree, type SessionTreeChild, type SessionTreeRow } from "@/lib/data/sessions";
 import { sessionTracking, taskStore } from "@/lib/data/tasks";
+import { statOf } from "@/lib/data/ties";
 import { firstNames } from "@/lib/pages/words";
 import { buildSessionList, NO_INDEX, parseSessionAddress, sessionWhere, type FoundSession, type IndexFacts, type SessionList, type SessionListQuery } from "@/lib/session-list";
 import type { SessionOrigin } from "@/lib/session-origin";
@@ -74,6 +75,7 @@ function linkReader(): { linksOf: (sessionId: string) => SessionLinks; unread: b
   let list: Task[] = [];
   let noTasks = false;
   try {
+    statOf(path.join(CONTENT_ROOT, "tasks")); // the store takes a folder it may not look at for none
     list = taskStore().list();
   } catch {
     noTasks = true;
@@ -171,10 +173,12 @@ function newestCopies(all: SessionTree[]) {
   return { sessions, children };
 }
 
-/** What the other sessions say of one: who started it (`parent`, an address), whom it started, and how long it was worked on. */
-export async function sessionFamily(id: string, parent: string | null) {
+/** What the other sessions say of one: who started it (`parent`, an address), whom it started, and how long it was worked on.
+ *  `found`: its transcript was. Whether one that was not is missing is not said from an older look at the folders. */
+export async function sessionFamily(id: string, parent: string | null, found: boolean) {
   const tool = sessionToolOf(id);
-  const all = await trees(true);
+  const all = await trees(found);
+  const mine = all.filter((t) => !tool || t.tool === tool);
   const { sessions, children } = newestCopies(all);
   const idOf = (of: string) => parseSessionAddress(of)?.id;
   const own = [...(children.get(`${tool}:${id}`)?.values() ?? [])].map(({ of }) => of);
@@ -187,7 +191,9 @@ export async function sessionFamily(id: string, parent: string | null) {
   const self = parent ? subagent(id) : undefined;
   return {
     /** A folder of its tool (of any, where the session is not found) can't be read, so what is not here may be there. */
-    unread: all.some((t) => (!tool || t.tool === tool) && (t.failed || !t.home || t.unreadable > 0)),
+    unread: mine.some((t) => t.failed || !t.home || t.unreadable > 0),
+    /** The file of another session holds nothing that can be read. Its name still says which one it is, so it hides no session, only whose it was. */
+    broken: mine.some((t) => t.broken > 0),
     subagents: own.sort((a, b) => (a.startedAt ?? "").localeCompare(b.startedAt ?? "")),
     /** What its row in the list is called: the list reads only a file's beginning, so the whole file can suggest another title. */
     title: titleOf(sessions.get(`${tool}:${id}`)?.of),

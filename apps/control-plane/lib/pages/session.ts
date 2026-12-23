@@ -61,7 +61,7 @@ export const loadSession = recordLoader<SessionRecord>("Session", async (asked) 
     // What fails may name a folder of the user's home, which is nothing for a page or a log.
     throw new Error(err instanceof SessionReaderTimeout ? "Reading its transcript took too long" : "Its transcript can't be read");
   }) as Read | null;
-  const family = await sessionFamily(address.id, read?.parent ?? null).catch(() => null);
+  const family = await sessionFamily(address.id, read?.parent ?? null, read !== null).catch(() => null);
   const unsure = !family || family.unread;
   if (!read) {
     if (unsure) throw new Error("Not every folder of sessions can be read, and it may lie in one of them");
@@ -71,7 +71,7 @@ export const loadSession = recordLoader<SessionRecord>("Session", async (asked) 
   const partial: PageError[] = [];
   const { where, parent = null } = read;
   const isLive = (at: string | null | undefined) => Boolean(at) && Date.now() - Date.parse(at!) < LIVE_MS;
-  if (unsure) partial.push({ name: "Other sessions", reason: "Not all of them can be read, so its subagents or the session that started it may be missing." });
+  if (unsure || family.broken) partial.push({ name: "Other sessions", reason: "Not all of them can be read, so its subagents or the session that started it may be missing." });
   const subagents = (family?.subagents ?? []).map((s) => ({ id: `${where}:${s.id}`, title: titled(s.title), startedAt: s.startedAt, live: s.outcome === null && isLive(s.lastAt), outcome: s.outcome }));
   const outcome = family?.self?.outcome ?? (read.run?.status === "failed" ? "failed" : null);
 

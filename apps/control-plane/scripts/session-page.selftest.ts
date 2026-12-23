@@ -7,7 +7,7 @@
 // In a browser: e2e/specs/43-session.spec.mjs. Run: node --conditions=react-server --import tsx scripts/session-page.selftest.ts
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { registerHooks } from "node:module";
+import { createRequire, registerHooks } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { mock, test } from "node:test";
@@ -28,6 +28,12 @@ process.on("exit", () => {
     if (process.platform !== "win32") throw err; // Windows keeps a watched folder until the process has ended
   }
 });
+
+/** The transcript of a Codex session: its name begins with the time. */
+const codexFile = (id: string) => {
+  const { codexHome } = files(homes);
+  return path.join(codexHome, (fs.readdirSync(codexHome, { recursive: true }) as string[]).find((name) => name.endsWith(`${id}.jsonl`))!);
+};
 
 /** One line for each entry: who, and how it begins. */
 const told = (entries: readonly TranscriptEntry[]) => entries.map((e) => {
@@ -130,7 +136,7 @@ test("the open session", async (t) => {
   await t.test("the entries", () => {
     const user = (text: string, timestamp: string | null = null): SessionMessage => ({ role: "user", text, timestamp }) as SessionMessage;
     const note = (by: string, text: string) => user(`[T3 Code: ${by}, not the user.]\n\n${text}`);
-    assert.deepEqual(told(entriesOf([user("One"), note("the agent in T3 thread \"0a1b\" sent this message", "Two"), note("scheduled task \"x\" sent this message", "Three")], [], "me")), ["me: One", "Another agent: Two", "Schedule: Three"]);
+    assert.deepEqual(told(entriesOf([user("One"), note("the agent in T3 thread \"0a1b\" sent this message", "Two"), note("scheduled task \"x\" sent this message", "Three"), note("the agent in T3 thread \"Fix [bank] payouts\" sent this message", "Four")], [], "me")), ["me: One", "Another agent: Two", "Schedule: Three", "Another agent: Four"]);
     assert.deepEqual(told(entriesOf([user("One"), user("Two")], [], "agent")), ["Another agent: One", "me: Two"], "an agent began it, the owner went on");
     assert.deepEqual(told(entriesOf([user("One"), user("Two")], [], "parent")), ["Main agent: One", "Main agent: Two"]);
     assert.deepEqual(told(entriesOf([{ role: "event", kind: "interrupted", timestamp: null } as SessionMessage, { role: "compact", timestamp: null } as SessionMessage], [], "me")), ["skipped: The agent was stopped", "todo: What was said before was summed up for the agent"]);
@@ -230,6 +236,12 @@ test("the open session", async (t) => {
     fs.renameSync(`${subagents}-away`, subagents);
     assert.deepEqual([names(alone), told(alone.entries).some((line) => line.includes("Subagent"))], [["Other sessions"], false]);
 
+    // A damaged file of a subagent, and of the session that started it.
+    for (const [file, id] of [[codexFile(codexId(3)), `codex:${codexId(2)}`], [codexFile(codexId(2)), `codex:${codexId(3)}`]] as const) {
+      const s = await damaged(file, "not json\n", id);
+      assert.deepEqual([s.error, names(s)], [undefined, ["Other sessions"]]);
+    }
+
     // A session that is not found is missing only when every folder was read.
     const { codexHome } = files(homes);
     fs.renameSync(codexHome, `${codexHome}-away`);
@@ -249,5 +261,22 @@ test("the open session", async (t) => {
     const s = await load(RETRY);
     fs.chmodSync(retry, 0o644);
     assert.deepEqual([s.missing, s.error?.reason], [undefined, "Its transcript can't be read"]);
+    closeContentWatchers();
+    const content = path.join(ws, "content");
+    fs.chmodSync(content, 0o444);
+    const shut = await load(RETRY);
+    fs.chmodSync(content, 0o755);
+    assert.ok(["Tasks", "Session logs"].every((name) => names(shut).includes(name)), String(names(shut)));
+    assert.ok(shut.entries.length > 5);
+  });
+
+  await t.test("a run of many calls shows each that failed", async () => {
+    const { capTimeline, intoRun } = createRequire(import.meta.url)("./sessions-shared.cjs");
+    const run: { type: string; calls: object; list?: { name: string; error?: boolean }[] } = { type: "tools", calls: { Read: 160 } };
+    for (let i = 0; i < 160; i += 1) intoRun(run, { name: "Read", input: String(i) });
+    run.list![149].error = true;
+    const [e] = entriesOf(capTimeline([{ role: "assistant", timestamp: null, parts: [run] }]), [], "me");
+    assert.ok(e.kind === "tools");
+    assert.deepEqual([e.calls.length, e.omitted, e.calls.at(-1)!.state, e.calls.at(-1)!.input], [101, 59, "failed", "149"]);
   });
 });

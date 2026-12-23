@@ -19,7 +19,8 @@ export interface Subagent {
 /** Who wrote what the agent was asked: "me" is the owner. */
 export type Asker = "me" | "job" | "agent" | "parent";
 
-const T3_NOTE = /^\s*\[T3 Code: ([^\]]*)\]\s*/;
+/** As in scripts/sessions-shared.cjs: the name of a thread or a schedule may hold a bracket. */
+const T3_NOTE = /^\s*\[T3 Code: ((?:(?:the agent in T3 thread|scheduled task) ".*?" sent this )?[^\]]*)\]\s*/;
 const ASKER = { job: "Job", agent: "Another agent", parent: "Main agent" };
 
 /** What T3 Code notes at the head of a message that nobody typed says who wrote it. An agent's session begins with an agent's words; what comes later without the note was typed. */
