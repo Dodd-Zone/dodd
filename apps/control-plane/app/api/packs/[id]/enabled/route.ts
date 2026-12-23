@@ -20,7 +20,7 @@ const STATUS: Record<PackSwitchError["code"], number> = { invalid: 422, "unknown
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   if (!sameOriginBrowserRequest(req)) {
-    return NextResponse.json({ error: "Turning a pack on or off needs a click on the dashboard's Dodd status page.", code: "browser-only" }, { status: 403, headers });
+    return NextResponse.json({ error: "Turning a pack on or off needs a click on the dashboard, on System > Versions and updates.", code: "browser-only" }, { status: 403, headers });
   }
   const { id } = await params;
   let body: { enabled?: unknown };

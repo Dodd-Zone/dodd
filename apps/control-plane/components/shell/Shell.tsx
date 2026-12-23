@@ -180,9 +180,9 @@ function ShellInner({
   }, [nav]);
   // What waits for a decision, in the menu and on the phone's tab: nothing before the first answer, hidden at 0, "–" when the count failed.
   const waiting = arrived ? { review: { count: arrived.reviewItems, partial: arrived.reviewPartial } } : {};
-  // Live counts of pages (their tabs, More): Inbound = actionable feed size, Dodd status = releases
+  // Live counts of pages (their tabs, More): Inbound = actionable feed size, Versions and updates = releases
   // waiting to be installed. Hidden when null (source failed) or 0.
-  const badges: Record<string, number | null> = { inbound: signals.inboundItems, status: signals.releasesWaiting };
+  const badges: Record<string, number | null> = { inbound: signals.inboundItems, versions: signals.releasesWaiting };
   // Every entry for the palette's "Go to": the destinations, then their pages.
   const pages: NavPage[] = nav.flatMap(({ children, ...d }) => [d, ...children]);
 

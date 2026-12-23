@@ -90,14 +90,16 @@ destinations, always in this order, then the owner (`identity.name`) and "Instan
   Next steps, Project context and Health (`/library/<section>`). The old Knowledge
   tab (`/library/knowledge`) is the second half of Health now and redirects there.
 - **Activity**: Sessions (`/sessions`) and Feed (`/activity`, the activity feed).
-- **System**: Jobs (`/system`), Dodd status (`/status`), Packs (`/packs`, every
-  installed pack; a pack's pages are under it) and Providers (`/system?tab=providers`).
+- **System**: Jobs (`/system`), Versions and updates (`/system?tab=versions`: the core and
+  every installed pack) and Providers (`/system?tab=providers`). A pack's own pages
+  (`/packs/<pack>/<page>`) mark System too.
 - The rail follows the address: a mission's page marks Work, whatever project it
   belongs to. Old addresses redirect: `/pulse` to Jobs, `/system?tab=activity` to
-  Feed (its `?days=` and `?area=` become `?since=` and `?type=`).
+  Feed (its `?days=` and `?area=` become `?since=` and `?type=`), `/status` and `/packs` to
+  Versions and updates.
 - An address that moves is one row in `lib/redirects.mjs`. A row can wait for a page
-  file: `/tasks/<id>` opens `/tasks?task=<id>` until that page exists, and `/status`
-  opens `/system?tab=versions` once its own page is deleted. The pages of the redesign
+  file: `/tasks/<id>` opens `/tasks?task=<id>` until that page exists, and `/pulse`
+  opens `/system?tab=jobs` once its own page is deleted. The pages of the redesign
   are listed in `lib/nav.ts` with `ready: false`, which keeps them out of every menu.
 - `display.pages` hides workspace pages from the tabs and More
   ([configuration.md](configuration.md)); their addresses still work.
@@ -789,7 +791,7 @@ its type, title, project and how long ago its file changed. A session without a 
 mission. A dot marks a report that was not read. Marking a report read does not count as a change, so the row stays
 where it is. `q`, the filters, `sort` and `item`, the open document, are in the address. The list reads again by itself
 when a document changes (`GET /api/library/events`), and no document opens by itself. The sections are the Knowledge
-destination's tabs (Library, Lessons, Proposals, Next steps, Project context, Health); Dodd's own install is Dodd status.
+destination's tabs (Library, Lessons, Proposals, Next steps, Project context, Health); Dodd's own install is System > Versions and updates.
 
 - **Search** matches every word, in the title, path, type, project and tags, and the whole search in the text of the
   documents, which the server looks up. It understands `kind:`, `status:`, `tag:` and `job:`. While it looks, the page
@@ -1132,91 +1134,57 @@ of the conversation itself is shown as written.
 - **Not tracked:** Codex sessions are not linked to tasks or session logs, and
   are not in Untracked or Needs you.
 
-### Dodd status `/status`
+### Versions and updates `/system?tab=versions`
 
-(The heading is the shared page heading, with one line saying what the page holds.)
-
-This install itself, System's Dodd status tab (with a count while a release of
-the core or a pack is waiting). It was the Library Health page's Install tab;
-`/library/health?tab=install` redirects here, as `?tab=next` and `?tab=knowledge`
-do to their Library tabs. It shows:
-- this core's version and instance, how far it is behind `origin/main` (as of the
-  last fetch; the page never fetches), a newer release tag, and a branch or local
-  edits that would stop `upgrade.mjs`. In the versions layout (the core runs from
-  a release folder, `versions/dodd-core@<version>`) the folder is detached at its
-  tag and fetches only tags, so the page checks that instead: no `origin/main`
-  row, and a warning only for a branch, a HEAD off `v<version>` (the peeled tag)
-  or local edits;
-- the workspace migrations not yet done, with the command for each
-  (`migrate.mjs --json`);
-- **Keyboard:** the "Single-key shortcuts" switch, which turns `n`, `1`-`6`, `j`, `k` and the other
-  single-key shortcuts off in this browser (stored in the browser as `dodd.shortcuts`, not in the
-  workspace; see "Keyboard" below). It is on until switched off;
-- modules skipped because their `requires.core` does not fit this core;
-- **Versions:** one table (Q96), headed "Core or pack", for the core and every pack (a line under
-  the heading says when the newest releases were checked, or that none were): a pack by its id
-  (the stable name Packs uses; its checkout folder, `dodd-acme` also when it runs
-  from `versions/dodd-acme@<version>`, is the detail line, so two checkouts on one
-  branch name are told apart), with one line on why its state is what it is, the
-  installed version, the newest release (what the last release check found for that
-  repo: "Not checked yet" until one has, "Check failed" when its fetch failed, never the
-  installed version standing in), the state (Running, Update waiting, Off, Not compatible,
-  Cannot run, Held), whether it sits on a release tag (prod takes only releases; one
-  phrase for it on Status, Packs and a pack's About: "not at a release tag", or "not a
-  release checkout" for a folder with no release data), and for a
-  contract pack its "Turn off" / "Turn on". Packs held or outside their
-  `requires.core` are listed under the table. The button switches a
-  contract pack for this machine (`packOverrides` in `.dodd/machine.yaml`,
-  docs/modules-and-packs.md, "Private override"). A pack that is off keeps its
-  settings, caches and history, and its pages leave System > Packs and
-  the phone's More list at once; the pack's own page (`/packs/<pack>`) says it is
-  turned off and points back here, instead of "not found". What else the switch
-  reaches, which rows have one, and the guard: docs/modules-and-packs.md, "Private
-  override". Its message (what it restarted or skipped, and what waits for the next
-  start) shows under the button after the click;
-- **Waiting for a release:** for the core and each pack, what its release branch
-  (`stage`, else the remote's default branch) has that the newest release tag
-  lacks, as the last `release-check` run found it: "Dodd core: 2 merged PRs on
-  stage since v0.27.0", "release 0.28.0 prepared on stage" between
-  `release.mjs --prepare` and `--finish`, or "nothing waiting". Each row opens in
-  place to list the PRs (number and title, from the merge commit; a direct commit
-  by its subject), the branch tip and the GitHub compare page. The job fetches the
-  branch into a private ref (`refs/dodd/release-check/<branch>`), so a release
-  folder gains no `origin/*` branch, and the page reads only the job's
-  `release-check.json`. It is informational: it adds nothing to the badge, Needs
-  you or the version dots, which say what this install needs. A branch the job
-  could not fetch shows grey with the error;
-- **The version dots** state each checkout's health. Green: the last release
-  check is under about two days old and fetched cleanly, it found no newer
-  release, and the checkout sits on a release tag on `main` with no local commits
-  or uncommitted changes. Amber: a newer release, a missing, failed or stale
-  check, or a checkout off its tag or dirty. Red: the last update or CLI upgrade
-  failed or rolled back for that repo and nothing later superseded it. The meta
-  line says why. Staging is not held to the tag, branch or dirty rules;
-- **Updates:** when `release-check` last fetched the release tags and branches, the last
-  one-click update, and the last CLI upgrade completion. Each row opens in place
-  (click, Enter or Space) to show every field its status file has: state,
-  versions before and after, times, error, blockers, the attempt and parent
-  attempt, the log path and the superseded note; a path or URL copies in one
-  click (a URL also opens in a new tab). A failure or block shows as a notice on
-  the row, open or not. **Check for releases** on the release-check row runs the
-  `release-check` job through the same trigger as Run now (allowed while
-  scheduled jobs are paused, as Run now is; the page says they are paused). It
-  shows "Checking..." from the job's run-state, so a run started on System >
-  Jobs or by the scheduler shows too, polls while it runs, and refreshes the
-  page's data when it ends; a failed run shows its error on the row. "Job
-  details" opens the job on System > Jobs. These are separate:
-  successful code installation does not prove that the dashboard restarted.
-  A newer independent successful CLI receipt matching the currently installed
-  core/pack revisions makes an older blocked/failed update historical, retaining
-  its error and log without an attention badge. A nested CLI run never hides its
-  outer updater's restart failure; an in-progress updater is never superseded.
-  The rule is `updateOutcome` in `ops/scripts/lib/update-receipts.mjs`, which
-  compares the folders on their real paths (a junction names the same release
-  folder). Readers outside the dashboard get the same answer from
-  `node ops/scripts/update-status.mjs --ws <workspace> [--json]` (read-only;
-  `--core <checkout>` checks another install's core); the health widget uses it
-  (docs/widget.md).
+The core and every pack in one list, with what an update needs from you above it. It has a count while a release of the core or a
+pack is waiting. It replaced Dodd status (`/status`) and Packs (`/packs`); those addresses, `/packs/<pack>` and
+`/library/health?tab=install` lead here with their query. Opening it only reads files of this PC.
+- **A row** is the core or a pack, by the name that it gives itself (`label` in its `dodd.pack.yaml`, else its id; the address always has
+  the id): the installed version, the newest release, one state, and its pages and jobs. The newest
+  release is what the last release check found for that repository. It says "Not checked yet" until one has, and "Check failed" when it
+  could not be reached; the installed version never stands in for it. The state is Up to date, Update ready, Update failed, Not a release,
+  Changed here, Not checked yet, Check failed, Check is old, Not checked, Off, Held, Not compatible or Unavailable, and the line under the
+  row says why. Up to date means: a check under about two days old, no newer release, and a checkout on its release tag without local
+  changes. A development checkout of the core says only that; its branch, commits and changes are in its panel. A failed update marks the
+  rows that it named, and a failed restart none. The rule for a checkout is `versionHealth` (`lib/version-tone.ts`), the row `versionRows` (`lib/version-rows.ts`). Staging is
+  not held to the tag, branch or local changes.
+- **An open row** (`?pack=<id>`, `core` for the core) shows today's panel beside the list. The core's has its version, release tag, branch and
+  instance, and the commands of the update and the full check. In the versions layout (the core runs from a release folder,
+  `versions/dodd-core@<version>`) there is no branch. A pack's has a summary (version, modules, jobs on, pages), its pages with Open
+  page, its folder and release, and one block for each module: jobs, config values and the names of its secrets. Secrets are never
+  checked here, since a pack's scripts load their own env files.
+- **The switch** on a row turns a contract pack on or off on this machine (`packOverrides` in `.dodd/machine.yaml`). A pack that is off keeps
+  its settings, caches and history, and its pages leave the menu at once. What came of the press (services restarted, missed runs
+  that are not caught up, what waits for the next start) stands on the row until a newer read of the page says something else.
+  "Not known" beside the switch means that the answer got lost: the page is read again, and the switch shows what it found. Which packs have a switch and what it reaches:
+  [modules-and-packs.md](modules-and-packs.md), "Private override".
+- **Update now** above the list is the one update of the core and every pack, so no row has a button of its own. When another window has
+  started an update or a restart already, a press follows that one and starts nothing. See below. **Restart** restarts the dashboard after a question.
+- **Check for releases** runs the `release-check` job through the same trigger as Run now, also while scheduled jobs are paused. A run
+  started on Jobs or by the schedule shows here too, and the page is read again when it ends.
+- **Above the rows:** a release that waits, an update that runs, a failed or blocked update with Retry restart and Clear message, a failed
+  command-line upgrade, a check that failed, never finished or could not reach a repository, and parts of packs that are not loaded.
+  When going back after a failed update did not finish, it says how to finish it (`upgrade.mjs --recover`).
+- **What can't be read is named** above the rows, with Retry: the settings, a pack's folder, `.dodd/machine.yaml`, `dodd.packs.lock.json`,
+  the run store, the record of the migrations, the last update, upgrade or check, a pack's `package.json` or its git. Only a file that was
+  never written counts as empty; the rest of the page stays (`lib/data/version-sources.ts`).
+- **Migrations waiting:** the workspace migrations not yet done, with the command for each (`migrate.mjs --json`).
+- **Waiting for a release:** for the core and each pack, what its release branch (`stage`, else the remote's default branch) has that the
+  newest release tag lacks, as the last `release-check` run found it. A line opens to the merged PRs, the branch tip and the compare page.
+  The job fetches the branch into a private ref (`refs/dodd/release-check/<branch>`), so a release folder gains no `origin/*` branch. It is
+  informational and adds nothing to the count or to Needs you.
+- **Update history:** the last one-click update, the last command-line upgrade and the last release check. A line opens to every field its
+  status file has. An update still at work after ten minutes reads "Did not finish". Code that installed does not prove that the dashboard
+  restarted, so the two are separate. A newer independent successful command-line upgrade that matches the installed revisions makes an
+  older blocked or failed update history. A nested run never hides its outer updater's restart failure, and an update at work is never
+  superseded. The rule is `updateOutcome` in `ops/scripts/lib/update-receipts.mjs`, which compares the folders on their real paths.
+  Readers outside the dashboard get the same answer from `node ops/scripts/update-status.mjs --ws <workspace> [--json]` (read-only;
+  `--core <checkout>` checks another install's core); the health widget uses it (docs/widget.md).
+- **Notes on packs:** a pack that the shared lock names and this machine does not have, a page that is off because its optional pack
+  is missing, or an "off" that is still remembered for a pack that is gone. The last one is left out while the settings or a pack's
+  folder can't be read, since an installed pack would look the same.
+- **Keyboard:** the "Single-key shortcuts" switch turns `n`, `1`-`7`, `j`, `k` and the other single-key shortcuts off in this browser (stored
+  there as `dodd.shortcuts`, not in the workspace; see "Keyboard" below).
 
 CLI completions write `<state>/updates/cli-status.json` and an immutable dated
 JSON receipt plus log under `<state>/upgrades/`, including before/after revisions,
@@ -1255,28 +1223,18 @@ Earlier failures remain visible as history after a qualifying successful run.
 `doctor.mjs` is the full check ([maintenance.md](maintenance.md),
 "Checking an install").
 
-### Packs `/packs/<pack>`
+### Pages of a pack `/packs/<pack>/<page>`
 
-System's Packs tab (`/packs`, Q95) is a register of every installed pack (a
-checkout outside the core that holds module roots, [modules-and-packs.md](modules-and-packs.md),
-"A pack"): version, state (Running, Off, Not compatible, Unavailable), pages, jobs
-on and release. `?pack=<id>` opens the pack's About as the inspector. Each pack has:
-- **About** (the inspector, and `/packs/<pack>`): a summary strip (version, modules,
-  how many of its jobs are on, pages), its pages with Open page, the checkout (the
-  folder wraps and has a copy button; the release), and one block per module: its
-  jobs (schedule, on or off, Open in Jobs), its config values, and the secrets it
-  names. Secrets are listed by name only and not checked here, since a pack's
-  scripts load their own env files. Turning a pack off or on lives on Dodd status.
-- **Its pages** (`/packs/<pack>/<page>`), declared in `contributes.pages`, in the
-  host frame every pack page shares: the trail to Packs, the pack and its version, and
-  About and its pages as one switch. Each shows the module sources it lists, drawn
-  as on System, or the snapshot the pack wrote. An unknown pack or page answers 404
-  with a page of its own that points to Packs and Dodd status.
-  A source a page lists is shown only there. On a phone a pack page has Back to
-  Packs, and a table of records is a list of cards, as on Inbound. A snapshot
-  that failed, one not yet produced, and a page none of whose sources is installed
-  each use the state kit's error or empty block. A pack that is off or unusable
-  shows the same blocks instead of "not found".
+A pack declares its pages in `contributes.pages`. Each stands in the host frame every pack
+page shares: the trail to Versions and updates, the pack and its version, and About (its
+record there) and its pages as one switch. Each shows the module sources it lists, drawn
+as on System, or the snapshot the pack wrote. An unknown pack or page answers 404
+with a page of its own that points to Versions and updates.
+A source a page lists is shown only there. On a phone a pack page has a way back to
+Versions and updates, and a table of records is a list of cards, as on Inbound. A snapshot
+that failed, one not yet produced, and a page none of whose sources is installed
+each use the state kit's error or empty block. A pack that is off or unusable
+shows the same blocks instead of "not found".
 
 On a phone, More lists every pack page.
 
@@ -1852,7 +1810,7 @@ against fixture pages that break exactly one rule and pages that keep it):
 | 5 | `today.decide` | Long answer options, answering, undo |
 | 6 | `review.knowledge`, `review.activation`, `review.lessons` | The confirm box, the write, the counts |
 | 7 | `system.jobs` | The open job: run history with its logs, switch off and on, Run now |
-| 8 | `settings` | Task settings (rename, manifest-backed fields, Save bar), pack page, Dodd status |
+| 8 | `settings` | Task settings (rename, manifest-backed fields, Save bar), a pack in Versions |
 | 9 | `projects.hub` | Every hub tab |
 | 10 | `missions.roadmaps` | The mission inspector and its title, roadmaps |
 | 11 | `library`, `library.own-change`, `library.day` | The Library pages, an item beside the list; its own changes without a reload; days in the workspace's zone |
