@@ -41,7 +41,7 @@ flow("Add project validation and color selection", {}, async ({ page, go }) => {
 });
 
 flow("Owner options use their visible names", {}, async ({ page, go }) => {
-  await go("/tasks?view=list&task=T-0008");
+  await go("/tasks?task=T-0008");
   await page.getByRole("button", { name: "Edit", exact: true }).click();
   const group = page.getByRole("radiogroup", { name: "Who does it" });
   for (const name of ["Me", "AI"]) {
@@ -62,7 +62,7 @@ flow("Search announces settled results outside the listbox", { kinds: ["desktop"
   assert.equal(await input.getAttribute("aria-activedescendant"), null);
   assert.ok(await status.evaluate((el) => !el.closest("[role=listbox]")));
   await input.fill(">");
-  await eventually(async () => assert.match(await status.textContent(), /3 matches/));
+  await eventually(async () => assert.match(await status.textContent(), /4 matches/));
   await page.keyboard.press("ArrowDown");
   assert.equal(await input.getAttribute("aria-activedescendant"), "palette-option-1");
   assert.ok(await input.evaluate((el) => el === document.activeElement));
@@ -97,7 +97,7 @@ flow("The agenda names its status change and keeps the waiting queue reachable",
 });
 
 flow("Whole words filters project context and keeps the query", {}, async ({ page, go }) => {
-  await go("/library/project-context?project=ATLAS&q=Atla");
+  await go("/projects/ATLAS?tab=context&q=Atla");
   const inspector = page.getByRole("region", { name: "Project context inspector", exact: true });
   const toggle = inspector.getByRole("checkbox", { name: "Whole words", exact: true });
   const excerpts = inspector.getByText("An excerpt around the match.").filter({ visible: true });

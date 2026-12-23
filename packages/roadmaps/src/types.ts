@@ -227,6 +227,8 @@ export interface ResolvedRoadmap {
   stalledSince?: string;
   mtime: number;
   error?: string;
+  /** No `project:` is written, and what would say it (a file of the roadmap, a mission) can't be read. */
+  projectUnread?: boolean;
 }
 
 /** A stream that can't be read. */
@@ -247,6 +249,8 @@ export interface RoadmapSummary {
   updated?: string;
   /** ResolvedRoadmap.project. */
   project?: string;
+  /** ResolvedRoadmap.projectUnread. */
+  projectUnread?: boolean;
   streamCount: number;
   streams: { id: string; title: string; pct: number }[];
   /** Owner actions and open questions: tallyWaiting (waiting.ts) over the roadmap's waitingOnOwner. */

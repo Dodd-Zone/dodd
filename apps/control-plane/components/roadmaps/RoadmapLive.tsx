@@ -1,12 +1,13 @@
 "use client";
 
-// The live-updates pill of the roadmap pages: the page follows the roadmap,
+// The live-updates pill of a roadmap's page: the page follows the roadmap,
 // task, decision and presence files through one event stream and refreshes
-// itself. Shared by the list and the detail so both read it the same way.
+// itself.
 // Styles: app/styles/roadmaps.css.
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { sameDashboard } from "@/components/page/use-refresh";
 
 type LiveState = "connecting" | "live" | "off";
 
@@ -18,7 +19,7 @@ export function useRoadmapLive(): LiveState {
     const es = new EventSource("/api/roadmaps/events");
     es.onopen = () => setLive("live");
     es.onerror = () => setLive("off");
-    es.onmessage = () => router.refresh();
+    es.onmessage = () => void sameDashboard().then((same) => { if (same) router.refresh(); });
     return () => es.close();
   }, [router]);
   return live;

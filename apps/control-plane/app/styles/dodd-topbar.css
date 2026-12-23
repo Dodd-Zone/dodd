@@ -1,0 +1,151 @@
+/* The top bar, the trail and the tabs: component sheet 0009, parts 2 to 4, frame 0035 (components/shell/TopBar.tsx,
+   Trail.tsx, components/ui/TabStrip.tsx). Built on the @dodd/ui tokens; the Capture button brings its own style.
+   On a phone dodd-phone.css turns the bar into the page header. */
+.topbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--dodd-space-xl);
+  min-height: 56px;
+  padding: var(--dodd-space-sm) var(--frame-px);
+  border-bottom: var(--dodd-border-width) solid var(--dodd-color-separator);
+  background: var(--dodd-color-canvas);
+}
+
+.topbar > [data-part='slot'] { flex: 1; min-width: 0; }
+.topbar h1,
+.topbar > [data-part='slot']:empty::before {
+  margin: 0;
+  color: var(--dodd-color-text);
+  font: var(--dodd-type-page-title-weight) var(--dodd-type-page-title-size) / var(--dodd-type-page-title-line) var(--dodd-type-page-title-family);
+  letter-spacing: var(--dodd-type-page-title-tracking);
+}
+
+.topbar > [data-part='slot']:empty::before { display: block; content: attr(data-fallback); }
+
+/* The title takes the width it needs; the line beside it gives way first. */
+.topbar [data-part='heading'] { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); align-items: baseline; column-gap: var(--dodd-space-lg); }
+@media (min-width: 761px) {
+  /* Title and line both need no more than their text. Where they don't fit, the title has 70% of the bar and the line the rest; what one of
+     them leaves goes to the other. The pixel keeps them on one line when the widths are rounded. */
+  .topbar [data-part='heading']:has(p) { display: flex; flex-wrap: wrap; }
+  .topbar [data-part='heading']:has(p) > .dodd-trail { flex: 0 0 100%; }
+  .topbar [data-part='heading']:has(p) > h1 { flex: 1 1 70%; max-width: max-content; min-width: 0; }
+  .topbar [data-part='heading']:has(p) > p { flex: 1 1 calc(30% - var(--dodd-space-lg) - 1px); max-width: max-content; min-width: 0; }
+}
+.topbar :is(h1, p) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.topbar p { margin: 0; color: var(--dodd-color-text-secondary); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
+/* The line cuts what runs out of it, so a line with a link has room of its own for the link's ring and, under a finger, for its height
+   (--_up and --_down). It takes that room back outside, so nothing moves. */
+.topbar p:has(a) {
+  --_up: 0px;
+  --_down: 0px;
+  --_ring: calc(var(--dodd-focus-width) + var(--dodd-focus-offset));
+  margin: calc(-1 * (var(--_up) + var(--_ring))) calc(-1 * var(--_ring)) calc(-1 * (var(--_down) + var(--_ring)));
+  padding: calc(var(--_up) + var(--_ring)) var(--_ring) calc(var(--_down) + var(--_ring));
+}
+/* Inline: a link that is a box of its own is cut whole, with everything after it. */
+.topbar p a { display: inline; padding-block: var(--_up) var(--_down); border-radius: var(--dodd-radius-sm); color: inherit; font: inherit; text-decoration: underline; text-underline-offset: var(--dodd-space-xs); }
+.topbar p a:hover { color: var(--dodd-color-text); }
+.topbar p a:focus-visible { outline: var(--dodd-focus-width) solid var(--dodd-focus-color); outline-offset: var(--dodd-focus-offset); }
+@media (pointer: coarse) { .topbar p:has(a) { --_up: 15px; --_down: 15px; } }
+/* What the line leaves out where it has little room, so that a link after it is not cut off. */
+@media (max-width: 1024px) { .topbar p [data-part='wide'] { display: none; } }
+
+/* ---- Search and Capture ---- */
+.topbar > [data-part='tools'] { display: flex; flex: none; align-items: center; gap: var(--dodd-space-md); }
+
+.topbar [data-part='search'] {
+  display: flex;
+  align-items: center;
+  gap: var(--dodd-space-sm);
+  box-sizing: border-box;
+  width: 256px;
+  height: 32px;
+  padding: 0 var(--dodd-space-md);
+  border: var(--dodd-border-width) solid var(--dodd-color-separator);
+  border-radius: var(--dodd-radius-md);
+  background: var(--dodd-color-surface);
+  color: var(--dodd-color-text-muted);
+  font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family);
+  text-align: start;
+  cursor: pointer;
+}
+
+.topbar [data-part='search'] > span { flex: 1; }
+.topbar [data-part='search'] > kbd { padding: 0; border: 0; background: none; color: inherit; font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); }
+
+@media (hover: hover) {
+  .topbar [data-part='search']:hover { border-color: var(--dodd-color-text-muted); color: var(--dodd-color-text-secondary); }
+}
+
+/* ---- Trail: above the title of a nested page ---- */
+.dodd-trail { grid-column: 1 / -1; min-width: 0; color: var(--dodd-color-text-secondary); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
+.dodd-trail > ol { display: flex; align-items: center; gap: var(--dodd-space-xs); margin: 0; padding: 0; list-style: none; }
+.dodd-trail li { display: flex; align-items: center; gap: var(--dodd-space-xs); min-width: 0; }
+.dodd-trail li > svg { flex: none; }
+.dodd-trail li > a { overflow: hidden; border-radius: var(--dodd-radius-sm); color: inherit; text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
+.dodd-trail li > a:hover { color: var(--dodd-color-text); text-decoration: underline; }
+.dodd-trail [data-part='current'] { color: var(--dodd-color-text); }
+.dodd-trail [data-part='current'] > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dodd-trail [data-part='more'], .topbar [data-part='place'] { display: none; }
+
+/* ---- Tabs: a destination's pages, a project's and Review's sections. Square text tabs, the open one underlined ---- */
+.dodd-tabs { display: flex; flex: none; gap: var(--dodd-space-xl); border-bottom: var(--dodd-border-width) solid var(--dodd-color-separator); overflow-x: auto; scrollbar-width: none; }
+
+.dodd-tabs > a {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  min-height: 38px;
+  padding: 2px 0 0;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  color: var(--dodd-color-text-secondary);
+  font: var(--dodd-type-row-title-weight) var(--dodd-type-row-title-size) / var(--dodd-type-row-title-line) var(--dodd-type-row-title-family);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.dodd-tabs > a:hover { color: var(--dodd-color-text); }
+.dodd-tabs > [aria-current='page'] { border-bottom-color: var(--dodd-color-emerald); color: var(--dodd-color-text); }
+/* The ring stands clear of the word; the row clips anything outside its own height. */
+.dodd-tabs > a:focus-visible { outline: 0; }
+.dodd-tabs > a:focus-visible::after { content: ''; position: absolute; inset: 4px -6px; border-radius: var(--dodd-radius-sm); outline: var(--dodd-focus-width) solid var(--dodd-focus-color); }
+.dodd-tabs [data-part='count'] { color: var(--dodd-color-text-muted); font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); font-variant-numeric: tabular-nums; }
+.dodd-tabs [data-tone='warn'] { color: var(--dodd-color-amber); }
+.canvas > .dodd-tabs { padding-inline: var(--frame-px); }
+
+/* The bar and its tabs are one block, with the line under the tabs. A page that brings its own (a project, Review) draws
+   them at its top, over the page's padding. */
+main .dodd-tabs { margin: calc(-1 * var(--frame-pt)) calc(-1 * var(--frame-px)) 0; padding-inline: var(--frame-px); }
+@media (min-width: 761px) {
+  /* The title stands at the same height with tabs and without. */
+  .topbar { padding-block: 20px var(--dodd-space-md); }
+  .canvas:has(.dodd-tabs) > .topbar { border-bottom: 0; }
+}
+
+@media (max-width: 1024px) {
+  .topbar [data-part='search'] { width: auto; }
+  .topbar [data-part='search'] > span { display: none; }
+  /* Out of sight, but not for a screen reader, and there while a key has reached it. */
+  .dodd-trail [data-part='middle']:not(:focus-within) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .dodd-trail [data-part='more'] { display: flex; }
+}
+
+/* A nested page has a trail (Back on a phone) in place of the destination's tabs. */
+.canvas:has(.dodd-trail) > .dodd-tabs { display: none; }
+@media (min-width: 761px) {
+  .canvas:has(.dodd-trail):not(:has(main .dodd-tabs)) > .topbar { padding-block: var(--dodd-space-sm); border-bottom: var(--dodd-border-width) solid var(--dodd-color-separator); }
+}
+
+/* Tabs that don't fit scroll, with a fade at the end that hides more. */
+.dodd-tabs[data-earlier-tabs] { --fade-start: 16px; }
+.dodd-tabs[data-more-tabs] { --fade-end: 16px; }
+.dodd-tabs:is([data-earlier-tabs], [data-more-tabs]) { mask-image: linear-gradient(to right, transparent, var(--dodd-color-text) var(--fade-start, 0px), var(--dodd-color-text) calc(100% - var(--fade-end, 0px)), transparent); }
+/* The size of a finger. */
+@media (max-width: 760px), (pointer: coarse) { .dodd-tabs > a { min-height: 44px; } }
+@media (pointer: coarse) { .topbar [data-part='search'] { height: var(--dodd-size-control-phone); } }

@@ -117,6 +117,17 @@ flow("page.reads.roadmap", { server: "empty" }, async ({ page, go, kind }) => {
   } finally {
     fs.rmSync(offline);
   }
+
+  // The dashboard goes away right after its answer: the page stays, and reads the new state once it is back.
+  await page.evaluate(() => { globalThis.same = true; });
+  await page.route("**/*", (r) => (r.request().method() === "POST" ? r.continue() : r.abort()));
+  await press(page, "Refresh pull request states");
+  await page.waitForTimeout(1000); // Next would have left the page by then
+  assert.equal(await page.evaluate(() => globalThis.same).catch(() => false), true, "the page is still there");
+  await shows(page, /Refreshing…/);
+  await page.unroute("**/*");
+  await shows(page, /Pull request states checked just now/);
+  assert.equal(await page.evaluate(() => globalThis.same), true);
 });
 
 flow("page.reads.project", { server: "empty" }, async ({ page, go, kind }) => {
@@ -127,10 +138,10 @@ flow("page.reads.project", { server: "empty" }, async ({ page, go, kind }) => {
   assert.deepEqual(await opened(page, go, url), [], "opening the project sends only GET");
   assert.deepEqual(snapshot(), files, "opening the project changes no file");
   assert.equal(feedRequests, asked, "opening the project asks no feed");
-  await shows(page, /No value yet: press Refresh[\s\S]*No feed value cached/);
+  await shows(page, /Value unavailable[\s\S]*No feed value cached/);
 
   await press(page, "Refresh feed values");
-  await shows(page, /42[\s\S]*Fetched just now[\s\S]*Feed values fetched just now/);
+  await shows(page, /42[\s\S]*Feed values fetched just now/);
 
   const cached = snapshot();
   const after1 = feedRequests;

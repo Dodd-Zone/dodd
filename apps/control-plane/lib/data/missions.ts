@@ -1,139 +1,167 @@
 import "server-only";
 
-// The Missions map: every mission as a territory, with the open tasks that name
-// it (a task's `project` is the mission's folder name, the way tasks were filed
-// before task projects, or its `links` has [[<folder name>]]) and the Needs-you items
-// that concern those tasks as numbered flags. Nothing here is new data: it is
-// the task store, the mission items and the Needs-you ranking read together.
-// The flag number is the item's rank on Today, so the two pages agree.
-//
-// What is not mapped: Needs-you items that do not name a task (jobs, lessons,
-// sessions, reports) have no mission, so their flags sit on "Open ground".
+// The missions on disk (content/missions/<slug>/README.md) and what belongs to them: the tasks that name them, the roadmap steps that are
+// their checkpoints, and when something last changed. Only what isn't there counts as empty; what can't be read is named.
+// Pinned by scripts/missions.selftest.ts.
 
-import type { Task } from "@dodd/tasks";
-import { compareTasks, isOpen, isOverdue, localDate, slugsNamedBy } from "@dodd/tasks/derive";
-import type { Item } from "@/lib/scan";
-import type { AttentionItem } from "@/lib/data/attention";
+import fs from "node:fs";
+import path from "node:path";
+import { splitFrontmatter, type Task, type TaskStatusDef } from "@dodd/tasks";
+import { getRoadmap } from "@dodd/roadmaps";
+import type { ResolvedRoadmap } from "@dodd/roadmaps/types";
+import { CONTENT_ROOT, STATE_ROOT } from "@/lib/config";
 import { displayTitle } from "@/lib/format/display";
+import { deriveCard } from "@/lib/fs-utils";
+import { loggedAt, recordedAt, tasksByMission } from "@/lib/mission-activity";
+import { streamsByMission, type MissionStream } from "@/lib/mission-checkpoints";
+import type { PageError } from "@/lib/pages/page-view";
+import { missionHomes } from "@/lib/ties";
+import { someRefused } from "./counts";
+import { readListing } from "./doc-cache";
+import { cantRead, codeOf, withoutPath } from "./read-error";
+import { loadRoadmap } from "./roadmaps";
+import { taskStore, workspaceTimeZone } from "./tasks";
+import { entriesIn, statOf } from "./ties";
 
-export interface MissionTask {
-  id: string;
-  title: string;
-  /** "ai" when an agent can take it. */
-  owner: "me" | "ai";
-  status: string;
-  due?: string;
-  late: boolean;
-}
-
-export interface MissionFlag {
-  /** Rank on Today. */
-  rank: number;
-  severity: "critical" | "attention" | "notice";
-  title: string;
-  href: string;
-}
-
-export interface MissionCard {
-  id: string;
-  /** A mission (content/missions/). */
-  kind: "mission";
+export interface Mission {
   slug: string;
   title: string;
-  /** Where the card opens: the Library reader. */
-  href: string;
-  /** Frontmatter status: draft, active, complete, on-hold (or whatever the file says). */
+  /** The word in its file: draft, active, on-hold, complete, or another one. */
   status: string;
-  /** Frontmatter project: the task-settings project key the mission belongs to. */
   project?: string;
-  mtime: number;
-  /** Open tasks that name this mission, most urgent first. */
-  tasks: MissionTask[];
-  /** The most urgent open task's title, as the next step. */
-  next: string | null;
-  flags: MissionFlag[];
-  /** Roadmap steps that name this mission (lib/mission-checkpoints.ts). */
-  checkpoints?: { done: number; total: number };
-  /** Touched in the last 7 days. */
-  recent: boolean;
+  /** When it was last recorded itself, in ms (lib/mission-activity.ts). */
+  recorded: number;
+}
+/** What the pages need beside the missions themselves. */
+export interface AroundMissions {
+  tasksOf: (slug: string) => Task[];
+  streamsOf: (slug: string) => MissionStream[];
+  /** What a task's status can be. */
+  statuses: TaskStatusDef[];
 }
 
-export interface MissionsData {
-  missions: MissionCard[];
-  /** Needs-you items and open tasks that belong to no mission. */
-  openGround: { flags: MissionFlag[]; tasks: MissionTask[]; moreTasks: number };
-}
+const at = (file: string) => path.join(CONTENT_ROOT, file);
+const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
+/** The status in a mission's file. */
+export const missionStatusOf = (value: unknown) => text(value) || "draft";
+export const readmeOf = (slug: string) => `missions/${slug}/README.md`;
 
-const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
-const OPEN_GROUND_TASKS = 6;
+/** When the mission itself was last recorded, for every page that shows it. `mtime`: of its README. */
+export const missionRecorded = (slug: string, mtime: number): number => recordedAt({ slug, data: readListing(at(readmeOf(slug)))?.data ?? {}, mtime }, workspaceTimeZone());
 
-function taskView(t: Task, today: string): MissionTask {
-  return { id: t.id, title: t.title, owner: t.owner, status: t.status, due: t.due, late: isOverdue(t, today) };
-}
-
-const slugOf = (i: Item): string => (i as Item & { slug?: string }).slug ?? "";
-
-export function buildMissions(
-  items: Item[],
-  tasks: Task[],
-  attention: AttentionItem[],
-  projects: { key: string; link?: string }[] = [],
-): MissionsData {
-  const today = localDate();
-  const open = tasks.filter(isOpen).sort(compareTasks);
-  const missionItems = items.filter((i) => i.kind === "mission");
-  const slugs = new Set(missionItems.map(slugOf));
-  // A task that names no mission goes to the one its task project is about
-  // (the project's `link`, when that is a mission).
-  const projectHome = new Map(projects.flatMap((p) => {
-    const slug = /^missions\/([^/]+)\/?$/.exec(p.link ?? "")?.[1];
-    return slug && slugs.has(slug) ? [[p.key, slug] as const] : [];
-  }));
-  const named = new Map(tasks.map((t) => {
-    const own = [...slugsNamedBy(t)].filter((s) => slugs.has(s));
-    const home = t.project ? projectHome.get(t.project) : undefined;
-    return [t.id, own.length || !home ? own : [home]];
-  }));
-
-  // Needs-you item -> mission slugs, through the task its link names.
-  const flags = new Map<string, MissionFlag[]>();
-  const loose: MissionFlag[] = [];
-  attention.forEach((a, i) => {
-    const flag: MissionFlag = { rank: i + 1, severity: a.severity, title: a.title, href: a.href };
-    const taskId = /[?&]task=(T-\d+)/.exec(a.href)?.[1];
-    const homes = taskId ? (named.get(taskId) ?? []) : [];
-    for (const s of homes) flags.set(s, [...(flags.get(s) ?? []), flag]);
-    if (!homes.length) loose.push(flag);
-  });
-
-  const card = (i: Item): MissionCard => {
-    const slug = slugOf(i);
-    const mine = open.filter((t) => named.get(t.id)?.includes(slug));
-    const project = (i as Item & { project?: string }).project;
+/** A mission; `null` where there is none, and the reason where its file can't be read. `slug`: one of missionSlugs(). */
+export function readMission(slug: string): Mission | { unread: string } | null {
+  const file = readmeOf(slug);
+  try {
+    const stat = statOf(at(file));
+    if (!stat) return null;
+    const { data, body } = splitFrontmatter(fs.readFileSync(at(file), "utf8"));
+    const project = text(data.project);
     return {
-      id: i.id,
-      kind: "mission",
-      slug,
-      title: displayTitle(i).replace(/^Mission:\s*/i, ""),
-      href: `/library?item=${encodeURIComponent(i.id)}`,
-      status: i.status ?? "draft",
-      ...(project ? { project } : {}),
-      mtime: i.mtime,
-      tasks: mine.map((t) => taskView(t, today)),
-      next: mine[0]?.title ?? null,
-      flags: flags.get(slug) ?? [],
-      recent: Date.now() - i.mtime < WEEK_MS,
+      slug, title: displayTitle({ title: text(data.title) || (deriveCard(body).h1 ?? ""), slug }), recorded: missionRecorded(slug, stat.mtimeMs),
+      status: missionStatusOf(data.status), ...(/^[A-Z][A-Z0-9]{1,9}$/.test(project) ? { project } : {}),
     };
-  };
-  const missions = missionItems.map(card);
+  } catch (err) {
+    return codeOf(err) === "ENOENT" ? null : { unread: cantRead(file, err) };
+  }
+}
 
-  const unowned = open.filter((t) => !named.get(t.id)?.length);
-  return {
-    missions,
-    openGround: {
-      flags: loose,
-      tasks: unowned.slice(0, OPEN_GROUND_TASKS).map((t) => taskView(t, today)),
-      moreTasks: Math.max(0, unowned.length - OPEN_GROUND_TASKS),
-    },
-  };
+/** The folder names. Throws, in words for the page, when the folder around them can't be read. */
+export function missionSlugs(): string[] {
+  try {
+    return entriesIn(at("missions")).filter((e) => e.isDirectory() && !/^[_.]/.test(e.name)).map((e) => e.name);
+  } catch (err) {
+    throw new Error(cantRead("missions", err).replace("the file", "the folder"));
+  }
+}
+
+/** Every mission. A folder without a README is none yet. */
+export function readMissions(partial: PageError[]): Mission[] {
+  return missionSlugs().flatMap((slug) => {
+    const found = readMission(slug);
+    if (found && "unread" in found) partial.push({ name: slug, reason: found.unread, item: true });
+    return found && !("unread" in found) ? [found] : [];
+  });
+}
+
+/** When the sessions of the mission were logged, in ms. */
+export function sessionLogs(slug: string, partial: PageError[]): number[] {
+  const folder = `missions/${slug}/sessions`;
+  try {
+    return entriesIn(at(folder)).filter((e) => e.isDirectory()).flatMap(({ name }) => {
+      const log = statOf(path.join(at(folder), name, "summary.md"));
+      return log ? [loggedAt(name, log.mtimeMs, workspaceTimeZone())] : [];
+    });
+  } catch (err) {
+    partial.push({ name: `content/${folder}`, reason: `${cantRead(folder, err).replace("the file", "the folder")} The last activity of this mission may be later.` });
+    return [];
+  }
+}
+
+interface Store {
+  tasks: Task[];
+  homes: ReturnType<typeof missionHomes>;
+  statuses: TaskStatusDef[];
+  /** One of the files may not be read. That can change without a change of its date, so nothing that came of it is kept. */
+  refused: boolean;
+}
+/** `null`: no task can be read. Then there are no checkpoints either: a step takes its state from its task. */
+function readStore(partial: PageError[]): Store | null {
+  const none = "Tasks and checkpoints are missing here.";
+  const file = "tasks/settings.yaml";
+  let settings: ReturnType<ReturnType<typeof taskStore>["settings"]>;
+  try {
+    statOf(at(file)); // the settings take one that they may not look at for none
+    settings = taskStore().settings();
+  } catch (err) {
+    partial.push({ name: `content/${file}`, reason: `${cantRead(file, err)} ${none}` });
+    return null;
+  }
+  const error = settings.error && withoutPath(settings.error.split("\n")[0]!).replace(/[:.]$/, "");
+  if (error) partial.push({ name: `content/${file}`, reason: `${error}. A mission may miss the tasks of its project here.` });
+  const homes = missionHomes(settings.projects);
+  try {
+    entriesIn(at("tasks")); // the store takes a folder that it may not look into for an empty one
+    const all = taskStore().list(), broken = all.filter((t) => t.broken);
+    for (const t of broken) partial.push({ name: `content/${t.path}`, reason: `${withoutPath(t.broken!)}. Which tasks belong to a mission, and when they changed, may be missing here.` });
+    return { tasks: all.filter((t) => !t.broken), homes, statuses: settings.statuses, refused: someRefused(all) };
+  } catch (err) {
+    partial.push({ name: "content/tasks", reason: `${cantRead("tasks", err).replace("the file", "the folder")} ${none}` });
+    return null;
+  }
+}
+
+function readRoadmaps(refused: boolean, partial: PageError[]): ResolvedRoadmap[] {
+  const lost = "Checkpoints may be missing here.";
+  const named = (name: string, reason: string) => partial.push({ name: `content/${name}`, reason: `${reason} ${lost}` });
+  try {
+    return entriesIn(at("roadmaps")).filter((e) => e.isDirectory() && !/^[_.]/.test(e.name)).flatMap(({ name }) => {
+      const folder = `roadmaps/${name}`;
+      try {
+        if (statOf(at(`${folder}/README.md`))) splitFrontmatter(fs.readFileSync(at(`${folder}/README.md`), "utf8")); // it can name the mission; the store passes over a damaged one
+        const kept = refused ? null : loadRoadmap(name);
+        const whole = kept && !kept.error && !kept.streams.some((s) => s.error);
+        const roadmap = whole ? kept : getRoadmap(CONTENT_ROOT, STATE_ROOT, name);
+        const streams = roadmap?.streams.filter((s) => s.error).map((s) => s.title) ?? [];
+        if (!roadmap || roadmap.error) named(folder, `Correct the files in content/${folder}, then retry.`);
+        else if (streams.length) named(folder, `These streams can't be read: ${streams.join(", ")}. Correct their files, then retry.`);
+        return roadmap ?? [];
+      } catch (err) {
+        named(folder, cantRead(`${folder}/README.md`, err));
+        return [];
+      }
+    });
+  } catch (err) {
+    named("roadmaps", cantRead("roadmaps", err).replace("the file", "the folder"));
+    return [];
+  }
+}
+
+/** `slugs`: every mission there is, so that a task that names one of them is not taken for its project's. */
+export function readAround(slugs: readonly string[], partial: PageError[]): AroundMissions {
+  const store = readStore(partial);
+  if (!store) return { tasksOf: () => [], streamsOf: () => [], statuses: [] };
+  const byMission = tasksByMission(store.tasks, slugs, store.homes);
+  const streams = streamsByMission(readRoadmaps(store.refused, partial));
+  return { tasksOf: (slug) => byMission.get(slug) ?? [], streamsOf: (slug) => streams.get(slug) ?? [], statuses: store.statuses };
 }

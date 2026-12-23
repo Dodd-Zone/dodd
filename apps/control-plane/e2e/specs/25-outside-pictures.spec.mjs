@@ -16,7 +16,7 @@ const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 const WIDE = '<svg xmlns="http://www.w3.org/2000/svg" width="4000" height="40"><rect width="4000" height="40"/></svg>';
 const NOTE = "/library?item=vault%2Flearnings%2Fpictures%2FREADME.md";
-const PAGES = [NOTE, "/roadmaps/pictures", "/library/project-context?project=PICS&sourceId=guide"];
+const PAGES = [NOTE, "/roadmaps/pictures", "/projects/PICS?tab=context&item=guide"];
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-pictures-")));
 const ws = path.join(root, "ws");
 const put = (file, text) => {

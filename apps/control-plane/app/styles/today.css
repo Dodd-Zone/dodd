@@ -164,8 +164,8 @@
 .td-sig[data-tone="warn"] { color: var(--warn); }
 
 /* ---- Workspace: three counts, then the projects ---- */
-.td-ws-counts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-4); margin: 0 0 var(--space-5); }
-.td-ws-counts > div { padding: var(--space-4) var(--space-5); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-0); }
+.td-ws-counts { --metric-padding: var(--space-4) var(--space-5); display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-4); margin: 0 0 var(--space-5); }
+.td-ws-counts > dl { margin: 0; padding: var(--space-4) var(--space-5); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-0); }
 .td-ws-counts dt { color: var(--fg-3); font-size: var(--text-meta); }
 .td-ws-counts dd { margin: var(--space-2) 0 0; font: 600 var(--text-title) var(--font-mono); font-variant-numeric: tabular-nums; }
 .td-ws-list { list-style: none; margin: 0; padding: 0; }

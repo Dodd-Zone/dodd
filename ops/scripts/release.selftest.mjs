@@ -208,8 +208,8 @@ check('ciState: none, running, failed, passed', ciState([]) === 'missing' && ciS
   const jobRunner = (name) => (ci.split(`\n  ${name}:\n`)[1] ?? '').split(/\n  [\w-]+:\n/)[0].match(/runs-on: (.+)/)?.[1];
   const workflows = fs.readdirSync(path.join(HERE, '..', '..', '.github', 'workflows')).filter((f) => /\.ya?ml$/.test(f));
   check('ci.yml: the self-test jobs, the browser job and the short jobs run on ubuntu-latest',
-    ['checks', 'checks-scripts', 'checks-dashboard', 'dashboard-e2e', 'leak-scan', 'changelog', 'changes', 'ci-summary'].every((j) => jobRunner(j) === 'ubuntu-latest') &&
-    (ci.match(/runs-on: ubuntu-latest$/gm) ?? []).length === 8);
+    ['checks', 'checks-scripts', 'checks-dashboard', 'checks-dashboard-scripts', ...[1, 2, 3, 4].map((n) => `dashboard-e2e-${n}`), 'dashboard-e2e', 'leak-scan', 'changelog', 'changes', 'ci-summary'].every((j) => jobRunner(j) === 'ubuntu-latest') &&
+    (ci.match(/runs-on: ubuntu-latest$/gm) ?? []).length === 13);
   // The guard reads each job on its own; its parser is checked on workflows it must refuse first.
   const bad = {
     'a block-list os': 'jobs:\n  a:\n    strategy:\n      matrix:\n        os:\n          - ubuntu-latest\n          - build-box\n    runs-on: ${{ matrix.os }}\n',
@@ -248,8 +248,8 @@ check('ciState: none, running, failed, passed', ciState([]) === 'missing' && ciS
   const jobCommands = (name) => parseCiCommands((ci.split(`\n  ${name}:\n`)[1] ?? '').split(/\n  [\w-]+:\n/)[0]);
   check('ci.yml: each replayed command sits in exactly one job, and every self-test job needs the PR classification',
     new Set(parseCiCommands(ci)).size === parseCiCommands(ci).length &&
-    ciJobs.filter((j) => jobCommands(j).length).join() === 'checks,checks-scripts,checks-dashboard' &&
-    ['checks', 'checks-scripts', 'checks-dashboard'].every((j) => ci.includes(`\n  ${j}:\n    needs: changes\n`)), ciJobs.join());
+    ciJobs.filter((j) => jobCommands(j).length).join() === 'checks,checks-scripts,checks-dashboard,checks-dashboard-scripts' &&
+    ['checks', 'checks-scripts', 'checks-dashboard', 'checks-dashboard-scripts'].every((j) => ci.includes(`\n  ${j}:\n    needs: changes\n`)), ciJobs.join());
   // Every event classifies; ci-select.mjs selects every group for pushes and manual runs (ci-select.selftest).
   check('ci.yml: the changes job runs on every event, through ci-select.mjs',
     /\n  changes:\n    runs-on:/.test(ci) && /\n {12}node ops\/scripts\/ci-select\.mjs\n/.test(ci));

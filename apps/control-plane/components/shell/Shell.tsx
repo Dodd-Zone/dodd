@@ -1,29 +1,38 @@
 "use client";
 
-// The persistent Dodd shell (v0.53, frames 0149/0150): the 208px rail of six
-// destinations on the left; the canvas with the 56px top bar (the page's
-// title and context line, search, Quick capture), the destination's tab row,
+// The persistent Dodd shell: the menu of seven destinations on the left (RailNav,
+// 208px, or 64px when collapsed); the canvas with the top bar (the page's
+// title, its line and trail, search, Capture), the destination's tabs,
 // then the page. On a phone the rail gives way to the tab bar (PhoneTabs) and
 // the top bar is the page header. Marked a client component because it owns
 // active-page highlighting (usePathname) and the keyboard shortcuts. The
 // palette opens from the top bar's search, from More on a phone, and with
 // Ctrl K. Page content renders into {children}.
 
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
+import { refreshWhenBack } from "@/components/page/use-refresh";
 import { ShellUIProvider, useShellUI } from "@/components/shell/shell-context";
 import { configureAcronyms } from "@/lib/format/display";
 import { configureContentView, type ContentView } from "@/lib/content-model-client";
 import { Palette } from "@/components/shell/Palette";
 import { CaptureModal } from "@/components/shell/CaptureModal";
 import { AppDialogHost } from "@/components/shell/AppDialog";
+import { FeedbackDialog } from "@/components/shell/FeedbackDialog";
+import { installPageErrors } from "@/lib/page-errors";
 import { ProcessModal } from "@/components/shell/ProcessModal";
 import { PhoneTabs } from "@/components/shell/PhoneTabs";
-import { RailNav } from "@/components/shell/RailNav";
+import { RailNav, type RailOwner } from "@/components/shell/RailNav";
 import { DestinationTabs, TopBar, TopBarProvider, fallbackTitle } from "@/components/shell/TopBar";
 import { activeDestinationId, activePageId, destinationForKey, type NavDestination, type NavPage } from "@/lib/nav";
+import { leave } from "@/components/shell/leave-guard";
 import { NAVIGATING_EVENT, navigating } from "@/components/shell/navigating";
+import { ToastHost } from "@/components/shell/ToastHost";
+import { railCookie } from "@/lib/rail-cookie";
 import { singleKeyAllowed } from "@/lib/shortcuts";
+
+// As early as this code runs, so that a report's technical details can name what failed (lib/page-errors.ts).
+installPageErrors();
 
 /** A navigation that never lands (an error page that keeps the path) stops showing as pending. */
 const PENDING_GIVE_UP_MS = 15_000;
@@ -94,18 +103,22 @@ function ShellInner({
   nav,
   packs,
   owner,
+  collapsed: startCollapsed,
 }: {
   children: React.ReactNode;
   signals: Promise<ShellSignals | null>;
   nav: NavDestination[];
   packs: PackNavGroup[];
-  owner: string;
+  owner: RailOwner;
+  collapsed: boolean;
 }) {
   const arrived = useArrived(incoming);
   const signals = arrived ?? NO_SIGNALS;
+  const [collapsed, setCollapsed] = useState(startCollapsed);
   const pathname = usePathname();
+  const query = useSearchParams().toString();
   const router = useRouter();
-  const { openPalette, openCapture, closePalette, paletteOpen, fireRefresh } = useShellUI();
+  const { openPalette, openCapture, closePalette, paletteOpen, fireRefresh, feedbackFrom, openFeedback, closeFeedback } = useShellUI();
   // The page a click is taking you to, until it arrives. The nav pill moves
   // and a bar runs at the top at once: in dev mode even the loading screen
   // (components/shell/PageLoading.tsx) takes a server round trip, and a click looked ignored.
@@ -115,7 +128,8 @@ function ShellInner({
   // a link announces it with the "dodd:navigating" event (see navigating()).
   const [pending, setPending] = useState<{ path: string; from: string } | null>(null);
   const pendingPath = pending?.path ?? null;
-  const here = pendingPath ?? pathname;
+  // With its query: a page can be the `?tab=` of an address (lib/nav.ts).
+  const here = pendingPath ?? (query ? `${pathname}?${query}` : pathname);
   // The destination the page belongs to, and the page inside it (Work > Inbound).
   const current = activeDestinationId(nav, here);
   const currentPage = activePageId(nav.find((d) => d.id === current)?.children ?? [], here);
@@ -124,7 +138,7 @@ function ShellInner({
     setPending(null);
   }, [pathname]);
 
-  // The rail's date, from the browser's clock (the server's zone may differ).
+  // The date at the foot of the phone More, from the browser's clock (the server's zone may differ).
   const [date, setDate] = useState("");
   useEffect(() => {
     setDate(new Date().toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }));
@@ -148,14 +162,15 @@ function ShellInner({
       if (url.origin !== window.location.origin || url.href === window.location.href) return;
       // Only dashboard pages: an /api/ download or a file link never "arrives".
       if (!activeDestinationId(nav, url.pathname)) return;
-      setPending({ path: url.pathname, from: window.location.href });
+      setPending({ path: url.pathname + url.search, from: window.location.href });
     };
     // Capture phase: next/link calls preventDefault on its own click, so a
     // bubbling listener would see every in-app link as already handled.
     function onClick(e: MouseEvent) {
       if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       const a = (e.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
-      if (!a || (a.target && a.target !== "_self") || a.hasAttribute("download")) return;
+      // Back announces its page itself: it is often not the link's own (TopBar.tsx).
+      if (!a || (a.target && a.target !== "_self") || a.hasAttribute("download") || a.dataset.part === "back") return;
       start(a.href);
     }
     function onNavigating(e: Event) {
@@ -169,10 +184,11 @@ function ShellInner({
       window.removeEventListener(NAVIGATING_EVENT, onNavigating);
     };
   }, [nav]);
-  // Live counts: Review (rail and phone tab) = what waits for a decision;
-  // Inbound and Dodd status (their tabs) = actionable feed size and releases
-  // waiting to be installed. Hidden when null (source failed) or 0.
-  const badges: Record<string, number | null> = { inbound: signals.inboundItems, status: signals.releasesWaiting, review: signals.reviewItems };
+  // What waits for a decision, in the menu and on the phone's tab: nothing before the first answer, hidden at 0, "–" when the count failed.
+  const waiting = arrived ? { review: { count: arrived.reviewItems, partial: arrived.reviewPartial } } : {};
+  // Live counts of pages (their tabs, More): Inbound = actionable feed size, Versions and updates = releases
+  // waiting to be installed, Waiting = the menu's number of Review. Hidden when null (source failed) or 0.
+  const badges: Record<string, number | null> = { waiting: signals.reviewItems, inbound: signals.inboundItems, versions: signals.releasesWaiting };
   // Every entry for the palette's "Go to": the destinations, then their pages.
   const pages: NavPage[] = nav.flatMap(({ children, ...d }) => [d, ...children]);
 
@@ -189,7 +205,7 @@ function ShellInner({
         return;
       }
       if (modal) return;
-      // n and 1-6 are single-key shortcuts: off in a field, with a modifier, and when the owner turned them off.
+      // n and 1-7 are single-key shortcuts: off in a field, with a modifier, and when the owner turned them off.
       if (!singleKeyAllowed(e)) return;
       if (e.key === "n") {
         e.preventDefault();
@@ -199,8 +215,10 @@ function ShellInner({
       const page = destinationForKey(nav, e.key);
       if (page) {
         e.preventDefault();
-        navigating(page.href);
-        router.push(page.href);
+        leave(() => {
+          navigating(page.href);
+          router.push(page.href);
+        });
       }
     }
     window.addEventListener("keydown", onKey);
@@ -209,7 +227,7 @@ function ShellInner({
 
   // Server-rendered data: re-running the server render is the refresh.
   function refresh() {
-    router.refresh();
+    void refreshWhenBack(router, true);
     fireRefresh();
   }
 
@@ -218,27 +236,37 @@ function ShellInner({
       <a id="skip-to-content" className="skip-to-content" href="#main-content">Skip to main content</a>
       {pendingPath ? <div className="nav-progress" role="progressbar" aria-label="Opening the page" /> : null}
       {/* ============== RAIL ============== */}
-      {/* Labelled: pages with their own complementary region would otherwise have two unnamed ones (axe landmark-unique). */}
-      <aside className="rail-col" aria-label="Navigation">
-        <RailNav nav={nav} current={current} badges={badges} partial={{ review: signals.reviewPartial }} owner={owner} date={date} />
-      </aside>
+      <RailNav
+        nav={nav}
+        current={current}
+        counts={waiting}
+        owner={owner}
+        collapsed={collapsed}
+        onFeedback={openFeedback}
+        onCollapse={(next) => {
+          setCollapsed(next);
+          document.cookie = railCookie(next);
+        }}
+      />
 
       <div className="canvas">
         {/* ============== TOP BAR + DESTINATION TABS ============== */}
         <TopBar title={fallbackTitle(nav, here)} onSearch={openPalette} onCapture={() => openCapture()} />
-        <DestinationTabs nav={nav} pathname={here} badges={badges} awaiting={arrived ? undefined : "inbound"} />
+        <DestinationTabs nav={nav} address={here} badges={badges} atLeast={signals.reviewPartial ? "waiting" : undefined} awaiting={arrived ? [] : ["waiting", "inbound"]} />
         {/* ============== PAGES ============== */}
         <main id="main-content" className="page-container" tabIndex={-1}>{children}</main>
       </div>
 
       {/* ============== PHONE TAB BAR (760px and below) ============== */}
-      <PhoneTabs nav={nav} current={current} currentPage={currentPage} badges={badges} owner={owner} date={date} counts={arrived} partial={{ review: signals.reviewPartial }} packs={packs} onCapture={openCapture} onSearch={openPalette} onRefresh={refresh} />
+      <PhoneTabs nav={nav} current={current} currentPage={currentPage} badges={badges} owner={owner.name} date={date} counts={arrived} waiting={waiting} packs={packs} onCapture={openCapture} onSearch={openPalette} onRefresh={refresh} onFeedback={openFeedback} />
 
       {/* ============== MODALS (contract hooks) ============== */}
       <Palette nav={pages} />
       <CaptureModal />
+      <FeedbackDialog from={feedbackFrom} nav={nav} onClose={closeFeedback} />
       <ProcessModal />
       <AppDialogHost />
+      <ToastHost />
     </div>
   );
 }
@@ -253,6 +281,7 @@ export function Shell({
   navError,
   packs = [],
   owner,
+  collapsed,
 }: {
   children: React.ReactNode;
   signals: Promise<ShellSignals | null>;
@@ -262,8 +291,10 @@ export function Shell({
   nav: NavDestination[];
   navError: string | null;
   packs?: PackNavGroup[];
-  /** The workspace owner's name, for the rail foot and More. */
-  owner: string;
+  /** The workspace owner, for the menu's footer and More. */
+  owner: RailOwner;
+  /** The menu starts collapsed (lib/rail-cookie.ts). */
+  collapsed: boolean;
 }) {
   // Applied during render (not in an effect) so titles and chips rendered below
   // already use the workspace acronyms and content model, server pass and client.
@@ -272,7 +303,7 @@ export function Shell({
   return (
     <ShellUIProvider>
       <TopBarProvider nav={nav}>
-        <ShellInner signals={signals} nav={nav} packs={packs} owner={owner}>
+        <ShellInner signals={signals} nav={nav} packs={packs} owner={owner} collapsed={collapsed}>
           {contentError && (
             <div className="card-empty" role="alert" style={{ color: "var(--danger)", whiteSpace: "pre-wrap" }}>
               {contentError}

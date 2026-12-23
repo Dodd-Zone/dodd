@@ -1,0 +1,133 @@
+// What is typed into the dialogs of the shell and not sent is kept (lib/typed-text.ts): Escape, a press beside the dialog and a reload don't
+// lose it, Cancel throws it away. Capture asks before that. The same for a task is in 30-tasks-list.spec.mjs.
+import assert from "node:assert/strict";
+import { eventually, settle } from "../lib/page.mjs";
+import { flow } from "../lib/spec.mjs";
+
+const kept = (page) => page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("dodd.typed:")));
+
+flow("typed.capture", { server: "rw" }, async ({ page, phone, go }) => {
+  const box = page.locator("#capture-text");
+  const title = page.locator("#capture-title-input");
+  const dialog = page.locator("#capture");
+  const asks = page.getByRole("alertdialog", { name: "Discard what you typed?" });
+  const open = () => (phone ? page.locator(".dodd-phone-tabs").getByRole("button", { name: /capture/i }) : page.getByRole("button", { name: "Capture", exact: true })).click();
+  const closed = () => dialog.waitFor({ state: "detached" });
+  await go("/inbox");
+  await open();
+  await box.fill("A thought that is not finished");
+  await box.press("Escape");
+  await closed();
+  await open();
+  assert.equal(await box.inputValue(), "A thought that is not finished", "Escape");
+  await dialog.click({ position: { x: 4, y: 4 } });
+  await closed();
+  await page.reload();
+  await settle(page);
+  await open();
+  await eventually(async () => assert.equal(await box.inputValue(), "A thought that is not finished", "a press beside it, and a reload"));
+
+  // Cancel asks, and only a yes throws it away.
+  await page.locator("#capture-cancel").click();
+  assert.deepEqual(await asks.locator(".dodd-button").evaluateAll((all) => all.map((b) => [b.textContent, b.dataset.variant])), [["Keep editing", "primary"], ["Discard", "destructive"]], "the button that loses nothing is the main one");
+  await asks.getByRole("button", { name: "Keep editing" }).click();
+  await asks.waitFor({ state: "detached" });
+  assert.equal(await box.inputValue(), "A thought that is not finished");
+  await page.locator("#capture-cancel").click();
+  await asks.getByRole("button", { name: "Discard" }).click();
+  await closed();
+  assert.deepEqual(await kept(page), []);
+
+  // The full form comes back as itself, with the focus in it.
+  await open();
+  assert.equal(await box.inputValue(), "");
+  await page.locator("#capture-more").click();
+  await title.fill("Half a title");
+  await title.press("Escape");
+  await closed();
+  await open();
+  assert.equal(await title.inputValue(), "Half a title");
+  assert.equal(await title.evaluate((e) => e === document.activeElement), true);
+  await page.locator("#capture-cancel").click();
+  await asks.getByRole("button", { name: "Discard" }).click();
+  await closed();
+  await open();
+  await box.waitFor();
+  await page.locator("#capture-cancel").click();
+  await closed();
+  assert.equal(await asks.count(), 0, "nothing typed, nothing to ask");
+});
+
+flow("typed.process", { server: "rw", kinds: ["desktop"] }, async ({ page, base, go }) => {
+  const note = await (await page.request.post(`${base}/api/inbox`, { headers: { Origin: base }, data: { text: `A note to process ${Date.now() % 100000}`, source: "capture" } })).json();
+  assert.ok(note.id, JSON.stringify(note));
+  const title = page.locator("#process-title-input");
+  const open = async () => {
+    await page.locator("#reader").getByRole("button", { name: "Process", exact: true }).click();
+    await eventually(async () => assert.notEqual(await title.inputValue(), ""));
+  };
+  await go(`/library?item=${encodeURIComponent(note.id)}`);
+  await open();
+  const was = await title.inputValue();
+  await title.fill("A better title");
+  await title.press("Escape");
+  await page.locator("#process").waitFor({ state: "detached" });
+  await open();
+  assert.equal(await title.inputValue(), "A better title");
+  await page.locator("#process-cancel").click();
+  await open();
+  // The dialog still has the note's title from before, and reads it again: for a moment the field is empty.
+  await eventually(async () => assert.equal(await title.inputValue(), was, "Cancel throws it away"));
+});
+
+// Typed again while the first one is on its way: the reply doesn't take the second one away. The answer is held back until it stands there.
+flow("typed.meanwhile", { server: "rw", kinds: ["desktop"] }, async ({ page, go }) => {
+  const held = async (url, send, typeNext) => {
+    let release;
+    const gate = new Promise((done) => (release = done));
+    const pattern = (to) => to.pathname === url;
+    await page.route(pattern, async (route) => {
+      if (route.request().method() === "POST") await gate;
+      await route.continue();
+    });
+    const answered = page.waitForResponse((r) => pattern(new URL(r.url())) && r.request().method() === "POST");
+    await send();
+    await typeNext();
+    release();
+    assert.equal((await answered).ok(), true);
+    await page.unroute(pattern);
+  };
+
+  await go("/inbox");
+  const title = page.locator("#capture-title-input");
+  const dialog = page.locator("#capture");
+  const open = () => page.getByRole("button", { name: "Capture", exact: true }).click();
+  await open();
+  await page.locator("#capture-more").click();
+  await title.fill("The first note");
+  await held("/api/inbox", () => page.locator("#capture-submit").click(), async () => {
+    await title.press("Escape");
+    await dialog.waitFor({ state: "detached" });
+    await open();
+    await title.fill("The second note");
+  });
+  await dialog.waitFor({ state: "detached" });
+  await open();
+  assert.equal(await title.inputValue(), "The second note");
+
+  // The line that adds a task is locked while it is sent, but not on the page you come back to.
+  await go("/tasks");
+  const line = page.getByRole("combobox", { name: /^Add a task/ });
+  const create = page.locator(".dodd-toolbar").getByRole("button", { name: "Create task" });
+  await create.click();
+  await line.fill("The first task");
+  await held("/api/tasks", () => line.press("Enter"), async () => {
+    await page.getByRole("link", { name: "Inbox" }).first().click();
+    await line.waitFor({ state: "detached" });
+    await page.goBack();
+    await create.click();
+    await line.fill("The second task");
+  });
+  await settle(page);
+  assert.equal(await line.inputValue(), "The second task");
+});

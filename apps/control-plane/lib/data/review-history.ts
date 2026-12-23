@@ -21,6 +21,7 @@ import { readOutcome, storeFolder } from "@dodd/core-lib/outcomes";
 import { activationsFile, entryProblem, readActivationState, readProposals, readQueue } from "@dodd/lessons";
 import { createProjectContextService } from "@dodd/project-context";
 import { projectResolver, readDecisions, taskResolver, type Task } from "@dodd/tasks";
+import { feedbackTitle, getFeedback, readFeedback } from "@dodd/tasks/feedback";
 import { CONTENT_ROOT, STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { withDeadline } from "@/lib/deadline";
 import { buildInboundFeed } from "@/lib/data/inbound";
@@ -28,7 +29,7 @@ import { asArchivedDecision } from "@/lib/data/inbound-archive";
 import { taskStore } from "@/lib/data/tasks";
 import { createReviewCache, type ReviewStamp } from "@/lib/review-index";
 import type { ReviewKind } from "@/lib/review-queue";
-import { activationRow, buildReviewHistory, candidateRow, currentSetRow, document, inboundRow, lessonRow, outcomeRow, proposalRow, questionRow, updateRow, type AppliedUpdate, type ReviewHistory, type ReviewHistoryFile, type ReviewHistoryItem, type ReviewHistoryQuery, type ReviewHistoryRow, type ReviewHistoryUnread } from "@/lib/review-history";
+import { activationRow, buildReviewHistory, candidateRow, currentSetRow, declinedRow, document, feedbackRow, inboundRow, lessonRow, outcomeRow, proposalRow, questionRow, updateRow, type AppliedUpdate, type ReviewHistory, type ReviewHistoryFile, type ReviewHistoryItem, type ReviewHistoryQuery, type ReviewHistoryRow, type ReviewHistoryUnread } from "@/lib/review-history";
 
 const INBOUND_WAIT_MS = 8_000;
 /** Accept writes the lesson and approves it in one request; an approval later than this was its own click. */
@@ -38,6 +39,7 @@ const UPDATES = path.join(STATE_ROOT, "knowledge-updates");
 const DECISIONS = path.join(STATE_ROOT, "decisions");
 const LESSON_QUEUE = path.join(STATE_ROOT, "lessons", "queue.json");
 const PROPOSAL_QUEUE = path.join(STATE_ROOT, "proposals", "queue.json");
+const FEEDBACK = path.join(STATE_ROOT, "feedback");
 const ARCHIVE = path.join(STATE_ROOT, "inbound", "archive.json");
 const OUTCOME_KIND = { decision: "question", knowledge: "update", lesson: "candidate" } as const;
 const TASKS = path.join(CONTENT_ROOT, "tasks");
@@ -94,13 +96,17 @@ const PANEL: Partial<Record<ReviewKind, (ref: string, row: ReviewHistoryRow) => 
   },
   candidate: (ref) => ({ summary: document([readQueue(WORKSPACE_ROOT).items.find((i) => i.cid === ref)?.draft.summary]) }),
   proposal: (ref) => ({ summary: document([readProposals(WORKSPACE_ROOT).items.find((i) => i.cid === ref)?.draft.summary]) }),
+  feedback: (ref) => {
+    const report = getFeedback(STATE_ROOT, ref);
+    return { summary: document([report?.happened, report?.expected && `Expected: ${report.expected}`]) };
+  },
   lesson: (ref, row) => {
     const state = readActivationState(WORKSPACE_ROOT);
     const entry = state.status === "ok" ? state.lessons[ref] as { record: { summary: string }; approvedAt: string } | undefined : undefined;
     // The state keeps the latest approval only.
     return { summary: entry && Date.parse(entry.approvedAt) === Date.parse(row.decidedAt ?? "") ? document([entry.record.summary]) : null };
   },
-  update: (ref) => {
+  update: (ref, row) => {
     const id = ref.slice(ref.lastIndexOf("/") + 1);
     const gone = { filesGone: "The record of this update is gone: only its outcome is kept." };
     const file = path.join(UPDATES, `${id}.json`);
@@ -111,7 +117,8 @@ const PANEL: Partial<Record<ReviewKind, (ref: string, row: ReviewHistoryRow) => 
     } catch {
       return { filesGone: "The record of this update can't be read." };
     }
-    const summary = document([record.reason]);
+    const summary = document([record.reason, row.outcome === "declined" && row.detail ? `Declined: ${row.detail}` : null]);
+    if (row.outcome === "declined") return { summary }; // it changed no file
     const parts = Array.isArray(record.files) ? record.files : [record];
     if (!parts.every((f) => typeof f?.path === "string" && typeof f.before === "string" && typeof f.after === "string")) return { summary, filesGone: "The record of this update doesn't hold the text of its files." };
     return { summary, files: parts.map((f) => ({ path: f.path!, before: f.before!, after: f.after! })) };
@@ -155,7 +162,7 @@ function approvedFiles(was: Approved | undefined, now: Approved): Partial<Review
 const records = createReviewCache<Stored>({
   compute: readRecords,
   stamp: (value) => stamp([
-    DECISIONS, UPDATES, LESSON_QUEUE, PROPOSAL_QUEUE, activationsFile(WORKSPACE_ROOT), stateFile(WORKSPACE_ROOT),
+    DECISIONS, UPDATES, LESSON_QUEUE, PROPOSAL_QUEUE, FEEDBACK, activationsFile(WORKSPACE_ROOT), stateFile(WORKSPACE_ROOT),
     ...Object.keys(OUTCOME_KIND).map((s) => path.join(CONTENT_ROOT, "outcomes", s)),
     TASKS, ...projectFiles(), ...(value?.watch ?? []),
   ]),
@@ -328,6 +335,17 @@ function readRecords(): Stored {
     each("proposal", "idea", items, (item) => add(proposalRow(item, task, title)));
   });
 
+  read("feedback", "The feedback reports can't be read.", () => {
+    const { reports, unread: skipped } = readFeedback(STATE_ROOT);
+    for (const report of reports) add(feedbackRow(report, feedbackTitle(report.happened)));
+    // Keeping one changes the file in its own folder.
+    for (const { id } of [...reports, ...skipped]) if (id) stored.watch.push(path.join(FEEDBACK, id, "report.json"));
+    for (const u of skipped) {
+      stored.unread.push({ source: "feedback", reason: u.id ? `The feedback report ${u.id} can't be shown: ${u.reason}.` : "The feedback reports can't be read." });
+      if (!u.digest) stored.failed = true; // not allowed: the right to read it can come back without a new date
+    }
+  });
+
   // A shareable outcome stands in only where its private record is gone.
   for (const [name, kind] of Object.entries(OUTCOME_KIND) as [keyof typeof OUTCOME_KIND, ReviewKind][]) {
     read(kind, `The shared ${name} outcomes can't be read.`, () => {
@@ -355,13 +373,18 @@ function readUpdates(): Stored {
   read("update", "The knowledge updates can't be read.", () => {
     const receipts = names(UPDATES).filter((n) => /^[0-9a-f-]{36}\.receipt\.json$/i.test(n));
     const applied: { update: Omit<AppliedUpdate, "canRestore">; files: { path: string; baseDigest: string }[] }[] = [];
-    each("update", "applied knowledge update", receipts, (name) => {
-      const receipt = readJson(path.join(UPDATES, name)) as { status?: string; appliedAt?: string };
-      if (receipt.status !== "applied" && receipt.status !== "reconciled") return; // "intent": it still waits
+    each("update", "decided knowledge update", receipts, (name) => {
+      const receipt = readJson(path.join(UPDATES, name)) as { status?: string; appliedAt?: string; declinedAt?: unknown; decidedBy?: string; reason?: string };
+      const declined = receipt.status === "declined";
+      if (!declined && receipt.status !== "applied" && receipt.status !== "reconciled") return; // "intent": it still waits
       const id = name.slice(0, -".receipt.json".length);
       const record = readJson(path.join(UPDATES, `${id}.json`)) as { project?: unknown; reason?: unknown; files?: unknown; path?: unknown; baseDigest?: unknown };
       const files = (Array.isArray(record.files) ? record.files : [record]) as { path?: unknown; baseDigest?: unknown }[];
       if (typeof record.project !== "string" || typeof record.reason !== "string" || !files.every((f) => typeof f.path === "string" && typeof f.baseDigest === "string")) throw new Error("not a proposal");
+      if (declined) {
+        if (typeof receipt.declinedAt !== "string") throw new Error("not a decision");
+        return add(declinedRow({ id, project: record.project, reason: record.reason, declinedAt: receipt.declinedAt, decidedBy: receipt.decidedBy, why: receipt.reason }, projectKey(record.project)));
+      }
       applied.push({ update: { id, project: record.project, reason: record.reason, paths: files.map((f) => f.path as string), appliedAt: receipt.appliedAt ?? null }, files: files as { path: string; baseDigest: string }[] });
     }, (name) => [name, name.replace(".receipt.json", ".json")].map((file) => path.join(UPDATES, file)));
     if (!applied.length) return;

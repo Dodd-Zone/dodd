@@ -5,7 +5,7 @@
 //   - a plain key may act only when the shortcuts are on, nothing handled it, no modifier is held and the
 //     focus is not in a field (the "never while typing" rule); the switch turns every one of them off;
 //   - j and k act only while focus is inside the agenda, and move from the row that has focus;
-//   - every place that handles a single key goes through the switch: the shell (n, 1-6), Today (j, k), the
+//   - every place that handles a single key goes through the switch: the shell (n, 1-7), Today (j, k), the
 //     Inbound board (j, k, e, o) and the Library (j, k, r, /, m); Enter and Escape are not single-character
 //     shortcuts and keep working in the last two.
 // Run: node --import tsx scripts/shortcuts.selftest.ts
@@ -150,7 +150,7 @@ const src = (rel: string) => fs.readFileSync(path.join(ROOT, rel), "utf8");
 
 check("every single-key handler goes through the switch", () => {
   const shell = src("components/shell/Shell.tsx");
-  assert.match(shell, /singleKeyAllowed\(e\)[\s\S]{0,200}e\.key === "n"/, "shell: n and 1-6");
+  assert.match(shell, /singleKeyAllowed\(e\)[\s\S]{0,200}e\.key === "n"/, "shell: n and 1-7");
   const today = src("components/today/TodayView.tsx");
   assert.match(today, /!singleKeyAllowed\(e\)/, "today: switch");
   assert.match(today, /focusWithin\(\s*agendaRef\.current,\s*document\.activeElement\s*\)/, "today: j and k need focus in the agenda");
@@ -161,12 +161,12 @@ check("every single-key handler goes through the switch", () => {
   // Only a single-character key is gated: Enter (opens a row) and Escape keep working with the switch off.
   // Inbound and Library gate through pageKeyAllowed (checked above), so Enter and Escape keep working with the switch off.
   assert.match(src("components/inbound/InboundBoard.tsx"), /if \(!pageKeyAllowed\(e\)\) return;/, "inbound: j, k, e, o");
-  assert.match(src("components/library/LibraryShell.tsx"), /if \(!pageKeyAllowed\(e\)\) return;/, "library: j, k, r, /, m");
+  assert.match(src("components/library/LibraryList.tsx"), /if \(!pageKeyAllowed\(e\)\) return;/, "library: r, /");
+  assert.match(src("components/library/DocumentPanel.tsx"), /if \(!pageKeyAllowed\(e\)\) return;/, "library: m");
 });
 
 check("the switch is on the System status page", () => {
-  assert.match(src("app/status/page.tsx"), /<ShortcutsSwitch \/>/);
-  assert.match(src("components/system/ShortcutsSwitch.tsx"), /setShortcutsOn\(e\.target\.checked\)/);
+  assert.match(src("components/versions/VersionSections.tsx"), /<Keyboard \/>[\s\S]*setShortcutsOn\(e\.target\.checked\)/);
 });
 
 console.log(`\nshortcuts selftest: ${passed} passed, ${failed.length} failed`);

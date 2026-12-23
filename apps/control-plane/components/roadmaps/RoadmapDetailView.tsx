@@ -13,6 +13,7 @@ import type {
 } from "@dodd/roadmaps/types";
 import { tallyWaiting, waitingText, type WaitingTally } from "@dodd/roadmaps/waiting";
 import type { ProjectChoice, TaskPriorityDef, TaskStatusDef } from "@/lib/tasks-client";
+import { refreshWhenBack } from "@/components/page/use-refresh";
 import { Icon } from "@/components/ui/Icon";
 import { PageHeading } from "@/components/ui/PageFrame";
 import { RenderedMarkdown } from "@/components/ui/RenderedMarkdown";
@@ -226,7 +227,7 @@ export function RoadmapDetailView({
         body: JSON.stringify(answerBody(choice, expected, expected ? requestIdFor(decisionId, expected) : undefined)),
       });
       const outcome = answerOutcome(res.status, (await res.json().catch(() => ({}))) as { error?: string; delivery?: { status?: string; error?: string } });
-      if (outcome.refresh) router.refresh();
+      if (outcome.refresh) void refreshWhenBack(router);
       if (outcome.message) setAnswerError(outcome.message);
     } catch (e) {
       setAnswerError(e instanceof Error ? e.message : String(e));
@@ -258,7 +259,7 @@ export function RoadmapDetailView({
             <span className="rm-key">{roadmap.slug}</span> · {roadmap.kind}
           </>
         }
-        back={{ href: "/roadmaps", label: "Roadmaps" }}
+        trail={[{ href: "/roadmaps", label: "Roadmaps" }]}
       />
 
       <section className="rm-summary-card" aria-label="Roadmap progress">
@@ -619,7 +620,7 @@ export function RoadmapDetailView({
           statuses={taskMeta.statuses}
           priorities={taskMeta.priorities}
           onClose={taskParam.close}
-          onChanged={() => router.refresh()}
+          onChanged={() => void refreshWhenBack(router)}
           open
           overlay
         />

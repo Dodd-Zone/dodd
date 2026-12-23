@@ -1,13 +1,36 @@
 /* =============================================================
-   Roadmaps (/roadmaps and /roadmaps/[slug]): multi-mission
-   progress cards, waiting-on-you panel, stream phase accordions.
+   A roadmap (/roadmaps/[slug]): progress, waiting-on-you panel,
+   stream phase accordions. The list is components/roadmaps/RoadmapsList.tsx.
    Uses Atlas / Coral tokens from tokens.css.
    ============================================================= */
 
 .rm-page { padding: var(--frame-pt) var(--frame-px) 64px; height: 100%; overflow: auto; }
 .rm-sub-inline { color: var(--fg-3); font-size: 13px; }
 
-.rm-page .mbar { margin-top: 16px; }
+/* The row over the steps: a filter and which steps are shown. */
+.mbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 16px 0 12px; }
+.a-field { flex: 1 1 240px; min-width: 0; }
+.a-seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: var(--radius); overflow: hidden; background: var(--surface-1); }
+.a-seg button {
+  min-height: 34px;
+  padding: 0 12px;
+  border: 0;
+  border-right: 1px solid var(--line);
+  background: transparent;
+  color: var(--fg-3);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.a-seg button:last-child { border-right: 0; }
+.a-seg button[aria-pressed="true"] { background: var(--surface-3); color: var(--fg); }
+.a-seg button:hover { color: var(--fg); }
+.a-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+@media (max-width: 760px) {
+  .a-field { min-height: 44px; flex: 1 1 0; }
+  .a-seg button { min-height: 44px; }
+}
 .rm-page > .st { margin: 16px 0; }
 .rm-key { font-family: var(--font-mono); font-size: 13px; }
 .rm-live { display: inline-flex; align-items: center; gap: 6px; color: var(--fg-3); font-size: 12px; }
@@ -23,9 +46,8 @@
 .rm-summary-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; color: var(--fg-2); font-size: 13px; }
 .rm-summary-pct { font: 600 18px var(--font-display); color: var(--fg); font-variant-numeric: tabular-nums; }
 .rm-summary-top .rm-live { margin-left: auto; }
-.mbar .rm-live { margin-left: auto; }
 
-/* ---- Status, badges and the segmented progress bar (list and detail) ---- */
+/* ---- Status, badges and the segmented progress bar ---- */
 .rm-scard:focus-visible, .rm-chip:focus-visible, .rm-btn:focus-visible, .rm-phase summary:focus-visible {
   outline: 2px solid var(--accent); outline-offset: 2px;
 }
@@ -195,50 +217,10 @@
   .rm-links a, .rm-link-item a { display: inline-flex; align-items: center; min-height: 44px; }
   .rm-panel-summary { min-height: 44px; }
   .rm-btn { padding: 0 12px; }
-  .rm-summary-top .rm-live, .mbar .rm-live { margin-left: 0; }
+  .rm-summary-top .rm-live { margin-left: 0; }
   .rm-shead, .rm-stream > h2 { padding-inline: 14px; }
   .rm-stream > :not(.rm-shead, h2) { margin-inline: 14px; }
   .rm-you-item { grid-template-columns: 1fr; }
-}
-
-/* ---- Roadmaps list (frames 0185, 0134): a register, cards on a phone, then Waiting on you ---- */
-.rl-wrap { overflow-x: auto; margin: 14px 0 4px; border: 1px solid var(--line); border-radius: var(--radius-tile); }
-.rl-wrap:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.rl-table { width: 100%; border-collapse: collapse; }
-/* The shared table header (.tbl th): mono 12, --fg-3 (DS 3.6, v0.61 N3). */
-.rl-table th { padding: 8px 14px; border-bottom: 1px solid var(--line); background: var(--surface-1); text-align: left; font: 500 12px/16px var(--font-mono); color: var(--fg-3); white-space: nowrap; }
-.rl-table td { padding: 12px 14px; border-bottom: 1px solid var(--line); vertical-align: middle; }
-.rl-table tr:last-child td { border-bottom: 0; }
-.rl-table td:first-child { min-width: 240px; }
-.rl-title, .rl-card-title { color: var(--fg); font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
-.rl-title:hover, .rl-card-title:hover { text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 3px; }
-.rl-title:focus-visible, .rl-card-title:focus-visible, .rl-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.rl-key { display: block; color: var(--fg-3); font: 400 12px/16px var(--font-mono); overflow-wrap: anywhere; }
-.rl-nowrap { white-space: nowrap; color: var(--fg-2); }
-.rl-none { color: var(--fg-3); }
-.rl-progress { display: flex; flex-direction: column; gap: 5px; min-width: 150px; }
-.rl-progress-text { color: var(--fg-2); font-size: 13px; font-variant-numeric: tabular-nums; }
-.rl-cards { display: none; list-style: none; margin: 14px 0 4px; padding: 0; gap: 8px; }
-.rl-cards li { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-tile); background: var(--surface-1); }
-.rl-card-top, .rl-card-meta { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 12px; margin: 0; color: var(--fg-3); font: 400 12px/16px var(--font-mono); }
-.rl-card-top > :first-child { min-width: 0; overflow-wrap: anywhere; }
-.rl-card-meta { justify-content: flex-start; font-family: var(--font-sans); font-size: 13px; line-height: 18px; color: var(--fg-2); }
-.rl-card-title { display: flex; align-items: center; min-height: 44px; font-size: 14px; line-height: 20px; }
-.rl-waiting { margin-top: 28px; padding-top: 18px; border-top: 1px solid var(--line); }
-.rl-waiting h2 { margin: 0 0 8px; font: 600 18px var(--font-display); }
-.rl-waiting h2 small { margin-left: 6px; color: var(--fg-3); font: 400 13px var(--font-sans); }
-.rl-wait-list { max-width: 108ch; list-style: none; margin: 0; padding: 0; }
-.rl-wait-list li { display: grid; grid-template-columns: 76px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
-.rl-wait-key { color: var(--warn); font: 600 13px var(--font-mono); overflow-wrap: anywhere; }
-.rl-wait-body { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
-.rl-wait-body small { color: var(--fg-3); font-size: 13px; }
-.rl-open { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px; padding: 0 14px; border: 1px solid var(--line-strong); border-radius: var(--radius-lg); background: var(--surface-1); color: var(--fg); font-weight: 600; text-decoration: none; white-space: nowrap; }
-.rl-open:hover { border-color: var(--fg-3); background: var(--surface-0); }
-@media (max-width: 760px) {
-  .rl-wrap { display: none; }
-  .rl-cards { display: grid; }
-  .rl-wait-list li { grid-template-columns: minmax(0, 1fr) auto; }
-  .rl-wait-key { grid-column: 1 / -1; }
 }
 
 /* ---- Answer options (DESIGN.md "Answer options", D12): full-width stacked buttons, a mono letter first,

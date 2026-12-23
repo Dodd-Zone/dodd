@@ -1,13 +1,13 @@
 "use client";
 
-// The phone shell (760px and below; shell.css shows it and hides the rail): a
-// tab bar fixed along the bottom, over the safe area, and the More sheet
-// (frames 0150, 0135): Today, Review, Capture, Work, More (Today, Work,
-// Capture, More without Review). The tab and More model is lib/nav.ts
+// The phone shell (760px and below; app/styles/dodd-phone.css shows it, dodd-rail.css hides the menu): a
+// tab bar fixed along the bottom, over the safe area (component sheet 0009,
+// frame 0039), and the More sheet: Today, Review with
+// its count, Capture, Work, More (Today, Work, Capture, More without Review). The tab and More model is lib/nav.ts
 // (phoneTabs, moreSections), pinned by scripts/nav.selftest.ts.
 //
-// More (frame 0186) starts with the two actions a phone would otherwise lose,
-// Search (the palette) and Refresh, then the pages of Knowledge, Activity and
+// More (frame 0186) starts with the actions a phone would otherwise lose,
+// Search (the palette), Refresh and Feedback, then the pages of Knowledge, Activity and
 // System, then each installed pack's pages (rule N2), then Work's Task
 // settings; at the foot, the workspace counts and the owner with the date. It is a modal: focus
 // stays inside, Escape or the backdrop closes it, and focus returns to the More
@@ -16,10 +16,16 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { Button } from "@dodd/ui/button";
+import { CountBadge } from "@dodd/ui/count-badge";
+import type { IconName } from "@dodd/ui/icons";
+import { Icon as TabIcon } from "@dodd/ui/icons/react";
 import { Icon } from "@/components/ui/Icon";
-import { moreSections, phoneTabs, type MoreSection, type NavDestination } from "@/lib/nav";
+import { moreSections, phoneTabs, type DestinationId, type MoreSection, type NavDestination } from "@/lib/nav";
 import { useModalFocus } from "@/lib/use-modal-focus";
-import { DestinationBadge } from "@/components/shell/RailNav";
+import { DESTINATION_ICONS, type RailCount } from "@/components/shell/RailNav";
+
+const TAB_ICONS: Record<string, IconName> = { ...DESTINATION_ICONS, capture: "plus", more: "dots" };
 
 export interface PhonePackGroup {
   id: string;
@@ -32,7 +38,7 @@ interface Common {
   current: string;
   /** The page inside it, when there is one. */
   currentPage: string;
-  /** Live counts per page id (Inbound, Dodd status); hidden when null or 0. */
+  /** Live counts per page id (Inbound, Versions and updates); hidden when null or 0. */
   badges: Record<string, number | null>;
   packs: PhonePackGroup[];
   /** The workspace owner's name (identity card). */
@@ -58,6 +64,7 @@ export function MoreSheet({
   onClose,
   onSearch,
   onRefresh,
+  onFeedback,
   sheetRef,
 }: Common & {
   /** Whether the workspace shows Tasks (Work's Task settings row). */
@@ -66,6 +73,7 @@ export function MoreSheet({
   onClose: () => void;
   onSearch: () => void;
   onRefresh: () => void;
+  onFeedback: () => void;
   sheetRef?: React.Ref<HTMLDivElement>;
 }) {
   return (
@@ -110,6 +118,18 @@ export function MoreSheet({
             <Icon name="refresh" />
             <span>Refresh this page</span>
           </button>
+          <Button
+            className="dodd-more-feedback"
+            variant="quiet"
+            icon="message"
+            aria-haspopup="dialog"
+            onClick={() => {
+              onClose();
+              onFeedback();
+            }}
+          >
+            Feedback
+          </Button>
         </div>
         {sections.map((s) => (
           <section key={s.id} aria-label={s.label}>
@@ -138,7 +158,7 @@ export function MoreSheet({
               {packs.flatMap((pk) => {
                 // A pack's own pages, or its About page when it has none; the pack's id under each.
                 const own = pk.pages.filter((p) => p.id !== "about");
-                const rows = own.length ? own : [{ id: "about", label: pk.label, href: `/packs/${pk.id}` }];
+                const rows = own.length ? own : [{ id: "about", label: pk.label, href: `/system?tab=versions&pack=${pk.id}` }];
                 return rows.map((p) => (
                   <li key={`${pk.id}/${p.id}`}>
                     <Link href={p.href} className="phone-more-row phone-more-pack" onClick={onClose}>
@@ -172,8 +192,8 @@ export function MoreSheet({
           <span>
             {counts ? `${count(counts.unreadReports, "unread report", "unread reports")} · ${count(counts.activeMissions, "active mission", "active missions")}` : "\u00a0"}
           </span>
-          <span className="rail-owner">
-            <span className="rail-dot" aria-hidden="true" />
+          <span className="dodd-more-owner">
+            <span className="dodd-more-dot" aria-hidden="true" />
             <span suppressHydrationWarning>
               {owner} · Owner{date ? ` · ${date}` : ""}
             </span>
@@ -189,7 +209,7 @@ export function PhoneTabs({
   current,
   currentPage,
   badges,
-  partial,
+  waiting = {},
   packs,
   owner,
   date,
@@ -197,13 +217,15 @@ export function PhoneTabs({
   onCapture,
   onSearch,
   onRefresh,
+  onFeedback,
 }: Common & {
   nav: NavDestination[];
-  /** Destinations whose count is "at least": part of what it counts could not be read. */
-  partial?: Record<string, boolean>;
+  /** What waits for the owner at a destination, as in the menu. */
+  waiting?: Partial<Record<DestinationId, RailCount>>;
   onCapture: () => void;
   onSearch: () => void;
   onRefresh: () => void;
+  onFeedback: () => void;
 }) {
   const [moreOpen, setMoreOpen] = useState(false);
   const sheetRef = useModalFocus<HTMLDivElement>(moreOpen, () => setMoreOpen(false));
@@ -215,36 +237,39 @@ export function PhoneTabs({
 
   return (
     <>
-      <nav className="phone-tabs" aria-label="Pages">
-        {tabs.map((t) =>
-          t.kind === "page" ? (
-            <Link
-              key={t.id}
-              href={t.href}
-              className="phone-tab"
-              data-current={current === t.id || undefined}
-              aria-current={current === t.id ? "page" : undefined}
-            >
-              <Icon name={t.icon} />
-              <span>{t.label}</span>
-              <DestinationBadge n={badges[t.id] ?? null} partial={partial?.[t.id]} />
+      <nav className="dodd-phone-tabs" aria-label="Pages">
+        {tabs.map((t) => {
+          const count = t.kind === "page" ? waiting[t.id as DestinationId] : undefined;
+          const face = (
+            <>
+              <TabIcon name={TAB_ICONS[t.id]} size={20} />
+              <span data-part="caption">
+                <span data-part="label">{t.label}</span>
+                {count ? <CountBadge count={count.count} partial={count.partial} max={99} label="waiting for a decision" /> : null}
+                {t.id === "review" && !counts ? <span data-part="count-room" aria-hidden="true" /> : null}
+              </span>
+            </>
+          );
+          const shared = { className: "dodd-focus", "data-part": "tab" };
+          return t.kind === "page" ? (
+            <Link key={t.id} {...shared} href={t.href} data-page={t.id} data-current={current === t.id || undefined} aria-current={current === t.id ? "page" : undefined}>
+              {face}
             </Link>
           ) : (
             <button
               key={t.id}
               type="button"
-              className="phone-tab"
+              {...shared}
               data-action={t.id}
               data-current={(t.id === "more" && moreCurrent) || undefined}
               aria-haspopup={t.id === "more" ? "dialog" : undefined}
               aria-expanded={t.id === "more" ? moreOpen : undefined}
               onClick={() => (t.id === "capture" ? onCapture() : setMoreOpen(true))}
             >
-              <Icon name={t.icon} />
-              <span>{t.label}</span>
+              {face}
             </button>
-          ),
-        )}
+          );
+        })}
       </nav>
 
       {moreOpen ? (
@@ -262,6 +287,7 @@ export function PhoneTabs({
           onClose={() => setMoreOpen(false)}
           onSearch={onSearch}
           onRefresh={onRefresh}
+          onFeedback={onFeedback}
         />
       ) : null}
     </>

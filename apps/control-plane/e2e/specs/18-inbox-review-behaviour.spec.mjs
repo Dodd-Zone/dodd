@@ -1,8 +1,9 @@
 // Case 18, inbox and review behaviour. V60-14: a capture never clears, and never saves again, text typed after it was
 // sent (the save is held back, as on a slow tunnel); a failed save gives the note back. V60-15: Inbound's archive says what it does, warns that a decision request leaves
-// Review too, and Undo puts it back in both. V60-26: before the first approval the Activation tab says Setup, not 0,
+// Review too, and Undo puts it back in both. V60-26: before the first approval Review says that activation is paused,
 // and the notice has a visible way in. V60-55: the Review link under Needs you names its own list and count.
 import assert from "node:assert/strict";
+import { count } from "../lib/list-page.mjs";
 import { eventually } from "../lib/page.mjs";
 import { flow } from "../lib/spec.mjs";
 
@@ -31,11 +32,11 @@ flow("capture.drafts", { server: "rw" }, async ({ page, kind, phone, base, go })
   };
   const count = async (part) => (await texts()).filter((t) => t.includes(part)).length;
 
-  // Quick capture (the top bar on a desktop, the Capture tab on a phone): keep typing straight after Enter, as a person
+  // Capture (the top bar on a desktop, the Capture tab on a phone): keep typing straight after Enter, as a person
   // does, while the first note saves. What is typed is the next note: never the first note again, never lost.
   await go("/inbox");
-  if (phone) await page.locator(".phone-tabs").getByRole("button", { name: /capture/i }).click();
-  else await page.getByRole("button", { name: "Quick capture" }).click();
+  if (phone) await page.locator(".dodd-phone-tabs").getByRole("button", { name: /capture/i }).click();
+  else await page.getByRole("button", { name: "Capture", exact: true }).click();
   const box = page.locator("#capture-text");
   await box.waitFor();
   await box.fill(`E2E first ${stamp}`);
@@ -82,23 +83,15 @@ flow("capture.drafts", { server: "rw" }, async ({ page, kind, phone, base, go })
   await page.keyboard.press("Enter");
   await notice.waitFor({ state: "detached" });
   assert.equal(await box.inputValue(), `E2E again ${stamp}\nand then`, "the box after the second refusal");
-  if (phone) return; // the Inbox's own capture field is hidden on a phone
-
-  // The Inbox's own capture field, the same way.
-  await go("/inbox");
-  const field = page.locator("#ib-capture-text");
-  await field.fill(`E2E inline ${stamp}`);
-  const third = posted();
-  await field.press("Enter");
-  await field.pressSequentially(`E2E inline next ${stamp}`);
-  await third;
-  await page.waitForTimeout(300);
-  assert.equal(await field.inputValue(), `E2E inline next ${stamp}`, "the inline field after the save is not just what was typed after it");
-  await eventually(async () => assert.equal(await count(`E2E inline ${stamp}`), 1, "the inline note is saved once"));
+  if (phone) return; // no keyboard to type on with
 
   // A question that comes up while the reader types isn't answered by the keys meant for the field, a held Enter included.
-  await field.focus();
-  await page.getByRole("button", { name: "Archive note" }).first().evaluate((b) => b.click()); // the focus stays in the field
+  await go("/inbox");
+  await page.getByRole("link", { name: `E2E first ${stamp}` }).click();
+  const archive = page.locator(".c-inspector").getByRole("button", { name: "Archive note", exact: true });
+  await archive.waitFor();
+  await page.getByRole("searchbox", { name: "Search notes" }).focus();
+  await archive.evaluate((b) => b.click()); // the focus stays in the field
   const question = page.getByRole("alertdialog").filter({ hasText: "Archive this note?" });
   await question.waitFor();
   for (let i = 0; i < 3; i += 1) await page.keyboard.down("Enter");
@@ -110,7 +103,7 @@ flow("capture.drafts", { server: "rw" }, async ({ page, kind, phone, base, go })
   await question.waitFor({ state: "detached" });
 
   // After a press of the button it opens on Cancel, as before.
-  await page.getByRole("button", { name: "Archive note" }).first().click();
+  await archive.click();
   await question.waitFor();
   await eventually(async () => assert.equal(await question.getByRole("button", { name: "Cancel" }).evaluate((b) => b === document.activeElement), true, "a question after a press doesn't open on Cancel"));
   await page.keyboard.press("Escape");
@@ -119,7 +112,7 @@ flow("capture.drafts", { server: "rw" }, async ({ page, kind, phone, base, go })
 
 flow("inbound.archive-undo", { server: "rw" }, async ({ page, base, go }) => {
   const title = "Move the nightly export job to the new storage account";
-  const inReview = async () => (await (await page.request.get(`${base}/review`)).text()).includes(title);
+  const inReview = async () => (await (await page.request.get(`${base}/api/review/queue`)).text()).includes(title);
   assert.ok(await inReview(), "the decision request is in Review before archiving");
   await go("/inbound?tab=fx-reviews");
   const archive = page.getByRole("button", { name: new RegExp(`^Archive in Dodd: ${title}`) });
@@ -139,19 +132,18 @@ flow("inbound.archive-undo", { server: "rw" }, async ({ page, base, go }) => {
 
 flow("review.first-run", { server: "empty" }, async ({ page, go }) => {
   await go("/review");
-  const tab = page.getByRole("navigation", { name: "Review lists" }).getByRole("link", { name: /Activation/ });
-  assert.match((await tab.innerText()).replace(/\s+/g, " "), /^Activation\s*(·\s*)?Setup$/, "the Activation tab shows a count instead of Setup before the first approval");
-  const action = page.getByRole("link", { name: /Review initial setup/ });
-  await action.waitFor({ state: "visible" });
-  await action.click();
+  // Before the first approval nothing is an item of the queue; the page says what is paused, and leads to the set.
+  const notice = page.locator(".dodd-page .dodd-alert").filter({ hasText: "Activation is paused on this machine" });
+  await notice.waitFor({ state: "visible" });
+  await notice.getByRole("link", { name: "Look at the set" }).click();
   await page.waitForURL(/\/review\/activation/);
 });
 
 for (const server of ["empty", "ro"]) {
   flow(`today.review-link.${server}`, { server }, async ({ page, go }) => {
     await go("/review");
-    const sub = await page.locator("header, main").getByText(/\d+ needs? a decision/).first().innerText();
-    const needs = Number(/(\d+) needs? a decision/.exec(sub)?.[1]);
+    await page.locator(".dodd-page").waitFor();
+    const needs = await eventually(async () => Number(/^\d+ of (\d+)$/.exec(await count(page))[1]));
     await go("/");
     const section = page.locator("#td-need");
     const link = section.getByRole("link", { name: /^Review changes and requests/ });

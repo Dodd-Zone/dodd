@@ -1,9 +1,10 @@
 "use client";
-// Approve one pending lesson change (the Lessons page, Pending tab). The digests are
+// Approve one pending lesson change (/review/lessons). The digests are
 // the ones the page showed: a lesson that changed since then gets a 409 and nothing is
 // approved. The same checkbox-then-button flow as a project-context update.
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { refreshWhenBack } from "@/components/page/use-refresh";
 import { Button } from "@/components/ui/Button";
 
 export function ApproveLesson({ id, kind, currentDigest, approvedDigest, disabled }: { id: string; kind: string; currentDigest: string | null; approvedDigest: string | null; disabled?: boolean }) {
@@ -27,7 +28,7 @@ export function ApproveLesson({ id, kind, currentDigest, approvedDigest, disable
       else {
         setDone(true);
         setMessage(result.alreadyApproved ? "Already approved." : kind === "removal" ? "Removal approved: the lesson is no longer injected." : "Approved: sessions use this version from their next hook call.");
-        router.refresh();
+        void refreshWhenBack(router);
       }
     } catch {
       setMessage("The result could not be confirmed. Reload the page to see the lesson's state before retrying.");
@@ -75,7 +76,7 @@ export function ApproveCurrentLessons({ set }: { set: { source: "head" | "files"
       else {
         setDone(true);
         setMessage("Approved: lessons are injected again from the next hook call.");
-        router.refresh();
+        void refreshWhenBack(router);
       }
     } catch {
       setMessage("The result could not be confirmed. Reload the page before retrying.");

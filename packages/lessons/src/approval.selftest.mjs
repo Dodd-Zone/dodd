@@ -307,7 +307,7 @@ try {
     check("an MCP write is checked by its path, not its content", ask("mcp__fs__write_file", { path: path.join(gw, "notes.md"), content: "activations.json" }) === undefined && ask("mcp__fs__write_file", { path: path.join(gw, ".dodd", "lessons", "activations.json"), content: "{}" }) === "ask");
   }
 
-  // ---- 11. lessons.mjs approve writes nothing and points at the Pending tab
+  // ---- 11. lessons.mjs approve writes nothing and points at Review
   {
     const aw = makeWorkspace("approve-cli");
     writeLesson(aw, "one");
@@ -340,6 +340,17 @@ try {
     }
     check("dodd open --path opens that dashboard page", code === 0 && lines.some((l) => l.endsWith(`localhost:${server.address()?.port ?? ""}/review/lessons?lesson=two`) || /\/review\/lessons\?lesson=two$/.test(l)), lines.join("|"));
     check("dodd open --path accepts only safe page paths", OPEN_PATH_RE.test("/library/lessons?tab=pending#two") && OPEN_PATH_RE.test("/review/lessons?lesson=two") && !OPEN_PATH_RE.test("/a&calc") && !OPEN_PATH_RE.test("//evil.example") && !OPEN_PATH_RE.test("/a b"));
+    check("dodd open --path accepts an item of the Review list, and a : only in the query", ["/review?item=question:Q-mg9x1k2a7f3c", "/review?item=activation:skill:claude/one", "/review?kind=question&item=question:Q-mg9x1k2a7f3c"].every((p) => OPEN_PATH_RE.test(p)) && ["/a:b", "/a:b?c=1", "/a#b:c", "/a?b=1#c:d", ":/a?b=1", "/a?b&c:d=1"].every((p) => !OPEN_PATH_RE.test(p)));
+    const two = "/review?kind=question&item=question:Q-mg9x1k2a7f3c";
+    check("dodd open --path accepts two values in the query, and an & nowhere else", OPEN_PATH_RE.test(two) && ["/a?b&calc", "/a?b=1&calc&c=2", "/a?b=1&c=2&d=3", "/a&b=2", "/a#b&c=2", "/a?b=1&c=%PATH%", '/a?b=1&c="x', "/a?b=1&c=2 d", "/a?b=1&c=2\n", "/a?b=1&&c=2"].every((p) => !OPEN_PATH_RE.test(p)));
+    const { openerArgs } = await import("../../../ops/scripts/lib/action-runtime.mjs");
+    const url = `http://localhost:1${two}`;
+    check("only cmd.exe gets such an address in quotes", openerArgs("xdg-open", url)[0] === url && openerArgs("cmd.exe", url).at(-1) === `"${url}"` && openerArgs("cmd.exe", "http://localhost:1/a?b=1").at(-1) === "http://localhost:1/a?b=1");
+    if (process.platform === "win32") {
+      // The same line with `echo` in place of `start`: nothing is opened.
+      const said = spawnSync("cmd.exe", openerArgs("cmd.exe", url).map((a) => (a === "start" ? "echo" : a)), { encoding: "utf8", windowsVerbatimArguments: true, windowsHide: true });
+      check("cmd.exe takes the & as part of the address", said.status === 0 && !said.stderr && said.stdout.trim() === `"" "${url}"`, said.stdout + said.stderr);
+    }
     const plan = spawnSync(process.execPath, [path.join(CORE, "ops", "scripts", "dodd.mjs"), "open", "--plan", "--json", "--ws", path.join(root, "approve-cli"), "--path", "/a&calc"], { encoding: "utf8", env: ENV });
     check("dodd open refuses an unsafe page path", plan.status === 2 && /invalid-open-path/.test(plan.stderr + plan.stdout), plan.stdout + plan.stderr);
   }

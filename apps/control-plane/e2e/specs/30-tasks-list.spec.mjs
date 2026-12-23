@@ -1,0 +1,581 @@
+// The Tasks list on the page kit (what every list does is spec 27), over a workspace of its own whose files change here.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { after, before } from "node:test";
+import { fileURLToPath } from "node:url";
+import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
+import { fileOf, writeMany, writeTask, writeTasks } from "../fixtures/tasks.mjs";
+import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
+import { count, expectAccessible, expectCount, expectWholeScreen, expectWidths, focused, links, openList, rows } from "../lib/list-page.mjs";
+import { afterWrite, eventually, settle } from "../lib/page.mjs";
+import { flow } from "../lib/spec.mjs";
+
+const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-tasks-list-")));
+const ws = path.join(root, "ws");
+const desktop = { server: "empty", kinds: ["desktop"] };
+let dashboard;
+let numbers;
+before(async () => {
+  numbers = writeTasks(ws);
+  const homes = Object.fromEntries(["CLAUDE_CONFIG_DIR", "CODEX_HOME", "AGY_HOME", "ANTIGRAVITY_HOME"].map((name) => [name, path.join(root, "homes", name)]));
+  for (const dir of Object.values(homes)) fs.mkdirSync(dir, { recursive: true });
+  dashboard = await startDashboard({ app: path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".."), env: dashboardEnv({ home: ws, dist: ".next-e2e", extra: { DODD_WIDGET: "0", ...homes } }) });
+});
+after(() => {
+  dashboard?.stop();
+  fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+});
+const url = (query = "") => `${dashboard.base}/tasks${query}`;
+const id = (key) => `T-${String(numbers[key]).padStart(4, "0")}`;
+const asked = (page, name) => new URL(page.url()).searchParams.get(name);
+const query = (page) => decodeURIComponent(new URL(page.url()).search);
+const row = (page, words) => rows(page).filter({ hasText: words });
+const panel = (page) => page.locator(".c-inspector");
+const search = (page) => page.getByRole("searchbox", { name: "Search tasks" });
+const headers = (page) => page.locator(".dodd-page details > summary h2").allInnerTexts();
+const RETRY = "Retry failed payouts after bank timeout";
+
+flow("tasks.list", { server: "empty" }, async ({ page, phone, go }) => {
+  await page.addInitScript(() => {
+    globalThis.shift = 0;
+    new PerformanceObserver((l) => { for (const e of l.getEntries()) globalThis.shift += e.value; }).observe({ type: "layout-shift", buffered: true });
+  });
+  await openList(page, go, url());
+  assert.deepEqual(await expectCount(page), [24, 61]);
+  const shift = await page.evaluate(() => globalThis.shift);
+  assert.ok(shift < 0.05, `layout shift ${shift}`);
+  assert.deepEqual(await headers(page), ["ATLAS · 9", "NOVA · 7", "ORBIT · 8"]);
+  assert.match(await page.locator(".dodd-page details > summary").first().innerText(), /4 of 13/);
+  assert.deepEqual((await links(page).allTextContents()).slice(0, 4), ["Audit idempotency key TTL in webhook worker", "Verify dead-letter queue alert threshold", "Rotate staging gateway signing secret", RETRY]);
+  const said = async (words) => (await row(page, words).innerText()).replace(/\s+/g, " ");
+  for (const words of ["ATLAS-143", "Agent", "3 days overdue", "P1", "Waiting"]) assert.ok((await said("ATLAS-143")).includes(words), `"${words}" in "${await said("ATLAS-143")}"`);
+  assert.match(await said("NOVA-89"), /3 days overdue.*Overdue|Overdue.*3 days overdue/, "not started and past its day");
+  assert.match(await said("ATLAS-148"), /Today/);
+  const look = (words, part) => row(page, words).locator(part).evaluate((e) => { const { color, fontFamily } = getComputedStyle(e); return { color, fontFamily }; });
+  const [title, today, later] = [await look("ATLAS-148", "a[data-part='title']"), await look("ATLAS-148", "time"), await look("ATLAS-154", "time")];
+  assert.deepEqual([today, later.fontFamily, later.color !== title.color], [title, title.fontFamily, true], "a date is words, and today's is as bright as the title");
+  assert.equal(await rows(page).locator("a, button").count(), 24, "one row is one link");
+  await expectAccessible(page);
+  if (!phone) {
+    await page.getByRole("button", { name: "More actions" }).click();
+    const items = await page.getByRole("menuitem").evaluateAll((all) => all.map((e) => { const b = e.getBoundingClientRect(); return { left: Math.round(b.left), top: b.top, height: b.height }; }));
+    assert.ok(items.length > 4 && items.every((b, i) => b.left === items[0].left && b.height >= 28 && (!i || b.top > items[i - 1].top)), `one item under the other: ${JSON.stringify(items)}`);
+    const ends = await page.evaluate(() => ["[role='menu']", "[aria-label='More actions']"].map((s) => document.querySelector(s).getBoundingClientRect().right));
+    assert.ok(ends[0] <= ends[1] + 1, `the menu ends with its button, not beside the page: ${ends}`);
+    await page.keyboard.press("Escape");
+    // The search has the edge of the filters beside it.
+    const edges = await page.locator(".dodd-toolbar").evaluate((e) => [".dodd-search", "[data-part='filters'] [data-part='control'] :is(button, .dodd-input)"].map((s) => getComputedStyle(e.querySelector(s)).borderTopColor));
+    assert.equal(edges[0], edges[1]);
+  }
+
+  // A row opens its task; it is chosen in the list, and closing goes back to it.
+  const first = await links(page).first().textContent();
+  if (phone) await rows(page).first().tap();
+  else {
+    // With the keys only: from the search to the first row and into it.
+    await search(page).focus();
+    for (let i = 0; i < 14 && (await focused(page)) !== first; i++) {
+      await page.keyboard.press("Tab");
+      assert.ok(await page.evaluate(() => document.activeElement !== document.body), "focus is never lost on the way");
+    }
+    assert.equal(await focused(page), first, "Tab reaches the first row");
+    await page.keyboard.press("Enter");
+  }
+  await panel(page).getByText("Notes of ATLAS-143").waitFor();
+  assert.equal(query(page), `?task=${id("ATLAS-143")}`);
+  if (phone) {
+    await expectWholeScreen(panel(page), "the task takes the whole screen");
+    await page.goBack();
+  } else {
+    await expectAccessible(page);
+    assert.equal(await rows(page).first().getAttribute("data-selected") !== null, true, "the open row is marked");
+    await page.keyboard.press("Escape");
+  }
+  await panel(page).waitFor({ state: "detached" });
+  assert.equal(page.url(), url());
+  await eventually(async () => assert.equal(await focused(page), first, "focus is back on the row"));
+});
+
+flow("tasks.phone", { server: "empty", kinds: ["phone"] }, async ({ page, go }) => {
+  for (const width of [390, 360]) {
+    await page.setViewportSize({ width, height: 844 });
+    await go(url());
+    await expectNotClipped(page);
+    // A row is one target, as large as itself: its link is drawn over all of it.
+    await expectTargets(page, { scope: "main", allow: ".dodd-row" });
+    assert.ok(Math.min(...await rows(page).evaluateAll((all) => all.map((e) => e.getBoundingClientRect().height))) >= 44);
+    const wide = await page.evaluate(() => Math.max(...[document.documentElement, ...document.querySelectorAll(".app, .page-container, main")].map((e) => e.scrollWidth - e.clientWidth)));
+    assert.ok(wide < 1, `at ${width}px something scrolls sideways by ${wide}px`);
+    const tops = await page.locator(".dodd-toolbar [data-part='tools'] :is(input, button)").evaluateAll((all) => all.filter((e) => e.checkVisibility()).map((e) => { const b = e.getBoundingClientRect(); return Math.round(b.top + b.height / 2); }));
+    assert.ok(tops.length >= 3 && Math.max(...tops) - Math.min(...tops) < 8, `one row of controls at ${width}px: ${tops}`);
+  }
+  // The line beside the title: every link in it is whole, and opens as many tasks as it says.
+  for (const width of [360, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const [words, n] of [["3 overdue", 3], ["3 due today", 3]]) {
+      await go(url());
+      const link = page.locator(".topbar p").getByRole("link", { name: words });
+      const [box, line] = [await link.boundingBox(), await page.locator(".topbar p").boundingBox()];
+      assert.ok(box.x >= line.x - 1 && box.x + box.width <= Math.min(line.x + line.width, width) + 1, `"${words}" is whole at ${width}px`);
+      await link.tap();
+      await eventually(async () => assert.equal((await expectCount(page))[0], n, words));
+    }
+    assert.equal(await page.locator(".topbar p").getByText("due this week").isVisible(), false);
+  }
+  await go(url());
+  // The filters unfold; Back closes nothing but the page.
+  await page.getByRole("button", { name: "Filters · 1", exact: true }).click(); // only the open ones
+  await page.getByRole("radio", { name: "Agent", exact: true }).check();
+  await eventually(() => assert.equal(asked(page, "owner"), "agent"));
+  await expectCount(page);
+  await page.getByRole("button", { name: "Filters · 2" }).waitFor();
+
+  // Several of a kind from a link, and what has no control: named, and one tap takes it away.
+  await go(url("?due=overdue&project=NOVA,ORBIT"));
+  assert.deepEqual(await expectCount(page), [2, 61]);
+  await page.getByRole("button", { name: "Due: overdue, remove this filter" }).tap();
+  await eventually(() => assert.equal(query(page), "?project=NOVA,ORBIT"));
+  assert.deepEqual(await expectCount(page), [15, 61]);
+});
+
+flow("tasks.sheet", { server: "empty", kinds: ["laptop"] }, async ({ page, go }) => {
+  await go(url());
+  // A scrollbar that takes room, which the test browser hides.
+  await page.addStyleTag({ content: "main.page-container { border-inline-end: 10px solid; }" });
+  const end = () => rows(page).first().evaluate((e) => Math.round(e.getBoundingClientRect().right));
+  const before = await end();
+  await links(page).first().click();
+  await panel(page).getByText("Notes of ATLAS-143").waitFor();
+  assert.equal(await end(), before, "the rows behind the sheet stay as wide as they were");
+});
+
+// Check 1 to 4 of the brief: every parameter from a link and from the page, a reload shows the same, and several values can be cleared.
+flow("tasks.address", desktop, async ({ page, go }) => {
+  for (const [q, n] of [
+    ["?q=payout", 2], ["?q=atlas+key", 1], ["?project=ATLAS", 9], ["?project=ATLAS,NOVA", 16], ["?project=none", 0], ["?owner=me", 12], ["?owner=agent", 12],
+    ["?status=doing", 4], ["?status=doing,waiting", 6], ["?status=done", 36], ["?status=closed", 37], ["?status=closed&project=KITE", 26], ["?due=overdue", 3], ["?due=today", 3], ["?due=none", 2],
+    ["?label=urgent", 5], ["?status=done&closed=7d&project=ATLAS", 2], ["?only=ready", 0],
+    // Addresses from before this page: the same tasks as the count beside the link says.
+    ["?scope=overdue&view=list", 3], ["?unfiled=1", 0],
+  ]) {
+    await go(url(q));
+    assert.equal((await expectCount(page))[0], n, q);
+  }
+  await go(url("?view=today"));
+  await eventually(() => assert.equal(query(page), "?due=today")); // the frame of the page is there before it goes on to the new address
+  assert.deepEqual(await expectCount(page), [3, 61]);
+
+  // From the page: what is due by the line beside the title, the rest by the toolbar.
+  await go("about:blank");
+  await go(url());
+  const lines = page.locator(".topbar p").getByRole("link");
+  assert.deepEqual(await lines.allInnerTexts(), ["3 overdue", "3 due today", "14 due this week"]);
+  await lines.nth(2).click();
+  await eventually(() => assert.equal(query(page), "?due=week"));
+  assert.equal((await expectCount(page))[0], 14);
+  await page.goBack();
+  await eventually(() => assert.equal(query(page), ""));
+  const choose = async (filter, value) => {
+    await page.getByRole("combobox", { name: filter, exact: true }).click();
+    // A project has its name after its key, with a space between them for a screen reader.
+    await page.getByRole("option", { name: filter === "Project" && value !== "All" ? new RegExp(`^${value} \\S`) : value, exact: true }).click();
+  };
+  await choose("Project", "ORBIT");
+  await choose("Owner", "Agent");
+  await choose("Status", "To do");
+  await choose("Sort", "Title");
+  await eventually(() => assert.equal(query(page), "?project=ORBIT&owner=agent&status=todo&sort=title"));
+  const found = await links(page).allTextContents();
+  assert.deepEqual(found, ["Compare delivery times by region", "Replay events lost in the queue move"]);
+  assert.deepEqual(await headers(page), ["ORBIT · 2"], "under a status filter the header counts the rows it shows");
+  await page.reload();
+  await settle(page);
+  assert.deepEqual(await links(page).allTextContents(), found, "a reload shows the same");
+  await page.goBack();
+  await eventually(() => assert.equal(page.url(), "about:blank", "filters are no steps of Back"));
+
+  // Several projects and statuses from a link, cleared one by one and all at once.
+  await go(url("?project=ATLAS,NOVA&status=doing,waiting&label=urgent"));
+  assert.deepEqual(await expectCount(page), [2, 61]);
+  await page.getByRole("combobox", { name: "Project", exact: true }).filter({ hasText: "ATLAS, NOVA" }).waitFor();
+  await page.getByRole("button", { name: "Label: urgent, remove this filter" }).click();
+  await eventually(() => assert.equal(query(page), "?project=ATLAS,NOVA&status=doing,waiting"));
+  await choose("Project", "All");
+  await eventually(() => assert.equal(query(page), "?status=doing,waiting"));
+  await page.getByRole("button", { name: "Clear", exact: true }).click();
+  await eventually(() => assert.equal(query(page), ""));
+  assert.deepEqual(await expectCount(page), [24, 61]);
+
+  // Groups, by the menu; the whole group is counted, and one of many rows is not lost with Show more.
+  await page.locator(".dodd-toolbar [aria-haspopup='menu']").click();
+  await page.getByRole("menuitem", { name: "Group by owner" }).click();
+  await eventually(() => assert.equal(query(page), "?group=owner"));
+  assert.deepEqual(await headers(page), ["Me · 12", "Agent · 12"]);
+  await page.getByRole("navigation", { name: "View" }).getByRole("link", { name: "List" }).click();
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  assert.equal(query(page), "?group=owner", "a press on the view that is open changes nothing");
+  assert.deepEqual(await headers(page), ["Me · 12", "Agent · 12"]);
+  await go(url("?status=all&group=status"));
+  assert.deepEqual([await expectCount(page), await rows(page).count()], [[61, 61], 50]);
+  assert.deepEqual(await headers(page), ["To do · 17", "Doing · 4", "Blocked · 1", "Waiting · 2", "Done · 36"], "a header counts all of its tasks, also those not drawn yet");
+  await page.getByRole("button", { name: /Show .*more/ }).click();
+  assert.deepEqual([await expectCount(page), await rows(page).count()], [[61, 61], 61]);
+  assert.equal((await headers(page)).at(-1), "Dropped · 1");
+});
+
+/** The tab keeps the title of the open task: Next writes the server's own, with the id in it, some time after a load or a new reading. */
+const titled = async (page, title) => {
+  const said = `${title} · Work · Tasks · Dodd`;
+  await eventually(async () => assert.equal(await page.title(), said));
+  await page.waitForTimeout(1500);
+  assert.equal(await page.title(), said, "and still does a moment later");
+};
+
+flow("tasks.tab", desktop, async ({ page, go }) => {
+  await go(url(`?task=${id("ATLAS-143")}`));
+  await titled(page, "Audit idempotency key TTL in webhook wo…");
+  // The browser makes several spaces one. The page must not answer that for ever.
+  await go(url("?task=a%20%20b"));
+  await titled(page, "a b");
+  // A finished task is not among the open ones, and its panel is there all the same.
+  const dir = path.join(ws, "content", "tasks");
+  const done = fs.readdirSync(dir).find((f) => fs.readFileSync(path.join(dir, f), "utf8").includes("Finished step 2 of ATLAS"));
+  await go(url(`?task=${done.slice(0, 6)}`));
+  await titled(page, "Finished step 2 of ATLAS");
+  await page.keyboard.press("Escape");
+  await panel(page).waitFor({ state: "detached" });
+  await eventually(async () => assert.equal(await page.title(), "Work · Tasks · Dodd"));
+  await page.getByRole("link", { name: "Inbox", exact: true }).first().click();
+  await eventually(async () => assert.equal(await page.title(), "Work · Inbox · Dodd"));
+});
+
+// Check 6: what changes in the open task or on the disk shows in the list, and nothing the owner is in the middle of is lost.
+flow("tasks.panel", desktop, async ({ page, go }) => {
+  await go("about:blank");
+  await go(url());
+  const top = () => page.locator("main").evaluate((e) => Math.round(Math.max(e.scrollTop, e.closest(".page-container")?.scrollTop ?? 0)));
+  await row(page, "NOVA-84").scrollIntoViewIfNeeded();
+  await row(page, "NOVA-84").click();
+  await panel(page).getByText("Notes of NOVA-84").waitFor();
+  const [length, was] = [await page.evaluate(() => history.length), await top()];
+
+  // A write from the panel: the row follows, the list does not move, and a comment that is being typed stays.
+  const comment = page.getByPlaceholder(/Add a comment/i);
+  await comment.fill("Half a sent");
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await panel(page).getByRole("button", { name: /^Status:/ }).click();
+  await afterWrite(page, dashboard.base, () => page.getByRole("option", { name: /Waiting/ }).click());
+  await eventually(async () => assert.match(await row(page, "NOVA-84").innerText(), /Waiting/));
+  await panel(page).getByRole("button", { name: /^Due:/ }).click();
+  await afterWrite(page, dashboard.base, () => page.getByRole("dialog", { name: "Choose a date" }).getByRole("button", { name: "Today", exact: true }).click());
+  await eventually(async () => assert.match(await row(page, "NOVA-84").innerText(), /Today/));
+  assert.deepEqual([await comment.inputValue(), await top()], ["Half a sent", was]);
+
+  // Notes that are not saved yet: another task changes, then this very file. The text stays.
+  const notes = page.getByLabel("Notes");
+  await notes.fill("My own unsaved words");
+  writeTask(ws, numbers["NOVA-95"], { key: "NOVA-95", title: "Renamed outside", project: "NOVA", priority: "p2", due: 6 });
+  await page.getByRole("link", { name: "Renamed outside" }).waitFor();
+  assert.deepEqual([await notes.inputValue(), await notes.evaluate((e) => e === document.activeElement), await top()], ["My own unsaved words", true, was]);
+  writeTask(ws, numbers["NOVA-84"], { key: "NOVA-84", title: "Backfill, by somebody else", project: "NOVA", priority: "p2", due: 3, body: "Their words.\n" });
+  await page.getByRole("link", { name: "Backfill, by somebody else" }).waitFor();
+  assert.equal(await notes.inputValue(), "My own unsaved words", "a newer file does not replace what is typed");
+  await titled(page, "Backfill, by somebody else");
+  // Away to the next row and back, and after a reload, it is still there.
+  await row(page, "Renamed outside").click();
+  await panel(page).getByText("Renamed outside").first().waitFor();
+  await row(page, "Backfill, by somebody else").click();
+  await eventually(async () => assert.equal(await notes.inputValue(), "My own unsaved words"));
+  // The task was read again, so the page says that the file has newer notes, and asks which to keep.
+  const asks = panel(page).getByRole("alert").filter({ hasText: "These notes were changed somewhere else" });
+  await asks.waitFor();
+  await panel(page).getByRole("button", { name: "Keep mine" }).waitFor();
+  await page.reload();
+  await settle(page);
+  await eventually(async () => assert.equal(await page.getByLabel("Notes").inputValue(), "My own unsaved words", "typed text survives a reload"));
+  await asks.waitFor();
+  assert.equal(await page.evaluate(() => history.length), length, "going from task to task is no step of Back");
+
+  // The keys: ↑ and ↓ from a row, j and k from anywhere, one after the other, in the same entry.
+  await go(url(`?task=${id("ATLAS-143")}`));
+  await panel(page).getByText("Notes of ATLAS-143").waitFor();
+  const entries = await page.evaluate(() => history.length);
+  const names = await links(page).allTextContents();
+  await links(page).first().focus();
+  for (const [key, at] of [["ArrowDown", 1], ["j", 2], ["j", 3], ["k", 2], ["ArrowUp", 1]]) {
+    await page.keyboard.press(key);
+    await eventually(async () => assert.equal(await focused(page), names[at], key));
+    await eventually(async () => assert.equal(await panel(page).getByText(names[at], { exact: true }).count() > 0, true, `${key} opens "${names[at]}"`));
+  }
+  assert.deepEqual([asked(page, "task"), await page.evaluate(() => history.length)], [id("ATLAS-148"), entries]);
+  // Whoever goes on to the next row keeps the focus there: the panel that closes doesn't take it back to its own row, however late.
+  await links(page).nth(3).click();
+  await panel(page).getByText(names[3], { exact: true }).first().waitFor();
+  await page.evaluate(() => {
+    globalThis.stood = [];
+    addEventListener("focusin", (e) => globalThis.stood.push(e.target.textContent), true);
+  });
+  await page.keyboard.press("ArrowDown");
+  await panel(page).getByText(names[4], { exact: true }).first().waitFor();
+  await settle(page);
+  assert.deepEqual([...new Set(await page.evaluate(() => globalThis.stood))], [names[4]]);
+  // Past the last row a key does nothing here, so the page scrolls as ever.
+  const stopped = (key) => page.evaluate((key) => !document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })), key);
+  await links(page).last().focus();
+  assert.equal(await stopped("ArrowDown"), false, "past the last row");
+  await links(page).nth(1).focus();
+  await page.keyboard.press("Escape");
+  await eventually(() => assert.equal(asked(page, "task"), null));
+  assert.equal(writeTasks(ws)["NOVA-84"], numbers["NOVA-84"]); // as it was
+});
+
+// With the keys only: Enter leads into the open task, Escape back to its row. The mouse leaves the focus where it was.
+flow("tasks.into", desktop, async ({ page, go }) => {
+  const inTitle = () => page.evaluate(() => document.activeElement.matches(".c-inspector h2"));
+  await go(url());
+  const names = await links(page).allTextContents();
+  await links(page).nth(1).press("Enter");
+  await eventually(async () => assert.equal(await inTitle(), true, "Enter goes to the title of the task"));
+  await page.keyboard.press("j");
+  await eventually(async () => assert.equal(await focused(page), names[2]));
+  await page.keyboard.press("Enter");
+  await eventually(async () => assert.equal(await inTitle(), true, "also where the task is open already"));
+  await settle(page);
+  assert.equal(await inTitle(), true, "and it stays there when the text of the task is read");
+  // The step and Enter one right after the other, before the next task is drawn.
+  await page.evaluate(() => {
+    document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "j", bubbles: true, cancelable: true }));
+    document.activeElement.click();
+  });
+  await panel(page).getByText(names[3], { exact: true }).first().waitFor();
+  await settle(page);
+  assert.equal(await inTitle(), true, "a quick Enter after a step leads there, too");
+  await page.keyboard.press("Escape");
+  await panel(page).waitFor({ state: "detached" });
+  await eventually(async () => assert.equal(await focused(page), names[3], "Escape goes back to the row of this task"));
+  await links(page).nth(3).click();
+  await panel(page).getByText(names[3], { exact: true }).first().waitFor();
+  assert.equal(await inTitle(), false);
+});
+
+// Beside an open task the toolbar stays in view on one line, and never covers the open row.
+flow("tasks.beside", desktop, async ({ page, go }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await go(url("?status=all"));
+  const box = (s) => page.locator(s).first().evaluate((e) => { const b = e.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, height: b.height }; });
+  const tools = ".dodd-toolbar > [data-part='tools']";
+  await links(page).nth(30).click();
+  await panel(page).waitFor();
+  for (const [press, height] of [[null, 1080], ["j", 1080], ["j", 1080], [null, 700]]) {
+    await page.setViewportSize({ width: 1920, height });
+    if (press) await page.keyboard.press(press);
+    await eventually(async () => {
+      const [bar, top, open] = [await box(".topbar"), await box(tools), await box(".dodd-row[data-selected]")];
+      assert.ok(top.top >= bar.bottom - 1 && top.height < 60, `one line, under the top bar: ${JSON.stringify([bar, top])}`);
+      if (height === 1080) assert.ok(open.top >= top.bottom - 1 && open.bottom <= height, `the open row is in view: ${JSON.stringify([top, open])}`);
+    });
+  }
+  // A page that is scrolled goes under the whole toolbar, not between it and the tabs.
+  const at = await page.locator(tools).evaluate((e) => { const b = e.getBoundingClientRect(); return [b.left + 40, b.top - 4]; });
+  assert.equal(await page.evaluate(([x, y]) => Boolean(document.elementFromPoint(x, y)?.closest(".dodd-row")), at), false);
+
+  // On a laptop the filters fold. In a list that is scrolled down they open where one looks, under their button.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await go(url("?status=all"));
+  await links(page).nth(30).click();
+  await panel(page).waitFor();
+  const seen = async (at, words) => {
+    const b = await at.evaluate((e) => { const { x, y, width, height } = e.getBoundingClientRect(); return { y, height, hit: e.contains(document.elementFromPoint(x + width / 2, y + height / 2)) }; });
+    assert.ok(b.hit && b.y >= 0 && b.y + b.height <= 900, `${words} is in view: ${JSON.stringify(b)}`);
+  };
+  const scrolled = () => page.locator("main.page-container").evaluate((e) => e.scrollTop);
+  await eventually(async () => assert.ok((await scrolled()) > 500));
+  const filters = page.getByRole("button", { name: /^Filters/ });
+  await filters.click();
+  await seen(filters, "the button");
+  await seen(page.locator(".dodd-toolbar [data-part='filter']").first(), "the first filter");
+  assert.ok((await box(".dodd-toolbar")).height < 500, "the rows keep the larger part of the window");
+  // What is found begins under the toolbar, not above it.
+  await page.getByRole("searchbox").fill("a");
+  await eventually(async () => {
+    const [top, first] = [await box(".dodd-toolbar"), await box(".dodd-page [data-part='rows']")];
+    assert.ok(Math.abs(first.top - top.bottom) < 2, `the first match is under the toolbar: ${JSON.stringify([top, first])}`);
+  });
+});
+
+// Up to 1240px the open task lies over the list. It is the same panel there: what is typed, the focus and the place in the text stay.
+flow("tasks.narrower", desktop, async ({ page, go }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await go(url(`?task=${id("ATLAS-142")}`));
+  const comment = page.getByPlaceholder(/Add a comment/i);
+  await comment.fill("Half a sent");
+  await comment.press("ArrowLeft");
+  for (const [width, role] of [[1200, "dialog"], [1440, "complementary"]]) {
+    await page.setViewportSize({ width, height: 900 });
+    await eventually(async () => assert.equal(await panel(page).getAttribute("role"), role));
+    assert.deepEqual(await comment.evaluate((e) => [e.value, e === document.activeElement, e.selectionStart]), ["Half a sent", true, 10], `at ${width}px`);
+  }
+});
+
+// What is typed and not sent stays with its task: another row, Back, closing and a reload. A field that saves when it is left saves on Back, too.
+flow("tasks.typed", { server: "empty" }, async ({ page, phone, go }) => {
+  const comment = page.getByPlaceholder(/Add a comment/i);
+  const open = async (key) => {
+    await row(page, key).locator("a").first().click();
+    await panel(page).getByText(`Notes of ${key}`).waitFor();
+  };
+  await go("about:blank");
+  await go(url());
+  await open("ATLAS-154");
+  await comment.fill("Half a sentence");
+  if (!phone) {
+    await open("ATLAS-157");
+    assert.equal(await comment.inputValue(), "", "another task has its own");
+    await open("ATLAS-154");
+    assert.equal(await comment.inputValue(), "Half a sentence", "another row and back");
+  }
+  await page.goBack();
+  await panel(page).waitFor({ state: "detached" });
+  await open("ATLAS-154");
+  assert.equal(await comment.inputValue(), "Half a sentence", "Back");
+  await panel(page).getByRole("button", { name: /^(Close|Back)$/ }).first().click();
+  await panel(page).waitFor({ state: "detached" });
+  await page.reload();
+  await settle(page);
+  await open("ATLAS-154");
+  await eventually(async () => assert.equal(await comment.inputValue(), "Half a sentence", "closing and a reload"));
+
+  const file = path.join(ws, "content", "tasks", `${id("ATLAS-154")}-task.md`);
+  await panel(page).getByRole("button", { name: "Edit", exact: true }).click();
+  await panel(page).getByLabel("Estimate").fill(phone ? "3h" : "2h");
+  await page.goBack();
+  await panel(page).waitFor({ state: "detached" });
+  await eventually(() => assert.match(fs.readFileSync(file, "utf8"), phone ? /estimate: 3h/ : /estimate: 2h/));
+
+  // Sent: nothing is left of it.
+  await open("ATLAS-154");
+  await afterWrite(page, dashboard.base, () => panel(page).getByRole("button", { name: "Comment", exact: true }).click());
+  await eventually(async () => assert.equal(await comment.inputValue(), ""));
+  await panel(page).getByText("Half a sentence", { exact: true }).first().waitFor();
+  await page.goBack();
+  await open("ATLAS-154");
+  assert.equal(await comment.inputValue(), "");
+  await page.goBack();
+  await panel(page).waitFor({ state: "detached" });
+
+  // The line for a new task: closed by its button, and another page.
+  const create = page.locator(".dodd-toolbar").getByRole("button", { name: "Create task" });
+  const line = page.getByRole("combobox", { name: /^Add a task/ });
+  await create.click();
+  await line.fill("Call the bank #money");
+  await create.click();
+  await line.waitFor({ state: "detached" });
+  await go(`${dashboard.base}/inbox`);
+  await go(url());
+  await create.click();
+  assert.equal(await line.inputValue(), "Call the bank #money");
+  await line.fill("");
+});
+
+// By due date the project with the earliest one stands first; in any other order the projects stand as in the settings.
+flow("tasks.group-order", desktop, async ({ page, go }) => {
+  await go("about:blank");
+  await go(url());
+  assert.deepEqual(await headers(page), ["ATLAS · 9", "NOVA · 7", "ORBIT · 8"]);
+  writeTask(ws, numbers["ORBIT-74"], { key: "ORBIT-74", title: "Collect feedback on the event browser", project: "ORBIT", priority: "p3", due: -30 });
+  await eventually(async () => assert.deepEqual(await headers(page), ["ORBIT · 8", "ATLAS · 9", "NOVA · 7"]));
+  assert.match(await rows(page).first().innerText(), /ORBIT-74/);
+  await go(url("?sort=title"));
+  assert.deepEqual(await headers(page), ["ATLAS · 9", "NOVA · 7", "ORBIT · 8"]);
+  assert.equal(writeTasks(ws)["ORBIT-74"], numbers["ORBIT-74"]); // as it was
+});
+
+// Check 7: groups stay open or closed in this browser, and a link to a task in a closed one shows it.
+flow("tasks.groups", desktop, async ({ page, go }) => {
+  const group = (name) => page.locator(".dodd-page details", { has: page.locator("summary", { hasText: name }) });
+  const open = (name) => group(name).evaluate((e) => e.open);
+  await go(url());
+  await group("ATLAS").locator("summary").click();
+  await eventually(async () => assert.equal(await open("ATLAS"), false));
+  await page.reload();
+  await settle(page);
+  assert.deepEqual([await open("ATLAS"), await open("NOVA"), new URL(page.url()).search], [false, true, ""], "kept in the browser, not in the address");
+  assert.equal((await expectCount(page))[0], 24, "a closed group is still counted");
+  await go(url(`?task=${id("ATLAS-142")}`));
+  assert.equal(await open("ATLAS"), true, "a link to a task in a closed group shows it");
+  assert.ok(await row(page, RETRY).isVisible());
+  await page.keyboard.press("Escape");
+  await eventually(async () => assert.equal(await open("ATLAS"), false, "and leaves it as it was kept"));
+  await group("ATLAS").locator("summary").click();
+  await eventually(async () => assert.equal(await open("ATLAS"), true));
+});
+
+// Check 5: a file that can't be read is a row that says so. No project counts it.
+flow("tasks.broken", desktop, async ({ page, go }) => {
+  const file = fileOf(ws, 900);
+  try {
+    fs.writeFileSync(file, "---\nid: T-0900\ntitle: [\n<<<<<<< HEAD\ndue: 2026-01-01\n---\n");
+    await go(url());
+    assert.deepEqual([await expectCount(page), (await headers(page))[0]], [[25, 62], "Can't be read · 1"]);
+    const said = await rows(page).first().innerText();
+    assert.match(said, /content\/tasks\/T-0900-task\.md/);
+    assert.match(said, /File can't be read/);
+    assert.doesNotMatch(said, /[Oo]verdue|Jan|Me\b|To do/);
+    await expectAccessible(page);
+    await rows(page).first().click();
+    await panel(page).getByText(/Repair the file by hand/).first().waitFor();
+    await go(url("?unfiled=1"));
+    assert.deepEqual(await expectCount(page), [0, 62], "nobody knows that it has no project");
+    await page.getByText("1 task file can't be read: content/tasks/T-0900-task.md").waitFor();
+  } finally {
+    fs.rmSync(file, { force: true });
+  }
+  await eventually(async () => assert.equal(await page.getByText("task file can't be read").count(), 0, "the page follows the repair"));
+});
+
+// Check 8 and the widths of the design: the list alone, and with a task beside it.
+flow("tasks.widths", desktop, async ({ page, go }) => {
+  await go(url("?status=all"));
+  await expectWidths(page);
+  await go(url(`?task=${id("ATLAS-142")}`));
+  for (const width of [1280, 1440, 1920, 2560]) {
+    await page.setViewportSize({ width, height: 1080 });
+    await expectNotClipped(page);
+    const at = await page.evaluate(() => {
+      const [list, side] = ["list", "panel"].map((part) => document.querySelector(`.dodd-page > [data-part='${part}']`).getBoundingClientRect());
+      return { apart: side.left - list.right, end: innerWidth - side.right, top: side.top, bottom: innerHeight - side.bottom, over: document.documentElement.scrollWidth - innerWidth };
+    });
+    assert.ok(at.apart >= 0 && Math.abs(at.end) < 1 && Math.abs(at.top - 103) < 2 && Math.abs(at.bottom) < 2 && at.over < 1, `at ${width}px: ${JSON.stringify(at)}`);
+  }
+});
+
+// Check 9: as many tasks as a real workspace has, over 430.
+flow("tasks.many", desktop, async ({ page, go, t }) => {
+  const clean = writeMany(ws, 400);
+  try {
+    await page.addInitScript(() => {
+      const look = new MutationObserver(() => {
+        if (!document.querySelector(".dodd-page [data-part='rows'] .dodd-row")) return; // not the empty ones of the first load
+        globalThis.firstRow = performance.now();
+        look.disconnect();
+      });
+      look.observe(document, { childList: true, subtree: true });
+    });
+    const times = [];
+    for (let i = 0; i < 4; i++) {
+      await go(url("?status=all"));
+      times.push(Math.round(await page.evaluate(() => globalThis.firstRow)));
+    }
+    assert.deepEqual(await expectCount(page), [461, 461]);
+    t.diagnostic(`461 tasks, first rows after ${times.join(", ")} ms`);
+    assert.ok(Math.min(...times) < 1500, `first rows after ${times} ms`);
+    const before = Date.now();
+    await search(page).fill("T-1396");
+    await eventually(async () => assert.equal(await count(page), "1 of 461"));
+    t.diagnostic(`a search over them: ${Date.now() - before} ms`);
+  } finally {
+    clean();
+  }
+});

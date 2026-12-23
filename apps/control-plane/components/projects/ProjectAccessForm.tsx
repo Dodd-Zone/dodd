@@ -1,6 +1,6 @@
 "use client";
 
-// The Access tab's controls (frame 0121): each capability the approved app asks for, nothing ticked, with the
+// The controls of App access, in the Settings tab (frame 0121): each capability the approved app asks for, nothing ticked, with the
 // Grant button, then the grants in force with a Revoke button each. Granting and revoking are the owner's click on this
 // page: the request goes to POST /api/projects/<KEY>/app/grants, which refuses anything that is not a
 // browser request from this dashboard, so no script in the project's frame can send it. A stale page
@@ -8,6 +8,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { refreshWhenBack } from "@/components/page/use-refresh";
 import { Button } from "@/components/ui/Button";
 import { showToast } from "@/components/ui/Toast";
 import { KIND_WORD, nextGrant, type AccessRow } from "@/lib/project-access";
@@ -37,7 +38,7 @@ export function ProjectAccessForm({ projectKey, artifact, revision, rows, canGra
       if (res.ok) {
         setTicked(new Set());
         showToast(done);
-        router.refresh();
+        void refreshWhenBack(router);
       } else if (res.status === 409) {
         setProblem({ stale: true, text: "The app or its grants changed since this page loaded, so nothing was changed. Reload to see what it asks for now." });
       } else {
@@ -85,7 +86,7 @@ export function ProjectAccessForm({ projectKey, artifact, revision, rows, canGra
         {problem ? (
           <p className="pj-problem pj-problem--panel" role="alert">
             {problem.text}
-            {problem.stale ? <> <button type="button" className="pj-linkish" onClick={() => { setProblem(null); router.refresh(); }}>Reload</button></> : null}
+            {problem.stale ? <> <button type="button" className="pj-linkish" onClick={() => { setProblem(null); void refreshWhenBack(router, true); }}>Reload</button></> : null}
           </p>
         ) : null}
       </section>

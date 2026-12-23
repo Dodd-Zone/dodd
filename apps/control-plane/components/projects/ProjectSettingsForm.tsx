@@ -8,6 +8,8 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { refreshWhenBack } from "@/components/page/use-refresh";
+import { useLeaveGuard } from "@/components/shell/leave-guard";
 import { Button } from "@/components/ui/Button";
 import { Field } from "@/components/ui/Field";
 import { showToast } from "@/components/ui/Toast";
@@ -58,7 +60,7 @@ export function ProjectSettingsForm({ projectKey, revision, initial, tabs }: { p
         const warnings: string[] = body.warnings ?? [];
         if (warnings.length) showToast(`Project saved. ${warnings.join(", ")} could not be read and was left alone.`, "warning");
         else showToast("Project saved");
-        router.refresh();
+        void refreshWhenBack(router);
       } else if (res.status === 409 && body.reason === "stale") {
         setProblem({ section, stale: true, text: "project.yaml changed since this page loaded, so nothing was saved. Reload to see the current values, then edit again." });
       } else if (res.status === 409 || res.status === 503) {
@@ -77,12 +79,14 @@ export function ProjectSettingsForm({ projectKey, revision, initial, tabs }: { p
     }
   }
   const dirty = (section: SettingsSection) => Object.keys(settingsPatch(section, values, saved)).length > 0;
+  const typed = (Object.keys(SECTION_KEYS) as SettingsSection[]).filter(dirty);
+  useLeaveGuard(typed.length ? typed.join(", ") : null, "tab");
   const actions = (section: SettingsSection, label: string, ok = true) => (
     <div className="pj-form-actions">
       {problem?.section === section ? (
         <p className="pj-problem" role="alert">
           {problem.text}
-          {problem.stale ? <> <button type="button" className="pj-linkish" onClick={() => { setProblem(null); router.refresh(); }}>Reload</button></> : null}
+          {problem.stale ? <> <button type="button" className="pj-linkish" onClick={() => { setProblem(null); void refreshWhenBack(router, true); }}>Reload</button></> : null}
         </p>
       ) : null}
       <Button variant="primary" disabled={!ok || !dirty(section) || busy !== null} onClick={() => save(section)}>

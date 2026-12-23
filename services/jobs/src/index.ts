@@ -34,12 +34,15 @@ export {
   liveRunJob,
   reconcileStaleManualRuns,
   cleanupNotVerified,
+  restartReason,
+  runningJobs,
 } from "./service.ts";
 export type {
   JobsService,
   JobsServiceOptions,
   JobWithState,
   RunBrief,
+  RestartReason,
   RunOutcome,
   Window30d,
   JobDetail,

@@ -364,6 +364,23 @@ export function openRunStore(dbPath: string) {
       .all();
   }
 
+  /** What the shared counter reads (@dodd/tasks/counts): every job's runs started at/after `sinceIso`, and each job's
+   *  last real run before it, however long ago (one the busy run lock refused ran nothing). One query for all jobs. */
+  function runsForCounts(sinceIso: string): (Pick<RunRow, "id" | "jobName" | "status" | "startedAt" | "endedAt"> & { lockBusy: boolean })[] {
+    // Worded for idx_job_runs_job (job_name, started_at): `names` steps from one job to the next in it, so only the
+    // window and one run before it are read per job, not the whole history.
+    const columns = "id, job_name AS jobName, status, started_at AS startedAt, ended_at AS endedAt";
+    const rows = raw.prepare(`WITH RECURSIVE names(n) AS (
+        SELECT MIN(job_name) FROM job_runs
+        UNION ALL SELECT (SELECT MIN(job_name) FROM job_runs WHERE job_name > n) FROM names WHERE n IS NOT NULL)
+      SELECT ${columns}, error IS ? AS lockBusy FROM names CROSS JOIN job_runs ON job_name = n AND started_at >= ?
+      UNION ALL
+      SELECT ${columns}, 0 AS lockBusy FROM names CROSS JOIN job_runs ON job_runs.id =
+        (SELECT id FROM job_runs WHERE job_name = n AND started_at < ? AND error IS NOT ? ORDER BY started_at DESC, id DESC LIMIT 1)`)
+      .all(RUN_LOCK_BUSY, sinceIso, sinceIso, RUN_LOCK_BUSY) as (Pick<RunRow, "id" | "jobName" | "status" | "startedAt" | "endedAt"> & { lockBusy: number })[];
+    return rows.map((r) => ({ ...r, lockBusy: Boolean(r.lockBusy) }));
+  }
+
   function close(): void {
     raw.close();
   }
@@ -394,6 +411,7 @@ export function openRunStore(dbPath: string) {
     recentRunsAll,
     runsBySession,
     runsSince,
+    runsForCounts,
     close,
   };
 }

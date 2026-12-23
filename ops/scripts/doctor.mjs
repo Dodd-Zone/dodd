@@ -780,14 +780,14 @@ section = 'Lessons';
   // Lesson approval (docs/lessons.md, "Approving lesson changes"): read-only.
   {
     const state = readActivationState(WS);
-    if (state.status === 'corrupt') bad('lesson approval', `.dodd/lessons/activations.json is damaged (${state.error}): no lesson is injected, guards included. Check the recent lesson commits, then approve the current lessons on the dashboard (Lessons > Pending, "Approve current lessons"; node ops/scripts/lessons.mjs approve --print gives the link); the damaged file is kept beside the new one`);
+    if (state.status === 'corrupt') bad('lesson approval', `.dodd/lessons/activations.json is damaged (${state.error}): no lesson is injected, guards included. Check the recent lesson commits, then approve the current lessons on the dashboard (Review, "Approve current lessons"; node ops/scripts/lessons.mjs approve --print gives the link); the damaged file is kept beside the new one`);
     else if (state.status === 'none') {
       const any = fs.existsSync(path.join(WS, 'content', 'vault', 'lessons')) && fs.readdirSync(path.join(WS, 'content', 'vault', 'lessons')).some((n) => !n.startsWith('_') && !n.startsWith('.'));
-      (any ? warn : info)('lesson approval', any ? 'lessons are paused on this machine: no lesson is injected until you approve the current set once on the dashboard (Lessons > Pending, "Approve current lessons"; node ops/scripts/lessons.mjs approve --print gives the link)' : 'no lessons yet');
+      (any ? warn : info)('lesson approval', any ? 'lessons are paused on this machine: no lesson is injected until you approve the current set once on the dashboard (Review, "Approve current lessons"; node ops/scripts/lessons.mjs approve --print gives the link)' : 'no lessons yet');
     }
     else {
       const waiting = pendingApprovals(WS);
-      if (waiting.length) warn('lesson approval', `${waiting.length} change(s) wait for approval (${waiting.slice(0, 5).map((p) => p.id).join(', ')}${waiting.length > 5 ? ', ...' : ''}): node ops/scripts/lessons.mjs approve opens the Lessons page`);
+      if (waiting.length) warn('lesson approval', `${waiting.length} change(s) wait for approval (${waiting.slice(0, 5).map((p) => p.id).join(', ')}${waiting.length > 5 ? ', ...' : ''}): node ops/scripts/lessons.mjs approve opens them in Review`);
       else ok('lesson approval', `every lesson change is approved (${Object.keys(state.lessons).length} approved)`);
     }
   }
@@ -894,21 +894,28 @@ section = 'Packs';
       const { listPackCommands } = await import('../../packages/core-lib/src/pack-commands.mjs');
       const { LOCK_FILE_NAME, readPacksLockFile } = await import('../../packages/core-lib/src/pack-host.mjs');
       const { LOCK_REASONS } = await import('./lib/pack-lock-plan.mjs');
+      const { trustView } = await import('./lib/pack-trust.mjs');
       // The tracked pack lock (contract 1.6): optional; written only by `dodd packs lock --write`.
       const lock = readPacksLockFile(path.join(WS, LOCK_FILE_NAME));
       if (!lock.ok) bad('pack lock', `${LOCK_FILE_NAME} is invalid, so every pack folder is held: ${lock.errors.slice(0, 2).map((e) => `${e.path}: ${e.message}`).join('; ')}`);
       else if (lock.missing) info('pack lock', 'none (optional): dodd packs lock --preview plans the first one');
       else ok('pack lock', `${lock.lock.schema}, ${lock.lock.packs.size} pin(s)`);
       const found = listPackCommands({ workspaceRoot: WS, coreRoot: CORE, coreVersion: version });
-      for (const p of found.packs.filter((x) => x.kind === 'contract' || x.held)) {
+      // Repositories outside Dodd-Zone the owner trusts (dodd.packs.trust.json). A broken file trusts none; nothing stops for it.
+      const trust = trustView(WS, found.packs);
+      if (trust.problem) warn('pack trust', trust.problem);
+      const copies = new Map(trust.packs.flatMap((t) => t.copies).filter((c) => c.from !== 'dodd-zone').map((c) => [c.dir, `. ${c.text}`]));
+      for (const p of found.packs.filter((x) => x.kind === 'contract' || x.held || copies.has(x.dir))) {
         const label = `pack ${p.id}`;
         const why = p.reason?.message ? `: ${p.reason.message}` : '';
+        const from = copies.get(p.dir) ?? '';
         // Held only because the lock does not pin these bytes: the preview shows the fix.
         const relock = LOCK_REASONS.includes(p.reason?.code) ? '; dodd packs lock --preview shows what a new pin would be' : '';
-        if (!p.held) ok(label, 'active');
-        else if (p.state === 'disabled') info(label, `off${why || ' (turned off in packOverrides)'}`);
-        else warn(label, `held (${p.state})${why}${relock}`);
+        if (!p.held) ok(label, `active${p.kind === 'contract' ? '' : ', without a contract manifest'}${from}`);
+        else if (p.state === 'disabled') info(label, `off${why || ' (turned off in packOverrides)'}${from}`);
+        else warn(label, `held (${p.state})${why}${relock}${from}`);
       }
+      for (const t of trust.packs.filter((x) => x.copies.every((c) => c.from === 'dodd-zone'))) info(`pack ${t.id}`, t.text);
       for (const c of found.commands.filter((x) => x.reason?.code === 'entry-missing')) {
         warn(`pack ${c.pack} command ${c.name}`, `pack '${c.pack}' is not built: run its build step`);
       }

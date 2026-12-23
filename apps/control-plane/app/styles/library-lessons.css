@@ -1,5 +1,5 @@
-/* Library: the Lessons page (/library/lessons): the candidate queue, the lesson list,
-   recurring lessons. Uses the tokens in tokens.css and the field look of inbox-editor.css. */
+/* Library: the ideas (/library/proposals), and the parts they share with the open lesson and with the approval of
+   lessons in Review. Uses the tokens in tokens.css and the field look of inbox-editor.css. */
 
 .ll-page > .t-meta { max-width: 780px; }
 
@@ -14,13 +14,10 @@ a.ll-source:hover { color: var(--fg-3); text-decoration: underline; }
 .ll-why { font-size: 13px; color: var(--fg-3); line-height: 1.5; }
 .ll-why summary { cursor: pointer; color: var(--fg-faint); }
 .ll-detail { white-space: pre-wrap; margin-top: 4px; }
-/* A held-back candidate: long titles and summaries wrap, never push the page wide. */
-.ll-held-title { font-weight: 600; font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
-.ll-held-summary { overflow-wrap: anywhere; }
 
 /* A source path with its copy and "show in Explorer" buttons (SourcePath.tsx). */
 .ll-path { display: inline-flex; align-items: center; gap: 2px; min-width: 0; flex-wrap: wrap; }
-.ll-path .ts-icon { width: 20px; height: 20px; }
+.ll-path .ts-icon { width: 24px; height: 24px; }
 .ll-paths { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; min-width: 0; }
 
 /* A suggestion dodd:improve left next to a candidate or an idea. */
@@ -56,7 +53,6 @@ a.ll-source:hover { color: var(--fg-3); text-decoration: underline; }
 .ll-actions select { font: inherit; font-size: 13px; color: var(--fg); background: var(--surface-0, var(--bg)); border: 1px solid var(--line-strong); border-radius: var(--radius); padding: 4px 8px; max-width: 260px; }
 .ll-error { font-size: 12px; color: var(--danger); overflow-wrap: anywhere; }
 .ll-done { font-size: 12px; color: var(--ok); }
-.ll-chips { display: inline-flex; gap: 6px; flex-wrap: wrap; flex: 0 0 auto; }
 
 @media (max-width: 720px) {
   .ll-grid { grid-template-columns: minmax(0, 1fr); }
@@ -64,17 +60,7 @@ a.ll-source:hover { color: var(--fg-3); text-decoration: underline; }
 .ll-merge-input { width: 260px; max-width: 100%; color-scheme: dark; }
 .ll-merge-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-line); }
 
-/* ---- Frames 0099 (desktop) and 0129 (phone): the lessons page on the page frame ---- */
-.ll-head { display: flex; flex-direction: column; gap: 6px; }
-.ll-title { margin: 0; font: 600 18px/26px var(--font-display); }
-.ll-lead { margin: 0; max-width: 78ch; color: var(--fg-2); font: 400 14px/20px var(--font-sans); overflow-wrap: anywhere; }
-.ll-page > .pf-tabs { margin-top: 0; }
-.ll-alert { margin: 0; padding: 10px 12px; border: 1px solid var(--warn); border-radius: var(--radius-tile); background: var(--warn-weak); overflow-wrap: anywhere; }
 
-/* Learning intake policy: three short lines, beside the queue it governs. */
-.ll-policy { padding: 12px 16px; border: 1px solid var(--line); border-radius: var(--radius-tile); background: var(--surface-1); }
-.ll-policy h3 { margin: 0 0 6px; font: 600 14px/20px var(--font-sans); }
-.ll-policy ul { margin: 0; padding-left: 18px; color: var(--fg-2); font: 400 13px/20px var(--font-sans); }
 
 /* One pending change: header, a two-column body (the comparison and evidence; how it is delivered), the approval. */
 .ll-pending { container-type: inline-size; display: flex; flex-direction: column; gap: 12px; padding: 16px; border: 1px solid var(--line-strong); border-radius: var(--radius-tile); background: var(--surface-1); min-width: 0; scroll-margin-top: 16px; }

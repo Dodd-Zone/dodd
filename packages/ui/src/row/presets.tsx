@@ -87,12 +87,12 @@ export interface MissionRowProps extends Preset {
   waiting?: RowCount;
 }
 
-/** Mission row: progress, an agent that works on it now, the last activity and what waits for the owner. */
+/** Mission row: progress, an agent that works on it now, the last activity and what waits for the owner. Without a checkpoint it has no bar: "0 of 0" reads like work that is missing. */
 export function MissionRow({ progress, session, lastActivity, waiting, now, timeZone, ...row }: MissionRowProps): ReactElement {
   return (
     <Row
       {...row}
-      progress={{ ...progress, label: 'Checkpoints', figure: 'of' }}
+      progress={progress.total === 0 ? null : { ...progress, label: 'Checkpoints', figure: 'of' }}
       meta={[
         session ? <WorkingNow {...session} now={now} timeZone={timeZone} as={row.as} /> : null,
         time(lastActivity, 'ago', { now, timeZone }),

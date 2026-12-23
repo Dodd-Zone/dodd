@@ -154,6 +154,8 @@ export function scaffoldItem(kind: string, opts: CaptureOpts, existingBody: stri
 
 // Update the reviewed flag in a report's frontmatter. Only the `reviewed` and
 // `reviewed_at` lines change; the rest of the file is written back byte-for-byte.
+// To have read a report is no change of it, so it keeps its age: a second more, because a file with
+// the same time counts as read already (lib/data/doc-cache.ts).
 export function writeReviewed(filePath: string, reviewed: unknown): void {
   const raw = fs.readFileSync(filePath, "utf8");
   const out = patchFrontmatter(raw, {
@@ -161,6 +163,8 @@ export function writeReviewed(filePath: string, reviewed: unknown): void {
     reviewed_at: reviewed === false ? null : new Date().toISOString(),
   });
   if (out === raw) return;
+  const { atime, mtimeMs } = fs.statSync(filePath);
   writeFileAtomic(filePath, out);
+  fs.utimesSync(filePath, atime, new Date(mtimeMs + 1000));
   bumpContentGeneration(); // the next list must show it, without waiting for the file watcher
 }

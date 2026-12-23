@@ -1,0 +1,99 @@
+/* The phone's shell, 760px and below: component sheet 0009, part 7. The tab bar (components/shell/PhoneTabs.tsx)
+   and the top bar as the page header (components/shell/TopBar.tsx). Built on the @dodd/ui tokens; the count
+   badge brings its own style. */
+.dodd-phone-tabs, .dodd-phone-brand, .dodd-phone-back { display: none; }
+
+@media (max-width: 760px) {
+  /* ---- Tab bar: fixed to the bottom, over the safe area ---- */
+  .dodd-phone-tabs {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 15;
+    display: grid;
+    grid-auto-columns: 1fr;
+    grid-auto-flow: column;
+    padding: var(--dodd-space-xs) var(--dodd-space-sm) max(var(--dodd-space-xs), env(safe-area-inset-bottom));
+    border-top: var(--dodd-border-width) solid var(--dodd-color-separator);
+    background: var(--dodd-color-sidebar);
+  }
+
+  .dodd-phone-tabs > [data-part='tab'] {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--dodd-space-xs);
+    min-height: 48px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--dodd-radius-md);
+    background: none;
+    color: var(--dodd-color-text-secondary);
+    font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family);
+    text-decoration: none;
+    cursor: pointer;
+  }
+
+  .dodd-phone-tabs > [data-current] { color: var(--dodd-color-text); }
+  .dodd-phone-tabs > [data-current] > svg { color: var(--dodd-color-emerald); }
+  .dodd-phone-tabs [data-part='caption'] { display: flex; align-items: center; gap: var(--dodd-space-xs); }
+  /* A count has the room of two digits, also before it arrives, so the word doesn't move when it does;
+     the pixel more takes up the rounding of the digits' own width. */
+  .dodd-phone-tabs :is(.dodd-count-badge, [data-part='count-room']) {
+    flex: none;
+    box-sizing: border-box;
+    min-width: calc(2ch + 1px + 2 * (var(--dodd-space-xs) + 2 * var(--dodd-border-width)));
+    font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family);
+  }
+  /* As tall as the word beside it, so every icon stands at one height. */
+  .dodd-phone-tabs .dodd-count-badge { min-height: 16px; margin-block: calc(-1 * var(--dodd-border-width)); }
+
+  /* ---- Top bar: the mark, or Back on a detail page, and the title at the right ---- */
+  .topbar { gap: var(--dodd-space-md); padding: 6px var(--dodd-space-lg); }
+  .topbar > [data-part='tools'], .dodd-trail { display: none; }
+
+  .dodd-phone-brand {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--dodd-space-md);
+    min-height: 44px;
+    border-radius: var(--dodd-radius-md);
+    color: var(--dodd-color-text);
+    font: 600 18px / 22px var(--dodd-font-display);
+    text-decoration: none;
+  }
+
+  .topbar:has(.dodd-phone-back) > .dodd-phone-brand { display: none; }
+
+  .dodd-phone-back {
+    display: inline-flex;
+    grid-row: 1 / span 2;
+    align-items: center;
+    align-self: center;
+    gap: 6px;
+    min-width: 44px;
+    min-height: 44px;
+    margin-inline: calc(-1 * var(--dodd-space-xs)) var(--dodd-space-md);
+    padding-inline-end: var(--dodd-space-sm);
+    border-radius: var(--dodd-radius-md);
+    color: var(--dodd-color-text-secondary);
+    font: var(--dodd-type-row-title-weight) var(--dodd-type-row-title-size) / var(--dodd-type-row-title-line) var(--dodd-type-row-title-family);
+    text-decoration: none;
+  }
+
+  .topbar [data-part='heading'] { grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 0; text-align: end; }
+  /* Without a line under the title, Back stands beside the title alone. */
+  .topbar [data-part='heading']:not(:has(> p)) > .dodd-phone-back { grid-row: 1; }
+  .topbar [data-part='heading'] > :is(h1, p, [data-part='place']) { grid-column: 2; min-width: 0; }
+  /* A record draws its own title: the bar says where Back leads to. */
+  .topbar [data-part='place'] { display: block; font: var(--dodd-type-page-title-weight) var(--dodd-type-page-title-size) / var(--dodd-type-page-title-line) var(--dodd-type-page-title-family); letter-spacing: var(--dodd-type-page-title-tracking); }
+  .canvas:has(.dodd-phone-back) > .dodd-tabs { display: none; }
+  .topbar > [data-part='slot']:empty::before { text-align: end; }
+
+  /* A long title makes the bar taller instead of being cut; the line under it stays one line. */
+  .topbar h1 { white-space: normal; overflow-wrap: anywhere; }
+  .topbar p { color: var(--dodd-color-text-muted); }
+  /* A link in the line has a finger's size, up over the title, which can't be pressed. The bar stays as high as it is. */
+  .topbar p:has(a) { --_up: 24px; --_down: 6px; }
+}

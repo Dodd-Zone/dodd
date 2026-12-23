@@ -10,9 +10,14 @@
 //   if (!(await askConfirm("Reject this?", { confirmLabel: "Reject" }))) return;
 //
 // Focus stays in the dialog, Escape cancels, and focus returns to the control
-// that asked (lib/use-modal-focus.ts).
+// that asked (lib/use-modal-focus.ts). Back on a phone closes only the dialog.
+// Where the address goes elsewhere all the same (Back in a browser), every open
+// question is answered with no and every notice closes: what they were about is
+// not on the screen any more, and nothing may start from there.
 
 import { useEffect, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
+import { Button, useCloseRequest } from "@dodd/ui";
 import { TYPING, useModalFocus } from "@/lib/use-modal-focus";
 
 interface Request {
@@ -21,6 +26,8 @@ interface Request {
   title: string;
   confirmLabel: string;
   cancelLabel: string;
+  /** The yes throws something away: the other button is then the main one. */
+  discards?: boolean;
   /** It came up by itself, while the reader was typing, or behind one that did. */
   typing: boolean;
   resolve: (ok: boolean) => void;
@@ -39,6 +46,11 @@ function ask(r: Omit<Request, "resolve" | "typing">): Promise<boolean> {
 
 export function askConfirm(message: string, opts: { title?: string; confirmLabel?: string; cancelLabel?: string } = {}): Promise<boolean> {
   return ask({ kind: "confirm", message, title: opts.title ?? "Are you sure?", confirmLabel: opts.confirmLabel ?? "OK", cancelLabel: opts.cancelLabel ?? "Cancel" });
+}
+
+/** Before something typed is lost: true throws it away. "Keep editing" is the main button, and what every other way out means. */
+export function askDiscard(message: string, { title = "Discard what you typed?", confirmLabel = "Discard", cancelLabel = "Keep editing" }: { title?: string; confirmLabel?: string; cancelLabel?: string } = {}): Promise<boolean> {
+  return ask({ kind: "confirm", message, title, confirmLabel, cancelLabel, discards: true });
 }
 
 export function showNotice(message: string, opts: { title?: string } = {}): Promise<void> {
@@ -62,9 +74,31 @@ export function AppDialogHost() {
   const answer = (ok: boolean) => {
     if (!current) return;
     current.resolve(ok);
-    setQueue((q) => q.slice(1));
+    // By itself, not by its place: Escape can reach this twice, as a key and as the request to close.
+    setQueue((q) => q.filter((r) => r !== current));
   };
   const dialogRef = useModalFocus<HTMLDivElement>(!!current, () => answer(false));
+  useCloseRequest(!!current, () => answer(false));
+
+  const leave = useRef(() => {});
+  leave.current = () => {
+    if (!queue.length) return;
+    for (const r of queue) r.resolve(false);
+    setQueue((q) => q.filter((r) => !queue.includes(r)));
+  };
+  const pathname = usePathname();
+  useEffect(() => () => leave.current(), [pathname]);
+  // A step in the history can also change the page without its path: a tab of System, the open record.
+  useEffect(() => {
+    if (!current) return;
+    const at = () => location.pathname + location.search;
+    const from = at();
+    const step = () => {
+      if (at() !== from) leave.current();
+    };
+    window.addEventListener("popstate", step);
+    return () => window.removeEventListener("popstate", step);
+  }, [current]);
 
   // A confirmation opens on Cancel, so a stray Enter does not reject, post or
   // write anything; a notice opens on its one button. Either one that
@@ -102,13 +136,13 @@ export function AppDialogHost() {
         </div>
         <div className="capture-footer">
           {current.kind === "confirm" ? (
-            <button type="button" ref={cancelRef} className="abtn" onClick={() => answer(false)}>
+            <Button ref={cancelRef} variant={current.discards ? "primary" : "secondary"} onClick={() => answer(false)}>
               {current.cancelLabel}
-            </button>
+            </Button>
           ) : null}
-          <button type="button" ref={okRef} className="abtn abtn--primary" onClick={() => answer(true)}>
+          <Button ref={okRef} variant={current.discards ? "destructive" : "primary"} onClick={() => answer(true)}>
             {current.confirmLabel}
-          </button>
+          </Button>
         </div>
       </div>
     </div>

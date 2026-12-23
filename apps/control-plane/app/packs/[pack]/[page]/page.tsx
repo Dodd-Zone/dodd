@@ -1,5 +1,5 @@
 // A pack page (/packs/<pack>/<page>): one a pack's module declares in
-// contributes.pages, in the host frame (0188, 0181): Back to Packs, the pack, and
+// contributes.pages, in the host frame (0188, 0181): the trail to Versions and updates and the pack, and
 // About and its pages as one switch. It shows the module sources it lists, drawn as
 // on System, or the snapshot the pack wrote. A pack that is turned off or
 // unavailable says so in the same frame; an unknown pack or page is this segment's 404.
@@ -7,7 +7,7 @@
 // (the first value of each wins, as on Inbound).
 
 import { notFound } from "next/navigation";
-import { HealthSources } from "@/components/pulse/PulseView";
+import { HealthSources } from "@/components/pulse/HealthSources";
 import { PageHeading } from "@/components/ui/PageFrame";
 import { EmptyBlock, ErrorBlock } from "@/components/ui/StateBlocks";
 import { PackAboutBody, PackHostBar } from "@/components/system/PackAbout";
@@ -33,7 +33,7 @@ export default async function PackPage({ params, searchParams }: { params: Promi
     if (!row) notFound();
     return (
       <div className="sys">
-        <PageHeading title={row.id} sub={row.state === "disabled" ? "Turned off" : "Unavailable"} back={{ href: "/packs", label: "Packs" }} />
+        <PageHeading title={row.id} sub={row.state === "disabled" ? "Turned off" : "Unavailable"} trail={[{ href: "/system?tab=versions", label: "Versions and updates" }]} />
         <div className="sys-body">
           <div className="pulse-page pk-hosted">
             <PackHostBar pack={{ id: row.id, label: row.id, version: row.version, pages: [] }} current={pageId} />
@@ -52,8 +52,12 @@ export default async function PackPage({ params, searchParams }: { params: Promi
 
   return (
     <div className="sys">
-      {/* The switch below names the page, so the top bar says what it holds; on a phone that line moves into the page, where it wraps in full. */}
-      <PageHeading title={pack.label} sub={<span className="pk-page-sub" title={page.description}>{page.description ?? page.label}</span>} back={{ href: "/packs", label: "Packs" }} />
+      {/* On a phone the description moves into the page, where it wraps in full. */}
+      <PageHeading
+        title={page.label}
+        sub={page.description ? <span className="pk-page-sub">{page.description}</span> : undefined}
+        trail={[{ href: "/system?tab=versions", label: "Versions and updates" }, { href: `/system?tab=versions&pack=${pack.id}`, label: pack.label }]}
+      />
       <div className="sys-body">
         <div className="pulse-page pk-hosted">
           <PackHostBar pack={pack} current={page.id} />

@@ -104,6 +104,12 @@ try {
   store.setRunUsage(rc, { costUsd: 0.5, deniedTools: [] });
   check("setRunUsage fills cost after the fact", store.getRun(rc)?.costUsd === 0.5 && store.getRun(rc)?.status === "success");
   check("runsSince returns only runs in the window", store.runsSince("demo6", "2026-08-31T00:00:00Z").length === 1 && store.runsSince("demo6", "2026-09-02T00:00:00Z").length === 0);
+  const old = store.startRun({ jobName: "counted", trigger: "cron", startedAt: "2026-05-01T00:00:00Z" });
+  store.finishRun(old, { status: "failed", endedAt: "2026-05-01T00:01:00Z" });
+  store.recordBusyRefusal({ jobName: "counted", trigger: "manual", at: "2026-05-02T00:00:00Z" });
+  store.recordBusyRefusal({ jobName: "counted", trigger: "manual", at: "2026-09-02T00:00:00Z" });
+  const counted = store.runsForCounts("2026-09-01T00:00:00Z").filter((r) => r.jobName === "counted");
+  check("runsForCounts gives the window and the last real run before it, refusals marked", JSON.stringify(counted.map((r) => [r.id === old, r.lockBusy]).sort()) === "[[false,true],[true,false]]");
 } finally {
   store.close();
   rmSync(dir, { recursive: true, force: true });

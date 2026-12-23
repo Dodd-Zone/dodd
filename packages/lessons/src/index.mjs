@@ -10,6 +10,7 @@ export * from "./queue.mjs";
 export { INTAKE_MAX_NEW_PER_WEEK, INTAKE_WINDOW_DAYS, admit, claimKey, heldOrder } from "./queue-state.mjs";
 export * from "./proposals.mjs";
 export * from "./shown-state.mjs";
+export { NOTE_MAX, changesAskedOf } from "./owner-notes.mjs";
 export * from "./sources.mjs";
 export * from "./health.mjs";
 export * from "./review.mjs";

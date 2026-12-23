@@ -49,8 +49,8 @@ jobs:
     enabled: false
     cron: "30 9 * * 1-5"   # schedule override, five fields
     timezone: Europe/London # the zone that schedule is read in
-    category: Briefings    # the kind of work, a tag and filter on System > Jobs (display.category)
-    group: Morning         # the section System > Jobs files it under here (display.group, else its module)
+    category: Briefings    # the kind of work, the groups on System > Jobs (display.category)
+    group: Morning         # the jobs it belongs with, shown in the open job (display.group, else its module)
     note: costs ~$3 a run  # why it is set this way here, shown on System > Jobs
 
 scheduler:
@@ -73,15 +73,14 @@ release:
 
 **`display.pages`**: which of the workspace's pages the rail and the phone More
 list show, in order inside their destination ([dashboard.md](dashboard.md), "Rail").
-- Ids: `tasks`, `inbox`, `inbound` and `roadmaps` (under Work), `status` (Dodd status, under
-  System). Tasks always leads Work, followed by Missions, when listed.
+- Ids: `tasks`, `inbox`, `inbound` and `roadmaps` (under Work). Tasks always leads Work, followed by Missions, when listed.
 - `library` and `sessions` are accepted but change nothing: they are the
   destinations Knowledge and Activity, which are always shown.
-- The destinations Today, Work, Knowledge, Activity and System, and Missions under
-  Work, are always there and are not listed here. The ids `overview`, `pulse`,
-  `today`, `missions`, `system` and `investigations` are still accepted in an older
+- The destinations Today, Review, Projects, Work, Knowledge, Activity and System, and
+  Missions under Work, are always there and are not listed here. The ids `overview`, `pulse`,
+  `status`, `today`, `missions`, `projects`, `system` and `investigations` are still accepted in an older
   config and ignored.
-- The number keys 1-6 select the destinations; this list doesn't change them.
+- The number keys 1-7 select the destinations; this list doesn't change them.
 - An unknown id shows a warning banner. An empty list shows every page.
 - A page left out is only hidden: its URL still works.
 
@@ -99,15 +98,14 @@ names. These add to a built-in list (`ci`, `sla`, `rca`, `ui`, `api`, `qa`,
 
 **`jobs.<name>.note`**: why the job is set as it is on this install, usually why
 it is switched off ("costs ~$3 a run; inbound-fetch replaces it"), at most 300
-characters. System > Jobs shows it on the job's row and edits it in the detail
-panel.
+characters. System > Jobs finds it with the search and edits it in the open job.
 
 **`jobs.<name>.category`**: replaces the definition's `display.category`, the
-kind of work the job does (a tag and a filter on System > Jobs). Read on every
+kind of work the job does (the groups inside a source on System > Jobs). Read on every
 request.
 
-**`jobs.<name>.group`**: replaces the job's group, the context System > Jobs
-files it under inside its source: the definition's `display.group`, else its
+**`jobs.<name>.group`**: replaces the job's group, which the open job on
+System > Jobs shows: the definition's `display.group`, else its
 module ([jobs.md](jobs.md), "display"). At most 40 characters. Read on every
 request.
 
@@ -174,7 +172,7 @@ request.
   `{"schema":"dodd.adapter-status/1","components":[{"name":"tunnel","state":"running","pid":1234,"port":null,"uptimeMs":60000,"detail":null}]}`.
   `name` and `state` are lower-case words; `running` and `ready` are healthy, `off` means
   switched off. Report the adapter's own parts only, with no secrets, tokens or public names.
-- Both the Status page and `dodd update` use the configured adapter. If its check
+- Both System > Versions and updates and `dodd update` use the configured adapter. If its check
   reports a missing or stale receipt after an upgrade, the updater waits for its
   optional `buildEntry` before starting the dashboard. It passes that Node
   script `--ws`, `--core` and `--port`. The build entry must stay inside the module.
@@ -197,7 +195,7 @@ to the tool id this machine's Claude Code exposes.
 
 **`instance`** (core 0.2.0 and later): which install this is, when one person runs
 more than one (a work and a personal PC, say).
-- `name`: a short id, lower-case letters, digits and `-` (for example `work`).
+- `name`: a short id, lower-case letters, digits and `-` (for example `work`). The dashboard shows it at the foot of the menu.
 - `kind`:
   - `work`: the install holds org material;
   - `personal`;

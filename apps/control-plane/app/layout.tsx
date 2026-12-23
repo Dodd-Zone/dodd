@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { cookies } from "next/headers";
 import "./globals.css";
 import { Shell } from "@/components/shell/Shell";
 import { getShellSignals } from "@/lib/data/server";
@@ -7,10 +8,11 @@ import { loadContentModel } from "@/lib/content-model";
 import { contentViewOf } from "@/lib/content-model-client";
 import { resolveNav } from "@/lib/nav";
 import { packNav } from "@/lib/data/packs";
+import { isCollapsed, RAIL_COOKIE } from "@/lib/rail-cookie";
 import { stagingInfo } from "@/lib/staging";
 import { SITE_TITLE, TITLE_TEMPLATE } from "@/lib/page-titles";
-import { workspaceTimeZone } from "@/lib/data/tasks";
-import { WorkspaceClock } from "@/components/shell/WorkspaceClock";
+import { projectNames, workspaceTimeZone } from "@/lib/data/tasks";
+import { ProjectNames, WorkspaceClock } from "@/components/shell/WorkspaceClock";
 import { zoneOffsetMinutes } from "@/lib/zone-time";
 
 // Workspace settings, packs and staging state belong to the running workspace,
@@ -43,13 +45,14 @@ export const viewport: Viewport = {
 // counts that disagreed with the body's. Reading them here, through the same
 // memoised sources the pages use, makes agreement structural rather than
 // coincidental.
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
   // null: the read failed as a whole. It must not take the frame down.
   const signals = getShellSignals().catch(() => null);
   const settings = getWorkspaceSettings();
   const content = loadContentModel();
   const nav = resolveNav(settings.navPages);
   const staging = stagingInfo();
+  const collapsed = isCollapsed((await cookies()).get(RAIL_COOKIE)?.value);
   return (
     <html lang="en">
       <body data-staging={staging ? "true" : undefined}>
@@ -59,6 +62,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           </div>
         ) : null}
         <WorkspaceClock timeZone={workspaceTimeZone()} offsetMinutes={zoneOffsetMinutes(new Date(), workspaceTimeZone())}>
+          <ProjectNames names={projectNames()}>
           <Shell
             signals={signals}
             acronyms={settings.acronyms}
@@ -67,10 +71,12 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             nav={nav.destinations}
             navError={nav.problem}
             packs={packNav()}
-            owner={settings.identity.name}
+            owner={{ name: settings.identity.name, initials: settings.identity.initials, instance: settings.instance }}
+            collapsed={collapsed}
           >
             {children}
           </Shell>
+          </ProjectNames>
         </WorkspaceClock>
       </body>
     </html>

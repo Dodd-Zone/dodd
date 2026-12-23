@@ -199,6 +199,8 @@ test('contrast: every text colour reads at 4.5:1 on every ground and every tint'
   assert.deepEqual(Object.keys(tokens.color).sort(), [...TEXT_COLOURS, ...GROUNDS, 'separator', 'on-emerald', 'emerald-hover', 'outline', 'tint'].sort());
   assert.deepEqual(Object.keys(tokens.color.tint), [...TINTS]);
   assert.deepEqual(lowContrast(colour), []);
+  // The open row has it over all of it (D66), so its words need a little more.
+  assert.deepEqual(TEXT_COLOURS.filter((fg) => contrast(colour[fg], tokens.color.tint.emerald) < 4.8), []);
   // The check does find low pairs: the dimmer grey that text-muted replaced was under on these.
   assert.deepEqual(lowContrast({ ...colour, 'text-muted': '#7D8A88' }), ['raised', 'selected', 'tint emerald', 'tint amber', 'tint blue'].map((name) => `text-muted on ${name}`));
   for (const fill of ['emerald', 'emerald-hover', 'amber', 'coral']) assert.ok(contrast(colour['on-emerald'], colour[fill]) >= 4.5, fill);
@@ -300,6 +302,7 @@ Object.assign(COMPONENT_CSS, { field: 'field', 'text-field': 'input', 'search-fi
 Object.assign(COMPONENT_CSS, { 'date-picker': 'date-picker', 'time-picker': 'time-picker', 'path-picker': 'path-picker' });
 Object.assign(COMPONENT_CSS, { 'colour-field': 'colour-field', 'editable-collection': 'collection' });
 Object.assign(COMPONENT_CSS, { 'schedule-editor': 'schedule' });
+Object.assign(COMPONENT_CSS, { dialog: 'dialog' });
 
 test('component CSS: colours from tokens only, every knob and part named in the file header', () => {
   for (const [name, knob] of Object.entries(COMPONENT_CSS)) {

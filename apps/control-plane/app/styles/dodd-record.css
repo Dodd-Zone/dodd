@@ -1,0 +1,113 @@
+/* A record of the page kit (components/page/RecordPanel.tsx, RecordPage.tsx): where @dodd/ui's Side panel stands in the page, its footer, and
+   what stands above the phone's tab bar. The panel's own style is the package's. Built on the @dodd/ui tokens. */
+
+/* Toasts stand above the tab bar and the keyboard (ToastHost.tsx). A footer or a Save bar at the lower edge says how high it is itself. */
+:root { --page-bottom: 0px; --toast-bottom: calc(max(var(--page-bottom), var(--keyboard, 0px)) + var(--dodd-space-lg)); }
+
+@media (min-width: 1241px) {
+  .dodd-page > [data-part='panel'] > .dodd-panel { --panel-width: 100%; --panel-height: 100%; }
+}
+
+@media (min-width: 761px) and (max-width: 1240px) {
+  /* The sheet covers the window. A container around it would hold it inside, so the page takes the scrollbar's width from ListPage. */
+  .canvas:has(> main > .dodd-page[data-panel]) { container-type: normal; }
+  main > .dodd-page[data-panel] { padding-inline-end: calc(var(--frame-px) - var(--page-scrollbar, 0px)); }
+}
+
+@media (max-width: 760px) {
+  :root { --page-bottom: 64px; }
+  /* The record is the page: its list waits behind it. */
+  .dodd-page:has(> [data-part='panel'] > .dodd-panel) > [data-part='list'] { display: none; }
+  main > .dodd-page:has(> [data-part='panel'] > .dodd-panel) { padding: 0; }
+  /* On the tab bar, or on the keyboard. The app's own padding, --phone-clearance, is a part of the way already. */
+  .dodd-panel > [data-part='footer'], .dodd-draft-bar { bottom: calc(max(53px + max(var(--dodd-space-xs), env(safe-area-inset-bottom)), var(--keyboard, 0px)) - var(--phone-clearance, 0px)); }
+  /* A short record is as high as the page, from the top bar (57px with its line) to the tab bar, so its footer stands there, too. */
+  .dodd-page > [data-part='panel'] > .dodd-panel {
+    --_tabs: calc(53px + max(var(--dodd-space-xs), env(safe-area-inset-bottom)));
+    min-height: calc(100dvh - 57px - var(--_tabs));
+    margin-bottom: calc(var(--_tabs) - var(--phone-clearance, 0px));
+  }
+}
+
+/* The record as a page of its own: the header's ground and lines go from edge to edge, what is in them stands in line with the top bar. */
+main > .dodd-record { --panel-padding: var(--frame-px); padding: 0 0 var(--dodd-space-xxl); }
+.dodd-record > [data-part='all'] { margin: 0; padding-inline: var(--frame-px); }
+.dodd-record .dodd-field { max-width: 760px; }
+@media (min-width: 761px) {
+  .dodd-record > .dodd-panel > [data-part='header'] { --record-header-ground: var(--dodd-color-sidebar); --record-header-line: var(--dodd-border-width); }
+  .dodd-record > .dodd-panel .dodd-panel-section:first-child { border-top-width: 0; }
+  .dodd-record > .dodd-panel > [data-part='body'] > [data-part='notice']:last-child { padding-top: var(--dodd-space-lg); }
+}
+@media (max-width: 760px), (pointer: coarse) {
+  .dodd-record > [data-part='all'] > a { display: inline-flex; align-items: center; min-height: var(--dodd-size-control-phone); }
+}
+
+/* While it is read: the room of a header with one line of facts and a title of one line, so that what stands below does not jump. */
+.dodd-panel { --title-button: 0px; --title-room: max(var(--dodd-type-section-title-line), var(--title-button)); --header-room: calc(2 * var(--dodd-space-lg) + var(--dodd-type-meta-line) + var(--dodd-space-sm) + var(--title-room)); }
+.dodd-panel.dodd-renamable { --title-button: calc(var(--dodd-type-section-title-line) + 2 * var(--dodd-space-xs)); }
+.dodd-panel[data-state='loading'] > [data-part='header'] { min-height: var(--header-room); }
+/* A title that will be a button stands where the button's words will. */
+.dodd-panel.dodd-renamable[data-state='loading'] > [data-part='header'] [data-part='title'] { display: grid; align-content: center; min-height: var(--title-button); }
+/* From here the header of a record's page is one line, 760px of its own (record-header.css) and the rail. */
+@media (min-width: 969px) {
+  .dodd-record > .dodd-panel { --title-button: var(--dodd-type-page-title-line); --header-room: calc(2 * (var(--dodd-space-lg) + var(--dodd-space-xs)) + var(--title-button) + var(--dodd-space-xs) + var(--dodd-type-meta-line) + var(--dodd-border-width)); }
+  .dodd-record > .dodd-panel.dodd-renamable { --title-button: calc(var(--dodd-type-page-title-line) + 2 * var(--dodd-space-xs)); }
+}
+@media (max-width: 760px), (pointer: coarse) {
+  .dodd-panel.dodd-renamable { --title-button: var(--dodd-size-control-phone); }
+}
+
+/* The room that the panel keeps free over its footer is not meant for the footer itself: with it, focus on Save scrolls the field away that is saved. */
+.dodd-panel:has(> [data-part='footer'] :focus) { scroll-padding-block-end: 0; }
+
+/* The footer is there for whoever needs it, and takes no room before that. */
+.dodd-panel > [data-part='footer']:has(> [data-part='slot']:empty) { display: none; }
+.dodd-panel > [data-part='footer']:has(> [data-part='slot'] > .dodd-save-bar[data-state='clean']:only-child) { padding-block: 0; border-top-width: 0; }
+.dodd-panel > [data-part='footer'] .dodd-save-bar { position: static; min-height: 0; padding: 0; border-width: 0; background: none; }
+
+/* The Save bar of a page without a record. */
+.dodd-draft-bar { position: sticky; z-index: 3; }
+@media (min-width: 761px) { .dodd-draft-bar { bottom: 0; } }
+
+/* ---- Rows in a panel: one frame around all of them, not a card for each, and what a wide list has in columns stands in one line where there is room ---- */
+.dodd-panel-section .dodd-rows { overflow: clip; border: var(--dodd-border-width) solid var(--dodd-color-separator); border-radius: var(--dodd-radius-md); background: var(--dodd-color-surface); }
+.dodd-panel-section .dodd-disclosure .dodd-rows { border-width: 0; border-radius: 0; background: none; }
+@container (max-width: 750px) {
+  .dodd-panel-section .dodd-rows > .dodd-row { margin-top: 0; padding: var(--dodd-space-sm) var(--dodd-space-md); border-width: var(--dodd-border-width) 0 0; border-radius: 0; background: none; }
+  .dodd-panel-section .dodd-rows > .dodd-row:first-child { border-top-width: 0; }
+  /* A step: its mark, its title and the key of its task, in every width. */
+  .dodd-panel-section .dodd-rows > .dodd-row:has(> [data-part='lead']) { flex-wrap: nowrap; }
+  .dodd-panel-section .dodd-rows > .dodd-row:has(> [data-part='lead']) > [data-part='main'] { flex: 1 1 0; }
+  .dodd-panel-section .dodd-rows > .dodd-row:has(> [data-part='lead']) > [data-part='meta'] { flex: none; }
+}
+/* The columns of a task: owner, due and status. */
+@container (420px <= width <= 750px) {
+  .dodd-panel-section .dodd-rows > .dodd-row { flex-wrap: nowrap; }
+  .dodd-panel-section .dodd-rows > .dodd-row > [data-part='main'] { flex: 1 1 0; }
+  .dodd-panel-section .dodd-rows > .dodd-row > [data-part='key'] { flex: none; min-width: var(--key-width, 0); }
+  .dodd-panel-section .dodd-rows > .dodd-row > [data-part='meta'] { flex: none; flex-wrap: nowrap; gap: var(--dodd-space-sm); overflow-x: visible; }
+  .dodd-panel-section .dodd-rows > .dodd-row > [data-part='meta'] > [data-part='cell']:nth-child(1) { display: flex; min-width: 56px; }
+  .dodd-panel-section .dodd-rows > .dodd-row > [data-part='meta'] > [data-part='cell']:nth-child(2) { display: flex; min-width: 88px; }
+  .dodd-panel-section .dodd-rows > .dodd-row > [data-part='meta'] > [data-part='cell']:nth-child(n)::before { content: none; }
+  .dodd-panel-section .dodd-rows > .dodd-row > [data-part='status'] { flex: none; min-width: 72px; }
+}
+.dodd-panel-section .dodd-row > [data-part='lead'] > .dodd-status > [data-part='label'] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.dodd-rows-waiting .dodd-time { color: var(--dodd-color-amber); }
+
+/* A fold with rows: they fill it, and the way to all of it stands under them. */
+.dodd-stream { --disclosure-height: var(--dodd-size-row-min); --disclosure-padding: 0; --row-min-height: calc(var(--dodd-size-control) + var(--dodd-space-sm)); overflow: clip; }
+/* A step without a task is as much a step as one that leads somewhere. */
+.dodd-panel-section .dodd-stream .dodd-row > [data-part='main'] > [data-part='title'] { color: var(--dodd-color-text); font-weight: var(--dodd-type-body-weight); }
+.dodd-stream > [data-part='content'] > .dodd-link { display: flex; align-items: center; min-height: var(--dodd-size-control); padding-inline: var(--dodd-space-md); border-top: var(--dodd-border-width) solid var(--dodd-color-separator); }
+.dodd-none { margin: 0; color: var(--dodd-color-text-muted); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
+
+/* ---- Linked records (LinkedRecords.tsx): what it is on the left, the record on the right ---- */
+.dodd-linked { display: grid; margin: 0; color: var(--dodd-color-text-secondary); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
+.dodd-linked > div { display: flex; align-items: center; justify-content: space-between; gap: var(--dodd-space-md); min-height: var(--dodd-size-control); }
+.dodd-linked dt { flex: none; }
+.dodd-linked dd { min-width: 0; margin: 0; overflow-wrap: anywhere; text-align: end; }
+@media (max-width: 760px), (pointer: coarse) {
+  .dodd-stream { --row-min-height: var(--dodd-size-control-phone); }
+  .dodd-linked > div, .dodd-linked .dodd-link, .dodd-stream > [data-part='content'] > .dodd-link { min-height: var(--dodd-size-control-phone); }
+  .dodd-linked .dodd-link { display: inline-flex; align-items: center; justify-content: flex-end; min-width: var(--dodd-size-control-phone); }
+}

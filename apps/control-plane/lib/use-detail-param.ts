@@ -33,10 +33,12 @@
 
 import { useCallback, useEffect, useRef } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { sameDashboard } from "@/components/page/use-refresh";
 
 type Router = ReturnType<typeof useRouter>;
-type Entry = { url: string | null; key: string };
-type NavigationLike = {
+const NO_PARTS: readonly string[] = [];
+export type Entry = { url: string | null; key: string };
+export type NavigationLike = {
   currentEntry: { index: number; key: string } | null;
   entries(): Entry[];
   traverseTo(key: string): { committed: Promise<unknown>; finished: Promise<unknown> };
@@ -79,10 +81,11 @@ export function backEntry(param: string | string[], nav: NavigationLike | undefi
  * Read the page again, in a task of its own and only if the user is still there. Asked for in the same turn as
  * the history change, Next 15.5 loses it: its router is still applying that change (every action is async), and
  * when the change dropped a refresh in flight, the next one is queued behind the dropped one and never runs.
+ * While the dashboard is away it isn't asked for: Next would load the whole page anew, and what was typed would be gone.
  */
 function readAgain(router: Router, stillThere: () => boolean) {
-  setTimeout(() => {
-    if (stillThere()) router.refresh();
+  setTimeout(async () => {
+    if (stillThere() && (await sameDashboard()) && stillThere()) router.refresh();
   }, 0);
 }
 
@@ -108,7 +111,8 @@ export function closeDetail(router: Router, param: string | string[], { shallow 
   } else router.replace(target, { scroll: false }); // a navigation: it reads the page itself
 }
 
-export function useDetailParam(param: string, { shallow = false }: { shallow?: boolean } = {}) {
+/** `parts`: other names in the address that belong to the open record, such as its tab. They go with it. */
+export function useDetailParam(param: string, { shallow = false, parts = NO_PARTS }: { shallow?: boolean; parts?: readonly string[] } = {}) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -129,6 +133,7 @@ export function useDetailParam(param: string, { shallow = false }: { shallow?: b
       asked.current = id;
       // This page's address with the record set, the other query kept.
       const next = new URLSearchParams(params.toString());
+      for (const part of parts) next.delete(part);
       next.set(param, id);
       const href = `${pathname}?${next.toString()}`;
       // The live address, not `value`: useSearchParams lags behind it (a second key press before the first lands).
@@ -137,13 +142,13 @@ export function useDetailParam(param: string, { shallow = false }: { shallow?: b
       else if (held) router.replace(href, { scroll: false });
       else router.push(href, { scroll: false });
     },
-    [param, params, pathname, router, shallow, value],
+    [param, params, parts, pathname, router, shallow, value],
   );
 
   const close = useCallback(() => {
     asked.current = null;
-    closeDetail(router, param, { shallow });
-  }, [router, param, shallow]);
+    closeDetail(router, [param, ...parts], { shallow });
+  }, [router, param, parts, shallow]);
 
   return { value, open, close };
 }

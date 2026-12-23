@@ -1,0 +1,140 @@
+"use client";
+
+import { usePathname } from "next/navigation";
+import { useLayoutEffect, useRef, useState, type FocusEvent, type MouseEvent } from "react";
+import type { NavigationLike } from "@/lib/use-detail-param";
+
+const LINK = "a[data-part='title']";
+/** What scrolls a page: the page on a wide screen, the app on a phone. */
+const SCROLLERS = [".page-container", ".app"];
+const scrollers = () => SCROLLERS.map((s) => document.querySelector(s));
+
+interface Place {
+  /** The row to focus: the one that was opened last. */
+  href: string;
+  limit: number;
+  tops: number[];
+}
+/** Where a list was left, by its entry in the history: only Back and Forward come to the same entry again. */
+const placeKey = () => {
+  const key = (window as unknown as { navigation?: NavigationLike }).navigation?.currentEntry?.key;
+  return key ? `dodd.list:${key}` : null;
+};
+
+const scrolled = () => scrollers().map((el) => el?.scrollTop ?? 0);
+const scrollTo = (tops: number[]) => scrollers().forEach((el, i) => { if (el) el.scrollTop = tops[i] ?? 0; });
+const topOf = (el: Element) => el.getBoundingClientRect().top;
+
+/** Focus in a list, and how many of its rows are shown. `ready`: its rows have been read. Back returns to the row that was opened, and focus on a row that goes away moves to the next one. `open`: the record beside the list. */
+export function useListFocus(pageSize: number, ready: boolean, open?: string | null) {
+  const list = useRef<HTMLDivElement>(null);
+  const [limit, setLimit] = useState(pageSize);
+  const back = useRef<Place | null>(null);
+  const held = useRef<{ in: Element; row: number } | null>(null);
+  const rows = () => Array.from(list.current?.querySelectorAll(".dodd-row") ?? []);
+
+  const path = usePathname();
+  const last = useRef("");
+  const leaving = useRef<{ key: string; limit: number } | null>(null);
+  useLayoutEffect(() => {
+    const key = placeKey();
+    const kept = key && sessionStorage.getItem(key);
+    if (!kept) return;
+    // It stays in the storage until a list has gone back to it: the copy that loading.tsx draws comes first and never has rows.
+    back.current = JSON.parse(kept) as Place;
+    setLimit(back.current.limit);
+  }, []);
+
+  useLayoutEffect(() => {
+    const place = back.current;
+    if (place && ready && limit >= place.limit) {
+      back.current = null;
+      last.current = place.href;
+      sessionStorage.removeItem(placeKey() ?? "");
+      // Whoever types in the search by now stays there.
+      if (!document.activeElement?.matches("input")) {
+        rows().map((row) => row.querySelector<HTMLElement>(LINK)).find((a) => a?.getAttribute("href") === place.href)?.focus({ preventScroll: true });
+        scrollTo(place.tops);
+      }
+    }
+    // React reports no blur for an element it removes, so this still names one that is gone.
+    const was = held.current;
+    if (!was || was.in.isConnected) return;
+    held.current = null;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    const all = rows();
+    (all[Math.min(was.row, all.length - 1)]?.querySelector<HTMLElement>(LINK) ?? list.current)?.focus({ preventScroll: true });
+  });
+
+  // Whoever leaves without a press on a row, such as with Forward, comes back to the place, too. Not from a list without rows, and not
+  // under the key of the page that comes next: the address changes before the list goes.
+  useLayoutEffect(() => {
+    const key = window.location.pathname === path ? placeKey() : null;
+    if (key) leaving.current = ready && !back.current ? { key, limit } : null;
+  });
+  useLayoutEffect(() => () => {
+    if (!leaving.current) return;
+    const { key, limit } = leaving.current;
+    const row = list.current?.contains(document.activeElement) ? document.activeElement!.closest(".dodd-row")?.querySelector(LINK)?.getAttribute("href") : null;
+    sessionStorage.setItem(key, JSON.stringify({ href: row ?? last.current, limit, tops: scrolled() } satisfies Place));
+  }, []);
+
+  // Beside a record the list is narrower and its rows are higher; on a phone the record lies over it. The open row stays where it stood,
+  // and once the record is closed, whoever has not scrolled meanwhile has the old place again, to the pixel.
+  const marked = () => list.current?.querySelector(".dodd-row[data-selected]") ?? null;
+  const shown = useRef(open);
+  const before = useRef<{ covered: boolean; tops: number[]; rows: Map<Element, number>; marked: Element | null } | null>(null);
+  const opened = useRef<{ id: string; was: number[]; now?: number[] } | null>(null);
+  // While drawing: after that the old places are gone.
+  if (!shown.current !== !open && list.current) before.current = { covered: !list.current.offsetParent, tops: scrolled(), rows: new Map(rows().map((row) => [row, topOf(row)])), marked: marked() };
+  useLayoutEffect(() => {
+    const id = shown.current;
+    shown.current = open;
+    const old = before.current;
+    before.current = null;
+    if (!old) return;
+    const keep = (row: Element | null) => {
+      const top = row && old.rows.get(row);
+      if (typeof top === "number") scrollers().forEach((el) => { if (el) el.scrollTop += topOf(row!) - top; });
+    };
+    // Each after the panel has moved the focus, which may scroll too, and before anything is painted.
+    if (open) {
+      const now: { id: string; was: number[]; now?: number[] } = { id: open, was: old.tops };
+      opened.current = now;
+      queueMicrotask(() => {
+        if (!list.current?.offsetParent) return;
+        keep(marked());
+        // Not under the toolbar, which stays in view beside a record.
+        marked()?.scrollIntoView({ block: "nearest" });
+        now.now = scrolled();
+      });
+      return;
+    }
+    const key = placeKey();
+    const kept = key && sessionStorage.getItem(key);
+    if (kept) sessionStorage.removeItem(key);
+    const beside = opened.current?.id === id ? opened.current : null;
+    const place = beside?.was ?? (kept ? (JSON.parse(kept) as Place).tops : null);
+    queueMicrotask(() => {
+      // The focus was in the record: it goes to the row of that one, not to the row that was opened first.
+      if (!document.activeElement || document.activeElement === document.body) old.marked?.querySelector<HTMLElement>(LINK)?.focus({ preventScroll: true });
+      if (place && (old.covered || String(beside?.now) === String(old.tops))) scrollTo(place);
+      else keep(old.marked);
+    });
+  });
+
+  return {
+    list, limit, setLimit,
+    watch: {
+      onFocus: (e: FocusEvent) => { held.current = { in: e.target, row: rows().findIndex((row) => row.contains(e.target)) }; },
+      onBlur: () => { held.current = null; },
+      onClickCapture: (e: MouseEvent) => {
+        const href = (e.target as Element).closest(LINK)?.getAttribute("href");
+        const key = placeKey();
+        if (href) last.current = href;
+        if (open || !href || !key || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        sessionStorage.setItem(key, JSON.stringify({ href, limit, tops: scrolled() } satisfies Place));
+      },
+    },
+  };
+}

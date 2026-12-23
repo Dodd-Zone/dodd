@@ -1,0 +1,175 @@
+"use client";
+
+// The record that is open beside a list, and the same record as a page of its own (RecordPage.tsx). A page says in a RecordKind what
+// names the record, where it is read and what its header and sections are; what every record does the same is here: the address and
+// the history (D17, D21), the states of reading, focus and scroll, the phone's Back, and which of missing, failed and partly read is meant.
+// Styles: app/styles/dodd-record.css. Example: app/page-kit-record.
+
+import Link from "next/link";
+import { usePathname, useSearchParams } from "next/navigation";
+import { useContext, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { InlineAlert, refuseSecondPress, SidePanel, usePanelForm, type RecordHeaderProps } from "@dodd/ui";
+import { leave } from "@/components/shell/leave-guard";
+import { useRecordName } from "@/components/shell/RecordTitle";
+import { usePhoneBack } from "@/components/shell/TopBar";
+import type { Crumb } from "@/components/shell/Trail";
+import type { RecordView } from "@/lib/pages/record-view";
+import { useDetailParam } from "@/lib/use-detail-param";
+import { ListContext, RecordContext, useChangeOf } from "./record-context";
+import { useRecord, type Follow, type ReadRecord } from "./use-record";
+
+/** `T`: what the record's loader returns. `R`: a row of its list. */
+export interface RecordKind<T extends object, R = never> {
+  /** One of them: "mission". */
+  noun: string;
+  /** Its name in the list's address: ?mission=<id>. */
+  param: string;
+  /** What else in the address belongs to the open record, such as its tab. It goes when another one opens, and when it closes. */
+  parts?: readonly string[];
+  /** In place of the words for one that was never there (`missing`), and for one that has gone while it was open (`gone`). */
+  words?: { missing: string | ((id: string) => string); gone?: string };
+  /** What a new reading leaves of the last one. */
+  follow?: Follow<T>;
+  /** The route that reads one, made with recordRoute(). */
+  from: string;
+  /** The list, for a record's page that has nothing to show: { href: "/missions", label: "All missions" }. */
+  all: Crumb;
+  /** The address of its own page. */
+  page?: (id: string) => string;
+  /** The id of a row's record. */
+  of: (row: R) => string;
+  /** What the row knows already, shown while the rest is read. */
+  known?: (row: R) => RecordHeaderProps;
+  header: (record: RecordView<T>) => RecordHeaderProps;
+  /** What saves a new title, or nothing for a record that keeps its own: `(task) => (task.owner === "me" ? (title, before) => renameTask(task, title, before) : undefined)`. `before`: the title that stood there when the editing began. Where another one stands there by now, refuse. */
+  rename?: (record: T) => ((title: string, before: string) => Promise<unknown>) | undefined;
+  /** PanelSections, each with `{...at}`, the level of its heading. A control in them changes the record with useChange(), and a form is a useDraft() with a <DraftBar>. */
+  sections: (record: RecordView<T>, at: { level: 2 | 3 }) => ReactNode;
+}
+
+/**
+ * The open record of a list page: `record` and `panel` go into the ListPage, `link(id)` into every row.
+ * The kind is one object outside the component.
+ */
+export function useRecordPanel<T extends object, R>(kind: RecordKind<T, R>) {
+  const { value: id, open, close } = useDetailParam(kind.param, { shallow: true, parts: kind.parts });
+  const path = usePathname();
+  const query = useSearchParams();
+  // The focus stays where it is for a record that was in the address from the start, and while the keys move through the list.
+  const [stepped, setStepped] = useState(Boolean(id));
+  const show = (next: string, byKey: boolean) => {
+    // The live address: `id` comes a moment later, and then Down and Up in a row would end on the wrong record.
+    if (new URL(window.location.href).searchParams.get(kind.param) === next) return;
+    leave(() => {
+      setStepped(byKey);
+      open(next);
+    });
+  };
+  const hrefWith = (next?: string) => {
+    const q = new URLSearchParams(query);
+    for (const part of kind.parts ?? []) q.delete(part);
+    if (next) q.set(kind.param, next);
+    else q.delete(kind.param);
+    const words = q.toString().replace(/%2C/g, ",");
+    return words ? `${path}?${words}` : path;
+  };
+  const onClose = () => leave(() => {
+    // Focus on something that goes away with the record (Back on a phone), or on the page around a sheet that was pressed beside:
+    // without this it would stay there, and the panel would not give it back to the row.
+    const at = document.activeElement;
+    if (at instanceof HTMLElement && !at.closest(".dodd-panel, .dodd-page [data-part='rows']")) at.blur();
+    close();
+  });
+  return {
+    record: { id, of: kind.of, open: (next: string) => show(next, true) },
+    /** Opens another record, or none, in place of the one that is open: after a decision, for example. The panel takes the focus. */
+    go: (next: string) => show(next, false),
+    close: onClose,
+    link: (next: string) => ({
+      href: hrefWith(next),
+      selected: next === id,
+      linkProps: {
+        onClick: (e: MouseEvent) => {
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; // a new tab or window
+          e.preventDefault();
+          refuseSecondPress(e.nativeEvent);
+          show(next, false);
+        },
+      },
+    }),
+    panel: id ? <RecordPanel kind={kind} id={id} listHref={hrefWith()} takeFocus={!stepped} onClose={onClose} /> : null,
+  };
+}
+
+function RecordPanel<T extends object>({ kind, id, listHref, takeFocus, onClose }: { kind: RecordKind<T>; id: string; listHref: string; takeFocus: boolean; onClose: () => void }) {
+  const { list, rows, asOf } = useContext(ListContext);
+  const read = useRecord<T>(kind.from, id, { listAsOf: asOf, follow: kind.follow });
+  const covers = usePanelForm() === "page";
+  usePhoneBack(covers ? listHref : null, onClose);
+  const row = (rows as never[]).find((r) => kind.of(r) === id);
+  return <RecordFrame kind={kind} id={id} read={read} known={row && kind.known?.(row)} panel={{ list, takeFocus, onClose, as: Link, fullPage: read.state === "missing" || read.gone ? undefined : kind.page?.(id) }} />;
+}
+
+/** The record in the Side panel, in all its states. Without `panel` it is a part of its own page. */
+export function RecordFrame<T extends object>({ kind, id, read, known, panel }: {
+  kind: RecordKind<T>;
+  id: string;
+  read: ReadRecord<T>;
+  known?: RecordHeaderProps;
+  panel?: Pick<Extract<Parameters<typeof SidePanel>[0], { onClose: () => void }>, "list" | "takeFocus" | "onClose" | "as" | "fullPage">;
+}) {
+  const { record, state, gone, error, reading, read: again } = read;
+  const [footer, setFooter] = useState<HTMLElement | null>(null);
+  const sections = useRef<HTMLDivElement>(null);
+  const param = panel ? kind.param : undefined;
+  const { noun } = kind;
+  const missing = kind.words?.missing;
+  const header = record ? kind.header(record) : known ?? { title: state === "loading" ? undefined : id };
+  const title = typeof header.title === "string" ? header.title : id;
+  useRecordName(param && id, header.title);
+  const current = state === "ready";
+  const context = useMemo(() => ({ id, title, param, read: again, current, footer }), [id, title, param, again, current, footer]);
+  const renaming = useChangeOf(context);
+  const rename = record ? kind.rename?.(record) : undefined;
+  const [renamed, setRenamed] = useState<string | null>(null);
+  // The field of the package keeps the title it began with to itself. Each editing has a field of its own, which takes the focus at once.
+  const begun = useRef<{ field: EventTarget | null; before: string }>({ field: null, before: title });
+  const newest = useRef(title);
+  useEffect(() => { newest.current = title; });
+  useEffect(() => {
+    const at = footer?.closest(".dodd-panel");
+    const on = ({ target }: Event) => {
+      if (target !== begun.current.field && (target as Element).matches("[data-part='edit'] > textarea")) begun.current = { field: target, before: newest.current };
+    };
+    at?.addEventListener("focusin", on);
+    return () => at?.removeEventListener("focusin", on);
+  }, [footer]);
+  const said = renamed === id ? renaming.error : null;
+  const other = said && title !== begun.current.before ? title : null;
+  const onRename = (to: string) => {
+    setRenamed(id);
+    if (other !== null) begun.current.before = other;
+    const { before } = begun.current;
+    void renaming.change(() => rename!(to, before), `Could not save the title of “${title}”`);
+  };
+  return (
+    <RecordContext.Provider value={context}>
+      <SidePanel
+        {...header}
+        {...(panel ?? { form: "page", level: 1, takeFocus: false })}
+        {...(rename ? { onRename, ...(renamed === id ? { renaming: renaming.busy, renameError: said && (other === null ? `Could not save the title: ${said}` : `The title is now “${other}”. Press Enter again to replace it.`) } : {}) } : {})}
+        className={(record ? rename : kind.rename) && "dodd-renamable"} record={id} state={state} onRetry={() => void again()} retrying={reading}
+        message={state === "missing" ? (typeof missing === "function" ? missing(id) : missing) ?? `No ${noun} called “${id}”. It may have been renamed or deleted.` : gone ? kind.words?.gone ?? `This ${noun} is not there any more. It may have been renamed or deleted. What you see is from before.` : record ? `This ${noun} can't be read now. What you see is from before.` : `This ${noun} can't be read`}
+        sources={error && [error]}
+        footer={<div ref={setFooter} data-part="slot" />}
+      >
+        {record ? (
+          <>
+            {record.partial.length ? <div className="dodd-panel-section"><InlineAlert tone="partial" text={`Some of this ${noun} can't be read`} sources={record.partial} onRetry={() => void again()} retrying={reading} focusAfter={sections} /></div> : null}
+            <div ref={sections} data-part="sections" tabIndex={-1} className="dodd-focus">{kind.sections(record, { level: panel ? 3 : 2 })}</div>
+          </>
+        ) : null}
+      </SidePanel>
+    </RecordContext.Provider>
+  );
+}

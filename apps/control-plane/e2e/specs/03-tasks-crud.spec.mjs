@@ -1,24 +1,23 @@
-// Case 3, tasks.crud: quick add with tokens, edit, status change, comment, reload; the four views
+// Case 3, tasks.crud: quick add with tokens, edit, status change, comment, reload; the list and the board
 // render; the task inspector keeps the detail pattern (URL, focus, Escape, Back).
 import assert from "node:assert/strict";
 import { expectDetailPattern, expectNotClipped, expectPersisted, expectTargets } from "../lib/assertions.mjs";
+import { rows } from "../lib/list-page.mjs";
 import { flow } from "../lib/spec.mjs";
 
-// The task opens in the List view's register split (R4) or the v1 inspector; the first-row default is not an opened task.
-const DETAIL = ".c-inspector,.rg-split:not([data-implicit]) > .rg-inspector,[role=dialog]";
+const DETAIL = ".c-inspector,[role=dialog]";
 
-flow("tasks.crud", { server: "rw", parallel: true }, async ({ page, kind, phone, go, bug }) => {
+flow("tasks.crud", { server: "rw", parallel: true }, async ({ page, kind, phone, go }) => {
   const title = `E2E quick add ${kind} ${Date.now() % 100000}`;
-  await go("/tasks?view=list");
+  await go("/tasks");
 
-  // Quick add with tokens creates the task and opens it.
-  // On a phone quick add sits behind "Add & filter" (one control row before the first task).
-  if (phone) await page.getByRole("button", { name: /^Add & filter/ }).click();
+  // Create task shows the add line; with tokens it creates the task and opens it.
+  await page.getByRole("button", { name: "Create task" }).click();
   const add = page.getByPlaceholder(/Add a task/i);
   await add.fill(`${title} #e2e @ATLAS !p1 due:fri`);
   await add.press("Enter");
   const inspector = page.locator(DETAIL).last();
-  await inspector.waitFor();
+  await inspector.getByText(title).first().waitFor();
   const text = (await inspector.innerText()).replace(/\s+/g, " ");
   assert.ok(text.includes(title) && /P1/.test(text) && /ATLAS/.test(text) && /e2e/.test(text), `the tokens were not applied: ${text.slice(0, 200)}`);
 
@@ -27,7 +26,7 @@ flow("tasks.crud", { server: "rw", parallel: true }, async ({ page, kind, phone,
   // The editor's controls are 44px targets on a phone (B19, fixed for the task editor in v0.53).
   if (phone) await expectTargets(page, { scope: DETAIL });
   await page.getByLabel("Title").fill(`${title} edited`);
-  await page.getByRole("button", { name: /^Status:/ }).click();
+  await inspector.getByRole("button", { name: /^Status:/ }).click();
   await page.getByRole("option", { name: /Doing/ }).click();
   await page.getByRole("button", { name: /^Done$/ }).click();
   await page.getByPlaceholder(/Add a comment/i).fill(`E2E comment from ${kind}`);
@@ -41,16 +40,16 @@ flow("tasks.crud", { server: "rw", parallel: true }, async ({ page, kind, phone,
   });
 
   // The views render, and the new task is in the list and on the board.
-  for (const view of ["today", "week", "board", "list"]) {
-    await go(`/tasks?view=${view}`);
+  for (const view of ["list", "board"]) {
+    await go(`/tasks?view=${view}&q=${encodeURIComponent(title)}`);
     await page.locator("h1").first().waitFor({ state: "visible" });
     await expectNotClipped(page, { scope: "main" });
-    if (view === "board" || view === "list") await page.getByText(`${title} edited`).first().waitFor({ timeout: 10_000 }).catch(() => assert.fail(`the ${view} view does not show the new task`));
+    await page.getByText(`${title} edited`).first().waitFor({ timeout: 10_000 }).catch(() => assert.fail(`the ${view} view does not show the new task`));
   }
 
   // The task inspector keeps the detail pattern.
-  const open = () => page.locator(".tk-row", { hasText: "Write the runbook section" }).first().click();
-  const reset = () => go("/tasks?view=list");
+  const open = () => rows(page).filter({ hasText: "Write the runbook section" }).first().click();
+  const reset = () => go("/tasks");
   await reset();
   await expectDetailPattern(page, { open, reset, param: "task", detail: DETAIL, phone });
 });

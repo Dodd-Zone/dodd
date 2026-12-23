@@ -96,7 +96,7 @@ export function captureNote(contentDir: string, text: string, source?: string, p
     join(dir, name),
     joinFrontmatter({ title, type: "inbox", captured, ...(source ? { source } : {}), ...(project ? { project } : {}) }, body ? `${body}\n` : ""),
   );
-  recordActivity(stateDirOf(contentDir), { kind: "inbox.captured", ref: `inbox/${name}`, title, detail: source, href: "/library?view=inbox" });
+  recordActivity(stateDirOf(contentDir), { kind: "inbox.captured", ref: `inbox/${name}`, title, detail: source, href: "/library?view=inbox", captured });
   return { id: `inbox/${name}`, title, text: noteText(title, body), captured, mtime: now.getTime() };
 }
 
@@ -120,7 +120,7 @@ export function readNotes(contentDir: string): { notes: InboxNote[]; skipped: Sk
     const p = join(dir, f);
     try {
       const { data, body } = splitFrontmatter(readFileSync(p, "utf8"));
-      const title = String(data.title ?? body.split("\n").find((l) => l.trim()) ?? f).replace(/^#+\s*/, "").trim();
+      const title = titleOf({ data, body }, f);
       notes.push({ id: `inbox/${f}`, title, text: noteText(title, body), captured: String(data.captured ?? ""), mtime: statSync(p).mtimeMs });
     } catch (e) {
       skipped.push({ id: `inbox/${f}`, reason: e instanceof Error ? e.message : String(e) });
@@ -228,24 +228,29 @@ export function updateNote(contentDir: string, noteId: string, patch: InboxNoteP
   if (ifMtime !== undefined && Math.abs(statSync(file).mtimeMs - ifMtime) > 1) throw new InboxNoteConflictError(noteId);
   const { data, body: oldBody } = splitFrontmatter(readFileSync(file, "utf8"));
   const fields: Record<string, unknown> = { ...data };
-  const changed: string[] = [];
+  const changed: string[] = []; // the words of the log line, as older versions read them
+  const what: string[] = []; // the same as a list that can't be misread
+  const note = (field: string, said = field) => {
+    what.push(field);
+    changed.push(said);
+  };
 
   if (patch.title !== undefined) {
     const t = patch.title.replace(/\s+/g, " ").trim();
     if (!t) throw new InboxNoteInvalidError("the title cannot be empty");
     if (t.length > 200) throw new InboxNoteInvalidError("the title is longer than 200 characters");
-    if (t !== fields.title) changed.push("title");
+    if (t !== fields.title) note("title");
     fields.title = t;
   }
   for (const [k, v] of Object.entries(patch.fields ?? {})) {
     if (!FIELD_KEY.test(k)) throw new InboxNoteInvalidError(`"${k}" is not a property name (letters, digits, - and _)`);
     if (FIXED_FIELDS.has(k)) throw new InboxNoteInvalidError(`"${k}" cannot be changed here`);
     if (v === null) {
-      if (k in fields) changed.push(k);
+      if (k in fields) note(`property:${k}`, k);
       delete fields[k];
     } else {
       const s = String(v).slice(0, 2000);
-      if (fields[k] !== s) changed.push(k);
+      if (fields[k] !== s) note(`property:${k}`, k);
       fields[k] = s;
     }
   }
@@ -253,7 +258,7 @@ export function updateNote(contentDir: string, noteId: string, patch: InboxNoteP
   if (patch.body !== undefined) {
     const b = patch.body.replace(/\r\n/g, "\n").trimEnd();
     if (b.length > MAX) throw new InboxNoteInvalidError(`the note is longer than ${MAX} characters`);
-    if (b !== body.trimEnd()) changed.push("content");
+    if (b !== body.trimEnd()) note("text", "content");
     body = b ? `${b}\n` : "";
   }
 
@@ -271,7 +276,7 @@ export function updateNote(contentDir: string, noteId: string, patch: InboxNoteP
   writeFileAtomic(target, joinFrontmatter(fields, body));
   if (newName !== oldName) {
     unlinkSync(file);
-    changed.push(`renamed from ${oldName.replace(/\.md$/, "")}`);
+    note("name", `renamed from ${oldName.replace(/\.md$/, "")}`);
   }
   if (changed.length) {
     recordActivity(stateDirOf(contentDir), {
@@ -279,11 +284,21 @@ export function updateNote(contentDir: string, noteId: string, patch: InboxNoteP
       ref: `inbox/${newName}`,
       title: String(fields.title ?? newName),
       detail: changed.join(", "),
+      fields: what,
+      captured: capturedOf(fields),
       href: `/library?item=${encodeURIComponent(`inbox/${newName}`)}`,
     });
   }
   return readNote(contentDir, `inbox/${newName}`);
 }
+
+const capturedOf = (data: Record<string, unknown>) => (typeof data.captured === "string" && data.captured ? data.captured : undefined);
+/** A note's own capture time, as its text says it: the log's lines store it to say which note they are about. */
+export const capturedIn = (text: string) => capturedOf(splitFrontmatter(text).data);
+/** A note's title as the inbox lists it: its own, else its first line. */
+const titleOf = ({ data, body }: { data: Record<string, unknown>; body: string }, file: string) =>
+  String(data.title ?? body.split("\n").find((l) => l.trim()) ?? file).replace(/^#+\s*/, "").trim();
+export const noteTitleIn = (text: string, file: string) => titleOf(splitFrontmatter(text), file);
 
 /** Where archiveNote will put a note, decided before anything is written, so
  *  tasks made from the note can name their source up front. */
@@ -323,6 +338,7 @@ export function archiveNote(contentDir: string, noteId: string, opts: ArchiveOpt
     ref: to,
     title: String(data.title ?? noteId),
     detail: opts.became?.length ? `became ${opts.became.join(", ")}` : opts.reason,
+    captured: capturedOf(data),
   });
   return to;
 }
@@ -376,7 +392,7 @@ export function trashNote(contentDir: string, noteId: string): string {
   for (let n = 2; existsSync(join(dir, target)); n++) target = name.replace(/\.md$/, `-${n}.md`);
   const { data } = splitFrontmatter(readFileSync(file, "utf8"));
   renameSync(file, join(dir, target));
-  recordActivity(stateDirOf(contentDir), { kind: "inbox.deleted", ref: `inbox/${target}`, title: String(data.title ?? noteId), detail: "moved to the trash" });
+  recordActivity(stateDirOf(contentDir), { kind: "inbox.deleted", ref: `inbox/${target}`, title: String(data.title ?? noteId), detail: "moved to the trash", captured: capturedOf(data) });
   return `inbox/${target}`;
 }
 
@@ -387,7 +403,7 @@ export function trashedNotes(contentDir: string): TrashedNote[] {
     .filter((f) => f.endsWith(".md"))
     .map((f) => {
       const { data, body } = splitFrontmatter(readFileSync(join(dir, f), "utf8"));
-      const title = String(data.title ?? body.split("\n").find((l) => l.trim()) ?? f).replace(/^#+\s*/, "").trim();
+      const title = titleOf({ data, body }, f);
       return { id: `inbox/${f}`, title, deleted: new Date(statSync(join(dir, f)).mtimeMs).toISOString() };
     })
     .sort((a, b) => b.deleted.localeCompare(a.deleted));
@@ -404,6 +420,6 @@ export function restoreNote(contentDir: string, trashedId: string): string {
   for (let n = 2; existsSync(join(dir, target)); n++) target = m[1].replace(/\.md$/, `-${n}.md`);
   renameSync(from, join(dir, target));
   const { data } = splitFrontmatter(readFileSync(join(dir, target), "utf8"));
-  recordActivity(stateDirOf(contentDir), { kind: "inbox.restored", ref: `inbox/${target}`, title: String(data.title ?? target), detail: "restored from the trash" });
+  recordActivity(stateDirOf(contentDir), { kind: "inbox.restored", ref: `inbox/${target}`, title: String(data.title ?? target), detail: "restored from the trash", captured: capturedOf(data) });
   return `inbox/${target}`;
 }
