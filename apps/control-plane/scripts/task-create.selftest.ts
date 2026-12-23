@@ -17,7 +17,10 @@ import { fieldsOf, NEW_TASK, problemsOf } from "../components/tasks/create/new-t
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-task-create-")));
 process.env.DODD_HOME = root;
 delete process.env.DODD_TRUSTED_HOSTS;
-after(() => fs.rmSync(root, { recursive: true, force: true }));
+after(async () => {
+  (await import("../lib/content-watch")).closeContentWatchers();
+  fs.rmSync(root, { recursive: true, force: true });
+});
 const at = (file: string) => path.join(root, file);
 const put = (file: string, text: string) => { fs.mkdirSync(path.dirname(at(file)), { recursive: true }); fs.writeFileSync(at(file), text); };
 registerHooks({ resolve: (name, context, next) => next(name === "next/navigation" ? "next/dist/client/components/navigation.react-server.js" : name, context) });
@@ -31,8 +34,11 @@ function workspace() {
   put("content/roadmaps/year/README.md", "---\ntype: roadmap\ntitle: The year\n---\n");
   put(STREAM, "stream: main\ntitle: Main\nphases:\n  - id: \"1\"\n    title: Work\n    items:\n      - { id: a, title: Free }\n      - { id: b, title: Taken, task: T-0001 }\n      - { id: c, title: Over, status: done }\n");
 }
-const links = async () => (await import("../lib/pages/new-task")).loadTaskLinks();
+/** The files change here faster than a watcher tells of it. */
+const changed = async () => (await import("../lib/content-watch")).bumpContentGeneration();
+const links = async () => { await changed(); return (await import("../lib/pages/new-task")).loadTaskLinks(); };
 const post = async (body: unknown) => {
+  await changed();
   const { POST } = await import("../app/api/tasks/route");
   const res = await POST(new Request("http://localhost:38472/api/tasks", { method: "POST", body: JSON.stringify(body) }));
   return { ...((await res.json()) as { id: string; error?: string; stepError?: string; issues?: { field: string; message: string }[] }), code: res.status };
