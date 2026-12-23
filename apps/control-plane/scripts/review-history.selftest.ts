@@ -508,7 +508,8 @@ async function main() {
   }));
 
   await check("one item that isn't from Inbound doesn't wait for the Inbound feed", () => alone(async () => {
-    const { contributions } = await import("../lib/data/contributions");
+    const { contributions, recheckContributions } = await import("../lib/data/contributions");
+    recheckContributions(); // age() gave the module files a new date: without this the list may be made anew under the test
     const found = contributions(), i = found.inbound.findIndex((x) => x.id === "feed"), original = found.inbound[i];
     let reads = 0;
     found.inbound[i] = { ...original, reader: "provider", module: "counted" };
