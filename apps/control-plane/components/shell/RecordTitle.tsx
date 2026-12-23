@@ -38,16 +38,16 @@ export function RecordTitle() {
     const title = fullTitle(path, titleQueryOf(params), name);
     // Compared with what the browser made of our own words, not with the words: it drops spaces, for one, and an answer to that would never end.
     let wrote = "";
-    const say = () => {
+    const put = () => {
       if (document.title === wrote) return;
       document.title = title;
       wrote = document.title;
     };
-    say();
+    put();
     // On the way to another page the title is that page's.
     const at = () => window.location.pathname + window.location.search;
     const here = at();
-    const written = new MutationObserver(() => { if (at() === here) say(); });
+    const written = new MutationObserver(() => { if (at() === here) put(); });
     written.observe(document.head, { childList: true, subtree: true, characterData: true });
     return () => written.disconnect();
   }, [path, params, name]);
