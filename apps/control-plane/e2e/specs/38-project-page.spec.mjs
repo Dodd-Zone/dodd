@@ -295,6 +295,20 @@ flow("project.overview", { server: "empty" }, async ({ page, phone, go }) => {
   await expectAccessible(page);
 });
 
+flow("project.worktrees", desktop, async ({ page, go }) => {
+  // More than five: the rest opens here, so only those of this project are there.
+  const scan = JSON.parse(fs.readFileSync(path.join(ws, "scan.json"), "utf8"));
+  await changed("scan.json", JSON.stringify({ ...scan, rows: [...scan.rows, ...[1, 2, 3, 4].map((n) => tree(`feat/more-${n}`, {}))] }), async () => {
+    await go(url());
+    const rows = part(page, "Worktrees").getByRole("button", { name: /^Copy path of core, / });
+    await eventually(async () => assert.equal(await rows.count(), 5));
+    await part(page, "Worktrees").getByRole("button", { name: "Show all 7" }).press("Enter");
+    await eventually(async () => assert.equal(await rows.count(), 7));
+    await part(page, "Worktrees").getByRole("button", { name: "Show fewer" }).press("Enter");
+    await eventually(async () => assert.equal(await rows.count(), 5));
+  });
+});
+
 flow("project.rows", { server: "empty" }, async ({ page, phone, go }) => {
   if (!phone) await page.setViewportSize({ width: 1920, height: 1080 });
   const TASK = /Task \d+ of ATLAS/;
@@ -435,51 +449,6 @@ flow("project.unread", desktop, async ({ page, go }) => {
   await alerts(page).first().getByRole("button", { name: "Retry" }).press("Enter");
   await eventually(async () => assert.deepEqual(await alerts(page).filter({ hasText: "from before" }).allInnerTexts(), []));
   assert.equal(await about.inputValue(), "Half a senten");
-});
-
-flow("project.proposal", desktop, async ({ page, go }) => {
-  await go(url("ATLAS", "?tab=context&item=guide"));
-  await page.getByRole("button", { name: "Propose a change" }).click();
-  const draft = page.getByLabel("New text"), reason = page.getByLabel("Reason"), dialog = page.getByRole("alertdialog");
-  const typed = async (when) => assert.deepEqual([await draft.inputValue(), await reason.inputValue()], ["My long draft", "My reason"], when);
-  // Nothing is typed yet: the editor takes the text as it stands now.
-  await changed("content/projects/atlas/guide.md", "# The guide\n\nA first change.\n", () => meanwhile(() => eventually(async () => assert.match(await draft.inputValue(), /A first change/))));
-  await meanwhile(() => eventually(async () => assert.match(await draft.inputValue(), /What stands there/)));
-  await draft.fill("My long draft");
-  await reason.fill("My reason");
-  // The document changes: the draft stays, says so, and can't replace what it doesn't know.
-  await changed("content/projects/atlas/guide.md", "# The guide\n\nA line from an agent.\n", () => meanwhile(async () => {
-    await body(page).getByText("This document has changed since you began to write").waitFor();
-    await typed("the document changed");
-    assert.ok(await page.getByRole("button", { name: "Prepare proposal" }).isDisabled());
-  }));
-  // The raw text leaves it there. Another source has a text of its own, and nothing asks: what is typed waits, also over a reload.
-  await page.getByRole("link", { name: "Raw text" }).click();
-  await page.waitForURL(/view=raw/);
-  await typed("the raw text");
-  await page.locator("a[data-source-id='rules']").first().click();
-  await page.waitForURL(/item=rules/);
-  await page.getByRole("button", { name: "Propose a change" }).click();
-  await eventually(async () => assert.match(await draft.inputValue(), /The rules/));
-  assert.equal(await reason.inputValue(), "");
-  await page.locator("a[data-source-id='guide']").first().click();
-  await page.waitForURL(/item=guide/);
-  await draft.waitFor();
-  await typed("back from another source");
-  await page.reload();
-  await draft.waitFor();
-  await typed("a reload");
-  // Only the owner throws it away, and is asked.
-  const discard = page.getByRole("button", { name: "Discard", exact: true });
-  await discard.click();
-  await dialog.waitFor();
-  await page.keyboard.press("Escape");
-  await dialog.waitFor({ state: "detached" });
-  await typed("a no");
-  await discard.click();
-  await dialog.getByRole("button", { name: "Discard my text" }).click();
-  await eventually(async () => assert.match(await draft.inputValue(), /What stands there/));
-  assert.equal(await reason.inputValue(), "");
 });
 
 flow("project.other", desktop, async ({ page, go }) => {

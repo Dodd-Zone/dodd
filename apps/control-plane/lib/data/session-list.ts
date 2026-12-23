@@ -61,6 +61,8 @@ export function forgetSessions(): void {
 export interface SessionLinks {
   project: string | null;
   task: string | null;
+  /** What the owner calls the task: its key, where it has one. */
+  taskKey: string | null;
   mission: string | null;
   /** The folder of the session log that names it, content-relative. */
   log: string | null;
@@ -88,7 +90,7 @@ function linkReader(): { linksOf: (sessionId: string) => SessionLinks; unread: b
     const ref: SessionRef | undefined = own.find((r) => tasks.get(r.id)?.category !== "closed") ?? own[0];
     const log = tracking.missions.get(sessionId)?.[0];
     const project = (ref && tasks.get(ref.id)?.project) || (log && missionProject.get(log.id));
-    return { project: projectOf(project || undefined) ?? null, task: ref?.id ?? null, mission: log?.id ?? null, log: log?.path ?? null };
+    return { project: projectOf(project || undefined) ?? null, task: ref?.id ?? null, taskKey: (ref && tasks.get(ref.id)?.key) || ref?.id || null, mission: log?.id ?? null, log: log?.path ?? null };
   };
   return { linksOf, unread, brokenTasks: [...tasks.values()].filter((t) => t.broken).map((t) => `content/${t.path}`) };
 }
@@ -185,18 +187,21 @@ export async function loadSessionList(query: SessionListQuery): Promise<SessionL
   };
   for (const [key, { tree, of: r }] of sessions) {
     const { tool } = tree;
-    const job = !!r.job || !!runs?.has(r.sessionId);
+    const run = runs?.get(r.sessionId);
+    const job = r.job || run?.jobName;
     const { log: _log, ...links } = linksOf(r.sessionId);
     found.set(key, {
       key: offer(tree, r.sessionId, false, r),
       sessionId: r.sessionId,
-      where: sessionWhere(tool, r.ranIn, job),
+      where: sessionWhere(tool, r.ranIn, !!job),
       tool,
-      title: r.label,
+      // A run of a job begins with the same prompt each time: its job says more.
+      title: job || r.label,
       // Nobody typed a scheduled run's prompt.
       startedBy: job ? "agent" : r.startedBy,
       startedAt: r.startTime,
       lastAt: r.mtime,
+      outcome: run?.status === "failed" ? "failed" : null,
       ...links,
       children: [...children.get(key)!.values()]
         .sort((a, b) => (a.of.startedAt ?? "").localeCompare(b.of.startedAt ?? ""))

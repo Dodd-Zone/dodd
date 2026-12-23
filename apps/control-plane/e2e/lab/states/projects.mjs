@@ -4,6 +4,11 @@ import fs from "node:fs";
 
 const retry = (page) => page.getByRole("button", { name: "Retry" }).press("Enter");
 const twin = ({ put }) => put("content/projects/twin/project.yaml", yaml("ATLAS"));
+const dialog = (page) => page.getByRole("dialog", { name: "Add project" });
+const add = async (page) => {
+  await page.locator(".dodd-toolbar").getByRole("button", { name: "Add project" }).click();
+  await dialog(page).getByRole("textbox", { name: /^Name/ }).fill("Sample ledger");
+};
 const config = ({ put }) => put("dodd.config.yaml", "moduleRoots: []\n");
 
 export const P16 = {
@@ -14,8 +19,20 @@ export const P16 = {
     "unknown-labels": { change: ({ ws }) => writeLabels(ws, ["OLD", "OLD", "MISC", "a-label-that-somebody-typed-in-full-a-long-time-ago", "2026-01-01-notes"]), expect: "5 tasks use project labels that are not projects" },
     "broken-files": { change: ({ ws }) => fs.writeFileSync(manifest(ws, "KITE"), "version: 1\nkey: KITE\nname: [\n"), act: ({ page }) => page.getByText("Details").click(), expect: ["1 project can't be read: KITE", "content/projects/kite/project.yaml is not a valid project file"] },
     "without-project": { url: "/tasks?project=none", expect: "No project" },
-    "folder-missing": "waits for the dialog Add project (RD-58)",
-    "key-taken": "waits for the dialog Add project (RD-58)",
+    add: { act: async ({ page }) => { await add(page); }, expect: "Where its files are on the computer Dodd runs on" },
+    "folder-missing": {
+      act: async ({ page, ws }) => {
+        await add(page);
+        const folder = dialog(page).getByRole("combobox", { name: /^Folder/ });
+        // On a phone the field opens a sheet with a field of its own.
+        await folder.click();
+        const typing = page.getByRole("combobox", { expanded: true }).last();
+        await typing.fill(`${ws}/not-there`);
+        await typing.press("Enter");
+      },
+      expect: "This path no longer exists",
+    },
+    "key-taken": { act: async ({ page }) => { await add(page); await dialog(page).getByRole("textbox", { name: /^Key/ }).fill("ATLAS"); }, expect: "Another project has this key." },
     // Not held at a name: the layout knows the names of all projects, and its part of the answer comes before the page.
     loading: { hold: "Payouts, refunds and bank connectors", expect: "Loading projects", never: "Payments platform" },
     empty: { write: config, expect: "No projects yet" },
@@ -39,7 +56,14 @@ export const P16 = {
       change: ({ put }) => { for (let i = 1; i <= 188; i++) put(`content/projects/p${i}/project.yaml`, `version: 1\nkey: P${i}\nname: Project ${i} of many\nstatus: active\n`); },
       expect: ["198 of 200", "Show 50 more"],
     },
-    "change-fails": "not on this page: nothing is changed here",
+    "change-fails": {
+      act: async ({ page }) => {
+        await page.route("**/api/tasks/projects", (route) => route.fulfill({ status: 500, json: { error: "The task settings can't be written now (EACCES). Try again." } }));
+        await add(page);
+        await dialog(page).getByRole("button", { name: "Add project" }).press("Enter");
+      },
+      expect: "The project was not added",
+    },
     offline: "waits for a word on a lost connection in the page kit (RD-27)",
     "read-only": "waits for a read-only view in the app: there is none yet",
   },

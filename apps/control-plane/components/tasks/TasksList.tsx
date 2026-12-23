@@ -4,13 +4,14 @@
 // ?view=board draws the found tasks as today's board instead. What can be filtered is lib/pages/task-fields.ts.
 // Pinned by scripts/tasks-list.selftest.ts and e2e/specs/30-tasks-list.spec.mjs.
 
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Button, InlineAlert, Menu, TaskRow, type GroupHeaderProps } from "@dodd/ui";
 import { categoryOfTask, isOpen, type TaskCategory } from "@dodd/tasks/derive";
 import { refreshWhenBack } from "@/components/page/use-refresh";
 import { ListPage } from "@/components/page/ListPage";
 import { useRecordPanel } from "@/components/page/RecordPanel";
+import { useOpenedEarly } from "@/components/page/use-opened-early";
 import type { Loading } from "@/components/page/use-page-view";
 import { ViewTabs } from "@/components/page/ViewTabs";
 import { filterHref, NONE, one, readFilters, writeFilters } from "@/lib/filter-params";
@@ -59,7 +60,7 @@ export function TasksList({ view }: { view?: Loading<TasksView> }) {
   const path = usePathname();
   const query = useSearchParams();
   const task = useRecordPanel(TASK);
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useOpenedEarly<true>("create-task", !view);
   // An address that asks for the dialog, such as the command of the palette, opens it once.
   const asked = query.has("create");
   useEffect(() => {
@@ -68,7 +69,7 @@ export function TasksList({ view }: { view?: Loading<TasksView> }) {
     const at = new URL(window.location.href);
     at.searchParams.delete("create");
     window.history.replaceState(null, "", at);
-  }, [asked]);
+  }, [asked, setAdding]);
 
   const shape = readFilters(SHAPE, query);
   const board = shape.view === "board";
@@ -140,7 +141,7 @@ export function TasksList({ view }: { view?: Loading<TasksView> }) {
         <>
           <Unreadable view={read} board={board} query={query} />
           {read.problems.map(({ text, ...source }) => <InlineAlert key={text} tone="partial" text={text} sources={[source]} />)}
-          <CreateTask open={adding} view={read} project={query.get("project")} onClose={() => setAdding(false)} onCreated={(t) => { setAdding(false); refresh(); task.go(t.id); }} />
+          <CreateTask open={Boolean(adding)} view={read} project={query.get("project")} onClose={() => setAdding(null)} onCreated={(t) => { setAdding(null); refresh(); task.go(t.id); }} />
         </>
       )}
       panel={task.panel}

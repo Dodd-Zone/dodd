@@ -147,7 +147,7 @@ flow("pictures.enforce", { server: "empty" }, async ({ page, ctx, go }) => {
     const res = await go(enforced.base + url);
     assert.match(res.headers()["content-security-policy"] ?? "", /script-src 'self' 'nonce-/, "the policy is enforced");
     await drawn(page, "Built in");
-    await page.waitForTimeout(300);
+    await page.waitForTimeout(600); // a panel refuses a press in its first half second: it may be the second one of a double click
     assert.deepEqual(secure, [], `${url}: nothing before the click`);
     await box(page, "Secure").getByRole("button").click();
     await drawn(page, "Secure");
