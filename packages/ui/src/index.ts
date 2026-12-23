@@ -113,5 +113,6 @@ export { DatePicker, type DatePickerProps } from './date-picker/DatePicker.tsx';
 export { PathPicker, type PathListing, type PathPickerProps } from './path-picker/PathPicker.tsx';
 export { ColourField, type ColourFieldProps } from './colour-field/ColourField.tsx';
 export { EditableCollection, type CollectionItem, type EditableCollectionProps } from './editable-collection/EditableCollection.tsx';
+export { Board, type BoardCard, type BoardColumn, type BoardProps } from './board/Board.tsx';
 export { ScheduleEditor, type ScheduleEditorProps } from './schedule-editor/ScheduleEditor.tsx';
 export { TimePicker, type TimePickerProps } from './time-picker/TimePicker.tsx';

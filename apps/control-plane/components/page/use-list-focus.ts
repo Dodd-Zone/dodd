@@ -3,6 +3,7 @@
 import { usePathname } from "next/navigation";
 import { useLayoutEffect, useRef, useState, type FocusEvent, type MouseEvent } from "react";
 import type { NavigationLike } from "@/lib/use-detail-param";
+import { RECORD } from "./use-list-steps";
 
 const LINK = "a[data-part='title']";
 /** What scrolls a page: the page on a wide screen, the app on a phone. */
@@ -39,7 +40,7 @@ export function useListFocus(pageSize: number, ready: boolean, open?: string | n
   const [limit, setLimit] = useState(pageSize);
   const back = useRef<Place | null>(null);
   const held = useRef<{ in: Element; row: number } | null>(null);
-  const rows = () => Array.from(list.current?.querySelectorAll(".dodd-row") ?? []);
+  const rows = () => Array.from(list.current?.querySelectorAll(RECORD) ?? []);
 
   const path = usePathname();
   const last = useRef<Pick<Place, "href" | "title">>({ href: "" });
@@ -85,13 +86,13 @@ export function useListFocus(pageSize: number, ready: boolean, open?: string | n
   useLayoutEffect(() => () => {
     if (!leaving.current) return;
     const { key, limit } = leaving.current;
-    const row = list.current?.contains(document.activeElement) ? document.activeElement!.closest(".dodd-row")?.querySelector(LINK) : null;
+    const row = list.current?.contains(document.activeElement) ? document.activeElement!.closest(RECORD)?.querySelector(LINK) : null;
     sessionStorage.setItem(key, JSON.stringify({ ...(row ? linkOf(row) : last.current), limit, tops: scrolled() } satisfies Place));
   }, []);
 
   // Beside a record the list is narrower and its rows are higher; on a phone the record lies over it. The open row stays where it stood,
   // and once the record is closed, whoever has not scrolled meanwhile has the old place again, to the pixel.
-  const marked = () => list.current?.querySelector(".dodd-row[data-selected]") ?? null;
+  const marked = () => list.current?.querySelector(`${RECORD}[data-selected]`) ?? null;
   const shown = useRef(open);
   const before = useRef<{ covered: boolean; tops: number[]; rows: Map<Element, number>; marked: Element | null } | null>(null);
   const opened = useRef<{ id: string; was: number[]; now?: number[] } | null>(null);

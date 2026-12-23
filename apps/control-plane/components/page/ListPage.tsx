@@ -96,7 +96,7 @@ export interface ListPageProps<V extends { rows: unknown[] }, R = RowOf<V>> {
   /** What else stands in the toolbar. A function where it is about the rows: the ones that are drawn, and all that are found. Before they are read `view` is undefined. A button that can do nothing now is left out. */
   toolbar?: Toolbar | ((shown: R[], found: R[], view: V | undefined) => Toolbar);
   /** The found records drawn another way in place of the rows, such as a board. It says itself how many it shows. */
-  draw?: (rows: R[], view: V) => ReactNode;
+  draw?: (rows: R[], view: V, clock: RowClock) => ReactNode;
   /** The open record, beside the list on a wide screen. A function where it needs what the page read. */
   panel?: ReactNode | ((view: PageView<V>) => ReactNode);
   /** The panel holds texts to compare, and takes about half of a large screen. */
@@ -268,7 +268,7 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
             const folds = within.keep ? { open: outer.isOpen(id), onOpenChange: folding(all.filter((r) => unfolded(groups.of(r))).length, (open) => outer.fold(id, open)) } : {};
             return <GroupHeader key={id} {...headOf(within, id, all)} {...folds}>{drawn.filter((g) => outerOf(g.id) === id).map(group)}</GroupHeader>;
           })}
-          {draw && good && found.length ? draw(found, good) : null}
+          {draw && good && found.length ? draw(found, good, { now, timeZone }) : null}
           {good && !scope.length && (narrowed || !partial.length) && !view?.error ? <EmptyState text={none ?? `No ${many} yet`} action={start} /> : null}
           {scope.length && !found.length && searching ? <EmptyState text={searching} /> : null}
           {scope.length && !found.length && !searching ? (
