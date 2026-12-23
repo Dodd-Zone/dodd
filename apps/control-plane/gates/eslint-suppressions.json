@@ -1,9 +1,4 @@
 {
-  "apps/control-plane/app/(today)/page.tsx": {
-    "dodd/legacy-class": {
-      "count": 4
-    }
-  },
   "apps/control-plane/app/error.tsx": {
     "dodd/legacy-class": {
       "count": 2
@@ -504,17 +499,6 @@
       "count": 3
     }
   },
-  "apps/control-plane/components/shell/AttentionActions.tsx": {
-    "dodd/legacy-class": {
-      "count": 8
-    },
-    "dodd/raw-button": {
-      "count": 3
-    },
-    "dodd/raw-input": {
-      "count": 1
-    }
-  },
   "apps/control-plane/components/shell/CaptureModal.tsx": {
     "dodd/legacy-class": {
       "count": 24
@@ -620,14 +604,6 @@
       "count": 3
     },
     "dodd/raw-textarea": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/components/tasks/QuickAdd.tsx": {
-    "dodd/legacy-class": {
-      "count": 17
-    },
-    "dodd/raw-button": {
       "count": 1
     }
   },
@@ -795,40 +771,6 @@
   "apps/control-plane/components/tasks/today/TodayView.tsx": {
     "dodd/legacy-class": {
       "count": 6
-    }
-  },
-  "apps/control-plane/components/today/AnswerUndo.tsx": {
-    "dodd/legacy-class": {
-      "count": 5
-    },
-    "dodd/raw-button": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/components/today/Continuity.tsx": {
-    "dodd/legacy-class": {
-      "count": 16
-    }
-  },
-  "apps/control-plane/components/today/Sources.tsx": {
-    "dodd/legacy-class": {
-      "count": 5
-    }
-  },
-  "apps/control-plane/components/today/TodayView.tsx": {
-    "dodd/legacy-class": {
-      "count": 113
-    },
-    "dodd/raw-button": {
-      "count": 17
-    },
-    "dodd/raw-input": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/components/today/Workspace.tsx": {
-    "dodd/legacy-class": {
-      "count": 13
     }
   },
   "apps/control-plane/components/ui/Badges.tsx": {

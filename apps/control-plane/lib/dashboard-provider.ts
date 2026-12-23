@@ -21,7 +21,7 @@ export interface TaskChipQuery {
   status: string;
 }
 
-/** The most items one attention call may return. Today lists ATTENTION_SHOWN of them. */
+/** The most items one attention call may return. ATTENTION_SHOWN of them are listed. */
 export const ATTENTION_MAX_ITEMS = 200;
 const ATTENTION_KEY = /^[A-Za-z0-9._:-]{1,80}$/;
 

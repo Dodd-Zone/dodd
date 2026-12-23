@@ -1,0 +1,95 @@
+// Self-test: Overview (components/overview/Overview.tsx), drawn without a browser.
+//   - a number that isn't known is a dash, one read in part has a "+" and its reason, and only a change that is known is shown;
+//   - Health says "Check result" for a run whose result needs a look, puts a failure first and folds into one line when all is well;
+//   - one alert above the numbers names every source that can't be read, once; the parts say what isn't known, and the others stay.
+// The numbers are in overview.selftest.ts, the rest in e2e/specs/36-overview.spec.mjs.
+// Run: node --import tsx scripts/overview-page.selftest.ts
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { JobTrouble, RunDot } from "../lib/data/overview";
+import type { OverviewNumber, OverviewPage } from "../lib/pages/overview";
+
+const NOW = Date.parse("2026-12-15T10:00:00Z");
+const number = (value: number | null, over: Partial<OverviewNumber> = {}): OverviewNumber => ({ value, partial: false, note: "", days: Array(14).fill(value), ...over });
+const trouble = (label: string, at: string, over: Partial<JobTrouble> = {}): JobTrouble => ({ job: label, label, at, href: `/system?job=${label.replace(" ", "-")}`, is: "failed", since: false, ...over });
+const dots: RunDot[] = ["ok", "failed", "degraded"];
+const QUIET: OverviewPage = {
+  timeZone: "UTC", waiting: number(0), overdue: number(0, { change: 0 }), dueToday: number(0), failing: { ...number(0), latest: null },
+  projects: { rows: [], more: 0, quiet: 3, unsure: false }, coming: [], flow: [{ date: "2026-12-15", opened: 1, closed: 2 }],
+  health: { jobs: { dots: ["ok", "ok"], ok: 2, ended: 2, trouble: [], idle: null }, packs: { names: ["core-payments"], behind: [], partial: false }, backup: { at: "2026-12-14T23:28:00Z" } }, done: [], missing: {},
+};
+
+test("Overview", async () => {
+  (globalThis as { React?: unknown }).React = await import("react");
+  const { Overview } = await import("../components/overview/Overview");
+  const { AppRouterContext } = await import("next/dist/shared/lib/app-router-context.shared-runtime");
+  const { SearchParamsContext } = await import("next/dist/shared/lib/hooks-client-context.shared-runtime");
+  const router = { refresh() {}, push() {}, replace() {}, back() {}, forward() {}, prefetch() {} };
+  const render = (view?: unknown) => renderToStaticMarkup(h(AppRouterContext.Provider, { value: router as never }, h(SearchParamsContext.Provider, { value: new URLSearchParams() as never }, h(Overview, { view: view as never }))));
+  const draw = (over: Partial<OverviewPage> = {}) => {
+    const html = render({ ...QUIET, ...over, asOf: new Date(NOW).toISOString() });
+    const text = (part: string) => (html.split(`data-part="${part}"`)[1]?.split("<section")[0] ?? "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+    return { html, text };
+  };
+
+  const quiet = draw();
+  for (const words of ["No project needs attention", "and 3 quieter projects", "Nothing is due in the next 7 days", "No release, mission, roadmap step or agent task was finished since yesterday"]) assert.ok(quiet.html.includes(words), words);
+  assert.match(quiet.text("health"), /All healthy.*2 job runs ok in 24h.*1 pack current.*last backup yesterday 23:28/);
+  assert.doesNotMatch(quiet.html, /dodd-alert|data-tone="(amber|coral)"|lower is better/, "zero is a plain number");
+
+  const mixed = draw({
+    waiting: number(12, { partial: true, note: "12 questions · GitHub isn't loaded yet" }), overdue: number(null), dueToday: number(0, { partial: true, note: "1 task file can't be read" }),
+    failing: { ...number(1, { partial: true, note: "The last run of 1 job isn't known" }), latest: { label: "Nightly review", at: "2026-12-15T03:00:00Z" } },
+  });
+  const cards = mixed.html.split(/class="dodd-metric[ "]/).slice(1, 5).map((card) => card.replace(/<[^>]+>/g, " ").replaceAll("&#x27;", "'"));
+  assert.match(cards[0]!, /\b12\+.*12 questions · GitHub isn't loaded yet/);
+  assert.match(cards[1]!, /–/);
+  assert.match(cards[2]!, /–.*1 task file can't be read/, "nothing found in what could be read is not known, as at the menu's count");
+  for (const card of cards.slice(1, 3)) assert.doesNotMatch(card, /\b0\b/, "a number that can't be read is no zero");
+  assert.match(cards[3]!, /1\+.*Nightly review failed 03:00 · The last run of 1 job isn't known/);
+  assert.doesNotMatch(mixed.html, /dodd-alert/, "what only makes a number uncertain is said at that number");
+
+  const jobs = (list: JobTrouble[]) => draw({ health: { ...QUIET.health, jobs: { dots, ok: 45, ended: 47, trouble: list, idle: null } } });
+  const bad = jobs([trouble("Nightly review", "2026-12-15T03:00:00Z"), trouble("Usage report", "2026-12-15T01:00:00Z", { is: "check" }), trouble("Sync", "2026-12-14T23:00:00Z", { since: true })]);
+  assert.match(bad.text("health"), /Jobs.*45 of 47 ok in 24h.*Nightly review · 03:00.*Usage report.*Check result.*Sync.*failed, ok since/);
+  assert.ok(bad.html.includes('href="/system?job=Nightly-review"'), "a failure leads to its job");
+  assert.doesNotMatch(bad.html.replace(/data-[a-z]+="degraded"/g, "").replace(/<span[^>]*data-part="spoken"[^>]*>[^<]*/g, ""), />[^<]*Degraded/, "the word is Check result");
+  assert.match(jobs(["A", "B", "C", "D", "E"].map((name) => trouble(name, "2026-12-15T03:00:00Z", { is: "check" }))).text("health"), /2 more jobs with a result to look at/);
+
+  // Nothing wrong, and nothing unknown: only then is one green line true.
+  const { jobs: calm, packs } = QUIET.health, weekly = trouble("Weekly report", "2026-12-13T08:00:00Z", { href: "/system?job=weekly&run=7" });
+  const failing = (value: number | null, over: Partial<OverviewNumber> = {}, latest: OverviewPage["failing"]["latest"] = null) => ({ ...number(value, over), latest });
+  const older = draw({ failing: failing(1, {}, weekly), health: { ...QUIET.health, jobs: { ...calm!, trouble: [weekly] } } });
+  assert.match(older.text("health"), /failed: Jobs · 2 of 2 ok in 24h.*Weekly report · 13 Dec 08:00/, "a failure of before the 24 hours");
+  assert.ok(older.html.includes('href="/system?job=weekly&amp;run=7"'), "leads to its log");
+  for (const [state, over, words] of [
+    ["a failing job", { failing: failing(1, {}, weekly) }, /failed: Jobs.*Weekly report/],
+    ["failing jobs that aren't known", { failing: failing(null) }, /unavailable: Jobs/],
+    ["failing jobs known in part", { failing: failing(0, { partial: true }) }, /unavailable: Jobs/],
+    ["a scheduler that is off", { health: { ...QUIET.health, jobs: { ...calm!, idle: "off" } } }, /stale: Jobs · 2 of 2 ok in 24h · scheduler is off/],
+    ["paused jobs", { health: { ...QUIET.health, jobs: { ...calm!, idle: "paused" } } }, /stale: Jobs.*all jobs are paused/],
+    ["a pack that can't be read", { health: { ...QUIET.health, packs: { ...packs!, partial: true } } }, /stale: Packs · 1 current, not all can be read/],
+    ["only packs that can't be read", { health: { ...QUIET.health, packs: { names: [], behind: null, partial: true } } }, /unavailable: Packs/],
+    ["no backup", { health: { ...QUIET.health, backup: "none" } }, /stale: Backups · none yet/],
+    ["an old backup", { health: { ...QUIET.health, backup: { at: "2026-12-01T00:00:00Z" } } }, /stale: Backups/],
+    ["a source that is named", { missing: { health: [{ name: "Packs", reason: "Not allowed" }] } }, /healthy: Jobs/],
+  ] as [string, Partial<OverviewPage>, RegExp][]) {
+    const text = draw(over).text("health");
+    assert.doesNotMatch(text, /All healthy/, state);
+    assert.match(text, words, state);
+  }
+  assert.match(draw({ projects: { rows: [], more: 0, quiet: 3, unsure: true } }).text("projects"), /No project is known to need attention.*3 other projects/);
+  assert.match(draw({ missing: { coming: [{ name: "Tasks", reason: "Damaged" }] } }).text("coming"), /Nothing is known to be due in the next 7 days/);
+
+  const TASKS = { name: "Tasks", reason: "Not allowed" };
+  const blind = draw({ coming: null, projects: null, done: null, missing: { numbers: [TASKS], coming: [TASKS], done: [{ name: "Activity log", reason: "Damaged" }] } });
+  assert.equal(blind.html.split("dodd-alert ").length + blind.html.split('dodd-alert"').length - 2, 1, "one alert");
+  assert.match(blind.text("top").replaceAll("&#x27;", "'"), /Some of this page can't be read: Tasks, Activity log .*Retry.*Decisions waiting/, "above the numbers, each source once");
+  assert.equal(blind.html.split("Not allowed").length, 2, "and each reason once");
+  assert.match(blind.text("done"), /Nothing is known to have been finished since yesterday/);
+  assert.doesNotMatch(blind.html, /was finished since yesterday|No project needs attention|Nothing is due/, "what isn't known is not called empty");
+  assert.match(blind.text("health"), /All healthy/, "the other parts stay");
+  assert.match(render(), /Reading…/, "before anything is read");
+});

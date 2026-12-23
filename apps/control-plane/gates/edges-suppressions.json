@@ -38,10 +38,5 @@
     "coloured-edge": {
       "count": 1
     }
-  },
-  "apps/control-plane/app/styles/today.css": {
-    "coloured-edge": {
-      "count": 2
-    }
   }
 }
