@@ -19,7 +19,8 @@ export function TaskActions({ task, editing, editButtonRef, saving, titleError, 
   onDone: () => Promise<void>;
   remove: (taskId: string) => Promise<void>;
 }) {
-  const [state, stateIcon, stateText] = saving
+  const fixed = task.owner === "ai" && !editing;
+  const [state, stateIcon, stateText] = fixed ? (["saved", "bot", "Agent task · read-only"] as const) : saving
     ? (["saving", "refresh", "Saving"] as const)
     : titleError
       ? (["invalid", "error", "Title needed"] as const)
@@ -66,6 +67,7 @@ export function TaskActions({ task, editing, editButtonRef, saving, titleError, 
     </button>
   );
 
+  if (fixed) return saveState;
   return (
     <>
       {editControl}

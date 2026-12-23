@@ -30,13 +30,13 @@ function CardFoot({ t, today, meta, hideProject }: { t: Task; today: string; met
   );
 }
 
-/** A card: draggable to another column or lane; its title opens the task. */
+/** A card: draggable to another column or lane, unless it is an agent's, which only agents change; its title opens the task. */
 export function BoardCard({ t, today, meta, selected, onOpen, hideProject }: { t: Task; today: string; meta: TaskMeta; selected: string | null; onOpen: Open; hideProject?: boolean }) {
   return (
     <div
       className="tk-card"
       data-ai={t.owner === "ai" ? "true" : undefined}
-      draggable
+      draggable={t.owner !== "ai"}
       data-selected={selected === t.id ? "true" : undefined}
       onDragStart={(e) => {
         e.dataTransfer.setData(DRAG, t.id);

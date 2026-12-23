@@ -41,10 +41,10 @@ export async function openRow(page, name) {
 
 /**
  * The common part: every way to close leads to the same row, at the same place, with the same filters; a record that is gone and one that can't be
- * read say so; a link opens the record; and opening writes nothing. `url`: the list, with a filter. `name`: the title of a row far
+ * read say so; a link opens the record; and opening writes nothing. `missing`: the words for one that was never there, where the page has its own. `url`: the list, with a filter. `name`: the title of a row far
  * down. `from`: the route that reads a record.
  */
-export async function expectRecord(page, go, { url, param, name, noun, from, phone }) {
+export async function expectRecord(page, go, { url, param, name, noun, from, phone, missing = `No ${noun} called “gone-for-good”` }) {
   const writes = watchWrites(page);
   await go(url);
   const list = page.url();
@@ -96,7 +96,7 @@ export async function expectRecord(page, go, { url, param, name, noun, from, pho
 
   link.searchParams.set(param, "gone-for-good");
   await go(link.href);
-  await panel(page).getByText(`No ${noun} called “gone-for-good”`).waitFor();
+  await panel(page).getByText(missing).waitFor();
   assert.equal(await panel(page).getByRole("link", { name: "Open full page" }).count(), 0, "there is no page of it either");
 
   link.searchParams.set(param, id);

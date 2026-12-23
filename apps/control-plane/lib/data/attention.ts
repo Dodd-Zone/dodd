@@ -351,7 +351,7 @@ export function buildAttention(input: AttentionInput): AttentionItem[] {
         id: "tasks:ready-for-agent",
         severity: "notice",
         title: `${ready.length} task${ready.length === 1 ? "" : "s"} ready for an agent`,
-        reason: "AI-covered tasks with a brief; copy the launch command from the task",
+        reason: "Each has a brief, and no agent has begun it",
         href: "/tasks",
         source: "tasks",
       });
