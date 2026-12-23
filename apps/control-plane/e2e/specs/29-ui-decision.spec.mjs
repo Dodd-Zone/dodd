@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import { describe } from "node:test";
 import axe from "axe-core";
 import { escapeIsBack } from "../lib/device.mjs";
-import { check, rgb, style } from "../lib/examples.mjs";
+import { checkOn, rgb, style } from "../lib/examples.mjs";
+
+const check = checkOn("property-chip", "properties-line", "decision-bar", "applied-confirmation");
 
 const box = (locator) => locator.evaluate((e) => { const { x, y, width, height, right, bottom } = e.getBoundingClientRect(); return { x, y, width, height, right, bottom }; });
 const focused = (locator) => locator.evaluate((e) => e === document.activeElement);
