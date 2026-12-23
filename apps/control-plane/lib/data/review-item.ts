@@ -267,7 +267,17 @@ function panel({ kind, record: r }: ReviewRecord): Panel | null {
         revision: [["Report", id], ["Written", day(at)], ["Picture", image && `${image.type}, ${image.bytes} bytes`], ["Shown as", r.expected]],
       };
     }
-    default: return { revision: [["Source", r.sourceLabel], ["Record", r.key], ["Last activity", day(r.activityAt)]] };
+    default: {
+      const [, repository, number] = /^(.+\/.+)#(\d+)$/.exec(r.key) ?? [];
+      const about = !repository ? null : /^pr\b|pull/.test(r.type ?? "") || /\/pull\/\d+/.test(r.url ?? "") ? "Pull request" : r.type === "issue" || /\/issues\/\d+/.test(r.url ?? "") ? "Issue" : null;
+      return {
+        facts: [
+          { label: "Kind", value: about }, { label: "Repository", value: repository ?? null }, { label: "Number", value: number ? `#${number}` : null },
+          { label: "Record", value: repository || r.key === r.title ? null : r.key }, { label: "Address", value: r.url },
+        ],
+        revision: [["Source", r.sourceLabel], ["Record", r.key], ["Last activity", day(r.activityAt)]],
+      };
+    }
   }
 }
 

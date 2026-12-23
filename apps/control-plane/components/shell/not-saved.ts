@@ -8,4 +8,6 @@ export interface Guard {
 }
 
 export const guards = new Set<Guard>();
+/** Open forms with text that their record keeps. Leaving asks nothing then. */
+export const kept = new Set<object>();
 export const holding = (to?: URL) => [...guards].filter((g) => performance.now() > g.freeUntil && !(to && g.stays(to)));
