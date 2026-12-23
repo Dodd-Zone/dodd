@@ -322,7 +322,8 @@ flow("review.words", both, async ({ page, phone, go, shot }) => {
   await expectNotClipped(page);
   await expectAccessible(page);
   await press(page, "Accept as suggested");
-  await eventually(() => assert.match(fs.readFileSync(fileOf(ws, `content/vault/lessons/look-at-the-${n}/README.md`), "utf8"), new RegExp(`title: Look at the ${n}\\n`)));
+  // The lesson keeps the name that the page shows, which comes from the first title.
+  await eventually(() => assert.match(fs.readFileSync(fileOf(ws, `content/vault/lessons/look-at-the-${n}-twice/README.md`), "utf8"), new RegExp(`title: Look at the ${n}\\n`)));
   assert.equal(kept("candidate", cid)[0], "accepted");
 
   // One part "Evidence": a path is a link only where a page shows the file.
@@ -565,7 +566,7 @@ flow("review.feedback", both, async ({ page, phone, go }) => {
   const seenAt = panel(page).getByRole("link", { name: "/tasks?task=T-0001" });
   assert.equal(await seenAt.getAttribute("href"), "/tasks?task=T-0001");
   if (phone) assert.ok((await seenAt.boundingBox()).height >= 44, "a finger can hit the address");
-  assert.equal(await button(page, "Reject").getAttribute("data-variant"), "destructive", "it deletes the report");
+  assert.equal(await bar(page).locator("[data-variant='destructive']").innerText(), "Reject", "it deletes the report");
   await press(page, "Keep");
   await said(page).filter({ hasText: "Nothing is sent." }).waitFor();
   await eventually(async () => assert.equal((await stored(keep)).status, "decided"));
