@@ -11,6 +11,12 @@ const edit = async (page) => {
   await panel(page).getByRole("button", { name: "Edit", exact: true }).press("Enter");
   await panel(page).getByRole("textbox", { name: "Notes" }).fill("Somebody is typing here.");
 };
+/** Another priority, with the keys. */
+const lower = async (page) => {
+  await panel(page).getByRole("combobox", { name: "Priority" }).press("Enter");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+};
 const trash = ({ ws }) => {
   const file = fileOf(ws, 4), to = path.join(ws, "content", ".trash", "tasks", path.basename(file));
   fs.mkdirSync(path.dirname(to), { recursive: true });
@@ -22,9 +28,9 @@ export const P06 = {
   write: ({ ws, root }) => { writeTasks(ws); writeAround(ws, path.join(root, "home", "claude_config_dir")); },
   states: {
     default: { expect: ["Confirm exponential backoff", "2 of 5", "Payouts reliability", "Fix payout queue timeout backoff", "Verified the 15m backoff limit", "Missing"] },
-    mine: { expect: [(page) => panel(page).getByRole("combobox", { name: "Status" }), (page) => panel(page).getByRole("button", { name: "Delete" })] },
+    mine: "the same as default",
     agents: { url: at(AGENTS), expect: ["Agent task · read-only", "Working now", (page) => panel(page).getByRole("textbox", { name: "Add a comment" })], never: "Notes and brief Edit" },
-    page: { url: `/tasks/${MINE}`, expect: ["Payouts reliability", "2 of 5", "Verified the 15m backoff limit"] },
+    page: { url: `/tasks/${MINE}`, expect: [(page) => page.getByRole("heading", { level: 1, name: TITLE }), "2 of 5", "Verified the 15m backoff limit"] },
     "in-trash": { change: trash, expect: ["is in the trash", "Restore from trash"] },
     unsaved: { act: ({ page }) => edit(page), expect: ["1 unsaved change: text of the notes", "Discard"] },
     "save-conflict": {
@@ -39,7 +45,7 @@ export const P06 = {
       },
       expect: ["The notes as they are saved now", "Written by somebody else meanwhile."],
     },
-    "phone-focus": { expect: (page) => panel(page) },
+    "phone-focus": "the same as default: its title has the focus on every width, ten of ten in 39-task-panel.spec.mjs",
     loading: { hold: "Verified the 15m", url: `/tasks/${MINE}`, expect: (page) => panel(page).locator("[data-part='notice']"), never: "2 of 5" },
     unreadable: { change: ({ block }) => block("content/tasks/T-0004-task.md"), expect: ["Some of this task can't be read"] },
     "source-unreadable": { change: ({ ws }) => { fs.rmSync(commentsFile(ws, MINE)); fs.mkdirSync(commentsFile(ws, MINE)); }, expect: ["Some of this task can't be read", "2 of 5"] },
@@ -52,17 +58,19 @@ export const P06 = {
     "change-fails": {
       act: async ({ page }) => {
         await page.route("**/api/tasks/T-0004", (route) => route.abort());
-        await panel(page).getByRole("combobox", { name: "Priority" }).press("Enter");
-        await page.keyboard.press("ArrowDown");
-        await page.keyboard.press("Enter");
+        await lower(page);
       },
       expect: ["Could not save: The dashboard did not answer", "Retry"],
     },
-    "no-match": "a panel has no filters",
-    "old-data": "shown by tasks.panel-failures: the last reading stays, with Retry",
-    one: "a panel shows one record",
-    many: "a panel shows one record",
+    "no-match": "not on this page: a panel has no filters",
+    "old-data": {
+      once: true,
+      act: async ({ page, block }) => { block("content/tasks"); await lower(page); },
+      expect: ["This task can't be read now. What you see is from before.", "2 of 5"],
+    },
+    one: "not on this page: a panel shows one record",
+    many: "not on this page: a panel shows one record",
     offline: "waits for a word on a lost connection in the page kit (RD-27)",
-    "read-only": "the state agents",
+    "read-only": "the same as agents",
   },
 };

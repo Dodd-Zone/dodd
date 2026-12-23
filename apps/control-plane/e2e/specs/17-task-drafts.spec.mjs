@@ -413,8 +413,8 @@ flow("tasks.drafts", { server: "rw", parallel: true, timeout: 180_000 }, async (
     assert.ok(await done().isVisible(), "Done closed the editor with an empty title");
     assert.equal(await title.inputValue(), "   ", "the empty title was silently replaced");
     await page.getByRole("button", { name: "Put back" }).click();
-    assert.equal(await page.getByLabel("Title").inputValue(), t.title);
-    await eventually(async () => assert.ok(await page.getByLabel("Title").evaluate((el) => el === document.activeElement), "Put back dropped focus to the page"));
+    assert.equal(await page.getByLabel("Title", { exact: true }).inputValue(), t.title);
+    await eventually(async () => assert.ok(await page.getByLabel("Title", { exact: true }).evaluate((el) => el === document.activeElement), "Put back dropped focus to the page"));
     await done().click();
     await readMode();
     assert.equal((await read(t.id)).title, t.title);
