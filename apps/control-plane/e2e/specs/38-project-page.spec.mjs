@@ -7,7 +7,7 @@ import path from "node:path";
 import { after, before } from "node:test";
 import { fileURLToPath } from "node:url";
 import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
-import { manifest, writeProjects, yaml } from "../fixtures/projects.mjs";
+import { writeProjects, yaml } from "../fixtures/projects.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
 import { LARGE } from "../lib/device.mjs";
 import { expectAccessible, focused } from "../lib/list-page.mjs";
@@ -26,17 +26,37 @@ const desktop = { server: "empty", kinds: ["desktop"] };
 const LONG = "The payments platform and all of its connectors for banks, cards and wallets, EU";
 const LONGER = "A".repeat(60) + " " + "with a word that has no end ".repeat(3).slice(0, 59);
 const nine = Array.from({ length: 9 }, (_, i) => `Report number ${i + 1}`);
-let dashboard;
+const TREES = `
+const fs = require("node:fs"), path = require("node:path");
+exports.version = 1;
+exports.createDashboardProvider = ({ workspace }) => {
+  const result = () => JSON.parse(fs.readFileSync(path.join(workspace, "scan.json"), "utf8"));
+  return { readSource: async () => result(), cachedSource: () => result() };
+};
+`;
+const hoursAgo = (n) => new Date(Date.now() - n * 3600_000).toISOString();
+const tree = (branch, more) => ({ key: branch, type: "worktree", worktree: { repo: "core", project: "ATLAS", branch, path: `/made-up/wt/${branch}`, changed: 0, unpushed: 0, merged: false, removable: false, missing: false, task: null, session: null, changedAt: hoursAgo(20), ...more } });
+let dashboard, worked;
 before(async () => {
   writeProjects(ws);
+  put("dodd.config.yaml", "moduleRoots:\n  - ./pack/modules\n");
+  put("pack/package.json", JSON.stringify({ name: "made-up-pack", version: "1.0.0" }));
+  put("pack/provider.cjs", TREES);
+  put("pack/modules/trees/dodd.module.yaml", "name: trees\ndescription: A made-up register.\ndashboardProvider: { version: 1, entry: ../../provider.cjs }\ncontributes:\n  inbound:\n    - { id: worktrees, label: Made-up scan, reader: provider, renderer: provider }\n  pages:\n    - { id: trees, label: Register, sources: [worktrees] }\n");
+  put("scan.json", JSON.stringify({ cached: true, fetchedAt: hoursAgo(1), stale: false, worktreeFacts: { unread: [] }, rows: [tree("fix/payout-retry", { changed: 2, session: "agent-0001", changedAt: hoursAgo(0.2) }), tree("feat/refund-screen", {}), tree("chore/bump-deps", { merged: true, removable: true, changedAt: hoursAgo(80) }), tree("feat/elsewhere", { project: "ORBIT", repo: "hooks" })] }));
+  const file = fs.readdirSync(path.join(ws, "content", "tasks")).find((name) => fs.readFileSync(path.join(ws, "content", "tasks", name), "utf8").includes("status: todo\nowner: me\nproject: ATLAS"));
+  worked = file.slice(0, 6);
+  put(".dodd/presence/agent-0001.json", JSON.stringify({ session: "agent-0001", harness: "claude-code", lastSeen: new Date().toISOString(), lastEvent: "tool", branch: "fix/payout-retry", task: worked, startedAt: hoursAgo(0.2) }));
+  put(`.dodd/activity/${new Date().toISOString().slice(0, 7)}.jsonl`, `${JSON.stringify({ at: new Date().toISOString(), actor: "codex", via: "mcp", kind: "task.created", ref: worked, title: `${worked} Task of ATLAS` })}\n`);
+  put("content/roadmaps/payments-2027/roadmap.json", JSON.stringify({ title: "Payments 2027", project: "ATLAS", status: "active", phases: [{ id: "1", title: "One", items: ["done", "done", "doing", "todo"].map((status, i) => ({ id: `s${i}`, title: `Step ${i}`, status })) }] }));
+  put("content/projects/atlas/_local/widgets/lag.json", JSON.stringify({ value: 1.8, unit: "days", label: "Settlement lag", updatedAt: hoursAgo(1) }));
   const here = path.join(root, "repos", "core");
   fs.mkdirSync(here, { recursive: true });
-  put("content/projects/atlas/project.yaml", `${yaml("ATLAS")}${repos("core", "tools")}ui:\n  nav:\n    - {id: weekly, label: Weekly report, path: reports/weekly.html}\n    - {id: gone, label: Gone report, path: reports/gone.html}\n`);
+  put("content/projects/atlas/project.yaml", `${yaml("ATLAS")}${repos("core", "tools")}ui:\n  widgets:\n    - {id: lag, label: Lag, source: {file: lag.json}}\n  nav:\n    - {id: weekly, label: Weekly report, path: reports/weekly.html}\n    - {id: gone, label: Gone report, path: reports/gone.html}\n`);
   put("content/projects/atlas/reports/weekly.html", "<p>All is well this week.</p>");
   put("content/projects/many/project.yaml", `version: 1\nkey: MANY\nname: ${JSON.stringify(LONG)}\n${repos(...Array.from({ length: 12 }, (_, i) => `repository-${i + 1}`))}ui:\n  nav:\n${nine.map((label, i) => `    - {id: report-${i + 1}, label: ${label}, path: r${i + 1}.html}\n`).join("")}`);
   nine.forEach((label, i) => put(`content/projects/many/r${i + 1}.html`, `<p>${label}</p>`));
   put("content/projects/quiet/project.yaml", "version: 1\nkey: STILL\nname: Nothing yet\n");
-  put("content/projects/broken/project.yaml", "version: 1\nkey: CRACK\nname: [\n");
   put("content/tasks/settings.yaml", `projects:\n  - {key: WORDY, name: ${JSON.stringify(LONGER)}}\n`);
   put(".dodd/machine.yaml", `version: 1\nprojects:\n  ATLAS:\n    repos:\n      core: {base: ${JSON.stringify(here)}}\n      tools: {base: ${JSON.stringify(path.join(root, "repos", "gone"))}}\n`);
   mission("2026-12-01-payout-rounding", "ATLAS", "Payout rounding");
@@ -68,13 +88,14 @@ const changed = async (rel, content, run) => {
   put(rel, content);
   try { await run(); } finally {
     if (kept) fs.writeFileSync(file, kept);
-    else fs.rmSync(file);
+    // A folder made for it goes with it: an empty one is damage, too.
+    else fs.rmSync(/^content\/(missions|projects|roadmaps)\/[^/]+\/[^/]+$/.test(rel) ? path.dirname(file) : file, { recursive: true });
   }
 };
 
 flow("project.header", { server: "empty" }, async ({ page, phone, go }) => {
   await go(url());
-  await eventually(async () => assert.match(await text(header(page)), /Payments platform.*Needs attention.*Last activity \d+[mh] ago/));
+  await eventually(async () => assert.match(await text(header(page)), /ATLAS Needs attention Last activity (just now|\d+[mh] ago).* Payments platform/));
   assert.equal(await page.locator(".topbar").getByRole("link", { name: "Projects", exact: true }).first().getAttribute("href"), "/projects");
   const metric = async (label) => text(header(page).locator(".dodd-metric").filter({ hasText: label }));
   await eventually(async () => {
@@ -146,8 +167,11 @@ flow("project.addresses", desktop, async ({ page, go }) => {
   assert.match(await text(alerts(page).first()), /This project has no tab “burndown”, so the overview is shown/);
   assert.deepEqual(await tabs(page).locator("[aria-current='page']").allInnerTexts(), ["Overview"]);
 
-  await go(url("CRACK"));
-  assert.match(await text(page.locator("main")), /This project can't be read.*content\/projects\/broken\/project\.yaml/);
+  // While a project's file can't be used nobody can say that there is no such project.
+  await changed("content/projects/broken/project.yaml", "version: 1\nkey: CRACK\nname: [\n", async () => {
+    await go(url("CRACK"));
+    assert.match(await text(page.locator("main")), /This project can't be read.*content\/projects\/broken\/project\.yaml/);
+  });
 
   for (const [from, to] of [
     ["/projects/ATLAS?tab=configuration", "/projects/ATLAS?tab=settings"],
@@ -185,14 +209,72 @@ flow("project.failures", desktop, async ({ page, go }) => {
     put(".dodd/machine.yaml", "version: 1\n");
     await alerts(page).first().getByRole("button", { name: "Retry" }).press("Enter");
     await eventually(async () => assert.match(await text(header(page)), /core no folder set/));
-    assert.equal(await alerts(page).count(), 0);
+    assert.deepEqual(await alerts(page).allInnerTexts(), []);
   });
+});
+
+const part = (page, name) => body(page).getByRole("region", { name, exact: true });
+const PARTS = ["Project facts", "Active missions", "Roadmap progress", "Agents working now", "Worktrees", "Recent tasks", "Recent activity"];
+
+flow("project.overview", { server: "empty" }, async ({ page, phone, go }) => {
+  const writes = [];
+  page.on("request", (r) => { if (r.method() !== "GET") writes.push(`${r.method()} ${r.url()}`); });
+  await go(url("ATLAS", "?tab=overview"));
+  const says = (name, words) => eventually(async () => assert.match(await text(part(page, name)), words, name));
+  await says("Project facts", /Settlement lag 1\.8 days · as of/);
+  await says("Active missions", /Payout rounding.*On track/);
+  await says("Roadmap progress", /Payments 2027.*2 of 4/);
+  await says("Agents working now", /1 active.*Agent working now · 1[12] min/);
+  await says("Worktrees", /3.*fix\/payout-retry.*Agent working now.*2 changed files.*feat\/refund-screen.*clean.*chore\/bump-deps.*merged, can be removed/);
+  await says("Recent tasks", /Done|To do/);
+  await says("Recent activity", /Task/);
+  assert.doesNotMatch(await text(body(page)), /elsewhere|Webhook/, "nothing of another project");
+  assert.deepEqual(writes, [], "opening the Overview writes nothing");
+  const href = (name, link) => part(page, name).getByRole("link", { name: link }).first().getAttribute("href");
+  assert.equal(await href("Active missions", /Payout rounding/), "/projects/ATLAS?tab=missions&mission=2026-12-01-payout-rounding");
+  assert.equal(await href("Active missions", "All missions"), "/projects/ATLAS?tab=missions");
+  assert.equal(await href("Roadmap progress", /Payments 2027/), "/roadmaps/payments-2027");
+  assert.equal(await href("Agents working now", new RegExp(`^${worked}|^Task`)), `/projects/ATLAS?tab=tasks&task=${worked}`);
+  assert.match(await href("Agents working now", /Agent working now/), /^\/sessions\?session=claude-code/);
+  assert.equal(await href("Recent activity", "All activity"), "/activity?project=ATLAS");
+  assert.equal(await part(page, "Worktrees").getByRole("button", { name: /^Copy path of core, / }).count(), 3);
+
+  const places = await Promise.all(PARTS.map(async (name) => ({ name, ...(await part(page, name).boundingBox()) })));
+  if (phone) {
+    assert.deepEqual([...places].sort((a, b) => a.y - b.y).map((p) => p.name), PARTS, "one column, in this order");
+    await expectTargets(page, { scope: ".dodd-project-overview", allow: ".dodd-row" });
+  } else {
+    const now = places.filter((p) => ["Agents working now", "Worktrees", "Recent activity"].includes(p.name));
+    assert.ok(now.every((p) => p.x > places[1].x + places[1].width), "what happens now stands on the right");
+  }
+  await expectNotClipped(page, { scope: "main" });
+  await expectAccessible(page);
+});
+
+flow("project.parts", desktop, async ({ page, go }) => {
+  // Each source damaged by itself: its part says so, and no other part does.
+  for (const [rel, name] of [
+    ["content/projects/atlas/_local/widgets/lag.json", "Project facts"], ["content/missions/2026-12-03-damaged/README.md", "Active missions"], ["content/roadmaps/broken/roadmap.json", "Roadmap progress"],
+    ["content/tasks/T-9998-broken.md", "Recent tasks"], [".dodd/presence/agent-0001.json", "Agents working now"], ["scan.json", "Worktrees"],
+  ]) {
+    await changed(rel, rel.endsWith(".md") ? "---\nproject: [\n---\n" : "{", async () => {
+      await go(url("ATLAS", "?tab=overview"));
+      await eventually(async () => assert.match(await text(part(page, name)), /can't be read/, `${rel}: ${name}`));
+      await eventually(async () => assert.equal(await body(page).locator(".dodd-skeleton").count(), 0));
+      const others = [];
+      for (const other of PARTS) if (other !== name && await part(page, other).count() && /can't be read/.test(await text(part(page, other)))) others.push(other);
+      assert.deepEqual(others, [], `${rel}: only ${name} says so`);
+    });
+  }
 });
 
 flow("project.quiet", desktop, async ({ page, go }) => {
   await go(url("STILL"));
-  await eventually(async () => assert.match(await text(header(page)), /Nothing yet.*Quiet.*No activity yet|Nothing yet.*Quiet/));
+  await eventually(async () => assert.match(await text(header(page)), /STILL Quiet No activity yet Nothing yet/));
   assert.match(await text(header(page).locator(".dodd-metric").filter({ hasText: "Open" })), /0/);
+  await go(url("STILL", "?tab=overview"));
+  for (const [name, words] of [["Active missions", "No missions yet"], ["Roadmap progress", "No roadmaps yet"], ["Recent tasks", "No tasks yet"], ["Agents working now", "No agent works on it now"], ["Recent activity", "Nothing happened yet"]]) await part(page, name).getByText(words).waitFor();
+  assert.equal(await part(page, "Project facts").count(), 0, "without widgets there are no facts");
   for (const id of ["overview", "tasks", "missions", "roadmaps", "context", "settings"]) {
     await go(url("STILL", `?tab=${id}`));
     await eventually(async () => assert.ok((await text(body(page))).length > 20, `${id} says something`));
@@ -227,10 +309,10 @@ flow("project.typed", desktop, async ({ page, go }) => {
   const purpose = page.getByLabel("Purpose");
   await purpose.fill("Half a senten");
   // Another file changes and the page reads again: what was typed stays.
-  await changed("content/roadmaps/made-meanwhile/roadmap.json", JSON.stringify({ title: "Made meanwhile", phases: [] }), async () => {
-    const read = page.waitForResponse((r) => r.url().includes("/projects/ATLAS") && r.request().method() === "GET");
+  const read = page.waitForResponse((r) => r.url().includes("/projects/ATLAS") && r.request().method() === "GET");
+  await changed("content/tasks/T-9997-meanwhile.md", "---\nid: T-9997\ntitle: Made meanwhile\nstatus: todo\nowner: me\nproject: ATLAS\ncreated: \"2026-12-01T00:00:00Z\"\nupdated: \"2026-12-01T00:00:00Z\"\n---\n", async () => {
     await read;
-    await settle(page);
+    await eventually(async () => assert.match(await text(header(page).locator(".dodd-metric").filter({ hasText: "Open" })), /10/));
     assert.equal(await purpose.inputValue(), "Half a senten");
   });
   await tab(page, "Tasks").click();
@@ -256,5 +338,4 @@ flow("project.other", desktop, async ({ page, go }) => {
   await tab(page, "Missions").click();
   await eventually(async () => assert.match(await text(body(page)), /Webhook order/));
   assert.doesNotMatch(await text(page.locator("main")), /Payments platform|Payout rounding/);
-  assert.equal(manifest(ws, "ORBIT").endsWith("project.yaml"), true);
 });

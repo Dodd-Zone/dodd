@@ -463,6 +463,12 @@ not called gone. Reading a page changes nothing under `content/` or `.dodd/`: a 
 long ago it was fetched, and only its **Refresh** button fetches it again. How reports and apps are isolated, their
 routes and the bridge: [project-hub.md](project-hub.md).
 
+**Overview** (`tabs/overview/`) has, on the left, the project's facts (its `ui.widgets`, only when it has any), its active missions with
+their checkpoints, the progress of its active roadmaps and the tasks that changed last; on the right the agents that work on it
+now, its worktrees (only with a pack that gives [worktree facts](modules-and-packs.md#worktree-facts); each row copies
+its path) and the last eight events. On a phone it is one column: facts, missions, roadmaps, agents, worktrees, tasks,
+activity. Each part is read by itself, and a source that can't be read is named in its own part only.
+
 **A tab is a folder**, `app/projects/[key]/tabs/<tab>/`, and one line in the table `tabs/table.ts`. Its `index.ts` says its id, its
 name, what it reads and what draws it (`lib/pages/project-tab.ts`):
 
