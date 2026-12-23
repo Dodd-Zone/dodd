@@ -16,6 +16,7 @@ import { ActivationSplit } from "./ActivationSplit";
 import { RoleTag } from "../RoleTag";
 import { ApproveCurrentSet } from "./ApproveCurrentSet";
 import { pageMeta } from "@/lib/page-titles";
+import { pausedLine } from "@/lib/review-paused";
 
 export const dynamic = "force-dynamic";
 
@@ -100,10 +101,10 @@ export default async function ActivationPage({ searchParams }: { searchParams: P
       {heading}
       {notice ? <p role="status" className="rv-note ac-message">{notice}</p> : null}
       {view.status === "none" ? (
-        <p role="alert" className="rv-note">Activation is paused on this machine: no Dodd-managed skill is delivered, no Stop-hook check runs and no project app is served until you approve the current set below, once. After that, each change waits here for its own approval.</p>
+        <p role="alert" className="rv-note">{pausedLine("activation", false)} After that, each change waits here for its own approval.</p>
       ) : null}
       {view.status === "corrupt" ? (
-        <p role="alert" className="rv-note">The activation state is damaged ({view.error}). Nothing of these kinds is delivered. Check the recent commits, then approve the current set below; the damaged file is kept beside the new one.</p>
+        <p role="alert" className="rv-note">{pausedLine("activation", true)} Check the recent commits first. The damaged record is kept beside the new one.</p>
       ) : null}
       {view.preview && view.status !== "ok" ? <ApproveCurrentSet set={view.preview} damaged={view.status === "corrupt"} /> : null}
       {view.status === "ok" ? (

@@ -3,6 +3,8 @@
 // grant a click would send, and nothing else. Nothing here grants anything: only the owner's click
 // on the tab does, through POST /api/projects/<KEY>/app/grants.
 
+import { pausedLine } from "@/lib/review-paused";
+
 export type CapKind = "action" | "save" | "feed" | "trigger";
 export type CapReason = "not-registered" | "not-granted" | "not-configured" | "not-declared";
 
@@ -32,8 +34,8 @@ export interface AccessRow {
 
 /** Why nothing of an app runs, whether something is wrong with it, and where it is decided: at this app, or for all of them. */
 const CLOSED = {
-  none: { words: "Project apps are paused on this PC until you approve the current ones.", wrong: false, all: true },
-  corrupt: { words: "The record of approved apps is damaged, so no project app runs.", wrong: true, all: true },
+  none: { words: pausedLine("activation", false), wrong: false, all: true },
+  corrupt: { words: pausedLine("activation", true), wrong: true, all: true },
   unapproved: { words: "Waiting for approval", wrong: false, all: false },
   damaged: { words: "The approved copy of this app is damaged, so it doesn't run.", wrong: true, all: false },
   invalid: { words: "The approved app is not valid, so it doesn't run.", wrong: true, all: false },

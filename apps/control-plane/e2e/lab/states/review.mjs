@@ -24,7 +24,13 @@ const seed = (what) => ({ root, run }) => {
   return { env: { DODD_GH_BIN: path.join(root, "no-gh.mjs") } };
 };
 const write = seed("kinds");
-const later = "waits for the second part of this page (RD-52)";
+/** Two of the ideas, chosen. */
+const choose = async ({ page }) => {
+  await page.getByRole("button", { name: "Select", exact: true }).press("Enter");
+  for (const title of ["Name the ports", "Cache the brief"]) await page.getByRole("checkbox", { name: `Choose Build "${title}"?` }).check();
+};
+const REASON = { name: "Reason", exact: true };
+const set = (page) => page.getByRole("region", { name: "What would be approved: Lessons are paused on this machine" });
 
 export const P02 = {
   url: "/review",
@@ -54,7 +60,12 @@ export const P02 = {
       },
       expect: "This was changed while you had it open; review the new revision",
     },
-    "several-chosen": later,
+    "several-chosen": { act: choose, expect: ["Lesson candidates and ideas can be rejected together. Everything else is decided by itself.", (page) => page.getByRole("button", { name: "Reject 2", exact: true })] },
+    "nothing-approved": {
+      change: ({ remove }) => remove(".dodd/lessons/activations.json"),
+      act: async ({ page }) => page.getByRole("button", { name: "Look at the set" }).press("Enter"),
+      expect: [/^Lessons are paused on this machine\. No lesson is approved here yet\./, (page) => set(page).getByText("Title of read-first"), (page) => set(page).getByRole("button", { name: "Approve current set" })],
+    },
     loading: { hold: "Check the port first", expect: "Loading items", never: "Check the port first" },
     empty: { write: seed("stores"), expect: "Nothing waits for you" },
     "no-match": { url: "/review?q=nothing-like-it", expect: ["No items match these filters", "Clear filters"] },
@@ -113,7 +124,17 @@ export const P03 = {
       },
       expect: [said(/^You asked for changes .*“Say which port, and why\.”/), choice("Accept")],
     },
-    "reject-several": later,
+    "reject-several": {
+      url: "/review",
+      act: async (at) => {
+        await choose(at);
+        await at.page.getByRole("textbox", REASON).fill("Not this year.");
+        await at.page.route("**/api/review/reject-several", (route) => route.fulfill({ json: { done: [], refused: [{ id: "proposal:p-ports", reason: "error", message: "Something else is writing to the list. Try again." }, { id: "proposal:p-cache", reason: "changed", message: "It was changed since it was shown. Nothing was done." }], outcomeFailed: [] } }));
+        await at.page.getByRole("button", { name: "Reject 2", exact: true }).press("Enter");
+      },
+      expect: [/^2 of 2 didn't go through as asked: /, (page) => page.getByRole("button", { name: "Reject 1", exact: true })],
+    },
+    "own-page": { url: "/review/question/Q-port00", expect: [choice("Port 4100"), (page) => page.locator(".dodd-record")] },
     loading: { before: (page) => page.route(reads, () => {}), expect: (page) => page.locator(".dodd-panel [aria-busy=true], .dodd-panel[aria-busy=true]"), never: choice("Port 4200") },
     empty: "not on this page: it is about one item", "no-match": "not on this page: it is about one item",
     "source-unreadable": "not on this page: it is about one item, and the list says what it can't read (P02)",

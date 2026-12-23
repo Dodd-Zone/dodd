@@ -55,13 +55,13 @@ export interface OpenedItem {
   shown: string;
 }
 
-const NOTHING: Omit<OpenedItem, "item" | "decided"> = { text: null, evidence: { references: [], sessions: [] }, facts: [], texts: [], changes: [], remark: null, revision: [], files: [], targets: [], shown: "" };
+const NOTHING: Omit<OpenedItem, "item" | "decided"> = { text: null, evidence: { references: [], sessions: [], said: [] }, facts: [], texts: [], changes: [], remark: null, revision: [], files: [], targets: [], shown: "" };
 
 /** The revision on the page. Not in it: the id of one click, which is new with every reading; who asked and since when; the note of the
  *  owner, which changes nothing in the item; and the targets, of which each carries a digest of its own. */
 function revisionOf({ item, summary, evidence, facts, texts, changes, revision, files }: Waiting): string {
   const { askedBy: _asked, waitingSince: _since, changesAsked: _note, ...read } = item;
-  return createHash("sha256").update(JSON.stringify([read, summary, evidence, facts, texts, changes, revision, files], (key, value: unknown) => (key === "request_id" ? undefined : value))).digest("hex");
+  return createHash("sha256").update(JSON.stringify([read, summary, { ...evidence, references: evidence.references.map((r) => r.path) }, facts, texts, changes, revision, files], (key, value: unknown) => (key === "request_id" ? undefined : value))).digest("hex");
 }
 
 /** One item, or null where nothing waits under this address and nothing says that it was decided. */

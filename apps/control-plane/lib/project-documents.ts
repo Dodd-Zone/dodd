@@ -14,6 +14,7 @@ import type { ManifestRecord } from "@dodd/core-lib/project-identity";
 import { approvedApp } from "@dodd/project-context/project-views";
 import { projectPath, readProjectFile, ProjectFileError } from "@dodd/project-context/project-files";
 import { kitAssets } from "@dodd/view-kit";
+import { pausedLine } from "@/lib/review-paused";
 
 export const REPORT_MAX_BYTES = 1024 * 1024;
 export const KIT_CSS_MAX_BYTES = 64 * 1024;
@@ -182,8 +183,8 @@ export function appDocument(workspaceRoot: string, record: ManifestRecord, rev: 
 /** Why the app's document is refused (4.9). The page says it in its own words (lib/project-access.ts). */
 export function appReason(status: string): string {
   return ({
-    none: "Project apps are paused on this machine until the current set is approved on /review/activation.",
-    corrupt: "The activation state is damaged, so no project app runs.",
+    none: pausedLine("activation", false),
+    corrupt: pausedLine("activation", true),
     unapproved: "This app has not been approved. Review it on /review/activation.",
     damaged: "The approved copy of this app is damaged, so it does not run.",
     invalid: "The approved view.yaml is not valid, so the app does not run.",

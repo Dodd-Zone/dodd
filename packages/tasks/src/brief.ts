@@ -224,7 +224,7 @@ function renderBody(input: BriefInput, c: Caps): string {
     }
     if (!others.length && !questions.length && !short && !input.notChecked?.length) L.push("Nothing.");
   }
-  if (input.notChecked?.length) L.push(`Not checked: ${input.notChecked.join(", ")}.`);
+  if (input.notChecked?.length) L.push(`Not checked: ${clip(input.notChecked.join(", "), 400)}.`);
 
   L.push("", "## Jobs");
   if (input.jobs === null) L.push(input.dashboardUnavailable

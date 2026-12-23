@@ -74,6 +74,7 @@ export function versionState(f: VersionFacts, now?: number): Pick<VersionRow, "s
   if (f.newerRelease) return is("waiting", "Update ready", `${f.newerRelease} is out`);
   if (!f.staging && !f.atTag) return is("attention", "Not a release");
   if (!f.staging && (f.uncommitted || f.ahead || (f.branch !== undefined && (f.layout === "versions" ? f.branch : f.branch !== "main")))) return is("attention", "Changed here");
+  if (!f.staging && f.uncommitted === null) return is("unknown", NOT_KNOWN);
   if (!f.check?.found) return is("unknown", NOT_CHECKED, "releases not checked yet");
   if (f.check.fetchError) return is("attention", CHECK_FAILED);
   return reasons.length ? is("attention", "Check is old") : is("done", "Up to date");

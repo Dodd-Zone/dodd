@@ -118,7 +118,7 @@ flow("own.report-fails", desktop, async ({ page, go, shot }) => {
 flow("own.app", desktop, async ({ page, go, shot }) => {
   put(`${APP}/index.html`, app("Payout desk"));
   await go(url("app"));
-  const paused = alert(page, "Project apps are paused on this PC until you approve the current ones.");
+  const paused = alert(page, "No skill, check or app is approved here yet.");
   await paused.waitFor();
   assert.equal(await paused.getByRole("link", { name: "Review" }).getAttribute("href"), "/review?kind=activation");
   approveApp(ws);

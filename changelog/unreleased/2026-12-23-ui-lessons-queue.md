@@ -8,7 +8,6 @@ summary: "Lesson candidates are decided in Review only; the second queue on the 
 - Session logs and reports that the last intake could not read are named above the lessons, with the reason.
 - A candidate can no longer be edited on the page. Accept writes its own wording, "Ask for changes" sends a note, and `lessons.mjs accept` takes other texts, or the advised ones with `--use-suggestion`.
 - Review shows all advice of the monthly review, also "Fix it in code or config instead" and "Keep waiting".
-- The chosen idea under Proposals has a lighter ground instead of a green edge.
 
 ## Upgrade steps
 None.
