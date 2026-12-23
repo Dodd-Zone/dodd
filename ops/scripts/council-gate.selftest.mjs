@@ -11,7 +11,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { isPermanentError, judgeGroup, parseCommitLines, queueEntries } from './council-gate.mjs';
-import { MAP_TEXT, world } from './fixtures/council-pr-world.mjs';
+import { HEAVY as HEAVY_JOBS, MAP_TEXT, world } from './fixtures/council-pr-world.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 let passed = 0;
@@ -352,7 +352,7 @@ put(withRuns([{ head_repository: { full_name: 'fork/r' }, pull_requests: [prRef(
 r = gate();
 check('CLI: a run whose head repository is a fork does not attest even if it lists this pull request', r.status === 1 && /no .*ci\.yml run for pull request #12/.test(r.stdout), r);
 // a re-run: the run is at attempt 2, so the jobs must be those of attempt 2
-const jobRecs = (id, attempt, over = {}) => ['checks (26)', 'checks-scripts', 'checks-dashboard', 'dashboard-e2e', 'ci-summary'].map((name) => ({ name, run_id: id, run_attempt: attempt, status: 'completed', conclusion: 'success', ...over }));
+const jobRecs = (id, attempt, over = {}) => [...HEAVY_JOBS, 'ci-summary'].map((name) => ({ name, run_id: id, run_attempt: attempt, status: 'completed', conclusion: 'success', ...over }));
 put(withRuns([{ id: 5012, run_attempt: 2, jobRecords: jobRecs(5012, 1) }]));
 r = gate();
 check('CLI: jobs of an earlier attempt do not attest a run that was re-run (attempt 2)', r.status === 1 && /not all of its attempt 2/.test(r.stdout), r);
