@@ -7,7 +7,7 @@
 //           on a work install any finding refuses (422); elsewhere the first try
 //           returns 409 with the findings, and a second click with force: true posts it.
 //   task    makes a Dodd task (project: the source mission) and records its id
-//   lesson  queues it as a lesson candidate (decided on the Lessons page)
+//   lesson  queues it as a lesson candidate (decided in Review)
 //   merge   folds it into proposal `into` (its mentions count for that one)
 //   reject  keeps it as rejected, so it is not offered again; `note` is the reason, at most 800
 //           characters, and the dashboard page's own request is recorded as decidedBy "me"

@@ -650,7 +650,7 @@ The same contract. One record, in the same elements everywhere: a column beside 
 
 | Component | Props | Knobs | Parts |
 | --- | --- | --- | --- |
-| **Side panel**, **Panel section** (React only) | `record`, `form` (`auto`, `panel`, `sheet`, `page`), `state` (`ready`, `loading`, `missing`, `error`), `message`, `sources`, `onRetry` with `retrying`, `onClose`, `fullPage`, `takeFocus`, `list`, `footer`, and all of the header's; a section takes those of Section header | `--panel-width`, `--panel-height`, `--panel-top`, `--panel-bottom`, `--panel-padding`, `--panel-layer` | `reading`, `header`, `body`, `notice`, `footer`, `spoken` |
+| **Side panel**, **Panel section** (React only) | `record`, `form` (`auto`, `panel`, `sheet`, `page`), `state` (`ready`, `loading`, `missing`, `error`), `message`, `action` (a button under the words of `missing`), `sources`, `onRetry` with `retrying`, `onClose`, `fullPage`, `takeFocus`, `list`, `footer`, and all of the header's; a section takes those of Section header | `--panel-width`, `--panel-height`, `--panel-top`, `--panel-bottom`, `--panel-padding`, `--panel-layer` | `reading`, `header`, `body`, `notice`, `footer`, `spoken` |
 | **Record header** | `record` (React only), `title`, `hideTitle`, `level`, `recordKey`, `status`, `facts`, `aside`, `details`, `metrics`, `tabs`; in React also `onRename` with `renaming` and `renameError` | `--record-header-block`, `--record-header-inline`, `--record-header-line`, `--record-header-ground` | `frame`, `head`, `line`, `key`, `status`, `facts`, `fact`, `tools`, `title`, `name`, `edit`, `rename`, `field`, `error`, `aside`, `details`, `metrics`, `tabs` |
 | **Local tabs**, **Tab list**, **Tab panel** | `tabs` (`id`, `label`, `count`), `value` or `defaultValue`, `onValueChange`, `id`; the list has a `label`, a panel the id of its `tab` | `--tabs-gap`, `--tabs-line` | `tab`, `label`, `count` |
 | **Section header** | `title`, `level`, `href`, `count`, `action` | `--section-header-gap` | `title`, `name`, `count`, `action` |
@@ -739,7 +739,7 @@ React only. The choices for one record, for the `footer` of a Side panel or the 
 
 | Component | Props | Knobs | Parts |
 | --- | --- | --- | --- |
-| **Decision bar** | `choices` (`id`, `label`, `effect`, `tone`, `needs`, `needsNote`, `field`, `blocked`, `confirm`), `onDecide`, `state`, `message`, `record`, `revision`, `revisionLabel`, `revisionNote`, `onReview`, `checks`, `note`, `children`, `onCheck`, `after`, `label` | `--decision-gap`, `--decision-note-height` | `line`, `status`, `glyph`, `revision`, `needs`, `choices`, `choice`, `effect` |
+| **Decision bar** | `choices` (`id`, `label`, `effect`, `tone`, `needs`, `needsNote`, `field`, `blocked`, `confirm`), `onDecide`, `state`, `message`, `record`, `revision`, `revisionLabel`, `revisionNote`, `onReview`, `checks`, `note`, `typed`, `onTyped`, `children`, `onCheck`, `after`, `label` | `--decision-gap`, `--decision-note-height` | `line`, `status`, `glyph`, `revision`, `needs`, `choices`, `choice`, `effect` |
 | **Applied confirmation** | `text`, `already`, `waiting`, `onNext`, `action`, `onAnnounced` | `--applied-gap` | `words`, `glyph`, `text`, `clear` |
 
 - `onDecide({ choice, revision, checks, note, text })` is called once per decision. Set `state="busy"` in it, and check `revision` when you save.
@@ -750,6 +750,8 @@ React only. The choices for one record, for the `footer` of a Side panel or the 
   `uncertain` (no answer came: only "Check again", never a second decision). The bar adds two of its own: a question, and a changed revision.
 - `state` and `message` belong to one record, and only the host knows which: keep them with its id, `state={sent?.id === item.id ? sent.state : 'open'}`. Otherwise the next record stands there as applied, or shows the error of the one before.
 - When `revision` changes, the ticks go and the choices wait until somebody presses Review. A typed text stays. When `record` changes, everything goes.
+- To keep a typed text longer, for another record and back, hold it yourself: `typed={{ note, texts }}` (`texts` by the id of the choice, `NOTHING_TYPED` at first) and `onTyped`.
+  Keep it by record, and empty it once the decision has gone through: then the bar no longer does.
 - Give every choice an `effect`. What it still needs stands under its button, in words; on a phone in place of the effect.
 - `blocked` says that nobody can do this here ("Needs core 0.66"), in amber, with a sign. It is not for a step that somebody still has to do, such as
   "Pick the idea to merge into": begin such a picker with the best match and name it in the `effect`, or leave the choice out until something is picked.

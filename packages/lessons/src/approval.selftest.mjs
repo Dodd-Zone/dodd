@@ -307,7 +307,7 @@ try {
     check("an MCP write is checked by its path, not its content", decisionOf("mcp__fs__write_file", { path: path.join(gw, "notes.md"), content: "activations.json" }) === undefined && decisionOf("mcp__fs__write_file", { path: path.join(gw, ".dodd", "lessons", "activations.json"), content: "{}" }) === "deny");
   }
 
-  // ---- 11. lessons.mjs approve writes nothing and points at the Pending tab
+  // ---- 11. lessons.mjs approve writes nothing and points at Review
   {
     const aw = makeWorkspace("approve-cli");
     writeLesson(aw, "one");

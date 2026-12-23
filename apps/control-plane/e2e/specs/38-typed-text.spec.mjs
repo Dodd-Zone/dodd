@@ -1,5 +1,5 @@
 // What is typed into the dialogs of the shell and not sent is kept (lib/typed-text.ts): Escape, a press beside the dialog and a reload don't
-// lose it, Cancel throws it away. Capture asks before that. The same for a task is in 30-tasks-list.spec.mjs.
+// lose it, Cancel throws it away. Capture asks before that. The same for a task is in 39-task-panel.spec.mjs.
 import assert from "node:assert/strict";
 import { eventually, settle } from "../lib/page.mjs";
 import { flow } from "../lib/spec.mjs";
@@ -29,6 +29,7 @@ flow("typed.capture", { server: "rw" }, async ({ page, phone, go }) => {
 
   // Cancel asks, and only a yes throws it away.
   await page.locator("#capture-cancel").click();
+  assert.deepEqual(await asks.locator(".dodd-button").evaluateAll((all) => all.map((b) => [b.textContent, b.dataset.variant])), [["Keep editing", "primary"], ["Discard", "destructive"]], "the button that loses nothing is the main one");
   await asks.getByRole("button", { name: "Keep editing" }).click();
   await asks.waitFor({ state: "detached" });
   assert.equal(await box.inputValue(), "A thought that is not finished");

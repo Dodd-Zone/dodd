@@ -14,13 +14,13 @@ export const ROUTES: readonly string[] = [
   "feed/events", "feedback", "feedback/[id]", "feedback/[id]/image", "feedback/context", "fs", "health", "health/content", "health/events", "health/problem", "inbound",
   "inbound/archive", "inbox", "inbox/archive", "inbox/events", "inbox/note", "inbox/triage", "install/update", "items", "items/create",
   "items/link", "items/move-inbox", "items/preview", "items/render", "jobs", "jobs/[name]", "jobs/[name]/enabled", "jobs/[name]/note",
-  "jobs/[name]/schedule", "jobs/[name]/trigger", "jobs/pause", "knowledge-updates", "lessons", "lessons/[id]", "lessons/candidates",
+  "jobs/[name]/schedule", "jobs/[name]/trigger", "jobs/pause", "knowledge-updates", "lesson", "lessons", "lessons/[id]", "lessons/candidates",
   "library/events", "missions/events", "missions/move", "missions/record", "packs/[id]/enabled",
   "project-context", "projects/[key]", "projects/[key]/app/actions", "projects/[key]/app/capabilities", "projects/[key]/app/grants",
   "projects/[key]/assets/logo", "projects/[key]/documents/[tab]", "projects/[key]/feeds", "projects/[key]/settings", "projects/[key]/worktrees", "proposals", "pulse",
   "reports", "reports/read", "reports/render", "review/ask-for-changes", "review/history", "review/item", "review/queue", "review/record",
   "review/reject-several", "roadmaps", "roadmaps/events", "roadmaps/pr-status", "search", "sessions", "sessions/[id]/track",
-  "sessions/list", "tags", "tasks", "tasks/[id]", "tasks/[id]/comments", "tasks/[id]/sessions", "tasks/projects", "tasks/settings",
+  "sessions/list", "tags", "tasks", "tasks/[id]", "tasks/[id]/comments", "tasks/[id]/sessions", "tasks/projects", "tasks/record", "tasks/settings",
   "tasks/trash", "ties", "views", "workspace-config",
 ];
 const METHODS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]);

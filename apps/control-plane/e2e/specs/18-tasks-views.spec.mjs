@@ -1,6 +1,5 @@
 // Case 18, tasks.views: the list and the board of Tasks keep their layout. V60-48: one control row above the first task, and
-// opening a task moves nothing. V60-76: the board shows every column or says it scrolls. V60-77: the comment button is in
-// view in the open task's panel.
+// opening a task moves nothing. V60-76: the board shows every column or says it scrolls.
 import assert from "node:assert/strict";
 import { rows } from "../lib/list-page.mjs";
 import { eventually } from "../lib/page.mjs";
@@ -43,24 +42,5 @@ flow("tasks.views", { kinds: ["desktop"], timeout: 180_000 }, async ({ page, go 
         assert.ok(cue.fits || cue.cue, `board at ${width}: columns are cut with no scroll cue`);
       }
     }
-  }
-
-  // V60-77: Comment is in view in the panel without scrolling it, beside the list and (at 125%, a narrower viewport) over it.
-  for (const [width, height] of [[1440, 900], [1229, 691]]) {
-    await page.setViewportSize({ width, height });
-    await go("/tasks");
-    await rows(page).first().click();
-    const button = page.getByRole("button", { name: /^Comment$/ });
-    await button.waitFor();
-    // Once the notes are there. Where the panel is too low for them, the composer sits on its foot with no note text showing under it;
-    // in a high one it stands where it belongs, and the file's facts come after it.
-    await eventually(async () => {
-      const at = await button.evaluate((el) => {
-        const body = el.closest(".c-inspector-body").getBoundingClientRect();
-        const r = el.getBoundingClientRect();
-        return { above: Math.round(r.top - body.top), below: Math.round(Math.min(body.bottom, innerHeight) - r.bottom), foot: Math.round(body.bottom - el.closest(".tc-composer").getBoundingClientRect().bottom) };
-      });
-      assert.ok(at.above >= -1 && at.below >= -1 && at.foot >= -2 && (height > 700 || at.foot <= 2), `at ${width}: the Comment button is cut off by the panel: ${JSON.stringify(at)}`);
-    });
   }
 });

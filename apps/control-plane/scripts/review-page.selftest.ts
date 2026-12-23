@@ -31,7 +31,7 @@ async function main() {
   const { loadReviewQueue } = await import("../lib/data/review-queue");
   const { loadOpenedItem, reviewRows } = await import("../lib/pages/review");
   const { barOf, followed, lookUp, NOT_POSTED, outcomeOf, readPosting, requestOf, sendDecision, unshown } = await import("../lib/review-decision");
-  const { KIND_NAMES, PROMISED, REVIEW_KINDS, reviewRequest } = await import("../lib/review-queue");
+  const { COUNTED, isCounted, KIND_NAMES, PROMISED, REVIEW_KINDS, reviewRequest } = await import("../lib/review-queue");
   type Item = Awaited<ReturnType<typeof loadReviewQueue>>["items"][number];
   type Opened = Awaited<ReturnType<typeof loadOpenedItem>>;
   const queue = await loadReviewQueue();
@@ -72,7 +72,7 @@ async function main() {
         }
       }
       assert.deepEqual([...seen].sort(), item.actions.map((a) => a.id).sort(), `${item.id}: every action can be reached`);
-      assert.equal(barOf(item, [], { target: null, posting: null }).choices.filter((c) => c.tone === "primary").length, item.decidable && !item.actions.find((a) => a.primary)?.needs.includes("target") ? 1 : 0, `${item.id}: one main choice`);
+      assert.equal(barOf(item, [], { target: null, posting: null }).choices.filter((c) => c.tone === "primary").length, isCounted(item) && !item.actions.find((a) => a.primary)?.needs.includes("target") ? 1 : 0, `${item.id}: one main choice, and none where it can only be closed`);
     }
   });
 
@@ -198,9 +198,10 @@ async function main() {
     } finally { globalThis.fetch = real; }
   });
 
-  await check("the rows: only what can be decided is counted; each broken kind has its name", () => {
+  await check("the rows: counted are those of the groups that wait; each broken kind has its name", () => {
     const page = reviewRows(queue), of = (group: string) => page.rows.filter((r) => r.group === group);
-    assert.equal(of("waiting").length, queue.count);
+    assert.equal(page.rows.filter((r) => COUNTED.includes(r.group)).length, queue.count);
+    assert.deepEqual(of("leftover").map((r) => r.item?.title), ["Record the old host", "Record the old name"].map((t) => `Can't be applied any more: "${t}", for the knowledge of ORBIT`));
     assert.equal(page.counts.waiting, queue.count);
     assert.deepEqual(of("later").map((r) => r.id), queue.items.filter((i) => !i.decidable).map((i) => i.id));
     assert.deepEqual(of("held").map((r) => r.id), ["candidate:c-held"]);
@@ -211,6 +212,12 @@ async function main() {
       const [named] = reviewRows({ ...queue, partial: true, unread: [{ source, reason: "Why." }] }).partial;
       assert.deepEqual(named, { name: source === "roadmap" ? "Owner actions of roadmaps" : source === "project" ? "Projects of these items" : KIND_NAMES[source][1], reason: "Why." });
     }
+  });
+
+  await check("a request of Inbound says what it is and where: two of them can have one title", () => {
+    const facts = (start: string) => Object.fromEntries(opened.get(find(start).id)!.facts.map((f) => [f.label, f.value]));
+    assert.deepEqual(facts("inbound:feed/acme/orbit#17"), { Kind: "Pull request", Repository: "acme/orbit", Number: "#17", Address: "https://github.com/acme/orbit/pull/17" });
+    assert.deepEqual(facts("inbound:feed/deploy-1"), { Record: "deploy-1", Address: "https://example.org/deploy/1" });
   });
 
   await check("the revision on the page: the same for the same, another one as soon as anything of it changes", async () => {

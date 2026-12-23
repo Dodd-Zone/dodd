@@ -459,22 +459,34 @@ flow("record.page", {}, async ({ page, ctx, base, phone, go }) => {
 });
 
 flow("record.first-load", {}, async ({ page, ctx, base }) => {
-  await show(ctx, base, "slow");
+  // The record comes when the test lets it go, however late a busy machine looks at the page.
+  await show(ctx, base, "held");
+  const letGo = () => page.request.delete(`${base}${FROM}`);
   await page.addInitScript(() => {
     globalThis.shift = 0;
     new PerformanceObserver((l) => { for (const e of l.getEntries()) globalThis.shift += e.value; }).observe({ type: "layout-shift", buffered: true });
   });
   // The middle of the title's words.
   const title = () => heading(page).locator("[data-part=name]").evaluate((e) => { const b = e.getBoundingClientRect(); return b.top + b.height / 2; });
-  for (const address of [`${URL_}?task=T-0003`, `${URL_}/T-0003`]) {
-    await page.goto(address, { waitUntil: "commit" });
-    await panel(page).locator(".dodd-skeleton").waitFor();
-    const before = address.includes("?") ? await eventually(async () => { assert.match(await heading(page).textContent(), /Check the backup/); return title(); }) : null;
-    await panel(page).getByText("Step 1", { exact: true }).waitFor();
-    if (before !== null) assert.ok(Math.abs((await title()) - before) <= 1, "a title that can be renamed stays where it was");
-    await page.waitForTimeout(300); // the browser tells of a shift a moment after it
-    const shift = await page.evaluate(() => globalThis.shift);
-    assert.ok(shift < 0.05, `${address}: layout shift ${shift}`);
+  try {
+    for (const address of [`${URL_}?task=T-0003`, `${URL_}/T-0003`]) {
+      await page.goto(address, { waitUntil: "commit" });
+      await panel(page).locator(".dodd-skeleton").waitFor();
+      const before = address.includes("?") ? await eventually(async () => { assert.match(await heading(page).textContent(), /Check the backup/); return title(); }) : null;
+      await eventually(async () => {
+        await letGo();
+        assert.ok(await panel(page).getByText("Step 1", { exact: true }).isVisible(), "the record is there");
+      });
+      if (before !== null) {
+        const after = await title();
+        assert.ok(Math.abs(after - before) <= 1, `a title that can be renamed stays where it was: ${before}, then ${after}`);
+      }
+      await page.waitForTimeout(300); // the browser tells of a shift a moment after it
+      const shift = await page.evaluate(() => globalThis.shift);
+      assert.ok(shift < 0.05, `${address}: layout shift ${shift}`);
+    }
+  } finally {
+    await letGo();
   }
 });
 

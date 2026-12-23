@@ -37,7 +37,7 @@ export function writeLessons(ws, lessons, now = Date.now()) {
     const at = (h) => ({ at: new Date(now - h * HOUR).toISOString(), session: "s-1", agent: null, event: "UserPromptSubmit", tool: null, cwd: "", lesson: id });
     // The last one, and the others some hours before it; `n` counts only those of 14 days.
     if (hours) log.push(at(hours), ...Array.from({ length: Math.max(0, n - 1) }, (_, i) => at(hours + (i + 1) * 2)));
-    if (back) recurrences[id] = Array.from({ length: back }, (_, i) => ({ key: `${id}-${i}`, path: `missions/2026-12-01-payouts/sessions/case-${i}/summary.md`, session: `case-${i}`, date: `2026-12-${20 - i}`, claudeSession: null, fired: i === 0, what: ["Retry payouts after bank timeout", "Bank B timeout log review", "Payout batch settlement check"][i], recordedAt: `2026-12-${20 - i}T10:00:00Z` }));
+    if (back) recurrences[id] = Array.from({ length: back }, (_, i) => ({ key: `${id}-${i}`, path: `missions/2026-12-01-payouts/sessions/case-${i}/summary.md`, session: `case-${i}`, date: `2026-12-${20 - i}`, claudeSession: null, fired: i === 0, what: ["Retry payouts after bank timeout", "Bank B timeout log review", "Payout batch settlement check"][i], recordedAt: `2026-12-${20 - i}T10:00:00Z` })).reverse();
   }
   put(stateFile(ws, "fired.jsonl"), `${log.sort((a, b) => a.at.localeCompare(b.at)).map((e) => JSON.stringify(e)).join("\n")}\n`);
   put(stateFile(ws, "queue.json"), JSON.stringify({ version: lessons.readQueue(ws).version, seen: {}, items: [candidate("c1", "Ask before a refund above the limit", "pending"), candidate("c2", "Name the bank in every alert", "pending")], recurrences, escalations: {}, memoryBaseline: null }));

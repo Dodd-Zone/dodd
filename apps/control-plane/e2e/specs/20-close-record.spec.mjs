@@ -7,6 +7,14 @@ import { settled } from "../lib/record.mjs";
 import { flow } from "../lib/spec.mjs";
 
 const MISSION = "2026-12-03-orbit-release-train";
+/** The panel's cross, on a phone the Back of the top bar, and today's inspector of the Inbox. */
+const cross = (page) => page.locator(".dodd-panel button[aria-label='Close panel'], .topbar [data-part='back'], button.c-inspector-close").filter({ visible: true }).first();
+/** Deletes the open task. */
+async function deleteOpen(page) {
+  await settled(page); // the panel that loading.tsx draws comes first, and its question would go away with it
+  await page.locator(".dodd-panel").getByRole("button", { name: "Delete", exact: true }).press("Enter");
+  await page.getByRole("button", { name: "Move to trash", exact: true }).press("Enter");
+}
 const FROM_MISSION = `/missions?mission=${MISSION}`;
 
 flow("address.close", { server: "rw" }, async ({ page, ctx, phone, base, go }) => {
@@ -17,7 +25,7 @@ flow("address.close", { server: "rw" }, async ({ page, ctx, phone, base, go }) =
   const TASK = `/tasks?task=${id}`;
 
   const opened = async (p = page) => {
-    await p.locator(".c-inspector, .rg-inspector").filter({ hasText: id }).first().waitFor({ state: "visible" });
+    await p.locator(".dodd-panel").filter({ hasText: `${id}-` }).first().waitFor({ state: "visible" }); // its file
     await settle(p);
   };
   const at = (path, p = page) => eventually(() => assert.equal(p.url(), `${base}${path}`));
@@ -39,7 +47,7 @@ flow("address.close", { server: "rw" }, async ({ page, ctx, phone, base, go }) =
   await go("/inbox");
   await go(FROM_MISSION);
   await openFromMission();
-  await page.locator("button.c-inspector-close").filter({ visible: true }).first().evaluate((b) => (b.click(), b.click()));
+  await cross(page).evaluate((b) => (b.click(), b.click()));
   await at(FROM_MISSION);
   await page.waitForTimeout(500);
   await at(FROM_MISSION);
@@ -77,10 +85,11 @@ flow("address.close", { server: "rw" }, async ({ page, ctx, phone, base, go }) =
   await go("/tasks?sort=created&group=none");
   await rows(page).filter({ hasText: title }).click();
   await opened();
+  await settled(page);
   const search = page.getByRole("searchbox", { name: "Search tasks" });
   await search.fill(title);
   await eventually(() => assert.equal(new URL(page.url()).searchParams.get("q"), title));
-  await page.locator("button.c-inspector-close").filter({ visible: true }).first().click();
+  await cross(page).click();
   const searchKept = async () => {
     const url = new URL(page.url());
     assert.deepEqual([url.pathname, url.searchParams.get("task"), url.searchParams.get("q")], ["/tasks", null, title]);
@@ -101,7 +110,8 @@ flow("address.close", { server: "rw" }, async ({ page, ctx, phone, base, go }) =
       await settle(page);
     }
     assert.equal(await page.evaluate(() => window.navigation.currentEntry.index), length + 1, `${list}: one entry for three records`);
-    await page.locator("button.c-inspector-close").filter({ visible: true }).first().click();
+    await settled(page);
+    await cross(page).click();
     await at(list);
   }
 });
@@ -148,7 +158,7 @@ flow("address.board-click", { server: "rw", kinds: ["desktop"] }, async ({ page,
   const asked = [];
   page.on("request", (r) => { if (r.headers().rsc && /[?&]task=/.test(r.url())) asked.push(r.url()); });
   await page.locator("button.tk-card-open", { hasText: title }).click();
-  await page.locator(".c-inspector", { hasText: id }).waitFor({ state: "visible" });
+  await page.locator(".dodd-panel", { hasText: `${id}-` }).waitFor({ state: "visible" });
   assert.deepEqual(asked, [], "opening a card reads nothing again");
   await page.getByRole("searchbox", { name: "Search tasks" }).fill(title);
   await eventually(() => assert.equal(new URL(page.url()).searchParams.get("q"), title));
@@ -164,8 +174,7 @@ flow("address.stale-delete", { server: "rw" }, async ({ page, phone, base, go })
   await link().waitFor();
   await settled(page);
   await link().click();
-  await page.locator("button[aria-label='Delete task']").click();
-  await page.locator(".app-dialog .abtn--primary").click();
+  await deleteOpen(page);
   await eventually(() => assert.equal(page.url(), `${base}${FROM_MISSION}`));
   await eventuallyLong(async () => assert.equal(await link().count(), 0, "the mission still lists the deleted task"));
 });
@@ -177,8 +186,7 @@ flow("address.stale-shallow", { server: "rw" }, async ({ page, phone, base, go }
   // From outside the dashboard, so close rewrites the address instead of going back.
   await page.goto("about:blank");
   await go(`/tasks?task=${id}`);
-  await page.locator("button[aria-label='Delete task']").click();
-  await page.locator(".app-dialog .abtn--primary").click();
+  await deleteOpen(page);
   await eventually(() => assert.equal(page.url(), `${base}/tasks`));
   await eventuallyLong(async () => assert.equal(await page.locator("main").getByText(title, { exact: true }).count(), 0, "the list still shows the deleted task"));
 });
@@ -190,10 +198,10 @@ flow("address.stale-status", { server: "rw" }, async ({ page, phone, base, go })
   await page.getByRole("link", { name: title, exact: true }).waitFor();
   await settled(page);
   await page.getByRole("link", { name: title, exact: true }).click();
-  await page.getByRole("button", { name: "Edit", exact: true }).click();
-  const status = page.locator(".c-inspector button[aria-label^='Status:']");
+  const status = page.locator(".dodd-panel").getByRole("combobox", { name: "Status" });
   await status.waitFor({ state: "visible" });
   await settle(page);
+  await settled(page);
   // Hold the page's own re-reads, so the close always lands while the one after the save is in flight.
   await page.route(/\/tasks\?/, async (route) => {
     if (route.request().headers().rsc) await new Promise((r) => setTimeout(r, 1500));
@@ -203,7 +211,7 @@ flow("address.stale-status", { server: "rw" }, async ({ page, phone, base, go })
   const read = reread(page, /\/tasks\?/);
   await page.getByRole("option", { name: "Doing" }).click();
   await read;
-  await page.locator("button.c-inspector-close").filter({ visible: true }).first().click();
+  await cross(page).click();
   await eventually(() => assert.equal(page.url(), `${base}${FROM_MISSION}`));
   await eventuallyLong(async () => assert.match(await page.locator(".dodd-panel .dodd-row", { hasText: title }).innerText(), /doing/i, "the mission still shows the old status"));
 });

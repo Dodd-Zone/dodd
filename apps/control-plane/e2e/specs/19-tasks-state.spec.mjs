@@ -33,6 +33,7 @@ flow("tasks.state", { kinds: ["desktop", "phone"], timeout: 180_000 }, async ({ 
     await rows(page).first().click();
     await eventually(() => assert.ok(asked("task")));
     assert.equal(asked("q"), "Orbit", "opening a task dropped the typed search from the address");
+    if (phone) await page.goBack(); // it covers the list
     assert.deepEqual([await search.inputValue(), await expectCount(page)], ["Orbit", shown], "the list changed when the task opened");
   }
 

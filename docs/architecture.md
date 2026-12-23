@@ -324,7 +324,7 @@ The layout map is data: `STATE_LAYOUT` in `packages/core-lib/src/state-layout.mj
 | `state-backup.json` | The last `state-backup.mjs create`: destination, temp folder and times. | Yes, but `status` then cannot report a partial backup an interrupted create left. |
 | `lessons/index.json`, `lessons/sessions/` | The lessons hook's parse cache and per-session "already injected" sets ([lessons.md](lessons.md)). | Yes. Rebuilt on the next hook run. |
 | `lessons/fired.jsonl` | One line per injected lesson, guard decision and Stop continuation. | Yes, but it is the record of which lessons fired. |
-| `lessons/queue.json` | Lesson candidates and their decisions, recurrences, escalations, the memory baseline (written by lessons-intake and the Lessons page). | No: rejected candidates would be offered again and recurrence counts lost. |
+| `lessons/queue.json` | Lesson candidates and their decisions, recurrences, escalations, the memory baseline (written by lessons-intake, Review and the Lessons page). | No: rejected candidates would be offered again and recurrence counts lost. |
 
 ## Writes are atomic
 
