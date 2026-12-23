@@ -288,6 +288,23 @@ try {
       check(`a search that ${name}: still blocked, with the first reason`, one === PACK && other === PACK, JSON.stringify([one, other]));
     }
 
+    // The worker reads this file again: after an update in place it may be another version, which says other things.
+    class Other extends Real {
+      constructor(file, options) {
+        super("const { port, flag } = require('node:worker_threads').workerData; port.postMessage({ reason: 'x' }); port.postMessage({ done: true }); Atomics.store(flag, 0, 1); Atomics.notify(flag, 0)", { ...options, eval: true });
+      }
+    }
+    class Older extends Real {
+      constructor(file, options) {
+        const { form, ...guardCall } = options.workerData.guardCall;
+        super(file, { ...options, workerData: { ...options.workerData, guardCall } });
+      }
+    }
+    for (const [name, Fake] of [["worker", Other], ["hook", Older]]) {
+      const r = withWorker(Fake, () => bash("rm .dodd/machine.yaml; echo " + "word ".repeat(2000)));
+      check(`a long command is blocked when the ${name} is another version of the file`, r.decision === "deny", JSON.stringify(r));
+    }
+
     // A long command gets the same answer as a short one; when its check doesn't finish, it is blocked.
     const rest = `; echo ${"word ".repeat(12000)}`;
     check("a long command names every reason", saysOf(bash("rm .dodd/machine.yaml; rm dodd.packs.lock.json" + rest).reason) === "registry lock");

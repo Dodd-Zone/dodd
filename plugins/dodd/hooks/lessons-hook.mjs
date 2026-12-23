@@ -1126,6 +1126,9 @@ function checkCall(input, ws, cwd, env, lessons) {
   return { matched, builtin: { hits: inWorker({ ...call, first }, MORE_MS).hits } };
 }
 
+/** What the two sides say to each other, as a number that goes up with a change: an update may put another version of this
+ *  file in place just before the worker reads it. Then the check counts as not done. */
+const WORKER_FORM = 2;
 /** Check a call in a worker thread (this file again, see workerCheck) for at most `ms` milliseconds: the ids of the lessons
  *  (null when it didn't tell them) and what it found until then, each kind once, and `more` unless it was done. A worker that can't start isn't done. */
 function inWorker(call, ms) {
@@ -1136,13 +1139,13 @@ function inWorker(call, ms) {
     const flag = new Int32Array(new SharedArrayBuffer(4));
     const { port1, port2 } = new MessageChannel();
     const { NODE_OPTIONS: _, ...env } = process.env; // what it preloads is loaded once per hook call
-    const worker = new Worker(new URL(import.meta.url), { workerData: { guardCall: call, port: port2, flag }, transferList: [port2], env, execArgv: [], stdout: true, stderr: true });
+    const worker = new Worker(new URL(import.meta.url), { workerData: { guardCall: { ...call, form: WORKER_FORM }, port: port2, flag }, transferList: [port2], env, execArgv: [], stdout: true, stderr: true });
     worker.on("error", () => {}); // it counts as not done
     Atomics.wait(flag, 0, 0, ms);
     for (let m; (m = receiveMessageOnPort(port1)?.message); ) {
       if (m.ids) ids = m.ids;
       if (m.hit && !hits.some((h) => h.kind === m.hit.kind)) hits.push(m.hit);
-      if (m.done) more = false;
+      if (m.done === WORKER_FORM) more = false;
     }
     port1.close();
     worker.terminate();
@@ -1156,13 +1159,14 @@ function inWorker(call, ms) {
  *  then that the search is done. */
 function workerCheck({ guardCall: call, port, flag }) {
   try {
+    if (call.form !== WORKER_FORM) throw new Error("another version of this file asks");
     if (call.lessons?.length) port.postMessage({ ids: matchTool(call.lessons, call.tool, call.lessonInput, call.cwd).map((l) => l.id) });
     const first = call.first ?? approvalReasons(call).next().value;
     if (first) {
       port.postMessage({ hit: first });
       for (const h of approvalReasons(call, true)) port.postMessage({ hit: h });
     }
-    port.postMessage({ done: true });
+    port.postMessage({ done: WORKER_FORM });
   } catch {
     /* not done */
   }
