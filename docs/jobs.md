@@ -317,6 +317,30 @@ sooner, use **Run now**. Saving a job that is already on settles nothing.
 Switching on by editing `dodd.config.yaml` by hand does not settle anything,
 so the passed fire can still run within 15 minutes.
 
+### Reads for the Jobs page
+
+The switch also keeps **on since**: the time a job last went from off to on,
+in the table `job_switches` of `run-state.db`. A job that was on before this
+record, or was switched by editing the file, has no date (or keeps an older
+one); none is guessed from the run history.
+
+Three routes only read, with the same access as the other job reads. Each names
+what it can't read instead of showing it as empty.
+
+| Route | What |
+| --- | --- |
+| `GET /api/jobs/facts` | Per job: `failing` (on, and its latest run failed), `onSince`, `lastTokens` (input and output tokens of the last run of an agent job that reported them; no cache tokens) and `runner` (`agent` or `script`). |
+| `GET /api/jobs/<name>/log?run=<id>&from=<byte>` | A run's whole log in parts of up to 1 MB, cut at a line end. Pass `next` as `from` until it is `null`. Without `run`, the latest run. |
+| `GET /api/jobs/outside` | What Claude Code, Codex and T3 Code on this computer run on their own schedule: title, the prompt's first line, when, on or off, next run. Each tool is `ok`, `none` or `unreadable`. |
+
+The outside schedules come from the files the tools' own apps write, and only
+these: the Claude desktop app's `claude-code-sessions/*/*/scheduled-tasks.json`
+(not Cowork, cloud routines or a session's own `/loop`), Codex's
+`automations/<id>/automation.toml` and `sqlite/codex.db`, and T3 Code's
+`userdata/statev2.sqlite`. A shared or staging workspace reads none of them.
+The files' formats belong to the tools and can change; a form Dodd doesn't know
+shows as `unreadable`.
+
 ## State and logs
 
 | Path (in `.dodd/jobs/`) | What |

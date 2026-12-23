@@ -170,6 +170,9 @@ function series(days: readonly string[], now: number | null, past: (day: string,
   return { now, yesterday: values[values.length - 2], days: values, partial: now !== null && partial, pastPartial: now !== null && pastPartial };
 }
 
+/** The one rule of "failing", for a job that is switched on here: its latest run failed. A refused run is not one. */
+export const runFailed = (last: Pick<CountRun, "status"> | null | undefined): boolean => last?.status === "failed";
+
 export function buildCounts(input: CountsInput): Counts {
   const clock = zoneClock(input.zone);
   const today = clock.day(input.now)!;
@@ -259,7 +262,7 @@ export function buildCounts(input: CountsInput): Counts {
     let latest: CountRun | undefined;
     const failingOn = endedBy.map((r) => {
       if (r && (!latest || r.id > latest.id)) latest = r;
-      return latest ? latest.status === "failed" : j.older ? null : false;
+      return latest ? runFailed(latest) : j.older ? null : false;
     });
     // The first day that is held, when earlier runs aren't.
     const first = !j.older ? null : oldest ? runDay(oldest.startedAt) ?? "" : today;
@@ -270,7 +273,7 @@ export function buildCounts(input: CountsInput): Counts {
   const unknownJobs = jobs.filter((x) => !x.last && x.j.older).length;
   if (unknownJobs) unread.push({ source: "jobs", reason: `The last run of ${unknownJobs} job${unknownJobs === 1 ? "" : "s"} isn't known.` });
   const failing = jobs.flatMap(({ j, last }) =>
-    last?.status === "failed" ? [{ job: j.job, label: j.label, at: last.endedAt ?? last.startedAt, run: String(last.id) }] : []);
+    last && runFailed(last) ? [{ job: j.job, label: j.label, at: last.endedAt ?? last.startedAt, run: String(last.id) }] : []);
   failing.sort((a, b) => Date.parse(b.at) - Date.parse(a.at) || a.job.localeCompare(b.job));
   const failingAt = (_day: string, i: number) =>
     jobs.some((x) => x.failingOn[i] === null) ? null : jobs.filter((x) => x.failingOn[i]).length;

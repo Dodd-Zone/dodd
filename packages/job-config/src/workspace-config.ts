@@ -223,7 +223,8 @@ export function loadWorkspaceConfig(workspaceRoot: string, filePath?: string): L
   } catch (e) {
     loaded = { path, exists: true, config: {}, error: `Cannot read ${path}: ${(e as Error).message}` };
   }
-  cache.set(path, { stamp, loaded });
+  // A file that can be read again has the same date and size, so a failed read is not kept.
+  if (!loaded.error?.startsWith("Cannot read ")) cache.set(path, { stamp, loaded });
   return loaded;
 }
 

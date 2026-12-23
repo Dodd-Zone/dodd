@@ -303,6 +303,17 @@ export function openRunStore(dbPath: string) {
     upsertJobState(jobName, { nextDueAt: nextDueAtIso });
   }
 
+  /** The last switch from off to on, or null: off since, or on since before this was recorded. */
+  function onSince(jobName: string): string | null {
+    const row = raw.prepare("SELECT on_since AS at FROM job_switches WHERE job_name = ?").get(jobName) as { at: string } | undefined;
+    return row?.at ?? null;
+  }
+
+  function setOnSince(jobName: string, at: string | null): void {
+    if (at === null) raw.prepare("DELETE FROM job_switches WHERE job_name = ?").run(jobName);
+    else raw.prepare("INSERT INTO job_switches (job_name, on_since) VALUES (?, ?) ON CONFLICT (job_name) DO UPDATE SET on_since = excluded.on_since").run(jobName, at);
+  }
+
   function recentRuns(jobName: string, limit = 20): RunRow[] {
     return db
       .select()
@@ -375,6 +386,8 @@ export function openRunStore(dbPath: string) {
     isEnabled,
     setEnabled,
     setNextDue,
+    onSince,
+    setOnSince,
     recentRuns,
     runsMissingUsage,
     setRunUsage,

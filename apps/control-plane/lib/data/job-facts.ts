@@ -1,0 +1,76 @@
+import "server-only";
+
+// GET /api/jobs/facts: what System > Jobs says about a job beyond its state. A source that can't be read is named,
+// so that a job without an entry, or a count of 0, is never taken for "all is well".
+
+import fs from "node:fs";
+import {
+  discoverJobDefinitions, effectiveJob, isJobEnabled, loadWorkspaceConfig, lockBusy, runOutcome, type JobDefinition, type JobsService,
+} from "@dodd/jobs";
+import { runFailed } from "@dodd/tasks/counts";
+import { ROOT, WORKSPACE_ROOT } from "@/lib/config";
+import { getJobsService } from "@/lib/jobs";
+import type { JobFacts } from "@/lib/jobs-data-types";
+
+/** Far enough back to pass a long pause, which records a skip for every fire. */
+const RUNS_BACK = 200;
+const RAN = new Set(["completed", "failed", "interrupted"]);
+
+function factsOf(svc: JobsService, defined: JobDefinition): JobFacts["jobs"][string] {
+  const job = effectiveJob(svc, defined);
+  const on = isJobEnabled(svc, job);
+  const runner = job.runner === "claude" ? "agent" : "script";
+  const ran = runner === "agent" ? svc.store.recentRuns(job.name, RUNS_BACK).find((r) => RAN.has(runOutcome(r)) && !lockBusy(r)) : undefined;
+  return {
+    // The rule of System > Jobs' filter and of the shared counter: on, run here, and the latest run failed.
+    failing: on && job.managedBy === "jobs" && runFailed(svc.store.getLastRun(job.name)),
+    onSince: on ? svc.store.onSince(job.name) : null,
+    lastTokens: ran?.tokensEstimate ?? null,
+    runner,
+  };
+}
+
+export async function loadJobFacts(): Promise<JobFacts> {
+  const facts: JobFacts = { jobs: {}, failing: 0, unread: [] };
+  const unread = (source: string, reason: string) => void facts.unread.push({ source, reason });
+
+  let found: ReturnType<typeof discoverJobDefinitions>;
+  try {
+    // Found anew each time: a definition that was repaired counts again without a restart.
+    found = discoverJobDefinitions(ROOT, WORKSPACE_ROOT);
+  } catch {
+    unread("job definitions", "The folders of the jobs can't be read.");
+    return facts;
+  }
+  if (found.errors.length) unread("job definitions", `${found.errors.length === 1 ? "A job definition" : `${found.errors.length} job definitions`} can't be read.`);
+
+  let svc: JobsService;
+  try {
+    svc = getJobsService();
+  } catch {
+    unread("run history", "The record of job runs can't be read.");
+    return facts;
+  }
+  const settings = loadWorkspaceConfig(WORKSPACE_ROOT, svc.workspaceConfigPath);
+  let refused = false;
+  try {
+    fs.statSync(svc.workspaceConfigPath);
+  } catch (e) {
+    refused = (e as NodeJS.ErrnoException).code !== "ENOENT";
+  }
+  if (settings.error || refused) unread("settings", "The settings can't be read, so which jobs are on may be wrong.");
+
+  for (const defined of found.jobs) {
+    try {
+      const one = factsOf(svc, defined);
+      facts.jobs[defined.name] = one;
+      if (one.failing) facts.failing += 1;
+    } catch {
+      unread("run history", "The record of job runs can't be read.");
+      break;
+    }
+    // Each job is a few queries; other requests get their turn between them.
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  return facts;
+}
