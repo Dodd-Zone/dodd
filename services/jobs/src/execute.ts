@@ -139,6 +139,7 @@ export async function executeJob(cfg: JobConfig, trigger: Trigger, deps: Execute
             // Installed jobs can call shared core utilities without guessing checkout paths.
             DODD_CORE_ROOT: deps.repoRoot,
             DODD_JOB_NAME: cfg.name,
+            DODD_ACTOR: "scheduler", // the activity log's name for what a script job changes
             DODD_JOB_DIR: cfg.defDir,
             DODD_MODULE: cfg.module,
             DODD_JOB_DIRS: JSON.stringify(deps.jobDirs ?? { [cfg.name]: cfg.defDir }),
