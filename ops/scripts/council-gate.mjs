@@ -78,8 +78,10 @@ export const isPermanentError = (e) => /\bHTTP (404|422)\b/.test(String(e?.messa
 /**
  * Judge a group. `expected` (optional): the PR numbers the merge queue lists for this group; the group's own
  * merge commits must name exactly these (a subject says "Merge pull request #n", which nothing signs).
- * Returns { ok, retry, prs: [{ number, head, problem, transient, small }], summary }: ok when every
- * entry passes; retry when a lookup failed (nothing is known: do not post a verdict on it).
+ * Returns { ok, retry, settled, prs: [{ number, head, problem, transient, small, settled, seen }], summary }: ok when every
+ * entry passes; retry when a lookup failed (nothing is known: do not post a verdict on it); settled when the same facts give the same
+ * verdict again (no lookup failed, and no CI is missing: a rerun can change that), so that the reporter may remember it
+ * for exactly what was read (seen: the pull request and its status).
  */
 export function judgeGroup({ repo, base, head, env, posters = trustedPosters(env), commits, pr = prNow, council = councilStatusOf, covered = baseCovered, attest = attestPr, expected }) {
   const { entries, problems } = queueEntries(commits ?? groupCommits(repo, base, head, env), base, head);
@@ -92,6 +94,8 @@ export function judgeGroup({ repo, base, head, env, posters = trustedPosters(env
   const prs = entries.map(({ number, first, second }) => {
     let step = 'pr';
     let small = false;
+    let settled = true;
+    let seen = null;
     try {
       const p = pr(repo, number, env);
       let problem = null;
@@ -99,7 +103,8 @@ export function judgeGroup({ repo, base, head, env, posters = trustedPosters(env
       else if (p.head !== second) problem = `was merged at ${second.slice(0, 7)} but its head is now ${String(p.head).slice(0, 7)} (a push after the council PASS)`;
       else {
         step = 'council';
-        const t = trustedCouncilPass(council(repo, p.head, env), posters, number);
+        seen = { pull: p, council: council(repo, p.head, env) };
+        const t = trustedCouncilPass(seen.council, posters, number);
         small = t.small === true;
         step = 'base';
         if (!t.ok) problem = `${t.reason} (head ${p.head.slice(0, 7)})`;
@@ -108,13 +113,14 @@ export function judgeGroup({ repo, base, head, env, posters = trustedPosters(env
           // When the base classifier selects every group (the PR may have edited ci.yml, so its own run could have skipped them), every
           // heavy job of the head's run must have succeeded, read from the Actions API (lib/ci-attest.mjs).
           step = 'attest';
-          const a = attest({ repo, number, head: p.head, baseSha: t.binding.baseSha, env });
+          const a = attest({ repo, number, head: p.head, baseSha: t.binding.baseSha, env, pull: p });
+          settled = a.ok;
           if (!a.ok) problem = `heavy jobs are not attested: ${a.why} (head ${p.head.slice(0, 7)})`;
         }
       }
-      return { number, head: p.head, problem, transient: false, small };
+      return { number, head: p.head, problem, transient: false, small, settled, seen };
     } catch (e) {
-      return { number, head: null, problem: `lookup failed (${e.message})`, transient: !((isPermanentError(e) || e.permanent === true) && step !== 'council') };
+      return { number, head: null, problem: `lookup failed (${e.message})`, transient: !((isPermanentError(e) || e.permanent === true) && step !== 'council'), settled: false };
     }
   });
   const bad = prs.filter((p) => p.problem);
@@ -124,7 +130,7 @@ export function judgeGroup({ repo, base, head, env, posters = trustedPosters(env
   const summary = ok
     ? `council PASS on ${names(prs)}${small.length ? ` (no review needed: ${names(small)})` : ''}`
     : `not passed: ${[...problems, ...(prs.length ? [] : ['no pull request merge found in the group']), ...bad.map((p) => `#${p.number} ${p.problem}`)].join('; ')}`;
-  return { ok, retry: prs.some((p) => p.transient), prs, summary };
+  return { ok, retry: prs.some((p) => p.transient), settled: prs.every((p) => p.settled), prs, summary };
 }
 
 if (isMainModule(import.meta.url)) {
