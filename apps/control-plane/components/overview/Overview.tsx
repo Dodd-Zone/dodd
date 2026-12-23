@@ -7,8 +7,8 @@
 import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import {
-  AgendaRow, Button, EmptyState, FlowChart, Freshness, HealthStrip, Icon, InlineAlert, Metric, ProjectRow, Row, RowList, SectionHeader, Skeleton,
-  Status, statusOf, elapsed, TextLink, Time, timeWords, type HealthLine, type RowLayout,
+  AgendaRow, EmptyState, FlowChart, HealthStrip, Icon, InlineAlert, Metric, ProjectRow, Row, RowList, SectionHeader, Skeleton, statusOf,
+  TextLink, Time, timeWords, type HealthLine, type RowLayout,
 } from "@dodd/ui";
 import { useListFocus } from "@/components/page/use-list-focus";
 import { usePageRefresh } from "@/components/page/use-page-refresh";
@@ -18,12 +18,11 @@ import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
 import { PageHeading } from "@/components/ui/PageFrame";
 import type { OverviewNumber, OverviewPage, OverviewPart } from "@/lib/pages/overview";
 import { counted, firstNames } from "@/lib/pages/words";
+import { OverviewUpdated } from "./OverviewUpdated";
 import { useNewMarks } from "./use-new-marks";
 
 /** The event stream tells of tasks, roadmaps, questions and the activity log; job runs, packs and backups only show in a read. */
 const READ_AGAIN_MS = 2 * 60_000;
-/** Without a good read for this long the page says so. */
-const LATE_MINUTES = 5;
 /** Lines of jobs in Health; what is left has one line. */
 const MOST_JOBS = 3;
 /** A backup older than this is shown as stale. */
@@ -119,19 +118,12 @@ export function Overview({ view: given }: { view?: Loading<OverviewPage> }) {
     value: n?.partial ? (n.value ? `${n.value}+` : null) : n?.value, change: n?.change === undefined ? undefined : { by: n.change, since: "since yesterday" }, better: n?.change ? better : undefined,
   });
   const failing = v?.failing;
-  const age = good ? Math.max(0, Math.floor((now - Date.parse(good.asOf)) / 60_000)) : 0;
 
   return (
     <>
       <PageHeading
         title="Overview"
-        sub={!good ? (view ? "Not read yet" : "Reading…") : age < LATE_MINUTES ? <Freshness updatedAt={good.asOf} {...clock} exact={false} /> : (
-          // Watched like the rows: when a good read takes Retry away, the focus goes on to the page.
-          <span className="dodd-overview-late" {...watch}>
-            <Status kind="attention" label={`Not updated for ${age < 1440 ? elapsed(good.asOf, now) : counted(Math.floor(age / 1440), "day")}`} />
-            <Button variant="quiet" busy={retrying("page")} busyLabel="Retrying…" onClick={press("page")}>Retry</Button>
-          </span>
-        )}
+        sub={good ? <OverviewUpdated asOf={good.asOf} {...clock} retrying={retrying("page")} onRetry={press("page")} watch={watch} /> : view ? "Not read yet" : "Reading…"}
       />
       <div ref={list} className="dodd-overview" role="group" aria-label="Overview" tabIndex={-1} {...watch}>
         <div data-part="top">
