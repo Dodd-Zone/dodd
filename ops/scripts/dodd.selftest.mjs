@@ -6,7 +6,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { launchStrategy } from './lib/launch-strategy.mjs';
 import { adapterAction } from './adapter-action.mjs';
 import { hostTools, windowsConsoleLaunch } from './lib/action-runtime.mjs';
@@ -263,7 +263,14 @@ fs.rmSync(pack);
   const pin = () => write(lockFile, JSON.stringify({ schema: 'dodd.packs.lock/2', packs: { 'made-up': { version: '1.0.0', source: 'local',
     origin: 'adopted', modules: ['made-launch'], artifact: installedIdentity(packDir, classifyPackFolder(packDir).manifest) } } }));
   write(path.join(moduleDir, 'dodd.module.yaml'), 'name: made-launch\nlaunchAdapter:\n  version: 1\n  entry: adapter.mjs\n  buildEntry: build.mjs\n');
-  write(path.join(moduleDir, 'build.mjs'), `import fs from 'node:fs'; fs.appendFileSync(${JSON.stringify(calls)}, 'build\\n');\n`);
+  // The build takes the refusal away, as a real one gives the launcher its receipt.
+  const build = path.join(moduleDir, 'build.mjs');
+  write(build, [
+    "import fs from 'node:fs';",
+    "const [ws, , core, , port] = process.argv.slice(2);",
+    "if (ws !== '--ws' || core !== '--core' || port !== '--port') process.exit(3);",
+    `fs.appendFileSync(${JSON.stringify(calls)}, 'build\\n');`,
+    `fs.rmSync(${JSON.stringify(refusal)}, { force: true });`, ''].join('\n'));
   // One set of checks for both verbs, which is what the declaration promises.
   write(adapter, [
     "import fs from 'node:fs';",
@@ -271,7 +278,14 @@ fs.rmSync(pack);
     `fs.appendFileSync(${JSON.stringify(calls)}, verb + '\\n');`,
     `if (fs.existsSync(${JSON.stringify(refusal)})) {`,
     `  const state = fs.readFileSync(${JSON.stringify(refusal)}, 'utf8');`,
-    "  console.log(state); console.error('made-up reason: ' + state); process.exitCode = 1;",
+    "  if (state === 'sleeps') setInterval(() => {}, 1000);",
+    "  else if (state === 'floods') process.stderr.write('x'.repeat(17 * 1024 * 1024));",
+    "  else if (state === 'dies') process.kill(process.pid, 'SIGKILL');",
+    "  else {",
+    "    console.log(state); console.error('made-up reason: ' + state); process.exitCode = 1;",
+    // As a real launcher does, with its build command and the paths it was given.
+    `    if (state.startsWith('receipt-')) console.error('Rebuild with: node "' + ${JSON.stringify(build)} + '" --ws "' + process.argv[4] + '" --core "' + process.argv[6] + '" --port ' + process.argv[8]);`,
+    "  }",
     "} else if (verb === 'check') console.log('ready'); else process.exitCode = 7;", ''].join('\n'));
   write(path.join(madeWs, 'dodd.config.yaml'), 'instance:\n  kind: personal\nlaunch:\n  strategy: made-launch\nmoduleRoots:\n  - "../made-up pack/modules"\n');
   write(path.join(packDir, 'dodd.pack.yaml'), manifest('modules/made-launch'));
@@ -313,7 +327,7 @@ fs.rmSync(pack);
   write(refusal, 'receipt-missing');
   assert.equal(callback('prepare').status, 0);
   assert.deepEqual(seen(), ['check', 'build'], 'prepare still asks check whether to build');
-  fs.rmSync(refusal);
+  assert.equal(fs.existsSync(refusal), false);
 
   // `--plan` and `--json` print the report and nothing else, with or without the declaration.
   const expected = { action: 'start', platform: process.platform, arch: process.arch, strategy: 'adapter/made-launch',
@@ -431,6 +445,121 @@ fs.rmSync(pack);
   assert.match(masked.stderr, /made-up reason: busy/);
   assert.equal(masked.stderr.includes(madeUpSecret) || masked.stderr.includes('\u001b'), false, 'masked');
   fs.rmSync(refusal);
+
+  // A missing or old build: what the core prints leads to a build and to a start that runs. A launcher that
+  // names a build script (`buildEntry`) is built with it; one that does not says how in its own `check`.
+  const typed = line => spawnSync(line, { cwd: tmp, env, shell: true, encoding: 'utf8' });
+  const moduleYaml = path.join(moduleDir, 'dodd.module.yaml');
+  const withBuild = fs.readFileSync(moduleYaml, 'utf8');
+  const withoutBuild = withBuild.replace('  buildEntry: build.mjs\n', '');
+  assert.notEqual(withoutBuild, withBuild);
+  for (const yaml of [withBuild, withoutBuild]) {
+    write(moduleYaml, yaml);
+    pin();
+    for (const state of ['receipt-missing', 'receipt-stale']) {
+      write(refusal, state);
+      const r = startWith();
+      assert.equal(r.status, 1, r.stderr);
+      assert.doesNotMatch(r.stderr, /dodd update/);
+      let line = r.stderr.split(/\r?\n/)[1].trim();
+      if (yaml === withoutBuild) {
+        assert.match(line, /^node ".+adapter\.mjs" check --ws /);
+        line = typed(line).stderr.match(/^Rebuild with: (.+?)\r?$/m)[1];
+      } else assert.match(line, /^node ".+build\.mjs" --ws /);
+      fs.rmSync(calls, { force: true });
+      const built = typed(line);
+      assert.equal(built.status, 0, `${line}\n${built.stderr}`);
+      assert.deepEqual(seen(), ['build']);
+      assert.equal(startWith().status, 7, 'the start after the build runs');
+      assert.deepEqual(seen(), ['check', 'start']);
+    }
+    // A path that a shell would read differently: no command, the script is named in words.
+    const odd = path.join(tmp, 'ws $(echo x)');
+    for (const file of ['dodd.config.yaml', 'dodd.packs.lock.json']) write(path.join(odd, file), fs.readFileSync(path.join(madeWs, file), 'utf8'));
+    write(refusal, 'receipt-missing');
+    const r = cli('start', '--port', String(made), '--core', root, '--ws', odd);
+    assert.equal(r.status, 1, r.stderr);
+    assert.match(r.stderr.split(/\r?\n/)[0], yaml === withBuild
+      ? /No command is shown.+build script \(.+build\.mjs\) for this workspace, then start again\.$/
+      : /No command is shown.+check \(.+adapter\.mjs\) for how to build for this workspace, then start again\.$/);
+    assert.doesNotMatch(r.stderr, /^\s+node /m);
+    fs.rmSync(refusal);
+  }
+  write(moduleYaml, withBuild);
+  pin();
+
+  // A `check` that ends badly: words about the time only when it ran out of it.
+  for (const [mode, words] of [['floods', /check printed too much/], ['sleeps', /check did not finish within 15 seconds/], ['dies', /check was ended by SIGKILL/]]) {
+    if (mode === 'dies' && process.platform === 'win32') continue; // Windows reports no signal
+    write(refusal, mode);
+    const r = startWith();
+    assert.equal(r.status, 1, `${mode}: ${r.stderr}`);
+    assert.deepEqual(r.stdout.trim().split(/\r?\n/), ['Starting Dodd', 'config-error'], mode);
+    assert.match(r.stderr, words);
+    assert.equal(/15 seconds/.test(r.stderr), mode === 'sleeps', mode);
+    assert.deepEqual(seen(), ['check'], mode);
+  }
+
+  // Without the mask nothing of the launcher's words is printed; the reason still is.
+  const noMask = path.join(tmp, 'no-mask.mjs');
+  write(noMask, [
+    "import { registerHooks } from 'node:module';",
+    'registerHooks({ resolve(specifier, context, next) {',
+    "  if (specifier.endsWith('/log-mask.mjs')) throw new Error('made up: the mask cannot be loaded');",
+    '  return next(specifier, context);',
+    '} });', ''].join('\n'));
+  write(refusal, 'busy');
+  const unmasked = spawnSync(process.execPath, ['--import', pathToFileURL(noMask).href, path.join(root, 'ops/scripts/adapter-action.mjs'),
+    'start', 'adapter/made-launch', madeWs, root, String(made)], { cwd: tmp, encoding: 'utf8', env });
+  assert.equal(unmasked.status, 1, unmasked.stderr);
+  assert.equal(unmasked.stdout.trim(), 'busy');
+  assert.match(unmasked.stderr, /^Dodd was not started: its workspace or port is already in use\./);
+  assert.doesNotMatch(unmasked.stderr, /made-up reason/);
+  fs.rmSync(refusal);
+
+  // A file or the lock that changes while the declaration is read never makes it count. The changes are made
+  // at the reader's own look at the file and right after its first read, both after the gate has passed.
+  const meanwhile = async ({ before, after }) => {
+    const { lstatSync, readFileSync } = fs;
+    const byReader = file => String(file).endsWith('launch-adapter.json') && new Error().stack.split('\n')[3].includes('pinnedChecksOnStart');
+    let looked = 0;
+    let read = 0;
+    fs.lstatSync = function (file, ...rest) {
+      if (byReader(file) && !looked++) before?.();
+      return lstatSync.call(this, file, ...rest);
+    };
+    fs.readFileSync = function (file, ...rest) {
+      const ours = byReader(file);
+      const text = readFileSync.call(this, file, ...rest);
+      if (ours && !read++) after?.();
+      return text;
+    };
+    try {
+      const answer = (await launchStrategy(madeWs, root)).checksOnStart;
+      assert.ok(looked && read, 'the change was made while the declaration was read');
+      return answer;
+    } finally { Object.assign(fs, { lstatSync, readFileSync }); }
+  };
+  const no = yes.replace('true', 'false');
+  write(declaration, yes);
+  pin();
+  assert.equal(await meanwhile({}), true, 'nothing changes: it counts');
+  assert.equal(await meanwhile({ after: () => write(declaration, `${yes}\n`) }), undefined, 'the file changes after it was read');
+  write(declaration, no);
+  pin();
+  assert.equal(await meanwhile({ before: () => write(declaration, yes), after: () => write(declaration, no) }), undefined,
+    'changed before the read and put back before the comparison with the pin');
+  write(declaration, yes);
+  pin();
+  assert.equal(await meanwhile({ before: () => fs.rmSync(lockFile) }), undefined, 'the lock goes away in between');
+  write(declaration, `${yes}\n`);
+  pin();
+  const otherLock = fs.readFileSync(lockFile, 'utf8');
+  write(declaration, yes);
+  pin();
+  assert.equal(await meanwhile({ before: () => write(lockFile, otherLock) }), undefined, 'the lock changes in between');
+  fs.rmSync(lockFile);
+  assert.equal(await meanwhile({ before: () => write(lockFile, otherLock) }), undefined, 'a lock appears that pins other bytes');
 
   // A port another program has: refused in words before any launcher runs, the same both ways.
   const occupant = net.createServer(socket => socket.destroy());

@@ -160,6 +160,11 @@ check('the next run does nothing: the head has its status', run().length === 0 &
 put({ head: cleanTwice, parents: [clean, stage2], old: status({ description: posts[0].description }) });
 rows = run();
 check('a carried PASS is carried again over the next clean merge', rows[0]?.outcome === 'carried' && get().posts[0].description.startsWith(`PASS T1 carried from ${clean.slice(0, 7)} `), rows);
+for (const [text, want] of [['PASS T1 full review scores 9/9 round 1', 'PASS T1 full review'], ['PASS T1 (computed T3) full review scores 9/9', 'PASS T1 full review'], ['PASS T1 one review carried from abcdef1', 'PASS T1 one review'], ['PASS T1 scores full review', 'PASS T1']]) {
+  put({ old: status({ description: `${text} pr=7 base=stage@${BASE}` }) });
+  run();
+  check(`the carried PASS names the review of the old one, if that does: "${text}"`, get().posts[0]?.description === `${want} carried from ${approved.slice(0, 7)} pr=7 base=stage@${BASE}`, get().posts);
+}
 put();
 rows = run({ dryRun: true });
 check('a dry run posts nothing', rows[0]?.outcome === 'would-carry' && get().posts.length === 0, rows);
@@ -174,6 +179,7 @@ nothing('FIX on the old head', { old: status({ state: 'failure' }) });
 nothing('HOLD on the old head', { old: status({ state: 'pending' }) });
 nothing('a PASS for another pull request', { old: status({ description: `PASS T1 pr=8 base=stage@${BASE}` }) });
 nothing('a PASS against another branch', { old: status({ description: `PASS T1 pr=7 base=main@${BASE}` }) });
+nothing('the text of a small change on the old head: the new head is judged as a whole', { old: status({ description: `small change, no review needed pr=7 base=stage@${BASE}` }) });
 nothing('a PASS from somebody else', { old: status({ creator: { login: 'someone', id: 42 } }) });
 nothing('a PASS from the Actions token', { old: status({ creator: { login: 'github-actions[bot]', id: 5001 } }) });
 nothing('the new head already has a FIX', { statuses: { [clean]: [status({ state: 'failure' })] } });
