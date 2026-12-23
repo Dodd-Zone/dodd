@@ -556,6 +556,15 @@ export function openTaskStore(opts: TaskStoreOptions) {
     return task;
   }
 
+  /** Create a task, unless `find` names one that is there already: both under the store's write lock, so two
+   *  callers can't make two. `find` sees every task as it is on disk, and may throw to create nothing. */
+  function createUnless(find: (tasks: Task[]) => Task | undefined, input: unknown, body = ""): { task: Task; created: boolean } {
+    return withStoreWrite(opts.stateDir, "task", () => {
+      const found = find(listFromDisk());
+      return found ? { task: found, created: false } : { task: create(input, body), created: true };
+    });
+  }
+
   /** Apply a patch. `ifUpdated` (the `updated` value the caller saw) turns a
    *  concurrent edit into a TaskConflictError instead of a silent overwrite.
    *  `patchInput` is a patch, or a function that makes one from the task as it is under the lock. A new value built
@@ -741,7 +750,7 @@ export function openTaskStore(opts: TaskStoreOptions) {
     return saved.projects.find((project) => project.key === key)!;
   }
 
-  return { dir, settings, idOf, list, listFromDisk, get, validate, create, update, linkSession, trash, trashed, restore, saveSettings, addProject };
+  return { dir, settings, idOf, list, listFromDisk, get, validate, create, createUnless, update, linkSession, trash, trashed, restore, saveSettings, addProject };
 }
 
 export type TaskStore = ReturnType<typeof openTaskStore>;

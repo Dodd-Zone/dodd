@@ -1,0 +1,10 @@
+---
+type: Added
+summary: "Make a task from an Inbound item — `POST /api/inbound/promote`, and every row of the Inbound read names its task, for the next Inbound page."
+---
+
+## What changed
+One item gives one task, also with two clicks at once: the task's `source` names the item and is the
+only record. The item's text goes into the notes as a quote, its address into `links` when it is http
+or https without a sign-in. A source that can't be read is named and nothing is made. Today's Inbound
+page is unchanged. Nothing to do on upgrade; an older Dodd shows such a task as any other.

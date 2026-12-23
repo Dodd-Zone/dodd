@@ -915,6 +915,17 @@ says so again, and Undo puts it back in both.
 Opening a record never writes anything. There is no read or unread state and no
 content digest: Inbound shows what the source reports now.
 
+**Promote to task** (a call for the redesigned page; today's page has no button) makes one task
+from one item: `POST /api/inbound/promote`. Each row of `GET /api/inbound` then names it in `task`
+(`{id, key, title, status, href}`, else `null`). The task's `source` (`inbound:<source>/<key>`, or
+`inbound:<source>#<sha256 of the key>` when the key doesn't fit) is the only record, so a task moved
+to another project or finished stays the item's, and one in the trash doesn't count. The title is the
+item's in one line, at most 200 characters; the notes quote the item's text as text of others, at most
+2000 characters; its address goes into `links` when it is http or https without a sign-in (a longer one
+than a link holds goes into the notes). Nothing is sent to, or changed at, the source. When the tasks
+or a task file can't be read, the read says so in `tasksUnread` (a `null` may then be wrong), and
+nothing is made until the file is repaired if it may be this item's task.
+
 Each tab shows how fresh its data is, or why it is missing; a failed or missing
 source uses the state kit's error and partial blocks.
 
@@ -1631,6 +1642,14 @@ Ids are workspace-relative paths without `content/`, for example
 | `POST /inbox/triage` | Create tasks and move the note to `triaged/`. Answers `counts` (`inbox`, `openTasks`); the same note again returns its tasks with `repeated: true` and creates nothing. |
 | `POST /inbox/archive` | Move the note to `triaged/` without tasks. |
 | `DELETE /inbox/note?id=` | Move the note to the trash. |
+
+**Inbound**
+
+| Route | Does |
+| --- | --- |
+| `GET /inbound` | Every `page: inbound` source and its rows, each with its `task` or `null`. |
+| `POST /inbound/archive` | Archive (done) or restore one row. |
+| `POST /inbound/promote` | `{id: "<source>/<key>", title?, project?}`, the dashboard's own page only (403 `browser-only`). 201 `{task: {id, key, title, href}, created: true}`; 200 with `created: false` when the item has a task. 404 the item isn't loaded; 409 `reason: busy` while the task store is locked, `reason: unreadable` when the source, the tasks or their settings can't be read; 400 an id or a project that isn't valid. The project is the one sent, else the item's own when Dodd knows it, else the task settings' default, else none. |
 
 **Tasks**
 
