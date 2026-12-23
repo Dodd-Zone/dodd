@@ -11,6 +11,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dashboardEnvironment, nextDashboardArgs, parseLaunchPort } from './lib/launch-port.mjs';
 import { processSnapshot, sameProcess } from './lib/dashboard-ownership.mjs';
 import { readJson } from '../../packages/core-lib/src/scheduler-lease.mjs';
+import { freePort } from './lib/free-port.mjs';
 import { stagingLaunchers } from './lib/staging.mjs';
 
 const CORE = fileURLToPath(new URL('../../', import.meta.url));
@@ -30,56 +31,6 @@ const until = async (fn, ms = 30000) => {
 const listening = (port) => new Promise(resolve => {
   const s = net.connect(port, '127.0.0.1'); s.once('connect', () => { s.destroy(); resolve(true); }); s.once('error', () => resolve(false));
 });
-// Fixture ports come from outside the OS dynamic (ephemeral) range. A port taken with listen(0) and
-// released is free for the OS to hand out again before the dashboard binds it, and the supervisor's
-// own control server binds with listen(0) just before the web role checks its port: that is how
-// "supervisor and actual Next argv agree on selected port" once failed in CI (web refused,
-// port-in-use). Outside the range, only an explicit bind of the same number can take the port.
-function dynamicPortRange() {
-  const range = (lo, hi) => (lo > 0 && hi >= lo ? [lo, hi] : null);
-  const read = (fn, fallback) => { try { return fn() ?? fallback; } catch { return fallback; } };
-  if (process.platform === 'linux') {
-    return read(() => range(...fs.readFileSync('/proc/sys/net/ipv4/ip_local_port_range', 'utf8').trim().split(/\s+/).map(Number)), [32768, 60999]);
-  }
-  if (process.platform === 'win32') {
-    // "Start Port : N", "Number of Ports : M": the labels are localized, the values follow a colon.
-    return read(() => {
-      const [start, count] = [...spawnSync('netsh.exe', ['int', 'ipv4', 'show', 'dynamicport', 'tcp'], { encoding: 'utf8', windowsHide: true }).stdout.matchAll(/:\s*(\d+)/g)].map(m => Number(m[1]));
-      return range(start, start + count - 1);
-    }, [49152, 65535]);
-  }
-  if (process.platform === 'darwin') {
-    return read(() => range(...spawnSync('sysctl', ['-n', 'net.inet.ip.portrange.first', 'net.inet.ip.portrange.last'], { encoding: 'utf8' }).stdout.trim().split(/\s+/).map(Number)), [49152, 65535]);
-  }
-  return [49152, 65535];
-}
-const [dynamicLow, dynamicHigh] = dynamicPortRange();
-const pickedPorts = new Set();
-const bindable = (port) => new Promise(resolve => {
-  const s = net.createServer(); s.once('error', () => resolve(false)); s.listen(port, '127.0.0.1', () => s.close(() => resolve(true)));
-});
-// The unprivileged ports outside the dynamic range, scanned in order from a random start.
-const outsidePorts = [];
-for (let port = 1024; port <= 65535; port++) {
-  if ((port < dynamicLow || port > dynamicHigh) && ![38472, 38473, 38474, 38475].includes(port)) outsidePorts.push(port);
-}
-let warnedInside = false;
-const ephemeralPort = () => new Promise(resolve => {
-  const s = net.createServer().listen(0, '127.0.0.1', () => {
-    const port = s.address().port; s.close(() => resolve([38472, 38473, 38474, 38475].includes(port) || pickedPorts.has(port) ? ephemeralPort() : port));
-  });
-});
-async function freePort() {
-  const offset = Math.floor(Math.random() * outsidePorts.length);
-  for (let i = 0; i < outsidePorts.length; i++) {
-    const port = outsidePorts[(offset + i) % outsidePorts.length];
-    if (!pickedPorts.has(port) && await bindable(port)) { pickedPorts.add(port); return port; }
-  }
-  // No free port outside the range: the OS pick, which the supervisor's control server can race.
-  if (!warnedInside) console.log(`warning: no free port outside the dynamic range ${dynamicLow}-${dynamicHigh}; using OS-assigned fixture ports`);
-  warnedInside = true;
-  const port = await ephemeralPort(); pickedPorts.add(port); return port;
-}
 let passed = 0;
 function check(name, ok, detail = '') { assert.ok(ok, `${name}: ${detail}`); passed++; console.log(`ok ${name}`); }
 const receipt = ws => path.join(ws, '.dodd/run/dashboard-owner.json');

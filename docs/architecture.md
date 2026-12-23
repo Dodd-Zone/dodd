@@ -229,7 +229,13 @@ reader per agent with the same flags and output: `claude-sessions.cjs` for
 Claude Code's under `~/.claude/projects/`, `codex-sessions.cjs` for Codex's
 under `~/.codex/sessions/`. What they share (search, secret masking, the
 timeline cap) is `sessions-shared.cjs`; the agents are listed in
-`lib/session-agents.ts`. They only read.
+`lib/session-agents.ts`. They only read. Each Claude Code and Codex row says who
+started the session (`startedBy`: `agent` when T3 Code says that its first message
+came from another thread, a schedule or T3 Code's tools and not from a person
+typing, when it continues a delegated thread, or when Codex recorded a subagent;
+otherwise `me`) and where it ran (`ranIn`: `t3`, `terminal`, `desktop`, `other`, or
+null when the file does not say). Antigravity's files say neither. `--by me|agents|all`, in
+`GET /api/sessions` `by=`, keeps one kind; without it everything is listed.
 
 ## Data on disk
 
