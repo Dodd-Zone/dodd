@@ -15,7 +15,7 @@ import { presenceDir, presenceState, readPresence, WORKING_MS } from "@dodd/core
 import { readProjectDocuments } from "@dodd/core-lib/project-identity";
 import { getRoadmap } from "@dodd/roadmaps";
 import { CONTENT_ROOT, STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
-import { loadOpenItems } from "@/lib/data/counts";
+import { loadOpenItems, someRefused } from "@/lib/data/counts";
 import { taskStore } from "@/lib/data/tasks";
 import { buildTies, type TieRecord, type Ties, type TieUnread } from "@/lib/ties";
 
@@ -63,10 +63,10 @@ const keptSteps = new Map<string, { key: string; uses: [string, string][] }>();
 const SETTLE_MS = 2_000;
 
 /** By task id, the roadmap steps that use it. A roadmap is kept until a file of it or of a task changes, and never
- *  when it couldn't be read whole: a right to read can come back without a new date. Not the roadmaps' own kept read
- *  (lib/data/roadmaps.ts): each write of an agent's presence drops that one, and resolving them again takes about a
- *  second. */
-function roadmapSteps(): Steps {
+ *  when it or a task file couldn't be read (`refused`): a right to read can come back without a new date. Not the
+ *  roadmaps' own kept read (lib/data/roadmaps.ts): each write of an agent's presence drops that one, and resolving
+ *  them again takes about a second. */
+function roadmapSteps(refused: boolean): Steps {
   const root = path.join(CONTENT_ROOT, "roadmaps"), tasks = path.join(CONTENT_ROOT, "tasks"), started = Date.now();
   const ofTasks: Stamp = { lines: [], newest: 0 };
   for (const { name } of entriesIn(tasks)) stamp(path.join(tasks, name), ofTasks);
@@ -93,7 +93,7 @@ function roadmapSteps(): Steps {
         const id = it.id ?? it.step, task = it.linkedTask?.id;
         return id && task ? [[task, `${slug}/${stream.id}:${id}`]] : [];
       }));
-      if (whole && Math.max(own.newest, ofTasks.newest) < started - SETTLE_MS) keptSteps.set(slug, { key, uses });
+      if (whole && !refused && Math.max(own.newest, ofTasks.newest) < started - SETTLE_MS) keptSteps.set(slug, { key, uses });
       else keptSteps.delete(slug);
     }
     if (!whole) unread.push({ source: "roadmap", reason: `The roadmap ${slug} can't be read in full.` });
@@ -102,13 +102,18 @@ function roadmapSteps(): Steps {
   return { byTask, unread };
 }
 
+/** What the ties use of a record; each is a text or not there. */
+const TEXTS = ["task", "parent", "branch", "repo", "harness", "worktree"];
+
 /** The records an answer needs, read on every request: those that may be of a working session, and their parents.
  *  Only a file written in the last 10 minutes can be one, as a record is written when its session is seen; the
  *  hundreds of older ones aren't opened. */
 function presenceNow(): { rows: TieRecord[]; skipped: number } {
   const dir = presenceDir(STATE_ROOT), now = Date.now(), rows = new Map<string, TieRecord>();
   const add = (session: string) => {
-    const record = readPresence(STATE_ROOT, session);
+    const found = readPresence(STATE_ROOT, session) as Record<string, unknown> | null;
+    // A value of the wrong kind: the record can't be read.
+    const record = found && TEXTS.every((name) => found[name] == null || typeof found[name] === "string") ? found as ReturnType<typeof readPresence> : null;
     if (record) rows.set(session, { ...record, state: presenceState(record, now) });
     return record;
   };
@@ -182,7 +187,7 @@ export async function loadTies(): Promise<Ties> {
     return found;
   });
 
-  const steps = read("roadmap", "The roadmaps can't be read.", { byTask: new Map<string, string[]>(), unread: [] }, roadmapSteps);
+  const steps = read("roadmap", "The roadmaps can't be read.", { byTask: new Map<string, string[]>(), unread: [] }, () => roadmapSteps(someRefused(listed ?? [])));
   unread.push(...steps.unread);
 
   const repos = new Map<string, string[]>();

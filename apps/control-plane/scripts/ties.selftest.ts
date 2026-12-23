@@ -42,10 +42,12 @@ const log = (mission: string, slug: string) => `missions/${mission}/sessions/202
 const logged = (mission: string, slug: string, session: string) =>
   put(`content/${log(mission, slug)}`, `---\nsession_id: ${session}\nharness: claude-code\nstatus: completed\n---\n\n# The ${slug} session\n`);
 
-/** The child's part: two reads of the workspace as it is, printed. */
+/** The child's part: two reads of the workspace as it is, printed, and how many calls had failed after the first. */
 async function ask() {
   const { loadTies } = await import("../lib/data/ties");
-  process.stdout.write(`\n${JSON.stringify([await loadTies(), await loadTies()])}\n`);
+  const one = await loadTies(), log = process.env.DODD_FAULT_LOG;
+  const calls = log && fs.existsSync(log) ? fs.readFileSync(log, "utf8").split("\n").length - 1 : 0;
+  process.stdout.write(`\n${JSON.stringify([one, await loadTies(), calls])}\n`);
 }
 
 async function main() {
@@ -323,6 +325,7 @@ async function main() {
     await check(`damaged: ${name}`, async () => {
       closeContentWatchers();
       const full = at(file), was = fs.existsSync(full) && fs.statSync(full).isFile() ? fs.readFileSync(full) : null;
+      const mode = was ? fs.statSync(full).mode : undefined; // a store may refuse its file with other rights
       const moved = `${full}.was`, folder = fs.existsSync(full) && fs.statSync(full).isDirectory();
       if (folder) fs.renameSync(full, moved);
       put(file, content ?? "not a folder");
@@ -336,7 +339,7 @@ async function main() {
         closeContentWatchers();
         fs.rmSync(full, { recursive: true, force: true });
         if (folder) fs.renameSync(moved, full);
-        else if (was) fs.writeFileSync(full, was);
+        else if (was) fs.writeFileSync(full, was, { mode });
       }
       quiet();
       assert.deepEqual((await fresh()).unread, []);
@@ -365,21 +368,24 @@ async function main() {
     ["an older one with a remote that is a number", "project: BB\nrepos:\n  - {name: a, remote: 7}\n"],
   ]) await broken(name, "content/projects/bad/project.yaml", text, "project", three);
   await broken("one agent's record", ".dodd/presence/agent-bad0.json", "{", "presence", three);
+  await broken("an agent's record whose task is a number", ".dodd/presence/agent-bad0.json", JSON.stringify({ session: "agent-bad0", lastSeen: minutes(1), lastEvent: "tool", task: 7 }), "presence", three);
   await broken("the agents' folder", ".dodd/presence", null, "presence", questionStays);
 
   // ---- not allowed: the calls on a path fail as they do without the right to it
   const preload = new URL("../../../ops/scripts/lib/fault-preload.mjs", pathToFileURL(process.argv[1])).href;
+  const faultLog = `${workspace}-faults.log`;
   const notAllowed = (faults: { op: string; match: string; times?: number }[]) => {
     closeContentWatchers();
     quiet();
+    fs.rmSync(faultLog, { force: true });
     const run = spawnSync(process.execPath, ["--conditions=react-server", "--import", "tsx", "--import", preload, process.argv[1]], {
       encoding: "utf8",
-      env: { ...process.env, TIES_ASK: "1", DODD_FAULTS: JSON.stringify(faults.map((f) => ({ code: "EACCES", times: 10_000, ...f }))) },
+      env: { ...process.env, TIES_ASK: "1", DODD_FAULT_LOG: faultLog, DODD_FAULTS: JSON.stringify(faults.map((f) => ({ code: "EACCES", times: 10_000, ...f }))) },
     });
     assert.equal(run.status, 0, run.stderr);
-    const answers = JSON.parse(run.stdout.trim().split("\n").at(-1)!) as [Answer, Answer];
-    answers.forEach(noPath);
-    return answers;
+    const [one, two, calls] = JSON.parse(run.stdout.trim().split("\n").at(-1)!) as [Answer, Answer, number];
+    [one, two].forEach(noPath);
+    return [one, two, calls] as const;
   };
   const sources = (answer: Answer) => [...new Set(answer.unread.map((u) => u.source))].sort();
   const reasons = (answer: Answer) => answer.unread.map((u) => u.reason);
@@ -417,6 +423,36 @@ async function main() {
       .map((folder) => ({ op: "readdirSync", match: at(folder) })));
     for (const source of ["tasks", "mission", "roadmap", "project", "presence", "question"]) assert.ok(sources(now).includes(source), `${source}: ${JSON.stringify(now.unread)}`);
   });
+  /** Refused for the whole first answer, and allowed again before the second, with no file changed. */
+  const once = (fault: { op: string; match: string }) => {
+    const [, , calls] = notAllowed([fault]);
+    assert.ok(calls > 0, "the fault fired");
+    return notAllowed([{ ...fault, times: calls }]);
+  };
+  await check("not allowed once: the question of that task is back at each of its places at the next read", () => {
+    const file = fs.readdirSync(at("content/tasks")).find((name) => name.startsWith(asking.id))!;
+    const [now, again] = once({ op: "readFileSync", match: at(`content/tasks/${file}`) });
+    assert.ok(reasons(now).includes("1 task file can't be read.") && places(Q, now).length < places(Q).length, JSON.stringify(places(Q, now)));
+    assert.deepEqual([again.unread, places(Q, again)], [[], places(Q)]);
+  });
+  await check("not allowed once: a mission's sessions are named, and what they ask is back at the next read", () => {
+    logged(ALPHA, "twice", TWICE);
+    const asked = tasks.askDecision(stateDir, { question: "Shut?", options: ["Yes", "No"], asked_by: { kind: "session", ref: TWICE } }), S = `question:${asked.id}`;
+    const named = [{ source: "mission", reason: `The sessions of the mission ${ALPHA} can't be read.` }];
+    try {
+      for (const fault of [{ op: "readdirSync", match: at(`content/missions/${ALPHA}/sessions`) }, { op: "lstatSync", match: at(`content/missions/${ALPHA}/sessions`) + path.sep }]) {
+        const shut = fault.op === "readdirSync" ? [fault] : ["lstatSync", "statSync"].map((op) => ({ ...fault, op }));
+        const [now] = notAllowed(shut);
+        assert.deepEqual([now.unread, places(S, now)], [named, []], fault.op);
+      }
+      const [, again] = once({ op: "readdirSync", match: at(`content/missions/${ALPHA}/sessions`) });
+      assert.deepEqual([again.unread, places(S, again)], [[], [`missions/${ALPHA}`]]);
+    } finally {
+      fs.rmSync(at(`.dodd/decisions/${asked.id}.json`));
+      fs.rmSync(path.dirname(at(`content/${log(ALPHA, "twice")}`)), { recursive: true });
+    }
+  });
+  fs.rmSync(faultLog, { force: true });
   await check("whole again", async () => assert.deepEqual((await fresh()).unread, []));
 
   console.log(`ties: ${passed} checks passed${failed ? `, ${failed} FAILED` : ""}`);
