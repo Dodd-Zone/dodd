@@ -309,7 +309,7 @@ function guardsOnly(ws, cwd, input, env = process.env) {
 /** One gate from the matching guard lessons and the built-in approval guard (deny wins), or null. */
 function gateOf(guards, builtin, input, cwd) {
   if (!guards.length && !builtin) return null;
-  const deny = guards.some((l) => l.guard === "deny");
+  const deny = builtin?.deny || guards.some((l) => l.guard === "deny");
   const reasons = [...(builtin?.reasons ?? []), ...guards.map((l) => `Dodd lesson ${l.id}: ${l.summary}`)];
   return { decision: deny ? "deny" : "ask", reason: questionText(reasons, builtin?.more, input, cwd), ids: guards.map((l) => l.id) };
 }
@@ -1092,7 +1092,9 @@ function checkCall(input, ws, cwd, env, lessons) {
   const call = { tool, input: input.tool_input, ws, cwd, env: { DODD_HARNESS: env.DODD_HARNESS }, long: isLong(tool, input.tool_input) };
   if (call.long) {
     const { ids, reasons, more } = inWorker({ ...call, lessons }, LONG_MS);
-    return { matched: ids.map((id) => lessons.find((l) => l.id === id)), builtin: reasons.length || more ? { reasons, more } : null };
+    // No lesson was looked at: a deny that is meant for this tool counts, whatever its input patterns say.
+    const deny = !ids && matchTool(lessons.filter((l) => l.guard === "deny").map((l) => ({ ...l, triggers: { ...l.triggers, input: [] } })), tool, {}, cwd).length > 0;
+    return { matched: (ids ?? []).map((id) => lessons.find((l) => l.id === id)), builtin: reasons.length || more ? { reasons, more, deny } : null };
   }
   const matched = lessons.length ? matchTool(lessons, tool, call.input, cwd) : [];
   const first = approvalReasons(call).next().value;
@@ -1103,15 +1105,16 @@ function checkCall(input, ws, cwd, env, lessons) {
 }
 
 /** Check a call in a worker thread (this file again, see workerCheck) for at most `ms` milliseconds: the ids of the lessons
- *  and the reasons it found until then, each once, and `more` unless it was done. A worker that can't start isn't done. */
+ *  (null when it didn't tell them) and the reasons it found until then, each once, and `more` unless it was done. A worker that can't start isn't done. */
 function inWorker(call, ms) {
-  let ids = [];
+  let ids = null;
   let more = true;
   const reasons = new Set(call.first ? [call.first] : []);
   try {
     const flag = new Int32Array(new SharedArrayBuffer(4));
     const { port1, port2 } = new MessageChannel();
-    const worker = new Worker(new URL(import.meta.url), { workerData: { guardCall: call, port: port2, flag }, transferList: [port2], execArgv: [], stdout: true, stderr: true });
+    const { NODE_OPTIONS: _, ...env } = process.env; // what it preloads is loaded once per hook call
+    const worker = new Worker(new URL(import.meta.url), { workerData: { guardCall: call, port: port2, flag }, transferList: [port2], env, execArgv: [], stdout: true, stderr: true });
     worker.on("error", () => {}); // it counts as not done
     Atomics.wait(flag, 0, 0, ms);
     for (let m; (m = receiveMessageOnPort(port1)?.message); ) {

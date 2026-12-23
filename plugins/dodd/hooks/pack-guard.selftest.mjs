@@ -319,6 +319,8 @@ try {
     check("a lesson's deny stays a deny beside every reason", denied.decision === "deny" && denied.reason === [PACK, LOCK, RECORD, FIRST, SECOND].join(" | "), denied.reason);
     const deniedLong = bash(three + rest);
     check("the same for a long command", deniedLong.decision === "deny" && deniedLong.reason === [RECORD, PACK, LOCK, FIRST, SECOND].join(" | "), deniedLong.reason);
+    const unread = withWorker(None, () => bash("ls" + rest));
+    check("a long command that can't be checked is denied when a lesson may deny it", unread.decision === "deny" && UNREAD.test(unread.reason), JSON.stringify(unread));
     const cut = bash(`${all}; echo machine`);
     check("a deny that doesn't fit stays a deny, with the sentence", cut.decision === "deny" && NOTE.test(cut.reason.split(" | ").at(-1)) && cut.reason.length <= 1200, cut.reason);
     fs.rmSync(path.join(ws, "content", "vault"), { recursive: true });
