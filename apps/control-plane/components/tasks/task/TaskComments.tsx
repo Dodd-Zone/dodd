@@ -34,7 +34,7 @@ function tabId(): string {
 }
 
 export function TaskComments({ record: { task, comments, asOf }, ...at }: { record: RecordView<TaskRecord>; level: 2 | 3 }) {
-  const { change, busy, error } = useChange();
+  const { change, busy, error, forget } = useChange();
   const timeZone = useWorkspaceZone() ?? "UTC";
   const [text, setText] = useTyped(`comment:${task.id}`, "");
   const [out, setOut] = useTyped(`comment-out:${task.id}`, NONE);
@@ -55,8 +55,10 @@ export function TaskComments({ record: { task, comments, asOf }, ...at }: { reco
       const later = setTimeout(() => lookAgain((n) => n + 1), wait);
       return () => clearTimeout(later);
     }
-    if (same(out.text) > out.before) setOut(NONE);
-    else putBack(out.text);
+    if (same(out.text) > out.before) {
+      setOut(NONE);
+      forget(); // the answer was lost, not the comment
+    } else putBack(out.text);
   });
 
   const send = async () => {
@@ -68,7 +70,7 @@ export function TaskComments({ record: { task, comments, asOf }, ...at }: { reco
     const sent = await change(() => addTaskComment(task.id, words), `Your comment on “${task.title}” was not saved`);
     sending.delete(task.id);
     if (sent) setOut(NONE);
-    else putBack(words);
+    else lookAgain((n) => n + 1); // in the list, which has been read again by now
   };
 
   return (
@@ -101,7 +103,7 @@ export function TaskComments({ record: { task, comments, asOf }, ...at }: { reco
             }}
           />
         </Field>
-        {error && !busy ? <InlineAlert tone="error" text={`Not saved: ${error}. Your text is in the field again.`} /> : null}
+        {error && !busy ? <InlineAlert tone="error" text={`Not saved: ${error.replace(/\.$/, "")}. Your text is in the field again.`} /> : null}
         <div><Button busy={Boolean(out.text)} busyLabel="Sending…" onClick={() => void send()}>Comment</Button></div>
       </div>
     </PanelSection>
