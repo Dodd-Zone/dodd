@@ -27,7 +27,7 @@ export function ReportTab({ project, view: { id, label, path, reason, missing, s
         projectKey={project.key} tab={id} mode="report" label={label} version={version} src={`/api/projects/${encodeURIComponent(project.key)}/documents/${id}`}
         about={
           <>
-            <p><span><b>{label}</b> ·</span> <span>report from the project folder</span> <Path path={path} /></p>
+            <p data-part="source"><span><b>{label}</b> ·</span> <span>report from the project folder</span> <Path path={path} /></p>
             <Disclosure label="File" detail={<>Changed <Time value={modifiedAt} {...clock} format="ago" exact={false} /></>}>
               <dl data-part="facts">
                 <dt>Changed</dt><dd><Time value={modifiedAt} {...clock} format="ago" /></dd>

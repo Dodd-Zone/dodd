@@ -156,7 +156,7 @@ main .dodd-project > .dodd-record-header .dodd-tabs { margin: 0; padding: 0; bor
 .dodd-project-document > [data-part='about'] > .dodd-button { grid-row: 1; grid-column: 2; }
 .dodd-project-document > [data-part='about'] > [data-part='words'] { display: contents; }
 .dodd-project-document > [data-part='about'] > [data-part='words'] > .dodd-disclosure { grid-column: 1 / -1; }
-.dodd-project-document > [data-part='about'] > [data-part='words'] > p { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--dodd-space-sm); margin: 0; min-height: var(--dodd-size-control); align-content: center; color: var(--dodd-color-text-secondary); overflow-wrap: anywhere; }
+.dodd-project-document > [data-part='about'] > [data-part='words'] > p[data-part='source'] { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--dodd-space-sm); margin: 0; min-height: var(--dodd-size-control); align-content: center; color: var(--dodd-color-text-secondary); overflow-wrap: anywhere; }
 .dodd-project-document > [data-part='about'] > [data-part='words'] b { color: var(--dodd-color-text); font-weight: var(--dodd-type-row-title-weight); }
 .dodd-project-document > [data-mode] { position: relative; min-width: 0; }
 /* Until it has drawn itself the document keeps its width, so that it measures its height, and nobody sees or presses anything of it. */
