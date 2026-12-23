@@ -238,6 +238,26 @@ test("a record on a frontmatter-discovered source is listed with the same status
   assert.equal(calls.filter((d) => d).length, 1, "the discovered snapshot is built once, because the registry cannot place the record");
 });
 
+{
+  // The form for a caller that mustn't hold the process, with the file heads it keeps between calls.
+  const x = make("in-pieces", true);
+  const note = (title: string) => `---\nstatus: active\nproject: AA\n---\n# ${title}\n`;
+  const file = x.put("content/missions/2026-01-01-alpha/README.md", note("Alpha"));
+  x.service().proposeUpdate({ project: "AA", sourceId: "2026-01-01-alpha", expectedDigest: hash(read(file)), text: `${read(file)}${LINE}`, reason: "in pieces" });
+  const heads = new Map();
+  const first = await x.service().listAllUpdatesAsync({ heads });
+  const kept = await x.service().listAllUpdatesAsync({ heads });
+  fs.writeFileSync(file, note("Alpha").replace("project: AA", "project: BB"));
+  const changed = await x.service().listAllUpdatesAsync({ heads });
+  test("the form that gives the turn back lists the same, and reads a changed head again", () => {
+    assert.ok(heads.size > 0);
+    assert.deepEqual(kept, first);
+    assert.deepEqual(first.updates.map((u) => u.status), ["proposed"]);
+    assert.deepEqual(changed, x.service().listAllUpdates());
+    assert.deepEqual(changed.updates.map((u) => u.status), ["unavailable"], "the file is another project's now");
+  });
+}
+
 test("a failed snapshot fails the listing with the error listUpdates gives; it is never an empty list", () => {
   const code = (run: () => unknown): string => {
     try { run(); } catch (e) { assert.ok(e instanceof ProjectContextError, String(e)); return e.code; }
