@@ -255,6 +255,16 @@ flow("library.replace", desktop, async ({ page, go }) => {
       for (let i = 0; i < 5; i++) await page.keyboard.down("Enter");
       await page.keyboard.up("Enter");
     });
+    // Pressed again at once and held until that text has stood there for longer than a second: still the same press.
+    await twice("Replace pressed too soon and held", "Theirs, at the end.", async () => {
+      await page.waitForTimeout(1100);
+      await page.keyboard.press("Enter");
+    }, async () => {
+      await page.keyboard.down("Enter");
+      await page.waitForTimeout(1100);
+      for (let i = 0; i < 5; i++) await page.keyboard.down("Enter");
+      await page.keyboard.up("Enter");
+    });
     await expectAccessible(page);
     await eventually(async () => {
       if (await replace.count()) await replace.click({ timeout: 1000 });

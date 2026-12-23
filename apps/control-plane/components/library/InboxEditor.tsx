@@ -246,8 +246,8 @@ export function InboxEditor({
           <Button
             variant="destructive" busy={saving}
             onClick={(e) => {
+              refuseSecondPress(e.nativeEvent); // a key that is held down, also from a press that came too soon: the answer may bring another newer text
               if (e.timeStamp - shown.current < READ_MS) return;
-              refuseSecondPress(e.nativeEvent); // a key that is held down: the answer may bring another newer text
               void save(true);
             }}
           >
