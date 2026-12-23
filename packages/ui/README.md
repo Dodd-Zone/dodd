@@ -39,6 +39,7 @@ inputs below are committed, and `pnpm --filter @dodd/ui build` rewrites them.
 | `@dodd/ui/date-picker`, `/time-picker` | A day and a time, typed or picked, each with its `.css` and with `combobox.css`. See "Dates and times". |
 | `@dodd/ui/path-picker` | A file or a folder by its path, with `path-picker.css`. See "Paths". |
 | `@dodd/ui/colour-field`, `/editable-collection` | A colour, and a list of things in an order of their own, each with its `.css`. See "Colours and collections". |
+| `@dodd/ui/schedule-editor` | When something runs, with `schedule-editor.css`. See "Schedules". |
 | `@dodd/ui/sheet`, `/sheet.css` | What a phone opens over the page. `useCloseRequest` (Back for what is open) and `usePhone` come from `@dodd/ui`. See "Sheets, and Back on a phone". |
 | `@dodd/ui/toast`, `/inline-alert`, `/freshness`, `/form-section`, `/save-bar` | The feedback and form components, each with its `.css`; `/inline-alert/html` and `/freshness/html` are the plain forms. See "Feedback and forms". |
 | `@dodd/ui/document`, `/code-block` | The reading components, each with its `.css`; `/document/html` and `/code-block/html` are the plain forms. See "Reading". |
@@ -442,6 +443,28 @@ A panel that is no dialog calls the hook instead: `useCloseRequest(open, () => s
   end of the chain: on saving, follow `replacement` until you reach one that stays. Names that are blank or used twice are the host's to find: set the `error` of the item.
 
 `src/examples/fields.tsx` has the examples, `src/fields.selftest.ts` the self-test and `apps/control-plane/e2e/specs/31-ui-fields.spec.mjs` the browser tests.
+
+### Schedules
+
+```tsx
+<ScheduleEditor label={job.name} cron={job.cron} timezone={job.timezone} localTimezone={zone} now={now} describe={describeCron} onSave={save} />
+```
+
+| Component | Props | Knobs | Parts |
+| --- | --- | --- | --- |
+| **ScheduleEditor** (`schedule-editor.css`) | `label`, `cron`, `timezone`, `localTimezone`, `now`, `timezones`, `onTimezoneChange`, `next`, `describe`, `validate`, `onSave`, `onReset`, `open`, `defaultOpen`, `onOpenChange` | `--schedule-max-width` | `line`, `code`, `box`, `choices`, `mode`, `time`, `expression`, `days`, `day`, `zone`, `words`, `error`, `actions` |
+
+- **ScheduleEditor** makes an hourly, daily, weekday or weekly schedule by choices. Any other expression stays as it is: `describe` gives its words, and
+  without them the expression itself is shown. `validate` says what is wrong with one that was typed.
+- The clock is named beside the schedule: "local time (UTC+4)", or the place of `timezone` when it is not `localTimezone`, which the closed line says
+  too. With `timezones` another one can be chosen: `onTimezoneChange` tells it at once, `onSave(cron, timezone)` saves both. Until then
+  `timezone` stays the saved one, or Cancel would leave the chosen one on the page.
+- With another `label`, `cron` or `timezone` from the host the changes that are not saved are dropped, so one editor can serve every job. Two jobs
+  with the same label and schedule need a `key`.
+- `onSave` and `onReset` may return a promise: the editor closes when it is fulfilled, and stays open with the message of its error when it is not,
+  or with what somebody changed in the meantime. Leave `onReset` out while the default is in use.
+
+`src/examples/schedules.tsx` has the examples, `src/schedule.selftest.ts` the self-test and `apps/control-plane/e2e/specs/33-ui-schedule.spec.mjs` the browser tests.
 
 ## Rows and lists
 
