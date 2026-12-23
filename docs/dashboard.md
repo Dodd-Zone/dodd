@@ -206,7 +206,8 @@ The look is Carbon, the v0.50 design system.
   (`components/shell/AppDialog.tsx`, `askConfirm` / `showNotice`), never the
   browser's `confirm()` or `alert()`. Every dialog (the palette, Capture, Process
   and these) keeps Tab inside it, closes on Escape and gives focus back to the
-  control that opened it (`lib/use-modal-focus.ts`). The Inspector does the same where it
+  control that opened it (`lib/use-modal-focus.ts`). One that comes up while the reader types
+  takes the focus itself, not a button, so the next space or Enter doesn't answer it unread. The Inspector does the same where it
   is a sheet; beside the list it closes on Escape too (not while a dialog or the palette is
   open or focus is in a text field) and returns focus to the row. The Sessions detail is the
   shared Inspector too.
@@ -1364,6 +1365,23 @@ Filter with:
   controls with a count per area;
 - `?q=`, the text filter.
 
+**The feed's read** (`GET /api/feed`, for the redesigned Feed, Overview and a project's page; today's page doesn't
+use it): `?type=` (task, mission, roadmap, review, inbox, session, job, release), `?project=` (keys; `none` is a row
+without one), `?who=me|agent|job`, `?since=24h|7d|30d|90d`, `?q=`, `?before=` (the `next` of the page before) and
+`?limit=` (50, at most 100; the page's own loader takes 500). It answers `{rows, next, partial, unread}`; a row is
+`{id, at, type, title, detail, who, whoLabel, project, href}`, and its `id` is the same at the next load. A store that
+can't be read is named in `unread`.
+
+- **Who.** `me` is only what the dashboard's own page sent: such a line carries `via: "page"`. An MCP tool call is
+  `agent`, a job's run or script is `job`. A script, the command line, a call of the API without the page, an
+  installed update and every line written before this can't show it are `null`.
+- **What is recorded** in `.dodd/activity/`, beside what was there: a decision made on a Review page (`review.*`), a
+  question withdrawn without a numbered claim (`decision.withdrawn`; a numbered one is logged as
+  `decision.answered`) and a roadmap step that changed its status (`roadmap.step`). Job runs,
+  agents' sessions and installed releases are read from the stores that keep them.
+- **Rows.** A burst of edits to one task is one row (15 minutes from the first). Clean scheduled runs of a job fold
+  by six hours of the clock. The log is read a month at a time, and a month again only after its file changed.
+
 
 ## Capture
 
@@ -1460,7 +1478,8 @@ and the sample app before serving. If generation fails, stop and start a fresh
 run. Never infer the newest run from a PID or wildcard, reuse another run's
 root, or clear state after a directory change. Ctrl-C lets the runner clean
 up its own copy. To test the generator alone, run
-`node apps/control-plane/e2e/fixtures/examples.selftest.mjs`.
+`node apps/control-plane/e2e/fixtures/examples.selftest.mjs`; CI runs it with the other
+self-tests of the dashboard.
 
 **The workspaces.** `full` has 3 projects and 16 tasks, owner questions (two with long answer
 options, one copied from a real phone screenshot), 15 inbox notes, missions and roadmaps, lessons

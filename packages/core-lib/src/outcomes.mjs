@@ -33,7 +33,7 @@
 // never see a partial file.
 import {
   closeSync, copyFileSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync,
-  renameSync, rmSync, writeSync,
+  renameSync, rmSync,
 } from "node:fs";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
@@ -41,6 +41,7 @@ import { redactLocal } from "./redact-local.mjs";
 import { replaceEmails } from "./linear-text.mjs";
 import { isRedactionMark, replaceTokens } from "./token-shapes.mjs";
 import { folderState } from "./state-layout.mjs";
+import { writeWhole } from "./write-whole.mjs";
 
 export const OUTCOME_SCHEMA = "dodd.outcome/1";
 /** The owning stores that may publish. A new store needs a contract change here. */
@@ -253,7 +254,7 @@ function writeIgnore(dir) {
   try {
     const fd = openSync(join(dir, ".gitignore"), "wx", 0o666);
     try {
-      writeSync(fd, "# Temp and lock files of an interrupted outcome write.\n.*.tmp\n");
+      writeWhole(fd, "# Temp and lock files of an interrupted outcome write.\n.*.tmp\n");
     } finally {
       closeSync(fd);
     }
@@ -283,11 +284,14 @@ function sleepMs(ms) {
 function writeTemp(dir, text) {
   const tmp = join(dir, `.${randomBytes(6).toString("hex")}.tmp`);
   const fd = openSync(tmp, "wx", 0o666);
+  let whole = false;
   try {
-    writeSync(fd, text);
+    writeWhole(fd, text);
     fsyncSync(fd);
+    whole = true;
   } finally {
     closeSync(fd);
+    if (!whole) rmSync(tmp, { force: true });
   }
   return tmp;
 }

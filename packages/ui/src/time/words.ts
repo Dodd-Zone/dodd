@@ -27,7 +27,7 @@ export interface TimeWords {
   tone: 'normal' | 'muted' | 'attention';
 }
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+export const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MINUTE = 60_000;
 const DAY = 1440 * MINUTE;
@@ -60,7 +60,7 @@ function zoneFormat(timeZone: string): Intl.DateTimeFormat | undefined {
 }
 
 /** The day number of "2026-12-24", or undefined when there is no such day (30 February, year 0001). */
-function dayNumber(date: string): number | undefined {
+export function dayNumber(date: string): number | undefined {
   const ms = /^[1-9]\d{3}-\d{2}-\d{2}$/.test(date) ? Date.parse(`${date}T00:00:00Z`) : NaN;
   return !Number.isNaN(ms) && new Date(ms).toISOString().slice(0, 10) === date ? ms / DAY : undefined;
 }

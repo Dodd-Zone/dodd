@@ -10,6 +10,7 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { yamlLib } from './lib/migrations.mjs';
+import { freePort } from './lib/free-port.mjs';
 import { KEEP_FILE, MARKER, SERVING_FILE, copyWorkspace, identifyListener, isStagingWorkspace, layoutOf, listenerProcesses, moduleRootInside, moduleRootsFor, packCheckout, parseArgs, prodPacks, prodPathsLeft, prodToDev, readServing, refreshBlocker, resolveOrg, samePath, servingCore, servingDecision, stagingConfig, stagingLaunchers, stagingOwnFiles } from './lib/staging.mjs';
 import { MAIN_REF, compareUrl, fastForward, fetchReleaseBranch, fetchTags, packRepos, releaseTags, releaseTagState, repoState, unreleasedChanges, upgradeNotesBetween, upgradeProblems } from './lib/releases.mjs';
 import { flipLink, prepareVersion, writeState } from './lib/versions.mjs';
@@ -519,11 +520,7 @@ try {
     fs.writeFileSync(lp + nestedDb, 'not copied');
     fs.mkdirSync(path.join(rws, '.dodd', 'upgrade-backups', 'old', '.dodd'), { recursive: true });
     makeDb(path.join(rws, deep(path.join('content', 'missions'))));
-    const net2 = await import('node:net');
-    const probe = net2.createServer();
-    await new Promise((r) => probe.listen(0, '127.0.0.1', r));
-    const rport = probe.address().port;
-    await new Promise((r) => probe.close(r));
+    const rport = await freePort();
     const refresh = () => spawnSync(process.execPath, [path.join(CORE, 'ops', 'scripts', 'staging.mjs'), 'refresh', '--org', rorg, '--ws', rws, '--port', String(rport)], { encoding: 'utf8' });
 
     const ok = refresh();
@@ -599,14 +596,8 @@ try {
     const mixedConfig = gitConfig + `  - ${artifactEntry}\n`;
     write(prodCfg, mixedConfig);
 
-    const { createConnection, createServer } = await import('node:net');
-    let port;
-    do {
-      const probe = createServer();
-      await new Promise((resolve) => probe.listen(0, '127.0.0.1', resolve));
-      port = probe.address().port;
-      await new Promise((resolve) => probe.close(resolve));
-    } while (port === 38472 || port === 38473);
+    const { createConnection } = await import('node:net');
+    const port = await freePort();
     const args = (command, ...flags) => [path.join(CORE, 'ops/scripts/staging.mjs'), command, '--org', org, '--port', String(port), ...flags];
     const run = (...flags) => spawnSync(process.execPath, args(...flags), { encoding: 'utf8', windowsHide: true, timeout: 20_000 });
 
@@ -1401,10 +1392,7 @@ try {
       coreOnly.core.target === '1.1.0' && !coreOnly.packs[0].target && coreOnly.packs[0].choice === 'stopped' &&
       coreOnly.consents?.stopped?.[0] === 'fixture-pack' && targetBlocker(coreOnly, /outside the tested range/), JSON.stringify(coreOnly.blockers));
 
-    const portProbe = net.createServer();
-    await new Promise((resolve, reject) => portProbe.once('error', reject).listen(0, '127.0.0.1', resolve));
-    const port = String(portProbe.address().port);
-    await new Promise(resolve => portProbe.close(resolve));
+    const port = String(await freePort());
     const apply = (...flags) => spawnSync(process.execPath, [upgrade, '--ws', uws, '--yes', '--port', port, ...flags],
       { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
     const capped = apply('--stop-mcp', '--allow-stopped', 'fixture-pack');

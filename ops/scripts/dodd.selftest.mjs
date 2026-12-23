@@ -11,6 +11,7 @@ import { launchStrategy } from './lib/launch-strategy.mjs';
 import { adapterAction } from './adapter-action.mjs';
 import { hostTools, windowsConsoleLaunch } from './lib/action-runtime.mjs';
 import { flipLink } from './lib/versions.mjs';
+import { freePort } from './lib/free-port.mjs';
 import { classifyPackFolder, installedIdentity } from '../../packages/core-lib/src/pack-gate.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -144,24 +145,21 @@ const extraStop = cli('stop', 'extra', '--plan', '--json', '--core', root, '--ws
 assert.match(extraStop.stdout + extraStop.stderr, /invalid-start-arguments/);
 const stopSeen = path.join(tmp, 'stop-seen.json');
 write(path.join(artifactCore, 'apps/control-plane/stop-running.mjs'), `import fs from 'node:fs'; fs.writeFileSync(${JSON.stringify(stopSeen)}, JSON.stringify({ argv: process.argv.slice(2), mcp: process.env.DODD_MCP_PORT ?? null }));\n`);
-const freeProbe = net.createServer();
-await new Promise(resolve => freeProbe.listen(0, '127.0.0.1', resolve));
-const freePort = freeProbe.address().port;
-await new Promise(resolve => freeProbe.close(resolve));
+const idlePort = await freePort();
 // Nothing listens: the stopper never runs (it would stop pack services a dashboard elsewhere still uses).
-const idle = viaCli('stop', '--port', String(freePort));
+const idle = viaCli('stop', '--port', String(idlePort));
 assert.equal(idle.status, 0, idle.stderr);
 assert.ok(!fs.existsSync(stopSeen), 'stop-running does not run for a port nothing listens on');
-assert.match(idle.stdout, new RegExp(`Nothing listens on port ${freePort}: no dashboard to stop`));
+assert.match(idle.stdout, new RegExp(`Nothing listens on port ${idlePort}: no dashboard to stop`));
 // Something listens: the stopper runs for this workspace and port, with the MCP port derived from it.
 const held = net.createServer();
-await new Promise(resolve => held.listen(freePort, '127.0.0.1', resolve));
-const stopped = await new Promise(resolve => { const c = spawn(process.execPath, [entry, 'stop', '--port', String(freePort), '--core', artifactCore, '--ws', updateWs], {
+await new Promise(resolve => held.listen(idlePort, '127.0.0.1', resolve));
+const stopped = await new Promise(resolve => { const c = spawn(process.execPath, [entry, 'stop', '--port', String(idlePort), '--core', artifactCore, '--ws', updateWs], {
   cwd: tmp, env: { ...bareEnv, DODD_HOME: '', DODD_NO_BROWSER: '1', DODD_DASHBOARD_PORT: '45999', PATH: probeBin } }); let out = ''; c.stdout.on('data', d => { out += d; }); c.on('close', status => resolve({ status, stdout: out })); });
 await new Promise(resolve => held.close(resolve));
 assert.equal(stopped.status, 0, stopped.stdout);
-assert.deepEqual(JSON.parse(fs.readFileSync(stopSeen, 'utf8')), { argv: ['--port', String(freePort), '--ws', updateWs], mcp: String(freePort + 2) });
-assert.match(stopped.stdout, new RegExp(`Stopped the Dodd dashboard on port ${freePort}`));
+assert.deepEqual(JSON.parse(fs.readFileSync(stopSeen, 'utf8')), { argv: ['--port', String(idlePort), '--ws', updateWs], mcp: String(idlePort + 2) });
+assert.match(stopped.stdout, new RegExp(`Stopped the Dodd dashboard on port ${idlePort}`));
 assert.equal(JSON.parse(viaCli('start', '--plan', '--json').stdout).mcpPort, 46001, 'DODD_DASHBOARD_PORT 45999 derives MCP port 46001');
 const explicitMcp = spawnSync(process.execPath, [entry, 'start', '--plan', '--json', '--core', artifactCore, '--ws', updateWs], {
   cwd: tmp, encoding: 'utf8', env: { ...bareEnv, DODD_HOME: '', DODD_NO_BROWSER: '1', DODD_DASHBOARD_PORT: '45999', DODD_MCP_PORT: '41234', PATH: probeBin } });
@@ -217,10 +215,7 @@ const adapterRan = path.join(tmp, 'adapter-ran');
 write(path.join(module, 'adapter.mjs'), `import fs from 'node:fs'; fs.writeFileSync(${JSON.stringify(adapterRan)}, 'ran'); console.log('ready');`);
 write(pack, contract);
 // A free port: a start looks at its port first, and the default one may serve the owner's dashboard.
-const selectProbe = net.createServer();
-await new Promise(resolve => selectProbe.listen(0, '127.0.0.1', resolve));
-const selectPort = selectProbe.address().port;
-await new Promise(resolve => selectProbe.close(resolve));
+const selectPort = await freePort();
 const select = () => cli('start', '--port', String(selectPort), '--core', root, '--ws', ws);
 const allowed = select();
 assert.equal(allowed.status, 0, allowed.stderr);
@@ -700,10 +695,7 @@ write(path.join(module, 'build.mjs'), fixtureContext + `
   await new Promise(resolve => setTimeout(resolve, 250));
   fs.writeFileSync(${asJS(receipt)}, version);
 `);
-const probe = net.createServer();
-await new Promise(resolve => probe.listen(0, '127.0.0.1', resolve));
-const { port } = probe.address();
-await new Promise(resolve => probe.close(resolve));
+const port = await freePort();
 const runUpdater = (...flags) => spawnSync(process.execPath, [
   updater, '--ws', ws, '--core', oldCore, '--port', String(port), ...flags,
 ], { cwd: tmp, encoding: 'utf8', timeout: 45000, env: { ...process.env, NODE_ENV: 'production' } });
@@ -859,10 +851,7 @@ if (process.platform === 'win32') {
     "setTimeout(() => { const srv = net.createServer((c) => c.end()); srv.once('error', () => process.exit(0));",
     "  srv.listen(port, '127.0.0.1', () => setTimeout(() => srv.close(() => process.exit(0)), 4000)); }, 6000);", ''].join('\n'));
   write(path.join(slowWs, 'start.bat'), `@echo off\r\n"${process.execPath}" "${fake}" %*\r\n`);
-  const probe2 = net.createServer();
-  await new Promise(resolve => probe2.listen(0, '127.0.0.1', resolve));
-  const slowPort = probe2.address().port;
-  await new Promise(resolve => probe2.close(resolve));
+  const slowPort = await freePort();
   const slow = spawnSync(process.execPath, [path.join(root, 'ops/scripts/update.mjs'), '--ws', slowWs, '--core', slowCore, '--port', String(slowPort), '--restart-only'],
     { cwd: tmp, encoding: 'utf8', timeout: 90000, env: { ...process.env, DODD_UPDATE_START_WAIT_MS: '2500', DODD_HOME: '' } });
   const logs = fs.readdirSync(path.join(slowWs, '.dodd/updates')).filter((n) => /-restart-\d+\.log$/.test(n)).sort();
