@@ -1,14 +1,21 @@
 ---
 type: Fixed
-summary: "Saving Task settings no longer stops halfway when a task file is in use, and the server can tell how tasks use statuses, priorities and project labels."
+summary: "A damaged task settings file is never saved over, and saving Task settings no longer stops halfway when a task file is in use."
 ---
 
 ## What changed
 
 - Removing a status, priority or project moves every task that can be moved. The
-  others are named in the answer, and saving once more moves them to the same place
-  (`.dodd/tasks/pending-moves.json` keeps it; older versions ignore the file).
+  others are named in the answer with where they were to go; a save with the same
+  `remap` moves them.
 - A change someone else makes to a task during the save is no longer overwritten.
-- A `settings.yaml` that may not be read is named instead of failing every task read.
+- A project that only gets a new name keeps its tasks.
+- A `settings.yaml` that is damaged or can't be read is named. No save and no
+  "Add project" writes over it, no task is made and no task changes project until
+  it is repaired.
 - New: `GET /api/tasks/usage`, the numbers behind the redesigned Task settings and
   Projects pages. `PUT /api/tasks/settings` also answers `movedBy` and `notMoved`.
+
+## Upgrade steps
+- **After:** if Dodd now names `content/tasks/settings.yaml` as damaged, open it
+  and repair it. Before, such a file was read as "no projects" or ignored.

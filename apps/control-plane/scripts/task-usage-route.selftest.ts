@@ -70,7 +70,7 @@ async function main() {
   try {
     await check("the usage of the workspace", () => {
       assert.deepEqual(fine, {
-        statuses: { todo: 2, parked: 1, done: 0 }, priorities: { p1: 0, p2: 0, p3: 0 }, unknownStatuses: [],
+        statuses: { todo: 2, parked: 1, done: 0 }, priorities: { p1: 0, p2: 0, p3: 0 }, unknownStatuses: [], unknownPriorities: [],
         unknownProjects: [{ label: "OLD", open: 1, total: 1 }], withoutProject: { open: 0, total: 0 }, broken: 0, unread: [],
       });
     });
@@ -79,7 +79,7 @@ async function main() {
       await without(SETTINGS, null, (u) => { assert.deepEqual(u.unread, []); assert.deepEqual(u.unknownStatuses, [{ id: "parked", count: 1 }]); });
       const unusable = (u: TaskUsage) => {
         assert.deepEqual(sources(u), [SETTINGS]);
-        assert.deepEqual([u.statuses, u.priorities, u.unknownStatuses, u.unknownProjects], [{ parked: 1, todo: 2 }, {}, [], []]);
+        assert.deepEqual([u.statuses, u.priorities, u.unknownStatuses, u.unknownProjects, u.withoutProject.open], [{ parked: 1, todo: 2 }, {}, [], [], null]);
         noPath(u);
       };
       await without(SETTINGS, () => put(SETTINGS, "statuses: [not: closed"), unusable);
@@ -87,7 +87,7 @@ async function main() {
       for (const op of ["statSync", "readFileSync"]) {
         const u = faulted(op, "settings.yaml");
         unusable(u);
-        assert.match(u.unread[0].reason, /can't be read \(EACCES\)/);
+        assert.equal(u.unread[0].reason, "not allowed (EACCES)");
       }
       assert.deepEqual(await read(), fine);
     });
@@ -115,10 +115,10 @@ async function main() {
       assert.deepEqual(await read(), fine);
     });
 
-    await check("a project file: missing is no project; damaged and not allowed are named, and its tasks are no unknown label", async () => {
+    await check("a project file: missing is no project; while one is damaged or not allowed it is named and no label is unknown", async () => {
       await without(MANIFEST, null, (u) => assert.deepEqual([u.unknownProjects.map((p) => p.label), u.unread], [["OLD", "ORB"], []]));
       const named = (u: TaskUsage) => {
-        assert.deepEqual([u.unknownProjects.map((p) => p.label), sources(u), u.statuses], [["OLD"], [MANIFEST], fine.statuses]);
+        assert.deepEqual([u.unknownProjects, sources(u), u.statuses], [[], [MANIFEST], fine.statuses]);
         noPath(u);
       };
       await without(MANIFEST, () => put(MANIFEST, "key: [unclosed"), named);
@@ -133,7 +133,9 @@ async function main() {
         noPath(u);
       };
       await without("content/projects", () => put("content/projects", "not a folder"), none);
-      none(faulted("readdirSync", "content/projects"));
+      const closed = faulted("readdirSync", "content/projects");
+      none(closed);
+      assert.equal(closed.unread[0].reason, "not allowed (EACCES)");
       assert.deepEqual(await read(), fine);
     });
 

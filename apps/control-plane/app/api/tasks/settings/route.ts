@@ -5,7 +5,7 @@
 //   ({ statuses: { old: new }, priorities: {...}, projects: {...} }) says
 //   where the tasks of a removed one go; without it they get the default
 //   status, no priority or no project. Answers { settings, moved, movedBy,
-//   notMoved }: saving once more moves what is in notMoved. 409 when the file changed since ifMtime, or
+//   notMoved }: saving again with the same remap moves what is in notMoved. 409 when the file changed since ifMtime, or
 //   when ifIdentity (the registered-project revision the form was read at) is
 //   missing or no longer current, so a stale form cannot restore a retired project.
 

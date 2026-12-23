@@ -13,7 +13,7 @@
 // where restore() finds them; its id stays taken.
 
 import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 // The subpath, not the index: the index also loads better-sqlite3, which the
 // MCP server has no use for.
@@ -48,7 +48,7 @@ import {
   type TaskProject,
   type TaskSettings,
 } from "./settings.ts";
-import { hasMoves, keepPendingMoves, movesOf, planTask, readPendingMoves, type MovePlan, type TaskMove, type TaskNotMoved } from "./settings-moves.ts";
+import { patchOf, planTask, removesAnything, type PlannedMove, type TaskMove, type TaskNotMoved } from "./settings-moves.ts";
 import { plainReason, settingsReadable } from "./task-usage.ts";
 
 /** Where the tasks of a removed status, priority or project go: old -> new. */
@@ -516,7 +516,13 @@ export function openTaskStore(opts: TaskStoreOptions) {
     checkAgainstSettings(s, parsed.data);
   }
 
+  /** A task's project is chosen with the settings: without them the default is missing, or a key is lost. */
+  function needSettings(s: LoadedSettings) {
+    if (!settingsReadable(s)) throw new TaskValidationError([{ field: "project", message: "content/tasks/settings.yaml can't be used; repair it first." }]);
+  }
+
   function createProjectValue(s: LoadedSettings, project: string | undefined) {
+    needSettings(s);
     // A task that names no project goes to the settings' defaultProject, if any.
     checkProjectManifest(s, project ?? s.defaultProject);
     return projectValue(s, project) ?? s.defaultProject;
@@ -605,9 +611,11 @@ export function openTaskStore(opts: TaskStoreOptions) {
     }
     // A move to another project takes a key there; out of the settings' projects, no key.
     if (p.project !== undefined && next.project !== cur.project) {
+      needSettings(s);
       const registered = findProject(s, next.project);
-      next.key = registered ? reserveKey(registered.key) : undefined;
-    } else if (!next.key && findProject(s, next.project)) {
+      // A task that only changes from a project's name to its key keeps the number it has there.
+      next.key = !registered ? undefined : cur.key?.startsWith(`${registered.key}-`) ? cur.key : reserveKey(registered.key);
+    } else if (!next.key && settingsReadable(s) && findProject(s, next.project)) {
       // A free-text project that a settings project now matches (added after
       // the task): store its key, and give the task a key there.
       const registered = findProject(s, next.project)!;
@@ -698,56 +706,64 @@ export function openTaskStore(opts: TaskStoreOptions) {
   /** Save the settings, then move the tasks that used a status, priority or
    *  project the new settings drop: to `remap[kind][old]`, else to the default
    *  status, no priority, or no project. A task that can't be moved stops no
-   *  other one: it is named in `notMoved`, and saving once more moves it
-   *  (settings-moves.ts keeps where to). Returns the saved settings, how many
-   *  tasks moved, and each kind of move with its count. */
+   *  other one. `notMoved` names every task that still holds a removed value and
+   *  where it was to go; a save with the same remap finishes it. Returns the
+   *  saved settings, how many tasks moved, and each kind of move with its count. */
   function saveSettings(input: unknown, ifMtime?: number, remap: SettingsRemap = {}, ifIdentity?: string): { settings: LoadedSettings; moved: number; movedBy: TaskMove[]; notMoved: TaskNotMoved[] } {
     // The old settings say which projects were real ones (a free-text project
     // is left alone).
     const old = settings();
-    files(); // a tasks folder that can't be listed stops the save before anything is written
+    // A tasks folder that can't be listed stops the save before anything is written. Where the settings can't be
+    // used either, their refusal is the clearer one.
+    if (settingsReadable(old)) files();
     const saved = saveTaskSettings(opts.contentDir, input, ifMtime, ifIdentity);
+    // Built-in lists stand in for a file that can't be read back: moving by them would move tasks that need no move.
+    if (!settingsReadable(saved)) throw new Error("The settings are saved in content/tasks/settings.yaml, but it can't be read back, so no task was moved. Save the same again to finish.");
+    const plan = (t: Task) => planTask(t, old, saved, remap);
     // Listed after the save: from here on no writer can give a task a removed status.
     const tasks = listFromDisk();
-    const memory = readPendingMoves(opts.stateDir);
-    const moves = movesOf(old, saved, remap, memory.moves, tasks);
-    const open = hasMoves(moves);
-    const planned = tasks.filter((t) => !t.broken && planTask(t, old, saved, moves).moves.length);
-    const notMoved: TaskNotMoved[] = !open ? [] : tasks.flatMap((t) => (t.broken ? [{ id: t.id, reason: `the file can't be read: ${plainReason(t.broken)}. Repair it by hand, then save again` }] : []));
-    // Settings that could not be read say nothing about what was removed: the memory stays as it is.
-    const remember = !memory.error && settingsReadable(old);
-    // Kept before the first task is written, so a save cut short can be finished.
-    if (remember && (planned.length || notMoved.length)) keepPendingMoves(opts.stateDir, moves);
+    /** A write goes to the file that has the task's id in its name, so only that file's task may be written. */
+    const owners = () => new Map(files().reverse().map((f) => [f.id, f.file]));
+    let ids = owners();
+    const ownFile = (t: Task) => ids.get(t.id) === basename(t.path);
+    const failed = new Map<string, string>();
     const movedBy = new Map<string, TaskMove>();
     let moved = 0;
+    let planned = 0;
     const nothing = new Error("nothing to move");
-    for (const t of planned) {
-      // With the memory unreadable, where a leftover of an earlier save was to go is not known.
-      if (memory.error && planTask(t, old, saved, moves).moves.some((m) => (m.kind === "status" && !moves.statuses.has(m.from)) || (m.kind === "priority" && !moves.priorities.has(m.from)))) {
-        notMoved.push({ id: t.id, reason: `.dodd/tasks/pending-moves.json can't be used (${memory.error}), so where an earlier save wanted this task is not known. Repair or delete that file, then save again` });
-        continue;
-      }
+    for (const t of tasks) {
+      if (t.broken || !plan(t).moves.length) continue;
+      planned += 1;
+      if (!ownFile(t)) continue;
       try {
-        let done: MovePlan["moves"] = [];
+        let done: PlannedMove[] = [];
         // Planned again from the task as it is under the lock: another writer may have changed it.
         update(t.id, (cur: Task) => {
-          const plan = planTask(cur, old, saved, moves);
-          if (!plan.moves.length) throw nothing;
-          done = plan.moves;
-          return plan.patch;
+          done = plan(cur).moves;
+          if (!done.length) throw nothing;
+          return patchOf(done);
         }, undefined, "none");
         moved += 1;
-        for (const m of done) {
-          const id = JSON.stringify([m.kind, m.from, m.to]);
-          movedBy.set(id, { ...m, count: (movedBy.get(id)?.count ?? 0) + 1 });
+        for (const { kind, from, to } of done) {
+          const id = JSON.stringify([kind, from, to]);
+          movedBy.set(id, { kind, from, to, count: (movedBy.get(id)?.count ?? 0) + 1 });
         }
       } catch (e) {
-        // Nothing left to move, or deleted since it was listed.
-        if (e === nothing || e instanceof TaskNotFoundError || (e as NodeJS.ErrnoException).code === "ENOENT") continue;
-        notMoved.push({ id: t.id, reason: plainReason(e) });
+        if (e !== nothing) failed.set(t.path, plainReason(e));
       }
     }
-    if (remember && !notMoved.length) keepPendingMoves(opts.stateDir, null);
+    // What is left is found by looking: locked, changed or made meanwhile, or in a file with another id.
+    const touches = planned > 0 || removesAnything(old, saved, remap);
+    const left = listFromDisk();
+    ids = owners();
+    const notMoved: TaskNotMoved[] = left.flatMap((t) => {
+      const id = FILE_RE.exec(basename(t.path))![1];
+      if (t.broken) return touches ? [{ id, reason: `content/${t.path} can't be read: ${plainReason(t.broken)}`, moves: [] }] : [];
+      const moves = plan(t).moves.map(({ kind, stored, to }) => ({ kind, from: stored, to }));
+      if (!moves.length) return [];
+      const reason = !ownFile(t) ? `content/${t.path} is not the file of the id it names; correct it by hand` : failed.get(t.path) ?? "it was changed or made during the save";
+      return [{ id, reason, moves }];
+    });
     recordActivity(opts.stateDir, { kind: "tasks.settings", ref: "settings", title: "Task settings saved", detail: moved ? `${moved} task${moved === 1 ? "" : "s"} moved` : undefined, href: "/tasks/settings" });
     return { settings: saved, moved, movedBy: [...movedBy.values()], notMoved };
   }
@@ -756,7 +772,7 @@ export function openTaskStore(opts: TaskStoreOptions) {
   function addProject(input: unknown): TaskProject {
     const cur = loadTaskSettings(opts.contentDir);
     const error = cur.identityError ?? cur.error;
-    if (error) throw new TaskSettingsInvalidError([{ field: "settings.yaml", message: error }]);
+    if (error) throw new TaskSettingsInvalidError([{ field: settingsReadable(cur) ? "settings.yaml" : "content/tasks/settings.yaml", message: error }]);
     const key = (input as { key?: unknown } | null)?.key;
     if (cur.projects.some((project) => project.key === key)) throw new TaskSettingsInvalidError([{ field: "projects", message: "That project key already exists." }]);
     const { mtime, error: _e, identityError: _i, identityRevision, ...s } = cur;
