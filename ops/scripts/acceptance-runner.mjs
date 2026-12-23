@@ -38,7 +38,7 @@ export const VIEWPORTS = [
 export const DEFAULT_ROUTES = [
   "/", "/tasks", "/tasks/settings", "/missions", "/roadmaps", "/inbound", "/review",
   "/library", "/library/lessons", "/library/proposals", "/library/health",
-  "/library/project-context", "/review/updates", "/review/lessons", "/sessions", "/system", "/status", "/does-not-exist",
+  "/library/project-context", "/review/updates", "/review/lessons", "/sessions", "/system", "/system?tab=versions", "/does-not-exist",
 ];
 const OPENER = ".tb-search";
 const BLOCKING = new Set(["serious", "critical"]);

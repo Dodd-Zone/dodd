@@ -88,11 +88,13 @@ export interface ListPageProps<V extends { rows: unknown[] }, R = RowOf<V>> {
   draw?: (rows: R[], view: V) => ReactNode;
   /** The open record, beside the list on a wide screen. A function where it needs what the page read. */
   panel?: ReactNode | ((view: PageView<V>) => ReactNode);
+  /** What stands under the rows, beside the open record as they do: sections that belong to the page and not to a row. */
+  after?: (view: V, clock: RowClock) => ReactNode;
   /** Which row is the open one, where a row opens beside the list: it is always drawn, and the keys move from row to row. */
   record?: OpenRecord<R>;
 }
 
-export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [one, many], layout: columns, fields: of, row, fixed = {}, groups: grouping, events, ready, notes, reread, searching, none, start, pageSize = 50, skeleton: { group: headed, ...empty } = { rows: 12 }, toolbar, draw, panel, record }: ListPageProps<V>) {
+export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [one, many], layout: columns, fields: of, row, fixed = {}, groups: grouping, events, ready, notes, reread, searching, none, start, pageSize = 50, skeleton: { group: headed, ...empty } = { rows: 12 }, toolbar, draw, panel, after, record }: ListPageProps<V>) {
   type R = RowOf<V>;
   const timeZone = useWorkspaceZone() ?? "UTC";
   const phone = usePhone();
@@ -249,6 +251,7 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
           ) : null}
         </div>
         {!draw && found.length > pageSize ? <ShowMore state={shown < found.length ? "idle" : "end"} count={Math.min(pageSize, found.length - shown)} onMore={() => setLimit(limit + pageSize)} /> : null}
+        {good ? after?.(good, { now, timeZone }) : null}
       </div>
       {beside ? <div data-part="panel"><ListContext.Provider value={host}>{beside.body}</ListContext.Provider></div> : null}
     </div>

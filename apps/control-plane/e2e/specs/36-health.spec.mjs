@@ -353,9 +353,8 @@ flow("health.first-load-fails", desktop, async ({ page, go }) => {
 });
 
 flow("health.old-addresses", desktop, async ({ page }) => {
-  // Dodd status has its own page until System shows it.
-  for (const [old, now] of Object.entries({ "/library/next": "/tasks", "/library/knowledge": "/library/health", "/library/health?tab=next": "/tasks", "/library/health?tab=knowledge": "/library/health", "/library/health?tab=install": "/status" })) {
+  for (const [old, now] of Object.entries({ "/library/next": "/tasks", "/library/knowledge": "/library/health", "/library/health?tab=next": "/tasks", "/library/health?tab=knowledge": "/library/health", "/library/health?tab=install": "/system?tab=versions" })) {
     await page.goto(`${dashboard.base}${old}`, { waitUntil: "commit" });
-    await page.waitForURL((u) => u.pathname + u.search === now || (now === "/status" && u.search === "?tab=versions"), { timeout: 20_000 });
+    await page.waitForURL((u) => u.pathname + u.search === now, { timeout: 20_000 });
   }
 });
