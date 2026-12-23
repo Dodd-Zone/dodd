@@ -500,6 +500,8 @@ export interface ProposalItem {
   outcome?: { ref?: string; note?: string; was?: ProposalStatus; prev?: string };
   /** An open issue in the core repo with the same idea, found by the intake. */
   openIssue?: string;
+  /** An attempt to open its issue whose result isn't recorded: the issue may exist. */
+  posting?: { id: string; at: string; repo: string; title: string };
   suggestion?: ProposalSuggestion;
   revises?: string;
   supersededBy?: string;
@@ -556,7 +558,9 @@ export function proposalToIssue(
     instance?: string;
     /** issueDigest of the previewed text: another text isn't posted. */
     expectedText?: string;
-  } & ExpectedItem,
+    /** The `attempt` of a POSTING_UNKNOWN error, after the owner has confirmed it: post again. */
+    again?: string;
+  } & ExpectedItem & QueueWait,
 ): ProposalItem;
 export function issueDigest(issue: { repo: string | null; title: string; body: string }): string;
 export function openProposalIssues(repo: string | null, runGh: (args: string[]) => GhResult): OpenProposalIssues;
