@@ -53,6 +53,13 @@ try {
   store.setEnabled("demo", null);
   check("clearing override falls back to config default again", store.isEnabled("demo", true) === true);
 
+  check("a job never switched has no on-since", store.onSince("demo6") === null);
+  store.setOnSince("demo6", "2026-09-01T00:00:00Z");
+  store.setOnSince("demo6", "2026-09-03T00:00:00Z");
+  check("on-since is the last one set", store.onSince("demo6") === "2026-09-03T00:00:00Z");
+  store.setOnSince("demo6", null);
+  check("switching off forgets it", store.onSince("demo6") === null);
+
   // --- mixed timestamp precision (the production seam) ---
   // Stored startedAt always has millis (toISOString); a caller's period boundary
   // may not. A lexicographic compare would read the run as "before" the equal

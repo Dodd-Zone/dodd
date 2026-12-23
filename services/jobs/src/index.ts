@@ -56,6 +56,7 @@ export type {
 // definitions through the same schema the scheduler validates against.
 export { discoverJobs, effectiveEnabled, loadWorkspaceConfig, listModules, moduleContributions, packGateFiles, resolveModuleConfig } from "@dodd/job-config";
 export { discoverJobDefinitions, jobSources } from "./discover.ts";
+export { standsAt, unreadableDefinitions } from "./unreadable-definitions.ts";
 export type { ModuleInfo, ModuleManifest, InboundContribution, PageContribution } from "@dodd/job-config";
 export type {
   JobConfig as JobDefinition,
