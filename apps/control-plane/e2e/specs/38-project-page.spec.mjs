@@ -339,6 +339,23 @@ flow("project.parts", desktop, async ({ page, go }) => {
   }
 });
 
+flow("project.without-worktrees", desktop, async ({ page, go }) => {
+  // Without a pack that says whose a worktree is, the Overview has no such part and no word about it. An older pack gives rows without the facts.
+  const older = JSON.stringify({ cached: true, fetchedAt: hoursAgo(1), stale: false, rows: [{ key: "fix/payout-retry", type: "worktree", title: "fix/payout-retry" }] });
+  for (const [rel, content] of [["scan.json", older], ["dodd.config.yaml", "moduleRoots: []\n"]]) {
+    await changed(rel, content, () => eventually(async () => {
+      await go(url("ATLAS", "?tab=overview"));
+      await part(page, "Recent activity").getByRole("link").first().waitFor();
+      assert.equal(await body(page).locator(".dodd-skeleton").count(), 0);
+      assert.equal(await part(page, "Worktrees").count(), 0, rel);
+      assert.doesNotMatch(await text(body(page)), /worktree/i, rel);
+      assert.deepEqual(await alerts(page).allInnerTexts(), [], rel);
+    }));
+  }
+  // The dashboard looks for a change of the packs every two seconds, so the page is opened until it has seen this one.
+  await eventually(async () => { await go(url("ATLAS", "?tab=overview")); await part(page, "Worktrees").getByText("fix/payout-retry").first().waitFor({ timeout: 2_000 }); });
+});
+
 flow("project.quiet", desktop, async ({ page, go }) => {
   await go(url("STILL"));
   await eventually(async () => assert.match(await text(header(page)), /STILL Quiet No activity yet Nothing yet/));
