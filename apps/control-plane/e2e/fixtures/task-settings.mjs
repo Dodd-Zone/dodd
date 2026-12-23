@@ -18,7 +18,7 @@ priorities:
   - {id: p2, label: Normal}
   - {id: p3, label: Later}
 `;
-const trashed = (id, key, title) => [`content/.trash/tasks/${id}-x.md`, `---\nid: ${id}\nkey: ${key}\ntitle: ${title}\nstatus: todo\nowner: me\n---\n`];
+export const trashed = (id, key, title) => [`content/.trash/tasks/${id}-x.md`, `---\nid: ${id}\nkey: ${key}\ntitle: ${title}\nstatus: todo\nowner: me\n---\n`];
 export function writeSettings({ ws, put }) {
   put(FILE, SETTINGS);
   for (let n = 1; n <= 14; n++) writeTask(ws, 100 + n, { title: `Blocked by a partner ${n}`, status: "blocked", project: "ATLAS" });

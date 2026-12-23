@@ -1,5 +1,5 @@
 // P09, Task settings: the lists and the trash of frame 0063.
-import { FILE, SETTINGS, writeSettings } from "../../fixtures/task-settings.mjs";
+import { FILE, SETTINGS, trashed, writeSettings } from "../../fixtures/task-settings.mjs";
 import { writeTask } from "../../fixtures/tasks.mjs";
 
 const form = (page) => page.locator(".dodd-task-settings");
