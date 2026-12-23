@@ -39,7 +39,7 @@ export const ROWS = [
   { from: "/library/item/:id(.+)", to: "/library?item=:id", without: LIBRARY_ITEM },
   { from: "/review/question/:id", to: "/?question=:id", without: REVIEW_ITEM }, // questions are answered on Today
   { from: "/review/lesson/:id", to: "/review/lessons?lesson=:id", without: REVIEW_ITEM },
-  { from: "/review/candidate/:id", to: "/library/lessons?tab=queue&candidate=:id", without: REVIEW_ITEM },
+  { from: "/review/candidate/:id", to: "/review?kind=candidate&item=candidate::id", without: REVIEW_ITEM },
   { from: "/review/update/:project/:id", to: "/review/updates?project=:project&proposalId=:id", without: REVIEW_ITEM },
   { from: "/review/activation/:group(.+)", to: "/review/activation?group=:group", without: REVIEW_ITEM },
   { from: "/review/proposal/:id", to: "/library/proposals?idea=:id", without: REVIEW_ITEM },
@@ -52,8 +52,9 @@ export const ROWS = [
 
   // Old addresses, once their page is gone.
   { from: "/library/lessons", has: [has("tab", "pending")], to: "/review?kind=lesson", without: LESSONS },
-  { from: "/library/lessons", has: [has("tab", "queue"), has("candidate", "(?<id>.+)")], to: "/review?kind=candidate&item=candidate::id", without: LESSONS },
-  { from: "/library/lessons", has: [has("tab", "queue")], to: "/review?kind=candidate", without: LESSONS },
+  // The candidates are decided in Review. The queue was the first tab once, so an old link to a candidate may name none.
+  { from: "/library/lessons", has: [has("candidate", "(?<id>.+)")], to: "/review?kind=candidate&item=candidate::id" },
+  { from: "/library/lessons", has: [has("tab", "queue")], to: "/review?kind=candidate" },
   { from: "/review/lessons", has: [has("lesson", "(?<id>.+)")], to: "/review?kind=lesson&item=lesson::id", without: LESSONS },
   { from: "/review/lessons", to: "/review?kind=lesson", without: LESSONS },
   { from: "/library/project-context/updates", to: "/review?kind=update", without: UPDATES },

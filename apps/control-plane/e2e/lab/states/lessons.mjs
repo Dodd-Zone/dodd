@@ -1,4 +1,4 @@
-// P23, the lessons and the open lesson: the ones of frame 0059. The queue of candidates (?tab=queue) goes to Review and is not here.
+// P23, the lessons and the open lesson: the ones of frame 0059. The candidates are decided in Review.
 import fs from "node:fs";
 import * as lessons from "@dodd/lessons";
 import { lessonFile, writeLesson, writeLessons } from "../../fixtures/lessons.mjs";

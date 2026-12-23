@@ -60,12 +60,12 @@
   },
   "apps/control-plane/app/styles/library-lessons.css": {
     "selector-disallowed-list": {
-      "count": 90
+      "count": 88
     }
   },
   "apps/control-plane/app/styles/library-register.css": {
     "selector-disallowed-list": {
-      "count": 65
+      "count": 56
     }
   },
   "apps/control-plane/app/styles/library.css": {

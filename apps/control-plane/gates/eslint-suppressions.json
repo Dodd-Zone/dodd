@@ -235,14 +235,17 @@
       "count": 1
     }
   },
+  "apps/control-plane/components/lessons/LessonActions.tsx": {
+    "dodd/legacy-class": {
+      "count": 4
+    },
+    "dodd/raw-button": {
+      "count": 2
+    }
+  },
   "apps/control-plane/components/lessons/LessonPanel.tsx": {
     "dodd/legacy-class": {
       "count": 11
-    }
-  },
-  "apps/control-plane/components/lessons/LessonQueue.tsx": {
-    "dodd/legacy-class": {
-      "count": 16
     }
   },
   "apps/control-plane/components/library/DeleteNoteButton.tsx": {
@@ -252,14 +255,6 @@
   },
   "apps/control-plane/components/library/DocumentPanel.tsx": {
     "dodd/legacy-class": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/components/library/HeldCandidate.tsx": {
-    "dodd/legacy-class": {
-      "count": 11
-    },
-    "dodd/raw-button": {
       "count": 1
     }
   },
@@ -297,20 +292,6 @@
     },
     "dodd/raw-input": {
       "count": 2
-    }
-  },
-  "apps/control-plane/components/library/LessonCandidate.tsx": {
-    "dodd/legacy-class": {
-      "count": 33
-    },
-    "dodd/raw-button": {
-      "count": 6
-    },
-    "dodd/raw-input": {
-      "count": 5
-    },
-    "dodd/raw-textarea": {
-      "count": 1
     }
   },
   "apps/control-plane/components/library/MergeTargets.tsx": {

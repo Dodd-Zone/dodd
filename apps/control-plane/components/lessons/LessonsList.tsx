@@ -10,6 +10,7 @@ import { useOpenRecord } from "@/components/page/use-open-record";
 import type { Loading } from "@/components/page/use-page-view";
 import type { LessonState, LessonsPage, ListedLesson } from "@/lib/pages/lessons";
 import { choose, pick, search, type ListFields } from "@/lib/pages/list-spec";
+import { reviewHref } from "@/lib/pages/review-links";
 import { counted } from "@/lib/pages/words";
 import { LessonPanel } from "./LessonPanel";
 import { RUNG, STATE } from "./words";
@@ -23,8 +24,8 @@ const fields = (view?: LessonsPage): ListFields<ListedLesson> => ({
   category: choose("Category", [...new Set(view?.rows.map((l) => l.category))].sort(), (l) => l.category),
 });
 
-/** What is not on this page: the decisions that wait in the queue and in Review. */
-function Decisions({ waiting: { candidates, approvals }, activation, rows }: LessonsPage) {
+/** What is not on this page: the decisions that wait in Review, and what the intake could not read. */
+function Decisions({ waiting: { candidates, approvals }, intake, activation, rows }: LessonsPage) {
   const paused = activation !== "ok" && (activation === "corrupt" || rows.length > 0);
   return (
     <>
@@ -35,10 +36,14 @@ function Decisions({ waiting: { candidates, approvals }, activation, rows }: Les
           action={<TextLink as={Link} href="/review/lessons" kind="more" label="Review" />}
         />
       ) : null}
-      <p className="dodd-page-links">
-        <TextLink as={Link} href="/library/lessons?tab=queue" kind="more" label={candidates ? `${counted(candidates, "lesson candidate")} ${candidates === 1 ? "waits" : "wait"}` : "Lesson candidates"} />
-        {approvals ? <TextLink as={Link} href="/review/lessons" kind="more" label={`${counted(approvals, "change")} ${approvals === 1 ? "waits" : "wait"} for approval`} /> : null}
-      </p>
+      {intake.length ? <InlineAlert tone="warning" text={`${counted(intake.length, "session log or report", "session logs or reports")} could not be read for new lessons. Correct what is named, and the next intake reads ${intake.length === 1 ? "it" : "them"} again`} sources={intake} /> : null}
+      {candidates?.length || (!paused && approvals.length) ? (
+        <p className="dodd-page-links">
+          {candidates?.length ? <TextLink as={Link} href={reviewHref("candidate", candidates)} kind="more" label={`${counted(candidates.length, "lesson candidate")} ${candidates.length === 1 ? "waits" : "wait"}`} /> : null}
+          {/* While lessons are paused the whole set is approved at once: the line above leads there. */}
+          {!paused && approvals.length ? <TextLink as={Link} href={reviewHref("lesson", approvals)} kind="more" label={`${counted(approvals.length, "change")} ${approvals.length === 1 ? "waits" : "wait"} for approval`} /> : null}
+        </p>
+      ) : null}
     </>
   );
 }

@@ -21,7 +21,7 @@ session ──> interaction-log.md (schema v2: recurrence-of, lesson-candidate)
   Library (kind `lesson`) and private to it.
 - **Machinery:** the core. That is the `@dodd/lessons` package (plain ESM, so
   the hooks run it with no build step), the hooks in the `dodd` plugin, two jobs
-  in the `dodd-improve` module, the dashboard's Lessons page, and
+  in the `dodd-improve` module, the dashboard's Lessons page and Review, and
   `ops/scripts/lessons.mjs`.
 
 ## The lesson format
@@ -534,8 +534,8 @@ for the user's click ("Approving lesson changes").
 A new candidate (from a log, a report, a memory, the session facts or
 `lessons.mjs migrate`) is **collected** with its evidence first and **offered**
 for a decision after. At most **5** new candidates are offered in any rolling
-7 days. The rest are **deferred**: they wait on the Lessons page under **Held
-back (n)**, with everything the candidate carries, and are offered as places
+7 days. The rest are **deferred**: they wait in Review under **Held
+back**, with everything the candidate carries, and are offered as places
 free up. Nothing is deleted: a held-back candidate that expires (30 days after it was
 collected) comes back on new evidence.
 
@@ -544,8 +544,8 @@ collected) comes back on new evidence.
 - **Not counted.** A candidate that was pending before this change (it has no
   `admittedAt`) stays pending and does not use the budget. A revision of a
   candidate that still waits takes that candidate's status and clock.
-- **Admit now** (the button on a held-back candidate, or
-  `lessons.mjs admit <cid>`) offers one over the budget. It counts in the
+- **Accept or Merge** on a held-back candidate in Review, or
+  `lessons.mjs admit <cid>`, offers it over the budget first. It counts in the
   window like any offered candidate. `lessons.mjs queue --held` lists the held-back ones.
 - **Settings** of the `dodd-improve` module: `maxNewPerWeek` (default 5) and
   `expiryDays` (default 30). A run that is not given them (`lessons.mjs intake`,
@@ -737,7 +737,7 @@ the public `Origin`, then rewrites `Origin` and `Host` together to the loopback
 address and passes `Sec-Fetch-Site` through.
 
 There is no CLI or MCP approve. `lessons.mjs approve [id]` writes nothing: it
-opens the Pending tab in the browser (`dodd.mjs open --path`), starting the
+opens the lesson changes in Review in the browser (`dodd.mjs open --path`), starting the
 dashboard first if needed. `--print`, or `DODD_NO_BROWSER=1` in the environment,
 only prints the page. Self-tests and the CI runners set the variable; agent
 shells do not, so the tool guard asks before an agent runs `lessons.mjs approve`
@@ -745,13 +745,13 @@ without `--print` or `dodd.mjs open` without `--plan`, and session start tells
 agents to print the link and give it to the user. `lessons.mjs pending` lists
 what waits.
 
-**Who approves what at once.** **Accept** on the Lessons page approves the new
+**Who approves what at once.** **Accept** in Review approves the new
 lesson in the same request; an escalation button applies and approves the rung,
 and refuses (409) while the lesson has a change waiting. The same actions from
 the CLI, a script or an agent write the file and leave the change pending, and
 the CLI says so.
 
-**Where it shows.** The Pending tab count, a Needs you row, one session-start
+**Where it shows.** Review and its number in the menu, a line above the Lessons list, a Needs you row, one session-start
 line naming what waits, and `doctor.mjs` (`lesson approval`).
 
 **The first approval on a machine** (owner decision 2026-12-09: one click, fail
@@ -764,7 +764,7 @@ user approves the current set, tells agents to give the user the link
 say so too. Nothing approves by itself: `upgrade`, `migrate --apply --yes` and
 `doctor` only report what the first approval would do and write nothing.
 
-The Pending tab then shows **Approve current lessons**: the set it approves (each
+`/review/lessons` then shows **Approve current lessons**: the set it approves (each
 lesson's id, title and digest), as committed at git `HEAD`, or as the current
 files in a workspace that is not in git. A lesson whose working file differs
 from `HEAD` is approved as committed, and its working change then waits. A
@@ -965,7 +965,7 @@ human-only; a stronger local owner check may follow as a separate package.
   injected, guards included; session start says so once, `validate`, `health`
   and `doctor` report one problem, approving one by one refuses, and the
   migration reports it and writes nothing. A person approves the current set
-  again on the Pending tab; the damaged file is kept for review. A read that
+  again in Review; the damaged file is kept for review. A read that
   fails with `EBUSY`, `EPERM`, `EACCES` or `EAGAIN` (Windows while another process
   replaces the file) is retried a few times before the state counts as damaged;
 - a damaged record for one lesson (its fields do not match their digest): that
@@ -1171,7 +1171,7 @@ node ops/scripts/lessons.mjs suggest --file <suggestions.json> [--by <who>]
 node ops/scripts/lessons.mjs escalations
 node ops/scripts/lessons.mjs escalate <id> <4|5>     # from the CLI the change waits for approval
 node ops/scripts/lessons.mjs pending             # lesson changes waiting for approval (read-only)
-node ops/scripts/lessons.mjs approve [id] [--print]   # opens the Pending tab; writes nothing
+node ops/scripts/lessons.mjs approve [id] [--print]   # opens Review; writes nothing
 node ops/scripts/lessons.mjs migrate ki|gotcha|memory <what>
 node ops/scripts/lessons.mjs logs [--all] [--file <log>]
 node ops/scripts/lessons.mjs health [--json]

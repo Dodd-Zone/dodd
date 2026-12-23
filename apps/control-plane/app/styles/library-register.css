@@ -20,8 +20,6 @@
 @media (max-width: 760px) { .kn-seg-btn { min-height: 44px; padding: 0 16px; } }
 
 /* ---- Lessons: the intake line, candidates beside their detail (frame 0168) ---- */
-.kn-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-5) var(--space-6); border-bottom: 1px solid var(--line); padding-bottom: var(--space-5); }
-.kn-intake { flex: 1 1 320px; margin: 0; color: var(--fg-3); font: 500 12px/1.6 var(--font-mono); max-width: none; }
 
 .kn-split { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-6); align-items: start; }
 .kn-split[data-detail] .kn-list { display: none; }
@@ -43,7 +41,7 @@
   min-height: 56px; padding: var(--space-4) var(--space-5); border-bottom: 1px solid var(--line); color: var(--fg-2); text-decoration: none; font-size: 13px;
 }
 .kn-row:hover { background: var(--surface-0); }
-.kn-row[data-selected="true"] { background: var(--surface-0); box-shadow: inset 3px 0 0 var(--accent); }
+.kn-row[data-selected="true"] { background: var(--surface-2); }
 .kn-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .kn-row-main { display: flex; flex-direction: column; min-width: 0; }
 .kn-row-main b { color: var(--fg); font-weight: 600; overflow-wrap: anywhere; }
@@ -51,16 +49,11 @@
 .kn-row-seen, .kn-row-age { color: var(--fg-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .kn-row-age { text-align: right; }
 .kn-row-sug { font: 600 12px var(--font-mono); color: var(--fg-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.kn-row-sug[data-action="accept"] { color: var(--ok); }
-.kn-row-sug[data-action="reject"] { color: var(--danger); }
-.kn-row-sug[data-action="merge"] { color: var(--warn); }
 @media (max-width: 760px) {
   .kn-row { grid-template-columns: minmax(0, 1fr) auto; min-height: 64px; }
   .kn-row-main { grid-column: 1 / -1; }
   .kn-row-seen { grid-column: 1; }
   .kn-row-sug { display: none; }
-  .kn-bar { flex-direction: column; align-items: stretch; }
-  .kn-intake { flex: none; }
   .kn-seg { align-self: flex-start; }
 }
 
@@ -71,7 +64,7 @@
 
 /* ---- Phone: every link, filter and copy button on the Knowledge pages is a 44px target (B19, Knowledge) ---- */
 @media (max-width: 760px) {
-  .ll-page .s-link, .lh-page .s-link, .kn-bar .s-link, .kn-intake .s-link {
+  .ll-page .s-link, .lh-page .s-link {
     display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; padding: 0 var(--space-3);
   }
   .ll-page .ns-text, .lh-page .ns-text, .ll-page .lh-cell, .lh-page .lh-cell { min-height: 44px; align-items: center; }

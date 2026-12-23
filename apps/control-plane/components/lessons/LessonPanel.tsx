@@ -6,11 +6,12 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { InlineAlert } from "@dodd/ui";
-import { LessonActions } from "@/components/library/LessonCandidate";
 import { SourcePath } from "@/components/library/SourcePath";
 import { OldPanel } from "@/components/page/OldPanel";
+import { LessonActions } from "./LessonActions";
 import { RUNG, STATE } from "./words";
 import type { ListedLesson } from "@/lib/pages/lessons";
+import { reviewHref } from "@/lib/pages/review-links";
 import { counted } from "@/lib/pages/words";
 
 const Fact = ({ name, children }: { name: string; children: ReactNode }) => <div><dt>{name}</dt><dd>{children}</dd></div>;
@@ -35,7 +36,7 @@ export function LessonPanel({ id, lesson: l, unreadable, onClose }: { id: string
       actions={review || canChange ? (
         <div className="ib-actions">
           <div className="ib-buttons">
-            {review ? <Link className="c-btn c-btn--open c-btn--lg" href={`/review/lessons?lesson=${encodeURIComponent(l.id)}`}>Review</Link> : null}
+            {review ? <Link className="c-btn c-btn--open c-btn--lg" href={reviewHref("lesson", [l.id])}>Review</Link> : null}
             {canChange ? <LessonActions id={l.id} {...(l.proposal?.auto && !l.waits ? { escalateTo: l.proposal.next, escalateLabel: RUNG[l.proposal.next] } : {})} /> : null}
           </div>
         </div>
