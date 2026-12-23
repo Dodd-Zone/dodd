@@ -1,0 +1,487 @@
+// The Review page's queue and its panel (what every list and record does is specs 27 and 31), over a made-up workspace in which something of
+// every kind waits. Its files change here, as other sessions and tabs change them. Nothing leaves it: `gh` is a stub that writes down what it was asked.
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { after, before } from "node:test";
+import { fileURLToPath } from "node:url";
+import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
+import { addCandidate, addIdea, addQuestion, editQueue, fileOf, put, writeLesson, writeSkill } from "../fixtures/review.mjs";
+import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
+import { count, expectAccessible, focused, links, openList, rows } from "../lib/list-page.mjs";
+import { eventually } from "../lib/page.mjs";
+import { heading, openRow, panel, query, settled, watchWrites, whileFailing } from "../lib/record.mjs";
+import { flow } from "../lib/spec.mjs";
+
+const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-review-list-")));
+const ws = path.join(root, "ws"), small = path.join(root, "small"), posted = path.join(root, "gh.txt");
+const desktop = { server: "empty", kinds: ["desktop"] }, both = { server: "empty" };
+let dashboard, quiet;
+before(async () => {
+  for (const [dir, what] of [[ws, "kinds"], [small, "stores"]]) {
+    const made = spawnSync(process.execPath, ["--import", "tsx", path.join(APP, "e2e", "fixtures", "review.mjs"), dir, what], { cwd: APP, encoding: "utf8", windowsHide: true });
+    assert.equal(made.status, 0, made.stderr);
+  }
+  const gh = path.join(root, "gh.mjs");
+  fs.writeFileSync(gh, `import fs from "node:fs";\nif (process.argv[2] === "issue" && process.argv[3] === "create") { fs.appendFileSync(${JSON.stringify(posted)}, JSON.stringify(process.argv.slice(2)) + "\\n"); console.log("https://github.com/acme/orbit/issues/7"); }\n`);
+  const homes = Object.fromEntries(["CLAUDE_CONFIG_DIR", "CODEX_HOME", "AGY_HOME", "ANTIGRAVITY_HOME"].map((name) => [name, path.join(root, "homes", name)]));
+  for (const dir of Object.values(homes)) fs.mkdirSync(dir, { recursive: true });
+  const start = (home) => startDashboard({ app: APP, env: dashboardEnv({ home, dist: ".next-e2e", extra: { DODD_WIDGET: "0", DODD_GH_BIN: gh, GH_TOKEN: "made-up", ...homes } }) });
+  dashboard = await start(ws);
+  quiet = await start(small);
+});
+after(() => {
+  dashboard?.stop();
+  quiet?.stop();
+  fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+});
+const url = (q = "") => `${dashboard.base}/review${q}`;
+const at = (id, more = "") => url(`?item=${encodeURIComponent(id)}${more}`);
+const queue = async () => (await fetch(`${dashboard.base}/api/review/queue`)).json();
+const stored = async (id) => (await fetch(`${dashboard.base}/api/review/item?${new URLSearchParams({ id })}`)).json();
+const bar = (page) => panel(page).getByRole("group", { name: "Decision" });
+const button = (page, name) => bar(page).getByRole("button", { name, exact: true });
+const state = (page) => bar(page).getAttribute("data-state");
+const row = (page, words) => rows(page).filter({ hasText: words });
+const noteOf = (page) => bar(page).getByRole("textbox", { name: /^Note for/ });
+const said = (page) => bar(page).locator(".dodd-applied [data-part='text']");
+const reviewed = (page) => bar(page).getByRole("checkbox", { name: "I reviewed this revision" }).check();
+/** The number of the menu, or on a phone that of its tab. */
+const menu = (page, phone) => page.locator(`${phone ? '.dodd-phone-tabs a[href="/review"]' : '.dodd-rail a[data-page="review"]'} .dodd-count-badge [data-part="value"]`).textContent();
+const opened = async (page, id, title) => {
+  await eventually(() => assert.equal(query(page).get("item"), id));
+  await heading(page).filter({ hasText: title }).waitFor();
+  await settled(page);
+};
+const press = async (page, name) => {
+  await button(page, name).waitFor();
+  await settled(page);
+  await button(page, name).click();
+};
+/** Holds the requests to a route back until the function it returns is called. */
+async function hold(page, pathname) {
+  let go;
+  const gate = new Promise((ok) => { go = ok; });
+  await page.route((u) => u.pathname === pathname, async (route) => { await gate; await route.continue(); });
+  return go;
+}
+/** Every file of the workspace with its time of change. */
+const files = () => Object.fromEntries(fs.readdirSync(ws, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => path.join(e.parentPath, e.name)).map((f) => [path.relative(ws, f).replaceAll("\\", "/"), fs.statSync(f).mtimeMs]));
+
+flow("review.list", both, async ({ page, phone, go }) => {
+  await page.addInitScript(() => {
+    globalThis.shift = 0;
+    new PerformanceObserver((l) => { for (const e of l.getEntries()) globalThis.shift += e.value; }).observe({ type: "layout-shift", buffered: true });
+  });
+  await openList(page, go, url());
+  const q = await queue();
+  assert.equal(q.count, 14);
+  assert.equal(await count(page), "14 of 14", "only what can be decided is counted");
+  assert.equal(await rows(page).count(), q.items.length + q.held.length + q.ownerActions.length, "and the rest is listed");
+  assert.deepEqual((await links(page).allTextContents()).slice(0, 3), q.items.slice(0, 3).map((i) => i.title), "what waits longest is first");
+  const first = (await row(page, "Which port").innerText()).replace(/\s+/g, " ");
+  for (const words of ["Question", "Choose the preview port", "2d ago", "ORBIT"]) assert.ok(first.includes(words), `${words} in “${first}”`);
+  for (const [group, words] of [["Can't be decided yet", "skill claude/notes"], ["Held back", "Read the log twice"], ["Owner actions of roadmaps", "Sign the store agreement"]]) {
+    await page.locator(".dodd-page .dodd-disclosure").filter({ hasText: group }).locator(".dodd-row").filter({ hasText: words }).waitFor();
+  }
+  await eventually(async () => assert.equal(parseInt(await menu(page, phone), 10), q.count, "the menu says the same number"));
+  const tabs = page.getByRole("navigation", { name: "Review pages" });
+  assert.equal(await tabs.getByRole("link", { name: /Waiting/ }).getAttribute("aria-current"), "page");
+  assert.match(await tabs.getByRole("link", { name: /Waiting/ }).innerText(), /Waiting\s*14/);
+  const shift = await page.evaluate(() => globalThis.shift);
+  assert.ok(shift < 0.05, `layout shift ${shift}`);
+  await expectAccessible(page);
+  await tabs.getByRole("link", { name: "History" }).click();
+  await page.waitForURL("**/review?tab=history");
+  await eventually(async () => assert.equal(await tabs.getByRole("link", { name: "History" }).getAttribute("aria-current"), "page"));
+  await page.getByRole("region", { name: "History register" }).waitFor();
+});
+
+flow("review.address", desktop, async ({ page, go }) => {
+  const q = await queue(), of = (fits) => q.items.filter((i) => i.decidable && fits(i)).length;
+  for (const [address, n] of [["?kind=lesson", of((i) => i.kind === "lesson")], ["?kind=lesson,question", of((i) => ["lesson", "question"].includes(i.kind))], ["?project=ORBIT", of((i) => i.project === "ORBIT")], ["?q=port", of((i) => /port/i.test(`${i.title} ${i.effect} ${i.askedBy?.label} ${i.project}`))], ["?kind=nonsense", 14]]) {
+    await go(url(address));
+    await eventually(async () => assert.equal(await count(page), `${n} of 14`, address));
+  }
+  await go(url("?q=zzz"));
+  await page.getByText("No items match these filters").waitFor();
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  await eventually(async () => assert.equal(await count(page), "14 of 14"));
+});
+
+flow("review.read", both, async ({ page, phone, go, shot }) => {
+  const q = await queue(), writes = watchWrites(page);
+  await go(url());
+  const was = files();
+  for (const kind of ["question", "candidate", "lesson", "update", "activation", "proposal", "inbound"]) {
+    const item = q.items.find((i) => i.kind === kind && i.decidable);
+    await openRow(page, item.title);
+    await eventually(() => assert.equal(query(page).get("item"), item.id));
+    for (const action of item.actions.filter((a) => !a.onlyWith && !a.needs.includes("target"))) await button(page, action.label).waitFor();
+    const effects = await bar(page).locator("[data-part='effect']").allTextContents();
+    for (const action of item.actions.filter((a) => !a.onlyWith && !a.needs.includes("target"))) assert.ok(effects.some((t) => t.startsWith(action.effect)), `${kind}: “${action.label}” says what it does`);
+    if (item.project) assert.ok(await panel(page).getByText(item.project, { exact: true }).first().isVisible());
+    if (item.askedBy) await panel(page).getByText(item.askedBy.label).first().waitFor();
+    if (["update", "activation"].includes(kind)) {
+      await panel(page).getByRole("tab", { name: /Compare files/ }).press("Enter");
+      await eventually(() => assert.equal(query(page).get("pane"), "compare"));
+    }
+    await shot(`read-${kind}`);
+    await expectNotClipped(page);
+    await expectAccessible(page);
+    await settled(page);
+    if (phone) await page.locator(".topbar [data-part='back']").click();
+    else await panel(page).getByRole("button", { name: "Close panel" }).click();
+    await panel(page).waitFor({ state: "detached" });
+    assert.deepEqual([...query(page).keys()], [], "the tab goes with its item");
+  }
+  assert.deepEqual(writes(), [], "reading sends no write");
+  const now = files(), touched = [...new Set([...Object.keys(was), ...Object.keys(now)])].filter((f) => was[f] !== now[f] && !/^\.dodd\/(cache|logs|jobs|presence)\//.test(f));
+  assert.deepEqual(touched, [], "and changes no file");
+});
+
+flow("review.next", both, async ({ page, phone, go }) => {
+  const n = phone ? "one" : "two", ids = [3, 2, 1].map((i) => addQuestion(ws, `fig${n}${i}`, `Fig ${n}, part ${4 - i}?`, { hours: i }));
+  await go(url(`?q=fig+${n}`));
+  await openRow(page, `Fig ${n}, part 1`);
+  await press(page, "Yes");
+  await said(page).filter({ hasText: 'Yes: Answers "Yes".' }).waitFor();
+  await opened(page, ids[1], `Fig ${n}, part 2`);
+  assert.equal(await panel(page).evaluate((e) => e.contains(document.activeElement)), true, "the focus is in the next item");
+  assert.equal(await state(page), "open", "nothing is chosen for it");
+  await press(page, "No");
+  await button(page, "Next · 1 waiting").waitFor();
+  await settled(page);
+  await button(page, "Next · 1 waiting").click();
+  await opened(page, ids[2], `Fig ${n}, part 3`);
+  await press(page, "Yes");
+  await said(page).waitFor();
+  await page.waitForTimeout(2600); // longer than the words stand
+  assert.equal(query(page).get("item"), ids[2], "the last one of the filter stays: nothing is opened from outside of it");
+  assert.equal(await bar(page).getByText("Queue clear").count(), 0, "others wait, and the page doesn't say that nothing does");
+});
+
+flow("review.changed", desktop, async ({ page, go }) => {
+  const id = writeLesson(ws, "quince", { body: "Quince, the first text." });
+  const writes = watchWrites(page);
+  await go(at(id));
+  await panel(page).getByText("Quince, the first text.").waitFor();
+  await settled(page);
+  await reviewed(page);
+  writeLesson(ws, "quince", { body: "Quince, the second text." });
+  await button(page, "Approve").click();
+  await bar(page).getByText("This was changed while you had it open; review the new revision").waitFor();
+  await panel(page).getByText("Quince, the second text.").waitFor();
+  assert.equal(await button(page, "Approve").count(), 0, "it can't be approved unread");
+  assert.equal((await stored(id)).status, "waiting");
+  await press(page, "Review it");
+  await button(page, "Approve").waitFor();
+  assert.equal(await bar(page).getByRole("checkbox").isChecked(), false, "and has to be read again");
+  await settled(page);
+  await reviewed(page);
+  await button(page, "Approve").click();
+  await eventually(async () => assert.equal((await stored(id)).status, "decided"));
+  assert.equal(writes().length, 2);
+
+  // An activation, the same: the server compares the digests of the texts that stood here.
+  const skill = writeSkill(ws, "quince", "First.");
+  await go(at(skill, "&pane=compare"));
+  await panel(page).getByText("First.").first().waitFor();
+  await settled(page);
+  await reviewed(page);
+  writeSkill(ws, "quince", "Second.");
+  await bar(page).getByRole("button", { name: /^Approve/ }).click();
+  await bar(page).getByText("review the new revision").waitFor();
+  await panel(page).getByText("Second.").first().waitFor();
+  assert.equal(query(page).get("pane"), "compare", "the open tab stays");
+  assert.equal((await stored(skill)).status, "waiting", "nothing was approved");
+});
+
+flow("review.typed", desktop, async ({ page, go }) => {
+  const id = addIdea(ws, "p-plum", "Plum idea");
+  await go(at(id));
+  await noteOf(page).fill("Built in the last release.");
+  editQueue(ws, "idea", (all) => { all.find((i) => i.cid === "p-plum").draft.summary = "Another summary."; });
+  await press(page, "Already done");
+  await bar(page).getByText("review the new revision").waitFor();
+  await press(page, "Review it");
+  assert.equal(await noteOf(page).inputValue(), "Built in the last release.", "what was typed is still there");
+  await panel(page).getByText("Another summary.").first().waitFor();
+
+  // Leaving asks first; staying keeps it.
+  await page.locator('nav a[href="/projects"]').first().click();
+  const asks = page.getByRole("alertdialog");
+  await asks.waitFor();
+  await page.keyboard.press("Escape");
+  await asks.waitFor({ state: "detached" });
+  assert.equal(await noteOf(page).inputValue(), "Built in the last release.");
+  await press(page, "Already done");
+  await eventually(async () => assert.equal((await stored(id)).status, "decided"));
+});
+
+flow("review.late", desktop, async ({ page, go }) => {
+  const first = addQuestion(ws, "lime01", "Lime, the slow one?", { hours: 3 }), second = addQuestion(ws, "lime02", "Lime, the other one?", { hours: 2 });
+  const writes = watchWrites(page);
+  await go(url("?q=lime"));
+  const letGo = await hold(page, `/api/decisions/${first.split(":")[1]}/answer`);
+  await openRow(page, "Lime, the slow one");
+  await press(page, "Yes");
+  await eventually(async () => assert.equal(await state(page), "busy"));
+  await openRow(page, "Lime, the other one");
+  assert.equal(await state(page), "open");
+  letGo();
+  await page.getByText("“Lime, the slow one?”: Yes").first().waitFor();
+  assert.deepEqual([query(page).get("item"), await state(page), await said(page).count()], [second, "open", 0], "the answer says nothing about the item that is open now");
+  assert.deepEqual([(await stored(first)).status, (await stored(second)).status, writes().length], ["decided", "waiting", 1]);
+});
+
+flow("review.elsewhere", both, async ({ page, ctx, phone, go }) => {
+  const n = phone ? "a" : "b", id = addQuestion(ws, `melon${n}`, `Melon ${n}?`, { hours: 3 });
+  await go(at(id));
+  await button(page, "Yes").waitFor();
+  const tab = await ctx.newPage();
+  await tab.goto(at(id));
+  await press(tab, "No");
+  await eventually(async () => assert.equal((await stored(id)).status, "decided"));
+  await tab.close();
+  await press(page, "Yes");
+  await said(page).filter({ hasText: /Already decided .*\. Nothing was written again/ }).waitFor();
+  await eventually(async () => assert.equal(await row(page, `Melon ${n}`).count(), 0, "the row is gone"));
+
+  // From a link: it says so in place of the choices, with a way on.
+  await go(at(id));
+  await panel(page).getByText(/^It was decided/).waitFor();
+  assert.equal(await bar(page).count(), 0);
+  await panel(page).getByRole("link", { name: "Open History" }).waitFor();
+});
+
+flow("review.once", desktop, async ({ page, go }) => {
+  const ids = ["kiwi01", "kiwi02", "kiwi03"].map((name, i) => addQuestion(ws, name, `Kiwi ${i + 1}?`, { hours: 9 - i }));
+  const writes = watchWrites(page);
+  await go(url("?q=kiwi"));
+  await openRow(page, "Kiwi 1");
+  await settled(page);
+  await button(page, "Yes").dblclick();
+  await opened(page, ids[1], "Kiwi 2");
+  assert.equal(writes().length, 1, "a double press decides once");
+  // Enter held down: it repeats while the next item comes.
+  await button(page, "Yes").focus();
+  for (let i = 0; i < 80; i++) {
+    await page.keyboard.down("Enter");
+    await page.waitForTimeout(45);
+  }
+  await page.keyboard.up("Enter");
+  await opened(page, ids[2], "Kiwi 3");
+  assert.deepEqual([writes().length, (await stored(ids[2])).status], [2, "waiting"], "a held key doesn't decide the next one");
+});
+
+flow("review.post", desktop, async ({ page, go }) => {
+  const sent = () => (fs.existsSync(posted) ? fs.readFileSync(posted, "utf8").trim().split("\n").length : 0);
+  const clean = addIdea(ws, "p-guava", "Guava idea");
+  await go(at("proposal:p-mail"));
+  await press(page, "Open an issue");
+  await panel(page).getByRole("heading", { name: "What would be posted in acme/orbit" }).waitFor();
+  await panel(page).getByText("The leak scan found 1 place in this text that should not be public").waitFor();
+  assert.equal(sent(), 0, "reading the text posts nothing");
+  assert.equal(await button(page, "Open an issue").count(), 0, "with a finding there is no plain post");
+  await press(page, "Post anyway");
+  await bar(page).getByText("Post this text in acme/orbit?").waitFor();
+  await page.keyboard.press("Escape");
+  await press(page, "Back");
+  await button(page, "Make it a task").waitFor();
+  assert.equal(sent(), 0);
+  assert.equal(await button(page, "Post anyway").count(), 0, "and not before the text has been read");
+
+  await go(at(clean));
+  await press(page, "Open an issue");
+  await panel(page).getByText("The leak scan found nothing in it.").waitFor();
+  assert.equal(await button(page, "Post anyway").count(), 0);
+  const text = await panel(page).locator("[data-part='posting']").textContent();
+  await press(page, "Open an issue");
+  await bar(page).getByText("Post this text in acme/orbit?").waitFor();
+  await press(page, "Open an issue");
+  await eventually(async () => assert.equal((await stored(clean)).status, "decided"));
+  assert.equal(sent(), 1);
+  const args = JSON.parse(fs.readFileSync(posted, "utf8"));
+  assert.ok(text.includes(args[args.indexOf("--title") + 1]), "the title that was read is the one that was posted");
+});
+
+flow("review.fail", both, async ({ page, phone, go }) => {
+  const id = addIdea(ws, phone ? "p-nut-a" : "p-nut-b", "Nut idea"), route = "/api/proposals";
+  await go(at(id));
+  await noteOf(page).fill("Not now.");
+  await whileFailing(page, route, async () => {
+    await press(page, "Reject");
+    await bar(page).getByRole("alert").filter({ hasText: "The file is locked." }).waitFor();
+    assert.equal(await noteOf(page).inputValue(), "Not now.", "the reason is still there");
+  }, { writes: true });
+  // No answer at all: it may have gone through, so it is looked up and not sent again.
+  await page.route((u) => u.pathname === route, (r) => r.abort());
+  await press(page, "Reject");
+  await bar(page).getByText("No answer came, so it is not known whether this was applied").waitFor();
+  assert.equal(await button(page, "Reject").count(), 0);
+  await press(page, "Check again");
+  await bar(page).getByRole("alert").filter({ hasText: "It still waits, so nothing was decided." }).waitFor();
+  assert.equal(await noteOf(page).inputValue(), "Not now.");
+  await page.unrouteAll();
+  await press(page, "Reject");
+  await eventually(async () => assert.equal((await stored(id)).status, "decided"));
+});
+
+flow("review.merge", desktop, async ({ page, go }) => {
+  const from = addIdea(ws, "p-date", "Date idea", { suggestion: { action: "merge", target: "p-ports", note: "The same thing." } });
+  await go(at(from));
+  await panel(page).getByRole("heading", { name: "Suggested by the monthly review" }).waitFor();
+  assert.equal(await button(page, "Merge").count(), 0, "nothing is picked yet, also not the suggested one");
+  await settled(page);
+  await bar(page).getByRole("combobox", { name: "Merge into" }).click();
+  assert.match(await page.getByRole("option").first().innerText(), /Name the ports[\s\S]*suggested/);
+  await page.getByRole("option").first().click();
+  await bar(page).getByText(/Adds it to the idea "Name the ports"/).waitFor();
+  await press(page, "Merge");
+  await eventually(async () => assert.equal((await stored(from)).status, "decided"));
+});
+
+flow("review.broken", both, async ({ page, phone, go }) => {
+  const q = await queue();
+  const cases = [
+    ["Lesson candidates", ".dodd/lessons/queue.json"], ["Ideas", ".dodd/proposals/queue.json"], ["Knowledge updates", "project-context.yaml"],
+    ["Questions", `.dodd/decisions/${q.items.find((i) => i.kind === "question").id.split(":")[1]}.json`], ["Inbound", ".dodd/cache/feed.json"],
+  ];
+  for (const [name, file] of phone ? cases.slice(0, 1) : cases) {
+    const whole = fs.readFileSync(fileOf(ws, file));
+    put(ws, file, "{");
+    try {
+      await go(url());
+      await page.locator(".dodd-page .dodd-alert").filter({ hasText: `Some of this page can't be read: ${name}` }).waitFor();
+      const left = (await queue()).count;
+      assert.ok(left > 0 && left < q.count, `${name}: the other kinds are still there`);
+      await eventually(async () => assert.equal(await count(page), `${left} of ${left}`, name));
+      await eventually(async () => assert.equal(await menu(page, phone), `${left}+`, `${name}: at least`));
+    } finally { put(ws, file, whole); }
+  }
+  // An open item whose store breaks stays, and can't be decided from what is old.
+  await go(at(addCandidate(ws, phone ? "c-olive-a" : "c-olive-b", "Olive lesson")));
+  await button(page, "Reject").waitFor();
+  const file = ".dodd/lessons/queue.json", whole = fs.readFileSync(fileOf(ws, file));
+  put(ws, file, "{");
+  try {
+    await press(page, "Reject");
+    await panel(page).getByText("This item can't be read now. What you see is from before.").waitFor();
+    assert.equal(await button(page, "Reject").getAttribute("aria-disabled"), "true");
+  } finally { put(ws, file, whole); }
+  await panel(page).getByRole("button", { name: "Retry" }).press("Enter");
+  await eventually(async () => assert.equal(await button(page, "Reject").getAttribute("aria-disabled"), null));
+});
+
+flow("review.gone", desktop, async ({ page, go }) => {
+  await go(at("question:Q-neverasked"));
+  await panel(page).getByText("Nothing waits under this address.").waitFor();
+  await panel(page).getByRole("button", { name: "Close panel" }).waitFor();
+  // Removed while it is open, without a decision.
+  await go(at(addCandidate(ws, "c-prune", "Prune lesson")));
+  await button(page, "Accept").waitFor();
+  editQueue(ws, "candidate", (all) => all.splice(all.findIndex((i) => i.cid === "c-prune"), 1));
+  await press(page, "Accept");
+  await panel(page).getByText("This item isn't there any more: it was removed or replaced without a decision.").waitFor();
+  assert.equal(await button(page, "Accept").getAttribute("aria-disabled"), "true");
+});
+
+flow("review.unshown", both, async ({ page, go }) => {
+  // One file of the skill is no text, so the page can't show what would be approved.
+  await go(at("activation:skill:claude/notes"));
+  await panel(page).locator(".dodd-alert").filter({ hasText: "It can't be approved" }).first().waitFor();
+  assert.equal(await bar(page).count(), 0, "nothing is offered that the server would refuse");
+  await settled(page);
+  await panel(page).getByRole("button", { name: "old.md" }).first().click();
+  await panel(page).getByText("This file can't be shown: it isn't text, or it is too large.").first().waitFor();
+  assert.equal(query(page).get("pane"), "compare");
+});
+
+flow("review.window", desktop, async ({ page, go }) => {
+  await go(at(addIdea(ws, "p-window", "Window idea")));
+  await noteOf(page).fill("Half a thought");
+  await panel(page).evaluate((e) => { e.dataset.mine = "yes"; });
+  for (const width of [1920, 1241, 1240, 1000, 760, 390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await eventually(async () => assert.deepEqual([await panel(page).getAttribute("data-mine"), await noteOf(page).inputValue()], ["yes", "Half a thought"], `at ${width}px it is the same panel`));
+    await expectNotClipped(page);
+  }
+  await page.setViewportSize({ width: 1920, height: 900 });
+  await eventually(async () => assert.equal(Math.round((await panel(page).boundingBox()).width), 760));
+});
+
+flow("review.phone", { server: "empty", kinds: ["phone"] }, async ({ page, go, shot }) => {
+  for (const width of [360, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await go(url());
+    await expectNotClipped(page);
+    await expectTargets(page, { scope: "main", allow: ".dodd-row" });
+  }
+  await shot("list");
+  const list = page.url();
+  await openRow(page, "Which port");
+  await eventually(async () => {
+    const [foot, tabs] = await page.evaluate(() => [".dodd-panel > [data-part='footer']", ".dodd-phone-tabs"].map((s) => { const b = document.querySelector(s).getBoundingClientRect(); return { top: b.top, bottom: b.bottom }; }));
+    assert.ok(Math.abs(foot.bottom - tabs.top) < 6 && foot.top > 200, `the bar stands on the tab bar: ${JSON.stringify([foot, tabs])}`);
+  });
+  await expectTargets(page, { scope: ".dodd-panel" });
+  const wide = await page.evaluate(() => Math.max(...[document.documentElement, ...document.querySelectorAll(".app, .page-container, main, .dodd-panel")].map((e) => e.scrollWidth - e.clientWidth)));
+  assert.ok(wide < 1, `something scrolls sideways by ${wide}px`);
+  await settled(page);
+  await page.locator(".topbar [data-part='back']").click();
+  await panel(page).waitFor({ state: "detached" });
+  assert.equal(page.url(), list);
+});
+
+// After the others: it takes items away that they count.
+flow("review.decide", desktop, async ({ page, go }) => {
+  // One of every kind, decided with what it needs; the store says so, the row goes and the numbers follow.
+  addQuestion(ws, "pear01", "Pear: may it start?", { options: ["It may", "Not yet"] });
+  const idea = addIdea(ws, "p-pear", "Pear idea"), candidate = addCandidate(ws, "c-pear", "Pear lesson");
+  const lesson = writeLesson(ws, "pear-new"), skill = writeSkill(ws, "pear", "First.");
+  const update = (await queue()).items.find((i) => i.title.includes("Record the new port")).id;
+  const cases = [
+    ["question:Q-pear01", "It may", /Answers "It may"/, () => {}],
+    [idea, "Reject", /isn't offered again/, () => noteOf(page).fill("Built already.")],
+    [candidate, "Accept", /Writes the lesson/, () => {}],
+    [lesson, "Approve", /Agents get the lesson/, () => reviewed(page)],
+    [skill, /^Approve/, /./, () => reviewed(page)],
+    [update, "Apply", /Writes the file as shown/, () => reviewed(page)],
+    ["inbound:feed/deploy-1", "Archive", /Takes it off this list/, () => {}],
+  ];
+  for (const [id, name, words, give] of cases) {
+    const waited = (await queue()).count;
+    await go(at(id));
+    const control = bar(page).getByRole("button", { name, exact: typeof name === "string" }).first();
+    await control.waitFor();
+    await settled(page);
+    await give();
+    await control.click();
+    await said(page).waitFor();
+    assert.match(await said(page).textContent(), words, id);
+    await eventually(async () => assert.equal((await stored(id)).status, id.startsWith("inbound") ? "unknown" : "decided", id));
+    await eventually(async () => assert.equal(await count(page), `${waited - 1} of ${waited - 1}`, id));
+    await eventually(async () => assert.equal(parseInt(await menu(page, false), 10), waited - 1, `the menu after ${id}`));
+  }
+  assert.match(fs.readFileSync(fileOf(ws, "content/projects/orbit/guide.md"), "utf8"), /with the new port/);
+});
+
+flow("review.clear", desktop, async ({ page, go }) => {
+  await go(`${quiet.base}/review`);
+  await page.getByText("Nothing waits for you").waitFor();
+  addQuestion(small, "last01", "The last one?");
+  await go(`${quiet.base}/review?item=${encodeURIComponent("question:Q-last01")}`);
+  await press(page, "Yes");
+  await bar(page).getByText("Queue clear · nothing waits for you").waitFor();
+  await page.waitForTimeout(2600); // longer than the words stand
+  assert.equal(await bar(page).getByText("Queue clear · nothing waits for you").isVisible(), true, "the last words stay");
+  await page.locator(".dodd-page > [data-part='list']").getByText("Nothing waits for you").waitFor();
+  await page.mouse.move(0, 0);
+  await page.keyboard.press("Escape");
+  await panel(page).waitFor({ state: "detached" });
+  assert.notEqual(await focused(page), "", "the focus isn't lost with the row");
+});
