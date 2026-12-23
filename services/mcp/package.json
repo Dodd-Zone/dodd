@@ -10,7 +10,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "selftest": "node ../../ops/scripts/run-scripts.mjs src/pack-tools.selftest.ts src/local-day.selftest.ts src/selftest.ts src/project-context.selftest.ts src/project-boundary.selftest.ts src/loopback.selftest.ts"
+    "selftest": "node ../../ops/scripts/run-scripts.mjs src/pack-tools.selftest.ts src/local-day.selftest.ts src/selftest.ts src/project-context.selftest.ts src/project-boundary.selftest.ts src/loopback.selftest.ts src/activity-actor.selftest.ts"
   },
   "dependencies": {
     "@dodd/core-lib": "workspace:*",
@@ -20,7 +20,7 @@
     "@dodd/roadmaps": "workspace:*",
     "@dodd/tasks": "workspace:*",
     "@modelcontextprotocol/sdk": "1.32.1",
-    "tsx": "^4.19.2",
+    "tsx": "^4.23.16",
     "zod": "^4.6.7"
   },
   "devDependencies": {

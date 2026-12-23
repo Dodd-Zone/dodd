@@ -15,7 +15,7 @@ export interface CodeBlockOptions {
 const LINE = /\r\n|\n|\r/;
 
 /** Parts: header, name, code, line, none. `copy` is the button of the header. */
-export function codeBlockTree({ code, name, numbers, className }: CodeBlockOptions, copy: (value: string, label: string) => El = (value, label) => copyButtonTree({ value, label })): El {
+export function codeBlockTree({ code, name, numbers, className }: CodeBlockOptions, copy: (value: string, label: string) => El = (value, label) => copyButtonTree({ value, label, words: 'Copy' })): El {
   const title = textOf(name);
   const known = typeof code === 'string';
   const lines = known ? code.split(LINE) : [];

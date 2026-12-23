@@ -80,7 +80,7 @@ function RunHistory({ job, runs, error, isClaude }: { job: string; runs: JobRunR
       setLogs((l) => ({ ...l, [id]: { text: null, loading: false, error: (e as Error).message } }));
     }
   };
-  if (error) return <p className="pulse-late">The run history could not be read: {error}</p>;
+  if (error) return <p className="pulse-late">The run history can't be read: {error}</p>;
   if (!runs) return <p className="pulse-dim" aria-busy="true">Reading the run history…</p>;
   if (!runs.length) return <p className="pulse-dim">No runs recorded yet.</p>;
   return (

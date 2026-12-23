@@ -49,8 +49,8 @@ describe("Reading", { concurrency: true }, () => {
     const asked = await websites(page);
     for (const name of ["lookalikes", "lookalikes-plain", "lookalikes-after-picture"]) {
       const it = page.locator(`[data-case=${name}]`);
-      assert.equal(await it.locator(".dodd-document").count(), 20, name);
-      assert.equal(await it.locator("pre[onfocus], table[onfocus], img[src*=example]").count(), 0, name);
+      assert.equal(await it.locator(".dodd-document").count(), 23, name);
+      assert.equal(await it.locator("pre[onfocus], table[onfocus], img[src*=example], img[srcset*=\"2x\"]").count(), 0, name);
       // As if the reader went through the page: whatever can take the focus gets it.
       await it.locator("*").evaluateAll((all) => { for (const e of all) e.focus?.(); });
     }
@@ -103,6 +103,7 @@ describe("Reading", { concurrency: true }, () => {
     const answers = { "/gone.png": "broken" };
     const asked = await websites(page, answers);
     await page.clock.install();
+    await page.clock.pauseAt(Date.now() + 60_000); // stands still, so a slow machine can't change what is seen
     const holder = ex("document", "pictures-from-other-websites").locator(".dodd-picture", { hasText: "charts.example.com" }).last();
     await holder.getByRole("button", { name: "Load picture from charts.example.com", exact: true }).focus();
     await page.keyboard.press("Enter");
@@ -177,6 +178,44 @@ describe("Reading", { concurrency: true }, () => {
     const doc = ex("document", "right-to-left").locator("[data-part=text]");
     const [text, room] = await doc.locator("p").evaluate((p) => { const r = document.createRange(); r.selectNodeContents(p); return [r.getBoundingClientRect().right, p.getBoundingClientRect().right]; });
     assert.ok(near(text, room, 2), JSON.stringify([text, room]));
+    assert.equal(await style(doc.locator("ul"), "direction"), "rtl", "its bullets stand at the right too");
+    assert.deepEqual([await style(doc.getByRole("checkbox"), "marginLeft"), await style(doc.getByRole("checkbox"), "marginRight")], ["4px", "0px"], "the gap of a box is on the side of its text");
+    assert.equal(await style(ex("document", "with-details-and-its-source").locator("ul"), "direction"), "ltr");
+  });
+
+  check("document: code and tables have a name, headings go below the title of the page, and a box in a list has no bullet", async ({ page, ex }) => {
+    const doc = ex("document", "every-kind-of-block");
+    assert.deepEqual([await doc.getByRole("group", { name: "Code" }).count(), await doc.getByRole("group", { name: "Table" }).count()], [1, 1]);
+    const marks = (words) => style(doc.getByRole("listitem").filter({ hasText: words }), "listStyleType");
+    assert.deepEqual([await marks("Written"), await marks("With space around it"), await marks("Not a box")], ["none", "none", "disc"]);
+    const below = ex("document", "below-the-title-of-a-page");
+    // Asked of the browser itself, which is what a screen reader gets: Playwright goes by the tag alone.
+    const cdp = await page.context().newCDPSession(page);
+    const { result } = await cdp.send("Runtime.evaluate", { expression: `document.querySelector('[data-component="document"] [data-example="below-the-title-of-a-page"]')` });
+    const { nodes } = await cdp.send("Accessibility.queryAXTree", { objectId: result.objectId, role: "heading" });
+    assert.deepEqual(nodes.map((n) => [n.name.value, n.properties.find((p) => p.name === "level").value.value]), [["Retry policy", 2], ["Limits", 3]]);
+    assert.equal(await style(below.locator("h1"), "fontSize"), "20px");
+  });
+
+  check("pictures: what is announced is there from the start, and the edge of the button can be seen", async ({ ex }) => {
+    const luminance = (color) => { const [r, g, b] = color.match(/\d+/g).map((n) => { const c = n / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+    for (const name of ["not-loaded", "in-a-line"]) {
+      const it = ex("picture-from-another-website", name);
+      const said = it.locator("[data-part=state]");
+      assert.deepEqual([await style(said, "display") === "none", await style(said, "visibility"), (await box(said)).width], [false, "visible", 1], name);
+      const ground = name === "not-loaded" ? await style(it.locator(".dodd-picture"), "backgroundColor") : rgb("canvas");
+      const [edge, under] = [luminance(await style(it.getByRole("button"), "borderTopColor")), luminance(ground)];
+      assert.ok((edge + 0.05) / (under + 0.05) >= 3, `${name}: ${(edge + 0.05) / (under + 0.05)}`);
+    }
+  });
+
+  check("code block: one that is cut at a set height can be reached and scrolled with the keyboard", async ({ page, ex }) => {
+    const code = ex("code-block", "cut-at-a-set-height").getByRole("group", { name: "cut.txt" });
+    assert.deepEqual(await code.evaluate((e) => [e.scrollWidth > e.clientWidth, e.scrollHeight > e.clientHeight, e.getAttribute("tabindex")]), [false, true, "0"]);
+    await code.focus();
+    await page.keyboard.press("ArrowDown");
+    await page.waitForFunction((e) => e.scrollTop > 0, await code.elementHandle());
+    assert.equal(await ex("code-block", "without-numbers").getByRole("group").getAttribute("tabindex"), null);
   });
 
   for (const [what, options, css] of [["1920px", {}, ""], ["1024px", { viewport: { width: 1024, height: 900 } }, ""], ["390px", { view: "phone", viewport: { width: 390, height: 844 } }, ""], ["360px", { view: "phone" }, ""], ["360px and text of twice the size", { view: "phone" }, LARGE]]) {
@@ -198,7 +237,7 @@ describe("Reading", { concurrency: true }, () => {
             if (b.right > r.right + 0.5 || b.x < r.x - 0.5) wrong.push(`${name}: ${e.outerHTML.slice(0, 90)} sticks out`);
           }
           for (const e of root.querySelectorAll(scroller)) {
-            const scrolls = e.scrollWidth > e.clientWidth;
+            const scrolls = e.scrollWidth > e.clientWidth || e.scrollHeight > e.clientHeight;
             if (scrolls !== (e.tabIndex === 0 && e.hasAttribute("tabindex"))) wrong.push(`${name}: scrolls ${scrolls}, tabindex ${e.getAttribute("tabindex")}`);
             if (scrolls) stops.push(name);
           }
@@ -218,7 +257,9 @@ describe("Reading", { concurrency: true }, () => {
   check("code block: Copy takes the whole code to the letter, and a selection has no line numbers", async ({ page, ex, events }) => {
     const CODE = "export function nextDelayMs(attempt: number): number {\n  const raw = 30_000 * Math.pow(4, attempt - 1);\n  return Math.min(raw, 900_000);\n}\n";
     const live = ex("code-block", "live");
-    await live.getByRole("button", { name: "Copy retry.ts" }).click();
+    const copy = live.getByRole("button", { name: "Copy retry.ts", exact: true });
+    assert.ok(await copy.getByText("Copy", { exact: true }).isVisible(), "in words, also where there is no tooltip");
+    await copy.click();
     await live.getByRole("status").getByText("Copied").waitFor();
     assert.deepEqual(await events(), [`copied ${JSON.stringify(CODE)}`]);
     const selected = await live.locator("code").evaluate((e) => { const s = getSelection(); s.selectAllChildren(e); return s.toString(); });

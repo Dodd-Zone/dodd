@@ -1,3 +1,4 @@
+// @selftest react-server
 // Self-test: a job is "late" only while its scheduler is dispatching (not off, not paused). The one rule
 // (lib/job-health.ts, jobIsLate) feeds the Late chip, Needs you (lib/data/attention.ts) and the brief.
 // Run: node --conditions=react-server --import tsx scripts/job-late.selftest.ts

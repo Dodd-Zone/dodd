@@ -1,6 +1,7 @@
+// @selftest react-server
 // Self-test: what the Jobs page reads (lib/pages/jobs.ts), over a made-up workspace.
 //   - every job of the core and the packs, with its state, by source, purpose and name; nothing is written;
-//   - a definition that can't be used is named, without a path of this PC, and the rest stays;
+//   - a definition that can't be used is named, without a path of this PC, and the rest stays, as it does without dodd.config.yaml;
 //   - without the run history the jobs stay in their groups with what their definitions say, and what is not known is not said;
 //   - folders that can't be read are an error, not an empty page.
 // Run: node --conditions=react-server --import tsx scripts/jobs-read.selftest.ts
@@ -54,10 +55,23 @@ test("the Jobs page reads what is there", async () => {
   assert.deepEqual(broken.partial.map((p) => [p.name, p.item]), [["lessons-digest", true]]);
   assert.match(broken.partial[0]!.reason, /packs.studio-tools.modules.studio-tools.jobs.lessons-digest.config\.yaml/);
   assert.ok(!JSON.stringify([broken.partial, broken.rows.map((j) => j.invalid)]).includes(path.basename(root)), "no path of this PC");
+  fs.rmSync(file);
+  fs.mkdirSync(file);
+  assert.deepEqual((await loadJobsPage()).partial.map((p) => [p.name, p.reason.slice(0, 6)]), [["lessons-digest", "EISDIR"]], "not allowed to read it");
+  fs.rmdirSync(file);
   fs.writeFileSync(file, good);
 
-  // What the workspace sets for a job.
+  // It names the folders of the packs, so without it the core's jobs are left, and the page says why.
   const config = fs.readFileSync(configFile(root), "utf8");
+  fs.writeFileSync(configFile(root), "jobs: [\n  broken: {");
+  const damaged = await loadJobsPage();
+  fs.rmSync(configFile(root));
+  fs.mkdirSync(configFile(root));
+  const refused = await loadJobsPage();
+  fs.rmdirSync(configFile(root));
+  assert.deepEqual([damaged, refused].map((v) => [v.rows.length, v.configError?.split(":")[1]!.slice(0, 7)]), [[7, " Flow m"], [7, " EISDIR"]]);
+
+  // What the workspace sets for a job.
   fs.writeFileSync(configFile(root), `${config}jobs:\n  daily-brief: { category: Mornings }\n  weekly-review: { timezone: Mars/Base }\n`);
   const set = await loadJobsPage();
   const job = (view: typeof set, id: string) => view.rows.find((j) => j.id === id)!;

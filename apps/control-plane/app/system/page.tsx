@@ -1,11 +1,13 @@
 // System > Jobs (/system): the scheduled jobs, and under them the health data that modules declare for this page (page: pulse) and that
 // no pack page lists. What the address holds (?q=, ?status=, ?source=, ?runner=, the open ?job=) is the list's. Older addresses lead
 // here: /pulse (app/pulse/page.tsx), ?tab=jobs and the filters' former names (lib/old-addresses.ts); ?tab=activity is Activity > Feed.
+// System > Providers (/system?tab=providers): from which homes Dodd reads the agents' sessions.
 
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { JobsList } from "@/components/jobs/JobsList";
 import { PageUpdated } from "@/components/page/PageUpdated";
+import { ProvidersList } from "@/components/providers/ProvidersList";
 import { HealthSources } from "@/components/pulse/HealthSources";
 import { PageHeading } from "@/components/ui/PageFrame";
 import { buildPulseSources } from "@/lib/data/inbound";
@@ -13,11 +15,12 @@ import { toHealthSources } from "@/lib/data/health-sources";
 import { renamedQuery, systemTabRedirect } from "@/lib/old-addresses";
 import { pageMeta } from "@/lib/page-titles";
 import { loadJobsPage } from "@/lib/pages/jobs";
+import { expectedHomes, loadProvidersPage } from "@/lib/pages/providers";
 
 export const dynamic = "force-dynamic";
-export const metadata = pageMeta("/system");
 
 type Query = Record<string, string | string[] | undefined>;
+const isProviders = ({ tab }: Query) => [tab].flat()[0] === "providers";
 
 /** A source's filter chips link to ?tab=<source>&filter=<id>, as on a pack page. */
 async function Health({ query: { tab, filter } }: { query: Query }) {
@@ -30,6 +33,7 @@ export default async function SystemPage({ searchParams }: { searchParams: Promi
   const query = await searchParams;
   const moved = systemTabRedirect(query);
   if (moved) redirect(moved);
+  if (isProviders(query)) return <ProvidersList view={loadProvidersPage()} expected={expectedHomes()} />;
   const renamed = renamedQuery("/system", new URLSearchParams(Object.entries(query).flatMap(([name, value]) => [value ?? []].flat().map((v) => [name, v]))));
   if (renamed !== null) redirect(renamed ? `/system?${renamed}` : "/system");
   const view = loadJobsPage();
@@ -40,4 +44,8 @@ export default async function SystemPage({ searchParams }: { searchParams: Promi
       <Suspense><Health query={query} /></Suspense>
     </>
   );
+}
+
+export async function generateMetadata({ searchParams }: { searchParams: Promise<Query> }) {
+  return pageMeta("/system", isProviders(await searchParams) ? { tab: "providers" } : {});
 }

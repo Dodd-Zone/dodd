@@ -1,8 +1,10 @@
 import type { ComponentPropsWithRef, ElementType, ReactElement, ReactNode } from 'react';
 import { Icon } from '../icons/Icon.tsx';
+import { progressCounts } from '../progress/tree.ts';
 import { slot, toReact } from '../react.ts';
 import { textOf } from '../text.ts';
 import { isSafeHref } from '../text-link/tree.ts';
+import { BarTip } from '../tooltip/row-tip.tsx';
 import { rowListTree, rowTree, type Plain, type RowListOptions, type RowOptions } from './tree.ts';
 
 export interface RowProps extends RowOptions<ReactNode> {
@@ -14,7 +16,7 @@ export interface RowProps extends RowOptions<ReactNode> {
 
 /**
  * Row: one record in a list. The whole row opens it; every control in a slot is a target of its own, because it stands beside the link.
- * Goes into a RowList. Style it with `row.css`, `key.css`, `status.css`, `progress.css` and `focus.css`.
+ * Goes into a RowList. Style it with `row.css`, `key.css`, `status.css`, `progress.css`, `tooltip.css` and `focus.css`.
  */
 export function Row({ as, linkProps, lead, note, meta, actions, ...options }: RowProps): ReactElement {
   const slots: Record<string, ReactNode> = {};
@@ -25,7 +27,11 @@ export function Row({ as, linkProps, lead, note, meta, actions, ...options }: Ro
     return slot(name);
   };
   const { className, ...link } = linkProps ?? {};
-  const tree = rowTree({ ...options, lead: hold('lead', lead), note: hold('note', note), meta: meta?.map((cell, i) => hold(`cell-${i}`, cell)), actions: hold('actions', actions) });
+  if (options.progress) slots['bar-tip'] = <BarTip text={progressCounts(options.progress)} />;
+  const tree = rowTree(
+    { ...options, lead: hold('lead', lead), note: hold('note', note), meta: meta?.map((cell, i) => hold(`cell-${i}`, cell)), actions: hold('actions', actions) },
+    slot('bar-tip'),
+  );
   return toReact(tree, { link: as, slots, parts: { title: { ...link, ...(className ? { className: `dodd-focus ${className}` } : undefined) } } });
 }
 

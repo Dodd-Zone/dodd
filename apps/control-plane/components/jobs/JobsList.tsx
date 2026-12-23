@@ -87,7 +87,7 @@ function SchedulerAlerts({ view: { rows, scheduler, paused, configError } }: { v
   const wrong = on.filter((j) => j.state!.scheduleError);
   return (
     <>
-      {configError ? <InlineAlert tone="error" text="dodd.config.yaml can't be used, so no agent job starts and no switch can be changed. Correct the file." sources={[{ name: "dodd.config.yaml", reason: configError }]} /> : null}
+      {configError ? <InlineAlert tone="error" text="dodd.config.yaml can't be used, so the jobs of the packs are not in this list, no agent job starts and no switch can be changed. Correct the file." sources={[{ name: "dodd.config.yaml", reason: configError }]} /> : null}
       {!scheduler.running ? <InlineAlert tone="warning" text={`The scheduler is off: ${jobs}. ${whyOff(scheduler)} Run now still works.`} sources={scheduler.message ? [{ name: "Scheduler", reason: scheduler.message }] : undefined} /> : null}
       {scheduler.running && scheduler.state === "standby" ? <InlineAlert tone="info" text="Another Dodd process starts the jobs of this workspace. This dashboard takes over when that one stops." /> : null}
       {paused ? <InlineAlert tone="warning" text={`All jobs are paused. What falls due is skipped, not made up for. Run now still works.${goesOn(rows)}`} /> : null}
@@ -108,7 +108,7 @@ export function JobsList({ view }: { view?: Loading<JobsView> }) {
       none="No jobs yet. A module brings them, in its jobs folder"
       fields={fieldsOf}
       layout={{ cells: [120, 184, 128, 172], wide: true }}
-      skeleton={{ rows: 12, note: true }}
+      skeleton={{ rows: 12, note: true, group: true }}
       groups={{
         of: groupOf,
         head: (_, [first], found) => ({ label: purposeOf(first!), count: found.length, nested: true, level: 3 }),

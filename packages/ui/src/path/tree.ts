@@ -2,6 +2,7 @@ import { copyLive, copyResult, type CopyState } from '../copy/tree.ts';
 import { iconTree } from '../icons/svg.ts';
 import { el, toHtml, type El } from '../markup.ts';
 import { glyphTree } from '../status/glyphs.ts';
+import { visible } from '../text.ts';
 import { tipTree } from '../tooltip/tip.ts';
 import { RIGHT_TO_LEFT, shortenPath } from './shorten.ts';
 
@@ -17,13 +18,6 @@ export interface PathOptions {
 }
 
 export const isBlankPath = (path: string): boolean => !path.trim();
-
-/**
- * Characters that show nothing, break the line or turn the text around them: controls, direction marks, zero-width
- * spaces. Shown by their code, so a name cannot pass for another one. The joiners inside emoji and words stay.
- */
-const UNSEEN = /[\p{Cc}\u00ad\u061c\u200b\u200e\u200f\u2028-\u202e\u2060-\u206f\ufeff]/gu;
-const visible = (text: string) => text.replace(UNSEEN, (c) => `[U+${c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}]`);
 
 /** Text as it is shown. Beside a right-to-left name each part is isolated, or the parts would change places. */
 function shownText(text: string): El[] | string {
@@ -46,7 +40,9 @@ export function pathTree({ path, copy = true, missing = false, state = 'idle', c
   const control = copy
     ? el('button', [['type', 'button'], ['class', 'dodd-focus'], ['data-part', 'control'], ['aria-description', 'Copies the path'], ['data-copy', path]], [
         ...inside,
-        state === 'idle' ? el('span', [['data-part', 'icon'], ['aria-hidden', 'true']], [iconTree('copy')]) : copyResult(state),
+        // The icon keeps its place under the words, so the line keeps its size.
+        el('span', [['data-part', 'icon'], ['aria-hidden', 'true']], [iconTree('copy')]),
+        ...(state === 'idle' ? [] : [copyResult(state)]),
       ])
     : // Focusable without a role: keyboard focus is the only way to its tooltip without a pointer.
       el('span', [['class', 'dodd-focus'], ['data-part', 'control'], ['tabindex', '0']], inside);

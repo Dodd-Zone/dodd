@@ -1,0 +1,58 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { createContext, useContext, useEffect, useRef, useState, type RefObject } from "react";
+import { toast } from "@/components/shell/ToastHost";
+
+/** What a page tells the record on it. ListPage and RecordPage provide it. `changed`: something was changed, read the page again. */
+export const ListContext = createContext<{ list?: RefObject<HTMLElement | null>; rows: readonly unknown[]; asOf?: string; changed?: () => void }>({ rows: [] });
+
+interface OpenedRecord {
+  id: string;
+  /** What it is called, for words about it once it is no longer on the screen. */
+  title: string;
+  /** Its name in the address, where it stands beside a list. */
+  param?: string;
+  read: () => Promise<void>;
+  /** The record's pinned footer, once it is there. */
+  footer: HTMLElement | null;
+}
+/** The record that a control stands in. RecordPanel and RecordPage provide it; null on a page without one, such as settings. */
+export const RecordContext = createContext<OpenedRecord | null>(null);
+
+/**
+ * One change of the record around it: `await change(() => moveMission(…))`, true when it is done. Afterwards the record, its row and the
+ * counts are read again, also after a failure, because the record may have been changed elsewhere. `busy` lasts until the new state
+ * is in the record. `error` says why it failed; what was typed is the caller's, and stays. A failure that comes when somebody has already
+ * moved on is a toast.
+ */
+export function useChange() {
+  return useChangeOf(useContext(RecordContext));
+}
+
+/** For the kit, which stands around the record. */
+export function useChangeOf(record: Pick<OpenedRecord, "id" | "title" | "read"> | null) {
+  const router = useRouter();
+  const { changed } = useContext(ListContext);
+  const [{ busy, error }, set] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
+  const id = record?.id ?? "";
+  const here = useRef<string | null>(null);
+  const last = useRef(0);
+  useEffect(() => {
+    here.current = id;
+    return () => { here.current = null; };
+  }, [id]);
+  /** `words`: how the toast begins, "“Payouts” was not changed". */
+  const change = async (send: () => Promise<unknown>, words = record ? `“${record.title}” was not changed` : "The change was not saved"): Promise<boolean> => {
+    const mine = ++last.current;
+    set({ busy: true, error: null });
+    const failed = await send().then(() => null, (err: unknown) => (err instanceof Error && err.message) || "The change did not go through");
+    if (changed) changed();
+    else router.refresh();
+    await record?.read();
+    if (failed !== null && here.current !== id) toast(`${words}: ${failed}`, { tone: "error" });
+    if (mine === last.current) set({ busy: false, error: failed });
+    return failed === null;
+  };
+  return { change, busy, error, forget: () => set({ busy: false, error: null }) };
+}

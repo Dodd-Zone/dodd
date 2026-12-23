@@ -428,20 +428,20 @@ flow("jobs.unreadable", desktop, async ({ page, go }) => {
   try {
     fs.writeFileSync(file, good.replace("runner: node", "runner: nobody"));
     await go(url());
-    await page.getByText("1 job could not be read: lessons-digest").waitFor();
+    await page.getByText("1 job can't be read: lessons-digest").waitFor();
     assert.deepEqual(await expectCount(page), [18, 18]);
     assert.match(await said(page, "lessons-digest"), /Can't be read/);
-    await alerts(page).filter({ hasText: "1 job could not be read" }).getByText("Details").click();
+    await alerts(page).filter({ hasText: "1 job can't be read" }).getByText("Details").click();
     assert.ok(!(await page.locator("main").innerText()).includes(root), "no path of this computer");
     await expectAccessible(page);
     fs.writeFileSync(file, good);
     await retry();
-    await eventually(async () => assert.equal(await page.getByText("could not be read").count(), 0));
+    await eventually(async () => assert.equal(await page.getByText("can't be read").count(), 0));
 
     runs.raw.exec("ALTER TABLE jobs_state RENAME TO jobs_away");
     blind = true;
     await go(url());
-    await page.getByText("Some of this page could not be read: Run state").waitFor();
+    await page.getByText("Some of this page can't be read: Run state").waitFor();
     assert.deepEqual(await expectCount(page), [18, 18], "the jobs stay");
     assert.match(await said(page, "content-review"), /Agent · claude spends tokens Checks lessons, links and stale content \? State unknown Schedule unknown Runs unavailable/, "what its definition says stays");
     assert.equal(await page.getByRole("heading", { name: /^Knowledge/ }).count(), 1, "and so do the groups");
@@ -474,7 +474,7 @@ flow("jobs.retry", { server: "empty", kinds: ["phone"], timeout: 180_000 }, asyn
     for (let round = 1; round <= 10; round++) {
       breakIt();
       await go(url());
-      const alert = alerts(page).filter({ hasText: "Jobs could not be read" });
+      const alert = alerts(page).filter({ hasText: "Jobs can't be read" });
       await alert.waitFor();
       assert.deepEqual([await count(page), await page.locator(".dodd-empty").count()], ["Count unavailable", 0], "a failed read is no empty list");
       await again();

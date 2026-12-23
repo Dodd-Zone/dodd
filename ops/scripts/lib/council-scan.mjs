@@ -1,6 +1,7 @@
-// The content check of the council step (docs/shipping.md, "Content check before a PASS"): the content of a pull request's exact head,
-// read as plain data (lib/pr-objects.mjs), against the private word list of this machine. The result is one small file per pull request in
-// the workspace, which council-status.mjs needs clean for a PASS; other local tools may read it, so its format is a contract (the docs page).
+// The content check of the council step (docs/shipping.md, "Content check before a PASS"): every commit of a pull request up to its exact
+// head, read as plain data (lib/pr-objects.mjs), and its branch name, against the private word list of this machine. The result is one small
+// file per pull request in the workspace, which council-status.mjs needs clean for a PASS; other local tools may read it, so its format is
+// a contract (the docs page).
 //   - The scanner is this checkout's and the allowlist is the one at the pull request's base commit, never the head's.
 //   - Whatever is not known for certain is "not-checked", and that is no approval.
 //   - No result, message or error holds a listed word, its length or the text it was found in: a finding is a rule, a file and a line, and
@@ -12,8 +13,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { writeJsonAtomic } from '../../../packages/core-lib/src/scheduler-lease.mjs';
 import { REPO_RE, SHA_RE, ghApi } from './council.mjs';
-import { BINARY, allowEntry, parseAllowlist, parseDenylist, scanText } from './leak-rules.mjs';
-import { NotChecked, changedEntries, commitsOf, entryAt, fetchPull, readObjects } from './pr-objects.mjs';
+import { allowEntry, parseAllowlist, parseDenylist, scanText } from './leak-rules.mjs';
+import { NotChecked, READ_LIMITS, changedEntries, commitText, commitsOf, entryAt, fetchPull, readCommits, textOf, timeLeft } from './pr-objects.mjs';
 import { createScratch } from './scratch.mjs';
 import { resolveWorkspace } from './workspace.mjs';
 
@@ -21,9 +22,9 @@ const CORE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..
 const ALLOW_FILE = '.leak-scan-allow.json';
 const RULE = 'denylist';
 /** The scanner that made a result. Raise the first number when a change here can find more: an older result is then made again. */
-export const SCANNER = `council-scan/1 core/${JSON.parse(fs.readFileSync(path.join(CORE_ROOT, 'package.json'), 'utf8')).version}`;
+export const SCANNER = `council-scan/2 core/${JSON.parse(fs.readFileSync(path.join(CORE_ROOT, 'package.json'), 'utf8')).version}`;
 /** Over any of these the result is "not-checked". `findings` only caps the list. */
-export const LIMITS = { files: 5000, commits: 5000, fileBytes: 10 << 20, totalBytes: 100 << 20, runMs: 120_000, findings: 100 };
+export const LIMITS = { ...READ_LIMITS, findings: 100 };
 
 const SET_LIST = 'set LEAK_SCAN_DENYLIST_FILE to the path of the private word list (a text file outside every repository, one word per line)';
 const SET_MIN = 'set LEAK_SCAN_DENYLIST_MIN_TERMS to the number of words the list has, so that a shortened list is noticed';
@@ -39,6 +40,7 @@ export const REASONS = {
   api: 'GitHub did not give a readable answer about the pull request',
   moved: 'the pull request has another head now',
   base: 'the name of the target branch cannot be recorded',
+  branch: 'the name of the head branch cannot be recorded: the pull request needs a branch with another name',
   fetch: 'the commits could not be fetched from GitHub (only public repositories are supported)',
   history: 'the head and the target branch have no common commit',
   git: 'git could not read the commits',
@@ -96,29 +98,19 @@ function readPull(repo, pr, env) {
     throw new NotChecked('api'); // the message can quote the answer
   }
   const same = (name) => String(name ?? '').toLowerCase() === repo.toLowerCase();
-  if (p?.number !== Number(pr) || !same(p.base?.repo?.full_name) || !SHA_RE.test(p.head?.sha ?? '') || !SHA_RE.test(p.base?.sha ?? '') || typeof p.base.ref !== 'string' || !p.base.ref || typeof p.title !== 'string' || !(p.body === null || typeof p.body === 'string')) throw new NotChecked('api');
+  if (p?.number !== Number(pr) || !same(p.base?.repo?.full_name) || !SHA_RE.test(p.head?.sha ?? '') || typeof p.head.ref !== 'string' || !p.head.ref || !SHA_RE.test(p.base?.sha ?? '') || typeof p.base.ref !== 'string' || !p.base.ref || typeof p.title !== 'string' || !(p.body === null || typeof p.body === 'string')) throw new NotChecked('api');
   const inside = same(p.head.repo?.full_name) && ['OWNER', 'MEMBER', 'COLLABORATOR'].includes(p.author_association);
-  return { head: p.head.sha, base: { ref: p.base.ref, sha: p.base.sha }, title: p.title, body: p.body ?? '', outside: !inside };
+  return { head: p.head.sha, branch: p.head.ref, base: { ref: p.base.ref, sha: p.base.sha }, title: p.title, body: p.body ?? '', outside: !inside };
 }
 
-/** The bytes as text: UTF-16 when a byte order mark says so, else UTF-8 without NUL bytes (UTF-16 that has no mark). */
-function decode(bytes) {
-  const mark = bytes.length >= 2 ? bytes.readUInt16BE(0) : 0;
-  return mark === 0xfffe || mark === 0xfeff ? new TextDecoder(mark === 0xfffe ? 'utf-16le' : 'utf-16be').decode(bytes) : bytes.toString('utf8').replaceAll('\0', '');
-}
-
-/** The changed files at the head, the messages and the people of the commits: { allowlist_changed, counts, findings }. */
+/** The files as each commit and the head have them, the messages and the people of the commits: { allowlist_changed, counts, findings }. */
 function scanContent({ at, url, base, head, rules, limits }) {
-  const from = fetchPull(at, { url, base, head });
-  const entries = changedEntries(at, from, head);
+  const changed = changedEntries(at, fetchPull(at, { url, base, head }), head);
+  const atHead = new Map(changed.map((e) => [e.path, e]));
   const commits = commitsOf(at, base, head);
-  if (entries.length > limits.files || commits.length > limits.commits) throw new NotChecked('limit');
   const listed = entryAt(at, base, ALLOW_FILE);
   if (listed && !/^100/.test(listed.mode)) throw new NotChecked('allowlist');
-  // A deleted file has no content, a submodule only a commit id. The content of a symlink is the path it names.
-  const files = entries.map((e, i) => ({ ...e, n: i + 1 })).filter((e) => e.mode !== '000000');
-  const blobs = files.filter((e) => e.mode !== '160000');
-  const objects = readObjects(at, [...(listed ? [listed.oid] : []), ...blobs.map((e) => e.oid), ...commits], limits);
+  const { files, objects } = readCommits(at, { commits, changed }, limits, listed ? [listed.oid] : []);
   let allow = [];
   try {
     if (listed) allow = parseAllowlist(objects.get(listed.oid).toString('utf8'));
@@ -130,24 +122,22 @@ function scanContent({ at, url, base, head, rules, limits }) {
   for (const e of files) {
     at.remaining();
     const inPath = hitLines(e.path, rules).length > 0;
-    const name = inPath ? `/file/${e.n}` : e.path; // a path that holds a listed word is never written down
+    // A path that holds a listed word is never written down. A content that the head does not have is named with its commit.
+    const last = atHead.get(e.path)?.oid === e.oid;
+    const name = last ? (inPath ? `/file/${atHead.get(e.path).n}` : e.path) : `/commit/${e.commit}/${inPath ? `file/${e.n}` : `tree/${e.path}`}`;
     const allowed = Boolean(allowEntry(allow, e.path, RULE));
     if (inPath && !allowed) findings.push({ rule: RULE, file: name, line: 0 });
     if (e.mode === '160000') continue;
-    const bytes = objects.get(e.oid);
-    if (BINARY.test(e.path) && bytes.includes(0)) counts.binary++;
-    else if (!allowed) findings.push(...findingsIn(name, decode(bytes), rules));
+    const text = textOf(e.path, objects.get(e.oid));
+    if (text === null) counts.binary++;
+    else if (!allowed) findings.push(...findingsIn(name, text, rules));
   }
   for (const sha of commits) {
     at.remaining();
-    const text = decode(objects.get(sha));
-    const cut = text.indexOf('\n\n');
-    const people = text.slice(0, Math.max(cut, 0)).match(/^(?:author|committer) .*(?= \d+ [+-]\d+$)/gm);
-    if (people?.length !== 2) throw new NotChecked('listing');
-    findings.push(...findingsIn(`/commit/${sha}/people`, people.map((l) => l.slice(l.indexOf(' ') + 1)).join('\n'), rules));
-    findings.push(...findingsIn(`/commit/${sha}/message`, text.slice(cut + 2), rules));
+    const { people, message } = commitText(objects.get(sha));
+    findings.push(...findingsIn(`/commit/${sha}/people`, people, rules), ...findingsIn(`/commit/${sha}/message`, message, rules));
   }
-  return { allowlist_changed: entries.some((e) => e.path.toLowerCase() === ALLOW_FILE), counts, findings: findings.slice(0, limits.findings) };
+  return { allowlist_changed: changed.some((e) => e.path.toLowerCase() === ALLOW_FILE), counts, findings: findings.slice(0, limits.findings) };
 }
 
 /** Where the result of <repo>#<pr> is kept: <workspace>/.dodd/cache/council-scan/<owner>__<name>__<pr>.json, in lower case. */
@@ -192,12 +182,7 @@ const notChecked = (repo, pr, head, reason, outside = null) => ({ schema: 1, rep
  * again while head, base, word list and scanner are the same; a changed title or body is then read again without the files. Never throws.
  */
 export function runScan({ repo, pr, head, env = process.env, limits = LIMITS, fromHead = false }) {
-  const end = Date.now() + limits.runMs;
-  const remaining = () => {
-    const ms = end - Date.now();
-    if (ms <= 0) throw new NotChecked('time');
-    return ms;
-  };
+  const remaining = timeLeft(limits.runMs);
   // A fake gh (DODD_GH_BIN, self-tests) never goes with the real host.
   const url = env.DODD_GH_BIN ? env.STUB_GIT_URL || 'none' : `https://github.com/${repo}.git`;
   let file = null;
@@ -212,6 +197,7 @@ export function runScan({ repo, pr, head, env = process.env, limits = LIMITS, fr
     outside = pull.outside;
     if (pull.head !== head) throw new NotChecked('moved');
     if (hitLines(pull.base.ref, list.rules).length) throw new NotChecked('base');
+    if (hitLines(pull.branch, list.rules).length) throw new NotChecked('branch'); // the merge writes the name into the history of the target
     const digest = textDigest(pull.title, pull.body);
     const saved = readResult(file);
     const same = saved && saved.verdict !== 'not-checked' && saved.repo === repo && saved.pr === Number(pr) && saved.head === head && saved.base.ref === pull.base.ref && saved.base.sha === pull.base.sha

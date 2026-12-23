@@ -13,17 +13,20 @@ import { vendorIcons, parseSvg, renderIcons } from '../scripts/vendor-icons.mjs'
 import { cssVariables, tokens, cssVar } from './tokens/tokens.ts';
 import { Button, BUTTON_VARIANTS, copyButtonHtml, COPY_STATES, CopyButton, Icon, iconSvg, iconNodes, isIconName, isSafeHref, Path, pathHtml, shortenPath, strokeWidthFor, tablerVersion, STATUS_KINDS, STATUS_LABEL, Status, statusHtml, TextLink, textLinkHtml, TEXT_LINK_KINDS, type ButtonProps } from './index.ts';
 import { actionExamples } from './examples/actions.tsx';
+import { LinkButton, LINK_BUTTON_VARIANTS, linkButtonHtml, type LinkButtonProps } from './index.ts';
 // The self-test of each component family, one line each. CI runs the script as one command, without a shell.
 import './status.selftest.ts';
 import './numbers.selftest.ts';
 import './charts.selftest.ts';
 import './inputs.selftest.ts';
 import './selects.selftest.ts';
+import './dates.selftest.ts';
 import './rows.selftest.ts';
 import './lists.selftest.ts';
 import './feedback.selftest.ts';
 import './panels.selftest.ts';
 import './reading.selftest.ts';
+import './compare.selftest.ts';
 
 const renderToStaticMarkup = (node: Parameters<typeof render>[0]) => render(node);
 // React reports a wrong attribute or a missing key as a console error: here that is a failure.
@@ -285,10 +288,11 @@ Object.assign(COMPONENT_CSS, { row: 'row', disclosure: 'disclosure', toolbar: 't
 Object.assign(COMPONENT_CSS, { toast: 'toast', 'inline-alert': 'alert', freshness: 'freshness', 'form-section': 'form-section', 'save-bar': 'save-bar' });
 
 // Reading.
-Object.assign(COMPONENT_CSS, { document: 'document', 'code-block': 'code' });
+Object.assign(COMPONENT_CSS, { document: 'document', 'code-block': 'code', 'compare-files': 'compare', log: 'log' });
 
 // Inputs.
-Object.assign(COMPONENT_CSS, { field: 'field', 'text-field': 'input', 'search-field': 'search', choice: 'choice', 'choice-chips': 'chips', switch: 'switch', select: 'select', combobox: 'combobox' });
+Object.assign(COMPONENT_CSS, { field: 'field', 'text-field': 'input', 'search-field': 'search', choice: 'choice', 'choice-chips': 'chips', switch: 'switch', sheet: 'sheet', select: 'select', combobox: 'combobox' });
+Object.assign(COMPONENT_CSS, { 'date-picker': 'date-picker', 'time-picker': 'time-picker' });
 
 test('component CSS: colours from tokens only, every knob and part named in the file header', () => {
   for (const [name, knob] of Object.entries(COMPONENT_CSS)) {
@@ -378,6 +382,38 @@ test('Text link: icons, count, a new tab for external, and only safe addresses',
   assert.ok(!as('https://x.test', 'external').includes('data-router') && !as('javascript:x').includes('data-router'));
 });
 
+test('Link button: a link with the parts of Button, the same in React and plain HTML, and only safe addresses', () => {
+  const react = (props: LinkButtonProps) => renderToStaticMarkup(createElement(LinkButton, props));
+  assert.equal(linkButtonHtml({ href: '#a', label: 'A & B' }), '<span class="dodd-button" data-variant="secondary" data-size="control" data-content="text" data-state="idle"><a class="dodd-focus" data-part="control" href="#a"><span data-part="content"><span data-part="label">A &amp; B</span></span></a></span>');
+  for (const variant of LINK_BUTTON_VARIANTS) {
+    for (const size of ['control', 'phone'] as const) {
+      for (const more of [{}, { icon: 'plus' as const }, { external: true }, { name: 'Open Atlas', className: 'wide' }]) {
+        const options = { href: '/atlas', label: 'Open', variant, size, ...more };
+        assert.equal(react(options), linkButtonHtml(options), JSON.stringify(options));
+      }
+    }
+  }
+  const out = linkButtonHtml({ href: 'https://x.test', label: 'Open', name: 'Open the board', external: true });
+  assert.match(out, /target="_blank" rel="noopener noreferrer" aria-label="Open the board, opens in a new tab">.*>Open<\/span><svg[^>]*aria-hidden="true"/);
+  assert.match(linkButtonHtml({ href: 'https://x.test', label: 'X', external: true }), /aria-label="X, opens in a new tab"/);
+  for (const bad of ['javascript:alert(1)', 'data:text/html,x', 'java\u0001script:alert(1)']) {
+    const options = { href: bad, label: 'Open', name: 'Open Atlas', external: true };
+    for (const html of [linkButtonHtml(options), react(options)]) {
+      assert.match(html, /data-state="disabled"><a class="dodd-focus" data-part="control"><span data-part="content"><span data-part="label">Open</, JSON.stringify(bad));
+      assert.ok(!/href=|target=|rel=|<svg|aria-label/.test(html), html);
+    }
+  }
+  assert.match(linkButtonHtml({ href: '/tasks', label: ' ', name: 'Tasks' }), /href="\/tasks"><span data-part="content"><span data-part="label">\/tasks</);
+  for (const name of ['Show', ' ', '']) assert.throws(() => linkButtonHtml({ href: '#', label: 'Open', name }), /must contain the label/, name);
+  assert.throws(() => linkButtonHtml({ href: '#', label: 'x', variant: 'destructive' as never }), /unknown variant/);
+  // Native props go to the link, and a router link takes over inside the app only.
+  assert.match(react({ href: '#a', label: 'x', id: 'go', className: 'wide' }), /^<span class="dodd-button wide"[^>]*><a class="dodd-focus" data-part="control" href="#a" id="go">/);
+  const Router = (props: object) => createElement('a', { 'data-router': 'yes', ...props });
+  const as = (href: string, external?: boolean) => react({ href, label: 'x', external, as: Router });
+  assert.match(as('/tasks'), /<a data-router="yes" class="dodd-focus" data-part="control" href="\/tasks">/);
+  assert.ok(!as('https://x.test', true).includes('data-router') && !as('javascript:x').includes('data-router'));
+});
+
 test('Path: the end of a path, in its own separators', () => {
   const shown = (path: string) => { const { lead, head, tail } = shortenPath(path); return lead + head + tail; };
   const cases: Array<[path: string, shown: string]> = [
@@ -435,7 +471,12 @@ test('Path and Copy button: the full value is what is named, shown in the toolti
     const said = copyButtonHtml({ value: 'a', state });
     assert.ok(!/<button.*<\/button>/.exec(said)![0].includes(words), 'the words are not in the button, whose size they would change');
     assert.match(said, new RegExp(`data-result="${state}" popover="manual" aria-hidden="true">${words}</span><span [^>]*role="status">${words}<`));
+    assert.ok(!said.includes('data-part="tip"'), 'no tooltip while the words stand');
+    assert.match(pathHtml({ path: full, state }), /data-part="icon".*data-part="result"/, 'the icon keeps its place under the words');
   }
+  assert.ok(!copyButtonHtml({ value: 'a' }).includes('data-align'));
+  assert.match(copyButtonHtml({ value: 'a', align: 'end' }), /^<span class="dodd-copy" data-state="idle" data-align="end">/);
+  assert.equal(renderToStaticMarkup(createElement(CopyButton, { value: 'a', align: 'end' })), copyButtonHtml({ value: 'a', align: 'end' }));
 });
 
 test('Path: hidden characters are shown by their code, right-to-left names stay apart, the copied value is exact', () => {
@@ -448,7 +489,12 @@ test('Path: hidden characters are shown by their code, right-to-left names stay 
     const shown = pathHtml({ path: `x${raw}y`, copy: false });
     assert.ok(shown.includes(`data-part="tail">x[U+${code}]y<`) && !shown.includes(raw!), code);
   }
-  assert.ok(pathHtml({ path: 'a/\u{1f469}\u200d\u{1f467}' }).includes('\u200d'), 'the joiner inside an emoji stays');
+  for (const part of ['\u{1f469}\u200d\u{1f467}', '\u2764\ufe0f', '1\ufe0f\u20e3', '\u{1f3f4}\u{e0067}\u{e0062}\u{e007f}', '\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645']) {
+    assert.ok(pathHtml({ path: `a/${part}`, copy: false }).includes(part), `a part of an emoji or of a word stays: ${part}`);
+  }
+  for (const [raw, code] of [['\u200d', '200D'], ['\u200c', '200C'], ['\ufe0f', 'FE0F'], ['\u034f', '034F'], ['\u3164', '3164'], ['\u2800', '2800'], ['\u{e0041}', 'E0041']]) {
+    assert.ok(pathHtml({ path: `x${raw}y`, copy: false }).includes(`x[U+${code}]y`), code);
+  }
   const hebrew = pathHtml({ path: '/srv/atlas/ראשון/שני/report.md' });
   assert.ok(hebrew.includes('<bdi dir="ltr">…</bdi><span>/</span><bdi dir="ltr">ראשון</bdi><span>/</span><bdi dir="ltr">שני</bdi><span>/</span>'));
   assert.ok(!pathHtml({ path: '/srv/atlas/projects/report.md' }).includes('<bdi'));

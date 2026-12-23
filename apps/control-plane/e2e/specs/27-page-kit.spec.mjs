@@ -83,7 +83,7 @@ flow("page-kit.states", {}, async ({ page, ctx, base, phone, go }) => {
   await show(ctx, base, "failed");
   await go(URL_);
   const alert = page.locator(".dodd-page").getByRole("alert");
-  assert.match(await alert.textContent(), /Tasks could not be read/);
+  assert.match(await alert.textContent(), /Tasks can't be read/);
   assert.deepEqual([await count(page), await page.locator(".dodd-empty").count()], ["Count unavailable", 0]);
   await show(ctx, base, "ready");
   await page.getByRole("button", { name: "Retry" }).focus();
@@ -93,7 +93,7 @@ flow("page-kit.states", {}, async ({ page, ctx, base, phone, go }) => {
 
   await show(ctx, base, "partial");
   await go(URL_);
-  await page.getByText("2 tasks could not be read").waitFor();
+  await page.getByText("2 tasks can't be read").waitFor();
   assert.deepEqual(await expectCount(page), [12, 14]);
 
   await show(ctx, base, "empty");
@@ -160,7 +160,7 @@ flow("page-kit.refresh", desktop, async ({ page, ctx, base, go }) => {
   assert.equal(await links(page).filter({ hasText: next }).first().isVisible(), true);
 
   await changed("failed");
-  await page.getByText("Tasks could not be read again").waitFor();
+  await page.getByText("Tasks can't be read now").waitFor();
   assert.equal(await rows(page).count(), 12, "the rows from before stay");
 });
 
