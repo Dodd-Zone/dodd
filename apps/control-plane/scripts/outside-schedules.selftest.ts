@@ -9,6 +9,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
+import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
@@ -22,13 +23,15 @@ const at = (...parts: string[]) => path.join(root, ...parts);
 Object.assign(process.env, {
   TZ: "Europe/London", DODD_HOME: at("ws"), HOME: at("home"), USERPROFILE: at("home"), APPDATA: at("appdata"),
   LOCALAPPDATA: at("local"), XDG_CONFIG_HOME: at("appdata"), CLAUDE_CONFIG_DIR: at("claude"), CODEX_HOME: at("codex"), T3CODE_HOME: at("t3"),
+  // Where the copies of the databases are made, so that one left behind would be seen.
+  TMPDIR: at("tmp"), TEMP: at("tmp"), TMP: at("tmp"),
 });
 delete process.env.DODD_SESSION_SOURCE;
 const desktop = process.platform === "darwin" ? at("home", "Library", "Application Support", "Claude") : at("appdata", "Claude");
 const sessions = path.join(desktop, "claude-code-sessions");
 
 const NOW = new Date("2027-03-27T12:00:00Z");
-const read = async () => Object.fromEntries((await (await import("../lib/data/outside-schedules")).loadOutsideSchedules(NOW)).tools.map((t) => [t.tool, t]));
+const read = async (maxCopy?: number) => Object.fromEntries((await (await import("../lib/data/outside-schedules")).loadOutsideSchedules(NOW, maxCopy)).tools.map((t) => [t.tool, t]));
 
 function write(file: string, content: string) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -79,6 +82,7 @@ if (child) {
 } else {
   after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   fs.mkdirSync(at("ws", ".dodd"), { recursive: true });
+  fs.mkdirSync(at("tmp"));
 
   test("no folder is no schedule", async () => {
     const tools = await read();
@@ -171,53 +175,130 @@ if (child) {
     }
   });
 
-  test("reading makes no file in a tool's folder, however the database was left", async () => {
-    fill();
-    // Everything in the database's folder; a -shm's own date moves when a reader of an open database marks its place.
-    const listing = (db: string) => fs.readdirSync(path.dirname(db)).sort().map((name) => {
-      const stat = fs.statSync(path.join(path.dirname(db), name));
-      return [name, stat.size, name.endsWith("-shm") ? 0 : stat.mtimeMs];
-    });
-    const unchanged = async (db: string, tool: "codex" | "t3") => {
-      const before = listing(db);
-      const answered = (await read())[tool]!;
-      assert.deepEqual(listing(db), before, `${tool}: ${before.map(([name]) => name).join(" ")}`);
-      return answered;
-    };
-    for (const [tool, db, name, insert] of [
-      ["codex", codexDb, "Codex", "INSERT INTO automations VALUES ('late', 'Late', 'x', 'ACTIVE', 'FREQ=DAILY', NULL, NULL, NULL)"],
-      ["t3", t3Db, "T3 Code", `INSERT INTO scheduled_tasks VALUES ('late', 'Late', 'x', 1, '{"type":"webhook"}', NULL, '')`],
-    ] as const) {
-      // Closed: only the database. A plain reading connection would leave two files behind, which is why it isn't used.
-      const aside = fs.mkdtempSync(at("aside-"));
-      fs.copyFileSync(db, path.join(aside, "copy.db"));
-      const plain = openDb({ dbPath: path.join(aside, "copy.db"), readonly: true });
-      plain.prepare("SELECT 1 FROM sqlite_schema").all();
-      plain.close();
-      assert.ok(fs.readdirSync(aside).length > 1, "the fixture is a database in WAL mode");
-      assert.equal((await unchanged(db, tool)).state, "ok", `${tool} closed`);
+  // A database's folder, bytes included: nothing of a tool's is written or made. (A -shm is a reader's own notebook:
+  // the read-only connection of a large open database marks its place there.)
+  const listing = (db: string) => fs.readdirSync(path.dirname(db)).sort().map((name) => {
+    const file = path.join(path.dirname(db), name);
+    const shm = name.endsWith("-shm");
+    return [name, shm ? 0 : fs.statSync(file).mtimeMs, shm ? "" : fs.readFileSync(file).toString("base64")];
+  });
+  const copies = () => fs.readdirSync(at("tmp")).filter((name) => name.startsWith("dodd-store-"));
+  const STORES = [
+    ["codex", codexDb, "Codex", "INSERT INTO automations VALUES (?, ?, ?, 'ACTIVE', 'FREQ=DAILY', NULL, 'acc', NULL)"],
+    ["t3", t3Db, "T3 Code", `INSERT INTO scheduled_tasks VALUES (?, ?, ?, 1, '{"type":"webhook"}', NULL, '')`],
+  ] as const;
 
-      // Open in the app: -wal and -shm are there, and what only the -wal holds is read.
-      const app = openDb({ dbPath: db });
-      app.exec(insert);
-      const open = await unchanged(db, tool);
-      assert.ok(open.schedules.some((s) => s.title === "Late"), `${tool} open`);
-      const [main, wal, shm] = ["", "-wal", "-shm"].map((end) => fs.readFileSync(db + end));
+  /** The states a tool can leave its database in, each made from a real one; `check` reads after each. */
+  async function leftBehind(db: string, insert: string, check: (how: string, titles: (tool: "codex" | "t3") => Promise<unknown>) => Promise<void>) {
+    const leave = (files: Record<string, Buffer>) => {
+      for (const end of ["", "-wal", "-shm", "-journal"]) fs.rmSync(db + end, { force: true });
+      for (const [end, bytes] of Object.entries(files)) fs.writeFileSync(db + end, bytes);
+    };
+    const none = async () => {};
+    fill();
+    await check("closed", none);
+    // Open in the app, with rows that only the -wal holds.
+    const app = openDb({ dbPath: db });
+    app.prepare(insert).run("late", "Late", "p");
+    await check("open", none);
+    const [main, wal, shm] = ["", "-wal", "-shm"].map((end) => fs.readFileSync(db + end));
+    app.close();
+    leave({ "": main!, "-wal": wal!, "-shm": shm! });
+    await check("crashed, both left", none);
+    leave({ "": main!, "-wal": wal! });
+    await check("crashed, no -shm", none);
+    leave({ "": main!, "-wal": Buffer.alloc(0) });
+    await check("empty -wal", none);
+    // A hot journal: an unfinished write already reached the database, and only the journal undoes it.
+    fill();
+    const writer = openDb({ dbPath: db });
+    writer.pragma("journal_mode = DELETE");
+    writer.pragma("cache_size = 1");
+    writer.exec("BEGIN");
+    for (let n = 0; n < 50; n++) writer.prepare(insert).run(`u${n}`, "Uncommitted", "x".repeat(2000));
+    const [half, journal] = ["", "-journal"].map((end) => fs.readFileSync(db + end));
+    writer.exec("ROLLBACK");
+    writer.close();
+    assert.ok(half!.includes("Uncommitted"), "the unfinished rows are in the file itself");
+    leave({ "": half!, "-journal": journal! });
+    await check("hot journal", none);
+    fill();
+  }
+
+  test("a database is read from a copy, however it was left; nothing appears or changes, and no copy stays", async () => {
+    for (const [tool, db, , insert] of STORES) {
+      await leftBehind(db, insert, async (how) => {
+        const before = listing(db);
+        const answered = (await read())[tool]!;
+        assert.deepEqual(listing(db), before, `${tool} ${how}`);
+        assert.deepEqual(copies(), [], `${tool} ${how}`);
+        assert.deepEqual([answered.state, answered.reason], ["ok", null], `${tool} ${how}`);
+        const titles = answered.schedules.map((s) => s.title);
+        // What the -wal holds is read; what only a journal can undo is not.
+        assert.equal(titles.includes("Late"), how === "open" || how.startsWith("crashed"), `${tool} ${how}: ${titles}`);
+        assert.ok(!titles.includes("Uncommitted"), `${tool} ${how}`);
+      });
+    }
+  });
+
+  test("a database too large to copy is read where it lies only as far as that makes no file", async () => {
+    for (const [tool, db, name, insert] of STORES) {
+      await leftBehind(db, insert, async (how) => {
+        const before = listing(db);
+        const answered = (await read(1))[tool]!;
+        assert.deepEqual(listing(db), before, `${tool} ${how}`);
+        assert.deepEqual(copies(), [], `${tool} ${how}`);
+        const closed = how === "crashed, no -shm" || how === "hot journal";
+        assert.deepEqual([answered.state, answered.reason], closed ? ["unreadable", `${name} wasn't closed properly; start it once.`] : ["ok", null], `${tool} ${how}`);
+        if (!closed) assert.equal(answered.schedules.some((s) => s.title === "Late"), how === "open" || how === "crashed, both left", `${tool} ${how}`);
+      });
+    }
+  });
+
+  test("a database written while it is read is read again, and named when it never stands still", async () => {
+    const written = "The database of T3 Code is being written right now; try again.";
+    const write3 = (n: number) => {
+      const app = openDb({ dbPath: t3Db });
+      app.prepare(STORES[1][3]).run(`w${n}`, `Written ${n}`, "p");
       app.close();
-      const leave = (files: Record<string, Buffer>) => {
-        for (const end of ["", "-wal", "-shm"]) fs.rmSync(db + end, { force: true });
-        for (const [end, bytes] of Object.entries(files)) fs.writeFileSync(db + end, bytes);
+    };
+    const copy = fsp.copyFile;
+    const open = fs.openSync;
+    try {
+      for (const [times, state, reason] of [[1, "ok", null], [99, "unreadable", written]] as const) {
+        // The copied case: a write lands between the two looks, at the copy.
+        fill();
+        let copied = 0;
+        fsp.copyFile = async (from, to, mode) => {
+          await copy(from, to, mode);
+          if (String(from) === t3Db && ++copied <= times) write3(copied);
+        };
+        let t3 = (await read()).t3!;
+        fsp.copyFile = copy;
+        assert.deepEqual([t3.state, t3.reason, copied], [state, reason, times === 1 ? 2 : 3], "copied");
+        assert.equal(t3.schedules.some((s) => s.title === "Written 1"), times === 1);
+        assert.deepEqual(copies(), []);
+        // The large, closed case: the write lands before the second look at the file.
+        fill();
+        let looked = 0;
+        fs.openSync = ((file: fs.PathLike, ...rest: [fs.OpenMode]) => {
+          if (String(file) === t3Db && ++looked % 2 === 0 && looked / 2 <= times) write3(looked);
+          return open(file, ...rest);
+        }) as typeof fs.openSync;
+        t3 = (await read(1)).t3!;
+        fs.openSync = open;
+        assert.deepEqual([t3.state, t3.reason, looked], [state, reason, times === 1 ? 4 : 6], "in place");
+      }
+      // A copy that fails leaves no copy behind.
+      fill();
+      fsp.copyFile = async () => {
+        throw Object.assign(new Error("full"), { code: "ENOSPC" });
       };
-      // After a crash, both still there: read as an open one.
-      leave({ "": main!, "-wal": wal!, "-shm": shm! });
-      assert.equal((await unchanged(db, tool)).state, "ok", `${tool} left with both`);
-      // After a crash without the -shm: not opened.
-      leave({ "": main!, "-wal": wal! });
-      const crashed = await unchanged(db, tool);
-      assert.deepEqual([crashed.state, crashed.reason], ["unreadable", `${name} wasn't closed properly; start it once.`]);
-      // An empty -wal alone holds nothing.
-      leave({ "": main!, "-wal": Buffer.alloc(0) });
-      assert.equal((await unchanged(db, tool)).state, "ok", `${tool} empty -wal`);
+      assert.equal((await read()).t3!.reason, "The scheduled tasks of T3 Code can't be read (ENOSPC).");
+      assert.deepEqual(copies(), []);
+    } finally {
+      fsp.copyFile = copy;
+      fs.openSync = open;
       fill();
     }
   });
@@ -243,6 +324,29 @@ if (child) {
     write(toml("daily (copy)"), automation("daily (copy)"));
     assert.ok((await read()).codex!.schedules.some((s) => s.id === "codex:daily (copy)"));
     fs.rmSync(path.dirname(toml("daily (copy)")), { recursive: true });
+  });
+
+  test("a link that leads nowhere is not an empty tool, and not a missing mark", async () => {
+    const dead = (target: string) => {
+      fs.rmSync(target, { recursive: true, force: true });
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.symlinkSync(at("nowhere"), target, "junction");
+    };
+    // A tool's home, a folder inside it, a store and a folder above the Claude app's data.
+    for (const [tool, target] of [["codex", at("codex")], ["codex", at("codex", "automations")], ["t3", path.dirname(t3Db)], ["t3", t3Db], ["claude-code", desktop], ["claude-code", sessions]] as const) {
+      dead(target);
+      const t = (await read())[tool]!;
+      assert.deepEqual([t.state, /a link that leads nowhere/.test(t.reason ?? "")], ["unreadable", true], `${tool} ${path.basename(target)}: ${t.reason}`);
+      fs.rmSync(target, { recursive: true, force: true });
+      fill();
+      assert.equal((await read())[tool]!.state, "ok", tool);
+    }
+    // The settings file and the staging mark: it can't be told, so nothing is read.
+    for (const mark of [at("ws", "dodd.config.yaml"), at("ws", ".dodd", "staging.json")]) {
+      dead(mark);
+      for (const t of Object.values(await read())) assert.deepEqual([t.state, t.schedules.length], ["unreadable", 0], path.basename(mark));
+      fs.rmSync(mark, { recursive: true, force: true });
+    }
   });
 
   test("one odd value costs its own row and is counted", async () => {
@@ -310,10 +414,10 @@ if (child) {
     };
     const refused = (faults: { op: string; match: string }[]) => answers(faults).map((t) => [t.state, t.schedules.length, /EACCES/.test(t.reason ?? "")]);
     // A folder of each.
-    assert.deepEqual(refused([{ op: "readdir", match: "claude-code-sessions" }, { op: "readdir", match: "codex/automations" }, { op: "statSync", match: "t3/userdata" }]),
+    assert.deepEqual(refused([{ op: "readdir", match: "claude-code-sessions" }, { op: "readdir", match: "codex/automations" }, { op: "openSync", match: "t3/userdata" }]),
       [["unreadable", 0, true], ["unreadable", 1, true], ["unreadable", 0, true]]);
     // A file of each.
-    assert.deepEqual(refused([{ op: "readFile", match: "scheduled-tasks.json" }, { op: "readFile", match: "paused/automation.toml" }, { op: "statSync", match: "codex.db" }, { op: "statSync", match: "statev2.sqlite" }]),
+    assert.deepEqual(refused([{ op: "readFile", match: "scheduled-tasks.json" }, { op: "readFile", match: "paused/automation.toml" }, { op: "openSync", match: "codex.db" }, { op: "copyFile", match: "statev2.sqlite" }]),
       [["unreadable", 0, true], ["unreadable", 1, true], ["unreadable", 0, true]]);
     // A prompt's file alone: its schedule stays, without the first line.
     assert.deepEqual(refused([{ op: "readFile", match: "SKILL.md" }])[0], ["unreadable", 2, true]);

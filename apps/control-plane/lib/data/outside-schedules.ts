@@ -2,7 +2,8 @@ import "server-only";
 
 // GET /api/jobs/outside: what Claude Code, Codex and T3 Code run on their own schedule, read from the files their
 // apps write (lib/outside-schedules.ts turns an entry into a row). Only read: nothing is written, made or started and
-// no tool is asked. Only a title and a prompt's first line leave here, and no reason holds a path.
+// no tool is asked; a database is read from a private copy. Only a title and a prompt's first line leave here, and
+// no reason holds a path.
 //   Claude Code  the desktop app's claude-code-sessions/<account>/<org>/scheduled-tasks.json, and the prompt's
 //                file <Claude home>/scheduled-tasks/<id>/SKILL.md
 //   Codex        <Codex home>/automations/<id>/automation.toml, and the automations table of sqlite/codex.db
@@ -23,10 +24,12 @@ import { claudeSchedule, codexSchedule, firstLine, safeId, t3Schedule, type Foun
 import { readKeyValues, tomlHeaders } from "../../../../ops/scripts/lib/codex-toml.mjs";
 
 /** What one tool's reader gathers: the rows, what it couldn't read, and how many entries gave no row. */
-interface Read { found: Found[]; problems: Set<string>; odd: number }
+interface Read { found: Found[]; problems: Set<string>; odd: number; maxCopy: number }
 
 /** A schedule's own file is a few KB: one far larger is something else. */
 const MAX_FILE = 1024 * 1024;
+/** The most a tool's database, its -wal and its -journal may be together to be copied. */
+const MAX_COPY = 64 * 1024 * 1024;
 
 const env = process.env;
 const home = () => os.homedir();
@@ -37,21 +40,35 @@ const cannot = (read: Read, what: string, e: unknown) => {
   read.problems.add(`${what} can't be read${typeof why === "string" ? ` (${why})` : ""}.`);
 };
 
-/** Is a file standing where a folder above this path should be? */
-function belowFile(target: string): boolean {
-  for (let dir = path.dirname(target); dir !== path.dirname(dir); dir = path.dirname(dir)) {
-    const at = standsAt(dir);
-    if (at === "file" || at === "folder") return at === "file";
+function isLink(target: string): boolean {
+  try {
+    return fs.lstatSync(target).isSymbolicLink();
+  } catch {
+    return false;
   }
-  return false;
 }
 
-/** A read that failed. Nothing there is no problem, unless a file is in the way; `listed`: the target is a folder
+/** Why "not there" isn't "none": a link that leads nowhere at this path or above it, or a file where a folder above
+ *  it should be. */
+function inTheWay(target: string): string | null {
+  for (let at = target; at !== path.dirname(at); at = path.dirname(at)) {
+    const stands = standsAt(at);
+    if (stands === "folder") break;
+    if (stands === "file") return at === target ? null : "a file stands where a folder should be";
+    if (stands === "hidden" && isLink(at)) return "a link that leads nowhere is in the way";
+  }
+  return null;
+}
+
+/** A read that failed. Nothing there is no problem, unless something is in the way; `listed`: the target is a folder
  *  to list, where a file in its own place is damage too. */
 function failed(read: Read, what: string, e: unknown, target: string, listed = false): void {
   const { code } = e as NodeJS.ErrnoException;
   if (code !== "ENOENT" && (listed || code !== "ENOTDIR")) cannot(read, what, e);
-  else if (belowFile(target)) read.problems.add(`${what} can't be read: a file stands where a folder should be.`);
+  else {
+    const why = inTheWay(target);
+    if (why) read.problems.add(`${what} can't be read: ${why}.`);
+  }
 }
 
 /** One entry in its own try: an odd value costs its own row, never the tool's other rows. */
@@ -82,42 +99,119 @@ async function fileText(file: string, read: Read, what: string): Promise<string 
   return null;
 }
 
-/** The rows of a query on another program's database, read so that no file appears beside it: what stands there
- *  decides how it is opened. */
-function rows(file: string, sql: string, read: Read, tool: string, what: string): Record<string, unknown>[] {
-  let db: { close(): unknown } | undefined;
+/** A tool's database and what SQLite writes beside it, as they stand: the size of each file there is, and a state
+ *  that changes with a write (which files, their size, date and first bytes; on Windows a date can lag behind).
+ *  Never the -shm: it only indexes the -wal. */
+function look(file: string): { sizes: Map<string, number>; state: string } {
+  const sizes = new Map<string, number>();
+  let state = "";
+  for (const [end, head] of [["", 100], ["-wal", 32], ["-journal", 32]] as const) {
+    let handle: number;
+    try {
+      handle = fs.openSync(file + end, "r");
+    } catch (e) {
+      if (end && (e as NodeJS.ErrnoException).code === "ENOENT") continue;
+      throw e;
+    }
+    try {
+      const stat = fs.fstatSync(handle);
+      const bytes = Buffer.alloc(head);
+      fs.readSync(handle, bytes, 0, head, 0);
+      sizes.set(end, stat.size);
+      state += `${end}:${stat.size}:${stat.mtimeMs}:${bytes.toString("hex")};`;
+    } finally {
+      fs.closeSync(handle);
+    }
+  }
+  return { sizes, state };
+}
+
+/** A copy is opened as a database of one's own, so that SQLite applies its -wal or rolls its -journal back;
+ *  an `address` of the tool's own file, only as unchangeable. */
+function query(source: string | URL, sql: string): Record<string, unknown>[] {
+  const { DatabaseSync } = process.getBuiltinModule("node:sqlite");
+  const db = new DatabaseSync(source, { readOnly: source instanceof URL });
   try {
-    fs.statSync(file);
-    const wal = fs.statSync(`${file}-wal`, { throwIfNoEntry: false });
-    if (wal && fs.statSync(`${file}-shm`, { throwIfNoEntry: false })) {
-      // The app has it open, or had: a reading connection makes nothing new.
-      const open = openDb({ dbPath: file, readonly: true });
-      db = open;
+    const statement = db.prepare(sql);
+    // A whole number too large for JavaScript would otherwise fail the whole read.
+    statement.setReadBigInts(true);
+    return statement.all().map((row) => Object.fromEntries(Object.entries(row as object).map(([key, v]) => [key, typeof v === "bigint" ? Number(v) : v])));
+  } finally {
+    db.close();
+  }
+}
+
+/** A database too large to copy, read where it lies, only in the two ways that make no file there. null: it was
+ *  written while it was read. */
+function inPlace(file: string, sql: string, before: ReturnType<typeof look>, read: Read, tool: string): Record<string, unknown>[] | null {
+  const wal = before.sizes.get("-wal");
+  const journal = before.sizes.has("-journal");
+  if (!journal && wal !== undefined && fs.statSync(`${file}-shm`, { throwIfNoEntry: false })) {
+    // The app has it open, or had. Should it close between the look and this, an empty -wal and a -shm stay behind.
+    const open = openDb({ dbPath: file, readonly: true });
+    try {
       // The tool may be writing: wait no longer than a request may be held up.
       open.pragma("busy_timeout = 40");
       return open.prepare(sql).all() as Record<string, unknown>[];
+    } finally {
+      open.close();
     }
-    if (wal?.size) {
-      // What it holds can only be read by making the -shm file: left to the tool.
-      read.problems.add(`${tool} wasn't closed properly; start it once.`);
-      return [];
+  }
+  if (journal || wal) {
+    read.problems.add(`${tool} wasn't closed properly; start it once.`);
+    return [];
+  }
+  // Closed. Unchangeable means no locks, so a write that came in between is looked for afterwards.
+  const address = pathToFileURL(file);
+  address.searchParams.set("immutable", "1");
+  try {
+    const found = query(address, sql);
+    return look(file).state === before.state ? found : null;
+  } catch (e) {
+    if (look(file).state === before.state) throw e;
+    return null;
+  }
+}
+
+/** The rows of a query on another program's database. It is read from a private copy, so that the tool's own file is
+ *  never opened as a database (inPlace: one too large for that). A reading counts only when nothing moved. */
+async function rows(file: string, sql: string, read: Read, tool: string, what: string): Promise<Record<string, unknown>[]> {
+  let mine: string | undefined;
+  const drop = async () => {
+    if (mine) await fsp.rm(mine, { recursive: true, force: true, maxRetries: 3 });
+    mine = undefined;
+  };
+  try {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const before = look(file);
+      if ([...before.sizes.values()].reduce((sum, size) => sum + size, 0) > read.maxCopy) {
+        const found = inPlace(file, sql, before, read, tool);
+        if (found) return found;
+        continue;
+      }
+      // Made for this user alone.
+      mine = await fsp.mkdtemp(path.join(os.tmpdir(), "dodd-store-"));
+      const copy = path.join(mine, "copy.db");
+      let whole = true;
+      for (const end of before.sizes.keys()) {
+        try {
+          await fsp.copyFile(file + end, copy + end);
+          await fsp.chmod(copy + end, 0o600);
+        } catch (e) {
+          if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+          whole = false; // gone since the look
+        }
+      }
+      if (whole && look(file).state === before.state) return query(copy, sql);
+      await drop();
     }
-    // Closed. A reading connection would leave a -shm and a -wal; opened as unchangeable, it leaves nothing.
-    const address = pathToFileURL(file);
-    address.searchParams.set("immutable", "1");
-    const { DatabaseSync } = process.getBuiltinModule("node:sqlite");
-    const closedDb = new DatabaseSync(address, { readOnly: true });
-    db = closedDb;
-    const query = closedDb.prepare(sql);
-    // A whole number too large for JavaScript would otherwise fail the whole read.
-    query.setReadBigInts(true);
-    return query.all().map((row) => Object.fromEntries(Object.entries(row as object).map(([key, v]) => [key, typeof v === "bigint" ? Number(v) : v])));
+    read.problems.add(`The database of ${tool} is being written right now; try again.`);
   } catch (e) {
     failed(read, what, e, file);
-    return [];
   } finally {
-    db?.close();
+    await drop();
   }
+  return [];
 }
 
 /** The agent's home, and the further ones this machine lists (agentHomes in .dodd/machine.yaml, as Sessions reads them). */
@@ -228,7 +322,7 @@ function automationFile(raw: string, read: Read): Record<string, unknown> {
 
 async function codex(now: Date, read: Read): Promise<void> {
   for (const dir of agentHomes("codex", read)) {
-    const stored = rows(
+    const stored = await rows(
       path.join(dir, "sqlite", "codex.db"),
       "SELECT id, name, prompt, status, rrule, next_run_at, account_id, legacy_automation_id FROM automations WHERE status IS NOT 'DELETED' ORDER BY rowid",
       read, "Codex", "The automations database of Codex",
@@ -271,7 +365,7 @@ async function codex(now: Date, read: Read): Promise<void> {
 async function t3(now: Date, read: Read): Promise<void> {
   const file = path.join(env.T3CODE_HOME || path.join(home(), ".t3"), "userdata", "statev2.sqlite");
   const sql = "SELECT task_id, title, prompt, enabled, schedule_json, next_run_at FROM scheduled_tasks";
-  for (const row of rows(file, sql, read, "T3 Code", "The scheduled tasks of T3 Code")) await each(read, () => {
+  for (const row of await rows(file, sql, read, "T3 Code", "The scheduled tasks of T3 Code")) await each(read, () => {
     const found = t3Schedule(row, now);
     if (!found) {
       read.odd++;
@@ -297,7 +391,7 @@ function closed(): { state: "none" | "unreadable"; reason: string } | null {
   // Looked at here: only "nothing there", with nothing in the way, means "no mark".
   const mark = (file: string) => {
     const at = standsAt(file);
-    return at === "nothing" && belowFile(file) ? "hidden" : at;
+    return at === "nothing" && inTheWay(file) ? "hidden" : at;
   };
   const staging = mark(path.join(WORKSPACE_ROOT, ".dodd", "staging.json"));
   if (staging === "hidden") return unknown;
@@ -311,12 +405,13 @@ function closed(): { state: "none" | "unreadable"; reason: string } | null {
   return instance?.kind === "shared" || instance?.staging === true ? no : null;
 }
 
-export async function loadOutsideSchedules(now = new Date()): Promise<OutsideSchedules> {
+/** `maxCopy` is a parameter for the self-test, which can't make a database of the real limit's size. */
+export async function loadOutsideSchedules(now = new Date(), maxCopy = MAX_COPY): Promise<OutsideSchedules> {
   const shut = closed();
   if (shut) return { tools: TOOLS.map(([tool]) => ({ tool, ...shut, schedules: [] })) };
   const tools: OutsideSchedules["tools"] = [];
   for (const [tool, name, reader] of TOOLS) {
-    const read: Read = { found: [], problems: new Set(), odd: 0 };
+    const read: Read = { found: [], problems: new Set(), odd: 0, maxCopy };
     try {
       await reader(now, read);
     } catch (e) {

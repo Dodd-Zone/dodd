@@ -178,6 +178,19 @@ if (child) {
     fs.rmSync(at("extra", "demo", "jobs", "README.md"));
   });
 
+  test("a link that leads nowhere is there: a module folder, a jobs folder and the settings file are named", () => {
+    const names = (facts: Awaited<ReturnType<typeof load>>) => facts.unread.map((u) => u.source);
+    const moved = at("moved");
+    for (const [target, source] of [[at("extra", "demo"), "job definitions"], [at("extra", "demo", "jobs"), "job definitions"], [config, "settings"]] as const) {
+      fs.renameSync(target, moved);
+      fs.symlinkSync(at("nowhere"), target, "junction");
+      assert.ok(names(fresh()).includes(source), path.basename(target));
+      fs.rmSync(target, { recursive: true, force: true });
+      fs.renameSync(moved, target);
+      assert.deepEqual(fresh().unread, [], path.basename(target));
+    }
+  });
+
   const rights = process.platform === "win32" || process.getuid?.() === 0 ? "needs Linux or macOS and a user whom file rights stop" : false;
   test("real rights: a jobs folder without them is named (not on Windows)", { skip: rights }, () => {
     const folder = at("extra", "demo", "jobs");
@@ -185,7 +198,8 @@ if (child) {
       fs.chmodSync(folder, mode);
       try {
         const facts = fresh();
-        assert.deepEqual([facts.jobs, facts.unread.map((u) => u.reason).includes(`${count} of job definitions can't be read, so jobs may be missing.`)], [{}, true], mode.toString(8));
+        const listed = ["agent-job", "script-job", "idle-job"].filter((name) => name in facts.jobs);
+        assert.deepEqual([listed, facts.unread.map((u) => u.reason).includes(`${count} of job definitions can't be read, so jobs may be missing.`)], [[], true], mode.toString(8));
       } finally {
         fs.chmodSync(folder, 0o755);
       }

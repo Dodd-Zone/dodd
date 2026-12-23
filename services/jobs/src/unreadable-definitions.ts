@@ -2,17 +2,24 @@
 // allowed", so a folder without rights takes its jobs out of the list without a word. Discovery stays as it is (the
 // scheduler, the updater and the pack check act on its answer); this walks the same places and only counts.
 
-import { readdirSync, statSync } from "node:fs";
+import { lstatSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { isVolumeFolder } from "@dodd/core-lib";
 import { jobSources } from "./discover.ts";
 
-/** What stands at a path. Only ENOENT is "nothing there": a refusal, or a file in the way, is "hidden". */
+/** What stands at a path. "nothing" only when nothing is there: a refusal, a file in the way or a link that leads
+ *  nowhere is "hidden". */
 export function standsAt(path: string): "folder" | "file" | "nothing" | "hidden" {
   try {
     return statSync(path).isDirectory() ? "folder" : "file";
   } catch (e) {
-    return (e as NodeJS.ErrnoException).code === "ENOENT" ? "nothing" : "hidden";
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") return "hidden";
+    try {
+      lstatSync(path); // the link itself
+      return "hidden";
+    } catch (at) {
+      return (at as NodeJS.ErrnoException).code === "ENOENT" ? "nothing" : "hidden";
+    }
   }
 }
 
