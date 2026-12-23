@@ -1,5 +1,5 @@
 // The owner side of a project app's grants (gh-contract 4.5): the capability list the
-// Access tab shows, and granting or revoking. Granting is an owner click only; the frame
+// App access shows, and granting or revoking. Granting is an owner click only; the frame
 // of a project app can never reach it (its requests carry Origin: null, which the
 // middleware refuses for writes and sameOriginBrowserRequest rejects).
 import { PROJECT_KEY } from "@dodd/core-lib/project-identity";
@@ -19,7 +19,7 @@ export function capabilitiesResponse(workspaceRoot: string, key: string): { stat
 
 /** POST { actions, saves, feeds, triggers, artifact, ifRevision, confirmed: true }. Nothing is preselected: what is sent is the grant. */
 export function grantResponse(workspaceRoot: string, key: string, body: unknown, ownerClick: boolean): { status: number; body: unknown } {
-  if (!ownerClick) return { status: 403, body: { code: "browser-only", error: "Granting a project app is a click on its Access tab, not an agent's request." } };
+  if (!ownerClick) return { status: 403, body: { code: "browser-only", error: "Granting a project app is a click in its settings, not an agent's request." } };
   if (!PROJECT_KEY.test(key)) return { status: 400, body: { code: "bad-request", error: "bad project key" } };
   const b = (body ?? {}) as Record<string, unknown>;
   const artifact = b.artifact as { algorithm?: unknown; digest?: unknown; bytes?: unknown } | undefined;

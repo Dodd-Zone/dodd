@@ -153,7 +153,7 @@ void (async () => {
     assert.match(m, /<span class="rg-ins-key">T-1<\/span>/);
     assert.match(m, /aria-label="Close"/);
     assert.doesNotMatch(m, /rg-ins-back/, "no Back beside the list");
-    assert.match(m, /<h2 id="[^"]+" class="rg-ins-title">Record T-1<\/h2>/);
+    assert.match(m, /<h2 id="[^"]+" tabindex="-1" class="rg-ins-title dodd-focus">Record T-1<\/h2>/);
     assert.match(m, /<p class="rg-ins-meta">asked by cx-21 · Dec 14<\/p>/);
     assert.match(m, /<div class="rg-ins-banner">Needs you · 1<\/div>/);
     assert.match(m, /<footer class="rg-ins-actions"><p class="rg-ins-note">Undo for 5 seconds.<\/p><div class="rg-ins-buttons"><button type="button">Mark done<\/button><\/div><\/footer>/);

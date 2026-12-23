@@ -29,7 +29,12 @@ export interface CountSeries {
   pastPartial: boolean;
 }
 
-export interface CountsUnread { source: string; reason: string }
+/** `elsewhere`: what is missing belongs to no project that is there, so no project's own number is short by it. */
+export interface CountsUnread { source: string; reason: string; elsewhere?: boolean }
+
+/** Tasks opened and closed on each of the 14 days, oldest first; null: tasks can't be read. `closed` holds the
+ *  dropped ones too, `done` doesn't. */
+export type CountFlow = { day: string; opened: number; closed: number; done: number }[] | null;
 
 export interface ProjectCountRow {
   key: string;
@@ -41,6 +46,7 @@ export interface ProjectCountRow {
   decided: number | null;
   /** 3 × waiting + 2 × overdue + 1 × due today; a number that isn't known adds nothing. */
   score: number;
+  flow: CountFlow;
   lastActivity: string | null;
 }
 
@@ -58,8 +64,7 @@ export interface Counts {
      *  ones included and dropped ones not, and runs of switched-on jobs that ended failed on each day. */
     perDay: { due: (number | null)[]; failedRuns: (number | null)[] };
   };
-  /** null: tasks can't be read. */
-  flow: { day: string; opened: number; closed: number }[] | null;
+  flow: CountFlow;
   unread: CountsUnread[];
 }
 
@@ -170,6 +175,9 @@ function series(days: readonly string[], now: number | null, past: (day: string,
   return { now, yesterday: values[values.length - 2], days: values, partial: now !== null && partial, pastPartial: now !== null && pastPartial };
 }
 
+/** The one rule of "failing", for a job that is switched on here: its latest run failed. A refused run is not one. */
+export const runFailed = (last: Pick<CountRun, "status"> | null | undefined): boolean => last?.status === "failed";
+
 export function buildCounts(input: CountsInput): Counts {
   const clock = zoneClock(input.zone);
   const today = clock.day(input.now)!;
@@ -216,7 +224,9 @@ export function buildCounts(input: CountsInput): Counts {
   const waitingRead = input.waiting.items !== null;
   const waitingPartial = Boolean(input.waiting.unread?.length);
 
-  function counted(of: typeof tasks, ofWaiting: typeof waiting) {
+  const ownPartial = Boolean(input.waiting.unread?.some((u) => !u.elsewhere));
+
+  function counted(of: typeof tasks, ofWaiting: typeof waiting, waitingPartial: boolean) {
     const task = (scope: WorkScope, past: (t: CountTask, day: string) => boolean) =>
       series(days, tasksRead ? of.filter((x) => inScope(x.t, scope, today)).length : null, (day) => of.filter((x) => at(x.span, day) && past(x.t, day)).length, tasksPartial);
     return {
@@ -227,6 +237,13 @@ export function buildCounts(input: CountsInput): Counts {
       open: task("open", () => true),
     };
   }
+
+  const flowOf = (of: typeof tasks): CountFlow => tasksRead
+    ? days.map((day) => {
+        const closed = of.filter((x) => x.span.to === day);
+        return { day, opened: of.filter((x) => x.created === day).length, closed: closed.length, done: closed.filter((x) => x.t.status !== "dropped").length };
+      })
+    : null;
 
   // Jobs. "Failing" is System > Jobs' rule: the latest run failed, so a skipped run after a failure hides it.
   // On a past day it is the latest run that had ended by the end of that day: a job that runs over midnight
@@ -259,7 +276,7 @@ export function buildCounts(input: CountsInput): Counts {
     let latest: CountRun | undefined;
     const failingOn = endedBy.map((r) => {
       if (r && (!latest || r.id > latest.id)) latest = r;
-      return latest ? latest.status === "failed" : j.older ? null : false;
+      return latest ? runFailed(latest) : j.older ? null : false;
     });
     // The first day that is held, when earlier runs aren't.
     const first = !j.older ? null : oldest ? runDay(oldest.startedAt) ?? "" : today;
@@ -270,7 +287,7 @@ export function buildCounts(input: CountsInput): Counts {
   const unknownJobs = jobs.filter((x) => !x.last && x.j.older).length;
   if (unknownJobs) unread.push({ source: "jobs", reason: `The last run of ${unknownJobs} job${unknownJobs === 1 ? "" : "s"} isn't known.` });
   const failing = jobs.flatMap(({ j, last }) =>
-    last?.status === "failed" ? [{ job: j.job, label: j.label, at: last.endedAt ?? last.startedAt, run: String(last.id) }] : []);
+    last && runFailed(last) ? [{ job: j.job, label: j.label, at: last.endedAt ?? last.startedAt, run: String(last.id) }] : []);
   failing.sort((a, b) => Date.parse(b.at) - Date.parse(a.at) || a.job.localeCompare(b.job));
   const failingAt = (_day: string, i: number) =>
     jobs.some((x) => x.failingOn[i] === null) ? null : jobs.filter((x) => x.failingOn[i]).length;
@@ -299,14 +316,18 @@ export function buildCounts(input: CountsInput): Counts {
   const keys = new Set([...listed, ...[...tasks, ...waiting].flatMap((x) => x.project ?? [])]);
   const projects: ProjectCountRow[] = [];
   for (const key of keys) {
-    const c = counted(tasks.filter((x) => x.project === key), waiting.filter((x) => x.project === key));
+    const own = tasks.filter((x) => x.project === key);
+    const c = counted(own, waiting.filter((x) => x.project === key), ownPartial);
     const done = waitingRead ? decided.get(key) ?? 0 : null;
-    // A label that is no listed project and has had nothing in these days gets no row.
-    if (!listed.has(key) && !done && ![c.waiting, c.overdue, c.dueToday, c.open].some((s) => s.days.some(Boolean))) continue;
+    const flow = flowOf(own);
+    // A label that is no listed project and has had nothing in these days gets no row. A task opened and closed on
+    // one day is in no day's value, only in the flow.
+    if (!listed.has(key) && !done && !flow?.some((f) => f.opened || f.closed) && ![c.waiting, c.overdue, c.dueToday, c.open].some((s) => s.days.some(Boolean))) continue;
     const last = lastActivity.get(key);
     projects.push({
       key, ...c, decided: done,
       score: 3 * (c.waiting.now ?? 0) + 2 * (c.overdue.now ?? 0) + (c.dueToday.now ?? 0),
+      flow,
       lastActivity: last === undefined ? null : new Date(last).toISOString(),
     });
   }
@@ -319,7 +340,7 @@ export function buildCounts(input: CountsInput): Counts {
 
   return {
     total: {
-      ...counted(tasks, waiting),
+      ...counted(tasks, waiting, waitingPartial),
       failingJobs: series(days, jobsRead ? failing.length : null, failingAt, Boolean(input.jobs.unread?.length) || unknownJobs > 0),
     },
     projects,
@@ -338,9 +359,7 @@ export function buildCounts(input: CountsInput): Counts {
         failedRuns: days.map(failedRunsOn),
       },
     },
-    flow: tasksRead
-      ? days.map((day) => ({ day, opened: tasks.filter((x) => x.created === day).length, closed: tasks.filter((x) => x.span.to === day).length }))
-      : null,
+    flow: flowOf(tasks),
     unread,
   };
 }

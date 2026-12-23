@@ -21,8 +21,10 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { refreshWhenBack } from "@/components/page/use-refresh";
 import { useAttentionRunner } from "@/components/shell/AttentionActions";
 import type { AttentionAction } from "@/lib/attention-actions";
+import { Button } from "@dodd/ui/button";
 import { Icon, type IconName } from "@/components/ui/Icon";
 import { DueBadge, PriorityBadge, StateBadge } from "@/components/ui/Badges";
 import { PageHeading } from "@/components/ui/PageFrame";
@@ -260,7 +262,7 @@ function useTaskMoves(meta: TodayMeta) {
     setError(null);
     try {
       await patchTask(t.id, { status }, t.updated);
-      router.refresh();
+      void refreshWhenBack(router);
     } catch (e) {
       setError({ id: t.id, text: e instanceof ApiError && e.status === 409 ? "It changed meanwhile; refresh and try again." : (e as Error).message });
     } finally {
@@ -273,8 +275,9 @@ type Moves = ReturnType<typeof useTaskMoves>;
 
 const stuck = (t: PlanTask) => t.bucket === "waiting" || t.bucket === "blocked";
 
+/** Not on an agent's task: only agents change those. */
 function MarkActive({ t, moves, small }: { t: PlanTask; moves: Moves; small?: boolean }) {
-  if (t.started || t.bucket === "doing" || !moves.active) return null;
+  if (t.owner === "ai" || t.started || t.bucket === "doing" || !moves.active) return null;
   return (
     <>
       <button
@@ -290,7 +293,6 @@ function MarkActive({ t, moves, small }: { t: PlanTask; moves: Moves; small?: bo
       >
         Mark as {moves.active.label}
       </button>
-      {t.owner === "ai" ? <span className="t-meta td-status-note">Changes task status only</span> : null}
     </>
   );
 }
@@ -307,9 +309,9 @@ function RowActions({ t, moves, onOpen, onOpenQuestion }: { t: PlanTask; moves: 
     <>
       {!stuck(t) ? <MarkActive t={t} moves={moves} small /> : null}
       <button type="button" className="s-btn" data-size="sm" onClick={stop(onOpen)}>
-        {t.due ? "Reschedule" : "Open"}
+        {t.due && t.owner !== "ai" ? "Reschedule" : "Open"}
       </button>
-      {moves.canDone ? (
+      {moves.canDone && t.owner !== "ai" ? (
         <button type="button" className="s-btn" data-size="sm" data-variant="ghost" disabled={busy} onClick={stop(() => void moves.done(t))}>
           Done
         </button>
@@ -400,14 +402,12 @@ function Now({ plan, queue, moves, onOpen, onOpenQuestion }: { plan: WorkPlan; q
               <>
                 <MarkActive t={t} moves={moves} />
                 <button type="button" className="s-btn" onClick={() => onOpen(t.id)}>
-                  {t.due ? "Reschedule" : "Open"}
+                  {t.due && t.owner !== "ai" ? "Reschedule" : "Open"}
                 </button>
               </>
             )}
             {queue.length > 1 ? (
-              <button type="button" className="s-btn" data-variant="ghost" onClick={() => setSkip((s) => (s + 1) % queue.length)}>
-                Skip
-              </button>
+              <Button variant="quiet" onClick={() => setSkip((s) => (s + 1) % queue.length)}>Skip</Button>
             ) : null}
           </div>
         </>
@@ -916,7 +916,7 @@ function TodayBody({
       </details>
 
       {open ? (
-        <TaskDetail key={open} id={open} initial={null} projects={meta.projects} chips={meta.chips?.[open]} labels={meta.labels} statuses={meta.statuses} priorities={meta.priorities} onClose={detail.close} onChanged={() => router.refresh()} open overlay />
+        <TaskDetail key={open} id={open} initial={null} projects={meta.projects} chips={meta.chips?.[open]} labels={meta.labels} statuses={meta.statuses} priorities={meta.priorities} onClose={detail.close} onChanged={() => void refreshWhenBack(router)} open overlay />
       ) : null}
       {sheetRow ? <QuestionSheet key={question.value} row={sheetRow} onClose={question.close} /> : null}
     </div>

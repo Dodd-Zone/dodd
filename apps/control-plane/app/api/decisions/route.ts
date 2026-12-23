@@ -1,5 +1,5 @@
 // GET  /api/decisions — questions waiting for the user (?all=1 for answered too), newest first
-// POST /api/decisions — ask one: { question, options: [2..6], allow_other?, context?, asked_by: { kind: task|job|session, ref } }
+// POST /api/decisions — ask one: { question, options: [2..6], allow_other?, context?, references?: [paths], sessions?: [ids], asked_by: { kind: task|job|session, ref } }
 // One JSON file per question under .dodd/decisions/, on disk before the response.
 
 import { NextResponse } from "next/server";

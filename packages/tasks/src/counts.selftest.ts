@@ -91,9 +91,20 @@ eq(c.detail.perDay.due[index("2027-03-31")], 2, "tasks due on a day: the finishe
 eq(c.detail.perDay.due[index("2027-03-27")], 0, "the dropped one is not");
 eq(c.detail.perDay.due[13], 2, "today");
 
-eq(c.flow!.find((f) => f.day === "2027-03-28"), { day: "2027-03-28", opened: 1, closed: 0 }, "flow: opened on its local day");
-eq(c.flow!.find((f) => f.day === "2027-03-31"), { day: "2027-03-31", opened: 0, closed: 1 }, "flow: closed by done_at");
-eq(c.flow!.find((f) => f.day === "2027-04-01"), { day: "2027-04-01", opened: 0, closed: 1 }, "flow: closed by updated");
+eq(c.flow!.find((f) => f.day === "2027-03-28"), { day: "2027-03-28", opened: 1, closed: 0, done: 0 }, "flow: opened on its local day");
+eq(c.flow!.find((f) => f.day === "2027-03-31"), { day: "2027-03-31", opened: 0, closed: 1, done: 1 }, "flow: closed by done_at");
+eq(c.flow!.find((f) => f.day === "2027-03-30"), { day: "2027-03-30", opened: 0, closed: 1, done: 0 }, "flow: a dropped task is closed, not done");
+eq(c.flow!.find((f) => f.day === "2027-04-01"), { day: "2027-04-01", opened: 0, closed: 1, done: 1 }, "flow: closed by updated");
+const unfiledFlow = buildCounts({ ...input, tasks: { items: tasks.filter((t) => !t.project) } }).flow!;
+for (const k of ["opened", "closed", "done"] as const) {
+  ok(c.projects.some((p) => p.flow!.some((f) => f[k])), `a project has tasks ${k} in these days`);
+  eq(c.flow!.map((_, i) => c.projects.reduce((s, p) => s + p.flow![i][k], unfiledFlow[i][k])), c.flow!.map((f) => f[k]), `flow: tasks ${k} per project add up`);
+}
+ok(c.projects.every((p) => p.flow!.map((f) => f.day).join() === c.flow!.map((f) => f.day).join()), "flow: each project has the same 14 days");
+// Labels that are no listed project: a task opened and closed within a day, one closed on the first day shown.
+const brief = [task({ project: "side", status: "done", created: "2027-03-30T09:00:00.000Z", done_at: "2027-03-30T12:00:00.000Z" }), task({ project: "early", status: "done", done_at: `${c.flow![0].day}T12:00:00.000Z` })];
+const sides = buildCounts({ ...input, tasks: { items: brief }, waiting: { items: [] } });
+eq(sides.projects.filter((p) => !input.projects!.includes(p.key)).map((p) => [p.key, p.flow!.reduce((n, f) => n + f.closed, 0)]).sort(), [["early", 1], ["side", 1]], "flow: such a label has its row, so the rows add up");
 
 // Failing jobs: the latest run at that moment; a lock refusal and a switched-off job don't count.
 eq([c.total.failingJobs.now, c.total.failingJobs.yesterday], [2, 1], "two failing now, one yesterday");
@@ -128,6 +139,8 @@ eq([partial.total.open.now, partial.total.open.partial, partial.total.waiting.pa
 eq(partial.total.open.days[0], c.total.open.days[0]! + 1, "there all along");
 eq(partial.unread.map((u) => u.source), ["activation", "tasks"], "both named");
 ok(partial.projects.every((p) => p.open.partial && p.waiting.partial), "the rows too");
+const elsewhere = buildCounts({ ...input, waiting: { items: waiting, unread: [{ source: "inbound", reason: "GitHub isn't loaded yet.", elsewhere: true }] } });
+eq([elsewhere.total.waiting.partial, elsewhere.projects.some((p) => p.waiting.partial)], [true, false], "what belongs to no project makes only the total uncertain");
 
 // Not read at all: null, never 0.
 const none = buildCounts({ ...input, tasks: { items: null, unread: [{ source: "tasks", reason: "The folder can't be read." }] }, waiting: { items: null }, jobs: { items: null } });
@@ -136,6 +149,7 @@ eq(none.unread.map((u) => u.source), ["tasks", "waiting", "jobs"], "each source 
 eq([none.flow, none.detail.oldestOverdue, none.detail.latestFailure, none.detail.waitingByKind], [null, null, null, []], "details are empty");
 eq([...none.detail.perDay.due, ...none.detail.perDay.failedRuns], Array(2 * COUNT_DAYS).fill(null), "and the lines are unknown");
 eq([none.detail.dueToday, ...none.projects.map((p) => [p.decided, p.score])], [null, [null, 0], [null, 0], [null, 0]], "no sure 0 for what can't be read");
+ok(none.projects.length > 0 && none.projects.every((p) => p.flow === null), "nor an empty flow of a project");
 
 // A past that rests on an assumption says so: an item without an opening time, or a source that drops closed items.
 const past = (x: ReturnType<typeof buildCounts>) => [x.total.waiting.pastPartial, ...["WEB", "OPS", "IDLE"].map((k) => x.projects.find((p) => p.key === k)!.waiting.pastPartial)];

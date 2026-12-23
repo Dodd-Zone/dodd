@@ -223,15 +223,15 @@ export function buildAttention(input: AttentionInput): AttentionItem[] {
   }
 
   // --- Releases ---------------------------------------------------------
-  // One row for everything waiting: the Update button on Dodd status (/status) takes them all.
+  // One row for everything waiting: the update on System > Versions and updates takes them all.
   if (input.releases?.length) {
     const r = input.releases;
     items.push({
       id: `releases:${r.map((x) => `${x.name}@${x.to}`).join(",")}`,
       severity: "notice",
       title: r.length === 1 ? `${r[0].name} ${r[0].to} is out` : `${r.length} releases are out`,
-      reason: `${r.map((x) => `${x.name} ${x.from} -> ${x.to}`).join(", ")}; Update now on Dodd status stops the dashboard, upgrades and starts it again`,
-      href: "/status",
+      reason: `${r.map((x) => `${x.name} from ${x.from} to ${x.to}`).join(", ")}; Update now in Versions and updates stops the dashboard, upgrades and starts it again`,
+      href: "/system?tab=versions",
       source: "install",
     });
   }
@@ -247,7 +247,7 @@ export function buildAttention(input: AttentionInput): AttentionItem[] {
         severity: "attention",
         title: r.title,
         reason: `lesson ${r.id} recurred ${r.times} time${r.times === 1 ? "" : "s"} after it was injected; consider escalating it`,
-        href: "/library/lessons?tab=recurring",
+        href: "/library/lessons?status=recurring",
         source: "lessons",
       });
     }
@@ -257,7 +257,7 @@ export function buildAttention(input: AttentionInput): AttentionItem[] {
         severity: "notice",
         title: `${input.lessons.pending} lesson candidate${input.lessons.pending === 1 ? "" : "s"} to review`,
         reason: "accept, merge or reject them; nothing becomes a lesson until you do",
-        href: "/library/lessons",
+        href: "/review?kind=candidate",
         source: "lessons",
       });
     }
@@ -279,7 +279,7 @@ export function buildAttention(input: AttentionInput): AttentionItem[] {
         severity: "notice",
         title: `${n} lesson change${n === 1 ? "" : "s"} waiting for approval`,
         reason: "the last approved version stays active until you approve the change in Review",
-        href: "/review/lessons",
+        href: "/review?kind=lesson",
         source: "lessons",
       });
     }
@@ -289,7 +289,7 @@ export function buildAttention(input: AttentionInput): AttentionItem[] {
         severity: "notice",
         title: `${input.lessons.errors} lesson file${input.lessons.errors === 1 ? " does" : "s do"} not validate`,
         reason: "a lesson with an error is left out of the hooks until it is fixed",
-        href: "/library/lessons?tab=lessons",
+        href: "/library/lessons",
         source: "lessons",
       });
     }
@@ -351,7 +351,7 @@ export function buildAttention(input: AttentionInput): AttentionItem[] {
         id: "tasks:ready-for-agent",
         severity: "notice",
         title: `${ready.length} task${ready.length === 1 ? "" : "s"} ready for an agent`,
-        reason: "AI-covered tasks with a brief; copy the launch command from the task",
+        reason: "Each has a brief, and no agent has begun it",
         href: "/tasks",
         source: "tasks",
       });
@@ -463,7 +463,7 @@ function applyRule(rule: AttentionRule, inbound: InboundFeed | null): AttentionI
       } catch {
         return [{ id: rule.key, source: rule.module, severity: "notice",
           title: "Package attention check failed", reason: "See package configuration and provider logs.",
-          href: "/status" }];
+          href: "/system?tab=versions" }];
       }
     }
   }

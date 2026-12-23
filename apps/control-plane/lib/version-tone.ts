@@ -1,4 +1,4 @@
-// The colour of a version row on Dodd status (/status): the core's and each
+// The health of a version row on System > Versions and updates: the core's and each
 // pack's. Pure (no fs, no git) so the selftest drives it with fixtures; the
 // facts come from lib/data/install.ts.
 //
@@ -10,8 +10,9 @@
 //           older than CHECK_STALE_MS, or the checkout is off its release tag,
 //           off main (a release folder: on any branch), ahead of origin/main or
 //           dirty;
-//   danger  the last update (one-click or CLI) failed or rolled back for this
-//           repo and nothing later superseded it.
+//   danger  the last update (one-click or CLI) failed or rolled back, also in
+//           part, for this repo and nothing later superseded it. A restart that
+//           failed is not about any repo.
 //
 // Staging (the dev clone) is not held to the release-tag, branch, ahead or
 // dirty rules: a dev clone is meant to be between releases.
@@ -54,21 +55,21 @@ export interface VersionHealth {
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
-/** Does an updater `what` line ("core 0.23.0 -> 0.24.0", "dodd-acme 0.5.0 -> 0.6.0") name this repo? */
-function touches(what: string[] | undefined, name: string): boolean {
-  if (!what || !what.length) return true; // unknown scope: it may have been this one
-  return what.some((w) => w === name || w.startsWith(`${name} `));
-}
+/** Does an updater `what` line ("core 0.23.0 -> 0.24.0", "dodd-acme 0.5.0 -> 0.6.0") name this repo? A restart names none, and an update
+ *  that failed before it had a plan changed none: those belong to no row, only to the alert above the list. */
+const touches = (what: string[] | undefined, name: string): boolean => Boolean(what?.some((w) => w === name || w.startsWith(`${name} `)));
+
+const FAILED: Record<string, string> = { failed: "failed", "rolled-back": "failed and was rolled back", "rollback-incomplete": "failed, and going back did not finish" };
 
 export function versionHealth(f: VersionFacts, now: number = Date.now()): VersionHealth {
   const danger: string[] = [];
   const warn: string[] = [];
 
   if (f.failedUpdate && touches(f.failedUpdate.what, f.name)) {
-    danger.push(`the last update ${f.failedUpdate.state === "rolled-back" ? "failed and was rolled back" : "failed"}${f.failedUpdate.error ? `: ${f.failedUpdate.error}` : ""}`);
+    danger.push(`the last update ${FAILED[f.failedUpdate.state] ?? "failed"}${f.failedUpdate.error ? `: ${f.failedUpdate.error}` : ""}`);
   }
   if (f.failedCli && (f.failedCli.names.length === 0 || f.failedCli.names.includes(f.name))) {
-    danger.push(`the last CLI upgrade failed${f.failedCli.error ? `: ${f.failedCli.error}` : ""}`);
+    danger.push(`the last command-line upgrade failed${f.failedCli.error ? `: ${f.failedCli.error}` : ""}`);
   }
 
   if (f.newerRelease) warn.push(`${f.newerRelease} is out`);
@@ -81,7 +82,7 @@ export function versionHealth(f: VersionFacts, now: number = Date.now()): Versio
     else if (now - at > CHECK_STALE_MS) warn.push(`releases last checked ${Math.floor((now - at) / 86_400_000)} days ago`);
   }
   if (!f.staging) {
-    if (!f.atTag) warn.push("not at a release tag: prod takes only releases");
+    if (!f.atTag) warn.push("not at a release tag");
     if (f.layout === "versions") {
       if (f.branch) warn.push(`a release folder on branch ${f.branch}, not detached at its tag`);
     } else if (f.branch !== undefined && f.branch !== "main") warn.push(`on branch ${f.branch ?? "(detached)"}, not main`);
@@ -102,9 +103,10 @@ export function versionFactsOf(s: InstallStatus, repo: "core" | PackRelease): Ve
   const name = repo === "core" ? "core" : repo.name;
   const checkName = repo === "core" ? CHECK_NAME_CORE : repo.name;
   const hit = s.lastCheck?.repos.find((r) => r.name === checkName);
+  // "updated" as the upgrade's own end: the versions are in place, and only the restart after it failed. The alert has the updater's words.
   const failedUpdate =
-    s.lastUpdate && !s.lastUpdateSuperseded && (s.lastUpdate.state === "failed" || s.lastUpdate.state === "rolled-back")
-      ? { state: s.lastUpdate.state, what: s.lastUpdate.what, error: s.lastUpdate.error }
+    s.lastUpdate && !s.lastUpdateSuperseded && s.lastUpdate.state in FAILED && s.lastUpdate.upgradeState !== "updated"
+      ? { state: s.lastUpdate.state, what: s.lastUpdate.what }
       : null;
   const cli = s.lastCliUpgrade;
   const failedCli =

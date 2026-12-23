@@ -16,18 +16,18 @@ import "server-only";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { withoutMcpBridgeCredentials } from "@dodd/core-lib/mcp-bridge-env";
-import { isMachinePath, readMachineRegistry } from "@dodd/core-lib/project-identity";
+import { readMachineRegistry } from "@dodd/core-lib/project-identity";
 import { loadWorkspaceConfig } from "@dodd/jobs";
 import type { SessionRef } from "@dodd/tasks";
-import { AGY_SESSIONS_SCRIPT, CODEX_SESSIONS_SCRIPT, SESSIONS_SCRIPT, WORKSPACE_ROOT } from "@/lib/config";
+import { AGY_SESSIONS_SCRIPT, CODEX_SESSIONS_SCRIPT, HOME_SCRIPT, SESSIONS_SCRIPT, WORKSPACE_ROOT } from "@/lib/config";
 import { SESSION_AGENTS, type SessionAgentId, type SessionAgentTab } from "@/lib/session-agents";
 import { runsBySessionId } from "@/lib/jobs";
 import { sessionTracking } from "@/lib/data/tasks";
 import { isStaging } from "@/lib/staging";
 import type { SessionOrigin } from "@/lib/session-origin";
-import { homeUnreadable } from "@/lib/data/session-homes";
+import { FURTHER_MAX, furtherHomes, homeUnreadable, NONE_FURTHER, nothing, sameDir, sessionFiles, TRANSCRIPT_DIR, usedHomes, type FurtherHomes, type HomeRead } from "@/lib/data/session-homes";
 
 const SCRIPT_TIMEOUT_MS = 20_000;
 const FAST_CACHE_MS = 30_000;
@@ -43,9 +43,11 @@ type ScriptResult = unknown;
 // Keyed by argument set: the Sessions page and the Overview ask for different lists.
 const fastCache = new Map<string, { at: number; data: ScriptResult }>();
 
-const claudeHome = () => process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude");
-const codexHome = () => process.env.CODEX_HOME || path.join(os.homedir(), ".codex");
-const agyHome = () => process.env.AGY_HOME || process.env.ANTIGRAVITY_HOME || path.join(os.homedir(), ".gemini");
+/** Where a tool keeps its home when no variable says otherwise. */
+const standardHome = (agent: SessionAgentId) => path.join(os.homedir(), { claude: ".claude", codex: ".codex", antigravity: ".gemini" }[agent]);
+const claudeHome = () => process.env.CLAUDE_CONFIG_DIR || standardHome("claude");
+const codexHome = () => process.env.CODEX_HOME || standardHome("codex");
+const agyHome = () => process.env.AGY_HOME || process.env.ANTIGRAVITY_HOME || standardHome("antigravity");
 
 const HOME_VARIABLE: Record<SessionAgentId, string> = {
   claude: "CLAUDE_CONFIG_DIR",
@@ -79,50 +81,62 @@ function providerEnvironment(agent: SessionAgentId, home: string, workspaceScope
   return env;
 }
 
-const TRANSCRIPT_DIR: Record<SessionAgentId, string> = {
-  claude: "projects",
-  codex: "sessions",
-  antigravity: path.join("antigravity", "brain"),
-};
-
-const EXTRA_HOMES_MAX = 10;
-const sameDir = (a: string, b: string) => (process.platform === "win32" ? path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase() : path.resolve(a) === path.resolve(b));
-
 /** Further transcript roots of this machine for Claude Code and Codex: the
  *  `extraHomes` list under `agentHomes.<agent>` in the private
- *  `.dodd/machine.yaml` (T3 Code keeps one Claude config dir per profile). Only
- *  absolute folders that hold the agent's transcript folder count; the primary
- *  home and repeats are dropped. Unset, unreadable or invalid: none. */
+ *  `.dodd/machine.yaml` (T3 Code keeps one Claude config dir per profile), with
+ *  what is wrong in it. Throws when that file cannot be read. */
+function listedHomes(agent: SessionAgentId, primary: string, workspaceScoped: boolean): FurtherHomes {
+  if (workspaceScoped || agent === "antigravity") return NONE_FURTHER;
+  const homes = readMachineRegistry(WORKSPACE_ROOT).registry.agentHomes as Record<string, Record<string, unknown>> | undefined;
+  return furtherHomes(homes?.[agent]?.extraHomes, primary);
+}
+
+/** Those that are read: absolute folders that hold the agent's transcript
+ *  folder. The primary home and repeats are dropped. Unset, unreadable or invalid: none. */
 function extraHomes(agent: SessionAgentId, primary: string, workspaceScoped: boolean): string[] {
-  return (configuredHomes(agent, primary, workspaceScoped) ?? []).filter((dir) => fs.existsSync(path.join(dir, TRANSCRIPT_DIR[agent]))).slice(0, EXTRA_HOMES_MAX);
+  return usedHomes(agent, configuredHomes(agent, primary, workspaceScoped) ?? []);
 }
 
 /** The same before looking at the disk: also a folder that is not there right now. Null: the list itself cannot be read. */
 function configuredHomes(agent: SessionAgentId, primary: string, workspaceScoped: boolean): string[] | null {
-  if (workspaceScoped || agent === "antigravity") return [];
-  let listed: unknown;
   try {
-    const homes = readMachineRegistry(WORKSPACE_ROOT).registry.agentHomes as Record<string, Record<string, unknown>> | undefined;
-    listed = homes?.[agent]?.extraHomes;
+    const { listed, skipped } = listedHomes(agent, primary, workspaceScoped);
+    return skipped.noList ? null : listed;
   } catch {
     return null;
   }
-  if (listed === undefined || listed === null) return [];
-  if (!Array.isArray(listed)) return null;
-  const out: string[] = [];
-  for (const value of listed) {
-    if (typeof value !== "string" || !isMachinePath(value)) continue;
-    const dir = path.resolve(value);
-    if ([primary, ...out].some((h) => sameDir(h, dir))) continue;
-    out.push(dir);
-  }
-  return out;
 }
 
 /** The agent's primary home first, then the extra roots. */
 function sessionHomes(agent: SessionAgentId, workspaceScoped: boolean): string[] {
   const primary = sessionHome(agent, workspaceScoped);
   return [primary, ...extraHomes(agent, primary, workspaceScoped)];
+}
+
+/** The homes of an agent as the owner set them up, for the Providers page, without a look at any of them. */
+export interface AgentHomes extends Pick<FurtherHomes, "skipped"> {
+  agent: SessionAgentId;
+  /** Full paths, the default home first. They stay on the server. */
+  homes: string[];
+  /** A variable such as CLAUDE_CONFIG_DIR puts the default home at another place than the tool's own. */
+  moved: boolean;
+}
+
+/** `workspace`: the homes are the workspace's own. `unread`: the private file cannot be read, so further homes are not known. */
+export function allAgentHomes(): { agents: AgentHomes[]; workspace: string | null; unread: boolean } {
+  const scoped = workspaceSessionMode();
+  let unread = false;
+  const agents = SESSION_AGENTS.map(({ id: agent }) => {
+    const primary = sessionHome(agent, scoped);
+    let further = NONE_FURTHER;
+    try {
+      further = listedHomes(agent, primary, scoped);
+    } catch {
+      unread = true;
+    }
+    return { agent, homes: [primary, ...further.listed], moved: !scoped && !sameDir(primary, standardHome(agent)), skipped: further.skipped };
+  });
+  return { agents, workspace: scoped ? WORKSPACE_ROOT : null, unread };
 }
 
 /** Rows of several roots as one list: each row says which root it came from,
@@ -160,26 +174,36 @@ function runSessionsScript(args: string[], timeoutMs: number, agent: SessionAgen
     if (args.includes("--detail")) return Promise.reject(new SessionNotFoundError("Session not found."));
     return Promise.resolve([]);
   }
-  const script = READERS[agent];
+  return runReader(READERS[agent], args, timeoutMs, providerEnvironment(agent, home, workspaceScoped), args.includes("--detail"));
+}
+
+/** Runs a reader script and gives what it prints. `gone`: the process has ended, which can be long after the time limit. */
+function runReader(script: string, args: string[], timeoutMs: number, env: NodeJS.ProcessEnv, detail = false, gone?: () => void): Promise<ScriptResult> {
   return new Promise((resolve, reject) => {
-    if (!fs.existsSync(script)) {
-      return reject(new Error(`session reader not found at ${script}`));
+    let child: ChildProcessWithoutNullStreams;
+    try {
+      if (!fs.existsSync(script)) throw new Error(`session reader not found at ${script}`);
+      child = spawn(process.execPath, [script, ...args], { windowsHide: true, env });
+    } catch (err) {
+      gone?.();
+      return reject(err);
     }
-    const child = spawn(process.execPath, [script, ...args], { windowsHide: true, env: providerEnvironment(agent, home, workspaceScoped) });
     let stdout = "";
     let stderr = "";
     const timer = setTimeout(() => {
       child.kill("SIGKILL");
       reject(new Error(`session reader timed out after ${timeoutMs}ms`));
     }, timeoutMs);
+    // First: a process that could not start for want of handles has no stdout, and the next line throws.
+    child.on("error", (err) => { clearTimeout(timer); gone?.(); reject(err); });
     // Decoded across the pieces: a character can lie in two of them.
     child.stdout.setEncoding("utf8").on("data", (d: string) => { stdout += d; });
     child.stderr.setEncoding("utf8").on("data", (d: string) => { stderr += d; });
-    child.on("error", (err) => { clearTimeout(timer); reject(err); });
     child.on("close", (code) => {
       clearTimeout(timer);
+      gone?.();
       if (code !== 0) {
-        if (code === 2 && args.includes("--detail") && /^(?:Session not found: |Session [\w-]+ not found under )/.test(stderr)) {
+        if (code === 2 && detail && /^(?:Session not found: |Session [\w-]+ not found under )/.test(stderr)) {
           return reject(new SessionNotFoundError("Session not found."));
         }
         return reject(new Error(`session reader exit ${code}: ${stderr.trim() || stdout.trim() || "no output"}`));
@@ -191,6 +215,44 @@ function runSessionsScript(args: string[], timeoutMs: number, agent: SessionAgen
       }
     });
   });
+}
+
+/** With the start of the process, which takes a while on a busy computer. */
+const HOME_TIMEOUT_MS = 5_000;
+/** So many homes are read at once, over all requests. */
+const HOMES_AT_ONCE = 4;
+let reading = 0;
+const waiting: (() => void)[] = [];
+/** Never starts `work` before it returns. */
+async function inTurn<T>(work: () => Promise<T>): Promise<T> {
+  await new Promise<void>((go) => {
+    if (reading >= HOMES_AT_ONCE) return void waiting.push(go);
+    reading++;
+    go();
+  });
+  try {
+    return await work();
+  } finally {
+    const next = waiting.shift();
+    if (next) next();
+    else reading--;
+  }
+}
+
+/** By home, also one that waits for its turn. One that hangs stays here until its process has ended, so asking again starts no second one. */
+const homeReads = new Map<string, Promise<HomeRead>>();
+
+/** What a home is and holds, for the Providers page, read in a process of its own: a home that does not answer (a dead network folder)
+ *  can't be read, and nothing else waits for it longer than the time limit, which counts from the start of its process. */
+export function readHomeApart(agent: SessionAgentId, home: string, workspaceScoped: boolean): Promise<HomeRead> {
+  const key = JSON.stringify([agent, home]);
+  const running = homeReads.get(key);
+  if (running) return running;
+  const env = providerEnvironment(agent, home, workspaceScoped);
+  const read = inTurn(() => runReader(HOME_SCRIPT, [agent, home], HOME_TIMEOUT_MS, env, false, () => homeReads.delete(key)))
+    .then((data) => data as HomeRead, () => nothing("unreadable"));
+  homeReads.set(key, read);
+  return read;
 }
 
 /** Attach the run-state row of a scheduled run, joined on claude's session id,
@@ -289,7 +351,7 @@ export function sessionTreeHomes() {
     return [
       // No primary home: this agent was never used here. A home the owner has listed should be there.
       { tool, home: primary, away: false, scoped },
-      ...(configuredHomes(tool, primary, scoped) ?? [""]).slice(0, EXTRA_HOMES_MAX).map((home) => ({ tool, home, away: !home || !fs.existsSync(home), scoped })),
+      ...(configuredHomes(tool, primary, scoped) ?? [""]).slice(0, FURTHER_MAX).map((home) => ({ tool, home, away: !home || !fs.existsSync(home), scoped })),
     ];
   });
 }
@@ -326,7 +388,7 @@ const transcriptFile = (sessionId: string, agent: SessionAgentId, home: string):
 /** The session's file, and its copies in other folders of the same home. */
 function transcriptFiles(sessionId: string, agent: SessionAgentId, home: string): string[] {
   if (!/^[\w-]{8,80}$/.test(sessionId)) return [];
-  if (agent === "codex") return codexFiles(home).filter((f) => path.basename(f, ".jsonl").endsWith(`-${sessionId}`));
+  if (agent === "codex") return sessionFiles("codex", home).files.filter((f) => path.basename(f, ".jsonl").endsWith(`-${sessionId}`));
   if (agent === "antigravity") {
     const f = path.join(home, "antigravity", "brain", sessionId, ".system_generated", "logs", "transcript.jsonl");
     return fs.existsSync(f) ? [f] : [];
@@ -411,70 +473,13 @@ export async function sessionDetail(sessionId: string, args: string[], agent: Se
 
 // ---- Which agents have sessions (the page's tabs) ----
 
-/** Codex's rollout files (sessions/YYYY/MM/DD/rollout-*.jsonl). */
-function codexFiles(home: string): string[] {
-  const files: string[] = [];
-  const walk = (dir: string, depth: number) => {
-    let entries: fs.Dirent[];
-    try {
-      entries = fs.readdirSync(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const e of entries) {
-      const p = path.join(dir, e.name);
-      if (e.isDirectory() && depth < 4) walk(p, depth + 1);
-      else if (e.isFile() && e.name.startsWith("rollout-") && e.name.endsWith(".jsonl")) files.push(p);
-    }
-  };
-  walk(path.join(home, "sessions"), 0);
-  return files;
-}
-
-function claudeFileCount(home: string): number {
-  const projects = path.join(home, "projects");
-  let dirs: fs.Dirent[];
-  try {
-    dirs = fs.readdirSync(projects, { withFileTypes: true });
-  } catch {
-    return 0;
-  }
-  let n = 0;
-  for (const d of dirs) {
-    if (!d.isDirectory()) continue;
-    try {
-      n += fs.readdirSync(path.join(projects, d.name)).filter((f) => f.endsWith(".jsonl")).length;
-    } catch {
-      /* an unreadable project folder */
-    }
-  }
-  return n;
-}
-
-function agyFileCount(home: string): number {
-  const brain = path.join(home, "antigravity", "brain");
-  let dirs: fs.Dirent[];
-  try {
-    dirs = fs.readdirSync(brain, { withFileTypes: true });
-  } catch {
-    return 0;
-  }
-  let n = 0;
-  for (const d of dirs) {
-    if (!d.isDirectory()) continue;
-    if (fs.existsSync(path.join(brain, d.name, ".system_generated", "logs", "transcript.jsonl"))) n++;
-  }
-  return n;
-}
-
 /** The agents with at least one transcript on this machine, with how many
  *  (files, before the readers hide empty and subagent ones). Claude Code's tab
  *  stays when no agent has any, so the page has something to say. Counting is
  *  a directory listing; no transcript is opened. */
 export function sessionAgentTabs(): SessionAgentTab[] {
   const workspaceScoped = workspaceSessionMode();
-  const counts: Record<SessionAgentId, (home: string) => number> = { claude: claudeFileCount, codex: (home) => codexFiles(home).length, antigravity: agyFileCount };
-  const tabs = SESSION_AGENTS.map((a) => ({ id: a.id, label: a.label, count: sessionHomes(a.id, workspaceScoped).reduce((n, home) => n + counts[a.id](home), 0) })).filter((t) => t.count > 0);
+  const tabs = SESSION_AGENTS.map((a) => ({ id: a.id, label: a.label, count: sessionHomes(a.id, workspaceScoped).reduce((n, home) => n + sessionFiles(a.id, home).files.length, 0) })).filter((t) => t.count > 0);
   return tabs.length ? tabs : [{ id: "claude", label: SESSION_AGENTS[0].label, count: 0 }];
 }
 

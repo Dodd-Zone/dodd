@@ -1,5 +1,5 @@
 // @selftest react-server
-// Self-test (G9, frames 0121-0126): the Access tab's rows and the grant a click sends. The rows come from the
+// Self-test (G9, frames 0121-0126): the rows of App access and the grant a click sends. The rows come from the
 // real capability list of a temporary workspace with an approved app; the grant that nextGrant builds is accepted
 // by the real grant route as an owner click, keeps what was granted, adds only what was ticked, and a revoke
 // removes only what was named. Nothing is ever granted without a request that is the page's own click.
@@ -59,7 +59,7 @@ async function main() {
     assert.ok(r.every((x) => !x.granted && !x.on && x.declared && !x.earlier));
     assert.deepEqual(nextGrant(r, new Set(), new Set()), { actions: [], saves: [], feeds: [], triggers: [] }, "with no tick, the grant is empty");
     assert.match(r.find((x) => x.id === "action:task.update")!.effect, /never move a task to another project/);
-    assert.match(r.find((x) => x.id === "trigger:deploy")!.effect, /once you confirm each call/);
+    assert.match(r.find((x) => x.id === "trigger:deploy")!.effect, /once you confirm each one/);
   });
 
   await check("a request that is not the owner's click grants nothing, whatever it carries", () => {
@@ -83,7 +83,7 @@ async function main() {
     assert.deepEqual(r.filter((x) => x.granted).map((x) => x.id).sort(), ["action:project.data.save", "action:project.feed.read", "action:task.get", "feed:btc", "feed:eth", "save:notes"]);
     const eth = r.find((x) => x.id === "feed:eth")!;
     assert.deepEqual([eth.granted, eth.on], [true, false]);
-    assert.match(eth.note!, /not set up on this machine/);
+    assert.match(eth.note!, /not set up on this PC/);
   });
 
   await check("a revoke removes only what was named, and the last one removes the entry", () => {
@@ -101,8 +101,8 @@ async function main() {
       const row = r.find((x) => x.id === id)!;
       assert.deepEqual([row.granted, row.on], [true, false], id);
     }
-    assert.match(r.find((x) => x.id === "save:notes")!.note!, /needs project\.data\.save/);
-    assert.match(r.find((x) => x.id === "feed:btc")!.note!, /needs project\.feed\.read/);
+    assert.match(r.find((x) => x.id === "save:notes")!.note!, /without “Save files”/);
+    assert.match(r.find((x) => x.id === "feed:btc")!.note!, /without “Read feeds”/);
     assert.equal(r.find((x) => x.id === "action:task.get")!.on, true);
     assert.equal(click(["action:project.data.save"], []).status, 200);
     r = rows();

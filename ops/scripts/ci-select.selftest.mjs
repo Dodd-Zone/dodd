@@ -72,9 +72,9 @@ for (let i = 0; i < ci.length; i++) {
     job.steps.push({ command: run[1].trim(), group: gate?.[1] ?? null });
   }
 }
-const HEAVY = ['checks', 'checks-scripts', 'checks-dashboard'];
+const HEAVY = ['checks', 'checks-scripts', 'checks-dashboard', 'checks-dashboard-scripts'];
 const ALWAYS = /^pnpm install|^pnpm -r typecheck$|ensure-native/;
-check('the three self-test jobs are found', HEAVY.every((j) => jobs[j]?.steps.length > 5), Object.keys(jobs));
+check('the four self-test jobs are found', HEAVY.every((j) => jobs[j]?.steps.length >= 5), Object.keys(jobs));
 const jobGroups = (j) => [...jobs[j].ifText.matchAll(/contains\(needs\.changes\.outputs\.groups, '(\w+)'\)/g)].map((m) => m[1]);
 // A job's gate is code == 'true' plus, when present, an OR of groups.
 const jobRuns = (j, sel) => sel.length > 0 && (jobGroups(j).length === 0 || jobGroups(j).some((g) => sel.includes(g)));

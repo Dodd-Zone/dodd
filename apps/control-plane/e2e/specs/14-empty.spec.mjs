@@ -5,7 +5,7 @@ import { expectNotClipped } from "../lib/assertions.mjs";
 import { flow } from "../lib/spec.mjs";
 
 const ROUTES = [
-  "/", "/tasks?view=board", "/tasks/settings", "/inbox", "/review", "/review/activation", "/missions", "/roadmaps", "/library", "/library/lessons", "/projects", "/inbound", "/sessions", "/system", "/status",
+  "/", "/tasks", "/tasks?view=board", "/tasks/settings", "/inbox", "/review", "/review/activation", "/missions", "/roadmaps", "/library", "/library/lessons", "/projects", "/inbound", "/sessions", "/system", "/system?tab=versions",
 ];
 
 flow("empty", { server: "empty", parallel: true }, async ({ page, phone, go, write }) => {
@@ -22,16 +22,16 @@ flow("empty", { server: "empty", parallel: true }, async ({ page, phone, go, wri
   const title = `Empty workspace note from the ${phone ? "phone" : "desktop"}`;
   await go("/tasks");
   if (phone) {
-    await page.locator(".phone-tabs").getByRole("button", { name: /capture/i }).click();
+    await page.locator(".dodd-phone-tabs").getByRole("button", { name: /capture/i }).click();
     const input = page.getByRole("dialog").locator("input, textarea").first();
     await input.fill(title);
     await write(() => input.press("Enter"));
   } else {
-    await page.getByRole("button", { name: "Quick capture" }).click();
+    await page.getByRole("button", { name: "Capture", exact: true }).click();
     const input = page.getByRole("dialog").locator("input, textarea").first();
     await input.fill(title);
     await write(() => input.press("Enter"));
   }
   await go("/inbox");
-  await page.locator(".ib-row", { hasText: title }).first().waitFor();
+  await page.locator(".dodd-page .dodd-row", { hasText: title }).first().waitFor();
 });

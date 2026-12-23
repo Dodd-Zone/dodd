@@ -96,7 +96,7 @@ includes app code; each app is approved on its own on `/review/activation`.
 **Approving the code grants nothing.** Each capability is the owner's grant, kept in
 `.dodd/project-grants.json` (private, per machine, never backed up, ignored by Git), one entry per
 project, bound to the approved app digest. A newly approved revision has no grants until the
-owner grants again; the Access tab offers the earlier selection unticked.
+owner grants again; App access offers the earlier selection unticked.
 
 A capability is on only when the core registers it, the approved `view.yaml` declares it, the
 owner granted it and, for feeds and triggers, this machine configures it for the project.
@@ -107,37 +107,30 @@ owner granted it and, for feeds and triggers, this machine configures it for the
 | `POST /api/projects/<KEY>/app/grants` | `{ actions, saves, feeds, triggers, artifact, ifRevision, confirmed: true }`. An owner click only (403 `browser-only`). 409 `stale` when the artifact or store revision is not what the page showed, or the app is not approved; 422 `invalid` for a name `view.yaml` does not declare. What is sent is the grant: revoking is a smaller set, and an empty set removes the entry. |
 
 The lessons-hook guard asks before an agent's tools write `project-grants.json`, post to the grant
-route, or drive a browser onto a project's `?tab=access`.
+route, or drive a browser onto a project's `?tab=settings`, which holds App access, or one of its old names (`configuration`, `access`).
 
-### The Access tab
+### App access
 
-`/projects/<KEY>?tab=access` (frames `0121` to `0126`) is where the owner reviews and decides. It is
-listed after App on any project with an `app/view.yaml`; for a project without one the URL shows the
-Overview with a notice. It shows the approved revision (label, short digest, size) and:
+`/projects/<KEY>?tab=settings#pj-access` (frame `0053`; the old `?tab=access` leads there) is where the owner
+decides. It is a section of Settings on any project with an `app/view.yaml`: one row for each thing the approved
+`view.yaml` asks for, with what the app could do with it in plain words, **Granted** or **Not granted**, and one button,
+**Grant selected capabilities** or **Revoke**. Each press asks one question first and is then saved at once, for this approved revision only
+(its short digest stands under the rows). Nothing is granted by approving the app. A row says when what is granted does
+nothing: a feed or trigger that isn't set up on this machine, a name the approved app no longer asks for, or a saved file,
+feed or trigger without the action that carries it (`project.data.save`, `project.feed.read`, `project.trigger`), because the
+action route needs both. What was granted for an earlier revision says so and is not granted.
 
-- **Requested, not granted** (first, with the Grant button): each capability the approved `view.yaml`
-  declares and the owner has not granted, as a checkbox. **Nothing is ticked.** One that was granted
-  for an earlier revision says so and is still unticked. **Grant N selected** sends the granted set
-  plus the ticks.
-- **Granted now:** each capability in the grant with its consequence in words, `On` or `Off` (a glyph
-  and a word, never colour alone) and, when it does nothing, why: a feed or trigger this machine does
-  not configure, a name the approved app no longer asks for, or a saved file, feed or trigger whose
-  carrying action (`project.data.save`, `project.feed.read`, `project.trigger`) is not granted: the
-  action route needs both, so it is shown Off with "needs <action>". Each has its own **Revoke**.
-- **Scope limits** (fixed by Dodd) and a pointer to the landing tab, which is a presentation choice on
-  Settings and grants nothing.
-
-Both buttons POST to the grant route as the page's own click: the request carries `confirmed: true`
+The buttons POST to the grant route as the page's own click: the request carries `confirmed: true`
 and the artifact and store revision the page showed. A page that is out of date (the app was
-approved again, or another tab changed the grants) gets 409, grants nothing and offers **Reload**;
-a ticked box never survives a reload. A request from an agent, a script or the project's own frame
-is 403. With the app not approved, damaged or invalid, or the grant file unreadable, the tab says
-so and offers nothing to grant.
+approved again, or another tab changed the grants) gets 409, grants nothing, says so and shows how it stands now.
+A request from an agent, a script or the project's own frame
+is 403. With the app not approved, damaged or invalid, the section says why, with a link to its item in Review; with the grant
+file unreadable it offers nothing to grant.
 
 Above the app itself (tab App), a strip shows which capabilities are granted and whether each is
-on, with links to the Access tab and the native Overview; on a phone it is one line, "Grants (N) ·
-Review access". A frame cannot navigate the owner to an Access tab (`navigate` refuses it, like the
-Review pages), and the agent guard asks before a browser tool clicks Grant or Revoke. A refusal for scope shows the banner that
+on, with links to App access and the native Overview; on a phone it is one line, "Grants (N) ·
+Review access". A frame cannot navigate the owner to App access (`navigate` refuses it, like the
+Review pages), and the agent guard asks before a browser tool opens Settings. A refusal for scope shows the banner that
 links here.
 
 ## Reports, the app and isolation
@@ -189,7 +182,7 @@ so it can post nothing the page acts on and receives no reply.
 | --- | --- |
 | `ready`, `resize` | Marks the frame started, sets its height. An app that does not post `ready` within 5 s is replaced by a notice. |
 | `navigate` | Follows `/projects/<KEY>?tab=`, `/tasks?task=`, `/missions`, `/roadmaps/<slug>`, `/library…` (not a lessons or knowledge-update page) or `/review` (the list only); asks before opening an `https:` link in a new tab; drops anything else. |
-| `action` | Apps only. Forwards `{ action, input }` with the artifact it serves to `POST /api/projects/<KEY>/app/actions`, and nothing else the frame sent. A write or proposal goes only after the frame took focus through the owner's input in this page view; `project.trigger` first shows the page's own dialog with the effect and destination, and only its **Send** sends the confirm digest. A refusal for scope shows "This view is no longer allowed to …" with a link to the Access tab; the app keeps running. |
+| `action` | Apps only. Forwards `{ action, input }` with the artifact it serves to `POST /api/projects/<KEY>/app/actions`, and nothing else the frame sent. A write or proposal goes only after the frame took focus through the owner's input in this page view; `project.trigger` first shows the page's own dialog with the effect and destination, and only its **Send** sends the confirm digest. A refusal for scope shows "This view is no longer allowed to …" with a link to the App access; the app keeps running. |
 
 `POST /api/projects/<KEY>/app/actions` answers only a request with the dashboard page's own headers
 (403 `browser-only`). A local process can forge those headers, so the lessons-hook guard asks before

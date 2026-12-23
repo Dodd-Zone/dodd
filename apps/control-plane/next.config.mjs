@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { builtinModules } from "node:module";
+import { activeRedirects } from "./lib/redirects.mjs";
 import { RuntimeImportMetaPlugin } from "./runtime-import-meta.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -42,6 +43,10 @@ const nextConfig = {
   // it's required normally at runtime.
   serverExternalPackages: ["better-sqlite3"],
   reactStrictMode: true,
+  // app/**/page.example.tsx: pages that show the page kit with made-up records. Only the browser suite's build has them (e2e/run.mjs).
+  ...(process.env.DODD_EXAMPLE_PAGES === "1" ? { pageExtensions: ["tsx", "ts", "jsx", "js", "example.tsx"] } : {}),
+  // Next's round button in development mode covers the owner's name in the menu and the phone's Today tab. Errors still show.
+  devIndicators: false,
   // Opt-in skip for disposable verification builds (e2e / core-only smoke) when `pnpm -r typecheck` runs separately.
   ...(process.env.DODD_SKIP_BUILD_TYPECHECK === "1"
     ? { typescript: { ignoreBuildErrors: true }, eslint: { ignoreDuringBuilds: true } }
@@ -50,16 +55,9 @@ const nextConfig = {
   // streamed shell and no second document. The query string passes through untouched. The Location is
   // relative, so a gateway in front of the dashboard (a remote-access pack) never sends the browser to
   // the loopback address.
-  // Lesson approval and the knowledge-update review moved from the Library to Review in v0.53 (Q84): the
-  // old addresses keep working (old session logs, the lessons CLI's printed page, bookmarks); a #lesson-id
-  // fragment stays with the browser. A browser that asks for /favicon.ico by habit is sent to the icon
-  // app/icon.svg serves, instead of a 404 in the console on every first load.
+  // The table is lib/redirects.mjs.
   async redirects() {
-    return [
-      { source: "/favicon.ico", destination: "/icon.svg", permanent: false },
-      { source: "/library/project-context/updates", destination: "/review/updates", permanent: false },
-      { source: "/library/lessons", has: [{ type: "query", key: "tab", value: "pending" }], destination: "/review/lessons", permanent: false },
-    ];
+    return activeRedirects();
   },
   transpilePackages: [
     "@dodd/jobs",
@@ -69,6 +67,8 @@ const nextConfig = {
     "@dodd/core-lib",
     "@dodd/roadmaps",
     "@dodd/tasks",
+    // The component library (packages/ui): its CSS is imported in app/globals.css.
+    "@dodd/ui",
     // Plain ESM with hand-written types (the plugin hooks run it with no build step).
     "@dodd/lessons",
     "@dodd/activation",

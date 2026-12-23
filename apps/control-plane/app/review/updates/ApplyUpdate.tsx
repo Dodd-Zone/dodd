@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { refreshWhenBack } from "@/components/page/use-refresh";
 import { Button } from "@/components/ui/Button";
 import { Field } from "@/components/ui/Field";
 
@@ -43,7 +44,7 @@ export function ApplyUpdate({ project, proposalId, digest, blocked, files }: { p
       const response = await fetch("/api/knowledge-updates", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "apply", project, proposalId, reviewedDigest: digest, confirmed: true }) });
       const result = await response.json();
       if (!response.ok) setMessage(result.error || "The update could not be applied. Review its state before retrying.");
-      else { setDone(true); setMessage(applyMessage(result)); router.refresh(); }
+      else { setDone(true); setMessage(applyMessage(result)); void refreshWhenBack(router); }
     } catch { setMessage("The result could not be confirmed. Reload the proposal to inspect its state before retrying."); }
     finally { setBusy(false); }
   }
@@ -102,7 +103,7 @@ export function ReconcileUpdate({ project, proposalId }: { project: string; prop
       const response = await fetch("/api/knowledge-updates", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "reconcile", project, proposalId }) });
       const result = await response.json();
       if (!response.ok) setMessage(result.error || "The interrupted update could not be reconciled.");
-      else { setMessage(result.status === "reconciled" ? "All file outcomes reconciled." : result.status === "returned_to_review" ? "Every file is back at its original. The set returned to Review." : "Some outcomes still need a decision."); router.refresh(); }
+      else { setMessage(result.status === "reconciled" ? "All file outcomes reconciled." : result.status === "returned_to_review" ? "Every file is back at its original. The set returned to Review." : "Some outcomes still need a decision."); void refreshWhenBack(router); }
     } catch { setMessage("The reconciliation result could not be confirmed. Reload the proposal to inspect its state."); }
     finally { setBusy(false); }
   }

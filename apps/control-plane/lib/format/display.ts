@@ -119,76 +119,55 @@ export function until(input: string | number | Date | undefined | null): string 
 const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const DAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-/** Human reading of a five-field cron expression.
+/** The weekdays of a cron field, Sunday as 0: "1-5", "1,4", "7". Null for what is no list of days. */
+export function cronDays(field: string): number[] | null {
+  const days = field.split(",").flatMap((part) => {
+    const [, from, to] = /^([0-7])(?:-([0-7]))?$/.exec(part) ?? [];
+    if (from === undefined || Number(to ?? from) < Number(from)) return [NaN];
+    return Array.from({ length: Number(to ?? from) - Number(from) + 1 }, (_, i) => (Number(from) + i) % 7);
+  });
+  return days.includes(NaN) ? null : [...new Set(days)].sort((a, b) => a - b);
+}
+
+/** Human reading of a five-field cron expression: "Daily at 07:00", "Mondays at 08:00", "Every 15 min", "Hourly".
  *
- *  Pulse showed raw crons ("0 9 * * *", "15 * / 4 * * *", "45 8 * * 1,4")
- *  as a labelled field on every job card. The cron is the config's
- *  business; a person wants to know when the thing runs. Unparseable
- *  input returns null so the caller can fall back to the raw string in
- *  a mono span rather than render a wrong sentence. */
+ *  The cron is the config's business; a person wants to know when the thing runs. What has no short
+ *  sentence returns null, so the caller can show the raw expression rather than a wrong sentence. */
 export function describeCron(expr: string | undefined | null): string | null {
-  if (!expr) return null;
-  const parts = expr.trim().split(/\s+/);
+  const parts = expr?.trim().split(/\s+/) ?? [];
   if (parts.length !== 5) return null;
-  const [min, hour, dom, mon, dow] = parts;
-
+  const [min, hour, dom, mon, dow] = parts as [string, string, string, string, string];
   const twoDigit = (n: string) => n.padStart(2, "0");
-  const atTime = (h: string, m: string) => `${twoDigit(h)}:${twoDigit(m)}`;
-
   const numeric = (s: string) => /^\d+$/.test(s);
-  const stepOf = (s: string) => {
-    const m = s.match(/^\*\/(\d+)$/);
-    return m ? Number(m[1]) : null;
-  };
+  const stepOf = (s: string) => Number(/^\*\/(\d+)$/.exec(s)?.[1] ?? 0);
+  const everyDay = dom === "*" && mon === "*" && dow === "*";
 
-  // Every minute / every N minutes.
-  if (min === "*" && hour === "*") return "every minute";
-  const minStep = stepOf(min);
-  if (minStep && hour === "*") return `every ${minStep}m`;
-
-  // Hourly at a fixed minute.
-  if (numeric(min) && hour === "*" && dom === "*" && mon === "*" && dow === "*") {
-    return `hourly at :${twoDigit(min)}`;
-  }
-  // Several fixed minutes every hour ("10,40 * * * *": twice an hour).
-  if (/^\d+(,\d+)+$/.test(min) && hour === "*" && dom === "*" && mon === "*" && dow === "*") {
-    const mins = min.split(",").map(twoDigit);
-    return `${mins.length === 2 ? "twice" : `${mins.length} times`} an hour at ${mins.map((m) => `:${m}`).join(", ")}`;
-  }
-
-  // Every N hours at a fixed minute.
-  const hourStep = stepOf(hour);
-  if (numeric(min) && hourStep && dom === "*" && mon === "*" && dow === "*") {
-    return `every ${hourStep}h at :${twoDigit(min)}`;
-  }
-
-  if (!numeric(min) || !numeric(hour)) return null;
-  const time = atTime(hour, min);
-
-  // Weekly / specific weekdays.
-  if (dow !== "*" && dom === "*" && mon === "*") {
-    const days = dow
-      .split(",")
-      .map((d) => Number(d))
-      .filter((d) => Number.isInteger(d) && d >= 0 && d <= 7)
-      .map((d) => (d === 7 ? 0 : d));
-    if (!days.length) return null;
-    if (days.length === 1) return `${DAY_NAMES[days[0]]} ${time}`;
-    if (days.length === 5 && [1, 2, 3, 4, 5].every((d) => days.includes(d))) {
-      return `weekdays ${time}`;
+  if (hour === "*" || stepOf(hour)) {
+    if (!everyDay) return null;
+    const every = stepOf(hour);
+    if (numeric(min)) {
+      const at = Number(min) ? ` at :${twoDigit(min)}` : "";
+      return (every > 1 ? `Every ${every} hours` : "Hourly") + at;
     }
-    return `${days.map((d) => DAY_SHORT[d]).join(", ")} ${time}`;
+    if (hour !== "*") return null;
+    if (min === "*" || min === "*/1") return "Every minute";
+    if (stepOf(min)) return `Every ${stepOf(min)} min`;
+    if (!/^\d+(,\d+)+$/.test(min)) return null;
+    const minutes = min.split(",").map((m) => `:${twoDigit(m)}`);
+    return `${minutes.length === 2 ? "Twice" : `${minutes.length} times`} an hour at ${minutes.join(", ")}`;
   }
 
-  // Monthly on a fixed day.
-  if (numeric(dom) && mon === "*" && dow === "*") {
-    return `monthly on the ${ordinal(Number(dom))} at ${time}`;
+  if (!numeric(min) || !numeric(hour) || mon !== "*") return null;
+  const time = `${twoDigit(hour)}:${twoDigit(min)}`;
+  if (dow !== "*") {
+    const days = dom === "*" ? cronDays(dow) : null;
+    if (!days) return null;
+    if (days.length === 7) return `Daily at ${time}`;
+    if (days.join() === "1,2,3,4,5") return `Weekdays at ${time}`;
+    return `${days.length === 1 ? `${DAY_NAMES[days[0]!]}s` : days.map((d) => DAY_SHORT[d]).join(", ")} at ${time}`;
   }
-
-  // Daily.
-  if (dom === "*" && mon === "*" && dow === "*") return `daily ${time}`;
-
-  return null;
+  if (numeric(dom)) return `Monthly on the ${ordinal(Number(dom))} at ${time}`;
+  return dom === "*" ? `Daily at ${time}` : null;
 }
 
 function ordinal(n: number): string {

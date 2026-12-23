@@ -57,8 +57,10 @@ const knownErrors = new Set(['unsupported-platform', 'invalid-path-option', 'inv
   'invalid-rollback-arguments', 'invalid-logs-arguments', 'invalid-status-arguments']);
 
 /** `open --path <page>`: a dashboard page such as /review/lessons?lesson=<id>. Only
- *  characters that are safe on a cmd.exe start line (no & | ^ % < > " or spaces). */
-export const OPEN_PATH_RE = /^\/(?!\/)[A-Za-z0-9/_.=?#-]{0,200}$/;
+ *  characters that are safe on a cmd.exe start line (no | ^ % < > " or spaces), `:` only in
+ *  the query (?item=question:<id>), and one & between two values of the query, which
+ *  openerArgs puts in quotes there. */
+export const OPEN_PATH_RE = /^\/(?!\/)(?:[A-Za-z0-9/_.=?#-]|(?<=\?[^#]*):){0,200}(?:(?<=\?[\w./:=-]+)&[\w-]+=[\w./:-]{0,200})?$/;
 function openPath(args) {
   const i = args.indexOf('--path');
   if (i < 0) return '';

@@ -42,6 +42,8 @@ export interface ParsedDoc {
   /** Modification time in ms, already stat-ed — callers should reuse
    *  this rather than issuing a second statSync of their own. */
   mtimeMs: number;
+  /** Why the frontmatter could not be read, when there is some. */
+  headerError?: string;
 }
 
 interface Entry {
@@ -50,7 +52,7 @@ interface Entry {
 }
 
 /** What a list needs of a document. */
-export type Listing = Pick<ParsedDoc, "data" | "card" | "mtimeMs">;
+export type Listing = Pick<ParsedDoc, "data" | "card" | "mtimeMs" | "headerError">;
 
 const cache = new Map<string, Entry>();
 
@@ -93,19 +95,21 @@ function parsed(filePath: string, at: FileStamp, readAt: number): ParsedDoc | nu
 
   let data: Frontmatter = {};
   let content = raw;
+  let headerError: string | undefined;
   let broken = false;
   try {
     const parsed = parseFrontmatter(raw);
     data = (parsed.data as Frontmatter) || {};
     content = parsed.content || "";
-  } catch {
+  } catch (err) {
+    headerError = (err as Error).message.split("\n")[0];
     // Malformed frontmatter is a content problem, not a request problem:
     // treat the whole file as body and carry on. Callers already tolerate
     // an empty frontmatter object.
     broken = true;
   }
 
-  const doc: ParsedDoc = { raw, data, content, card: deriveCard(content), mtimeMs: at.mtimeMs };
+  const doc: ParsedDoc = { raw, data, content, card: deriveCard(content), mtimeMs: at.mtimeMs, ...(headerError ? { headerError } : {}) };
   if (!broken && whole(raw, data)) keepDocument(filePath, at, readAt, doc);
   else forgetDocument(filePath);
 

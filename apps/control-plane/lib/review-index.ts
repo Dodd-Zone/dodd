@@ -11,7 +11,7 @@
 //   5. lesson changes waiting for approval (not listed while lessons are paused: the
 //      one paused item stands for all of them),
 //   6. one item per skill, check or app that waits for approval (not listed while activation is paused).
-// History is applied and unavailable updates, and sets that were applied and then changed
+// History is applied, declined and unavailable updates, and sets that were applied and then changed
 // ("Changed since applied": applying again is impossible, so there is nothing to decide),
 // newest first, and the owner's approvals of skills, checks and apps (receipts of /review/activation).
 // Decision requests from Inbound providers (withInboundDecisions) follow the lesson approvals. Each is the same
@@ -132,19 +132,12 @@ const KIND_NOUN = { skill: "Skill", check: "Check", view: "App" } as const;
 
 const SETUP_ACTION = "Review initial setup";
 
-/** The Activation tab's badge. While activation is paused the tab has no changed groups to count (the paused notice stands for
- *  the whole set), so it says why instead of a 0: "setup" before the first approval, "paused" when the approval state is damaged. */
-export function activationTab(needs: Pick<ReviewItem, "kind" | "paused">[], count: number | null): number | "setup" | "paused" | null {
-  const notice = needs.find((i) => i.kind === "activation-paused");
-  return notice ? (notice.paused === "damaged" ? "paused" : "setup") : count;
-}
-
 export function buildReviewIndex(input: ReviewInput): ReviewIndex {
   const toItem = (u: ProjectUpdateSummary): ReviewItem => ({
     key: `update:${u.project}:${u.id}`, kind: "update", title: u.reason, ...updateWord(u),
     detail: `${u.project} · ${u.path}${u.status === "unavailable" && u.unavailableReason ? ` · ${u.unavailableReason}` : ""}`,
     ref: u.id.slice(0, 8), where: u.project,
-    when: u.appliedAt ?? u.createdAt, href: `/review/updates?${new URLSearchParams({ project: u.project, proposalId: u.id })}`,
+    when: u.appliedAt ?? u.declined?.at ?? u.createdAt, href: `/review/updates?${new URLSearchParams({ project: u.project, proposalId: u.id })}`,
   });
   const all = input.updates.map((u) => ({ u, item: toItem(u) }));
   const byNewest = (a: { item: ReviewItem }, b: { item: ReviewItem }) => (b.item.when ?? "").localeCompare(a.item.when ?? "");
@@ -223,16 +216,6 @@ export function inboundDecisionItems(source: { id: string; label: string }, rows
 export function withInboundDecisions(index: ReviewIndex, items: ReviewItem[], unchecked: string[] = []): ReviewIndex {
   const added = [...items].sort((a, b) => (b.when ?? "").localeCompare(a.when ?? ""));
   return { ...index, needs: [...index.needs, ...added], unchecked: [...index.unchecked, ...unchecked], partial: index.partial || unchecked.length > 0 };
-}
-
-/** The number beside Review in the rail: the Needs decision items plus the Inbound decision requests found in provider
- *  caches. null when the base read failed (no number is better than a wrong one); partial when either part is incomplete. */
-export function reviewCount(
-  base: Pick<ReviewIndex, "needs" | "partial" | "failed">,
-  inbound: { items: unknown[]; unchecked: string[] },
-): { count: number | null; partial: boolean } {
-  if (base.failed) return { count: null, partial: false };
-  return { count: base.needs.length + inbound.items.length, partial: base.partial || inbound.unchecked.length > 0 };
 }
 
 /** What a cached result was built from: one string that changes when any of it changes, and the newest modification time in it. */

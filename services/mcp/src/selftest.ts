@@ -250,6 +250,12 @@ try {
   }
   const qa = body(await call("decision_ask", { question: "Ship on Friday?", options: ["yes", "wait"], asked_by: { kind: "session", ref: "0f0e0d0c-0b0a" } }));
   check("decision_ask stores an open question", /^Q-/.test(qa.id) && body(await call("decision_list")).total === 1);
+  const named = { references: ["docs/ports.md", "D:\\not there\\x.md"], sessions: ["0f0e0d0c-0b0a"] };
+  const withEvidence = body(await call("decision_ask", { question: "Rests on something?", options: ["yes", "no"], asked_by: { kind: "session", ref: "0f0e0d0c-0b0a" }, ...named }));
+  const kept = body(await call("decision_get", { id: withEvidence.id }));
+  check("decision_ask keeps references and sessions as text, whether they exist or not", JSON.stringify([kept.references, kept.sessions]) === JSON.stringify([named.references, named.sessions]), JSON.stringify(kept));
+  check("decision_ask takes at most 10 of each, and a question without them has no such field", (await call("decision_ask", { question: "Too many?", options: ["yes", "no"], asked_by: { kind: "job", ref: "x" }, references: Array(11).fill("a.md") }) as Result).isError === true && !("references" in qa) && !("sessions" in qa));
+  answerDecision(stateDir, withEvidence.id, "no");
   check("decision_ask with one option is a tool error", (await call("decision_ask", { question: "Ok?", options: ["yes"], asked_by: { kind: "job", ref: "x" } }) as Result).isError === true);
   check("an unanswered question has no answer yet", body(await call("decision_get", { id: qa.id })).answer === undefined);
   answerDecision(stateDir, qa.id, "wait");

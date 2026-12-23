@@ -67,7 +67,7 @@ async function main() {
   await check("V2 mounts: nav order, then other .html by name; a reserved id, a link, a missing or oversized file is never shown, never falls through", () => {
     const { mounts, refused } = documents.projectMounts(workspace, record());
     assert.deepEqual(mounts.map((m) => [m.id, m.state]), [["weekly", "ok"], ["linked", "unavailable"], ["gone", "unavailable"], ["big", "unavailable"], ["views-board", "ok"]]);
-    assert.deepEqual(refused, [{ id: "settings", reason: "reserved tab id" }]);
+    assert.deepEqual(refused, [{ id: "settings", path: "reports/weekly.html", reason: "reserved tab id" }]);
     assert.match(mounts.find((m) => m.id === "linked")!.reason!, /link/);
     assert.match(mounts.find((m) => m.id === "big")!.reason!, /1 MiB/);
     assert.equal(mounts[0].provenance!.bytes, fs.statSync(path.join(workspace, "content/projects/atlas/reports/weekly.html")).size);
@@ -173,7 +173,7 @@ async function main() {
       { id: "1", type: "action", action: "task.get", input: { id: "T-1" } });
     for (const bad of [null, "x", { dodd: "view/2", id: "1", type: "ready" }, { dodd: "view/1", id: "1", type: "fetch", url: "/api/lessons" }, { dodd: "view/1", type: "ready" }, { dodd: "view/1", id: "1", type: "action", action: "x".repeat(65) }]) assert.equal(bridgeMessage(bad), null, JSON.stringify(bad));
     for (const ok of ["/projects/ATLAS?tab=weekly", "/tasks?task=T-0001", "/missions", "/roadmaps/v052", "/library?tab=lessons", "/review"]) assert.equal(navigationTarget(ok)?.kind, "dashboard", ok);
-    for (const approval of ["/review/activation?group=x", "/review?tab=history", "/review/updates?project=ATLAS&proposalId=x", "/library/lessons?tab=pending", "/review/lessons?lesson=x", "/projects/ATLAS?tab=access", "/projects/BOREAL?tab=access"]) assert.equal(navigationTarget(approval), null, approval);
+    for (const approval of ["/review/activation?group=x", "/review?tab=history", "/review/updates?project=ATLAS&proposalId=x", "/library/lessons?tab=pending", "/review/lessons?lesson=x", "/projects/ATLAS?tab=access", "/projects/BOREAL?tab=access", "/projects/ATLAS?tab=settings", "/projects/ATLAS?tab=configuration"]) assert.equal(navigationTarget(approval), null, approval);
     for (const bad of ["/api/lessons", "javascript:alert(1)", "//evil.test", "/projects/ATLAS?tab=access&x=1", "http://example.test/", `https://u:${"p"}@example.test/`, "/settings"]) assert.notEqual(navigationTarget(bad)?.kind, "dashboard", bad);
     assert.equal(navigationTarget("https://example.test/a?b=1")?.kind, "external");
     assert.equal(navigationTarget("http://example.test/")?.kind, undefined);

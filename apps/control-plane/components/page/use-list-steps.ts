@@ -1,0 +1,86 @@
+"use client";
+
+import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
+import { isTypingTarget, singleKeyAllowed } from "@/lib/shortcuts";
+
+const LINK = "a[data-part='title']";
+/** Where the record stands beside its list, and not over it. As in app/styles/dodd-page.css. */
+export const BESIDE = "(min-width: 1241px)";
+
+export interface OpenRecord<R> {
+  /** Its id, while one is open. */
+  id: string | null | undefined;
+  of: (row: R) => string;
+  open: (id: string) => void;
+}
+
+/**
+ * The open record in its list. It is scrolled into view when it opens, and ↑/↓ (from a row, or from the title of its record, where Enter
+ * leads) and j/k (from anywhere but a field, where the owner has them on) go to the row before or after. Beside the list the record moves
+ * along; without one only the focus moves.
+ * `ids`: the records of the drawn rows, in their order.
+ */
+export function useListSteps(list: RefObject<HTMLElement | null>, record: OpenRecord<never> | undefined, ids: readonly string[]) {
+  const id = record?.id ?? null;
+  const at = id === null ? -1 : ids.indexOf(id);
+  const drawn = at >= 0;
+  const all = () => Array.from(list.current?.querySelectorAll<HTMLElement>(LINK) ?? []);
+
+  useLayoutEffect(() => {
+    if (drawn) all()[at]?.closest(".dodd-row")?.scrollIntoView({ block: "nearest" });
+  }, [id, drawn]); // eslint-disable-line react-hooks/exhaustive-deps -- when it opens, not when the rows around it change
+
+  // The panel of the record before gives the focus back a moment after it is gone (lib/use-modal-focus.ts), so the row that was stepped
+  // to takes it after that, unless another step came first or the focus has gone on, such as with Enter into the record. A dialog that has
+  // opened by then, such as the question about typed text, keeps the focus: Enter is meant for it. It gives the focus back when it closes.
+  const stepped = useRef<string>(null);
+  useEffect(() => {
+    if (!drawn || stepped.current !== id) return;
+    const row = all()[at];
+    setTimeout(() => {
+      if (stepped.current !== id) return;
+      stepped.current = null;
+      const here = document.activeElement;
+      if (!dialogOpen() && (!here || here === document.body || list.current?.contains(here))) row?.focus({ preventScroll: true });
+    }, 0);
+  }, [id, drawn]); // eslint-disable-line react-hooks/exhaustive-deps -- once for each step
+
+  const press = (e: KeyboardEvent) => {
+    if (!record || e.defaultPrevented || dialogOpen()) return;
+    const arrow = e.key === "ArrowDown" || e.key === "ArrowUp";
+    if (!arrow && e.key !== "j" && e.key !== "k") return;
+    const here = document.activeElement;
+    const inList = Boolean(here && list.current?.contains(here));
+    const onTitle = Boolean(here?.matches("h2[tabindex='-1']") && here.closest(".dodd-page > [data-part='panel']"));
+    if (arrow ? e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || isTypingTarget(e.target) || !(inList || (drawn && (onTitle || here === document.body))) : !singleKeyAllowed(e)) return;
+    const links = all();
+    const shown = links.filter((a) => !a.closest("details:not([open])"));
+    const from = inList && here !== list.current ? here : links[at];
+    const down = e.key === "ArrowDown" || e.key === "j";
+    const side = down ? Node.DOCUMENT_POSITION_FOLLOWING : Node.DOCUMENT_POSITION_PRECEDING;
+    const ahead = from ? shown.filter((a) => a !== from && from.compareDocumentPosition(a) & side) : shown;
+    const next = down ? ahead[0] : from ? ahead.at(-1) : undefined;
+    if (!next) return; // past the last row, or no rows at all (a board): the page scrolls as it does without this
+    e.preventDefault();
+    next.focus({ preventScroll: true });
+    next.closest(".dodd-row")?.scrollIntoView({ block: "nearest" });
+    const to = ids[links.indexOf(next)];
+    if (id !== null && to !== undefined && window.matchMedia(BESIDE).matches) {
+      stepped.current = to;
+      record.open(to);
+    }
+  };
+  const latest = useRef(press);
+  useEffect(() => { latest.current = press; });
+  const steps = Boolean(record);
+  useEffect(() => {
+    if (!steps) return;
+    const on = (e: KeyboardEvent) => latest.current(e);
+    window.addEventListener("keydown", on);
+    return () => window.removeEventListener("keydown", on);
+  }, [steps]);
+}
+
+function dialogOpen() {
+  return document.querySelector('[aria-modal="true"], dialog[open]') !== null;
+}

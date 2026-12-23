@@ -1,1 +1,5 @@
-export { default } from "@/components/shell/PageLoading";
+import { TasksList } from "@/components/tasks/TasksList";
+
+export default function Loading() {
+  return <TasksList />;
+}

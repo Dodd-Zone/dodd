@@ -125,6 +125,8 @@ describe("Lists", { concurrency: true }, () => {
     const place = ex("register-toolbar", "in-use");
     const bar = place.locator(".dodd-toolbar");
     await standStill(page);
+    // As in a list that says no number: with it, the line of the number keeps the rows below the finger.
+    await page.addStyleTag({ content: ".dodd-toolbar [data-part='end'] > [data-part='count'] { display: none !important; }" });
     await bar.getByRole("button", { name: /^Filters/ }).click();
     const me = bar.getByRole("radiogroup", { name: "Owner" }).getByRole("radio", { name: "Me" });
     const clear = bar.getByRole("button", { name: "Clear", exact: true });

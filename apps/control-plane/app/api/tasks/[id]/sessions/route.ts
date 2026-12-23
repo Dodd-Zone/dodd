@@ -1,16 +1,27 @@
-// GET /api/tasks/:id/sessions — what each session listed on the task needs for its
-// copy-only resume command (errata E1): { sessions: { "<session id>": { agent, cwd?, cwdExists? } } },
+// GET /api/tasks/:id/sessions — each session listed on the task: its title and where it ran, and what its copy-only resume command
+// needs (errata E1, for the old panel): { sessions: { "<session id>": { agent, title?, where?, cwd?, cwdExists? } } },
 // the agent ("claude" | "codex" | "antigravity") and the folder the Sessions page
 // would `cd` to. A session whose transcript is not on this machine is left out,
 // so the task shows no resume command for it.
 
 import { NextResponse } from "next/server";
 import { dashboardRequestError } from "@/lib/dashboard-request";
+import { loadSessionDetail } from "@/lib/data/session-list";
 import { sessionResumeInfo } from "@/lib/data/sessions";
 import { taskStore } from "@/lib/data/tasks";
 
 const ID = /^T-\d{4,}$/;
 const MAX_SESSIONS = 10;
+
+/** Without a title where its transcript can't be read. */
+async function titleOf(session: string): Promise<{ title?: string; where?: string }> {
+  try {
+    const { label, where } = (await loadSessionDetail(session)) as { label?: unknown; where: string };
+    return { ...(typeof label === "string" && label ? { title: label } : {}), where };
+  } catch {
+    return {};
+  }
+}
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const refusal = dashboardRequestError(req);
@@ -20,6 +31,6 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const task = taskStore().get(id);
   if (!task) return NextResponse.json({ error: `no task ${id}` }, { status: 404 });
   const ids = (task.sessions ?? []).slice(-MAX_SESSIONS);
-  const found = await Promise.all(ids.map(async (s) => [s, await sessionResumeInfo(s)] as const));
-  return NextResponse.json({ sessions: Object.fromEntries(found.filter(([, info]) => info)) });
+  const found = await Promise.all(ids.map(async (s) => [s, await sessionResumeInfo(s), await titleOf(s)] as const));
+  return NextResponse.json({ sessions: Object.fromEntries(found.flatMap(([s, info, title]) => (info ? [[s, { ...info, ...title }]] : []))) });
 }
