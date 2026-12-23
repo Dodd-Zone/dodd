@@ -141,7 +141,25 @@ flow("project.tabs", { server: "empty" }, async ({ page, phone, go }) => {
     assert.doesNotMatch(await text(body(page)), /Webhook/, `${name}: nothing of another project`);
     await expectNotClipped(page, { scope: "main" });
   }
-  // The tabs took each other's place: one step back is the list.
+
+  // Back and Forward go from tab to tab, and from the first one to the list where the project was opened.
+  await go(`${dashboard.base}/projects`);
+  await page.getByRole("link", { name: /Payments platform/ }).first().click();
+  await tabs(page).waitFor();
+  await tab(page, "Tasks").click();
+  await opened(page, "Tasks", "tasks");
+  await tab(page, "Tasks").click();
+  await tab(page, "Missions").click();
+  await opened(page, "Missions", "missions");
+  await page.goBack();
+  await opened(page, "Tasks", "tasks");
+  await eventually(async () => assert.match(await text(body(page)), /Open in Tasks/));
+  await page.goBack();
+  await eventually(async () => assert.deepEqual(await tabs(page).locator("[aria-current='page']").allInnerTexts(), ["Overview"]));
+  assert.equal(search(page), "", "the project itself, not the list");
+  await page.goForward();
+  await opened(page, "Tasks", "tasks");
+  await page.goBack();
   await page.goBack();
   await page.waitForURL((u) => u.pathname === "/projects");
 
@@ -310,7 +328,9 @@ flow("project.long", desktop, async ({ page, go }) => {
 });
 
 flow("project.typed", desktop, async ({ page, go }) => {
-  await go(url("ATLAS", "?tab=settings"));
+  await go(url("ATLAS", "?tab=missions"));
+  await tab(page, "Settings").click();
+  await opened(page, "Settings", "settings");
   const purpose = page.getByLabel("Purpose");
   await purpose.fill("Half a senten");
   // Another file changes and the page reads again: what was typed stays.
@@ -327,6 +347,12 @@ flow("project.typed", desktop, async ({ page, go }) => {
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "detached" });
   assert.equal(await purpose.inputValue(), "Half a senten");
+  // Back goes to the tab before, so it asks, too.
+  await page.evaluate(() => history.back());
+  await dialog.waitFor();
+  assert.equal(new URL(page.url()).searchParams.get("tab"), "settings");
+  await dialog.getByRole("button", { name: "Discard changes" }).click();
+  await opened(page, "Missions", "missions");
 });
 
 flow("project.other", desktop, async ({ page, go }) => {

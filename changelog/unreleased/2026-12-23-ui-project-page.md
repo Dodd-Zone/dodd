@@ -9,8 +9,8 @@ summary: "A project's page has one header with its numbers and repositories, and
   Overdue, Waiting on me and Done this week. It stays while the tabs change.
 - **Overview** shows the project's facts, active missions, roadmap progress, recent tasks, the agents that work on it now, its
   worktrees (with the Worktrees pack) and what happened last. Each part is read by itself.
-- **Tasks, Missions, Roadmaps and Context** are new tabs. A project's own reports and its app come after them. Back leaves
-  the project instead of going through the tabs.
+- **Tasks, Missions, Roadmaps and Context** are new tabs. A project's own reports and its app come after them. Back
+  returns to the tab before.
 - **Knowledge > Project context** is now the Context tab of each project, and **App access** is a section of Settings. The old addresses
   lead there, with their search and open source.
 - A file that is damaged or may not be read is named, and its number is a dash, not 0.

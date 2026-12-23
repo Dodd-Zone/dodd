@@ -454,10 +454,10 @@ seven before; a dropped task isn't done). Each number leads to what it counts. O
 misses a part has a plus ("9+"), and an alert under the header names the source. The header stays while the tabs change.
 
 The tabs are Overview, Tasks, Missions, Roadmaps, Context and Settings, then the project's own: its reports
-(`ui.nav[]`, then other `*.html` in the folder or its `views/`) and **App** when `app/view.yaml` exists. A change of the tab
-takes the place of the one before in the browser's history, so Back leaves the project. Left and Right go along the
-tabs, Enter opens one. `ui.defaultTab` is used only when that tab is available now. An unavailable report says why in its
-own place; an app that is not approved or damaged falls back to the Overview with one notice, as does a tab that
+(`ui.nav[]`, then other `*.html` in the folder or its `views/`) and **App** when `app/view.yaml` exists. Each tab
+is a page of its own in the browser's history: Back returns to the tab before it, and from the first one to where the
+project was opened. Left and Right go along the tabs, Enter opens one. `ui.defaultTab` is used only when that tab is
+available now. An unavailable report says why in its own place; an app that is not approved or damaged falls back to the Overview with one notice, as does a tab that
 doesn't exist. An unknown key is a 404 with a link to all projects; a project whose file can't be read says so, and is
 not called gone. Reading a page changes nothing under `content/` or `.dodd/`: a feed widget shows its cached value and how
 long ago it was fetched, and only its **Refresh** button fetches it again. How reports and apps are isolated, their
@@ -566,7 +566,7 @@ return <MissionPage slug={slug} view={loadMission(slug)} />;
 - What is typed stays through every reading, a failed save and a record that is gone, a field that was
   changed elsewhere is named before it is replaced, and leaving asks first: a link, Back, another record, a key, closing the
   window. Code that navigates by itself calls `leave(() => router.push(…))` (`components/shell/leave-guard.ts`).
-- **A tab** inside a page replaces the history entry (`PageTabs`), so Back leaves the page.
+- **A tab** inside a page replaces the history entry (`PageTabs`), so Back leaves the page. The tabs of a project don't: each is a page of its own.
 - **A toast** is `toast("Archived")` from `components/shell/ToastHost.tsx`, on any page.
 
 `app/page-kit-record` is the example, with made-up records, and `e2e/lib/record.mjs` has the checks that the
