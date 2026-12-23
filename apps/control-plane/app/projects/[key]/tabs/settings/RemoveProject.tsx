@@ -28,7 +28,8 @@ export function RemoveProject({ project: { key, name }, removal: { tasks, labels
       const res = await fetch("/api/tasks/settings", { cache: "no-store" });
       const { settings } = (await res.json()) as { settings: LoadedSettings };
       if (!res.ok || settings.error) throw new Error("The task settings can't be read.");
-      const rest = { ...settings, projects: settings.projects.filter((p) => p.key !== key), defaultProject: settings.defaultProject === key ? undefined : settings.defaultProject };
+      const { projects, defaultProject, statuses, priorities } = settings;
+      const rest = { projects: projects.filter((p) => p.key !== key), defaultProject: defaultProject === key ? undefined : defaultProject, statuses, priorities };
       const names = goal ? Object.fromEntries([key, name, ...aliases, ...labels].map((label) => [label, goal.key])) : {};
       const { moved } = await saveTaskSettings(rest, settings.mtime, { projects: names }, settings.identityRevision);
       toast(`${name} was removed${moved ? `, ${counted(moved, "task")} moved to ${goal?.name ?? "no project"}` : ""}`);

@@ -172,7 +172,7 @@ flow("settings.logo", desktop, async ({ page, go }) => {
   await press(page, "Save changes");
   await form(page).getByText("It is not a PNG, JPEG, WebP, GIF or SVG image").waitFor();
   await browse("mark.png", "image/png", PNG);
-  assert.equal(await logo.inputValue(), "mark.png");
+  await eventually(async () => assert.equal(await logo.inputValue(), "mark.png"));
   await press(page, "Save changes");
   await eventually(async () => assert.match(await logo.inputValue(), /^assets\/logo-[0-9a-f]{16}\.png$/));
   assert.ok(await form(page).locator("[data-part='logo'] img").evaluate((img) => img.decode().then(() => img.naturalWidth > 0)));
@@ -234,7 +234,7 @@ flow("settings.access", desktop, async ({ page, go }) => {
   assert.equal(await access.getByRole("link", { name: "Review" }).getAttribute("href"), "/review?item=activation%3Aview%3AORBIT%2Fapp");
 
   await go(url("ATLAS", "#access"));
-  assert.equal(await page.evaluate(() => document.activeElement?.id), "access", "the address leads there");
+  await eventually(async () => assert.equal(await page.evaluate(() => document.activeElement?.id), "access", "the address leads there"));
   const row = access.getByRole("listitem").filter({ hasText: "Read project tasks" });
   await says(access, /Atlas workspace asks for these.*Read feeds.*Not granted.*Read project tasks.*Not granted.*Read the feed “btc”.*Not granted/);
   await row.getByRole("button", { name: "Grant access: Read project tasks" }).click();
