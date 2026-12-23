@@ -52,6 +52,8 @@
 @import "@dodd/ui/risk-mark.css";
 @import "@dodd/ui/choice.css";
 @import "@dodd/ui/combobox.css";
+@import "@dodd/ui/date-picker.css";
+@import "@dodd/ui/properties.css";
 @import "@dodd/ui/local-tabs.css";
 @import "@dodd/ui/copy.css";
 @import "@dodd/ui/path.css";
@@ -79,6 +81,7 @@
 @import "./styles/dodd-record.css";
 @import "./styles/dodd-review.css";
 @import "./styles/dodd-missions.css";
+@import "./styles/dodd-tasks.css";
 @import "./styles/dodd-project.css";
 @import "./styles/dodd-jobs.css";
 @import "./styles/register.css";

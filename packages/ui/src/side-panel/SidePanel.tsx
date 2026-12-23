@@ -28,6 +28,8 @@ interface PanelProps extends RecordHeaderProps {
   state?: PanelState;
   /** In place of the words of `missing` or `error`: what is wrong, and what to do about it. */
   message?: string | null;
+  /** Under the words of `missing`: the one thing that still can be done, such as "Restore from trash". */
+  action?: ReactNode;
   /** What could not be read, in a fold under the error. */
   sources?: InlineAlertOptions['sources'];
   /** Reads the record again. */
@@ -66,7 +68,7 @@ const isNothing = (node: ReactNode) => node === undefined || node === null || ty
  */
 export function SidePanel(props: SidePanelProps): ReactElement {
   const {
-    record, form: wanted = 'auto', state = 'ready', message, sources, onRetry, retrying, onClose, fullPage, as, takeFocus = true, list, footer, children, className,
+    record, form: wanted = 'auto', state = 'ready', message, action, sources, onRetry, retrying, onClose, fullPage, as, takeFocus = true, list, footer, children, className,
     title, onRename, ...header
   } = props;
   if (!PANEL_STATES.includes(state)) throw new Error(`unknown panel state: ${String(state)}`);
@@ -140,7 +142,7 @@ export function SidePanel(props: SidePanelProps): ReactElement {
         </div>
         <div data-part="body" aria-busy={state === 'loading' || undefined}>
           {state === 'loading' && !drawn ? <div data-part="notice"><Skeleton label={textOf(title) ? `Loading ${name}` : 'Loading the record'} layout={{}} note /></div> : null}
-          {state === 'missing' ? <div data-part="notice"><EmptyState text={textOr(message, 'This record is not there any more. It may have been moved or deleted.')} /></div> : null}
+          {state === 'missing' ? <div data-part="notice"><EmptyState text={textOr(message, 'This record is not there any more. It may have been moved or deleted.')} action={action} /></div> : null}
           {state === 'error' ? <div ref={over} data-part="notice"><InlineAlert tone="error" text={textOr(message, 'Could not read this record; try again.')} sources={sources} onRetry={onRetry} retrying={retrying} focusAfter={drawn ? undefined : target} /></div> : null}
           {drawn ? <Fragment key={record}>{children}</Fragment> : null}
         </div>

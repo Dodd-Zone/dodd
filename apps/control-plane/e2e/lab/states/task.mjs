@@ -1,0 +1,64 @@
+// P06, one task in its panel: the task of frame 0035, and an agent's. Its own page is in the state "page".
+import fs from "node:fs";
+import path from "node:path";
+import { AGENTS, commentsFile, fileOf, MINE, writeAround, writeTask, writeTasks } from "../../fixtures/tasks.mjs";
+
+const TITLE = "Retry failed payouts after bank timeout";
+const at = (id) => `/tasks?task=${id}`;
+const panel = (page) => page.locator(".dodd-panel");
+/** With the keys: the clock stands still here, so a click looks like the second one of a double click. */
+const edit = async (page) => {
+  await panel(page).getByRole("button", { name: "Edit", exact: true }).press("Enter");
+  await panel(page).getByRole("textbox", { name: "Notes" }).fill("Somebody is typing here.");
+};
+const trash = ({ ws }) => {
+  const file = fileOf(ws, 4), to = path.join(ws, "content", ".trash", "tasks", path.basename(file));
+  fs.mkdirSync(path.dirname(to), { recursive: true });
+  fs.renameSync(file, to);
+};
+
+export const P06 = {
+  url: at(MINE),
+  write: ({ ws, root }) => { writeTasks(ws); writeAround(ws, path.join(root, "home", "claude_config_dir")); },
+  states: {
+    default: { expect: ["Confirm exponential backoff", "2 of 5", "Payouts reliability", "Fix payout queue timeout backoff", "Verified the 15m backoff limit", "Missing"] },
+    mine: { expect: [(page) => panel(page).getByRole("combobox", { name: "Status" }), (page) => panel(page).getByRole("button", { name: "Delete" })] },
+    agents: { url: at(AGENTS), expect: ["Agent task · read-only", "Working now", (page) => panel(page).getByRole("textbox", { name: "Add a comment" })], never: "Notes and brief Edit" },
+    page: { url: `/tasks/${MINE}`, expect: ["Payouts reliability", "2 of 5", "Verified the 15m backoff limit"] },
+    "in-trash": { change: trash, expect: ["is in the trash", "Restore from trash"] },
+    unsaved: { act: ({ page }) => edit(page), expect: ["1 unsaved change: text of the notes", "Discard"] },
+    "save-conflict": {
+      once: true,
+      act: async ({ page, ws, atNow }) => {
+        await edit(page);
+        atNow(() => writeTask(ws, 4, { key: "ATLAS-142", title: TITLE, status: "doing", project: "ATLAS", priority: "p1", body: "Written by somebody else meanwhile.\n", created: "2026-12-20T10:00:00.000Z" }));
+      },
+      expect: ["The notes as they are saved now", "Written by somebody else meanwhile."],
+    },
+    "phone-focus": { expect: (page) => panel(page) },
+    loading: { hold: "Verified the 15m", url: `/tasks/${MINE}`, expect: (page) => panel(page).locator("[data-part='notice']"), never: "2 of 5" },
+    unreadable: { change: ({ block }) => block("content/tasks/T-0004-task.md"), expect: ["Some of this task can't be read"] },
+    "source-unreadable": { change: ({ ws }) => { fs.rmSync(commentsFile(ws, MINE)); fs.mkdirSync(commentsFile(ws, MINE)); }, expect: ["Some of this task can't be read", "2 of 5"] },
+    "unknown-record": { url: at("T-9999"), expect: "This task does not exist any more." },
+    empty: { change: ({ ws }) => { fs.rmSync(commentsFile(ws, MINE)); writeTask(ws, 4, { title: "Only a title" }); }, expect: ["No notes.", "None yet."] },
+    long: {
+      change: ({ ws }) => writeTask(ws, 4, { key: "LONGESTKEY-10452", title: `${"A title that goes on for as long as anybody could type it ".repeat(3)}${"without-a-place-to-break-".repeat(4)}`, project: "ATLAS", priority: "p1", due: -29, body: `${"A long note. ".repeat(60)}\n\n- [ ] ${"an-item-without-a-break-".repeat(6)}\n`, refs: [`content/${"a-very-long-folder-name/".repeat(6)}file.md`] }),
+      expect: "LONGESTKEY-10452",
+    },
+    "change-fails": {
+      act: async ({ page }) => {
+        await page.route("**/api/tasks/T-0004", (route) => route.abort());
+        await panel(page).getByRole("combobox", { name: "Priority" }).press("Enter");
+        await page.keyboard.press("ArrowDown");
+        await page.keyboard.press("Enter");
+      },
+      expect: ["Could not save: The dashboard did not answer", "Retry"],
+    },
+    "no-match": "a panel has no filters",
+    "old-data": "shown by tasks.panel-failures: the last reading stays, with Retry",
+    one: "a panel shows one record",
+    many: "a panel shows one record",
+    offline: "waits for a word on a lost connection in the page kit (RD-27)",
+    "read-only": "the state agents",
+  },
+};

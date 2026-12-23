@@ -1,0 +1,49 @@
+/* A task (components/tasks/task): what is under its title, the form of its notes, its checklist, comments and lists of links. The panel, the
+   Save bar and the linked records are the page kit's and @dodd/ui's. Built on the @dodd/ui tokens. */
+
+.dodd-task-head { display: grid; justify-items: start; gap: var(--dodd-space-sm); min-width: 0; }
+
+/* The due date stands among the chips and looks like one. */
+.dodd-task-due { display: inline-flex; flex-wrap: wrap; gap: var(--dodd-space-sm); max-width: 100%; }
+.dodd-task-due > .dodd-typed { --input-height: calc(var(--dodd-size-control) - var(--dodd-space-xs)); --input-padding: var(--dodd-space-sm); max-width: 100%; }
+.dodd-task-due > .dodd-typed > .dodd-input { gap: var(--dodd-space-xs); width: auto; border-radius: var(--dodd-radius-sm); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
+.dodd-task-due > .dodd-typed > .dodd-input > input { flex: 0 1 auto; width: auto; min-width: 7ch; max-width: 100%; field-sizing: content; }
+
+.dodd-task-form { display: grid; gap: var(--dodd-space-md); min-width: 0; }
+.dodd-task-saved { max-height: 320px; margin: 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--dodd-color-text-secondary); font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); }
+
+/* As in frame 0035: what is done is out of the way. */
+.dodd-task-checklist .dodd-choice { color: var(--dodd-color-text); }
+.dodd-task-checklist .dodd-choice:has(:checked) { color: var(--dodd-color-text-muted); }
+.dodd-task-checklist .dodd-choice:has(:checked) > [data-part='label'] { text-decoration: line-through; }
+
+.dodd-task-comments { display: grid; margin: 0; padding: 0; list-style: none; }
+.dodd-task-comments > li { min-width: 0; padding-block: var(--dodd-space-md); border-top: var(--dodd-border-width) solid var(--dodd-color-separator); }
+.dodd-task-comments > li:first-child { padding-top: 0; border-top-width: 0; }
+.dodd-task-comments [data-part='who'] { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dodd-space-xs) var(--dodd-space-sm); margin: 0 0 var(--dodd-space-xs); color: var(--dodd-color-text-muted); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
+.dodd-task-comments [data-part='who'] > strong { color: var(--dodd-color-text); font-weight: var(--dodd-type-row-title-weight); }
+.dodd-task-comments > li > [data-part='text'] { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* What it is on the left, its number or its state on the right. */
+.dodd-task-links { display: grid; margin: 0; padding: 0; list-style: none; color: var(--dodd-color-text-secondary); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
+.dodd-task-links > li { display: flex; align-items: center; justify-content: space-between; gap: var(--dodd-space-md); min-width: 0; min-height: var(--dodd-size-control); }
+.dodd-task-links > li > :first-child { min-width: 0; overflow-wrap: anywhere; }
+.dodd-task-links > li > code { flex: none; color: var(--dodd-color-text-muted); font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); }
+/* The room around a path is that of its button: its words begin where those of a link do. */
+.dodd-task-links > li > .dodd-path { margin-inline-start: calc(-1 * var(--dodd-space-sm)); }
+.dodd-task-links [data-part='outside'] { flex: none; color: var(--dodd-color-text-muted); }
+
+/* On its own page: what stands at both ends of a line stays near enough to be read as one. */
+.dodd-record:has(.dodd-task-head) > .dodd-panel .dodd-panel-section > * { max-width: 760px; }
+
+/* Delete stands at the end of the footer. */
+.dodd-task-delete { display: grid; justify-items: end; gap: var(--dodd-space-sm); }
+.dodd-panel > [data-part='footer'] > [data-part='slot']:has(> .dodd-save-bar:not([data-state='clean'])) > .dodd-task-delete { display: none; }
+
+@media (max-width: 760px), (pointer: coarse) {
+  .dodd-task-due > .dodd-typed { --input-height: var(--dodd-size-control-phone); }
+  .dodd-properties { --property-height: var(--dodd-size-control-phone); }
+  .dodd-task-links > li, .dodd-task-links .dodd-link { min-height: var(--dodd-size-control-phone); }
+  .dodd-task-links .dodd-link { display: inline-flex; align-items: center; }
+  .dodd-task-checklist .dodd-choice { min-height: var(--dodd-size-control-phone); }
+}

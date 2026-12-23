@@ -46,8 +46,8 @@ const ROUTES = [
   ["/packs", "/system?tab=versions", "System", "system", "versions"],
   ["/packs/fx-notes-pack", "/system?tab=versions&pack=fx-notes-pack", "System", "system", "versions"],
   ["/system?tab=providers", "/system?tab=providers", "System", "system", "providers"],
+  ["/tasks/T-0008", "/tasks/T-0008", null, "work", ""],
   // Addresses of the redesign whose page is not built yet open today's page (lib/redirects.mjs).
-  ["/tasks/T-0008", "/tasks?task=T-0008", "Work", "work", "tasks"],
   ["/missions/2026-12-03-orbit-release-train", "/missions?mission=2026-12-03-orbit-release-train", "Work", "work", "missions"],
   ["/library/item/vault/learnings/export-checksums/README.md", "/library?item=vault/learnings/export-checksums/README.md", "Knowledge", "knowledge", "library"],
   ["/review/question/Q-1", "/?question=Q-1", "Today", "today", ""],

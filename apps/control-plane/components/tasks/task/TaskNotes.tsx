@@ -1,0 +1,136 @@
+"use client";
+
+// Notes and brief, and the checklist that stands in them. Edit opens a form with the notes and the smaller fields; what is typed there
+// stays in this browser until it is saved or discarded, and a task with such a draft opens with the form.
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Button, Checkbox, CheckboxGroup, Disclosure, Document, Field, InlineAlert, PanelSection, Textarea, TextField } from "@dodd/ui";
+import { DraftBar } from "@/components/page/DraftBar";
+import { useChange } from "@/components/page/record-context";
+import { useDraft } from "@/components/page/use-draft";
+import { readDraft, writeDraft } from "@/components/tasks/writes/task-draft";
+import type { RecordView } from "@/lib/pages/record-view";
+import type { TaskRecord } from "@/lib/pages/task";
+import { checklistOf, DETAILS, formOf, notesOf, patchOf, tick, type ChecklistItem, type Detail, type TaskForm } from "@/lib/pages/task-text";
+import type { Task } from "@/lib/tasks-client";
+import { ChangedElsewhere, changeTask } from "./change-task";
+
+type At = { level: 2 | 3 };
+type OnTick = (index: number, item: ChecklistItem) => void;
+
+const FIELDS: Record<Detail, { label: string; help?: string; lines?: boolean }> = {
+  labels: { label: "Labels", help: "Commas between them" }, scheduled: { label: "Do it on", help: "A day, such as 2026-12-24" }, estimate: { label: "Estimate" },
+  waiting_on: { label: "Waiting on" }, jira: { label: "Jira" }, repo: { label: "Repository" }, branch: { label: "Branch" }, worktree: { label: "Worktree" },
+  pr: { label: "Pull request" }, links: { label: "Links", help: "One in a line", lines: true }, refs: { label: "Files and folders", help: "One in a line", lines: true },
+};
+
+const NAMES = Object.keys(FIELDS) as Detail[];
+
+/** Ticks an item of the notes as they are saved. Several can be on their way at once. */
+function useTicks(task: Task) {
+  const { change, error } = useChange();
+  const [sent, setSent] = useState<readonly number[]>([]);
+  const send = async (index: number, item: ChecklistItem) => {
+    if (sent.includes(index)) return;
+    setSent((now) => [...now, index]);
+    await change(() => changeTask(task, (now) => {
+      const body = tick(notesOf(now.body), index, item);
+      if (body === null) throw new ChangedElsewhere();
+      return { body };
+    }), `“${item.text}” was not ticked`);
+    setSent((now) => now.filter((i) => i !== index));
+  };
+  return { sent, send, error };
+}
+
+function Checklist({ items, onTick, sent = [], error, ...at }: { items: ChecklistItem[]; onTick?: OnTick; sent?: readonly number[]; error?: string | null } & At) {
+  const done = items.filter((item) => item.done).length;
+  return items.length ? (
+    <PanelSection title="Checklist" action={`${done} of ${items.length}`} {...at}>
+      <CheckboxGroup aria-label="Checklist" className="dodd-task-checklist">
+        {items.map((item, i) => (
+          <Checkbox key={i} label={item.text} checked={sent.includes(i) ? !item.done : item.done} aria-busy={sent.includes(i) || undefined} disabled={!onTick} onChange={() => onTick?.(i, item)} />
+        ))}
+      </CheckboxGroup>
+      {error ? <InlineAlert tone="error" text={`Could not save the checklist: ${error}`} /> : null}
+    </PanelSection>
+  ) : null;
+}
+
+const Notes = ({ html, partial }: { html: TaskRecord["notes"]; partial?: boolean }) =>
+  html.trim() ? <Document html={html} headingLevel={4} /> : <p className="dodd-none">{partial ? "They can't be read." : "No notes."}</p>;
+
+/** For a task that can only be read here: an agent's, or one whose file is damaged. */
+export function FixedNotes({ record, ...at }: { record: RecordView<TaskRecord> } & At) {
+  return (
+    <>
+      <PanelSection title="Notes and brief" {...at}><Notes html={record.notes} partial={Boolean(record.task.broken)} /></PanelSection>
+      <Checklist items={checklistOf(notesOf(record.task.body))} {...at} />
+    </>
+  );
+}
+
+export function TaskNotes({ record, ...at }: { record: RecordView<TaskRecord> } & At) {
+  const { task } = record;
+  const [editing, setEditing] = useState(false);
+  const text = useRef<HTMLTextAreaElement>(null);
+  const stored = useMemo(() => formOf(task), [task]);
+  const { values, set, save, dirty, moved, bar } = useDraft<TaskForm>(stored, { notes: "text of the notes", ...DETAILS }, async (changed, from) => {
+    await changeTask(task, (now) => {
+      const there = formOf(now);
+      if ((Object.keys(from) as (keyof TaskForm)[]).some((name) => there[name] !== from[name])) throw new ChangedElsewhere();
+      return patchOf(changed);
+    });
+    setEditing(false);
+  }, { keep: `task:${task.id}` });
+  const ticks = useTicks(task);
+  // Notes that the panel before this one has kept.
+  useEffect(() => {
+    const old = readDraft(task.id);
+    if (!old) return;
+    if (!dirty) set("notes", notesOf(old.text), old.base === null ? undefined : notesOf(old.base));
+    writeDraft(task.id, null);
+  });
+  // The focus goes into the notes when somebody asked for them, not when a task with a draft is opened.
+  useEffect(() => { if (editing) text.current?.focus(); }, [editing]);
+
+  const open = editing || dirty;
+  const items = checklistOf(open ? values.notes : stored.notes);
+  const action = open
+    ? dirty ? undefined : <Button variant="quiet" onClick={() => setEditing(false)}>Close</Button>
+    : <Button variant="quiet" onClick={() => setEditing(true)}>Edit</Button>;
+  return (
+    <>
+      <PanelSection title="Notes and brief" action={action} {...at}>
+        {open ? (
+          <div
+            className="dodd-task-form"
+            onKeyDown={(e) => {
+              if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+                e.preventDefault();
+                save();
+              }
+            }}
+          >
+            <Field label="Notes" help="Markdown. “## Brief” says what an agent should do; “- [ ]” begins an item of the checklist.">
+              <Textarea ref={text} mono rows={14} value={values.notes} onChange={(e) => set("notes", e.target.value)} />
+            </Field>
+            {moved.includes("notes") ? <Disclosure label="The notes as they are saved now" defaultOpen><pre className="dodd-task-saved">{stored.notes || "They are empty."}</pre></Disclosure> : null}
+            <Disclosure label="More fields" defaultOpen={dirty && NAMES.some((name) => values[name] !== stored[name])}>
+              <div className="dodd-task-form">
+                {NAMES.map((name) => {
+                  const { label, help, lines } = FIELDS[name];
+                  const given = { value: values[name], onChange: (e: { target: { value: string } }) => set(name, e.target.value) };
+                  return <Field key={name} label={label} help={help}>{lines ? <Textarea mono rows={3} {...given} /> : <TextField {...given} />}</Field>;
+                })}
+              </div>
+            </Disclosure>
+          </div>
+        ) : <Notes html={record.notes} />}
+      </PanelSection>
+      {/* An item ticked while the form is open changes the text in it, and is saved with it. */}
+      <Checklist items={items} {...(open ? { onTick: (i, item) => set("notes", tick(values.notes, i, item) ?? values.notes) } : { onTick: (i, item) => void ticks.send(i, item), sent: ticks.sent, error: ticks.error })} {...at} />
+      <DraftBar bar={{ ...bar, onDiscard: () => { bar.onDiscard?.(); setEditing(false); } }} />
+    </>
+  );
+}

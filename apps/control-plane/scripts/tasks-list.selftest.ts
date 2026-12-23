@@ -42,7 +42,7 @@ test("the Tasks list", async () => {
   const router = { refresh() {}, push() {}, replace() {}, back() {}, forward() {}, prefetch() {} };
   const draw = (query = "", rows = ROWS, over: Partial<TasksView> = {}) => {
     const view = {
-      rows, today: TODAY, timeZone: ZONE, statuses: DEFAULT_SETTINGS.statuses, priorities: DEFAULT_SETTINGS.priorities, labels: labelChoices(rows), chips: {}, problems: [],
+      rows, today: TODAY, timeZone: ZONE, statuses: DEFAULT_SETTINGS.statuses, priorities: DEFAULT_SETTINGS.priorities, labels: labelChoices(rows), problems: [],
       projects: [{ value: "ATLAS", group: "project", name: "Atlas app", open: 3, labels: ["Old atlas"] }, { value: "HOME", group: "project", name: "Home", open: 2 }],
       partial: [], counts: {}, asOf: NOW, ...over,
     };

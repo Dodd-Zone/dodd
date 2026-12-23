@@ -32,7 +32,8 @@ const id = (key) => `T-${String(numbers[key]).padStart(4, "0")}`;
 const asked = (page, name) => new URL(page.url()).searchParams.get(name);
 const query = (page) => decodeURIComponent(new URL(page.url()).search);
 const row = (page, words) => rows(page).filter({ hasText: words });
-const panel = (page) => page.locator(".c-inspector");
+const panel = (page) => page.locator(".dodd-panel");
+const comment = (page) => panel(page).getByRole("textbox", { name: "Add a comment" });
 const search = (page) => page.getByRole("searchbox", { name: "Search tasks" });
 const headers = (page) => page.locator(".dodd-page details > summary h2").allInnerTexts();
 const RETRY = "Retry failed payouts after bank timeout";
@@ -81,8 +82,7 @@ flow("tasks.list", { server: "empty" }, async ({ page, phone, go }) => {
   await panel(page).getByText("Notes of ATLAS-143").waitFor();
   assert.equal(query(page), `?task=${id("ATLAS-143")}`);
   if (phone) {
-    const box = await panel(page).boundingBox();
-    assert.deepEqual([box.x, box.y, box.width, box.height], [0, 0, 390, 844], "the task takes the whole screen");
+    assert.equal(await rows(page).first().isVisible(), false, "the task is the page");
     await page.goBack();
   } else {
     await expectAccessible(page);
@@ -220,51 +220,27 @@ flow("tasks.address", desktop, async ({ page, go }) => {
   assert.equal((await headers(page)).at(-1), "Dropped · 1");
 });
 
-// Check 6: what changes in the open task or on the disk shows in the list, and nothing the owner is in the middle of is lost.
+// Check 6: what changes in the open task shows in the list, which does not move, and the keys go from task to task. What is typed: spec 39.
 flow("tasks.panel", desktop, async ({ page, go }) => {
   await go("about:blank");
   await go(url());
   const top = () => page.locator("main").evaluate((e) => Math.round(Math.max(e.scrollTop, e.closest(".page-container")?.scrollTop ?? 0)));
-  await row(page, "NOVA-84").scrollIntoViewIfNeeded();
-  await row(page, "NOVA-84").click();
-  await panel(page).getByText("Notes of NOVA-84").waitFor();
-  const [length, was] = [await page.evaluate(() => history.length), await top()];
+  await row(page, "ORBIT-67").scrollIntoViewIfNeeded();
+  await row(page, "ORBIT-67").click();
+  await panel(page).getByText("Notes of ORBIT-67").waitFor();
+  const was = await top();
 
   // A write from the panel: the row follows, the list does not move, and a comment that is being typed stays.
-  const comment = page.getByPlaceholder(/Add a comment/i);
-  await comment.fill("Half a sent");
-  await page.getByRole("button", { name: "Edit", exact: true }).click();
-  await panel(page).getByRole("button", { name: /^Status:/ }).click();
+  await comment(page).fill("Half a sent");
+  await panel(page).getByRole("combobox", { name: "Status" }).click();
   await afterWrite(page, dashboard.base, () => page.getByRole("option", { name: /Waiting/ }).click());
-  await eventually(async () => assert.match(await row(page, "NOVA-84").innerText(), /Waiting/));
-  await panel(page).getByRole("button", { name: /^Due:/ }).click();
-  await afterWrite(page, dashboard.base, () => page.getByRole("dialog", { name: "Choose a date" }).getByRole("button", { name: "Today", exact: true }).click());
-  await eventually(async () => assert.match(await row(page, "NOVA-84").innerText(), /Today/));
-  assert.deepEqual([await comment.inputValue(), await top()], ["Half a sent", was]);
-
-  // Notes that are not saved yet: another task changes, then this very file. The text stays.
-  const notes = page.getByLabel("Notes");
-  await notes.fill("My own unsaved words");
-  writeTask(ws, numbers["NOVA-95"], { key: "NOVA-95", title: "Renamed outside", project: "NOVA", priority: "p2", due: 6 });
-  await page.getByRole("link", { name: "Renamed outside" }).waitFor();
-  assert.deepEqual([await notes.inputValue(), await notes.evaluate((e) => e === document.activeElement), await top()], ["My own unsaved words", true, was]);
-  writeTask(ws, numbers["NOVA-84"], { key: "NOVA-84", title: "Backfill, by somebody else", project: "NOVA", priority: "p2", due: 3, body: "Their words.\n" });
-  await page.getByRole("link", { name: "Backfill, by somebody else" }).waitFor();
-  assert.equal(await notes.inputValue(), "My own unsaved words", "a newer file does not replace what is typed");
-  // Away to the next row and back, and after a reload, it is still there.
-  await row(page, "Renamed outside").click();
-  await panel(page).getByText("Renamed outside").first().waitFor();
-  await row(page, "Backfill, by somebody else").click();
-  await eventually(async () => assert.equal(await notes.inputValue(), "My own unsaved words"));
-  // The task was read again, so the page says that the file has newer notes, and asks which to keep.
-  const asks = panel(page).getByRole("alert").filter({ hasText: "These notes were changed somewhere else" });
-  await asks.waitFor();
-  await panel(page).getByRole("button", { name: "Keep mine" }).waitFor();
-  await page.reload();
-  await settle(page);
-  await eventually(async () => assert.equal(await page.getByLabel("Notes").inputValue(), "My own unsaved words", "typed text survives a reload"));
-  await asks.waitFor();
-  assert.equal(await page.evaluate(() => history.length), length, "going from task to task is no step of Back");
+  await eventually(async () => assert.match(await row(page, "ORBIT-67").innerText(), /Waiting/));
+  await panel(page).getByRole("combobox", { name: "Due" }).fill("tomorrow");
+  await afterWrite(page, dashboard.base, () => page.keyboard.press("Enter"));
+  await eventually(async () => assert.match(await row(page, "ORBIT-67").innerText(), /Tomorrow/));
+  assert.equal(await comment(page).inputValue(), "Half a sent");
+  assert.equal(await top(), was);
+  await comment(page).fill("");
 
   // The keys: ↑ and ↓ from a row, j and k from anywhere, one after the other, in the same entry.
   await go(url(`?task=${id("ATLAS-143")}`));
@@ -296,70 +272,25 @@ flow("tasks.panel", desktop, async ({ page, go }) => {
   await links(page).nth(1).focus();
   await page.keyboard.press("Escape");
   await eventually(() => assert.equal(asked(page, "task"), null));
-  assert.equal(writeTasks(ws)["NOVA-84"], numbers["NOVA-84"]); // as it was
+  assert.equal(writeTasks(ws)["ORBIT-67"], numbers["ORBIT-67"]); // as it was
 });
 
 // Up to 1240px the open task lies over the list. It is the same panel there: what is typed, the focus and the place in the text stay.
 flow("tasks.narrower", desktop, async ({ page, go }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await go(url(`?task=${id("ATLAS-142")}`));
-  const comment = page.getByPlaceholder(/Add a comment/i);
-  await comment.fill("Half a sent");
-  await comment.press("ArrowLeft");
+  await comment(page).fill("Half a sent");
+  await comment(page).press("ArrowLeft");
   for (const [width, role] of [[1200, "dialog"], [1440, "complementary"]]) {
     await page.setViewportSize({ width, height: 900 });
     await eventually(async () => assert.equal(await panel(page).getAttribute("role"), role));
-    assert.deepEqual(await comment.evaluate((e) => [e.value, e === document.activeElement, e.selectionStart]), ["Half a sent", true, 10], `at ${width}px`);
+    assert.deepEqual(await comment(page).evaluate((e) => [e.value, e === document.activeElement, e.selectionStart]), ["Half a sent", true, 10], `at ${width}px`);
   }
 });
 
-// What is typed and not sent stays with its task: another row, Back, closing and a reload. A field that saves when it is left saves on Back, too.
-flow("tasks.typed", { server: "empty" }, async ({ page, phone, go }) => {
-  const comment = page.getByPlaceholder(/Add a comment/i);
-  const open = async (key) => {
-    await row(page, key).locator("a").first().click();
-    await panel(page).getByText(`Notes of ${key}`).waitFor();
-  };
-  await go("about:blank");
+// What is typed into the line for a new task stays: closed by its button, and on another page.
+flow("tasks.typed", { server: "empty" }, async ({ page, go }) => {
   await go(url());
-  await open("ATLAS-154");
-  await comment.fill("Half a sentence");
-  if (!phone) {
-    await open("ATLAS-157");
-    assert.equal(await comment.inputValue(), "", "another task has its own");
-    await open("ATLAS-154");
-    assert.equal(await comment.inputValue(), "Half a sentence", "another row and back");
-  }
-  await page.goBack();
-  await panel(page).waitFor({ state: "detached" });
-  await open("ATLAS-154");
-  assert.equal(await comment.inputValue(), "Half a sentence", "Back");
-  await panel(page).getByRole("button", { name: /^(Close|Back)$/ }).first().click();
-  await panel(page).waitFor({ state: "detached" });
-  await page.reload();
-  await settle(page);
-  await open("ATLAS-154");
-  await eventually(async () => assert.equal(await comment.inputValue(), "Half a sentence", "closing and a reload"));
-
-  const file = path.join(ws, "content", "tasks", `${id("ATLAS-154")}-task.md`);
-  await panel(page).getByRole("button", { name: "Edit", exact: true }).click();
-  await panel(page).getByLabel("Estimate").fill(phone ? "3h" : "2h");
-  await page.goBack();
-  await panel(page).waitFor({ state: "detached" });
-  await eventually(() => assert.match(fs.readFileSync(file, "utf8"), phone ? /estimate: 3h/ : /estimate: 2h/));
-
-  // Sent: nothing is left of it.
-  await open("ATLAS-154");
-  await afterWrite(page, dashboard.base, () => panel(page).getByRole("button", { name: "Comment", exact: true }).click());
-  await eventually(async () => assert.equal(await comment.inputValue(), ""));
-  await panel(page).getByText("Half a sentence", { exact: true }).first().waitFor();
-  await page.goBack();
-  await open("ATLAS-154");
-  assert.equal(await comment.inputValue(), "");
-  await page.goBack();
-  await panel(page).waitFor({ state: "detached" });
-
-  // The line for a new task: closed by its button, and another page.
   const create = page.locator(".dodd-toolbar").getByRole("button", { name: "Create task" });
   const line = page.getByRole("combobox", { name: /^Add a task/ });
   await create.click();
@@ -419,6 +350,7 @@ flow("tasks.broken", desktop, async ({ page, go }) => {
     assert.doesNotMatch(said, /[Oo]verdue|Jan|Me\b|To do/);
     await expectAccessible(page);
     await rows(page).first().click();
+    await panel(page).locator("summary", { hasText: "Details" }).click();
     await panel(page).getByText(/Repair the file by hand/).first().waitFor();
     await go(url("?unfiled=1"));
     assert.deepEqual(await expectCount(page), [0, 62], "nobody knows that it has no project");
