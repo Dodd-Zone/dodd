@@ -310,7 +310,7 @@ flow("review.words", both, async ({ page, phone, go, shot }) => {
   const n = phone ? "hazel" : "alder", at_ = ago(1);
   const cid = `c-${n}`, lesson = addCandidate(ws, cid, `Look at the ${n} twice`, { suggestion: { action: "accept", note: "Say it shorter.", at: at_, draft: { title: `Look at the ${n}`, summary: `Look at the ${n}, always.` } } });
   const idea = addIdea(ws, `p-${n}`, `Move the ${n}`), gone = addIdea(ws, `p-${n}-2`, `Drop the ${n}`);
-  editQueue(ws, "idea", (all) => { all.find((i) => i.cid === `p-${n}`).draft.evidence = ["vault/lessons/quote-paths/README.md", "missions/gone/README.md", "Two people asked for it."]; });
+  editQueue(ws, "idea", (all) => { all.find((i) => i.cid === `p-${n}`).draft.evidence = ["vault/lessons/quote-paths/README.md", "missions/gone/README.md", "Two people asked for it.", "[The report](https://example.org/report) has the numbers."]; });
 
   // Both wordings can be read before one of them is taken.
   await go(at(lesson));
@@ -334,6 +334,7 @@ flow("review.words", both, async ({ page, phone, go, shot }) => {
   assert.equal(await evidence.getByRole("link", { name: "vault/lessons/quote-paths/README.md" }).getAttribute("href"), "/library?item=vault%2Flessons%2Fquote-paths%2FREADME.md");
   await evidence.getByText("missions/gone/README.md").first().waitFor();
   assert.equal(await evidence.getByRole("link", { name: "missions/gone/README.md" }).count(), 0);
+  assert.equal(await evidence.getByRole("link", { name: /^https:\/\/example\.org\/report/ }).getAttribute("href"), "https://example.org/report");
 
   // What was typed for an item that is gone goes with it; what was erased again isn't kept.
   await noteOf(page).fill("Later.");
@@ -347,6 +348,36 @@ flow("review.words", both, async ({ page, phone, go, shot }) => {
   await go(url());
   await rows(page).first().waitFor();
   await eventually(async () => assert.deepEqual(await typedFor(page), []));
+});
+
+// The list doesn't follow its files, so an open one is older than what arrives after it.
+flow("review.typed-elsewhere", desktop, async ({ page, ctx, go }) => {
+  for (const [id, title] of [["cedar01", "Cedar, the one?"], ["cedar02", "Cedar, the other?"]]) addQuestion(ws, id, title, { hours: 3 });
+  await go(url("?q=cedar"));
+  await row(page, "Cedar, the other").waitFor();
+  const late = addIdea(ws, "p-cedar", "Plant the cedar"), tab = await ctx.newPage();
+  await tab.goto(at(late));
+  await noteOf(tab).fill("Not before spring.");
+  await eventually(async () => assert.deepEqual(await typedFor(page), [`dodd.typed:review:${late}`]));
+  const asked = () => page.waitForResponse((r) => { const u = new URL(r.url()); return u.pathname === "/api/review/item" && u.searchParams.get("id") === late; }).then((r) => r.finished());
+
+  // It isn't in the list of the first tab, and still waits.
+  let answer = asked();
+  await openRow(page, "Cedar, the one");
+  await answer;
+  await settled(page);
+  assert.deepEqual([(await typedFor(page)).length, await noteOf(tab).inputValue()], [1, "Not before spring."]);
+  // Its store can't be asked: that says nothing about it.
+  await page.route((u) => u.pathname === "/api/review/item" && u.searchParams.get("id") === late, (route) => route.fulfill({ json: { status: "unread", id: late, reason: "x" } }), { times: 1 });
+  answer = asked();
+  await openRow(page, "Cedar, the other");
+  await answer;
+  await settled(page);
+  assert.equal((await typedFor(page)).length, 1);
+  await tab.close();
+  editQueue(ws, "idea", (all) => { all.splice(all.findIndex((i) => i.cid === "p-cedar"), 1); });
+  await openRow(page, "Cedar, the one");
+  await eventually(async () => assert.deepEqual(await typedFor(page), [], "gone, so its note goes, too"));
 });
 
 flow("review.late", desktop, async ({ page, go }) => {

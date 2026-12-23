@@ -135,7 +135,11 @@ function reference(written: string): ReviewEvidence["references"][number] {
   const rel = path.posix.normalize(written.replaceAll("\\", "/").replace(/^content\//, "").replace(/#.*$/, ""));
   let there = false;
   try {
-    there = /\.md$/i.test(rel) && !path.posix.isAbsolute(rel) && !/^(?:\.\.|[A-Za-z]:)/.test(rel) && fs.statSync(path.join(CONTENT_ROOT, rel)).isFile();
+    if (/\.md$/i.test(rel) && !path.posix.isAbsolute(rel) && !/^(?:\.\.|[A-Za-z]:)/.test(rel)) {
+      // The Library opens no file that a link puts outside of the folder.
+      const file = fs.realpathSync(path.join(CONTENT_ROOT, rel));
+      there = file.startsWith(fs.realpathSync(CONTENT_ROOT) + path.sep) && fs.statSync(file).isFile();
+    }
   } catch { /* gone, or it can't be opened: a link would lead nowhere */ }
   return { path: visible(written), href: there ? `/library?${new URLSearchParams({ item: rel })}` : null };
 }
@@ -235,7 +239,7 @@ function panel({ kind, record: r }: ReviewRecord): Panel | null {
       return {
         summary: [now?.summary, text && splitFrontmatter(text)?.body],
         changes: current && approved ? Object.entries(facts).flatMap(([label, after]) => (before[label] === after ? [] : [{ label, before: before[label] ?? "", after }])) : [],
-        remark: current ? `Approval covers the lesson's fields. Agents read its text from the file, so a later change of the text alone doesn't wait here. To have it changed first, edit ${LESSONS_DIR.replaceAll("\\", "/")}/${id}/README.md or ask an agent to: the new version then waits here.` : undefined,
+        remark: current ? `Approval covers the lesson's fields. Agents read its text from the file, so a later change of the text alone doesn't wait here. To have it changed first, edit ${LESSONS_DIR.replaceAll("\\", "/")}/${id}/README.md or ask an agent to: the new version then waits here.` : `To keep the lesson, put its file ${LESSONS_DIR.replaceAll("\\", "/")}/${id}/README.md back or ask an agent to: it then no longer waits here.`,
         files: r.review.kind === "too-large" || (text === null && kept === null) ? [] : [wholeFile(`${LESSONS_DIR}/${id}/README.md`.replaceAll("\\", "/"), kept, text, r.review.kind === "damaged")],
         revision: [
           ["Lesson", id], ["Changed", current && approved && list(changed)],
@@ -246,9 +250,10 @@ function panel({ kind, record: r }: ReviewRecord): Panel | null {
     }
     case "update": return updatePanel(r);
     case "activation": {
-      const g = r.group, files = activationFiles(g), commands = (c: { label: string; command: string }[]) => c.map((x) => `${x.label}: ${x.command}`).join("; ");
+      const g = r.group, own = g.kind === "check" ? "its commands" : "its files", files = activationFiles(g), commands = (c: { label: string; command: string }[]) => c.map((x) => `${x.label}: ${x.command}`).join("; ");
       return files && {
-        files, remark: g.state === "removal" || g.state === "restore" || !g.current ? undefined : `To have it changed first, edit ${g.kind === "check" ? "its commands" : "its files"} or ask an agent to: the new version then waits here.`,
+        files, remark: g.state === "restore" ? `It returns exactly as it was. To have something else, edit ${own} or ask an agent to: the new version then waits here.`
+          : !g.current ? `To keep it, put ${own} back or ask an agent to.` : `To have it changed first, edit ${own} or ask an agent to: the new version then waits here.`,
         revision: [
           ["Name", g.group], ["Approved revision", g.approved?.revision], ["Last approved", day(g.approved?.approvedAt)], ["Returns to revision", g.restore?.toRevision],
           ...(["added", "changed", "removed"] as const).map((c): Fact => [`Files ${c}`, list(g.members?.filter((m) => m.change === c).map((m) => m.path))]),

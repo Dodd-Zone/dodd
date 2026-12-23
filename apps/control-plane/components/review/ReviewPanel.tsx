@@ -24,6 +24,7 @@ import { counted } from "@/lib/pages/words";
 import { barOf, lookUp, NOT_POSTED, readPosting, requestOf, sendDecision, unshown, type Outcome, type Posting } from "@/lib/review-decision";
 import { ADVICE, askedWord, COUNTED, KIND_NAMES, type ReviewFile, type ReviewGroup, type ReviewQueueItem } from "@/lib/review-queue";
 import type { ReviewRole } from "@/lib/review-state";
+import { cutAtAddresses } from "@/lib/safe-href";
 import { afterSending, useTyped } from "@/lib/typed-text";
 import { AtLeast, DecisionsContext } from "./decisions";
 
@@ -200,7 +201,7 @@ function Summary({ opened: { text, evidence: { references, sessions, said }, fac
           <ul className="rq-list">
             {sessions.map((s) => <li key={s.ref}>{s.href ? <TextLink as={Link} href={s.href} label={s.label} /> : s.label}</li>)}
             {references.map((r) => <li key={r.path}>{r.href ? <TextLink as={Link} href={r.href} label={r.path} /> : <Path path={r.path} />}</li>)}
-            {said.map((s, i) => <li key={`${i} ${s}`} dir="auto">{s}</li>)}
+            {said.map((s, i) => <li key={`${i} ${s}`} dir="auto">{cutAtAddresses(s).map((part, at) => (at % 2 ? <TextLink key={at} kind="external" href={part} label={part} /> : part))}</li>)}
           </ul>
         </PanelSection>
       ) : null}

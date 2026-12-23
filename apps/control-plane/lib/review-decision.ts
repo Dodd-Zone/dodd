@@ -184,11 +184,14 @@ export async function readPosting(preview: ReviewCall): Promise<Posting | Outcom
   return { title: text("title"), body: text("body"), repo: text("repo"), findings: body.findings, lines: Array.isArray(body.lines) ? body.lines.map(String) : [], expectedText: text("expectedText") };
 }
 
+const ask = async (id: string) => (await (await fetch(`/api/review/item?${new URLSearchParams({ id })}`, { signal: AbortSignal.timeout(GIVE_UP_MS) })).json()) as { status?: string; decidedAt?: string | null };
+/** Whether the item doesn't wait any more. No answer, or a store that can't be read, is no yes. */
+export const isGone = (id: string) => ask(id).then(({ status }) => status === "decided" || status === "unknown", () => false);
+
 /** What became of a decision whose answer never came. Only reads. */
 export async function lookUp(id: string): Promise<Outcome> {
   try {
-    const res = await fetch(`/api/review/item?${new URLSearchParams({ id })}`, { signal: AbortSignal.timeout(GIVE_UP_MS) });
-    const view = (await res.json()) as { status?: string; decidedAt?: string | null; reason?: string };
+    const view = await ask(id);
     if (view.status === "decided") return { state: "already", at: view.decidedAt ?? null };
     if (view.status === "waiting") return { state: "failed", message: "It still waits, so nothing was decided." };
     if (view.status === "unknown") return { state: "failed", message: "It doesn't wait any more, and nothing says what became of it." };
