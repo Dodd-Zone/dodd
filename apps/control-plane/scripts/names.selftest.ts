@@ -1,0 +1,411 @@
+// @selftest react-server
+// The search's name index on a made-up workspace (lib/names.ts, lib/data/names.ts, GET /api/names): every kind by
+// title, key and id; each ranking rule; a renamed, new and deleted record at the next question; every source missing,
+// damaged, not allowed and with a file in place of its folder; and no file opened again between two questions.
+// "Not allowed" is a read in a child process of this file, with ops/scripts/lib/fault-preload.mjs.
+//
+//   node --conditions=react-server --import tsx scripts/names.selftest.ts
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { cleanQuery, fold, prepareName, searchNames, type NameKind, type NameRecord, type NameSearch } from "../lib/names";
+
+const CHILD = process.env.NAMES_ASK;
+const workspace = CHILD ? process.env.DODD_HOME! : fs.mkdtempSync(path.join(tmpdir(), "dodd-names-"));
+Object.assign(process.env, { DODD_HOME: workspace, DODD_SCHEDULER: "0" });
+for (const key of ["DODD_WORKSPACE", "DODD_STAGING", "DODD_GH_ACCOUNTS"]) delete process.env[key];
+
+const at = (rel: string) => path.join(workspace, rel);
+const put = (rel: string, text: string | object) => {
+  fs.mkdirSync(path.dirname(at(rel)), { recursive: true });
+  fs.writeFileSync(at(rel), typeof text === "string" ? text : JSON.stringify(text, null, 1));
+};
+
+let passed = 0, failed = 0;
+const check = async (name: string, fn: () => unknown) => {
+  try {
+    await fn();
+    passed += 1;
+    console.log(`  ok  ${name}`);
+  } catch (error) {
+    failed += 1;
+    process.exitCode = 1;
+    console.log(`  FAIL  ${name}\n${(error as Error).message.split("\n").slice(0, 16).join("\n")}`);
+  }
+};
+
+/** The child's part: the same question twice, and how many calls had failed after the first. */
+async function ask(kind: NameKind) {
+  const { loadNames } = await import("../lib/data/names");
+  const { closeContentWatchers } = await import("../lib/content-watch");
+  const one = await loadNames({ q: "zebra", kind }), log = process.env.DODD_FAULT_LOG;
+  const calls = log && fs.existsSync(log) ? fs.readFileSync(log, "utf8").split("\n").length - 1 : 0;
+  const two = await loadNames({ q: "zebra", kind });
+  // What waits is read again beside the answer: the third question has it.
+  if (kind === "review") await new Promise((r) => setTimeout(r, 1_500));
+  const three = await loadNames({ q: "zebra", kind });
+  closeContentWatchers();
+  process.stdout.write(`\n${JSON.stringify([one, two, calls, three])}\n`);
+}
+
+// ---------- the pure part ----------
+
+async function pure() {
+  const record = (id: string, title: string, more: Partial<NameRecord> = {}) => prepareName({ kind: "task", id, title, hint: null, href: `/x/${id}`, keys: [id], closed: false, at: 1, ...more });
+  const order = (names: ReturnType<typeof record>[], q: string) => searchNames(names, { q })[0]?.hits.map((h) => h.id) ?? [];
+
+  await check("ranking: whole key or id, title start, word starts, anywhere in the title, then in an id", () => {
+    const names = [
+      record("in-meta-6", "nothing here"),
+      record("e", "somemeta-6 word"),
+      record("d", "about meta-6"),
+      record("c", "Meta-6 starts it"),
+      record("T-9", "other", { keys: ["T-9", "META-6"] }),
+    ];
+    assert.deepEqual(order(names, "meta-6"), ["T-9", "c", "d", "e", "in-meta-6"]);
+    assert.deepEqual(order([record("a", "one two-three"), record("b", "xtwo xthree one")], "thr two"), ["a"], "every word at a word start");
+    assert.deepEqual(order([record("a", "the athree two"), record("b", "the two three")], "two thr"), ["b"]);
+  });
+  await check("ranking: at the same rank open before closed, then the newest", () => {
+    assert.deepEqual(order([record("a", "zed", { closed: true, at: 9 }), record("b", "zed", { at: 1 })], "zed"), ["b", "a"]);
+    assert.deepEqual(order([record("a", "zed", { at: 1 }), record("b", "zed", { at: 2 })], "zed"), ["b", "a"]);
+  });
+  await check("groups are ordered by their best hit; limit, total and kind", () => {
+    const names = [record("a", "about zed"), record("b", "zed first", { kind: "job" }), ...Array.from({ length: 8 }, (_, i) => record(`m${i}`, "about zed", { kind: "mission" }))];
+    const groups = searchNames(names, { q: "zed" });
+    assert.deepEqual(groups.map((g) => [g.kind, g.total, g.hits.length]), [["job", 1, 1], ["task", 1, 1], ["mission", 8, 6]]);
+    assert.equal(searchNames(names, { q: "zed", limit: 2 })[2].hits.length, 2);
+    assert.deepEqual(searchNames(names, { q: "zed", kind: "mission" }).map((g) => g.kind), ["mission"]);
+  });
+  await check("case and accents make no difference; Russian and Armenian are found; й is not и", () => {
+    const names = [record("ru", "Ёжик и Йод"), record("hy", "Զեբրա Ճանապարհ"), record("fr", "Café Ångström"), record("nfd", "Café noir")];
+    assert.deepEqual(order(names, "ежик"), ["ru"]);
+    assert.deepEqual(order(names, "ЙОД"), ["ru"]);
+    assert.deepEqual(order([record("x", "мой")], "мои"), []);
+    assert.deepEqual(order(names, "զեբրա"), ["hy"]);
+    assert.deepEqual(order(names, "ճանապարհ"), ["hy"]);
+    assert.deepEqual(order(names, "angstrom"), ["fr"]);
+    assert.deepEqual(order(names, "CAFÉ").sort(), ["fr", "nfd"]);
+  });
+  await check("match marks the written title, also with accents written apart", () => {
+    const hit = (title: string, q: string) => searchNames([record("a", title)], { q })[0].hits[0].match;
+    assert.deepEqual(hit("Café noir", "café n"), [[0, 7]]);
+    assert.deepEqual(hit("big red dog", "dog big"), [[0, 3], [8, 3]]);
+    assert.deepEqual(hit("abcdef", "cd"), [[2, 2]]);
+    assert.deepEqual(searchNames([record("META-1", "Title")], { q: "meta-1" })[0].hits[0].match, []);
+  });
+  await check("a query is a text, never a pattern, at most 100 characters; an empty one has no groups", () => {
+    assert.deepEqual(order([record("a", "a.b* (c)"), record("b", "axbbb c")], "a.b* ("), ["a"]);
+    assert.equal(cleanQuery(`  ${"x".repeat(150)}`).length, 98);
+    assert.equal(cleanQuery("x".repeat(150)).length, 100);
+    assert.deepEqual(searchNames([record("a", "abc")], { q: "   " }), []);
+    assert.equal(fold("ABC").text, "abc");
+  });
+}
+
+// ---------- the workspace ----------
+
+const MISSION = "2026-01-01-zebra-walk";
+const job = (name: string) => `name: ${name}\nplatform: claude-cowork\nfrequency: daily\ntime: "10:00"\ntimezone: UTC\nmodel: none\noutput: content/ops-runs/${name}/x.md\nrequired_connectors: []\ncreated: 2026-01-01\ndisplay:\n  name: Zebra count ${name.slice(-1)}\n  label: ZC\n  color: "#000000"\n  summary: Counts.\nrunner: node\nexec: {command: node, args: [run.mjs], base: job}\ntimeoutMin: 5\nenabled: false\ningestsExternalContent: false\ntrustedFixedPrompt: false\nmanagedBy: jobs\n`;
+const doc = (title: string, more = "") => `---\nstatus: active\n${more}---\n\n# ${title}\n`;
+
+/** The same old date everywhere: what was read may be kept. */
+const then = new Date(Date.now() - 60_000);
+const quiet = (dir = workspace) => {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (e.isDirectory()) quiet(path.join(dir, e.name));
+    else fs.utimesSync(path.join(dir, e.name), then, then);
+  }
+  fs.utimesSync(dir, then, then);
+};
+
+async function main() {
+  await pure();
+
+  put("dodd.config.yaml", "moduleRoots: [mods]\n");
+  put("mods/demo/dodd.module.yaml", "name: demo\ndescription: Made up.\n");
+  put("mods/demo/jobs/zebra-count-a/config.yaml", job("zebra-count-a"));
+  put("mods/demo/jobs/zebra-count-a/run.mjs", "");
+  put("content/tasks/settings.yaml", "projects:\n  - {key: ZEB, name: Zebra crossing}\n");
+  put("content/projects/zebra/project.yaml", "version: 1\nkey: ZEB\nname: Zebra crossing\n");
+  put(`content/missions/${MISSION}/README.md`, doc("Zebra walk"));
+  put("content/roadmaps/zebra-road/README.md", doc("Zebra road"));
+  put("content/vault/lessons/zebra-rule/README.md", doc("Zebra rule"));
+  put("content/vault/learnings/zebra-note/README.md", doc("Zebra note"));
+
+  const tasks = await import("@dodd/tasks");
+  const stateDir = at(".dodd"), store = tasks.openTaskStore({ contentDir: at("content"), stateDir });
+  const task = store.create({ title: "Zebra stripes", project: "ZEB" });
+  const question = (text: string) => tasks.askDecision(stateDir, { question: text, options: ["Yes", "No"], asked_by: { kind: "job", ref: "nightly" } });
+  const asked = question("Paint the zebra?");
+
+  const { loadNames } = await import("../lib/data/names");
+  const { closeContentWatchers } = await import("../lib/content-watch");
+  const { GET } = await import("../app/api/names/route");
+
+  /** The next question, a moment later: a file watcher's news travels. */
+  const next = async (q = "zebra", kind?: NameKind, limit = 20) => {
+    await new Promise((r) => setTimeout(r, 300));
+    return loadNames({ q, kind, limit });
+  };
+  const hits = (found: NameSearch, kind: NameKind) => found.groups.find((g) => g.kind === kind)?.hits ?? [];
+  const titles = (found: NameSearch, kind: NameKind) => hits(found, kind).map((h) => h.title).sort();
+  const noPath = (found: NameSearch) => assert.ok(!JSON.stringify(found).includes(path.basename(workspace)), JSON.stringify(found));
+
+  const Q = `question:${asked.id}`;
+  const EXPECTED: [NameKind, string, string, string, string[]][] = [
+    ["task", task.id, "Zebra stripes", `/tasks?task=${task.id}`, [task.id, task.key!.toLowerCase()]],
+    ["project", "ZEB", "Zebra crossing", "/projects/ZEB", ["zeb"]],
+    ["mission", MISSION, "Zebra walk", `/missions/${MISSION}`, [MISSION]],
+    ["roadmap", "zebra-road", "Zebra road", "/roadmaps/zebra-road", ["zebra-road"]],
+    ["review", Q, "Paint the zebra?", `/review?item=question%3A${asked.id}`, [Q, asked.id]],
+    ["library", "vault/learnings/zebra-note/README.md", "Zebra note", "/library?item=vault%2Flearnings%2Fzebra-note%2FREADME.md", ["vault/learnings/zebra-note/readme.md", "zebra-note"]],
+    ["lesson", "zebra-rule", "Zebra rule", "/library/lessons?lesson=zebra-rule", ["zebra-rule"]],
+    ["job", "zebra-count-a", "Zebra count a", "/system?job=zebra-count-a", ["zebra-count-a"]],
+  ];
+
+  await check("each kind is found by its title, key and id, and leads to its address", async () => {
+    const all = await next();
+    assert.deepEqual(all.unread, []);
+    for (const [kind, id, title, href, keys] of EXPECTED) {
+      assert.deepEqual(hits(all, kind).map((h) => [h.id, h.title, h.href]), [[id, title, href]], kind);
+      for (const key of keys) {
+        const found = await loadNames({ q: key.toUpperCase() });
+        assert.equal(hits(found, kind)[0]?.id, id, `${kind} by ${key}`);
+      }
+    }
+  });
+  await check("a mission, lesson, task and roadmap are not found twice as Library items", async () => {
+    assert.deepEqual(titles(await next(), "library"), ["Zebra note"]);
+  });
+  await check("closed tasks and missions are found, after the open ones", async () => {
+    const closed = store.create({ title: "Zebra stripes", project: "ZEB" });
+    store.update(closed.id, { status: "done" });
+    put("content/missions/2026-01-02-zebra-old/README.md", "---\nstatus: complete\n---\n\n# Zebra walk\n");
+    const found = await next();
+    assert.deepEqual(hits(found, "task").map((h) => h.id), [task.id, closed.id]);
+    assert.deepEqual(hits(found, "mission").map((h) => h.id), [MISSION, "2026-01-02-zebra-old"]);
+    store.trash(closed.id);
+    fs.rmSync(at("content/missions/2026-01-02-zebra-old"), { recursive: true });
+  });
+  await check("the route: the answer of the function, no-store, and a wrong parameter is named", async () => {
+    const call = async (query: string) => {
+      const response = await GET(new Request(`http://127.0.0.1:1/api/names${query}`));
+      assert.equal(response.headers.get("cache-control"), "no-store");
+      return { status: response.status, body: await response.json() };
+    };
+    assert.deepEqual(await call("?q=zebra&limit=3"), { status: 200, body: JSON.parse(JSON.stringify(await loadNames({ q: "zebra", limit: 3 }))) });
+    assert.deepEqual((await call("")).body, { query: "", groups: [], unread: [] });
+    assert.deepEqual((await call("?q=zebra&kind=job")).body.groups.map((g: { kind: string }) => g.kind), ["job"]);
+    for (const wrong of ["?q=a&limit=0", "?q=a&limit=21", "?q=a&kind=note"]) assert.equal((await call(wrong)).status, 400, wrong);
+  });
+
+  await check("a renamed record of each kind is right at the next question", async () => {
+    await next();
+    store.update(task.id, { title: "Quagga stripes" });
+    put("content/tasks/settings.yaml", "projects:\n  - {key: ZEB, name: Quagga crossing}\n");
+    put("content/projects/zebra/project.yaml", "version: 1\nkey: ZEB\nname: Quagga crossing\n");
+    put(`content/missions/${MISSION}/README.md`, doc("Quagga walk"));
+    put("content/roadmaps/zebra-road/README.md", doc("Quagga road"));
+    put("content/vault/lessons/zebra-rule/README.md", doc("Quagga rule"));
+    put("content/vault/learnings/zebra-note/README.md", doc("Quagga note"));
+    put("mods/demo/jobs/zebra-count-a/config.yaml", job("zebra-count-a").replace("Zebra count", "Quagga count"));
+    const file = at(`.dodd/decisions/${asked.id}.json`);
+    fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace("Paint the zebra?", "Paint the quagga?"));
+    const found = await next("quagga");
+    assert.deepEqual(
+      EXPECTED.map(([kind]) => titles(found, kind)),
+      [["Quagga stripes"], ["Quagga crossing"], ["Quagga walk"], ["Quagga road"], ["Paint the quagga?"], ["Quagga note"], ["Quagga rule"], ["Quagga count a"]],
+    );
+  });
+  await check("a new and a deleted record of each kind are right at the next question", async () => {
+    const made = store.create({ title: "Okapi task" });
+    put("content/tasks/settings.yaml", "projects:\n  - {key: ZEB, name: Quagga crossing}\n  - {key: OKA, name: Okapi project}\n");
+    put("content/missions/2026-02-01-okapi/README.md", doc("Okapi mission"));
+    put("content/roadmaps/okapi/README.md", doc("Okapi road"));
+    put("content/vault/lessons/okapi/README.md", doc("Okapi lesson"));
+    put("content/vault/learnings/okapi/README.md", doc("Okapi note"));
+    put("mods/demo/jobs/okapi-count-b/config.yaml", job("okapi-count-b").replace("Zebra", "Okapi"));
+    put("mods/demo/jobs/okapi-count-b/run.mjs", "");
+    const second = question("Feed the okapi?");
+    const found = await next("okapi");
+    assert.deepEqual(
+      EXPECTED.map(([kind]) => titles(found, kind)),
+      [["Okapi task"], ["Okapi project"], ["Okapi mission"], ["Okapi road"], ["Feed the okapi?"], ["Okapi note"], ["Okapi lesson"], ["Okapi count b"]],
+    );
+    store.trash(made.id);
+    put("content/tasks/settings.yaml", "projects:\n  - {key: ZEB, name: Quagga crossing}\n");
+    for (const dir of ["content/missions/2026-02-01-okapi", "content/roadmaps/okapi", "content/vault/lessons/okapi", "content/vault/learnings/okapi", "mods/demo/jobs/okapi-count-b"]) fs.rmSync(at(dir), { recursive: true });
+    fs.rmSync(at(`.dodd/decisions/${second.id}.json`));
+    assert.deepEqual((await next("okapi")).groups, []);
+  });
+
+  await check("two questions one after the other open no file again", async () => {
+    quiet();
+    await next("quagga");
+    quiet();
+    await next("quagga");
+    await new Promise((r) => setTimeout(r, 500));
+    const opened: string[] = [];
+    const real = { readFileSync: fs.readFileSync, openSync: fs.openSync };
+    for (const name of ["readFileSync", "openSync"] as const) {
+      (fs as unknown as Record<string, unknown>)[name] = (file: unknown, ...rest: unknown[]) => {
+        if (String(file).includes(path.basename(workspace))) opened.push(path.relative(workspace, String(file)));
+        return (real[name] as (...args: unknown[]) => unknown)(file, ...rest);
+      };
+    }
+    syncBuiltinESMExports();
+    try {
+      const one = await loadNames({ q: "quagga" }), two = await loadNames({ q: "quag" });
+      assert.deepEqual(opened, []);
+      assert.equal(one.groups.length, two.groups.length);
+      assert.equal(one.groups.length, EXPECTED.length);
+    } finally {
+      Object.assign(fs, real);
+      syncBuiltinESMExports();
+    }
+  });
+
+  put("content/tasks/settings.yaml", "projects:\n  - {key: ZEB, name: Zebra crossing}\n");
+  put("content/projects/zebra/project.yaml", "version: 1\nkey: ZEB\nname: Zebra crossing\n");
+  store.update(task.id, { title: "Zebra stripes" });
+  put(`content/missions/${MISSION}/README.md`, doc("Zebra walk"));
+  put("content/roadmaps/zebra-road/README.md", doc("Zebra road"));
+  put("content/vault/lessons/zebra-rule/README.md", doc("Zebra rule"));
+  put("content/vault/learnings/zebra-note/README.md", doc("Zebra note"));
+  put("mods/demo/jobs/zebra-count-a/config.yaml", job("zebra-count-a"));
+  fs.writeFileSync(at(`.dodd/decisions/${asked.id}.json`), fs.readFileSync(at(`.dodd/decisions/${asked.id}.json`), "utf8").replace("quagga", "zebra"));
+
+  /** The kinds that still have a hit for "zebra". */
+  const kindsOf = (found: NameSearch) => found.groups.map((g) => g.kind).sort();
+  const ALL = EXPECTED.map(([kind]) => kind).sort();
+  const without = (...gone: NameKind[]) => ALL.filter((k) => !gone.includes(k));
+  const fresh = async () => {
+    closeContentWatchers();
+    return next();
+  };
+  const whole = async (note = "") => {
+    const found = await fresh();
+    assert.deepEqual([found.unread, kindsOf(found)], [[], ALL], note);
+  };
+  await check("the workspace is whole again", () => whole());
+
+  // ---- missing: empty, not unread
+  const MISSING: [string, NameKind[]][] = [
+    ["content/tasks", ["task"]],
+    ["content/tasks/settings.yaml", []],
+    ["content/projects", []],
+    ["content/roadmaps", ["roadmap"]],
+    ["content/missions", ["mission"]],
+    ["content/vault", ["lesson", "library"]],
+    ["content/vault/lessons", ["lesson"]],
+    ["mods", ["job"]],
+    [".dodd/decisions", ["review"]],
+  ];
+  for (const [file, gone] of MISSING) {
+    await check(`missing: ${file}`, async () => {
+      closeContentWatchers();
+      fs.renameSync(at(file), at(`${file}.away`));
+      try {
+        const now = await fresh();
+        assert.deepEqual(now.unread, []);
+        // Project files and settings each name the project on their own.
+        assert.deepEqual(kindsOf(now), without(...gone));
+      } finally {
+        closeContentWatchers();
+        fs.renameSync(at(`${file}.away`), at(file));
+      }
+      await whole();
+    });
+  }
+
+  // ---- damaged, and a file in place of a folder (content null): named, the others stay, then fine again
+  const broken = async (name: string, file: string, content: string | null, source: string, gone: NameKind[] = []) => {
+    await check(`${content === null ? "a file in place of" : "damaged:"} ${name}`, async () => {
+      closeContentWatchers();
+      const full = at(file), was = fs.existsSync(full) && fs.statSync(full).isFile() ? fs.readFileSync(full) : null;
+      const folder = fs.existsSync(full) && fs.statSync(full).isDirectory();
+      if (folder) fs.renameSync(full, `${full}.was`);
+      put(file, content ?? "not a folder");
+      try {
+        const now = await fresh();
+        assert.ok(now.unread.some((u) => u.source === source), JSON.stringify(now.unread));
+        noPath(now);
+        assert.deepEqual(kindsOf(now).filter((k) => !gone.includes(k)), without(...gone));
+      } finally {
+        closeContentWatchers();
+        fs.rmSync(full, { recursive: true, force: true });
+        if (folder) fs.renameSync(`${full}.was`, full);
+        else if (was) fs.writeFileSync(full, was);
+      }
+      await whole();
+    });
+  };
+  await broken("a task file", "content/tasks/T-0099-bad.md", "---\n: [\n", "task");
+  await broken("the tasks folder", "content/tasks", null, "task", ["task"]);
+  await broken("the task settings", "content/tasks/settings.yaml", "projects: [\n", "project");
+  await broken("a project file", "content/projects/bad/project.yaml", "version: 1\nkey: [\n", "project");
+  await broken("the projects folder", "content/projects", null, "project");
+  await broken("a roadmap", "content/roadmaps/zebra-road/roadmap.yaml", "a: [\n", "roadmap");
+  await broken("the roadmaps folder", "content/roadmaps", null, "roadmap", ["roadmap"]);
+  await broken("a mission", `content/missions/${MISSION}/README.md`, "---\nstatus: [\n---\n\n# Zebra walk\n", "mission");
+  await broken("the missions folder", "content/missions", null, "mission", ["mission"]);
+  await broken("a lesson", "content/vault/lessons/zebra-rule/README.md", "---\nx: [\n---\n\n# Zebra rule\n", "lesson");
+  await broken("a Library item", "content/vault/learnings/zebra-note/README.md", "---\nx: [\n---\n\n# Zebra note\n", "library");
+  await broken("the vault", "content/vault", null, "lesson", ["lesson", "library"]);
+  await broken("a job definition", "mods/demo/jobs/zebra-count-a/config.yaml", "a: [\n", "job");
+  await broken("the module root", "mods", null, "job", ["job"]);
+  await broken("a question", ".dodd/decisions/Q-zzzzzzzz.json", "{", "review");
+  await broken("the questions folder", ".dodd/decisions", null, "review", ["review"]);
+
+  // ---- not allowed: the calls on a path fail as they do without the right to it, then work again
+  const preload = new URL("../../../ops/scripts/lib/fault-preload.mjs", pathToFileURL(process.argv[1])).href;
+  const faultLog = `${workspace}-faults.log`;
+  const refused = async (name: string, kind: NameKind, op: string, file: string, times: number, keeps: number) => {
+    await check(`not allowed: ${name}`, () => {
+      closeContentWatchers();
+      quiet();
+      fs.rmSync(faultLog, { force: true });
+      const run = spawnSync(process.execPath, ["--conditions=react-server", "--import", "tsx", "--import", preload, process.argv[1]], {
+        encoding: "utf8",
+        env: { ...process.env, NAMES_ASK: kind, DODD_FAULT_LOG: faultLog, DODD_FAULTS: JSON.stringify([{ op, match: at(file), code: "EACCES", times }]) },
+      });
+      assert.equal(run.status, 0, run.stderr);
+      const [one, two, calls, three] = JSON.parse(run.stdout.trim().split("\n").at(-1)!) as [NameSearch, NameSearch, number, NameSearch];
+      assert.equal(calls, times, "every planned fault fired at the first question");
+      assert.ok(one.unread.some((u) => u.source === kind), JSON.stringify(one.unread));
+      [one, two, three].forEach(noPath);
+      assert.equal(hits(one, kind).length, keeps, `hits while refused: ${JSON.stringify(one.groups)}`);
+      // What waits answers with the old read first.
+      const after = kind === "review" ? three : two;
+      assert.deepEqual([after.unread, hits(after, kind).length], [[], 1], JSON.stringify(after));
+    });
+  };
+  await refused("a task file", "task", "readFileSync", `content/tasks/${task.id}`, 1, 1);
+  await refused("the tasks folder", "task", "readdirSync", "content/tasks", 2, 0);
+  await refused("the task settings", "project", "readFileSync", "content/tasks/settings.yaml", 1, 1);
+  await refused("a project file", "project", "readFileSync", "content/projects/zebra/project.yaml", 1, 1);
+  await refused("the projects folder", "project", "readdirSync", "content/projects", 2, 1);
+  // The roadmap is still found, by the name of its folder.
+  await refused("a roadmap's file", "roadmap", "readFileSync", "content/roadmaps/zebra-road/README.md", 1, 1);
+  await refused("the roadmaps folder", "roadmap", "readdirSync", "content/roadmaps", 2, 0);
+  await refused("a mission's file", "mission", "readFileSync", `content/missions/${MISSION}/README.md`, 1, 0);
+  await refused("the missions folder", "mission", "readdirSync", "content/missions", 1, 0);
+  await refused("a lesson's file", "lesson", "readFileSync", "content/vault/lessons/zebra-rule/README.md", 1, 0);
+  await refused("a Library item's folder", "library", "readdirSync", "content/vault/learnings", 1, 0);
+  await refused("a job's folder", "job", "statSync", "mods/demo/jobs/zebra-count-a/config.yaml", 1, 1);
+  await refused("the questions folder", "review", "readdirSync", ".dodd/decisions", 2, 0);
+
+  closeContentWatchers();
+  try {
+    fs.rmSync(workspace, { recursive: true, force: true });
+  } catch { /* Windows: a database of the dashboard is still open in it */ }
+  fs.rmSync(faultLog, { force: true });
+  console.log(`\n${passed} passed, ${failed} failed`);
+}
+
+void (CHILD ? ask(CHILD as NameKind) : main());
