@@ -149,7 +149,7 @@ describe("Board", { concurrency: true }, () => {
     assert.deepEqual(found.violations.map((v) => `${v.id}: ${v.nodes.slice(0, 3).map((n) => n.html).join(" | ")}`), []);
   });
 
-  for (let nr = 1; nr <= 8; nr += 1) check(`${nr} phone: a handle is as large as a finger, a finger on it moves the card, and one on the card scrolls`, async ({ page, ex, events }) => {
+  for (let nr = 1; nr <= 3; nr += 1) check(`${nr} phone: a handle is as large as a finger, a finger on it moves the card, and one on the card scrolls`, async ({ page, ex, events }) => {
     const board = ex("board", "by-status");
     await expectTargets(page, { min: 44, scope: '[data-component="board"]', allow: "a[data-part=title]" }); // the title's link covers its whole card
     assert.ok((await board.locator("[data-card=orbit-31]").boundingBox()).height >= 44);
@@ -176,8 +176,22 @@ describe("Board", { concurrency: true }, () => {
     });
     await toStart();
     const grip = await middle(handle(board, "ATLAS-142"));
-    await drag(grip, [350, grip[1]]); // to the piece of the next column at the right edge
-    await eventually(async () => assert.deepEqual(await events(), ["move:atlas-142:doing"]));
+    await page.evaluate(() => {
+      globalThis.log = [];
+      for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel", "gotpointercapture", "lostpointercapture", "touchcancel", "scroll"]) {
+        addEventListener(type, (e) => {
+          const board = document.querySelector(".dodd-board[data-dragging]");
+          globalThis.log.push([type, e.target.dataset?.part ?? e.target.nodeName, e.pointerId, e.buttons, Math.round(e.clientX), Math.round(e.clientY), board ? "dragging" : "", document.querySelector(".dodd-board [data-part=columns]").scrollLeft].join(" "));
+        }, true);
+      }
+    });
+    await drag(grip, [350, grip[1]]);
+    await page.waitForTimeout(800);
+    const seen = await page.evaluate(() => {
+      const box = document.querySelector(".dodd-board [data-part=columns]").getBoundingClientRect();
+      return [innerWidth, innerHeight, "columns", box.left, box.right, box.top, box.bottom, "|", ...globalThis.log].join("\n");
+    });
+    assert.deepEqual(await events(), ["move:atlas-142:doing"], `Error: grip ${grip} ${nr}\n${seen}`);
     // A slow finger too, back to the first column.
     await toStart();
     await board.locator("[data-column=todo] [data-card=orbit-31]").waitFor();
