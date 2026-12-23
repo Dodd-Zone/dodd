@@ -106,8 +106,8 @@ owner granted it and, for feeds and triggers, this machine configures it for the
 | `GET /api/projects/<KEY>/app/capabilities` | Each capability with `state` (`on` or `off`) and the reason it is off (`not-registered`, `not-declared`, `not-granted`, `not-configured`); the app's status and artifact; the grant store's `revision`; `readAt`, the time from before it was read; `earlier`, a selection made for another revision. Reads only. |
 | `POST /api/projects/<KEY>/app/grants` | `{ actions, saves, feeds, triggers, artifact, ifRevision, confirmed: true }`. An owner click only (403 `browser-only`). 409 `stale` when the artifact or store revision is not what the page showed, or the app is not approved; 422 `invalid` for a name `view.yaml` does not declare. What is sent is the grant: revoking is a smaller set, and an empty set removes the entry. |
 
-The lessons-hook guard asks before an agent's tools write `project-grants.json`, post to the grant
-route, or drive a browser onto a project's `?tab=settings`, which holds App access, or one of its old names (`configuration`, `access`).
+The lessons-hook guard blocks an agent's tool call that writes `project-grants.json`, posts to the grant
+route, or drives a browser onto a project's `?tab=settings`, which holds App access, or one of its old names (`configuration`, `access`).
 
 ### App access
 
@@ -130,7 +130,7 @@ file unreadable it offers nothing to grant.
 Above the app itself (tab App), a strip shows which capabilities are granted and whether each is
 on, with links to App access and the native Overview; on a phone it is one line, "Grants (N) ·
 Review access". A frame cannot navigate the owner to App access (`navigate` refuses it, like the
-Review pages), and the agent guard asks before a browser tool opens Settings. A refusal for scope shows the banner that
+Review pages), and the agent guard blocks a browser tool that opens Settings or clicks Grant or Revoke. A refusal for scope shows the banner that
 links here.
 
 ## Reports, the app and isolation
@@ -185,8 +185,8 @@ so it can post nothing the page acts on and receives no reply.
 | `action` | Apps only. Forwards `{ action, input }` with the artifact it serves to `POST /api/projects/<KEY>/app/actions`, and nothing else the frame sent. A write or proposal goes only after the frame took focus through the owner's input in this page view; `project.trigger` first shows the page's own dialog with the effect and destination, and only its **Send** sends the confirm digest. A refusal for scope shows "This view is no longer allowed to …" with a link to the App access; the app keeps running. |
 
 `POST /api/projects/<KEY>/app/actions` answers only a request with the dashboard page's own headers
-(403 `browser-only`). A local process can forge those headers, so the lessons-hook guard asks before
-an agent's tools post to this route or click the confirm dialog's **Send** in a browser. It builds the actor and capability set from the grant store and the approved app
+(403 `browser-only`). A local process can forge those headers, so the lessons-hook guard blocks
+an agent's tool call that posts to this route or clicks the confirm dialog's **Send** in a browser. It builds the actor and capability set from the grant store and the approved app
 on every call, so a revoke or a newly approved revision takes effect on the next call. It answers
 `{ ok: true, result, receipt }` or `{ ok: false, code }`; an outward action first answers
 `confirm-required` with the digest and the dialog's text.

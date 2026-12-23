@@ -6,6 +6,7 @@ import { loadTaskSettings, openTaskStore, projectResolver, recordActivity, type 
 import { answerPreconditionOf, listDecisions, type Decision } from "@dodd/tasks/decisions";
 import { listPresence } from "@dodd/core-lib/presence";
 import { hasProof } from "./proof.ts";
+import { readPrStates } from "./pr-states.ts";
 import { countsAsWaiting, tallyWaiting } from "./waiting.ts";
 import type {
   LinkedTaskSnapshot,
@@ -361,45 +362,6 @@ function stalledSince(dates: readonly (string | undefined)[], nowMs: number): st
   return Number.isFinite(last) && nowMs - last > STALLED_MS ? new Date(last).toISOString() : undefined;
 }
 
-function readPrCache(stateDir: string): Map<string, PrStatusSnapshot> {
-  const map = new Map<string, PrStatusSnapshot>();
-  const rmFile = join(stateDir, "cache", "roadmap-prs.json");
-  if (existsSync(rmFile)) {
-    try {
-      const parsed = JSON.parse(readFileSync(rmFile, "utf8")) as Record<
-        string,
-        { state?: string; ci?: string; draft?: boolean }
-      >;
-      for (const [url, v] of Object.entries(parsed)) {
-        if (v && typeof v.state === "string") {
-          map.set(url.toLowerCase(), { state: v.state.toLowerCase(), ci: v.ci, draft: v.draft });
-        }
-      }
-    } catch {
-      /* ignore corrupt cache */
-    }
-  }
-  const file = join(stateDir, "cache", "github-inbound.json");
-  if (!existsSync(file)) return map;
-  try {
-    const parsed = JSON.parse(readFileSync(file, "utf8")) as {
-      data?: { rows?: { type?: string; url?: string; meta?: Record<string, unknown> }[] };
-    };
-    for (const row of parsed.data?.rows ?? []) {
-      if (row.type !== "pr" || !row.url) continue;
-      const m = row.meta ?? {};
-      map.set(row.url.toLowerCase(), {
-        state: typeof m.state === "string" ? m.state.toLowerCase() : "open",
-        ci: typeof m.ci === "string" ? m.ci : undefined,
-        draft: m.draft === true,
-      });
-    }
-  } catch {
-    /* ignore corrupt cache */
-  }
-  return map;
-}
-
 /** Nothing is left to do: every step is done or dropped, and there is at least one. */
 function allSettled(c: StatusCounts): boolean {
   return c.total + c.dropped > 0 && c.done === c.total;
@@ -453,6 +415,8 @@ function baseStatus(it: RoadmapStreamItem, resolveTask: TaskResolver): RoadmapIt
 }
 
 /** A dropped blocker will never be done, and nobody said the step can go without it: a person decides. */
+/** A status as a person says it. */
+const inWords = (status: string) => (status === "todo" ? "to do" : status);
 const DROPPED_BLOCKER = "was dropped; if this step can go on without it, remove it from the list";
 
 const normRef = (s: string) => s.trim().toLowerCase();
@@ -767,9 +731,9 @@ function readRoadmapDir(
         if (linked) {
           const isClosed = linked.category === "closed";
           if (isClosed && it.status !== effectiveStatus) {
-            drift = `Task ${linked.id} is ${linked.status}, stream says ${it.status}`;
+            drift = `Task ${linked.id} is ${inWords(linked.status)}, but the plan says ${inWords(it.status)}`;
           } else if (!isClosed && (it.status === "dropped" ? !taskHeld.has(linked.id) : it.status === "done" && (taskUse.get(linked.id) ?? 0) < 2)) {
-            drift = `Stream says ${it.status}, task ${linked.id} is still ${linked.status}`;
+            drift = `The plan says ${inWords(it.status)}, but task ${linked.id} is still ${inWords(linked.status)}`;
           } else if (it.status === "dropped" && isClosed && taskStatusToRoadmap(linked) === "done" && !taskHeld.has(linked.id)) {
             // Dropped by hand, or by a sync before the task was reopened and finished: the file can't tell, so a person decides.
             drift = `Task ${linked.id} is ${linked.status}, but this step is dropped: mark it done with proof, or remove the task from it`;
@@ -982,7 +946,7 @@ export function listRoadmaps(contentDir: string, stateDir: string): RoadmapSumma
   const allTasks = openTaskStore({ contentDir, stateDir }).list();
   const openDecisions = listDecisions(stateDir, { open: true });
   const presenceRows = listPresence(stateDir, { includeIdle: false }) as PresenceRow[];
-  const prCache = readPrCache(stateDir);
+  const prCache = readPrStates(stateDir);
   const projects = projectFinder(contentDir);
 
   return slugs
@@ -1025,7 +989,7 @@ export function getRoadmap(contentDir: string, stateDir: string, slug: string): 
   const allTasks = openTaskStore({ contentDir, stateDir }).list();
   const openDecisions = listDecisions(stateDir, { open: true });
   const presenceRows = listPresence(stateDir, { includeIdle: false }) as PresenceRow[];
-  const prCache = readPrCache(stateDir);
+  const prCache = readPrStates(stateDir);
   return readRoadmapDir(dir, slug, allTasks, openDecisions, presenceRows, prCache, projectFinder(contentDir));
 }
 
@@ -1214,7 +1178,7 @@ export function auditRoadmaps(contentDir: string, stateDir: string): RoadmapHeal
   const taskIds = new Set(allTasks.map((t) => t.id));
   const openDecisions = listDecisions(stateDir, { open: true });
   const presenceRows = listPresence(stateDir, { includeIdle: false }) as PresenceRow[];
-  const prCache = readPrCache(stateDir);
+  const prCache = readPrStates(stateDir);
   const projects = projectFinder(contentDir);
   const nowMs = Date.now();
   const problems: RoadmapHealthProblem[] = [];

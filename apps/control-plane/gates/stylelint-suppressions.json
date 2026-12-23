@@ -25,7 +25,7 @@
       "count": 1
     },
     "selector-disallowed-list": {
-      "count": 24
+      "count": 19
     }
   },
   "apps/control-plane/app/styles/controls.css": {
@@ -70,7 +70,7 @@
   },
   "apps/control-plane/app/styles/page-frame.css": {
     "selector-disallowed-list": {
-      "count": 8
+      "count": 7
     }
   },
   "apps/control-plane/app/styles/primitives.css": {
@@ -99,14 +99,6 @@
   "apps/control-plane/app/styles/review.css": {
     "selector-disallowed-list": {
       "count": 306
-    }
-  },
-  "apps/control-plane/app/styles/roadmaps.css": {
-    "no-unknown-custom-properties": {
-      "count": 1
-    },
-    "selector-disallowed-list": {
-      "count": 156
     }
   },
   "apps/control-plane/app/styles/sessions.css": {
@@ -149,7 +141,7 @@
   },
   "apps/control-plane/app/styles/text.css": {
     "selector-disallowed-list": {
-      "count": 36
+      "count": 35
     }
   },
   "apps/control-plane/app/styles/today.css": {
