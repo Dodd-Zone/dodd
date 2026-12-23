@@ -51,7 +51,7 @@ flow("tasks.list", { server: "empty" }, async ({ page, phone, go }) => {
   assert.deepEqual((await links(page).allTextContents()).slice(0, 4), ["Audit idempotency key TTL in webhook worker", "Verify dead-letter queue alert threshold", "Rotate staging gateway signing secret", RETRY]);
   const said = async (words) => (await row(page, words).innerText()).replace(/\s+/g, " ");
   for (const words of ["ATLAS-143", "Agent", "3 days overdue", "P1", "Waiting"]) assert.ok((await said("ATLAS-143")).includes(words), `"${words}" in "${await said("ATLAS-143")}"`);
-  assert.match(await said("NOVA-89"), /3 days overdue.*Late|Late.*3 days overdue/, "not started and past its day");
+  assert.match(await said("NOVA-89"), /3 days overdue.*Overdue|Overdue.*3 days overdue/, "not started and past its day");
   assert.match(await said("ATLAS-148"), /Today/);
   const look = (words, part) => row(page, words).locator(part).evaluate((e) => { const { color, fontFamily } = getComputedStyle(e); return { color, fontFamily }; });
   const [title, today, later] = [await look("ATLAS-148", "a[data-part='title']"), await look("ATLAS-148", "time"), await look("ATLAS-154", "time")];
@@ -416,7 +416,7 @@ flow("tasks.broken", desktop, async ({ page, go }) => {
     const said = await rows(page).first().innerText();
     assert.match(said, /content\/tasks\/T-0900-task\.md/);
     assert.match(said, /File can't be read/);
-    assert.doesNotMatch(said, /overdue|Late|Jan|Me\b|To do/);
+    assert.doesNotMatch(said, /[Oo]verdue|Jan|Me\b|To do/);
     await expectAccessible(page);
     await rows(page).first().click();
     await panel(page).getByText(/Repair the file by hand/).first().waitFor();

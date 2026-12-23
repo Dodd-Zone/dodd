@@ -5,7 +5,6 @@
 import Link from "next/link";
 import { ProjectSettingsForm } from "@/components/projects/ProjectSettingsForm";
 import { EmptyBlock } from "@/components/ui/StateBlocks";
-import { ToastRegion } from "@/components/ui/Toast";
 import type { Branding } from "@/lib/project-branding";
 import type { SettingsValues } from "@/lib/project-settings";
 import type { ProjectDetail } from "@/lib/projects-model";
@@ -20,7 +19,6 @@ export function ProjectSettings({ project: p, values, tabs, branding }: { projec
   }
   return (
     <div className="pj-settings">
-      <ToastRegion />
       <div className="pj-col">
         <ProjectSettingsForm projectKey={p.key} revision={p.revision} initial={values} tabs={tabs} />
       </div>
@@ -46,7 +44,7 @@ export function ProjectSettings({ project: p, values, tabs, branding }: { projec
           <header><h2>6. Integration and trusted actions</h2><span>Read-only</span></header>
           <p className="pj-quiet">
             Mounted reports and trusted apps appear as tabs once they exist. Nothing here grants a page any permission.
-            {tabs.includes("app") ? <> Grants and revocations are managed on the <Link href={`/projects/${p.key}?tab=access`}>Access tab</Link>.</> : null}
+            {tabs.includes("app") ? <> Grants and revocations are managed under <Link href={`/projects/${p.key}?tab=settings#access`}>App access</Link>.</> : null}
           </p>
         </section>
       </div>

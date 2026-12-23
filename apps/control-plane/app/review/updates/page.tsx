@@ -42,7 +42,7 @@ export default async function UpdateReviewPage({ searchParams }: { searchParams:
   const note = model && stateMessage(model, reviewState(model));
   return <section aria-label="Knowledge update review" className={`jv-page rv-page rv-update${model && workstation ? " rv-wide" : ""}`}>
     <PageHeading title="Knowledge update" sub={model ? `${model.project} · ${model.id.slice(0, 8)}${workstation ? " · workstation" : ""}` : undefined} trail={[{ href: "/review", label: "Review" }]} />
-    {project ? <nav aria-label="Where this update belongs" className="rv-crumbs"><Link href={`/library/project-context?${new URLSearchParams({ project })}`}>Project context</Link></nav> : null}
+    {project ? <nav aria-label="Where this update belongs" className="rv-crumbs"><Link href={`/projects/${encodeURIComponent(project)}?tab=context`}>Project context</Link></nav> : null}
     {!project || !proposalId ? <EmptyBlock title="No knowledge update chosen" actions={<Link className="c-btn" href="/review">Open Review</Link>}>Open an update from Review's Needs decision list.</EmptyBlock> : error ? <><h2 className="rv-title">Review knowledge update</h2><p role="alert">{error}</p></> : model && workstation ? <Workstation
       model={model}
       documentHref={`/review/updates?${here}`}
