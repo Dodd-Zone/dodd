@@ -72,6 +72,7 @@ flow("inbox.list", { server: "empty" }, async ({ page, phone, go }) => {
   await panel(page).getByText("sold to business customers abroad").waitFor();
   assert.equal(query(page), at("reverse-charge"));
   await eventually(async () => assert.equal(await page.title(), "Ask the NOVA accountant about reverse c… · Work · Inbox · Dodd"));
+  if (!phone && (await page.evaluate(() => innerWidth)) > 1240) await eventually(async () => assert.equal(await page.evaluate(() => document.activeElement.matches("[data-part='panel'] h2")), true, "Enter leads to the title of the note"));
   if (phone) {
     const box = await panel(page).boundingBox();
     assert.deepEqual([box.x, box.y, box.width, box.height], [0, 0, 390, 844], "the note takes the whole screen");

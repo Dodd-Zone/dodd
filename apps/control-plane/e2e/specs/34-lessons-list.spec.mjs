@@ -101,6 +101,7 @@ flow("lessons.list", { server: "empty" }, async ({ page, phone, go }) => {
   await panel(page).getByText("No session gets it before you approve it.").waitFor();
   assert.equal(query(page), "?lesson=name-the-ledger");
   await eventually(async () => assert.equal(await page.title(), "Name the ledger in every correction · Knowledge · Lessons · Dodd"));
+  if (!phone && (await page.evaluate(() => innerWidth)) > 1240) await eventually(async () => assert.equal(await page.evaluate(() => document.activeElement.matches("[data-part='panel'] h2")), true, "Enter leads to the title of the lesson"));
   if (phone) {
     const box = await panel(page).boundingBox();
     assert.deepEqual([box.x, box.y, box.width, box.height], [0, 0, 390, 844], "the lesson takes the whole screen");

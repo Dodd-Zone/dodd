@@ -1,6 +1,8 @@
 /* The Review page (components/review/): only what an item has of its own beside @dodd/ui and the page kit. Built on the @dodd/ui tokens. */
 .rq-by { color: var(--dodd-color-text-secondary); }
 .rq-line { margin: 0; }
+/* A text as somebody wrote it, line by line. */
+.rq-written { overflow-wrap: anywhere; white-space: pre-wrap; }
 .rq-list { display: grid; gap: var(--dodd-space-sm); margin: 0; padding: 0; list-style: none; }
 .rq-list > li { min-width: 0; overflow-wrap: anywhere; }
 .rq-list > li > .dodd-button { max-width: 100%; margin-inline-start: calc(-1 * var(--dodd-space-md)); overflow-wrap: anywhere; text-align: start; }

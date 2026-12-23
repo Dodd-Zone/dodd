@@ -394,6 +394,7 @@ flow("library.list", { server: "empty" }, async ({ page, phone, go }) => {
   assert.equal(item(page), idOf.report(14));
   await eventually(async () => assert.equal(await page.title(), "Content health 14 · Knowledge · Library · Dodd"));
   assert.ok(await panel(page).getByRole("button", { name: "Mark read" }).isVisible(), "opening does not mark it read");
+  if (!phone && (await page.evaluate(() => innerWidth)) > 1240) await eventually(async () => assert.equal(await page.evaluate(() => document.activeElement.matches("[data-part='panel'] h2")), true, "Enter leads to the title of the document"));
   if (phone) {
     const box = await panel(page).boundingBox();
     assert.deepEqual([box.x, box.y, box.width, box.height], [0, 0, 390, 844], "the document takes the whole screen");
