@@ -48,6 +48,9 @@ test('Toolbar: the count, also when a number is missing, is seen and announced',
   assert.deepEqual(said({ shown: 24, total: null }), ['24 of –', '24 of – shown']);
   assert.deepEqual(said({ shown: null, total: 61 }), ['–', 'Count unavailable']);
   assert.deepEqual(said({ total: 61 }), [undefined, '']);
+  assert.deepEqual(said({ shown: 24, total: 61, atLeast: true }), ['24 of 61+', '24 of at least 61 shown']);
+  assert.deepEqual(said({ shown: 24, atLeast: true }), ['24+', 'at least 24 shown']);
+  assert.deepEqual(said({ shown: 24, total: null, atLeast: true }), ['24 of –', '24 of – shown']);
   for (const odd of ODD.filter((o) => o !== undefined)) assert.equal(said({ shown: odd, total: 3 })[0], '–', String(odd));
 });
 

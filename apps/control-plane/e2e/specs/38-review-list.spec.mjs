@@ -408,6 +408,7 @@ flow("review.elsewhere", both, async ({ page, ctx, phone, go }) => {
   await tab.close();
   await press(page, "Yes");
   await said(page).filter({ hasText: /Already decided .*\. Nothing was written again/ }).waitFor();
+  assert.equal(new URL(await bar(page).getByRole("link", { name: "Open in History" }).getAttribute("href"), dashboard.base).searchParams.get("item"), id, "the way to what was decided");
   await eventually(async () => assert.equal(await row(page, `Melon ${n}`).count(), 0, "the row is gone"));
 
   // From a link: it says so in place of the choices, with a way on.
@@ -593,8 +594,12 @@ flow("review.broken", both, async ({ page, phone, go }) => {
     await panel(page).getByText("This item can't be read now. What you see is from before.").waitFor();
     assert.equal(await button(page, "Reject").getAttribute("aria-disabled"), "true");
   } finally { put(ws, file, whole); }
-  await panel(page).getByRole("button", { name: "Retry" }).press("Enter");
-  await eventually(async () => assert.equal(await button(page, "Reject").getAttribute("aria-disabled"), null));
+  // A read that was on its way can find the file whole already: then there is nothing to try again.
+  const retry = panel(page).getByRole("button", { name: "Retry" });
+  await eventually(async () => {
+    if (await retry.count()) await retry.press("Enter", { timeout: 1000 });
+    assert.equal(await button(page, "Reject").getAttribute("aria-disabled"), null);
+  });
 });
 
 flow("review.gone", desktop, async ({ page, go }) => {

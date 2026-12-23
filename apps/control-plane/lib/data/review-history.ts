@@ -26,13 +26,14 @@ import { CONTENT_ROOT, STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { withDeadline } from "@/lib/deadline";
 import { buildInboundFeed } from "@/lib/data/inbound";
 import { asArchivedDecision } from "@/lib/data/inbound-archive";
+import { candidateAsked, commandLines, ideaAsked } from "@/lib/data/review-asked";
 import { taskStore } from "@/lib/data/tasks";
 import { feedbackView, type Fact, type Text } from "@/lib/feedback-view";
 import { createReviewCache, type ReviewStamp } from "@/lib/review-index";
 import type { ReviewKind } from "@/lib/review-queue";
 import { restoreOffer, toReviewModel } from "@/lib/review-state";
 import { visible } from "@/lib/unseen";
-import { activationRow, buildReviewHistory, candidateRow, currentSetRow, declinedRow, document, feedbackRow, inboundRow, lessonRow, outcomeRow, proposalRow, questionRow, updateRow, type AppliedUpdate, type ReviewHistory, type ReviewHistoryFile, type ReviewHistoryItem, type ReviewRestore, type ReviewHistoryQuery, type ReviewHistoryRow, type ReviewHistoryUnread } from "@/lib/review-history";
+import { activationRow, buildReviewHistory, candidateRow, currentSetRow, declinedRow, document, feedbackRow, inboundRow, keyed, lessonRow, outcomeRow, proposalRow, questionRow, updateRow, type AppliedUpdate, type ReviewHistory, type ReviewHistoryFile, type ReviewHistoryItem, type ReviewRestore, type ReviewHistoryQuery, type ReviewHistoryRow, type ReviewHistoryUnread } from "@/lib/review-history";
 
 const INBOUND_WAIT_MS = 8_000;
 /** Accept writes the lesson and approves it in one request; an approval later than this was its own click. */
@@ -83,12 +84,19 @@ export async function loadReviewHistoryItem(id: string, decidedAt?: string | nul
     return {
       ...item, ...panel,
       facts: facts.flatMap(({ label, value, href }) => (value ? [{ label, value: visible(value), href: href ?? null }] : [])),
-      texts: texts.flatMap(({ label, value, code }) => (value?.trim() ? [{ label, value: visible(value.trim()), code: code ?? false }] : [])),
+      texts: texts.flatMap(({ label, value, code }) => (value?.trim() ? [{ label, value: visible(value), code: code ?? false }] : [])),
     };
   } catch {
     // The record went or broke since it was listed.
     return { ...item, gone: "The record of this decision can't be read now." };
   }
+}
+
+/** The key of the approval with this receipt, the name that 0.65.0 gave it in History; null when there is none. It throws where the approvals can't be read. */
+export function receiptKey(id: string): string | null {
+  if (readActivation(WORKSPACE_ROOT).status === "corrupt") throw new Error("The approvals of skills, checks and apps can't be read.");
+  const rows = listReceipts(WORKSPACE_ROOT).flatMap((r) => { const row = activationRow(r, null); return row ? [{ ...row, receipt: r.id }] : []; });
+  return keyed(rows).find((r) => r.receipt === id)?.key ?? null;
 }
 
 const stored = () => [records.get(), updates.get()];
@@ -100,6 +108,8 @@ async function everything(): Promise<{ rows: ReviewHistoryRow[]; unread: ReviewH
 }
 
 const GONE = { gone: "The record of this decision is gone: only its outcome is kept." };
+/** The texts of one item, one after the other. */
+const joined = (texts: readonly (string | null | undefined)[]) => document(texts.flatMap((t) => (t?.trim() ? [t.trim()] : [])).join("\n\n"));
 type Panel = Partial<Omit<ReviewHistoryItem, "row" | "facts" | "texts">> & { facts?: Fact[]; texts?: Text[] };
 /** What the panel shows beside the row, per kind, read from the one record. The row has its title and its reason cut, so they stand here whole. */
 const PANEL: Partial<Record<ReviewKind, (ref: string, row: ReviewHistoryRow) => Panel>> = {
@@ -114,31 +124,37 @@ const PANEL: Partial<Record<ReviewKind, (ref: string, row: ReviewHistoryRow) => 
   },
   candidate: (ref) => {
     const item = readQueue(WORKSPACE_ROOT).items.find((i) => i.cid === ref);
-    return item ? { summary: document(item.draft.summary), texts: [{ label: "Reason", value: item.decisionNote ?? null }] } : GONE;
+    return item ? { summary: joined(candidateAsked(item).asked), texts: [{ label: "Reason", value: item.decisionNote ?? null }] } : GONE;
   },
-  proposal: (ref) => {
+  proposal: (ref, row) => {
     const item = readProposals(WORKSPACE_ROOT).items.find((i) => i.cid === ref);
-    return item ? { summary: document(item.draft.summary), texts: [{ label: "Reason", value: item.outcome?.note ?? null }] } : GONE;
+    if (!item) return GONE;
+    const { note, ref: to } = item.outcome ?? {};
+    // Where one is built may be a text only, such as "#12", which the row has no link for.
+    return { summary: joined(ideaAsked(item)), texts: [{ label: "Reason", value: note ?? null }, { label: "Where it is built", value: row.outcome === "done" && !row.target && to ? to : null }] };
   },
   feedback: (ref) => {
     const report = getFeedback(STATE_ROOT, ref);
     return report ? feedbackView(report) : GONE;
   },
   lesson: (ref, row) => {
+    if (ref === "lessons-paused") return {}; // the first approval of all of them
     const state = readActivationState(WORKSPACE_ROOT);
-    const entry = state.status === "ok" ? state.lessons[ref] as { record: { summary: string }; approvedAt: string } | undefined : undefined;
-    // The state keeps the latest approval only.
-    return { summary: entry && Date.parse(entry.approvedAt) === Date.parse(row.decidedAt ?? "") ? document(entry.record.summary) : null };
+    const entry = state.status === "ok" ? state.lessons[ref] as { record: { summary: string }; text?: unknown; approvedAt: string } | undefined : undefined;
+    // The state keeps the latest approval only, and nothing of the version before it. So the text stands alone: beside an empty side it would look new.
+    if (!entry || Date.parse(entry.approvedAt) !== Date.parse(row.decidedAt ?? "")) return { gone: "The text of this approval isn't kept any more." };
+    const text = typeof entry.text === "string" && entry.text.trim() ? entry.text : null;
+    return { summary: document(entry.record.summary), texts: [{ label: "The lesson as approved", value: text, code: true }], gone: text ? "A version from before this approval isn't kept." : "The approved text isn't kept." };
   },
   update: (ref, row) => {
     const id = ref.slice(ref.lastIndexOf("/") + 1);
     const file = path.join(UPDATES, `${id}.json`);
-    if (!/^[0-9a-f-]{36}$/i.test(id) || !fs.existsSync(file)) return GONE;
+    if (!/^[0-9a-f-]{36}$/i.test(id)) return GONE;
     let record: { reason?: string; files?: Partial<ReviewHistoryFile>[] } & Partial<ReviewHistoryFile>;
     try {
       record = (readJson(file) ?? {}) as typeof record;
-    } catch {
-      return { gone: "The record of this update can't be read." };
+    } catch (error) {
+      return (error as NodeJS.ErrnoException).code === "ENOENT" ? GONE : { gone: "The record of this update can't be read." };
     }
     const summary = document(record.reason);
     if (row.outcome === "declined") { // it changed no file
@@ -179,8 +195,8 @@ type Approved = { members?: { path: string; sha256: string }[]; commands?: { lab
 /** What an approval changed: the files of a skill or app, the commands of a check. */
 function approvedFiles(was: Approved | undefined, now: Approved): Partial<ReviewHistoryItem> {
   if (now.commands) {
-    const text = (r: Approved | undefined) => (r?.commands?.length ? r.commands.map((c) => `${c.label}: ${c.command}`).join("\n") : null);
-    return { files: [{ path: "commands", before: text(was), after: text(now) }] };
+    const text = (r: Approved | undefined) => (r?.commands?.length ? commandLines(r.commands) : null);
+    return { files: [{ path: "Commands", before: text(was), after: text(now) }] };
   }
   const before = new Map((was?.members ?? []).map((m) => [m.path, m.sha256])), after = new Map((now.members ?? []).map((m) => [m.path, m.sha256]));
   let missing = false;

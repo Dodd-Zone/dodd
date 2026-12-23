@@ -54,7 +54,7 @@ export interface ListGroups<R> {
   top?: (id: string, found: R[]) => ReactNode;
 }
 
-type Toolbar = Pick<RegisterToolbarProps, "view" | "action" | "more" | "onSelect" | "selection">;
+type Toolbar = Pick<RegisterToolbarProps, "view" | "action" | "more" | "onSelect" | "selection" | "atLeast">;
 
 /** `V`: what the page's loader returns: its rows, and whatever else its choices come from. */
 export interface ListPageProps<V extends { rows: unknown[] }, R = RowOf<V>> {
@@ -94,7 +94,7 @@ export interface ListPageProps<V extends { rows: unknown[] }, R = RowOf<V>> {
   /** The rows without content of the first load: about as many as come, `note` if they have a second line, and `group` if a header stands above them. */
   skeleton?: Pick<SkeletonOptions, "rows" | "note"> & { group?: boolean };
   /** What else stands in the toolbar. A function where it is about the rows: the ones that are drawn, and all that are found. Before they are read `view` is undefined. A button that can do nothing now is left out. */
-  toolbar?: Toolbar | ((shown: R[], found: R[], view: V | undefined) => Toolbar);
+  toolbar?: Toolbar | ((shown: R[], found: R[], view: PageView<V> | undefined) => Toolbar);
   /** The found records drawn another way in place of the rows, such as a board. It says itself how many it shows. */
   draw?: (rows: R[], view: V) => ReactNode;
   /** The open record, beside the list on a wide screen. A function where it needs what the page read. */

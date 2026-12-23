@@ -70,6 +70,8 @@ type Given = Pick<ReviewHistoryRow, "title" | "outcome"> & Partial<Pick<ReviewHi
 
 /** The whole title and detail of a row, for q: the row itself shows them cut. */
 const uncut = new WeakMap<ReviewHistoryRow, string>();
+/** That text, where the row doesn't show all of it. */
+export const wholeWords = (r: ReviewHistoryRow): string | null => { const all = uncut.get(r); return all && all !== [r.title, r.detail].filter(Boolean).join(" ") ? all : null; };
 
 function row(kind: ReviewKind, ref: string, r: Given): ReviewHistoryRow {
   const made: ReviewHistoryRow = {
@@ -234,7 +236,7 @@ export function outcomeRow(o: Outcome): ReviewHistoryRow | null {
 // ---- the list
 
 /** The rows, newest first, each with its name in an address. */
-export function keyed(rows: ReviewHistoryRow[]): (ReviewHistoryRow & { key: string })[] {
+export function keyed<T extends ReviewHistoryRow>(rows: T[]): (T & { key: string })[] {
   const seen = new Set<string>();
   return rows.map((r) => {
     const key = seen.has(r.id) ? `${r.id}@${r.decidedAt ?? "undated"}` : r.id;

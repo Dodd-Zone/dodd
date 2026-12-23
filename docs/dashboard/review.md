@@ -2,14 +2,15 @@
 
 Part of [dashboard.md](../dashboard.md), section "Review `/review`". It replaces the paragraph "**History** holds the latest 20" there, and adds to what it says of `GET /api/review/history` and `loadReviewHistoryItem`. Of the Waiting tab it changes one sentence: after a decision the next item opens by itself only while the focus is still in the decision bar. Whoever has gone on to another place presses **Next**.
 
-**History** (`/review?tab=history`, frame 0038) lists everything that was decided, of every kind, newest first: what became of it, its kind and title, who decided where the store says so, when, and the project. Search, **Kind** and **Project** narrow it and stand in the address like those of Waiting. The page reads the newest 2,000 decisions; where there are more, a line says so. A store that can't be read is named above the list, and the other rows stay.
+**History** (`/review?tab=history`, frame 0038) lists everything that was decided, of every kind, newest first: what became of it, its kind and title, who decided where the store says so, when, and the project. Search, **Kind** and **Project** narrow it and stand in the address like those of Waiting. The page reads the newest 2,000 decisions; where there are more, a line says so. A store that can't be read is named above the list, the other rows stay, and the count says "at least" ("72 of 72+").
 
 - A row opens the decision beside the list (`?item=<kind>:<id>`), read-only: what was asked, the answer or the reason whole, what it led to, and **Compare files** where the files are still kept. Where they aren't, the panel says so. An earlier decision on the same item has its time behind the id (`question:Q-1@2026-12-02T10:00:00.000Z`), so each row has an address of its own.
 - A kept feedback report is shown whole, as it was written.
 - **Propose restore**, at an applied update of which a file still differs from how it was before, asks for a reason and makes an update that puts the files back. It writes none of them: the new update waits in Review like any other. If a file changed while the decision was open, nothing is proposed, and what was typed stays.
 - An address of nothing that was decided says so. When a store that could know it can't be read, the panel names that store instead.
-- An item that was decided elsewhere leads here from Waiting (**Open in History**).
-- A link from 0.65.0 to an update, an activation or an Inbound item leads to the same item, in both tabs and at an item's own address. Its id was written in another way then (`currentReviewId` in `lib/review-queue.ts`).
+- An approved lesson is shown whole. The version before it isn't kept, and the panel says so.
+- An item that was decided elsewhere leads here from Waiting (**Open in History**), also where the decision came while it was open.
+- A link from 0.65.0 to an update, an activation or an Inbound item leads to the same item, in both tabs and at an item's own address. Its id was written in another way then (`currentReviewId` in `lib/review-queue.ts`). The History tab of 0.65.0 named an approval by its receipt (`activation-receipt:<id>`): `receiptHref` in `lib/pages/review-history.ts` looks it up.
 
 ## Routes
 

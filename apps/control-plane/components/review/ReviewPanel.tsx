@@ -5,6 +5,7 @@
 // A decision belongs to the item and to the revision that are on the page. Reading an item writes nothing.
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useContext, useEffect, useRef, useState } from "react";
 import {
   CodeBlock, Combobox, DecisionBar, Disclosure, Document, Field, InlineAlert, LinkButton, NOTHING_TYPED, PanelSection, Path, RiskMark, RowFact, TabList, TabPanel, Tag, TextLink, timeWords,
@@ -179,6 +180,7 @@ function Bar({ opened, item, posting, onPosting }: { opened: OpenedItem; item: R
   const { found = [], rows, asOf, changed } = useContext(ListContext);
   const decisions = useContext(DecisionsContext)!;
   const atLeast = useContext(AtLeast);
+  const router = useRouter();
   const clock = useClock();
   const [picked, setPicked] = useState<string | null>(null);
   const [typed, setTyped] = useTypedFor(id);
@@ -239,7 +241,7 @@ function Bar({ opened, item, posting, onPosting }: { opened: OpenedItem; item: R
       // Somebody has moved on: it is said, and changes nothing in the item that is open now.
       decisions.set(id, null);
       const failed = outcome.state === "failed" || outcome.state === "uncertain" || (outcome.state === "applied" && outcome.heed);
-      toast(`“${title}”: ${message ?? "no answer came, so it is not known whether it was decided"}`, failed ? { tone: "error" } : {});
+      toast(`“${title}”: ${message ?? "no answer came, so it is not known whether it was decided"}`, failed ? { tone: "error" } : outcome.state === "already" ? { action: { label: "Open in History", onSelect: () => router.push(historyHref(id)) } } : {});
     }
     changed?.();
     await read();
@@ -271,6 +273,7 @@ function Bar({ opened, item, posting, onPosting }: { opened: OpenedItem; item: R
 
   const applied = shown?.state === "applied" || shown?.state === "already";
   const others = applied ? besides(rows, [mine, ...COUNTED]).length : 0;
+  const onward = decisions.queue ? <LinkButton as={Link} href={decisions.queue} label="What waits" /> : null;
   // What is on the page from before can't be decided on: the server would refuse it, or it is not known.
   const choices = current || opened.decided ? bar.choices : bar.choices.map((c) => ({ ...c, blocked: "What you see is from before" }));
   return (
@@ -284,7 +287,7 @@ function Bar({ opened, item, posting, onPosting }: { opened: OpenedItem; item: R
           for (let box = document.querySelector(".dodd-panel"); box; box = box.parentElement) if (box.scrollTop > 0) return box.scrollTo({ top: 0 });
         }}
         onCheck={() => void (async () => { decisions.set(id, { state: "busy", message: "Looking up what became of it…" }); await end(await lookUp(id)); })()}
-        after={{ nextLabel: same.length && item.leftover ? `Next · ${same.length} left to close` : undefined, waiting: left.length || (others || atLeast || !opened.decided ? undefined : 0), onNext: next, action: decisions.queue ? <LinkButton as={Link} href={decisions.queue} label="What waits" /> : undefined, onAnnounced: sent && !sent.heed ? () => setAnnounced(true) : undefined }}
+        after={{ nextLabel: same.length && item.leftover ? `Next · ${same.length} left to close` : undefined, waiting: left.length || (others || atLeast || !opened.decided ? undefined : 0), onNext: next, action: shown?.state === "already" ? <><LinkButton as={Link} href={historyHref(id)} label="Open in History" />{onward}</> : onward, onAnnounced: sent && !sent.heed ? () => setAnnounced(true) : undefined }}
       >
         {bar.picks ? (
           <Field label="Merge into" help={target ? undefined : "Choose one, and what merging does stands beside its button."}>

@@ -21,7 +21,7 @@ export interface AppliedConfirmationProps {
   onNext?: () => void;
   /** In place of "Next · 3 waiting", where what comes next doesn't wait for a decision. */
   nextLabel?: string;
-  /** The way on when nothing waits, such as a LinkButton to the Overview. */
+  /** The way on when nothing waits, such as a LinkButton to the Overview. With `already` it stands there in any case: the way to what was decided. */
   action?: ReactNode;
   /** Called once, when the words have stood long enough: the host then opens the next item by itself. Not after a press on Next. */
   onAnnounced?: () => void;
@@ -66,7 +66,7 @@ export function AppliedConfirmation({ text, already = false, waiting, onNext, ne
           {textOr(nextLabel, `Next · ${left} waiting`)}
         </Button>
       ) : null}
-      {shown && !left ? action : null}
+      {shown && (already || !left) ? action : null}
     </div>
   );
 }

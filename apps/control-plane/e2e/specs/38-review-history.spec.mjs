@@ -59,6 +59,8 @@ flow("review.history", both, async ({ page, phone, go, shot }) => {
   // The filters look at everything, and stand in the address beside the tab.
   await go(url("&q=older+question+60"));
   await eventually(async () => assert.equal(await count(page), `1 of ${all}`));
+  await go(url("&q=End+of+the+reason")); // further on than the row holds
+  await eventually(async () => assert.equal(await count(page), `1 of ${all}`));
   await go(url("&kind=feedback,candidate"));
   await eventually(async () => assert.equal(await count(page), `3 of ${all}`));
   await go(url("&project=ORBIT&kind=question"));
@@ -112,6 +114,8 @@ flow("review.history-item", both, async ({ page, phone, go, shot }) => {
     assert.equal(await panel(page).getByText("Nothing that was decided has this address.").count(), 0);
     await page.locator(".dodd-page > [data-part='list'] .dodd-alert").filter({ hasText: "Some of this page can't be read: Ideas" }).waitFor();
     await row(page, "Ship the ORBIT rate table").waitFor();
+    assert.match(await count(page), /^(\d+) of \1\+$/, "at least");
+    await page.getByRole("status").filter({ hasText: /^\d+ of at least \d+ shown$/ }).waitFor({ state: "attached" });
   } finally {
     fs.writeFileSync(file, kept);
   }
@@ -131,6 +135,7 @@ flow("review.history-restore", desktop, async ({ page, go, shot }) => {
   const press = panel(page).getByRole("button", { name: "Propose restore", exact: true }), reason = panel(page).getByRole("textbox", { name: "Why should they be put back?" });
   await press.click();
   assert.equal(await press.getAttribute("aria-disabled"), "true", "it needs a reason");
+  assert.ok(await reason.evaluate((field) => field === document.activeElement), "the reason can be typed at once");
   await reason.fill("Too many retries.");
   await settled(page);
   await shot("history-restore");

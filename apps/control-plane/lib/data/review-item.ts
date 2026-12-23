@@ -6,13 +6,14 @@ import "server-only";
 
 import fs from "node:fs";
 import path from "node:path";
-import { broadPrompts, currentLesson, entryProblem, lessonFromCandidate, lessonNames, LESSONS_DIR, parseFrontmatter, readActivationState, readProposals, readQueue, shownDigest, splitFrontmatter, type ActivationRecord, type ApprovalEntry } from "@dodd/lessons";
+import { broadPrompts, currentLesson, entryProblem, lessonNames, LESSONS_DIR, parseFrontmatter, readActivationState, readProposals, readQueue, shownDigest, splitFrontmatter, type ActivationRecord, type ApprovalEntry } from "@dodd/lessons";
 import { pendingGroups, sha256, type PendingGroup } from "@dodd/activation";
 import { readDecisions } from "@dodd/tasks";
 import { getFeedback } from "@dodd/tasks/feedback";
 import { CONTENT_ROOT, STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { readArchive } from "@/lib/data/inbound-archive";
 import { getProposalsState } from "@/lib/data/proposals";
+import { candidateAsked, commandLines, ideaAsked } from "@/lib/data/review-asked";
 import { lessonTarget, readStores, sessionOf, sessionRef, type ReviewStores } from "@/lib/data/review-queue";
 import { feedbackView } from "@/lib/feedback-view";
 import { ADAPTERS, clean, parseReviewId, reviewItem, updateWaits, type ReviewAction, type ReviewEvidence, type ReviewFile, type ReviewItemView, type ReviewKind, type ReviewQueueItem, type ReviewRecord, type ReviewTarget, type UpdateRecord } from "@/lib/review-queue";
@@ -195,10 +196,8 @@ function activationFiles(g: PendingGroup): ReviewFile[] | null {
   if (!now || bound(now) !== bound(g)) return null;
   const file = (path: string, before: string | null, proposed: string | null, fault: string | null = null) => wholeFile(path, before, proposed, now.state === "damaged", fault);
   if (now.commands) {
-    // One command per line: a line break inside of one is written out, so it can't pass for another command.
-    const text = (list: { label: string; command: string }[]) => list.map((c) => `${c.label}: ${c.command.replace(/\r?\n|\r/g, "[U+000A]")}\n`).join("");
     const { approved, current } = now.commands;
-    return approved.length || current.length ? [file("Commands", now.approved?.effectiveDigest ? text(approved) : null, text(current))] : [];
+    return approved.length || current.length ? [file("Commands", now.approved?.effectiveDigest ? commandLines(approved) : null, commandLines(current))] : [];
   }
   /** The text, only where it is exactly the file that is approved: bytes that are no text would be shown as another one. */
   const exact = (text: string | null | undefined, digest: string | null) => (typeof text === "string" && sha256(text) === digest ? text : null);
@@ -222,10 +221,9 @@ function panel({ kind, record: r }: ReviewRecord): Panel | null {
       };
     }
     case "candidate": {
-      // The lesson as Accept writes it, so nothing reaches agents that the owner couldn't read here.
-      const { id, fm, body } = lessonFromCandidate(r.item), summary = String(fm.summary);
+      const { id, fm, asked } = candidateAsked(r.item);
       return {
-        summary: [body.includes(`\n\n${summary}\n`) ? null : summary, body],
+        summary: asked,
         evidence: seenIn([r.item.source, ...(r.item.evidence ?? []).map((e) => e.source)]),
         revision: [["Lesson", id], ...Object.entries(lessonFacts(fm as unknown as ActivationRecord)), ["Portable", fm.portable === true ? "yes" : null], ["Shown as", r.expected]],
         mergeTargets: () => lessonNames(WORKSPACE_ROOT).flatMap((name) => { const t = lessonTarget(name); return t && readable(name) ? [t] : []; }),
@@ -263,9 +261,9 @@ function panel({ kind, record: r }: ReviewRecord): Panel | null {
       };
     }
     case "proposal": {
-      const { item } = r, { summary, detail, layer } = item.draft, evidence = (item.draft.evidence ?? []).map(String), raised = 1 + (item.mentions?.length ?? 0);
+      const { item } = r, { layer } = item.draft, evidence = (item.draft.evidence ?? []).map(String), raised = 1 + (item.mentions?.length ?? 0);
       return {
-        summary: [summary, detail],
+        summary: ideaAsked(item),
         evidence: seenIn([item.source, ...(item.mentions ?? []), ...evidence.filter(isPath).map((e) => ({ path: e.trim() }))], evidence.filter((e) => !isPath(e))),
         revision: [["Idea", item.cid], ["Layer", layer], ["Raised", raised === 1 ? "once" : `${raised} times`], ["Open issue with the same idea", item.openIssue], ["Shown as", r.expected]],
         mergeTargets: () => { const { pending, sent } = getProposalsState(); return [...pending, ...sent].filter((i) => i.cid !== item.cid).map((i) => ({ id: i.cid, title: i.draft.title, expected: shownDigest("proposal-target", i) })); },

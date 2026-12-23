@@ -35,7 +35,7 @@ const WHO: Record<NonNullable<ReviewHistoryRow["decidedBy"]>, string> = { me: "M
 
 const projectOf = (r: HistoryRow) => r.project ?? NONE;
 const FIELDS = (view: HistoryPage | undefined): ListFields<HistoryRow> => ({
-  q: search("Search decided items", (r) => [r.title, r.detail, r.project, r.target?.label, OUTCOME[r.outcome].label]),
+  q: search("Search decided items", (r) => [r.title, r.detail, r.words, r.project, r.target?.label, OUTCOME[r.outcome].label]),
   kind: several("Kind", REVIEW_KINDS.map((value) => ({ value, label: KIND_NAMES[value][0] })), (r) => r.kind),
   project: choose("Project", [...new Set((view?.rows ?? []).map(projectOf))], projectOf, "No project"),
 });
@@ -102,6 +102,8 @@ function Summary({ item: { row, text, facts, texts, files, gone }, level }: { it
 
 const Target = ({ label, href }: { label: string; href: string }) => (/^https?:/i.test(href) ? <TextLink kind="external" className="rq-way" href={href} label={label} /> : <TextLink as={Link} className="rq-way" href={href} label={label} />);
 
+/** What is being asked for now, also by a panel that was closed since: a second press would make a second update. */
+const asking = new Set<string>();
 /** Asks to put the files back as they were. It writes none of them: it makes an update that waits. */
 function Restore({ restore: { action, project, proposalId, expectedDigest } }: { restore: ReviewRestore }) {
   const router = useRouter();
@@ -113,14 +115,19 @@ function Restore({ restore: { action, project, proposalId, expectedDigest } }: {
   /** The update it made. */
   const [made, setMade] = useState<string | null>(null);
   const live = useRef(false);
+  const here = useRef(true);
+  useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
   useKeptText(Boolean(reason.trim()));
   const propose = async () => {
     if (live.current || !reason.trim()) return;
+    if (asking.has(proposalId)) return setError("It is being proposed already. Look under Waiting in a moment.");
     live.current = true;
+    asking.add(proposalId);
     setBusy(true);
     setError(null);
     const answer = await send({ method: "POST", path: "/api/knowledge-updates", body: { action, project, proposalId, expectedDigest, reason: reason.trim() } });
     live.current = false;
+    asking.delete(proposalId);
     setBusy(false);
     const outcome = answer ? outcomeOf({ label: "Propose restore", effect: "" }, answer.status, answer.body) : { state: "uncertain" as const };
     const id = answer?.body?.id;
@@ -131,14 +138,16 @@ function Restore({ restore: { action, project, proposalId, expectedDigest } }: {
       setMade(href);
       return toast("Restore proposed", { action: { label: "Open", onSelect: () => router.push(href) } });
     }
-    setError(outcome.state === "failed" ? outcome.message : "No answer came, so it isn't known whether the restore was proposed. Look under Waiting before you try again.");
+    const wrong = outcome.state === "failed" ? outcome.message : "No answer came, so it isn't known whether the restore was proposed. Look under Waiting before you try again.";
+    if (!here.current) return toast(wrong, { tone: "error" }); // another decision is open now
+    setError(wrong);
     // The files can have changed since: then the next press is about what is there now.
     await read();
   };
   if (made) return <p className="rq-line">The restore waits in Review. <TextLink as={Link} className="rq-way" href={made} label="Open it" /></p>;
   return (
     <div className="rq-restore">
-      {open ? <Field label="Why should they be put back?"><Textarea rows={2} maxLength={2000} value={reason} readOnly={busy} onChange={(e) => setReason(e.target.value)} /></Field> : null}
+      {open ? <Field label="Why should they be put back?"><Textarea rows={2} maxLength={2000} autoFocus={!reason} value={reason} readOnly={busy} onChange={(e) => setReason(e.target.value)} /></Field> : null}
       {error ? <InlineAlert tone="error" text={error} /> : null}
       <div data-part="press">
         <p className="rq-line rq-by">Proposes an update that puts these files back. It then waits in Review.</p>
@@ -159,6 +168,8 @@ export function ReviewHistory({ view }: { view?: Loading<HistoryPage> }) {
       fields={FIELDS}
       layout={{ lead: 272, cells: [48, { width: 88, end: true }, 72], wide: true }}
       skeleton={{ rows: 12 }}
+      // A store that can't be read may hold more, and so may the time before the oldest row.
+      toolbar={(_, __, read) => ({ atLeast: Boolean(read && (read.partial.length || read.of)) })}
       notes={({ rows, of }) => (of ? <p className="rq-line rq-hint">These are the newest {rows.length} of {of}. Search and filters look only among them.</p> : null)}
       row={(r, clock) => (
         <Row

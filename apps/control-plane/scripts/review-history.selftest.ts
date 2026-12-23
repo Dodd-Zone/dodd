@@ -309,12 +309,13 @@ async function main() {
     const READS: Record<string, string[]> = {
       "@dodd/activation": ["listReceipts", "readActivation", "readObject", "stateFile", "Receipt"], "@dodd/core-lib/outcomes": ["readOutcome", "storeFolder", "Outcome"],
       "@dodd/core-lib/inbound-contract": ["parseInboundItemId"], "@/lib/data/inbound-archive": ["asArchivedDecision"],
-      "@dodd/lessons": ["activationsFile", "entryProblem", "readActivationState", "readProposals", "readQueue", "ProposalItem", "QueueItem"],
+      "@dodd/lessons": ["activationsFile", "entryProblem", "readActivationState", "readProposals", "readQueue", "lessonFromCandidate", "ProposalItem", "QueueItem"],
       "@dodd/project-context": ["createProjectContextService"], "@dodd/tasks": ["projectResolver", "readDecisions", "taskResolver", "Task", "Decision"],
       "@dodd/tasks/feedback": ["FeedbackReport", "dashboardAddress", "feedbackTitle", "getFeedback", "readFeedback"],
-      "@dodd/ui/document/html": ["CleanHtml"], "@/lib/data/inbound": ["buildInboundFeed"], "@/lib/data/tasks": ["taskStore"], "@/lib/data/review-history": ["loadReviewHistory", "loadReviewHistoryItem"],
+      "@dodd/ui/document/html": ["CleanHtml"], "@/lib/data/inbound": ["buildInboundFeed"], "@/lib/data/tasks": ["taskStore"], "@/lib/data/review-history": ["loadReviewHistory", "loadReviewHistoryItem", "receiptKey"],
+      "@/lib/data/review-asked": ["candidateAsked", "commandLines", "ideaAsked"],
     };
-    for (const rel of ["lib/review-history.ts", "lib/feedback-view.ts", "lib/data/review-history.ts", "lib/pages/review-history.ts", "app/api/review/history/route.ts", "app/api/review/history/record/route.ts"]) {
+    for (const rel of ["lib/review-history.ts", "lib/feedback-view.ts", "lib/data/review-history.ts", "lib/data/review-asked.ts", "lib/pages/review-history.ts", "app/api/review/history/route.ts", "app/api/review/history/record/route.ts"]) {
       const text = fs.readFileSync(path.join(APP, rel), "utf8");
       let seen = 0;
       for (const [, names, from] of text.matchAll(/^import (?:type )?\{([^}]+)\} from "([^"]+)";$/gm)) {
@@ -409,14 +410,23 @@ async function main() {
     assert.deepEqual((await panel(`question:${byJob.id}`)).texts, [said("Why it was withdrawn", "dismissed in Review")]);
     assert.deepEqual((await panel("candidate:c-no")).texts, [said("Reason", "Not now")]);
     assert.deepEqual((await panel("proposal:p-reject")).texts, [said("Reason", "Not now")]);
-    assert.deepEqual(await panel("candidate:c-take"), { ...none, summary: "Check the port first, always." });
+    assert.deepEqual(await panel("candidate:c-take"), { ...none, summary: "## Lesson\n\nCheck the port first, always." });
     assert.deepEqual(await panel("proposal:p-task"), { ...none, summary: "Idea task." });
-    assert.deepEqual(await panel("lesson:beta"), { ...none, summary: "Summary for beta." });
+    // The whole approved lesson, and that there is nothing to compare it with.
+    const beta = read("content/vault/lessons/beta/README.md");
+    assert.deepEqual(await panel("lesson:beta"), { ...none, summary: "Summary for beta.", texts: [{ label: "The lesson as approved", value: beta, code: true }], gone: "A version from before this approval isn't kept." });
+    assert.deepEqual(await panel("lesson:lessons-paused"), none);
+    // Both texts of an idea and of a candidate, as while they waited.
+    const more = (file: string, cid: string, change: (item: { draft: Record<string, unknown>; outcome?: object }) => void) => { const q = JSON.parse(read(file)); change(q.items.find((i: { cid: string }) => i.cid === cid)); put(file, q); };
+    more(".dodd/proposals/queue.json", "p-done", (i) => { i.draft.detail = "The longer case."; i.outcome = { note: "Built in June.", ref: "#4711" }; });
+    more(".dodd/lessons/queue.json", "c-no", (i) => { i.draft.detail = "How to guess."; });
+    assert.deepEqual(await panel("proposal:p-done"), { ...none, summary: "Idea done.\n\nThe longer case.", texts: [said("Reason", "Built in June."), said("Where it is built", "#4711")] });
+    assert.equal((await panel("candidate:c-no")).summary, "Guess the port, always.\n\n## Lesson\n\nHow to guess.");
     assert.deepEqual(await panel("inbound:feed/deploy-1"), none);
     const approved = async (id: string) => (await item(id)).files!.map((f) => [f.path, /First\.|Second\./.exec(f.before ?? "")?.[0], /First\.|Second\./.exec(f.after ?? "")?.[0]]);
     assert.deepEqual(await approved("activation:skill:claude/two"), [["SKILL.md", "First.", "Second."]]);
     assert.deepEqual(await approved("activation:skill:claude/two|restore"), [["SKILL.md", "Second.", "First."]]);
-    assert.deepEqual((await item("activation:check:AA/main")).files, [{ path: "commands", before: null, after: "verify: pnpm test" }]);
+    assert.deepEqual((await item("activation:check:AA/main")).files, [{ path: "Commands", before: null, after: "verify: pnpm test\n" }]);
     assert.deepEqual((await panel("activation:activation-paused")), { ...none, gone: "No single change is kept for this approval." });
 
     const older = (await item("activation:skill:claude/one")).row;
@@ -424,6 +434,19 @@ async function main() {
     approve("skill:claude/one");
     assert.equal((await item(older.id)).row.detail, "Revision 3 approved", "without a time: the latest");
     assert.equal((await item(older.id, older.decidedAt!)).row.detail, "Revision 2 approved");
+    // The History of 0.65.0 named an approval by its receipt.
+    const { loadDecidedItem, receiptHref } = await import("../lib/pages/review-history");
+    const link = (id: string) => receiptHref(new URLSearchParams({ tab: "history", item: `activation-receipt:${id}` })), to = (key: string) => `/review?${new URLSearchParams({ tab: "history", item: key })}`;
+    const receipts = activation.listReceipts(workspace), of = (group: string, action: string) => receipts.filter((r) => r.group === group && r.action === action);
+    const [last, first] = of("skill:claude/one", "approve"), [back1] = of("skill:claude/two", "restore");
+    assert.deepEqual([link(last!.id), link(first!.id), link(back1!.id)], [to("activation:skill:claude/one"), to(`activation:skill:claude/one@${older.decidedAt}`), to("activation:skill:claude/two|restore")]);
+    assert.equal((await loadDecidedItem(`activation-receipt:${first!.id}`)).row.detail, "Revision 2 approved");
+    assert.deepEqual([link("nothing"), (await loadDecidedItem("activation-receipt:nothing")).missing, receiptHref(new URLSearchParams({ item: "question:Q-1" }))], [null, true, null]);
+    const state = path.relative(workspace, activation.stateFile(workspace)).replaceAll("\\", "/"), whole = read(state);
+    put(state, "{");
+    assert.deepEqual([link(last!.id), (await loadDecidedItem(`activation-receipt:${last!.id}`)).error?.reason], [null, "The approvals of skills, checks and apps can't be read."]);
+    put(state, whole);
+
     assert.deepEqual([await loadReviewHistoryItem(older.id, DAY(1)), await loadReviewHistoryItem("question:Q-nothing"), await loadReviewHistoryItem("nothing")], [null, null, null]);
 
     for (const end of [".json", ".receipt.json"]) fs.rmSync(at(`.dodd/knowledge-updates/${single.id}${end}`));
