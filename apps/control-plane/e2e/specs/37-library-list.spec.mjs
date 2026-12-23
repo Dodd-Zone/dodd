@@ -484,6 +484,28 @@ flow("library.phone", { server: "empty", kinds: ["phone"] }, async ({ page, go }
   } finally {
     clean();
   }
+  // An answer that brings the first unread report brings "Mark all read", too: no row moves for it while the search has the focus.
+  const quarter = own("quarter", "The quarterly numbers", "Text.");
+  try {
+    let find;
+    const asked = new Promise((resolve) => { find = resolve; });
+    await page.route("**/api/search?*", async (route) => { await asked; await route.continue(); });
+    await go(url());
+    await row(page, "The quarterly numbers").waitFor();
+    await page.getByRole("searchbox").fill("quarterly");
+    await row(page, "Content health 14").waitFor({ state: "detached" });
+    const mark = page.getByRole("button", { name: "Mark all read" });
+    await mark.waitFor({ state: "detached" });
+    const y = async () => (await row(page, "The quarterly numbers").boundingBox()).y;
+    const before = await y();
+    find();
+    await row(page, "Content health 14").waitFor();
+    await mark.waitFor();
+    assert.equal(await y(), before, "the rows stay where they were");
+    await page.unroute("**/api/search?*");
+  } finally {
+    quarter();
+  }
   await go(url());
   assert.ok(Math.min(...await rows(page).evaluateAll((all) => all.map((e) => e.getBoundingClientRect().height))) >= 44);
   await page.getByRole("link", { name: /^Unread reports/ }).tap();
@@ -518,6 +540,70 @@ flow("library.address", desktop, async ({ page, go }) => {
   await page.unroute("**/api/search?*");
   await go(url("?q=zanzibar"));
   await eventually(async () => assert.deepEqual(await links(page).allTextContents(), ["Content health 14"]));
+
+  // What stands in the title comes first. The texts are searched a moment later: their rows come under it, and no row moves under the mouse.
+  const clean = own("mentions", "Written last", "It only mentions a payout, and an older one.");
+  try {
+    let find;
+    const asked = new Promise((resolve) => { find = resolve; });
+    await page.route("**/api/search?*", async (route) => { await asked; await route.continue(); });
+    await go(url());
+    await row(page, "Written last").waitFor();
+    await search(page).fill("payout");
+    const first = "Check payout retries on weekends";
+    await eventually(async () => assert.equal((await links(page).allTextContents())[0], first));
+    const titled = await links(page).allTextContents();
+    assert.ok(!titled.includes("Written last"));
+    const place = async () => (await row(page, first).boundingBox()).y;
+    const before = await place();
+    find();
+    await row(page, "Written last").waitFor();
+    assert.deepEqual((await links(page).allTextContents()).slice(0, titled.length), titled, "the rows that were there stay where they were");
+    assert.equal(await place(), before);
+    await row(page, first).click();
+    await eventually(async () => assert.notEqual(await row(page, first).getAttribute("data-selected"), null, "the row that was pressed is marked"));
+    assert.equal(item(page), idOf.note("2026-12-21-payout-retries"));
+    await page.unroute("**/api/search?*");
+
+    // Also when the open document is one of those, under more rows than the window has room for: its row comes back, and nothing moves to it.
+    let answered;
+    const held = new Promise((resolve) => { answered = resolve; });
+    await page.route("**/api/search?*", async (route) => { await held; await route.continue(); });
+    await go(url(at(idOf.note("mentions"))));
+    await panel(page).locator(".markdown").waitFor();
+    await row(page, "Written last").waitFor();
+    await search(page).fill("older learning");
+    await row(page, "Written last").waitFor({ state: "detached" });
+    const oldest = row(page, "An older learning").first();
+    const stands = async () => [(await oldest.boundingBox()).y, await page.locator("main.page-container").evaluate((e) => e.scrollTop)];
+    await settle(page);
+    const stood = await stands();
+    await search(page).fill("older");
+    await settle(page);
+    assert.deepEqual(await stands(), stood);
+    answered();
+    await row(page, "Written last").waitFor();
+    await settle(page);
+    assert.ok((await row(page, "Written last").boundingBox()).y > page.viewportSize().height, "the open row is below the window");
+    assert.deepEqual(await stands(), stood, "the list stays where it was");
+    await page.unroute("**/api/search?*");
+  } finally {
+    clean();
+  }
+
+  // A ready-made filter that is set is marked, and a second press takes it away, and nothing else.
+  await go(url("?updated=30d"));
+  const unread = page.getByRole("link", { name: /^Unread reports/ });
+  assert.equal(await unread.getAttribute("aria-current"), null);
+  await unread.click();
+  await eventually(async () => assert.equal(await unread.getAttribute("aria-current"), "true"));
+  await search(page).fill("health 1");
+  await eventually(() => assert.match(query(page), /q=health/));
+  await expectAccessible(page);
+  await unread.press("Enter");
+  await eventually(async () => assert.equal(await unread.getAttribute("aria-current"), null));
+  assert.deepEqual([...new URL(page.url()).searchParams], [["q", "health 1"]]);
+  assert.equal(await focused(page), await unread.evaluate((e) => e.textContent.trim()), "the focus stays on it");
 
   // The ready-made filters say how many there are, and what they show is that many. Filters are no steps of Back, and one read is enough.
   await go("about:blank");
