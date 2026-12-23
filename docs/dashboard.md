@@ -435,7 +435,12 @@ that project; one that can't be read is a dash. **Needs attention**: a decision 
 **On track**: a task is due today, or something changed today or yesterday. **Quiet**: everything else. **Unknown**: something that can't be read could change the answer. A paused or
 archived project shows that word. The rule is `projectState` in `lib/pages/projects.ts`. Under **Sort: Attention** a
 decision counts 3, an overdue task 2 and one due today 1; equal projects stand by their last change. `q`, `status`
-(Active first) and `sort` are in the address.
+(Active first) and `sort` are in the address. A long description takes two lines at most.
+
+**Add project** (`components/projects/AddProject.tsx`) is one dialog for the list, for a task's Project field and for Task settings: name, key
+(suggested from the name), description and folder. It writes the project into `content/tasks/settings.yaml` (`POST /api/tasks/projects`);
+from the list the settings of the new project open after it. What is typed stays in the browser until the project is made or discarded.
+What a project is about and its other folders are set in Task settings.
 
 A project is listed when it has a `content/projects/<slug>/project.yaml`, or when only the task settings carry it.
 The line in the top bar counts the open tasks without a project and links to them. A task file that can't be read is
