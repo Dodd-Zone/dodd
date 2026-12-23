@@ -107,6 +107,7 @@ test('Side panel: every state has the same frame, and says what it is', () => {
     'Untitled|Notes|text|Decide', 'Loading…|Loading the record', 'Not found|This record is not there any more. It may have been moved or deleted.',
     'Could not be read|Error: |Could not read this record; try again.|Retry|Retrying…',
   ]);
+  for (const state of PANEL_STATES) assert.equal(panel({ state, action: 'Restore it' }).includes('Restore it'), state === 'missing' || state === 'error', `${state}: what still can be done`);
   for (const state of PANEL_STATES) {
     assert.match(panel({ state }), /^<div role="complementary" tabindex="-1" data-form="auto" data-state="\w+" aria-labelledby="([^"]+)" class="dodd-panel dodd-focus"><div data-part="header">.*<h2 data-part="title" id="\1" class="dodd-focus" tabindex="-1" aria-describedby="[^"]+">/);
     assert.ok(panel({ state, title: 'Known' }).includes('>Known<'), 'a title that is known is shown in every state');

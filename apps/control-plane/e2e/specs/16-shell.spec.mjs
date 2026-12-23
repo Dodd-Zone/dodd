@@ -48,8 +48,8 @@ const ROUTES = [
   ["/packs", "/system?tab=versions", "System", "system", "versions"],
   ["/packs/fx-notes-pack", "/system?tab=versions&pack=fx-notes-pack", "System", "system", "versions"],
   ["/system?tab=providers", "/system?tab=providers", "System", "system", "providers"],
+  ["/tasks/T-0008", "/tasks/T-0008", null, "work", "tasks"],
   // Addresses of the redesign whose page is not built yet open today's page (lib/redirects.mjs).
-  ["/tasks/T-0008", "/tasks?task=T-0008", "Work", "work", "tasks"],
   ["/missions/2026-12-03-orbit-release-train", "/missions?mission=2026-12-03-orbit-release-train", "Work", "work", "missions"],
   ["/library/item/vault/learnings/export-checksums/README.md", "/library?item=vault/learnings/export-checksums/README.md", "Knowledge", "knowledge", "library"],
 ];
@@ -141,7 +141,7 @@ flow("shell", { parallel: true, timeout: 240_000 }, async ({ page, phone, go, t 
     await page.keyboard.press("Escape");
 
     // A page inside another one: the trail in place of the tabs, each of its pages a link.
-    for (const [url, above] of [["/tasks/settings", ["/tasks"]], ["/projects/ATLAS", ["/projects"]], ["/review/lessons?lesson=brand-new-lesson", ["/review", "/review/lessons"]]]) {
+    for (const [url, above] of [["/tasks/settings", ["/tasks"]], ["/projects/ATLAS", ["/projects"]], ["/tasks/T-0016", ["/tasks"]], ["/review/lessons?lesson=brand-new-lesson", ["/review", "/review/lessons"]]]) {
       await go(url);
       const trail = page.locator(".topbar").getByRole("navigation", { name: "Location" });
       await trail.waitFor();
