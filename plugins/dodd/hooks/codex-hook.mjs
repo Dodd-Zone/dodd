@@ -78,7 +78,7 @@ const SELF_STOP_MS = { precompact: 3000, postcompact: 3000, stop: 8000, "session
 const BUDGET_MS = { stop: 6000, "session-start": 7000, prompt: 6000, tool: 11000 };
 const LESSONS_TIMEOUT_MS = 6000;
 /** The line added to a guard that would ask: Codex's PreToolUse cannot ask. */
-export const ASK_NOTE = "Dodd would ask the user before this call, and Codex hooks cannot ask, so it is blocked. Tell the user what you wanted to run and why; if they agree, they run it themselves.";
+export const ASK_NOTE = "Dodd would ask the user before this call, and Codex hooks cannot ask, so it is blocked. Give the user the exact command, its folder and why; if they agree, they run it themselves in a terminal.";
 
 function readStdin() {
   return new Promise((resolve) => {
@@ -171,8 +171,8 @@ export function patchTargets(patch, cwd = process.cwd()) {
   return out;
 }
 
-/** The git guard for one shell call: deny (protected checkout, protected branch), else ask (a
- *  release hold, outward text with a finding), else null. The same order as git-guard.mjs. */
+/** The git guard for one shell call: deny (protected checkout, protected branch), else the answer for
+ *  a release hold or outward text with a finding, else null. The same order as git-guard.mjs. */
 function gitGuardVerdict(input, env, ws) {
   if (env.DODD_GIT_GUARD === "0") return null;
   try {
