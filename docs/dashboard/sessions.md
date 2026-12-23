@@ -1,0 +1,65 @@
+# Sessions `/sessions`
+
+It replaces the part "Sessions" of [dashboard.md](../dashboard.md).
+
+The sessions of every agent on this computer in one list, newest first, built with the page kit (frame `0056`,
+`components/sessions/SessionsList.tsx`, `lib/pages/sessions.ts`). The rows come from the same list as `GET /api/sessions/list`.
+
+**Whose sessions.** The list begins with your own: the ones you started, in Claude Code, Codex or T3 Code. A session that an agent or a
+job started stands only under **Started by**: Agents, or All. An agent started it when its first message says so (T3 Code marks a
+message that no person typed), and a job's run always counts as an agent's.
+
+**A row** is where the session ran (Claude Code, Codex, T3 Code, Job), its project and the key of its task, its title, its last
+activity, how long it was worked on (pauses over 30 minutes left out) and "Working now" while something was written in the last 10
+minutes. A job's run is called by its job. The project is the task's, else the one of the mission that its session log lies under.
+"2 subagents" unfolds the agents that a session started, below it; the count of the list doesn't include them.
+
+**Search and filters** are all in the address: `q`, `where` (`claude-code`, `codex`, `t3`, `job`), `project` (keys, or `none`), `status`
+(`active`, `past`), `by` (`agents`, `all`; without it: Me), `limit` (50, up to 500 with Show more) and `session`, the open one
+(`<where>:<id>`; the id alone decides, so an older link still finds a session). A value that a filter doesn't have finds nothing, and the
+page says which one it is. The search reads what was said, by you, the agent and its subagents, and shows the newest place under the title. Its index
+is built by itself in `.dodd/cache/sessions-index/` when somebody first looks; until it is whole, a line says "Searched 120 of 200
+sessions". Secret-looking values are masked in it.
+
+No event says that a session began or went on, so the page reads the list again every minute while it is in view.
+
+**A session** opens beside the list: the conversation and its tool calls (a tablist: one Tab stop, the arrow keys, Home and End
+move between them), errors and blocked calls in full, one line of numbers (turns, errors, tokens), and a button that copies the command to resume
+it (`cd "<folder>"; claude --resume <id>`, or `codex resume <id>`). The text of the conversation is shown as written.
+
+**What can't be read is named** above the list, and the rest stays: a transcript folder, a file in one, the history of job runs,
+the session logs. A folder that does not exist (the agent never ran here) is no error. Sessions of Antigravity are not in this list.
+
+Old addresses lead here: `/sessions/codex` and `/sessions/claude` to the filter Where, `?id=` to the open session.
+
+| Agent | Transcripts |
+| --- | --- |
+| Claude Code | `~/.claude/projects/` (or `CLAUDE_CONFIG_DIR`) |
+| Codex | `~/.codex/sessions/` (or `CODEX_HOME`), named from Codex's `session_index.jsonl` |
+
+**More than one transcript folder.** A tool that keeps a separate Claude config
+dir or Codex home per profile (T3 Code does) writes its sessions outside the
+folder above. List those folders under `agentHomes` in the private
+`.dodd/machine.yaml` ([project-context.md](../project-context.md)):
+
+```yaml
+version: 1
+agentHomes:
+  claude:
+    extraHomes: ['<absolute path of a Claude config dir, the one that holds projects/>']
+  codex:
+    extraHomes: ['<absolute path of a Codex home, the one that holds sessions/>']
+```
+
+The list, the search and the count of untracked sessions then read every folder. A session id found
+in more than one folder shows once, from the file written last. Only
+absolute folders that hold `projects/` (Claude) or `sessions/` (Codex) count, up to
+10 per agent; a repeat of the default folder is skipped. With the key unset, a
+workspace-scoped dashboard or an unreadable registry, nothing changes. Session logs
+link by session id, so `session_log_write` marks a session from any folder as tracked.
+Resume a session from an extra folder with that folder as `CLAUDE_CONFIG_DIR` (or
+`CODEX_HOME`) in the shell.
+
+**Untracked** sessions, which `dodd_brief` counts and no page lists, are interactive sessions of Claude Code from the last 7 days that no task, session log
+or dismissal covers. A session log is any session folder's `summary.md`, `handoff.md` or
+`interaction-log.md` with the session's id as `session_id` or an older `claude_session`, `codex_session` or `antigravity_session` key, under a mission.

@@ -74,10 +74,8 @@ flow("phone.keyboard-clearance", phone, async ({ page, go }) => {
 // behind is inert while the sheet is open, Tab stays in the sheet, and closing the sheet gives the page back.
 flow("phone.sheet-inert", phone, async ({ page, go }) => {
   const inSheet = () => page.evaluate(() => [...document.querySelectorAll('[aria-modal="true"]')].pop()?.contains(document.activeElement) ?? false);
-  for (const url of [
-    "/?task=T-0003",
-    "/sessions?id=c1a0de00-0000-4000-8000-000000000004",
-  ]) {
+  // A record of the page kit is no sheet on a phone but the page itself: spec 31.
+  for (const url of ["/sessions?id=c1a0de00-0000-4000-8000-000000000004"]) {
     await go(url);
     await page.locator('[role="dialog"][aria-modal="true"]').last().waitFor();
     await eventually(async () => {

@@ -11,6 +11,7 @@ import { Button, Icon, InlineAlert, refuseSecondPress, Row, ShowMore, Tag, Time 
 import { useFeedRead } from "@/components/activity/use-feed-read";
 import { ListPage, type RowClock } from "@/components/page/ListPage";
 import { useOpenRecord } from "@/components/page/use-open-record";
+import { useRegularRead } from "@/components/page/use-regular-read";
 import { usePageView, type Loading } from "@/components/page/use-page-view";
 import { writeFilters } from "@/lib/filter-params";
 import { notThere, specOf } from "@/lib/pages/list-spec";
@@ -41,23 +42,15 @@ const write = (patch: Partial<typeof CLEAR>) => {
   writeFilters(Object.fromEntries(Object.entries(spec).filter(([name]) => name in patch)), patch as Record<string, string>);
 };
 
-/** Reads the page again by itself while somebody looks at it. `reads`: how often it was read, so that each answer sets the clock anew. */
-function useReadAgain(asOf: string | undefined, reads: number, soon: boolean, read: () => void) {
+/** One more read in a moment, after the `reads`th, while something is still being prepared. */
+function useSoon(reads: number, wanted: boolean, read: () => void) {
   const latest = useRef(read);
   useEffect(() => { latest.current = read; });
   useEffect(() => {
-    if (!asOf) return;
-    const look = () => { if (!document.hidden) latest.current(); };
-    const back = () => { if (Date.now() - Date.parse(asOf) > AGAIN_MS) look(); };
-    const next = soon ? setTimeout(look, SOON_MS) : undefined;
-    const clock = setInterval(look, AGAIN_MS);
-    document.addEventListener("visibilitychange", back);
-    return () => {
-      clearTimeout(next);
-      clearInterval(clock);
-      document.removeEventListener("visibilitychange", back);
-    };
-  }, [asOf, reads, soon]);
+    if (!wanted) return;
+    const soon = setTimeout(() => { if (!document.hidden) latest.current(); }, SOON_MS);
+    return () => clearTimeout(soon);
+  }, [reads, wanted]);
 }
 
 function Excerpt({ text, words }: { text: string; words: string }) {
@@ -87,7 +80,8 @@ export function SessionsList({ view: given }: { view?: Loading<SessionsPage> }) 
   const more = values.limit !== read?.limit;
   const { reading, failed, retry } = useFeedRead(query.toString(), wanted, view?.read, more);
   const building = Boolean(view?.search?.building);
-  useReadAgain(last?.asOf, reads, building || (reads < EARLY_READS && Boolean(view?.rows.some((s) => s.activeMs === null))), retry);
+  useRegularRead(last?.asOf, retry, AGAIN_MS);
+  useSoon(reads, building || (reads < EARLY_READS && Boolean(view?.rows.some((s) => s.activeMs === null))), retry);
   const filtering = reading && filtersOf(wanted!) !== filtersOf(view!.read);
 
   const [folds, setFolds] = useState<Record<string, boolean>>({});

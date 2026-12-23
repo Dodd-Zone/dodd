@@ -13,6 +13,7 @@ import { directChild, inboxItemName } from "@/lib/safe-slug";
 import { NONE } from "@/lib/filter-params";
 import { MOST, readFeedAddress, sentence, SENTENCES, type Part } from "./feed-words";
 import { pageLoader } from "./page-view";
+import { streamAnchor } from "@/lib/roadmap-view";
 
 export interface FeedEvent {
   id: string;
@@ -82,8 +83,7 @@ function recordsOf() {
       case "mission": return isIn(path.join(CONTENT_ROOT, "missions"), ref, "README.md") ? `/missions/${id}` : null;
       case "roadmap": {
         const [slug = "", stream] = ref.split("#");
-        // The anchor as the roadmap's page writes it.
-        return isIn(path.join(CONTENT_ROOT, "roadmaps"), slug) ? `/roadmaps/${encodeURIComponent(slug)}${stream ? `#stream-${stream.replace(/[^a-zA-Z0-9_-]+/g, "-")}` : ""}` : null;
+        return isIn(path.join(CONTENT_ROOT, "roadmaps"), slug) ? `/roadmaps/${encodeURIComponent(slug)}${stream ? `#${streamAnchor(stream)}` : ""}` : null;
       }
       case "inbox":
         // The data gives a ref only while the note of that name is the row's own. Its address is no sign: a note that left the Inbox has none.
@@ -102,7 +102,7 @@ function recordsOf() {
         if (!isIn(path.join(STATE_ROOT, "decisions"), `${ref}.json`)) return null;
         const d = getDecision(STATE_ROOT, ref);
         if (!d) throw new Error("A question can't be read.");
-        // Until Review shows questions, one that waits is on Today.
+        // "/" leads a question that waits to its page (lib/old-addresses.ts).
         return d.withdrawn || d.answer ? `/review?tab=history&item=${encodeURIComponent(`question:${ref}`)}` : `/?question=${id}`;
       }
       case "feedback": return known && isIn(path.join(STATE_ROOT, "feedback"), ref, "report.json") ? `/review?tab=history&item=${encodeURIComponent(`feedback:${ref}`)}` : null;
