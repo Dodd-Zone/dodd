@@ -377,6 +377,74 @@ test("a note that the server refuses is back in the box at once", async () => {
   assert.ok(!asked.some((one) => one.url === "/api/inbox"));
 });
 
+test("what is typed while the Inbox is read stays in the box when the pressed note goes out", async () => {
+  await capture();
+  await (await send("Buy oats.")).drop();
+  await waiting("/api/inbox").answer({ error: "no" }, 503);
+  await press("OK");
+  await type("What is on your mind", "And milk.");
+  await press("Save to Inbox");
+  const look = waiting("/api/inbox");
+  await type("What is on your mind", "And milk. And bread.");
+  await look.answer({ notes: [note("Buy oats.")], skipped: [] });
+  const post = waiting("/api/inbox");
+  assert.equal(post.body.text, "And milk.");
+  assert.equal(captureBox().value, "And bread.");
+  await post.answer({ id: "inbox/b.md", title: "And milk." }, 201);
+  assert.equal(captureBox().value, "And bread.");
+});
+
+/** A note with a project, sent from the full form ("More options"), whose answer is lost. */
+async function lostFromTheFullForm() {
+  await capture();
+  await waiting("/api/tasks/settings").answer({ settings: { projects: [{ key: "ATLAS", name: "Atlas" }] }, links: [] });
+  await press("Atlas");
+  await press("More options");
+  await type("Title", "Buy oats.");
+  await press("Create");
+  const post = waiting("/api/inbox");
+  assert.deepEqual([post.body.text, post.body.project], ["Buy oats.", "ATLAS"]);
+  await post.drop();
+}
+
+test("the full form does not post a note again when only the answer was lost", async () => {
+  await lostFromTheFullForm();
+  await waiting("/api/inbox").answer({ notes: [note("Buy oats.")], skipped: [] });
+  assert.equal(dialogText(), "", "nothing says that it was not saved");
+  assert.deepEqual(went, ["/inbox"]);
+  assert.ok(!asked.some((one) => one.url === "/api/inbox"), "nothing more goes out");
+  assert.doesNotMatch(stored(), /oats/);
+});
+
+test("a note of the full form that is not in the Inbox is back in its Title, with its project", async () => {
+  await lostFromTheFullForm();
+  await waiting("/api/inbox").answer({ notes: [], skipped: [] });
+  assert.match(dialogText(), /back in the Title field/);
+  assert.equal(field("Title")!.value, "Buy oats.");
+  await press("OK");
+  await press("Create");
+  const next = waiting("/api/inbox");
+  assert.deepEqual(next.body, { text: "Buy oats.", source: "capture", project: "ATLAS" });
+  await next.answer({ id: "inbox/a.md", title: "Buy oats." }, 201);
+});
+
+test("while the Inbox can't be read, the full form keeps its note and says that it isn't known", async () => {
+  await lostFromTheFullForm();
+  await waiting("/api/inbox").answer({ error: "no" }, 503);
+  assert.match(captureStatus(), /isn't known.*Buy oats\./);
+  assert.equal(field("Title")!.value, "", "it can't be sent a second time from here");
+  assert.match(stored(), /Buy oats\./);
+});
+
+test("a page keeps the name of its tab to itself, so that a tab duplicated from it is another one", async () => {
+  await import("@/lib/typed-text");
+  page.dispatchEvent(new page.Event("pageshow"));
+  assert.equal(page.sessionStorage.getItem("dodd.tab"), null, "a duplicate made now finds no name");
+  page.dispatchEvent(new page.Event("pagehide"));
+  assert.ok(page.sessionStorage.getItem("dodd.tab"), "a reload finds it");
+  page.dispatchEvent(new page.Event("pageshow"));
+});
+
 /** The comments of a task in the frame of a record, read by the same hook as on the pages. */
 async function taskComments() {
   const { React, open } = await parts;
@@ -434,15 +502,62 @@ test("a comment that the next good reading does not have is typed text again", a
   assert.match(document.body.textContent!, /Your text is in the field again/);
 });
 
-test("another tab does not decide from a list that is older than the comment", async () => {
-  const sentFrom = new Date().toISOString();
-  page.localStorage.setItem("dodd.typed:comment-out:T-0001", JSON.stringify({ text: "Paid on Friday.", tab: "gone", since: Date.now() - 120_000, before: 0, seen: sentFrom }));
+test("another tab does not decide from the list it had when the wait ran out, however new", async () => {
+  // Sent a moment less than a minute ago from another tab. The list here was read after the sender's, and before the comment was written.
+  page.localStorage.setItem("dodd.typed:comment-out:T-0001", JSON.stringify({ text: "Paid on Friday.", tab: "other", since: Date.now() - 59_700, before: 0, seen: new Date(Date.now() - 60_000).toISOString() }));
+  const { act } = await parts;
   await taskComments();
-  await waiting("/api/tasks/record").answer({ ...readTask(), asOf: new Date(Date.parse(sentFrom) - 1000).toISOString() });
+  await waiting("/api/tasks/record").answer(readTask());
+  await act(() => new Promise((r) => setTimeout(r, 450)));
   assert.equal(field("Add a comment")!.value, "");
-  await waiting("/api/tasks/record").answer({ ...readTask("Paid on Friday."), asOf: new Date(Date.parse(sentFrom) + 1000).toISOString() });
+  await waiting("/api/tasks/record").answer(readTask("Paid on Friday."));
   assert.equal(field("Add a comment")!.value, "");
   assert.equal(onItsWay(), null);
+});
+
+test("a task closed and opened again while a comment is on its way is not decided by a reading from before the answer was lost", async () => {
+  const first = await taskComments();
+  await waiting("/api/tasks/record").answer(readTask());
+  await type("Add a comment", "Paid on Friday.");
+  await pressComment();
+  const post = waiting("/api/tasks/T-0001/comments");
+  await first.leave();
+  await taskComments();
+  await waiting("/api/tasks/record").answer(readTask()); // before it was written
+  await post.drop();
+  await type("Add a comment", "And more.");
+  assert.equal(field("Add a comment")!.value, "And more.");
+  await waiting("/api/tasks/record").answer(readTask("Paid on Friday."));
+  assert.equal(field("Add a comment")!.value, "And more.");
+  assert.equal(onItsWay(), null);
+});
+
+test("a task opened again reads for itself when the answer is lost, with nothing pressed or typed", async () => {
+  const first = await taskComments();
+  await waiting("/api/tasks/record").answer(readTask());
+  await type("Add a comment", "Paid on Friday.");
+  await pressComment();
+  const post = waiting("/api/tasks/T-0001/comments");
+  await first.leave();
+  await taskComments();
+  await waiting("/api/tasks/record").answer(readTask());
+  await post.drop();
+  await waiting("/api/tasks/record").answer(readTask());
+  assert.equal(field("Add a comment")!.value, "Paid on Friday.");
+  assert.equal(onItsWay(), null);
+});
+
+test("a task closed while a comment is on its way says that it isn't known whether it was saved, and where to look", async () => {
+  const { React, open, ToastHost } = await parts;
+  await (await open()).draw(React.createElement(ToastHost));
+  const form = await taskComments();
+  await waiting("/api/tasks/record").answer(readTask());
+  await type("Add a comment", "Paid on Friday.");
+  await pressComment();
+  await form.leave();
+  await waiting("/api/tasks/T-0001/comments").drop();
+  assert.match(document.body.textContent!, /isn’t known whether your comment was saved.*comments of “Pay”/);
+  assert.doesNotMatch(document.body.textContent!, /was not saved/);
 });
 
 /** An idea on the Proposals page. */
