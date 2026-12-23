@@ -20,7 +20,8 @@ const generate = (name: string) => {
   return JSON.parse(execFileSync(process.execPath, args, { cwd: path.join(import.meta.dirname, ".."), encoding: "utf8", env: { ...process.env, E2E_NOW: new Date(NOW).toISOString() } })) as Record<string, string>;
 };
 const { root, ...homes } = generate("a");
-Object.assign(process.env, homes, { DODD_HOME: root, DODD_SCHEDULER: "0" });
+assert.equal(homes.DODD_SCHEDULER, "0", "a dashboard on it starts none of its jobs");
+Object.assign(process.env, homes, { DODD_HOME: root });
 // Next's bundler gives a server file this part of next/navigation; plain Node would load the browser's.
 registerHooks({ resolve: (name, context, next) => next(name === "next/navigation" ? "next/dist/client/components/navigation.react-server.js" : name, context) });
 
@@ -90,6 +91,7 @@ test("the big workspace", { timeout: 180_000 }, async (t) => {
     const due = open.map((x) => Date.parse(x.due ?? "")).filter(Number.isFinite);
     assert.ok(Math.min(...due) < NOW - 300 * 864e5 && Math.max(...due) > NOW + 300 * 864e5, "old and future dates");
     assert.ok(taskStore().get("T-0900")?.broken, "one task file can't be read");
+    assert.ok(missions.some((m) => /^## Objective\s+## /m.test(fs.readFileSync(path.join(root, "content", "missions", m.slug!, "README.md"), "utf8"))), "a mission with an empty section");
     const streams = streamsByMission(loadRoadmaps().map((r) => loadRoadmap(r.slug)!));
     assert.deepEqual([...streams.values()].map((list) => list.reduce((n, s) => n + s.steps.length, 0)).sort((a, b) => a - b), [1, 12], "a mission with one checkpoint and one with twelve");
   });

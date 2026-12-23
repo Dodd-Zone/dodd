@@ -143,7 +143,8 @@ function writeSessions(homes, now) {
     }
   }
   // The third tool has no home here; without a name of its own the dashboard would read the one of this computer.
-  return { CLAUDE_CONFIG_DIR: claude, CODEX_HOME: codex, AGY_HOME: path.join(homes, "agy"), ANTIGRAVITY_HOME: path.join(homes, "antigravity") };
+  // The jobs are made up, but a scheduler would really start them, and some of them ask Claude.
+  return { DODD_SCHEDULER: "0", CLAUDE_CONFIG_DIR: claude, CODEX_HOME: codex, AGY_HOME: path.join(homes, "agy"), ANTIGRAVITY_HOME: path.join(homes, "antigravity") };
 }
 
 const digest = (text) => createHash("sha256").update(text).digest("hex");
@@ -177,7 +178,7 @@ const SCENARIOS = {
     git("tag", "v1.0.0");
     git("tag", "v1.1.0");
   },
-  /** What was due today is overdue: the day has passed. */
+  /** A task was due yesterday. */
   "task-overdue": (ws) => writeTask(ws, 902, { title: "Send the numbers to the auditor", due: -1, project: "KITE" }),
   /** The definition of a pack can't be read. */
   "pack-breaks": (ws) => fs.writeFileSync(path.join(modulesOf(ws, "studio-tools"), "studio-tools", "dodd.module.yaml"), "name: [\n"),

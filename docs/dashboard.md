@@ -1887,7 +1887,8 @@ No test run builds it unasked. From `apps/control-plane`:
 node --import tsx e2e/fixtures/e2e-workspace.ts lab <dir> [<scenario>...]
 ```
 
-It prints the environment to start a dashboard with (`root` is its `DODD_HOME`). A scenario makes one thing go wrong: `job-fails`,
+It prints the environment to start a dashboard with (`root` is its `DODD_HOME`). Take all of it: `DODD_SCHEDULER=0` keeps the
+made-up jobs from really running, and some of them would ask Claude. A scenario makes one thing go wrong: `job-fails`,
 `step-drifts`, `proposal-stale`, `release-waits`, `task-overdue`, `pack-breaks`. The same `E2E_NOW` gives the same files.
 `scripts/lab-size.selftest.ts` reads every count and scenario back as the dashboard does; only next steps, which no page reads, are counted in the files.
 

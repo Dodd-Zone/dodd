@@ -69,11 +69,13 @@ void (async () => {
   }
   if (mode === "lab") {
     // @ts-expect-error -- the fixture is plain JavaScript, shared with the browser tests
-    const { scenario, writeLabSize } = await import("./lab-size.mjs");
+    const { NAMES, scenario, writeLabSize } = await import("./lab-size.mjs");
+    const unknown = scenarios.filter((name) => !NAMES.includes(name));
+    if (unknown.length) throw new Error(`no scenario called ${unknown.join(", ")}. There are ${NAMES.join(", ")}`);
     const homes = path.join(root, "..", path.basename(root) + "-homes");
     clear(homes);
     const env = await writeLabSize(root, homes, NOW.getTime());
-    for (const name of scenarios) await scenario(name, root, NOW.getTime());
+    for (const name of new Set(scenarios)) await scenario(name, root, NOW.getTime());
     console.log(JSON.stringify({ root, ...env }));
     return;
   }
