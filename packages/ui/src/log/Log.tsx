@@ -1,9 +1,10 @@
 'use client';
-import { Component, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { Button } from '../button/Button.tsx';
 import { CopyButton } from '../copy/CopyButton.tsx';
 import type { CopyEvents } from '../copy/use-copy.ts';
 import { watchScrollers } from '../document/watch.ts';
+import { KeepPlace } from '../keep-place.ts';
 import { toReact } from '../react.ts';
 import { refuseSecondPress } from '../second-press.ts';
 import { statusTree, type StatusName } from '../status/glyphs.ts';
@@ -34,35 +35,6 @@ export interface LogProps extends CopyEvents {
 /** Lines drawn at once, from the end. */
 const PAGE = 2_000;
 
-interface Place { line: Element; y: number }
-
-/** Keeps the line at the top of a box that scrolls where it is, while lines come or go above it. Not every browser does. */
-class KeepPlace extends Component<{ box: RefObject<HTMLElement | null>; children: ReactNode }> {
-  private yOf(line: Element): number { return line.getBoundingClientRect().top - (this.props.box.current?.getBoundingClientRect().top ?? 0); }
-
-  override getSnapshotBeforeUpdate(): Place | null {
-    const lines = this.props.box.current?.querySelectorAll('[data-part="line"]');
-    if (!lines?.length) return null;
-    let [from, to] = [0, lines.length - 1];
-    while (from < to) {
-      const middle = (from + to) >> 1;
-      if (this.yOf(lines[middle]) + lines[middle].clientHeight > 0) to = middle;
-      else from = middle + 1;
-    }
-    return { line: lines[from], y: this.yOf(lines[from]) };
-  }
-
-  override componentDidUpdate(_props: unknown, _state: unknown, place: Place | null): void {
-    const box = this.props.box.current;
-    if (!box || !place) return;
-    // A line that is gone was among the first: the oldest one there is comes nearest to it.
-    const moved = place.line.isConnected ? this.yOf(place.line) - place.y : -box.scrollTop;
-    if (moved) box.scrollTop += moved;
-  }
-
-  override render(): ReactNode { return this.props.children; }
-}
-
 /** The lines of one run. `gone`: how many came before them in earlier readings, so that a line keeps its number. */
 function Lines({ label, lines, gone, running }: { label: string; lines: readonly LogLine[]; gone: number; running: boolean }): ReactElement {
   const box = useRef<HTMLDivElement>(null);
@@ -80,7 +52,7 @@ function Lines({ label, lines, gone, running }: { label: string; lines: readonly
   return (
     <div ref={box} {...focus} onScroll={onScroll} className="dodd-focus" data-part="lines" role="group" aria-label={`${label}, lines`} dir="ltr">
       <div>
-        <KeepPlace box={box}>
+        <KeepPlace box={box} items='[data-part="line"]'>
           {first > gone ? <div data-part="earlier"><Button variant="quiet" onClick={(e) => { refuseSecondPress(e.nativeEvent); earlier(); }}>{`Show ${Math.min(PAGE, first - gone)} earlier lines`}</Button></div> : null}
           {lines.slice(first - gone).map((line, i) => (
             <div key={first + i} data-part="line" className={i === 0 ? 'dodd-focus' : undefined} tabIndex={i === 0 ? -1 : undefined} data-error={line.error || undefined} data-now={(running && first + i === end - 1) || undefined}>
@@ -100,6 +72,9 @@ export function Log({ label, text, whole, note, status, reason, onRetry, write, 
   const lines = useMemo(() => (known ? logLines(text) : []), [known, text]);
   const name = textOr(label, 'Log');
   const has = known ? text : null;
+  // "Try again" goes away while the log is fetched again: focus stays in the log.
+  const section = useRef<HTMLElement>(null);
+  const keepFocus = useLostFocus(() => section.current);
   const [seen, setSeen] = useState({ name, has, run: 0, gone: 0 });
   let now = seen;
   if (seen.name !== name || seen.has !== has) {
@@ -117,7 +92,7 @@ export function Log({ label, text, whole, note, status, reason, onRetry, write, 
   const words = fetching ? 'Fetching the log…' : !known ? 'Log unavailable' : some ? '' : running ? 'Nothing written yet.' : 'This log is empty.';
   const copies = known && whole === true && text !== '';
   return (
-    <section className={className ? `dodd-log ${className}` : 'dodd-log'} aria-label={name}>
+    <section ref={section} className={className ? `dodd-log dodd-focus ${className}` : 'dodd-log dodd-focus'} aria-label={name} tabIndex={-1} {...keepFocus}>
       {state || copies ? (
         <div data-part="header">
           <span data-part="status" role="status">{state ? toReact(statusTree(state.kind, { label: state.label })) : null}</span>

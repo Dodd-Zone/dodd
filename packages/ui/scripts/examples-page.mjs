@@ -18,10 +18,11 @@ const CSS = [
   'copy/copy', 'path/path', 'menu/menu', 'confirm/confirm',
   'toast/toast', 'inline-alert/inline-alert', 'freshness/freshness', 'form-section/form-section', 'save-bar/save-bar',
   'section-header/section-header', 'local-tabs/local-tabs', 'record-header/record-header', 'side-panel/side-panel',
-  'document/document', 'code-block/code-block', 'compare-files/compare-files', 'log/log',
+  'document/document', 'code-block/code-block', 'compare-files/compare-files', 'log/log', 'transcript/transcript',
   'field/field', 'text-field/text-field', 'search-field/search-field', 'choice/choice', 'choice-chips/choice-chips', 'switch/switch',
   'sheet/sheet', 'select/select', 'combobox/combobox', 'date-picker/date-picker', 'time-picker/time-picker', 'path-picker/path-picker',
   'colour-field/colour-field', 'editable-collection/editable-collection',
+  'schedule-editor/schedule-editor',
   'examples/examples',
 ];
 
