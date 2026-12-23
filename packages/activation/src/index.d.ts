@@ -65,6 +65,8 @@ export function groupDigest(group: { kind: GroupKind; key: string; members?: { p
 export function writeFileAtomic(file: string, data: string | Buffer): void;
 export function withLock<T>(ws: string, fn: () => T, options?: { waitMs?: number }): T;
 export function readActivation(ws: string): ReadResult;
+/** requests.json (restore requests, observed checks) is there but can't be read; pendingGroups then lists none of them. */
+export function requestsDamaged(ws: string): boolean;
 export function stateProblem(value: unknown, workspaceKey: string): string | null;
 export function readObject(ws: string, sha256: string): Buffer | null;
 export function putObject(ws: string, sha256: string, buf: Buffer): boolean;

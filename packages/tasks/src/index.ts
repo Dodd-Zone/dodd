@@ -80,6 +80,7 @@ export {
   answerAndDeliver,
   getDecision,
   listDecisions,
+  readDecisions,
   decisionQueueState,
   markDelivered,
   withdrawDecision,
@@ -95,7 +96,7 @@ export {
   DecisionStateError,
   DecisionFilesystemError,
 } from "./decisions.ts";
-export type { Decision, DecisionInput, DecisionFilter, TaskResolver, AskOptions, ClaimOptions } from "./decisions.ts";
+export type { Decision, DecisionInput, DecisionFilter, UnreadDecision, TaskResolver, AskOptions, ClaimOptions } from "./decisions.ts";
 export type { ClaimAnswerInput, ClaimWithdrawalInput } from "./decisions.ts";
 export { StoreBusyError } from "./write-lock.ts";
 export { deliverTaskAnswer, deliverPendingTaskAnswers, deliverTaskAnswersFor } from "./task-delivery.ts";

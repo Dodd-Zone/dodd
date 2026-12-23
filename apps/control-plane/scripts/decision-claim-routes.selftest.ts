@@ -1,3 +1,4 @@
+// @selftest react-server, slow
 // Numbered answers through the actual dashboard routes: preconditions, retries,
 // supersession, withdrawal, failed delivery and readers in other processes
 // delivering at the same time (what MCP decision_list / dodd_brief run).

@@ -10,9 +10,9 @@ import path from "node:path";
 import { isSeedRecord } from "@dodd/jobs";
 import { getRoadmap } from "@dodd/roadmaps";
 import {
-  FOLD_MS, buildFeed, feedAsOf, feedLogRows, feedReleaseRows, feedRunRows, feedSessionRows, feedSources, feedWindows,
+  FOLD_MS, buildFeed, feedAsOf, feedLogRows, feedReleaseRows, feedRunRows, feedSessionRows, feedSources, feedTaskStatus, feedWindows,
   isFeedReceipt, listDecisions, loadTaskSettings, projectResolver, sessionHref,
-  type Feed, type FeedAbout, type FeedDraft, type FeedQuery, type FeedReceipt, type FeedRun, type FeedSession, type FeedUnread,
+  type Feed, type FeedAbout, type FeedDraft, type FeedQuery, type FeedReceipt, type FeedRow, type FeedRun, type FeedSession, type FeedUnread,
 } from "@dodd/tasks";
 import { CONTENT_ROOT, STATE_ROOT } from "@/lib/config";
 import { parseFrontmatter } from "@/lib/frontmatter.mjs";
@@ -42,7 +42,7 @@ export async function loadFeed(query: FeedQuery = {}): Promise<Feed> {
     if (source.sessions && step < 2) sessions = await sessionRows(step ? new Date(0).toISOString() : lower, now);
     const unread = [...(sessions?.unread ?? [])];
     // Of two records of one event the first counts: the stores come before the log.
-    let drafts = [...(sessions?.rows ?? []), ...(source.releases ? releaseRows(unread) : []), ...(source.runs ? runRows(lower, asOf, unread) : []), ...(source.log ? logRows(lower, unread).map(located) : [])];
+    let drafts = [...(sessions?.rows ?? []), ...(source.releases ? releaseRows(unread) : []), ...(source.runs ? runRows(lower, asOf, unread) : []), ...(source.log ? logRows(lower, unread).map(located).map(taskStatuses(unread)) : [])];
     if (source.sessions) {
       const ofJobs = jobSessions(unread);
       drafts = drafts.filter((d) => !(d.about?.kind === "session" && ofJobs.has(d.about.ref)));
@@ -50,7 +50,35 @@ export async function loadFeed(query: FeedQuery = {}): Promise<Feed> {
     feed = buildFeed(drafts, unread, query, projects(unread), now, lower);
     if (feed.next) break;
   }
-  return feed;
+  return { ...feed, rows: feed.rows.map(notReused) };
+}
+
+/** Says of a change of status that it closed or reopened the task. The settings are read only for such a line. */
+function taskStatuses(unread: FeedUnread[]): (d: FeedDraft) => FeedDraft {
+  let closed: Set<string> | undefined;
+  return (d) => {
+    if (d.event !== "task.status") return d;
+    if (!closed) {
+      try {
+        closed = new Set(loadTaskSettings(CONTENT_ROOT).statuses.filter((s) => s.category === "closed").map((s) => s.id));
+      } catch {
+        cannot(unread, "tasks", "The task settings can't be read, so a closed task shows as a change of status.");
+        closed = new Set();
+      }
+    }
+    return feedTaskStatus(d, closed);
+  };
+}
+
+/** A note's file name can be used again. A row from before the note that has it now was made gets no address. */
+function notReused(row: FeedRow): FeedRow {
+  if (!row.ref || !row.href?.startsWith("/inbox?note=") || !/^inbox\/(?:triaged\/\d{4}-\d{2}\/)?[^/\\]+\.md$/.test(row.ref)) return row;
+  try {
+    const captured = read(path.join(CONTENT_ROOT, row.ref), (text) => new Date(parseFrontmatter(text).data.captured as string).getTime());
+    return captured > Date.parse(row.at) ? { ...row, href: null } : row;
+  } catch {
+    return row; // gone, or not readable: nothing tells
+  }
 }
 
 const cannot = (unread: FeedUnread[], source: string, reason: string) => {

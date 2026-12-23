@@ -3,8 +3,9 @@
 //   node --import tsx src/feed.selftest.ts      (from packages/tasks)
 
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import {
-  buildFeed, feedAsOf, feedLogRows, feedReleaseRows, feedRunRows, feedSessionRows, feedSources, feedWindows, isFeedReceipt, parseFeedQuery,
+  buildFeed, feedAsOf, feedLogRows, feedReleaseRows, feedRunRows, feedSessionRows, feedSources, feedTaskStatus, feedWindows, isFeedReceipt, noPaths, parseFeedQuery,
   type FeedAbout, type FeedDraft, type FeedQuery, type FeedRow,
 } from "./feed.ts";
 
@@ -171,6 +172,68 @@ check("the route's query is refused when it asks for what the feed doesn't have"
   const parsed = (q: string) => parseFeedQuery(new URLSearchParams(q));
   assert.ok("query" in parsed("type=task,review&project=AA&who=me&since=7d&q=x&limit=100"));
   for (const bad of ["type=note", "who=you", "since=1h", "limit=101", "limit=0", "before=nonsense"]) assert.ok("error" in parsed(bad), bad);
+});
+
+check("a row says what happened, to which record and what changed", () => {
+  const line = (time: string, kind: string, ref: string | undefined, detail?: string) => ({ at: at(1, time), kind, ...(ref === undefined ? {} : { ref }), ...(detail ? { detail } : {}), actor: "claude" });
+  const rows = feed([...log([
+    line("09:00:00", "task.comment", "T-1", "me: -> done"),
+    line("09:01:00", "task.status", "T-1", "doing -> done"),
+    line("09:02:00", "task.edited", "T-2", "title"),
+    line("09:03:00", "task.edited", "T-2", "notes, title"),
+    line("09:04:00", "inbox.edited", "inbox/a.md", "status, renamed from b"),
+    line("09:05:00", "mission.status", "2026-12-01-launch", "none -> active"),
+    line("09:06:00", "roadmap.step", "plan#core", "todo -> in-progress"),
+    line("09:07:00", "jobs.paused", undefined),
+  ]), ...feedReleaseRows([{ source: "updater", state: "updated", attempt: "a1", at: at(1, "09:08:00"), what: ["core 0.1.0 -> 0.2.0"] }]),
+  ...feedSessionRows([{ sessionId: "s1", agent: "claude", at: at(1, "09:09:00") }])]).rows.reverse();
+  assert.deepEqual(rows.map((r) => [r.event, r.ref, r.change]), [
+    ["task.comment", "T-1", null],
+    ["task.status", "T-1", { from: "doing", to: "done" }],
+    ["task.edited", "T-2", { fields: ["title", "notes"] }],
+    ["inbox.edited", "inbox/a.md", { fields: ["status", "name"] }],
+    ["mission.status", "2026-12-01-launch", { from: "none", to: "active" }],
+    ["roadmap.step", "plan#core", { from: "todo", to: "in-progress" }],
+    ["jobs.paused", null, null],
+    ["release.installed", "a1", null],
+    ["session.started", "s1", null],
+  ]);
+});
+
+check("a change of status that closes a task or opens it again says so; between two open ones it doesn't", () => {
+  const closed = new Set(["done", "dropped"]);
+  const event = (detail: string, kind = "task.status") => feedTaskStatus(log([{ at: at(1), kind, ref: "T-1", detail }])[0]!, closed).event;
+  assert.deepEqual(["doing -> done", "done -> todo", "todo -> doing", "done -> dropped"].map((d) => event(d)), ["task.closed", "task.reopened", "task.status", "task.status"]);
+  assert.equal(event("doing -> done", "mission.status"), "mission.status");
+});
+
+check("each run says how it ended; an error keeps only the last name of a path", () => {
+  const run = (id: number, status: string, over: object = {}) => ({ id, job: "scan", name: "Scan", status, trigger: "manual", at: at(2, `09:0${id}:00`), ...over });
+  const rows = feed(feedRunRows([run(1, "success"), run(2, "success", { degraded: true }), run(3, "skipped", { error: "paused" }), run(4, "failed", { error: "no file\nstack" })])).rows.reverse();
+  assert.deepEqual(rows.map((r) => [r.event, r.ref, r.change]), ["job.ran", "job.degraded", "job.skipped", "job.failed"].map((e) => [e, "scan", null]));
+  assert.equal(noPaths("ENOENT: no such file or directory, open 'C:\\Users\\name\\my files\\a.json'"), "ENOENT: no such file or directory, open 'a.json'");
+  assert.equal(noPaths("open '/home/user/ws/b.json' failed"), "open 'b.json' failed");
+  assert.equal(noPaths("cannot read \\\\server\\share\\dir\\c.txt"), "cannot read c.txt");
+  assert.equal(noPaths("imported from file:///home/user/d.mjs"), "imported from d.mjs");
+  assert.equal(noPaths("imported from file:///C:/Users/name/d.mjs"), "imported from d.mjs");
+  assert.equal(noPaths("ENOENT: open 'D:\\work\\O'Brien\\e.txt'"), "ENOENT: open 'e.txt'");
+  assert.equal(noPaths("HOME=/home/user/f: GET https://example.com/a/b gave 500"), "HOME=b gave 500");
+  assert.equal(noPaths("GET https://example.com/a/b gave 500"), "GET https://example.com/a/b gave 500");
+});
+
+check("but for the three fields, the rows are what they were before they had them", () => {
+  const rows = feed([...feedSessionRows([{ sessionId: "s1", agent: "codex", at: at(3), label: "Plan" }]),
+    ...feedRunRows([{ id: 1, job: "scan", name: "Scan", status: "failed", trigger: "cron", error: "no network\nstack", at: at(3, "10:00:00") }]),
+    ...feedReleaseRows([{ source: "cli", state: "updated", at: at(3, "11:00:00"), before: [{ name: "core", version: "0.1.0" }], after: [{ name: "core", version: "0.2.0" }] }]),
+    ...log([
+      { at: at(3, "12:00:00"), kind: "task.created", ref: "T-1", title: "T-1 Port the parser", actor: "dashboard", via: "page" },
+      { at: at(3, "12:01:00"), kind: "task.edited", ref: "T-1", title: "T-1 Port the parser", detail: "title", actor: "claude" },
+      { at: at(3, "12:02:00"), kind: "task.edited", ref: "T-1", title: "T-1 Port the writer", detail: "notes, title", actor: "claude" },
+      { at: at(3, "12:03:00"), kind: "review.rejected", ref: "candidate:c1", title: "Guess", detail: "rejected", actor: "dashboard" },
+      { at: at(3, "12:04:00"), kind: "decision.asked", ref: "D-1", title: "Keep it?", detail: "by job nightly", actor: "dashboard" },
+    ])]).rows.map(({ event, ref, change, ...row }) => row);
+  // The hash of the same rows from the code before this change.
+  assert.equal(createHash("sha1").update(JSON.stringify(rows)).digest("hex"), "d7123481fdc6dd41a4ee6f7da6cee995ea9d4ee9");
 });
 
 console.log(`[feed selftest] ${passed} passed`);

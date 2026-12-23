@@ -1,3 +1,4 @@
+// @selftest slow
 // The dashboard lint gates: each rule must fire on its bad fixture and stay silent on the good one, a gate
 // that sees no file must fail, and the real tree must match the suppression files (gates/README.md).
 import assert from 'node:assert/strict';

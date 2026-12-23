@@ -18,7 +18,7 @@ const CSS = [
   'copy/copy', 'path/path', 'menu/menu', 'confirm/confirm',
   'toast/toast', 'inline-alert/inline-alert', 'freshness/freshness', 'form-section/form-section', 'save-bar/save-bar',
   'section-header/section-header', 'local-tabs/local-tabs', 'record-header/record-header', 'side-panel/side-panel',
-  'document/document', 'code-block/code-block',
+  'document/document', 'code-block/code-block', 'compare-files/compare-files', 'log/log',
   'field/field', 'text-field/text-field', 'search-field/search-field', 'choice/choice', 'choice-chips/choice-chips', 'switch/switch',
   'sheet/sheet', 'select/select', 'combobox/combobox',
   'examples/examples',

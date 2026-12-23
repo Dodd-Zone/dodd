@@ -1,3 +1,4 @@
+// @selftest react-server
 // Self-test: what the Feed page says (lib/pages/feed-words.ts) and where a row leads (lib/pages/feed.ts), on a made-up workspace.
 //   - each change is made by the code that really makes it, so that a new wording in the log is noticed here;
 //   - a record that is gone has no link; a question leads to where it is now;
