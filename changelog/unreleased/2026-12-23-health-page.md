@@ -4,7 +4,8 @@ summary: "Knowledge > Health is one list of what is structurally wrong, in the g
 ---
 
 ## What changed
-- Two new checks: reports unread for more than 7 days, and broken links between files.
+- New check: broken links between files.
+- Unread reports are listed after 7 days (before: 14).
 - A row opens its check beside the list: what it means, who fixes it, and the affected items, each a link to where it is read or repaired.
 - The open page follows what changes in `content/`, the list and the open check together.
 - A check that could not run, or read only a part, says so, and the page names what could not be read. A check that finds nothing has no row.
