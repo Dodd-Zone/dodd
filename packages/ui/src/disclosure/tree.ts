@@ -18,6 +18,8 @@ export interface DisclosureOptions<N = Plain> {
   detail?: N;
   /** The label is a code, such as a project's key. */
   mono?: boolean;
+  /** What stands in it needs the owner: a larger label, and the count as a Count badge. Also needs count-badge.css. */
+  urgent?: boolean;
   variant?: DisclosureVariant;
   /** Makes the label a heading of this level, so that a screen reader can jump to it. */
   level?: 2 | 3 | 4 | 5 | 6;
@@ -25,18 +27,18 @@ export interface DisclosureOptions<N = Plain> {
 }
 
 /** A `<details>`, so the plain form folds without a script. Parts: header, chevron, label, detail, content. */
-export function disclosureTree({ label, count, detail, mono = false, variant = 'box', level, className }: DisclosureOptions, content: readonly El[], open: boolean): El {
+export function disclosureTree({ label, count, detail, mono = false, urgent = false, variant = 'box', level, className }: DisclosureOptions, content: readonly El[], open: boolean): El {
   if (!DISCLOSURE_VARIANTS.includes(variant)) throw new Error(`unknown disclosure variant: ${String(variant)}`);
   if (level !== undefined && ![2, 3, 4, 5, 6].includes(level)) throw new Error(`unknown heading level: ${String(level)}`);
   const known = typeof count === 'number' && Number.isSafeInteger(count) && count >= 0;
   const name = textOr(label, 'Details');
   const end = typeof detail === 'object' && detail !== null ? [detail] : textOf(detail);
-  return el('details', [['class', className ? `dodd-disclosure ${className}` : 'dodd-disclosure'], ['data-variant', variant], ...(open ? [['open', ''] as const] : [])], [
+  return el('details', [['class', className ? `dodd-disclosure ${className}` : 'dodd-disclosure'], ['data-variant', variant], ...(urgent ? [['data-urgent', ''] as const] : []), ...(open ? [['open', ''] as const] : [])], [
     el('summary', [['class', 'dodd-focus'], ['data-part', 'header']], [
       el('span', [['data-part', 'chevron'], ['aria-hidden', 'true']], [iconTree('chevron-right')]),
       el(level ? `h${level}` : 'span', [['data-part', 'label'], ...(mono ? [['data-mono', ''] as const] : [])], [
         el('span', [['dir', 'auto']], name),
-        ...(count === undefined ? [] : [el('span', [], ` · ${known ? count : NO_TEXT}`)]),
+        ...(count === undefined ? [] : urgent && known ? (count ? [el('span', [], ' '), el('span', [['class', 'dodd-count-badge']], String(count))] : []) : [el('span', [], ` · ${known ? count : NO_TEXT}`)]),
       ]),
       ...(end.length ? [el('span', [['data-part', 'detail']], end)] : []),
     ]),

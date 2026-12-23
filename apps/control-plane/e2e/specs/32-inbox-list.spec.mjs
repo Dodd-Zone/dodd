@@ -72,9 +72,13 @@ flow("inbox.list", { server: "empty" }, async ({ page, phone, go }) => {
   await panel(page).getByText("sold to business customers abroad").waitFor();
   assert.equal(query(page), at("reverse-charge"));
   await eventually(async () => assert.match(await page.title(), /reverse-charge/));
+  if (!phone && (await page.evaluate(() => innerWidth)) > 1240) await eventually(async () => assert.equal(await page.evaluate(() => document.activeElement.matches("[data-part='panel'] h2")), true, "Enter leads to the title of the note"));
   if (phone) {
     const box = await panel(page).boundingBox();
     assert.deepEqual([box.x, box.y, box.width, box.height], [0, 0, 390, 844], "the note takes the whole screen");
+    const back = await button(page, "Back").boundingBox();
+    const title = await panel(page).getByRole("heading", { level: 2 }).first().boundingBox();
+    assert.ok(back.x < 24 && back.height >= 44 && back.y + back.height <= title.y + 1, `Back stands first, at the top left: ${JSON.stringify([back, title])}`);
     for (const name of ["Process note", "Archive note", `Delete note ${NOVA}`]) assert.ok((await button(page, name).boundingBox()).height >= 44, `${name} has the size of a finger`);
     await page.goBack();
   } else {
@@ -98,7 +102,7 @@ flow("inbox.phone", { server: "empty", kinds: ["phone"] }, async ({ page, go }) 
     assert.ok(wide < 1, `at ${width}px something scrolls sideways by ${wide}px`);
   }
   await go(url());
-  await page.getByRole("button", { name: "Filters", exact: true }).click();
+  await page.getByRole("button", { name: "Filters · 1", exact: true }).click();
   await page.getByRole("radio", { name: "Archived", exact: true }).check();
   await eventually(() => assert.equal(query(page), "?status=archived"));
   assert.deepEqual(await expectCount(page), [2, 23]);
@@ -118,7 +122,7 @@ flow("inbox.stream", desktop, async ({ page, go }) => {
 });
 
 flow("inbox.address", desktop, async ({ page, go }) => {
-  for (const [q, n] of [["?q=nova", 2], ["?q=vat+number", 1], ["?status=processed", 3], ["?status=archived", 2], ["?status=all", 23], ["?status=all&q=payout", 3], ["?status=nonsense", 18]]) {
+  for (const [q, n] of [["?q=nova", 2], ["?q=vat+number", 1], ["?status=processed", 3], ["?status=archived", 2], ["?status=all", 23], ["?status=all&q=payout", 3], ["?status=nonsense", 0]]) {
     await go(url(q));
     assert.equal((await expectCount(page))[0], n, q);
   }
