@@ -191,6 +191,7 @@ function Loaded({ view, failed }: { view: RecordView<RoadmapPageView>; failed: R
     phases: stream.phases.map((phase) => ({ phase, steps: phase.steps.filter((s) => matches(s, status, q)) })).filter((p) => p.steps.length),
   }));
   const shown = kept.filter(({ stream, phases }) => stream.error || phases.length || !narrowed);
+  const found = kept.reduce((n, { phases }) => phases.reduce((m, p) => m + p.steps.length, n), 0);
 
   // Which streams are open. Decided when a stream is first drawn under a filter and kept from then on, so that a change on disk
   // folds nothing under the reader.
@@ -334,6 +335,9 @@ function Loaded({ view, failed }: { view: RecordView<RoadmapPageView>; failed: R
           }]}
           active={status !== "open" ? 1 : 0}
           onClear={filtered ? () => set({ q: "", status: "open" }) : undefined}
+          // Said as a list says it. The page shows its own numbers, by stream.
+          shown={unread ? undefined : found}
+          countUnseen
           view={unread ? null : <span className="rp-total">{totalWords(streams, openSteps)}</span>}
         />
         <div className="rp-body">
