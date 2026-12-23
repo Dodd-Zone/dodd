@@ -1,0 +1,28 @@
+# A project's page: its own tabs
+
+This text belongs to [A project](../dashboard.md#projects-projects-projectskey) and is put together with it before the
+release. Until then it counts where the two differ.
+
+**A tab opens also when it has nothing to show**, and says why in its own place, with the way on:
+
+| Tab | What stands there |
+| --- | --- |
+| Report, its file is missing | "This report file is missing: <path>", with Retry |
+| Report, too large, linked or not readable | "<name> can't be shown", the reason in a fold, with Retry |
+| App, not approved | "Waiting for approval", with a link to its item in Review |
+| App, no approval was ever made on this PC | "Project apps are paused on this PC until you approve the current ones.", with a link to Review |
+| App, damaged or not valid | that it doesn't run, with a link to its item in Review |
+| App, another version waits | the approved version, under a line that says so |
+
+These are the words of App access on the Settings tab (`closedApp` in `lib/project-access.ts`).
+
+**The tab a project opens with** (`ui.defaultTab`): when it can't be shown now, or there is none of that name, the Overview
+opens and says so.
+
+**Ids that Dodd took later.** `missions`, `roadmaps`, `context` and `configuration` were free for a project's own pages up to
+0.65. A page in `ui.nav[]` with such an id keeps its label and stands under the id with "-page" behind it;
+`ui.defaultTab` with that name leads to it, an address with `?tab=missions` to Dodd's own tab. The page says so until
+project.yaml has another id. `overview`, `tasks`, `settings`, `access` and `app` were never free.
+
+**A report** has a line over it with its name and path, when it changed, and in a fold its size and hash; **Reload** loads it
+anew. How reports and apps are isolated: [project-hub.md](../project-hub.md).

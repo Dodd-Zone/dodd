@@ -11,19 +11,9 @@ import { useState } from "react";
 import { Button, FormSection, InlineAlert, InlineConfirm, LinkButton, Status } from "@dodd/ui";
 import { useChange } from "@/components/page/record-context";
 import type { TabProject } from "@/lib/pages/project-tab";
-import { accessRows, nextGrant, type AccessRow } from "@/lib/project-access";
-import type { ReadCapabilities, ViewCapabilitiesResult } from "@/lib/project-app-api";
+import { accessRows, closedApp, nextGrant, type AccessRow } from "@/lib/project-access";
+import type { ReadCapabilities } from "@/lib/project-app-api";
 import { useNewest } from "./use-newest";
-
-type Closed = Exclude<ViewCapabilitiesResult["app"]["status"], "ok">;
-/** Why nothing can be granted, and whether this app's own approval can change that. */
-const WHY: Record<Closed, { words: string; all?: boolean }> = {
-  none: { words: "Project apps are paused on this PC until you approve the current ones.", all: true },
-  corrupt: { words: "The record of approved apps is damaged, so no project app runs.", all: true },
-  unapproved: { words: "Waiting for approval" },
-  damaged: { words: "The approved copy of this app is damaged, so it doesn't run." },
-  invalid: { words: "The approved app is not valid, so it doesn't run." },
-};
 
 /** `waits`: another change is being saved. Without `onSend` it is only shown. */
 function Capability({ row, app, version, busy, waits, onSend }: { row: AccessRow; app: string; version: string; busy: boolean; waits: boolean; onSend?: () => void }) {
@@ -52,10 +42,10 @@ export function AppAccess({ project: { key }, access: read }: { project: TabProj
   const { app, revision, storeError, capabilities, earlier } = access;
   const at = `/api/projects/${encodeURIComponent(key)}/app`;
   if (app.status !== "ok") {
-    const { words, all } = WHY[app.status];
+    const { words, href } = closedApp(key, app);
     return (
       <FormSection title="App access">
-        <p data-part="closed"><span>{words}{app.status === "invalid" ? ` (${app.reason})` : ""}</span> <LinkButton as={Link} href={all ? "/review?kind=activation" : `/review?item=${encodeURIComponent(`activation:view:${key}/app`)}`} label="Review" /></p>
+        <p data-part="closed"><span>{words}</span> <LinkButton as={Link} href={href} label="Review" /></p>
       </FormSection>
     );
   }

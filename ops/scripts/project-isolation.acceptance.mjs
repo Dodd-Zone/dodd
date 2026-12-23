@@ -134,7 +134,7 @@ try {
 
   // U2: before any approval the app is paused; ?tab=overview is always native.
   await page.goto(`${base}/projects/ATLAS?tab=app`, { waitUntil: "load" });
-  check("U2", "an app that is not approved shows the native Overview with one notice", (await page.locator(".dodd-project .dodd-alert").first().textContent())?.includes("paused") && !(await page.$("iframe")), await page.content());
+  check("U2", "an app that is not approved has a tab that says so, and no frame", (await page.locator(".dodd-project .dodd-alert").first().textContent())?.includes("paused") && !(await page.$("iframe")), await page.content());
   await page.goto(`${base}/projects/ATLAS?tab=overview`, { waitUntil: "load" });
   check("U2", "?tab=overview is native: no frame", !(await page.$("iframe")));
 

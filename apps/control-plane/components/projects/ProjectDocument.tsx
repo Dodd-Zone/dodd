@@ -10,29 +10,67 @@
 // dropped. A write or proposal is forwarded only after the frame took focus through the
 // owner's input in this page view; an outward action always needs the click in this page's
 // dialog. Loading and refreshing therefore change nothing.
+// So nothing here may ever give the frame focus: that would count as the owner's input.
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { Button, InlineAlert, LinkButton, Skeleton } from "@dodd/ui";
 import { BRIDGE_VERSION, MAX_MESSAGE, READ_ACTIONS, bridgeMessage, frameNonce, navigationTarget, readyWithNonce } from "@/lib/project-bridge";
+import { useProjectPage } from "./project-context";
+import { DocumentQuestion, type Question } from "./DocumentQuestion";
 
 type Artifact = { algorithm: "sha256"; digest: string; bytes: number };
 type Answer = { ok: boolean; result?: unknown; code?: string; digest?: string; prompt?: { action: string; destination: string; effect: string } };
-type Pending = { id: string; action: string; input: unknown; digest: string; prompt: NonNullable<Answer["prompt"]> };
 
-export function ProjectDocument({ projectKey, tab, src, mode, label, artifact }: {
-  projectKey: string; tab: string; src: string; mode: "report" | "app"; label: string; artifact?: Artifact;
-}) {
+/** How long the document may take until the page says that something is wrong. */
+const START_MS = 5000;
+/** More questions than that at once come from no press: the rest are declined. */
+const MOST_QUESTIONS = 5;
+
+interface DocumentProps {
+  projectKey: string;
+  tab: string;
+  src: string;
+  mode: "report" | "app";
+  label: string;
+  artifact?: Artifact;
+  /** What the app may do, by the name it calls it, and the state of the grants that this was read from. */
+  access?: { revision: string | null; titles: Record<string, string> };
+}
+
+/** `version`: what the document is made of. Another one gets a new frame, and so does Reload. `about` stands over the document. */
+export function ProjectDocument({ version, about, ...document }: DocumentProps & { version: string; about?: ReactNode }) {
+  const { refresh, refreshing } = useProjectPage();
+  const root = useRef<HTMLDivElement>(null);
+  const [tries, setTries] = useState(0);
+  const again = () => {
+    setTries((n) => n + 1);
+    refresh();
+  };
+  return (
+    <div ref={root} tabIndex={-1} className="dodd-project-document dodd-focus">
+      <div data-part="about">
+        <div data-part="words">{about}</div>
+        <Button variant="quiet" icon="reload" busy={refreshing} busyLabel="Reloading…" onClick={again}>Reload</Button>
+      </div>
+      <Frame key={`${version}:${tries}`} {...document} onRetry={again} retrying={refreshing} focusAfter={root} />
+    </div>
+  );
+}
+
+function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, retrying, focusAfter }: DocumentProps & { onRetry: () => void; retrying: boolean; focusAfter: RefObject<HTMLDivElement | null> }) {
   const router = useRouter();
   const frame = useRef<HTMLIFrameElement>(null);
   const focused = useRef(false);
   const [height, setHeight] = useState(480);
   const [ready, setReady] = useState(false);
-  const [failed, setFailed] = useState(false);
+  /** Why there is nothing to see, and whether the frame had the focus then. */
+  const [fault, setFault] = useState<{ kind: "timeout" | "navigated"; held: boolean } | null>(null);
+  const failed = useCallback((kind: "timeout" | "navigated") => setFault({ kind, held: frame.current !== null && document.activeElement === frame.current }), []);
   // The frame left the document this page served (a link, a refresh, a script): it is closed
-  // and nothing it sends counts any more. Our document loads exactly once per page view.
+  // and nothing it sends counts any more. Our document loads exactly once per frame.
   const loads = useRef(0);
-  const [left, setLeft] = useState(false);
   // The frame gets its src only after this component mounted, so its load listener sees the first load.
   const [mounted, setMounted] = useState(false);
   // The channel (D28): a nonce in this document's URL fragment, then a MessagePort. The window
@@ -45,9 +83,16 @@ export function ProjectDocument({ projectKey, tab, src, mode, label, artifact }:
     setMounted(true);
     return () => { port.current?.close(); port.current = null; live.current = false; };
   }, []);
-  const [refused, setRefused] = useState<string | null>(null);
-  const [external, setExternal] = useState<string | null>(null);
-  const [pending, setPending] = useState<Pending | null>(null);
+  /** The action that was refused, as the grants stood then. */
+  const [refused, setRefused] = useState<{ action: string; revision?: string | null } | null>(null);
+  const revision = access?.revision;
+  /** One after the other: the first one is shown. */
+  const [questions, setQuestions] = useState<Question[]>([]);
+  const waiting = useRef<Question[]>([]);
+  const asked = useRef(0);
+  const keep = useCallback((next: Question[]) => { waiting.current = next; setQuestions(next); }, []);
+  /** `n` is ours: the frame chooses its ids, and two questions with one id would be one dialog. */
+  const ask = useCallback((question: Question) => keep([...waiting.current, { ...question, n: ++asked.current }]), [keep]);
 
   const reply = useCallback((id: string, answer: Answer) => {
     const { digest: _d, prompt: _p, ...shown } = answer;
@@ -65,18 +110,32 @@ export function ProjectDocument({ projectKey, tab, src, mode, label, artifact }:
       answer = (await res.json()) as Answer;
       if (!res.ok && answer.ok !== false) answer = { ok: false, code: "failed" };
     } catch { answer = { ok: false, code: "failed" }; }
+    if (!live.current) return; // the frame is closed: nobody waits for it
     if (!answer.ok && answer.code === "confirm-required" && answer.digest && answer.prompt) {
-      setPending({ id, action, input, digest: answer.digest, prompt: answer.prompt });
+      if (waiting.current.length >= MOST_QUESTIONS) return reply(id, { ok: false, code: "declined" });
+      ask({ kind: "request", id, action, input, digest: answer.digest, prompt: answer.prompt });
       return;
     }
-    if (!answer.ok && answer.code === "out-of-scope") setRefused(action);
+    if (!answer.ok && answer.code === "out-of-scope") setRefused({ action, revision });
+    else if (answer.ok) setRefused((was) => (was?.action === action ? null : was));
     reply(id, answer);
-  }, [artifact, projectKey, reply]);
+  }, [artifact?.digest, projectKey, reply, revision, ask]); // eslint-disable-line react-hooks/exhaustive-deps -- the digest is the artifact
+
+  /** The answer to the first question. */
+  const answered = (yes: boolean) => {
+    const [question, ...rest] = waiting.current;
+    if (!question) return;
+    keep(rest);
+    if (question.kind === "link") {
+      if (yes) window.open(question.href, "_blank", "noopener,noreferrer");
+    } else if (yes) void call(question.id, question.action, question.input, question.digest);
+    else reply(question.id, { ok: false, code: "declined" });
+  };
 
   useEffect(() => {
     // The frame took focus through the owner's input in this page view: the window loses
     // focus to the iframe element. A new page view starts unfocused.
-    const onBlur = () => setTimeout(() => { if (document.activeElement === frame.current) focused.current = true; }, 0);
+    const onBlur = () => setTimeout(() => { if (frame.current && document.activeElement === frame.current) focused.current = true; }, 0);
     const onPortMessage = (event: MessageEvent) => {
       if (loads.current > 1) return;
       let size = Infinity;
@@ -94,13 +153,15 @@ export function ProjectDocument({ projectKey, tab, src, mode, label, artifact }:
       else if (m.type === "navigate") {
         const target = navigationTarget(m.href);
         if (target?.kind === "dashboard") router.push(target.href);
-        else if (target?.kind === "external") setExternal(target.href);
+        else if (target?.kind === "external" && waiting.current.length < MOST_QUESTIONS && !waiting.current.some((q) => q.kind === "link" && q.href === target.href)) ask({ kind: "link", href: target.href });
       } else if (m.type === "action") {
         if (mode !== "app") return;
         if (!READ_ACTIONS.has(m.action!) && !focused.current) { reply(m.id, { ok: false, code: "needs-input" }); return; }
         void call(m.id, m.action!, m.input);
       }
     };
+    // The newest of these answers, also for a port that was opened before.
+    if (port.current) port.current.onmessage = onPortMessage;
     // The window: only the first `ready` with this document's nonce, before any second load. Every
     // other window message is ignored; the bridge itself runs over the port.
     const onMessage = (event: MessageEvent) => {
@@ -115,80 +176,57 @@ export function ProjectDocument({ projectKey, tab, src, mode, label, artifact }:
     window.addEventListener("blur", onBlur);
     window.addEventListener("message", onMessage);
     return () => { window.removeEventListener("blur", onBlur); window.removeEventListener("message", onMessage); };
-  }, [call, mode, reply, router]);
+  }, [call, mode, reply, router, ask]);
 
   useEffect(() => {
-    if (mode !== "app" || ready || !mounted) return;
-    const timer = setTimeout(() => setFailed(true), 5000);
+    if (ready || !mounted) return;
+    const timer = setTimeout(() => failed("timeout"), START_MS);
     return () => clearTimeout(timer);
-  }, [mode, ready, mounted]);
+  }, [ready, mounted, failed]);
 
-  if (left) {
-    return (
-      <p className="a-banner" data-severity="warn" role="alert" data-fallback="navigated">
-        <span>This {mode === "app" ? "app" : "page"} tried to open another page inside its frame, so it was closed. <Link href={`/projects/${projectKey}?tab=${tab}`}>Load it again</Link> or <Link href={`/projects/${projectKey}?tab=overview`}>open the Overview</Link>.</span>
-      </p>
-    );
-  }
-  if (failed && !ready) {
-    return (
-      <p className="a-banner" data-severity="notice" role="status" data-fallback="timeout">
-        <span>The app did not start within 5 seconds, so it is not shown. <Link href={`/projects/${projectKey}?tab=overview`}>Open the Overview</Link>.</span>
-      </p>
-    );
-  }
+  const left = fault?.kind === "navigated";
+  // A report that comes after all is shown. An app that starts late is not: nobody waits for what it does then.
+  const late = fault?.kind === "timeout" && !(mode === "report" && ready);
+  const it = mode === "app" ? "The app" : "The report";
+  const [question] = questions;
   return (
-    <div className="pj-doc" data-mode={mode} data-ready={ready || undefined}>
-      {refused ? (
-        <p className="a-banner" data-severity="warn" role="alert" data-refused={refused}>
-          <span>This view is no longer allowed to use <code>{refused}</code>. <Link href={`/projects/${projectKey}?tab=settings#pj-access`}>Review its access</Link>.</span>
-        </p>
-      ) : null}
-      <iframe
-        ref={frame}
-        className="pj-frame"
-        title={label}
-        src={mounted ? `${src}#n=${nonce.current}` : undefined}
-        sandbox="allow-scripts"
-        referrerPolicy="no-referrer"
-        allow=""
-        style={{ height }}
-        data-tab={tab}
-        onLoad={() => {
-          if (!mounted) return;
-          loads.current += 1;
-          if (loads.current > 1) {
-            // Left its document: the channel and the owner's focus end with it.
-            port.current?.close(); port.current = null; live.current = false; focused.current = false;
-            setLeft(true);
-          }
-        }}
-      />
-      {external ? (
-        <div className="pj-dialog" role="dialog" aria-modal="true" aria-labelledby="pj-ext-title">
-          <h2 id="pj-ext-title">Open a link outside Dodd?</h2>
-          <p>The page asks to open <code>{external}</code> in a new tab.</p>
-          <div className="pj-dialog-actions">
-            <button type="button" className="pj-more" onClick={() => setExternal(null)}>Cancel</button>
-            <button type="button" className="c-btn c-btn--open" autoFocus onClick={() => { window.open(external, "_blank", "noopener,noreferrer"); setExternal(null); }}>Open link</button>
-          </div>
+    <div className="pj-doc" data-mode={mode} data-ready={(ready && !left && !late) || undefined}>
+      {left || late ? (
+        <div data-fallback={fault!.kind}>
+          <InlineAlert
+            tone="error" takeFocus={fault!.held} onRetry={onRetry} retrying={retrying} focusAfter={focusAfter}
+            text={left ? `${it} tried to open another page in its frame, so it was closed.` : `${it} didn't start within 5 seconds${mode === "app" ? ", so it was closed" : ""}.`}
+          />
+        </div>
+      ) : !ready ? <Skeleton label={`Loading ${label}`} rows={8} /> : null}
+      {refused && refused.revision === revision && !left && !late ? (
+        <div data-refused={refused.action}>
+          <InlineAlert tone="info" text={`The app has no access to “${access?.titles[refused.action] ?? refused.action}”.`} action={<LinkButton as={Link} href={`/projects/${encodeURIComponent(projectKey)}?tab=settings#pj-access`} label="App access" />} />
         </div>
       ) : null}
-      {pending ? (
-        <div className="pj-dialog" role="dialog" aria-modal="true" aria-labelledby="pj-confirm-title" data-confirm={pending.action}>
-          <h2 id="pj-confirm-title">Send this request?</h2>
-          <dl className="pj-facts">
-            <dt>Effect</dt><dd>{pending.prompt.effect}</dd>
-            <dt>Destination</dt><dd><code>{pending.prompt.destination}</code></dd>
-            <dt>From</dt><dd>{label} ({projectKey})</dd>
-          </dl>
-          <p>This leaves this machine and cannot be taken back.</p>
-          <div className="pj-dialog-actions">
-            <button type="button" className="pj-more" onClick={() => { reply(pending.id, { ok: false, code: "declined" }); setPending(null); }}>Cancel</button>
-            <button type="button" data-confirm-send className="c-btn c-btn--primary" autoFocus onClick={() => { const p = pending; setPending(null); void call(p.id, p.action, p.input, p.digest); }}>Send</button>
-          </div>
-        </div>
-      ) : null}
+      {left || (late && mode === "app") ? null : (
+        <iframe
+          ref={frame}
+          title={label}
+          src={mounted ? `${src}#n=${nonce.current}` : undefined}
+          sandbox="allow-scripts"
+          referrerPolicy="no-referrer"
+          allow=""
+          style={{ height }}
+          data-tab={tab}
+          onLoad={() => {
+            if (!mounted) return;
+            loads.current += 1;
+            if (loads.current > 1) {
+              // Left its document: the channel and the owner's focus end with it.
+              port.current?.close(); port.current = null; live.current = false; focused.current = false;
+              keep([]);
+              failed("navigated");
+            }
+          }}
+        />
+      )}
+      {question && !left && !late ? <DocumentQuestion key={question.n} question={question} from={`${label} (${projectKey})`} onAnswer={answered} /> : null}
     </div>
   );
 }

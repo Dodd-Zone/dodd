@@ -1,0 +1,205 @@
+// The tabs that a project brings itself: a report and an app, each in its closed frame, over a workspace whose files change here.
+// What they read, with each source missing, damaged and not allowed: scripts/project-own-tabs.selftest.ts. The isolation of the frame is
+// ops/scripts/project-isolation.acceptance.mjs.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { after, before } from "node:test";
+import { fileURLToPath } from "node:url";
+import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
+import { APP, MANIFEST, QUESTION, REPORT, app, approveApp, manifestWith, report, writeOwnTabs } from "../fixtures/own-tabs.mjs";
+import { writeProjects } from "../fixtures/projects.mjs";
+import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
+import { expectAccessible, focused } from "../lib/list-page.mjs";
+import { eventually } from "../lib/page.mjs";
+import { flow } from "../lib/spec.mjs";
+
+const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-own-tabs-")));
+const ws = path.join(root, "ws");
+const put = (rel, text) => {
+  fs.mkdirSync(path.dirname(path.join(ws, rel)), { recursive: true });
+  fs.writeFileSync(path.join(ws, rel), text);
+};
+const desktop = { server: "empty", kinds: ["desktop"] };
+let dashboard;
+before(async () => {
+  writeProjects(ws);
+  put("dodd.config.yaml", "moduleRoots: []\n");
+  writeOwnTabs({ put });
+  const homes = Object.fromEntries(["CLAUDE_CONFIG_DIR", "CODEX_HOME", "AGY_HOME", "ANTIGRAVITY_HOME"].map((name) => [name, path.join(root, "homes", name)]));
+  for (const dir of Object.values(homes)) fs.mkdirSync(dir, { recursive: true });
+  dashboard = await startDashboard({ app: path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".."), env: dashboardEnv({ home: ws, dist: ".next-e2e", extra: { DODD_WIDGET: "0", ...homes } }) });
+});
+after(() => {
+  dashboard?.stop();
+  fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+});
+const url = (tab) => `${dashboard.base}/projects/ATLAS${tab ? `?tab=${tab}` : ""}`;
+const body = (page) => page.locator(".dodd-project > [data-part='tab']");
+const alert = (page, words) => body(page).locator(".dodd-alert").filter({ hasText: words });
+const frame = (page) => page.locator(".dodd-project-document iframe");
+const inside = (page) => page.frameLocator(".dodd-project-document iframe");
+const dialog = (page) => page.getByRole("dialog");
+/** Longer than a question refuses a press. */
+const settled = (page) => page.waitForTimeout(600);
+let touched = 0;
+/** Makes the open page read again, as any changed task does. */
+const elsewhere = () => put("content/tasks/T-9990-elsewhere.md", `---\nid: T-9990\ntitle: Changed elsewhere ${++touched}\nstatus: todo\nowner: me\ncreated: "2026-12-01T00:00:00Z"\nupdated: "2026-12-01T00:00:00Z"\n---\n`);
+const heading = (page) => inside(page).getByRole("heading", { level: 1 });
+
+flow("own.report", { server: "empty" }, async ({ page, phone, go, shot }) => {
+  if (phone) await page.setViewportSize({ width: 360, height: 780 });
+  put(REPORT, report("Payments audit, December"));
+  await go(url("audit"));
+  await heading(page).waitFor();
+  assert.match((await body(page).innerText()).replace(/\s+/g, " "), /Payments audit · report from the project folder/);
+  await expectNotClipped(page, { scope: "main" });
+  const { width, room } = await frame(page).evaluate((e) => ({ width: e.getBoundingClientRect().width, room: document.documentElement.clientWidth }));
+  assert.ok(width > room * 0.7 && width <= room, `the frame is ${width}px of ${room}px`);
+  assert.ok(await inside(page).locator("html").evaluate((e) => e.scrollWidth <= e.clientWidth), "a wide table scrolls in its own box");
+  if (phone) await expectTargets(page, { scope: ".dodd-project-document" });
+  await body(page).locator("summary").filter({ hasText: "File" }).press("Enter");
+  await body(page).getByText("SHA-256").waitFor();
+  await expectAccessible(page);
+  await shot("report");
+  if (phone) return;
+
+  // The file changes: the page and what stands in the frame are from the same moment.
+  const digest = async () => body(page).locator("[data-part='facts'] code").innerText();
+  const was = await digest();
+  put(REPORT, report("Payments audit, corrected"));
+  elsewhere();
+  await eventually(async () => assert.equal(await heading(page).innerText(), "Payments audit, corrected"));
+  assert.notEqual(await digest(), was);
+  // Nothing changed in it: it stays, with what was scrolled or opened there.
+  await inside(page).locator("html").evaluate((e) => { e.dataset.kept = "yes"; });
+  elsewhere();
+  await page.waitForResponse((r) => r.url().includes("_rsc=") && new URL(r.url()).pathname === "/projects/ATLAS");
+  await page.waitForTimeout(500);
+  assert.equal(await inside(page).locator("html").getAttribute("data-kept"), "yes");
+  await page.getByRole("button", { name: "Reload" }).click();
+  await eventually(async () => assert.equal(await inside(page).locator("html").getAttribute("data-kept"), null, "Reload loads it anew"));
+  await heading(page).waitFor();
+});
+
+flow("own.report-fails", desktop, async ({ page, go, shot }) => {
+  put(REPORT, report("Payments audit, December", "<script>draw()</script>"));
+  let held = true;
+  await page.route("**/documents/audit*", (route) => (held ? route.fulfill({ status: 500, body: "" }) : route.continue()));
+  await go(url("audit"));
+  await body(page).getByText("Loading Payments audit").waitFor({ state: "attached" });
+  await alert(page, "The report didn't start within 5 seconds.").waitFor();
+  assert.equal(await frame(page).isVisible(), false);
+  await shot("not-loaded");
+  held = false;
+  await alert(page, "The report didn't start").getByRole("button", { name: "Retry" }).press("Enter");
+  await heading(page).waitFor();
+  assert.equal(await alert(page, "The report didn't start").count(), 0);
+  assert.equal(await page.evaluate(() => document.activeElement.className.includes("dodd-project-document")), true, "the focus is at the report, and never in its frame by itself");
+  await alert(page, "This report has a script of its own").waitFor();
+
+  await go(url("gone"));
+  await alert(page, "This report file is missing: reports/bank-contracts.html").waitFor();
+  put("content/projects/atlas/reports/bank-contracts.html", "<h1>Bank contracts</h1>");
+  try {
+    await body(page).getByRole("button", { name: "Retry" }).press("Enter");
+    await heading(page).waitFor();
+  } finally { fs.rmSync(path.join(ws, "content/projects/atlas/reports/bank-contracts.html")); }
+
+  // The project opens with it, and it can't be shown.
+  put(MANIFEST, manifestWith("gone"));
+  try {
+    await go(url());
+    await alert(page, "This project opens with “Bank contracts”, which can't be shown now, so the overview is shown.").waitFor();
+  } finally { put(MANIFEST, manifestWith()); }
+});
+
+flow("own.app", desktop, async ({ page, go, shot }) => {
+  put(`${APP}/index.html`, app("Payout desk"));
+  await go(url("app"));
+  const paused = alert(page, "Project apps are paused on this PC until you approve the current ones.");
+  await paused.waitFor();
+  assert.equal(await paused.getByRole("link", { name: "Review" }).getAttribute("href"), "/review?kind=activation");
+  approveApp(ws);
+  elsewhere();
+  await eventually(async () => assert.equal(await heading(page).innerText(), "Payout desk"));
+
+  // Another version waits: the approved one goes on. Once it is approved the open page takes it, and blames nobody.
+  put(`${APP}/index.html`, app("Payout desk 2"));
+  elsewhere();
+  const newer = alert(page, "Another version of this app waits for approval.");
+  await newer.waitFor();
+  assert.equal(await newer.getByRole("link", { name: "Review" }).getAttribute("href"), "/review?item=activation%3Aview%3AATLAS%2Fapp");
+  assert.equal(await heading(page).innerText(), "Payout desk");
+  approveApp(ws);
+  elsewhere();
+  await eventually(async () => assert.equal(await heading(page).innerText(), "Payout desk 2"));
+  await newer.waitFor({ state: "detached" });
+  assert.equal(await body(page).locator("[data-fallback]").count(), 0);
+
+  // What it may not do is said in the words of App access.
+  await inside(page).getByRole("button", { name: "Read a task" }).click();
+  const refused = alert(page, "The app has no access to “Read project tasks”.");
+  await refused.waitFor();
+  assert.equal(await refused.getByRole("link", { name: "App access" }).getAttribute("href"), "/projects/ATLAS?tab=settings#pj-access");
+  await inside(page).getByText("Answer: out-of-scope").waitFor();
+
+  // It leaves its page: closed, and Retry really starts it again.
+  await inside(page).getByRole("button", { name: "Open the bank's page" }).click();
+  const closed = alert(page, "The app tried to open another page in its frame, so it was closed.");
+  await closed.waitFor();
+  assert.equal(await frame(page).count(), 0);
+  await shot("closed");
+  await closed.getByRole("button", { name: "Retry" }).press("Enter");
+  await eventually(async () => assert.equal(await heading(page).innerText(), "Payout desk 2"));
+});
+
+flow("own.questions", { server: "empty" }, async ({ page, go, shot }) => {
+  put(REPORT, report("Payments audit, December", "<p><a href='https://example.com/two'>Another link</a></p>"));
+  await go(url("audit"));
+  await inside(page).getByRole("link", { name: "The statements online" }).click();
+  await dialog(page).getByText("Open a link outside Dodd?").waitFor();
+  assert.equal(await focused(page), "Cancel", "an Enter that was meant for the page opens nothing");
+  await expectAccessible(page);
+  await page.keyboard.press("Escape");
+  await dialog(page).waitFor({ state: "detached" });
+
+  // Two at once: one after the other.
+  await page.evaluate(() => { window.open = (href) => { (window.opened ??= []).push(href); return null; }; });
+  await inside(page).locator("html").evaluate((e) => { for (const a of e.querySelectorAll("a")) a.click(); });
+  await dialog(page).getByText("https://example.com/statements").waitFor();
+  await settled(page);
+  await dialog(page).getByRole("button", { name: "Open link" }).click();
+  await dialog(page).getByText("https://example.com/two").waitFor();
+  assert.equal(await dialog(page).count(), 1);
+  assert.equal(await focused(page), "Cancel");
+  await settled(page);
+  await dialog(page).getByRole("button", { name: "Cancel" }).click();
+  await dialog(page).waitFor({ state: "detached" });
+  assert.deepEqual(await page.evaluate(() => window.opened), ["https://example.com/statements"]);
+  if (!fs.existsSync(path.join(ws, ".dodd", "activation"))) approveApp(ws);
+
+  // A request that leaves this PC goes only after Send, and an answer always comes back.
+  const sent = [];
+  await page.route("**/app/actions", (route) => {
+    sent.push(route.request().postDataJSON());
+    return route.fulfill({ json: sent.at(-1).confirm ? { ok: true, result: {} } : QUESTION });
+  });
+  await go(url("app"));
+  await inside(page).getByRole("button", { name: "Replay failed payouts" }).click();
+  await dialog(page).getByText("Send this request?").waitFor();
+  const said = (await dialog(page).innerText()).replace(/\s+/g, " ");
+  for (const words of [QUESTION.prompt.effect, QUESTION.prompt.destination, "Writes outside the workspace", "This leaves this PC"]) assert.ok(said.includes(words), said);
+  assert.equal(await focused(page), "Cancel");
+  await shot("question");
+  await page.keyboard.press("Enter");
+  await inside(page).getByText("Answer: declined").waitFor();
+  assert.equal(sent.length, 1);
+  await inside(page).getByRole("button", { name: "Replay failed payouts" }).click();
+  await dialog(page).waitFor();
+  await settled(page);
+  await dialog(page).getByRole("button", { name: "Send" }).click();
+  await inside(page).getByText("Answer: done").waitFor();
+  assert.deepEqual(sent.map((s) => s.confirm ?? null), [null, null, QUESTION.digest]);
+});

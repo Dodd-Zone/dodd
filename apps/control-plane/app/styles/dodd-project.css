@@ -117,3 +117,21 @@ main .dodd-project > .dodd-record-header .dodd-tabs { margin: 0; padding: 0; bor
 .dodd-project-settings [data-part='pj-access-list'] > li + li { border-top: var(--dodd-border-width) solid var(--dodd-color-separator); }
 .dodd-project-settings [data-part='what'] { display: grid; flex: 1 1 260px; gap: var(--dodd-space-xs); min-width: 0; overflow-wrap: anywhere; }
 .dodd-project-settings [data-part='what'] > span:not([data-part]) { color: var(--dodd-color-text-secondary); }
+
+/* ---- A report or app of the project in its frame (ProjectDocument.tsx, frame 0064) ---- */
+.dodd-project-document { display: grid; gap: var(--dodd-space-md); min-width: 0; }
+.dodd-project-document > [data-part='about'] { display: flex; align-items: start; justify-content: space-between; gap: var(--dodd-space-md); min-width: 0; }
+.dodd-project-document > [data-part='about'] > [data-part='words'] { flex: 1 1 auto; min-width: 0; }
+.dodd-project-document > [data-part='about'] > [data-part='words'] > p { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--dodd-space-sm); margin: 0; min-height: var(--dodd-size-control); align-content: center; color: var(--dodd-color-text-secondary); overflow-wrap: anywhere; }
+.dodd-project-document > [data-part='about'] > [data-part='words'] b { color: var(--dodd-color-text); font-weight: var(--dodd-type-row-title-weight); }
+.dodd-project-document > [data-mode] { position: relative; min-width: 0; }
+/* Until it has drawn itself the document keeps its width, so that it measures its height, and nobody sees or presses anything of it. */
+.dodd-project-document > [data-mode]:not([data-ready]) { overflow: hidden; }
+.dodd-project-document > [data-mode]:not([data-ready]) > iframe { position: absolute; inset: 0 auto auto 0; visibility: hidden; }
+.dodd-project-document iframe { display: block; box-sizing: border-box; width: 100%; min-height: 120px; border: var(--dodd-border-width) solid var(--dodd-color-separator); border-radius: var(--dodd-radius-md); background: var(--dodd-color-canvas); }
+.dodd-project-document [data-part='facts'], .dodd-project-question dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--dodd-space-sm) var(--dodd-space-lg); margin: 0; }
+.dodd-project-document [data-part='facts'] > dt, .dodd-project-question dt { color: var(--dodd-color-text-muted); }
+.dodd-project-document [data-part='facts'] > dd, .dodd-project-question dd { margin: 0; overflow-wrap: anywhere; }
+.dodd-project-question [data-part='body'] { display: grid; justify-items: start; gap: var(--dodd-space-md); }
+.dodd-project-question p { margin: 0; overflow-wrap: anywhere; }
+.dodd-project-question [data-part='foot'] { display: flex; justify-content: flex-end; gap: var(--dodd-space-sm); }
