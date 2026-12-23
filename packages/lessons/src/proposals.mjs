@@ -455,12 +455,17 @@ export const issueDigest = ({ repo, title, body }) => crypto.createHash("sha256"
 const NOTHING_MADE = /\bENOENT\b|has no token for it|gh auth login|could not add label|Could not resolve to a Repository|has disabled issues|\bHTTP (401|403|404|410|422)\b/i;
 const lookFor = (a) => `look at https://github.com/${a.repo}/issues for “${a.title}”`;
 
-/** Throws while an earlier try has no recorded result, unless `again` is its id: the owner was asked about that one. */
-function assertMayPost(item, again) {
-  const a = item.posting;
-  if (!a || a.id === again) return;
-  const when = a.at.slice(0, 16).replace("T", " ");
-  throw Object.assign(new Error(`An attempt to post this idea (${when} UTC) has no recorded result, so the issue may be on GitHub. Before you post it again, ${lookFor(a)}. Nothing was posted now.`), { code: "POSTING_UNKNOWN", attempt: a.id });
+/**
+ * Throws while an earlier try has no recorded result, unless `again` is its id: the owner was asked about that one. An entry that has
+ * lost its id or anything else is such a try too, under the id "unknown".
+ */
+function assertMayPost(item, repo, again) {
+  if (!item.posting) return;
+  const a = { repo, title: item.draft.title, ...item.posting };
+  const id = String(a.id || "unknown");
+  if (id === again) return;
+  const when = a.at ? ` (${String(a.at).slice(0, 16).replace("T", " ")} UTC)` : "";
+  throw Object.assign(new Error(`An attempt to post this idea${when} has no recorded result, so the issue may be on GitHub. Before you post it again, ${lookFor(a)}. Nothing was posted now.`), { code: "POSTING_UNKNOWN", attempt: id });
 }
 
 /**
@@ -476,7 +481,7 @@ function assertMayPost(item, again) {
 export function proposalToIssue(ws, cid, { repo, runGh, scan, instanceKind = null, force = false, title, summary, instance, expected, expectedText, again, waitMs } = {}) {
   if (!repo) throw new Error("no core repo to open the issue in (set modules.dodd-improve.config.proposalsRepo, or give the core an origin remote)");
   const stored = pendingIdea(readProposals(ws), cid, expected);
-  assertMayPost(stored, again);
+  assertMayPost(stored, repo, again);
   const issue = proposalIssue(stored, { title, summary, instance, instanceKind });
   if (expectedText !== undefined && issueDigest({ repo, ...issue }) !== expectedText) {
     throw new ShownStateError("changed", "The issue's text changed since the preview. Look at it again; nothing was posted.");
@@ -491,7 +496,7 @@ export function proposalToIssue(ws, cid, { repo, runGh, scan, instanceKind = nul
   const attempt = { id: crypto.randomUUID(), at: new Date().toISOString(), repo, title: issue.title };
   const earlier = mutate(ws, (q) => {
     const item = pendingIdea(q, cid, expected);
-    assertMayPost(item, again);
+    assertMayPost(item, repo, again);
     const was = item.posting;
     item.posting = attempt;
     return was;

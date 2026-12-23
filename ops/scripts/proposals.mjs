@@ -128,7 +128,7 @@ if (cmd === 'intake') {
     return { findings: hits.length, lines: hits.map((h) => `line ${h.line} ${h.rule} ${h.shown}`) };
   };
   console.log(`To ${repo || '(no repo)'}:\n\n${issue.title}\n\n${issue.body}`);
-  if (item.posting && !flag('--again')) console.log(`\nAn earlier attempt has no recorded result: the issue may be at https://github.com/${item.posting.repo}/issues.`);
+  if (item.posting && !flag('--again')) console.log(`\nAn earlier attempt has no recorded result: the issue may be at https://github.com/${item.posting.repo || repo}/issues.`);
   if (!flag('--yes')) {
     const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
     const a = (await rl.question('Open this issue? [y/N] ')).trim().toLowerCase();
@@ -149,7 +149,7 @@ if (cmd === 'intake') {
     return runGh(args, { env });
   };
   try {
-    const r = L.proposalToIssue(WS, cid, { repo, runGh: issueGh, scan, instanceKind: cfg.instance?.kind ?? null, force: flag('--force'), instance: cfg.instance?.name, again: flag('--again') ? item.posting?.id : undefined });
+    const r = L.proposalToIssue(WS, cid, { repo, runGh: issueGh, scan, instanceKind: cfg.instance?.kind ?? null, force: flag('--force'), instance: cfg.instance?.name, again: flag('--again') && item.posting ? item.posting.id || 'unknown' : undefined });
     console.log(`Opened ${r.outcome.ref}`);
   } catch (e) {
     fail(e.code === 'POSTING_UNKNOWN' ? `${e.message} Then run it again with --again.` : e.message);

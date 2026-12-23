@@ -849,6 +849,15 @@ const sig = (o) => Object.entries(o).map(([k, v], i) => `${i === 0 ? "  - " : " 
     const first = item("d").posting;
     press("d", answering({ status: 1, stderr: "HTTP 401: Bad credentials" }), { again: first?.id });
     check("a refused second try doesn't forget the first, unknown one", !!first && item("d").posting?.id === first.id, JSON.stringify(item("d").posting));
+
+    const damaged = JSON.parse(fs.readFileSync(file, "utf8"));
+    damaged.items.push({ ...idea("e"), posting: {} });
+    fs.writeFileSync(file, JSON.stringify(damaged));
+    ran = 0;
+    const held = press("e", answering(posted));
+    check("an attempt that has lost its id still asks first", ran === 0 && held.error?.code === "POSTING_UNKNOWN" && /github\.com\/o\/r\/issues for “Idea e”/.test(held.error.message) && !/undefined/.test(held.error.message), held.error?.message ?? "posted");
+    const released = press("e", answering(posted), { again: held.error?.attempt });
+    check("and it can be confirmed", ran === 1 && released.item?.status === "issue", released.error?.message);
   }
   const lesson = proposalToLesson(p, cidOf("Plain bullet without bold"));
   check("a knowledge idea goes to the lesson queue as a candidate", lesson.status === "lesson" && readQueue(p).items.some((i) => i.cid === lesson.outcome.ref && i.source.kind === "proposal"));
