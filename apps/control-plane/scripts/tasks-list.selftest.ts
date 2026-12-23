@@ -2,7 +2,7 @@
 //   - open tasks first, by project; "N of M" is the number of rows, and a group counts all of its tasks;
 //   - every parameter of the address, several values at once, and those that only a link sets, each as a chip;
 //   - a file that can't be read is a row that says so, without a date, before the others in every order; no filter counts it;
-//   - what waits is not "Late"; a finished task has no date; days are the workspace's.
+//   - what waits is not "Overdue"; a finished task has no date; days are the workspace's.
 // The rest is in e2e/specs/30-tasks-list.spec.mjs. Run: node --import tsx scripts/tasks-list.selftest.ts
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -74,10 +74,10 @@ test("the Tasks list", async () => {
 
   // What a row says.
   const row = (query: string, title: string) => draw(query).rows.find((r) => r.includes(title))!;
-  assert.match(row("", "Rotate keys"), /ATLAS-1.*P1.*data-kind="late".*Late/s, "due yesterday in the workspace's zone, though not in UTC");
-  assert.match(row("", "Vendor answer"), /data-kind="waiting".*Waiting/s, "what waits is not called late");
+  assert.match(row("", "Rotate keys"), /ATLAS-1.*P1.*data-kind="late".*Overdue/s, "due yesterday in the workspace's zone, though not in UTC");
+  assert.match(row("", "Vendor answer"), /data-kind="waiting".*Waiting/s, "what waits is not called overdue");
   assert.match(row("", "Draft the notes"), /Agent.*data-kind="running".*Doing/s);
-  assert.doesNotMatch(row("status=done", "Ship it"), /overdue|Late|2 Dec/, "a finished task has no date");
+  assert.doesNotMatch(row("status=done", "Ship it"), /overdue|2 Dec/i, "a finished task has no date");
   const broken = row("", FILE);
   assert.match(broken, /File can&#x27;t be read/);
   assert.doesNotMatch(broken, /data-part="cell"|To do/, "nothing is said that is not known");

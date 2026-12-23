@@ -617,7 +617,7 @@ whole screen with Back on a phone. The line beside the title says how many tasks
 week (on a phone and a small tablet only the first two), and each number opens exactly those tasks.
 
 A row shows the key, the title, the owner, when it is due, its priority and its status. A task that is not started and
-past its day says **Late**; one that waits keeps saying Waiting. A finished task has no date. A task file that can't be
+past its day says **Overdue**; one that waits keeps saying Waiting. A finished task has no date. A task file that can't be
 read is a row of its own before all others ("File can't be read", with its path). Nobody knows its project, owner or
 status, so no filter counts it: where one is set, a line above the rows names the file instead.
 

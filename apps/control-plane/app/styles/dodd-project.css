@@ -66,6 +66,7 @@ main .dodd-project > .dodd-record-header .dodd-tabs { margin: 0; padding: 0; bor
 /* The branch stands beside the name of its repository, which is no link and as bright as one. */
 .dodd-project-overview [data-part='worktrees'] .dodd-row > [data-part='main'] > [data-part='title'] { color: var(--dodd-color-text); }
 .dodd-project-overview [data-part='worktrees'] .dodd-row [data-part='note'] { flex: 0 1 auto; }
+.dodd-project-overview [data-part='worktrees'] .dodd-tag > [data-part='label'] { font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); text-align: start; }
 .dodd-project-overview .c-refresh { margin-top: var(--dodd-space-md); }
 .dodd-project-overview [data-part='bars'] { --progress-label-width: 200px; --progress-figure-width: 64px; border: var(--dodd-border-width) solid var(--dodd-color-separator); border-radius: var(--dodd-radius-md); background: var(--dodd-color-surface); }
 .dodd-project-overview [data-part='bars'] > li { padding: var(--dodd-space-md) var(--dodd-space-lg); }
