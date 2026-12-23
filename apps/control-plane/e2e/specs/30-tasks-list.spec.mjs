@@ -352,7 +352,7 @@ flow("tasks.beside", desktop, async ({ page, go }) => {
   };
   const scrolled = () => page.locator("main.page-container").evaluate((e) => e.scrollTop);
   await eventually(async () => assert.ok((await scrolled()) > 500));
-  const filters = page.getByRole("button", { name: "Filters", exact: true });
+  const filters = page.getByRole("button", { name: /^Filters/ });
   await filters.click();
   await seen(filters, "the button");
   await seen(page.locator(".dodd-toolbar [data-part='filter']").first(), "the first filter");
