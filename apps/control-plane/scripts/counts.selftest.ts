@@ -127,6 +127,22 @@ async function main() {
     }
   });
 
+  await check("a damaged approval record is named, and one that isn't there is not", async () => {
+    const { activationsFile } = await import("@dodd/lessons");
+    const { stateFile } = await import("@dodd/activation");
+    for (const [file, source] of [[activationsFile(workspace), "lesson"], [stateFile(workspace), "activation"]]) {
+      const named = async () => (await counts()).unread.some((u) => u.source === source);
+      assert.equal(await named(), false, `${source}: not approved yet`);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, "{");
+      try {
+        assert.equal(await named(), true, `${source}: damaged`);
+      } finally {
+        fs.rmSync(file);
+      }
+    }
+  });
+
   // ---- closing times of the past, and what a kept result may still say
 
   const { loadCounts } = await import("@/lib/data/counts");

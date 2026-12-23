@@ -9,8 +9,8 @@ const log = makeLogger("ties");
 const FILTERS = ["project", "mission", "roadmap"] as const;
 
 // GET /api/ties?project=<key> | ?mission=<slug> | ?roadmap=<slug> | (none: everything): what waits for the owner and
-// which agents work, per project, mission and roadmap step (lib/ties.ts). Read only. A source that can't be read is
-// named in `unread`.
+// which agents work, per project, mission and roadmap step (lib/ties.ts). Changes no file of yours. A source that
+// can't be read is named in `unread`.
 export async function GET(req: Request) {
   const query = new URL(req.url).searchParams;
   const given = FILTERS.filter((name) => query.has(name));

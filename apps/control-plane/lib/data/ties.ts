@@ -2,7 +2,7 @@ import "server-only";
 
 // The reads behind GET /api/ties (lib/ties.ts puts them together). It writes nothing of its own. A source that can't
 // be read is named by a fixed sentence (a store's own error may hold a path), so an empty answer is never read as
-// "nothing waiting, nobody working".
+// "nothing waiting, nobody working". Only "not there" counts as empty: a path that isn't allowed is named too.
 //
 // Four pages ask for this, so what is slow is kept until a file it came from changes: the waiting items are the shared
 // counter's own kept read (lib/data/counts.ts), and the roadmaps' steps are kept here. Who works is never kept.
@@ -10,6 +10,7 @@ import "server-only";
 import fs from "node:fs";
 import path from "node:path";
 import { projectResolver, type Task } from "@dodd/tasks";
+import { repoFromRemoteUrl } from "@dodd/core-lib/gh-accounts";
 import { presenceDir, presenceState, readPresence, WORKING_MS } from "@dodd/core-lib/presence";
 import { readProjectDocuments } from "@dodd/core-lib/project-identity";
 import { getRoadmap } from "@dodd/roadmaps";
@@ -18,57 +19,87 @@ import { loadOpenItems } from "@/lib/data/counts";
 import { taskStore } from "@/lib/data/tasks";
 import { buildTies, type TieRecord, type Ties, type TieUnread } from "@/lib/ties";
 
-/** The names in a folder, none when there is no folder; any other failure is thrown. */
-function namesIn(dir: string, recursive = false): string[] {
+/** The date and kind of a path, none when it isn't there (on Linux also a file on the way to it); any other failure
+ *  is thrown: what isn't allowed isn't missing. */
+function statOf(file: string): fs.Stats | undefined {
   try {
-    return fs.readdirSync(dir, { encoding: "utf8", recursive });
+    return fs.statSync(file);
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException;
+    if (code === "ENOENT" || (code === "ENOTDIR" && process.platform !== "win32")) return undefined;
+    throw error;
+  }
+}
+
+/** What is in a folder, nothing when there is no folder; any other failure is thrown. */
+function entriesIn(dir: string): fs.Dirent[] {
+  try {
+    return fs.readdirSync(dir, { withFileTypes: true });
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
     throw error;
   }
 }
 
-const mtime = (file: string) => {
-  try {
-    return fs.statSync(file).mtimeMs;
-  } catch {
-    return 0;
+/** Files with their dates, as one key, and the youngest of the dates. */
+interface Stamp { lines: string[]; newest: number }
+function stamp(file: string, into: Stamp) {
+  const at = statOf(file)?.mtimeMs ?? 0;
+  into.lines.push(`${file}:${at}`);
+  into.newest = Math.max(into.newest, at);
+}
+function stampUnder(dir: string, into: Stamp) {
+  for (const entry of entriesIn(dir)) {
+    const file = path.join(dir, entry.name);
+    stamp(file, into);
+    if (entry.isDirectory()) stampUnder(file, into);
   }
-};
+}
 
 interface Steps { byTask: Map<string, string[]>; unread: TieUnread[] }
-let keptSteps: { key: string; steps: Steps } | null = null;
+/** By roadmap, the task and key of each of its steps that uses one. */
+const keptSteps = new Map<string, { key: string; uses: [string, string][] }>();
 /** A file written this shortly before a read may change again under the same date, as in lib/data/counts.ts. */
 const SETTLE_MS = 2_000;
 
-/** By task id, the roadmap steps that use it, kept until a file of a roadmap or a task changes. Not the roadmaps' own
- *  kept read (lib/data/roadmaps.ts): each write of an agent's presence drops that one, and resolving them again takes
- *  about a second. */
+/** By task id, the roadmap steps that use it. A roadmap is kept until a file of it or of a task changes, and never
+ *  when it couldn't be read whole: a right to read can come back without a new date. Not the roadmaps' own kept read
+ *  (lib/data/roadmaps.ts): each write of an agent's presence drops that one, and resolving them again takes about a
+ *  second. */
 function roadmapSteps(): Steps {
-  const root = path.join(CONTENT_ROOT, "roadmaps"), tasks = path.join(CONTENT_ROOT, "tasks");
-  const files = [...namesIn(root, true).map((n) => path.join(root, n)), ...namesIn(tasks).map((n) => path.join(tasks, n))];
-  const times = files.map(mtime), key = `${files.join("|")}|${times.join(",")}`, started = Date.now();
-  if (keptSteps?.key === key) return keptSteps.steps;
+  const root = path.join(CONTENT_ROOT, "roadmaps"), tasks = path.join(CONTENT_ROOT, "tasks"), started = Date.now();
+  const ofTasks: Stamp = { lines: [], newest: 0 };
+  for (const { name } of entriesIn(tasks)) stamp(path.join(tasks, name), ofTasks);
 
   const byTask = new Map<string, string[]>(), unread: TieUnread[] = [];
-  let failed = false;
-  // The folders listRoadmaps takes for roadmaps; resolving each once is half of what listing and loading them costs.
-  for (const slug of namesIn(root).filter((n) => !/^[_.]/.test(n) && fs.statSync(path.join(root, n)).isDirectory()).sort()) {
-    let roadmap: ReturnType<typeof getRoadmap> = null;
+  // The folders listRoadmaps takes for roadmaps: a link is none, so a dangling one costs no other its steps.
+  for (const slug of entriesIn(root).filter((e) => e.isDirectory() && !/^[_.]/.test(e.name)).map((e) => e.name).sort()) {
+    const own: Stamp = { lines: [], newest: 0 };
+    let whole = true;
     try {
-      roadmap = getRoadmap(CONTENT_ROOT, STATE_ROOT, slug);
+      stampUnder(path.join(root, slug), own);
     } catch {
-      failed = true;
+      whole = false;
     }
-    if (!roadmap || roadmap.error || roadmap.streams.some((s) => s.error)) unread.push({ source: "roadmap", reason: `The roadmap ${slug} can't be read in full.` });
-    for (const it of (roadmap?.streams ?? []).flatMap((stream) => stream.phases.flatMap((p) => p.items))) {
-      const id = it.id ?? it.step, task = it.linkedTask?.id;
-      if (id && task) byTask.set(task, [...(byTask.get(task) ?? []), `${slug}/${id}`]);
+    const key = [...own.lines, ...ofTasks.lines].join("|"), kept = keptSteps.get(slug);
+    let uses = whole && kept?.key === key ? kept.uses : undefined;
+    if (!uses) {
+      let roadmap: ReturnType<typeof getRoadmap> = null;
+      try {
+        roadmap = getRoadmap(CONTENT_ROOT, STATE_ROOT, slug);
+      } catch { /* named below */ }
+      if (!roadmap || roadmap.error || roadmap.streams.some((s) => s.error)) whole = false;
+      uses = (roadmap?.streams ?? []).flatMap((stream) => stream.phases.flatMap((p) => p.items).flatMap((it): [string, string][] => {
+        const id = it.id ?? it.step, task = it.linkedTask?.id;
+        return id && task ? [[task, `${slug}/${stream.id}:${id}`]] : [];
+      }));
+      if (whole && Math.max(own.newest, ofTasks.newest) < started - SETTLE_MS) keptSteps.set(slug, { key, uses });
+      else keptSteps.delete(slug);
     }
+    if (!whole) unread.push({ source: "roadmap", reason: `The roadmap ${slug} can't be read in full.` });
+    for (const [task, step] of uses) byTask.set(task, [...(byTask.get(task) ?? []), step]);
   }
-  const steps = { byTask, unread };
-  keptSteps = !failed && times.every((t) => t < started - SETTLE_MS) ? { key, steps } : null;
-  return steps;
+  return { byTask, unread };
 }
 
 /** The records an answer needs, read on every request: those that may be of a working session, and their parents.
@@ -82,13 +113,24 @@ function presenceNow(): { rows: TieRecord[]; skipped: number } {
     return record;
   };
   let skipped = 0;
-  for (const name of namesIn(dir)) {
-    if (name.endsWith(".json") && mtime(path.join(dir, name)) > now - WORKING_MS && !add(name.slice(0, -5))) skipped += 1;
+  for (const { name } of entriesIn(dir)) {
+    if (!name.endsWith(".json")) continue;
+    try {
+      if ((statOf(path.join(dir, name))?.mtimeMs ?? 0) > now - WORKING_MS && !add(name.slice(0, -5))) skipped += 1;
+    } catch {
+      skipped += 1;
+    }
   }
   for (const row of [...rows.values()]) {
     for (let up = row.parent; up && !rows.has(up); ) up = add(up)?.parent;
   }
   return { rows: [...rows.values()], skipped };
+}
+
+/** owner/name in lower case, as a presence record holds it, of a remote as a project file may write it: a GitHub
+ *  address, or that already. */
+function repoName(remote: string): string | undefined {
+  return (repoFromRemoteUrl(remote) ?? /^([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/.exec(remote.trim())?.[1])?.toLowerCase();
 }
 
 export async function loadTies(): Promise<Ties> {
@@ -102,17 +144,9 @@ export async function loadTies(): Promise<Ties> {
     }
   };
 
-  const store = taskStore();
-  const listed = read<Task[] | undefined>("tasks", "The tasks can't be read.", undefined, () => store.list());
-  const broken = (listed ?? []).filter((t) => t.broken).length;
-  if (broken) unread.push({ source: "tasks", reason: `${broken} task file${broken === 1 ? "" : "s"} can't be read.` });
-  const projectKey = read<(label: string | undefined) => string | null>("tasks", "The task settings can't be read.", () => null, () => {
-    const settings = store.settings(), resolve = projectResolver(settings), known = new Set(settings.projects.map((p) => p.key));
-    // projectResolver gives back a label it doesn't know; here that is no project.
-    return (label) => { const key = resolve(label); return key && known.has(key) ? key : null; };
-  });
-
-  // The shared counter's read never waits for Inbound: a request of it has no project, task or mission anyway.
+  // The one read that is awaited comes first. What follows is read in one go, so a task and the agent that names it
+  // are of the same moment. The shared counter's read never waits for Inbound: a request of it has no project, task or
+  // mission anyway.
   let open: Awaited<ReturnType<typeof loadOpenItems>> = { items: [], foundIn: new Map(), unread: [] };
   try {
     open = await loadOpenItems();
@@ -121,9 +155,31 @@ export async function loadTies(): Promise<Ties> {
     unread.push({ source: "review", reason: "What waits for you can't be read." });
   }
 
+  const store = taskStore(), tasksDir = path.join(CONTENT_ROOT, "tasks");
+  const listed = read<Task[] | undefined>("tasks", "The tasks can't be read.", undefined, () => {
+    statOf(tasksDir); // the store takes a folder it may not look at for none
+    return store.list();
+  });
+  const broken = (listed ?? []).filter((t) => t.broken).length;
+  if (broken) unread.push({ source: "tasks", reason: `${broken} task file${broken === 1 ? "" : "s"} can't be read.` });
+  // The settings' reader answers a damaged file with the defaults and takes one it may not look at for none.
+  const noSettings = "The task settings can't be read.";
+  read("tasks", noSettings, undefined, () => statOf(path.join(tasksDir, "settings.yaml")));
+  const projectKey = read<(label: string | undefined) => string | null>("tasks", noSettings, () => null, () => {
+    const settings = store.settings(), resolve = projectResolver(settings), known = new Set(settings.projects.map((p) => p.key));
+    if (settings.error) unread.push({ source: "tasks", reason: noSettings });
+    // projectResolver gives back a label it doesn't know; here that is no project.
+    return (label) => { const key = resolve(label); return key && known.has(key) ? key : null; };
+  });
+
   const missions = read("mission", "The missions can't be read.", new Set<string>(), () => {
-    const dir = path.join(CONTENT_ROOT, "missions");
-    return new Set(namesIn(dir).filter((name) => fs.existsSync(path.join(dir, name, "README.md"))));
+    const dir = path.join(CONTENT_ROOT, "missions"), found = new Set<string>();
+    for (const { name } of entriesIn(dir)) {
+      read("mission", `The mission ${name} can't be read.`, undefined, () => {
+        if (statOf(path.join(dir, name, "README.md"))) found.add(name);
+      });
+    }
+    return found;
   });
 
   const steps = read("roadmap", "The roadmaps can't be read.", { byTask: new Map<string, string[]>(), unread: [] }, roadmapSteps);
@@ -133,17 +189,24 @@ export async function loadTies(): Promise<Ties> {
   read("project", "The projects' files can't be read.", undefined, () => {
     let invalid = 0;
     const { canonical, legacy } = readProjectDocuments(WORKSPACE_ROOT, () => { invalid += 1; });
-    if (invalid) unread.push({ source: "project", reason: `${invalid} project file${invalid === 1 ? "" : "s"} can't be read.` });
     const add = (key: string, remote: unknown) => {
-      const repo = typeof remote === "string" ? remote.toLowerCase() : "", keys = repos.get(repo) ?? [];
-      if (repo && !keys.includes(key)) repos.set(repo, [...keys, key]);
+      const repo = typeof remote === "string" ? repoName(remote) : undefined;
+      if (!repo) return;
+      const keys = repos.get(repo) ?? [];
+      if (!keys.includes(key)) repos.set(repo, [...keys, key]);
     };
     for (const { manifest } of canonical) for (const { remote } of manifest.repos ?? []) add(manifest.key, remote);
-    // An older Worktrees profile names its project by `project` and isn't checked by a schema here.
+    // An older Worktrees profile names its project by `project`, and no schema has checked it: a value of the wrong
+    // kind would hide repositories without a word, so its file counts as unreadable. None at all is normal.
     for (const { data } of legacy) {
-      const { project, repos: listed } = data as { project?: unknown; repos?: unknown }, key = typeof project === "string" ? projectKey(project) : null;
-      if (key && Array.isArray(listed)) for (const repo of listed) add(key, (repo as { remote?: unknown } | null)?.remote);
+      const { project, repos: listed } = data as { project?: unknown; repos?: unknown };
+      const rows = (Array.isArray(listed) ? listed : []) as ({ remote?: unknown } | null)[];
+      const odd = (value: unknown) => value != null && typeof value !== "string";
+      if (odd(project) || (listed != null && !Array.isArray(listed)) || rows.some((row) => row != null && (typeof row !== "object" || odd(row.remote)))) invalid += 1;
+      const key = typeof project === "string" ? projectKey(project) : null;
+      if (key) for (const row of rows) add(key, row?.remote);
     }
+    if (invalid) unread.push({ source: "project", reason: `${invalid} project file${invalid === 1 ? "" : "s"} can't be read.` });
   });
 
   const presence = read<TieRecord[]>("presence", "The working agents can't be read.", [], () => {

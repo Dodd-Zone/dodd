@@ -6,9 +6,9 @@
 //   project: an item's own `project`, as the Review list gives it, and an agent's task's project. An agent without a
 //     task goes to the projects whose repositories hold its checkout, else nowhere.
 //   task: the one that asked a question. For what was found in a session's log, the tasks that name the session
-//     (none when those are of different missions). For an agent, liveByTask.
+//     (none when those are of different missions). For an agent, the task it names, else liveByTask.
 //   mission: the task names it (`[[<slug>]]`, or the older `project: <slug>`), or the item was found in the
-//     mission's own folder.
+//     mission's own folder (each mission that holds a log of the session that asked).
 //   step: a roadmap step that uses the task.
 
 import type { Task } from "@dodd/tasks";
@@ -37,7 +37,7 @@ export interface Ties {
   projects: Record<string, Tie>;
   /** By mission slug. */
   missions: Record<string, Tie>;
-  /** By "<roadmap slug>/<step id>". */
+  /** By "<roadmap slug>/<stream id>:<step id>": a step's id is its own within its stream only. */
   steps: Record<string, Tie>;
   /** A source of waiting items or of working agents couldn't be read. */
   partial: boolean;
@@ -50,13 +50,13 @@ export type TieRecord = PresenceLike & { harness?: string; parent?: string; repo
 export interface TiesInput {
   /** The Review list's items, oldest first. */
   items: Pick<ReviewQueueItem, "id" | "kind" | "title" | "project" | "askedBy" | "decidable">[];
-  /** By item id, the content path the item was found in. */
-  foundIn: ReadonlyMap<string, string>;
+  /** By item id, the content paths the item was found in: a session may be logged in two missions. */
+  foundIn: ReadonlyMap<string, readonly string[]>;
   tasks: readonly Task[];
   projectKey: (label: string | undefined) => string | null;
   /** The slugs of the missions there are. */
   missions: ReadonlySet<string>;
-  /** By task id, the steps that use it, as "<roadmap slug>/<step id>". */
+  /** By task id, the steps that use it, as Ties.steps keys them. */
   steps: ReadonlyMap<string, readonly string[]>;
   /** By repository ("owner/name", lower case), the keys of the projects that list it. */
   repos: ReadonlyMap<string, readonly string[]>;
@@ -75,10 +75,10 @@ export function buildTies(input: TiesInput): Ties {
   const missionsOf = (t: Task) => [...slugsNamedBy(t)].filter((s) => missions.has(s));
 
   /** Puts one thing at each of its places, once each. */
-  function place(projects: readonly (string | null)[], of: readonly Task[], folder: string | null, add: (tie: Tie) => void) {
+  function place(projects: readonly (string | null)[], of: readonly Task[], folders: readonly string[], add: (tie: Tie) => void) {
     const keys = {
       projects: projects.filter((k): k is string => !!k),
-      missions: [...of.flatMap(missionsOf), ...(folder && missions.has(folder) ? [folder] : [])],
+      missions: [...of.flatMap(missionsOf), ...folders.filter((f) => missions.has(f))],
       steps: of.flatMap((t) => steps.get(t.id) ?? []),
     };
     for (const where of ["projects", "missions", "steps"] as const) {
@@ -105,39 +105,53 @@ export function buildTies(input: TiesInput): Ties {
   for (const item of input.items) {
     if (!item.decidable) continue;
     const waiting: TieWaiting = { id: item.id, kind: item.kind, title: item.title, href: `/review?${new URLSearchParams({ item: item.id })}` };
-    const folder = /^(?:content\/)?missions\/([^/]+)\//.exec(input.foundIn.get(item.id) ?? "")?.[1] ?? null;
-    place([item.project], tasksOf(item.askedBy), folder, (tie) => tie.waiting.push(waiting));
+    const folders = (input.foundIn.get(item.id) ?? []).flatMap((file) => /^(?:content\/)?missions\/([^/]+)\//.exec(file)?.[1] ?? []);
+    place([item.project], tasksOf(item.askedBy), folders, (tie) => tie.waiting.push(waiting));
+  }
+
+  const byKey = new Map(tasks.flatMap((t) => (t.key ? [[t.key, t] as const] : [])));
+  /** The task a session is on. One it names, by id or key, open or closed, is the answer, also when it leads to none;
+   *  only a session that names none is matched as "Today" does it, by worker session or worktree. */
+  function on(p: TieRecord): { task: Task | null; named: boolean; branch: string | null } {
+    const name = p.task?.trim().toUpperCase(), task = name ? byId.get(name) ?? byKey.get(name) : undefined;
+    // As an open one: liveByTask takes no closed task, and its branch rule holds for a named one too. One record at
+    // a time, as the whole list at once names only one session per task.
+    const [hit] = !name ? liveByTask([p], tasks) : task ? liveByTask([{ ...p, task: task.id }], [{ ...task, category: "open" }]) : [];
+    return {
+      task: hit ? byId.get(hit[0])! : null,
+      named: !!name,
+      branch: (hit ? hit[1].branch : p.branch !== "main" ? p.branch : null) ?? null,
+    };
   }
 
   const working = presence.filter((p) => p.state === "working");
-  // One record at a time: the whole list at once names only one session per task.
-  const live = new Map(working.map((p) => {
-    const [hit] = liveByTask([p], tasks);
-    return [p.session, hit ? { task: byId.get(hit[0])!, branch: hit[1].branch } : null];
-  }));
+  const live = new Map(working.map((p) => [p.session, on(p)]));
   const records = new Map(presence.map((p) => [p.session, p]));
-  /** A parent, or its parent, works on the same task: that row stands for the child. */
+  /** A parent, or its parent, works on the same task: that row stands for the child. Parents that lead back to the
+   *  session stand for nobody, or each would hide the other. */
   function underParent(p: TieRecord): boolean {
-    const task = live.get(p.session)?.task, seen = new Set([p.session]);
+    const task = live.get(p.session)?.task, seen = new Set<string>();
+    let found = false;
     for (let up = p.parent; task && up && !seen.has(up); up = records.get(up)?.parent) {
+      if (up === p.session) return false;
       seen.add(up);
-      if (live.get(up)?.task === task) return true;
+      found ||= live.get(up)?.task === task;
     }
-    return false;
+    return found;
   }
 
   for (const p of working) {
     if (underParent(p)) continue;
-    const hit = live.get(p.session), task = hit?.task, where = p.harness ?? "claude-code";
+    const { task, named, branch } = live.get(p.session)!, where = p.harness ?? "claude-code";
     const agent: TieAgent = {
       session: p.session,
       where,
       href: `/sessions?${new URLSearchParams({ session: `${where}:${p.session}` })}`,
       task: task ? { id: task.id, key: task.key ?? null, title: line(task.title) } : null,
-      branch: (hit ? hit.branch : p.branch !== "main" ? p.branch : null) ?? null,
+      branch,
     };
-    const projects = task ? [projectKey(task.project)] : repos.get(p.repo?.toLowerCase() ?? "") ?? [];
-    place(projects, task ? [task] : [], null, (tie) => tie.working.push(agent));
+    const projects = task ? [projectKey(task.project)] : named ? [] : repos.get(p.repo?.toLowerCase() ?? "") ?? [];
+    place(projects, task ? [task] : [], [], (tie) => tie.working.push(agent));
   }
 
   const unread = [...new Map(input.unread.map((u) => [`${u.source}\n${u.reason}`, u])).values()];

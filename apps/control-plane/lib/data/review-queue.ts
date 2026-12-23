@@ -90,7 +90,10 @@ export async function loadReviewQueue(options: { inbound?: "cached"; shared?: Re
       notices.push(pausedNotice("lesson", paused < 0, "/api/lessons", { action: "approve-current", expected, confirmed: true }));
     }, options.storeFailed);
   }
+  // With the items only there is no notice to say it, so a damaged approval record is named as unread.
+  if (paused < 0 && options.itemsOnly) unread.push({ source: "lesson", reason: "The record of approved lessons is damaged or can't be read." });
   const act = shared.activation;
+  if (act?.status === "corrupt" && options.itemsOnly) unread.push({ source: "activation", reason: "The record of approved skills, checks and apps is damaged or can't be read." });
   if (act?.status === "ok") {
     // An app's and a check's key name their project: view:<project>/app, check:<project>/<name>.
     for (const group of act.groups) records.push({ kind: "activation", record: { group, project: projectKey(/^(?:view|check):([^/]+)\//.exec(group.group)?.[1]) } });
@@ -141,8 +144,8 @@ function askerOf(q: Decision, task: Task | undefined, onLog: (file: string) => v
   const { kind, ref } = q.asked_by;
   if (kind === "job") return jobRef(ref);
   if (kind === "task") return { kind, ref, label: task?.key ?? task?.id ?? ref, href: task ? `/tasks?${new URLSearchParams({ task: task.id })}` : null };
-  const [log] = findSessionLogs(CONTENT_ROOT, { session_id: ref });
-  if (log) onLog(log.path);
+  const logs = [...findSessionLogs(CONTENT_ROOT, { session_id: ref })], [log] = logs;
+  for (const each of logs) onLog(each.path);
   return (log && sessionRef(log.path, ref)) || { kind, ref, label: ref, href: null };
 }
 

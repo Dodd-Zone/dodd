@@ -71,8 +71,8 @@ function readJobs(now: Date): CountsInput["jobs"] {
 
 // ---- waiting
 
-/** The queue's open items as the read found them; `foundIn`: the content path of an item's source, by item id. */
-interface OpenItems { items: ReviewQueueItem[]; foundIn: ReadonlyMap<string, string>; unread: CountsUnread[] }
+/** The queue's open items as the read found them; `foundIn`: the content paths of an item's sources, by item id. */
+interface OpenItems { items: ReviewQueueItem[]; foundIn: ReadonlyMap<string, string[]>; unread: CountsUnread[] }
 
 /** `failed`: a whole source couldn't be read, so the next call reads again. */
 interface Waiting { source: CountsInput["waiting"]; open: OpenItems; failed: boolean }
@@ -166,8 +166,8 @@ async function readWaiting(now: Date, into: Kept): Promise<Waiting> {
     into.dates = times.join();
     if (Math.max(0, ...times) >= started - SETTLE_MS) into.trusted = false;
     await turn();
-    const foundIn = new Map<string, string>();
-    const queue = await loadReviewQueue({ inbound: "cached", shared, itemsOnly: true, storeFailed: () => { failed = true; }, onSource: (id, file) => foundIn.set(id, file.replaceAll("\\", "/")) });
+    const foundIn = new Map<string, string[]>();
+    const queue = await loadReviewQueue({ inbound: "cached", shared, itemsOnly: true, storeFailed: () => { failed = true; }, onSource: (id, file) => foundIn.set(id, [...(foundIn.get(id) ?? []), file.replaceAll("\\", "/")]) });
     const open = queue.items.filter((i) => i.decidable).map((i): CountWaiting => ({ kind: i.kind, project: i.project, opened: i.waitingSince }));
     unread.push(...queue.unread);
     await turn();
