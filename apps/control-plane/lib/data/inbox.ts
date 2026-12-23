@@ -8,6 +8,7 @@ import { splitFrontmatter } from "@dodd/tasks";
 import { CONTENT_ROOT } from "@/lib/config";
 import { capturedAt, type NoteStatus } from "@/lib/inbox-notes";
 import type { PageError } from "@/lib/pages/page-view";
+import { cantRead, codeOf, why } from "./read-error";
 
 export interface StoredNote {
   /** Its address: the name it had in the Inbox ("inbox/2026-12-12-ledger.md"), also after it left, so that a link to it stays right. Where a later note has that name it is `file`. */
@@ -28,20 +29,6 @@ export interface StoredNote {
 
 const TRIAGED = "inbox/triaged";
 const words = (value: unknown) => (typeof value === "string" && value.trim() ? value.trim() : undefined);
-const codeOf = (err: unknown) => (err as NodeJS.ErrnoException).code;
-
-const ofSystem = (err: unknown) => /^E[A-Z]+$/.test(codeOf(err) ?? "");
-
-/** In words for the page: no path of this PC, which is in every message of the file system, and no words of the YAML parser. */
-function why(err: unknown): string {
-  if (ofSystem(err)) return `the system says ${codeOf(err)}`;
-  const { code, linePos, message } = err as { code?: string; linePos?: { line: number }[]; message?: string };
-  const line = linePos?.[0]?.line;
-  const at = line ? ` (line ${line + 1})` : ""; // the parser starts after the first "---"
-  // "title: Idea: more". The message quotes the line below its first one.
-  if (code === "BLOCK_AS_IMPLICIT_KEY" && /: .*:(\s|$)/.test(message?.split("\n")[2] ?? "")) return `a text with a colon needs quotes${at}`;
-  return `the lines at the top of the file are not valid${at}`;
-}
 
 function noteOf(file: string, raw: string, mtime: number): StoredNote {
   const { data, body } = splitFrontmatter(raw);
@@ -78,7 +65,7 @@ export function readInbox(content = CONTENT_ROOT): { notes: StoredNote[]; unread
       return [noteOf(file, fs.readFileSync(at, "utf8"), fs.statSync(at).mtimeMs)];
     } catch (err) {
       // Not there any more: it was processed or deleted a moment ago.
-      if (codeOf(err) !== "ENOENT") unreadable.push({ name, reason: `content/${file} can't be read: ${why(err)}. ${ofSystem(err) ? "Check" : "Correct"} the file, then retry.`, item: true });
+      if (codeOf(err) !== "ENOENT") unreadable.push({ name, reason: cantRead(file, err), item: true });
       return [];
     }
   });

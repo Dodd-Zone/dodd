@@ -239,11 +239,11 @@ function Bar({ opened, item, posting, onPosting }: { opened: OpenedItem; item: R
   const waitsOn = Boolean(sent?.read) && current && !opened.decided;
   useEffect(() => {
     if (!announced) return;
-    const at = document.activeElement;
-    // Nobody loses the field they are typing in: "Next" is there for them.
-    if (at?.matches("input, textarea") && !at.closest(".dodd-panel")) return;
-    if (left.length) next();
-    else if (waitsOn) {
+    const at = document.activeElement, typing = at?.matches("input, textarea") && !at.closest(".dodd-panel");
+    if (left.length) {
+      // Nobody loses the field they are typing in: "Next" is there for them.
+      if (!typing) next();
+    } else if (waitsOn) {
       setAnnounced(false);
       decisions.set(id, null);
     }

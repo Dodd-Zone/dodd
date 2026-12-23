@@ -298,7 +298,8 @@ check("MoreSheet (0186): a labelled modal dialog: Search and Refresh, the sectio
   const firstRows = [...m.matchAll(/class="phone-more-row"[^>]*>(?:<svg[\s\S]*?<\/svg>)<span>([^<]+)<\/span>/g)].map((x) => x[1]).slice(0, 2);
   assert.deepEqual(firstRows, ["Search, jump or run a command", "Refresh this page"]);
   assert.deepEqual([...m.matchAll(/<h3[^>]*>([^<]+)<\/h3>/g)].map((x) => x[1]), ["Projects", "Knowledge", "Activity", "System", "Work"]);
-  for (const href of ["/library", "/library/lessons", "/sessions", "/activity", "/system", "/status", "/packs", "/tasks/settings"]) assert.match(m, new RegExp(`href="${href}"`));
+  for (const href of ["/library", "/library/lessons", "/sessions", "/activity", "/system", "/tasks/settings"]) assert.match(m, new RegExp(`href="${href}"`));
+  assert.match(m, /href="\/system\?tab=versions"/);
   assert.doesNotMatch(m, /href="\/tasks"|href="\/missions"/, "Work's pages are its chip row, not More");
   assert.match(m, /class="phone-more-foot"><span>2 unread reports · 1 active mission<\/span>[\s\S]*?D\. Chen · Owner · Dec 14, 2026/);
   assert.match(more([], { unreadReports: null, activeMissions: 3 }), /\? unread reports · 3 active missions</, "a count that could not be read is ?");
@@ -313,7 +314,7 @@ check("MoreSheet: installed packs only when there are some, one row per pack pag
   ]);
   assert.match(m, /<h3 id="phone-more-packs">Installed packs<\/h3>/);
   assert.match(m, /href="\/packs\/worktree-monitoring\/list"[\s\S]*?<span class="phone-more-page-label">Worktrees<\/span><span class="phone-more-pack-id" title="Worktree monitoring and cleanup">worktree-monitoring<\/span>/);
-  assert.match(m, /href="\/packs\/github"[\s\S]*?<span class="phone-more-page-label">GitHub<\/span>/, "a pack with no pages of its own opens its About page");
+  assert.match(m, /href="\/system\?tab=versions&amp;pack=github"[\s\S]*?<span class="phone-more-page-label">GitHub<\/span>/, "a pack with no pages of its own opens its record in Versions");
   assert.equal((m.match(/phone-more-pack"/g) ?? []).length, 2);
 });
 

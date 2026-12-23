@@ -136,6 +136,17 @@ flow("tasks.phone", { server: "empty", kinds: ["phone"] }, async ({ page, go }) 
   assert.deepEqual(await expectCount(page), [15, 61]);
 });
 
+flow("tasks.sheet", { server: "empty", kinds: ["laptop"] }, async ({ page, go }) => {
+  await go(url());
+  // A scrollbar that takes room, which the test browser hides.
+  await page.addStyleTag({ content: "main.page-container { border-inline-end: 10px solid; }" });
+  const end = () => rows(page).first().evaluate((e) => Math.round(e.getBoundingClientRect().right));
+  const before = await end();
+  await links(page).first().click();
+  await panel(page).getByText("Notes of ATLAS-143").waitFor();
+  assert.equal(await end(), before, "the rows behind the sheet stay as wide as they were");
+});
+
 // Check 1 to 4 of the brief: every parameter from a link and from the page, a reload shows the same, and several values can be cleared.
 flow("tasks.address", desktop, async ({ page, go }) => {
   for (const [q, n] of [
@@ -267,6 +278,17 @@ flow("tasks.panel", desktop, async ({ page, go }) => {
     await eventually(async () => assert.equal(await panel(page).getByText(names[at], { exact: true }).count() > 0, true, `${key} opens "${names[at]}"`));
   }
   assert.deepEqual([asked(page, "task"), await page.evaluate(() => history.length)], [id("ATLAS-148"), entries]);
+  // Whoever goes on to the next row keeps the focus there: the panel that closes doesn't take it back to its own row, however late.
+  await links(page).nth(3).click();
+  await panel(page).getByText(names[3], { exact: true }).first().waitFor();
+  await page.evaluate(() => {
+    globalThis.stood = [];
+    addEventListener("focusin", (e) => globalThis.stood.push(e.target.textContent), true);
+  });
+  await page.keyboard.press("ArrowDown");
+  await panel(page).getByText(names[4], { exact: true }).first().waitFor();
+  await settle(page);
+  assert.deepEqual([...new Set(await page.evaluate(() => globalThis.stood))], [names[4]]);
   // Past the last row a key does nothing here, so the page scrolls as ever.
   const stopped = (key) => page.evaluate((key) => !document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })), key);
   await links(page).last().focus();

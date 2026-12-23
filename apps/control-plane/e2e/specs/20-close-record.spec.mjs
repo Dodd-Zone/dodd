@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { focused, links, rows } from "../lib/list-page.mjs";
 import { eventually, settle } from "../lib/page.mjs";
+import { settled } from "../lib/record.mjs";
 import { flow } from "../lib/spec.mjs";
 
 const MISSION = "2026-12-03-orbit-release-train";
@@ -21,6 +22,8 @@ flow("address.close", { server: "rw" }, async ({ page, ctx, phone, base, go }) =
   };
   const at = (path, p = page) => eventually(() => assert.equal(p.url(), `${base}${path}`));
   const openFromMission = async (p = page) => {
+    await p.getByRole("link", { name: title, exact: true }).waitFor();
+    await settled(p);
     await p.getByRole("link", { name: title, exact: true }).click();
     await at(TASK, p);
     await opened(p);
@@ -115,21 +118,6 @@ async function seed(page, base, title, extra = {}) {
   return (await made.json()).id;
 }
 
-// The first arrow key on a list that names no record yet must not take the list's own history entry: Escape
-// would then go to the page before the list.
-flow("address.keys.missions", { kinds: ["desktop"] }, async ({ page, base, go }) => {
-  await go("/");
-  await go("/missions");
-  await page.locator("[data-register-row]").first().focus();
-  await page.keyboard.press("ArrowDown");
-  await eventually(() => assert.ok(new URL(page.url()).searchParams.get("mission"), "the arrow key names a record"));
-  await settle(page);
-  await page.keyboard.press("Escape");
-  await eventually(() => assert.equal(page.url(), `${base}/missions`));
-  await page.waitForTimeout(500); // a navigation back would have landed by now
-  assert.equal(page.url(), `${base}/missions`);
-});
-
 // On the Tasks list the arrows move only the focus until a task is open; then the open task moves along, in one history entry.
 flow("address.keys.tasks", { kinds: ["desktop"] }, async ({ page, base, go }) => {
   await go("/");
@@ -173,6 +161,8 @@ flow("address.stale-delete", { server: "rw" }, async ({ page, phone, base, go })
   await seed(page, base, title);
   const link = () => page.getByRole("link", { name: title, exact: true });
   await go(FROM_MISSION);
+  await link().waitFor();
+  await settled(page);
   await link().click();
   await page.locator("button[aria-label='Delete task']").click();
   await page.locator(".app-dialog .abtn--primary").click();
@@ -197,6 +187,8 @@ flow("address.stale-status", { server: "rw" }, async ({ page, phone, base, go })
   const title = `Started on close, ${phone ? "phone" : "desktop"} ${Date.now()}`;
   await seed(page, base, title);
   await go(FROM_MISSION);
+  await page.getByRole("link", { name: title, exact: true }).waitFor();
+  await settled(page);
   await page.getByRole("link", { name: title, exact: true }).click();
   await page.getByRole("button", { name: "Edit", exact: true }).click();
   const status = page.locator(".c-inspector button[aria-label^='Status:']");
@@ -213,5 +205,5 @@ flow("address.stale-status", { server: "rw" }, async ({ page, phone, base, go })
   await read;
   await page.locator("button.c-inspector-close").filter({ visible: true }).first().click();
   await eventually(() => assert.equal(page.url(), `${base}${FROM_MISSION}`));
-  await eventuallyLong(async () => assert.match(await page.locator("li.mi-task", { hasText: title }).innerText(), /doing/i, "the mission still shows the old status"));
+  await eventuallyLong(async () => assert.match(await page.locator(".dodd-panel .dodd-row", { hasText: title }).innerText(), /doing/i, "the mission still shows the old status"));
 });

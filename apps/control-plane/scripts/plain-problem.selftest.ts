@@ -30,6 +30,7 @@ check("a prose first sentence leads; the tool's text after it goes to the fold",
 });
 
 check("a tool's own message never leads: the fallback does, with the whole text folded", () => {
+  assert.deepEqual(plainProblem("upgrade.mjs --phase prepare exited 1", "It failed."), { lead: "It failed.", detail: "upgrade.mjs --phase prepare exited 1" });
   const raw = "gh exit 4: To get started with GitHub CLI, please run: gh auth login";
   assert.deepEqual(plainProblem(raw, FALLBACK), { lead: FALLBACK, detail: raw });
 });
