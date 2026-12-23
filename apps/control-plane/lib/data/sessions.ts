@@ -528,11 +528,11 @@ export interface UntrackedSession {
   mtime?: string;
 }
 
-/** Interactive sessions from the last UNTRACKED_DAYS days that nothing
- *  accounts for. timeoutMs is short for the Overview, which must not wait on
+/** The sessions that the owner started in the last UNTRACKED_DAYS days and that nothing
+ *  accounts for. An agent's belongs to the one that started it. timeoutMs is short for the Overview, which must not wait on
  *  the reader. */
 export async function untrackedSessions(timeoutMs = SCRIPT_TIMEOUT_MS): Promise<UntrackedSession[]> {
-  const rows = withTracking(await cachedSessionList(["--since", `${UNTRACKED_DAYS}d`, "--limit", "200"], timeoutMs));
+  const rows = withTracking(await cachedSessionList(["--since", `${UNTRACKED_DAYS}d`, "--limit", "200", "--by", "me"], timeoutMs));
   if (!Array.isArray(rows)) return [];
   return (rows as (UntrackedSession & SessionTrackingFields)[])
     .filter((r) => !r.tracked)

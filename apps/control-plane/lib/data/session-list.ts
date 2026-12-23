@@ -205,7 +205,8 @@ export async function loadSessionList(query: SessionListQuery): Promise<SessionL
   };
   for (const [key, { tree, of: r }] of sessions) {
     const { tool } = tree;
-    const job = r.job || runs?.get(r.sessionId)?.jobName;
+    const run = runs?.get(r.sessionId);
+    const job = r.job || run?.jobName;
     const { log: _log, ...links } = linksOf(r.sessionId);
     found.set(key, {
       key: offer(tree, r.sessionId, false, r),
@@ -218,6 +219,7 @@ export async function loadSessionList(query: SessionListQuery): Promise<SessionL
       startedBy: job ? "agent" : r.startedBy,
       startedAt: r.startTime,
       lastAt: r.mtime,
+      outcome: run?.status === "failed" ? "failed" : null,
       ...links,
       children: [...children.get(key)!.values()]
         .sort((a, b) => (a.of.startedAt ?? "").localeCompare(b.of.startedAt ?? ""))

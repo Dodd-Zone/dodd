@@ -580,10 +580,6 @@ kbd { font-family: var(--font-mono); font-size: 12px; color: var(--fg-dim); bord
 /* The sessions of a mission in the Library's reader (components/library/Reader.tsx). */
 .sessions-list { overflow-y: auto; background: var(--surface-1); border: 1px solid var(--line); border-radius: var(--radius-tile); min-height: 0; }
 
-/* A pill that says something is wrong. */
-.pill.danger { color: var(--danger); }
-.pill.warn { color: var(--warn); }
-
 /* Shared page-error block (Inbound/Sessions failure state). */
 .page-empty { padding: 40px 24px; text-align: center; }
 .page-empty h2 { font-size: 16px; font-weight: 500; color: var(--fg); margin: 0 0 8px; }

@@ -11,7 +11,7 @@ message that no person typed), and a job's run always counts as an agent's.
 
 **A row** is where the session ran (Claude Code, Codex, T3 Code, Job), its project and the key of its task, its title, its last
 activity, how long it was worked on (pauses over 30 minutes left out) and "Working now" while something was written in the last 10
-minutes. A job's run is called by its job. The project is the task's, else the one of the mission that its session log lies under.
+minutes. A job's run is called by its job, and says "Failed" when it did. The project is the task's, else the one of the mission that its session log lies under.
 "2 subagents" unfolds the agents that a session started, below it; the count of the list doesn't include them.
 
 **Search and filters** are all in the address: `q`, `where` (`claude-code`, `codex`, `t3`, `job`), `project` (keys, or `none`), `status`
@@ -60,6 +60,6 @@ link by session id, so `session_log_write` marks a session from any folder as tr
 Resume a session from an extra folder with that folder as `CLAUDE_CONFIG_DIR` (or
 `CODEX_HOME`) in the shell.
 
-**Untracked** sessions, which `dodd_brief` counts and no page lists, are interactive sessions of Claude Code from the last 7 days that no task, session log
+**Untracked** sessions, which `dodd_brief` counts and no page lists, are sessions of Claude Code that you started in the last 7 days and that no task, session log
 or dismissal covers. A session log is any session folder's `summary.md`, `handoff.md` or
 `interaction-log.md` with the session's id as `session_id` or an older `claude_session`, `codex_session` or `antigravity_session` key, under a mission.

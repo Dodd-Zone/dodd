@@ -4,6 +4,7 @@
 //   - each part of the address, a value that no filter has, and how many rows are asked for;
 //   - which rows stand in the list: subagents only while they are unfolded, by hand, by the open one or by a search that found only them;
 //   - a session is found by its id, whatever its address says of where it ran;
+//   - "untracked" in the brief and in Needs you is only what the owner started;
 //   - a source that is missing is empty; one that is damaged or not allowed is named, without a path.
 // In a browser: e2e/specs/42-sessions-list.spec.mjs. Run: node --conditions=react-server --import tsx scripts/sessions-page.selftest.ts
 import assert from "node:assert/strict";
@@ -112,6 +113,13 @@ test("the Sessions page", async (t) => {
     assert.deepEqual([first.rows.length, first.total, first.more], [50, 67, true]);
     const second = await loadSessionsPage("limit=100");
     assert.deepEqual([second.rows.length, second.more], [67, false]);
+  });
+
+  await t.test("what waits for the owner counts only sessions that the owner started", async () => {
+    const { untrackedSessions } = await import("../lib/data/sessions");
+    const labels = (await untrackedSessions()).map((s) => s.label ?? "");
+    assert.equal(labels.length, 60, "the ones of the test before: no task or log names them");
+    assert.ok(labels.every((l) => /^Session \d+ of many/.test(l)), "and none of the agents', which no task or log names either");
   });
 
   await t.test("a source that can't be read is named", async () => {
