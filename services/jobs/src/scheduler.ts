@@ -25,6 +25,7 @@ import {
   schedulerPaused,
   jobPackHeld,
   liveRunJob,
+  noteScheduledJobs,
   scheduleRefusal,
   type JobsService,
   type JobsServiceOptions,
@@ -281,6 +282,7 @@ export async function startScheduler(opts: SchedulerOptions = {}): Promise<Sched
   const schedule: CronSchedule = cronSchedule ?? ((expr, fn, o) => cron.schedule(expr, fn, o));
   if (signal?.aborted) throw cancelled();
   const svc = openJobsService(serviceOpts);
+  noteScheduledJobs(svc);
 
   // Dispatch gate. `accepting` drops to false on stop() or a failed start;
   // the signal covers a stop requested by the caller (the scheduler lease).
@@ -312,6 +314,7 @@ export async function startScheduler(opts: SchedulerOptions = {}): Promise<Sched
   function closeStore(): void {
     if (closed) return;
     closed = true;
+    noteScheduledJobs(null);
     process.removeListener("exit", onExit);
     try {
       svc.close();

@@ -24,7 +24,7 @@ export const P10 = {
     "no-project": { url: "/missions?project=none", expect: "Office move", never: SECOND },
     mission: { url: open, expect: ["Checkpoints by stream", "Should failed payouts retry at once or on the next business day?", "Open tasks"] },
     "file-unreadable": { change: ({ put }) => put("content/missions/style-guide/README.md", "---\ntitle: [\n---\n"), url: "/missions?mission=style-guide", expect: "Some of this mission can't be read" },
-    "waiting-unreadable": { before: (page) => page.route("**/api/ties", (route) => route.fulfill({ status: 500, json: { error: "The file is locked" } })), expect: ["What waits for you and which agents work can't be read", FIRST] },
+    "waiting-unreadable": { before: (page) => page.route("**/api/ties", (route) => route.fulfill({ status: 500, json: { error: "The file is locked" } })), expect: ["Some of this page can't be read: What waits for you, Agents", FIRST] },
     loading: { hold: SECOND, expect: "Loading missions", never: SECOND },
     empty: { write: ({ put }) => put("dodd.config.yaml", "moduleRoots: []\nidentity:\n  name: Avery Lane\n"), expect: "No missions yet" },
     "no-match": { url: "/missions?q=nothing-like-it", expect: ["No missions match these filters", "Clear filters"] },
@@ -40,7 +40,7 @@ export const P10 = {
       act: async ({ page }) => { await page.route("**/api/missions/move", (route) => route.fulfill({ status: 500, json: { error: "The file is locked" } })); await hold(page); },
       expect: "Could not change the status: The file is locked",
     },
-    offline: "waits for a repair in the page kit: when a change gets no answer because the dashboard is away, the page goes over to the browser's own error page",
+    offline: { url: open, act: async ({ page, ctx }) => { await status(page).waitFor(); await ctx.setOffline(true); await hold(page); }, expect: ["Could not change the status: The dashboard did not answer", "Checkpoints by stream"] },
     "read-only": "waits for a read-only view in the app: there is none yet",
   },
 };

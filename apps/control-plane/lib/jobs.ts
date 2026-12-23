@@ -19,8 +19,10 @@ import {
   schedulerPaused,
   setSchedulerPaused,
   workspaceConfigError,
+  restartReason,
+  runningJobs,
 } from "@dodd/jobs";
-import type { JobsService, JobWithState, JobDetail, TriggerResult, EnabledResult, ScheduleResult, PauseResult } from "@dodd/jobs";
+import type { JobsService, JobDefinition, JobWithState, JobDetail, RestartReason, TriggerResult, EnabledResult, ScheduleResult, PauseResult } from "@dodd/jobs";
 
 let cached: JobsService | undefined;
 
@@ -36,9 +38,18 @@ export function getJobsService(): JobsService {
   return cached;
 }
 
-/** All jobs with their current run-state, via the cached service. */
+/** All jobs that run, with their current run-state, via the cached service. */
 export function jobsWithState(): JobWithState[] {
-  return listJobsWithState(getJobsService());
+  const svc = getJobsService();
+  return listJobsWithState({ ...svc, jobs: runningJobs(svc) });
+}
+
+/** Why each of these definitions, read from the disk now, needs a restart to take effect; by job name, without the ones that don't. */
+export function restartReasons(now: JobDefinition[]): Map<string, RestartReason> {
+  return new Map(now.flatMap((cfg) => {
+    const why = restartReason(getJobsService(), cfg);
+    return why ? [[cfg.name, why] as const] : [];
+  }));
 }
 
 /** Recent runs for one job, newest first.
