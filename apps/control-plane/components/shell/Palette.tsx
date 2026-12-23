@@ -43,11 +43,11 @@ interface Group { label: string; entries: Entry[] }
 const plain = (text: string) => fold(text).text;
 const has = (query: string, ...fields: (string | undefined)[]) => !query || fields.some((f) => plain(f ?? "").includes(query));
 
-/** What a hit shows beside its title. The index's hint is a key for tasks and projects, and a code of its own for others. */
+/** What a hit shows beside its title. The index's hint is the key of a task or project, which stands before the title; any
+ *  other stands after it, unless it only says the title again. */
 function beside({ kind, hint, title }: NameHit): Pick<Entry, "recordKey" | "hint"> {
   if (kind === "task" || kind === "project") return { recordKey: hint ?? undefined };
-  if (kind === "review" || kind === "lesson" || hint === title) return {};
-  return { hint };
+  return hint === title ? {} : { hint };
 }
 
 export function Palette({ nav = [] }: { nav?: NavPage[] }) {

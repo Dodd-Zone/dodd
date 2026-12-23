@@ -5,12 +5,16 @@ const box = (page) => page.getByRole("dialog", { name: "Search and commands" });
 const option = (words) => (page) => page.locator("#palette [role=option]", { hasText: words });
 
 /** Opened by the keys, or from More on a phone, with these words in the field. */
-const typed = (words) => async ({ page }) => {
+const typed = (words) => async ({ page, eventually }) => {
   if (page.viewportSize().width <= 760) {
     await page.locator('.dodd-phone-tabs [data-action="more"]').click();
     await page.getByRole("dialog", { name: "More" }).getByRole("button", { name: /search/i }).click();
-  } else await page.keyboard.press("Control+k");
-  await box(page).waitFor();
+    await box(page).waitFor();
+  // The keys are heard a moment after the page is drawn, so they are pressed until the box is there.
+  } else await eventually(async () => {
+    await page.keyboard.press("Control+k");
+    await box(page).waitFor({ timeout: 1000 });
+  });
   await page.locator("#palette-input").fill(words);
 };
 
@@ -27,7 +31,8 @@ export const S03 = {
   states: {
     default: { act: typed("pay"), expect: option("Payouts reliability") },
     "empty-query": { act: typed(""), expect: (page) => page.locator('#palette [role=group][aria-label="Go to"]') },
-    "nothing-found": { act: typed("nothing-like-it"), expect: "No matches. Try fewer words, or # to search tasks." },
+    // The second sentence is for a workspace in which a part can't be searched: the made-up one has a damaged job.
+    "nothing-found": { act: typed("nothing-like-it"), expect: (page) => page.locator("#palette").getByText(/No matches\. Try fewer words|Nothing found in what can be searched/) },
     "source-unreadable": {
       change: ({ put }) => put("content/projects/broken/project.yaml", "key: ["),
       act: typed("pay"),

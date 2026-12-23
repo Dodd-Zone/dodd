@@ -97,6 +97,8 @@ flow("palette.failures", {}, async ({ page, phone, go, shot }) => {
   await options(page).first().waitFor();
 
   await input(page).fill("nothing-like-it");
-  await box(page).getByText("No matches. Try fewer words, or # to search tasks.").waitFor();
+  // The made-up workspace has a damaged job, so the answer says that not all of it was searched.
+  await box(page).getByText("Nothing found in what can be searched.").waitFor();
+  await box(page).getByText("Some of this can't be searched: Jobs").waitFor();
   assert.equal(await options(page).count(), 0);
 });
