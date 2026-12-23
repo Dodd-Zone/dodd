@@ -19,6 +19,11 @@
 /* Why a change failed has a line of its own under the key and the button. */
 .dodd-record-header [data-part='line'] > [data-part='status']:has(> .dodd-status-error) { display: contents; }
 .dodd-status-error { flex: 1 0 100%; color: var(--dodd-color-coral); }
+/* Wider, the header is a grid with the status beside the title: the button keeps that cell, and the reason stands under the facts. */
+@container (width > 760px) {
+  .dodd-record-header [data-part='status']:has(> .dodd-status-error) > .dodd-status-button { grid-area: 1 / 3; margin-inline-start: var(--dodd-space-md); }
+  .dodd-record-header .dodd-status-error { grid-area: 3 / 1 / auto / 5; }
+}
 
 .dodd-ahead { display: grid; justify-items: start; gap: var(--dodd-space-sm); }
 .dodd-ahead > .dodd-progress { width: 100%; }

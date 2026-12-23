@@ -129,9 +129,23 @@ flow("mission.page-status", { server: "empty", kinds: ["desktop"] }, async ({ pa
     const button = head(page).getByRole("combobox", { name: "Status", exact: true });
     await button.waitFor();
     await settled(page);
-    await button.press("Enter");
-    await page.getByRole("option", { name: "On hold", exact: true }).click();
-    await page.getByRole("button", { name: "Make it On hold" }).press("Enter");
+    const onHold = async () => {
+      await button.press("Enter");
+      await page.getByRole("option", { name: "On hold", exact: true }).click();
+      await page.getByRole("button", { name: "Make it On hold" }).press("Enter");
+    };
+
+    // A refused change says why under the header's row: the button stays beside the title, on neither it nor the words.
+    await page.route("**/api/missions/move", (route) => route.fulfill({ status: 500, json: { error: "The file is locked" } }));
+    await onHold();
+    const why = head(page).getByRole("alert");
+    await why.waitFor();
+    const [title, control, reason] = await Promise.all([head(page).getByRole("heading", { level: 1 }), button, why].map((part) => part.boundingBox()));
+    assert.ok(control.x >= title.x + title.width, "the status button lies on the title");
+    assert.ok(reason.y >= control.y + control.height, "the reason does not stand under the button");
+    await page.unroute("**/api/missions/move");
+
+    await onHold();
     await eventually(async () => assert.equal(await button.innerText(), "On hold"));
     assert.match(fs.readFileSync(file, "utf8"), /^status: on-hold$/m);
 
@@ -160,5 +174,7 @@ flow("mission.page-address", { server: "empty" }, async ({ page, go }) => {
   await section(page, "Checkpoints").getByText("None yet.", { exact: false }).waitFor();
   await section(page, "Tasks").getByText("No task names this mission.").waitFor();
   assert.equal(await section(page, "Waiting on me").count(), 0);
+  // None is a number: only what can't be read is unavailable.
+  assert.doesNotMatch(await head(page).innerText(), /unavailable/i);
   await expectNotClipped(page);
 });

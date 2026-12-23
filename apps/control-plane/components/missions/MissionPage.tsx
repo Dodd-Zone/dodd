@@ -156,7 +156,7 @@ function numbers(mission: Page, ties: TiesRead) {
   const mine = tasks.filter((t) => t.owner === "me").length;
   return [
     <Metric
-      key="checkpoints" layout="card" label="Checkpoints" value={progress.total ? `${progress.done} of ${progress.total}` : null} href={streams.length ? "#checkpoints" : undefined}
+      key="checkpoints" layout="card" label="Checkpoints" value={progress.total ? `${progress.done} of ${progress.total}` : partial.length ? null : 0} href={streams.length ? "#checkpoints" : undefined}
       note={next?.title ?? (progress.total ? "All done" : partial.length ? "None that can be read" : "None yet")}
     />,
     <Metric
