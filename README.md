@@ -295,7 +295,7 @@ Follow the pack’s instructions to activate it.
 
 | Pack | What it adds | |
 | --- | --- | --- |
-| [GitHub](https://github.com/Dodd-Zone/dodd-pack-github) | Review requests, your pull requests and assigned issues in Inbound and Today | `github` |
+| [GitHub](https://github.com/Dodd-Zone/dodd-pack-github) | Review requests, your pull requests and assigned issues in Inbound; what asks for your review also waits in Review | `github` |
 | [Worktrees](https://github.com/Dodd-Zone/dodd-pack-worktree-monitoring) | `dodd wt` and a register of every worktree | `worktree-monitoring` |
 | [Agent integration](https://github.com/Dodd-Zone/dodd-pack-agent-integration) | `dodd sync` for Claude Code, Codex and Antigravity, and Dōdd's Git checks | `agent-integration` |
 | [Workspace Automation](https://github.com/Dodd-Zone/dodd-pack-workspace-automation) | Scheduled commits of the workspace's content | `workspace-automation` |

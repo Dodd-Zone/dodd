@@ -4,7 +4,7 @@
 // Styles: app/styles/dodd-project.css. Pinned by scripts/project-page.selftest.ts and e2e/specs/38-project-page.spec.mjs.
 
 import Link from "next/link";
-import { CopyButton, MissionRow, Progress, Row, RowFact, RowList, Status, Tag, TaskRow, TextLink, Time, ValueWidget, WorkingNow } from "@dodd/ui";
+import { CopyButton, MissionRow, Progress, Row, RowFact, RowList, Status, Tag, TaskRow, Time, ValueWidget, WorkingNow } from "@dodd/ui";
 import { isOpen } from "@dodd/tasks/derive";
 import type { Task } from "@dodd/tasks";
 import { FeedRow } from "@/components/activity/FeedRow";
@@ -26,7 +26,6 @@ const enc = encodeURIComponent;
 const QUIET_MS = 3 * 86_400_000;
 
 const noneActive = (n: number, one: string) => (n === 1 ? `Its only ${one} isn't active` : `None of the ${n} ${one}s is active`);
-const OLD_PACK = { text: "The installed Worktrees pack doesn't say whose a worktree is", action: <TextLink as={Link} href="/system?tab=versions" label="Versions and updates" /> };
 
 /** The first agent of each task, for a row that has room for one mark. */
 const first = (working: readonly TieAgent[] = []) => (working[0] ? { startedAt: working[0].startedAt, href: working[0].href } : null);
@@ -136,7 +135,7 @@ export function OverviewTab({ project: { key }, view }: { project: TabProject; v
         <Part
           id="worktrees" title="Worktrees" view={worktrees} hidden={(v) => !v.worktrees && !v.partial.length} count={(v) => (v.worktrees?.state === "ok" ? v.worktrees.total : undefined)}
           all={worktrees?.worktrees?.more ? { href: worktrees.worktrees.more.href, label: "All worktrees" } : undefined}
-          none={({ worktrees: w }) => (!w || w.rows.length ? null : w.state === "old" ? OLD_PACK : w.state === "waiting" ? "The worktrees were not looked for yet" : "No worktrees")}
+          none={({ worktrees: w }) => (!w || w.rows.length ? null : w.state === "waiting" ? "The worktrees were not looked for yet" : "No worktrees")}
         >
           {(v) => (v.worktrees ? <RowList label="Worktrees">{v.worktrees.rows.map((w) => <Worktree key={w.path} row={w} />)}</RowList> : null)}
         </Part>
