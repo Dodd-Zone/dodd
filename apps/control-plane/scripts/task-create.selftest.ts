@@ -34,11 +34,11 @@ function workspace() {
   put("content/roadmaps/year/README.md", "---\ntype: roadmap\ntitle: The year\n---\n");
   put(STREAM, "stream: main\ntitle: Main\nphases:\n  - id: \"1\"\n    title: Work\n    items:\n      - { id: a, title: Free }\n      - { id: b, title: Taken, task: T-0001 }\n      - { id: c, title: Over, status: done }\n");
 }
-/** The files change here faster than a watcher tells of it. */
-const changed = async () => (await import("../lib/content-watch")).bumpContentGeneration();
-const links = async () => { await changed(); return (await import("../lib/pages/new-task")).loadTaskLinks(); };
+const links = async () => {
+  (await import("../lib/content-watch")).bumpContentGeneration(); // the files change here faster than a watcher tells of it
+  return (await import("../lib/pages/new-task")).loadTaskLinks();
+};
 const post = async (body: unknown) => {
-  await changed();
   const { POST } = await import("../app/api/tasks/route");
   const res = await POST(new Request("http://localhost:38472/api/tasks", { method: "POST", body: JSON.stringify(body) }));
   return { ...((await res.json()) as { id: string; error?: string; stepError?: string; issues?: { field: string; message: string }[] }), code: res.status };
@@ -46,13 +46,15 @@ const post = async (body: unknown) => {
 const files = () => fs.readdirSync(at("content/tasks")).filter((name) => /^T-/.test(name));
 
 test("what is sent, and where something refused is shown", () => {
-  const usual = { project: "ATLAS", status: "todo" };
+  const usual = { project: "ATLAS", byDefault: "", status: "todo" };
   assert.deepEqual(fieldsOf({ ...NEW_TASK, title: " One " }, usual), { title: "One", status: "todo", owner: "me", project: "ATLAS" });
   assert.deepEqual(
     fieldsOf({ title: "Two", notes: "Text\n", project: "", status: "doing", priority: "p1", due: "2027-01-02", labels: "a\nb", mission: "payouts", step: "year/main:a", refs: "x\ny z" }, usual),
     { title: "Two", status: "doing", owner: "me", priority: "p1", due: "2027-01-02", labels: ["a", "b"], links: ["[[missions/payouts]]"], refs: ["x", "y z"], body: "Text\n", step: "year/main:a" },
     "no project, and chosen so",
   );
+  const byDefault = (project: string | null, filtered = "") => fieldsOf({ ...NEW_TASK, title: "Three", project }, { ...usual, project: filtered, byDefault: "NOVA" }).project;
+  assert.deepEqual([byDefault(null), byDefault(null, "ATLAS"), byDefault("", "ATLAS"), byDefault("ATLAS")], ["NOVA", "ATLAS", "NOVA", "ATLAS"], "with a default project the form says what the file will have");
   assert.deepEqual(problemsOf([{ field: "due", message: "no date" }, { field: "links.0", message: "gone" }, { field: "id", message: "odd" }, { field: "", message: "The settings can't be read" }]), { fields: { due: "no date", mission: "gone" }, rest: ["id: odd", "The settings can't be read"] });
 });
 
@@ -98,6 +100,15 @@ test("a new task and its step", async () => {
     assert.deepEqual([no.code, no.issues?.map((i) => i.field)], [400, ["step"]], String(step));
   }
   assert.deepEqual(files(), before);
+
+  // Taken by another program a moment ago.
+  workspace();
+  assert.equal((await links()).steps.length, 1);
+  put(STREAM, fs.readFileSync(at(STREAM), "utf8").replace("title: Free", "title: Free, task: T-0001"));
+  assert.equal((await post({ title: "Second", step: "year/main:a" })).code, 400);
+  // A name that two steps share is no address.
+  put(STREAM, "stream: main\ntitle: Main\nphases:\n  - id: \"1\"\n    title: Work\n    items:\n      - { step: 1, title: One }\n      - { step: 2, title: Two }\n  - id: \"2\"\n    title: More\n    items:\n      - { step: 1, title: Another }\n");
+  assert.deepEqual((await links()).steps.map((s) => s.title), ["Two"]);
 });
 
 test("with damaged task settings the task keeps what was typed, and what only they know is refused at its field", async () => {

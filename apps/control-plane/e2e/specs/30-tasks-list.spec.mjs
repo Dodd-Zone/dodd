@@ -415,6 +415,11 @@ const making = (page) => {
   };
 };
 const isNew = (u) => u.pathname === "/api/tasks";
+/** A task that a test has made: the others count the rows. */
+const dropTask = (title) => {
+  const tasks = path.join(ws, "content", "tasks");
+  for (const name of fs.readdirSync(tasks)) if (/^T-/.test(name) && fs.readFileSync(path.join(tasks, name), "utf8").includes(`title: ${title}`)) fs.rmSync(path.join(tasks, name));
+};
 
 // Create task: what is wrong is said at its field, what is typed outlives closing, a reload and a refused save, and the task has everything.
 flow("tasks.create", { server: "empty" }, async ({ page, phone, go }) => {
@@ -549,8 +554,32 @@ flow("tasks.create-left", desktop, async ({ page, go }) => {
   await page.getByRole("heading", { name: "Projects" }).first().waitFor();
   assert.deepEqual([new URL(page.url()).pathname, asked(page, "task")], ["/projects", null]);
   await page.unroute(isNew);
-  const tasks = path.join(ws, "content", "tasks");
-  for (const name of fs.readdirSync(tasks)) if (fs.readFileSync(path.join(tasks, name), "utf8").includes("title: Answered elsewhere")) fs.rmSync(path.join(tasks, name));
+  dropTask("Answered elsewhere");
+});
+
+// Its message offers the task later, over a page where something is typed: then Open asks first.
+flow("tasks.create-asks", desktop, async ({ page, go }) => {
+  const { dialog, button, text, submit, open } = making(page);
+  await go(url());
+  await open();
+  await text("Title").fill("Answered over a date");
+  let answer;
+  const gate = new Promise((done) => { answer = done; });
+  await page.route(isNew, async (route) => { await gate; await route.continue().catch(() => {}); });
+  await submit();
+  await button("Creating…").waitFor();
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "detached" });
+  await row(page, "ATLAS-163").getByRole("link").first().click();
+  await panel(page).getByText("Notes of ATLAS-163").waitFor();
+  const due = panel(page).getByRole("combobox", { name: "Due", exact: true });
+  await due.fill("the day aft");
+  answer();
+  await page.getByRole("button", { name: "Open", exact: true }).press("Enter");
+  await page.getByRole("alertdialog", { name: "Leave without saving?" }).getByRole("button", { name: "Keep editing" }).press("Enter");
+  assert.deepEqual([asked(page, "task"), await due.inputValue()], [id("ATLAS-163"), "the day aft"]);
+  await page.unroute(isNew);
+  dropTask("Answered over a date");
 });
 
 // By due date the project with the earliest one stands first; in any other order the projects stand as in the settings.

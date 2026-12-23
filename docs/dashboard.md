@@ -648,9 +648,10 @@ drawn at first, then Show more.
 With a task open, ↑ and ↓ (from a row) and j and k (from anywhere but a field, while single-key shortcuts are on) go to
 the next or previous task and replace the address. Without one, they move the focus only.
 
-**Create task** (`components/tasks/create/`, also in the palette and at `/tasks?create=1`) is a dialog, on a phone at the lower edge, with every field of
-a new task. The owner is always you: agents make their own tasks. Status is the first open one, project the one the list is filtered by, else the
-default project of the task settings. Missions and the roadmap steps that are still to do and have no task yet are read when it opens
+**Create task** (`components/tasks/create/`, also in the palette and at `/tasks?create=1`) is a dialog, on a phone at the lower edge, with what a new
+task needs; Do it on, Estimate, Waiting on, Jira and the links of the work are set in its panel. The owner is always you: agents make their own
+tasks. Status is the first open one, project the one the list is filtered by, else the default project of the task settings. A task without a
+project is written under that default one, so while there is one the field can't be left empty. Missions and the roadmap steps that are still to do and have no task yet are read when it opens
 (`GET /api/tasks/links`); when that fails, the task can still be made. What is typed stays in this browser until the task is made or the form
 is cancelled, also after a refusal, which says at each field what is wrong. The new task opens beside the list, or, where somebody went on to
 another page meanwhile, is offered by the message.

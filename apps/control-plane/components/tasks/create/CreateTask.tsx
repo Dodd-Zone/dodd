@@ -1,6 +1,6 @@
 "use client";
 
-// Create task: every field a new task can have. It is always the owner's (an agent makes its own tasks). What is typed stays in this
+// Create task: what a new task needs; the rest (Do it on, Estimate, Waiting on) is set in its panel. It is always the owner's (an agent makes its own tasks). What is typed stays in this
 // browser until the task is made or the form is cancelled, also after closing and a reload.
 
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
@@ -12,9 +12,9 @@ import type { TaskLinks } from "@/lib/pages/new-task";
 import type { PageView } from "@/lib/pages/page-view";
 import { priorityWords, type TasksView } from "@/lib/pages/task-fields";
 import { ApiError, createTask, type Task } from "@/lib/tasks-client";
-import { useKeptText } from "@/components/shell/leave-guard";
+import { leave, useKeptText } from "@/components/shell/leave-guard";
 import { afterSending, useTyped } from "@/lib/typed-text";
-import { fieldsOf, listOf, NEW_TASK, problemsOf, type FieldName, type NewTask } from "./new-task";
+import { fieldsOf, listOf, NEW_TASK, problemsOf, projectOf, type FieldName, type NewTask } from "./new-task";
 import { PathsField } from "./PathsField";
 
 type Links = PageView<TaskLinks>;
@@ -59,7 +59,8 @@ export function CreateTask({ open, view, project, onClose, onCreated }: { open: 
   useEffect(() => { if (refused) fields.current?.querySelector<HTMLElement>("[aria-invalid='true']")?.focus(); }, [refused]);
 
   const usual = {
-    project: view.projects.find((p) => p.value === project)?.value ?? view.defaultProject ?? "",
+    project: view.projects.find((p) => p.value === project)?.value ?? "",
+    byDefault: view.defaultProject ?? "",
     status: (view.statuses.find((s) => s.category === "open") ?? view.statuses[0])?.id ?? "todo",
   };
   const typed = JSON.stringify(form) !== JSON.stringify(NEW_TASK);
@@ -74,6 +75,9 @@ export function CreateTask({ open, view, project, onClose, onCreated }: { open: 
     setWrong(what);
     setRefused((n) => n + 1);
   };
+
+  /** Something may be typed by now where somebody went on to: then it asks first. */
+  const openLater = (href: string) => leave(() => router.push(href), new URL(href, window.location.href));
 
   const create = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -98,7 +102,7 @@ export function CreateTask({ open, view, project, onClose, onCreated }: { open: 
         onCreated(task);
       } else {
         // Somebody went on to something else: the task doesn't open over that.
-        if (!task.stepError) toast(label, { action: { label: "Open", onSelect: () => router.push(`/tasks?task=${task.id}`) } });
+        if (!task.stepError) toast(label, { action: { label: "Open", onSelect: () => openLater(`/tasks?task=${task.id}`) } });
         void refreshWhenBack(router);
       }
       return;
@@ -110,6 +114,10 @@ export function CreateTask({ open, view, project, onClose, onCreated }: { open: 
         return;
       }
       if (known.length) refuse(at);
+      if (at.step) {
+        setForm((now) => ({ ...now, step: null }));
+        again(); // it is taken: the list of free steps is another one now
+      }
       if (err instanceof TypeError) setFailed("The dashboard did not answer, so it is not known whether the task was created. Look in the list before you try again.");
       else if (rest.length || !known.length) setFailed(`The task was not created: ${rest.join("; ") || (err as Error).message}`);
     } finally {
@@ -134,7 +142,7 @@ export function CreateTask({ open, view, project, onClose, onCreated }: { open: 
 
   if (!open) return null;
   const bad = links ? [...(links.error ? [links.error] : []), ...links.partial] : [];
-  const status = form.status ?? usual.status, chosenProject = form.project ?? usual.project;
+  const status = form.status ?? usual.status, chosenProject = projectOf(form, usual), byDefault = view.projects.find((p) => p.value === usual.byDefault)?.name;
   return (
     <Dialog
       className="dodd-create-task" title="Create task" start={title} onClose={onClose}
@@ -167,7 +175,7 @@ export function CreateTask({ open, view, project, onClose, onCreated }: { open: 
             </Field>
           </FormRow>
           <FormRow>
-            <Field label="Project" error={wrong.project}>
+            <Field label="Project" error={wrong.project} help={byDefault ? `Without another choice: ${byDefault}` : undefined}>
               <Combobox value={chosenProject || null} onValueChange={set("project")} disabled={busy} placeholder="No project" options={view.projects.filter((p) => p.group === "project").map((p) => ({ value: p.value, label: p.name, recordKey: p.value }))} />
             </Field>
             <Field label="Due" error={wrong.due}>

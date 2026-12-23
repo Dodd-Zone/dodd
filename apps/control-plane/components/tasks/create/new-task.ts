@@ -10,9 +10,15 @@ export type FieldName = keyof NewTask;
 
 export const listOf = (text: string): string[] => text.split("\n").filter(Boolean);
 
+/** What stands where nobody has chosen. `project`: the one the list is filtered by. `byDefault`: the default project of the task settings. */
+export interface Usual { project: string; byDefault: string; status: string }
+
+/** Every task without a project gets the default one when it is written, so "none" is a choice only where the settings have no default. */
+export const projectOf = (form: NewTask, usual: Usual): string => (form.project ?? usual.project) || usual.byDefault;
+
 /** The body of POST /api/tasks. */
-export function fieldsOf(form: NewTask, usual: { project: string; status: string }): Record<string, unknown> {
-  const labels = listOf(form.labels), refs = listOf(form.refs), project = form.project ?? usual.project;
+export function fieldsOf(form: NewTask, usual: Usual): Record<string, unknown> {
+  const labels = listOf(form.labels), refs = listOf(form.refs), project = projectOf(form, usual);
   return {
     title: form.title.trim(), status: form.status ?? usual.status, owner: "me",
     ...(project ? { project } : {}),
