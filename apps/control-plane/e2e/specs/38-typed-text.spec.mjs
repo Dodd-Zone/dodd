@@ -115,15 +115,19 @@ flow("typed.meanwhile", { server: "rw", kinds: ["desktop"] }, async ({ page, go 
   await open();
   assert.equal(await title.inputValue(), "The second note");
 
-  // The line that adds a task is locked while it is sent, but not on the page you come back to.
+  // The form of a new task is locked while it is sent, but not on the page you come back to.
   await go("/tasks");
-  const line = page.getByRole("combobox", { name: /^Add a task/ });
+  const task = page.getByRole("dialog", { name: "Create task" });
+  const line = task.getByRole("textbox", { name: "Title" });
   const create = page.locator(".dodd-toolbar").getByRole("button", { name: "Create task" });
   await create.click();
   await line.fill("The first task");
   await held("/api/tasks", () => line.press("Enter"), async () => {
+    await task.getByRole("button", { name: "Creating…" }).waitFor();
+    await line.press("Escape");
+    await task.waitFor({ state: "detached" });
     await page.getByRole("link", { name: "Inbox" }).first().click();
-    await line.waitFor({ state: "detached" });
+    await title.or(page.getByRole("button", { name: "Capture", exact: true })).first().waitFor();
     await page.goBack();
     await create.click();
     await line.fill("The second task");

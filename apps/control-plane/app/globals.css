@@ -54,6 +54,8 @@
 @import "@dodd/ui/choice.css";
 @import "@dodd/ui/combobox.css";
 @import "@dodd/ui/date-picker.css";
+@import "@dodd/ui/path-picker.css";
+@import "@dodd/ui/form-section.css";
 @import "@dodd/ui/properties.css";
 @import "@dodd/ui/local-tabs.css";
 @import "@dodd/ui/copy.css";

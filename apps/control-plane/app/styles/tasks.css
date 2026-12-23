@@ -1,4 +1,4 @@
-/* Tasks page (/tasks), Atlas / Coral: the quick-add row, Today groups, the board
+/* Tasks page (/tasks), Atlas / Coral: Today groups, the board
    (columns and cards) and the task inspector's content, with its comments. The list is the page kit's
    (dodd-page.css). Layout from the design bundle (screens.css, "tasks"); tokens from tokens.css. */
 
@@ -27,17 +27,6 @@
 .tk-chip[data-tone="accent"] { color: var(--accent); background: var(--accent-weak); }
 .tk-chip[data-tone="danger"] { color: var(--danger); background: var(--danger-weak); }
 .tk-chip[data-tone="warn"] { color: var(--warn); background: var(--warn-weak); }
-
-/* Quick add (frame 0152): the field and Add task, then a token per shortcut it understood. */
-.tk-quick { display: flex; flex-direction: column; gap: var(--space-4); }
-.tk-quick-row { display: flex; gap: 12px; align-items: center; }
-.tk-quick-row > .tk-quick-field { flex: 1 1 auto; min-width: 0; }
-.tk-quick-add { flex: none; min-height: var(--field-height); }
-.tk-token { overflow: hidden; text-overflow: ellipsis; }
-.tk-token[data-tone="warn"] { color: var(--warn); background: var(--warn-weak); }
-.tk-quick-preview { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12px; }
-
-.tk-quick-hint { margin-left: auto; color: var(--fg-3); font-size: 12px; }
 
 /* Rows (Today, List) */
 .tk-rows { display: flex; flex-direction: column; }
@@ -533,4 +522,3 @@ button.tk-row[data-status="done"] .tk-row-title, button.tk-row[data-status="drop
 }
 
 /* Today's quick add line, under the toolbar until Create task has its dialog (RD-29). */
-.dodd-page [data-part='create'] { margin-block: var(--dodd-space-md); }

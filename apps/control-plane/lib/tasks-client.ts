@@ -1,9 +1,9 @@
-// Client side of Tasks: API calls, the quick-add parser and date helpers.
+// Client side of Tasks: API calls and date helpers.
 // No server imports; @dodd/tasks is used for types and its client-safe date helpers (derive).
 
 import type { Task, TaskPatch, TaskComment, TaskSettings, LoadedSettings, LinkChoice, SettingsRemap, TaskProject, ProjectChoice, TaskStatusDef, TaskPriorityDef } from "@dodd/tasks";
 import type { SessionAgentId } from "@/lib/session-agents";
-import { addDays, dateProblem, isCalendarDate } from "@dodd/tasks/derive";
+import { isCalendarDate } from "@dodd/tasks/derive";
 
 export type { Task, TaskPatch, TaskComment, TaskSettings, LoadedSettings, LinkChoice, SettingsRemap, TaskProject, ProjectChoice, TaskStatusDef, TaskPriorityDef };
 
@@ -25,8 +25,9 @@ async function send<T>(url: string, init: RequestInit): Promise<T> {
   return data as T;
 }
 
-export function createTask(fields: Record<string, unknown>): Promise<Task> {
-  return send<Task>("/api/tasks", { method: "POST", body: JSON.stringify(fields) });
+/** `step`: the roadmap step it is made for. `stepError`: the task is there, but the step could not be linked. */
+export function createTask(fields: Record<string, unknown>): Promise<Task & { stepError?: string }> {
+  return send("/api/tasks", { method: "POST", body: JSON.stringify(fields) });
 }
 
 export function getTask(id: string): Promise<Task> {
@@ -152,48 +153,6 @@ export function localDate(d: Date = new Date()): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
-const DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
-
-/** "20270203" (the compact form of a full date) as "2027-02-03"; anything else unchanged. */
-const dashed = (w: string) => w.replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3");
-
-/** Why a day written as numbers ("2027-02-30", "2027-2-3", "04-31") is not one; null for anything else. */
-function dayProblem(word: string): string | null {
-  const w = dashed(word.trim());
-  if (/^\d{4}-\d{1,2}-\d{1,2}$/.test(w)) return dateProblem(w);
-  const md = /^(\d{1,2})-(\d{1,2})$/.exec(w);
-  // 2000 is a leap year, so only a month-day no year has is refused ("02-29" waits for one).
-  return md ? dateProblem(`2000-${md[1].padStart(2, "0")}-${md[2].padStart(2, "0")}`)?.replace(" 2000 ", " ") ?? null : null;
-}
-
-/** "today", "tomorrow", "mon".."sun" (next one, never today), "+3" (days),
- *  "2026-10-25", "20261025" or "10-25" -> YYYY-MM-DD; anything else, or a day the calendar
- *  lacks ("2027-02-30"), -> null. Counted from `today`, the workspace's date
- *  (useWorkspaceToday), not the browser's. */
-export function parseDay(word: string, today: string = localDate()): string | null {
-  const w = dashed(word.toLowerCase().trim());
-  if (w === "today" || w === "tod") return today;
-  if (w === "tomorrow" || w === "tom") return addDays(today, 1);
-  const plus = w.match(/^\+(\d{1,3})d?$/);
-  if (plus) return addDays(today, Number(plus[1]));
-  const dow = DAYS.findIndex((d) => w.startsWith(d) && w.length >= 3);
-  if (dow >= 0) {
-    const diff = ((dow - new Date(`${today}T00:00:00Z`).getUTCDay() + 7) % 7) || 7;
-    return addDays(today, diff);
-  }
-  if (/^\d{4}-\d{2}-\d{2}$/.test(w)) return isCalendarDate(w) ? w : null;
-  const md = w.match(/^(\d{1,2})-(\d{1,2})$/);
-  if (md) {
-    // The next such day: this year's, else a later year's (29 February waits for a leap year).
-    const y = Number(today.slice(0, 4));
-    for (let year = y; year <= y + 4; year++) {
-      const cand = `${year}-${md[1].padStart(2, "0")}-${md[2].padStart(2, "0")}`;
-      if (isCalendarDate(cand) && cand >= today) return cand;
-    }
-  }
-  return null;
-}
-
 const DAYS_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -212,60 +171,6 @@ export function dueLabel(due: string | undefined, today = localDate()): string {
   if (days < 0) return days === -1 ? "1 day late" : `${-days} days late`;
   if (days < 7) return DAYS_SHORT[d.getDay()];
   return `${d.getDate()} ${MONTHS_SHORT[d.getMonth()]}${d.getFullYear() !== t.getFullYear() ? " " + d.getFullYear() : ""}`;
-}
-
-// ---------- quick add ----------
-
-export interface QuickAdd {
-  title: string;
-  owner?: "me" | "ai";
-  project?: string;
-  labels?: string[];
-  priority?: string;
-  due?: string;
-  scheduled?: string;
-  /** Tokens that looked like shortcuts but did not parse (shown, kept in the title). */
-  unparsed: string[];
-  /** due: or on: tokens written as a date that is not one, with the reason ("due:2027-02-30: not a real date:
-   *  February 2027 has no day 30"): Quick add refuses to save them. */
-  badDates?: string[];
-}
-
-/** Pull shortcuts out of a one-line task:
- *    #label   @project   !p1 !p2 !p3   due:fri   on:mon (scheduled)   ai   me
- *  Everything else is the title. "Fix login #ci @web-app !p1 due:fri ai". */
-export function parseQuickAdd(line: string, today: string = localDate()): QuickAdd {
-  const out: QuickAdd = { title: "", unparsed: [] };
-  const words: string[] = [];
-  for (const tok of line.trim().split(/\s+/).filter(Boolean)) {
-    let m: RegExpMatchArray | null;
-    if ((m = tok.match(/^#([\w./-]+)$/))) {
-      (out.labels ??= []).push(m[1]);
-    } else if ((m = tok.match(/^@([\w./-]+)$/))) {
-      out.project = m[1];
-    } else if ((m = tok.match(/^!(p?[123])$/i))) {
-      out.priority = `p${m[1].replace(/^p/i, "")}`;
-    } else if ((m = tok.match(/^(due|on):(.+)$/i))) {
-      const day = parseDay(m[2], today);
-      if (day) {
-        if (m[1].toLowerCase() === "due") out.due = day;
-        else out.scheduled = day;
-      } else if (dayProblem(m[2])) {
-        (out.badDates ??= []).push(`${tok}: ${dayProblem(m[2])}`);
-      } else {
-        out.unparsed.push(tok);
-        words.push(tok);
-      }
-    } else if (/^(ai|me)$/i.test(tok) && (words.length > 0 || out.labels || out.project)) {
-      // only as a trailing marker, so a title may still start with "AI ..."
-      out.owner = tok.toLowerCase() as "ai" | "me";
-    } else {
-      words.push(tok);
-    }
-  }
-  out.title = words.join(" ");
-  if (out.labels) out.labels = [...new Set(out.labels)];
-  return out;
 }
 
 /** The command that hands an AI-covered task to an agent you start yourself. */
