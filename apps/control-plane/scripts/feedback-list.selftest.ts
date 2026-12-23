@@ -51,7 +51,14 @@ test("the list and a report's panel", async () => {
 
   const one = await loadFeedbackReport(mine.id);
   assert.ok(one.unread === undefined && !one.missing);
-  assert.deepEqual([one.title, one.details, one.digest], ["A wider list", "private details", feedbackDigest(mine)]);
+  assert.deepEqual([one.title, one.details, one.digest, one.link], ["A wider list", "private details", feedbackDigest(mine), "/tasks"]);
+
+  // An address written into the file by hand is shown as it is and is no link.
+  const file = path.join(STATE_ROOT, "feedback", agents.id, "report.json");
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, "utf8")), record: "http://[" }));
+  const bad = await loadFeedbackReport(agents.id);
+  assert.ok(bad.unread === undefined && !bad.missing);
+  assert.deepEqual([bad.record, bad.link], ["http://[", null]);
 
   const unread = await loadFeedbackReport(damaged);
   assert.equal(unread.unread, "it is damaged or from a newer Dodd");

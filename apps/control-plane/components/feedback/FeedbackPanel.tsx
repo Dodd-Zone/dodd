@@ -4,7 +4,7 @@
 // and the picture are shown as they were kept.
 
 import Link from "next/link";
-import { useContext } from "react";
+import { useContext, useState } from "react";
 import { Button, CodeBlock, InlineAlert, InlineConfirm, OwnerMark, PanelSection, Tag, TextLink, Time, type StatusName } from "@dodd/ui";
 import { RecordFooter } from "@/components/page/DraftBar";
 import { ListContext, RecordContext, useChange } from "@/components/page/record-context";
@@ -53,22 +53,32 @@ function Text({ title, text, level }: { title: string; text: string } & At) {
   );
 }
 
-function Attachments({ report: { id, page, record, details, image, by }, level }: { report: Readable } & At) {
+function Picture({ id }: { id: string }) {
+  const [broken, setBroken] = useState(false);
+  if (broken) return <p className="dodd-none">The picture can&apos;t be read.</p>;
+  return (
+    // eslint-disable-next-line @next/next/no-img-element -- a picture of the workspace, not one to optimise
+    <img className="feedback-picture" src={`/api/feedback/${id}/image`} alt="The picture attached to the report" onError={() => setBroken(true)} />
+  );
+}
+
+function Attachments({ report: { id, page, record, link, details, image, by }, level }: { report: Readable } & At) {
   const session = by.who === "agent" ? by.session : null;
   return (
     <PanelSection title="Attachments" level={level}>
       {page || record || session ? (
         <dl className="dodd-linked">
-          {record ? <div><dt>Page and record</dt><dd><TextLink as={Link} href={record} label={aboutOf(record, NAV).name} /></dd></div>
-            : page ? <div><dt>Page</dt><dd>{page}</dd></div> : null}
+          {link ? <div><dt>Page and record</dt><dd><TextLink as={Link} href={link} label={aboutOf(link, NAV).name} /></dd></div> : (
+            <>
+              {page ? <div><dt>Page</dt><dd>{page}</dd></div> : null}
+              {record ? <div><dt>Address</dt><dd>{record}</dd></div> : null}
+            </>
+          )}
           {session ? <div><dt>Session</dt><dd><TextLink as={Link} href={`/sessions?session=${encodeURIComponent(session)}`} label={by.label || "Open session"} /></dd></div> : null}
         </dl>
       ) : null}
       {details ? <CodeBlock name="Technical details" code={details} numbers={false} /> : <p className="dodd-none">No technical details.</p>}
-      {image ? (
-        // eslint-disable-next-line @next/next/no-img-element -- a picture of the workspace, not one to optimise
-        <img className="feedback-picture" src={`/api/feedback/${id}/image`} alt="The picture attached to the report" />
-      ) : null}
+      {image ? <Picture key={id} id={id} /> : null}
     </PanelSection>
   );
 }
@@ -110,14 +120,17 @@ export const FEEDBACK: RecordKind<FeedbackRecord, ListedFeedback> = {
   sections: (report, at) => (report.unread !== undefined ? (
     <>
       <PanelSection title="Why" {...at}>
-        <p className="feedback-said">{`This report can't be shown: ${report.unread}.${report.digest ? "" : " Nothing can be done with it until it can be read."}`}</p>
+        <p className="feedback-said">
+          {!report.digest ? "This report's file can't be read. Nothing can be done with it until it can."
+            : `This report can't be shown: ${report.unread}.${report.unread.includes("newer Dodd") ? " An update of Dodd may make it readable." : ""}`}
+        </p>
       </PanelSection>
       {report.digest ? <RejectUnread id={report.id} digest={report.digest} /> : null}
     </>
   ) : (
     <>
       <Text title="What happened" text={report.happened} {...at} />
-      {report.expected ? <Text title="What you expected" text={report.expected} {...at} /> : null}
+      {report.expected ? <Text title={report.by.who === "agent" ? "What was expected" : "What you expected"} text={report.expected} {...at} /> : null}
       <Attachments report={report} {...at} />
       <div className="dodd-panel-section"><p className="dodd-none">This report stays in this workspace. Nothing is sent.</p></div>
       {report.state === "waiting" ? (

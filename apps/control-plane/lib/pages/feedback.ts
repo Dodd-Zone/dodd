@@ -1,15 +1,16 @@
 // The loaders of the Feedback list and of one report. A report that can't be read still has its row, so it can be rejected; only a
 // folder that can't be listed is a part of the page that is missing. Pinned by scripts/feedback-list.selftest.ts.
 
-import { feedbackDigest, feedbackTitle, getFeedback, readFeedback, type FeedbackReport, type FeedbackUnread } from "@dodd/tasks/feedback";
+import { dashboardAddress, feedbackDigest, feedbackTitle,getFeedback, readFeedback, type FeedbackReport, type FeedbackUnread } from "@dodd/tasks/feedback";
 import { STATE_ROOT } from "@/lib/config";
 import { UNREAD_TITLE, type FeedbackPage, type ListedFeedback } from "./feedback-fields";
 import { pageLoader, type PageError } from "./page-view";
 import { recordLoader } from "./record-view";
 
-/** One report as its panel shows it. `unread`: why it can't be read; `digest` is there where it can be rejected as it is. */
+/** One report as its panel shows it. `link` is its record's address where that is a page of the dashboard: a file changed by
+ *  hand can hold anything. `unread`: why it can't be read; `digest` is there where it can be rejected as it is. */
 export type FeedbackRecord =
-  | (FeedbackReport & { title: string; digest: string; unread?: undefined })
+  | (FeedbackReport & { title: string; digest: string; link: string | null; unread?: undefined })
   | { id: string; title: string; unread: string; digest: string | null };
 
 const listed = (r: FeedbackReport): ListedFeedback => ({
@@ -32,7 +33,9 @@ export const loadFeedbackPage = pageLoader<FeedbackPage, []>("Feedback", { rows:
 export const loadFeedbackReport = recordLoader<FeedbackRecord>("Report", async (id) => {
   try {
     const report = getFeedback(STATE_ROOT, id);
-    return report && { ...report, title: feedbackTitle(report.happened), digest: feedbackDigest(report) };
+    if (!report) return report;
+    const link = report.record && dashboardAddress(report.record) === report.record ? report.record : null;
+    return { ...report, title: feedbackTitle(report.happened), digest: feedbackDigest(report), link };
   } catch (err) {
     const found = readFeedback(STATE_ROOT).unread.find((u) => u.id === id);
     if (!found) throw err;

@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { addFeedback } from "../fixtures/review.mjs";
-import { expectAccessible, expectNotClipped } from "../lib/assertions.mjs";
+import { expectNotClipped } from "../lib/assertions.mjs";
+import { expectAccessible } from "../lib/list-page.mjs";
 import { eventually } from "../lib/page.mjs";
 import { panel, settled } from "../lib/record.mjs";
 import { flow } from "../lib/spec.mjs";
@@ -51,6 +52,11 @@ flow("feedback.list", { server: "rw" }, async ({ page, phone, kind, go, shot }) 
     await shot("own");
     await expectNotClipped(page, { scope: ".dodd-panel" });
     await expectAccessible(page);
+
+    // A picture that is gone is said, not drawn broken.
+    fs.rmSync(path.join(folder(mine), "image.png"));
+    await go(`/system?tab=feedback&report=${mine}`);
+    await panel(page).getByText("The picture can't be read.").waitFor();
 
     // An agent's report is decided in Review.
     await go(`/system?tab=feedback&report=${theirs}`);

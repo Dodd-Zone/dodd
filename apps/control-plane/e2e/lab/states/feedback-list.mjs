@@ -52,7 +52,7 @@ export const P30 = {
       expect: "A report whose first line goes on",
     },
     one: { write: ({ ws }) => { addFeedback(ws, "The only report", ME); }, expect: "The only report" },
-    many: { change: ({ ws }) => { for (let i = 1; i <= 60; i++) addFeedback(ws, `Report ${i} of many`, { ...ME, hours: 200 + i }); }, expect: "Show" },
+    many: { change: ({ ws }) => { for (let i = 1; i <= 60; i++) addFeedback(ws, `Report ${i} of many`, { ...ME, hours: 200 + i }); }, expect: "Show 15 more" },
     "change-fails": {
       url: `/system?tab=feedback&report=${DAMAGED}`,
       change: ({ put }) => put(`.dodd/feedback/${DAMAGED}/report.json`, "{ broken"),
