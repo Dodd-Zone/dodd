@@ -11,7 +11,8 @@ const search = (page) => page.getByRole("searchbox", { name: "Search tasks" });
 /** Choose in a dropdown of the toolbar. */
 const choose = async (page, filter, option) => {
   await page.getByRole("button", { name: new RegExp(`^${filter}: `) }).click();
-  await page.getByRole("option", { name: option, exact: true }).click();
+  // A project has its name after its key, with a space between them for a screen reader.
+  await page.getByRole("option", { name: filter === "Project" ? new RegExp(`^${option} \\S`) : option, exact: true }).click();
 };
 const says = (page, words) => eventually(async () => assert.equal(await count(page), words));
 

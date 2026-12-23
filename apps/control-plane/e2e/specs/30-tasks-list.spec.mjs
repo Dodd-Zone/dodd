@@ -180,7 +180,8 @@ flow("tasks.address", desktop, async ({ page, go }) => {
   await eventually(() => assert.equal(query(page), ""));
   const choose = async (filter, value) => {
     await page.getByRole("button", { name: new RegExp(`^${filter}`) }).click();
-    await page.getByRole("option", { name: value, exact: true }).click();
+    // A project has its name after its key, with a space between them for a screen reader.
+    await page.getByRole("option", { name: filter === "Project" && value !== "All" ? new RegExp(`^${value} \\S`) : value, exact: true }).click();
   };
   await choose("Project", "ORBIT");
   await choose("Owner", "Agent");
