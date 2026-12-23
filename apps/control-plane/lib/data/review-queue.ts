@@ -4,7 +4,8 @@ import "server-only";
 // only reads: no answer, approval, rejection or write of a store is made or imported here, and the review queue's
 // self-test pins that (scripts/review-queue-route.selftest.ts). Readers it shares with other pages write as they do
 // there: the lessons' parse cache (.dodd/lessons/index.json) when a lesson file changed, the roadmaps, which delete
-// the presence records of sessions last seen over 24 hours ago, and the Inbound sources, which refresh their caches
+// the presence records of sessions last seen over 24 hours ago, the feedback reports, which delete what a write that was
+// stopped over an hour ago left behind, and the Inbound sources, which refresh their caches
 // (the GitHub pack asks `gh` and writes .dodd/cache/github-inbound.json).
 // Each store is read once per call, and one that can't be read is named in `unread` by a fixed sentence (a
 // store's own error may hold a path), so an empty list is never read as "nothing waiting".
@@ -13,6 +14,7 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { answerPreconditionOf, findSessionLogs, projectResolver, readDecisions, shownQuestionDigest, taskResolver, type Decision, type Task } from "@dodd/tasks";
+import { feedbackDigest, feedbackTitle, readFeedback } from "@dodd/tasks/feedback";
 import { discoverJobDefinitions, loadWorkspaceConfig } from "@dodd/jobs";
 import { broadPrompts, changesAskedOf, currentSetPreview as lessonSet, heldOrder, ID_RE, lessonFromCandidate, LESSONS_DIR, parseFrontmatter, readQueue, shownDigest, validateLesson, type QueueItem, type Triggers } from "@dodd/lessons";
 import { parseSessionPath, sessionIdsInHead } from "@dodd/lessons/session-roots";
@@ -159,6 +161,17 @@ export async function readStores(only?: ReviewKind, options: QueueOptions = {}):
       const target = other ? { id: other.cid, title: other.draft.title, expected: shownDigest("proposal-target", other) } : null;
       options.onSource?.(`proposal:${item.cid}`, item.source.path);
       records.push({ kind: "proposal", record: { item, expected: shownDigest("proposal", item), repo, work: instance?.kind === "work", target, askedBy: sourceOf(item.source, jobs), changesAsked: changesAskedOf("proposal", item) } });
+    }
+  }, options.storeFailed);
+
+  read("feedback", "The feedback reports can't be read.", () => {
+    const { reports, unread: skipped } = readFeedback(STATE_ROOT);
+    for (const report of reports) {
+      if (report.by.who === "agent" && report.state === "waiting") records.push({ kind: "feedback", record: { report, title: feedbackTitle(report.happened), expected: feedbackDigest(report) } });
+    }
+    for (const u of skipped) {
+      unread.push({ source: "feedback", reason: u.id ? `The feedback report ${u.id} can't be shown: ${u.reason}.` : "The feedback reports can't be read." });
+      if (!u.digest) options.storeFailed?.(); // not allowed: the right to read it can come back without a new date
     }
   }, options.storeFailed);
 
