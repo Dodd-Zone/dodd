@@ -2,38 +2,23 @@
 
 // The conversation on a task: the owner's comments, written here, and the agents'. The owner can write on every task: that is how to talk
 // to an agent about its own. What is typed stays in this browser until it is sent, and one on its way stands in the list, not in the field.
+// Where no answer came, a reading of the task begun after that says whether it was saved; until one succeeds, the list says it isn't known.
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { Button, Field, InlineAlert, PanelSection, Textarea, TextLink, Time } from "@dodd/ui";
-import { useChange } from "@/components/page/record-context";
+import { RecordContext, useChange } from "@/components/page/record-context";
 import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
 import { RenderedDocument } from "@/components/ui/RenderedDocument";
 import type { RecordView } from "@/lib/pages/record-view";
 import type { TaskRecord } from "@/lib/pages/task";
-import { addTaskComment } from "@/lib/tasks-client";
-import { useTyped } from "@/lib/typed-text";
+import { addTaskComment, ApiError } from "@/lib/tasks-client";
+import { LOST_MS, tabId, useTyped } from "@/lib/typed-text";
 
 /** The tasks with a comment on its way from this window. One that a reload has cut off is on no way any more. */
 const sending = new Set<string>();
-/** A comment on its way: from which tab and since when, and how many with the same words there were before it. */
-const NONE = { text: "", tab: "", since: 0, before: 0 };
-/** After this long another tab may ask what became of it: the one that sent it is gone. */
-const LOST_MS = 60_000;
-
-/** This tab, also after a reload. */
-function tabId(): string {
-  const fresh = Math.random().toString(36).slice(2);
-  try {
-    const known = sessionStorage.getItem("dodd.tab");
-    if (known) return known;
-    sessionStorage.setItem("dodd.tab", fresh);
-  } catch {
-    // no storage: then this window is a tab of its own each time
-  }
-  return fresh;
-}
-
+/** A comment on its way: from which tab and since when, how many with the same words there were before it, and whether its answer was lost. */
+const NONE = { text: "", tab: "", since: 0, before: 0, lost: false };
 export function TaskComments({ record: { task, comments, asOf }, ...at }: { record: RecordView<TaskRecord>; level: 2 | 3 }) {
   const { change, busy, error, forget } = useChange();
   const timeZone = useWorkspaceZone() ?? "UTC";
@@ -48,14 +33,29 @@ export function TaskComments({ record: { task, comments, asOf }, ...at }: { reco
     setText((since) => (since.trim() ? `${sent}\n\n${since}` : sent));
   };
   const [, lookAgain] = useState(0);
-  // The answer never came: it was written if it is in the list, and is typed text again if not.
+  const record = useContext(RecordContext);
+  const current = record?.current ?? true;
+  /** The comment for which a reading was begun once it was open what became of it, and the one for which that reading is back. */
+  const asked = useRef(0);
+  const answered = useRef(0);
+  /** Nobody waits for its answer here, and the task can't be read. */
+  const unknown = Boolean(out.text) && !sending.has(task.id) && (!current || comments === null);
+  // The answer never came: it was written if it is in the list, and is typed text again if not. Only a reading begun after the answer was
+  // lost, or in another tab after the wait, says so: an older one may be from before it was written.
   useEffect(() => {
-    if (!out.text || sending.has(task.id) || !comments) return;
-    const wait = out.tab === tabId() ? 0 : out.since + LOST_MS - Date.now();
-    if (wait > 0) {
-      const later = setTimeout(() => lookAgain((n) => n + 1), wait);
+    if (!out.text || sending.has(task.id)) return;
+    if (asked.current !== out.since) {
+      // By a timer also where there is nothing to wait for: the record can be read once its hook, around this, has begun.
+      const later = setTimeout(() => {
+        asked.current = out.since;
+        void record?.read().then(() => {
+          answered.current = out.since;
+          lookAgain((n) => n + 1);
+        });
+      }, Math.max(0, out.tab === tabId() ? 0 : out.since + LOST_MS - Date.now()));
       return () => clearTimeout(later);
     }
+    if (answered.current !== out.since || !current || !comments) return;
     if (same(out.text) > out.before) {
       setOut(NONE);
       forget(); // the answer was lost, not the comment
@@ -64,14 +64,26 @@ export function TaskComments({ record: { task, comments, asOf }, ...at }: { reco
 
   const send = async () => {
     const words = text.trim();
-    if (!words || out.text) return;
+    if (out.text) return void (unknown && record?.read()); // the one before is decided first
+    if (!words) return;
+    const since = Date.now();
     sending.add(task.id);
-    setOut({ text: words, tab: tabId(), since: Date.now(), before: same(words) });
+    setOut({ text: words, tab: tabId(), since, before: same(words), lost: false });
     setText("");
-    const sent = await change(() => addTaskComment(task.id, words), `Your comment on “${task.title}” was not saved`);
+    let refused = false;
+    const sent = await change(
+      () => addTaskComment(task.id, words).catch((err: unknown) => {
+        refused = err instanceof ApiError && err.status < 500;
+        throw err;
+      }),
+      // For whoever has left the task by then. Only a refusal says that nothing was saved.
+      () => (refused ? `Your comment on “${task.title}” was not saved` : `It isn’t known whether your comment was saved, so look at the comments of “${task.title}”`),
+    );
     sending.delete(task.id);
-    if (sent) setOut(NONE);
-    else lookAgain((n) => n + 1); // in the list, which has been read again by now
+    if (sent) return setOut(NONE);
+    asked.current = answered.current = since; // change() has read the task again, after the answer was lost
+    // Written down, so that a task opened again meanwhile draws itself anew and reads for itself.
+    setOut((now) => (now.since === since ? { ...now, lost: true } : now));
   };
 
   return (
@@ -89,7 +101,7 @@ export function TaskComments({ record: { task, comments, asOf }, ...at }: { reco
               <RenderedDocument html={c.html} headingLevel={4} />
             </li>
           ))}
-          {out.text ? <li data-part="out"><p data-part="who"><strong>Me</strong><span role="status">Sending…</span></p><p data-part="text">{out.text}</p></li> : null}
+          {out.text ? <li data-part="out"><p data-part="who"><strong>Me</strong><span role="status">{unknown ? "Not known if it was saved: the task can’t be read" : "Sending…"}</span></p><p data-part="text">{out.text}</p></li> : null}
         </ol>
       ) : null}
       <div className="dodd-task-form">
@@ -104,8 +116,8 @@ export function TaskComments({ record: { task, comments, asOf }, ...at }: { reco
             }}
           />
         </Field>
-        {error && !busy ? <InlineAlert tone="error" text={`Not saved: ${error.replace(/\.$/, "")}. Your text is in the field again.`} /> : null}
-        <div><Button busy={Boolean(out.text)} busyLabel="Sending…" onClick={() => void send()}>Comment</Button></div>
+        {error && !busy && !out.text ? <InlineAlert tone="error" text={`Not saved: ${error.replace(/\.$/, "")}. Your text is in the field again.`} /> : null}
+        <div><Button busy={Boolean(out.text) && !unknown} busyLabel="Sending…" onClick={() => void send()}>Comment</Button></div>
       </div>
     </PanelSection>
   );
