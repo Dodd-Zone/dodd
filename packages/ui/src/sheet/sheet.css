@@ -1,5 +1,5 @@
 /* Sheet: what a phone opens over the page, at its lower edge. Needs tokens.css and button.css, with a cross also tooltip.css.
-   Knobs: --sheet-max-height (of the box, as a part of what is seen of the page). Parts: scrim, box, head, title, actions, body. */
+   Knobs: --sheet-max-height (of the box, as a part of what is seen of the page). Parts: scrim, box, head, title, actions, body, foot. */
 .dodd-sheet {
   position: fixed;
   inset: 0 0 auto;
@@ -73,4 +73,15 @@
   overflow: hidden auto;
   overscroll-behavior-y: contain;
   scroll-padding-block: var(--dodd-space-sm);
+}
+/* With a foot the body ends above it, and the foot keeps clear of the phone's own bar. */
+.dodd-sheet > [data-part='box']:has(> [data-part='foot']) > [data-part='body'] { padding-bottom: var(--dodd-space-md); }
+.dodd-sheet > [data-part='box'] > [data-part='foot'] {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--dodd-space-sm);
+  margin: calc(-1 * var(--dodd-space-sm)) calc(-1 * var(--dodd-space-lg)) 0;
+  padding: var(--dodd-space-md) var(--dodd-space-lg) max(var(--dodd-space-lg), env(safe-area-inset-bottom));
+  border-top: var(--dodd-border-width) solid var(--dodd-color-separator);
 }
