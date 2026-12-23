@@ -116,3 +116,26 @@ main .dodd-project > .dodd-record-header .dodd-tabs { margin: 0; padding: 0; bor
 .dodd-project-settings [data-part='capabilities'] > li + li { border-top: var(--dodd-border-width) solid var(--dodd-color-separator); }
 .dodd-project-settings [data-part='what'] { display: grid; flex: 1 1 260px; gap: var(--dodd-space-xs); min-width: 0; overflow-wrap: anywhere; }
 .dodd-project-settings [data-part='what'] > span:not([data-part]) { color: var(--dodd-color-text-secondary); }
+
+/* ---- Context: the sources beside what the project is; one column under 1000px. An open source stands beside both. ---- */
+.dodd-project-context [data-part='columns'] { display: grid; gap: var(--dodd-space-xl) var(--dodd-space-xxl); min-width: 0; }
+.dodd-project-context [data-part='columns'] > div { min-width: 0; }
+.dodd-project-context :is([data-part='rows'], [data-part='about']) { display: grid; align-content: start; gap: var(--dodd-space-xl); min-width: 0; }
+.dodd-project-context [data-part='rows'] { margin-top: var(--dodd-space-lg); }
+.dodd-project-context section { min-width: 0; }
+.dodd-project-context p { margin: 0; overflow-wrap: anywhere; }
+.dodd-project-context .dodd-empty { --empty-padding: var(--dodd-space-lg); }
+.dodd-project-context [data-part='purpose'] > [data-part='box'] { display: grid; gap: var(--dodd-space-sm); padding: var(--dodd-space-lg); border: var(--dodd-border-width) solid var(--dodd-color-separator); border-radius: var(--dodd-radius-md); background: var(--dodd-color-surface); }
+.dodd-project-context :is([data-part='setup'], [data-part='more']) { color: var(--dodd-color-text-secondary); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
+.dodd-project-context [data-part='setup'] code { color: var(--dodd-color-text); }
+.dodd-project-context [data-part='more'] { margin-top: var(--dodd-space-sm); }
+/* It belongs to the part above it. */
+.dodd-project-context [data-part='decided'] { margin-top: calc(-1 * var(--dodd-space-md)); }
+@container (width > 1000px) { .dodd-project-context [data-part='columns'] { grid-template-columns: minmax(0, 1.42fr) minmax(0, 1fr); align-items: start; } }
+
+/* The open source. */
+.dodd-project-context [data-part='facts'] { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--dodd-space-sm) var(--dodd-space-lg); margin: 0; }
+.dodd-project-context [data-part='facts'] > dt { color: var(--dodd-color-text-secondary); }
+.dodd-project-context [data-part='facts'] > dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.dodd-project-context [data-part='facts'] + p { margin-top: var(--dodd-space-md); }
+.dodd-project-context .dodd-document { max-width: var(--dodd-size-reading-width); }

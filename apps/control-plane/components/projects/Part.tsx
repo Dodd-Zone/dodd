@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { EmptyState, InlineAlert, SectionHeader, Skeleton, TextLink } from "@dodd/ui";
-import { useProjectPage } from "@/components/projects/project-context";
-import { TabLink } from "@/components/projects/TabLink";
+import { useProjectPage } from "./project-context";
+import { TabLink } from "./TabLink";
 import type { PageError, PageView } from "@/lib/pages/page-view";
 import { firstNames } from "@/lib/pages/words";
 
@@ -26,7 +26,7 @@ export interface PartProps<T extends object> {
   children: (view: T) => ReactNode;
 }
 
-/** One part of the Overview: its heading, and what it read, or why it can't say. A later read that fails leaves the rows of the one before. */
+/** One part of a tab: its heading, and what it read, or why it can't say. A later read that fails leaves the rows of the one before. */
 export function Part<T extends object>({ id, title, view, all, count, none, hidden, rows = 3, children }: PartProps<T>) {
   const { refresh, refreshing } = useProjectPage();
   const [good, setGood] = useState<PageView<T> | null>(null);

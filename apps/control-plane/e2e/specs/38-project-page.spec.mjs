@@ -392,40 +392,6 @@ flow("project.unread", desktop, async ({ page, go }) => {
   assert.equal(await about.inputValue(), "Half a senten");
 });
 
-flow("project.proposal", desktop, async ({ page, go }) => {
-  await go(url("ATLAS", "?tab=context&item=guide"));
-  await page.getByRole("button", { name: "Propose a change" }).click();
-  const draft = page.getByLabel("New text"), reason = page.getByLabel("Reason"), dialog = page.getByRole("alertdialog");
-  const typed = async (when) => assert.deepEqual([await draft.inputValue(), await reason.inputValue()], ["My long draft", "My reason"], when);
-  // Nothing is typed yet: the editor takes the text as it stands now.
-  await changed("content/projects/atlas/guide.md", "# The guide\n\nA first change.\n", () => meanwhile(() => eventually(async () => assert.match(await draft.inputValue(), /A first change/))));
-  await meanwhile(() => eventually(async () => assert.match(await draft.inputValue(), /What stands there/)));
-  await draft.fill("My long draft");
-  await reason.fill("My reason");
-  // The document changes: the draft stays, says so, and can't replace what it doesn't know.
-  await changed("content/projects/atlas/guide.md", "# The guide\n\nA line from an agent.\n", () => meanwhile(async () => {
-    await body(page).getByText("This document has changed since you began to write").waitFor();
-    await typed("the document changed");
-    assert.ok(await page.getByRole("button", { name: "Prepare proposal" }).isDisabled());
-  }));
-  // The raw text leaves it there; another source and Back ask first.
-  await page.getByRole("link", { name: "Raw text" }).click();
-  await page.waitForURL(/view=raw/);
-  await typed("the raw text");
-  await page.locator("a[data-source-id='rules']").first().click();
-  await dialog.waitFor();
-  await page.keyboard.press("Escape");
-  await dialog.waitFor({ state: "detached" });
-  await typed("another source");
-  assert.equal(new URL(page.url()).searchParams.get("item"), "guide");
-  await page.locator("a[data-source-id='rules']").first().click();
-  await dialog.getByRole("button", { name: "Discard changes" }).click();
-  await page.waitForURL(/item=rules/);
-  await page.getByRole("button", { name: "Propose a change" }).click();
-  await eventually(async () => assert.match(await draft.inputValue(), /The rules/));
-  assert.equal(await reason.inputValue(), "");
-});
-
 flow("project.other", desktop, async ({ page, go }) => {
   await go(url("ATLAS", "?tab=missions"));
   await eventually(async () => assert.match(await text(body(page)), /Payout rounding/));

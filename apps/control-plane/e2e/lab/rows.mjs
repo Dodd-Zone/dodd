@@ -4,6 +4,7 @@ import { P05 } from "./states/tasks.mjs";
 import { P12 } from "./states/roadmaps.mjs";
 import { P14 } from "./states/inbox.mjs";
 import { P16 } from "./states/projects.mjs";
+import { P19 } from "./states/project-context.mjs";
 import { P20 } from "./states/project-settings.mjs";
 import { P22 } from "./states/library.mjs";
 import { P23 } from "./states/lessons.mjs";
@@ -64,7 +65,7 @@ const ROWS = [
   ["S14", "Printing, zoom, motion", "RD-71", "zoom-200 motion-off print"],
 ].map(([row, name, step, own]) => ({ row, name, step, states: [...own.split(" "), ...(row.startsWith("P") ? COMMON.filter((s) => !own.split(" ").includes(s)) : [])] }));
 
-const PAGES = { P05, P12, P14, P16, P20, P22, P23, P26, P27, P29 };
+const PAGES = { P05, P12, P14, P16, P19, P20, P22, P23, P26, P27, P29 };
 
 /**
  * All rows: { row, name, step, page?, states: { <name>: { ready, spec?, why? } } }. `page` holds what its states share (states/*.mjs).

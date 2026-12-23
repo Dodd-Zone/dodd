@@ -17,7 +17,7 @@ import { counted } from "@/lib/pages/words";
 import type { WorktreeRow } from "@/lib/project-worktrees";
 import type { TieAgent } from "@/lib/ties";
 import { dateInZone } from "@/lib/zone-time";
-import { Part } from "./Part";
+import { Part } from "@/components/projects/Part";
 import type { Fact, Overview } from "./load";
 
 const enc = encodeURIComponent;

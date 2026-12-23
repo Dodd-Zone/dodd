@@ -1,0 +1,154 @@
+// What agents are given of a project (@dodd/project-context), as its Context tab shows it: its sources, what a search finds in them, the
+// projects it is related to, and one source in full. It only reads. Pinned by scripts/project-context-tab.selftest.ts.
+
+import path from "node:path";
+import { parseFrontmatter, splitFrontmatter } from "@dodd/core-lib/frontmatter";
+import { createProjectContextService, ProjectContextError, type ProjectRelationship, type SourceDescriptor, type SourceStatus } from "@dodd/project-context";
+import { loadTaskSettings } from "@dodd/tasks";
+import type { PageError } from "@/lib/pages/page-view";
+
+export interface ContextSource {
+  id: string;
+  title: string;
+  /** Another project's, or everybody's. */
+  shared: boolean;
+  /** The project names it as one of its main ones. */
+  main: boolean;
+  at: string | null;
+  /** Why it can't be shown, in two or three words. */
+  trouble: string | null;
+}
+export interface FoundSource extends ContextSource {
+  /** What stands around the match. */
+  words: string;
+}
+export interface RelatedProject { key: string; name: string | null; why: string }
+
+export interface ProjectKnowledge {
+  purpose: string | null;
+  /** Folders of the workspace that a source may come from. */
+  folders: string[];
+  /** Newest first. */
+  sources: ContextSource[];
+  /** More than `sources` holds, where the list ends early. */
+  total: number;
+  /** null: nothing is searched. */
+  found: { rows: FoundSource[]; total: number } | null;
+  related: RelatedProject[];
+  /** What could not be read, by name. */
+  unread: PageError[];
+}
+
+export interface SourceText extends ContextSource {
+  /** content/<path>, or its folder's name and the path in there. */
+  path: string;
+  /** Its address in the Library; null for a file outside of content/. */
+  library: string | null;
+  owner: string;
+  origin: string;
+  /** What is wrong with it, as a sentence. */
+  why: string | null;
+  text: string;
+  /** The text without its header, and what the header says. */
+  body: string;
+  fields: { name: string; value: unknown }[];
+  digest: string | null;
+  review: string | null;
+}
+
+const PAGE = 16_000;
+/** `not_read` and `ready` are no trouble. */
+const TROUBLE: Partial<Record<SourceStatus, [short: string, why: string]>> = {
+  missing: ["File missing", "The file is not there any more. Take the source out of project-context.yaml, or put the file back."],
+  denied: ["Can't be opened", "The file can't be opened, or stands outside of the folders that may be read."],
+  unsupported: ["Not a text file", "Only .md and .txt files can be a source."],
+  too_large: ["Too large", "The file is over 1 MB, and a source may not be larger."],
+  invalid_text: ["Not a text file", "The file is not UTF-8 text."],
+  budget_exceeded: ["Not searched", "The search ended before this source, because the ones before it are large."],
+  changed_during_read: ["Just changed", "The file changed while it was read. Retry."],
+};
+const ORIGIN: Record<SourceDescriptor["origin"], string> = { registry: "Listed in project-context.yaml", frontmatter: "Its own header names the project", project_root: "In a folder of the project" };
+const REVIEWED: Record<string, string> = { fresh: "Reviewed, and the review still counts", stale: "Its review is out of date", changed: "Changed since its review" };
+
+const sourceOf = (s: SourceDescriptor): ContextSource => ({ id: s.id, title: s.title, shared: s.shared, main: s.relation === "primary", at: s.modifiedAt ?? s.provenance?.modifiedAt ?? null, trouble: TROUBLE[s.status]?.[0] ?? null });
+const newestFirst = (a: ContextSource, b: ContextSource) => (b.at ?? "").localeCompare(a.at ?? "") || a.title.localeCompare(b.title);
+const oneLine = (text: string) => text.replace(/[#>*`|]|\[\[|\]\]/g, " ").replace(/\s+/g, " ").trim();
+
+function whyRelated({ from, type, note }: ProjectRelationship, key: string): string {
+  if (note) return note;
+  if (type === "depends_on") return from === key ? `${key} depends on it` : `Depends on ${key}`;
+  return type === "shares_infrastructure" ? "Shares servers or services" : "Related";
+}
+
+/** The words of the knowledge service are for its callers; the ones that a person can act on are these. */
+function said(error: unknown): Error {
+  if (!(error instanceof ProjectContextError)) return error as Error;
+  if (error.code === "registry_invalid") return new Error("project-context.yaml can't be opened, is damaged, or names a project that doesn't exist. Correct it, then retry.");
+  if (error.code === "settings_invalid") return new Error("The task settings, or the file of a project, can't be read. Correct it, then retry.");
+  return new Error(error.message);
+}
+
+export function readKnowledge(root: string, key: string, { query = "", wholeWord = false }: { query?: string; wholeWord?: boolean } = {}): ProjectKnowledge {
+  try {
+    const service = createProjectContextService({ workspaceRoot: root });
+    const { project, sources, totalSources, areas, relationships, discoveryTruncated, unresolvedPrimary = [] } = service.get(key);
+    const names = new Map(loadTaskSettings(path.join(root, "content")).projects.map((p) => [p.key, p.name]));
+    const unread: PageError[] = [];
+    if (discoveryTruncated) unread.push({ name: "Some documents", reason: "A folder can't be opened, or there are more documents than are looked through. Which ones are missing here isn't known." });
+    for (const id of unresolvedPrimary) unread.push({ name: id, reason: "project-context.yaml names it as a main source, but this project can't see it." });
+    let found: ProjectKnowledge["found"] = null;
+    if (query) {
+      const hits = service.search({ project: key, query: query.slice(0, 500), wholeWord, limit: 50, maxChars: PAGE });
+      found = { rows: hits.results.map((hit) => ({ ...sourceOf(hit.source), words: oneLine(hit.excerpt) })), total: hits.totalMatches };
+      unread.push(...hits.unavailable.map((s) => ({ name: s.title, reason: TROUBLE[s.status]?.[1] ?? "It can't be read." })));
+      const more = hits.unavailableCount - hits.unavailable.length;
+      if (more > 0) unread.push({ name: `${more} more`, reason: "They can't be read either." });
+    }
+    return {
+      purpose: project.purpose || project.description || null, folders: areas, sources: sources.map(sourceOf).sort(newestFirst), total: totalSources, found, unread,
+      related: relationships.map((r) => {
+        const other = r.from === key ? r.to : r.from;
+        return { key: other, name: names.get(other) ?? null, why: whyRelated(r, key) };
+      }),
+    };
+  } catch (error) {
+    throw said(error);
+  }
+}
+
+/** One source in full; null where the project has none of this name. */
+export function readSource(root: string, key: string, id: string): SourceText | null {
+  try {
+    const service = createProjectContextService({ workspaceRoot: root });
+    let first, text;
+    // A file that changes between two parts is read once more from its start.
+    for (let again = 0; ; again += 1) {
+      first = service.read({ project: key, sourceId: id, maxChars: PAGE });
+      text = first.text;
+      let next = first.nextOffset, same = true;
+      while (next !== null && same) {
+        const part = service.read({ project: key, sourceId: id, maxChars: PAGE, offset: next });
+        same = part.source.provenance?.digest === first.source.provenance?.digest;
+        text += part.text;
+        next = part.nextOffset;
+      }
+      if (same) break;
+      if (again) throw new Error("The file changed while it was read. Retry.");
+    }
+    const { source } = first;
+    const trouble = TROUBLE[source.status];
+    let fields: SourceText["fields"] = [];
+    const header = splitFrontmatter(text);
+    // A header that is no YAML is still in Raw.
+    if (header) try { fields = Object.entries(parseFrontmatter(text).data).map(([name, value]) => ({ name, value })); } catch { /* as it is */ }
+    const freshness = source.provenance?.freshness;
+    return {
+      ...sourceOf(source), path: `${source.rootId ?? "content"}/${source.path}`, library: source.rootId ? null : `/library?item=${encodeURIComponent(source.path)}`,
+      owner: source.owner, origin: ORIGIN[source.origin], why: trouble?.[1] ?? null, text, body: header?.body ?? text, fields,
+      digest: source.provenance?.digest ?? null, review: (freshness && REVIEWED[freshness]) ?? null,
+    };
+  } catch (error) {
+    if (error instanceof ProjectContextError && error.code === "source_unavailable") return null;
+    throw said(error);
+  }
+}
