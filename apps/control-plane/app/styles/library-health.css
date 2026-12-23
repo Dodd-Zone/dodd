@@ -1,13 +1,4 @@
-/* What Dodd status (/status) and the Lessons page have left of the old Library checks. */
-
-/* A two-line cell (primary text over its context) that takes the row's slack
-   and still truncates instead of pushing the trailing chips off the row. */
-.lh-cell { min-width: 0; }
-
-/* The text of a row that opens its document, beside controls of its own. */
-.ns-text { flex: 1 1 0; min-width: 0; overflow: hidden; color: inherit; text-decoration: none; display: flex; }
-.ns-text > * { min-width: 0; }
-.ns-text:hover { color: var(--accent); }
+/* What Dodd status (/status) has left of the old Library checks. */
 
 /* The Install tab's update bar (UpdateButton). */
 .upd-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; border: 1px solid var(--accent); border-radius: var(--radius-lg); background: var(--accent-weak); }
