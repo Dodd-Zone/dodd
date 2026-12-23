@@ -31,11 +31,12 @@ const check = async (name: string, fn: () => unknown) => {
   try {
     await fn();
     passed += 1;
-    console.log(`  ok  ${name}`);
+    // As the dashboard's other tests print it, so that a run on GitHub can be named as evidence.
+    console.log(`OK   ${name}`);
   } catch (error) {
     failed += 1;
     process.exitCode = 1;
-    console.log(`  FAIL  ${name}\n${(error as Error).message.split("\n").slice(0, 16).join("\n")}`);
+    console.log(`FAIL ${name}\n${(error as Error).message.split("\n").slice(0, 16).join("\n")}`);
   }
 };
 
