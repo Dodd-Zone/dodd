@@ -71,7 +71,7 @@ export interface ListedChild extends Shared, Pick<SessionChild, "outcome"> {
 export type ListedSession = ListedParent | ListedChild;
 
 /** What the readers call a session in which nothing was said yet. */
-const titled = (title: string) => (title === "(empty session)" ? "Untitled session" : title);
+export const titled = (title: string) => (title === "(empty session)" ? "Untitled session" : title);
 
 /** `folds`: what was folded or unfolded by hand, by the id of the row. Else a session shows its subagents when one of them is the open session, or when the search found only them. */
 export function listed(rows: readonly SessionRow[], folds: Readonly<Record<string, boolean>>, open: string | null): ListedSession[] {

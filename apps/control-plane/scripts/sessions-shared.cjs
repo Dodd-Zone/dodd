@@ -187,6 +187,14 @@ function capTimeline(entries) {
   return [...entries.slice(0, TIMELINE_HEAD), { role: 'gap', omitted }, ...entries.slice(-TIMELINE_TAIL)];
 }
 
+/** So many calls of one run of tools say what they were; the run counts them all. */
+const MAX_RUN_CALLS = 100;
+/** A tool call goes to its run in the timeline. What became of it is written into the same object later. */
+function intoRun(run, call) {
+  run.list ??= [];
+  if (run.list.length < MAX_RUN_CALLS) run.list.push(call);
+}
+
 const STOPWORDS = new Set([
   'the','a','an','is','are','was','were','be','been','being','of','in','on','at','to','for','with',
   'by','from','this','that','these','those','it','its','as','and','or','but','not','no','if','do',
@@ -380,6 +388,7 @@ module.exports = {
   MAX_PART_CHARS,
   clip,
   capTimeline,
+  intoRun,
   topWords,
   processInChunks,
   linesOf,

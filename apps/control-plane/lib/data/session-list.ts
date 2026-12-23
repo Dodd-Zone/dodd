@@ -15,7 +15,7 @@ import { itemsList } from "@/lib/scan";
 import { sessionIndex, type IndexFile } from "@/lib/data/session-index";
 import { sessionDetail, SessionNotFoundError, sessionToolOf, sessionTreeHomes, sessionTrees, withRuns, withTracking, type SessionTree, type SessionTreeChild, type SessionTreeRow } from "@/lib/data/sessions";
 import { sessionTracking, taskStore } from "@/lib/data/tasks";
-import { buildSessionList, NO_INDEX, sessionWhere, type FoundSession, type IndexFacts, type SessionList, type SessionListQuery } from "@/lib/session-list";
+import { buildSessionList, NO_INDEX, parseSessionAddress, sessionWhere, type FoundSession, type IndexFacts, type SessionList, type SessionListQuery } from "@/lib/session-list";
 import type { SessionOrigin } from "@/lib/session-origin";
 import { excerptOf, matchQuery, searchTerms } from "@/lib/session-search";
 
@@ -158,6 +158,27 @@ function newestCopies(all: SessionTree[]) {
   return { sessions, children };
 }
 
+/** What the other sessions say of one: who started it, whom it started, and how long it was worked on. */
+export async function sessionFamily(address: string, parent: string | null) {
+  const { id } = parseSessionAddress(address)!;
+  const tool = sessionToolOf(id);
+  const { sessions, children } = newestCopies(await trees(true));
+  const idOf = (of: string) => parseSessionAddress(of)?.id;
+  const own = [...(children.get(`${tool}:${id}`)?.values() ?? [])].map(({ of }) => of);
+  const above = parent && sessions.get(`${tool}:${idOf(parent)}`)?.of;
+  const self = parent && children.get(`${tool}:${idOf(parent)}`)?.get(id)?.of;
+  return {
+    subagents: own.sort((a, b) => (a.startedAt ?? "").localeCompare(b.startedAt ?? "")),
+    /** The title of the session that started it. */
+    parentTitle: above ? above.label : null,
+    /** A subagent's: what its session calls it, and how it ended. */
+    self: self ? { title: self.title, outcome: self.outcome } : null,
+    activeMs: searchIndex().read((view) => view.sessions().get(`${tool}:${id}`)?.activeMs ?? null) ?? null,
+  };
+}
+
+const searchIndex = () => sessionIndex(path.join(STATE_ROOT, "cache", "sessions-index"), SESSIONS_INDEX_SCRIPT);
+
 export async function loadSessionList(query: SessionListQuery): Promise<SessionList> {
   const all = await trees(!!query.q);
   const sources = unread(all);
@@ -205,7 +226,7 @@ export async function loadSessionList(query: SessionListQuery): Promise<SessionL
   }
   files.sort((a, b) => b.mtimeMs - a.mtimeMs);
 
-  const index = sessionIndex(path.join(STATE_ROOT, "cache", "sessions-index"), SESSIONS_INDEX_SCRIPT);
+  const index = searchIndex();
   const terms = searchTerms(query.q ?? "");
   const page = (facts: IndexFacts) => buildSessionList([...found.values()], query, facts, Date.now());
   const answer = index.read((view) => {
