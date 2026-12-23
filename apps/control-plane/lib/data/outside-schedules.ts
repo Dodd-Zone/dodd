@@ -189,8 +189,13 @@ async function rows(file: string, sql: string, read: Read, tool: string, what: s
         if (found) return found;
         continue;
       }
-      // Made for this user alone.
-      mine = await fsp.mkdtemp(path.join(os.tmpdir(), "dodd-store-"));
+      // Made for this user alone. That there is no temporary folder says nothing about the tool's file.
+      try {
+        mine = await fsp.mkdtemp(path.join(os.tmpdir(), "dodd-store-"));
+      } catch (e) {
+        cannot(read, `The temporary folder can't be used, so the database of ${tool}`, e);
+        return [];
+      }
       const copy = path.join(mine, "copy.db");
       let whole = true;
       for (const end of before.sizes.keys()) {
@@ -291,16 +296,20 @@ const oneLine = (body: string) => `"${body.replace(/\\[ \t]*\r?\n\s*|\\.|"|\r?\n
   m.startsWith("\\") ? (m.includes("\n") ? "" : m) : m === '"' ? '\\"' : "\\n")}"`;
 
 /** codex-toml's reader builds a dotted key as deep as it says, "__proto__" included, and so could be made to reach
- *  Object.prototype: a line with such a key is not parsed. A key is a bare word, or a string before "=" or ".". */
+ *  Object.prototype: a line with such a key is not parsed. A key is a bare word, or a string before "=" or ".".
+ *  A string without an end is one token up to the end of the line, looked at as a key: starting again at each of its
+ *  quotes would take a damaged file seconds. */
 function riskyKey(line: string): boolean {
   const risky = /__proto__|constructor|prototype/;
-  for (const m of line.matchAll(/"(?:\\.|[^"\\])*"|'[^']*'|#.*|[^"'#]+/g)) {
-    const [token] = m;
+  const next = /\s*[=.]/y;
+  for (const m of line.matchAll(/("(?:\\[^]|[^"\\])*"|'[^']*')|["'][^]*|#[^]*|[^"'#]+/g)) {
+    const [token, closed] = m;
     if (token.startsWith("#")) continue;
+    next.lastIndex = m.index + token.length;
     if (!/^["']/.test(token)) {
       if (risky.test(token)) return true;
-    } else if (/^\s*[=.]/.test(line.slice(m.index + token.length))) {
-      const key = token.slice(1, -1).replace(/\\u([0-9a-fA-F]{4})|\\U([0-9a-fA-F]{8})/g, (_all, short, long) => String.fromCodePoint(parseInt(short ?? long, 16)));
+    } else if (!closed || next.test(line)) {
+      const key = token.slice(1, closed ? -1 : undefined).replace(/\\u([0-9a-fA-F]{4})|\\U([0-9a-fA-F]{8})/g, (_all, short, long) => String.fromCodePoint(parseInt(short ?? long, 16)));
       if (risky.test(key)) return true;
     }
   }

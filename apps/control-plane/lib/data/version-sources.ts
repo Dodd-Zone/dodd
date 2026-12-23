@@ -89,9 +89,8 @@ export function versionSources(s: InstallStatus | null, dirs: string[]) {
   const { path: file, error } = loadWorkspaceConfig(WORKSPACE_ROOT);
   const denied = unreadable(file);
   const settings = error ?? denied;
-  // They are kept as they were read until the file is saved again, and its rights are no part of that (packages/job-config).
+  // What was read is kept until the file is saved again, and its rights are no part of that (packages/job-config).
   if (denied && !error) say("dodd.config.yaml", "The settings of this workspace can't be read any more. What stands here is from the last time they could. Allow this user to read the file, then retry.", denied);
-  else if (!denied && /\b(EACCES|EPERM)\b/.test(error ?? "")) say("dodd.config.yaml", "The settings of this workspace can be read again, and the dashboard still has the error from before. Save the file once, or restart the dashboard.");
   else if (settings) say("dodd.config.yaml", "The settings of this workspace are not valid, so its packs are not loaded. Correct the file, then retry.", bare(settings.replace(/\n\s*/g, " ")));
   const roots = jobSources(ROOT, WORKSPACE_ROOT).moduleRoots.slice(1); // the first is the core's own
   const missing = roots.filter((dir) => !entriesOf(dir));

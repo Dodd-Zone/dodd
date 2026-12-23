@@ -301,6 +301,41 @@ if (child) {
       fs.openSync = open;
       fill();
     }
+    // Without a temporary folder there is no copy, and that is not "no schedules".
+    fs.renameSync(at("tmp"), at("tmp-away"));
+    try {
+      const { t3, codex } = await read();
+      assert.deepEqual([t3!.state, t3!.reason], ["unreadable", "The temporary folder can't be used, so the database of T3 Code can't be read (ENOENT)."]);
+      assert.deepEqual([codex!.state, codex!.reason], ["unreadable", "The temporary folder can't be used, so the database of Codex can't be read (ENOENT)."]);
+    } finally {
+      fs.renameSync(at("tmp-away"), at("tmp"));
+    }
+    assert.equal((await read()).t3!.state, "ok");
+  });
+
+  test("a one-time schedule goes by its time, also with a rule beside it", async () => {
+    claudeStore([{ id: "both", enabled: true, fireAt: "2027-04-01T09:30:00Z", cronExpression: "0 7 * * *" }], "org-2");
+    const both = (await read())["claude-code"]!.schedules.find((s) => s.id === "claude-code:both")!;
+    assert.deepEqual([both.words, both.cron, both.nextRun], ["Once on 2027-04-01 at 10:30", null, "2027-04-01T09:30:00.000Z"]);
+    fs.rmSync(path.join(sessions, "account-1", "org-2"), { recursive: true });
+  });
+
+  test("a damaged automation file of almost the largest size doesn't hold up the dashboard", async () => {
+    const size = 900 * 1024;
+    const damaged = { escaped: `prompt = "${'\\"'.repeat(size / 2)}`, quotes: `prompt = ${`'"`.repeat(size / 2)}`, lines: 'prompt = "never closed\n'.repeat(size / 24) };
+    for (const [id, body] of Object.entries(damaged)) {
+      write(toml(id), body);
+      const from = performance.now();
+      const { codex } = await read();
+      const took = performance.now() - from;
+      assert.equal(codex!.state, "unreadable", id);
+      assert.ok(took < 3000, `${id}: ${Math.round(took)} ms`);
+      fs.rmSync(path.dirname(toml(id)), { recursive: true });
+    }
+    // What comes after a quote without an end still can't reach Object.prototype.
+    write(toml("open"), `${automation("open")}\n'open "\\u005f_proto__".polluted = 1`);
+    assert.equal((await read()).codex!.reason, "A schedule of Codex isn't in a form Dodd knows.");
+    fs.rmSync(path.dirname(toml("open")), { recursive: true });
   });
 
   test("a file in place of a folder above a store is damage; a folder name that can't be taken is named", async () => {

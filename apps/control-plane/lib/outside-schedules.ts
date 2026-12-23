@@ -179,15 +179,15 @@ export const safeId = (v: unknown): v is string =>
   typeof v === "string" && v.length <= 255 && !/^[. ]*$/.test(v) && !/[\\/\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(v);
 
 /** An entry of Claude Code's scheduled-tasks.json. The prompt is in its SKILL.md, and a task without its own
- *  name takes that file's; times are this computer's. */
+ *  name takes that file's; times are this computer's. With a time and a rule the app goes by the time. */
 export function claudeSchedule(entry: unknown, now: Date): (Found & { named: boolean }) | null {
   if (!isFields(entry) || !safeId(entry.id) || typeof entry.enabled !== "boolean") return null;
   const { cronExpression, fireAt } = entry;
-  if (cronExpression !== undefined && typeof cronExpression !== "string") return null;
-  const cron = cronExpression?.trim().split(/\s+/).join(" ") || null;
-  if (cron && cronError(cron, localZone())) return null;
   const once = fireAt === undefined ? null : new Date(typeof fireAt === "string" ? Date.parse(fireAt) : typeof fireAt === "number" ? fireAt : NaN).getTime();
   if (once !== null && Number.isNaN(once)) return null;
+  if (cronExpression !== undefined && typeof cronExpression !== "string") return null;
+  const cron = once === null ? cronExpression?.trim().split(/\s+/).join(" ") || null : null;
+  if (cron && cronError(cron, localZone())) return null;
   const on = entry.enabled;
   const name = firstLine(entry.displayName);
   return {

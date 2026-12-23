@@ -342,14 +342,16 @@ these: the Claude desktop app's `claude-code-sessions/*/*/scheduled-tasks.json`
 `userdata/statev2.sqlite`. A shared or staging workspace reads none of them.
 The files' formats belong to the tools and can change; a form Dodd doesn't know
 shows as `unreadable`. A schedule whose rule Dodd doesn't understand as a whole
-reads "Custom schedule" and gets no next run worked out here.
+reads "Custom schedule" and gets no next run worked out here. A linked folder of
+an account or an automation is not followed, and what is in it is not named.
 
 Reading makes no file in a tool's folder. A database (with its `-wal` or
 `-journal`) of up to 64 MB is copied to a private temporary folder, read there
 and removed, so the tool's own file is never opened as a database. A larger one
 is read where it lies: through a read-only connection while its `-wal` and `-shm`
 both stand, as unchangeable while it is closed, and not at all after a crash,
-until the tool has been started once. In one rare case a file can appear: a large
+until the tool has been started once. The read-only connection leaves its mark as
+a reader in the `-shm`, as every reader does. In one rare case a file can appear: a large
 database whose tool closes at the very moment it is opened keeps an empty `-wal`
 and a `-shm` until the tool next closes it.
 
