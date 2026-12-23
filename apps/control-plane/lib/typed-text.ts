@@ -60,18 +60,26 @@ function subscribe(drawn: () => void) {
   };
 }
 
-/** This tab, also after a reload. */
+let tab = "";
+/**
+ * This tab, also after a reload. A tab duplicated from it is another one: the name is in the tab's storage, which a duplicate copies,
+ * only between one page and the next.
+ */
 export function tabId(): string {
-  const fresh = Math.random().toString(36).slice(2);
+  if (tab) return tab;
+  tab = Math.random().toString(36).slice(2);
   try {
-    const known = sessionStorage.getItem("dodd.tab");
-    if (known) return known;
-    sessionStorage.setItem("dodd.tab", fresh);
+    tab = sessionStorage.getItem("dodd.tab") ?? tab;
+    sessionStorage.removeItem("dodd.tab");
+    window.addEventListener("pagehide", () => sessionStorage.setItem("dodd.tab", tab));
+    window.addEventListener("pageshow", () => sessionStorage.removeItem("dodd.tab")); // back from the browser's cache
   } catch {
     // no storage: then this window is a tab of its own each time
   }
-  return fresh;
+  return tab;
 }
+// Taken as the page loads: a duplicate can be made at any time after.
+if (typeof window !== "undefined") tabId();
 /** What is sent is noted with its tab until the answer comes. After this long another tab may ask what became of it: the one that sent it is gone. */
 export const LOST_MS = 60_000;
 
