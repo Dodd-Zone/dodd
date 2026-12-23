@@ -8,6 +8,7 @@
 .dodd-page > [data-part='list'] > [data-part='head'] { box-sizing: border-box; height: var(--dodd-size-control-phone); border: var(--dodd-border-width) solid var(--dodd-color-separator); border-inline-width: 0; background: var(--dodd-color-sidebar); }
 .dodd-page > [data-part='list'] > [data-part='head'] + .dodd-skeleton { margin-top: calc(-1 * var(--dodd-border-width)); }
 .dodd-page .dodd-alert { margin-block: var(--dodd-space-md); }
+.dodd-page > [data-part='panel'] .dodd-alert { margin-block: 0; }
 /* Links in an alert: underlined, as they stand beside words, and apart from each other. */
 .dodd-page :is(.dodd-alert, .dodd-alert + .dodd-disclosure) .dodd-link { text-decoration: underline; }
 .dodd-page .dodd-alert > [data-part='band'] > [data-part='action']:has(.dodd-link) { column-gap: var(--dodd-space-xl); }
@@ -19,6 +20,14 @@
 .dodd-page .dodd-alert + .dodd-disclosure li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--dodd-space-md); }
 .dodd-page .dodd-alert + .dodd-disclosure li > * { min-width: 0; }
 .dodd-page [data-part='rows'] > .dodd-empty { margin-top: var(--dodd-space-md); }
+/* The package ends the key at 160px in columns and at half of a card. A list that asks for a wider column, for long ids, gets it, and a
+   card gives the key what the status leaves. */
+@container (width > 750px) {
+  .dodd-page .dodd-row > [data-part='key'] { max-width: max(160px, var(--key-width, 0px)); }
+}
+@container (max-width: 750px) {
+  .dodd-page .dodd-rows[data-status-first] > .dodd-row > [data-part='key'] { max-width: 70%; }
+}
 
 /* The page itself; the same list inside another page brings no room of its own. */
 main > .dodd-page { padding: var(--frame-pt) var(--frame-px) var(--dodd-space-xxl); }
@@ -106,6 +115,8 @@ main > .dodd-page { padding: var(--frame-pt) var(--frame-px) var(--dodd-space-xx
   .dodd-page { --input-height: var(--dodd-size-control-phone); }
   .dodd-filter > button { min-height: var(--dodd-size-control-phone); }
   .dodd-page .dodd-alert + .dodd-disclosure { --disclosure-height: var(--dodd-size-control-phone); }
+  /* A list of links in the open record: each with the size of a finger. */
+  .dodd-page > [data-part='panel'] li > a { display: inline-flex; align-items: center; min-height: var(--input-height); }
 }
 
 /* ---- Where the toolbar folds, as in toolbar.css ---- */

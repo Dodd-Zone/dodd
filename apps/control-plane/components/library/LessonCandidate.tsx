@@ -7,11 +7,13 @@
 // dodd:improve left one: "Use the suggested draft" fills the fields, a merge target is
 // preselected. POSTs to /api/lessons/candidates.
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { useRefresh } from "@/components/page/use-refresh";
 import { Select } from "@/components/primitives/Select";
 import { SourcePath, type SourcePathProps } from "@/components/library/SourcePath";
 import { askConfirm } from "@/components/shell/AppDialog";
+import { toast } from "@/components/shell/ToastHost";
 
 const SUMMARY_MAX = 240;
 const CATEGORIES = ["action", "topic", "behaviour", "preference", "reference"] as const;
@@ -219,33 +221,41 @@ export function LessonCandidate({ cid, source, sourceKind, reviewNotice, why, dr
 
 /** Verify (last_verified = today) and, when proposed, apply an escalation. */
 export function LessonActions({ id, escalateTo, escalateLabel }: { id: string; escalateTo?: number; escalateLabel?: string }) {
-  const router = useRouter();
+  const [, refresh] = useRefresh();
   const [state, setState] = useState<"idle" | "busy" | "error">("idle");
   const [error, setError] = useState<string | null>(null);
+  const verified = useRef<HTMLButtonElement>(null);
   async function post(body: Record<string, unknown>, confirmText?: string) {
+    if (state === "busy") return;
     if (confirmText && !(await askConfirm(confirmText, { title: escalateLabel ?? "Change this lesson?", confirmLabel: escalateLabel ?? "Apply" }))) return;
     setState("busy");
+    setError(null);
     try {
       const r = await fetch(`/api/lessons/${encodeURIComponent(id)}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-      const data = (await r.json().catch(() => ({}))) as { error?: string };
+      const data = (await r.json().catch(() => ({}))) as { error?: string; approved?: boolean };
       if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
       setState("idle");
-      router.refresh();
+      // Escalate goes away now that it is applied; Verified stays.
+      if (confirmText) verified.current?.focus();
+      // The page shows neither: the date can be today's already, and a change that waits looks like one that was refused.
+      if (!confirmText) toast("Verified today");
+      else if (data.approved === false) toast(`The change to ${escalateLabel} is saved. It now waits for your approval.`);
+      refresh();
     } catch (e) {
-      setError((e as Error).message);
+      setError(e instanceof TypeError ? "The dashboard did not answer. Check the connection, then try again." : (e as Error).message);
       setState("error");
     }
   }
   return (
     <span className="ll-actions">
-      <button type="button" className="btn tiny secondary" disabled={state === "busy"} title="Set last_verified to today" onClick={() => post({ action: "verify" })}>
+      <button ref={verified} type="button" className="btn tiny secondary" aria-disabled={state === "busy" || undefined} title="Set last_verified to today" onClick={() => post({ action: "verify" })}>
         Verified
       </button>
       {escalateTo ? (
         <button
           type="button"
           className="btn tiny"
-          disabled={state === "busy"}
+          aria-disabled={state === "busy" || undefined}
           onClick={() =>
             post({ action: "escalate", rung: escalateTo }, `Escalate ${id} to ${escalateLabel}?\n\n${escalateTo === 5 ? "Matching tool calls will need your confirmation." : "It will be in every session's start set."} The lesson file is changed.`)
           }
@@ -253,7 +263,7 @@ export function LessonActions({ id, escalateTo, escalateLabel }: { id: string; e
           Escalate: {escalateLabel}
         </button>
       ) : null}
-      {error ? <span className="ll-error">{error}</span> : null}
+      {error ? <span role="alert" className="ll-error">{error}</span> : null}
     </span>
   );
 }

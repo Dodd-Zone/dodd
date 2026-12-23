@@ -160,7 +160,7 @@ flow("review.lessons", { server: "rw" }, async ({ page, kind, phone, go, write }
     assert.equal(after, before - 1, `${after} lesson changes wait, expected ${before - 1}`);
   });
   if (id === "brand-new-lesson") {
-    await go("/library/lessons?tab=lessons");
-    assert.ok(await page.getByText(`Title of ${id}`).first().isVisible(), "a new lesson did not join the Lessons list");
+    await go(`/library/lessons?lesson=${id}`);
+    await page.locator(".c-inspector").getByText("Never used").waitFor();
   }
 });

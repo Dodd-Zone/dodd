@@ -8,3 +8,6 @@ export function firstNames(names: readonly string[], most = 3): string {
 
 /** "1 task", "2 tasks". */
 export const counted = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
+
+/** The words of @dodd/lessons say "1 time(s)"; a page says "1 time". */
+export const inTimes = (text: string): string => text.replace(/(\d+) time\(s\)/g, (_, n: string) => counted(Number(n), "time"));
