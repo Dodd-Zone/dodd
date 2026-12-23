@@ -233,6 +233,34 @@ flow("task.notes", { server: "empty" }, async ({ page, phone, go }) => {
   writeAround(ws, homes.CLAUDE_CONFIG_DIR);
 });
 
+// The task becomes an agent's while its owner is typing: the words stay in sight until they are thrown away. The panel itself hands over none.
+flow("task.handed-over", { server: "empty" }, async ({ page, go }) => {
+  await go(url());
+  await open(page, "ATLAS-154");
+  await press(page, "Edit");
+  await notes(page).fill("My own words");
+  await settled(page);
+  await chip(page, "Owner").click();
+  const agent = page.getByRole("option", { name: /Agent/ });
+  await agent.waitFor();
+  assert.equal(await agent.getAttribute("aria-disabled"), "true");
+  await agent.getByText("Save your changes first").waitFor();
+  await page.keyboard.press("Escape");
+  writeTask(ws, numbers["ATLAS-154"], { key: "ATLAS-154", title: "Taken over", project: "ATLAS", priority: "p2", due: 4, owner: "ai", body: "Their words.\n" });
+  await panel(page).getByText("Typed and not saved").waitFor();
+  await panel(page).locator("pre").getByText("My own words").waitFor();
+  await panel(page).getByText("Their words.").waitFor();
+  await expectAccessible(page);
+  await page.reload();
+  await panel(page).locator("pre").getByText("My own words").waitFor();
+  await settled(page);
+  await press(page, "Discard");
+  await panel(page).getByRole("group", { name: "Discard what you typed?" }).getByRole("button", { name: "Discard" }).press("Enter");
+  await panel(page).getByText("Typed and not saved").waitFor({ state: "detached" });
+  assert.match(file("ATLAS-154"), /Their words/);
+  writeTasks(ws);
+});
+
 // A date that is half typed is asked about; a finished one is saved.
 flow("task.due", desktop, async ({ page, go }) => {
   await go(url());
@@ -245,6 +273,16 @@ flow("task.due", desktop, async ({ page, go }) => {
   await chip(page, "Due").fill("2027-01-15");
   await chip(page, "Due").press("Enter");
   await eventually(() => assert.match(file("ATLAS-163"), /due: '?"?2027-01-15/));
+  // Two, one right after the other: the second is not taken for a change from elsewhere.
+  const answer = await hold(page, "ATLAS-163");
+  for (const day of ["2027-01-20", "2027-01-21"]) {
+    await chip(page, "Due").fill(day);
+    await chip(page, "Due").press("Enter");
+  }
+  await answer();
+  await eventually(() => assert.match(file("ATLAS-163"), /due: '?"?2027-01-21/));
+  assert.equal(await panel(page).getByText(/Changed elsewhere/).count(), 0);
+  await page.unroute(isTask("ATLAS-163"));
   await links(page).first().click();
   await panel(page).getByText("Notes of ATLAS-143").waitFor();
   writeTasks(ws);
@@ -267,6 +305,12 @@ flow("task.comment", desktop, async ({ page, go }) => {
   await press(page, "Comment");
   await panel(page).getByText("Sending…").first().waitFor();
   await comment(page).fill("And one more");
+  // The same task in another tab leaves it to this one to say what became of it.
+  const other = await page.context().newPage();
+  await other.goto(page.url());
+  await other.locator(".dodd-panel").getByText("Sending…").first().waitFor();
+  assert.equal(await other.getByRole("textbox", { name: "Add a comment" }).inputValue(), "And one more");
+  await other.close();
   answer();
   await panel(page).getByText(/Not saved: The file is locked/).waitFor();
   assert.equal(await comment(page).inputValue(), "Half a sentence\n\nAnd one more");
@@ -315,6 +359,16 @@ flow("task.delete", desktop, async ({ page, go }) => {
   await press(page, "Restore from trash");
   await panel(page).getByText("Notes of ATLAS-154").waitFor();
   await row(page, "ATLAS-154").waitFor();
+
+  // Deleted elsewhere while it is open: what was read stays, and it can be taken out of the trash here too.
+  const trash = path.join(ws, "content", ".trash", "tasks", path.basename(fileOf(ws, numbers["ATLAS-154"])));
+  fs.mkdirSync(path.dirname(trash), { recursive: true });
+  fs.renameSync(fileOf(ws, numbers["ATLAS-154"]), trash);
+  await panel(page).getByText("This task is in the trash. What you see is from before.").waitFor();
+  await panel(page).getByText("Notes of ATLAS-154").waitFor();
+  await press(page, "Restore from trash");
+  await panel(page).getByText("is in the trash").waitFor({ state: "detached" });
+  assert.match(file("ATLAS-154"), /Notes of ATLAS-154/);
 });
 
 // Its own address: from the panel and back, for one that is not there, and deleting there leads to the list.

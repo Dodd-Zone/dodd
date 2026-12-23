@@ -28,7 +28,7 @@ interface PanelProps extends RecordHeaderProps {
   state?: PanelState;
   /** In place of the words of `missing` or `error`: what is wrong, and what to do about it. */
   message?: string | null;
-  /** Under the words of `missing`: the one thing that still can be done, such as "Restore from trash". */
+  /** Under the words of `missing` or `error`: the one thing that still can be done, such as "Restore from trash". */
   action?: ReactNode;
   /** What could not be read, in a fold under the error. */
   sources?: InlineAlertOptions['sources'];
@@ -143,7 +143,7 @@ export function SidePanel(props: SidePanelProps): ReactElement {
         <div data-part="body" aria-busy={state === 'loading' || undefined}>
           {state === 'loading' && !drawn ? <div data-part="notice"><Skeleton label={textOf(title) ? `Loading ${name}` : 'Loading the record'} layout={{}} note /></div> : null}
           {state === 'missing' ? <div data-part="notice"><EmptyState text={textOr(message, 'This record is not there any more. It may have been moved or deleted.')} action={action} /></div> : null}
-          {state === 'error' ? <div ref={over} data-part="notice"><InlineAlert tone="error" text={textOr(message, 'Could not read this record; try again.')} sources={sources} onRetry={onRetry} retrying={retrying} focusAfter={drawn ? undefined : target} /></div> : null}
+          {state === 'error' ? <div ref={over} data-part="notice"><InlineAlert tone="error" text={textOr(message, 'Could not read this record; try again.')} sources={sources} action={action} onRetry={onRetry} retrying={retrying} focusAfter={drawn ? undefined : target} /></div> : null}
           {drawn ? <Fragment key={record}>{children}</Fragment> : null}
         </div>
         {hasFooter ? <div ref={bottom} data-part="footer"><Fragment key={record}>{footer}</Fragment></div> : null}

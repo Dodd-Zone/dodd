@@ -2,6 +2,7 @@
 // `partial`; only a file that isn't there makes the task missing, or `trashed`.
 // Pinned by scripts/task-record.selftest.ts.
 
+import fs from "node:fs";
 import path from "node:path";
 import { deliverTaskAnswersFor, listComments, type TaskComment } from "@dodd/tasks";
 import { slugsNamedBy } from "@dodd/tasks/derive";
@@ -63,6 +64,15 @@ const ID = /^T-\d{4,}$/;
 const at = (file: string) => path.join(CONTENT_ROOT, file);
 const NAMES: Record<string, string> = { roadmap: "Roadmaps", presence: "Working agents" };
 
+function isComment(line: string): boolean {
+  try {
+    const read = JSON.parse(line) as TaskComment | null;
+    return Boolean(read && typeof read.text === "string" && read.author);
+  } catch {
+    return false;
+  }
+}
+
 function readComments(id: string, partial: PageError[]): TaskNote[] | null {
   try {
     // An answer that belongs here arrives first. If that fails it stays pending, and the comments are still shown.
@@ -72,7 +82,9 @@ function readComments(id: string, partial: PageError[]): TaskNote[] | null {
   }
   const file = `tasks/comments/${id}.jsonl`;
   try {
-    statOf(at(file)); // the reader takes one that it may not look at for none
+    // The reader takes a file that it may not look at for none, and passes over a line that it can't read.
+    const damaged = statOf(at(file)) ? fs.readFileSync(at(file), "utf8").split("\n").filter((line) => line.trim() && !isComment(line)).length : 0;
+    if (damaged) partial.push({ name: "Comments", reason: `${damaged === 1 ? "One line" : `${damaged} lines`} of content/${file} can't be read. The others are shown.` });
     return listComments(CONTENT_ROOT, id).map(({ id, at, author, session, text }) => ({ id, at, author, text, html: inTask(text), ...(session ? { session } : {}) }));
   } catch (err) {
     partial.push({ name: "Comments", reason: cantRead(file, err) });
@@ -113,7 +125,8 @@ function linksOf(task: Task, missions: TaskRecord["missions"]): TaskRecord["link
 
 /** The files and folders it is about. A part of a path is one of the workspace. */
 function pathsOf(task: Task): TaskPath[] {
-  const paths = (task.refs ?? []).filter((ref) => classifyLink(ref).kind !== "url" && classifyLink(ref).kind !== "wiki");
+  const kindOf = (value: string) => classifyLink(value).kind;
+  const paths = [...new Set([...(task.refs ?? []).filter((ref) => !["url", "wiki"].includes(kindOf(ref))), ...(task.links ?? []).filter((link) => kindOf(link) === "path")])];
   const whole = paths.map((p) => (isAbsolutePath(p) ? p : path.resolve(WORKSPACE_ROOT, p)));
   const kinds = statPaths(whole);
   return paths.map((p, i) => ({ path: p, kind: kinds[whole[i]!] ?? "outside" }));
@@ -123,15 +136,17 @@ export const loadTask = recordLoader<TaskRecord>("Task", async (id) => {
   if (!ID.test(id)) return null; // it becomes a part of a path
   const store = taskStore();
   // The store takes a folder that it may not look into for an empty one: the task would look deleted.
-  for (const folder of ["tasks", ".trash/tasks"]) {
+  const look = (folder: string) => {
     try {
       entriesIn(at(folder));
     } catch (err) {
       throw new Error(cantRead(folder, err).replace("the file", "the folder"));
     }
-  }
+  };
+  look("tasks");
   const task = store.get(id);
   if (!task) {
+    look(".trash/tasks");
     const trashed = store.trashed().find((t) => t.id === id);
     return trashed ? { trashed: trashed.title } : null;
   }

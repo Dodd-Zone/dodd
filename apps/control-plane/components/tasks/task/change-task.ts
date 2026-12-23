@@ -35,9 +35,9 @@ export function changeTask(shown: Task, patchOf: (now: Task) => TaskPatch): Prom
   return mine;
 }
 
-/** One property, over the value that was shown. */
-export const setProperty = <K extends keyof TaskPatch & keyof Task>(task: Task, name: K, to: TaskPatch[K], from: Task[K]) =>
+/** One property, over the value that was shown, or over another one of ours that is still on its way. */
+export const setProperty = <K extends keyof TaskPatch & keyof Task>(task: Task, name: K, to: TaskPatch[K], ...from: Task[K][]) =>
   changeTask(task, (now) => {
-    if ((now[name] ?? "") !== (from ?? "")) throw new ChangedElsewhere();
+    if (!from.some((one) => (now[name] ?? "") === (one ?? ""))) throw new ChangedElsewhere();
     return { [name]: to };
   });

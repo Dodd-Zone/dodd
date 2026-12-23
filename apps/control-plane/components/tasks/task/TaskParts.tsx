@@ -73,7 +73,7 @@ export function TaskDetails({ record: { task, chips, asOf }, ...at }: Props) {
     ["Waiting on", task.waiting_on], ["Labels", task.labels?.join(", ")], ["Do it on", time(task.scheduled, "date")], ["Estimate", task.estimate], ["Jira", task.jira],
     ["Repository", task.repo && <Place value={task.repo} />], ["Branch", task.branch && <code>{task.branch}</code>],
     ["State", chips.filter((c) => c.label.trim() !== task.branch?.trim()).map((c) => c.title ?? c.label).join(" · ")],
-    ["Worktree", task.worktree && <Place value={task.worktree} />], ["Pull request", task.pr && <Place value={task.pr} />], ["From", task.source],
+    ["Worktree", task.worktree && <Place value={task.worktree} />], ["Pull request", task.pr && <Place value={task.pr} />], ["Worker", task.worker && [task.worker.harness, task.worker.session?.slice(0, 8)].filter(Boolean).join(" · ")], ["From", task.source],
     ["Created", time(task.created, "date")], ["Changed", task.broken ? null : time(task.updated, "ago")], ["Closed", time(task.done_at, "date")], ["File", <Path key="file" path={`content/${task.path}`} />],
   ];
   return (

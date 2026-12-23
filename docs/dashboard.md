@@ -701,13 +701,16 @@ the title and the properties under it, notes and brief, checklist, linked record
 - **The owner's task** is changed in place. The title, a property and a tick of the checklist save at once; Edit opens a form with the notes
   and, under More fields, the smaller ones (labels, do it on, estimate, waiting on, Jira, repository, branch, worktree, pull request, links,
   files), with one Save. What is typed there or into a comment stays in this browser until it is sent or discarded, so another task, Back
-  and a reload don't lose it.
+  and a reload don't lose it. If the task becomes an agent's meanwhile, the panel shows the text as "Typed and not saved", to copy or
+  discard; with something unsaved it can't be given to an agent here.
 - **Changes** (`change-task.ts`) go out one after another, each over the version that the one before left. When somebody else has changed
   the task meanwhile, a change of another field stands beside theirs; the same field is not replaced, and the panel says so.
 - **An agent's task** can only be read, here, in Today and on the board; `PATCH` and `DELETE` refuse it with 403. Comments are open on every
   task. Giving a task to an agent asks first, as only agents can change it then.
-- **Delete** moves it to the trash, with Undo in the toast. The address of a task in the trash offers Restore from trash.
-- The checklist is the task-list items in the notes. The shown notes leave it out when all of it stands in one place.
+- **Delete** moves it to the trash, with Undo in the toast. The address of a task in the trash offers Restore from trash, as does
+  a panel whose task went there while it was open.
+- The checklist is the task-list items in the notes. The shown notes leave it out when all of it stands in one place and
+  no item has a link or code in it.
 - Missing, damaged and unreadable are told apart for every source: comments, roadmaps, missions, working agents, settings, the file itself.
 
 Today and a roadmap still open the task inspector from before (`TaskDetail` with `overlay`) as a sheet over their page, with `?task=` in

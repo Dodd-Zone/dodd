@@ -3,17 +3,16 @@
 // Notes and brief, and the checklist that stands in them. Edit opens a form with the notes and the smaller fields; what is typed there
 // stays in this browser until it is saved or discarded, and a task with such a draft opens with the form.
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Button, Checkbox, CheckboxGroup, Disclosure, Document, Field, InlineAlert, PanelSection, Textarea, TextField } from "@dodd/ui";
+import { useEffect, useRef, useState } from "react";
+import { Button, Checkbox, CheckboxGroup, CopyButton, Disclosure, Document, Field, InlineAlert, InlineConfirm, PanelSection, Textarea, TextField } from "@dodd/ui";
 import { DraftBar } from "@/components/page/DraftBar";
 import { useChange } from "@/components/page/record-context";
-import { useDraft } from "@/components/page/use-draft";
-import { readDraft, writeDraft } from "@/components/tasks/writes/task-draft";
 import type { RecordView } from "@/lib/pages/record-view";
 import type { TaskRecord } from "@/lib/pages/task";
-import { checklistOf, DETAILS, formOf, notesOf, patchOf, tick, type ChecklistItem, type Detail, type TaskForm } from "@/lib/pages/task-text";
+import { checklistOf, notesOf, plainOf, tick, type ChecklistItem, type Detail } from "@/lib/pages/task-text";
 import type { Task } from "@/lib/tasks-client";
 import { ChangedElsewhere, changeTask } from "./change-task";
+import { useTaskDraft } from "./use-task-draft";
 
 type At = { level: 2 | 3 };
 type OnTick = (index: number, item: ChecklistItem) => void;
@@ -37,7 +36,7 @@ function useTicks(task: Task) {
       const body = tick(notesOf(now.body), index, item);
       if (body === null) throw new ChangedElsewhere();
       return { body };
-    }), `“${item.text}” was not ticked`);
+    }), `“${plainOf(item.text)}” was not ticked`);
     setSent((now) => now.filter((i) => i !== index));
   };
   return { sent, send, error };
@@ -49,7 +48,7 @@ function Checklist({ items, onTick, sent = [], error, ...at }: { items: Checklis
     <PanelSection title="Checklist" action={`${done} of ${items.length}`} {...at}>
       <CheckboxGroup aria-label="Checklist" className="dodd-task-checklist">
         {items.map((item, i) => (
-          <Checkbox key={i} label={item.text} checked={sent.includes(i) ? !item.done : item.done} aria-busy={sent.includes(i) || undefined} disabled={!onTick} onChange={() => onTick?.(i, item)} />
+          <Checkbox key={i} label={plainOf(item.text)} checked={sent.includes(i) ? !item.done : item.done} aria-busy={sent.includes(i) || undefined} disabled={!onTick} onChange={() => onTick?.(i, item)} />
         ))}
       </CheckboxGroup>
       {error ? <InlineAlert tone="error" text={`Could not save the checklist: ${error}`} /> : null}
@@ -60,10 +59,31 @@ function Checklist({ items, onTick, sent = [], error, ...at }: { items: Checklis
 const Notes = ({ html, partial }: { html: TaskRecord["notes"]; partial?: boolean }) =>
   html.trim() ? <Document html={html} headingLevel={4} /> : <p className="dodd-none">{partial ? "They can't be read." : "No notes."}</p>;
 
+/** What was typed while the task could still be changed here, such as the brief of one that is an agent's by now. */
+function Unsaved({ task, ...at }: { task: Task } & At) {
+  const { values, changed, bar } = useTaskDraft(task);
+  return changed.length ? (
+    <PanelSection title="Typed and not saved" {...at}>
+      <p className="dodd-none">{task.broken ? "The file of this task is damaged, so this can't be saved now." : "Only agents can change this task now. Copy this text, for example into a comment."}</p>
+      {changed.map((name) => {
+        const { label } = name === "notes" ? { label: "Notes" } : FIELDS[name];
+        return (
+          <div key={name} className="dodd-task-unsaved">
+            <p><strong>{label}</strong><CopyButton value={values[name]} label={`Copy: ${label}`} words="Copy" /></p>
+            <pre className="dodd-task-saved">{values[name] || "Emptied."}</pre>
+          </div>
+        );
+      })}
+      <InlineConfirm question="Discard what you typed?" confirmLabel="Discard" tone="destructive" trigger={<Button variant="quiet">Discard</Button>} onConfirm={() => bar.onDiscard?.()} />
+    </PanelSection>
+  ) : null;
+}
+
 /** For a task that can only be read here: an agent's, or one whose file is damaged. */
 export function FixedNotes({ record, ...at }: { record: RecordView<TaskRecord> } & At) {
   return (
     <>
+      <Unsaved task={record.task} {...at} />
       <PanelSection title="Notes and brief" {...at}><Notes html={record.notes} partial={Boolean(record.task.broken)} /></PanelSection>
       <Checklist items={checklistOf(notesOf(record.task.body))} {...at} />
     </>
@@ -74,23 +94,8 @@ export function TaskNotes({ record, ...at }: { record: RecordView<TaskRecord> } 
   const { task } = record;
   const [editing, setEditing] = useState(false);
   const text = useRef<HTMLTextAreaElement>(null);
-  const stored = useMemo(() => formOf(task), [task]);
-  const { values, set, save, dirty, moved, bar } = useDraft<TaskForm>(stored, { notes: "text of the notes", ...DETAILS }, async (changed, from) => {
-    await changeTask(task, (now) => {
-      const there = formOf(now);
-      if ((Object.keys(from) as (keyof TaskForm)[]).some((name) => there[name] !== from[name])) throw new ChangedElsewhere();
-      return patchOf(changed);
-    });
-    setEditing(false);
-  }, { keep: `task:${task.id}` });
+  const { stored, values, set, save, dirty, moved, bar } = useTaskDraft(task, () => setEditing(false));
   const ticks = useTicks(task);
-  // Notes that the panel before this one has kept.
-  useEffect(() => {
-    const old = readDraft(task.id);
-    if (!old) return;
-    if (!dirty) set("notes", notesOf(old.text), old.base === null ? undefined : notesOf(old.base));
-    writeDraft(task.id, null);
-  });
   // The focus goes into the notes when somebody asked for them, not when a task with a draft is opened.
   useEffect(() => { if (editing) text.current?.focus(); }, [editing]);
 
