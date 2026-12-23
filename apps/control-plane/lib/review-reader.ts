@@ -22,7 +22,7 @@ import { activationsFile, loadLessons, pendingApprovals, type PendingReview } fr
 import { listReceipts, pendingGroups, requestsDamaged, requestsFile, stateFile, type PendingGroup } from "@dodd/activation";
 import { buildReviewIndex, createReviewCache, type ReviewIndex, type ReviewInput, type ReviewStamp } from "@/lib/review-index";
 
-const LIMIT = 500;
+export const UPDATE_LIMIT = 500;
 const MAX_LESSONS_STAMPED = 200;
 
 const mtime = (file: string) => {
@@ -85,7 +85,7 @@ export function readReviewInput(workspaceRoot: string, service?: Pick<ProjectCon
   let failed = false;
   let updates: ReviewInput["updates"] = [];
   try {
-    const r = (service ?? createProjectContextService({ workspaceRoot })).listAllUpdates({ limit: LIMIT });
+    const r = (service ?? createProjectContextService({ workspaceRoot })).listAllUpdates({ limit: UPDATE_LIMIT });
     updates = r.updates;
     if (r.total > r.updates.length) unchecked.push(`knowledge updates: the newest ${r.updates.length} of ${r.total} are listed`);
     else if (r.truncated) unchecked.push("knowledge updates: the list was cut at the engine's read limit");

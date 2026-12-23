@@ -13,7 +13,7 @@ import { TextDecoder } from "node:util";
 import { loadTaskSettings, openTaskStore, recordActivity, taskFileData, type TaskProject } from "@dodd/tasks";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
-import { discoveryBudget } from "./discovery.ts";
+import { discoveryBudget, type Heads } from "./discovery.ts";
 import { addNote, lastNote, NOTES_MAX_BYTES, type ChangesAsked } from "./changes-asked.ts";
 import { createReceipt } from "./receipt-file.ts";
 import { takeUpdateLock } from "./update-lock.ts";
@@ -260,6 +260,23 @@ function bound(value: number | undefined, fallback: number, min: number, max: nu
   if (!Number.isInteger(value) || value < min || value > max) throw new ProjectContextError("input_invalid", `Expected an integer from ${min} to ${max}.`);
   return value;
 }
+// A long read written as steps: `drain` runs them at once, `inSlices` gives the turn back between short pieces.
+function drain<T>(steps: Generator<void, T>): T {
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+const SLICE_MS = 20;
+async function inSlices<T>(steps: Generator<void, T>): Promise<T> {
+  let from = performance.now();
+  for (let step = steps.next(); ; step = steps.next()) {
+    if (step.done) return step.value;
+    if (performance.now() - from >= SLICE_MS) {
+      await new Promise((resolve) => setImmediate(resolve));
+      from = performance.now();
+    }
+  }
+}
 const FRONTMATTER = /^﻿?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
 function frontmatterProject(head: string): string | undefined {
   const m = FRONTMATTER.exec(head);
@@ -276,9 +293,9 @@ const idPart = (s: string) => s.replace(/[^a-zA-Z0-9._-]/g, "-").replace(/^[^a-z
 // summary with its own `project:` belongs to that project, also where no README
 // is tagged (content/missions/general/sessions/). Opt-in through `discover.frontmatter`;
 // links, symlinks and unknown keys are skipped.
-function discoverFrontmatter(contentDir: string, areas: Set<string>, known: Set<string>, taken: Set<string>): { sources: Source[]; truncated: boolean } {
+function* discoverFrontmatter(contentDir: string, areas: Set<string>, known: Set<string>, taken: Set<string>, heads?: Heads): Generator<void, { sources: Source[]; truncated: boolean }> {
   const out: Source[] = [];
-  const budget = discoveryBudget(4000, 8 * 1024 * 1024);
+  const budget = discoveryBudget(4000, 8 * 1024 * 1024, undefined, heads);
   const ids = new Set(taken), added = new Set<string>();
   const addSource = (rel: string, owner: string, base: string, title: string | undefined) => {
     let id = idPart(base).slice(0, 72) || "source";
@@ -288,9 +305,10 @@ function discoverFrontmatter(contentDir: string, areas: Set<string>, known: Set<
     out.push({ id, path: rel, owner, sharedWith: [], title: title ?? base, reviewAfterDays: 30, origin: "frontmatter" });
   };
   // A session's own tag wins; otherwise it inherits its folder README's project.
-  const sessionsOf = (dir: string, rel: string, inherited?: string) => {
+  const sessionsOf = function* (dir: string, rel: string, inherited?: string): Generator<void, void> {
     const folder = path.basename(dir), sessions = path.join(dir, "sessions");
     for (const run of budget.children(sessions)) {
+      yield;
       if (budget.exhausted) return;
       if (out.length >= MAX_DISCOVERED) { budget.truncate(); return; }
       if (!run.isDirectory() || run.name.startsWith(".") || run.name.startsWith("_")) continue;
@@ -304,16 +322,17 @@ function discoverFrontmatter(contentDir: string, areas: Set<string>, known: Set<
       if (owner) addSource(runRel, owner, `${folder}.${run.name}`, titleOf(sh) ?? `Session ${run.name}`);
     }
   };
-  const walk = (dir: string, rel: string, depth: number) => {
+  const walk = function* (dir: string, rel: string, depth: number): Generator<void, void> {
     for (const e of budget.children(dir)) {
+      yield;
       if (budget.exhausted) return;
       if (out.length >= MAX_DISCOVERED) { budget.truncate(); return; }
       if (e.name.startsWith(".") || e.name.startsWith("_") || e.isSymbolicLink()) continue;
       const childRel = `${rel}/${e.name}`;
       if (e.isDirectory()) {
-        if (e.name === "sessions") sessionsOf(dir, rel);
+        if (e.name === "sessions") yield* sessionsOf(dir, rel);
         else if (!SECRET_DIR.test(e.name) && e.name !== "evidence") {
-          if (depth < 4) walk(path.join(dir, e.name), childRel, depth + 1);
+          if (depth < 4) yield* walk(path.join(dir, e.name), childRel, depth + 1);
           else budget.truncate();
         }
         continue;
@@ -325,13 +344,13 @@ function discoverFrontmatter(contentDir: string, areas: Set<string>, known: Set<
       const owner = frontmatterProject(head);
       if (!owner || !known.has(owner)) continue;
       addSource(childRel, owner, path.basename(dir), titleOf(head));
-      sessionsOf(dir, rel, owner);
+      yield* sessionsOf(dir, rel, owner);
     }
   };
   for (const area of [...areas].sort()) {
     const dir = path.join(contentDir, area);
     try { if (!fs.lstatSync(dir).isDirectory()) continue; } catch { continue; }
-    walk(dir, area, 1);
+    yield* walk(dir, area, 1);
   }
   return { sources: out, truncated: budget.truncated };
 }
@@ -358,7 +377,8 @@ function matchLineEndings(current: string, next: string): string {
 export function createProjectContextService(options: { workspaceRoot: string; now?: () => Date; /** Test seam: called for every snapshot built, with whether it includes frontmatter discovery. */ onSnapshot?: (discover: boolean) => void; /** Test seam: called each time frontmatter discovery actually runs (a snapshot built with discovery on a registry that enables it). */ onDiscover?: () => void }) {
   const root = fs.realpathSync(path.resolve(options.workspaceRoot));
   const now = options.now ?? (() => new Date());
-  function snapshot(discover = true): Snapshot {
+  function snapshot(discover = true): Snapshot { return drain(snapshotSteps(discover)); }
+  function* snapshotSteps(discover: boolean, heads?: Heads): Generator<void, Snapshot> {
     options.onSnapshot?.(discover);
     const content = path.join(root, "content");
     try { if (fs.existsSync(content)) checkedPath(root, "content"); } catch { throw new ProjectContextError("settings_invalid", "The content root must be a regular workspace directory."); }
@@ -400,16 +420,17 @@ export function createProjectContextService(options: { workspaceRoot: string; no
     // Explicit entries win: a listed path keeps its declared owner and sharing.
     const sources: Source[] = registry.sources.map((s) => ({ ...s, origin: "registry" as const }));
     const s = { projects: settings.projects, manifests, registry, registryPresent, areas, sources, discoveryTruncated: false };
-    if (discover) addFrontmatter(s);
+    if (discover) yield* frontmatterSteps(s, heads);
     return s;
   }
   const contentPathKey = (rel: string) => rel.replaceAll("\\", "/").toLowerCase();
-  function addFrontmatter(s: Snapshot) {
+  function addFrontmatter(s: Snapshot) { drain(frontmatterSteps(s)); }
+  function* frontmatterSteps(s: Snapshot, heads?: Heads): Generator<void, void> {
     if (!s.registry.discover.frontmatter) return;
     options.onDiscover?.();
     const listed = new Set(s.sources.map((source) => contentPathKey(source.path)));
     const owners = new Map([...s.manifests.values()].map(({ directory, manifest }) => [contentPathKey(directory), manifest.key]));
-    const found = discoverFrontmatter(path.join(root, "content"), s.areas, new Set(s.projects.map(({ key }) => key)), new Set(s.sources.map(({ id }) => id)));
+    const found = yield* discoverFrontmatter(path.join(root, "content"), s.areas, new Set(s.projects.map(({ key }) => key)), new Set(s.sources.map(({ id }) => id)), heads);
     s.discoveryTruncated ||= found.truncated;
     for (const source of found.sources) {
       const relative = contentPathKey(source.path);
@@ -1275,9 +1296,9 @@ export function createProjectContextService(options: { workspaceRoot: string; no
        let status: UpdateSummary["status"] = "unavailable", appliedAt: string | undefined, declined: UpdateDecline | undefined, changesAsked: ChangesAsked | undefined;
        try {
          declined = declineOf(record.id, shownAs(record)); // whatever became of its source
-         const u = declined ? { status: "declined", files: [] } : getUpdate({ project: p.key, proposalId: record.id });
-         status = u.status as UpdateSummary["status"]; if (!("files" in u)) appliedAt = u.appliedAt;
-         if ("changesAsked" in u) changesAsked = u.changesAsked;
+         const u = declined ? undefined : getUpdate({ project: p.key, proposalId: record.id });
+         status = u ? u.status as UpdateSummary["status"] : "declined";
+         if (u) { appliedAt = "files" in u ? u.receipt?.appliedAt : u.appliedAt; changesAsked = u.changesAsked; }
        } catch { /* unavailable */ }
        const sourceId = "files" in record ? record.files[0].sourceId : record.sourceId;
        const recordPath = "files" in record ? record.files[0].path : record.path;
@@ -1297,7 +1318,11 @@ export function createProjectContextService(options: { workspaceRoot: string; no
   // listed when its stored project is a registered project's key, which is also exactly when
   // listUpdates lists it: a record of a project that is gone, or stored under an alias, is not listed.
   // `undecided` counts those of them, and the unavailable ones, that nobody applied.
-  function listAllUpdates(args: { limit?: number } = {}): {
+  function listAllUpdates(args: { limit?: number } = {}) { return drain(allUpdates(args)); }
+  /** The same list without holding the process: the turn is given back between short pieces. `heads` is the
+   *  caller's to keep, so a later call reads only the changed files of the discovery again. */
+  function listAllUpdatesAsync(args: { limit?: number; heads?: Heads } = {}) { return inSlices(allUpdates(args)); }
+  function* allUpdates(args: { limit?: number; heads?: Heads }): Generator<void, {
     updates: ProjectUpdateSummary[]; total: number; truncated: boolean;
     /** Records that can't be read at all, so no project lists them. Absent when there are none. */
     skipped?: number;
@@ -1305,7 +1330,7 @@ export function createProjectContextService(options: { workspaceRoot: string; no
      *  receipt is damaged, and `interrupted`, sets with a file that can't be read, which Reconcile needs. Not listed: `unregistered`, of a
      *  project that isn't there any more. Absent when there are none. */
     undecided?: { unavailable: number; unregistered: number; interrupted?: number };
-  } {
+  }> {
     const limit = bound(args.limit, 200, 1, 500);
     const empty = { updates: [] as ProjectUpdateSummary[], total: 0, truncated: false };
     if (!fs.existsSync(path.join(root, ".dodd", "knowledge-updates"))) return empty;
@@ -1316,12 +1341,13 @@ export function createProjectContextService(options: { workspaceRoot: string; no
     const budget = { remaining: 64 * MAX_SOURCE_BYTES };
     let registryOnly: Snapshot | undefined, discovered: Snapshot | undefined;
     const quick = () => (registryOnly ??= snapshot(false));
-    const complete = () => (discovered ??= snapshot(true));
+    const complete = function* () { return (discovered ??= yield* snapshotSteps(true, args.heads)); };
     const registeredKeys = new Set(quick().projects.map((p) => p.key));
     const updates: ProjectUpdateSummary[] = [];
     const undecided: { unavailable: number; unregistered: number; interrupted?: number } = { unavailable: 0, unregistered: 0 };
     let total = 0, skipped = 0, truncated = files.length >= 1000;
     for (const { n } of files) {
+      yield;
       if (budget.remaining <= 0) { truncated = true; break; }
       let record: z.infer<typeof Proposal> | RelatedRecord;
       try { const raw = JSON.parse(textOf(readBounded(checkedPath(root, `.dodd/knowledge-updates/${n}`), RELATED_RECORD_BYTES, budget).bytes)); record = Proposal.safeParse(raw).success ? Proposal.parse(raw) : RelatedProposal.parse(raw); } catch { skipped++; continue; }
@@ -1329,11 +1355,11 @@ export function createProjectContextService(options: { workspaceRoot: string; no
       total++;
       if (updates.length >= limit) { truncated = true; continue; }
       let status: UpdateSummary["status"] = "unavailable", appliedAt: string | undefined, receipt: ProjectUpdateSummary["receipt"], unavailableReason: string | undefined, review: UpdateReview | undefined;
-      const read = (snap: Snapshot) => { const u = getUpdateWith({ project: record.project, proposalId: record.id }, snap); status = u.status as UpdateSummary["status"]; if (!("files" in u)) appliedAt = u.appliedAt; else receipt = u.receipt?.status; review = reviewOf(u); changesAsked = u.changesAsked; };
+      const read = (snap: Snapshot) => { const u = getUpdateWith({ project: record.project, proposalId: record.id }, snap); status = u.status as UpdateSummary["status"]; appliedAt = "files" in u ? u.receipt?.appliedAt : u.appliedAt; if ("files" in u) receipt = u.receipt?.status; review = reviewOf(u); changesAsked = u.changesAsked; };
       let changesAsked: ChangesAsked | undefined, declined: UpdateDecline | undefined, declinable: ProjectUpdateSummary["declinable"];
       try { declined = declineOf(record.id, shownAs(record)); } catch { /* the read says so */ }
       if (declined) status = "declined"; // whatever became of its source
-      else try { read(quick()); } catch { try { read(complete()); } catch (e) { unavailableReason = e instanceof ProjectContextError ? e.message : undefined; } }
+      else try { read(quick()); } catch { try { read(yield* complete()); } catch (e) { unavailableReason = e instanceof ProjectContextError ? e.message : undefined; } }
       if (status === "unavailable" && !wasDecided(record)) {
         const begun = isWhole(record) ? wasBegun(record) : undefined;
         if (begun === undefined) undecided.unavailable++;
@@ -1552,7 +1578,7 @@ export function createProjectContextService(options: { workspaceRoot: string; no
     });
     return { registryPresent: s.registryPresent, discovery: s.registry.discover.frontmatter ? "frontmatter" as const : "off" as const, discoveryTruncated: s.discoveryTruncated, projects, listed };
   }
-  return { proposeUpdate, proposeRelatedUpdate, proposeRelatedRestore, getUpdate, getStoredUpdate, declineUpdate, askUpdateChanges, listUpdates, listAllUpdates, updateQueueState, applyUpdate, applyRelatedUpdate, reconcileUpdate, proposeRestore, review, validate: () => {
+  return { proposeUpdate, proposeRelatedUpdate, proposeRelatedRestore, getUpdate, getStoredUpdate, declineUpdate, askUpdateChanges, listUpdates, listAllUpdates, listAllUpdatesAsync, updateQueueState, applyUpdate, applyRelatedUpdate, reconcileUpdate, proposeRestore, review, validate: () => {
     const s = snapshot();
     let machine: ReturnType<typeof readMachineRegistry>;
     try { machine = readMachineRegistry(root); }
