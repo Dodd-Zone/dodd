@@ -1,3 +1,4 @@
+import { activationDecided, recordingDecision } from "@/lib/review-record";
 import { NextResponse } from "next/server";
 import {
   ActivationError, approveCurrentGroups, approveGroup, approveRestore, currentSetPreview, listReceipts, pendingGroups, readActivation, requestRestore,
@@ -48,6 +49,10 @@ const bad = (error: string) => NextResponse.json({ error, code: "bad-request" },
 // 403 browser-only without an owner click; 409 stale | paused | exists | unavailable; 422 invalid; 503 busy.
 // stale and exists also carry the `reason` of every Review action: changed, or decided with `at` (lib/review-refusal.ts).
 export async function POST(req: Request) {
+  return recordingDecision(decide, activationDecided)(req, undefined);
+}
+
+async function decide(req: Request) {
   let body: Record<string, unknown>;
   try {
     body = (await req.json()) as Record<string, unknown>;

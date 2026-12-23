@@ -376,6 +376,7 @@ export function withdrawDecision(stateDir: string, id: string, reason = "withdra
     // `withdrawn` is new on legacy rows (numbered claims already carry it); older readers ignore it.
     const done: Decision = { ...q, answer: q.answer ?? { choice: `(${reason})`, at: when }, delivered_at: when, ...(q.answer ? {} : { withdrawn: { at: when, reason } }) };
     write(stateDir, done);
+    if (!q.answer) recordActivity(stateDir, { kind: "decision.withdrawn", ref: q.id, title: q.question, detail: reason });
     // Only a real withdrawal is an effect: withdrawing an answered question changes nothing.
     if (!q.answer) publishDecisionOutcome(stateDir, done, "withdrawn", done.withdrawn!.at);
     return done;

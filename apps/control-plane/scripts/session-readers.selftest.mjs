@@ -223,11 +223,224 @@ const CL = { CLAUDE_CONFIG_DIR: claudeHome };
   fs.rmSync(path.join(proj, `${SHORT}.jsonl`));
 }
 
+// ---- Who started a session, and where it ran (both agents) ----
 {
-  const { maskSecrets, buildSnippet } = createRequire(import.meta.url)("./sessions-shared.cjs");
+  const THREAD = `[T3 Code: the agent in T3 thread "mcp:launch:0a1b [x]" sent this message, not the user.]`;
+  const SCHEDULE = `[T3 Code: scheduled task "Nightly tidy" sent this prompt, not the user typing in this chat.]`;
+  const TOOLS = "[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat.]";
+  // The three forms of T3 Code (deliverContextHandoffs), and the one without its sentence.
+  const more = "\n\nThe ibis importer is half done, go on with step two";
+  const read = (thread) => `t3_thread_read({threadId:"${thread}",view:"activity",itemId:"<omitted item ID>",maxCharsPerItem:4000})`;
+  const handover = (thread) => `Context handoff (full_thread_summary):\nProvider context handoff. Thread: ${thread}. Covered app runs: 1-3.\nSource item range: item:1 through item:9.\nRecover an omitted item only when the request needs it, with ${read(thread)}; continue long text with textOffset=nextTextOffset until null.${more}`;
+  const handoverPlain = (thread) => `Context handoff (merge_back / fork_delta_summary):\nFrom thread ${thread}, runs 1-3. Recover history with t3_thread_read, view=activity, afterPosition=-1.${more}`;
+  const handoverShort = (thread) => `Context handoff (full_thread_summary, fork_delta_summary). 12 handoff records; detailed coverage references omitted. Recover an omitted item only when the request needs it, with ${read(thread)}.${more}`;
+  const handoverBare = (thread) => `Context handoff (full_thread_summary):\nThread: ${thread}.${more}`;
+  const CHILD = "thread:delegated-task:0a1b";
+  const OWN = "0a1b2c3d-0000-4000-8000-00000000000a";
+  const ask = "Please look at why the ibis importer drops its last row";
+  // name: [first message, a later message, who started it, the title]
+  const cases = {
+    thread: [`${THREAD}\n\n${ask}`, null, "agent", ask],
+    schedule: [`${SCHEDULE}\n\n${ask}`, null, "agent", ask],
+    tools: [`${TOOLS}\n\n${ask}`, null, "agent", ask],
+    child: [handover(CHILD), null, "agent", null],
+    childPlain: [handoverPlain(CHILD), null, "agent", null],
+    childShort: [handoverShort(CHILD), null, "agent", null],
+    childBare: [handoverBare(CHILD), null, "agent", null],
+    // Two signs that end a line for JavaScript and not for JSON.
+    separators: [`${THREAD}\n\n${ask}\u2028and\u2029its first`, null, "agent", `${ask} and its first`],
+    plain: [ask, null, "me", ask],
+    later: [ask, `${THREAD}\n\n${ask}, and this later message is the longest one of them all`, "me", `${ask}, and this later message is the longest one of them all`],
+    handover: [handover(OWN), null, "me", null],
+    handoverPlain: [handoverPlain(OWN), null, "me", null],
+    handoverShort: [handoverShort(OWN), null, "me", null],
+    quoted: [`${handover(OWN)}\nThread: ${CHILD}\n${handoverShort(CHILD)}`, null, "me", null],
+  };
+  const names = Object.keys(cases);
+  const both = [
+    {
+      script: "claude-sessions.cjs", variable: "CLAUDE_CONFIG_DIR",
+      id: (n) => `c1aude00-0000-4000-8000-${String(n).padStart(12, "0")}`,
+      where: { "t3-code": "t3", cli: "terminal", "sdk-cli": "terminal", "claude-desktop": "desktop", constructor: "other", "": null },
+      // The harness puts its own blocks before what was typed.
+      write(home, id, texts, { origin = "t3-code", lead = [] } = {}) {
+        const file = path.join(home, "projects", "C--work", `${id}.jsonl`);
+        const said = (text, m, extra) => ({ type: "user", sessionId: id, cwd: workDir, timestamp: cts(m), ...(origin ? { entrypoint: origin } : {}), message: { role: "user", content: text }, ...extra });
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, jsonl([...lead, said("Caveat: a meta line", 0, { isMeta: true }), ...texts.map((t, i) => said(i ? t : `<system-reminder>context</system-reminder>${t}`, i + 1))]));
+        return file;
+      },
+    },
+    {
+      script: "codex-sessions.cjs", variable: "CODEX_HOME",
+      id: (n) => `01a0aaaa-0000-7000-8000-${String(n).padStart(12, "0")}`,
+      where: { "T3 Code": "t3", "codex-tui": "terminal", codex_exec: "terminal", "Codex Desktop": "desktop", constructor: "other", "": null },
+      write(home, id, texts, { origin = "T3 Code", extra = {} } = {}) {
+        const file = path.join(home, "sessions", "2026", "10", "30", `rollout-2026-10-30T10-00-00-${id}.jsonl`);
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, jsonl([meta(id, { originator: origin || undefined, ...extra }), msg(1, "user", "<environment_context>x</environment_context>"), ...texts.map((t, i) => msg(i + 2, "user", t))]));
+        return file;
+      },
+    },
+  ];
+  // Only a note that T3 Code wrote is left out of a title: [first message, title, who started it].
+  // T3 Code writes a name as JSON, so a quote in it stands behind a backslash.
+  const quoteNote = `[T3 Code: scheduled task ${JSON.stringify('5" screen [tidy]')} sent this prompt, not the user typing in this chat.]`;
+  const linkedNote = `[T3 Code: the agent in T3 thread "0a1b" on linked environment "vps [2]" sent this message, not the user.]`;
+  const brackets = [
+    ["[T3 Code: the sidebar rows jump when a thread moves up", "[T3 Code: the sidebar rows jump when a thread moves up", "me"],
+    ["[T3 Code: sidebar] The rows jump when a thread moves up", "[T3 Code: sidebar] The rows jump when a thread moves up", "me"],
+    ["[T3 Code: scheduled task list] It shows a stale row after an edit", "[T3 Code: scheduled task list] It shows a stale row after an edit", "me"],
+    [`${quoteNote}\n\n${ask}`, ask, "agent"],
+    [`${linkedNote}\n\n${ask}`, ask, "agent"],
+    // Nothing is left of a note that was cut off.
+    [quoteNote.slice(0, 50), null, "agent"],
+  ];
+  // A secret in a title: [what it is, how it is written, the title]. The filler puts the cut at 240 into the key once the note is gone.
+  const key = `ghp_${"a1B2".repeat(9)}`;
+  const filler = "The ibis importer needs this key to run ".repeat(6).slice(0, 225);
+  const secrets = [
+    ["in the middle", `Use ${key} for the ibis importer from now on`, "Use ••• for the ibis importer from now on"],
+    ["at the cut", `${filler} ${key} and more`, `${filler} ••• and more`],
+    ["behind the note", `${THREAD}\n\n${filler} ${key} and more`, `${filler} ••• and more`],
+  ];
+
+  for (const { script, variable, id, where, write } of both) {
+    const tool = script.split("-")[0];
+    const home = (name) => path.join(tmp, `${tool}-${name}`);
+    const list = (name, ...args) => {
+      const r = run(script, args, { [variable]: home(name) });
+      check(`${tool} ${name} ${args.join(" ")}: the reader answers`, r.status === 0 && Array.isArray(r.json), r.stderr);
+      return r.json || [];
+    };
+
+    names.forEach((n, i) => write(home("marks"), id(i), cases[n].slice(0, 2).filter(Boolean)));
+    const separated = write(home("marks"), id(names.indexOf("separators")), [cases.separators[0]]);
+    check(`${tool}: the two signs stand unescaped in the file`, /\u2028and\u2029/.test(fs.readFileSync(separated, "utf8")));
+    const rows = new Map(list("marks").map((r) => [r.sessionId, r]));
+    check(`${tool}: without --by everything is listed`, rows.size === names.length, rows.size);
+    names.forEach((n, i) => {
+      const [, , who, title] = cases[n];
+      const row = rows.get(id(i)) || {};
+      check(`${tool}: who started "${n}"`, row.startedBy === who, row.startedBy);
+      if (title) check(`${tool}: the title of "${n}" has no T3 note`, row.label === title, row.label);
+      const d = run(script, ["--detail", id(i)], { [variable]: home("marks") }).json || {};
+      check(`${tool}: the details of "${n}" say the same`, d.sessionId === id(i) && d.startedBy === who && d.ranIn === "t3" && d.label === row.label, [d.startedBy, d.ranIn, d.label]);
+    });
+    const ids = (who) => names.flatMap((n, i) => (cases[n][2] === who ? [id(i)] : [])).sort().join();
+    const got = (...args) => list("marks", ...args).map((r) => r.sessionId).sort().join();
+    check(`${tool} --by me`, got("--by", "me") === ids("me"), got("--by", "me"));
+    check(`${tool} --by agents`, got("--by", "agents") === ids("agent"), got("--by", "agents"));
+    check(`${tool} --by all`, list("marks", "--by", "all").length === names.length);
+    check(`${tool} search: every session says the word`, list("marks", "--filter", "ibis").length === names.length);
+    check(`${tool} search: the words around the two signs`, got("--filter", "its first") === id(names.indexOf("separators")), got("--filter", "its first"));
+    check(`${tool} search --by me`, got("--filter", "ibis", "--by", "me") === ids("me"), got("--filter", "ibis", "--by", "me"));
+    check(`${tool} search --by agents`, got("--filter", "ibis", "--by", "agents") === ids("agent"), got("--filter", "ibis", "--by", "agents"));
+
+    brackets.forEach(([text], i) => write(home("brackets"), id(i), [text]));
+    const bracketRows = new Map(list("brackets", "--all").map((r) => [r.sessionId, r]));
+    brackets.forEach(([text, title, who], i) => {
+      const row = bracketRows.get(id(i)) || {};
+      check(`${tool}: title and starter of ${text.slice(0, 36)}`, row.label === (title ?? (tool === "claude" ? "Caveat: a meta line" : "(empty session)")) && row.startedBy === who, [row.label, row.startedBy]);
+    });
+
+    // Every kind of title is masked before it is cut: the first message, a given name, a summary (Claude Code only).
+    const kindsOfTitle = tool === "claude"
+      ? { message: null, name: (text, sessionId) => ({ type: "system", sessionId, content: `Session renamed to: ${text}` }), summary: (text) => ({ type: "summary", summary: text }) }
+      : { message: null, name: (text, sessionId) => ({ id: sessionId, thread_name: text }) };
+    for (const [kind, record] of Object.entries(kindsOfTitle)) {
+      const folder = home(`secret-${kind}`);
+      const said = (text) => (kind === "name" ? text.replace(/\s+/g, " ") : text);
+      secrets.forEach(([, text], i) => write(folder, id(i), [record ? ask : text], record && tool === "claude" ? { lead: [record(said(text), id(i))] } : {}));
+      if (record && tool === "codex") fs.writeFileSync(path.join(folder, "session_index.jsonl"), jsonl(secrets.map(([, text], i) => record(said(text), id(i)))));
+      const titled = new Map(list(`secret-${kind}`).map((r) => [r.sessionId, r.label]));
+      secrets.forEach(([what, , title], i) => {
+        check(`${tool}: a secret ${what} of a title (${kind}) is masked`, titled.get(id(i)) === title, titled.get(id(i)));
+        const d = run(script, ["--detail", id(i)], { [variable]: folder }).json || {};
+        check(`${tool}: and in the details (${what}, ${kind})`, d.label === title, d.label);
+      });
+    }
+
+    // Where it ran.
+    Object.keys(where).forEach((origin, i) => write(home("where"), id(i), [ask], { origin }));
+    const ran = new Map(list("where").map((r) => [r.sessionId, r.ranIn]));
+    Object.entries(where).forEach(([origin, want], i) => check(`${tool}: ran in ${origin || "(not said)"}`, ran.has(id(i)) && ran.get(id(i)) === want, ran.get(id(i))));
+
+    // The cap counts only the sessions asked for: 60 newer worker sessions, 5 older ones of the owner.
+    for (let i = 0; i < 65; i++) {
+      const file = write(home("cap"), id(i), [i < 60 ? `${THREAD}\n\n${ask}` : ask]);
+      const at = new Date(Date.parse("2026-10-30T12:00:00Z") - i * 60_000);
+      if (tool === "claude") fs.utimesSync(file, at, at);
+      else fs.appendFileSync(file, jsonl([{ timestamp: at.toISOString(), type: "event_msg", payload: { type: "task_complete" } }]));
+    }
+    const plain = list("cap");
+    check(`${tool}: the plain list is full of worker sessions`, plain.length === 50 && plain.every((r) => r.startedBy === "agent"), plain.length);
+    check(`${tool}: --by me lists all 5 of the owner's`, list("cap", "--by", "me").map((r) => r.sessionId).join() === [60, 61, 62, 63, 64].map(id).join());
+  }
+
+  // Codex alone: a child says so in session_meta, also without T3's text. The kind of a normal thread is "user".
+  const [claude, codex] = both;
+  const kinds = path.join(tmp, "codex-kinds");
+  codex.write(kinds, codex.id(1), [ask], { extra: { thread_source: "subagent" } });
+  codex.write(kinds, codex.id(2), [ask], { extra: { thread_source: "user" } });
+  const kindRows = run(codex.script, [], { CODEX_HOME: kinds }).json || [];
+  check("codex: thread_source tells a child", kindRows.length === 2 && kindRows.find((r) => r.sessionId === codex.id(1))?.startedBy === "agent" && kindRows.find((r) => r.sessionId === codex.id(2))?.startedBy === "me", kindRows.map((r) => r.startedBy));
+  fs.writeFileSync(path.join(kinds, "session_index.jsonl"), jsonl([{ id: codex.id(1), thread_name: THREAD.slice(0, 40) }, { id: codex.id(2), thread_name: `${THREAD} Ibis rows` }]));
+  const named = new Map((run(codex.script, [], { CODEX_HOME: kinds }).json || []).map((r) => [r.sessionId, r.label]));
+  check("codex: a thread name leaves the note out, and a cut-off note is no name", named.get(codex.id(1)) === ask && named.get(codex.id(2)) === "Ibis rows", [...named.values()]);
+
+  // Codex alone: a first message longer than the fast read (T3's note and a picture) is read to its end, and nothing after it.
+  {
+    const long = path.join(tmp, "codex-long");
+    const picture = { type: "input_image", image_url: `data:image/png;base64,${"iVBOR".repeat(300_000)}` };
+    const tools = { timestamp: ts(1), type: "response_item", payload: { type: "additional_tools", tools: [] } };
+    const shown = (text) => { const m = msg(2, "user", text); m.payload.content.push(picture); return m; };
+    const later = msg(4, "user", `${ask}, and this later message is the longest one of them all`);
+    // n: [records after the first ones, who started it, the title, whether the first message is cut by the fast read]
+    const longCases = [
+      [[tools, shown(`${THREAD}\n\n${ask}`), msg(3, "assistant", "Done."), later], "agent", ask, true],
+      [[tools, shown(ask), msg(3, "assistant", "Done."), later], "me", ask, true],
+      // Codex answered in the fast read already: nothing was cut, so the rest of the file is not read.
+      [[tools, msg(3, "assistant", "Done."), { timestamp: ts(3), type: "event_msg", payload: { type: "x", text: "y".repeat(400_000) } }, msg(4, "user", `${THREAD}\n\n${ask}`)], "me", "(empty session)", false],
+    ];
+    longCases.forEach(([records, , , cut], i) => {
+      const file = codex.write(long, codex.id(i), []);
+      fs.appendFileSync(file, jsonl(records));
+      const head = fs.readFileSync(file).subarray(0, 262144).toString("utf8").split("\n").slice(0, -1);
+      check(`codex long ${i}: the fast read holds the first records and no message of a person`, head.length >= 3 && !head.some((l) => l.includes("ibis")), head.length);
+      check(`codex long ${i}: the first message is the cut line`, fs.readFileSync(file).subarray(0, 262144).toString("utf8").split("\n").at(-1).includes("ibis") === cut);
+    });
+    const rows = new Map((run(codex.script, [], { CODEX_HOME: long }).json || []).map((r) => [r.sessionId, r]));
+    longCases.forEach(([, who, title], i) => {
+      const row = rows.get(codex.id(i)) || {};
+      check(`codex long ${i}: who started it, and its title`, row.startedBy === who && row.label === title, [row.startedBy, row.label]);
+    });
+    const byAgents = (run(codex.script, ["--by", "agents"], { CODEX_HOME: long }).json || []).map((r) => r.sessionId).join();
+    check("codex long: --by agents finds the worker's, and only it", byAgents === codex.id(0), byAgents);
+  }
+
+  // Claude alone: a first message past the first 64 KB is still read when somebody asks who started it.
+  const far = path.join(tmp, "claude-far");
+  const farFile = claude.write(far, claude.id(1), [`${THREAD}\n\n${ask}`], { lead: [{ type: "attachment", sessionId: claude.id(1), text: "x".repeat(100_000) }] });
+  claude.write(far, claude.id(2), [ask], { lead: [{ type: "attachment", sessionId: claude.id(2), text: "x".repeat(100_000) }] });
+  check("claude: the message lies past the fast read", fs.readFileSync(farFile, "utf8").indexOf(THREAD.slice(0, 20)) > 65536);
+  const farRows = (...args) => run(claude.script, args, { CLAUDE_CONFIG_DIR: far }).json || [];
+  const farOf = (who) => farRows("--by", who).map((r) => [r.sessionId, r.startedBy, r.label].join()).join(" | ");
+  check("claude: --by agents finds the worker's, and only it", farOf("agents") === [claude.id(1), "agent", ask].join(), farOf("agents"));
+  check("claude: --by me finds the owner's, and only it", farOf("me") === [claude.id(2), "me", ask].join(), farOf("me"));
+  check("claude: --all says who started each", farRows("--all").map((r) => r.startedBy).sort().join() === "agent,me", farRows("--all"));
+  check("claude: the plain list is the one of before", farRows().length === 0, farRows());
+}
+
+{
+  const { maskSecrets, titleOf, buildSnippet } = createRequire(import.meta.url)("./sessions-shared.cjs");
   for (const [name, mask] of [["mask", maskSecrets], ["search snippet", (t) => buildSnippet(t, [t.slice(0, 3).toLowerCase()]) ?? ""]]) {
     const bad = unmasked(mask);
     check(`${name}: no piece of a GitHub token or JWT is left, in any place or at any cut`, bad.length === 0, bad[0]);
+  }
+  for (const piece of ["aZ3_x-9Qk7", "a.b", "token"]) {
+    const started = performance.now(), title = titleOf(`Look at this: ${piece.repeat(1_000_000 / piece.length)}`), ms = performance.now() - started;
+    check(`title: a megabyte of "${piece}" in one piece doesn't hold the list`, ms < 3000 && title.startsWith("Look at this: "), [Math.round(ms), title.slice(0, 40)]);
   }
   check("mask: the first part of a JWT alone is masked, an ordinary name is not", maskSecrets("a eyJfake12345 b highs_52_week.min.js") === "a ••• b highs_52_week.min.js", maskSecrets("a eyJfake12345 b highs_52_week.min.js"));
 }

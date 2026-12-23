@@ -1,3 +1,4 @@
+import { candidateDecided, recordingDecision } from "@/lib/review-record";
 import { NextResponse } from "next/server";
 import { acceptCandidate, admitCandidate, approveLesson, mergeCandidate, readActivationState, readQueue, rejectCandidate, rejectionOutcomeOf, CATEGORIES, type CandidateDraft } from "@dodd/lessons";
 import { publishOutcome } from "@dodd/core-lib/outcomes";
@@ -25,6 +26,10 @@ const list = (v: unknown) =>
 // with. When the stored one differs, 409 with `reason` (changed, or decided with `at`) and nothing is
 // written; without them the item is taken as it is stored.
 export async function POST(req: Request) {
+  return recordingDecision(decide, candidateDecided)(req, undefined);
+}
+
+async function decide(req: Request) {
   let body: Record<string, unknown>;
   try {
     body = (await req.json()) as Record<string, unknown>;
