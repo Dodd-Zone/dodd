@@ -839,7 +839,12 @@ person to say where they go.
      `DODD_GH_ACCOUNTS` account for the repo's
      owner. It fails closed: when gh has no token for that
      account nothing is posted and the page says which account to sign in
-     (`gh auth login`); it never falls back to gh's active account;
+     (`gh auth login`); it never falls back to gh's active account.
+     The attempt is written to the idea before `gh` runs. When its result is
+     not known (no answer from GitHub, or the issue was opened and could not be
+     recorded: that answer names its address), the next press posts nothing and
+     asks you to look on GitHub first; it posts again only when you confirm it
+     (`--again` on the command line);
    - **becomes a task** (a pack or workspace change);
    - **goes to the lesson queue** (knowledge, not machinery);
    - **is merged** into another idea, or **rejected**;
