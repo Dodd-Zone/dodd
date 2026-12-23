@@ -80,7 +80,7 @@ export function Inspector({
       {/* ✕ at the right of the head, as in the register inspectors (DS 3.8; design review N12). */}
       <header className="c-inspector-head">
         <div className="c-inspector-titles">
-          <h2 id={titleId}>{title}</h2>
+          <h2 id={titleId} tabIndex={-1} className="dodd-focus">{title}</h2>
           {meta ? <p className="c-inspector-meta">{meta}</p> : null}
         </div>
         <button type="button" className="c-inspector-close" onClick={onClose} aria-label={closeLabel} data-initial-focus={modal || undefined}>

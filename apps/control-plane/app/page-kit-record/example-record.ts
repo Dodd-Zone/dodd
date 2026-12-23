@@ -1,5 +1,6 @@
 // Made-up records that open beside their list, for the example of the page kit. What is changed lives as long as the server.
-// The cookie `dodd-example` says how the record is read: "slow", "failed" or as it is; with "slow-list" the rows come later than the page.
+// The cookie `dodd-example` says how the record is read: "slow", "failed" or as it is; with "held-list" the rows are read,
+// and come only when a test lets them go.
 // T-0004 can be read only in part.
 
 import { cookies } from "next/headers";
@@ -20,9 +21,12 @@ const all = (): ExampleRecord[] => Array.from({ length: 40 }, (_, i) => {
   return { ...task, note: "Ask the bank first.", place: "Room 4", steps: Array.from({ length: 30 }, (_, n) => `Step ${n + 1}`), ...changes.get(task.id) };
 });
 
+/** The lists that were read and are held back, each with what lets it go. */
+export const heldLists: (() => void)[] = ((globalThis as { doddExampleHeld?: (() => void)[] }).doddExampleHeld ??= []);
+
 export const loadExampleRecords = pageLoader("example-records", { rows: [] as ExampleTask[] }, async () => {
   const rows = all();
-  if ((await cookies()).get("dodd-example")?.value === "slow-list") await new Promise((done) => setTimeout(done, 1500));
+  if ((await cookies()).get("dodd-example")?.value === "held-list") await new Promise<void>((go) => heldLists.push(go));
   return { rows };
 });
 

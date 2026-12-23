@@ -96,7 +96,7 @@ test("what the Feed page says", async (t) => {
     assert.deepEqual(leads(notes), ["-", "-", `/inbox?status=processed&note=${encodeURIComponent(processed)}`, "-", `/inbox?status=archived&note=${encodeURIComponent(archived)}`]);
 
     // The day's file name is free again once a note was archived. The rows of the old note must not open the new one.
-    const first = tasks.captureNote(at.contentDir, "Todo: call bank", "capture");
+    await next(); const first = tasks.captureNote(at.contentDir, "Todo: call bank", "capture");
     await next(); const old = tasks.archiveNote(at.contentDir, first.id, { became: ["T-0002"] });
     await next(); const second = tasks.captureNote(at.contentDir, "Todo: buy milk", "capture");
     assert.equal(second.id, first.id);
@@ -124,6 +124,17 @@ test("what the Feed page says", async (t) => {
     for (const row of [`Asked "Ship on which day?" | /?question=${open!.id}`, `Asked "Freeze when?" | ${history(answered!.id)}`, `Asked "Freeze when?" | /?question=${same!.id}`, `Answered "Freeze when?": Friday | ${history(answered!.id)}`, `Withdrew "Still needed?": decided elsewhere | ${history(withdrawn!.id)}`]) {
       assert.ok(asked.includes(row), `${row}\nis not in\n${asked.join("\n")}`);
     }
+
+    // A kept report's row opens it for as long as it is there. A rejected one's says that and no more, and two are two.
+    const feedback = await import("@dodd/tasks/feedback");
+    const kept = feedback.addFeedback(at.stateDir, feedback.parseNewFeedback({ kind: "idea", happened: "Made up" }), { who: "agent", label: null, session: null });
+    tasks.recordActivity(at.stateDir, { kind: "feedback.kept", ref: kept.id, title: "Feedback report kept" });
+    for (let i = 0; i < 2; i += 1) { await next(); tasks.recordActivity(at.stateDir, { kind: "feedback.rejected", title: "Feedback report rejected" }); }
+    const reports = async () => (await says("type=review")).filter((s) => s.includes("feedback"));
+    const rejected = Array(2).fill("Rejected a feedback report | -");
+    assert.deepEqual(await reports(), [`Kept a feedback report | /review?tab=history&item=feedback%3A${kept.id}`, ...rejected]);
+    fs.rmSync(path.join(at.stateDir, "feedback"), { recursive: true });
+    assert.deepEqual(await reports(), ["Kept a feedback report | -", ...rejected]);
 
     // What became of a question since does not change what its older rows say.
     tasks.withdrawDecision(at.stateDir, answered!.id, "not any more");
@@ -182,6 +193,8 @@ test("what the Feed page says", async (t) => {
       ["review.lesson", "Weekly digest", { ref: "candidate:c-1" }, 'Made a lesson from suggested lesson "Weekly digest"'],
       ["review.issue", "Weekly digest", { ref: "proposal:p-1" }, 'Sent proposal "Weekly digest" as an issue'],
       ["review.approved", "Confirm signatures", {}, 'Approved "Confirm signatures"'],
+      ["feedback.kept", "Feedback report kept", { ref: "F-0123456789ab" }, "Kept a feedback report"],
+      ["feedback.rejected", "Feedback report rejected", {}, "Rejected a feedback report"],
       ["outcome.unpublished", "A shareable outcome was not written", { detail: "failed" }, "A shareable outcome was not written: failed"],
       ["inbox.captured", "Todo", { detail: "capture" }, 'Note captured "Todo"'],
       ["inbox.edited", "Todo", { detail: "colour", change: { fields: ["name", "title", "text", "property:colour"] } }, 'Note changed "Todo": file name, title, text, colour'],
