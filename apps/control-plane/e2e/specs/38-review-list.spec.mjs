@@ -116,8 +116,17 @@ flow("review.address", desktop, async ({ page, go }) => {
     await eventually(async () => assert.equal(await count(page), `${n} of ${q.count}`, address));
     if (/ORBIT|owner|store/.test(address)) await row(page, "Sign the store agreement").waitFor();
   }
-  await go(url("?q=read+the+log"));
-  await row(page, "Read the log twice").waitFor(); // a search opens what is folded only by default
+  // A search opens what is folded only by default, also once somebody has opened it and closed it again.
+  for (const by of ["default", "hand"]) {
+    await go(url("?q=read+the+log"));
+    await row(page, "Read the log twice").waitFor();
+    if (by === "hand") break;
+    await go(url());
+    for (const open of [true, false]) {
+      await group(page, "Held back").locator("summary").click();
+      await eventually(async () => assert.equal(await isOpen(group(page, "Held back")), open));
+    }
+  }
   await go(url("?q=zzz"));
   await page.getByText("No items match these filters").waitFor();
   await page.getByRole("button", { name: "Clear filters" }).click();
@@ -134,6 +143,8 @@ flow("review.leftover", desktop, async ({ page, go }) => {
   await said(page).filter({ hasText: "Closes it for good" }).waitFor();
   await opened(page, second.id, "Can't be applied any more");
   assert.equal(await count(page), `${waiting} of ${waiting}`, "it was never counted");
+  await press(page, "Decline");
+  await eventually(() => assert.equal(query(page).get("item"), items.find((i) => i.decidable && !i.leftover).id, "after the last of them the first that waits"));
 });
 
 flow("review.read", both, async ({ page, phone, go, shot }) => {

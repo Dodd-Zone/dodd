@@ -178,7 +178,7 @@ export async function readStores(only?: ReviewKind, options: QueueOptions = {}):
   read("roadmap", "The roadmaps can't be read.", () => {
     const taskOf = (ref: string) => { const t = tasks.find((t) => t.id === ref.toUpperCase() || t.key === ref.toUpperCase()); return t ? { id: t.id, project: projectKey(t.project) } : null; };
     const roadmaps = loadRoadmaps(), r = roadmapOwnerActions(roadmaps, loadRoadmap, taskOf);
-    if (roadmaps.some(isRefused)) options.storeFailed?.();
+    if (r.unread.length && roadmaps.some(isRefused)) options.storeFailed?.();
     ownerActions = r.ownerActions;
     unread.push(...r.unread);
   }, options.storeFailed);

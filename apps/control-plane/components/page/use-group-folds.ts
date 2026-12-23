@@ -9,10 +9,10 @@ const openedOf = (id: string) => `open:${id}`;
 
 /**
  * Which groups of a list are closed, kept in this browser under `name`, not in the address. `begins`: the ones that are closed until
- * somebody opens them. The group of the open record (`holds`, for the record `because`) is open whatever is kept, until it is closed by
+ * somebody opens them, or while `narrowed`, when a search or a filter looks for what is in them. The group of the open record (`holds`, for the record `because`) is open whatever is kept, until it is closed by
  * hand: a link to a record shows it.
  */
-export function useGroupFolds(name: string | undefined, holds?: string, because?: string, begins: readonly string[] = []) {
+export function useGroupFolds(name: string | undefined, holds?: string, because?: string, begins: readonly string[] = [], narrowed = false) {
   const [kept, setKept] = useState<string[]>([]);
   const [refused, setRefused] = useState<string>();
   useLayoutEffect(() => {
@@ -24,10 +24,10 @@ export function useGroupFolds(name: string | undefined, holds?: string, because?
   }, [name]);
 
   return {
-    isOpen: (id: string) => kept.includes(openedOf(id)) || (!kept.includes(id) && !begins.includes(id)) || (id === holds && because !== refused),
+    isOpen: (id: string) => kept.includes(openedOf(id)) || (!kept.includes(id) && (narrowed || !begins.includes(id))) || (id === holds && because !== refused),
     fold: (id: string, open: boolean) => {
       const others = kept.filter((k) => k !== id && k !== openedOf(id));
-      const next = !open ? [...others, id] : begins.includes(id) ? [...others, openedOf(id)] : others;
+      const next = open ? (begins.includes(id) ? [...others, openedOf(id)] : others) : begins.includes(id) && !narrowed ? others : [...others, id];
       if (id === holds) setRefused(open ? undefined : because);
       setKept(next);
       try {

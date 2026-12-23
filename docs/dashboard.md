@@ -584,7 +584,7 @@ The list (frame `0061`, `components/roadmaps/RoadmapsList.tsx`) is built with th
 `status`, `project`). A row is one link: the project's key, the title, the steps (done of total, a
 bar by status), the streams, a warning when steps disagree with their tasks, when it was updated
 and the status. The project's column and filter appear once a roadmap has a project. The list
-reads again by itself when a roadmap file changes, and names a roadmap whose file can't be read.
+reads again by itself when a roadmap file changes, and names a roadmap whose file or folder can't be read.
 
 What waits on you is not on the list: a question is answered on Today, and a roadmap's own page
 shows all of its own. It is owner actions plus open questions asked by the roadmap's
@@ -1298,8 +1298,8 @@ main choice does, the risk, who asked, since when and the project. Search, **Kin
 (`?q=`, `?kind=lesson,question`, `?project=ORBIT`, `none` for items without one). An Inbound request says where it is
 ("acme/orbit#17"). Under the queue stand the **Owner actions of roadmaps** (Kind: Owner action). They are counted and found like the rest, at the project
 of their task or else of their roadmap, and lead there, as they are done there. Three groups are for
-information and are not counted: **Can't be applied** (a knowledge update whose file has changed or gone, which can only be
-declined), **Can't be decided yet** (the row says why) and **Held back** (lesson candidates over the
+information and are not counted: **Can't be applied** (a knowledge update whose file has changed or gone, or that is too large or can't be read
+here: it can be declined, and often sent back with a note), **Can't be decided yet** (the row says why) and **Held back** (lesson candidates over the
 weekly limit), which is folded at first. While lessons or activation have
 no approved set, an alert says that they are paused and leads to `/review/lessons` or `/review/activation`. A store that
 can't be read is named above the list, the other kinds stay, and the count says "at least" ("9+").

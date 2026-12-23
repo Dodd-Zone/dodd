@@ -140,7 +140,7 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
   const inOrder = [...grouped].sort(([a], [b]) => place(a) - place(b));
   const opened = record?.id ? found.find((r) => record.of(r) === record.id) : undefined;
   const changed = free.filter(([name, field]) => field.kind !== "sort" && isSet(field, values[name]!));
-  const { isOpen: unfolded, fold } = useGroupFolds(groups?.keep, opened && groups?.of(opened), record?.id ?? undefined, changed.length ? undefined : groups?.folded);
+  const { isOpen: unfolded, fold } = useGroupFolds(groups?.keep, opened && groups?.of(opened), record?.id ?? undefined, groups?.folded, changed.length > 0);
   const within = groups?.within;
   const outer = useGroupFolds(within?.keep, opened && within?.of(opened), record?.id ?? undefined);
   const outerOf = (id: string) => within?.of(grouped.get(id)![0]!) ?? "";

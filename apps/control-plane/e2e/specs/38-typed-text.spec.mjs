@@ -29,7 +29,7 @@ flow("typed.capture", { server: "rw" }, async ({ page, phone, go }) => {
 
   // Cancel asks, and only a yes throws it away.
   await page.locator("#capture-cancel").click();
-  assert.deepEqual(await asks.getByRole("button").evaluateAll((all) => all.map((b) => [b.textContent, b.className])), [["Keep editing", "abtn abtn--primary"], ["Discard", "abtn abtn--danger"]], "the button that loses nothing is the main one");
+  assert.deepEqual(await asks.locator(".dodd-button").evaluateAll((all) => all.map((b) => [b.textContent, b.dataset.variant])), [["Keep editing", "primary"], ["Discard", "destructive"]], "the button that loses nothing is the main one");
   await asks.getByRole("button", { name: "Keep editing" }).click();
   await asks.waitFor({ state: "detached" });
   assert.equal(await box.inputValue(), "A thought that is not finished");

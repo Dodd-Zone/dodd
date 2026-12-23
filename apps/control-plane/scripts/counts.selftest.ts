@@ -350,6 +350,38 @@ async function main() {
     closeContentWatchers();
     const broken = await counts();
     assert.deepEqual([broken.total.waiting.now! - base, broken.total.waiting.partial, broken.unread.filter((u) => u.source === "roadmap").map((u) => u.reason)], [1, true, ["The roadmap launch can't be read in full."]]);
+    // Not allowed, and allowed again without a new date: the roadmap's own file, the README that names its project, and
+    // the folder, whose files then look as if they weren't there.
+    const readme = "content/roadmaps/launch/README.md", folder = "content/roadmaps/launch", { readFileSync, statSync, existsSync } = fs;
+    const refuse = (rel: string | null) => {
+      const inside = (f: unknown) => rel === folder && path.resolve(String(f)).startsWith(path.resolve(at(folder)) + path.sep);
+      const no = (call: string, f: unknown) => { throw Object.assign(new Error(`EACCES: permission denied, ${call} '${String(f)}'`), { code: "EACCES", syscall: call }); };
+      const files = {
+        readFileSync: (f: fs.PathOrFileDescriptor, ...rest: []) => (inside(f) || path.resolve(String(f)) === path.resolve(at(rel!)) ? no("open", f) : readFileSync(f, ...rest)),
+        statSync: (f: fs.PathLike, ...rest: []) => (inside(f) ? no("stat", f) : statSync(f, ...rest)),
+        existsSync: (f: fs.PathLike) => !inside(f) && existsSync(f),
+      };
+      Object.assign(fs, rel ? files : { readFileSync, statSync, existsSync });
+      syncBuiltinESMExports();
+    };
+    put(file, { title: "Launch", owner_actions: [{ title: "Call" }] });
+    put(readme, "---\nproject: AA\n---\n\n# Launch\n");
+    assert.deepEqual(await waiting(), [2, 1, 0]);
+    for (const [rel, left] of [[file, [1, 0, 0]], [readme, [2, 0, 0]], [folder, [1, 0, 0]]] as [string, number[]][]) {
+      quiet();
+      closeContentWatchers();
+      refuse(rel);
+      try {
+        const c = await loadCounts(new Date(Date.now() + 31_000));
+        assert.deepEqual([c.total.waiting.now! - base, of(c, "AA"), of(c, "BB")], left, rel);
+        assert.deepEqual([c.total.waiting.partial, c.unread.filter((u) => u.source === "roadmap").map((u) => u.reason)], [true, ["The roadmap launch can't be read in full."]], rel);
+      } finally { refuse(null); }
+      const again = await counts();
+      assert.deepEqual([again.total.waiting.now! - base, of(again, "AA"), again.unread.some((u) => u.source === "roadmap")], [2, 1, false], `${rel}: allowed again, seen at once`);
+    }
+    put(readme, "---\nproject: [\n---\n");
+    closeContentWatchers();
+    assert.ok((await counts()).unread.some((u) => u.source === "roadmap"), "a damaged one is named too");
     fs.rmSync(at("content/roadmaps"), { recursive: true });
     assert.deepEqual(await waiting(), [0, 0, 0]);
   });

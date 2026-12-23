@@ -17,7 +17,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
-import { useCloseRequest } from "@dodd/ui";
+import { Button, useCloseRequest } from "@dodd/ui";
 import { TYPING, useModalFocus } from "@/lib/use-modal-focus";
 
 interface Request {
@@ -136,13 +136,13 @@ export function AppDialogHost() {
         </div>
         <div className="capture-footer">
           {current.kind === "confirm" ? (
-            <button type="button" ref={cancelRef} className={current.discards ? "abtn abtn--primary" : "abtn"} onClick={() => answer(false)}>
+            <Button ref={cancelRef} variant={current.discards ? "primary" : "secondary"} onClick={() => answer(false)}>
               {current.cancelLabel}
-            </button>
+            </Button>
           ) : null}
-          <button type="button" ref={okRef} className={current.discards ? "abtn abtn--danger" : "abtn abtn--primary"} onClick={() => answer(true)}>
+          <Button ref={okRef} variant={current.discards ? "destructive" : "primary"} onClick={() => answer(true)}>
             {current.confirmLabel}
-          </button>
+          </Button>
         </div>
       </div>
     </div>

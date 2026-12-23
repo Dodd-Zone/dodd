@@ -609,7 +609,8 @@ export function roadmapOwnerActions(roadmaps: RoadmapSummary[], load: (slug: str
     try {
       full = r.waiting.actions ? load(r.slug) : null;
     } catch { /* named below */ }
-    if (r.error || r.streamErrors?.length || (r.waiting.actions && !full)) unread.push({ source: "roadmap", reason: `The roadmap ${r.slug} can't be read in full.` });
+    // Without its project an action of it is missing in a project's number.
+    if (r.error || r.streamErrors?.length || (r.waiting.actions && (!full || r.projectUnread))) unread.push({ source: "roadmap", reason: `The roadmap ${r.slug} can't be read in full.` });
     for (const [place, w] of (full?.waitingOnOwner ?? []).entries()) {
       const task = w.task ? taskOf(w.task) : null, id = task?.id, key = w.task && `${id ?? w.task}\n${w.title}`;
       if (w.kind !== "action" || (key && seen.has(key))) continue;

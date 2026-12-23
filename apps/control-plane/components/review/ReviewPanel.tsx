@@ -245,7 +245,7 @@ function Bar({ opened, item, posting, onPosting }: { opened: OpenedItem; item: R
   // After one that can only be closed comes the next of these, and else the next that waits.
   const mine: ReviewGroup = item.leftover ? "leftover" : "waiting";
   const besides = (all: readonly unknown[], groups: readonly ReviewGroup[]) => (all as ReviewRow[]).filter((r) => groups.includes(r.group) && r.id !== id && !decisions.isDecided(r.id, asOf)).map((r) => r.id);
-  const left = besides(found, [mine]);
+  const same = besides(found, [mine]), left = same.length ? same : besides(found, ["waiting"]);
   const next = () => decisions.go(order.current.slice(order.current.indexOf(id) + 1).find((r) => left.includes(r)) ?? left[0] ?? null);
   // By itself it goes on only after a press here, and not past something that somebody has to read. With nothing left the last words stay;
   // an item that waits further, because only changes were asked for, is offered again once that is read.
@@ -262,11 +262,11 @@ function Bar({ opened, item, posting, onPosting }: { opened: OpenedItem; item: R
     }
   }, [announced, waitsOn, left.length > 0]); // eslint-disable-line react-hooks/exhaustive-deps -- when one of these comes true, once
 
-  const end = async (outcome: Outcome, words = typed) => {
+  const end = async (outcome: Outcome) => {
     const { title } = item;
     const message = outcome.state === "already" ? `${when(outcome.at)}. Nothing was written again` : outcome.state === "uncertain" ? undefined : outcome.message;
     if (outcome.state === "applied") {
-      setTyped(afterSending(words, NOTHING_TYPED));
+      setTyped(afterSending(typed, NOTHING_TYPED));
       decisions.decided(id, asOf);
       if (outcome.link) toast(`“${title}” is posted`, { action: { label: "Open", onSelect: () => window.open(outcome.link, "_blank", "noopener") } });
     }
