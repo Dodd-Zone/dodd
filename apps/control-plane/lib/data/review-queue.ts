@@ -24,7 +24,7 @@ import { CONTENT_ROOT, ROOT, STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { withDeadline } from "@/lib/deadline";
 import { buildInboundFeed, inboundCachedDecisions } from "@/lib/data/inbound";
 import { getProposalsState } from "@/lib/data/proposals";
-import { loadRoadmap, loadRoadmaps } from "@/lib/data/roadmaps";
+import { isRefused, loadRoadmap, loadRoadmaps } from "@/lib/data/roadmaps";
 import { taskStore } from "@/lib/data/tasks";
 import { readReviewInput, type ReviewSources } from "@/lib/review-reader";
 import { isStaging } from "@/lib/staging";
@@ -40,7 +40,7 @@ export interface QueueOptions {
   shared?: ReviewSources;
   /** Told when a whole store couldn't be read (not one damaged record), so a caller doesn't keep the result. */
   storeFailed?: () => void;
-  /** Leaves out what is never counted: the roadmaps' owner actions and the notices of a paused approval, which are slow to read. */
+  /** Leaves out the notices of a paused approval: they are never counted, and slow to read. */
   itemsOnly?: boolean;
   /** Told the content path an item was found in, by item id. */
   onSource?: (id: string, file: string) => void;
@@ -175,12 +175,13 @@ export async function readStores(only?: ReviewKind, options: QueueOptions = {}):
     }
   }, options.storeFailed);
 
-  if (!options.itemsOnly) read("roadmap", "The roadmaps can't be read.", () => {
-    const taskId = (ref: string) => tasks.find((t) => t.id === ref.toUpperCase() || t.key === ref.toUpperCase())?.id ?? null;
-    const r = roadmapOwnerActions(loadRoadmaps(), loadRoadmap, taskId);
+  read("roadmap", "The roadmaps can't be read.", () => {
+    const taskOf = (ref: string) => { const t = tasks.find((t) => t.id === ref.toUpperCase() || t.key === ref.toUpperCase()); return t ? { id: t.id, project: projectKey(t.project) } : null; };
+    const roadmaps = loadRoadmaps(), r = roadmapOwnerActions(roadmaps, loadRoadmap, taskOf);
+    if (r.unread.length && roadmaps.some(isRefused)) options.storeFailed?.();
     ownerActions = r.ownerActions;
     unread.push(...r.unread);
-  });
+  }, options.storeFailed);
 
   if (wants("inbound")) {
     const inbound = options.inbound === "cached" ? cachedInbound(options.storeFailed) : await inboundRequests();
@@ -321,7 +322,7 @@ async function inboundRequests(): Promise<{ records: InboundRecord[]; unread: Re
       const source = feed.sources[id];
       if (source?.error) unread.push({ source: "inbound", reason: `${label} can't be read.` });
       for (const r of source?.rows ?? []) {
-        if (r.id && r.decision && !r.archived && !records.has(r.id)) records.set(r.id, { source: id, sourceLabel: label, key: r.key, title: r.title ?? "", ask: r.decision.label, url: r.url ?? null, activityAt: r.age_iso ?? null });
+        if (r.id && r.decision && !r.archived && !records.has(r.id)) records.set(r.id, { source: id, sourceLabel: label, key: r.key, title: r.title ?? "", ask: r.decision.label, url: r.url ?? null, activityAt: r.age_iso ?? null, type: r.type });
       }
     }
     return { records: [...records.values()], unread };

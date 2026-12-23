@@ -56,7 +56,7 @@ export function writeSkill(ws, name, text, more = {}) {
 }
 
 const GUIDE = `# Guide\n\n${Array.from({ length: 12 }, (_, i) => `Rule ${i + 1} of the guide.`).join("\n")}\n`;
-export const SOURCES = ["guide", "runbook", "ports", "hosts", "moved"];
+export const SOURCES = ["guide", "runbook", "ports", "hosts", "moved", "renamed"];
 
 /** The workspace. `kinds: false`: without the items, but with every store, so that a test puts in what it needs. */
 export async function seedReview(ws, { kinds = true } = {}) {
@@ -64,6 +64,7 @@ export async function seedReview(ws, { kinds = true } = {}) {
   put(ws, "mods/feed/dodd.module.yaml", "name: feed\ncontributes:\n  inbound:\n    - { id: feed, label: The feed, reader: rows-file, renderer: github, cache: feed.json }\n");
   put(ws, ".dodd/cache/feed.json", { fetchedAt: ago(0), rows: kinds ? [
     { source: "feed", srcLabel: "The feed", type: "deploy", key: "deploy-1", title: "Approve the ORBIT deploy", url: "https://example.org/deploy/1", age_iso: ago(20), decision: { kind: "approval", label: "Approval asked" } },
+    { source: "feed", srcLabel: "The feed", type: "pr", key: "acme/orbit#17", title: "Move the preview", url: "https://github.com/acme/orbit/pull/17", age_iso: ago(18), decision: { kind: "approval", label: "Review requested" } },
     { source: "feed", srcLabel: "The feed", type: "mail", key: "mail-1", title: "Just mail", age_iso: ago(19) },
   ] : [] });
   put(ws, "content/tasks/settings.yaml", "projects:\n  - { key: ORBIT, name: Orbit app }\n  - { key: ATLAS, name: Atlas reporting }\n");
@@ -101,8 +102,10 @@ export async function seedReview(ws, { kinds = true } = {}) {
   const context = (await import("@dodd/project-context")).createProjectContextService({ workspaceRoot: ws });
   const update = (sourceId, text, reason) => context.proposeUpdate({ project: "ORBIT", sourceId, expectedDigest: sha(GUIDE), text, reason });
   update("guide", GUIDE.replace("Rule 3 of the guide.", "Rule 3 of the guide, with the new port."), "Record the new port");
-  update("moved", `${GUIDE}\nOne more.\n`, "Record the old host");
-  put(ws, "content/projects/orbit/moved.md", "# Guide\n\nChanged elsewhere.\n");
+  for (const [id, why] of [["moved", "Record the old host"], ["renamed", "Record the old name"]]) {
+    update(id, `${GUIDE}\nOne more.\n`, why);
+    put(ws, `content/projects/orbit/${id}.md`, "# Guide\n\nChanged elsewhere.\n");
+  }
   context.proposeRelatedUpdate({ project: "ORBIT", reason: "Name the hosts in both notes", files: ["runbook", "hosts"].map((sourceId) => ({ sourceId, expectedDigest: sha(GUIDE), text: GUIDE.replace("Rule 5", "Rule five") })) });
 
   writeSkill(ws, "release", "Second.", { "steps.md": "One.\nTwo.\n" });

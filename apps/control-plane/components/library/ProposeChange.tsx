@@ -7,7 +7,7 @@
 import { useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { InlineAlert } from "@dodd/ui";
-import { askConfirm } from "@/components/shell/AppDialog";
+import { askDiscard } from "@/components/shell/AppDialog";
 import { useLeaveGuard } from "@/components/shell/leave-guard";
 import { Button } from "@/components/ui/Button";
 import { Field } from "@/components/ui/Field";
@@ -70,7 +70,7 @@ export function ProposeChange({ project, sourceId, now, instead, openCount }: { 
     finally { setBusy(false); }
   }
   async function restart() {
-    if (await askConfirm("Your text and your reason are not kept.", { title: "Start from the new version?", confirmLabel: "Discard my text", cancelLabel: "Keep my text" })) start();
+    if (await askDiscard("Your text and your reason are not kept.", { title: "Start from the new version?", confirmLabel: "Discard my text", cancelLabel: "Keep my text" })) start();
   }
   if (!now && !typed) return instead;
   const moved = typed && now && now.digest !== from?.digest;

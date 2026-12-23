@@ -570,11 +570,13 @@ return <MissionPage slug={slug} view={loadMission(slug)} />;
   then asks nothing.
 - What is typed stays through every reading, a failed save and a record that is gone, a field that was
   changed elsewhere is named before it is replaced, and leaving asks first: a link, Back, another record, a key, closing the
-  window. Code that navigates by itself calls `leave(() => router.push(…))` (`components/shell/leave-guard.ts`).
+  window. Such a question is `askDiscard()` (`components/shell/AppDialog.tsx`): **Keep editing** is its main button. A text that is kept by
+  its record (`useTyped` in `lib/typed-text.ts`), such as the note of a decision, needs no question; `useKeptText` keeps another build from being loaded while it stands in the page. Code that navigates by itself calls `leave(() => router.push(…))` (`components/shell/leave-guard.ts`).
 - **The trash**: a loader that finds the record there returns `{ trashed: title }`, and the kind's `restore(id)` takes it out again.
 - **What the kit decides for every page:** the toolbar and a group's header count what is found, drawn already or not (a `count` that
   `groups.head` returns only says that there is one); beside an open record the toolbar stays in view; Enter on a row leads to the title
   of its record, Escape back to the row. A page gives the times in its rows `exact="row"`, and leaves out a button that can do nothing now.
+  Groups that are for information only can be folded at first (`groups.folded`, with `keep`); a search or a filter opens them.
   A filter named `project` shows the names of the projects beside their keys. The `title` (or `name`) of the open row is what the browser's tab says, also after a new reading and for a row that the filters leave out; a record panel says the title of its `header`. The page needs a `<RecordTitle />`.
   A link with a value that a filter doesn't have finds nothing, and the list says which.
 - **What waits and who works** is `const ties = useTies()`: `<TiesNote ties={ties} asOf={asOf} sources={[…]} />` in the page's `notes` (it names a source that
@@ -594,7 +596,7 @@ The list (frame `0061`, `components/roadmaps/RoadmapsList.tsx`) is built with th
 `status`, `project`). A row is one link: the project's key, the title, the steps (done of total, a
 bar by status), the streams, a warning when steps disagree with their tasks, when it was updated
 and the status. The project's column and filter appear once a roadmap has a project. The list
-reads again by itself when a roadmap file changes, and names a roadmap whose file can't be read.
+reads again by itself when a roadmap file changes, and names a roadmap whose file or folder can't be read.
 
 What waits on you is not on the list: a question is answered on Today, and a roadmap's own page
 shows all of its own. It is owner actions plus open questions asked by the roadmap's
@@ -1262,9 +1264,12 @@ Two tabs: **Waiting**, with its count, and **History** (`?tab=history`).
 **Waiting** (frame 0037, phone 0039) lists questions, lesson candidates, lesson changes, knowledge updates,
 activation, ideas, Inbound requests and the feedback reports of agents, the one that waits longest on top. A row has the kind, what is asked, what the
 main choice does, the risk, who asked, since when and the project. Search, **Kind** and **Project** narrow it
-(`?q=`, `?kind=lesson,question`, `?project=ORBIT`, `none` for items without one). Three groups under the queue are for
-information and are not counted: **Can't be decided yet** (the row says why), **Held back** (lesson candidates over the
-weekly limit) and **Owner actions of roadmaps** (they lead to the task or the roadmap). While lessons or activation have
+(`?q=`, `?kind=lesson,question`, `?project=ORBIT`, `none` for items without one). An Inbound request says where it is
+("acme/orbit#17"). Under the queue stand the **Owner actions of roadmaps** (Kind: Owner action). They are counted and found like the rest, at the project
+of their task or else of their roadmap, and lead there, as they are done there. Three groups are for
+information and are not counted: **Can't be applied** (a knowledge update whose file has changed or gone, or that is too large or can't be read
+here: it can be declined, and often sent back with a note), **Can't be decided yet** (the row says why) and **Held back** (lesson candidates over the
+weekly limit), which is folded at first. While lessons or activation have
 no approved set, an alert says that they are paused and leads to `/review/lessons` or `/review/activation`. A store that
 can't be read is named above the list, the other kinds stay, and the count says "at least" ("9+").
 
@@ -1292,7 +1297,7 @@ phone the item is a page of its own, with Back.
   stayed as it was, the copy for agents couldn't be updated), it says so and the next item waits for **Next**.
 - An item that goes away while it is open is "decided" only when it was decided on this page or a store says so after the
   item was read. The lessons store keeps nothing of an approved removal, and a rejected feedback report is deleted, so a link to one says that nothing records it.
-- After an error nothing that was typed is lost, and leaving asks first, also while the answer is on its way. When no answer comes, nothing is sent twice: **Check again** reads what
+- What was typed is kept in this browser with its item, through an error, another item, another page and a reload, until the item is decided. Leaving asks nothing. When no answer comes, nothing is sent twice: **Check again** reads what
   became of it.
 - Opening and reading an item writes nothing.
 
@@ -1314,14 +1319,15 @@ from sessions, Inbound requests and the feedback reports of agents that wait, in
 Each item says what is asked, who asked, its project and what the main choice does, and
 carries the calls that decide it: routes that exist, bound to the digest, revision or answer
 state it shows. `count` is the items that can be
-decided now. Candidates over the weekly limit (`held`), the owner's actions of roadmaps
-(`ownerActions`) and the paused notices are given beside the list and never counted.
+decided now and the owner's actions of roadmaps (`ownerActions`, beside the list). It leaves out an update that can't be applied
+any more (`leftover`), and the menu, the tab, the project pages and `GET /api/counts` take it from the same function
+(`waitingOf` in `apps/control-plane/lib/review-queue.ts`). Candidates over the weekly limit (`held`) and the paused notices are given beside
+the list and never counted.
 `unread` names what had to be left out, and `partial` then says that the count is "at
 least": a store or an Inbound source that can't be read, a module that doesn't load as it should, a damaged question, candidate, idea, feedback report
 or knowledge update, an undecided knowledge update whose project was renamed or removed, an interrupted one of several files when one of them can't be read, damaged requests for checks and restores, and knowledge updates beyond
-what one read takes. A roadmap that can't be read in full is named without `partial`, because
-owner actions aren't counted; so are the projects' settings (`source: "project"`), without
-which items show no project. A skill or app folder that is a link can't be approved; it is
+what one read takes, and a roadmap that can't be read in full. The projects' settings (`source: "project"`) are named without `partial`: without
+them items show no project, and none is missing. A skill or app folder that is a link can't be approved; it is
 neither listed nor named here.
 
 Reading the list decides nothing. The readers it shares with other pages write as they do
@@ -1494,8 +1500,8 @@ and roadmap step, for the pages that show it in their rows (Missions). `?project
 `{ waiting, working }`; steps are keyed `<roadmap>/<stream id>:<step id>` (a step's id is its
 own within its stream only), and a key without anything is left out, as is a step without an id.
 
-- `waiting` holds the items of the list above that can be decided now, oldest first, so a
-  project's number is the list filtered by that project. Each has `since` and `askedBy`
+- `waiting` holds what the list above counts, oldest first and then the owner's actions of roadmaps (`kind: "owner"`,
+  at the places of their task, or at their roadmap's project), so a project's number is the list filtered by that project. Each has `since` and `askedBy`
   (`label`, and `task` when a task asked and gets the answer).
 - An item is at its own project; at the missions and steps of the task that asked, or, for one
   found in a session's log, of the tasks that name that session (`sessions`,

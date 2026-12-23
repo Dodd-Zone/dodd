@@ -5,7 +5,7 @@
 // offers only those actions, and each is a call that exists today, bound to the state the item shows: a
 // digest, a precondition or a revision, which the route compares again; an old state is refused with 409 and the
 // reason (lib/review-refusal.ts). An item without an action can't be decided now; its state says why, and it
-// isn't counted. Text that agents wrote is quoted and cleaned here, so it can't pass for Dodd's own words.
+// isn't counted. What is counted is said once, in waitingOf(). Text that agents wrote is quoted and cleaned here, so it can't pass for Dodd's own words.
 
 import type { Decision } from "@dodd/tasks";
 import type { FeedbackReport } from "@dodd/tasks/feedback";
@@ -31,23 +31,25 @@ export interface ReviewQueue {
   items: ReviewQueueItem[];
   /** Lesson candidates over the intake limit: listed, never counted. */
   held: ReviewQueueItem[];
-  /** Owner actions of roadmaps: listed, never counted. */
+  /** What the owner has to do in the roadmaps: counted, and done where it is, so there is nothing to choose here. */
   ownerActions: ReviewOwnerAction[];
   /** "Lessons are paused", "Activation is paused": never in the items or the count. */
   notices: ReviewNotice[];
-  /** The items that can be decided now. */
+  /** How many waitingOf() finds. */
   count: number;
-  /** A counted kind is in `unread`: the count is "at least". */
+  /** Something that is counted is in `unread`: the count is "at least". */
   partial: boolean;
   unread: ReviewUnread[];
 }
 /** `project`: the projects' settings; then items have no project, and none is missing. */
 export interface ReviewUnread { source: ReviewKind | "roadmap" | "project"; reason: string }
 export interface ReviewOwnerAction {
+  /** "owner:<roadmap>:<its place there>". */
+  id: string;
   title: string;
   why: string | null;
   roadmap: { slug: string; title: string; href: string };
-  /** The roadmap's project, as its canonical key. */
+  /** The project of its task, else of its roadmap, as the canonical key. */
   project: string | null;
   task: { key: string; title: string; href: string } | null;
 }
@@ -77,6 +79,8 @@ export interface ReviewQueueItem {
   /** What the main choice does. */
   effect: string;
   askedBy: ReviewAskedBy | null;
+  /** Where it is, as its source names it: "acme/orbit#17". Two requests can have the same title. */
+  where: string | null;
   /** The canonical project key; null when the store doesn't say. */
   project: string | null;
   waitingSince: string | null;
@@ -93,6 +97,8 @@ export interface ReviewQueueItem {
     reach: ReviewReach | null; needs: ReviewNeed[] } | null;
   /** False: nothing can be chosen now; `state` says why. */
   decidable: boolean;
+  /** What it asks for can't be done from here any more, and only closing it is left. It isn't counted. */
+  leftover: boolean;
   /** May be chosen for "Reject several". */
   rejectTogether: boolean;
   /** What the owner asked to change in this version of it; null without a note, and again once it is a new version. */
@@ -245,7 +251,7 @@ export interface ProposalRecord {
   askedBy: ReviewAskedBy | null;
   changesAsked: ReviewQueueItem["changesAsked"];
 }
-export interface InboundRecord { source: string; sourceLabel: string; key: string; title: string; ask: string | null; url: string | null; activityAt: string | null }
+export interface InboundRecord { source: string; sourceLabel: string; key: string; title: string; ask: string | null; url: string | null; activityAt: string | null; type?: string | null }
 /** A report of an agent that waits. `title`: feedbackTitle; `expected`: feedbackDigest, all of it that is shown. */
 export interface FeedbackRecord { report: FeedbackReport; title: string; expected: string }
 
@@ -259,6 +265,8 @@ type ItemBase = Pick<ReviewQueueItem, "title" | "askedBy" | "project" | "waiting
   reach?: ReviewQueueItem["reach"];
   suggested?: ReviewQueueItem["suggested"];
   changesAsked?: ReviewQueueItem["changesAsked"];
+  where?: ReviewQueueItem["where"];
+  leftover?: boolean;
   /** Why nothing can be chosen now: the effect of an item without actions. */
   blocked?: string;
 };
@@ -376,9 +384,9 @@ const update: Adapter<UpdateRecord> = {
   id: ({ update: u }) => `${u.project}/${u.id}`,
   toItem: ({ update: u, project }) => {
     const { word, role } = updateWord(u);
-    const origin = u.review?.origin;
+    const origin = u.review?.origin, never = u.status === "interrupted" && !declineBegun(u) ? null : lost(u);
     return {
-      title: `Apply ${quote(u.reason)} to the knowledge of ${project}?`, project, waitingSince: iso(u.createdAt), changesAsked: u.changesAsked ?? null,
+      title: never ? `${never}: ${quote(u.reason)}, for the knowledge of ${project}` : `Apply ${quote(u.reason)} to the knowledge of ${project}?`, leftover: Boolean(never), project, waitingSince: iso(u.createdAt), changesAsked: u.changesAsked ?? null,
       state: u.declinable ? { word: OUT_OF_REACH[u.declinable.file].word, role: "warn" } : declineBegun(u) ? { word: "Interrupted: the file changed since", role } : { word, role },
       askedBy: origin ? { kind: "source", ref: origin, label: `The app ${origin.slice(origin.indexOf("/") + 1)}`, href: null } : null,
       blocked: whyNotApplied(u) ?? undefined,
@@ -396,7 +404,7 @@ const update: Adapter<UpdateRecord> = {
       // An interrupted one is declined only when Apply can't finish it any more.
       ...(u.status === "interrupted" && !begun ? [] : [act("decline", "Decline", begun ? `Applying it was interrupted, so part of it may be written. ${why} Closes it for good: the file stays as it is now.`
         : `${why ? `${why} ` : ""}Closes it for good without applying it${files === 1 ? "" : `, all ${files} files together`}: nothing in the project's knowledge changes.`,
-        post(route, { action: "decline", project: u.project, id: u.id, expected: shown }), { primary: !!why, optional: ["reason"] })]),
+        post(route, { action: "decline", project: u.project, id: u.id, expected: shown }), { optional: ["reason"] })]),
       // An agent can't read the update itself once a file of it is gone.
       ...(u.status === "interrupted" || !r ? [] : [askChanges(`update:${u.project}/${u.id}`, shown, "reads this project's updates")]),
     ];
@@ -415,6 +423,12 @@ function whyNotApplied(u: ProjectUpdateSummary): string | null {
   if (!u.review) return OUT_OF_REACH[u.declinable?.file ?? "gone"].why;
   if (u.status === "conflict" || u.review.changedElsewhere) return "A file changed since this was proposed, so it can't be applied. Ask for a new proposal.";
   return u.review.complete ? null : "A change in it is longer than Review shows, so it can't be approved here.";
+}
+/** The same in the first words of what it asks, or null when it can be applied. A file that is there, but can't be read or shown in full here, may still be. */
+function lost(u: ProjectUpdateSummary): string | null {
+  if (whyNotApplied(u) === null) return null;
+  const past = u.review ? u.status === "conflict" || u.review.changedElsewhere : (u.declinable?.file ?? "gone") === "gone";
+  return past ? "Can't be applied any more" : "Can't be applied here";
 }
 /** Waits for the owner: open, or undecided with a file that can't be used here, which can still be declined. */
 export const updateWaits = (u: ProjectUpdateSummary) => isOpen(u) || !!u.declinable;
@@ -466,10 +480,13 @@ const proposal: Adapter<ProposalRecord> = {
   },
 };
 
+/** A key that names its place in words: a repository with a number, or a ticket. Another one is a number of its source and says nothing. */
+const placeOf = (key: string) => (/^(?:[\w.-]+\/[\w.-]+#\d+|[A-Z][A-Z0-9]+-\d+)$/.test(key) ? key : null);
+
 const inbound: Adapter<InboundRecord> = {
   id: (r) => `${r.source}/${r.key}`,
   toItem: (r) => ({
-    title: line(r.title || r.key), project: null, waitingSince: iso(r.activityAt), state: { word: line(r.ask || "Decision requested", 80), role: "info" },
+    title: line(r.title || r.key), where: placeOf(r.key), project: null, waitingSince: iso(r.activityAt), state: { word: line(r.ask || "Decision requested", 80), role: "info" },
     askedBy: { kind: "source", ref: r.source, label: r.sourceLabel, href: `/inbound?${new URLSearchParams({ tab: r.source })}` },
   }),
   actions: (r) => {
@@ -525,14 +542,14 @@ export function isKnownAction(kind: ReviewKind, a: ReviewAction): boolean {
 /** The item of one record. Throws on a damaged one, and on a call that isn't in CALLS. */
 export function reviewItem({ kind, record }: ReviewRecord): ReviewQueueItem {
   const adapter = ADAPTERS[kind] as Adapter<unknown>;
-  const { blocked, reach = null, suggested = null, changesAsked = null, title, askedBy, ...base } = adapter.toItem(record);
+  const { blocked, reach = null, suggested = null, changesAsked = null, where = null, leftover = false, title, askedBy, ...base } = adapter.toItem(record);
   const actions = adapter.actions(record), main = actions.find((a) => a.primary) ?? actions[0];
   if (!actions.every((a) => isKnownAction(kind, a))) throw new Error(`unknown action for ${kind}`);
   return {
-    id: `${kind}:${adapter.id(record)}`, kind, title: clean(title), askedBy: askedBy && { ...askedBy, ref: line(askedBy.ref, 200), label: line(askedBy.label, 200) }, ...base, risk: main?.risk ?? null, reach,
+    id: `${kind}:${adapter.id(record)}`, kind, title: clean(title), askedBy: askedBy && { ...askedBy, ref: line(askedBy.ref, 200), label: line(askedBy.label, 200) }, where, ...base, risk: main?.risk ?? null, reach,
     suggested: actions.some((a) => a.id === suggested?.action) ? suggested : null,
     effect: main?.effect ?? blocked ?? "Nothing can be chosen now.",
-    decidable: actions.length > 0, rejectTogether: REJECT_TOGETHER.includes(kind) && actions.some((a) => a.id === "reject"), changesAsked, actions,
+    decidable: actions.length > 0, leftover, rejectTogether: REJECT_TOGETHER.includes(kind) && actions.some((a) => a.id === "reject"), changesAsked, actions,
   };
 }
 
@@ -549,6 +566,21 @@ export const KIND_NAMES: Record<ReviewKind, readonly [one: string, many: string]
 };
 const KIND_NOUN: Record<ReviewKind, string> = { question: "question", candidate: "lesson candidate", lesson: "lesson change", update: "knowledge update", activation: "activation", proposal: "idea", inbound: "inbound request", feedback: "feedback report" };
 
+/** The items that are counted: they can be decided, and are more than what is left to close. */
+export const isCounted = (item: Pick<ReviewQueueItem, "decidable" | "leftover">) => item.decidable && !item.leftover;
+/** Beside the kinds of items: the owner's action of a roadmap. */
+export type WaitingKind = ReviewKind | "owner";
+/** What waits for the owner. The one answer behind every number of it: the menu, the tab, the list, a project's page, GET /api/counts. */
+export const waitingOf = ({ items, ownerActions }: Pick<ReviewQueue, "items" | "ownerActions">): { kind: WaitingKind; project: string | null; opened: string | null }[] => [
+  ...items.filter(isCounted).map((i) => ({ kind: i.kind, project: i.project, opened: i.waitingSince })),
+  ...ownerActions.map((a) => ({ kind: "owner" as const, project: a.project, opened: null })), // no roadmap says since when
+];
+
+/** The groups of the list. `waiting` can be decided now, and `owner` is to be done elsewhere: these are what waitingOf() counts. `leftover` can only be
+ *  closed, for `later` nothing can be chosen yet, and `held` came over the weekly limit. */
+export type ReviewGroup = "waiting" | "owner" | "leftover" | "later" | "held";
+export const COUNTED: readonly ReviewGroup[] = ["waiting", "owner"];
+
 export function buildReviewQueue(input: { records: ReviewRecord[]; ownerActions?: ReviewOwnerAction[]; notices?: ReviewNotice[]; unread?: ReviewUnread[] }): ReviewQueue {
   const items: ReviewQueueItem[] = [], held: ReviewQueueItem[] = [], unread = [...(input.unread ?? [])];
   const damaged = new Map<ReviewKind, number>();
@@ -563,29 +595,28 @@ export function buildReviewQueue(input: { records: ReviewRecord[]; ownerActions?
   for (const [source, n] of damaged) unread.push({ source, reason: `${n} ${KIND_NOUN[source]}${n === 1 ? "" : "s"} can't be read.` });
   const since = (i: ReviewQueueItem) => (i.waitingSince ? Date.parse(i.waitingSince) : Number.MAX_SAFE_INTEGER);
   items.sort((a, b) => since(a) - since(b) || a.id.localeCompare(b.id));
-  return {
-    items, held, ownerActions: input.ownerActions ?? [], notices: input.notices ?? [],
-    count: items.filter((i) => i.decidable).length, partial: unread.some((u) => u.source !== "roadmap" && u.source !== "project"), unread,
-  };
+  const ownerActions = input.ownerActions ?? [];
+  return { items, held, ownerActions, notices: input.notices ?? [], count: waitingOf({ items, ownerActions }).length, partial: unread.some((u) => u.source !== "project"), unread };
 }
 
 /** What the owner still has to do in the roadmaps that count, the most recently changed roadmap first. Two that name the
  *  same task with the same title give one entry, under the more recent one. `load` gives a roadmap's resolved copy,
- *  `taskId` the id behind the id or key a roadmap names (the Tasks page opens an id only), or null. */
-export function roadmapOwnerActions(roadmaps: RoadmapSummary[], load: (slug: string) => Pick<ResolvedRoadmap, "waitingOnOwner"> | null, taskId: (ref: string) => string | null): { ownerActions: ReviewOwnerAction[]; unread: ReviewUnread[] } {
+ *  `taskOf` the task behind the id or key a roadmap names (the Tasks page opens an id only) with its project, or null. */
+export function roadmapOwnerActions(roadmaps: RoadmapSummary[], load: (slug: string) => Pick<ResolvedRoadmap, "waitingOnOwner"> | null, taskOf: (ref: string) => { id: string; project: string | null } | null): { ownerActions: ReviewOwnerAction[]; unread: ReviewUnread[] } {
   const ownerActions: ReviewOwnerAction[] = [], unread: ReviewUnread[] = [], seen = new Set<string>();
   for (const r of roadmaps.filter(countsAsWaiting).sort((a, b) => b.mtime - a.mtime)) {
     let full: ReturnType<typeof load> = null;
     try {
       full = r.waiting.actions ? load(r.slug) : null;
     } catch { /* named below */ }
-    if (r.error || r.streamErrors?.length || (r.waiting.actions && !full)) unread.push({ source: "roadmap", reason: `The roadmap ${r.slug} can't be read in full.` });
-    for (const w of full?.waitingOnOwner ?? []) {
-      const id = w.task ? taskId(w.task) : null, key = w.task && `${id ?? w.task}\n${w.title}`;
+    // Without its project an action of it is missing in a project's number.
+    if (r.error || r.streamErrors?.length || (r.waiting.actions && (!full || r.projectUnread))) unread.push({ source: "roadmap", reason: `The roadmap ${r.slug} can't be read in full.` });
+    for (const [place, w] of (full?.waitingOnOwner ?? []).entries()) {
+      const task = w.task ? taskOf(w.task) : null, id = task?.id, key = w.task && `${id ?? w.task}\n${w.title}`;
       if (w.kind !== "action" || (key && seen.has(key))) continue;
       if (key) seen.add(key);
       ownerActions.push({
-        title: clean(w.title), why: w.why ? clean(w.why) : null, project: r.project ?? null, roadmap: { slug: r.slug, title: clean(r.title), href: `/roadmaps/${encodeURIComponent(r.slug)}` },
+        id: `owner:${r.slug}:${place}`, title: clean(w.title), why: w.why ? clean(w.why) : null, project: task?.project ?? r.project ?? null, roadmap: { slug: r.slug, title: clean(r.title), href: `/roadmaps/${encodeURIComponent(r.slug)}` },
         // A task the roadmap names and nobody has: the action stays, without a link that leads nowhere.
         task: id && w.taskTitle ? { key: w.taskKey ?? id, title: clean(w.taskTitle), href: `/tasks?${new URLSearchParams({ task: id })}` } : null,
       });

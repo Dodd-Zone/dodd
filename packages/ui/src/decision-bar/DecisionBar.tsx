@@ -53,6 +53,13 @@ export interface Decision {
   text: string;
 }
 
+/** What is typed and not sent yet: the note, and by the id of its choice each choice's own text. */
+export interface DecisionTyped {
+  note: string;
+  texts: Readonly<Record<string, string>>;
+}
+export const NOTHING_TYPED: DecisionTyped = { note: '', texts: {} };
+
 export interface DecisionBarProps {
   choices: readonly DecisionChoice[];
   /** The one thing the bar does. Set `state` to `busy` in it, and return the promise of the work: until it settles, or `state` is
@@ -76,6 +83,9 @@ export interface DecisionBarProps {
   checks?: readonly { id: string; label: string }[];
   /** One text for all choices. */
   note?: DecisionText;
+  /** What is typed, for a host that keeps it longer than the bar is there. With it the host also empties it, once it was sent. */
+  typed?: DecisionTyped;
+  onTyped?: (typed: DecisionTyped) => void;
   /** More that belongs to a choice, such as the picker of a merge target. Say what is picked in the choice's `effect`. */
   children?: ReactNode;
   /** Looks up what became of a decision, in the state `uncertain`. */
@@ -100,18 +110,23 @@ export function DecisionBar(props: DecisionBarProps): ReactElement {
 }
 
 function Bar(props: DecisionBarProps): ReactElement {
-  const { choices, onDecide, state = 'open', message, revision, revisionLabel, revisionNote, onReview, checks = [], note, children, onCheck, after, label = 'Decision', className } = props;
+  const { choices, onDecide, state = 'open', message, revision, revisionLabel, revisionNote, onReview, checks = [], note, typed, onTyped, children, onCheck, after, label = 'Decision', className } = props;
   if (!DECISION_STATES.includes(state)) throw new Error(`DecisionBar: unknown state ${String(state)}`);
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
   const [read, setRead] = useState(revision);
   const [ticked, setTicked] = useState<readonly string[]>([]);
-  const [texts, setTexts] = useState<Readonly<Record<string, string>>>({});
-  const [noted, setNoted] = useState('');
+  const [own, setOwn] = useState(NOTHING_TYPED);
+  const { note: noted, texts } = typed ?? own;
   /** The choice whose question is open. */
   const [asked, setAsked] = useState<string | null>(null);
   /** The choice that was sent, until something is ticked or typed: it can be tried again only as it was. */
   const [last, setLast] = useState<string | null>(null);
+  const type = (next: Partial<DecisionTyped>) => {
+    setLast(null);
+    setOwn({ note: noted, texts, ...next });
+    onTyped?.({ note: noted, texts, ...next });
+  };
   /** The failure was of the revision before. */
   const [over, setOver] = useState(false);
   /** The decision that the host still works on. Each has a token of its own, so that an old promise does not end a newer one. */
@@ -175,7 +190,7 @@ function Bar(props: DecisionBarProps): ReactElement {
     return (
       <div key={choice.id} data-part="choice" data-tone={tone} data-lacks={needs === undefined ? undefined : true} data-wide={field || asking !== null ? true : undefined} hidden={asking !== null && asking !== choice.id}>
         <span id={effectId} data-part="effect" dir="auto">{textOr(choice.effect, 'What this does is not known')}</span>
-        {field ? <Textarea rows={1} aria-label={field.label} placeholder={field.placeholder} value={texts[choice.id] ?? ''} onChange={(e) => { setLast(null); setTexts({ ...texts, [choice.id]: e.target.value }); }} /> : null}
+        {field ? <Textarea rows={1} aria-label={field.label} placeholder={field.placeholder} value={texts[choice.id] ?? ''} onChange={(e) => type({ texts: { ...texts, [choice.id]: e.target.value } })} /> : null}
         {confirm ? (
           <InlineConfirm
             question={confirm} confirmLabel={textOr(choice.label, 'Confirm')} tone={tone === 'destructive' ? 'destructive' : 'plain'} trigger={button}
@@ -238,7 +253,7 @@ function Bar(props: DecisionBarProps): ReactElement {
         <div data-part="needs">
           {checks.map((c) => <Checkbox key={c.id} label={c.label} checked={ticked.includes(c.id)} onChange={(e) => tick(c.id, e.target.checked)} />)}
           {children}
-          {note ? <Textarea rows={1} aria-label={note.label} placeholder={note.placeholder} value={noted} onChange={(e) => { setLast(null); setNoted(e.target.value); }} /> : null}
+          {note ? <Textarea rows={1} aria-label={note.label} placeholder={note.placeholder} value={noted} onChange={(e) => type({ note: e.target.value })} /> : null}
         </div>
       ) : null}
       {offers ? <div data-part="choices" style={{ '--_columns': columns } as CSSProperties}>{choices.map(draw)}</div> : null}
