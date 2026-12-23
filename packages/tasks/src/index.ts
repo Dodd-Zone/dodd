@@ -59,6 +59,9 @@ export {
   TaskSettingsInvalidError,
   TaskSettingsConflictError,
 } from "./settings.ts";
+export { projectManifestError } from "./settings.ts";
+export { saveTaskProject } from "./project-entry.ts";
+export type { TaskProjectPatch } from "./project-entry.ts";
 export type { TaskSettings, LoadedSettings, TaskStatusDef, TaskPriorityDef, TaskProject, TaskCategory } from "./settings.ts";
 export {
   dismissSession,
@@ -102,7 +105,8 @@ export type { ClaimAnswerInput, ClaimWithdrawalInput } from "./decisions.ts";
 export { StoreBusyError } from "./write-lock.ts";
 export { deliverTaskAnswer, deliverPendingTaskAnswers, deliverTaskAnswersFor } from "./task-delivery.ts";
 export type { DeliveryResult, DeliveryStatus, DeliveryContext } from "./task-delivery.ts";
-export { recordActivity, readActivity, stateDirOf, withActivityActor } from "./activity.ts";
+export { recordActivity, readActivity, stateDirOf, withActivityActor, enterRequest } from "./activity.ts";
+export * from "./feed.ts";
 export type { ActivityEvent, ActivityQuery } from "./activity.ts";
 export { buildBrief, activeMissions, BRIEF_MAX_CHARS, BRIEF_EXTRAS_MAX, BRIEF_EXTRA_LINE_MAX } from "./brief.ts";
 export type { BriefInput, BriefJob, BriefMission, BriefNextAction } from "./brief.ts";

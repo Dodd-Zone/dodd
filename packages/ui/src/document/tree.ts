@@ -22,6 +22,8 @@ export interface DocumentField {
 export interface DocumentOptions {
   /** The document as cleaned HTML, never Markdown, from the one function of the host that makes it. `null` could not be read, which is not the same as empty. */
   html: CleanHtml | null | undefined;
+  /** What an `h1` counts as for a screen reader: with 2, below the title of a page, an `h1` counts as 2, an `h2` as 3, and so on to 6. Their look stays. */
+  headingLevel?: 2 | 3 | 4 | 5 | 6;
   /** What the file says about itself (its frontmatter), in a fold above the text. */
   fields?: readonly DocumentField[] | null;
   /** Where it comes from, at its end: a path, and a link when the host has a page for it. */
@@ -30,10 +32,13 @@ export interface DocumentOptions {
 }
 
 /** The inside of the text. Blank HTML says so, and so does a document that could not be read. */
-export const documentText = (html: DocumentOptions['html']): string => (typeof html === 'string' && html.trim() ? holdPictures(html) : `<p data-part="empty">${typeof html === 'string' ? 'This document is empty.' : 'This document could not be read.'}</p>`);
+export function documentText(html: DocumentOptions['html'], headingLevel?: DocumentOptions['headingLevel']): string {
+  if (headingLevel !== undefined && ![2, 3, 4, 5, 6].includes(headingLevel)) throw new Error(`unknown heading level: ${String(headingLevel)}`);
+  return typeof html === 'string' && html.trim() ? holdPictures(html, headingLevel) : `<p data-part="empty">${typeof html === 'string' ? 'This document is empty.' : 'This document could not be read.'}</p>`;
+}
 
 /** Parts: fields, field, text, table, empty, source, path. The text itself is put in by its host. */
-export function documentTree({ fields, source, className }: Omit<DocumentOptions, 'html'>): El {
+export function documentTree({ fields, source, className }: Omit<DocumentOptions, 'html' | 'headingLevel'>): El {
   const path = textOf(source?.path);
   return el('article', [['class', className ? `dodd-document ${className}` : 'dodd-document']], [
     ...(fields?.length ? [disclosureTree({ label: 'Details', detail: `${fields.length} field${fields.length === 1 ? '' : 's'}` }, [
@@ -52,7 +57,7 @@ export function documentTree({ fields, source, className }: Omit<DocumentOptions
 
 const TEXT = '<div data-part="text"></div>';
 /** The document as plain HTML for the View Kit; pair it with document.css, disclosure.css, text-link.css, button.css and focus.css, and call `watchDocument` on its element, or its pictures stay unloaded. */
-export function documentHtml({ html, ...options }: DocumentOptions): string {
+export function documentHtml({ html, headingLevel, ...options }: DocumentOptions): string {
   const [before, after] = toHtml(documentTree(options)).split(TEXT);
-  return `${before}<div data-part="text">${documentText(html)}</div>${after}`;
+  return `${before}<div data-part="text">${documentText(html, headingLevel)}</div>${after}`;
 }
