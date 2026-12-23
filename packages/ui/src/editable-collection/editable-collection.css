@@ -1,0 +1,114 @@
+/* Editable collection: a list of things of one kind that can be named, put in order, removed and restored. Needs tokens.css, focus.css,
+   text-field.css, select.css, button.css and disclosure.css. Knobs: --collection-name-width.
+   Parts: head, title, items, item, line, handle, name, fields, error, replace, used, choice, empty, removed, spoken. */
+.dodd-collection { position: relative; display: flex; flex-direction: column; gap: var(--dodd-space-lg); min-width: 0; color: var(--dodd-color-text); }
+.dodd-collection > .dodd-button { align-self: flex-start; }
+.dodd-collection > [data-part='head'] { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--dodd-space-sm); }
+.dodd-collection [data-part='title'] {
+  margin: 0;
+  font: var(--dodd-type-row-title-weight) var(--dodd-type-row-title-size) / var(--dodd-type-row-title-line) var(--dodd-type-row-title-family);
+  overflow-wrap: anywhere;
+}
+
+.dodd-collection > [data-part='items'] { margin: 0; padding: 0; border-bottom: var(--dodd-border-width) solid var(--dodd-color-separator); list-style: none; }
+.dodd-collection > [data-part='items']:empty { display: none; }
+.dodd-collection [data-part='item'] {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--dodd-space-sm);
+  padding-block: calc(var(--dodd-space-sm) + var(--dodd-space-xs) / 2);
+  border-top: var(--dodd-border-width) solid var(--dodd-color-separator);
+}
+.dodd-collection [data-part='item'][data-moving] { background: var(--dodd-color-raised); }
+/* Where a dragged row would go. */
+.dodd-collection [data-part='item'][data-drop]::after {
+  position: absolute;
+  inset-inline: 0;
+  height: calc(2 * var(--dodd-border-width));
+  background: var(--dodd-color-emerald);
+  content: '';
+}
+.dodd-collection [data-part='item'][data-drop='before']::after { inset-block-start: calc(-1 * var(--dodd-border-width)); }
+.dodd-collection [data-part='item'][data-drop='after']::after { inset-block-end: calc(-1 * var(--dodd-border-width)); }
+
+.dodd-collection :is([data-part='line'], [data-part='replace']) {
+  --input-height: var(--dodd-size-control);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dodd-space-sm) var(--dodd-space-md);
+}
+.dodd-collection [data-part='line'] > .dodd-button { margin-inline-start: auto; }
+.dodd-collection [data-part='handle'] {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--dodd-space-xl);
+  height: var(--dodd-size-control);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dodd-radius-md);
+  background: none;
+  color: var(--dodd-color-text-muted);
+  cursor: grab;
+  /* A finger on it drags the row, not the page. */
+  touch-action: none;
+}
+.dodd-collection [data-moving] [data-part='handle'] { cursor: grabbing; }
+@media (hover: hover) {
+  .dodd-collection [data-part='handle']:hover { background: var(--dodd-color-raised); color: var(--dodd-color-text); }
+}
+.dodd-collection [data-part='name'] { flex: 0 1 var(--collection-name-width, 176px); min-width: 0; }
+.dodd-collection [data-part='fields'] { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dodd-space-sm) var(--dodd-space-md); min-width: 0; }
+
+.dodd-collection :is([data-part='error'], [data-part='used'], [data-part='empty'], [data-part='removed']) {
+  font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family);
+  overflow-wrap: anywhere;
+}
+/* On a line of its own, after Remove. */
+.dodd-collection [data-part='line'] > [data-part='error'] { flex: 1 0 100%; box-sizing: border-box; order: 1; min-width: 0; color: var(--dodd-color-coral); }
+/* Under the name, past the handle. */
+.dodd-collection [data-part='item']:has([data-part='handle']) :is([data-part='line'] > [data-part='error'], [data-part='replace']) { padding-inline-start: calc(var(--dodd-space-xl) + var(--dodd-space-md)); }
+.dodd-collection [data-part='used'] { color: var(--dodd-color-amber); }
+.dodd-collection [data-part='choice'] { flex: 0 1 200px; min-width: 120px; }
+.dodd-collection > [data-part='empty'] { margin: 0; color: var(--dodd-color-text-muted); }
+
+.dodd-collection [data-part='removed'] { margin: 0; padding: 0; color: var(--dodd-color-text-muted); list-style: none; }
+.dodd-collection [data-part='removed'] > li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dodd-space-md);
+  padding-block: var(--dodd-space-xs);
+  padding-inline-start: var(--dodd-space-xl);
+}
+.dodd-collection [data-part='removed'] > li + li { border-top: var(--dodd-border-width) solid var(--dodd-color-separator); }
+
+.dodd-collection > [data-part='spoken'] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (max-width: 760px), (pointer: coarse) {
+  .dodd-collection :is([data-part='line'], [data-part='replace']) { --input-height: var(--dodd-size-control-phone); }
+  .dodd-collection [data-part='handle'] { width: var(--dodd-size-control-phone); height: var(--dodd-size-control-phone); }
+  .dodd-collection [data-part='name'] { flex: 1 1 160px; }
+  /* Beside Remove, so that it stays next to its name. */
+  .dodd-collection [data-part='line'] > [data-part='error'] { flex: 1 1 calc(100% - 100px); order: 0; }
+  .dodd-collection [data-part='item']:has([data-part='handle']) > [data-part='line'] > [data-part='error'] { padding-inline-start: calc(var(--dodd-size-control-phone) + var(--dodd-space-md)); }
+  .dodd-collection [data-part='item']:has([data-part='handle']) > [data-part='replace'] { padding-inline-start: 0; }
+}
+@media (max-width: 760px) {
+  /* A short setting would leave room for the error, and Remove would fall under it. */
+  .dodd-collection [data-part='line']:has(> [data-part='error']) > [data-part='fields'] { flex: 1 1 100%; }
+}
+@media (forced-colors: active) {
+  .dodd-collection [data-part='item'][data-drop]::after { background: Highlight; }
+}
