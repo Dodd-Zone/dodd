@@ -43,12 +43,12 @@ const task = (id: string, fields: string) => put(`tasks/${id}-task.md`, `---\nid
 
 function workspace() {
   fs.writeFileSync(path.join(root, "dodd.config.yaml"), "moduleRoots: []\n");
-  put("tasks/settings.yaml", "projects:\n  - { key: ATLAS, name: Atlas, link: missions/payouts }\n  - { key: NOVA, name: Nova }\n");
+  put("tasks/settings.yaml", "projects:\n  - { key: ATLAS, name: Atlas, link: missions/payouts }\n  - { key: NOVA, name: Nova, aliases: [NOVAOLD] }\n");
   put("missions/payouts/README.md", mission("title: Payouts reliability\nstatus: active\nproject: ATLAS"), "2026-12-02");
   put("missions/payouts/sessions/2026-12-05-one/summary.md", "# One\n", "2026-12-05");
   for (const folder of ["2026-12-05-one", ""]) fs.utimesSync(at(`missions/payouts/sessions/${folder}`), new Date("2026-12-05T10:00:00Z"), new Date("2026-12-05T10:00:00Z"));
   put("missions/webhooks/README.md", mission("title: Webhook replay\nstatus: active"), "2026-12-04");
-  put("missions/exports/README.md", mission("status: on-hold\nproject: NOVA"), "2026-12-03");
+  put("missions/exports/README.md", mission("status: on-hold\nproject: NOVAOLD"), "2026-12-03");
   put("missions/archive/README.md", mission("title: Archive\nstatus: parked"), "2026-12-01");
   put("missions/no-readme/notes.md", "a folder is no mission yet\n");
   put("missions/_template/README.md", mission("title: Template"));
@@ -111,6 +111,7 @@ check("the list and a mission, with what belongs to them", async () => {
   assert.deepEqual(Object.keys(row).sort(), ["archive", "exports", "payouts", "webhooks"], "no folder without a README, no template");
   assert.deepEqual(row.payouts, { slug: "payouts", title: "Payouts reliability", status: "active", project: "ATLAS", progress: { total: 3, done: 1, running: 0, waiting: 0, blocked: 0 }, lastActivity: "2026-12-06T08:00:00.000Z" }, "a dropped step counts nowhere");
   assert.deepEqual([row.webhooks!.lastActivity, row.webhooks!.project], ["2026-12-08T08:00:00.000Z", undefined], "the task that names it is newer than its README");
+  assert.equal(row.exports!.project, "NOVA", "its file names the project as it was called before");
   assert.deepEqual([row.exports!.title, row.exports!.progress.total, row.archive!.progress.total], ["A heading", 1, 0], "a stream without a mission is of the roadmap's only one");
 
   assert.deepEqual(one.tasks.map((t) => [t.key, t.state.label]), [["NOVA-1", "Doing"], ["ATLAS-1", "To do"]], "by due date; one that names another mission is not of the project's");

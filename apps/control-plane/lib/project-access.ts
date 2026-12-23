@@ -14,6 +14,8 @@ export interface AccessRow {
   id: string;
   kind: CapKind;
   name: string;
+  /** What it is called on the page. */
+  title: string;
   /** What the app can do with it, said as its consequence. */
   effect: string;
   /** In the owner's grant for this revision. */
@@ -28,27 +30,25 @@ export interface AccessRow {
   earlier: boolean;
 }
 
-const ACTION_EFFECT: Record<string, string> = {
-  "task.get": "Read this project's tasks.",
-  "task.update": "Change a task of this project, with its last-seen revision. It can never move a task to another project or change its mission or roadmap links.",
-  "knowledge.propose": "Propose a knowledge change for your review. It never applies: you still click Apply in Review.",
-  "project.data.save": "Save the named files below under this project's local folder.",
-  "project.feed.read": "Read the cached value of the feeds granted below.",
-  "project.trigger": "Send a configured request outside this machine. Every call still asks you first.",
+const ACTION: Record<string, [title: string, effect: string]> = {
+  "task.get": ["Read project tasks", "See the open and finished tasks of this project."],
+  "task.update": ["Change project tasks", "Change a task of this project. It can never move a task to another project or change its mission or roadmap links."],
+  "knowledge.propose": ["Suggest knowledge changes", "Suggest a change for your review. Nothing changes before you apply it in Review."],
+  "project.data.save": ["Save files", "Save the files named below in this project's own folder on this PC."],
+  "project.feed.read": ["Read feeds", "Read the last value of the feeds you grant below."],
+  "project.trigger": ["Send requests", "Send a request that you set up to a place outside this PC. Each one asks you first."],
 };
 
-export const KIND_WORD: Record<CapKind, string> = { action: "Action", save: "Saved file", feed: "Feed", trigger: "Trigger" };
-
-const effectOf = (kind: CapKind, name: string) =>
-  kind === "action" ? ACTION_EFFECT[name] ?? "An action this version of Dodd does not describe."
-  : kind === "save" ? `Write “${name}” data for this project only, up to 256 KiB, in the shape the app declared.`
-  : kind === "feed" ? `Read the cached value of the “${name}” feed you configured for this project.`
-  : `Send the “${name}” request you configured for this project, to its destination, once you confirm each call.`;
+const wordsOf = (kind: CapKind, name: string): [title: string, effect: string] =>
+  kind === "action" ? ACTION[name] ?? [name, "This version of Dodd doesn't know what it does."]
+  : kind === "save" ? [`Save the file “${name}”`, "Write it for this project only, up to 256 KiB, in the form that the app declared."]
+  : kind === "feed" ? [`Read the feed “${name}”`, "Read the last value of this feed, which you set up for this project."]
+  : [`Send the request “${name}”`, "Send it to the place that you set up, once you confirm each one."];
 
 const NOTE: Record<string, string> = {
-  "not-configured": "Granted, but not set up on this machine, so it does nothing.",
-  "not-declared": "Granted before, but the approved app no longer asks for it.",
-  "not-registered": "This version of Dodd has no such capability.",
+  "not-configured": "It is not set up on this PC, so it does nothing.",
+  "not-declared": "The approved app no longer asks for it.",
+  "not-registered": "This version of Dodd has nothing of this name.",
 };
 
 /** Granted means in the owner's grant for this revision: working, or granted and set aside for a reason named in `NOTE`. */
@@ -62,9 +62,10 @@ export function accessRows(capabilities: readonly CapabilityInput[], earlier: Ea
     Boolean(earlier && (kind === "action" ? earlier.actions : kind === "save" ? earlier.saves : kind === "feed" ? earlier.feeds : earlier.triggers).includes(name));
   const rows = capabilities.map((c): AccessRow => {
     const granted = c.state === "on" ? true : GRANTED_REASONS.has(c.reason);
+    const [title, effect] = wordsOf(c.kind, c.name);
     const declared = c.reason !== "not-declared" && c.reason !== "not-registered";
     return {
-      id: `${c.kind}:${c.name}`, kind: c.kind, name: c.name, effect: effectOf(c.kind, c.name), granted, declared, on: c.state === "on",
+      id: `${c.kind}:${c.name}`, kind: c.kind, name: c.name, title, effect, granted, declared, on: c.state === "on",
       ...(c.reason && c.reason !== "not-granted" ? { note: NOTE[c.reason] } : {}),
       earlier: !granted && was(c.kind, c.name),
     };
@@ -74,7 +75,7 @@ export function accessRows(capabilities: readonly CapabilityInput[], earlier: Ea
   const working = new Set(rows.filter((r) => r.kind === "action" && r.on).map((r) => r.name));
   for (const r of rows) {
     const carrier = CARRIER[r.kind];
-    if (carrier && r.on && !working.has(carrier)) { r.on = false; r.note = `Off: needs ${carrier}, which is not granted.`; }
+    if (carrier && r.on && !working.has(carrier)) { r.on = false; r.note = `It does nothing without “${ACTION[carrier]![0]}”, which is not granted.`; }
   }
   const order: CapKind[] = ["action", "save", "feed", "trigger"];
   return rows.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || a.name.localeCompare(b.name));
