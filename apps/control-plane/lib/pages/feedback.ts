@@ -1,10 +1,10 @@
-// The loaders of the Feedback list and of one report. A report that can't be read still has its row, so it can be rejected; only a
-// folder that can't be listed is a part of the page that is missing. Pinned by scripts/feedback-list.selftest.ts.
+// The loaders of the Feedback list and of one report. A report that can't be read still has its row, so it can be rejected; a
+// folder that can't be listed fails the whole read. Pinned by scripts/feedback-list.selftest.ts.
 
 import { dashboardAddress, feedbackDigest, feedbackTitle,getFeedback, readFeedback, type FeedbackReport, type FeedbackUnread } from "@dodd/tasks/feedback";
 import { STATE_ROOT } from "@/lib/config";
 import { UNREAD_TITLE, type FeedbackPage, type ListedFeedback } from "./feedback-fields";
-import { pageLoader, type PageError } from "./page-view";
+import { pageLoader } from "./page-view";
 import { recordLoader } from "./record-view";
 
 /** One report as its panel shows it. `link` is its record's address where that is a page of the dashboard: a file changed by
@@ -25,9 +25,11 @@ const hasId = (u: FeedbackUnread): u is FeedbackUnread & { id: string } => Boole
 
 export const loadFeedbackPage = pageLoader<FeedbackPage, []>("Feedback", { rows: [] }, () => {
   const { reports, unread } = readFeedback(STATE_ROOT);
-  const partial: PageError[] = unread.filter((u) => !u.id).map((u) => ({ name: u.source, reason: u.reason }));
+  // The folder itself is all the page has: unread, it is no list of none, and what was read before stays on the screen.
+  const lost = unread.find((u) => !u.id);
+  if (lost) throw new Error(lost.reason);
   // The damaged ones first: they are few, have no time to sort by, and want to be looked at.
-  return { rows: [...unread.filter(hasId).map(listedUnread), ...reports.map(listed)], partial };
+  return { rows: [...unread.filter(hasId).map(listedUnread), ...reports.map(listed)] };
 });
 
 export const loadFeedbackReport = recordLoader<FeedbackRecord>("Report", async (id) => {

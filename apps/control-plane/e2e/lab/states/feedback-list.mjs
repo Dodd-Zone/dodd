@@ -44,7 +44,7 @@ export const P30 = {
     empty: { write: () => {}, expect: "No feedback yet" },
     "no-match": { url: "/system?tab=feedback&q=nothing-like-it", expect: ["No reports match these filters", "Clear filters"] },
     "source-unreadable": "the same as unreadable: the page has one source, the reports' folder",
-    unreadable: { change: ({ block }) => block(".dodd/feedback"), expect: ["Some of this page can't be read: feedback", "Retry"], never: "No feedback yet" },
+    unreadable: { change: ({ block }) => block(".dodd/feedback"), expect: ["Reports can't be read", "Retry"], never: "No feedback yet" },
     "old-data": "not on this page: it is read again only when asked, and every read says what it can't read",
     "unknown-record": { url: "/system?tab=feedback&report=F-ffffffffffff", expect: "No report called “F-ffffffffffff”. It may have been renamed or deleted." },
     long: {

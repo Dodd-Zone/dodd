@@ -206,6 +206,7 @@ export function FeedbackDialog({ from, nav, onClose }: {
       setFresh(NOTHING);
       holdPicture(Promise.resolve(null));
       if (shown.current) onClose();
+      if (location.pathname === "/system") router.refresh(); // the list of reports may be open: it is read with the new one
       const to = made && `/system?tab=feedback&report=${made}`;
       toast("Feedback kept", to ? { action: { label: "Open", onSelect: () => leave(() => router.push(to)) } } : {});
       return;

@@ -75,5 +75,5 @@ test("the list and a report's panel", async () => {
   fs.rmSync(path.join(STATE_ROOT, "feedback"), { recursive: true });
   fs.writeFileSync(path.join(STATE_ROOT, "feedback"), "not a folder");
   const lost = await loadFeedbackPage();
-  assert.deepEqual([lost.rows, lost.partial], [[], [{ name: "feedback", reason: "the folder can't be read" }]]);
+  assert.deepEqual(lost.error, { name: "Feedback", reason: "the folder can't be read" }, "no list of none");
 });
