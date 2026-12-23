@@ -274,7 +274,7 @@ flow("review.typed", desktop, async ({ page, go }) => {
     await eventually(async () => assert.equal(await state(page), "busy"));
     await openRow(page, "Quince idea");
     letGo();
-    await page.getByText("“Plum idea”: ").first().waitFor();
+    await page.getByText('“Build "Plum idea"?”: ').filter({ hasText: "The file is locked" }).first().waitFor();
     await openRow(page, "Plum idea");
     await still("a refusal that came when another item was open");
   }, { writes: true });
