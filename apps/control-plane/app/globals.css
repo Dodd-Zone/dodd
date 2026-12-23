@@ -33,6 +33,7 @@
 @import "@dodd/ui/field.css";
 @import "@dodd/ui/form-section.css";
 @import "@dodd/ui/colour-field.css";
+@import "@dodd/ui/editable-collection.css";
 @import "@dodd/ui/text-field.css";
 @import "@dodd/ui/search-field.css";
 @import "@dodd/ui/choice-chips.css";

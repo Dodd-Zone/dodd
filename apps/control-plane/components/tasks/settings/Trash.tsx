@@ -34,7 +34,7 @@ function Deleted({ record: { kind, id, recordKey, title, deleted }, asOf }: { re
     setFailed(null);
     try {
       const { restored } = await restoreFromTrash(kind, id);
-      const href = kind === "task" ? `/tasks?task=${encodeURIComponent(recordKey ?? restored)}` : inboxHref(restored);
+      const href = kind === "task" ? `/tasks?task=${encodeURIComponent(restored)}` : inboxHref(restored);
       toast(`Restored ${recordKey ?? `“${title}”`}`, { action: { label: "Open", onSelect: () => leave(() => router.push(href), new URL(href, window.location.href)) } });
       setState("done");
     } catch (e) {

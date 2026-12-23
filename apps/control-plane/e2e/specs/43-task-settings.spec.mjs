@@ -7,7 +7,7 @@ import path from "node:path";
 import { after, before } from "node:test";
 import { fileURLToPath } from "node:url";
 import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
-import { SETTINGS, writeSettings } from "../lab/states/task-settings.mjs";
+import { FILE, SETTINGS, writeSettings } from "../fixtures/task-settings.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
 import { expectAccessible } from "../lib/list-page.mjs";
 import { eventually } from "../lib/page.mjs";
@@ -15,7 +15,6 @@ import { flow } from "../lib/spec.mjs";
 
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-task-settings-")));
 const ws = path.join(root, "ws");
-const FILE = "content/tasks/settings.yaml";
 const put = (rel, text) => {
   fs.mkdirSync(path.dirname(path.join(ws, rel)), { recursive: true });
   fs.writeFileSync(path.join(ws, rel), text);
@@ -90,7 +89,7 @@ flow("task-settings.typed", { server: "empty", kinds: ["desktop"] }, async ({ pa
 
   // A link and a reload ask first.
   await page.getByRole("link", { name: "Projects", exact: true }).first().click();
-  const question = page.getByRole("dialog", { name: "Leave without saving?" });
+  const question = page.getByRole("alertdialog", { name: "Leave without saving?" });
   await question.waitFor();
   await page.keyboard.press("Escape");
   await question.waitFor({ state: "hidden" });
@@ -154,12 +153,13 @@ flow("task-settings.trash", { server: "empty", kinds: ["desktop", "phone"] }, as
 
   await button(page, "Restore An idea for the rate page").click();
   await eventually(() => assert.ok(there("content/inbox/2026-12-01-an-idea.md")));
-  await button(page, "Restore NOVA-71").click();
+  await button(page, "Restore NOVA-71").press("Enter"); // on a phone the message of the one before can still lie over it
   await eventually(() => assert.ok(there("content/tasks/T-0092-x.md")));
   await page.getByText("Restored NOVA-71").waitFor();
   await form(page).getByText("Duplicate rate check").waitFor({ state: "hidden" });
-  await page.getByRole("button", { name: "Open", exact: true }).last().click();
-  await page.waitForURL("**/tasks?task=NOVA-71");
+  await page.locator("[data-part=toast]", { hasText: "Restored NOVA-71" }).getByRole("button", { name: "Open", exact: true }).click();
+  await page.waitForURL("**/tasks?task=T-0092");
+  await page.locator(".dodd-panel").getByText("Duplicate rate check").first().waitFor();
 });
 
 flow("task-settings.strays", { server: "empty", kinds: ["desktop"] }, async ({ page }) => {

@@ -12,12 +12,12 @@ flow("settings", { server: "rw" }, async ({ page, kind, go, bug, write }) => {
   // A status rename saves, and survives a reload.
   const label = `Waiting on someone (${kind})`;
   await page.locator("input[value='Waiting']").fill(label);
-  await write(() => save.click());
+  await write(() => save.press("Enter")); // the bar refuses a click in the moment it appears
   await expectPersisted(page, async () => {}, async () => {
     assert.equal(await page.locator(`input[value='${label}']`).count(), 1, "the renamed status did not persist");
   });
   await page.locator(`input[value='${label}']`).fill("Waiting");
-  await write(() => save.click());
+  await write(() => save.press("Enter")); // the bar refuses a click in the moment it appears
   await expectPersisted(page, async () => {}, async () => assert.equal(await page.locator("input[value='Waiting']").count(), 1));
 
   // The Save bar is on screen once there is something to save.
