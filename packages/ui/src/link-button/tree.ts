@@ -18,7 +18,7 @@ export interface LinkButtonOptions {
   /** Opens in a new tab, and says so. */
   external?: boolean;
   /** A longer name, such as "Open the roadmap of Atlas" on "Open". It must contain the label. */
-  name?: string;
+  name?: string | null;
   className?: string;
 }
 
@@ -29,13 +29,13 @@ export function linkButtonTree({ href, label, variant = 'secondary', size = 'con
   if (!LINK_BUTTON_VARIANTS.includes(variant)) throw new Error(`LinkButton: unknown variant ${String(variant)}`);
   const labelled = Boolean(label?.trim());
   // Someone who speaks the words on the link must reach it, so a longer name has to hold them.
-  if (labelled && name !== undefined && !plain(name).includes(plain(label))) {
+  if (labelled && typeof name === 'string' && !plain(name).includes(plain(label))) {
     throw new Error(`LinkButton: the name "${name}" must contain the label`);
   }
   const safe = isSafeHref(href);
   const text = [label, href].find((t) => t?.trim()) ?? 'No address';
   const newTab = external && safe;
-  const longName = labelled ? name : undefined; // without a label the address is what is shown, so it is the name
+  const longName = labelled ? name ?? undefined : undefined; // without a label the address is what is shown, so it is the name
   const spoken = !safe ? undefined : newTab ? `${longName ?? text}, opens in a new tab` : longName;
   return el('span', [['class', className ? `dodd-button ${className}` : 'dodd-button'], ['data-variant', variant], ['data-size', size], ['data-content', 'text'], ['data-state', safe ? 'idle' : 'disabled']], [
     el(

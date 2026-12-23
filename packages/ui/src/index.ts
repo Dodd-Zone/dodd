@@ -70,6 +70,7 @@ export { codeBlockHtml, type CodeBlockOptions } from './code-block/tree.ts';
 export { CompareFiles, COMPARE_LAYOUTS, type ComparedFile, type CompareFilesProps, type CompareLayout } from './compare-files/CompareFiles.tsx';
 export { diffLines, type DiffLine, type LineDiff, type LineKind } from './compare-files/diff.ts';
 export { Log, type LogProps } from './log/Log.tsx';
+export { Transcript, type ToolCall, type TranscriptEntry, type TranscriptProps } from './transcript/Transcript.tsx';
 export { usePressGuard } from './use-press-guard.ts';
 export { Button, BUTTON_VARIANTS, type ButtonProps, type ButtonVariant } from './button/Button.tsx';
 export { TextLink, type TextLinkProps } from './text-link/TextLink.tsx';

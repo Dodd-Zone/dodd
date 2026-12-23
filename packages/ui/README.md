@@ -190,7 +190,7 @@ host. On a phone (at most 760px wide, or a coarse pointer) every target is at le
 - `busyLabel` reserves its width from the start, so the button does not change size when the work begins.
 - A tooltip repeats what the control's name or description already says and is hidden from assistive technology. Never put
   anything in it that is said nowhere else. One Escape closes the tip only, not the panel around it.
-- A text link takes relative, `http(s)` and `mailto` addresses. Any other one, such as `javascript:`, is drawn as text without a link.
+- A text link takes relative, `http(s)` and `mailto` addresses. Any other one, such as `javascript:` or a blank one, is drawn as text without a link.
   A blank `label` gives way to the address.
 - `inline` and `external` links keep the line height of their sentence; the other kinds stand alone and are 44px targets on a phone.
 - Copy button and Path write to the browser's clipboard unless the host passes `write`, as a sandboxed app does with its bridge.
@@ -699,11 +699,12 @@ export function renderMarkdown(markdown: string): CleanHtml {
 ```
 
 ```tsx
-import { CodeBlock, CompareFiles, Document, Log } from '@dodd/ui';
+import { CodeBlock, CompareFiles, Document, Log, Transcript } from '@dodd/ui';
 
 const fields = Object.entries(frontmatter).map(([name, value]) => ({ name, value }));
 <Document html={renderMarkdown(text)} fields={fields} source={{ path: 'content/missions/atlas/README.md', href: '/missions/atlas' }} />
 <CodeBlock name="services/payments/retry.ts" code={source} />
+<Transcript key={session.id} label={session.title} entries={entries} live={session.live} defaultQuery={q} />
 <Log label="Log of maintenance-review" text={log} whole={false} status="Failed" />
 <CompareFiles files={[{ path: 'knowledge/limits.md', before: approved, after: proposed, stale: base !== current }]} />
 ```
@@ -714,6 +715,7 @@ const fields = Object.entries(frontmatter).map(([name, value]) => ({ name, value
 | **Picture from another website** (`pictureHtml`) | `address`, `description`, `title`, `place` (`box`, `line`), `named`, `state` (`idle`, `loading`, `failed`) | none | `glyph`, `about`, `name`, `site`, `state` |
 | **Code block** | `code`, `name`, `numbers`; in React also `write` and `onResult` of the copy button | `--code-max-height` | `header`, `name`, `code`, `line`, `none` |
 | **Log** (React only) | `label`, `text`, `whole`, `note`, `status`, `reason`, `onRetry`; `write` and `onResult` of the copy button | `--log-max-height` | `header`, `status`, `note`, `none`, `words`, `reason`, `retry`, `lines`, `earlier`, `line`, `time`, `text` |
+| **Transcript** (React only) | `label`, `entries` (`message`, `tools`, `event`, `gap`), `live`, `gone`, `reason`, `onRetry`, `query`, `defaultQuery`, `onQueryChange`, `link`, `write` | `--transcript-max-height`, `--transcript-top` | `header`, `hits`, `count`, `query`, `none`, `title`, `reason`, `retry`, `messages`, `entry`, `who`, `name`, `time`, `text`, `missing`, `fold`, `words`, `failed`, `refused`, `calls`, `tool`, `input`, `state`, `result`, `more`, `link`, `fact`, `glyph`, `live` |
 | **Compare files** (React only) | `files` (`path`, `before`, `after`, `from`, `firstLine`, `stale`, `cut`, `fault`), `reason`, `onRetry`, `file`, `defaultFile`, `onFileChange`, `layout`, `defaultLayout`, `onLayoutChange`, `sides` | `--compare-max-height` | `header`, `total`, `files`, `file`, `name`, `counts`, `count`, `change`, `warning`, `pane`, `path`, `alerts`, `note`, `none`, `sides`, `lines`, `block`, `pair`, `line`, `number`, `sign`, `text`, `fold`, `words`, `reason`, `retry` |
 
 - **Document takes HTML that the host has already cleaned.** It never turns Markdown or HTML into markup by itself, and it can't tell whether HTML is safe: `asCleanHtml` is the host's word for it and checks
@@ -732,7 +734,7 @@ const fields = Object.entries(frontmatter).map(([name, value]) => ({ name, value
 - `fields` take the values as YAML gives them: a list, yes or no and a date are shown in words, and only a missing one is "–". `html` is `null` when the document could not be read; it says so, as blank
   HTML says that the document is empty.
 - A page that has a title of its own passes `headingLevel={2}`: the document's first heading then counts as the second level for a screen reader, the next ones follow, and all keep their look. Without it a
-  page would have two titles. After the first SVG, MathML or other content that isn't plain markup, headings keep the level of their tag, and code, tables and lists get no name and no direction.
+  page would have two titles. The number is what an `h1` counts as: with 2 an `h1` counts as 2, an `h2` as 3, and so on to 6. After the first SVG, MathML or other content that isn't plain markup, headings keep the level of their tag, and code, tables and lists get no name and no direction.
 - The document has no border, no title of its own and no controls: marking it read is the page's.
 - **Code block** shows and copies the code as it is; its line numbers are drawn, so they are never selected with it. They stand there when there is more than one line, unless `numbers` says otherwise.
   Empty code and code that could not be read (`null`) say so, and have no copy button.
@@ -751,13 +753,29 @@ const fields = Object.entries(frontmatter).map(([name, value]) => ({ name, value
   `note` replaces that sentence: say there where the whole log is.
   While `text` is `undefined` it is being fetched; `null` is a log that is gone or could not be read, with the host's `reason` and a way to try again.
 - With `--log-max-height` a log opens at its end and stays there while it grows, until the reader scrolls away. Then the line at the top stays where it is, also when the host cuts off the first lines.
-  Another `label` is another run, which starts at its end again. It draws its last 2000 lines first; earlier ones wait behind a button.
+  The `label` names the run, so it must stay the same while the run goes on: another `label` is another run, which starts at its end again. It draws its last 2000 lines first; earlier ones wait behind a button.
 - A time at the beginning of a line is grey, and a line that begins like an error ("ERROR", "Error:", "TypeError:") is coral. Colours of a terminal are taken out of what is shown, not out of what is copied.
+- **Transcript** shows every text of a session as text: nothing of it becomes markup or a link. Of Markdown it reads only fences, which become a Code block, and `words of code`.
+- **Give every entry an `id` when the session is live or the host leaves entries out.** An open fold, the place of the reader and the hit they are at stay with the `id`. Without one the number of the entry counts, and they move to
+  another entry as soon as one before it comes or goes. An entry that says the same as before is not worked out again; one that changed must be a new object. The fields, beside `id` and `kind`:
+
+  | `kind` | Fields |
+  | --- | --- |
+  | `message` | `from` (`me`, `agent`), `text` (`null`: it could not be read), `name` in place of "Me" and "Agent", `time`, `cut` |
+  | `tools` | `calls` (`name`, `input`, `state` (`done`, `failed`, `refused`), `result`), `label` in place of the words on the fold, `omitted` (how many more calls there were) |
+  | `event` | `text`, `time`, `href`, `status` (a kind of Status, such as `running` or `done`) |
+  | `gap` | `count`: how many messages the host left out |
+- Its search starts with `defaultQuery` or `query`, such as the words of the search that led here, and counts every hit in the messages, their code, the events and the tool calls: also in folded ones, which open when the reader gets there. Names of senders and of code boxes, times and states are not searched. Next and
+  previous, or Enter and Shift+Enter in the field, go round. The search bar stays in sight; set `--transcript-top` to the height of what the page keeps at its top. It needs two characters, and marks the first 1000 hits.
+- Tool calls are folded under what ran; how many failed or were refused stands on the fold. `gap` says how many messages the host left out, `cut` that a message is only a beginning.
+- `entries` is `undefined` while they are read, and `null` when they can't be shown: with `gone` the session is not there any more, otherwise `onRetry` offers to try again. A `reason` beside entries stands above them. While `live`, the end stays in sight
+  until the reader scrolls away, opens something there or searches. That needs `--transcript-max-height`: without it the page scrolls, and stays where it is. Give each session a `key` of its own, so that another one starts fresh. Load its CSS after that of the search field.
 - `CopyButton` has `words`: `true` shows its label beside the icon ("Copy path"), a text shows a short form of it, as the "Copy" of a Code block. Use it wherever there is room, because a phone has no
   tooltip.
 
 `src/examples/reading.tsx` has the examples, `src/reading.selftest.ts` the self-test and `apps/control-plane/e2e/specs/28-ui-reading.spec.mjs` the browser tests.
-Compare files and Log have `src/examples/compare.tsx`, `src/compare.selftest.ts` and `29-ui-compare.spec.mjs`.
+Compare files and Log have `src/examples/compare.tsx`, `src/compare.selftest.ts` and `29-ui-compare.spec.mjs`;
+the Transcript has `src/examples/transcript.tsx`, `src/transcript.selftest.ts` and `30-ui-transcript.spec.mjs`.
 
 ## Tokens
 
