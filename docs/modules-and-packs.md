@@ -298,6 +298,32 @@ The host checks the entry path and contract and reports load failures through co
 diagnostics. Failed source reads are displayed as errors. A missing optional package creates
 no source. Restart after installing or rebuilding provider code.
 
+#### Worktree facts
+
+A row of a provider's source may carry `worktree`, facts about one git worktree
+(`WorktreeFact` in `apps/control-plane/lib/dashboard-provider.ts`): `repo`, `project` (a
+project key, name or alias, or null), `branch`, `path`, `changed`, `unpushed`, `merged`,
+`removable`, `missing`, `task`, `session` and `changedAt`. The source result may carry
+`worktreeFacts: { unread: [] }`: it says the rows carry facts, also when there are none,
+and names in path-free sentences what could not be read. Without `fetchedAt`, rows or
+reasons it means that there is no scan yet. An older host ignores both.
+
+`GET /api/projects/<KEY>/worktrees?limit=<1-100>` (default 5) answers from the providers'
+cached sources alone:
+
+| Field | What it holds |
+| --- | --- |
+| `state` | `ok`; `off`: no source gives worktrees; `old`: a source with the id `worktrees` (or rows of type `worktree`) without facts; `waiting`: no scan yet |
+| `rows` | `repo, branch, path, changed, unpushed, merged, removable, missing, changedAt`, `task` (`id, key, title, href`, or null), `usedBy` (`session, where, href`, or null) |
+| `total`, `scannedAt`, `stale`, `more`, `unread` | all rows of the project; the oldest scan time; a stale source; the pack page; `{ source, reason }` for what could not be read |
+
+A row belongs to the project its `project` names, never one guessed from its path. A row
+with a value of the wrong kind is left out and counted in `unread`. `usedBy` is only a
+session that works now (presence, the last 10 minutes): one in that checkout, else one that
+pushed from it, else the one that made it unless it works in another listed worktree. Rows
+in use come first, then those with changed files, then the rest, removable ones last.
+When `unread` is not empty, an empty `rows` does not mean that there are no worktrees.
+
 ### `contributes.services`
 
 A module can register background services or launchers in `dodd.module.yaml` under `contributes.services`:
