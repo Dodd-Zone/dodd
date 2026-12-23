@@ -86,6 +86,11 @@ flow("page-kit.more", desktop, async ({ page, ctx, base, go }) => {
   await page.getByText("Read 2 times").waitFor();
   await page.goBack();
   await eventually(async () => assert.deepEqual([await focused(page), Math.abs((await top()) - was) < 2, await count(page)], [name, true, "100 of 120"], "Back after a refresh finds it, too"));
+  // Forward and Back again: nobody pressed a row this time.
+  await page.goForward();
+  await openedRow(page);
+  await page.goBack();
+  await eventually(async () => assert.deepEqual([await focused(page), Math.abs((await top()) - was) < 2, await count(page)], [name, true, "100 of 120"], "Back, Forward, Back finds it, too"));
   // With the key: this button stands where "Show 50 more" was, and a press there within half a second counts as a double click.
   await page.getByRole("button", { name: "Show 20 more" }).press("Enter");
   await says(page, "120 of 120");
@@ -201,6 +206,41 @@ flow("page-kit.first-load", {}, async ({ page, ctx, base }) => {
   await eventually(async () => assert.equal(await page.locator(".dodd-skeleton").filter({ visible: true }).count(), 1, "one placeholder is seen")); // a hidden second one is there while the page takes the place of its frame
   await says(page, "1 of 14");
   assert.deepEqual([await search(page).inputValue(), await focused(page), new URL(page.url()).search], ["retry", "Search tasks", "?project=ATLAS&q=retry"]);
+});
+
+flow("page-kit.loading-copy", desktop, async ({ page, go }) => {
+  await go(`${URL_}?status=all`);
+  await links(page).first().press("Enter");
+  await openedRow(page);
+  // After this Next has forgotten the list, so Back shows the one of loading.tsx until the page is there.
+  await page.getByRole("button", { name: "Read again" }).click();
+  await page.getByText("Read 2 times").waitFor();
+  await page.route((url) => url.pathname === URL_ && url.searchParams.has("_rsc"), async (route) => {
+    await new Promise((done) => setTimeout(done, 1500));
+    await route.continue().catch(() => {});
+  });
+  await page.evaluate(() => history.back());
+  await page.locator(".dodd-page .dodd-skeleton").waitFor();
+  await search(page).pressSequentially("rety");
+  await page.keyboard.press("ArrowLeft");
+  assert.equal(await page.locator(".dodd-page .dodd-skeleton").count(), 1, "the page is still on its way");
+  await rows(page).first().waitFor();
+  await page.keyboard.press("r");
+  await says(page, "2 of 14");
+  assert.deepEqual([await search(page).inputValue(), await focused(page)], ["retry", "Search tasks"], "typing goes on where it was");
+});
+
+flow("page-kit.midnight", desktop, async ({ page, go }) => {
+  await page.clock.install();
+  await go(URL_);
+  await says(page, "12 of 14");
+  let asked = 0;
+  page.on("request", (r) => { const url = new URL(r.url()); if (url.pathname === URL_ && url.searchParams.has("_rsc")) asked++; });
+  await page.clock.fastForward(61_000);
+  await page.waitForTimeout(500);
+  assert.equal(asked, 0, "a minute alone reads nothing");
+  await page.clock.fastForward(24 * 3_600_000);
+  await eventually(() => assert.equal(asked, 1, "the day after, the page is read again"));
 });
 
 flow("page-kit.frame-first", desktop, async ({ base }) => {
