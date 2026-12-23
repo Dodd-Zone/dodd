@@ -88,7 +88,7 @@ test("what the Feed page says", async (t) => {
     const note = tasks.captureNote(at.contentDir, "Talking points: for the NOVA review", "capture");
     await next(); tasks.updateNote(at.contentDir, note.id, { body: "Longer." });
     await next(); const processed = tasks.archiveNote(at.contentDir, note.id, { became: ["T-0002"] });
-    const gone = tasks.captureNote(at.contentDir, "Not needed", "agent");
+    await next(); const gone = tasks.captureNote(at.contentDir, "Not needed", "agent");
     await next(); const archived = tasks.archiveNote(at.contentDir, gone.id, { reason: "duplicate" });
     const notes = await says("type=inbox");
     assert.deepEqual(notes.map((s) => s.split(" | ")[0]), ['Note captured "Talking points"', 'Note changed "Talking points": text', 'Note "Talking points" became T-0002', 'Note captured "Not needed"', 'Note archived "Not needed": duplicate']);
@@ -96,7 +96,7 @@ test("what the Feed page says", async (t) => {
     assert.deepEqual(leads(notes), ["-", "-", `/inbox?status=processed&note=${encodeURIComponent(processed)}`, "-", `/inbox?status=archived&note=${encodeURIComponent(archived)}`]);
 
     // The day's file name is free again once a note was archived. The rows of the old note must not open the new one.
-    const first = tasks.captureNote(at.contentDir, "Todo: call bank", "capture");
+    await next(); const first = tasks.captureNote(at.contentDir, "Todo: call bank", "capture");
     await next(); const old = tasks.archiveNote(at.contentDir, first.id, { became: ["T-0002"] });
     await next(); const second = tasks.captureNote(at.contentDir, "Todo: buy milk", "capture");
     assert.equal(second.id, first.id);
@@ -283,10 +283,11 @@ test("what the Feed page says", async (t) => {
     assert.equal((await load("")).recordedSince, undefined);
   });
 
-  await t.test("the address: unknown values are dropped on both sides, old names move", async () => {
+  await t.test("the address: unknown values stay on both sides and find nothing, old names move", async () => {
     const values = readFeedAddress(["ATLAS"], "type=job,task,nothing&project=none,ATLAS,GONE&who=me&since=14d&limit=70&q=%20refund%20");
-    assert.deepEqual(values, { q: "refund", type: ["job", "task"], project: ["ATLAS", "none"], who: ["me"], since: "", limit: "50" });
-    assert.equal((await load("project=GONE&type=all")).read, JSON.stringify(readFeedAddress(["ATLAS"], "")));
+    assert.deepEqual(values, { q: "refund", type: ["job", "nothing", "task"], project: ["ATLAS", "GONE", "none"], who: ["me"], since: "", limit: "50" });
+    assert.equal((await load("type=all")).read, JSON.stringify(readFeedAddress(["ATLAS"], "")));
+    for (const q of ["project=GONE&type=task", "type=nothing", "who=nobody"]) { const { read, rows } = await load(q); assert.deepEqual([read, rows], [JSON.stringify(readFeedAddress([], q)), []], q); }
     for (const [old, now] of [["days=1", "since=24h"], ["days=30&area=decision", "since=30d&type=review"], ["area=task&q=x", "q=x&type=task"]]) assert.equal(renamedQuery("/activity", old!), now);
   });
 

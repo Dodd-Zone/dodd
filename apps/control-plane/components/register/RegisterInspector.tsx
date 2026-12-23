@@ -131,7 +131,7 @@ export function RegisterInspector({
             ) : null}
           </span>
         </div>
-        <h2 id={titleId} className="rg-ins-title">
+        <h2 id={titleId} tabIndex={-1} className="rg-ins-title dodd-focus">
           {title}
         </h2>
         {meta ? <p className="rg-ins-meta">{meta}</p> : null}

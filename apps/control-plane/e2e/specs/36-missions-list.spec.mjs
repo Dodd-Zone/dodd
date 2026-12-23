@@ -81,7 +81,7 @@ flow("missions.list", { server: "empty" }, async ({ page, phone, go }) => {
 });
 
 flow("missions.address", desktop, async ({ page, go }) => {
-  for (const [q, n] of [["?q=ledger", 1], ["?q=atlas+payouts", 1], ["?project=ATLAS", 3], ["?project=none", 1], ["?status=on-hold", 2], ["?status=complete", 5], ["?status=all", 34], ["?status=all&project=ATLAS,NOVA", 9], ["?view=map", 24], ["?status=nonsense", 24]]) {
+  for (const [q, n] of [["?q=ledger", 1], ["?q=atlas+payouts", 1], ["?project=ATLAS", 3], ["?project=none", 1], ["?status=on-hold", 2], ["?status=complete", 5], ["?status=all", 34], ["?status=all&project=ATLAS,NOVA", 9], ["?view=map", 24], ["?status=nonsense", 0]]) {
     await go(url(q));
     assert.equal((await expectCount(page))[0], n, q);
   }

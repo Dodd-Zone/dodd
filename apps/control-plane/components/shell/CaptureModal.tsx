@@ -30,7 +30,7 @@ import { useModalFocus } from "@/lib/use-modal-focus";
 import { askConfirm, showNotice } from "@/components/shell/AppDialog";
 import { leave } from "@/components/shell/leave-guard";
 import { Select } from "@/components/primitives/Select";
-import { useTyped } from "@/lib/typed-text";
+import { afterSending, useTyped } from "@/lib/typed-text";
 
 const NO_NOTE = { text: "", project: "" };
 
@@ -138,7 +138,7 @@ export function CaptureModal() {
       setBusy(true);
       try {
         await captureToInbox(title.trim(), "capture", project || undefined);
-        setItem(blank);
+        setItem(afterSending(item, blank));
         closeCapture();
         fireRefresh();
         goTo("/inbox");
@@ -158,7 +158,7 @@ export function CaptureModal() {
         ...(domains ? { domain } : {}),
       };
       const result = await createItem(payload);
-      setItem(blank);
+      setItem(afterSending(item, blank));
       closeCapture();
       fireRefresh();
       goTo(`/library?item=${encodeURIComponent(result.id)}`);

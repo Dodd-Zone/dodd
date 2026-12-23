@@ -111,6 +111,7 @@
   font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family);
   overflow-wrap: anywhere;
 }
+.dodd-options [data-part='hint'] { text-align: end; }
 .dodd-options [data-part='option'] > svg { flex: none; visibility: hidden; color: var(--dodd-color-emerald); }
 .dodd-options [data-part='lead'] { display: inline-flex; flex: none; color: var(--dodd-color-text-secondary); }
 .dodd-options [data-part='lead']:last-child { color: var(--dodd-color-text-muted); }

@@ -249,7 +249,7 @@ The look is Carbon, the v0.50 design system.
 - **One way to keep filters in the address** (`lib/filter-params.ts`). A page describes its
   parameters once and reads and writes them through the module: several values are comma
   separated, `project=none` is the unfiled tasks, a default is left out, an unknown value is
-  dropped, and a change replaces the address (no history entry) and keeps the open record.
+  dropped (a list and the Feed keep it: nothing answers to it, and they say so), and a change replaces the address (no history entry) and keeps the open record.
   The rebuilt pages use it. `lib/old-addresses.ts` holds the old queries with their new
   names; Tasks calls it, and each other page does once it is rebuilt.
 - **Wrap, don't clip.** A shared button (`.s-btn`) wraps a long label inside its column, and a
@@ -565,6 +565,11 @@ return <MissionPage slug={slug} view={loadMission(slug)} />;
 - What is typed stays through every reading, a failed save and a record that is gone, a field that was
   changed elsewhere is named before it is replaced, and leaving asks first: a link, Back, another record, a key, closing the
   window. Code that navigates by itself calls `leave(() => router.push(…))` (`components/shell/leave-guard.ts`).
+- **What the kit decides for every page:** the toolbar and a group's header count what is found, drawn already or not (a `count` that
+  `groups.head` returns only says that there is one); beside an open record the toolbar stays in view; Enter on a row leads to the title
+  of its record, Escape back to the row. A page gives the times in its rows `exact="row"`, and leaves out a button that can do nothing now.
+  A filter named `project` shows the names of the projects beside their keys.
+  A link with a value that a filter doesn't have finds nothing, and the list says which.
 - **What waits and who works** is `const ties = useTies()`: `<TiesNote ties={ties} asOf={asOf} />` in the page's `notes`, `ties.now` in its
   rows, and `TiesContext` for the record. It is read after the page, with every reading of it and once a minute.
 - **Links to other records** are `<LinkedRecords links={[{ what: "Project", label, href }]} />`, the last section.
@@ -1965,8 +1970,8 @@ fidelity to the design.
 ## Tab titles and icon
 
 Each page sets its browser tab title from `apps/control-plane/lib/page-titles.ts`, page first and
-then the product: "Tasks · Dodd", "Review · Activation · Dodd". A page's view or open record is part of it
-("T-0008 · Tasks · Dodd"). A new page adds an entry there and exports it as its `metadata`;
+then the product: "Work · Tasks · Dodd", "Review · Activation · Dodd". A page's view or open record is part of it
+("T-0008 · Work · Tasks · Dodd"). A new page adds an entry there and exports it as its `metadata`;
 `scripts/page-titles.selftest.ts` fails for a page without one. The tab icon is `app/icon.svg`, and
 `/favicon.ico` redirects to it. A page that opens records without a server round trip (Today, the
 Tasks list, Missions, Sessions) renders `RecordTitle`, which rebuilds the title from the live address so

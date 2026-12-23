@@ -105,6 +105,7 @@ flow("jobs.list", { server: "empty" }, async ({ page, phone, go }) => {
   }
   await panel(page).getByText("the lesson index is locked").first().waitFor();
   assert.equal(query(page), "?job=content-review");
+  if (!phone && (await page.evaluate(() => innerWidth)) > 1240) await eventually(async () => assert.equal(await page.evaluate(() => document.activeElement.matches("[data-part='panel'] h2")), true, "Enter leads to the title of the job"));
   if (phone) {
     const box = await panel(page).boundingBox();
     assert.deepEqual([box.x, box.y, box.width, box.height], [0, 0, 390, 844], "the job takes the whole screen");
@@ -137,7 +138,7 @@ flow("jobs.phone", { server: "empty", kinds: ["phone"] }, async ({ page, go }) =
 
 flow("jobs.address", desktop, async ({ page, go }) => {
   const shown = [
-    ["?status=failing", 1], ["?status=on", 14], ["?status=off", 3], ["?status=nonsense", 18], ["?source=core", 7], ["?runner=agent", 5], ["?runner=script", 13], ["?q=digest", 2], ["?q=lesson+intake", 1], ["?q=knowledge&status=on", 4],
+    ["?status=failing", 1], ["?status=on", 14], ["?status=off", 3], ["?status=nonsense", 0], ["?source=core", 7], ["?runner=agent", 5], ["?runner=script", 13], ["?q=digest", 2], ["?q=lesson+intake", 1], ["?q=knowledge&status=on", 4],
   ];
   for (const [q, n] of shown) {
     await go(url(q));
