@@ -105,21 +105,21 @@ function watching(roots: string[]): boolean {
   return ok;
 }
 
-/** When a root, or something directly in it, last changed. The watcher says nothing of a folder's new rights, and can lose a
- *  folder that a file stood in for. */
-function topChangedAt(roots: string[]): number {
+/** What stands in the roots, and when each changed. The watcher says nothing of a folder's new rights, or of one that took another's
+ *  place. null: a root that can't be read. */
+function topOf(roots: string[]): string | null {
   const at = (file: string) => {
     const st = fs.statSync(file, { throwIfNoEntry: false });
-    return !st ? 0 : process.platform === "win32" ? st.mtimeMs : Math.max(st.mtimeMs, st.ctimeMs);
+    return st && `${file}:${st.ino}:${st.mtimeMs}:${process.platform === "win32" ? "" : st.ctimeMs}`;
   };
   try {
-    return Math.max(...roots.flatMap((root) => [at(root), ...fs.readdirSync(root).map((name) => at(path.join(root, name)))]));
+    return roots.flatMap((root) => [at(root), ...fs.readdirSync(root).map((name) => at(path.join(root, name)))]).join("\n");
   } catch {
-    return Infinity; // a root that can't be read: nothing is reused
+    return null;
   }
 }
 
-const memo = new Map<string, { startedAt: number; value: unknown }>();
+const memo = new Map<string, { startedAt: number; top: string | null; value: unknown }>();
 
 /** `compute()`, reused while nothing under `roots` changed since it started
  *  (and for at most 30 s). Arrays come back as a fresh copy so a caller
@@ -129,11 +129,12 @@ export function reuseWhileUnchanged<T>(key: string, roots: string[], compute: ()
   if (!watching(roots)) return compute();
   const hit = memo.get(key);
   const now = Date.now();
-  if (hit && now - hit.startedAt < MAX_AGE_MS && Math.max(state().lastChangeAt, topChangedAt(roots)) < hit.startedAt) return fresh(hit.value as T);
+  const top = topOf(roots);
+  if (hit && top !== null && top === hit.top && state().lastChangeAt < hit.startedAt && now - hit.startedAt < MAX_AGE_MS) return fresh(hit.value as T);
   // A change while computing has an mtime after startedAt, so the next call
   // computes again.
   const startedAt = now;
   const value = compute();
-  memo.set(key, { startedAt, value });
+  memo.set(key, { startedAt, top, value });
   return fresh(value);
 }
