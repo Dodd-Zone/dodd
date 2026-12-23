@@ -88,7 +88,7 @@ test("what the Feed page says", async (t) => {
     const note = tasks.captureNote(at.contentDir, "Talking points: for the NOVA review", "capture");
     await next(); tasks.updateNote(at.contentDir, note.id, { body: "Longer." });
     await next(); const processed = tasks.archiveNote(at.contentDir, note.id, { became: ["T-0002"] });
-    const gone = tasks.captureNote(at.contentDir, "Not needed", "agent");
+    await next(); const gone = tasks.captureNote(at.contentDir, "Not needed", "agent");
     await next(); const archived = tasks.archiveNote(at.contentDir, gone.id, { reason: "duplicate" });
     const notes = await says("type=inbox");
     assert.deepEqual(notes.map((s) => s.split(" | ")[0]), ['Note captured "Talking points"', 'Note changed "Talking points": text', 'Note "Talking points" became T-0002', 'Note captured "Not needed"', 'Note archived "Not needed": duplicate']);
@@ -96,7 +96,7 @@ test("what the Feed page says", async (t) => {
     assert.deepEqual(leads(notes), ["-", "-", `/inbox?status=processed&note=${encodeURIComponent(processed)}`, "-", `/inbox?status=archived&note=${encodeURIComponent(archived)}`]);
 
     // The day's file name is free again once a note was archived. The rows of the old note must not open the new one.
-    const first = tasks.captureNote(at.contentDir, "Todo: call bank", "capture");
+    await next(); const first = tasks.captureNote(at.contentDir, "Todo: call bank", "capture");
     await next(); const old = tasks.archiveNote(at.contentDir, first.id, { became: ["T-0002"] });
     await next(); const second = tasks.captureNote(at.contentDir, "Todo: buy milk", "capture");
     assert.equal(second.id, first.id);
