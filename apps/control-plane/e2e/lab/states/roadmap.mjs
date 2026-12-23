@@ -31,7 +31,19 @@ export const P13 = {
     "no-match": { url: `${page}?q=nothing-like-it`, expect: ["No steps match these filters", "Clear filters"] },
     "source-unreadable": { change: ({ put }) => put("content/tasks/T-0001-step.md", "---\nid: T-0001\ntitle: [\n---\n"), expect: "Task T-0001: Its file can't be read." },
     unreadable: { change: ({ block }) => block(streams), expect: ["The roadmap can't be read", "Retry"], never: TITLE },
-    "old-data": { once: true, act: async ({ page: at, block }) => { block(streams); await at.getByText("The roadmap can't be read now. What you see is from before.").waitFor(); }, expect: ["The roadmap can't be read now. What you see is from before.", TITLE] },
+    "old-data": {
+      once: true,
+      act: async ({ page: at, block, put }) => {
+        block(streams);
+        // The page may not listen for changes yet: change its file again until it has read anew.
+        const lost = at.getByText("The roadmap can't be read now. What you see is from before.");
+        for (let turn = 1; turn <= 6 && !(await lost.isVisible()); turn++) {
+          put(readme, `---\ntype: roadmap\ntitle: Payments 2027\nproject: ATLAS\n---\n\nTurn ${turn}.\n`);
+          await lost.waitFor({ timeout: 2000 }).catch(() => {});
+        }
+      },
+      expect: ["The roadmap can't be read now. What you see is from before.", TITLE],
+    },
     "unknown-record": { url: "/roadmaps/no-such-plan", expect: ["No roadmap called “no-such-plan”", "All roadmaps"], never: TITLE },
     long: {
       change: ({ put }) => put(`${streams}/long.yaml`, `stream: long\ntitle: ${"A stream whose title goes on for as long as anybody could type it ".repeat(2)}\nphases:\n  - id: "1"\n    title: Work\n    items:\n      - { step: "1.1", title: ${LONG}, status: todo, note: "${"A note that says much. ".repeat(20)}" }\n`),

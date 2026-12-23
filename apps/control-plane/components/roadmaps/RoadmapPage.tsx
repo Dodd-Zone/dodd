@@ -124,7 +124,7 @@ function StepRow({ step, tie, today, clock, link }: { step: Step; tie: Tie; toda
         ) : late ? (
           <RowFact key="late" tone="attention" text={`${late} ${late === 1 ? "day" : "days"} late`} />
         ) : null,
-        link ? <Icon key="open" name="chevron-right" /> : null,
+        link ? <span key="open" className="rp-open"><Icon name="chevron-right" /></span> : null,
       ]}
     />
   );

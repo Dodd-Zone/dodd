@@ -42,7 +42,7 @@ flow("roadmaps.list", { server: "empty" }, async ({ page, phone, go }) => {
   for (const words of ["Payments 2027", "23 of 56", "5 streams", "Drifting: 3 steps", "1h ago", "Active"]) assert.ok(first.includes(words), `"${words}" in "${first}"`);
   assert.equal(await rows(page).locator("a, button").count(), 11, "one row is one link");
   await expectAccessible(page);
-  if (!phone) await expectKeyboard(page);
+  if (!phone) await expectKeyboard(page, "[data-list='roadmaps']"); // a roadmap's own page is a `.dodd-page`, too
 
   await go(url("?status=all"));
   assert.deepEqual(await expectCount(page), [14, 14]);

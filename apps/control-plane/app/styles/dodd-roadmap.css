@@ -5,11 +5,13 @@
 main > .dodd-page.dodd-roadmap { padding: 0 0 var(--dodd-space-xxl); }
 .dodd-roadmap > .dodd-record-header { --record-header-inline: var(--frame-px); --record-header-ground: var(--dodd-color-sidebar); }
 .dodd-roadmap > .dodd-toolbar { padding: var(--dodd-space-sm) var(--frame-px); border-bottom: var(--dodd-border-width) solid var(--dodd-color-separator); }
+.dodd-roadmap > .dodd-toolbar > [data-part='tools'] { padding-bottom: 0; border-bottom: 0; }
 .dodd-roadmap > .dodd-toolbar + .rp-body { padding: var(--dodd-space-lg) var(--frame-px) 0; }
 .dodd-roadmap > .dodd-empty { margin: var(--frame-pt) var(--frame-px); }
 .rp-total { color: var(--dodd-color-text-muted); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); font-variant-numeric: tabular-nums; }
 
 .rp-summary { max-width: 70ch; margin: 0; color: var(--dodd-color-text-secondary); overflow-wrap: anywhere; }
+.dodd-roadmap [data-part='fact']:has(.rp-drift) { display: inline-flex; align-items: center; }
 .dodd-roadmap .rp-drift { --button-padding: var(--dodd-space-xs); }
 .dodd-roadmap .rp-drift > [data-part='control'] { color: var(--dodd-color-amber); }
 @media (min-width: 761px) and (pointer: fine) {
@@ -74,12 +76,21 @@ main > .dodd-page.dodd-roadmap { padding: 0 0 var(--dodd-space-xxl); }
 .rp-pr[data-state='open'] > .dodd-tag { color: var(--dodd-color-blue); }
 .rp-pr[data-state='merged'] > .dodd-tag { color: var(--dodd-color-emerald); }
 
+/* Where a step's row is a card (row.css): a line between steps as in the frame, not a box inside the stream's box, and no
+   chevron on a line of its own. */
+@container (max-width: 750px) {
+  .rp-phase .dodd-rows > .dodd-row { margin-top: 0; border-block-start-width: 0; border-inline-width: 0; border-radius: 0; background: transparent; }
+  .rp-phase .dodd-row [data-part='cell']:has(> .rp-open) { display: none; }
+}
+/* A pull request's link is a thumb's size on a touch screen, and the row of one line stays as high as the others. */
+@container (min-width: 751px) {
+  .rp-phase .rp-pr { margin-block: calc(-1 * var(--dodd-space-md)); }
+}
+
 @media (max-width: 760px) {
   .rp-card { grid-template-columns: minmax(0, 1fr); gap: var(--dodd-space-xs); }
   .rp-head .dodd-progress { display: none; }
-  .rp-mission-room { display: none; }
-  /* Under the header, where a thumb finds it. */
-  .rp-mission { position: static; padding-inline: var(--dodd-space-lg); }
+  .rp-mission-room, .rp-mission > a { max-width: 140px; }
 }
 @media (max-width: 760px), (pointer: coarse) {
   .rp-mission > a, .rp-pr { display: inline-flex; align-items: center; min-height: var(--dodd-size-control-phone); }

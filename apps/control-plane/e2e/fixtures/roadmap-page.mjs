@@ -41,7 +41,7 @@ export function writeRoadmapPage(ws) {
   put(ws, ".dodd/decisions/Q-limit0.json", JSON.stringify({ id: "Q-limit0", question: QUESTION, options: ["Three", "Five"], allow_other: true, asked_by: { kind: "task", ref: "T-0003" }, task_id: "T-0003", created: new Date(Date.now() - 3600_000).toISOString() }));
   put(ws, ".dodd/cache/roadmap-prs.json", JSON.stringify({ [PR]: { state: "open", draft: false, checkedAt: new Date(Date.now() - 3 * DAY).toISOString() } }));
 
-  readme(ws, SLUG, "Payments 2027", "project: ATLAS\n");
+  readme(ws, SLUG, "Payments 2027", `project: ATLAS\nupdated: ${new Date(Date.now() - 3_600_000).toISOString()}\n`);
   stream(ws, SLUG, "payouts", "Payouts", [
     ["1", "Retries", [
       step("1.1", "Retry failed payouts", "doing", { task: "T-0001", links: [PR] }),
