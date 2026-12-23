@@ -2,6 +2,7 @@
 // Client-safe and pure: scripts/feedback-draft.selftest.ts runs it without a browser.
 
 import type { FeedbackReport } from "@dodd/tasks/feedback";
+import { FEEDBACK_KIND_NAMES } from "@/lib/feedback-words";
 import { activePageId, type NavDestination } from "@/lib/nav";
 
 /** The page a report is about. `page` is one of the dashboard's own words; `record` an address of the dashboard. */
@@ -23,13 +24,12 @@ export interface FeedbackDraft {
   detached: boolean;
 }
 
-export const DRAFT_KEY = "dodd.feedback.draft";
 export const emptyDraft = (about: About | null): FeedbackDraft => ({ kind: "looks-wrong", happened: "", expected: "", details: null, about, detached: false });
 /** Something of the owner's stands in the form. */
 export const isTyped = (draft: FeedbackDraft): boolean => !!draft.happened || !!draft.expected || draft.details !== null;
 
 /** The parameters of an address that name the open record. */
-const RECORD_PARAMS = ["task", "mission", "item", "note", "record", "job", "lesson", "session", "report", "pack"];
+const RECORD_PARAMS = ["task", "mission", "item", "note", "record", "job", "lesson", "session", "report", "pack", "id"];
 const RECORD_PATHS = new Set(["projects", "missions", "roadmaps", "tasks"]);
 const decoded = (part: string) => {
   try {
@@ -52,7 +52,8 @@ export function aboutOf(address: string, nav: NavDestination[]): About {
   const param = RECORD_PARAMS.map((name) => url.searchParams.get(name)).find(Boolean);
   const record = param ?? (second && RECORD_PATHS.has(first!) && second !== "settings" ? decoded(second) : null);
   const whole = `${url.pathname}${url.search}`;
-  return { page, record: whole.length <= 500 ? whole : url.pathname.slice(0, 500), name: record ? `${page} · ${record}` : page };
+  return { page, record: whole.length <= 500 ? whole : url.pathname.slice(0, 500), // "question:Q-12", as Review names what is open, is shown as Q-12.
+    name: record ? `${page} · ${record.replace(/^[a-z-]+:(?=.)/, "")}` : page };
 }
 
 export interface DetailsFrom {
@@ -68,21 +69,17 @@ export function detailsText(from: DetailsFrom | null, page: string | null, error
     `"dodd": ${JSON.stringify(from?.dodd ?? "unknown")}`,
     `"system": ${JSON.stringify(from?.system ?? "unknown")}`,
     ...(page ? [`"page": ${JSON.stringify(page)}`] : []),
-    ...(from?.packs ? [`"packs": [${from.packs.map((p) => JSON.stringify(p)).join(", ")}]`] : []),
+    `"packs": ${from?.packs ? `[${from.packs.map((p) => JSON.stringify(p)).join(", ")}]` : '"unknown"'}`,
     `"errors": ${list(errors)}`,
   ];
   return `{\n${lines.map((line) => `  ${line}`).join(",\n")}\n}`;
 }
 
-/** A stored draft, or null: what is not one is left alone and not shown. */
-export function readDraft(stored: string | null): FeedbackDraft | null {
-  if (!stored) return null;
-  try {
-    const d = JSON.parse(stored) as Partial<FeedbackDraft> | null;
-    if (!d || typeof d.happened !== "string" || typeof d.expected !== "string" || typeof d.kind !== "string") return null;
-    const about = d.about && typeof d.about.page === "string" && typeof d.about.record === "string" && typeof d.about.name === "string" ? d.about : null;
-    return { kind: d.kind, happened: d.happened, expected: d.expected, details: typeof d.details === "string" ? d.details : null, about, detached: d.detached === true };
-  } catch {
-    return null;
-  }
+/** What the browser kept as a draft, or null: what is not one is not shown. A kind nobody knows is the first one. */
+export function draftOf(kept: unknown): FeedbackDraft | null {
+  const d = kept as Partial<FeedbackDraft> | null | undefined;
+  if (!d || typeof d.happened !== "string" || typeof d.expected !== "string") return null;
+  const about = d.about && typeof d.about.page === "string" && typeof d.about.record === "string" && typeof d.about.name === "string" ? d.about : null;
+  const kind = typeof d.kind === "string" && Object.hasOwn(FEEDBACK_KIND_NAMES, d.kind) ? d.kind : "looks-wrong";
+  return { kind, happened: d.happened, expected: d.expected, details: typeof d.details === "string" ? d.details : null, about, detached: d.detached === true };
 }

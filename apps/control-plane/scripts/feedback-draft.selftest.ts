@@ -1,9 +1,9 @@
 // Self-test: what the Feedback dialog starts with and keeps (lib/feedback-draft.ts): the page and record of an
-// address, and a stored draft that is damaged.
+// address, and a kept draft that is damaged.
 // Run: node --import tsx scripts/feedback-draft.selftest.ts
 import assert from "node:assert/strict";
 import { dashboardAddress } from "@dodd/tasks/feedback";
-import { aboutOf, emptyDraft, isTyped, readDraft } from "@/lib/feedback-draft";
+import { aboutOf, draftOf, emptyDraft, isTyped } from "@/lib/feedback-draft";
 import { resolveNav } from "@/lib/nav";
 
 const nav = resolveNav().destinations;
@@ -20,6 +20,9 @@ const cases: [string, string, string][] = [
   // A pack's own name stays out of the page's word.
   ["/packs/acme/board", "Pack page", "Pack page"],
   ["/nowhere", "Dashboard", "Dashboard"],
+  ["/sessions?id=9f2c", "Sessions", "Sessions · 9f2c"],
+  ["/sessions/codex?id=9f2c", "Sessions", "Sessions · 9f2c"],
+  ["/review?item=question:Q-12", "Waiting", "Waiting · Q-12"],
 ];
 for (const [address, page, name] of cases) {
   const about = aboutOf(address, nav);
@@ -34,8 +37,9 @@ assert.equal(isTyped(empty), false);
 assert.equal(isTyped({ ...empty, details: "" }), true, "emptied details are the owner's");
 assert.equal(isTyped({ ...empty, expected: "x" }), true);
 const typed = { ...empty, kind: "idea" as const, happened: " two\nlines ", details: "", detached: true };
-assert.deepEqual(readDraft(JSON.stringify(typed)), typed, "character for character");
-for (const damaged of [null, "", "not json", "null", "[]", '{"happened":1}', '{"kind":"idea","happened":"x"}']) assert.equal(readDraft(damaged), null, String(damaged));
-assert.equal(readDraft(JSON.stringify({ ...typed, about: { page: 1 } }))!.about, null);
+assert.deepEqual(draftOf(JSON.parse(JSON.stringify(typed))), typed, "character for character");
+for (const damaged of [null, undefined, "text", [], { happened: 1 }, { kind: "idea", happened: "x" }]) assert.equal(draftOf(damaged), null, JSON.stringify(damaged));
+assert.equal(draftOf({ ...typed, about: { page: 1 } })!.about, null);
+assert.equal(draftOf({ ...typed, kind: "gone" })!.kind, "looks-wrong");
 
 console.log("feedback-draft selftest: ok");

@@ -2,17 +2,18 @@
 
 // The Feedback dialog (frame 0067): write a report about Dodd and keep it in the workspace. Nothing is
 // sent. It stands in the shell, so what was typed stays while it is closed; the texts also survive a
-// reload (localStorage) until the report is kept or "Cancel" gives them up. The picture stays until the
-// page is reloaded. Browser tests: e2e/specs/39-feedback.spec.mjs.
+// reload and are the same in another tab (lib/typed-text.ts) until the report is kept or "Cancel" gives
+// them up, which asks first. The picture stays until the page is reloaded. Browser tests: e2e/specs/39-feedback.spec.mjs.
 
-import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { Button, ChoiceChips, Dialog, Field, FileButton, InlineAlert, Textarea } from "@dodd/ui";
+import { useEffect, useId, useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent } from "react";
+import { Button, ChoiceChips, Dialog, Field, FileButton, InlineAlert, InlineConfirm, Textarea } from "@dodd/ui";
 import { Icon } from "@dodd/ui/icons/react";
 import { toast } from "@/components/shell/ToastHost";
 import { FEEDBACK_KIND_NAMES } from "@/lib/feedback-words";
-import { aboutOf, detailsText, DRAFT_KEY, emptyDraft, isTyped, readDraft, type DetailsFrom, type FeedbackDraft } from "@/lib/feedback-draft";
+import { aboutOf, detailsText, draftOf, emptyDraft, isTyped, type DetailsFrom, type FeedbackDraft } from "@/lib/feedback-draft";
 import type { NavDestination } from "@/lib/nav";
 import { recentErrors } from "@/lib/page-errors";
+import { useTyped } from "@/lib/typed-text";
 import { lastOutsideFocus } from "@/lib/use-modal-focus";
 
 const KINDS = Object.entries(FEEDBACK_KIND_NAMES).map(([value, label]) => ({ value, label }));
@@ -38,22 +39,19 @@ const dataUrl = (file: File) =>
     reader.readAsDataURL(file);
   });
 
-/** Where the draft is kept. A browser that keeps nothing still holds it while the page is open. */
-function store(draft: FeedbackDraft | null): void {
+/** The picture of a chosen file, or why it is refused. */
+async function readPicture(file: File): Promise<Picture | string> {
+  if (!IMAGE_TYPES.includes(file.type)) return `${file.name} is not a PNG, JPEG or WebP image. Choose one of these.`;
+  if (file.size > IMAGE_MAX) return `${file.name} is ${size(file.size)}. An image may be at most 5 MB.`;
   try {
-    if (draft && isTyped(draft)) localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
-    else localStorage.removeItem(DRAFT_KEY);
+    (await createImageBitmap(file)).close();
+    return { name: file.name, bytes: file.size, url: await dataUrl(file) };
   } catch {
-    /* storage is blocked or full */
+    return `${file.name} could not be read as an image. Choose another one.`;
   }
 }
-function stored(): FeedbackDraft | null {
-  try {
-    return readDraft(localStorage.getItem(DRAFT_KEY));
-  } catch {
-    return null;
-  }
-}
+
+const NOTHING = emptyDraft(null);
 
 export function FeedbackDialog({ from, nav, onClose }: {
   /** The address it was opened from; null: closed. */
@@ -62,8 +60,15 @@ export function FeedbackDialog({ from, nav, onClose }: {
   onClose: () => void;
 }) {
   const open = from !== null;
-  const [draft, setDraft] = useState<FeedbackDraft>(() => emptyDraft(null));
+  // What holds something of the owner's is kept by useTyped; `fresh` is the form before that, and never holds text.
+  const [saved, setSaved] = useTyped<FeedbackDraft>("feedback", NOTHING);
+  const [fresh, setFresh] = useState<FeedbackDraft>(NOTHING);
+  const held = draftOf(saved);
+  const draft = held && isTyped(held) ? held : fresh;
   const [picture, setPicture] = useState<Picture | null>(null);
+  /** The picture as of the last choice, which may still be read: keeping the report waits for it. */
+  const latest = useRef<Promise<Picture | null>>(Promise.resolve(null));
+  const [discarding, setDiscarding] = useState(false);
   const [context, setContext] = useState<DetailsFrom | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -71,6 +76,8 @@ export function FeedbackDialog({ from, nav, onClose }: {
   const [asked, setAsked] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
   const happened = useRef<HTMLTextAreaElement>(null);
+  const expected = useRef<HTMLTextAreaElement>(null);
+  const technical = useRef<HTMLTextAreaElement>(null);
   const formId = useId();
   const shown = useRef(open);
   shown.current = open;
@@ -84,10 +91,9 @@ export function FeedbackDialog({ from, nav, onClose }: {
     setFailed(null);
     setRefused(null);
     setAsked(false);
-    setDraft((held) => {
-      if (isTyped(held) || picture) return held;
-      return stored() ?? emptyDraft(aboutOf(from, nav));
-    });
+    setDiscarding(false);
+    // A picture that waits keeps its page; a kind chosen before any word stays chosen.
+    if (!picture) setFresh((now) => ({ ...emptyDraft(aboutOf(from, nav)), kind: now.kind }));
     let live = true;
     fetch("/api/feedback/context", { cache: "no-store" })
       .then((res) => (res.ok ? (res.json() as Promise<DetailsFrom>) : null))
@@ -114,44 +120,56 @@ export function FeedbackDialog({ from, nav, onClose }: {
 
   const change = (more: Partial<FeedbackDraft>) => {
     setFailed(null);
-    setDraft((held) => {
-      const next = { ...held, ...more };
-      store(next);
-      return next;
-    });
+    const next = { ...draft, ...more };
+    const typed = isTyped(next);
+    setSaved(typed ? next : NOTHING);
+    setFresh(typed ? { ...emptyDraft(next.about), kind: next.kind, detached: next.detached } : next);
+  };
+  const holdPicture = (next: Promise<Picture | null>) => {
+    latest.current = next;
+    void next.then((got) => { if (latest.current === next) setPicture(got); });
   };
   const clear = () => {
-    store(null);
-    setDraft(emptyDraft(null));
-    setPicture(null);
+    setSaved(NOTHING);
+    setFresh(NOTHING);
+    holdPicture(Promise.resolve(null));
   };
 
   const about = draft.detached ? null : draft.about;
   const details = draft.details ?? detailsText(context, about?.page ?? null, errors);
   const happenedError = asked && !draft.happened.trim() ? "Write what happened." : tooLong(draft.happened, TEXT_MAX);
 
-  const pick = async (chosen: File) => {
+  const pick = (chosen: File) => {
+    if (sending.current) return;
     setFailed(null);
-    if (!IMAGE_TYPES.includes(chosen.type)) return setRefused(`${chosen.name} is not a PNG, JPEG or WebP image. Choose one of these.`);
-    if (chosen.size > IMAGE_MAX) return setRefused(`${chosen.name} is ${size(chosen.size)}. An image may be at most 5 MB.`);
-    try {
-      (await createImageBitmap(chosen)).close();
-      setPicture({ name: chosen.name, bytes: chosen.size, url: await dataUrl(chosen) });
-      setRefused(null);
-    } catch {
-      setRefused(`${chosen.name} could not be read as an image. Choose another one.`);
-    }
+    const before = latest.current;
+    const read = readPicture(chosen);
+    const next = read.then((got) => (typeof got === "string" ? before : got));
+    holdPicture(next);
+    void read.then((got) => { if (latest.current === next) setRefused(typeof got === "string" ? got : null); });
+  };
+
+  // An image in the clipboard is taken as a chosen one; pasted text goes where it was pasted.
+  const onPaste = (e: ClipboardEvent<HTMLFormElement>) => {
+    const file = e.clipboardData.files[0];
+    if (!file || e.clipboardData.getData("text/plain")) return;
+    e.preventDefault();
+    pick(file);
   };
 
   const keep = async (event: FormEvent) => {
     event.preventDefault();
     setAsked(true);
     if (!draft.happened.trim()) return happened.current?.focus();
-    if (sending.current || tooLong(draft.happened, TEXT_MAX) || tooLong(draft.expected, TEXT_MAX) || tooLong(details, DETAILS_MAX)) return;
+    const long = tooLong(draft.happened, TEXT_MAX) ? happened : tooLong(draft.expected, TEXT_MAX) ? expected : tooLong(details, DETAILS_MAX) ? technical : null;
+    if (long) return long.current?.focus();
+    if (sending.current) return;
     sending.current = true;
     setBusy(true);
     setFailed(null);
     let why: string | null = null;
+    let unknown = false;
+    const image = await latest.current;
     try {
       const res = await fetch("/api/feedback", {
         method: "POST",
@@ -163,11 +181,12 @@ export function FeedbackDialog({ from, nav, onClose }: {
           page: about?.page ?? null,
           record: about?.record ?? null,
           details,
-          image: picture ? { data: picture.url.slice(picture.url.indexOf(",") + 1) } : null,
+          image: image ? { data: image.url.slice(image.url.indexOf(",") + 1) } : null,
         }),
       });
       if (!res.ok) why = ((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? `The dashboard answered ${res.status}.`;
     } catch {
+      unknown = true;
       why = "The dashboard did not answer, so it is not known whether the report was kept.";
     }
     sending.current = false;
@@ -179,13 +198,19 @@ export function FeedbackDialog({ from, nav, onClose }: {
       return;
     }
     if (shown.current) setFailed(why);
-    else toast(`Feedback was not kept: ${why} Your text is still in Feedback.`, { tone: "error" });
+    else toast(`${unknown ? why : `Feedback was not kept: ${why}`} Your text is still in Feedback.`, { tone: "error" });
   };
 
   const onKey = (e: KeyboardEvent<HTMLFormElement>) => {
     if (e.key !== "Enter" || !(e.ctrlKey || e.metaKey) || e.nativeEvent.isComposing) return;
     e.preventDefault();
     e.currentTarget.requestSubmit();
+  };
+
+  const give = () => {
+    // While it is being sent there is nothing to give up any more: then it only closes.
+    if (!sending.current) clear();
+    onClose();
   };
 
   if (!open) return null;
@@ -199,22 +224,26 @@ export function FeedbackDialog({ from, nav, onClose }: {
         <>
           {failed ? <InlineAlert tone="error" text={`${failed} Your text is still here.`} /> : null}
           <div data-part="buttons">
-            <Button
-              variant="quiet"
-              onClick={() => {
-                // While it is being sent there is nothing to give up any more: then it only closes.
-                if (!sending.current) clear();
-                onClose();
-              }}
-            >
-              Cancel
-            </Button>
-            <Button variant="primary" type="submit" form={formId} busy={busy} busyLabel="Keeping…">Keep in workspace</Button>
+            {(isTyped(draft) || picture) && !busy ? (
+              <InlineConfirm
+                question="Discard what you typed?"
+                confirmLabel="Discard"
+                cancelLabel="Keep editing"
+                tone="destructive"
+                open={discarding}
+                onOpenChange={setDiscarding}
+                trigger={<Button variant="quiet">Cancel</Button>}
+                onConfirm={give}
+              />
+            ) : (
+              <Button variant="quiet" onClick={give}>Cancel</Button>
+            )}
+            {discarding ? null : <Button variant="primary" type="submit" form={formId} busy={busy} busyLabel="Keeping…">Keep in workspace</Button>}
           </div>
         </>
       }
     >
-      <form id={formId} onSubmit={(e) => void keep(e)} onKeyDown={onKey} noValidate>
+      <form id={formId} onSubmit={(e) => void keep(e)} onKeyDown={onKey} onPaste={onPaste} noValidate>
         <Field label="Kind" group>
           <ChoiceChips options={KINDS} value={draft.kind} onValueChange={(kind) => change({ kind: kind as FeedbackDraft["kind"] })} />
         </Field>
@@ -222,7 +251,7 @@ export function FeedbackDialog({ from, nav, onClose }: {
           <Textarea ref={happened} rows={3} value={draft.happened} readOnly={busy} onChange={(e) => change({ happened: e.target.value })} />
         </Field>
         <Field label="What you expected" error={tooLong(draft.expected, TEXT_MAX)}>
-          <Textarea rows={2} value={draft.expected} readOnly={busy} onChange={(e) => change({ expected: e.target.value })} />
+          <Textarea ref={expected} rows={2} value={draft.expected} readOnly={busy} onChange={(e) => change({ expected: e.target.value })} />
         </Field>
         {about ? (
           <div data-part="attached" role="group" aria-label="Attached">
@@ -242,16 +271,16 @@ export function FeedbackDialog({ from, nav, onClose }: {
               <img src={picture.url} alt="Your image" />
               <span data-part="name" dir="auto">{picture.name}</span>
               <span data-part="what">{size(picture.bytes)}</span>
-              <Button variant="quiet" icon="x" label="Remove image" onClick={() => { setPicture(null); happened.current?.focus(); }} />
+              <Button variant="quiet" icon="x" label="Remove image" onClick={() => { holdPicture(Promise.resolve(null)); happened.current?.focus(); }} />
             </span>
           ) : null}
-          <FileButton icon="photo-plus" accept={IMAGE_TYPES.join(",")} inputLabel="Image file" onFile={(chosen) => void pick(chosen)}>
+          <FileButton icon="photo-plus" accept={IMAGE_TYPES.join(",")} inputLabel="Image file" onFile={pick}>
             {picture ? "Replace image" : "Upload image"}
           </FileButton>
           {refused ? <span data-part="refused" role="alert">{refused}</span> : null}
         </div>
         <Field label="Technical details" help="Change or delete anything you don't want to keep." error={tooLong(details, DETAILS_MAX)}>
-          <Textarea mono rows={8} dir="ltr" spellCheck={false} value={details} readOnly={busy} onChange={(e) => change({ details: e.target.value })} />
+          <Textarea ref={technical} mono rows={8} dir="ltr" spellCheck={false} value={details} readOnly={busy} onChange={(e) => change({ details: e.target.value })} />
         </Field>
         <p data-part="note">This report stays in this workspace. Nothing is sent.</p>
       </form>

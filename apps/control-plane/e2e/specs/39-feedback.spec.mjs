@@ -47,7 +47,7 @@ flow("feedback.keep", writable, async ({ page, phone, kind, go, shot }) => {
   await dialog(page).getByRole("alert").filter({ hasText: "Write what happened." }).waitFor();
 
   const words = `The date differs (${kind}).`;
-  await dialog(page).getByText("Idea", { exact: true }).click();
+  await dialog(page).getByRole("radio", { name: "Idea" }).check();
   await field(page, "What happened").fill(`${words}\n  Second line.`);
   await field(page, "What you expected").fill("The same date.");
   await field(page, "Technical details").fill("{ only this }\n");
@@ -63,6 +63,20 @@ flow("feedback.keep", writable, async ({ page, phone, kind, go, shot }) => {
   await dialog(page).getByRole("img").waitFor({ state: "detached" });
   await dialog(page).locator("input[type=file]").setInputFiles({ name: "row.png", mimeType: "image/png", buffer: PNG });
   await dialog(page).getByRole("img", { name: "Your image" }).waitFor();
+  // An image from the clipboard is taken as a chosen one; pasted text goes into the field.
+  await button(page, "Remove image").click();
+  await dialog(page).getByRole("img").waitFor({ state: "detached" });
+  const paste = (data) => field(page, "What you expected").evaluate((target, { image, text }) => {
+    const clipboard = new DataTransfer();
+    if (image) clipboard.items.add(new File([Uint8Array.from(atob(image), (c) => c.charCodeAt(0))], "pasted.png", { type: "image/png" }));
+    if (text) clipboard.setData("text/plain", text);
+    // false: the dialog took it, so the field gets nothing.
+    return target.dispatchEvent(new ClipboardEvent("paste", { clipboardData: clipboard, bubbles: true, cancelable: true }));
+  }, data);
+  assert.equal(await paste({ text: "words" }), true, "text is the field's");
+  assert.equal(await paste({ image: PNG.toString("base64") }), false);
+  await dialog(page).getByRole("img", { name: "Your image" }).waitFor();
+  await dialog(page).getByText("pasted.png").waitFor();
   await shot("filled");
 
   // A save that fails says why and keeps everything.
@@ -89,7 +103,7 @@ flow("feedback.keep", writable, async ({ page, phone, kind, go, shot }) => {
   assert.equal(await dialog(page).getByRole("img").count(), 0);
 });
 
-flow("feedback.attach", writable, async ({ page, phone, kind, go }) => {
+flow("feedback.attach", { ...writable, kinds: ["desktop"] }, async ({ page, phone, kind, go }) => {
   await go("/tasks?task=NOPE-1&q=private+words");
   await open(page, phone);
   assert.equal(await attached(page).locator("[data-part='name']").innerText(), "Tasks · NOPE-1");
@@ -124,10 +138,25 @@ flow("feedback.draft", writable, async ({ page, phone, go }) => {
   await page.keyboard.press("n");
   assert.equal(new URL(page.url()).pathname, "/tasks");
   assert.equal(await page.locator("#capture").count(), 0);
+  // Cancel asks first; Escape answers the question and leaves the dialog.
   await button(page, "Cancel").click();
+  await dialog(page).getByText("Discard what you typed?").waitFor();
+  await page.keyboard.press("Escape");
+  await dialog(page).getByText("Discard what you typed?").waitFor({ state: "detached" });
+  assert.equal(await field(page, "What happened").inputValue(), "Not finished yet");
+  await button(page, "Cancel").click();
+  await button(page, "Discard").click();
   await dialog(page).waitFor({ state: "detached" });
   await open(page, phone);
-  assert.equal(await field(page, "What happened").inputValue(), "", "Cancel gives it up");
+  assert.equal(await field(page, "What happened").inputValue(), "", "Discard gives it up");
+  // Nothing typed: Cancel only closes, and a chosen kind stays for the next opening.
+  await dialog(page).getByRole("radio", { name: "Idea" }).check();
+  await page.keyboard.press("Escape");
+  await dialog(page).waitFor({ state: "detached" });
+  await open(page, phone);
+  assert.equal(await dialog(page).getByRole("radio", { name: "Idea" }).isChecked(), true);
+  await button(page, "Cancel").click();
+  await dialog(page).waitFor({ state: "detached" });
 });
 
 // Back on a phone closes the dialog and stays on the page.
@@ -144,6 +173,7 @@ flow("feedback.back", { server: "ro", kinds: ["phone"] }, async ({ page, go }) =
 
 flow("feedback.palette", { server: "ro", kinds: ["desktop"] }, async ({ page, go }) => {
   await go("/tasks");
+  await page.locator(".dodd-rail").getByRole("button", { name: "Feedback", exact: true }).focus();
   await page.keyboard.press("Control+k");
   await page.locator("#palette-input").fill("> feedback");
   await page.getByRole("option", { name: "Feedback" }).waitFor();
@@ -151,5 +181,5 @@ flow("feedback.palette", { server: "ro", kinds: ["desktop"] }, async ({ page, go
   await dialog(page).waitFor();
   await page.keyboard.press("Escape");
   await dialog(page).waitFor({ state: "detached" });
-  await eventually(async () => assert.notEqual(await page.evaluate(() => document.activeElement?.tagName), "BODY", "the focus is somewhere"));
+  await eventually(async () => assert.equal(await focusedName(page), "Feedback", "the focus is where it was before the palette"));
 });

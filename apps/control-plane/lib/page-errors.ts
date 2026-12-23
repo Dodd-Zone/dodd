@@ -3,31 +3,44 @@
 //
 // Those details must never hold a token, a folder, a person's name or the name of a task or project, and
 // no filter can promise that about free text. So a line is put together from words that are all known
-// here: the time, a method, an address of the dashboard's API with every part that is not one of its own
-// words as ":id", a status, or the kind of an error. No message, no query, no stack.
+// here: the time, a method, the route of the dashboard's API that was asked, with ":id" for every part
+// a caller names, a status, or the kind of an error. No message, no query, no stack.
 //
-// Client-safe and pure up to installPageErrors(). scripts/page-errors.selftest.ts holds SEGMENTS to app/api.
+// Client-safe and pure up to installPageErrors(). scripts/page-errors.selftest.ts holds ROUTES to app/api.
 
-/** The fixed words of the addresses under app/api. */
-export const SEGMENTS: ReadonlySet<string> = new Set([
-  "actions", "activation", "activity", "answer", "app", "archive", "ask-for-changes", "assets", "brief", "bulk-read", "candidates", "capabilities",
-  "comments", "content", "context", "counts", "create", "decisions", "documents", "enabled", "events", "feed", "feedback", "feeds", "fs", "grants",
-  "health", "history", "image", "inbound", "inbox", "install", "item", "items", "jobs", "knowledge-updates", "lessons", "library", "link", "links",
-  "list", "logo", "missions", "move", "move-inbox", "next-steps", "note", "packs", "pause", "pr-status", "preview", "project-context", "projects",
-  "proposals", "pulse", "queue", "read", "record", "reject-several", "render", "repair", "reports", "review", "roadmaps", "schedule", "search",
-  "sessions", "settings", "tags", "task", "tasks", "ties", "track", "trash", "triage", "trigger", "update", "views", "withdraw", "workspace-config",
-]);
+/** The routes under app/api. */
+export const ROUTES: readonly string[] = [
+  "activation", "activity", "brief", "bulk-read", "counts", "decisions", "decisions/[id]/answer", "decisions/[id]/withdraw", "feed",
+  "feed/events", "feedback", "feedback/[id]", "feedback/[id]/image", "feedback/context", "fs", "health", "health/content", "inbound",
+  "inbound/archive", "inbox", "inbox/archive", "inbox/events", "inbox/note", "inbox/triage", "install/update", "items", "items/create",
+  "items/link", "items/move-inbox", "items/preview", "items/render", "jobs", "jobs/[name]", "jobs/[name]/enabled", "jobs/[name]/note",
+  "jobs/[name]/schedule", "jobs/[name]/trigger", "jobs/pause", "knowledge-updates", "lessons", "lessons/[id]", "lessons/candidates",
+  "library/events", "links/repair", "missions/events", "missions/move", "missions/record", "next-steps/task", "packs/[id]/enabled",
+  "project-context", "projects/[key]", "projects/[key]/app/actions", "projects/[key]/app/capabilities", "projects/[key]/app/grants",
+  "projects/[key]/assets/logo", "projects/[key]/documents/[tab]", "projects/[key]/feeds", "projects/[key]/settings", "proposals", "pulse",
+  "reports", "reports/read", "reports/render", "review/ask-for-changes", "review/history", "review/item", "review/queue", "review/record",
+  "review/reject-several", "roadmaps", "roadmaps/events", "roadmaps/pr-status", "search", "sessions", "sessions/[id]/track",
+  "sessions/list", "tags", "tasks", "tasks/[id]", "tasks/[id]/comments", "tasks/[id]/sessions", "tasks/projects", "tasks/settings",
+  "tasks/trash", "ties", "views", "workspace-config",
+];
 const METHODS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]);
 const ERRORS = new Set(["Error", "TypeError", "RangeError", "ReferenceError", "SyntaxError", "URIError", "EvalError", "AggregateError", "SecurityError", "QuotaExceededError", "NotFoundError", "NotAllowedError", "DataCloneError", "InvalidStateError", "NetworkError", "TimeoutError"]);
 export const KEPT = 10;
 
-/** `/api/tasks/T-0001?x=1` as `/api/tasks/:id`; null for what is not an address of this dashboard's API. */
+const named = (word: string) => word.startsWith("[");
+const PATTERNS = ROUTES.map((route) => route.split("/"));
+/** Which of two routes that fit the same address the dashboard takes: a fixed word before a named part. */
+const weight = (route: string[]) => route.map((word) => (named(word) ? "0" : "1")).join("");
+
+/** `/api/tasks/T-0001?x=1` as `/api/tasks/:id`, an address no route takes as `/api/:id`; null for what is not an address of this dashboard's API. */
 export function apiAddress(url: string, origin: string): string | null {
   const to = URL.parse(url, origin);
   if (!to || to.origin !== origin) return null;
   const [first, ...rest] = to.pathname.split("/").filter(Boolean);
   if (first !== "api") return null;
-  return `/api/${rest.map((part) => (SEGMENTS.has(part) ? part : ":id")).join("/")}`;
+  const route = PATTERNS.filter((words) => words.length === rest.length && words.every((word, i) => named(word) || word === rest[i]))
+    .sort((a, b) => weight(b).localeCompare(weight(a)))[0];
+  return `/api/${route ? route.map((word) => (named(word) ? ":id" : word)).join("/") : ":id"}`;
 }
 
 const lines: string[] = [];

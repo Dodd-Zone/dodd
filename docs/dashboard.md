@@ -1647,18 +1647,19 @@ sent anywhere.** A backup that includes `.dodd` includes them; an older Dodd ign
 
 **The Feedback dialog** opens from the menu's footer, from More on a phone and from the palette.
 It asks for the kind, what happened and what was expected, shows the page and record it was opened from
-as a row that can be taken off, takes one picture that the user chooses (Dodd never takes one) and shows
+as a row that can be taken off, takes one picture that the user chooses or pastes (Dodd never takes one) and shows
 the technical details as text that can be changed or emptied. "Keep in workspace" (or Ctrl+Enter) saves
 the report; nothing is sent.
 - What was typed stays when the dialog is closed (Escape, Back, the cross, a press beside it) and the
-  texts also survive a reload, in the browser's `localStorage`, until the report is kept or "Cancel" gives
-  them up. The picture stays until the page is reloaded. A save that fails says why and keeps everything.
+  texts also survive a reload and are the same in another tab (the browser's `localStorage`), until the
+  report is kept or "Cancel" gives them up; "Cancel" asks first. The picture stays until the page is
+  reloaded. A save that fails says why and keeps everything.
 - The technical details start as Dodd's version, the system (`Windows 11, Node 26`), the page's name,
   the packs and the page's last errors. They never hold a token, a folder, a person's name or the name of
   a task or project: `GET /api/feedback/context` names a pack only when it is in the public catalog and
-  counts the others, and an error is one line made of known words: the time, then either a method, an
-  address of the API with every other part as `:id` and the status (500 and more, or "no answer"), or the
-  kind of an error. No message and no query. The last 10 are held in memory until a reload.
+  counts the others, and an error is one line made of known words: the time, then either a method, the
+  route of the API with `:id` for every part a caller names, and the status (500 and more, or "no
+  answer"), or the kind of an error. No message and no query. The last 10 are held in memory until a reload.
 - The record is the address without a typed search (`?q=`). It is a field of its own, not a part of the
   technical details.
 
