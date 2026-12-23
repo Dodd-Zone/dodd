@@ -1,25 +1,31 @@
-// Sessions page (/sessions) — Claude Code's transcript browser, the first of
-// the agent tabs (/sessions/<agent> for the others; app/sessions/[agent]).
-// list + deep detail backed by /api/sessions (scripts/claude-sessions.cjs). The body
-// is a client component; this server component wraps it in <Suspense> (required
-// for useSearchParams in the client tree under Next 15, mirroring Library).
-import { Suspense } from "react";
-import { SessionsView } from "@/components/sessions/SessionsView";
-import PageLoading from "@/components/shell/PageLoading";
-import { sessionAgentTabs } from "@/lib/data/sessions";
+// Activity > Sessions (/sessions): the sessions of Claude Code, Codex, T3 Code and the jobs, newest first. The search, the filters and how
+// many are shown are in the address (lib/pages/session-fields.ts), and so is the open session (?session=<where>:<id>); ?id= is its old name.
+
+import { redirect } from "next/navigation";
+import { SessionsList } from "@/components/sessions/SessionsList";
+import { RecordTitle } from "@/components/shell/RecordTitle";
+import { PageHeading } from "@/components/ui/PageFrame";
+import { renamedQuery } from "@/lib/old-addresses";
 import { pageMeta, type TitleQuery } from "@/lib/page-titles";
+import { loadSessionsPage } from "@/lib/pages/sessions";
 
-// The tabs depend on which agents have transcripts now.
 export const dynamic = "force-dynamic";
-
-export default function SessionsPage() {
-  return (
-    <Suspense fallback={<PageLoading />}>
-      <SessionsView agent="claude" tabs={sessionAgentTabs()} />
-    </Suspense>
-  );
-}
 
 export async function generateMetadata({ searchParams }: { searchParams: Promise<TitleQuery> }) {
   return pageMeta("/sessions", await searchParams);
+}
+
+export default async function SessionsPage({ searchParams }: { searchParams: Promise<TitleQuery> }) {
+  const address = new URLSearchParams(Object.entries(await searchParams).flatMap(([name, value]) => (value === undefined ? [] : [[name, [value].flat()[0] ?? ""]])));
+  const moved = renamedQuery("/sessions", address);
+  if (moved !== null) redirect(moved ? `/sessions?${moved}` : "/sessions");
+  // Which session is open says nothing about the list.
+  address.delete("session");
+  return (
+    <>
+      <RecordTitle />
+      <PageHeading title="Activity" />
+      <SessionsList view={loadSessionsPage(address.toString())} />
+    </>
+  );
 }
