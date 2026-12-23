@@ -25,7 +25,7 @@ export const collect = (page) => page.evaluate(() => {
     const target = e.matches("a[href], button, summary, [role='button']");
     if (inside && !seen(e) && seen(e.parentElement)) inside = false; // the text around a hidden one does not have it
     const says = own(e) && (!inside || target);
-    if (says) add(e, e.innerText ?? e.textContent, word(KINDS, e, "text"));
+    if (says) add(e, (seen(e) && e.innerText) || e.textContent, word(KINDS, e, "text"));
     for (const child of e.children) walk(child, inside || says);
   };
   walk(document.body, false);
