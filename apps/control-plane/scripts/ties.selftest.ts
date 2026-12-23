@@ -102,10 +102,11 @@ async function main() {
     return session;
   };
   const leave = (...sessions: string[]) => { for (const s of sessions) fs.rmSync(at(`.dodd/presence/${s}.json`), { force: true }); };
-  const parent = agent(1, { task: worked.id, branch: "feat/build" });
+  const began = minutes(12);
+  const parent = agent(1, { task: worked.id, branch: "feat/build", startedAt: began });
   agent(2, { task: worked.id, parent });
   agent(3, { task: worked.id, parent: agent(4, { task: worked.id, parent }) });
-  const other = agent(5, { task: asking.id, parent, harness: "codex" });
+  const other = agent(5, { task: asking.id, parent, harness: "codex", startedAt: "some time ago" });
   const inRepo = agent(6, { repo: "example/atlas", branch: "feat/loose" });
   agent(7, { repo: "example/unknown" });
   const inOlder = agent(10, { repo: "Example/Beacon" });
@@ -174,11 +175,12 @@ async function main() {
     assert.ok(!sessions(ties.projects.AA.working).includes(gone));
     assert.deepEqual(ties.steps["first/main:b"].working[0], {
       session: parent, where: "claude-code", href: `/sessions?session=claude-code%3A${parent}`,
-      task: { id: worked.id, key: worked.key, title: "Build it" }, branch: "feat/build",
+      task: { id: worked.id, key: worked.key, title: "Build it" }, branch: "feat/build", startedAt: began,
     });
     const rows = Object.fromEntries(ties.projects.AA.working.map((a) => [a.session, a]));
     assert.deepEqual([rows[other].where, rows[other].branch], ["codex", null]);
     assert.deepEqual([rows[inRepo].task, rows[inRepo].branch], [null, "feat/loose"]);
+    assert.deepEqual([rows[other].startedAt, rows[inRepo].startedAt], [null, null], "a time that isn't one, and none");
   });
   await check("the filtered answers are parts of the full one, from the function and the route", async () => {
     const ask = async (query: string) => {
