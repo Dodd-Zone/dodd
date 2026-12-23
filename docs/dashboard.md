@@ -364,7 +364,10 @@ stays Interrupted when another session's summary sits in the same folder. It nev
 `agy --resume`, run from its folder); the button copies and says "Copied" only after the clipboard
 write succeeded, and is off when the session's folder is gone. Nothing here starts an agent. A
 harness whose sessions cannot be read, or whose home exists but cannot be listed, is named
-("Could not read: Codex."), never shown as an empty week. Reported-against-verified
+("Could not read: Codex."), never shown as an empty week. A session log that cannot be read is named
+the same way, by its file; its session stays in the list, without what that log would say.
+Needs you names a session log like that too, and says "sessions" or "releases" when their check
+fails (a session reader that only ran into its short time limit is not said). Reported-against-verified
 claims (contract-activity rule 3) are not drawn: no session records one yet.
 
 **Workspace** (right column, under continuity). Three counts: projects, active missions,
@@ -1189,8 +1192,9 @@ pack is waiting. It replaced Dodd status (`/status`) and Packs (`/packs`); those
   the id): the installed version, the newest release, one state, and its pages and jobs. The newest
   release is what the last release check found for that repository. It says "Not checked yet" until one has, and "Check failed" when it
   could not be reached; the installed version never stands in for it. The state is Up to date, Update ready, Update failed, Not a release,
-  Changed here, Not checked yet, Check failed, Check is old, Not checked, Off, Held, Not compatible or Unavailable, and the line under the
-  row says why. Up to date means: a check under about two days old, no newer release, and a checkout on its release tag without local
+  Changed here, Not known, Not checked yet, Check failed, Check is old, Not checked, Off, Held, Not compatible or Unavailable, and the line under the
+  row says why. Not known means that `git status` failed or took more than 5 seconds, so nobody counted the local changes; the
+  page names that checkout. Up to date means: a check under about two days old, no newer release, and a checkout on its release tag without local
   changes. A development checkout of the core says only that; its branch, commits and changes are in its panel. A failed update marks the
   rows that it named, and a failed restart none. The rule for a checkout is `versionHealth` (`lib/version-tone.ts`), the row `versionRows` (`lib/version-rows.ts`). Staging is
   not held to the tag, branch or local changes.
@@ -2189,7 +2193,7 @@ Ids are workspace-relative paths without `content/`, for example
 
 | Route | Does |
 | --- | --- |
-| `GET /decisions?all=1` | List questions. |
+| `GET /decisions?all=1` | List questions. `not_read` (`id`, `reason`) names questions whose files can't be read; it is absent when there are none. |
 | `POST /decisions` | Ask a question. |
 | `POST /decisions/:id/answer` | Answer one. |
 | `POST /decisions/:id/withdraw` | Withdraw one. |
