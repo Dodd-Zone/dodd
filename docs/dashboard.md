@@ -1789,8 +1789,8 @@ dependencies of `apps/control-plane` only.
 `pnpm --filter @dodd/control-plane e2e` (or `node apps/control-plane/e2e/run.mjs`) drives the
 dashboard like a person, in a headless Chrome or Edge, and fails when a flow breaks or a page
 breaks a layout rule. Every UI change runs it; CI runs it as the
-`dashboard-e2e` job (GitHub-hosted `ubuntu-latest`; about 4 minutes with
-the install and a cold build; it runs when the `dashboard` group is selected). It is built on `playwright-core` and Node's test runner, both already in the repo.
+`dashboard-e2e-1` to `-4` jobs side by side (GitHub-hosted `ubuntu-latest`; about 4 minutes a part with
+the install and the build; they run when the `dashboard` group is selected), and `dashboard-e2e` is green when all four are. It is built on `playwright-core` and Node's test runner, both already in the repo.
 
 It builds the control plane into `apps/control-plane/.next-e2e` (kept for `--skip-build`),
 generates three disposable workspaces with `e2e/fixtures/e2e-workspace.ts`, serves each on a free
@@ -1803,6 +1803,8 @@ shared with the acceptance runner.
 | --- | --- |
 | `--skip-build` | Reuse `.next-e2e` from an earlier run. |
 | `--only <s>` | Only the spec files whose name contains `<s>`, or one of several with commas between them (`--only system,ui-rows`). A name that matches no file stops the run. |
+| `--shard <part>/<parts>` | One of several parts of the spec files (of those `--only` leaves), for example `--shard 2/4`. Each file is in exactly one part; the parts are filled by the seconds each file took (`e2e/lib/shard.mjs`, the run prints them), so they take about as long as each other, and a new file needs no entry. A wrong text, or a part with no file, stops the run. |
+| `--list` | Print the spec files this call would run, and stop. |
 | `--serve-only` | Build, generate and serve, print the three addresses and wait for Ctrl-C: for exploring a page the way a spec sees it. |
 | `--examples` | With `--serve-only`, populate the read-only copy with a lesson candidate, an improvement proposal and a sample project app with no grants. |
 | `--keep`, `--out <dir>`, `--browser <exe>`, `--concurrency <n>` | Keep the workspaces; put screenshots and server logs in `<dir>`; use this Chrome or Edge; spec files at once (default 3; 2 on a machine with fewer than 4 CPUs). |
