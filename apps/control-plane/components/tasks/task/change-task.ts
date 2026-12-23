@@ -16,18 +16,23 @@ const last = new Map<string, Promise<unknown>>();
 
 /**
  * `patchOf` gets the task as it is when its turn comes, and once more as it really is where somebody else has changed it since. It throws
- * ChangedElsewhere when the very thing it changes is not what was shown; a change of anything else stays, beside this one.
+ * ChangedElsewhere when the very thing it changes is not what was shown; a change of anything else stays, beside this one. The answer is
+ * the task as it is stored then.
  */
-export function changeTask(shown: Task, patchOf: (now: Task) => TaskPatch): Promise<void> {
-  const save = async (now: Task) => { newest.set(now.id, await patchTask(now.id, patchOf(now), now.updated)); };
+export function changeTask(shown: Task, patchOf: (now: Task) => TaskPatch): Promise<Task> {
+  const save = async (now: Task) => {
+    const stored = await patchTask(now.id, patchOf(now), now.updated);
+    newest.set(now.id, stored);
+    return stored;
+  };
   const turn = async () => {
     const before = newest.get(shown.id);
     try {
-      await save(before && before.updated > shown.updated ? before : shown);
+      return await save(before && before.updated > shown.updated ? before : shown);
     } catch (err) {
       if (!(err instanceof ApiError && err.status === 409 && err.current)) throw err;
       newest.set(shown.id, err.current);
-      await save(err.current);
+      return await save(err.current);
     }
   };
   const mine = (last.get(shown.id) ?? Promise.resolve()).then(turn, turn);

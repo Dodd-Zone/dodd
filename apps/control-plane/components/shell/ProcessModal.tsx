@@ -8,7 +8,7 @@
 // again (a stale list, a second tab, a double press) makes nothing more: the
 // triage answers with the task it already became, and the dialog says so.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { moveInbox, triageInboxNote, type ProcessingCounts } from "@/lib/api-client";
 import { useShellUI } from "@/components/shell/shell-context";
@@ -53,7 +53,11 @@ export function ProcessModal() {
   const [typed, setTyped] = useTyped<Typed>(`process:${processId}`, NOTHING);
   const { toKind, domainPick, toSlug } = typed;
   const change = (part: Partial<Typed>) => setTyped((now) => ({ ...now, ...part }));
-  const [busy, setBusy] = useState(false);
+  /** The note whose request is on its way: another one can be opened meanwhile. */
+  const [sending, setSending] = useState<string | null>(null);
+  const busy = processId !== null && sending === processId;
+  const shown = useRef<string | null>(null);
+  shown.current = processOpen ? processId : null;
   const [noteTitle, setNoteTitle] = useState("");
   const taskTitle = typed.title ?? noteTitle;
   const [original, setOriginal] = useState<string | null>(null);
@@ -90,12 +94,14 @@ export function ProcessModal() {
 
   async function submit() {
     if (!processId || !toKind || busy || (asTask && !taskTitle.trim())) return;
-    setBusy(true);
+    setSending(processId);
+    // An answer that comes when another note is open is not shown in its dialog.
+    const report = (made: Result) => { if (shown.current === processId) setResult(made); };
     try {
       if (asTask) {
         const r = await triageInboxNote(processId, taskTitle.trim());
         const t = r.tasks[0];
-        setResult({ what: "task", key: t?.key ?? t?.id ?? "", id: t?.id ?? "", title: t?.title ?? taskTitle.trim(), href: t ? `/tasks?task=${encodeURIComponent(t.id)}` : "/tasks", counts: r.counts, repeated: Boolean(r.repeated), gone: !t });
+        report({ what: "task", key: t?.key ?? t?.id ?? "", id: t?.id ?? "", title: t?.title ?? taskTitle.trim(), href: t ? `/tasks?task=${encodeURIComponent(t.id)}` : "/tasks", counts: r.counts, repeated: Boolean(r.repeated), gone: !t });
       } else {
         const r = await moveInbox({
           id: processId,
@@ -103,14 +109,14 @@ export function ProcessModal() {
           toSlug: toSlug.trim() || undefined,
           ...(domains ? { toDomain: domain } : {}),
         });
-        setResult({ what: "item", key: r.id, id: r.id, title: kindLabel(toKind), href: `/library?item=${encodeURIComponent(r.id)}`, counts: r.counts, repeated: false, gone: false });
+        report({ what: "item", key: r.id, id: r.id, title: kindLabel(toKind), href: `/library?item=${encodeURIComponent(r.id)}`, counts: r.counts, repeated: false, gone: false });
       }
       setTyped(NOTHING);
       fireRefresh();
     } catch (err) {
       void showNotice((err as Error).message, { title: asTask ? "Could not create the task" : "Move failed" });
     } finally {
-      setBusy(false);
+      setSending((now) => (now === processId ? null : now));
     }
   }
 
