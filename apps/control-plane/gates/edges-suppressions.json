@@ -1,7 +1,7 @@
 {
   "apps/control-plane/app/globals.css": {
     "coloured-edge": {
-      "count": 1
+      "count": 2
     }
   },
   "apps/control-plane/app/library/project-context/project-context.module.css": {
@@ -24,14 +24,9 @@
       "count": 5
     }
   },
-  "apps/control-plane/app/styles/reader-extras.css": {
-    "coloured-edge": {
-      "count": 1
-    }
-  },
   "apps/control-plane/app/styles/review.css": {
     "coloured-edge": {
-      "count": 3
+      "count": 6
     }
   },
   "apps/control-plane/app/styles/sessions.css": {
@@ -44,14 +39,9 @@
       "count": 3
     }
   },
-  "apps/control-plane/app/styles/system.css": {
-    "coloured-edge": {
-      "count": 1
-    }
-  },
   "apps/control-plane/app/styles/tasks.css": {
     "coloured-edge": {
-      "count": 3
+      "count": 1
     }
   },
   "apps/control-plane/app/styles/today.css": {

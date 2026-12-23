@@ -10,7 +10,6 @@
   margin: var(--space-6) 26px 0;
   max-width: calc(780px - 52px);
   padding: var(--space-4) var(--space-5);
-  border-left: 2px solid var(--warn);
   background: var(--warn-weak);
   border-radius: var(--radius-sm);
   color: var(--fg);
