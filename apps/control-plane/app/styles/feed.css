@@ -21,8 +21,6 @@
 
 /* The place of a reader is kept by components/activity/use-feed-place.ts. */
 .feed [data-part='rows'] { overflow-anchor: none; }
-/* The filters look as those of the other lists (.dodd-filter). */
-.feed .dodd-select > [data-part='control']:not([aria-expanded='true']) { border-color: var(--dodd-color-separator); }
 /* A number without "of" is only for the screen reader. */
 .feed:not([data-whole]) .dodd-toolbar [data-part='count']:not(.dodd-select *) { display: none; }
 

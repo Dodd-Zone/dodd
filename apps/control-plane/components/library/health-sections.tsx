@@ -1,6 +1,6 @@
 // The Library's check pages, laid out: Health (/library/health), Next steps
-// (/library/next) and Knowledge (/library/knowledge). Dodd status (/status) is
-// components/system/DoddStatus.tsx.
+// (/library/next) and Knowledge (/library/knowledge). Dodd's own install is
+// System > Versions and updates (components/versions/).
 // The checks live in lib/data/content-health.ts and lib/data/lessons.ts;
 // this file only lays them out. Every row opens the
 // document it came from in the Library reader.

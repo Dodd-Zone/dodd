@@ -157,7 +157,7 @@ flow("jobs.address", desktop, async ({ page, go }) => {
 
   await go("about:blank");
   await go(url());
-  await page.getByRole("button", { name: /^Status/ }).click();
+  await page.getByRole("combobox", { name: "Status", exact: true }).click();
   await page.getByRole("option", { name: "On", exact: true }).click();
   await page.getByRole("searchbox", { name: "Search jobs" }).fill("mail");
   await eventually(() => assert.deepEqual(Object.fromEntries(new URL(page.url()).searchParams), { q: "mail", status: "on" }));
@@ -382,6 +382,7 @@ flow("jobs.actions", desktop, async ({ page, go }) => {
     // Another time of the day, and the default again.
     await panel(page).getByRole("button", { name: "Change schedule" }).click();
     await panel(page).getByRole("button", { name: /^How often/ }).click();
+    assert.equal(await page.locator("ul[role='listbox'] > [data-active]").evaluate((e) => getComputedStyle(e).boxShadow), "none", "the list of an older part has no coloured edge here (D66)");
     await page.getByRole("option", { name: "Every hour" }).click();
     await write(() => panel(page).getByRole("button", { name: "Save schedule" }).click());
     await eventually(async () => assert.match(await said(page, "backup-nightly"), /Hourly/));

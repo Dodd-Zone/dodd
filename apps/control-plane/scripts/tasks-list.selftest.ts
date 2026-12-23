@@ -56,7 +56,7 @@ test("the Tasks list", async () => {
       count: /data-part="count"[^>]*>([^<]*)/.exec(html)?.[1],
       groups: cut('data-variant="group"').map((g) => /data-part="label".*?<\/h2>/.exec(g)![0].replace(/^[^>]*>|<[^>]*>/g, "").replace("&#x27;", "'")),
       chips: [...html.matchAll(/aria-label="([^"]*), remove this filter"/g)].map((m) => m[1]),
-      chosen: [...html.matchAll(/aria-label="((?:Project|Owner|Status|Sort): [^"]*)"/g)].map((m) => m[1]),
+      chosen: [...html.matchAll(/<button [^>]*aria-label="(?:Project|Owner|Status|Sort)" role="combobox".*?<svg/g)].map((m) => m[0].replace(/<[^>]*>|<svg$/g, "")),
     };
   };
   const listed = (query: string) => draw(query).titles;
@@ -121,6 +121,7 @@ test("the Tasks list", async () => {
   for (const q of ["project=none", "project=ATLAS", "owner=me", "status=doing", "due=none", "view=board&owner=me"]) assert.match(draw(q).html, /1 task file can&#x27;t be read: content\/tasks\/T-0008-notes\.md.*Git conflict/s, q);
   for (const q of ["", "q=rotate", "status=all", "sort=title"]) assert.doesNotMatch(draw(q).html, /task file can/, q);
   assert.deepEqual(draw("status=doing,waiting&project=ATLAS,none").chosen, ["Project: ATLAS, No project", "Owner: All", "Status: Doing, Waiting", "Sort: Due date"]);
+  assert.match(draw("status=doing,waiting").html, /<button [^>]*title="Doing, Waiting"[^>]*aria-label="Status"/); // several can be too long for the button
 
   // What has no control says what it is, and can be taken away.
   assert.deepEqual(draw("due=overdue&label=ops").chips, ["Due: overdue", "Label: ops"]);

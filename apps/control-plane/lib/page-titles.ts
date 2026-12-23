@@ -16,7 +16,7 @@ export const SITE_TITLE = "Dodd";
 export const TITLE_TEMPLATE = `%s · ${SITE_TITLE}`;
 
 /** The titles of the pages whose address is fixed. A trailing section follows a "·". Each uses the words its tab and
- *  rail show: the Knowledge destination's pages, "Next steps", "Dodd status" (design review N10). */
+ *  rail show: the Knowledge destination's pages, "Next steps" (design review N10). */
 export const PAGE_TITLES: Readonly<Record<string, string>> = {
   "/": "Today",
   "/tasks": "Work · Tasks",
@@ -39,8 +39,6 @@ export const PAGE_TITLES: Readonly<Record<string, string>> = {
   "/sessions": "Activity · Sessions",
   "/activity": "Activity · Feed",
   "/system": "System · Jobs",
-  "/status": "System · Dodd status",
-  "/packs": "System · Packs",
 };
 
 /** The title of a missing page, and of a missing pack page or roadmap. */
@@ -105,7 +103,7 @@ const OPEN_RECORD: Record<string, [string, (v: string) => string][]> = {
   "/library": [["item", itemName]],
   "/library/lessons": [["lesson", asIs]],
   "/sessions": [["id", session], ["session", session]],
-  "/system": [["job", asIs]],
+  "/system": [["job", asIs], ["pack", asIs]],
 };
 
 /**
@@ -132,7 +130,6 @@ export function documentTitle(path: string, query: TitleQuery = {}, named?: Name
     else if (seg[0] === "library" && seg[1] === "item" && seg.length > 2) base = `${clip(itemName(seg.slice(2).join("/")))} · ${PAGE_TITLES["/library"]}`;
     else if (seg[0] === "review" && seg.length > 2) base = `${clip(seg.slice(2).join("/"))} · Review`;
     else if (seg[0] === "sessions" && seg.length === 2) base = `Activity · ${sessionAgent(seg[1])?.label ?? seg[1]} sessions`;
-    else if (seg[0] === "packs" && seg.length === 2) base = `${seg[1]} · Packs`;
     else if (seg[0] === "packs" && seg.length === 3) base = `${seg[2]} · ${seg[1]} · Packs`;
     else return NOT_FOUND_TITLES.page;
   }

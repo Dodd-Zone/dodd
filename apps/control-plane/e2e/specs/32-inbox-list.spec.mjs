@@ -127,7 +127,7 @@ flow("inbox.address", desktop, async ({ page, go }) => {
   }
   await go("about:blank");
   await go(url());
-  await page.getByRole("button", { name: /^Status/ }).click();
+  await page.getByRole("combobox", { name: "Status", exact: true }).click();
   await page.getByRole("option", { name: "Processed", exact: true }).click();
   await eventually(() => assert.equal(query(page), "?status=processed"));
   assert.match(await said(page, "Bank holidays"), /Agent Processed$/);

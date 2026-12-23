@@ -1,4 +1,4 @@
-// /review/activation, Review's Activation tab: what Dodd delivers (skills, Stop-hook checks, project apps)
+// /review/activation, under Review: what Dodd delivers (skills, Stop-hook checks, project apps)
 // waits here for the owner's approval, and the approved revision stays in effect meanwhile. Register +
 // inspector (frame 0166; phone 0167): the groups that wait on the left, the selected one on the right with
 // every file, both digests, its history and the one approval in a footer that stays in view (B10). Below
@@ -8,8 +8,6 @@
 import Link from "next/link";
 import { EmptyBlock, ErrorBlock } from "@/components/ui/StateBlocks";
 import { PageHeading } from "@/components/ui/PageFrame";
-import { getReviewIndex } from "@/lib/data/review";
-import { ReviewTabs } from "../ReviewTabs";
 import { GROUP_KEY } from "@dodd/activation";
 import { getActivationView, getApprovedGroup, type ActivationView } from "@/lib/data/activation";
 import { KIND_WORD, PROBLEM_WORD, groupName, pickRow, receiptTitle, rowHref, rowId } from "@/lib/activation-view";
@@ -37,16 +35,13 @@ export default async function ActivationPage({ searchParams }: { searchParams: P
   } catch (e) {
     failure = e instanceof Error ? e.message : String(e);
   }
-  const index = await getReviewIndex().catch(() => null);
   const waiting = view?.status === "ok" ? view.pending.length : null;
   const heading = (
-    <>
-      <PageHeading
-        title="Review"
-        sub={<>Activation{waiting != null ? ` · ${waiting} group${waiting === 1 ? "" : "s"} wait${waiting === 1 ? "s" : ""}` : ""} · approval applies on this machine</>}
-      />
-      <ReviewTabs current="activation" counts={{ needs: index?.needs.length ?? null, activation: view?.status === "none" ? "setup" : view?.status === "corrupt" ? "paused" : waiting, history: index?.history.length ?? null }} />
-    </>
+    <PageHeading
+      title="Activation"
+      trail={[{ href: "/review", label: "Review" }]}
+      sub={`${waiting != null ? `${waiting} group${waiting === 1 ? "" : "s"} wait${waiting === 1 ? "s" : ""} · ` : ""}approval applies on this machine`}
+    />
   );
   if (!view) {
     return (

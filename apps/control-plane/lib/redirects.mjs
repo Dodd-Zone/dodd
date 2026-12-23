@@ -3,7 +3,7 @@
 //
 // The redesign replaces the pages one by one, so a row can depend on a page file under app/:
 //   without: the row holds while that page does not exist. A new address (/tasks/T-1) opens today's page for the
-//            same record until its own page is built; an old one (/status) opens what replaced it once it is deleted.
+//            same record until its own page is built; an old one (/pulse) opens what replaced it once it is deleted.
 //   with:    the row holds while that page exists.
 // Building the new page or deleting the old one is all a slice does; nobody edits a row or switches it on.
 // The rows run in order and the first match wins, so a record comes before its list.
@@ -25,8 +25,6 @@ const UPDATES = "review/updates/page.tsx";
 const ACTIVATION = "review/activation/page.tsx";
 const PROPOSALS = "library/proposals/page.tsx";
 const CONTEXT = "library/project-context/page.tsx";
-const STATUS = "status/page.tsx";
-const PACKS = "packs/page.tsx";
 const AGENT = "sessions/[agent]/page.tsx";
 
 /** Every moved address: `from`, the query it needs (`has`), `to`, and the page file it depends on. */
@@ -46,9 +44,6 @@ export const ROWS = [
   { from: "/review/proposal/:id", to: "/library/proposals?idea=:id", without: REVIEW_ITEM },
   { from: "/review/inbound/:source/:key(.+)", to: "/inbound?tab=:source", without: REVIEW_ITEM },
   { from: "/review/:kind/:id(.+)", to: "/review", without: REVIEW_ITEM },
-  { from: "/system", has: [has("tab", "versions"), has("pack", "core")], to: "/status", with: STATUS },
-  { from: "/system", has: [has("tab", "versions"), has("pack")], to: "/packs", with: PACKS },
-  { from: "/system", has: [has("tab", "versions")], to: "/status", with: STATUS },
 
   // Lesson approval and the knowledge-update review moved from the Library to Review in v0.53 (Q84). A #lesson-id stays with the browser.
   { from: "/library/lessons", has: [has("tab", "pending")], to: "/review/lessons", with: LESSONS },
@@ -75,9 +70,9 @@ export const ROWS = [
   { from: "/library/knowledge", to: "/library/health", without: "library/knowledge/page.tsx" },
   { from: "/sessions/:agent", has: [has("id", "(?<id>.+)")], to: "/sessions?where=:agent&session=:agent::id", without: AGENT },
   { from: "/sessions/:agent", to: "/sessions?where=:agent", without: AGENT },
-  { from: "/status", to: "/system?tab=versions", without: STATUS },
-  { from: "/packs", to: "/system?tab=versions", without: PACKS },
-  { from: "/packs/:pack", to: "/system?tab=versions&pack=:pack", without: "packs/[pack]/page.tsx" },
+  { from: "/status", to: "/system?tab=versions" },
+  { from: "/packs", to: "/system?tab=versions" }, // with its ?pack=
+  { from: "/packs/:pack", to: "/system?tab=versions&pack=:pack" },
   { from: "/pulse", to: "/system?tab=jobs", without: "pulse/page.tsx" },
 ];
 

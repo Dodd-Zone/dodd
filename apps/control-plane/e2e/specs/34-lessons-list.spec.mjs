@@ -140,7 +140,7 @@ flow("lessons.phone", { server: "empty", kinds: ["phone"] }, async ({ page, go }
   });
   await go(url());
   await page.getByRole("button", { name: "Filters", exact: true }).click();
-  await page.getByRole("button", { name: /^Status/ }).click();
+  await page.getByRole("combobox", { name: "Status", exact: true }).click();
   await page.getByRole("option", { name: "Never used", exact: true }).click();
   await eventually(() => assert.equal(query(page), "?status=unused"));
   assert.deepEqual(await expectCount(page), [2, 11]);
@@ -153,10 +153,10 @@ flow("lessons.address", desktop, async ({ page, go }) => {
   }
   await page.goto("about:blank");
   await go(url());
-  await page.getByRole("button", { name: /^Status/ }).click();
+  await page.getByRole("combobox", { name: "Status", exact: true }).click();
   await page.getByRole("option", { name: "Working", exact: true }).click();
   await eventually(() => assert.equal(query(page), "?status=working"));
-  await page.getByRole("button", { name: /^Category/ }).click();
+  await page.getByRole("combobox", { name: "Category", exact: true }).click();
   await page.getByRole("option", { name: "topic", exact: true }).click();
   await eventually(() => assert.deepEqual(Object.fromEntries(new URL(page.url()).searchParams), { status: "working", category: "topic" }));
   await page.reload();
