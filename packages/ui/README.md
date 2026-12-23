@@ -303,7 +303,7 @@ The same contract. A **Field** gives one input its label, help and error; the in
 | Component | Props | Knobs | Parts |
 | --- | --- | --- | --- |
 | **Select** (`select.css`) | `options` (`value`, `label`, `disabled`, `recordKey`, `hint`), `value` or `defaultValue`, `onValueChange`, `label`, `placeholder`, `name`, `loading`, `empty`, `open`, `defaultOpen`, `onOpenChange`, and every other prop of the `<button>` | `--select-max-width`, `--select-list-height`, `--input-height` | `control`, `line`, `name`, `between`, `value`, `count`, `spoken`; of the list `box`, `list`, `option`, `tick`, `key`, `text`, `hint`, `note`, `said`, and in a sheet `body` |
-| **MultiSelect** (`select.css`) | the same, with a list as `value` | the same | the same |
+| **MultiSelect** (`select.css`) | the same, with a list as `value`, and `none`: the words for nothing chosen, such as "All", which are its first option then | the same | the same |
 | **Combobox** (`combobox.css` and `select.css`) | the same without `label`, with `multiple`, `freeText`, and every other prop of the `<input>` | `--combobox-gap`, `--input-height` | `frame`, `chip`, `chosen`, `remove`, `control`, `spoken`, and in a sheet `search` |
 
 - All three need `text-field.css`, `sheet.css`, `button.css` and `focus.css` too.
@@ -495,7 +495,7 @@ The same contract. Every list of records is a **RowList** of **Row**s: one row f
 | **RowFact** (React only) | `text`, `href`, `tone` (`normal`, `attention`, `warning`, `quiet`), `as` | none | `fact` |
 | **TaskRow**, **AgendaRow**, **ProjectRow**, **MissionRow** (React only) | those of Row, `now`, `timeZone`, and `owner`, `due`, `priority`; `date`, `owner`; `description`, `open`, `overdue`, `dueToday`, `decisions`, `lastActivity`; `progress`, `session`, `lastActivity`, `waiting` | those of Row | those of Row |
 | **RoadmapRow** (React only) | those of Row, and `progress`, `streams`, `warning`, `lastActivity`, `now`, `timeZone` | those of Row | those of Row |
-| **Disclosure** (also `disclosureHtml`) | `label`, `count`, `detail`, `mono`, `level`, `variant` (`box`, `group`, `section`), `open`, `defaultOpen`, `onOpenChange`, `ref` (its header) | `--disclosure-height`, `--disclosure-padding` | `header`, `chevron`, `label`, `detail`, `content` |
+| **Disclosure** (also `disclosureHtml`) | `label`, `count`, `detail`, `mono`, `urgent` (a larger label, and the count as a Count badge: what needs the owner; also needs `count-badge.css`), `level`, `variant` (`box`, `group`, `section`), `open`, `defaultOpen`, `onOpenChange`, `ref` (its header) | `--disclosure-height`, `--disclosure-padding` | `header`, `chevron`, `label`, `detail`, `content` |
 | **GroupHeader** (also `groupHeaderHtml`) | those of Disclosure, but `progress`, or `note` with `warns`, for `detail`, and `nested` for `variant` | those of Disclosure | those of Disclosure |
 | **RegisterToolbar** (React only) | `label`, `search`, `filters` (at most 3: `id`, `control`, `chips` with `label`), `sort`, `active`, `onClear`, `shown`, `total`, `view`, `action`, `more`, `onSelect`, `selection` (`count`, `children`, `onCancel`), `variant` (`flat`, `box`) | `--toolbar-search-width`, `--toolbar-gap` | `tools`, `search`, `filters`, `filter`, `control`, `chips`, `end`, `count`, `selection`, `picked`, `live` |
 | **ShowMore** (also `showMoreHtml`) | `state` (`idle`, `loading`, `end`), `count` (of the next page), `onMore` | `--show-more-padding` | `end` |

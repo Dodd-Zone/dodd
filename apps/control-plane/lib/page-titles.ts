@@ -2,8 +2,8 @@
 // "window title" (WCAG 2.4.2). Every page file exports Next metadata built here;
 // app/layout.tsx adds the shared suffix (" · Dodd") through its title template.
 //
-// A title reads general to specific: "Review · Activation". A chosen record
-// leads, because a tab shows the start of its title: "T-0008 · Tasks".
+// A title reads general to specific: "Work · Tasks". A chosen record leads,
+// because a tab shows the start of its title: "T-0008 · Work · Tasks".
 // Client-safe and pure: no data is read, only the address (path and query).
 // Pinned by scripts/page-titles.selftest.ts, which also checks that every page file uses it.
 
@@ -19,18 +19,18 @@ export const TITLE_TEMPLATE = `%s · ${SITE_TITLE}`;
  *  rail show: the Knowledge destination's pages, "Next steps" (design review N10). */
 export const PAGE_TITLES: Readonly<Record<string, string>> = {
   "/": "Today",
-  "/tasks": "Tasks",
-  "/tasks/settings": "Tasks · Settings",
+  "/tasks": "Work · Tasks",
+  "/tasks/settings": "Work · Task settings",
   "/projects": "Projects",
-  "/missions": "Missions",
-  "/roadmaps": "Roadmaps",
-  "/inbox": "Inbox",
-  "/inbound": "Inbound",
+  "/missions": "Work · Missions",
+  "/roadmaps": "Work · Roadmaps",
+  "/inbox": "Work · Inbox",
+  "/inbound": "Work · Inbound",
   "/review": "Review",
   "/review/activation": "Review · Activation",
   "/review/lessons": "Review · Lessons",
   "/review/updates": "Review · Knowledge update",
-  "/library": "Library",
+  "/library": "Knowledge · Library",
   "/library/lessons": "Knowledge · Lessons",
   "/library/proposals": "Knowledge · Proposals",
   "/library/next": "Knowledge · Next steps",
@@ -117,11 +117,11 @@ export function documentTitle(path: string, query: TitleQuery = {}): string {
   let base: string | undefined = PAGE_TITLES[clean];
   if (base === undefined) {
     if (seg[0] === "projects" && seg.length === 2) base = `${seg[1]} · Projects`;
-    else if (seg[0] === "roadmaps" && seg.length === 2) base = `${seg[1]} · Roadmaps`;
+    else if (seg[0] === "roadmaps" && seg.length === 2) base = `${seg[1]} · ${PAGE_TITLES["/roadmaps"]}`;
     // The redesign's record pages; until each exists its address opens today's page (lib/redirects.mjs).
-    else if (seg[0] === "tasks" && seg.length === 2) base = `${seg[1]} · Tasks`;
-    else if (seg[0] === "missions" && seg.length === 2) base = `${seg[1]} · Missions`;
-    else if (seg[0] === "library" && seg[1] === "item" && seg.length > 2) base = `${clip(itemName(seg.slice(2).join("/")))} · Library`;
+    else if (seg[0] === "tasks" && seg.length === 2) base = `${seg[1]} · ${PAGE_TITLES["/tasks"]}`;
+    else if (seg[0] === "missions" && seg.length === 2) base = `${seg[1]} · ${PAGE_TITLES["/missions"]}`;
+    else if (seg[0] === "library" && seg[1] === "item" && seg.length > 2) base = `${clip(itemName(seg.slice(2).join("/")))} · ${PAGE_TITLES["/library"]}`;
     else if (seg[0] === "review" && seg.length > 2) base = `${clip(seg.slice(2).join("/"))} · Review`;
     else if (seg[0] === "sessions" && seg.length === 2) base = `Activity · ${sessionAgent(seg[1])?.label ?? seg[1]} sessions`;
     else if (seg[0] === "packs" && seg.length === 3) base = `${seg[2]} · ${seg[1]} · Packs`;
@@ -130,7 +130,7 @@ export function documentTitle(path: string, query: TitleQuery = {}): string {
   if (clean === "/tasks") {
     const asked = one(query, "view");
     const view = Object.hasOwn(TASK_VIEWS, asked) ? TASK_VIEWS[asked] : "";
-    if (view) base = `Tasks · ${view}`;
+    if (view) base = `${base} · ${view}`;
   }
   const tab = one(query, "tab");
   if (TAB_TITLES[clean] && Object.hasOwn(TAB_TITLES[clean], tab)) base = TAB_TITLES[clean][tab];

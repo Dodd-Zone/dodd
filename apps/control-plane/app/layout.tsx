@@ -11,8 +11,8 @@ import { packNav } from "@/lib/data/packs";
 import { isCollapsed, RAIL_COOKIE } from "@/lib/rail-cookie";
 import { stagingInfo } from "@/lib/staging";
 import { SITE_TITLE, TITLE_TEMPLATE } from "@/lib/page-titles";
-import { workspaceTimeZone } from "@/lib/data/tasks";
-import { WorkspaceClock } from "@/components/shell/WorkspaceClock";
+import { projectNames, workspaceTimeZone } from "@/lib/data/tasks";
+import { ProjectNames, WorkspaceClock } from "@/components/shell/WorkspaceClock";
 import { zoneOffsetMinutes } from "@/lib/zone-time";
 
 // Workspace settings, packs and staging state belong to the running workspace,
@@ -62,6 +62,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           </div>
         ) : null}
         <WorkspaceClock timeZone={workspaceTimeZone()} offsetMinutes={zoneOffsetMinutes(new Date(), workspaceTimeZone())}>
+          <ProjectNames names={projectNames()}>
           <Shell
             signals={signals}
             acronyms={settings.acronyms}
@@ -75,6 +76,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           >
             {children}
           </Shell>
+          </ProjectNames>
         </WorkspaceClock>
       </body>
     </html>
