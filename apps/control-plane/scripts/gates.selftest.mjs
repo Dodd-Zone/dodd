@@ -104,8 +104,9 @@ try {
   fs.rmSync(repo, { recursive: true, force: true });
 }
 
-// P1: the good bars are the allowed case, counted, and nothing else is.
-assert.equal(colouredEdges(fixture('good-edges.css'), 'a.css', policy.edges).allowed, 3);
+// P1: no bar is allowed, also not on a selected row; the separators are none.
+assert.deepEqual(colouredEdges(fixture('good-edges.css'), 'a.css', policy.edges), []);
+assert.equal(colouredEdges(fixture('bad-edges.css'), 'a.css', policy.edges).filter((edge) => edge.onRow).length, 7);
 assert.equal(inlineEdges('<div style={{ borderLeft: "3px solid var(--warn)" }} />', 'a.tsx').length, 1);
 assert.deepEqual(inlineEdges('<div style={{ borderColor: "var(--line)" }} />', 'a.tsx'), []);
 
