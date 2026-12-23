@@ -239,7 +239,8 @@ The look is Carbon, the v0.50 design system.
   was open is kept), after a deep link, in a new tab, after another site, and in a browser
   without the Navigation API, so closing never leaves the dashboard. The page you land on
   is read again, so a delete or a status change made just before closing shows (Today is
-  the exception: it shows such a change after a reload). Today, a
+  the exception: it shows such a change after a reload), unless the dashboard doesn't answer or
+  is a newer build: Next would then load the whole page anew, and what was typed would be gone. Today, a
   roadmap, System and Sessions write the address with the browser's own history (their
   server render does not read it). A page with no register column (Today, a roadmap)
   shows the Inspector as the sheet at every width (`overlay`).
