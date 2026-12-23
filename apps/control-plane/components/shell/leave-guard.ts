@@ -7,13 +7,8 @@
 import { useEffect } from "react";
 import { askDiscard } from "@/components/shell/AppDialog";
 import type { NavigationLike } from "@/lib/use-detail-param";
+import { guards, holding, type Guard } from "./not-saved";
 
-interface Guard {
-  what: string;
-  /** An address where the form still stands: only a filter or a tab changed. */
-  stays: (to: URL) => boolean;
-  freeUntil: number;
-}
 interface NavigateEventLike extends Event {
   navigationType: string;
   destination: { url: string; key: string };
@@ -21,9 +16,7 @@ interface NavigateEventLike extends Event {
 /** After a yes the way is free: going back takes a moment, and comes by here again. */
 const FREE_MS = 3000;
 
-const guards = new Set<Guard>();
 let asking = false;
-const holding = (to?: URL) => [...guards].filter((g) => performance.now() > g.freeUntil && !(to && g.stays(to)));
 const navigation = () => (window as unknown as { navigation?: NavigationLike & EventTarget }).navigation;
 
 /** Does `go`, but asks first while something typed would be lost. `to`: where it leads, if it is an address. */

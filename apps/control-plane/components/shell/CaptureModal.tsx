@@ -24,6 +24,7 @@ import { createItem } from "@/lib/api-client";
 import { captureToInbox, getTaskSettings, localDate } from "@/lib/tasks-client";
 import { kindDestination, kindLabel } from "@/lib/kind-meta";
 import { contentView } from "@/lib/content-model-client";
+import { refreshWhenBack } from "@/components/page/use-refresh";
 import { useShellUI } from "@/components/shell/shell-context";
 import { useModalFocus } from "@/lib/use-modal-focus";
 import { askDiscard, showNotice } from "@/components/shell/AppDialog";
@@ -109,7 +110,7 @@ export function CaptureModal() {
       const made = await captureToInbox(value, "capture", project || undefined);
       setSaved(made.title);
       fireRefresh();
-      router.refresh();
+      void refreshWhenBack(router);
     } catch (err) {
       setText((cur) => (cur.trim() ? `${value}\n${cur}` : value));
       void showNotice(`${(err as Error).message} The note is back in the box: “${value}”`, { title: "Not saved" });

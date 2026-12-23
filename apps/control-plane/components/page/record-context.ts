@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState, type RefObject } from "react";
 import { toast } from "@/components/shell/ToastHost";
+import { refreshWhenBack } from "./use-refresh";
 
 /** What a page tells the record on it. ListPage and RecordPage provide it. `found`: the rows that the filters leave, in the order on the page.
  *  `changed`: something was changed, read the page again. */
@@ -53,7 +54,7 @@ export function useChangeOf(record: Pick<OpenedRecord, "id" | "title" | "read"> 
     const why = (err: unknown) => (err instanceof TypeError ? "The dashboard did not answer. Check the connection, then try again." : err instanceof Error && err.message);
     const failed = await send().then(() => null, (err: unknown) => why(err) || "The change did not go through");
     if (changed) changed();
-    else router.refresh();
+    else void refreshWhenBack(router);
     await record?.read();
     if (failed !== null && here.current !== id) toast(`${words}: ${failed}`, { tone: "error" });
     if (mine === last.current) set({ busy: false, error: failed });
