@@ -38,6 +38,7 @@ inputs below are committed, and `pnpm --filter @dodd/ui build` rewrites them.
 | `@dodd/ui/select`, `/multi-select`, `/combobox` | The inputs that open a list, with `select.css` and `combobox.css`. See "Inputs that open a list". |
 | `@dodd/ui/date-picker`, `/time-picker` | A day and a time, typed or picked, each with its `.css` and with `combobox.css`. See "Dates and times". |
 | `@dodd/ui/path-picker` | A file or a folder by its path, with `path-picker.css`. See "Paths". |
+| `@dodd/ui/colour-field`, `/editable-collection` | A colour, and a list of things in an order of their own, each with its `.css`. See "Colours and collections". |
 | `@dodd/ui/sheet`, `/sheet.css` | What a phone opens over the page. `useCloseRequest` (Back for what is open) and `usePhone` come from `@dodd/ui`. See "Sheets, and Back on a phone". |
 | `@dodd/ui/toast`, `/inline-alert`, `/freshness`, `/form-section`, `/save-bar` | The feedback and form components, each with its `.css`; `/inline-alert/html` and `/freshness/html` are the plain forms. See "Feedback and forms". |
 | `@dodd/ui/document`, `/code-block` | The reading components, each with its `.css`; `/document/html` and `/code-block/html` are the plain forms. See "Reading". |
@@ -415,6 +416,27 @@ A panel that is no dialog calls the hook instead: `useCloseRequest(open, () => s
 - A folder that was only opened is not taken, and a word without a separator only looks for something. Escape brings the chosen path back.
 
 `src/examples/paths.tsx` has the examples, `src/paths.selftest.ts` the self-test and `apps/control-plane/e2e/specs/30-ui-paths.spec.mjs` the browser tests.
+
+### Colours and collections
+
+```tsx
+<Field label="Colour"><ColourField value={colour} onValueChange={setColour} /></Field>
+<EditableCollection label="Statuses" noun="status" items={statuses} removed={trash} onAdd={add} onRename={rename} onMove={move} onRemove={remove} onRestore={restore} />
+```
+
+| Component | Props | Knobs | Parts |
+| --- | --- | --- | --- |
+| **ColourField** (`colour-field.css`) | `value` or `defaultValue` ("#3DDC97", `''` for none), `onValueChange`, `name`, and every other prop of the `<input>` | `--input-height` | `frame`, `sample`, `control`, `error` |
+| **EditableCollection** (`editable-collection.css`) | `label`, `noun`, `items` (`id`, `name`, `fields`, `usedBy`, `replacement`, `error`), `removed`, `onAdd`, `onRename`, `onMove`, `onRemove`, `onRestore`, `headingLevel`, `hideLabel` | `--collection-name-width` | `head`, `title`, `items`, `item`, `line`, `handle`, `name`, `fields`, `error`, `replace`, `used`, `choice`, `empty`, `removed`, `spoken` |
+
+- **ColourField** works like the date and the time: it reads "3ddc97" and "#3d9" too and writes them in one way.
+- **EditableCollection** keeps nothing. Each change goes to the host, which gives back the new `items`; leave a handler out and its control is gone.
+  A row is moved with its handle: the arrow keys, Home and End, or a drag. Its new place is announced.
+- An item with `usedBy` is removed only with a replacement (`onRemove(id, replacement)`). A host that saves later leaves it in the list with its
+  `replacement`; Keep then calls `onRestore`. One that takes the place of another is in use too. When it goes itself, the first one shows the
+  end of the chain: on saving, follow `replacement` until you reach one that stays. Names that are blank or used twice are the host's to find: set the `error` of the item.
+
+`src/examples/fields.tsx` has the examples, `src/fields.selftest.ts` the self-test and `apps/control-plane/e2e/specs/31-ui-fields.spec.mjs` the browser tests.
 
 ## Rows and lists
 
