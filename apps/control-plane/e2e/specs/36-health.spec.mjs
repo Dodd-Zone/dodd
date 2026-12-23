@@ -80,7 +80,7 @@ flow("health.record", { server: "empty" }, async ({ page, phone, go }) => {
 flow("health.affected", { server: "empty" }, async ({ page, go }) => {
   await go(url("reports-unread"));
   await heading(page).filter({ hasText: "Unread reports older than 7 days" }).waitFor();
-  assert.equal(await page.title(), "Knowledge · Health · Dodd");
+  assert.equal(await page.title(), "reports-unread · Knowledge · Health · Dodd");
   for (const words of ["Reports from more than a week ago that are not marked read.", "You read them or mark them read in the Library."]) await panel(page).getByText(words).waitFor();
   assert.deepEqual(await sections(page), ["What it means", "Who fixes it", "Affected 3"]);
   assert.deepEqual(await affected(page).evaluateAll((all) => all.map((r) => [r.querySelector("a").textContent, r.querySelector("time").textContent])), [["Backup report", "12 days ago"], ["Daily brief for NOVA", "9 days ago"], ["Weekly review of ATLAS", "8 days ago"]], "the oldest first");
@@ -235,4 +235,12 @@ flow("health.first-load-fails", desktop, async ({ page, go }) => {
   await page.unroute(isRead, lost);
   await page.locator(".dodd-page").getByRole("button", { name: "Retry" }).press("Enter");
   assert.deepEqual(await eventually(async () => { const c = await expectCount(page); assert.equal(c[1], WRONG.length); return c; }), [WRONG.length, WRONG.length]);
+});
+
+flow("health.old-addresses", desktop, async ({ page }) => {
+  // Dodd status has its own page until System shows it.
+  for (const [old, now] of Object.entries({ "/library/next": "/tasks", "/library/knowledge": "/library/health", "/library/health?tab=next": "/tasks", "/library/health?tab=knowledge": "/library/health", "/library/health?tab=install": "/status" })) {
+    await page.goto(`${dashboard.base}${old}`, { waitUntil: "commit" });
+    await page.waitForURL((u) => u.pathname + u.search === now || (now === "/status" && u.search === "?tab=versions"), { timeout: 20_000 });
+  }
 });

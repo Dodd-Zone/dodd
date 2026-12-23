@@ -21,14 +21,14 @@ flow("library", { parallel: true }, async ({ page, go, phone }) => {
     await page.locator("h1").first().waitFor({ state: "visible" });
     await expectNotClipped(page, { scope: "main" });
   }
-  for (const url of ["/library/lessons", "/library/lessons?tab=lessons", "/library/lessons?tab=recurring", "/library/proposals", "/library/health", "/library/next", "/library/project-context"]) {
+  for (const url of ["/library/lessons", "/library/lessons?tab=lessons", "/library/lessons?tab=recurring", "/library/proposals", "/library/health", "/library/project-context"]) {
     assert.ok((await go(url)).status() < 400, `${url} answers`);
     await expectNotClipped(page, { scope: "main" });
   }
 
   // The Knowledge pages' links and copy buttons are 44px targets on a phone (B19 for Knowledge).
   if (phone) {
-    for (const url of ["/library", "/library?layout=feed", "/library/lessons", "/library/lessons?tab=lessons", "/library/proposals", "/library/health", "/library/next", "/library/project-context"]) {
+    for (const url of ["/library", "/library?layout=feed", "/library/lessons", "/library/lessons?tab=lessons", "/library/proposals", "/library/project-context"]) {
       await go(url);
       await page.locator("h1").first().waitFor({ state: "visible" });
       await expectTargets(page, { scope: "main" });
@@ -43,14 +43,12 @@ flow("library", { parallel: true }, async ({ page, go, phone }) => {
   await page.locator(".lib-day").first().waitFor({ state: "visible" });
   assert.equal(await page.locator(".kn-register").count(), 0, "the feed is not the table");
 
-  // Health is one page (Q97); the old Knowledge tab comes to it.
+  // The old Knowledge tab leads to Health, which has a spec of its own (36).
   // The redirect arrives as a second document: wait for it instead of settling the first one.
   await page.goto("/library/knowledge", { waitUntil: "commit" });
   await page.waitForURL((u) => u.pathname === "/library/health", { timeout: 20_000 });
   await settle(page);
   assert.equal(new URL(page.url()).pathname, "/library/health", "/library/knowledge lands on Health");
-  await page.locator("#health-knowledge").waitFor({ state: "attached" });
-  assert.ok(await page.getByRole("heading", { name: "Content" }).isVisible(), "Health has its Content band");
 
   // Candidates, Lessons and Recurring are one switch (Q98).
   await go("/library/lessons");

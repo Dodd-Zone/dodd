@@ -69,7 +69,7 @@ check("destinations open the right pages", () => {
 check("destination tabs in the frames' order", () => {
   const { destinations } = resolveNav();
   assert.deepEqual(kids(destinations, "work"), ["tasks", "missions", "roadmaps", "inbox", "inbound"]);
-  assert.deepEqual(kids(destinations, "knowledge"), ["library", "lessons", "proposals", "next", "project-context", "health"]);
+  assert.deepEqual(kids(destinations, "knowledge"), ["library", "lessons", "proposals", "project-context", "health"]);
   assert.deepEqual(kids(destinations, "activity"), ["sessions", "feed"]);
   assert.deepEqual(kids(destinations, "system"), ["jobs", "status", "packs", "providers"]);
   assert.deepEqual(kids(destinations, "today"), []);
@@ -161,7 +161,7 @@ check("every page the menu shows has a page file; one that is not built shows no
   const app = new URL("../app/", import.meta.url);
   for (const p of pages) {
     const at = p.href === "/" ? "(today)" : p.href.split("?")[0].slice(1);
-    assert.ok(["", "/(list)", "/(directory)"].some((g) => fs.existsSync(new URL(`${at}${g}/page.tsx`, app))), `${p.href} has no page`);
+    assert.ok([at, `${at}/(list)`, `${at}/(directory)`, `(health)/${at}`].some((dir) => fs.existsSync(new URL(`${dir}/page.tsx`, app))), `${p.href} has no page`);
   }
   const waiting = [...CORE_PAGES, ...WORKSPACE_PAGES].filter((p) => p.ready === false);
   assert.deepEqual(waiting.map((p) => p.id), ["versions", "feedback"]);
@@ -192,7 +192,7 @@ check("More (0186) lists the pages of the destinations that are not tabs", () =>
   const sections = moreSections(destinations);
   assert.deepEqual(sections.map((s) => s.id), ["projects", "knowledge", "activity", "system"], "Today, Review and Work are tabs");
   const flat = sections.flatMap((s) => s.entries.map((e) => e.href));
-  assert.deepEqual(flat, ["/projects", "/library", "/library/lessons", "/library/proposals", "/library/next", "/library/project-context", "/library/health", "/sessions", "/activity", "/system", "/status", "/packs", "/system?tab=providers"]);
+  assert.deepEqual(flat, ["/projects", "/library", "/library/lessons", "/library/proposals", "/library/project-context", "/library/health", "/sessions", "/activity", "/system", "/status", "/packs", "/system?tab=providers"]);
   const noReview = moreSections(destinations.filter((d) => d.id !== "review"));
   assert.ok(noReview.some((s) => s.id === "review") === false && noReview[0].id === "projects");
   const withoutTabs = moreSections(destinations.filter((d) => d.id !== "review" && d.id !== "work"));

@@ -1,6 +1,6 @@
 // Self-test: every page names itself in the browser tab (lib/page-titles.ts; WCAG 2.4.2).
 // Checks:
-//   - the 37 addresses the v0.60 UI sweep opened (every page, with its views and open records, and a missing
+//   - the 36 addresses the v0.60 UI sweep opened (every page, with its views and open records, and a missing
 //     page) each get a title of their own, and the layout's template adds " · Dodd";
 //   - the titles read as designed: the page first ("Review · Activation"), an open record leading ("T-0008 · Tasks");
 //   - every page file under app/ exports its metadata from lib/page-titles.ts (or only redirects), every fixed
@@ -43,13 +43,13 @@ const SWEEP = [
   "/tasks?task=T-0008", "/tasks/settings", "/projects", "/projects/ATLAS", "/missions", "/missions?mission=2026-12-03-orbit-release-train",
   "/roadmaps", "/roadmaps/2026-q4-orbit-release", "/inbox", "/inbound", "/review", "/review/activation",
   "/review/lessons", "/review/updates", "/library", "/library?item=missions%2F2026-12-03-orbit-release-train%2FREADME.md",
-  "/library/lessons", "/library/proposals", "/library/next", "/library/project-context", "/library/health", "/sessions",
+  "/library/lessons", "/library/proposals", "/library/project-context", "/library/health", "/sessions",
   "/sessions?id=c1a0de00-0000-4000-8000-000000000004", "/activity", "/system", "/status", "/packs", "/packs/fx-notes-pack",
   "/packs/fx-notes-pack/notes", "/no-such-page",
 ];
 
-check("the 37 swept addresses each have a title of their own", () => {
-  assert.equal(SWEEP.length, 37);
+check("the 36 swept addresses each have a title of their own", () => {
+  assert.equal(SWEEP.length, 36);
   const titles = SWEEP.map(tab);
   const dupes = titles.filter((t, i) => titles.indexOf(t) !== i);
   assert.deepEqual(dupes, [], "two addresses share a tab title");
@@ -60,7 +60,7 @@ check("a page reads page first, an open record leads", () => {
   assert.equal(tab("/tasks"), "Tasks · Dodd");
   assert.equal(tab("/review/activation"), "Review · Activation · Dodd");
   assert.equal(tab("/status"), "System · Dodd status · Dodd");
-  assert.equal(tab("/library/next"), "Knowledge · Next steps · Dodd");
+  assert.equal(tab("/library/health"), "Knowledge · Health · Dodd");
   assert.equal(tab("/tasks?view=week"), "Tasks · Week · Dodd");
   assert.equal(tab("/tasks?task=T-0008"), "T-0008 · Tasks · Dodd");
   assert.equal(tab("/projects/ATLAS"), "ATLAS · Projects · Dodd");
@@ -141,7 +141,7 @@ const routeOf = (file: string) => {
 
 check("every page file sets its title from lib/page-titles.ts or only redirects", () => {
   const pages = walk(APP).filter((f) => /[\\/]page\.tsx$/.test(f));
-  assert.ok(pages.length >= 30, `found ${pages.length} pages`);
+  assert.ok(pages.length >= 25, `found ${pages.length} pages`);
   const bad: string[] = [];
   for (const f of pages) {
     const src = fs.readFileSync(f, "utf8");

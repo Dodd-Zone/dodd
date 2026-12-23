@@ -5,7 +5,7 @@
 // 1-7: Today, Review, Projects, Work, Knowledge, Activity, System. Four of them
 // hold pages, drawn as tabs under the top bar rather than in the rail:
 //   Work       Tasks, Missions, Roadmaps, Inbox, Inbound
-//   Knowledge  Library, Lessons, Proposals, Next steps, Project context, Health
+//   Knowledge  Library, Lessons, Proposals, Project context, Health
 //   Activity   Sessions, Feed
 //   System     Jobs, Dodd status, Packs, Providers
 // The rail follows the address (D55): /missions/<slug> marks Work, whatever
@@ -78,7 +78,6 @@ export const CORE_PAGES: PageDef[] = [
   // Knowledge: the Library's sections, each its own address under /library.
   { id: "lessons", href: "/library/lessons", label: "Lessons", icon: "bulb", group: "knowledge" },
   { id: "proposals", href: "/library/proposals", label: "Proposals", icon: "edit", group: "knowledge" },
-  { id: "next", href: "/library/next", label: "Next steps", icon: "arrow", group: "knowledge" },
   { id: "project-context", href: "/library/project-context", label: "Project context", icon: "folder", group: "knowledge" },
   { id: "health", href: "/library/health", label: "Health", icon: "success", group: "knowledge" },
   // Activity: the feed of what changed (/system?tab=activity until v0.53).
@@ -108,7 +107,7 @@ export const WORKSPACE_PAGES: PageDef[] = [
 const ALWAYS = new Set(["library", "sessions"]);
 
 /** Tab order inside each destination (the frames' order); pages not listed follow in display.pages order. */
-const ORDER = ["tasks", "missions", "roadmaps", "inbox", "inbound", "library", "lessons", "proposals", "next", "project-context", "health", "sessions", "feed", "jobs", "status", "packs", "versions", "providers", "feedback"];
+const ORDER = ["tasks", "missions", "roadmaps", "inbox", "inbound", "library", "lessons", "proposals", "project-context", "health", "sessions", "feed", "jobs", "status", "packs", "versions", "providers", "feedback"];
 
 /** Page ids that no longer name a workspace entry. A display.pages list naming
  *  one is still valid: the id is dropped quietly instead of reported as unknown.
