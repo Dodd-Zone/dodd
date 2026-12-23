@@ -5,7 +5,9 @@ import { describe } from "node:test";
 import axe from "axe-core";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
 import { escapeIsBack, LARGE } from "../lib/device.mjs";
-import { check, style } from "../lib/examples.mjs";
+import { checkOn, style } from "../lib/examples.mjs";
+
+const check = checkOn("select", "multi-select", "combobox", "sheet", "close-request", "menu");
 
 const focused = (locator) => locator.evaluate((e) => e === document.activeElement);
 const expanded = (control) => control.getAttribute("aria-expanded");
@@ -386,6 +388,24 @@ describe("The sheet of a phone", { concurrency: true }, () => {
     await example.getByRole("button", { name: "Close" }).click();
     await example.locator("dialog[closedby=none]").waitFor();
     assert.deepEqual(await events(), ["open:true", "open:false", "open:false"]);
+  }, { view: "phone" });
+
+  check("opened by itself while somebody types: the next space and Enter press nothing in it", async ({ page, ex, events }) => {
+    await standStill(page);
+    const example = ex("sheet", "opened-by-itself");
+    const message = example.getByRole("textbox", { name: "Message" });
+    await example.getByRole("button", { name: "Lose the session in a second" }).click();
+    await message.focus();
+    await page.keyboard.type("Half a");
+    await page.clock.runFor(1000);
+    const sheet = example.getByRole("dialog", { name: "You are signed out" });
+    await sheet.waitFor();
+    assert.ok(await focused(sheet));
+    await keys(page, "Space", "Enter");
+    assert.deepEqual([await events(), await message.inputValue()], [[], "Half a"]);
+    await sheet.getByRole("button", { name: "Sign in" }).click();
+    await keys(page, "Escape");
+    assert.deepEqual([await events(), await sheet.count(), await focused(message)], [["pressed", "closed"], 0, true]);
   }, { view: "phone" });
 
   check("the ring is on the active option, not around the list too", async ({ page, ex }) => {

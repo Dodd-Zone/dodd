@@ -13,11 +13,22 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync } from
 import { dirname, join } from "node:path";
 import { stateDirOf as workspaceStateDir } from "@dodd/core-lib/legacy-names";
 
-const actorStorage = new AsyncLocalStorage<string>();
+const actorStorage = new AsyncLocalStorage<{ actor: string; via?: "mcp" }>();
 
-/** Run `fn` with a request-scoped activity actor (used by the shared HTTP MCP server). */
-export function withActivityActor<T>(actor: string, fn: () => T): T {
-  return actorStorage.run(actor, fn);
+/** Run `fn` with a request-scoped activity actor. `via: "mcp"` says it is a tool call of an agent, whatever name the agent gave. */
+export function withActivityActor<T>(actor: string, fn: () => T, via?: "mcp"): T {
+  return actorStorage.run({ actor, via }, fn);
+}
+
+// Whether the request being served came from the dashboard's own page. On globalThis: a bundler may
+// load this module more than once in one process (the server's startup code and its routes).
+const shared = globalThis as { __doddPageRequest?: AsyncLocalStorage<boolean> };
+const pageRequest = (shared.__doddPageRequest ??= new AsyncLocalStorage<boolean>());
+
+/** For the server that hosts the dashboard: call at the start of each HTTP request. What is recorded while
+ *  an own-page request is served is marked `via: "page"`, the only thing the feed reads as "me". */
+export function enterRequest(ownPage: boolean): void {
+  pageRequest.enterWith(ownPage);
 }
 
 export interface ActivityEvent {
@@ -33,6 +44,8 @@ export interface ActivityEvent {
   href?: string;
   /** Who did it: dashboard, claude (through the MCP server), scheduler, or a script. */
   actor?: string;
+  /** How it came in, when that is known: the dashboard's own page, or an MCP tool call. */
+  via?: "page" | "mcp";
 }
 
 function dirOf(stateDir: string): string {
@@ -47,7 +60,11 @@ export function stateDirOf(contentDir: string): string {
 export function recordActivity(stateDir: string, ev: Omit<ActivityEvent, "at" | "actor"> & { at?: string; actor?: string }): void {
   try {
     const at = ev.at ?? new Date().toISOString();
-    const line: ActivityEvent = { ...ev, at, actor: ev.actor ?? actorStorage.getStore() ?? process.env.DODD_ACTOR ?? "dashboard" };
+    const set = actorStorage.getStore();
+    const own = pageRequest.getStore(); // undefined: not inside a request
+    const actor = ev.actor ?? set?.actor ?? (own ? "dashboard" : process.env.DODD_ACTOR ?? (own === false ? "api" : "dashboard"));
+    const via = set?.via ?? (own && actor === "dashboard" ? "page" : undefined);
+    const line: ActivityEvent = { ...ev, at, actor, ...(via ? { via } : {}) };
     const dir = dirOf(stateDir);
     mkdirSync(dir, { recursive: true });
     // One appendFileSync call per event: a single write, so concurrent writers

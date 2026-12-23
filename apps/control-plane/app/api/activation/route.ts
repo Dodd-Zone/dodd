@@ -1,9 +1,11 @@
+import { activationDecided, recordingDecision } from "@/lib/review-record";
 import { NextResponse } from "next/server";
 import {
   ActivationError, approveCurrentGroups, approveGroup, approveRestore, currentSetPreview, listReceipts, pendingGroups, readActivation, requestRestore,
 } from "@dodd/activation";
 import { WORKSPACE_ROOT } from "@/lib/config";
 import { sameOriginBrowserRequest } from "@/lib/dashboard-request";
+import { activationRefusal, CHANGED, setRefusal } from "@/lib/review-refusal";
 
 export const dynamic = "force-dynamic";
 const headers = { "Cache-Control": "no-store" };
@@ -45,7 +47,12 @@ const bad = (error: string) => NextResponse.json({ error, code: "bad-request" },
 //   approve-restore  { group, toRevision, expectedApprovedDigest, expectedTargetDigest, confirmed: true }  owner click
 //   request-restore  { group, toRevision }                                                       any local caller; approves nothing
 // 403 browser-only without an owner click; 409 stale | paused | exists | unavailable; 422 invalid; 503 busy.
+// stale and exists also carry the `reason` of every Review action: changed, or decided with `at` (lib/review-refusal.ts).
 export async function POST(req: Request) {
+  return recordingDecision(decide, activationDecided)(req, undefined);
+}
+
+async function decide(req: Request) {
   let body: Record<string, unknown>;
   try {
     body = (await req.json()) as Record<string, unknown>;
@@ -77,7 +84,11 @@ export async function POST(req: Request) {
         return NextResponse.json(requestRestore(WORKSPACE_ROOT, { group, toRevision: body.toRevision as number }), { headers });
     }
   } catch (err) {
-    if (err instanceof ActivationError) return NextResponse.json({ error: err.message, code: err.code, ...(err.detail ? { detail: err.detail } : {}) }, { status: STATUS[err.code] ?? 409, headers });
+    if (err instanceof ActivationError) {
+      const refusal = err.code === "exists" ? setRefusal(WORKSPACE_ROOT, "activation") : err.code !== "stale" ? {}
+        : action === "approve-current" ? CHANGED : activationRefusal(WORKSPACE_ROOT, group, body.expectedApprovedDigest as string | null, action === "approve-restore");
+      return NextResponse.json({ error: err.message, code: err.code, ...(err.detail ? { detail: err.detail } : {}), ...refusal }, { status: STATUS[err.code] ?? 409, headers });
+    }
     return NextResponse.json({ error: (err as Error).message }, { status: 500, headers });
   }
 }

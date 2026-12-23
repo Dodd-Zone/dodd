@@ -145,7 +145,7 @@ export function firedForSession(ws: string, sessionId: string): Set<string>;
 
 // ---- edit
 export function splitFrontmatter(text: string): { open: string; yaml: string; close: string; body: string } | null;
-export function editFrontmatter(file: string, mutate: (doc: any) => void): Record<string, unknown>;
+export function editFrontmatter(file: string, mutate: (doc: any, text: string) => void): Record<string, unknown>;
 export function renderDoc(frontmatter: Record<string, unknown>, body?: string): string;
 
 // ---- logs
@@ -281,7 +281,7 @@ export function readQueue(ws: string): Queue;
 export function slugify(title: string): string;
 export function addCandidate(ws: string, c: { source: QueueItem["source"]; draft: CandidateDraft; why?: string }, opts?: { now?: number; maxNewPerWeek?: number; expiryDays?: number }): QueueItem;
 /** Offer one held-back candidate now, over the weekly budget; it counts in the window. */
-export function admitCandidate(ws: string, cid: string, opts?: { now?: number }): QueueItem;
+export function admitCandidate(ws: string, cid: string, opts?: { now?: number } & ExpectedItem): QueueItem;
 export const INTAKE_MAX_NEW_PER_WEEK: number;
 export const INTAKE_WINDOW_DAYS: number;
 /** The held-back items the budget allows now, in admission order (pure). */
@@ -296,9 +296,9 @@ export const FACTS_MAX_NEW: number;
 export const CANDIDATE_EXPIRY_DAYS: number;
 export function expireCandidates(ws: string, opts?: { now?: number }): number;
 export function lessonFromCandidate(item: QueueItem, edits?: Partial<CandidateDraft>): { id: string; fm: Record<string, unknown>; body: string };
-export function acceptCandidate(ws: string, cid: string, edits?: Partial<CandidateDraft>): { lesson: string; file: string; memoryError?: string; digest: string };
-export function mergeCandidate(ws: string, cid: string, into: string): { lesson: string; file: string; memoryError?: string };
-export function rejectCandidate(ws: string, cid: string): { cid: string };
+export function acceptCandidate(ws: string, cid: string, edits?: Partial<CandidateDraft>, opts?: ExpectedItem): { lesson: string; file: string; memoryError?: string; digest: string };
+export function mergeCandidate(ws: string, cid: string, into: string, opts?: ExpectedMerge): { lesson: string; file: string; memoryError?: string };
+export function rejectCandidate(ws: string, cid: string, opts?: ExpectedItem): { cid: string };
 /** The shareable outcome input of a rejection with a private receipt (publish it with @dodd/core-lib/outcomes), or null. */
 export function rejectionOutcomeOf(ws: string, cid: string): { store: "lesson"; id: string; seq: number; effect: "rejected"; at: string; subject: string; summary: string } | null;
 export function suggestCandidate(ws: string, cid: string, suggestion: Omit<CandidateSuggestion, "at"> | null): QueueItem;
@@ -509,12 +509,13 @@ export function readProposals(ws: string): ProposalQueue;
 export function ideaKey(title: string): string;
 export function summaryImprovements(text: string): { title: string; summary: string }[];
 export function runProposalsIntake(ws: string, opts?: { backfill?: boolean; openIssues?: ({ title: string; url?: string; number?: number }[] & { lookup?: IssueLookup }) | null }): { read: number; added: number; mentions: number; fromSummaries: number; errors: IntakeError[] };
-export function rejectProposal(ws: string, cid: string, note?: string): ProposalItem;
-export function mergeProposal(ws: string, cid: string, into: string): ProposalItem;
-export function proposalToLesson(ws: string, cid: string, edits?: { title?: string; summary?: string }): ProposalItem;
-export function proposalToTask(ws: string, cid: string, taskId: string): ProposalItem;
+export function rejectProposal(ws: string, cid: string, note?: string, opts?: ExpectedItem): ProposalItem;
+export function mergeProposal(ws: string, cid: string, into: string, opts?: ExpectedMerge): ProposalItem;
+export function proposalToLesson(ws: string, cid: string, edits?: { title?: string; summary?: string }, opts?: ExpectedItem): ProposalItem;
+/** `task`: a task's id, or a function that makes the task from the stored idea, in the queue's lock. */
+export function proposalToTask(ws: string, cid: string, task: string | ((item: ProposalItem) => string), opts?: ExpectedItem): ProposalItem;
 /** Record that an idea is built (from pending, issue or task). */
-export function markProposalDone(ws: string, cid: string, opts?: { note?: string; ref?: string }): ProposalItem;
+export function markProposalDone(ws: string, cid: string, opts?: { note?: string; ref?: string } & ExpectedItem): ProposalItem;
 export function suggestProposal(ws: string, cid: string, suggestion: Omit<ProposalSuggestion, "at"> | null): ProposalItem;
 export function suggestProposals(
   ws: string,
@@ -534,10 +535,33 @@ export function proposalToIssue(
     title?: string;
     summary?: string;
     instance?: string;
-  },
+    /** issueDigest of the previewed text: another text isn't posted. */
+    expectedText?: string;
+  } & ExpectedItem,
 ): ProposalItem;
+export function issueDigest(issue: { repo: string | null; title: string; body: string }): string;
 export function openProposalIssues(repo: string | null, runGh: (args: string[]) => GhResult): OpenProposalIssues;
 export function repoFromRemote(url: string | null | undefined): string | null;
+
+// ---- a decision applies to the item as it was shown (shown-state.mjs)
+/** `expected`: shownDigest of the item as it was shown. Left out: nothing is compared. */
+export interface ExpectedItem { expected?: string }
+/** `expectedInto`: the same for what it is merged into ("lesson-target", "proposal-target"). */
+export interface ExpectedMerge extends ExpectedItem { expectedInto?: string }
+export function shownDigest(kind: "candidate", stored: QueueItem): string;
+export function shownDigest(kind: "proposal" | "proposal-target", stored: ProposalItem): string;
+/** `stored`: the text of the lesson's README.md. */
+export function shownDigest(kind: "lesson-target", stored: string): string;
+export class ShownStateError extends Error {
+  reason: "changed" | "decided";
+  /** When it was decided; null when the store keeps no time. */
+  at: string | null;
+  constructor(reason: "changed" | "decided", message: string, at?: string | null);
+}
+export function assertShown(kind: "candidate", item: QueueItem | undefined, expected: string | undefined): void;
+export function assertShown(kind: "proposal", item: ProposalItem | undefined, expected: string | undefined): void;
+export function assertTarget(kind: "lesson-target", stored: string | null | undefined, expected: string | undefined): void;
+export function assertTarget(kind: "proposal-target", stored: ProposalItem | undefined, expected: string | undefined): void;
 
 // ---- secrets (secrets.mjs): credential shapes for text written into the workspace or machine state
 export const SECRET_RULES: { id: string; re: RegExp; find?: (text: string) => { id: string; start: number; end: number }[] }[];

@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import { describe } from "node:test";
 import { examplesPage } from "../../../../packages/ui/scripts/examples-page.mjs";
 import { cssVariables } from "../../../../packages/ui/src/tokens/tokens.ts";
-import { check, rgb, style } from "../lib/examples.mjs";
+import { checkOn, rgb, style } from "../lib/examples.mjs";
+
+const check = checkOn("side-panel", "record-header", "local-tabs", "section-header", "inline-confirm");
 
 const box = (locator) => locator.evaluate((e) => { const { x, y, width, height, right, bottom } = e.getBoundingClientRect(); return { x, y, width, height, right, bottom }; });
 const near = (a, b, by = 1) => Math.abs(a - b) <= by;

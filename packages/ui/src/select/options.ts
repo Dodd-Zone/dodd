@@ -29,6 +29,12 @@ export function namesOf(values: readonly string[], options: readonly ListOption[
   });
 }
 
+/** The option that a text names in full, by its value, its label or both parts of its name. */
+export function namedBy(text: string, options: readonly ListOption[]): ListOption | undefined {
+  const typed = text.trim().toLowerCase();
+  return typed ? options.find((o) => !o.disabled && [textOf(o.value), labelOf(o), nameOf(o)].some((name) => name.toLowerCase() === typed)) : undefined;
+}
+
 /** `namesOf` for options that come and go: a chosen value keeps its name without them, and while they load it is no raw id. */
 export function useNames(options: readonly ListOption[], loading?: boolean): (values: readonly string[]) => string[] {
   const [before] = useState(() => new Map<string, string>());
@@ -39,7 +45,7 @@ export function useNames(options: readonly ListOption[], loading?: boolean): (va
 /** Whether an option begins with a text, at its key or at its label. */
 export const begins = (o: ListOption, text: string): boolean => [nameOf(o), labelOf(o)].some((t) => t.toLowerCase().startsWith(text));
 
-/** The options that hold every word of a text in their key, label or hint; those that begin with it come first. */
+/** The options that hold every word of a text in their key, label or hint; first the one it names, then those that begin with it. */
 export function matching(options: readonly ListOption[], text: string): readonly ListOption[] {
   const typed = text.trim().toLowerCase();
   if (!typed) return options;
@@ -48,5 +54,7 @@ export function matching(options: readonly ListOption[], text: string): readonly
     const said = `${nameOf(o)} ${textOf(o.hint)}`.toLowerCase();
     return words.every((w) => said.includes(w));
   });
-  return [...found.filter((o) => begins(o, typed)), ...found.filter((o) => !begins(o, typed))];
+  const named = namedBy(typed, found);
+  const rank = (o: ListOption) => (o === named ? 0 : begins(o, typed) ? 1 : 2);
+  return found.sort((a, b) => rank(a) - rank(b));
 }

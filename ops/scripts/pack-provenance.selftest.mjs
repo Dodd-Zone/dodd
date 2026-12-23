@@ -66,6 +66,12 @@ try {
     const t = verify(dir, { sources: table });
     check('P1 a test passes its own trusted-source table', t.ok && t.source === 'test-org', JSON.stringify(t));
     check('P1 the default table does not trust it', codeOf(verify(dir)) === 'untrusted-origin');
+    const one = (repo) => ({ community: { kind: 'github', host: 'github.com', owner: 'someone-else', repo } });
+    const url = 'https://github.com/someone-else/dodd-pack-fx-two.git';
+    check('P1 a source with a repo trusts that repository, in any letter case', trustedOrigin(url, { sources: one('Dodd-Pack-FX-Two') }).source === 'community');
+    const next = trustedOrigin(url, { sources: one('dodd-pack-fx') });
+    check('P1 and no other repository of its owner', !next.ok && next.where === 'github.com/someone-else/dodd-pack-fx-two', JSON.stringify(next));
+    check('P1 nor a repository of the same name elsewhere', !trustedOrigin('https://github.com/dodd-zone/dodd-pack-fx-two', { sources: one('dodd-pack-fx-two') }).ok);
   }
 
   // ------------------------------------------------------------------ P2 SSH aliases
@@ -253,6 +259,7 @@ try {
     const p = (u) => JSON.stringify(parseOriginUrl(u));
     check('parse: https with .git and a trailing slash', p('https://github.com/o/r.git/') === JSON.stringify({ scheme: 'https', host: 'github.com', owner: 'o', repo: 'r' }));
     check('parse: scp form without user', parseOriginUrl('github.com:o/r')?.repo === 'r');
+    check('parse: an owner with an underscore, as in an account that a company manages', parseOriginUrl('https://github.com/octo_acme/r')?.owner === 'octo_acme' && parseOriginUrl('https://github.com/_octo/r') === null);
     check('parse: a host starting with - is refused (it would read as an ssh option)', parseOriginUrl('-oProxyCommand=x:dodd-zone/r') === null && parseOriginUrl('git@-x:dodd-zone/r') === null);
     check('parse: a port, a deeper path or a query is refused', [
       'https://github.com:443/o/r', 'https://github.com/o/r/extra', 'https://github.com/o/r?x=1', 'file:///tmp/r.git', '/tmp/r.git', 'C:/tmp/r.git',
