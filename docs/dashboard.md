@@ -1735,6 +1735,34 @@ was made and the counts after the change (brain dump, open tasks). Processing th
 note again, from a stale list or a second tab, creates nothing: the task it already
 became is shown and the counts do not change.
 
+## Every state of a page
+
+`node apps/control-plane/e2e/lab.mjs` opens a page of the dashboard in one of its states (loading, empty, a source that can't
+be read, a very long title) with made-up data, and takes its picture or its texts. A state has a name and a row of the
+redesign's acceptance list: `P16 source-unreadable` is the Projects list whose decisions can't be read.
+
+```bash
+node apps/control-plane/e2e/lab.mjs list                                   # every row: which states are ready, what the others wait for
+node apps/control-plane/e2e/lab.mjs check P16                              # is every state reached?
+node apps/control-plane/e2e/lab.mjs pictures P16 loading empty --widths 1920,390
+node apps/control-plane/e2e/lab.mjs texts P05,P16                          # every text, tooltip and name for screen readers, in texts.md
+node apps/control-plane/e2e/lab.mjs open P16 empty                         # serve it, print the address
+```
+
+Files go to `apps/control-plane/screenshots/lab/<row>/` (`--out` for another folder; git ignores this one). The other options
+are at the top of the file.
+
+- **Each state has a workspace and a dashboard of its own,** on the build `.next-e2e`, whose clock and the browser's stand at
+  one moment. So the same state is the same picture, byte for byte, on one computer with one browser.
+- **No picture of a wrong state.** A state says which words the page has to show. If they are missing, before or after the
+  picture, there is no file, the command names what the page says instead, and its exit code is 1.
+- **Add a state** in `e2e/lab/states/<page>.mjs`: `url`, `change` (what to change in the files), `act` (what to do on the
+  page), `expect` and `never` (what it has to show, and what not). A state that can't be shown yet is a text that says what it
+  waits for. `hold: "<words>"` keeps the page loading from there on, `cut` ends the answer there.
+- **Add a page:** copy `states/projects.mjs`, say something about every state of its row, and enter it in `PAGES` in `e2e/lab/rows.mjs`.
+- **In CI** only `e2e/fixtures/lab.selftest.mjs` (the list is whole, the files are the same on every run) and
+  `e2e/specs/40-lab.spec.mjs` run: each page's usual state, that no other state's words are on it, and one state twice.
+
 ## Acceptance runner
 
 `pnpm --filter @dodd/control-plane acceptance` (or `node ops/scripts/acceptance-runner.mjs`)
