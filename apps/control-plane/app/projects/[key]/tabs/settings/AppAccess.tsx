@@ -25,7 +25,7 @@ const WHY: Record<Closed, { words: string; all?: boolean }> = {
 };
 
 /** `waits`: another change is being saved. Without `onSend` it is only shown. */
-function Capability({ row, app, busy, waits, onSend }: { row: AccessRow; app: string; busy: boolean; waits: boolean; onSend?: () => void }) {
+function Capability({ row, app, version, busy, waits, onSend }: { row: AccessRow; app: string; version: string; busy: boolean; waits: boolean; onSend?: () => void }) {
   const { title, effect, note, granted, earlier } = row;
   const act = granted ? "Revoke access" : "Grant selected capabilities";
   return (
@@ -37,7 +37,7 @@ function Capability({ row, app, busy, waits, onSend }: { row: AccessRow; app: st
       </div>
       <Status kind={granted ? "done" : "todo"} label={granted ? "Granted" : "Not granted"} />
       {onSend ? <InlineConfirm
-        question={granted ? `Revoke “${title}”? ${app} can't do it any more.` : `Grant “${title}” to ${app}?`} confirmLabel={act} tone={granted ? "destructive" : "plain"}
+        question={granted ? `Revoke “${title}”? ${app} can't do it any more.` : `Grant “${title}” to ${app}?`} confirmLabel={act} tone={granted ? "destructive" : "plain"} record={`${granted}:${version}`}
         busy={busy} busyLabel="Saving…" onConfirm={onSend} trigger={<Button variant="secondary" busy={waits} aria-label={`${act}: ${title}`}>{granted ? "Revoke" : act}</Button>}
       /> : null}
     </li>
@@ -56,7 +56,7 @@ export function AppAccess({ project: { key }, access: read }: { project: TabProj
     const { words, all } = WHY[app.status];
     return (
       <FormSection title="App access">
-        <p data-part="closed"><span>{words}</span> <LinkButton as={Link} href={all ? "/review?kind=activation" : `/review?item=${encodeURIComponent(`activation:view:${key}/app`)}`} label="Review" /></p>
+        <p data-part="closed"><span>{words}{app.status === "invalid" ? ` (${app.reason})` : ""}</span> <LinkButton as={Link} href={all ? "/review?kind=activation" : `/review?item=${encodeURIComponent(`activation:view:${key}/app`)}`} label="Review" /></p>
       </FormSection>
     );
   }
@@ -68,19 +68,20 @@ export function AppAccess({ project: { key }, access: read }: { project: TabProj
       const res = await fetch(`${at}/grants`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...nextGrant(rows, row.granted ? none : one, row.granted ? one : none), artifact: app.artifact, ifRevision: revision, confirmed: true }),
-      });
-      if (!res.ok) throw new Error(res.status === 409 ? "The app or its access changed meanwhile. This is how it stands now." : String((await res.json().catch(() => ({}))).error ?? "The dashboard gave no reason."));
-      const now = await fetch(`${at}/capabilities`, { cache: "no-store" });
-      if (now.ok) setOwn({ access: await now.json(), over: read });
+      }).catch(() => { throw new Error("The dashboard did not answer, so it is not known whether this was saved. The rows show it once the dashboard is back."); });
+      if (!res.ok) throw new Error(`Nothing was changed. ${res.status === 409 ? "The app or its access changed meanwhile. This is how it stands now." : String((await res.json().catch(() => ({}))).error ?? "The dashboard gave no reason.")}`);
+      // It is saved. If this doesn't arrive, the page reads it by itself.
+      const now = await fetch(`${at}/capabilities`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null), () => null).catch(() => null);
+      if (now) setOwn({ access: now, over: read });
     });
   };
   return (
     <FormSection title="App access" note={rows.length ? `${app.label} asks for these. Each change is saved at once.` : `${app.label} asks for nothing`}>
       {storeError ? <InlineAlert tone="error" text="What the app may do can't be read. Until that is repaired it may do nothing, and nothing can be granted." sources={[{ name: ".dodd/project-grants.json", reason: "It is damaged, or can't be opened." }]} /> : null}
-      {error ? <InlineAlert tone="error" text={`Nothing was changed. ${error}`} /> : null}
+      {error ? <InlineAlert tone="error" text={error} /> : null}
       {rows.length ? (
         <ul data-part="pj-access-list">
-          {rows.map((row) => <Capability key={row.id} row={row} app={app.label} busy={busy && sent === row.id} waits={busy} onSend={storeError ? undefined : () => void send(row)} />)}
+          {rows.map((row) => <Capability key={row.id} row={row} app={app.label} version={app.artifact.digest} busy={busy && sent === row.id} waits={busy} onSend={storeError ? undefined : () => void send(row)} />)}
         </ul>
       ) : null}
       <p data-part="nothing">The app sees only this project, and has no network, files or programs of its own. This is version {app.artifact.digest.slice(0, 12)}; a new one has to be granted again.</p>

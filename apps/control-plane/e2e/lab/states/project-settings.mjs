@@ -50,7 +50,7 @@ export const P20 = {
     },
     archived: { act: ({ page }) => status(page, "Archived"), expect: ["The list of projects shows it only under Archived.", "1 unsaved change: status"] },
     "settings-only": { change: ({ put }) => put("content/tasks/settings.yaml", settings()), url: at("SIDE"), expect: ["This project is kept in the task settings.", "Remove project", "It goes out of the task settings."] },
-    "old-form": { change: ({ put }) => { put("content/tasks/settings.yaml", settings()); put("content/projects/side/project.yaml", "project: SIDE\nname: Side\n"); }, url: at("SIDE"), expect: "Its file content/projects/side/project.yaml has the form of before" },
+    "old-form": { change: ({ put }) => { put("content/tasks/settings.yaml", settings()); put("content/projects/side/project.yaml", "project: SIDE\nname: Side\n"); }, url: at("SIDE"), expect: ["Its file content/projects/side/project.yaml is an older Worktrees profile", "version: 1"] },
     loading: "not on this page: it is over too soon: this tab reads only the project's own files",
     empty: "not on this page: a project always has a name and a key",
     "no-match": "not on this page: nothing is searched here",

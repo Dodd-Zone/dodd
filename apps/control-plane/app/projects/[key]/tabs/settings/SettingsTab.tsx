@@ -64,6 +64,7 @@ export function SettingsTab({ project, view }: { project: TabProject; view: Page
     setWrong({});
     setForm(answer as SavedProjectSettings);
     for (const warning of answer.warnings ?? []) toast(warning);
+    return draftOf(answer as SavedProjectSettings);
   }
 
   const stored = draftOf(form);
@@ -92,7 +93,7 @@ export function SettingsTab({ project, view }: { project: TabProject; view: Page
           <Field {...field("description", "Description")}><Textarea {...text("description")} maxLength={file ? 4000 : 500} readOnly={!may("description")} /></Field>
           {may("aliases") ? (
             <Field {...field("alias", "Add another name")} help={`Tasks filed under another name are its tasks, too.${aliases.length ? ` So far: ${aliases.join(", ")}.` : ""} A saved name stays.`}><TextField {...text("alias")} maxLength={120} /></Field>
-          ) : null}
+          ) : aliases.length ? <Field label="Other names" help="They can't change now"><TextField value={aliases.join(", ")} readOnly /></Field> : null}
         </FormSection>
 
         {may("status") ? (

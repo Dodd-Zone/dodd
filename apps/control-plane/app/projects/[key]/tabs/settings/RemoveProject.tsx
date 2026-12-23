@@ -13,13 +13,19 @@ import type { Removal } from ".";
 const NOWHERE = { value: "", label: "No project" };
 
 /** Takes a project without a file of its own out of the task settings. Its tasks go where the owner says. */
-export function RemoveProject({ project: { key, name }, removal: { tasks, labels, others, unread }, aliases }: { project: TabProject; removal: Removal; aliases: readonly string[] }) {
+export function RemoveProject({ project: { key, name }, removal: { tasks, labels, others, standard, unread }, aliases }: { project: TabProject; removal: Removal; aliases: readonly string[] }) {
   const router = useRouter();
   const [to, setTo] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const goal = others.find((p) => p.key === to);
   const them = tasks === 1 ? "Its task goes" : `Its ${tasks} tasks go`;
+
+  /** The settings are written first and the tasks after that, so a failure can leave the project removed. */
+  const gone = () => fetch("/api/tasks/settings", { cache: "no-store" }).then(async (res) => {
+    const { settings } = (await res.json()) as { settings: LoadedSettings };
+    return res.ok && !settings.error && !settings.projects.some((p) => p.key === key);
+  }).catch(() => false);
 
   async function remove() {
     setBusy(true);
@@ -35,6 +41,10 @@ export function RemoveProject({ project: { key, name }, removal: { tasks, labels
       toast(`${name} was removed${moved ? `, ${counted(moved, "task")} moved to ${goal?.name ?? "no project"}` : ""}`);
       router.push("/projects");
     } catch (err) {
+      if (await gone()) {
+        toast(`${name} was removed, but not all of its tasks were moved. They still name it.`, { tone: "error" });
+        return router.push("/projects");
+      }
       setError(err instanceof TypeError ? "The dashboard did not answer. Check the connection, then try again." : (err as Error).message);
       setBusy(false);
     }
@@ -44,7 +54,7 @@ export function RemoveProject({ project: { key, name }, removal: { tasks, labels
       {error ? <InlineAlert tone="error" text={`The project was not removed. ${error}`} /> : null}
       {tasks ? <Field label={`${them} to`}><Select options={[NOWHERE, ...others.map((p) => ({ value: p.key, label: p.name, recordKey: p.key }))]} value={to} onValueChange={setTo} disabled={busy} /></Field> : null}
       <InlineConfirm
-        question={`Remove ${name}?${tasks ? ` ${them} to ${goal?.name ?? "no project"}.` : ""}`} confirmLabel="Remove" tone="destructive" record={to}
+        question={`Remove ${name}?${tasks ? ` ${them} to ${goal?.name ?? "no project"}.` : ""}${standard ? " New tasks then have no default project." : ""}`} confirmLabel="Remove" tone="destructive" record={to}
         busy={busy} busyLabel="Removing…" onConfirm={() => void remove()} trigger={<Button variant="secondary" disabledReason={unread ? `Not possible now. ${unread}` : undefined}>Remove project</Button>}
       />
     </FormSection>

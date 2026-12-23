@@ -16,6 +16,7 @@ Kind and fonts are no longer in the form; `project.yaml` keeps them.
 Above the tabs of every project:
 - An alert is there only when something of this project can't be read. A number that may miss something is "at least" that many ("9+") and says why below it.
   What belongs to no project, like a source of Inbound that isn't loaded yet, no longer makes a project's number uncertain.
-- That a project has no `project.yaml`, or one in the form of before, is a hint on its Settings tab and no longer a warning on every tab.
+- That a project has no `project.yaml`, or an older Worktrees profile in its place, is a hint on its Settings tab and no longer a warning on every tab. The hint says what a project file needs.
 - A mission filed under a former key of its project is found with that project in the Missions list, as its tasks are.
+- On the Overview, a mission with an agent says so once, with a link to the session, and no longer "Running" as well.
 - "no change since yesterday" stays readable beside a number on a narrow window.

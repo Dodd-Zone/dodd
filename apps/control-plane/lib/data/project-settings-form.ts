@@ -135,7 +135,7 @@ function formOf(key: string, found: Found): ProjectSettingsForm {
   const editable = blocked ? [] : EDITABLE[found.kind].filter((field) => !found.unreadable.length || (field !== "name" && field !== "aliases"));
   const unread: ProjectSettingsForm["unread"] = blocked
     ? [blocked]
-    : found.unreadable.map((source) => ({ source, reason: "It can't be read, so the name and aliases can't change." }));
+    : found.unreadable.map((source) => ({ source, reason: "It can't be read, so the name and the other names can't change." }));
   const base = { key, kind: found.kind, revision: revisionOf(found), values: valuesOf(found), editable };
   if (found.kind === "settings") return { ...base, logo: null, folder: found.row.dir ?? null, repositories: [], unread };
   const { manifest, directory } = found.record;

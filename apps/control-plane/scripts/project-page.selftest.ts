@@ -201,6 +201,12 @@ async function main() {
     fs.mkdirSync(at("content/projects/cedar"));
     put("content/projects/cedar/project.yaml", "project: CC\nname: Cedar\n");
     assert.equal(oldFile(ask("CC")), "content/projects/cedar/project.yaml");
+    // The hint on Settings names what a project file needs. One word less, and the project can't be read at all.
+    put("content/projects/cedar/project.yaml", "key: CC\nname: Cedar\n");
+    assert.ok("unread" in ask("CC").found, "without its version");
+    put("content/projects/cedar/project.yaml", "version: 1\nkey: CC\nname: Cedar\nrepos:\n  - {id: core, remote: example/core}\n");
+    const { found } = ask("CC");
+    assert.deepEqual("project" in found && [found.project.name, found.project.oldFile ?? null, found.project.repos.map((r) => r.id)], ["Cedar", null, ["core"]]);
     fs.rmSync(at("content/projects/cedar"), { recursive: true });
   });
   await check("the task settings: a project of theirs is not called gone while they can't be read", () => {

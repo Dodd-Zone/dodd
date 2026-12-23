@@ -152,6 +152,21 @@ flow("settings.elsewhere", desktop, async ({ page, go }) => {
   assert.equal(await about.inputValue(), "My next words");
   await press(page, "Save changes");
   await eventually(async () => assert.match(read(ORBIT), /purpose: My next words/));
+
+  // What is typed while a save is on its way is a next change, also where something else is stored than was sent.
+  const other = form(page).getByLabel(/^Add another name/);
+  let answer;
+  const held = new Promise((resolve) => { answer = resolve; });
+  await page.route("**/api/projects/ORBIT/settings", async (route) => { await held; await route.continue(); });
+  await other.fill("First name");
+  await press(page, "Save changes");
+  await says(bar(page), /Saving/);
+  await other.fill("Second name");
+  answer();
+  await eventually(async () => assert.match(read(ORBIT), /First name/));
+  await says(bar(page), /1 unsaved change: other name/);
+  await press(page, "Save changes");
+  await eventually(async () => assert.match(read(ORBIT), /First name[\s\S]*Second name/));
 });
 
 flow("settings.logo", desktop, async ({ page, go }) => {
@@ -267,6 +282,24 @@ flow("settings.access", desktop, async ({ page, go, shot }) => {
   await row.getByRole("button", { name: "Revoke access", exact: true }).press("Enter");
   await says(row, /Not granted/);
   assert.deepEqual(JSON.parse(read(".dodd/project-grants.json")).views, []);
+
+  // Granted in another tab while the question is open: the question goes, and doesn't turn into the one of Revoke.
+  await grant.press("Enter");
+  await says(row, /Grant “Read project tasks” to Atlas workspace\?/);
+  assert.equal(await page.evaluate(async () => {
+    const at = "/api/projects/ATLAS/app", { app, revision } = await (await fetch(`${at}/capabilities`)).json();
+    const body = { actions: ["task.get"], saves: [], feeds: [], triggers: [], artifact: app.artifact, ifRevision: revision, confirmed: true };
+    return (await fetch(`${at}/grants`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })).status;
+  }), 200);
+  put("content/tasks/T-9998-meanwhile.md", "---\nid: T-9998\ntitle: Made meanwhile\nstatus: todo\nowner: me\n---\n");
+  await says(row, /Granted Revoke$/);
+
+  // No answer: nobody knows whether it was saved, and nothing says it was not.
+  await page.route("**/app/grants", (route) => route.abort());
+  await row.getByRole("button", { name: "Revoke access: Read project tasks" }).press("Enter");
+  await row.getByRole("button", { name: "Revoke access", exact: true }).press("Enter");
+  await says(access, /it is not known whether this was saved/);
+  await page.unroute("**/app/grants");
 
   // What is granted can't be read: nothing can be granted from here.
   await changed(".dodd/project-grants.json", "{", async () => {
