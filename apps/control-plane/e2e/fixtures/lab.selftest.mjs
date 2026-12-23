@@ -35,10 +35,11 @@ try {
     return pagesIn(folder, ["P01", "P02", "S01"]);
   };
   const one = 'export const P01 = { url: "/one" };';
-  assert.deepEqual(await finding("found", { "b.mjs": one, "a.mjs": 'const at = "/two";\nexport const P02 = { url: at }, S01 = { url: "/s" };', "notes.md": "no page" }), { P01: { url: "/one" }, P02: { url: "/two" }, S01: { url: "/s" } });
+  assert.deepEqual(await finding("found", { "b.mjs": one, "a.mjs": 'const at = "/two";\nexport const P02 = { url: at }, S01 = { url: "/s" };' }), { P01: { url: "/one" }, P02: { url: "/two" }, S01: { url: "/s" } });
   await assert.rejects(finding("twice", { "a.mjs": one, "b.mjs": one }), /a\.mjs and b\.mjs both have the row P01/);
   await assert.rejects(finding("no-row", { "a.mjs": `${one}\nexport const P99 = {};` }), /a\.mjs exports "P99", which is no row of the acceptance list/);
   await assert.rejects(finding("nothing", { "a.mjs": "const P01 = {};" }), /a\.mjs exports no row/);
+  await assert.rejects(finding("other-file", { "a.mjs": one, "b.js": one }), /b\.js is no \.mjs file/);
 
   const print = (page, spec) => {
     const root = path.join(tmp, "same"); // some files hold their own place
