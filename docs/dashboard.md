@@ -1848,9 +1848,12 @@ are at the top of the file.
   An `act` that changes a file while the page is open waits for `listening()` first, and says `once: true`.
   A fixture that is a program of its own is started with `run("<file>", ...)`: it gets the same clock, and counted ids.
 - **It stays in its workspace.** The dashboard of a state refuses to run a job, to update and to restart, also with `open`.
-- **Add a page:** copy `states/projects.mjs`, name its export like its row, and say something about every state of the row. The file is found by itself.
+- **Add a page:** copy `states/projects.mjs`, name its export like its row, and say something about every state of the row. The file is found by itself; `states/` holds nothing but such files.
 - **In CI** only `e2e/fixtures/lab.selftest.mjs` (the list is whole, the files are the same on every run) and
   `e2e/specs/40-lab.spec.mjs` run: each page's usual state, that no other state's words are on it, and one state twice.
+- **Every state of every page** takes minutes, so it runs only by name, in three parts side by side: `gh workflow run
+  browser-specs.yml --ref <branch> -f specs=lab-all-1`, and the same with `lab-all-2` and `lab-all-3`. A state that isn't
+  reached, or that has an error in the browser, is a failed test with its name.
 
 ## Acceptance runner
 
