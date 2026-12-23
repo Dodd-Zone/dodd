@@ -1,7 +1,9 @@
 // The chart components of @dodd/ui in a real browser: names, tab stops, the size of the drawings, phone and forced colours.
 import assert from "node:assert/strict";
 import { describe } from "node:test";
-import { check, rgb, style } from "../lib/examples.mjs";
+import { checkOn, rgb, style } from "../lib/examples.mjs";
+
+const check = checkOn("run-dots", "health-strip", "flow-chart", "stream-summary");
 
 const boxes = (locator) => locator.evaluateAll((els) => els.map((e) => { const { x, y, width, height } = e.getBoundingClientRect(); return { x, y, width, height, right: x + width, bottom: y + height }; }));
 const near = (a, b, by = 0.6) => Math.abs(a - b) <= by;

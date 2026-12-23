@@ -13,8 +13,11 @@ const arrived = new WeakMap<object, unknown>();
 export function usePageView<T extends object>(view: Loading<T>, blank: T): PageView<T> | null {
   const [, draw] = useReducer((n: number) => n + 1, 0);
   const promise = view && "then" in view ? view : null;
+  const got = promise && (arrived.get(promise) as PageView<T> | undefined);
   useEffect(() => {
-    if (!promise || arrived.has(promise)) return;
+    if (!promise) return;
+    // It may have arrived after this was drawn, for another part of the page that waits for the same one.
+    if (arrived.has(promise)) return got ? undefined : draw();
     let here = true;
     const settle = (v: PageView<T>) => {
       arrived.set(promise, v);
@@ -23,5 +26,5 @@ export function usePageView<T extends object>(view: Loading<T>, blank: T): PageV
     promise.then(settle, () => settle({ ...blank, partial: [], counts: {}, asOf: new Date().toISOString(), error: { name: "This page", reason: "The connection ended before the data arrived" } }));
     return () => { here = false; };
   }, [promise]); // eslint-disable-line react-hooks/exhaustive-deps -- `blank` is only the shape
-  return promise ? ((arrived.get(promise) as PageView<T> | undefined) ?? null) : ((view as PageView<T> | undefined) ?? null);
+  return (promise ? got : (view as PageView<T> | undefined)) ?? null;
 }

@@ -391,7 +391,7 @@ try {
   fs.mkdirSync(path.join(ws, '.claude'), { recursive: true });
   fs.writeFileSync(path.join(ws, '.claude', 'settings.json'), JSON.stringify(settings, null, 2));
   // This machine's own state, in both names of the state folder; the same names elsewhere are ordinary.
-  for (const rel of ['.dodd/remote/tunnel-token', '.dodd/run/control-token', '.dodd/services/api.json', '.jarvis/remote/tunnel-token', 'content/old-ws/.dodd/remote/tunnel-token', '.dodd/packs/x/remote/keep', 'content/remote/keep', 'content/run/keep']) {
+  for (const rel of ['.dodd/remote/tunnel-token', '.dodd/run/control-token', '.dodd/services/api.json', '.jarvis/remote/tunnel-token', '.dodd/cache/sessions-index/index.db', 'content/old-ws/.dodd/remote/tunnel-token', 'content/old-ws/.dodd/cache/sessions-index/index.db', '.dodd/packs/x/remote/keep', 'content/remote/keep', 'content/run/keep', 'content/cache/keep']) {
     fs.mkdirSync(path.dirname(path.join(ws, rel)), { recursive: true });
     fs.writeFileSync(path.join(ws, rel), 'x');
   }
@@ -428,8 +428,8 @@ try {
       reserved.every(name => fs.existsSync(path.join(org, 'junction-copy', name))), result.skipped.join());
   } finally { fs.statSync = stat; }
   check('the copy has the content and the secrets file', fs.existsSync(path.join(st, 'content', 'tasks', 'T-0001-x.md')) && fs.existsSync(path.join(st, '.env')));
-  check('the copy leaves out remote access and process state, and names them', !['.dodd/remote', '.dodd/run', '.dodd/services', '.jarvis/remote', 'content/old-ws/.dodd/remote'].some((d) => fs.existsSync(path.join(st, d))) && [...stats.machine].sort().join() === '.dodd/remote,.dodd/run,.dodd/services,.jarvis/remote,content/old-ws/.dodd/remote', JSON.stringify(stats.machine));
-  check('folders named remote or run elsewhere are copied', ['.dodd/packs/x/remote/keep', 'content/remote/keep', 'content/run/keep'].every((f) => fs.existsSync(path.join(st, f))));
+  check('the copy leaves out remote access, process state and caches, and names them', !['.dodd/cache', 'content/old-ws/.dodd/cache', '.dodd/remote', '.dodd/run', '.dodd/services', '.jarvis/remote', 'content/old-ws/.dodd/remote'].some((d) => fs.existsSync(path.join(st, d))) && [...stats.machine].sort().join() === '.dodd/cache,.dodd/remote,.dodd/run,.dodd/services,.jarvis/remote,content/old-ws/.dodd/cache,content/old-ws/.dodd/remote', JSON.stringify(stats.machine));
+  check('folders named remote, run or cache elsewhere are copied', ['.dodd/packs/x/remote/keep', 'content/remote/keep', 'content/run/keep', 'content/cache/keep'].every((f) => fs.existsSync(path.join(st, f))));
   check('the copy has no .git (it cannot push to the workspace repo) and no node_modules', !fs.existsSync(path.join(st, '.git')) && !fs.existsSync(path.join(st, 'node_modules')));
   check('databases go through the backup, side files and locks are left out', backedUp.join() === 'run-state.db' && stats.dbs === 1 && !fs.existsSync(path.join(st, '.dodd', 'run-state.db-wal')) && !fs.existsSync(path.join(st, '.dodd', 'jobs', 'run.lock')));
   // path-rewrite works on Windows path forms (move-workspace's selftest is Windows-only too).

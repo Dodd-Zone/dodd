@@ -54,13 +54,6 @@ export function nextDueLabel(
   return dueLabel(st.nextDueAt);
 }
 
-/** The Jobs row's "Next run" fact: "unavailable" without run state, "none" for a tracked job with no next due time. */
-export function nextRunFact(st: Parameters<typeof nextDueLabel>[0] | null | undefined, scheduler: { off?: boolean; paused?: boolean } = {}): string {
-  if (!st) return "unavailable";
-  const next = nextDueLabel(st, scheduler);
-  return next === "—" ? "none" : next;
-}
-
 /** Dollars for a cost column: "$1.57", "<$0.01", "$0". */
 export function formatCost(usd: number | null | undefined): string {
   if (usd == null || Number.isNaN(usd)) return "—";

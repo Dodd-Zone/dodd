@@ -1,32 +1,10 @@
 /* =============================================================
    Knowledge pages (v0.53 R10, frames 0136, 0137, 0141, 0168-0170).
 
-   The Library register with its persistent reader, the Register / Feed and
-   Candidates / Lessons / Recurring switches, and the Health page's bands.
+   The switch of a page and the bands of the Health page.
    Built locally on the current primitives: the kit (R3) and the register +
    inspector (R4) replace the pieces that overlap when they land.
    ============================================================= */
-
-/* ---- Library layout: the list, and from 1241px the reader beside it ---- */
-.lib { grid-template-columns: minmax(0, 1fr); }
-.lib[data-reader="true"] { grid-template-columns: minmax(0, 1fr); }
-.lib[data-reader="true"] .lib-list { display: none; }
-@media (min-width: 1241px) {
-  .lib[data-reader="true"] { grid-template-columns: minmax(0, 1fr) minmax(380px, 40%); }
-  .lib[data-reader="true"] .lib-list { display: flex; }
-  .lib-reader-bar { display: none; }
-}
-@media (max-width: 1240px) { .lib-reader-bar { display: block; } }
-
-/* ---- Views (chips with counts) and the Register / Feed switch ---- */
-.lib-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-5); padding: var(--space-5) var(--space-6) 0; }
-.lib-views { display: flex; flex-wrap: wrap; gap: var(--space-3); padding: 0; min-width: 0; }
-.lib-views a.filter-chip { min-height: 32px; border-radius: var(--radius-lg); padding: 0 10px; font-size: 13px; }
-.lib-views a.filter-chip .tab-count { border-radius: var(--radius); }
-.lib-views a.filter-chip[aria-current="true"] { border-color: var(--accent); color: var(--fg); }
-.lib-views a.filter-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-
-.lib-more-btn { display: none; }
 
 /* A joined segmented switch: one frame, the chosen segment filled. */
 .kn-seg { display: inline-flex; flex: none; border: 1px solid var(--line-strong); border-radius: var(--radius-lg); overflow: hidden; background: var(--surface-1); }
@@ -39,88 +17,7 @@
 .kn-seg-btn[aria-current="true"], .kn-seg-btn[aria-current="page"] { background: var(--surface-2); color: var(--fg); box-shadow: inset 0 -2px 0 var(--accent); }
 .kn-seg-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
-/* ---- The register table ---- */
-.kn-register { width: 100%; border-collapse: collapse; font-size: 13px; table-layout: fixed; }
-.kn-register thead th {
-  position: sticky; top: 0; z-index: 2; background: var(--surface-1); text-align: left; padding: var(--space-4) var(--space-5);
-  font: 500 12px var(--font-mono); color: var(--fg-3); border-bottom: 1px solid var(--line-strong); white-space: nowrap;
-}
-/* The Document column takes the room; its title wraps to two lines, then ends with an ellipsis (D11).
-   The others have fixed widths: shares of a narrow pane left the actions column 0 px wide and cut
-   tags and times (V60-03). The list pane is a container: where it is narrow, Location and then
-   Type drop out of the table (the phone layout below has its own). */
-.lib-list { container: lib-list / inline-size; }
-/* Document is the only flexible column (DS 3.6); the rest stay narrow so the actions column
-   (Process and Delete, about 130 px) never takes the title's width (v0.61 S2). Status drops out
-   first where the pane is about as narrow as the list beside the reader below 1536 px. */
-.kn-register th:nth-child(2) { width: 96px; }
-.kn-register th:nth-child(3) { width: 104px; }
-.kn-register th:nth-child(4) { width: 128px; }
-.kn-register th:nth-child(5) { width: 84px; }
-.kn-register th:nth-child(6) { width: 136px; }
-@media (min-width: 761px) {
-  @container lib-list (max-width: 779px) {
-    .kn-register th:nth-child(3), .kn-register td[data-label="Status"] { display: none; }
-  }
-  @container lib-list (max-width: 859px) {
-    .kn-register th:nth-child(4), .kn-register td.kn-where { display: none; }
-  }
-  @container lib-list (max-width: 699px) {
-    .kn-register th:nth-child(2), .kn-register td:nth-child(2) { display: none; }
-  }
-}
-.kn-register thead th.kn-num { text-align: right; }
-.kn-register td { padding: 0 var(--space-5); border-bottom: 1px solid var(--line); vertical-align: middle; color: var(--fg-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.kn-register tbody tr:hover { background: var(--surface-0); }
-.kn-register tbody tr[data-selected="true"] { background: var(--surface-0); box-shadow: inset 3px 0 0 var(--accent); }
-.kn-register .lib-row-hit { width: 100%; padding: 10px 0; min-height: 52px; align-items: flex-start; gap: 10px; }
-.kn-register .lib-row-hit:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.kn-register .lib-row-hit .i { margin-top: 2px; color: var(--fg-3); flex: none; }
-.kn-register .tx { display: flex; flex-direction: column; flex: 1; min-width: 0; }
-.kn-register .tx b { font-weight: 600; color: var(--fg); overflow: hidden; white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
-.kn-register .tx small { color: var(--fg-3); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.kn-where { font-family: var(--font-mono); font-size: 12px; color: var(--fg-3); }
-.kn-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.kn-actions { text-align: right; white-space: nowrap; }
-@media (min-width: 761px) { .kn-register td.kn-actions { padding: 0 8px 0 4px; } }
-.kn-tag { display: inline-block; overflow: hidden; text-overflow: ellipsis; line-height: 20px; }
-.kn-quiet { color: var(--fg-3); }
-
-/* The reader's note about what needs the document engine (Q87). */
-.kn-engine {
-  display: grid; gap: var(--space-2); margin: var(--space-6); padding: var(--space-5) var(--space-6);
-  border: 1px dashed var(--line-strong); border-radius: var(--radius-lg); color: var(--fg-3); font-size: 13px; line-height: 1.5;
-}
-.kn-engine b { color: var(--fg-2); font-weight: 600; }
-
-/* The register on a phone: each document is one block, type, status and age on one line (frame 0141). */
-@media (max-width: 760px) {
-  /* One control row before the first record: the view chips and "Filters"; the rest opens under it. */
-  .lib-head { flex-direction: row; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-4) 0 0; }
-  .lib-views > * { flex: none; }
-  .lib-views { flex: 1 1 0; min-width: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; mask-image: linear-gradient(to right, #000 85%, transparent); }
-  .lib-more-btn { display: inline-flex; flex: none; min-height: 44px; }
-  .lib:not([data-more]) :is(.lib-layout, .lib-toolbar, .lib-status) { display: none; }
-  .lib-views a.filter-chip { flex: none; min-height: 44px; padding: 0 14px; }
-  .lib-layout { align-self: flex-start; }
-  .kn-seg-btn { min-height: 44px; padding: 0 16px; }
-  .lib-toolbar { padding-left: 0; padding-right: 0; }
-  .lib-search { flex-basis: 100%; min-height: 44px; }
-  .lib-search input { min-height: 44px; }
-  .lib-field { flex: 1 1 140px; }
-  .lib-scroll { padding: 0; }
-  .lib-status { padding-left: 0; padding-right: 0; }
-  .kn-register, .kn-register tbody, .kn-register tr, .kn-register td { display: block; width: 100%; }
-  .kn-register tbody tr { display: grid; grid-template-columns: auto auto 1fr; align-items: center; column-gap: var(--space-5); padding: 0 var(--space-4) var(--space-4); border-bottom: 1px solid var(--line); }
-  .kn-register td { padding: 0; border: 0; width: auto; }
-  .kn-register td.kn-name { grid-column: 1 / -1; }
-  .kn-register .lib-row-hit { min-height: 44px; }
-  .kn-register th:nth-child(4), .kn-register td[data-label="In"] { display: none; }
-  .kn-register td.kn-num { text-align: right; }
-  .kn-register td.kn-actions { grid-column: 1 / -1; display: flex; gap: var(--space-4); text-align: left; }
-  .kn-actions .s-btn, .kn-actions button, .lib-item .s-btn, .lib-item button { min-height: 44px; min-width: 44px; }
-  .lib-back, .lib-reader-bar a { min-height: 44px; }
-}
+@media (max-width: 760px) { .kn-seg-btn { min-height: 44px; padding: 0 16px; } }
 
 /* ---- Lessons: the intake line, candidates beside their detail (frame 0168) ---- */
 .kn-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-5) var(--space-6); border-bottom: 1px solid var(--line); padding-bottom: var(--space-5); }
@@ -183,7 +80,3 @@
   .ll-path { gap: 0 var(--space-3); }
   .ll-actions .btn.tiny, .ll-actions .btn, .ll-actions select, .ll-page .btn.tiny, .lh-page .btn.tiny, .ll-page .btn, .lh-page .btn { min-height: 44px; }
 }
-
-/* The Register / Feed switch ends the status line, beside the count (V60-60). */
-.lib-status > .lib-layout { margin-left: auto; }
-.lib-status > :first-child { flex: none; white-space: nowrap; }
