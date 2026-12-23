@@ -510,7 +510,8 @@ CI stays as it is.
   it (use the installed core: a checkout that contains the head is refused). The allowlist is the `.leak-scan-allow.json` of the PR's
   base commit, and a PR that changes that file is reported as such.
 - **"Not checked" is no approval.** A missing or short word list, another head, an answer or a file listing that is not complete, a
-  failed fetch, and more than 5,000 file versions, 5,000 commits, 10 MB in a file, 100 MB together or two minutes all end that way. Only
+  failed fetch, and more than 20,000 file versions, 5,000 commits, 10 MB in a file, 300 MB together or two minutes all end that way. Contents
+  are read in batches, so the memory does not grow with the PR. Only
   public repositories are supported: git gets no sign-in.
 - **A result is used again** for the same head, base commit, word list and scanner. When only the title or body changed, only they are read again.
 - **PRs from outside** (a fork, or an author who is not a member or collaborator): the outcome is only in the result file. The
