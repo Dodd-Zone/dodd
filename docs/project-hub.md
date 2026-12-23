@@ -114,7 +114,7 @@ route, or drive a browser onto a project's `?tab=settings`, which holds App acce
 `/projects/<KEY>?tab=settings#pj-access` (frame `0053`; the old `?tab=access` leads there) is where the owner
 decides. It is a section of Settings on any project with an `app/view.yaml`: one row for each thing the approved
 `view.yaml` asks for, with what the app could do with it in plain words, **Granted** or **Not granted**, and one button,
-**Grant** or **Revoke**. Each press asks one question first and is then saved at once, for this approved revision only
+**Grant selected capabilities** or **Revoke**. Each press asks one question first and is then saved at once, for this approved revision only
 (its short digest stands under the rows). Nothing is granted by approving the app. A row says when what is granted does
 nothing: a feed or trigger that isn't set up on this machine, a name the approved app no longer asks for, or a saved file,
 feed or trigger without the action that carries it (`project.data.save`, `project.feed.read`, `project.trigger`), because the
