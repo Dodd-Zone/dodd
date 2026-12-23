@@ -91,11 +91,12 @@ eq(c.detail.perDay.due[index("2027-03-31")], 2, "tasks due on a day: the finishe
 eq(c.detail.perDay.due[index("2027-03-27")], 0, "the dropped one is not");
 eq(c.detail.perDay.due[13], 2, "today");
 
-eq(c.flow!.find((f) => f.day === "2027-03-28"), { day: "2027-03-28", opened: 1, closed: 0 }, "flow: opened on its local day");
-eq(c.flow!.find((f) => f.day === "2027-03-31"), { day: "2027-03-31", opened: 0, closed: 1 }, "flow: closed by done_at");
-eq(c.flow!.find((f) => f.day === "2027-04-01"), { day: "2027-04-01", opened: 0, closed: 1 }, "flow: closed by updated");
+eq(c.flow!.find((f) => f.day === "2027-03-28"), { day: "2027-03-28", opened: 1, closed: 0, done: 0 }, "flow: opened on its local day");
+eq(c.flow!.find((f) => f.day === "2027-03-31"), { day: "2027-03-31", opened: 0, closed: 1, done: 1 }, "flow: closed by done_at");
+eq(c.flow!.find((f) => f.day === "2027-03-30"), { day: "2027-03-30", opened: 0, closed: 1, done: 0 }, "flow: a dropped task is closed, not done");
+eq(c.flow!.find((f) => f.day === "2027-04-01"), { day: "2027-04-01", opened: 0, closed: 1, done: 1 }, "flow: closed by updated");
 const unfiledFlow = buildCounts({ ...input, tasks: { items: tasks.filter((t) => !t.project) } }).flow!;
-for (const k of ["opened", "closed"] as const) {
+for (const k of ["opened", "closed", "done"] as const) {
   ok(c.projects.some((p) => p.flow!.some((f) => f[k])), `a project has tasks ${k} in these days`);
   eq(c.flow!.map((_, i) => c.projects.reduce((s, p) => s + p.flow![i][k], unfiledFlow[i][k])), c.flow!.map((f) => f[k]), `flow: tasks ${k} per project add up`);
 }
