@@ -483,6 +483,56 @@ directly cannot run script. `fonts.display|body|mono` may name a font the dashbo
 Inter, JetBrains Mono) or a generic family; anything else falls back. A field that cannot be used falls
 back alone and is listed on the Settings tab; branding never fails a page.
 
+### Lists and their records: the page kit
+
+A page with a list is a `ListPage` (`components/page/`); its data comes from one `pageLoader`
+(`lib/pages/page-view.ts`). A record that opens from it is described once, in a `RecordKind`, and
+stands beside the list from 1241px, as a sheet from 761px, as the page itself on a phone, and at an
+address of its own:
+
+```tsx
+// lib/pages/missions.ts, and app/api/missions/record/route.ts: export const GET = recordRoute(loadMission);
+export const loadMission = recordLoader("mission", (slug) => …); // null: there is no such mission
+
+const MISSION: RecordKind<Mission, MissionRow> = {
+  noun: "mission", param: "mission", from: "/api/missions/record", page: (slug) => `/missions/${slug}`,
+  all: { href: "/missions", label: "All missions" },
+  of: (row) => row.slug, known: (row) => ({ title: row.title }), header: (m) => ({ title: m.title, recordKey: m.project }),
+  sections: (m, at) => <PanelSection title="Checkpoints" {...at}>…</PanelSection>,
+};
+const mission = useRecordPanel(MISSION);
+<ListPage … row={(m, clock) => <MissionRow key={m.slug} {...clock} {...mission.link(m.slug)} />} record={mission.record} panel={mission.panel} />
+
+// The same sections at an address of their own. A server page can't pass functions, so this stands in the client file beside MISSION:
+export const MissionPage = ({ slug, view }: { slug: string; view: Loading<Mission> }) =>
+  <RecordPage kind={MISSION} id={slug} view={view} trail={(m) => [{ href: "/missions", label: "Missions" }, …]} />;
+// app/missions/[slug]/page.tsx
+const slug = idOf((await params).slug); // Next hands "%20" over as it stands
+return <MissionPage slug={slug} view={loadMission(slug)} />;
+```
+
+- **The kit does the rest:** the address and Back, the open row, ↑/↓ (which replace the history entry), focus and scroll,
+  and loading, missing, failed and partly read. The record is read again whenever its list is.
+- **A change** goes through `useChange()`: `await change(() => moveMission(…))`. Afterwards the record, its row and the
+  counts are read again, also after a failure and when somebody has moved on meanwhile; a failure is then a toast. A title that can be
+  edited is the kind's `rename`, decided for each record: `(task) => (task.owner === "me" ? (title, before) => … : undefined)`; `before`
+  is the title that stood there when the editing began, for the route to refuse when it is another one by now.
+- **A control in the header**, such as a status that is a button, is what `header` returns as `status`: a component of its own,
+  so that it can call `useChange()`.
+- **The footer** stays in view: `<RecordFooter>` in a section puts a decision or Delete there. A `<DraftBar>` goes there by itself.
+- **A form** is `const { values, set, save, bar } = useDraft(stored, names, (changed, from) => …)` with a `<DraftBar bar={bar} />`: `stored` is
+  what was read, `names` what the bar calls each field, `changed` only the fields that were changed. **Every page passes `from`
+  on**, which is what stood in those fields when somebody began to type, and its route refuses when something else stands there by now
+  (`if_updated` for a task, `expected` elsewhere). Without that a save replaces what another window or an agent wrote, and nobody sees it.
+- What is typed stays through every reading, a failed save and a record that is gone, a field that was
+  changed elsewhere is named before it is replaced, and leaving asks first: a link, Back, another record, a key, closing the
+  window. Code that navigates by itself calls `leave(() => router.push(…))` (`components/shell/leave-guard.ts`).
+- **A tab** inside a page replaces the history entry (`PageTabs`), so Back leaves the page.
+- **A toast** is `toast("Archived")` from `components/shell/ToastHost.tsx`, on any page.
+
+`app/page-kit-record` is the example, with made-up records, and `e2e/lib/record.mjs` has the checks that the
+browser test of every such page runs.
+
 ### Roadmaps `/roadmaps`, `/roadmaps/<slug>`
 
 The list (frame `0061`, `components/roadmaps/RoadmapsList.tsx`) is built with the page kit
@@ -1537,6 +1587,7 @@ against fixture pages that break exactly one rule and pages that keep it):
 | 28 | `roadmaps.*` | The Roadmaps list, its refresh when a file changes, and a roadmap's question answered on Today. Its own server and workspace |
 | 29 | `projects.*` | The Projects list: its numbers, order and states, the labels that are no project, and files that can't be read. Its own server and workspace |
 | 30 | `tasks.list`, `tasks.phone`, `tasks.address`, `tasks.panel`, `tasks.groups`, `tasks.broken`, `tasks.widths`, `tasks.many` | The Tasks list: its counts, groups and links, the open task beside it with text that is not saved yet, files that can't be read, widths, and 461 tasks. Its own server and workspace |
+| 31 | `record.*` | What every record of the kit does, on its example page: open and close, sheet, phone, keys, a window that changes its size, changes, typed text and leaving, its own page |
 | 32 | `inbox.*` | The Inbox list: waiting, processed and archived notes, the open note and its actions, text that stays while the list changes, and files that can't be read. Its own server and workspace |
 
 **Known failures.** A bug that exists today is a step wrapped in `bug("B01", title, fn, { on, reason })`

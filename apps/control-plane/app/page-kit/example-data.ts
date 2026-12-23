@@ -20,7 +20,7 @@ const TITLES = [
 const STATUS = ["doing", "todo", "waiting", "todo", "done", "doing", "todo"] as const;
 const PROJECTS = ["ATLAS", "BOREAL", NONE];
 
-const task = (i: number): ExampleTask => ({
+export const exampleTask = (i: number): ExampleTask => ({
   id: `T-${String(i + 1).padStart(4, "0")}`,
   title: TITLES[i % TITLES.length]! + (i < TITLES.length ? "" : `, part ${Math.floor(i / TITLES.length) + 1}`),
   project: PROJECTS[i % PROJECTS.length]!,
@@ -33,7 +33,7 @@ const task = (i: number): ExampleTask => ({
 export const loadExamplePage = pageLoader("example-tasks", { rows: [] as ExampleTask[] }, async (state: string) => {
   if (state === "slow") await new Promise((done) => setTimeout(done, 1500));
   if (state === "failed") throw new Error("The folder can't be opened");
-  const rows = Array.from({ length: state === "many" ? 120 : state === "empty" ? 0 : 14 }, (_, i) => task(i));
+  const rows = Array.from({ length: state === "many" ? 120 : state === "empty" ? 0 : 14 }, (_, i) => exampleTask(i));
   // The first two tasks are gone, as after a change in another window.
   if (state === "fewer") rows.splice(0, 2);
   const partial = ["T-0031.md", "T-0032.md"].map((name) => ({ name, reason: "The header is not valid YAML", item: true }));
