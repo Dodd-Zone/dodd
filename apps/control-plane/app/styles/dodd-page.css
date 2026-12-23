@@ -138,7 +138,8 @@ body:has(.dodd-page) #palette-results [aria-selected='true'] { background: var(-
   /* The open filters stand under the buttons that come after them, so Tab goes there last. */
   .dodd-page .dodd-toolbar > [data-part='tools'] { reading-flow: flex-visual; }
   /* Beside "Filters" and the page's button little room is left to type in: the search takes the line while it has focus. It shrinks a
-     moment later, so that a press on what moved still lands. */
-  .dodd-page .dodd-toolbar > [data-part='tools']:has([data-part='end'] button) > [data-part='search'] { transition: flex-basis 0s 300ms; }
-  .dodd-page .dodd-toolbar > [data-part='tools']:has([data-part='end'] button) > [data-part='search']:focus-within { flex-basis: 100%; transition: none; }
+     moment later, so that a press on what moved still lands. In the Library, whose button comes and goes with what is found, it always does:
+     a button that arrives while somebody types must not move the rows. */
+  .dodd-page :is([data-list='documents'] .dodd-toolbar, .dodd-toolbar:has([data-part='end'] button)) > [data-part='tools'] > [data-part='search'] { transition: flex-basis 0s 300ms; }
+  .dodd-page :is([data-list='documents'] .dodd-toolbar, .dodd-toolbar:has([data-part='end'] button)) > [data-part='tools'] > [data-part='search']:focus-within { flex-basis: 100%; transition: none; }
 }
