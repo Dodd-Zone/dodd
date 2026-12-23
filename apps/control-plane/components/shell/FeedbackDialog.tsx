@@ -135,7 +135,7 @@ export function FeedbackDialog({ from, nav, onClose }: {
     holdPicture(Promise.resolve(null));
   };
 
-  const about = draft.detached ? null : draft.about;
+  const about = draft.detached || !draft.about.page ? null : draft.about;
   const details = draft.details ?? detailsText(context, about?.page ?? null, errors);
   const happenedError = asked && !draft.happened.trim() ? "Write what happened." : tooLong(draft.happened, TEXT_MAX);
 

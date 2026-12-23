@@ -19,12 +19,15 @@ export interface FeedbackDraft {
   expected: string;
   /** null: nobody has touched the technical details, so they are made anew each time. */
   details: string | null;
-  about: About | null;
+  /** Never null: the store (lib/typed-text.ts) reads back only what fits the empty form. */
+  about: About;
   /** The owner took the page and record off the report. */
   detached: boolean;
 }
 
-export const emptyDraft = (about: About | null): FeedbackDraft => ({ kind: "looks-wrong", happened: "", expected: "", details: null, about, detached: false });
+/** No page is attached. */
+const NO_PAGE: About = { page: "", record: "", name: "" };
+export const emptyDraft = (about: About | null): FeedbackDraft => ({ kind: "looks-wrong", happened: "", expected: "", details: null, about: about ?? NO_PAGE, detached: false });
 /** Something of the owner's stands in the form. */
 export const isTyped = (draft: FeedbackDraft): boolean => !!draft.happened || !!draft.expected || draft.details !== null;
 
@@ -79,7 +82,7 @@ export function detailsText(from: DetailsFrom | null, page: string | null, error
 export function draftOf(kept: unknown): FeedbackDraft | null {
   const d = kept as Partial<FeedbackDraft> | null | undefined;
   if (!d || typeof d.happened !== "string" || typeof d.expected !== "string") return null;
-  const about = d.about && typeof d.about.page === "string" && typeof d.about.record === "string" && typeof d.about.name === "string" ? d.about : null;
+  const about = d.about && typeof d.about.page === "string" && typeof d.about.record === "string" && typeof d.about.name === "string" ? d.about : NO_PAGE;
   const kind = typeof d.kind === "string" && Object.hasOwn(FEEDBACK_KIND_NAMES, d.kind) ? d.kind : "looks-wrong";
   return { kind, happened: d.happened, expected: d.expected, details: typeof d.details === "string" ? d.details : null, about, detached: d.detached === true };
 }

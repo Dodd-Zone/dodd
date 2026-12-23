@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { dashboardAddress } from "@dodd/tasks/feedback";
 import { aboutOf, draftOf, emptyDraft, isTyped } from "@/lib/feedback-draft";
 import { resolveNav } from "@/lib/nav";
+import { read } from "@/lib/typed-text";
 
 const nav = resolveNav().destinations;
 const cases: [string, string, string][] = [
@@ -39,7 +40,12 @@ assert.equal(isTyped({ ...empty, expected: "x" }), true);
 const typed = { ...empty, kind: "idea" as const, happened: " two\nlines ", details: "", detached: true };
 assert.deepEqual(draftOf(JSON.parse(JSON.stringify(typed))), typed, "character for character");
 for (const damaged of [null, undefined, "text", [], { happened: 1 }, { kind: "idea", happened: "x" }]) assert.equal(draftOf(damaged), null, JSON.stringify(damaged));
-assert.equal(draftOf({ ...typed, about: { page: 1 } })!.about, null);
+assert.deepEqual(draftOf({ ...typed, about: { page: 1 } })!.about, emptyDraft(null).about);
 assert.equal(draftOf({ ...typed, kind: "gone" })!.kind, "looks-wrong");
+
+// As useTyped reads it back from the browser's storage: every field, the page and record too.
+for (const stored of [typed, { ...typed, detached: false, details: null }]) {
+  assert.deepEqual(draftOf(read(JSON.stringify(stored), emptyDraft(null))), stored, "what was kept comes back");
+}
 
 console.log("feedback-draft selftest: ok");
