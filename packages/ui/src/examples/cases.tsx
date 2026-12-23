@@ -12,6 +12,7 @@ import { asCleanHtml, documentHtml } from '../document/tree.ts';
 import { pictureHtml } from '../document/pictures.ts';
 import { Document } from '../document/Document.tsx';
 import { emit, ITEMS } from './actions.tsx';
+import { LongComparison } from './compare.tsx';
 import { LOOKALIKES } from './reading.tsx';
 
 type HostActions = Record<string, (value?: never) => void>;
@@ -155,6 +156,7 @@ export const cases: Readonly<Record<string, ReactElement>> = {
   'path-disguised': <Path path={'/srv/atlas/projects/in/report\u202emd.exe'} />,
   'path-line-break': <Path path={'/srv/atlas/projects/in/two\nlines.md'} />,
   'path-blank': <Path path=" " />,
+  'compare-long': <LongComparison />,
   lookalikes: <div>{LOOKALIKES.map((html) => <Document key={html} html={asCleanHtml(html)} />)}</div>,
   'lookalikes-plain': <div dangerouslySetInnerHTML={{ __html: LOOKALIKES.map((html) => documentHtml({ html: asCleanHtml(html) })).join('') }} />,
   'lookalikes-after-picture': <div>{LOOKALIKES.map((html) => <Document key={html} html={asCleanHtml(pictureHtml({ address: 'https://charts.example.com/first.png', state: 'failed' }) + html)} />)}</div>,

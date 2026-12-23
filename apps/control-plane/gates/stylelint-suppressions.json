@@ -45,7 +45,7 @@
   },
   "apps/control-plane/app/styles/inbox-editor.css": {
     "selector-disallowed-list": {
-      "count": 119
+      "count": 84
     }
   },
   "apps/control-plane/app/styles/library-health.css": {
@@ -160,7 +160,7 @@
   },
   "apps/control-plane/app/styles/tasks.css": {
     "selector-disallowed-list": {
-      "count": 469
+      "count": 376
     }
   },
   "apps/control-plane/app/styles/text.css": {

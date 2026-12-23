@@ -1,3 +1,4 @@
+// @selftest react-server, slow
 // Every source of System > Versions and updates, broken once (lib/pages/versions.ts, lib/data/version-sources.ts):
 // missing, damaged, a folder in the place of a file and the other way round, and not allowed. Only what is missing may
 // count as empty; everything else is named on the page and never shown as "none", the other packs stay, and the read

@@ -22,7 +22,9 @@ import { PhoneTabs } from "@/components/shell/PhoneTabs";
 import { RailNav, type RailOwner } from "@/components/shell/RailNav";
 import { DestinationTabs, TopBar, TopBarProvider, fallbackTitle } from "@/components/shell/TopBar";
 import { activeDestinationId, activePageId, destinationForKey, type NavDestination, type NavPage } from "@/lib/nav";
+import { leave } from "@/components/shell/leave-guard";
 import { NAVIGATING_EVENT, navigating } from "@/components/shell/navigating";
+import { ToastHost } from "@/components/shell/ToastHost";
 import { railCookie } from "@/lib/rail-cookie";
 import { singleKeyAllowed } from "@/lib/shortcuts";
 
@@ -207,8 +209,10 @@ function ShellInner({
       const page = destinationForKey(nav, e.key);
       if (page) {
         e.preventDefault();
-        navigating(page.href);
-        router.push(page.href);
+        leave(() => {
+          navigating(page.href);
+          router.push(page.href);
+        });
       }
     }
     window.addEventListener("keydown", onKey);
@@ -254,6 +258,7 @@ function ShellInner({
       <CaptureModal />
       <ProcessModal />
       <AppDialogHost />
+      <ToastHost />
     </div>
   );
 }

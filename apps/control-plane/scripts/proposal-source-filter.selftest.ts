@@ -1,3 +1,4 @@
+// @selftest own-step
 import assert from 'node:assert/strict';
 import { matchesProposalSource, proposalSourceFilter } from '../lib/proposal-source-filter';
 

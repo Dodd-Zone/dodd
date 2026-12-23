@@ -7,7 +7,7 @@
 //   Work       Tasks, Missions, Roadmaps, Inbox, Inbound
 //   Knowledge  Library, Lessons, Proposals, Next steps, Project context, Health
 //   Activity   Sessions, Feed
-//   System     Jobs, Versions and updates
+//   System     Jobs, Versions and updates, Providers
 // The rail follows the address (D55): /missions/<slug> marks Work, whatever
 // project the mission belongs to. Every page keeps its address; one that moves
 // has a row in lib/redirects.mjs. A destination opens its first tab (Work opens
@@ -87,7 +87,7 @@ export const CORE_PAGES: PageDef[] = [
   { id: "jobs", href: "/system", label: "Jobs", icon: "job", group: "system", also: ["/pulse"] },
   // Was Dodd status and Packs (their old addresses open it, lib/redirects.mjs).
   { id: "versions", href: "/system?tab=versions", label: "Versions and updates", icon: "layers", group: "system", tab: "versions" },
-  { id: "providers", href: "/system?tab=providers", label: "Providers", icon: "terminal", group: "system", tab: "providers", ready: false },
+  { id: "providers", href: "/system?tab=providers", label: "Providers", icon: "terminal", group: "system", tab: "providers" },
   { id: "feedback", href: "/system?tab=feedback", label: "Feedback", icon: "edit", group: "system", tab: "feedback", ready: false },
 ];
 

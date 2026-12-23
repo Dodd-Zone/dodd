@@ -5,7 +5,8 @@ import assert from "node:assert/strict";
 import { buildBrief, type Task } from "@dodd/tasks";
 import { buildWorkPlan, liveByTask } from "../lib/data/today-plan.ts";
 import { buildSide, type SideInput } from "../lib/data/today-side.ts";
-import { filterTasks, groupTasks, tasksPageView, type TaskScope } from "../lib/tasks-view.ts";
+import { groupTasks } from "../lib/tasks-view.ts";
+import { tasksAt } from "./lib/tasks-at.ts";
 import { countScope, projectCounts, projectKeyOfChoices, scopeHref } from "@dodd/tasks/selectors";
 import type { AttentionItem } from "../lib/data/attention.ts";
 import { buildAgenda } from "../lib/data/today-agenda.ts";
@@ -83,17 +84,14 @@ check("strip labels", () => assert.deepEqual(plan.horizon.days.map((d) => d.labe
 // ---------------------------------------------------------------- counts and the records their links open
 {
   // Each headline count is the shared scope's count, and its link lists the same records on Tasks.
-  const opened = (href: string) => {
-    const u = new URL(href, "http://x");
-    return filterTasks(all, { project: "", label: "", owner: "", q: "", scope: (u.searchParams.get("scope") ?? "") as TaskScope }, TODAY).map((t) => t.id).sort();
-  };
+  const opened = (href: string) => tasksAt(href, all, TODAY).map((t) => t.id).sort();
   check("overdue count: the plan's list is the overdue-workable scope, and its link opens those records", () => {
     assert.equal(plan.links.overdue, "/tasks?view=list&scope=overdue-workable");
     assert.deepEqual(opened(plan.links.overdue), plan.overdue.map((t) => t.id).sort());
     assert.equal(plan.load.overdue, opened(plan.links.overdue).length);
   });
   check("overdue including waiting or blocked is its own scope: it holds the waiting task Today leaves out", () => {
-    assert.deepEqual(filterTasks(all, { project: "", label: "", owner: "", q: "", scope: "overdue" }, TODAY).map((t) => t.title).sort(), ["late 13", "late 6", "waiting late"]);
+    assert.deepEqual(tasksAt("/tasks?scope=overdue", all, TODAY).map((t) => t.title).sort(), ["late 13", "late 6", "waiting late"]);
   });
   check("in progress counts every started task, late ones too, and its link opens them", () => {
     assert.deepEqual(plan.inProgress.map((t) => t.title).sort(), ["late 13", "started"]);
@@ -111,30 +109,28 @@ check("strip labels", () => assert.deepEqual(plan.horizon.days.map((d) => d.labe
   const ops = [task({ title: "ops open", project: "OPS" }), task({ title: "ops done", project: "OPS", status: "done", category: "closed" }), task({ title: "ops done 2", project: "OPS", status: "done", category: "closed" })];
   check("per-project count: the open count equals the records the project link lists", () => {
     const counted = projectCounts(ops, "open", TODAY).find((c) => c.project === "OPS")?.count;
-    const u = new URL(scopeHref("open", { project: "OPS" }), "http://x");
-    const listed = filterTasks(ops, { project: u.searchParams.get("project") ?? "", label: "", owner: "", q: "", scope: (u.searchParams.get("scope") ?? "") as TaskScope }, TODAY);
+    const listed = tasksAt(scopeHref("open", { project: "OPS" }), ops, TODAY, [{ value: "OPS", group: "project", name: "Ops", open: 1 }]);
     assert.equal(counted, 1);
     assert.equal(listed.length, counted);
   });
 
-  // After APP absorbed OLDAPP as an alias, OLDAPP tasks count and list under APP; a project named "none" is not the unfiled tasks.
-  const px = [task({ title: "app", project: "APP" }), task({ title: "old app", project: "OLDAPP" }), task({ title: "named none", project: "none" }), task({ title: "unfiled" })];
-  const choices = [{ value: "APP", group: "project", name: "App", open: 2, labels: ["OLDAPP"] }, { value: "none", group: "used", name: "none", open: 1 }];
+  // After APP absorbed OLDAPP as an alias, OLDAPP tasks count and list under APP.
+  const px = [task({ title: "app", project: "APP" }), task({ title: "old app", project: "OLDAPP" }), task({ title: "a name", project: "misc" }), task({ title: "unfiled" })];
+  const choices = [{ value: "APP", group: "project", name: "App", open: 2, labels: ["OLDAPP"] }, { value: "misc", group: "used", name: "misc", open: 1 }];
   const keyOf = projectKeyOfChoices(choices);
-  const listedBy = (href: string) => {
-    const u = new URL(href, "http://x");
-    return filterTasks(px, { project: u.searchParams.get("project") ?? "", unfiled: u.searchParams.get("unfiled") === "1", label: "", owner: "", q: "", scope: (u.searchParams.get("scope") ?? "") as TaskScope }, TODAY, keyOf).map((t) => t.title).sort();
-  };
-  check("per-project count: every row (alias folded in, a project named none, no project) equals the records its link lists", () => {
+  const listedBy = (href: string) => tasksAt(href, px, TODAY, choices).map((t) => t.title).sort();
+  check("per-project count: every row (alias folded in, a project only tasks name, no project) equals the records its link lists", () => {
     const rows = projectCounts(px, "open", TODAY, keyOf);
-    assert.deepEqual(rows, [{ project: "APP", count: 2 }, { project: "none", count: 1 }, { project: null, count: 1 }]);
+    assert.deepEqual(rows, [{ project: "APP", count: 2 }, { project: "misc", count: 1 }, { project: null, count: 1 }]);
     for (const r of rows) assert.equal(listedBy(scopeHref("open", r.project === null ? { unfiled: true } : { project: r.project })).length, r.count);
     assert.deepEqual(listedBy(scopeHref("open", { project: "APP" })), ["app", "old app"]);
+    // The short links of a project's page and of Overview: every open task of it, also a later one.
+    assert.deepEqual([listedBy("/tasks?project=APP"), listedBy("/tasks?unfiled=1")], [["app", "old app"], ["unfiled"]]);
     assert.deepEqual(listedBy(scopeHref("open", { unfiled: true })), ["unfiled"]);
   });
   check("group by project puts an alias's tasks in its project's lane", () => {
     const lanes = groupTasks(px, "project", { statuses: [], priorities: [], projects: choices });
-    assert.deepEqual(lanes.map((g) => [g.id, g.tasks.length]), [["APP", 2], ["none", 1], ["", 1]]);
+    assert.deepEqual(lanes.map((g) => [g.id, g.tasks.length]), [["APP", 2], ["misc", 1], ["", 1]]);
   });
 }
 
@@ -230,10 +226,7 @@ check("tab tones: needs you and dodd have actions, agents is FYI", () => assert.
   const side = buildSide({ ...base, agentReady: p.agent, agentReadyTotal: p.readyTotal });
   const rows = side.find((t) => t.id === "agents")!.groups.flatMap((g) => g.rows).filter((r) => r.id.startsWith("ready:"));
   const more = rows.find((r) => r.id === "ready:more")!;
-  const opens = (href: string) => {
-    const u = new URL(href, "http://x");
-    return filterTasks(ready, { project: "", label: "", owner: "", q: "", scope: (u.searchParams.get("scope") ?? "") as TaskScope }, TODAY).map((t) => t.id).sort();
-  };
+  const opens = (href: string) => tasksAt(href, ready, TODAY).map((t) => t.id).sort();
   check("agents: the ready preview is the ready scope, overdue ones included, most urgent first", () => assert.deepEqual(p.agent.map((t) => t.title), ["ready late", "ready a"]));
   check("agents: the ready total is the scope's count and the more row opens exactly those records", () => {
     assert.equal(p.readyTotal, 3);
@@ -248,10 +241,7 @@ check("tab tones: needs you and dodd have actions, agents is FYI", () => assert.
   // the real one, a task due the day before is overdue.
   const due = [task({ title: "due eve", due: "2031-01-01" }), task({ title: "due day", due: "2031-01-02" })];
   check("tasks: counts use the date the page data carries", () => {
-    const v = tasksPageView({ tasks: due, today: "2031-01-02" }, { project: "", label: "", owner: "", q: "" });
-    assert.equal(v.today, "2031-01-02");
-    assert.equal(v.overdue, 1);
-    assert.equal(tasksPageView({ tasks: due, today: "2031-01-02" }, { project: "", label: "", owner: "", q: "", scope: "due-today" }).shown.length, 1);
+    assert.deepEqual(["overdue", "today"].map((when) => tasksAt(`/tasks?due=${when}`, due, "2031-01-02").map((t) => t.title)), [["due eve"], ["due day"]]);
   });
 }
 
@@ -292,8 +282,7 @@ check("tab tones: needs you and dodd have actions, agents is FYI", () => assert.
     assert.equal(view("planned").count, 8);
   });
   check("agenda: All open is the Tasks page's open count; the cut is named with what is not listed", () => {
-    const tasksPage = tasksPageView({ tasks: counted, today: TODAY }, { project: "", label: "", owner: "", q: "" });
-    assert.equal(view("all").count, tasksPage.allOpen);
+    assert.equal(view("all").count, tasksAt("/tasks", counted, TODAY).length);
     assert.equal(view("all").count, 13);
     // The header the page renders: the five picks are the four rows plus the one Now shows.
     const canWork = cAgenda.groups.all.find((g) => g.id === "open")!;
@@ -325,7 +314,7 @@ check("tab tones: needs you and dodd have actions, agents is FYI", () => assert.
     const agendaCount = buildAgenda(buildWorkPlan(mixed, TODAY, [])).views.find((v) => v.id === "planned")!.count;
     const brief = buildBrief({ now: new Date(`${TODAY}T12:00:00`), tasks: mixed, decisions: [], missions: [], jobs: [], paused: false, untracked: null, needsYou: [], source: "selftest" });
     const briefCount = Number(/^Planned for today: (\d+)/m.exec(brief)?.[1]);
-    const listed = filterTasks(mixed, { project: "", label: "", owner: "", q: "", scope: "planned" }, TODAY).length;
+    const listed = tasksAt("/tasks?scope=planned", mixed, TODAY).length;
     assert.deepEqual([agendaCount, briefCount, listed], [5, 5, 5], brief);
   });
   check("answers: two or three options of a few words are short; long or many are not", () => {

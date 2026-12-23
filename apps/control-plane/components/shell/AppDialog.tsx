@@ -18,7 +18,7 @@
 import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { useCloseRequest } from "@dodd/ui";
-import { useModalFocus } from "@/lib/use-modal-focus";
+import { TYPING, useModalFocus } from "@/lib/use-modal-focus";
 
 interface Request {
   kind: "confirm" | "notice";
@@ -26,15 +26,17 @@ interface Request {
   title: string;
   confirmLabel: string;
   cancelLabel: string;
+  /** It came up by itself, while the reader was typing, or behind one that did. */
+  typing: boolean;
   resolve: (ok: boolean) => void;
 }
 
 let push: ((r: Request) => void) | null = null;
 const waiting: Request[] = [];
 
-function ask(r: Omit<Request, "resolve">): Promise<boolean> {
+function ask(r: Omit<Request, "resolve" | "typing">): Promise<boolean> {
   return new Promise((resolve) => {
-    const req = { ...r, resolve };
+    const req = { ...r, typing: !!document.activeElement?.matches(`${TYPING},.modal-backdrop`), resolve };
     if (push) push(req);
     else waiting.push(req); // before the host mounts
   });
@@ -92,10 +94,12 @@ export function AppDialogHost() {
   }, [current]);
 
   // A confirmation opens on Cancel, so a stray Enter does not reject, post or
-  // write anything; a notice opens on its one button.
+  // write anything; a notice opens on its one button. Either one that
+  // comes up while the reader types opens on the dialog itself: on a button,
+  // the next space or Enter would answer it unread.
   useEffect(() => {
-    if (current) (cancelRef.current ?? okRef.current)?.focus();
-  }, [current]);
+    if (current) (current.typing ? dialogRef.current : (cancelRef.current ?? okRef.current))?.focus();
+  }, [current, dialogRef]);
 
   if (!current) return null;
   const lines = current.message.split(/\n{2,}/);
@@ -103,6 +107,7 @@ export function AppDialogHost() {
     <div
       ref={dialogRef}
       className="modal-backdrop"
+      tabIndex={-1}
       role={current.kind === "confirm" ? "alertdialog" : "dialog"}
       aria-modal="true"
       aria-labelledby="app-dialog-title"

@@ -1,6 +1,7 @@
 // Selftest for the pack host contract: node packages/core-lib/src/pack-host.selftest.mjs
 // Synthetic manifests, locks and bytes in the OS temp folder; nothing real is read.
 
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -74,7 +75,14 @@ bad({ surprise: 1 }, "unknown-key", "an unknown key");
 check("manifest allows x- extensions", parsePackManifest({ schema: "dodd.pack/1", id: "p", version: "1.0.0", packApi: 1, host: { core: ">=0.50.0" }, "x-note": 1 }).ok);
 check("manifest garbage text", !parsePackManifest("a: [unclosed").ok && codes(parsePackManifest("a: [unclosed")).includes("unparseable"));
 check("manifest non-mapping", codes(parsePackManifest("- 1")).includes("invalid"));
-check("manifest duplicate yaml key", !parsePackManifest("id: a\nid: b\n").ok);
+check("manifest duplicate yaml key", codes(parsePackManifest("id: a\nid: b\n")).includes("unparseable"));
+{
+  // Its own process: Node prints a YAML warning on stderr, with the manifest's line in it.
+  const hostile = `${FEED_MANIFEST_YAML}\nx-note: !unknown "\u001b[2Khidden"\nx-map: { ? [a, "\u001b[2Khidden"] : 1 }\n`;
+  const code = `import(${JSON.stringify(new URL("./pack-host.mjs", import.meta.url).href)}).then((m) => console.log(m.parsePackManifest(process.env.MANIFEST).ok))`;
+  const r = spawnSync(process.execPath, ["-e", code], { env: { ...process.env, NODE_OPTIONS: "", MANIFEST: hostile }, encoding: "utf8", windowsHide: true });
+  check("manifest with an unknown tag parses and prints nothing of itself", r.stdout.trim() === "true" && r.stderr === "", JSON.stringify([r.stdout, r.stderr]));
+}
 check("manifest oversize", codes(parsePackManifest("x".repeat(1024 * 1024 + 1))).includes("too-large"));
 
 // ---- lock

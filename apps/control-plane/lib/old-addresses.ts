@@ -1,32 +1,35 @@
 // Old queries on addresses that stay: /tasks?scope=overdue, /system?tab=activity. The page calls these itself,
 // because only it knows which query it reads today; an address that moves as a whole is a row in lib/redirects.mjs.
-// Pure. Today's Health and System pages use healthTabRedirect and systemTabRedirect. tasksRedirect and
-// renamedQuery hold the redesign's names (page-specs, "Address"): a page calls them from the slice that rebuilds it.
+// Pure. Tasks uses tasksRedirect, today's Health and System pages healthTabRedirect and systemTabRedirect.
+// renamedQuery holds the redesign's names (page-specs, "Address"): a page calls it from the slice that rebuilds it.
 // Pinned by scripts/old-urls.selftest.ts and scripts/detail-param.selftest.ts.
 
+import type { TaskCategory } from "@dodd/tasks/derive";
 import type { WorkScope } from "@dodd/tasks/selectors";
+import type { TaskStatusDef } from "@/lib/tasks-client";
 
 /**
- * What each old `scope=` says in the new address. Section 2.1 names open, overdue
- * and ready; the rest are the other work scopes that links use today, with the
- * built-in status ids. "planned" has no filter of its own and shows the open tasks.
+ * What each old `scope=` says in the new address. Section 2.1 names open, overdue and ready; the rest are the other work scopes that links
+ * use today. The list shows as many tasks as the count beside the link says, so a scope that leaves out what waits names the statuses: by
+ * category, as the count does, because a workspace has statuses of its own. `only` holds the two rules that no filter of section 2.1 can say.
+ * Pinned against the scopes themselves by scripts/today.selftest.ts.
  */
-export const SCOPE_REDIRECTS: Record<WorkScope, Partial<Record<"due" | "owner" | "status", string>>> = {
+export const SCOPE_REDIRECTS: Record<WorkScope, Partial<Record<"due" | "owner" | "only", string>> & { status?: TaskCategory[] }> = {
   open: {},
   overdue: { due: "overdue" },
-  ready: { owner: "agent", status: "todo" },
-  "overdue-ready": { due: "overdue", owner: "agent", status: "todo" },
-  "overdue-workable": { due: "overdue" },
+  ready: { owner: "agent", status: ["open"], only: "ready" },
+  "overdue-ready": { due: "overdue", owner: "agent", status: ["open"], only: "ready" },
+  "overdue-workable": { due: "overdue", status: ["open", "active"] },
   "due-today": { due: "today" },
-  "due-week": { due: "week" },
-  "in-progress": { status: "doing" },
-  waiting: { status: "waiting" },
-  blocked: { status: "blocked" },
-  planned: {},
+  "due-week": { due: "week", status: ["open", "active"] },
+  "in-progress": { status: ["active"] },
+  waiting: { status: ["waiting"] },
+  blocked: { status: ["blocked"] },
+  planned: { only: "planned" },
 };
 
-/** The new address for an old Tasks query, or null when it needs no change. Other parameters are kept. */
-export function tasksRedirect(query: string | URLSearchParams): string | null {
+/** The new address for an old Tasks query, or null when it needs no change. Other parameters are kept. `statuses`: those of the workspace. */
+export function tasksRedirect(query: string | URLSearchParams, statuses: readonly TaskStatusDef[]): string | null {
   const q = new URLSearchParams(query);
   const before = q.toString();
   const view = q.get("view");
@@ -36,10 +39,13 @@ export function tasksRedirect(query: string | URLSearchParams): string | null {
   for (const name of ["scope", "show", "unfiled"]) q.delete(name);
 
   // show=: the list's finished or everything. A scope decides it instead, as on today's page.
-  if (show === "done" || show === "all") q.set("status", show);
+  if (show === "done" || show === "all") q.set("status", show === "done" ? "closed" : show);
   if (Object.hasOwn(SCOPE_REDIRECTS, scope)) {
     q.delete("status");
-    for (const [name, value] of Object.entries(SCOPE_REDIRECTS[scope as WorkScope])) q.set(name, value);
+    for (const [name, wanted] of Object.entries(SCOPE_REDIRECTS[scope as WorkScope])) {
+      const value = typeof wanted === "string" ? wanted : statuses.filter((s) => wanted.includes(s.category)).map((s) => s.id).join(",");
+      if (value) q.set(name, value); // without a status of that category the count is 0, and nothing links there
+    }
   }
   // view=: Today and Week become due filters on the list, which is the default.
   if (view === "today" || view === "week" || view === "list") q.delete("view");
@@ -49,7 +55,8 @@ export function tasksRedirect(query: string | URLSearchParams): string | null {
 
   const after = q.toString();
   if (after === before) return null;
-  return after ? `/tasks?${after}` : "/tasks";
+  // As lib/filter-params.ts writes it: status=todo,doing.
+  return after ? `/tasks?${after.replace(/%2C/g, ",")}` : "/tasks";
 }
 
 type Params = Record<string, string | string[] | undefined>;

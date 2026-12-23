@@ -1,3 +1,4 @@
+// @selftest react-server
 // Pack state and the on/off switch (lib/pack-state.ts, POST /api/packs/<id>/enabled), over the contract pack
 // fixture in a temporary workspace:
 //   node --conditions=react-server --import tsx scripts/pack-state.selftest.ts   (from apps/control-plane)

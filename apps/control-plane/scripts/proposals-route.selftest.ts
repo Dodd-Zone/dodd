@@ -1,3 +1,4 @@
+// @selftest react-server
 // POST /api/proposals through the route (audit K1): opening a GitHub issue from a
 // proposal is an owner click. A request that is not the dashboard page's own (curl, an
 // agent's fetch) gets 403 browser-only and gh is never run, forced or not; the page's

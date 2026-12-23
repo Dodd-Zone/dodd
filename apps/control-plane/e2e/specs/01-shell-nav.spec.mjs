@@ -43,7 +43,7 @@ flow("shell.nav", { parallel: true }, async ({ page, phone, go, bug }) => {
   // Deep links open their detail.
   const inboxRow = await (async () => {
     await go("/inbox");
-    await page.locator(".ib-row a").first().click();
+    await page.locator(".dodd-page .dodd-row a").first().click();
     await page.waitForURL(/note=/);
     return path(page);
   })();

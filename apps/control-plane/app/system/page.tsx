@@ -2,13 +2,16 @@
 // data modules declare for it (what /pulse was; /pulse redirects here with
 // ?job=). The feed that was the Activity tab (?tab=activity) is Activity >
 // Feed now (/activity, Q90); the old address redirects there. ?tab=versions is Versions and updates (components/versions/).
+// System > Providers (/system?tab=providers): from which homes Dodd reads the agents' sessions.
 
 import { redirect } from "next/navigation";
+import { ProvidersList } from "@/components/providers/ProvidersList";
 import { PulseView } from "@/components/pulse/PulseView";
 import { VersionsView } from "@/components/versions/VersionsView";
 import { buildPulseSources } from "@/lib/data/inbound";
 import { toHealthSources } from "@/lib/data/health-sources";
 import { systemTabRedirect } from "@/lib/old-addresses";
+import { expectedHomes, loadProvidersPage } from "@/lib/pages/providers";
 import { pageMeta } from "@/lib/page-titles";
 
 export const dynamic = "force-dynamic";
@@ -17,11 +20,15 @@ export const dynamic = "force-dynamic";
 // lists is on that page instead (lib/data/packs.ts).
 const healthSources = () => toHealthSources(buildPulseSources);
 
-export default async function SystemPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+type Query = Promise<Record<string, string | string[] | undefined>>;
+const isProviders = async (query: Query) => [(await query).tab].flat()[0] === "providers";
+
+export default async function SystemPage({ searchParams }: { searchParams: Query }) {
   const sp = await searchParams;
   const moved = systemTabRedirect(sp);
   if (moved) redirect(moved);
   if (sp.tab === "versions") return <VersionsView />;
+  if (await isProviders(searchParams)) return <ProvidersList view={loadProvidersPage()} expected={expectedHomes()} />;
   return (
     <div className="sys">
       <div className="sys-body">
@@ -31,6 +38,6 @@ export default async function SystemPage({ searchParams }: { searchParams: Promi
   );
 }
 
-export async function generateMetadata({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+export async function generateMetadata({ searchParams }: { searchParams: Query }) {
   return pageMeta("/system", await searchParams);
 }
