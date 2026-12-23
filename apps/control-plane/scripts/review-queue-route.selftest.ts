@@ -1084,7 +1084,8 @@ async function main() {
     ] as [() => void, string, string][]) {
       act();
       const q = await loadReviewQueue();
-      assert.deepEqual([q.unread, q.partial], [[{ source: "update", reason }], true]);
+      // A project that isn't there any more: no other project's page may count it as its own.
+      assert.deepEqual([q.unread, q.partial], [[{ source: "update", reason, ...(act === renameProject ? { elsewhere: true } : {}) }], true]);
       assert.deepEqual(q.items.map((i) => i.id), gone(id));
       restore(clean);
     }

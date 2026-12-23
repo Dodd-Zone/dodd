@@ -32,7 +32,7 @@ function plain(err: unknown, id: string): string {
     const store = ["queue.json", "activations.json"].find((name) => path.basename(at).startsWith(name));
     return `The file ${store ? `.dodd/lessons/${store}` : file} can't be read or written: the system says ${code}. Check it, then try again.`;
   }
-  if (/frontmatter/.test(message)) return `${file} has no frontmatter, or it does not parse. Correct the file, then try again.`;
+  if (/frontmatter/.test(message)) return `In ${file} the fields at the top are missing or damaged. Correct the file, then try again.`;
   if (/^Queue is locked/.test(message)) return "Another change is being written, or one was interrupted. Try again in a moment.";
   if (/queue/i.test(message)) return "The file .dodd/lessons/queue.json is damaged, so this did not finish. Correct the file, then reload the page.";
   return "This did not work. Reload the page to see how the lesson stands now, then try again.";

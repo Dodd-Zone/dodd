@@ -54,12 +54,13 @@
   overflow-wrap: anywhere;
 }
 
-.dodd-metric [data-part='trend'] { display: inline-flex; gap: var(--dodd-space-xs); color: var(--dodd-color-text-secondary); }
+/* Beside a wide number and the line there is not always room: then it goes on in the next line, never in two narrow columns. */
+.dodd-metric [data-part='trend'] { display: inline-flex; flex-wrap: wrap; gap: 0 var(--dodd-space-xs); min-width: 0; color: var(--dodd-color-text-secondary); }
 /* Emerald always means "better", whatever the card's own tone is. */
 .dodd-metric [data-part='trend'][data-verdict='better'] { color: var(--dodd-color-emerald); }
 .dodd-metric [data-part='trend'] > svg { flex: none; }
 /* The words, not the icon, stand on the line of the number. */
-.dodd-metric [data-part='trend'] > span { align-self: baseline; }
+.dodd-metric [data-part='trend'] > span { align-self: baseline; white-space: nowrap; }
 .dodd-metric [data-part='state'] { color: var(--dodd-color-text-muted); }
 .dodd-metric[data-state='stale'] [data-part='state'] { color: var(--dodd-color-amber); }
 

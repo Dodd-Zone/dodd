@@ -139,6 +139,8 @@ eq([partial.total.open.now, partial.total.open.partial, partial.total.waiting.pa
 eq(partial.total.open.days[0], c.total.open.days[0]! + 1, "there all along");
 eq(partial.unread.map((u) => u.source), ["activation", "tasks"], "both named");
 ok(partial.projects.every((p) => p.open.partial && p.waiting.partial), "the rows too");
+const elsewhere = buildCounts({ ...input, waiting: { items: waiting, unread: [{ source: "inbound", reason: "GitHub isn't loaded yet.", elsewhere: true }] } });
+eq([elsewhere.total.waiting.partial, elsewhere.projects.some((p) => p.waiting.partial)], [true, false], "what belongs to no project makes only the total uncertain");
 
 // Not read at all: null, never 0.
 const none = buildCounts({ ...input, tasks: { items: null, unread: [{ source: "tasks", reason: "The folder can't be read." }] }, waiting: { items: null }, jobs: { items: null } });
