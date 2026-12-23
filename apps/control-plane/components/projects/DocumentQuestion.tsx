@@ -19,7 +19,7 @@ export function DocumentQuestion({ question, from, cancel, onAnswer }: { questio
   const back = <Button ref={cancel} onClick={press(false)}>Cancel</Button>;
   if (question.kind === "link") {
     return (
-      <Dialog className="dodd-project-question" title="Open a link outside Dodd?" onClose={no} start={cancel} footer={<>{back}<Button variant="primary" onClick={press(true)}>Open link</Button></>}>
+      <Dialog className="dodd-project-question" title="Open a link outside Dodd?" onClose={no} start={cancel} footer={<div data-part="buttons">{back}<Button variant="primary" onClick={press(true)}>Open link</Button></div>}>
         <p>{from} wants to open this address in a new tab:</p>
         <p><code>{question.href}</code></p>
       </Dialog>
@@ -29,7 +29,7 @@ export function DocumentQuestion({ question, from, cancel, onAnswer }: { questio
   return (
     <Dialog
       className="dodd-project-question" title={<span id="pj-confirm-title">Send this request?</span>} data-confirm={action} onClose={no} start={cancel}
-      footer={<>{back}<Button variant="primary" data-confirm-send="" onClick={press(true)}>Send</Button></>}
+      footer={<div data-part="buttons">{back}<Button variant="primary" data-confirm-send="" onClick={press(true)}>Send</Button></div>}
     >
       <RiskMark risk="outside" />
       <dl>

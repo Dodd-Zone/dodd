@@ -55,6 +55,8 @@ flow("own.report", { server: "empty" }, async ({ page, phone, go, shot }) => {
   await heading(page).waitFor();
   assert.match((await body(page).innerText()).replace(/\s+/g, " "), /Payments audit · report from the project folder/);
   await expectNotClipped(page, { scope: "main" });
+  const reload = await page.getByRole("button", { name: "Reload" }).boundingBox();
+  assert.ok(reload.width > reload.height, `the word Reload stays in one piece: ${reload.width} by ${reload.height}`);
   const { width, room } = await frame(page).evaluate((e) => ({ width: e.getBoundingClientRect().width, room: document.documentElement.clientWidth }));
   assert.ok(width > room * 0.7 && width <= room, `the frame is ${width}px of ${room}px`);
   assert.ok(await inside(page).locator("html").evaluate((e) => e.scrollWidth <= e.clientWidth), "a wide table scrolls in its own box");
@@ -160,7 +162,11 @@ flow("own.questions", { server: "empty" }, async ({ page, go, shot }) => {
   await go(url("audit"));
   await inside(page).getByRole("link", { name: "The statements online" }).click();
   await dialog(page).getByText("Open a link outside Dodd?").waitFor();
+  // The browser reports the press in the frame only now.
+  await settled(page);
   assert.equal(await focused(page), "Cancel", "an Enter that was meant for the page opens nothing");
+  const [cancel, open] = await Promise.all(["Cancel", "Open link"].map((name) => dialog(page).getByRole("button", { name }).boundingBox()));
+  assert.ok(cancel.y === open.y && cancel.x < open.x, "the buttons stand side by side");
   await expectAccessible(page);
   await page.keyboard.press("Escape");
   await dialog(page).waitFor({ state: "detached" });
@@ -193,6 +199,7 @@ flow("own.questions", { server: "empty" }, async ({ page, go, shot }) => {
   for (const words of [QUESTION.prompt.effect, QUESTION.prompt.destination, "Writes outside the workspace", "This leaves this PC"]) assert.ok(said.includes(words), said);
   assert.equal(await focused(page), "Cancel");
   await shot("question");
+  await settled(page);
   await page.keyboard.press("Enter");
   await inside(page).getByText("Answer: declined").waitFor();
   assert.equal(sent.length, 1);

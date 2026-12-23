@@ -214,6 +214,17 @@ try {
   });
   check("PreToolUse enforces guard lesson on edit_file", rGuard.status === 0 && rGuard.out?.decision === "deny" && /guard-one/.test(rGuard.out?.reason ?? ""), rGuard.out);
 
+  // A browser MCP tool on the Review page, and on another page.
+  for (const [url, stopped] of [["http://localhost:38472/review?item=a", true], ["http://localhost:38472/tasks", false]]) {
+    const r = runHook("pre-tool-use", {
+      conversationId: SESSION,
+      cwd: ws,
+      toolCall: { id: "tc-2b", name: "call_mcp_tool", args: { ServerName: "playwright", ToolName: "browser_navigate", Arguments: { url } } },
+      hookEventName: "PreToolUse",
+    });
+    check(`PreToolUse: a browser tool on ${url} is ${stopped ? "blocked" : "allowed"}`, r.status === 0 && (stopped ? r.out?.decision === "deny" && /a scripted browser stays away/.test(r.out.reason) : r.out === null), r.out);
+  }
+
   // 6. PreToolUse: safe command -> allow (null output)
   const rSafe = runHook("pre-tool-use", {
     conversationId: SESSION,
