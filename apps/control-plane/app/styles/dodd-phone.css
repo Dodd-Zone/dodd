@@ -37,11 +37,12 @@
   .dodd-phone-tabs > [data-current] { color: var(--dodd-color-text); }
   .dodd-phone-tabs > [data-current] > svg { color: var(--dodd-color-emerald); }
   .dodd-phone-tabs [data-part='caption'] { display: flex; align-items: center; gap: var(--dodd-space-xs); }
-  /* A count has the room of two digits, also before it arrives, so the word doesn't move when it does. */
+  /* A count has the room of two digits, also before it arrives, so the word doesn't move when it does;
+     the pixel more takes up the rounding of the digits' own width. */
   .dodd-phone-tabs :is(.dodd-count-badge, [data-part='count-room']) {
     flex: none;
     box-sizing: border-box;
-    min-width: calc(2ch + 2 * (var(--dodd-space-xs) + 2 * var(--dodd-border-width)));
+    min-width: calc(2ch + 1px + 2 * (var(--dodd-space-xs) + 2 * var(--dodd-border-width)));
     font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family);
   }
   /* As tall as the word beside it, so every icon stands at one height. */

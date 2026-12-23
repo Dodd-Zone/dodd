@@ -122,15 +122,19 @@ flow("review.activation-twice", { server: "rw" }, async ({ page, phone, go, writ
     const ids = await links(page).evaluateAll((as) => as.map((a) => new URL(a.href).searchParams.get("item")));
     assert.ok(ids.includes(`activation:${group}`) && ids.includes(`activation:${group}|restore`), `the queue has both: ${ids.join(" ")}`);
   });
+  // While a page streams in, its hidden copy is in the document too: in the end one row is selected.
+  const selected = (state, what) => eventually(async () => {
+    const states = await page.locator(".ac-row[data-selected]").evaluateAll((els) => els.map((el) => el.dataset.state));
+    assert.deepEqual(states, [state], what);
+  });
   for (const [state, button] of [["change", /^approve revision/i], ["restore", /^approve restore/i]]) {
     await go(row(state));
     await page.locator(".rg-inspector").getByRole("button", { name: button }).first().waitFor();
-    assert.equal(await page.locator(".ac-row[data-selected]").count(), 1, `one row is selected for ${state}`);
-    assert.equal(await page.locator(".ac-row[data-selected]").getAttribute("data-state"), state);
+    await selected(state, `the row of ${state}`);
     // The older form of the link opens the same row.
     await go(`/review/activation?${new URLSearchParams({ group, state })}`);
     await page.waitForURL((u) => u.searchParams.get("group") === `${group}|${state}`);
-    assert.equal(await page.locator(".ac-row[data-selected]").getAttribute("data-state"), state, `the older link for ${state}`);
+    await selected(state, `the older link for ${state}`);
   }
 });
 
