@@ -12,6 +12,8 @@ export interface NameHit {
   kind: NameKind;
   id: string;
   title: string;
+  /** What stands beside the title, in words or as the record's own key: a task's and a project's key; a mission's and
+   *  a roadmap's project; what a waiting item or a lesson is; a Library item's path, a job's id, a session's source. */
   hint: string | null;
   href: string;
   /** The parts of `title` that the query matched: [start, length]. Empty when only a key or id did. */
@@ -48,7 +50,8 @@ export interface PreparedName extends NameRecord { folded: string; foldedKeys: s
 const ASCII = /^[\x00-\x7f]*$/;
 
 /** The text in lower case without accents, and for each of its units where it comes from (null: the same place).
- *  Marks go from Latin and Greek letters, and ё reads as е. Other letters keep theirs: й is a letter of its own. */
+ *  Marks go from Latin and Greek letters, and ё reads as е. Other letters keep theirs: й is a letter of its own.
+ *  The Greek final ς reads as σ and the Armenian և as եվ, which is how their capitals come back in lower case. */
 export function fold(text: string): { text: string; map: [from: number, to: number][] | null } {
   if (ASCII.test(text)) return { text: text.toLowerCase(), map: null };
   let out = "";
@@ -56,7 +59,7 @@ export function fold(text: string): { text: string; map: [from: number, to: numb
   for (const m of text.matchAll(/\P{M}\p{M}*|\p{M}+/gu)) {
     const composed = m[0].normalize("NFC"), parts = composed.normalize("NFD");
     const plain = /^[\p{Script=Latin}\p{Script=Greek}]|^[Ее]̈/u.test(parts) ? parts.replace(/\p{M}/gu, "") : composed;
-    const lower = plain.toLowerCase();
+    const lower = plain.toLowerCase().replace(/ς/g, "σ").replace(/և/g, "եվ");
     out += lower;
     for (let i = 0; i < lower.length; i += 1) map.push([m.index, m.index + m[0].length]);
   }
