@@ -287,23 +287,28 @@ many are quieter. A project label on tasks that is no project has no page, so it
 
 **Health.** The job runs of the last 24 hours as dots; a failed job leads to its page. A run that ended but needs a
 look says "Check result", and a job that ended well after a failure says "failed, ok since". Below: the packs (and which have a newer release)
-and the last backup of the workspace's state, which is marked when it is older than 7 days. When nothing is wrong this is one line, "All healthy".
+and the last backup of the workspace's state, which is marked when it is older than 7 days or when there is none. A job whose latest
+run is older than 24 hours still counts with that run, so a weekly job that failed stays here until it ends well. "scheduler is off" and
+"all jobs are paused" stand at the jobs when one is switched on that can't start. Only when all of this could be read and nothing is
+wrong is it one line, "All healthy", which leads to System.
 
 **Since yesterday.** What was finished in the last 24 hours, from the activity feed: releases, tasks an agent closed, roadmap steps
-and missions. An entry that came after you last saw the page has a green line under its check for 10 minutes. When you last saw it is
+and missions. When there is nothing, the page says that none of these was finished; what you did yourself isn't listed here.
+An entry that came after you last saw the page has a green line under its check for 10 minutes. When you last saw it is
 kept in this browser (`dodd.overview.seen`), never in the workspace.
 
 **Old addresses.** `/today` leads here, `/?task=T-1` to `/tasks?task=T-1`, and `/?question=Q-1` to `/review?item=question:Q-1`.
 
 **When it reads.** A change to a task, a roadmap, a question or the activity log shows at once (`/api/overview/events`).
 Job runs, packs and backups show at the next read, every 2 minutes while the page is visible. After 5 minutes without a
-good read the top bar says "Not updated for 6 min", with Retry.
+good read the top bar says "Not updated for 6 min" (then hours, then days), with Retry.
 
 **A source that can't be read** is named at its own part with Retry, and the other parts stay. Only a source that
 does not exist counts as empty.
 
 **Layout.** At 1920×1080 the page fills the window: two thirds and one third, and "Coming up" and "Since yesterday"
-scroll by themselves. On a lower window the page scrolls. At 1240px and under it is one column. A phone shows the numbers two by
+scroll by themselves. On a lower window the page scrolls. Below 1280px the numbers stand two by two. At 1240px and under it is one column,
+and "Coming up" ends after 20 rows with "All upcoming". A phone shows the numbers two by
 two, then the projects, health, four entries of "Since yesterday", what comes up and the flow.
 
 ### Missions `/missions`

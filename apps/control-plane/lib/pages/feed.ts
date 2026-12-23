@@ -14,6 +14,7 @@ import { agentPath, sessionAgent } from "@/lib/session-agents";
 import { NONE } from "@/lib/filter-params";
 import { MOST, readFeedAddress, sentence, SENTENCES, type Part } from "./feed-words";
 import { pageLoader } from "./page-view";
+import { streamAnchor } from "@/lib/stream-anchor";
 
 export interface FeedEvent {
   id: string;
@@ -83,8 +84,7 @@ function recordsOf() {
       case "mission": return isIn(path.join(CONTENT_ROOT, "missions"), ref, "README.md") ? `/missions/${id}` : null;
       case "roadmap": {
         const [slug = "", stream] = ref.split("#");
-        // The anchor as the roadmap's page writes it.
-        return isIn(path.join(CONTENT_ROOT, "roadmaps"), slug) ? `/roadmaps/${encodeURIComponent(slug)}${stream ? `#stream-${stream.replace(/[^a-zA-Z0-9_-]+/g, "-")}` : ""}` : null;
+        return isIn(path.join(CONTENT_ROOT, "roadmaps"), slug) ? `/roadmaps/${encodeURIComponent(slug)}${stream ? `#${streamAnchor(stream)}` : ""}` : null;
       }
       case "inbox":
         // The data gives a ref only while the note of that name is the row's own. Its address is no sign: a note that left the Inbox has none.

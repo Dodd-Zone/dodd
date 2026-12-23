@@ -121,7 +121,7 @@ flow("overview.quiet", { server: "empty" }, async ({ page, go, shot }) => {
     assert.equal(await value(page, label), "0", label);
     assert.equal(await number(page, label).getAttribute("data-tone") ?? "neutral", "neutral", `${label}: 0 has no colour`);
   }
-  for (const words of ["No project needs attention", "and 10 quieter projects", "Nothing is due in the next 7 days", "All healthy", "Nothing changed since yesterday"]) await page.getByText(words).waitFor();
+  for (const words of ["No project needs attention", "and 10 quieter projects", "Nothing is due in the next 7 days", "All healthy", "No release, mission, roadmap step or agent task was finished since yesterday"]) await page.getByText(words).waitFor();
   assert.equal(await page.locator(".dodd-overview .dodd-alert").count(), 0);
   await expectAccessible(page);
 });
@@ -134,6 +134,16 @@ flow("overview.widths", desktop, async ({ page, go }) => {
       await expectNotClipped(page);
       const over = await page.evaluate(() => Math.max(...[document.documentElement, ...document.querySelectorAll(".app, .page-container, main")].map((e) => e.scrollWidth - e.clientWidth)));
       assert.ok(over < 1, `${name} at ${width}px scrolls sideways by ${over}px`);
+    }
+    // The names of the numbers stay on one line, also just above and below where they change from two by two to four in a row.
+    for (const width of [1025, 1100, 1240, 1241, 1279, 1280, 1500, 1501]) {
+      await page.setViewportSize({ width, height: 1080 });
+      const labels = await page.locator(".dodd-overview .dodd-metric [data-part='label']").evaluateAll((all) => all.map((e) => {
+        const text = document.createRange();
+        text.selectNodeContents(e);
+        return new Set([...text.getClientRects()].map((b) => Math.round(b.top))).size;
+      }));
+      assert.deepEqual(labels, [1, 1, 1, 1], `${name} at ${width}px`);
     }
     // One window: the lists scroll, the page doesn't.
     await page.setViewportSize({ width: 1920, height: 1080 });
@@ -200,6 +210,46 @@ flow("overview.opens", { server: "empty" }, async ({ page, phone, go }) => {
   }
 });
 
+// The steps of a stream all lead to its place on the roadmap's page, so their address alone doesn't say which was opened.
+flow("overview.same-address", { server: "empty" }, async ({ page, go }) => {
+  const stream = at("full", "content", "roadmaps", "payments", "streams", "core.yaml"), was = fs.readFileSync(stream, "utf8");
+  const due = (n) => new Date(Date.now() + n * 86_400_000).toLocaleDateString("sv");
+  fs.writeFileSync(stream, `${was.trimEnd()}\n${["Second", "Third", "Fourth"].map((title, i) => `      - { step: "1.${i + 7}", title: ${title} step, status: todo, due: "${due(i + 3)}" }`).join("\n")}\n`);
+  try {
+    for (const [name, title] of [["coming", "Roadmap step: Third step"], ["done", 'Completed "Ledger sync"']]) {
+      await open(page, go);
+      const row = rowsOf(page, name).filter({ hasText: title }).locator("a[data-part='title']");
+      await row.press("Enter");
+      await page.waitForURL("**/roadmaps/payments#stream-core");
+      await page.goBack();
+      await page.waitForURL(`${base.full}/`);
+      await eventually(async () => assert.equal(await focused(page), title));
+      assert.ok(await row.evaluate((e) => { const b = e.getBoundingClientRect(); return b.top >= 0 && b.bottom <= innerHeight; }), "and it is in view");
+    }
+  } finally {
+    fs.writeFileSync(stream, was);
+  }
+});
+
+// In one column the list doesn't scroll by itself, so it ends after 20 rows with the way to the rest.
+flow("overview.many", { server: "empty" }, async ({ page, phone, go }) => {
+  const undo = Array.from({ length: 30 }, (_, i) => addTask(`Many ${i + 1}`, new Date(Date.now() + 86_400_000 * 2).toLocaleDateString("sv")));
+  try {
+    await open(page, go);
+    const rows = rowsOf(page, "coming"), visible = () => rows.evaluateAll((all) => all.filter((e) => e.checkVisibility()).length);
+    const all = await rows.count(), rest = part(page, "coming").locator("[data-part='scroll'] > .dodd-link");
+    assert.ok(all > 30);
+    if (!phone) {
+      await page.setViewportSize({ width: 1920, height: 1080 });
+      assert.deepEqual([await visible(), await rest.isVisible()], [all, false]);
+      await page.setViewportSize({ width: 1200, height: 1080 });
+    }
+    assert.deepEqual([await visible(), await rest.isVisible(), await rest.getAttribute("href")], [20, true, "/tasks?due=week"]);
+  } finally {
+    for (const back of undo) back();
+  }
+});
+
 flow("overview.keyboard", desktop, async ({ page, go }) => {
   await open(page, go);
   const [stops, links] = [[], await page.locator(".dodd-overview a").count()];
@@ -262,6 +312,27 @@ flow("overview.late", { server: "empty" }, async ({ page, go, shot }) => {
   await retry.press("Enter");
   await late(page).waitFor({ state: "detached" });
   assert.match(await page.locator(".topbar").innerText(), /Updated/);
+  const onPage = () => page.evaluate(() => document.activeElement?.matches(".dodd-overview"));
+  await eventually(async () => assert.ok(await onPage(), "Retry is gone, and the focus goes on to the page"));
+
+  // The same when a read that starts by itself takes Retry away.
+  await page.route(health, (route) => route.abort());
+  await open(page, go);
+  await page.clock.fastForward(61_000);
+  await late(page).waitFor();
+  await retry.focus();
+  await page.unroute(health);
+  await page.clock.fastForward(2 * 60_000 + 1_000);
+  await late(page).waitFor({ state: "detached" });
+  await eventually(async () => assert.ok(await onPage(), "also after a read that nobody asked for"));
+
+  // Hours and days are said as such.
+  await page.route(health, (route) => route.abort());
+  await page.clock.fastForward(3 * 3_600_000 + 60_000);
+  await late(page).getByText("Not updated for 3h").waitFor();
+  await page.clock.fastForward(3 * 86_400_000);
+  await late(page).getByText("Not updated for 3 days").waitFor();
+  await page.unroute(health);
 });
 
 flow("overview.new", desktop, async ({ page, go, shot }) => {

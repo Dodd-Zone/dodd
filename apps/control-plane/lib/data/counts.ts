@@ -13,7 +13,7 @@ import { basename, join } from "node:path";
 import { projectResolver, readActivity, readDecisions, type Decision, type Task } from "@dodd/tasks";
 import { buildCounts, COUNT_DAYS, type CountJob, type Counts, type CountsInput, type CountsUnread, type CountWaiting } from "@dodd/tasks/counts";
 import { readProposals, readQueue } from "@dodd/lessons";
-import { effectiveJob, isJobEnabled } from "@dodd/jobs";
+import { effectiveJob, isJobEnabled, workspaceConfigError } from "@dodd/jobs";
 import { createProjectContextService, type ProjectContextService } from "@dodd/project-context";
 import { CONTENT_ROOT, STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { inboundCachedDecisions } from "@/lib/data/inbound";
@@ -61,6 +61,8 @@ function readTasks(): Pick<CountsInput, "tasks" | "projects" | "projectOf"> {
 function readJobs(now: Date): CountsInput["jobs"] {
   try {
     const service = getJobsService();
+    // Which jobs are on stands in this file, so without it nobody knows which of them count.
+    if (workspaceConfigError(service)) return { items: null, unread: [{ source: "jobs", reason: "dodd.config.yaml can't be used, so it isn't known which jobs are on or failing. Correct the file, then retry." }] };
     const runs = new Map<string, CountJob["runs"][number][]>();
     // A run that started before the window may have ended inside it.
     for (const r of service.store.runsForCounts(windowStart(now))) {

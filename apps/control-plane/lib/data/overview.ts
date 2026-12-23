@@ -6,17 +6,21 @@ import "server-only";
 
 import fs from "node:fs";
 import path from "node:path";
-import { isSeedRecord, jobSources, lockBusy } from "@dodd/jobs";
+import { isVolumeFolder } from "@dodd/core-lib";
+import { effectiveJob, isJobEnabled, isSeedRecord, jobSources, loadWorkspaceConfig, lockBusy } from "@dodd/jobs";
 import { getRoadmap, type ResolvedRoadmap } from "@dodd/roadmaps";
 import { addDays, categoryOfTask, isOpen } from "@dodd/tasks/derive";
 import type { LoadedSettings, Task } from "@dodd/tasks";
 import { CONTENT_ROOT, ROOT, STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { reuseWhileUnchanged } from "@/lib/content-watch";
-import { loadFeed, type FeedRow } from "@/lib/data/feed";
+import { contributions } from "@/lib/data/contributions";
+import { loadFeed, type Feed, type FeedQuery, type FeedRow } from "@/lib/data/feed";
 import { packReleases } from "@/lib/data/install";
 import { listPacks } from "@/lib/data/packs";
-import { getJobsService } from "@/lib/jobs";
+import { allJobsPaused, getJobsService } from "@/lib/jobs";
 import type { PageError } from "@/lib/pages/page-view";
+import { schedulerRunning } from "@/lib/scheduler-state";
+import { streamAnchor } from "@/lib/stream-anchor";
 
 export type Unread = PageError[];
 const code = (error: unknown) => (error as NodeJS.ErrnoException).code;
@@ -35,21 +39,23 @@ export interface ComingItem {
   href: string;
 }
 
-/** Open tasks and unfinished roadmap steps from tomorrow to `until`. A step whose task is listed is that task. `settingsLost`: the
- *  task settings can't be read, so `settings` are the defaults. */
-export function readComing(tasks: readonly Task[], settings: LoadedSettings, today: string, days: number, settingsLost: boolean): { items: ComingItem[]; unread: Unread } {
+/** Open tasks and unfinished roadmap steps from tomorrow to `until`. A step whose task is listed is that task. `projectsLost`:
+ *  the settings or a project's file can't be used, so a project may not be known. */
+export function readComing(tasks: readonly Task[], settings: LoadedSettings, today: string, days: number, projectsLost: boolean): { items: ComingItem[]; unread: Unread } {
   const until = addDays(today, days);
   const soon = (day: string | undefined): day is string => Boolean(day && day > today && day <= until);
   const label = (id: string) => settings.statuses.find((s) => s.id === id)?.label ?? id;
   const listed = tasks.filter((t) => !t.broken && isOpen(t) && soon(t.due));
   const ids = new Set(listed.map((t) => t.id));
-  const { roadmaps, unread } = datedRoadmaps(settingsLost || tasks.some((t) => t.broken));
+  const broken = tasks.filter((t) => t.broken).length;
+  const { roadmaps, unread } = datedRoadmaps(projectsLost || broken > 0);
+  if (broken) unread.push({ name: "Tasks", reason: `${broken === 1 ? "A task file" : `${broken} task files`} can't be read, so what is due may be missing.` });
   const steps = roadmaps.flatMap((r) => r.streams.flatMap((stream) => stream.phases.flatMap((p) => p.items).flatMap((step, i): ComingItem[] => {
     const is = step.effectiveStatus, task = step.linkedTask;
     if (!soon(step.due) || is === "done" || is === "dropped" || (task && ids.has(task.id))) return [];
     return [{
       id: `${r.slug}/${stream.id}:${step.id ?? step.step ?? i}`, date: step.due, key: task?.key ?? r.project ?? null, title: `Roadmap step: ${step.title}`, owner: step.owner ?? task?.owner ?? null,
-      status: { is, label: label(is) }, href: `/roadmaps/${encodeURIComponent(r.slug)}#stream-${encodeURIComponent(stream.id)}`,
+      status: { is, label: label(is) }, href: `/roadmaps/${encodeURIComponent(r.slug)}#${streamAnchor(stream.id)}`,
     }];
   })));
   const items = listed.map((t): ComingItem => ({
@@ -64,7 +70,7 @@ function textsIn(dir: string): string[] {
 }
 
 /** The roadmaps that write a due date down. To resolve one takes long, and few have dates, so the others are only looked
- *  through. `refused`: a task file or the settings can't be read, and the right to read them can come back without a new date. */
+ *  through. `refused`: a task, the settings or a project can't be read, and the right to read it can come back without a new date. */
 function datedRoadmaps(refused: boolean): { roadmaps: ResolvedRoadmap[]; unread: Unread } {
   const root = path.join(CONTENT_ROOT, "roadmaps"), unread: Unread = [];
   let folders: string[];
@@ -97,12 +103,12 @@ function datedRoadmaps(refused: boolean): { roadmaps: ResolvedRoadmap[]; unread:
 // ---- Health
 
 export type RunDot = "ok" | "failed" | "degraded" | "running" | "skipped";
-/** A job that needs a look: its last bad run of the day. `check`: it ended well, but its result needs a look. */
+/** A job that needs a look: its last bad run of the day, or its latest run, however old, when that was a bad one. `check`: it ended well, but its result needs a look. */
 export interface JobTrouble { job: string; label: string; at: string; href: string; is: "failed" | "check"; /** A later run ended well. */ since: boolean }
 export interface OverviewHealth {
   /** The runs of the last 24 hours, oldest first; null: they can't be read. */
-  jobs: { dots: RunDot[]; ok: number; ended: number; trouble: JobTrouble[] } | null;
-  packs: { names: string[]; /** Names with the newer release. Null: the releases of a pack aren't known. */ behind: string[] | null } | null;
+  jobs: { dots: RunDot[]; ok: number; ended: number; trouble: JobTrouble[]; /** Why no job that is on starts by itself now. */ idle: "off" | "paused" | null } | null;
+  packs: { names: string[]; /** Names with the newer release. Null: the releases of a pack aren't known. */ behind: string[] | null; /** A pack or module may be missing. */ partial: boolean } | null;
   /** When the last backup finished; `none`: there is no record of one. */
   backup: { at: string } | "none" | null;
 }
@@ -117,9 +123,13 @@ export async function readHealth(now: Date): Promise<{ health: OverviewHealth; u
       return null;
     }
   };
+  const config = loadWorkspaceConfig(WORKSPACE_ROOT).error;
   const health = {
     jobs: await ask("Job runs", "The record of job runs can't be read.", () => readRuns(now)),
-    packs: await ask("Packs", "The packs can't be read.", () => readPacks(now.getTime())),
+    packs: await ask("Packs", config ? "dodd.config.yaml can't be used, so the installed packs aren't known. Correct the file, then retry." : "The packs can't be read.", () => {
+      if (config) throw new Error("no config");
+      return readPacks(now.getTime(), unread);
+    }),
     backup: await ask("Backups", "The record of backups can't be read.", readBackup),
   };
   return { health, unread };
@@ -127,35 +137,66 @@ export async function readHealth(now: Date): Promise<{ health: OverviewHealth; u
 
 const DAY_MS = 86_400_000;
 function readRuns(now: Date): OverviewHealth["jobs"] {
-  const { store, jobs } = getJobsService(), since = new Date(now.getTime() - DAY_MS).toISOString();
+  const service = getJobsService(), { store, jobs } = service, since = new Date(now.getTime() - DAY_MS).toISOString();
   const trouble: JobTrouble[] = [];
+  let on = false;
   const runs = jobs.flatMap((job) => {
+    const known = effectiveJob(service, job), isOn = known.managedBy === "jobs" && isJobEnabled(service, known);
+    on ||= isOn;
     // Newest first. A refused run ran nothing, and a seed only marks where a new job begins.
-    const own = store.runsSince(job.name, since).filter((r) => !lockBusy(r) && !isSeedRecord(r)).map((r) => {
+    const real = (rows: ReturnType<typeof store.runsSince>) => rows.filter((r) => !lockBusy(r) && !isSeedRecord(r)).map((r) => {
       const dot: RunDot = r.status === "success" ? (r.degraded ? "degraded" : "ok") : r.status;
       return { dot, id: r.id, at: r.endedAt ?? r.startedAt, startedAt: r.startedAt };
     });
-    const bad = own.findIndex((r) => r.dot === "failed" || r.dot === "degraded");
+    const own = real(store.runsSince(job.name, since));
+    // A weekly job that failed stays failed until it runs again.
+    const before = isOn && own.every((r) => r.dot === "running") ? real(store.recentRuns(job.name, 20)).find((r) => r.dot !== "running") : undefined;
+    const looked = before ? [before] : own;
+    const bad = looked.findIndex((r) => r.dot === "failed" || r.dot === "degraded");
     if (bad >= 0) {
-      const { id, at, dot } = own[bad]!;
-      trouble.push({ job: job.name, label: job.display?.name ?? job.name, at, is: dot === "failed" ? "failed" : "check", since: own.slice(0, bad).some((r) => r.dot === "ok"), href: `/system?job=${encodeURIComponent(job.name)}&run=${id}` });
+      const { id, at, dot } = looked[bad]!;
+      trouble.push({ job: job.name, label: job.display?.name ?? job.name, at, is: dot === "failed" ? "failed" : "check", since: looked.slice(0, bad).some((r) => r.dot === "ok"), href: `/system?job=${encodeURIComponent(job.name)}&run=${id}` });
     }
     return own;
   }).sort((a, b) => a.startedAt.localeCompare(b.startedAt));
   const count = (...dots: RunDot[]) => runs.filter((r) => dots.includes(r.dot)).length;
   trouble.sort((a, b) => Number(a.since) - Number(b.since) || Number(a.is === "check") - Number(b.is === "check") || b.at.localeCompare(a.at));
-  return { dots: runs.map((r) => r.dot), ok: count("ok"), ended: count("ok", "degraded", "failed"), trouble };
+  return { dots: runs.map((r) => r.dot), ok: count("ok"), ended: count("ok", "degraded", "failed"), trouble, idle: !on ? null : !schedulerRunning() ? "off" : allJobsPaused() ? "paused" : null };
 }
 
 /** Which release a pack is on is asked of git, so it is asked at most once a minute. */
 let keptPacks: { at: number; key: string; read: ReturnType<typeof packReleases> } | null = null;
-async function readPacks(now: number): Promise<OverviewHealth["packs"]> {
+async function readPacks(now: number, unread: Unread): Promise<OverviewHealth["packs"]> {
+  const { problems } = contributions();
+  // What stands in both lists keeps a whole module from loading; the rest is about one card, rule or source.
+  const damaged = problems.inbound.some((p) => problems.overview.includes(p)), shut = shutModules();
+  if (damaged) unread.push({ name: "Packs", reason: "A pack or module doesn't load. System > Dodd status says which." });
+  if (shut) unread.push({ name: "Packs", reason: "The folder or file of a pack or module can't be read, so it may be missing." });
   const packs = listPacks(), key = packs.map((p) => `${p.dir}@${p.version}`).join("|");
   if (!keptPacks || keptPacks.key !== key || Math.abs(now - keptPacks.at) > 60_000) keptPacks = { at: now, key, read: packs.length ? packReleases(jobSources(ROOT, WORKSPACE_ROOT).moduleRoots) : Promise.resolve([]) };
   const releases = await keptPacks.read.catch(() => []);
   const same = (a: string, b: string) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
   const known = packs.map((p) => ({ label: p.label, release: releases.find((r) => same(r.dir, p.dir) && r.version) }));
-  return { names: known.map((p) => p.label), behind: known.every((p) => p.release) ? known.flatMap((p) => (p.release!.newerRelease ? [`${p.label} ${p.release!.newerRelease}`] : [])) : null };
+  return { names: known.map((p) => p.label), behind: known.every((p) => p.release) ? known.flatMap((p) => (p.release!.newerRelease ? [`${p.label} ${p.release!.newerRelease}`] : [])) : null, partial: damaged || shut };
+}
+
+/** Whether a module's folder or file is there and can't be read: the readers of modules take such a folder for none. */
+function shutModules(): boolean {
+  const missing = (error: unknown) => ["ENOENT", "ENOTDIR"].includes(code(error) ?? "");
+  return jobSources(ROOT, WORKSPACE_ROOT).moduleRoots.some((root) => {
+    try {
+      return fs.readdirSync(root).filter((entry) => !isVolumeFolder(entry)).some((entry) => {
+        try {
+          fs.accessSync(path.join(root, entry, "dodd.module.yaml"), fs.constants.R_OK);
+          return false;
+        } catch (error) {
+          return !missing(error);
+        }
+      });
+    } catch (error) {
+      return !missing(error);
+    }
+  });
 }
 
 /** The record `state-backup` keeps of its last finished backup. */
@@ -177,11 +218,22 @@ function readBackup(): OverviewHealth["backup"] {
 
 export interface DoneItem { id: string; at: string; key: string | null; title: string; href: string | null }
 
+/** Pages of 500 entries read for one day. */
+const MOST_PAGES = 20;
 /** What was finished in the last 24 hours, newest first: releases, tasks agents closed, roadmap steps, missions. */
 export async function readDone(closed: ReadonlySet<string>): Promise<{ items: DoneItem[]; unread: Unread }> {
-  const feed = await loadFeed({ since: "24h", type: ["release", "task", "roadmap", "mission"], limit: 500 });
+  const query = { since: "24h", type: ["release", "task", "roadmap", "mission"], limit: 500 } as const satisfies FeedQuery;
+  const rows: FeedRow[] = [], reasons = new Map<string, PageError>();
+  let before: string | null = null;
+  for (let page = 0; page < MOST_PAGES && (page === 0 || before); page += 1) {
+    const feed: Feed = await loadFeed({ ...query, type: [...query.type], before });
+    rows.push(...feed.rows);
+    for (const { source, reason } of feed.unread) reasons.set(reason, { name: source === "jobs" ? "Job runs" : `${source[0]!.toUpperCase()}${source.slice(1)}`, reason });
+    before = feed.next;
+  }
+  if (before) reasons.set("more", { name: "Activity", reason: "There was more activity than this page reads, so the oldest of it is missing. Activity has all of it." });
   const seen = new Set<string>();
-  const items = feed.rows.flatMap((row): DoneItem[] => {
+  const items = rows.flatMap((row): DoneItem[] => {
     const to = statusAfter(row);
     if (to === undefined) return [];
     // Newest first: what was closed and opened again is not finished.
@@ -191,7 +243,7 @@ export async function readDone(closed: ReadonlySet<string>): Promise<{ items: Do
     const title = doneWords(row, to, closed);
     return title ? [{ id: row.id, at: row.at, key: row.project, title, href: row.href }] : [];
   });
-  return { items, unread: feed.unread.map(({ source, reason }) => ({ name: source === "jobs" ? "Job runs" : `${source[0]!.toUpperCase()}${source.slice(1)}`, reason })) };
+  return { items, unread: [...reasons.values()] };
 }
 
 /** The status an entry says its record has now; null: a release, which has none; undefined: the entry is about something else. */

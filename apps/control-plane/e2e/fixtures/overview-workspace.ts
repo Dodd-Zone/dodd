@@ -18,7 +18,9 @@ const put = (rel: string, text: string | object) => {
 
 const JOBS = { "nightly-review": "Nightly review", "inbox-digest": "Inbox digest", "link-check": "Link check", "usage-report": "Usage report" };
 const PACKS = ["core-payments", "webhook-router", "audit-ledger"];
-put("dodd.config.yaml", `moduleRoots: [mods, ${PACKS.map((p) => `packs/${p}/modules`).join(", ")}]\njobs:\n${Object.keys(JOBS).map((j) => `  ${j}: { enabled: true }\n`).join("")}`);
+// The servers of the browser suite start no job. In the quiet workspace none is on, also none of the core, so nothing is missing there.
+const CORE_JOBS = ["lessons-intake", "maintenance-review", "proposals-intake", "release-check"];
+put("dodd.config.yaml", `moduleRoots: [mods, ${PACKS.map((p) => `packs/${p}/modules`).join(", ")}]\njobs:\n${[...Object.keys(JOBS), ...(quiet ? CORE_JOBS : [])].map((j) => `  ${j}: { enabled: ${!quiet} }\n`).join("")}`);
 put("mods/made-up/dodd.module.yaml", "name: made-up\n");
 for (const [job, name] of Object.entries(JOBS)) {
   put(`mods/made-up/jobs/${job}/config.yaml`, `name: ${job}\ndescription: Made up.\nfrequency: daily\ntime: "03:00"\ntimezone: UTC\ndisplay: { name: ${name}, label: J, color: "#22d3ee" }\nrunner: node\nexec: { command: node, args: [run.mjs], base: job }\nallowedTools: []\nmodel: none\ntimeoutMin: 5\nenabled: false\nmanagedBy: jobs\ningestsExternalContent: false\noutput: ops-runs/x.md\n`);

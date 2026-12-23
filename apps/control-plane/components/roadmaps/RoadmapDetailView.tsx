@@ -28,6 +28,7 @@ import { CompletionBar } from "./CompletionBar";
 import { RoadmapStatusBadge } from "./RoadmapStatusBadge";
 import { StatusTag } from "@/components/ui/StatusTag";
 import { RefreshControl } from "@/components/ui/RefreshControl";
+import { streamAnchor } from "@/lib/stream-anchor";
 
 export interface RoadmapTaskMeta {
   projects: ProjectChoice[];
@@ -63,10 +64,6 @@ function ageText(iso?: string): string {
   if (h < 1) return "just now";
   if (h < 48) return `${Math.round(h)} h ago`;
   return `${Math.round(h / 24)} d ago`;
-}
-
-function streamAnchor(id: string): string {
-  return `stream-${id.replace(/[^a-zA-Z0-9_-]+/g, "-")}`;
 }
 
 function phaseAnchor(streamId: string, phaseId: string): string {

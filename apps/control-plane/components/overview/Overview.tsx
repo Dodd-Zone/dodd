@@ -8,7 +8,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import {
   AgendaRow, Button, EmptyState, FlowChart, Freshness, HealthStrip, Icon, InlineAlert, Metric, ProjectRow, Row, RowList, SectionHeader, Skeleton,
-  Status, statusOf, TextLink, Time, timeWords, type HealthLine, type RowLayout,
+  Status, statusOf, elapsed, TextLink, Time, timeWords, type HealthLine, type RowLayout,
 } from "@dodd/ui";
 import { useListFocus } from "@/components/page/use-list-focus";
 import { usePageRefresh } from "@/components/page/use-page-refresh";
@@ -28,6 +28,8 @@ const LATE_MINUTES = 5;
 const MOST_JOBS = 3;
 /** A backup older than this is shown as stale. */
 const BACKUP_DAYS = 7;
+/** Rows of "Coming up" in one column, where the list doesn't scroll by itself (app/styles/overview.css). */
+const MOST_COMING = 20;
 const DONE_LAYOUT: RowLayout = { key: 48, cells: [{ width: 56, end: true }] };
 
 const NOTHING: OverviewNumber = { value: null, partial: false, note: "", days: [] };
@@ -40,29 +42,35 @@ interface Clock { now: number; timeZone: string }
 /** "03:00" for today, "yesterday 03:00", "20 Dec 03:00". */
 const clockOf = (at: string, clock: Clock) => timeWords({ value: at, ...clock, format: "clock" })?.text.replace(/^today /, "") ?? "";
 
-function healthLines({ jobs, packs, backup }: OverviewPage["health"], clock: Clock): HealthLine[] {
+const IDLE = { off: "scheduler is off", paused: "all jobs are paused" };
+
+/** `whole`: every source of Health could be read. One green line only when nothing is wrong and nothing is unknown. */
+function healthLines({ health: { jobs, packs, backup }, failing: { value: failingNow, partial, latest } }: OverviewPage, whole: boolean, clock: Clock): HealthLine[] {
   const packWords = packs?.names.length ? (packs.behind ? (packs.behind.length ? `${packs.behind.length} of ${packs.names.length} behind` : `${packs.names.length} current`) : `${packs.names.length} installed`) : null;
   const last = backup && backup !== "none" ? backup.at : null;
   const backupOld = Boolean(last && clock.now - Date.parse(last) > BACKUP_DAYS * 86_400_000);
   const runs = jobs?.dots.length ? { runs: jobs.dots, label: "Job runs of the last 24 hours", dense: true } : undefined;
-  if (jobs && packs && backup && !jobs.trouble.length && !packs.behind?.length && !backupOld) {
-    const said = [jobs.ended ? `${counted(jobs.ended, "job run")} ok in 24h` : "no job runs in 24h", packWords && `${packWords.replace(" ", packs.names.length === 1 ? " pack " : " packs ")}`, last ? `last backup ${clockOf(last, clock)}` : "no backup yet"];
-    return [{ name: "All healthy", state: "healthy", text: said.filter(Boolean).join(" · "), runs }];
+  if (whole && failingNow === 0 && !partial && jobs && !jobs.idle && !jobs.trouble.length && packs && !packs.partial && !packs.behind?.length && last && !backupOld) {
+    const said = [jobs.ended ? `${counted(jobs.ended, "job run")} ok in 24h` : "no job runs in 24h", packWords && `${packWords.replace(" ", packs.names.length === 1 ? " pack " : " packs ")}`, `last backup ${clockOf(last, clock)}`];
+    return [{ name: "All healthy", state: "healthy", text: said.filter(Boolean).join(" · "), href: "/system", runs }];
   }
   const failing = jobs?.trouble.find((t) => t.is === "failed" && !t.since);
   const others = jobs?.trouble.filter((t) => t !== failing) ?? [];
   const more = others.length - MOST_JOBS;
+  // A failure always has its run in `trouble`; should it not, the counts still know of it.
+  const unnamed = !failing && failingNow ? { detail: latest ? `${latest.label} · ${clockOf(latest.at, clock)}` : `${failingNow} failing`, href: "/system?status=failing" } : {};
+  const ran = jobs && [jobs.ended ? `${jobs.ok} of ${jobs.ended} ok in 24h` : "no runs in 24h", jobs.idle && IDLE[jobs.idle]].filter(Boolean).join(" · ");
   return [
     {
-      name: "Jobs", state: !jobs ? "unavailable" : failing ? "failed" : others.some((t) => !t.since) ? "stale" : "healthy", runs,
-      text: jobs ? (jobs.ended ? `${jobs.ok} of ${jobs.ended} ok in 24h` : "no runs in 24h") : null, ...(failing ? { detail: `${failing.label} · ${clockOf(failing.at, clock)}`, href: failing.href } : {}),
+      name: "Jobs", state: failing || failingNow ? "failed" : !jobs || failingNow === null || partial ? "unavailable" : jobs.idle || others.some((t) => !t.since) ? "stale" : "healthy", runs,
+      text: ran, href: "/system", ...unnamed, ...(failing ? { detail: `${failing.label} · ${clockOf(failing.at, clock)}`, href: failing.href } : {}),
     },
     ...others.slice(0, MOST_JOBS).map((t): HealthLine => ({
       name: t.label, state: t.since ? "healthy" : t.is === "failed" ? "failed" : "stale", text: `${t.is === "check" ? "Check result" : "failed"}${t.since ? ", ok since" : ""}`, detail: clockOf(t.at, clock), href: t.href,
     })),
     ...(more > 0 ? [{ name: `${counted(more, "more job")} with a result to look at`, state: "stale", href: "/system" } as HealthLine] : []),
-    ...(packs ? (packWords ? [{ name: "Packs", state: packs.behind?.length ? "stale" : "healthy", text: packWords, detail: packs.behind?.length ? packs.behind : packs.names, href: "/packs" } as HealthLine] : []) : [{ name: "Packs", state: "unavailable" } as HealthLine]),
-    ...(backup === "none" ? [] : [{ name: "Backups", state: !last ? "unavailable" : backupOld ? "stale" : "healthy", text: last ? `last ${clockOf(last, clock)}` : null } as HealthLine]),
+    ...(packs ? (packWords ? [{ name: "Packs", state: packs.partial || packs.behind?.length ? "stale" : "healthy", text: packs.partial ? `${packWords}, not all can be read` : packWords, detail: packs.behind?.length ? packs.behind : packs.names, href: "/packs" } as HealthLine] : packs.partial ? [{ name: "Packs", state: "unavailable" } as HealthLine] : []) : [{ name: "Packs", state: "unavailable" } as HealthLine]),
+    { name: "Backups", state: backup === "none" || backupOld ? "stale" : last ? "healthy" : "unavailable", text: backup === "none" ? "none yet" : last ? `last ${clockOf(last, clock)}` : null },
   ];
 }
 
@@ -119,8 +127,9 @@ export function Overview({ view: given }: { view?: Loading<OverviewPage> }) {
       <PageHeading
         title="Overview"
         sub={!good ? (view ? "Not read yet" : "Reading…") : age < LATE_MINUTES ? <Freshness updatedAt={good.asOf} {...clock} exact={false} /> : (
-          <span className="dodd-overview-late">
-            <Status kind="attention" label={`Not updated for ${age} min`} />
+          // Watched like the rows: when a good read takes Retry away, the focus goes on to the page.
+          <span className="dodd-overview-late" {...watch}>
+            <Status kind="attention" label={`Not updated for ${age < 1440 ? elapsed(good.asOf, now) : counted(Math.floor(age / 1440), "day")}`} />
             <Button variant="quiet" busy={retrying("page")} busyLabel="Retrying…" onClick={press("page")}>Retry</Button>
           </span>
         )}
@@ -162,14 +171,17 @@ export function Overview({ view: given }: { view?: Loading<OverviewPage> }) {
             {missing("coming")}
             <div data-part="scroll">
               {!v ? <Skeleton label="Loading what comes up" layout="agenda" rows={8} /> : !v.coming ? noTasks : v.coming.length ? (
-                <RowList label="Coming up in the next 7 days" layout="agenda">
-                  {v.coming.map((c) => (
-                    <AgendaRow
-                      key={c.id} as={Link} {...clock} href={c.href} date={c.date} recordKey={c.key} title={c.title} owner={c.owner ?? undefined}
-                      status={{ kind: statusOf(c.status.is, { open: "todo", active: "running" }).kind, label: c.status.label }}
-                    />
-                  ))}
-                </RowList>
+                <>
+                  <RowList label="Coming up in the next 7 days" layout="agenda">
+                    {v.coming.map((c) => (
+                      <AgendaRow
+                        key={c.id} as={Link} {...clock} href={c.href} date={c.date} recordKey={c.key} title={c.title} owner={c.owner ?? undefined}
+                        status={{ kind: statusOf(c.status.is, { open: "todo", active: "running" }).kind, label: c.status.label }}
+                      />
+                    ))}
+                  </RowList>
+                  {v.coming.length > MOST_COMING ? <TextLink as={Link} kind="more" href="/tasks?due=week" label="All upcoming" /> : null}
+                </>
               ) : v.missing.coming?.length ? null : <EmptyState text="Nothing is due in the next 7 days" />}
             </div>
           </Section>
@@ -181,7 +193,7 @@ export function Overview({ view: given }: { view?: Loading<OverviewPage> }) {
           </Section>
           <Section name="health" title="Health">
             {missing("health")}
-            <HealthStrip as={Link} lines={v ? healthLines(v.health, clock) : ["Jobs", "Packs", "Backups"].map((name) => ({ name, state: "loading" }))} />
+            <HealthStrip as={Link} lines={v ? healthLines(v, !v.missing.health?.length, clock) : ["Jobs", "Packs", "Backups"].map((name) => ({ name, state: "loading" }))} />
           </Section>
           <Section name="done" title="Since yesterday" more={<TextLink as={Link} kind="more" href="/activity?since=24h" label="All activity" />}>
             {missing("done")}
@@ -195,7 +207,7 @@ export function Overview({ view: given }: { view?: Loading<OverviewPage> }) {
                     />
                   ))}
                 </RowList>
-              ) : v.missing.done?.length || !v.done ? null : <EmptyState text="Nothing changed since yesterday" />}
+              ) : v.missing.done?.length || !v.done ? null : <EmptyState text="No release, mission, roadmap step or agent task was finished since yesterday" />}
             </div>
           </Section>
         </div>

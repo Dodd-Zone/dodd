@@ -18,7 +18,7 @@ const dots: RunDot[] = ["ok", "failed", "degraded"];
 const QUIET: OverviewPage = {
   timeZone: "UTC", waiting: number(0), overdue: number(0, { change: 0 }), dueToday: number(0), failing: { ...number(0), latest: null },
   projects: { rows: [], more: 0, quiet: 3, unsure: false }, coming: [], flow: [{ date: "2026-12-15", opened: 1, closed: 2 }],
-  health: { jobs: { dots: ["ok", "ok"], ok: 2, ended: 2, trouble: [] }, packs: { names: ["core-payments"], behind: [] }, backup: { at: "2026-12-14T23:28:00Z" } }, done: [], missing: {},
+  health: { jobs: { dots: ["ok", "ok"], ok: 2, ended: 2, trouble: [], idle: null }, packs: { names: ["core-payments"], behind: [], partial: false }, backup: { at: "2026-12-14T23:28:00Z" } }, done: [], missing: {},
 };
 
 test("Overview", async () => {
@@ -35,7 +35,7 @@ test("Overview", async () => {
   };
 
   const quiet = draw();
-  for (const words of ["No project needs attention", "and 3 quieter projects", "Nothing is due in the next 7 days", "Nothing changed since yesterday"]) assert.ok(quiet.html.includes(words), words);
+  for (const words of ["No project needs attention", "and 3 quieter projects", "Nothing is due in the next 7 days", "No release, mission, roadmap step or agent task was finished since yesterday"]) assert.ok(quiet.html.includes(words), words);
   assert.match(quiet.text("health"), /All healthy.*2 job runs ok in 24h.*1 pack current.*last backup yesterday 23:28/);
   assert.doesNotMatch(quiet.html, /dodd-alert|data-tone="(amber|coral)"|lower is better/, "zero is a plain number");
 
@@ -46,17 +46,42 @@ test("Overview", async () => {
   assert.doesNotMatch(cards[1]!, /\b0\b/, "a number that can't be read is no zero");
   assert.match(cards[3]!, /Nightly review failed 03:00/);
 
-  const jobs = (list: JobTrouble[]) => draw({ health: { ...QUIET.health, jobs: { dots, ok: 45, ended: 47, trouble: list } } });
+  const jobs = (list: JobTrouble[]) => draw({ health: { ...QUIET.health, jobs: { dots, ok: 45, ended: 47, trouble: list, idle: null } } });
   const bad = jobs([trouble("Nightly review", "2026-12-15T03:00:00Z"), trouble("Usage report", "2026-12-15T01:00:00Z", { is: "check" }), trouble("Sync", "2026-12-14T23:00:00Z", { since: true })]);
   assert.match(bad.text("health"), /Jobs.*45 of 47 ok in 24h.*Nightly review · 03:00.*Usage report.*Check result.*Sync.*failed, ok since/);
   assert.ok(bad.html.includes('href="/system?job=Nightly-review"'), "a failure leads to its job");
   assert.doesNotMatch(bad.html.replace(/data-[a-z]+="degraded"/g, "").replace(/<span[^>]*data-part="spoken"[^>]*>[^<]*/g, ""), />[^<]*Degraded/, "the word is Check result");
   assert.match(jobs(["A", "B", "C", "D", "E"].map((name) => trouble(name, "2026-12-15T03:00:00Z", { is: "check" }))).text("health"), /2 more jobs with a result to look at/);
 
+  // Nothing wrong, and nothing unknown: only then is one green line true.
+  const { jobs: calm, packs } = QUIET.health, weekly = trouble("Weekly report", "2026-12-13T08:00:00Z", { href: "/system?job=weekly&run=7" });
+  const failing = (value: number | null, over: Partial<OverviewNumber> = {}, latest: OverviewPage["failing"]["latest"] = null) => ({ ...number(value, over), latest });
+  const older = draw({ failing: failing(1, {}, weekly), health: { ...QUIET.health, jobs: { ...calm!, trouble: [weekly] } } });
+  assert.match(older.text("health"), /failed: Jobs · 2 of 2 ok in 24h.*Weekly report · 13 Dec 08:00/, "a failure of before the 24 hours");
+  assert.ok(older.html.includes('href="/system?job=weekly&amp;run=7"'), "leads to its log");
+  for (const [state, over, words] of [
+    ["a failing job", { failing: failing(1, {}, weekly) }, /failed: Jobs.*Weekly report/],
+    ["failing jobs that aren't known", { failing: failing(null) }, /unavailable: Jobs/],
+    ["failing jobs known in part", { failing: failing(0, { partial: true }) }, /unavailable: Jobs/],
+    ["a scheduler that is off", { health: { ...QUIET.health, jobs: { ...calm!, idle: "off" } } }, /stale: Jobs · 2 of 2 ok in 24h · scheduler is off/],
+    ["paused jobs", { health: { ...QUIET.health, jobs: { ...calm!, idle: "paused" } } }, /stale: Jobs.*all jobs are paused/],
+    ["a pack that can't be read", { health: { ...QUIET.health, packs: { ...packs!, partial: true } } }, /stale: Packs · 1 current, not all can be read/],
+    ["only packs that can't be read", { health: { ...QUIET.health, packs: { names: [], behind: null, partial: true } } }, /unavailable: Packs/],
+    ["no backup", { health: { ...QUIET.health, backup: "none" } }, /stale: Backups · none yet/],
+    ["an old backup", { health: { ...QUIET.health, backup: { at: "2026-12-01T00:00:00Z" } } }, /stale: Backups/],
+    ["a source that is named", { missing: { health: [{ name: "Packs", reason: "Not allowed" }] } }, /healthy: Jobs/],
+  ] as [string, Partial<OverviewPage>, RegExp][]) {
+    const text = draw(over).text("health");
+    assert.doesNotMatch(text, /All healthy/, state);
+    assert.match(text, words, state);
+  }
+  assert.match(draw({ projects: { rows: [], more: 0, quiet: 3, unsure: true } }).text("projects"), /No project is known to need attention.*3 other projects/);
+  assert.doesNotMatch(draw({ missing: { coming: [{ name: "Tasks", reason: "Damaged" }] } }).text("coming"), /Nothing is due/);
+
   const blind = draw({ coming: null, projects: null, done: null, missing: { numbers: [{ name: "Tasks", reason: "Not allowed" }], done: [{ name: "Activity log", reason: "Damaged" }] } });
   assert.match(blind.html, /read in full: Tasks</);
   assert.match(blind.text("done"), /read in full: Activity log/);
-  assert.doesNotMatch(blind.html, /Nothing changed since yesterday|No project needs attention|Nothing is due/, "what isn't known is not called empty");
+  assert.doesNotMatch(blind.html, /was finished since yesterday|No project needs attention|Nothing is due/, "what isn't known is not called empty");
   assert.match(blind.text("health"), /All healthy/, "the other parts stay");
   assert.match(render(), /Reading…/, "before anything is read");
 });

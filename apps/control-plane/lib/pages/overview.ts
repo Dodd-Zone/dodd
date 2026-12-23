@@ -6,6 +6,7 @@
 import { accessSync, constants } from "node:fs";
 import { join } from "node:path";
 import { readProjectDocuments } from "@dodd/core-lib/project-identity";
+import type { LoadedSettings } from "@dodd/tasks";
 import type { Counts, CountSeries } from "@dodd/tasks/counts";
 import { daysBetween } from "@dodd/tasks/derive";
 import { WORKSPACE_ROOT } from "@/lib/config";
@@ -14,7 +15,7 @@ import { readComing, readDone, readHealth, type ComingItem, type DoneItem, type 
 import { taskStore, workspaceTimeZone, workspaceToday } from "@/lib/data/tasks";
 import { frameSent } from "@/lib/frame-sent";
 import type { ReviewKind } from "@/lib/review-queue";
-import { pageLoader } from "./page-view";
+import { pageLoader, type PageError } from "./page-view";
 import { projectState, type ProjectState } from "./projects";
 import { counted } from "./words";
 
@@ -89,7 +90,7 @@ export function kindsLine(kinds: Counts["detail"]["waitingByKind"]): string {
 /** The days of the chart. `closed` counts dropped tasks too, so it is never called "done". */
 const flowOf = (flow: Counts["flow"]): OverviewDay[] | null => flow?.map(({ day, opened, closed }) => ({ date: day, opened, closed })) ?? null;
 
-const SOURCES: Record<string, string> = { tasks: "Tasks", jobs: "Job runs", waiting: "Decisions", question: "Questions", update: "Knowledge updates", lesson: "Lessons", activation: "Activation", inbound: "Inbound", roadmap: "Roadmaps", mission: "Missions", proposal: "Ideas" };
+const SOURCES: Record<string, string> = { tasks: "Tasks", jobs: "Job runs", waiting: "Decisions", question: "Questions", update: "Knowledge updates", lesson: "Lessons", activation: "Activation", inbound: "Inbound", roadmap: "Roadmaps", mission: "Missions", proposal: "Ideas", candidate: "Lesson candidates", project: "Projects" };
 
 export const loadOverviewPage = pageLoader("Overview", blank, async () => {
   await frameSent(); // the counts hold the process longer than the head start of every loader (e2e/specs/25-frame-first)
@@ -97,16 +98,17 @@ export const loadOverviewPage = pageLoader("Overview", blank, async () => {
   const counts = await loadCounts(now);
   const { total, detail } = counts;
   const store = taskStore(), settings = store.settings();
-  const settingsLost = Boolean(settings.error) || !mayRead("content/tasks/settings.yaml");
+  const lost = lostProjects(settings);
   const work = (() => {
     try {
       tasksOpen();
-      return readComing(store.list(), settings, today, COMING_DAYS, settingsLost);
+      return readComing(store.list(), settings, today, COMING_DAYS, lost.length > 0);
     } catch {
       return null; // the numbers name the tasks
     }
   })();
   const [{ health, unread }, done] = await Promise.all([readHealth(now), readDone(new Set(settings.statuses.filter((s) => s.category === "closed" && s.id !== "dropped").map((s) => s.id)))]);
+  const numbers = counts.unread.map(({ source, reason }) => ({ name: SOURCES[source] ?? source, reason }));
 
   return {
     timeZone,
@@ -114,21 +116,33 @@ export const loadOverviewPage = pageLoader("Overview", blank, async () => {
     overdue: numberOf(total.overdue, detail.oldestOverdue ? `oldest ${counted(daysBetween(detail.oldestOverdue, today), "day")}` : ""),
     dueToday: numberOf(total.dueToday, detail.dueToday ? [total.dueToday.now ? `of which ${detail.dueToday.agent} agent` : "", `${detail.dueToday.tomorrow} tomorrow`].filter(Boolean).join(" · ") : "", detail.perDay.due),
     failing: { ...numberOf(total.failingJobs, "", detail.perDay.failedRuns), latest: detail.latestFailure },
-    projects: total.open.now === null ? null : projectsOf(counts, settings.projects, today, timeZone),
+    projects: total.open.now === null ? null : projectsOf(counts, settings.projects, today, timeZone, lost.length > 0),
     coming: work?.items ?? null,
     flow: flowOf(counts.flow),
     health,
     done: done.items,
     missing: {
-      numbers: counts.unread.map(({ source, reason }) => ({ name: SOURCES[source] ?? source, reason })),
-      projects: settingsLost ? [{ name: "Task settings", reason: "The projects and statuses in content/tasks/settings.yaml can't be used, so projects may be missing and numbers too high. Correct the file, then retry." }] : [],
+      numbers,
+      projects: lost,
       coming: work?.unread ?? [],
-      // The runs are named with the numbers when they can't be read at all.
-      health: unread,
-      done: done.unread,
+      // What keeps the failing jobs from being known counts for Health too.
+      health: [...(unread.some((u) => u.name === SOURCES.jobs) ? [] : numbers.filter((u) => u.name === SOURCES.jobs)), ...unread],
+      // Which statuses mean finished stands in the settings.
+      done: [...lost.filter((l) => l.name === SETTINGS), ...done.unread],
     },
   };
 });
+
+const SETTINGS = "Task settings";
+/** Why projects may be missing: the settings, the folder of the project files, or one of these. */
+function lostProjects({ error, identityError, manifestIssues }: LoadedSettings): PageError[] {
+  const own = (error && error !== identityError) || !mayRead("content/tasks/settings.yaml");
+  return [
+    ...(own ? [{ name: SETTINGS, reason: "The projects and statuses in content/tasks/settings.yaml can't be used, so projects may be missing and numbers too high. Correct the file, then retry." }] : []),
+    ...(identityError && !manifestIssues ? [{ name: "Project files", reason: "The project files in content/projects can't be used, so projects may be missing: the folder can't be read, or two files have the same key. Correct it, then retry." }] : []),
+    ...(manifestIssues?.invalid ?? []).map(({ file, keys }) => ({ name: keys[0] ?? file.split("/").at(-2)!, reason: `${file} can't be read or is not a valid project file, so this project is missing. Correct the file, then retry.` })),
+  ];
+}
 
 /** The settings' reader takes a file it may not look at for none. */
 function mayRead(rel: string): boolean {
@@ -141,7 +155,7 @@ function mayRead(rel: string): boolean {
 }
 
 /** The projects in the order of the counts. A name on tasks that is no project has no page, so it is only in the totals. */
-function projectsOf({ projects, total }: Counts, named: readonly { key: string; name: string }[], today: string, timeZone: string): NonNullable<OverviewPage["projects"]> {
+function projectsOf({ projects, total }: Counts, named: readonly { key: string; name: string }[], today: string, timeZone: string, lost: boolean): NonNullable<OverviewPage["projects"]> {
   const names = new Map(named.map((p) => [p.key, p.name]));
   const statuses = new Map<string, "active" | "paused" | "archived">();
   try {
@@ -159,6 +173,6 @@ function projectsOf({ projects, total }: Counts, named: readonly { key: string; 
     }),
     more: Math.max(0, rows.length - MOST_PROJECTS),
     quiet: known.length - rows.length,
-    unsure: total.waiting.now === null || total.waiting.partial || total.open.partial,
+    unsure: lost || total.waiting.now === null || total.waiting.partial || total.open.partial,
   };
 }

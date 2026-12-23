@@ -42,8 +42,8 @@ async function main() {
   if (child) return console.log(`\nVIEW ${JSON.stringify(await load())}`);
 
   // The jobs are read once for the life of the process, so they come first.
-  put("dodd.config.yaml", "moduleRoots: [mods, acme/modules]\njobs:\n  nightly: { enabled: true }\n  digest: { enabled: true }\n");
-  for (const [job, label] of [["nightly", "Nightly review"], ["digest", "Digest"]]) {
+  put("dodd.config.yaml", "moduleRoots: [mods, acme/modules]\njobs:\n  nightly: { enabled: true }\n  digest: { enabled: true }\n  weekly: { enabled: true }\n");
+  for (const [job, label] of [["nightly", "Nightly review"], ["digest", "Digest"], ["weekly", "Weekly report"]]) {
     put(`mods/made-up/jobs/${job}/config.yaml`, `name: ${job}\ndescription: Made up.\nfrequency: daily\ntime: "03:00"\ntimezone: UTC\ndisplay: { name: "${label}", label: "N", color: "#22d3ee" }\nrunner: node\nexec: { command: node, args: [run.mjs], base: job }\nallowedTools: []\nmodel: none\ntimeoutMin: 5\nenabled: false\nmanagedBy: jobs\ningestsExternalContent: false\noutput: ops-runs/x.md\n`);
     put(`mods/made-up/jobs/${job}/run.mjs`, "");
   }
@@ -62,7 +62,7 @@ async function main() {
     assert.equal(v.error, undefined);
     assert.deepEqual([v.waiting.value, v.overdue.value, v.dueToday.value, v.failing.value], [0, 0, 0, 0]);
     assert.deepEqual([v.projects, v.coming, v.done], [{ rows: [], more: 0, quiet: 0, unsure: false }, [], []]);
-    assert.deepEqual(v.health, { jobs: { dots: [], ok: 0, ended: 0, trouble: [] }, packs: { names: ["Acme"], behind: [] }, backup: "none" });
+    assert.deepEqual(v.health, { jobs: { dots: [], ok: 0, ended: 0, trouble: [], idle: "off" }, packs: { names: ["Acme"], behind: [], partial: false }, backup: "none" });
     assert.deepEqual(Object.values(v.missing).flat(), []);
     assert.equal(v.flow!.length, 14);
   });
@@ -141,16 +141,28 @@ async function main() {
     assert.deepEqual([v.failing.value, v.failing.latest?.label], [1, "Nightly review"]);
   });
 
+  await check("Health: a weekly job's last run counts until it runs again, however old it is", async () => {
+    const weekly = async () => { const v = await load(); return [v.failing.value, ...v.health.jobs!.trouble.filter((t) => t.job === "weekly").map((t) => [t.is, t.since, t.href])]; };
+    const look = ran("weekly", "success", 70, { degraded: true });
+    assert.deepEqual(await weekly(), [1, ["check", false, `/system?job=weekly&run=${look}`]]);
+    const failed = ran("weekly", "failed", 50), named = ["failed", false, `/system?job=weekly&run=${failed}`];
+    assert.deepEqual(await weekly(), [2, named], "the number and Health say the same");
+    const again = runs.startRun({ jobName: "weekly", trigger: "cron", startedAt: ago(0) });
+    assert.deepEqual(await weekly(), [1, named], "while it runs again the counts, as Jobs, don't call it failing; Health still names it");
+    runs.finishRun(again, { status: "success" });
+    assert.deepEqual(await weekly(), [1]);
+  });
+
   await check("Health: the packs and the last backup", async () => {
     put(".dodd/state-backup.json", { schema: "x", partials: [], last: { dest: at("away"), finishedAt: ago(8), files: 3 } });
     const { health } = await load();
-    assert.deepEqual(health.packs, { names: ["Acme"], behind: [] });
+    assert.deepEqual(health.packs, { names: ["Acme"], behind: [], partial: false });
     git("tag", "v1.3.0");
     pack("1.2.1");
-    assert.deepEqual((await load()).health.packs, { names: ["Acme"], behind: ["Acme 1.3.0"] });
+    assert.deepEqual((await load()).health.packs, { names: ["Acme"], behind: ["Acme 1.3.0"], partial: false });
     fs.rmSync(at("acme/.git"), { recursive: true });
     pack("1.2.2");
-    assert.deepEqual((await load()).health.packs, { names: ["Acme"], behind: null }, "without its releases nothing says that it is current");
+    assert.deepEqual((await load()).health.packs, { names: ["Acme"], behind: null, partial: false }, "without its releases nothing says that it is current");
     assert.equal(Object.keys(health.backup as object).join(), "at", "where the backup is, is not sent to the page");
   });
 
@@ -176,6 +188,16 @@ async function main() {
     ]);
   });
 
+  await check("Since yesterday: everything of the day is read, however much happened", async () => {
+    const file = at(`.dodd/activity/${today.slice(0, 7)}.jsonl`), was = fs.readFileSync(file);
+    const mine = Array.from({ length: 1_100 }, (_, i) => JSON.stringify({ at: new Date(Date.now() - i * 1_000).toISOString(), actor: "dashboard", via: "page", kind: "task.status", ref: `T-1${String(i).padStart(3, "0")}`, title: `ATLAS-1${i} Mine`, detail: "todo -> done" }));
+    fs.appendFileSync(file, `${mine.join("\n")}\n`);
+    const { done, missing } = await load();
+    assert.deepEqual([done!.map((d) => d.title).includes('Finished mission "Launch"'), missing.done], [true, []]);
+    fs.writeFileSync(file, was);
+  });
+
+  put("content/projects/moss/project.yaml", "version: 1\nkey: MOSS\nname: Docs site\n");
   await check("reading it writes nothing, and reads each task file at most once", async () => {
     const tree = () => fs.readdirSync(workspace, { recursive: true, encoding: "utf8" }).sort().map((f) => { const s = fs.statSync(at(f)); return `${f}:${s.mtimeMs}:${s.size}`; });
     await load(); // what the first page of a new workspace writes for the menu is not this page's
@@ -204,6 +226,7 @@ async function main() {
   // ---- sources that can't be read
 
   const { closeContentWatchers } = await import("../lib/content-watch");
+  const { recheckContributions } = await import("../lib/data/contributions");
   /** The parts without their clock, to see that the others stay and that all is well again after the repair. */
   const parts = ({ asOf: _asOf, ...v }: View) => JSON.parse(JSON.stringify(v)) as Record<string, unknown>;
   const well = parts(await load());
@@ -245,8 +268,30 @@ async function main() {
   const atLeast = (v: View) => assert.deepEqual([v.overdue.partial, v.overdue.change, v.dueToday.partial], [true, undefined, true], "at least, and not compared");
   const noTasks = (v: View) => assert.deepEqual([v.overdue.value, v.dueToday.value, v.projects, v.coming, v.flow], [null, null, null, null, null]);
 
-  await broken("a damaged task file", "numbers", OF_TASKS, ...damage(taskFile, "---\nid: [\n---\n"), atLeast);
-  await broken("damaged task settings", "projects", [...OF_TASKS], ...damage("content/tasks/settings.yaml", "projects: ["));
+  const dueUnsure = (v: View) => { atLeast(v); assert.deepEqual(v.missing.coming!.map((m) => m.name), ["Tasks"], "what is due may be missing"); };
+  const projectsUnsure = (name: string, file: RegExp) => (v: View) => {
+    assert.equal(v.projects!.unsure, true);
+    assert.deepEqual(v.missing.projects!.map((m) => m.name), [name]);
+    assert.match(v.missing.projects![0]!.reason, file);
+  };
+  const MOSS = "content/projects/moss/project.yaml", CONFIG = "dodd.config.yaml", PACK = "acme/modules/feed/dodd.module.yaml";
+  const noConfig = (v: View) => {
+    assert.deepEqual([v.failing.value, v.failing.latest, v.health.packs], [null, null, null], "not known, and not 0");
+    for (const part of ["numbers", "health"] as const) assert.match(v.missing[part]!.find((m) => m.name === "Job runs")!.reason, /dodd\.config\.yaml/);
+    assert.match(v.missing.health!.find((m) => m.name === "Packs")!.reason, /dodd\.config\.yaml/);
+  };
+  const packLost = (names: string[]) => (v: View) => assert.deepEqual([v.health.packs!.names, v.health.packs!.partial, v.missing.health!.map((m) => m.name)], [names, true, ["Packs"]]);
+  /** The modules are looked at every 2 seconds. */
+  const anew = ([spoil, repair]: readonly [() => void, () => void]) => [spoil, repair].map((step) => () => { step(); recheckContributions(); }) as [() => void, () => void];
+  /** A file's error is kept by its date and size (packages/job-config/src/workspace-config.ts), so here the date changes with the rights. */
+  const dated = ([shut, open]: readonly [() => void, () => void]) => [shut, open].map((step, i) => () => { step(); const when = new Date(Date.now() - 60_000 * (i + 2)); fs.utimesSync(at(CONFIG), when, when); }) as [() => void, () => void];
+
+  await broken("a damaged task file", "numbers", OF_TASKS, ...damage(taskFile, "---\nid: [\n---\n"), dueUnsure);
+  await broken("damaged task settings", "projects", [...OF_TASKS], ...damage("content/tasks/settings.yaml", "projects: ["), (v) => { projectsUnsure("Task settings", /settings\.yaml/)(v); assert.equal(v.missing.done![0]!.name, "Task settings", "what counts as finished stands there"); });
+  await broken("a damaged project file", "projects", ["projects"], ...damage(MOSS, "version: 1\nkey: MOSS\nname: ["), projectsUnsure("MOSS", /content\/projects\/moss\/project\.yaml/));
+  await broken("a damaged dodd.config.yaml", "health", ["failing", "health"], ...anew(damage(CONFIG, "jobs: [")), noConfig);
+  await broken("a damaged module of a pack", "health", ["health"], ...anew(damage(PACK, "name: [")), packLost([]));
+  await broken("a damaged manifest of a pack", "health", ["health"], ...anew(damage("acme/dodd.pack.yaml", "id: [")), (v) => assert.equal(v.health.packs!.partial, true));
   await broken("a damaged roadmap", "coming", ["coming", "waiting", "projects"], ...damage(STREAM, "stream: core\nphases: [\n  due: "), (v) => assert.equal(v.coming!.length, 2, "the tasks stay"));
   await broken("a damaged question", "numbers", ["waiting", "projects"], ...damage(questionFile), (v) => assert.deepEqual([v.waiting.partial, v.projects!.unsure], [true, true]));
   await broken("a damaged update receipt", "done", ["done"], ...damage(".dodd/updates/history/one.json"));
@@ -254,10 +299,16 @@ async function main() {
 
   // Rights: Windows has no chmod, and root may read everything.
   if (process.platform !== "win32" && process.getuid?.() !== 0) {
-    await broken("a task file that may not be read", "numbers", OF_TASKS, ...forbid(taskFile), atLeast);
+    await broken("a task file that may not be read", "numbers", OF_TASKS, ...forbid(taskFile), dueUnsure);
     await broken("a tasks folder that may not be read", "numbers", OF_TASKS, ...forbid("content/tasks"), noTasks);
     await broken("a tasks folder that may only be listed", "numbers", OF_TASKS, ...forbid("content/tasks", 0o444));
     await broken("task settings that may not be read", "projects", OF_TASKS, ...forbid("content/tasks/settings.yaml"));
+    await broken("a project file that may not be read", "projects", ["projects"], ...forbid(MOSS), projectsUnsure("moss", /content\/projects\/moss\/project\.yaml/));
+    await broken("a project's folder that may not be read", "projects", ["projects"], ...forbid("content/projects/moss"), projectsUnsure("moss", /content\/projects\/moss\/project\.yaml/));
+    await broken("a folder of projects that may not be read", "projects", ["projects", "waiting"], ...forbid("content/projects"), projectsUnsure("Project files", /content\/projects can't be used/));
+    await broken("a dodd.config.yaml that may not be read", "health", ["failing", "health"], ...anew(dated(forbid(CONFIG))), noConfig);
+    await broken("a module's file that may not be read", "health", ["health"], ...anew(forbid(PACK)), (v) => assert.equal(v.health.packs!.partial, true, "also while the module of before is still in use"));
+    for (const folder of ["acme", "acme/modules", "acme/modules/feed"]) await broken(`a pack's folder that may not be read: ${folder}`, "health", ["health"], ...anew(forbid(folder)), (v) => assert.ok(!v.health.packs || v.health.packs.partial));
     await broken("a roadmaps folder that may not be read", "coming", ["coming", "waiting", "projects", "done"], ...forbid("content/roadmaps"));
     await broken("a roadmap that may only be listed", "coming", ["coming", "waiting", "projects", "done"], ...forbid("content/roadmaps/plan", 0o444));
     await broken("a file of a roadmap that may not be read", "coming", ["coming", "waiting", "projects"], ...forbid(STREAM));
@@ -267,8 +318,9 @@ async function main() {
     await check("a mission that may not be read: its roadmap's step has its project again with the right to read it", async () => {
       put("content/missions/launch/README.md", "---\ntitle: Launch\nproject: NOVA\n---\n");
       put("content/roadmaps/launch/roadmap.yaml", "title: Launch\nstatus: active\nmissions: [launch]\n");
-      put("content/roadmaps/launch/streams/a.yaml", `stream: a\ntitle: A\nphases:\n  - id: "1"\n    title: One\n    items:\n      - { step: "1.1", title: Announce, status: todo, due: "${day(2)}" }\n`);
-      const key = async () => (await load()).coming!.find((c) => c.title === "Roadmap step: Announce")!.key;
+      put("content/roadmaps/launch/streams/a.yaml", `stream: a.1 b\ntitle: A\nphases:\n  - id: "1"\n    title: One\n    items:\n      - { step: "1.1", title: Announce, status: todo, due: "${day(2)}" }\n`);
+      const step = async () => (await load()).coming!.find((c) => c.title === "Roadmap step: Announce")!, key = async () => (await step()).key;
+      assert.equal((await step()).href, "/roadmaps/launch#stream-a-1-b", "the anchor as the roadmap's page writes it");
       const [shut, open] = forbid("content/missions/launch/README.md");
       shut();
       const without = await key();
