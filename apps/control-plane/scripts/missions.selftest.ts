@@ -5,7 +5,7 @@
 //   - what the list can be searched, filtered and sorted by;
 //   - every source missing, damaged and not allowed, a file and a folder: only a missing one is empty, the others are named, without a path
 //     of this PC, the rest stays, and the next read after the repair is whole again;
-//   - a status is not replaced by somebody who saw another one.
+//   - a status is not replaced by somebody who saw another one, and changing it changes one line.
 // "Not allowed" is a read in a child process of this file, with ops/scripts/lib/fault-preload.mjs.
 // Run: node --conditions=react-server --import tsx scripts/missions.selftest.ts
 import assert from "node:assert/strict";
@@ -264,6 +264,27 @@ check("a status that can't be changed says why in plain words, and the file stay
   assert.match(error, /^content\/missions\/webhooks\/README\.md can't be read: the lines at the top of the file are not valid.*Correct the file, then retry\.$/);
   fs.rmSync(at(file));
   assert.deepEqual(await move({ toStatus: "complete" }), [404, "the mission is not there any more. It may have been renamed or deleted."]);
+  put(file, before);
+});
+
+check("a change of status changes its line and nothing else", async () => {
+  const file = "missions/webhooks/README.md", before = fs.readFileSync(at(file), "utf8");
+  const moved = async (text: string) => {
+    put(file, text);
+    assert.deepEqual(await move({ toStatus: "complete" }), [200, undefined], text);
+    return fs.readFileSync(at(file), "utf8");
+  };
+  const header = "type: mission\ntitle: 'Webhook: replay'\nstatus: active\ncreated: 2026-12-01\nupdated: \"2026-12-02\"\ntags: [api, \"retry\"]   # two\naliases:\n  - hooks\n";
+  const whole = `---\n${header}---\n\n# A heading\n\nstatus: active\n\nNo line end`;
+  for (const text of [whole, whole.replaceAll("\n", "\r\n")]) assert.equal(await moved(text), text.replace("status: active", "status: complete"));
+  assert.equal(await moved("---\nstatus: active   # until the bank answers\n  # asked on Monday\ntitle: Replay\n---\n"), "---\nstatus: complete   # until the bank answers\n  # asked on Monday\ntitle: Replay\n---\n", "comments stay");
+  assert.equal(await moved("---\nstatus: 'active'\n---\n"), "---\nstatus: complete\n---\n");
+  assert.equal(await moved("---\ntitle: Replay\n---\n\nText\n"), "---\ntitle: Replay\nstatus: complete\n---\n\nText\n", "none before");
+  assert.equal(await moved("---\ntitle: Replay\n---\n\nstatus: active\n"), "---\ntitle: Replay\nstatus: complete\n---\n\nstatus: active\n", "the same words in the text are no status");
+  assert.equal(await moved("# Replay\n"), "---\nstatus: complete\n---\n# Replay\n", "no header before");
+  // A key in quotes and a header in one line are not found by line: the header is written anew then, with everything it held.
+  const { parseFrontmatter } = await import("../lib/frontmatter.mjs");
+  for (const odd of ["---\n\"status\": active\ntitle: Replay\n---\nText\n", "---\n{ status: active, title: Replay }\n---\nText\n"]) assert.deepEqual(parseFrontmatter(await moved(odd)), { data: { status: "complete", title: "Replay" }, content: "Text\n" });
   put(file, before);
 });
 

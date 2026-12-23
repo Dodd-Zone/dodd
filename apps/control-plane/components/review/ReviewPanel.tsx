@@ -14,6 +14,7 @@ import {
 import { RecordFooter } from "@/components/page/DraftBar";
 import { ListContext, RecordContext } from "@/components/page/record-context";
 import type { RecordKind } from "@/components/page/RecordPanel";
+import { useKeptText } from "@/components/shell/leave-guard";
 import { toast } from "@/components/shell/ToastHost";
 import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
 import { watchPictures } from "@/lib/outside-pictures";
@@ -230,6 +231,7 @@ function Bar({ opened, item, posting, onPosting }: { opened: OpenedItem; item: R
   const shown = opened.decided && !(sent && (sent.state === "applied" || sent.state === "already" || sent.state === "busy")) ? { state: "already" as const, message: `${when(opened.decided.at)}. Nothing was written again` } : sent;
 
   useNothingTyped(id, Boolean(opened.decided));
+  useKeptText(JSON.stringify(typed) !== JSON.stringify(NOTHING_TYPED));
 
   // The order at the moment of the decision: the row is gone from the list by the time the next one opens.
   const order = useRef<string[]>([]);

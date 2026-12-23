@@ -30,7 +30,7 @@ export const P14 = {
     "no-match": { url: "/inbox?q=nothing-like-it", expect: ["No notes match these filters", "Clear filters"] },
     "source-unreadable": { change: ({ block }) => block("content/tasks"), expect: ["Some of this page can't be read: Tasks", NOTE] },
     unreadable: { change: ({ block }) => block("content/inbox"), expect: ["Notes can't be read", "Retry"], never: "Inbox is empty" },
-    "old-data": { once: true, act: ({ block }) => block("content/inbox"), expect: ["Notes can't be read now. These are the ones from before.", NOTE] },
+    "old-data": { once: true, act: async ({ block, listening }) => { await listening(); block("content/inbox"); }, expect: ["Notes can't be read now. These are the ones from before.", NOTE] },
     "unknown-record": "the same as note-gone",
     long: { change: ({ ws }) => writeNote(ws, "a-long-one", `${"A note that somebody spoke into the phone without taking a breath ".repeat(3)}${"without-a-place-to-break-".repeat(6)}`, { hours: 1, source: "capture", text: "A long story. ".repeat(200) }), url: "/inbox?note=inbox/a-long-one.md", expect: "A note that somebody spoke into the phone" },
     one: { write: (kit) => { config(kit); writeNote(kit.ws, "only", "The only note", { hours: 1 }); }, expect: "The only note" },

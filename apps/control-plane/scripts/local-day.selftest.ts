@@ -66,7 +66,7 @@ void (async () => {
     const task = { id: "T-0001", title: "Late change", status: "todo", owner: "me", project: "ATL", created: "2026-11-19T12:00:00.000Z", updated: "2026-11-19T12:00:00.000Z", body: "", path: "tasks/T-0001.md", extra: {} };
     const model = buildProjects({
       manifests: [], invalid: [], settingsProjects: [{ key: "ATL", name: "Atlas" }], tasks: [task, { ...task, id: "T-0002", updated: "2026-11-19" }],
-      projectOf: (p) => p ?? null, statusLabels: { todo: "To do" }, missions: [{ slug: "m", id: "missions/m/README.md", title: "M", status: "active", project: "ATL", mtime: at }],
+      projectOf: (p) => p ?? null, statusLabels: { todo: "To do" }, missions: [{ slug: "m", id: "missions/m/README.md", title: "M", status: "active", project: "ATL", mtime: at, lastActivity: at }],
       sessions: [], questions: [], today: "2026-11-20",
     } as unknown as Parameters<typeof buildProjects>[0]);
     const meta = Object.fromEntries((model.detail("ATL")?.recent ?? []).map((r) => [r.id, r.meta]));

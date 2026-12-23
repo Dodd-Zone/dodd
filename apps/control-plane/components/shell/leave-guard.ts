@@ -7,7 +7,7 @@
 import { useEffect } from "react";
 import { askDiscard } from "@/components/shell/AppDialog";
 import type { NavigationLike } from "@/lib/use-detail-param";
-import { guards, holding, type Guard } from "./not-saved";
+import { guards, holding, kept, type Guard } from "./not-saved";
 
 interface NavigateEventLike extends Event {
   navigationType: string;
@@ -60,6 +60,16 @@ function onNavigate(event: Event) {
 
 function onUnload(e: BeforeUnloadEvent) {
   if (holding().length) e.preventDefault();
+}
+
+/** While `typed`, a text stands in the page that its record keeps (useTyped): leaving asks nothing, but no other build is loaded under somebody's hands. */
+export function useKeptText(typed: boolean) {
+  useEffect(() => {
+    if (!typed) return;
+    const form = {};
+    kept.add(form);
+    return () => { kept.delete(form); };
+  }, [typed]);
 }
 
 /** While `what` names something that is not saved ("name, notes"), leaving asks. `param`: what in the address says which record it is, if it stands beside a list or in a tab. */
