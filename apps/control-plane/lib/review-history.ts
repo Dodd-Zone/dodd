@@ -12,6 +12,7 @@ import type { Decision } from "@dodd/tasks";
 import type { FeedbackReport } from "@dodd/tasks/feedback";
 import { groupName, KIND_WORD } from "@/lib/activation-view";
 import { REVIEW_KINDS, type ReviewKind } from "@/lib/review-queue";
+import { visible } from "@/lib/unseen";
 
 export type ReviewOutcome = "answered" | "approved" | "applied" | "rejected" | "kept" | "withdrawn" | "merged" | "declined" | "task" | "lesson" | "issue" | "done" | "archived";
 
@@ -56,9 +57,9 @@ export interface ReviewHistoryQuery {
 }
 
 const PAGE = 50;
-/** What the route allows, and what the page's own loader allows (its "Show more" raises the limit). */
+/** What the route allows, and what the page's own loader allows: the page filters and draws in steps what it got, and says when there is more. */
 export const ROUTE_LIMIT = 100;
-export const LOAD_LIMIT = 500;
+export const LOAD_LIMIT = 2000;
 
 const line = (s: string, max = 300) => { const t = s.replace(/\s+/g, " ").trim(); return t.length > max ? `${t.slice(0, max - 1)}…` : t; };
 const iso = (v: string | null | undefined): string | null => { const ms = Date.parse(v ?? ""); return Number.isFinite(ms) ? new Date(ms).toISOString() : null; };
@@ -188,21 +189,26 @@ export interface ArchivedRequest { source: string; sourceLabel: string; key: str
 /** A file a decision applied. `null`: it wasn't there before, or after. */
 export interface ReviewHistoryFile { path: string; before: string | null; after: string | null }
 
+/** What a restore is bound to: the files as they are now. */
+export interface ReviewRestore { action: "restore" | "propose-related-restore"; project: string; proposalId: string; expectedDigest: string }
+
 /** One decided item, for the panel of the page. */
 export interface ReviewHistoryItem {
   row: ReviewHistoryRow;
   /** What was asked or proposed, in the store's words (Markdown); null when the row says all that is kept. */
   summary: string | null;
+  facts: { label: string; value: string; href: string | null }[];
+  /** What was said to it: the answer, the reason, the texts of a report. Whole, line by line, and not Markdown. */
+  texts: { label: string; value: string; code: boolean }[];
+  /** Puts the files of an applied update back, as a new update that waits. null: nothing can be put back. */
+  restore: ReviewRestore | null;
   /** The files the decision applied; null when it applied none, or when they aren't kept (`filesGone` then says so). */
   files: ReviewHistoryFile[] | null;
   filesGone: string | null;
 }
 
-/** A longer text for the panel: its line breaks stay, control characters go, and it is cut. */
-export function document(parts: (string | null | undefined)[]): string | null {
-  const text = parts.filter(Boolean).join("\n\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "").trim();
-  return (text.length > 8000 ? `${text.slice(0, 7999)}…` : text) || null;
-}
+/** A text for the panel, whole; what a reader couldn't see is written out. */
+export const document = (text: string | null | undefined): string | null => visible((text ?? "").trim()) || null;
 
 export function inboundRow(r: ArchivedRequest): ReviewHistoryRow {
   const url = web(r.url);

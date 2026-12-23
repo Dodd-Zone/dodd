@@ -27,9 +27,12 @@ import { withDeadline } from "@/lib/deadline";
 import { buildInboundFeed } from "@/lib/data/inbound";
 import { asArchivedDecision } from "@/lib/data/inbound-archive";
 import { taskStore } from "@/lib/data/tasks";
+import { feedbackView, type Fact, type Text } from "@/lib/feedback-view";
 import { createReviewCache, type ReviewStamp } from "@/lib/review-index";
 import type { ReviewKind } from "@/lib/review-queue";
-import { activationRow, buildReviewHistory, candidateRow, currentSetRow, declinedRow, document, feedbackRow, inboundRow, lessonRow, outcomeRow, proposalRow, questionRow, updateRow, type AppliedUpdate, type ReviewHistory, type ReviewHistoryFile, type ReviewHistoryItem, type ReviewHistoryQuery, type ReviewHistoryRow, type ReviewHistoryUnread } from "@/lib/review-history";
+import { restoreOffer, toReviewModel } from "@/lib/review-state";
+import { visible } from "@/lib/unseen";
+import { activationRow, buildReviewHistory, candidateRow, currentSetRow, declinedRow, document, feedbackRow, inboundRow, lessonRow, outcomeRow, proposalRow, questionRow, updateRow, type AppliedUpdate, type ReviewHistory, type ReviewHistoryFile, type ReviewHistoryItem, type ReviewRestore, type ReviewHistoryQuery, type ReviewHistoryRow, type ReviewHistoryUnread } from "@/lib/review-history";
 
 const INBOUND_WAIT_MS = 8_000;
 /** Accept writes the lesson and approves it in one request; an approval later than this was its own click. */
@@ -69,9 +72,14 @@ export async function loadReviewHistoryItem(id: string, decidedAt?: string): Pro
   const row = buildReviewHistory(rows.filter((r) => r.id === id && (decidedAt === undefined || r.decidedAt === decidedAt)), [], { limit: 1 }).rows[0];
   if (!row) return null;
   const ref = row.id.slice(row.id.indexOf(":") + 1);
-  const item: ReviewHistoryItem = { row, summary: null, files: null, filesGone: null };
+  const item: ReviewHistoryItem = { row, summary: null, facts: [], texts: [], restore: null, files: null, filesGone: null };
   try {
-    return { ...item, ...PANEL[row.kind]?.(ref, row) };
+    const { facts = [], texts = [], ...panel } = PANEL[row.kind]?.(ref, row) ?? {};
+    return {
+      ...item, ...panel,
+      facts: facts.flatMap(({ label, value, href }) => (value ? [{ label, value: visible(value), href: href ?? null }] : [])),
+      texts: texts.flatMap(({ label, value, code }) => (value?.trim() ? [{ label, value: visible(value.trim()), code: code ?? false }] : [])),
+    };
   } catch {
     // The record went or broke since it was listed.
     return { ...item, filesGone: row.kind === "update" || row.kind === "activation" ? "The files of this decision can't be read now." : null };
@@ -86,25 +94,35 @@ async function everything(): Promise<{ rows: ReviewHistoryRow[]; unread: ReviewH
   return { rows: [...kept.flatMap((s) => s.rows), ...inbound.rows], unread: [...kept.flatMap((s) => s.unread), ...inbound.unread] };
 }
 
-/** What the panel shows beside the row, per kind, read from the one record. */
-const PANEL: Partial<Record<ReviewKind, (ref: string, row: ReviewHistoryRow) => Partial<ReviewHistoryItem>>> = {
-  question: (ref) => {
+type Panel = Partial<Omit<ReviewHistoryItem, "row" | "facts" | "texts">> & { facts?: Fact[]; texts?: Text[] };
+/** What the panel shows beside the row, per kind, read from the one record. The row has its title and its reason cut, so they stand here whole. */
+const PANEL: Partial<Record<ReviewKind, (ref: string, row: ReviewHistoryRow) => Panel>> = {
+  question: (ref, { title }) => {
     const q = readDecisions(STATE_ROOT).decisions.find((d) => d.id === ref);
-    const said = q?.withdrawn ? [`Withdrawn: ${q.withdrawn.reason}`] : [q?.answer && `Answer: ${q.answer.choice}`, q?.answer?.note && `Note: ${q.answer.note}`];
-    // The context comes last: it is what a long text is cut from.
-    return { summary: document([q?.question, ...said, q?.context]) };
+    if (!q) return {};
+    const whole = q.question.replace(/\s+/g, " ").trim() === title ? null : q.question;
+    return {
+      summary: document(q.context),
+      texts: [{ label: "The whole question", value: whole }, ...(q.withdrawn ? [{ label: "Why it was withdrawn", value: q.withdrawn.reason }] : [{ label: "Answer", value: q.answer?.choice ?? null }, { label: "Note", value: q.answer?.note ?? null }])],
+    };
   },
-  candidate: (ref) => ({ summary: document([readQueue(WORKSPACE_ROOT).items.find((i) => i.cid === ref)?.draft.summary]) }),
-  proposal: (ref) => ({ summary: document([readProposals(WORKSPACE_ROOT).items.find((i) => i.cid === ref)?.draft.summary]) }),
+  candidate: (ref) => {
+    const item = readQueue(WORKSPACE_ROOT).items.find((i) => i.cid === ref);
+    return { summary: document(item?.draft.summary), texts: [{ label: "Reason", value: item?.decisionNote ?? null }] };
+  },
+  proposal: (ref) => {
+    const item = readProposals(WORKSPACE_ROOT).items.find((i) => i.cid === ref);
+    return { summary: document(item?.draft.summary), texts: [{ label: "Reason", value: item?.outcome?.note ?? null }] };
+  },
   feedback: (ref) => {
     const report = getFeedback(STATE_ROOT, ref);
-    return { summary: document([report?.happened, report?.expected && `Expected: ${report.expected}`]) };
+    return report ? feedbackView(report) : {};
   },
   lesson: (ref, row) => {
     const state = readActivationState(WORKSPACE_ROOT);
     const entry = state.status === "ok" ? state.lessons[ref] as { record: { summary: string }; approvedAt: string } | undefined : undefined;
     // The state keeps the latest approval only.
-    return { summary: entry && Date.parse(entry.approvedAt) === Date.parse(row.decidedAt ?? "") ? document([entry.record.summary]) : null };
+    return { summary: entry && Date.parse(entry.approvedAt) === Date.parse(row.decidedAt ?? "") ? document(entry.record.summary) : null };
   },
   update: (ref, row) => {
     const id = ref.slice(ref.lastIndexOf("/") + 1);
@@ -117,11 +135,15 @@ const PANEL: Partial<Record<ReviewKind, (ref: string, row: ReviewHistoryRow) => 
     } catch {
       return { filesGone: "The record of this update can't be read." };
     }
-    const summary = document([record.reason, row.outcome === "declined" && row.detail ? `Declined: ${row.detail}` : null]);
-    if (row.outcome === "declined") return { summary }; // it changed no file
+    const summary = document(record.reason);
+    if (row.outcome === "declined") { // it changed no file
+      const { reason } = readJson(path.join(UPDATES, `${id}.receipt.json`)) as { reason?: unknown };
+      return { summary, texts: [{ label: "Reason", value: typeof reason === "string" ? reason : null }] };
+    }
+    const restore = row.canRestore ? restoreOf(ref.slice(0, -id.length - 1), id) : null;
     const parts = Array.isArray(record.files) ? record.files : [record];
-    if (!parts.every((f) => typeof f?.path === "string" && typeof f.before === "string" && typeof f.after === "string")) return { summary, filesGone: "The record of this update doesn't hold the text of its files." };
-    return { summary, files: parts.map((f) => ({ path: f.path!, before: f.before!, after: f.after! })) };
+    if (!parts.every((f) => typeof f?.path === "string" && typeof f.before === "string" && typeof f.after === "string")) return { summary, restore, filesGone: "The record of this update doesn't hold the text of its files." };
+    return { summary, restore, files: parts.map((f) => ({ path: f.path!, before: f.before!, after: f.after! })) };
   },
   activation: (ref, row) => {
     const group = ref.replace(/\|restore$/, ""), state = readActivation(WORKSPACE_ROOT);
@@ -136,6 +158,16 @@ const PANEL: Partial<Record<ReviewKind, (ref: string, row: ReviewHistoryRow) => 
     return approvedFiles(was, now);
   },
 };
+
+/** What puts an update's files back, bound to what they hold now; null when they can't be read, or hold their old text again. */
+function restoreOf(project: string, proposalId: string): ReviewRestore | null {
+  try {
+    const model = toReviewModel(createProjectContextService({ workspaceRoot: WORKSPACE_ROOT }).getUpdate({ project, proposalId })), offer = restoreOffer(model);
+    return offer && { action: offer === "single" ? "restore" : "propose-related-restore", project, proposalId, expectedDigest: model.currentSetDigest };
+  } catch {
+    return null;
+  }
+}
 
 type Approved = { members?: { path: string; sha256: string }[]; commands?: { label: string; command: string }[] };
 

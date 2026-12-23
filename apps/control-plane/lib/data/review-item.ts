@@ -9,12 +9,12 @@ import path from "node:path";
 import { broadPrompts, currentLesson, entryProblem, lessonFromCandidate, lessonNames, LESSONS_DIR, parseFrontmatter, readActivationState, readProposals, readQueue, shownDigest, splitFrontmatter, type ActivationRecord, type ApprovalEntry } from "@dodd/lessons";
 import { pendingGroups, sha256, type PendingGroup } from "@dodd/activation";
 import { readDecisions } from "@dodd/tasks";
-import { dashboardAddress, getFeedback } from "@dodd/tasks/feedback";
+import { getFeedback } from "@dodd/tasks/feedback";
 import { CONTENT_ROOT, STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { readArchive } from "@/lib/data/inbound-archive";
 import { getProposalsState } from "@/lib/data/proposals";
 import { lessonTarget, readStores, sessionOf, sessionRef, type ReviewStores } from "@/lib/data/review-queue";
-import { FEEDBACK_KIND_NAMES } from "@/lib/feedback-words";
+import { feedbackView } from "@/lib/feedback-view";
 import { ADAPTERS, clean, parseReviewId, reviewItem, updateWaits, type ReviewAction, type ReviewEvidence, type ReviewFile, type ReviewItemView, type ReviewKind, type ReviewQueueItem, type ReviewRecord, type ReviewTarget, type UpdateRecord } from "@/lib/review-queue";
 import { readStoredUpdate, readUpdate } from "@/lib/review-reader";
 import { visible } from "@/lib/unseen";
@@ -267,10 +267,9 @@ function panel({ kind, record: r }: ReviewRecord): Panel | null {
       };
     }
     case "feedback": {
-      const { id, at, kind: about, page, record: address, happened, expected, details, image } = r.report;
+      const { id, at, image } = r.report;
       return {
-        facts: [{ label: "Kind", value: FEEDBACK_KIND_NAMES[about] }, { label: "Page", value: page }, { label: "Address", value: address, href: address && dashboardAddress(address) === address ? address : null }],
-        texts: [{ label: "What happened", value: happened }, { label: "What was expected", value: expected }, { label: "Technical details", value: details, code: true }],
+        ...feedbackView(r.report),
         revision: [["Report", id], ["Written", day(at)], ["Picture", image && `${image.type}, ${image.bytes} bytes`], ["Shown as", r.expected]],
       };
     }
