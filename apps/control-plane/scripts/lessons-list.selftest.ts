@@ -15,6 +15,7 @@ import type { RecordView } from "../lib/pages/record-view";
 const NOW = Date.parse("2026-12-15T10:00:00Z");
 const lesson = (id: string, over: Partial<LessonRecord> = {}): LessonRecord => ({
   id, title: `Title of ${id}`, summary: `Summary of ${id}.`, category: "action", state: "working", status: "active", rung: 2, delivery: "A session gets it as advice when a message matches it.",
+  setOff: { words: [], tools: [], inputs: [], folders: [] },
   deliveries: 18, last: new Date(NOW - 2 * 3600_000).toISOString(), recurrences: 0, cases: [], verified: "2026-12-01", writable: true, text: asCleanHtml(`<p>The story of ${id}.</p>`), paused: false,
   sources: [{ label: `vault/lessons/${id}/README.md`, href: `/library?item=${id}`, copy: `content/vault/lessons/${id}/README.md` }], ...over,
 });
@@ -109,5 +110,10 @@ test("the Lessons list and its panel", async () => {
   const unknown = opened("not-known").text;
   for (const said of ["Deliveries in 14 days Not known", "Last delivered Not known", "Recurrences Not known"]) assert.ok(unknown.includes(said), unknown);
   assert.ok(!opened("works", { text: null, sources: [] }).text.includes("Sources"));
+  // What sets it off: the words as they are, the patterns in a fold, and nothing where there is nothing.
+  const set = opened("works", { setOff: { words: ["payout", "cut-off time"], tools: ["^Bash$"], inputs: ["deploy"], folders: ["C:/work"] } });
+  assert.match(set.text, /Words in a message “payout”, “cut-off time” Only in these folders C:\/work Which tool calls 2 patterns .* one fits what the call says\. The tool's name \^Bash\$ What the call says deploy Numbers/);
+  assert.match(set.html, /<details class="dodd-disclosure"(?![^>]* open)/, "the patterns are folded away");
+  assert.ok(!/Words in a message|folders|Which tool calls/.test(opened("works").text));
   assert.ok(draw("status=working&q=works").list.includes("Working · 1"), "a header counts the rows under it");
 });
