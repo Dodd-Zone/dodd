@@ -35,6 +35,34 @@ export interface DashboardProvider {
   taskChips?(tasks: TaskChipQuery[]): Record<string, DashboardTaskChip[]>;
 }
 
+/** Optional as `worktree` on a row of a provider's source: facts, not words, about one git worktree. The core
+ *  checks each value where it uses them (lib/project-worktrees.ts). */
+export interface WorktreeFact {
+  repo: string;
+  /** The project the repository belongs to (its key, name or alias), null when the pack knows none. */
+  project: string | null;
+  branch: string | null;
+  path: string;
+  /** Uncommitted files, and commits on no remote; null when not known. */
+  changed: number | null;
+  unpushed: number | null;
+  /** Nothing is left to land. */
+  merged: boolean;
+  /** The pack's cleanup rule would remove it. */
+  removable: boolean;
+  /** Its folder is gone. */
+  missing: boolean;
+  task: string | null;
+  session: string | null;
+  /** The last commit, null when the pack's scan does not know it. */
+  changedAt: string | null;
+}
+/** Optional as `worktreeFacts` on a source result whose rows carry WorktreeFact: it tells a scan that is not there
+ *  yet (no `fetchedAt`, nothing unread) from one that could not be read. `unread` holds sentences without paths. */
+export interface WorktreeFactsNote {
+  unread: string[];
+}
+
 export interface ProviderContext {
   workspace: string;
   cacheDir: string;

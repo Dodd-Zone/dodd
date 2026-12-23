@@ -16,7 +16,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { NONE, readFilters } from "../lib/filter-params";
 import { ALL, choose, everything, isSet, linked, matching, order, pick, search, specOf, hides, notThere } from "../lib/pages/list-spec";
 import { pageLoader, sinceYesterday, type PageView } from "../lib/pages/page-view";
-import { idOf, recordLoader, recordRoute } from "../lib/pages/record-view";
+import { recordLoader, recordRoute } from "../lib/pages/record-view";
+import { idOf } from "../lib/pages/words";
 
 interface Item { title: string; project: string; state: string }
 const ITEMS: Item[] = [

@@ -141,7 +141,7 @@ export function ProjectDocument({ projectKey, tab, src, mode, label, artifact }:
     <div className="pj-doc" data-mode={mode} data-ready={ready || undefined}>
       {refused ? (
         <p className="a-banner" data-severity="warn" role="alert" data-refused={refused}>
-          <span>This view is no longer allowed to use <code>{refused}</code>. <Link href={`/projects/${projectKey}?tab=access`}>Review its access</Link>.</span>
+          <span>This view is no longer allowed to use <code>{refused}</code>. <Link href={`/projects/${projectKey}?tab=settings#access`}>Review its access</Link>.</span>
         </p>
       ) : null}
       <iframe

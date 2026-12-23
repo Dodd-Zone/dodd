@@ -126,7 +126,7 @@ export function Feed({ view: given }: { view?: Loading<FeedPage> }) {
         layout={FEED_LAYOUT}
         fields={fields}
         groups={{ of: (e) => dateInZone(e.at, zone), head: (day) => ({ label: dayName(day), level: 2 }) }}
-        row={(event, clock) => <FeedRow key={event.id} event={event} clock={clock} />}
+        row={(event, clock) => <FeedRow key={event.id} event={event} {...clock} />}
         events="/api/feed/events"
         none={none}
         narrowed={narrowed}
