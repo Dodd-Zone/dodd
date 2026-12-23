@@ -142,7 +142,7 @@ function Restore({ restore: { action, project, proposalId, expectedDigest } }: {
       {error ? <InlineAlert tone="error" text={error} /> : null}
       <div data-part="press">
         <p className="rq-line rq-by">Proposes an update that puts these files back. It then waits in Review.</p>
-        {open ? <Button variant="quiet" disabled={busy} onClick={() => setOpen(false)}>Cancel</Button> : null}
+        {open ? <Button variant="quiet" disabledReason={busy ? "It is being proposed" : undefined} onClick={() => setOpen(false)}>Cancel</Button> : null}
         <Button busy={busy} busyLabel="Proposing…" disabledReason={!current ? "What you see is from before" : open && !reason.trim() ? "It needs a reason" : undefined} onClick={() => (open ? void propose() : setOpen(true))}>Propose restore</Button>
       </div>
     </div>
