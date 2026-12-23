@@ -74,6 +74,32 @@ flow("palette.commands", {}, async ({ page, phone, go, shot }) => {
   await page.getByRole("dialog", { name: /task/i }).waitFor();
 });
 
+flow("palette.enter", {}, async ({ page, phone, go }) => {
+  await go("/tasks");
+  await open(page, phone);
+  const chosen = () => page.locator("#palette [role=option][aria-selected=true]").innerText();
+  let answer;
+  const asked = new Promise((resolve) => { answer = resolve; });
+  await page.route("**/api/names**", async (route) => {
+    await asked;
+    await route.continue();
+  });
+  // A row the arrows chose stays chosen when the answer adds rows.
+  await input(page).fill("re");
+  await input(page).press("ArrowDown");
+  const [before, count] = [await chosen(), await options(page).count()];
+  answer();
+  await eventually(async () => assert.ok((await options(page).count()) > count));
+  assert.equal(await chosen(), before);
+
+  // A command needs no answer: Enter runs it while the search is still out.
+  await page.unroute("**/api/names**");
+  await page.route("**/api/names**", () => {});
+  await input(page).fill("feedback");
+  await input(page).press("Enter");
+  await page.getByRole("dialog", { name: /feedback/i }).waitFor();
+});
+
 flow("palette.failures", {}, async ({ page, phone, go, shot }) => {
   await go("/tasks");
   await open(page, phone);

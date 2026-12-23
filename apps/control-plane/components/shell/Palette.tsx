@@ -60,7 +60,8 @@ function Box({ nav }: { nav: NavPage[] }) {
   const { closePalette, openCapture, openFeedback } = useShellUI();
   const router = useRouter();
   const [query, setQuery] = useState("");
-  const [cursor, setCursor] = useState(0);
+  // The row chosen with the arrows or the mouse. It stays chosen when an answer adds rows around it; new words forget it.
+  const [picked, setPicked] = useState<string | null>(null);
   const [singleKeys] = useState(shortcutsOn);
   const [said, setSaid] = useState<string>("");
   const input = useRef<HTMLInputElement>(null);
@@ -113,9 +114,9 @@ function Box({ nav }: { nav: NavPage[] }) {
     })),
   ].filter((g) => g.entries.length);
   const entries = groups.flatMap((g) => g.entries);
-  const at = Math.min(cursor, Math.max(0, entries.length - 1));
+  const at = Math.max(0, entries.findIndex((e) => e.id === picked));
 
-  // Enter before the answer is there opens the first of it: what stands on the screen is the answer to fewer letters.
+  // Enter before the answer is there opens the first of it: a record on the screen may be the answer to fewer letters.
   const [asked, setAsked] = useState<string | null>(null);
   useEffect(() => {
     if (asked === null || names.pending) return;
@@ -139,12 +140,13 @@ function Box({ nav }: { nav: NavPage[] }) {
   const optionId = (i: number) => `palette-option-${i}`;
   const current = entries[at] ? optionId(at) : undefined;
 
-  // New words or a new answer: the first is chosen again, and the list shows it.
+  // New words or a new answer: the list shows the chosen row, the first one from its top.
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    setCursor(0);
-    if (list.current) list.current.scrollTop = 0;
-  }, [query, names.groups]);
+    const row = at ? document.getElementById(optionId(at)) : null;
+    if (row) row.scrollIntoView({ block: "nearest" });
+    else if (list.current) list.current.scrollTop = 0;
+  }, [query, names.groups]); // eslint-disable-line react-hooks/exhaustive-deps -- not on every move of the choice
 
   const onKey = (e: KeyboardEvent<HTMLElement>) => {
     if (e.nativeEvent.isComposing) return;
@@ -157,12 +159,15 @@ function Box({ nav }: { nav: NavPage[] }) {
       e.preventDefault();
       if (!count) return;
       const next = Math.max(0, Math.min(count - 1, at + (e.key === "ArrowDown" ? 1 : -1)));
-      setCursor(next);
+      setPicked(entries[next].id);
+      setAsked(null);
       document.getElementById(optionId(next))?.scrollIntoView({ block: "nearest" });
     } else if (e.key === "Enter") {
       e.preventDefault();
-      if (names.pending) setAsked(query);
-      else entries[at]?.run();
+      // A chosen row, a page and a command need no answer: they are what they say.
+      const here = entries[at];
+      if (names.pending && !(here && (here.id === picked || pages.includes(here) || commands.includes(here)))) setAsked(query);
+      else here?.run();
     }
   };
   let n = 0;
@@ -179,7 +184,7 @@ function Box({ nav }: { nav: NavPage[] }) {
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
-              setCursor(0);
+              setPicked(null);
               setAsked(null);
             }}
             onKeyDown={onKey}
@@ -198,7 +203,7 @@ function Box({ nav }: { nav: NavPage[] }) {
               {group.entries.map((entry) => {
                 const i = n++;
                 return (
-                  <div key={entry.id} id={optionId(i)} role="option" aria-selected={i === at} data-part="result" onMouseMove={() => setCursor(i)} onClick={entry.run}>
+                  <div key={entry.id} id={optionId(i)} role="option" aria-selected={i === at} data-part="result" onMouseMove={() => setPicked(entry.id)} onClick={entry.run}>
                     <Icon name={entry.icon} />
                     {entry.recordKey ? <Key value={entry.recordKey} /> : null}
                     <span data-part="title" dir="auto">{entry.title}</span>
