@@ -49,7 +49,10 @@ main > .dodd-page { padding: var(--frame-pt) var(--frame-px) var(--dodd-space-xx
   .dodd-page > [data-part='panel'] > * { box-sizing: border-box; height: 100%; }
   /* Beside it the toolbar stays in view: an open record moves the rows, never the filters out of sight. It covers the room above it, too. */
   .dodd-page[data-panel] > [data-part='list'] > .dodd-toolbar { position: sticky; top: 0; z-index: 2; margin-top: calc(-1 * var(--frame-pt)); padding-top: var(--frame-pt); background: var(--dodd-color-canvas); box-shadow: var(--toolbar-rest) 0 0 var(--dodd-color-canvas); }
-  .dodd-page[data-panel] > [data-part='list'] :is(.dodd-row, .dodd-row a) { scroll-margin-top: calc(var(--frame-pt) + var(--dodd-size-control-phone) + var(--dodd-space-lg)); }
+  /* Folded and open, the filters leave the rows more than half of the height, and scroll by themselves. */
+  .dodd-page[data-panel] > [data-part='list'] > .dodd-toolbar [data-part='filters'][data-open] { max-height: 40cqb; overflow-y: auto; }
+  .dodd-page[data-panel] > [data-part='list'] > [data-part='rows'] { scroll-margin-top: var(--toolbar-height, 0px); }
+  .dodd-page[data-panel] > [data-part='list'] :is(.dodd-row, .dodd-row a, summary) { scroll-margin-top: calc(var(--toolbar-height, 0px) + var(--dodd-space-xs)); }
 }
 
 /* ---- The filters that only a link sets, each with a cross ---- */
@@ -117,8 +120,6 @@ body:has(.dodd-page) #palette-results [aria-selected='true'] { background: var(-
 
 /* ---- Where the toolbar folds, as in toolbar.css ---- */
 @container (max-width: 750px) {
-  /* The open filters are as high as half of the list: they scroll away with it. */
-  .dodd-page[data-panel] > [data-part='list'] > .dodd-toolbar:has([data-part='filters'][data-open]) { position: relative; top: auto; }
   .dodd-page > [data-part='list'] > [data-part='head'] { border-inline-width: var(--dodd-border-width); border-radius: var(--dodd-radius-md); }
   .dodd-page > [data-part='list'] > [data-part='head'] + .dodd-skeleton { margin-top: var(--dodd-space-sm); }
   /* The rows are cards there, each in a frame of its own. */

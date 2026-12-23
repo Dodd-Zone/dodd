@@ -340,6 +340,29 @@ flow("tasks.beside", desktop, async ({ page, go }) => {
   // A page that is scrolled goes under the whole toolbar, not between it and the tabs.
   const at = await page.locator(tools).evaluate((e) => { const b = e.getBoundingClientRect(); return [b.left + 40, b.top - 4]; });
   assert.equal(await page.evaluate(([x, y]) => Boolean(document.elementFromPoint(x, y)?.closest(".dodd-row")), at), false);
+
+  // On a laptop the filters fold. In a list that is scrolled down they open where one looks, under their button.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await go(url("?status=all"));
+  await links(page).nth(30).click();
+  await panel(page).waitFor();
+  const seen = async (at, words) => {
+    const b = await at.evaluate((e) => { const { x, y, width, height } = e.getBoundingClientRect(); return { y, height, hit: e.contains(document.elementFromPoint(x + width / 2, y + height / 2)) }; });
+    assert.ok(b.hit && b.y >= 0 && b.y + b.height <= 900, `${words} is in view: ${JSON.stringify(b)}`);
+  };
+  const scrolled = () => page.locator("main.page-container").evaluate((e) => e.scrollTop);
+  await eventually(async () => assert.ok((await scrolled()) > 500));
+  const filters = page.getByRole("button", { name: "Filters", exact: true });
+  await filters.click();
+  await seen(filters, "the button");
+  await seen(page.locator(".dodd-toolbar [data-part='filter']").first(), "the first filter");
+  assert.ok((await box(".dodd-toolbar")).height < 500, "the rows keep the larger part of the window");
+  // What is found begins under the toolbar, not above it.
+  await page.getByRole("searchbox").fill("a");
+  await eventually(async () => {
+    const [top, first] = [await box(".dodd-toolbar"), await box(".dodd-page [data-part='rows']")];
+    assert.ok(Math.abs(first.top - top.bottom) < 2, `the first match is under the toolbar: ${JSON.stringify([top, first])}`);
+  });
 });
 
 // Up to 1240px the open task lies over the list. It is the same panel there: what is typed, the focus and the place in the text stay.

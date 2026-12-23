@@ -25,6 +25,7 @@ import { usePanelEntry } from "./use-panel-entry";
 import { usePhone } from "./use-phone";
 import { usePageRefresh } from "./use-page-refresh";
 import { useSearchFocus } from "./use-search-focus";
+import { useToolbarInView } from "./use-toolbar-in-view";
 import { usePageView, type Loading } from "./use-page-view";
 
 /** What the times in a row are read against. */
@@ -115,7 +116,7 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
   const fields = typeof of === "function" ? of(good ?? undefined) : of;
   const layout = typeof columns === "function" ? columns(good ?? undefined) : columns;
   const groups = typeof grouping === "function" ? good && grouping(good) : grouping;
-  const { values, set } = useListAddress(fields, fixed, Boolean(good));
+  const { values, set: write } = useListAddress(fields, fixed, Boolean(good));
   const { now, refreshing, refresh, changed: again } = usePageRefresh(view?.asOf, view ? events : undefined, given);
   const search = useRef<HTMLInputElement>(null);
   useSearchFocus(search); // before the list looks where the focus is
@@ -150,6 +151,11 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
   }).filter(({ rows }) => rows.length);
   const shown = drawn.reduce((n, { rows }) => n + rows.length, 0);
   const enter = usePanelEntry(list, record?.id);
+  const chosen = useToolbarInView(list, record?.id, values); // before the open row comes into view
+  const set = (patch: ListValues) => {
+    chosen();
+    write(patch);
+  };
   const inRow = inOrder.flatMap(([, all]) => all);
   const foundIds = record ? inRow.map((r) => record.of(r)).join("\n") : "";
   useListSteps(list, record, record ? drawn.flatMap(({ rows }) => rows.map((r) => record.of(r))) : []);
