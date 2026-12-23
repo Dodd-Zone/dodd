@@ -1,7 +1,7 @@
 /* Capture new item (J6a; frames 0115, 0132).
    Visual only: the markup keeps its ids and the dialog keeps its behaviour.
    Scoped to .cm (the dialog) so the shared .capture-* rules,
-   which AppDialog, ProjectModal and PathPicker also use, stay as they are. */
+   which AppDialog and PathPicker also use, stay as they are. */
 
 /* ---- Dialogs ---- */
 /* .modal.cm: a lone .cm ties with .modal in globals.css, which loads after this file. */

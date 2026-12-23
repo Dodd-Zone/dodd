@@ -195,29 +195,12 @@ export interface JobSummary {
   source?: { id: string; label: string; kind: "core" | "pack" };
 }
 
-// The jobs_state row half of GET /api/jobs/[name] (runtime overrides + pointers).
-export interface JobStateRow {
-  jobName: string;
-  enabled: boolean | null;
-  lastRunId: number | null;
-  lastSuccessAt: string | null;
-  nextDueAt: string | null;
-}
-
-// GET /api/jobs/[name]?tail=N → { config, state, recent, logTail }
-export interface JobDetailResponse {
-  config: Record<string, unknown>;
-  state: JobStateRow | null;
-  recent: JobRunRow[];
-  /** The run that was asked for. */
-  run?: JobRunRow;
-  logTail: string | null;
-}
-
-// POST /api/jobs/[name]/trigger → { job, ran, result }
+// POST /api/jobs/[name]/trigger → { job, ran, run, result }
 export interface TriggerResponse {
   job: string;
   ran: boolean;
+  /** Its number in the history; null when nothing ran. */
+  run: number | null;
   result: {
     status: "success" | "failed";
     exitCode: number | null;
@@ -527,6 +510,7 @@ export interface SessionDetail {
   /** Links that exist, as in the list. */
   project?: string | null;
   task?: string | null;
+  taskKey?: string | null;
   mission?: string | null;
   /** The folder of the session log that names the session, content-relative. */
   log?: string | null;

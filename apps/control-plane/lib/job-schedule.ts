@@ -34,5 +34,22 @@ export function scheduleWords(st: Pick<JobState, "cron" | "timezone" | "nextDueA
   return words || `${describeCron(st.cron) ?? st.cron}${minutes ? ` (${st.timezone})` : ""}`;
 }
 
+/** "23:00 UTC · 03:00 your time": the time of a schedule on the job's own clock, in UTC and where the workspace is; each once. Null where it has no
+ *  one time of the day, such as every 15 minutes. */
+export function clockWords(st: Pick<JobState, "cron" | "timezone" | "nextDueAt">, timeZone: string | undefined, now: number): string | null {
+  const [min = "", hour = "", ...rest] = st.cron?.trim().split(/\s+/) ?? [];
+  const own = validZone(st.timezone);
+  if (!own || rest.length !== 3 || !/^\d+$/.test(min) || !/^\d+$/.test(hour)) return null;
+  const due = Date.parse(st.nextDueAt ?? "");
+  const at = new Date(due > now ? due : now);
+  const utc = Number(hour) * 60 + Number(min) - zoneOffsetMinutes(at, own);
+  const clock = (zone: string | undefined) => {
+    const m = (((utc + zoneOffsetMinutes(at, zone)) % 1440) + 1440) % 1440;
+    return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+  };
+  const elsewhere = own !== "UTC" && own !== timeZone ? [`${clock(own)} ${own}`] : [];
+  return [...elsewhere, `${clock("UTC")} UTC`, ...(timeZone === "UTC" ? [] : [`${clock(timeZone)} your time`])].join(" · ");
+}
+
 /** "Would run daily at 07:00": the schedule of a job that is off. */
 export const wouldRun = (words: string): string => `Would run ${/^(Every|Hourly|Daily|Weekdays|Monthly|Twice)/.test(words) ? words[0]!.toLowerCase() + words.slice(1) : words}`;

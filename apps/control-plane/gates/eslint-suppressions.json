@@ -29,19 +29,6 @@
       "count": 2
     }
   },
-  "apps/control-plane/app/projects/[key]/tabs/context/ContextTab.tsx": {
-    "dodd/raw-button": {
-      "count": 2
-    },
-    "dodd/raw-input": {
-      "count": 3
-    }
-  },
-  "apps/control-plane/app/projects/[key]/tabs/context/WordToggle.tsx": {
-    "dodd/raw-input": {
-      "count": 1
-    }
-  },
   "apps/control-plane/app/projects/[key]/tabs/custom/CustomTab.tsx": {
     "dodd/legacy-class": {
       "count": 1
@@ -192,11 +179,6 @@
       "count": 1
     }
   },
-  "apps/control-plane/components/jobs/JobPanel.tsx": {
-    "dodd/legacy-class": {
-      "count": 1
-    }
-  },
   "apps/control-plane/components/library/LessonApproval.tsx": {
     "dodd/legacy-class": {
       "count": 6
@@ -232,17 +214,6 @@
       "count": 1
     }
   },
-  "apps/control-plane/components/library/ProposeChange.tsx": {
-    "dodd/legacy-class": {
-      "count": 4
-    },
-    "dodd/raw-input": {
-      "count": 1
-    },
-    "dodd/raw-textarea": {
-      "count": 1
-    }
-  },
   "apps/control-plane/components/library/SourcePath.tsx": {
     "dodd/legacy-class": {
       "count": 7
@@ -251,9 +222,9 @@
       "count": 2
     }
   },
-  "apps/control-plane/components/library/SourceProposals.tsx": {
-    "dodd/legacy-class": {
-      "count": 2
+  "apps/control-plane/components/page/OldPanel.tsx": {
+    "no-restricted-imports": {
+      "count": 1
     }
   },
   "apps/control-plane/components/primitives/Combobox.tsx": {
@@ -342,28 +313,6 @@
       "count": 6
     }
   },
-  "apps/control-plane/components/pulse/JobDetail.tsx": {
-    "dodd/legacy-class": {
-      "count": 49
-    },
-    "dodd/raw-button": {
-      "count": 7
-    },
-    "dodd/raw-textarea": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/components/pulse/ScheduleEditor.tsx": {
-    "dodd/legacy-class": {
-      "count": 5
-    },
-    "dodd/raw-button": {
-      "count": 3
-    },
-    "dodd/raw-input": {
-      "count": 2
-    }
-  },
   "apps/control-plane/components/register/RegisterInspector.tsx": {
     "dodd/legacy-class": {
       "count": 21
@@ -391,28 +340,6 @@
     },
     "dodd/raw-button": {
       "count": 7
-    }
-  },
-  "apps/control-plane/components/sessions/SessionTracking.tsx": {
-    "dodd/legacy-class": {
-      "count": 25
-    },
-    "dodd/raw-button": {
-      "count": 8
-    },
-    "dodd/raw-input": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/components/sessions/SessionsView.tsx": {
-    "dodd/legacy-class": {
-      "count": 41
-    },
-    "dodd/raw-button": {
-      "count": 3
-    },
-    "dodd/raw-input": {
-      "count": 1
     }
   },
   "apps/control-plane/components/shell/AppDialog.tsx": {
@@ -506,20 +433,6 @@
     },
     "dodd/raw-input": {
       "count": 2
-    }
-  },
-  "apps/control-plane/components/tasks/ProjectModal.tsx": {
-    "dodd/legacy-class": {
-      "count": 22
-    },
-    "dodd/raw-button": {
-      "count": 3
-    },
-    "dodd/raw-input": {
-      "count": 3
-    },
-    "dodd/raw-textarea": {
-      "count": 1
     }
   },
   "apps/control-plane/components/tasks/TaskChips.tsx": {
