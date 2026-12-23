@@ -35,9 +35,10 @@ export const P14 = {
     note: { url: open, change: withProject, act: ({ page }) => fill(page), expect: ["Does the invoice need the customer's VAT number printed?", "Creates a task for you in NOVA. Nothing is written until you choose Create.", "Delete"] },
     "unreadable-notes": { change: ({ ws }) => { writeBroken(ws); }, act: ({ page }) => page.getByText("Details").click(), expect: ["2 notes can't be read: quick-idea.md, untitled-3.md", "a text with a colon needs quotes (line 2)"] },
     "note-gone": { url: "/inbox?note=inbox/never-there.md", expect: "This note is no longer in the Inbox. It was filed as something else, or deleted for good." },
+    // The clock stands still here, so a newer list doesn't lead to a newer note: the change that comes too late does.
     "went-away": {
       once: true, url: open,
-      act: async ({ page, ws, listening }) => { await listening(); await typed(page).fill("Ask about reverse charge before Friday"); fs.rmSync(fileOf(ws, "reverse-charge")); },
+      act: async ({ page, ws }) => { await typed(page).fill("Ask about reverse charge before Friday"); fs.rmSync(fileOf(ws, "reverse-charge")); await button(page, "Create").press("Enter"); },
       expect: ["This note is no longer in the Inbox. What you see is from before.", "Typed and not saved", "Ask about reverse charge before Friday"],
     },
     all: { url: "/inbox?status=all", expect: [NOTE, "Waiting", "Processed", "Archived"] },
@@ -55,11 +56,11 @@ export const P14 = {
     unsaved: { url: open, act: ({ page }) => edit(page, "Ask only about services."), expect: ["1 unsaved change: text of the note", "Discard"] },
     "changed-elsewhere": {
       once: true, url: open,
-      act: async ({ page, ws, listening }) => {
-        await listening();
+      act: async ({ page, ws }) => {
         await edit(page, "Ask only about services.");
         const file = fileOf(ws, "reverse-charge");
         fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace(/\n---\n[\s\S]*$/, "\n---\n\nWritten by an agent meanwhile.\n"));
+        await button(page, "Save").press("Enter");
       },
       expect: ["The text of the note is now “Written by an agent meanwhile.”", "The text as it is saved now"],
     },
