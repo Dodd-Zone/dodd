@@ -120,11 +120,12 @@ function readStore(partial: PageError[]): Store | null {
     partial.push({ name: `content/${file}`, reason: `${cantRead(file, err)} ${none}` });
     return null;
   }
-  const error = settings.error && withoutPath(settings.error.split("\n")[0]!).replace(/[:.]$/, "");
-  if (error) partial.push({ name: `content/${file}`, reason: `${error}. A mission may miss the tasks of its project here.` });
   const homes = missionHomes(settings.projects);
   try {
     entriesIn(at("tasks")); // the store takes a folder that it may not look into for an empty one
+    // Named only where the folder is fine: else the folder is what is wrong.
+    const error = settings.error && withoutPath(settings.error.split("\n")[0]!).replace(/[:.]$/, "");
+    if (error) partial.push({ name: `content/${file}`, reason: `${error}. A mission may miss the tasks of its project here.` });
     const all = taskStore().list(), broken = all.filter((t) => t.broken);
     for (const t of broken) partial.push({ name: `content/${t.path}`, reason: `${withoutPath(t.broken!)}. Which tasks belong to a mission, and when they changed, may be missing here.` });
     return { tasks: all.filter((t) => !t.broken), homes, projectOf: projectResolver(settings), statuses: settings.statuses, refused: someRefused(all) };

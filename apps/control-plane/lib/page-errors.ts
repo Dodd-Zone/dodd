@@ -108,6 +108,7 @@ export const ROUTES: readonly string[] = [
   "tasks/record",
   "tasks/settings",
   "tasks/trash",
+  "tasks/usage",
   "ties",
   "views",
   "workspace-config",
