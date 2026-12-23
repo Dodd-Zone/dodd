@@ -42,6 +42,7 @@ test("the open session", async (t) => {
   const { loadSession } = await import("../lib/pages/session");
   const { forgetSessions, loadSessionList } = await import("../lib/data/session-list");
   const { getJobsService } = await import("../lib/jobs");
+  const { closeContentWatchers } = await import("../lib/content-watch");
   const { drawnEntries, entriesOf, wordsIn } = await import("../lib/pages/session-entries");
   /** Reads the files, not what the list kept of them. */
   const load = (id: string) => {
@@ -197,10 +198,13 @@ test("the open session", async (t) => {
     fs.rmSync(file);
     assert.deepEqual([names(task), task.task, names(own)], [["Tasks"], null, []]);
     // The folder of the tasks, and the history of the job runs: what was said has nothing to do with either.
+    // On Linux, Node's watcher of a whole tree throws by itself when a file takes the place of a folder in it, so it is closed before each change.
+    closeContentWatchers();
     fs.renameSync(at("tasks"), at("tasks-away"));
     fs.writeFileSync(at("tasks"), "");
     const noTasks = await load(RETRY);
     const listed = await loadSessionList({ by: "all" });
+    closeContentWatchers();
     fs.rmSync(at("tasks"));
     fs.renameSync(at("tasks-away"), at("tasks"));
     assert.deepEqual([noTasks.error, names(noTasks), noTasks.task, noTasks.mission?.slug], [undefined, ["Tasks"], null, "payouts-reliability"]);
