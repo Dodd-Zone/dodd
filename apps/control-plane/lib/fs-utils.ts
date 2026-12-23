@@ -31,8 +31,9 @@ export function normalizeDate(raw: unknown): string {
   return String(raw);
 }
 
-/** The title of a header as words: YAML reads `title: 2026` as a number and `title: 2026-12-01` as a day. A list or the like is none. */
-export const titleOf = (raw: unknown): string => (typeof raw === "string" || typeof raw === "number" || raw instanceof Date ? normalizeDate(raw) : "");
+/** The title of a header as words: YAML reads `title: 2026` as a number and `title: 2026-12-01` as a day, `title: true` as a yes. A list or the like is none. */
+export const titleOf = (raw: unknown): string =>
+  typeof raw === "number" || typeof raw === "boolean" ? String(raw) : typeof raw === "string" || raw instanceof Date ? normalizeDate(raw) : "";
 
 // Pull H1 + lead paragraph from a markdown body for card previews.
 export function deriveCard(content: string): Card {
