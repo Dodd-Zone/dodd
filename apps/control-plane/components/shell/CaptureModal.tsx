@@ -98,7 +98,8 @@ export function CaptureModal() {
     // A choice without a word typed is not worth keeping: the next note would go to that project.
     if (!text.trim() && !(itemTyped && kind === "inbox-item")) setNote(NO_NOTE);
     if (!itemTyped) setItem(blank);
-    const goesOn = itemTyped && !text.trim() && !out.text;
+    // The full form, too, while a note from its Title is on its way: what follows it is typed there.
+    const goesOn = !text.trim() && (out.text ? onItsWay && out.titled : itemTyped);
     if (goesOn) setFocusTitle(true);
     setMode(presetSlug || preferred !== "inbox-item" || goesOn ? "item" : "dump");
   }, [captureOpen, capturePreset]); // eslint-disable-line react-hooks/exhaustive-deps -- as it stands when the dialog opens

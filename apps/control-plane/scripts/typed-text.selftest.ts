@@ -299,6 +299,8 @@ const captureBox = () => document.getElementById("capture-text") as HTMLTextArea
 const captureStatus = () => document.querySelector("#capture [role=status]")!.textContent!;
 const note = (text: string) => ({ id: "inbox/a.md", title: text, text, captured: new Date().toISOString() });
 
+/** Opens quick capture again, as the header's button does. */
+let reopen: () => Promise<unknown>;
 /** Quick capture, open. */
 async function capture() {
   const { React, act, open } = await parts;
@@ -309,7 +311,8 @@ async function capture() {
   const Opener = () => { shell = useShellUI(); return null; };
   const form = await open();
   await form.draw(React.createElement(ShellUIProvider, null, React.createElement(Opener), React.createElement(CaptureModal), React.createElement(AppDialogHost)));
-  await act(() => shell.openCapture());
+  reopen = async () => act(() => shell.openCapture());
+  await reopen();
   return form;
 }
 /** A note typed and sent: the request that waits for its answer. */
@@ -434,6 +437,22 @@ test("while the Inbox can't be read, the full form keeps its note and says that 
   assert.match(captureStatus(), /isn't known.*Buy oats\./);
   assert.equal(field("Title")!.value, "", "it can't be sent a second time from here");
   assert.match(stored(), /Buy oats\./);
+});
+
+test("the full form is there again when the dialog is opened while its note is on its way", async () => {
+  await capture();
+  await press("More options");
+  await type("Title", "Buy oats.");
+  await press("Create");
+  const post = waiting("/api/inbox");
+  await (await parts).act(() => document.getElementById("capture-close")!.click());
+  await reopen();
+  assert.equal(field("Title")?.value, "");
+  assert.match(captureStatus(), /Saving.*Buy oats\./);
+  await type("Title", "And milk.");
+  await post.answer({ id: "inbox/a.md", title: "Buy oats." }, 201);
+  assert.equal(field("Title")!.value, "And milk.");
+  assert.deepEqual(went, [], "nobody is taken anywhere from the second note");
 });
 
 test("a page keeps the name of its tab to itself, so that a tab duplicated from it is another one", async () => {
