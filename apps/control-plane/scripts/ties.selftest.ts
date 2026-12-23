@@ -115,7 +115,7 @@ async function main() {
 
   const { loadTies } = await import("../lib/data/ties");
   const { loadReviewQueue } = await import("../lib/data/review-queue");
-  const { filterTies } = await import("../lib/ties");
+  const { buildTies, filterTies } = await import("../lib/ties");
   const { closeContentWatchers } = await import("../lib/content-watch");
   const { GET } = await import("../app/api/ties/route");
   const fresh = async () => { closeContentWatchers(); return loadTies(); };
@@ -181,6 +181,11 @@ async function main() {
     assert.deepEqual([rows[other].where, rows[other].branch], ["codex", null]);
     assert.deepEqual([rows[inRepo].task, rows[inRepo].branch], [null, "feat/loose"]);
     assert.deepEqual([rows[other].startedAt, rows[inRepo].startedAt], [null, null], "a time that isn't one, and none");
+    for (const text of ["started 3", "5", "/home/x/1", "2026-02-30T10:00:00.000Z", "2026-12-20", "2026-12-20T10:00:00", 5, {}]) {
+      const { working } = buildTies({ items: [], foundIn: new Map(), tasks: [], projectKey: () => null, missions: new Set(), steps: new Map(), repos: new Map([["a/b", ["AA"]]]),
+        presence: [{ session: "s", state: "working", lastSeen: began, repo: "a/b", startedAt: text }] as never, unread: [] }).projects.AA;
+      assert.equal(working[0].startedAt, null, JSON.stringify(text));
+    }
   });
   await check("the filtered answers are parts of the full one, from the function and the route", async () => {
     const ask = async (query: string) => {

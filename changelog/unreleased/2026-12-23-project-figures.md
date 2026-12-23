@@ -1,6 +1,6 @@
 ---
 type: Added
-summary: "Two more facts per project for the next Projects page: tasks opened and closed on each of the last 14 days, and since when an agent works."
+summary: "Two more facts per project for the next Projects page: tasks opened and closed on each of the last 14 days, and when a working agent's session began."
 ---
 
 ## What changed

@@ -101,6 +101,10 @@ for (const k of ["opened", "closed", "done"] as const) {
   eq(c.flow!.map((_, i) => c.projects.reduce((s, p) => s + p.flow![i][k], unfiledFlow[i][k])), c.flow!.map((f) => f[k]), `flow: tasks ${k} per project add up`);
 }
 ok(c.projects.every((p) => p.flow!.map((f) => f.day).join() === c.flow!.map((f) => f.day).join()), "flow: each project has the same 14 days");
+// Labels that are no listed project: a task opened and closed within a day, one closed on the first day shown.
+const brief = [task({ project: "side", status: "done", created: "2027-03-30T09:00:00.000Z", done_at: "2027-03-30T12:00:00.000Z" }), task({ project: "early", status: "done", done_at: `${c.flow![0].day}T12:00:00.000Z` })];
+const sides = buildCounts({ ...input, tasks: { items: brief }, waiting: { items: [] } });
+eq(sides.projects.filter((p) => !input.projects!.includes(p.key)).map((p) => [p.key, p.flow!.reduce((n, f) => n + f.closed, 0)]).sort(), [["early", 1], ["side", 1]], "flow: such a label has its row, so the rows add up");
 
 // Failing jobs: the latest run at that moment; a lock refusal and a switched-off job don't count.
 eq([c.total.failingJobs.now, c.total.failingJobs.yesterday], [2, 1], "two failing now, one yesterday");

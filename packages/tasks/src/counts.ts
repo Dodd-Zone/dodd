@@ -313,13 +313,15 @@ export function buildCounts(input: CountsInput): Counts {
     const own = tasks.filter((x) => x.project === key);
     const c = counted(own, waiting.filter((x) => x.project === key));
     const done = waitingRead ? decided.get(key) ?? 0 : null;
-    // A label that is no listed project and has had nothing in these days gets no row.
-    if (!listed.has(key) && !done && ![c.waiting, c.overdue, c.dueToday, c.open].some((s) => s.days.some(Boolean))) continue;
+    const flow = flowOf(own);
+    // A label that is no listed project and has had nothing in these days gets no row. A task opened and closed on
+    // one day is in no day's value, only in the flow.
+    if (!listed.has(key) && !done && !flow?.some((f) => f.opened || f.closed) && ![c.waiting, c.overdue, c.dueToday, c.open].some((s) => s.days.some(Boolean))) continue;
     const last = lastActivity.get(key);
     projects.push({
       key, ...c, decided: done,
       score: 3 * (c.waiting.now ?? 0) + 2 * (c.overdue.now ?? 0) + (c.dueToday.now ?? 0),
-      flow: flowOf(own),
+      flow,
       lastActivity: last === undefined ? null : new Date(last).toISOString(),
     });
   }
