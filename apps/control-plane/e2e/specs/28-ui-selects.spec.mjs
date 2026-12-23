@@ -420,6 +420,64 @@ describe("Combobox", { concurrency: true }, () => {
   });
 });
 
+describe("Combobox with free text", { concurrency: true }, () => {
+  const chips = (example) => example.locator("[data-part=chosen]").allTextContents();
+  const texts = (example) => example.locator("[role=option] [data-part=text]").allTextContents();
+
+  check("labels: a suggestion first, a new one last, a comma, a pasted list, and what is typed stays on going on", async ({ page, ex, events }) => {
+    const example = ex("combobox", "labels-also-new-ones");
+    const control = example.getByRole("combobox", { name: "Labels" });
+    await control.fill("#bug");
+    assert.deepEqual(await texts(example), ["bug", "bug-bash"], "a # is no part of a label");
+    await keys(page, "Enter");
+    await control.fill("pay");
+    assert.deepEqual(await texts(example), ["payments", "Add “pay”"]);
+    await keys(page, "ArrowDown", "Enter");
+    assert.deepEqual(await chips(example), ["backend", "bug", "pay"]);
+    await control.fill("needs review, #bug, ,ops,");
+    assert.deepEqual([await chips(example), await control.inputValue()], [["backend", "bug", "pay", "needs-review", "ops"], ""]);
+    await control.fill("BACKEND");
+    await keys(page, "Tab");
+    await control.fill("late");
+    await keys(page, "Tab");
+    await control.fill("dropped");
+    await keys(page, "Escape");
+    assert.deepEqual([await chips(example), await control.inputValue()], [["backend", "bug", "pay", "needs-review", "ops", "late"], ""]);
+    assert.equal((await events()).at(-1), "labels:backend,bug,pay,needs-review,ops,late");
+  });
+
+  check("labels: Enter never takes a chosen one away, also when the text names it or is a part of it", async ({ page, ex, events }) => {
+    const example = ex("combobox", "labels-also-new-ones");
+    const control = example.getByRole("combobox", { name: "Labels" });
+    await control.fill("backend");
+    assert.deepEqual([await texts(example), await example.locator("[data-part=note]").textContent()], [[], "Already chosen"]);
+    await keys(page, "Enter");
+    assert.deepEqual([await chips(example), await events()], [["backend"], []]);
+    await control.fill("end");
+    assert.deepEqual(await texts(example), ["Add “end”"]);
+    await keys(page, "Enter");
+    assert.deepEqual([await chips(example), await events()], [["backend", "end"], ["labels:backend,end"]]);
+  });
+
+  check("one value: Enter keeps the text, a name in full is its option, a suggestion is an arrow away", async ({ page, ex, events }) => {
+    const example = ex("combobox", "free-text");
+    const control = example.getByRole("combobox", { name: "Area" });
+    assert.equal(await control.inputValue(), "Ledger");
+    await control.fill("pay");
+    assert.deepEqual(await texts(example), ["Use “pay”", "Payments", "Payouts"]);
+    await keys(page, "Enter");
+    assert.equal(await control.inputValue(), "pay");
+    await control.fill("pay");
+    await keys(page, "Enter");
+    assert.deepEqual([await control.inputValue(), (await events()).length], ["pay", 1], "typed once more it is no suggestion either");
+    await control.fill("pay");
+    await keys(page, "ArrowDown", "Enter");
+    await control.fill("search");
+    await keys(page, "Tab");
+    assert.deepEqual([await control.inputValue(), (await events()).length], ["Search", 3]);
+  });
+});
+
 describe("on a phone", { concurrency: true }, () => {
   check("a sheet at the lower edge: 44px rows, focus back to the button after a choice, Done, Close and a press beside it", async ({ page, ex, events }) => {
     await standStill(page);
@@ -481,6 +539,23 @@ describe("on a phone", { concurrency: true }, () => {
     assert.equal(await example.getByRole("listbox").count(), 0);
     assert.ok(await focused(example.locator("[data-part=control]")));
     assert.equal(await example.locator("[data-part=control]").inputValue(), "", "what was typed goes with it");
+  }, { view: "phone" });
+
+  check("free text: Done keeps a new one, Escape drops it, and only the options count as matches", async ({ page, ex, events }) => {
+    await standStill(page);
+    const example = ex("combobox", "free-text");
+    const [control, search] = [example.locator("[data-part=control]"), example.locator("[data-part=search]")];
+    await control.click();
+    await search.fill("pa");
+    await page.clock.runFor(500);
+    assert.deepEqual([await example.getByRole("option").count(), await example.getByRole("status").textContent()], [3, "2 matches"]);
+    await keys(page, "Escape");
+    assert.deepEqual([await control.inputValue(), await events()], ["Ledger", []]);
+    await page.clock.runFor(600);
+    await control.click();
+    await search.fill("pa");
+    await example.getByRole("button", { name: "Done" }).click();
+    assert.equal(await control.inputValue(), "pa");
   }, { view: "phone" });
 
   check("200 options and long texts at 360px: the sheet scrolls and nothing is wider than the screen", async ({ page, ex }) => {
