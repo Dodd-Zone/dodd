@@ -4,21 +4,19 @@
 // the page that writes, and only a cache.
 
 import { useRouter } from "next/navigation";
-import { useRef, useState, useTransition } from "react";
+import { useRef, useState } from "react";
 import { Button, InlineAlert } from "@dodd/ui";
 import { refreshWhenBack } from "@/components/page/use-refresh";
 
 export function PullRequestRefresh({ slug, summary }: { slug: string; summary: string }) {
   const router = useRouter();
-  const [sending, setSending] = useState(false);
-  const [rendering, startTransition] = useTransition();
-  const busy = sending || rendering;
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const button = useRef<HTMLDivElement>(null);
 
   async function refresh() {
-    setSending(true);
+    setBusy(true);
     setError(null);
     setNote(null);
     try {
@@ -27,11 +25,11 @@ export function PullRequestRefresh({ slug, summary }: { slug: string; summary: s
       if (answer.error || !res.ok) setError(answer.error ?? `The dashboard answered with an error (${res.status}).`);
       setNote(answer.note ?? null);
       // Busy until the page has read anew; while the dashboard is away the page stays as it is.
-      await refreshWhenBack({ refresh: () => startTransition(() => router.refresh()) }, true);
+      await refreshWhenBack(router, true);
     } catch {
       setError("The dashboard could not be reached.");
     } finally {
-      setSending(false);
+      setBusy(false);
     }
   }
 

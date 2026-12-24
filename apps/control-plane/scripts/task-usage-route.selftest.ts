@@ -158,7 +158,7 @@ async function main() {
       const res = await PUT(new Request(`http://${HOST}/api/tasks/settings`, { method: "PUT", body: JSON.stringify({ settings, ifMtime: s.mtime, ifIdentity: s.identityRevision, remap: { statuses: { parked: "done" } } }) }));
       const body = await res.json() as Record<string, unknown>;
       assert.equal(res.status, 200, JSON.stringify(body));
-      assert.deepEqual(Object.keys(body), ["settings", "moved", "movedBy", "notMoved"]);
+      assert.deepEqual(Object.keys(body), ["settings", "moved", "movedBy", "notMoved", "readAt"]);
       assert.deepEqual([body.moved, body.movedBy, body.notMoved], [1, [{ kind: "status", from: "parked", to: "done", count: 1 }], []]);
     });
   } finally {
