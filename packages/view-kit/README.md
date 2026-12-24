@@ -11,9 +11,9 @@ the bridge); this package is the kit half.
 - `kit.js` builds the elements below once the document has parsed, turns `[[target|label]]` and
   `data-dodd-link` into `navigate` messages, and posts `ready` and `resize` to its parent: how
   tall the document is, or `fills: true` for a document that uses its window. **A report with no window
-  units (`vh`), no height in percent on `html` or `body` and nothing `position: fixed` is as tall as its
-  content. Any other report, and every app, has the height of the browser's window and scrolls inside.** In an
-  app document (`<html data-dodd-mode="app">`) it also exposes `dodd.action(name, input)`; the
+  units (`vh`, `vmin`), no height in percent on `html` or `body` and nothing placed against the window
+  (`position: fixed`) is as tall as its content. A report that uses them for more than small gaps, and every
+  app, has the height of the browser's window and scrolls inside.** In an app document (`<html data-dodd-mode="app">`) it also exposes `dodd.action(name, input)`; the
   host answers with `{ dodd: "view/1", type: "reply", id, ok, result | error, code }`, accepted
   only when `event.source` is the parent window. It never evaluates a string and builds no markup
   from data.

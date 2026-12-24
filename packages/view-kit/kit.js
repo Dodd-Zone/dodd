@@ -392,41 +392,56 @@
   });
 
   /* ---- How tall it is ---- */
-  // Two kinds of document, decided once and before the first height, so no answer of the page is ever measured:
+  // Two kinds of document, told apart by their styles, so no answer of the page is ever measured:
   // - one that uses its window (usesWindow), and every app: the frame has the height of the browser's window, and what is longer scrolls inside;
-  // - every other one is as tall as what is in it, which doesn't depend on its frame.
-  // A height that slipped through usesWindow changes each time the frame does. After NET times in a row the document counts as the first kind.
-  var NET = 12, NODES = 2000, fills = false, said = 0, view = 0, width = 0, row = 0;
+  // - every other one is as tall as what is in it.
+  // It is asked before the first height and again when something changes, and only ever goes from the second kind to the first.
+  // What the second kind may still take from its frame is less than SHARE of it, so its height always comes to rest.
+  var SHARE = 40, NODES = 2000, fills = false, said = 0;
 
-  /** Whether a style that is in use here takes a height from the window. */
+  /** Whether the styles in use here take a height from the window. */
   function usesWindow() {
-    function takes(style, page) {
+    var share = 0; // of the window's height, in what is no height itself: a padding of 5vh, a square of 20vmin
+    /** Placed in a part of the page, not against the window. */
+    function within(node) {
+      for (var over = node.parentNode; over && over.nodeType === 1; over = over.parentNode) if (getComputedStyle(over).position !== "static") return true;
+      return false;
+    }
+    function takes(style, node, pseudo) {
+      var page = node === root || node === document.body;
       for (var i = 0; i < style.length; i++) {
         var name = style[i], value = style.getPropertyValue(name);
-        if (name === "position" && value === "fixed") return true;
-        if (/(height|block-size|rows|basis)$|^--/.test(name) && /\d[dsl]?v(h|b|min|max)\b/.test(value)) return true;
-        if (page && /^(min-)?(height|block-size)$/.test(name) && /%/.test(value)) return true;
+        var tall = /(height|block-size)$/.test(name), part = /([\d.]+)[dsl]?v(h|b|min|max)\b/.exec(value);
+        if (name === "position" && value === "fixed" && !pseudo) return true; // one that is drawn before or after holds nothing up
+        if (part && (tall || /(rows|basis|font-size)$|^--/.test(name))) return true;
+        if (part && (share += Number(part[1])) >= SHARE) return true;
+        if (tall && page && !/^max/.test(name) && /%|stretch|fill/.test(value)) return true;
+        // Placed against the window itself.
+        if (node && !pseudo && ((name === "bottom" && value !== "auto") || (/^(top|(min-)?height)$/.test(name) && /%/.test(value)))) {
+          if (getComputedStyle(node).position === "absolute" && !within(node)) return true;
+        }
       }
       return false;
     }
-    function used(rule) {
-      try { return document.querySelector(rule.selectorText); } catch (e) { return document.body; }
-    }
+    function applies(media) { return !media || !window.matchMedia || window.matchMedia(media).matches; }
     function some(rules) {
       return Array.prototype.some.call(rules, function (rule) {
-        if (rule.media && window.matchMedia && !window.matchMedia(rule.media.mediaText).matches) return false;
+        if (rule.media) {
+          if (/height|aspect-ratio|orientation/.test(rule.media.mediaText) && !/print/.test(rule.media.mediaText)) return true; // the frame's own shape
+          if (!applies(rule.media.mediaText)) return false;
+        }
+        if (rule.type === 12 && window.CSS && !CSS.supports(rule.conditionText)) return false;
         if (rule.cssRules && some(rule.cssRules)) return true;
         if (!rule.style) return false;
-        if (!rule.selectorText) return takes(rule.style, false); // a step of an animation
-        var node = used(rule);
-        return !!node && takes(rule.style, node === root || node === document.body);
+        if (!rule.selectorText) return takes(rule.style, null); // a step of an animation
+        var whole = rule.selectorText.replace(/([^\s>+~,(]?)::?(before|after|first-line|first-letter|marker)\b/g, function (_, last) { return last || "*"; }), nodes = [];
+        try { nodes = document.querySelectorAll(whole); } catch (e) { /* not a rule for this document */ }
+        return Array.prototype.some.call(nodes, function (node) { return takes(rule.style, node, whole !== rule.selectorText); });
       });
     }
     return Array.prototype.some.call(document.styleSheets, function (sheet) {
-      try { return some(sheet.cssRules); } catch (e) { return false; }
-    }) || Array.prototype.some.call(document.querySelectorAll("[style]"), function (node) {
-      return takes(node.style, node === root || node === document.body);
-    });
+      return !sheet.disabled && applies(sheet.media && sheet.media.mediaText) && some(sheet.cssRules);
+    }) || Array.prototype.some.call(document.querySelectorAll("[style]"), function (node) { return takes(node.style, node); });
   }
   /** What is in the document. root.scrollHeight is never lower than the frame, so a short document would keep a tall one. */
   function measure() {
@@ -440,39 +455,31 @@
     }
     return Math.ceil(most + Math.max(0, window.innerHeight - root.clientHeight)); // with the room of a scrollbar
   }
-  /** A fold or a transition is under way, so the height changes by itself. */
-  function moves() {
-    return !!document.getAnimations && document.getAnimations().some(function (one) {
-      return one.playState === "running" && one.effect && one.effect.getTiming().iterations !== Infinity;
-    });
+  function look() {
+    if (fills) return;
+    var tall = measure();
+    if (tall === said) return;
+    said = tall;
+    post("resize", { height: tall });
   }
-  function fill() {
+  /** Its content, or what a rule matches, has changed. */
+  function ask() {
+    if (fills) return;
+    if (root.getAttribute("data-dodd-mode") !== "app" && !usesWindow()) return look();
     fills = true;
     post("resize", { height: window.innerHeight, fills: true });
   }
-  function look() {
-    if (fills) return;
-    var tall = measure(), answer = window.innerHeight !== view && window.innerWidth === width;
-    view = window.innerHeight;
-    width = window.innerWidth;
-    if (tall === said) return;
-    said = tall;
-    row = answer && !moves() ? row + 1 : 0;
-    if (row >= NET) fill();
-    else post("resize", { height: tall });
-  }
   function watchSize() {
-    if (root.getAttribute("data-dodd-mode") === "app" || usesWindow()) return fill();
-    look();
-    window.addEventListener("resize", look);
+    ask();
+    if (fills) return;
     window.addEventListener("load", look);
     if (typeof ResizeObserver === "function") {
       var sizes = new ResizeObserver(look);
       sizes.observe(root);
       sizes.observe(document.body);
     }
-    // What is placed over the page changes no box of those two.
-    var soon = 0, later = function () { if (!soon) soon = setTimeout(function () { soon = 0; look(); }, 100); };
+    var soon = 0, later = function () { if (!soon) soon = setTimeout(function () { soon = 0; ask(); }, 50); };
+    window.addEventListener("resize", function () { look(); later(); }); // another width, other rules
     new MutationObserver(later).observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
     ["change", "toggle", "transitionend"].forEach(function (type) { document.addEventListener(type, later, true); });
   }

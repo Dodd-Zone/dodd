@@ -278,7 +278,8 @@ async function sized(body, tall = (_, content) => content, { content = 200, app 
     own(win, "innerHeight", () => it.view);
     own(win, "innerWidth", () => 500);
     own(win.document.body, "scrollHeight", () => tall(it.view, it.content));
-    win.document.getAnimations = () => (it.moves ? [{ playState: "running", effect: { getTiming: () => ({ iterations: it.moves }) } }] : []);
+    win.matchMedia = (media) => ({ matches: !/print|max-width/.test(media) });
+    win.CSS = { supports: (what) => !/nothing/.test(what) };
     win.ResizeObserver = class { constructor(fn) { changed = fn; } observe() {} };
   } });
   let answer = Promise.resolve();
@@ -294,6 +295,7 @@ async function sized(body, tall = (_, content) => content, { content = 200, app 
   };
   messages.forEach(hear);
   channel.port1.on("message", hear);
+  it.doc = win.document;
   it.set = (next) => { it.content = next; changed(); };
   /** What was said until nothing is said any more. */
   it.rest = async () => {
@@ -314,6 +316,14 @@ await check("size: a document that takes a height from its window gets the windo
     "height in percent on the page": "<style>html,body{height:100%}</style><p>x</p>",
     "min-height in percent on the body": "<style>body{min-height:100%}</style><p>x</p>",
     "inside another rule": "<style>@supports (display:grid){main{height:100vh}}</style><main>x</main>",
+    "vmin": "<style>p{height:60vmin}</style><p>x</p>",
+    "a font by the window's height": "<style>p{font-size:5vh}</style><p>x</p>",
+    "a rule for the shape of the frame": "<style>@media (min-height:900px){p{color:red}}</style><p>x</p>",
+    "drawn before it": "<style>p::before{content:'';height:50vh}</style><p>x</p>",
+    "a padding of the window's height": "<div style='padding-top:100vh'>x</div>",
+    "many small margins": `<style>li{margin-top:1vh}</style><ul>${"<li>x</li>".repeat(45)}</ul>`,
+    "placed at the foot of the window": "<div style='position:absolute;bottom:0'>x</div>",
+    "placed by a share of the window": "<style>.box{position:absolute;top:20%}</style><div class='box'>x</div>",
   };
   for (const [name, body] of Object.entries(uses)) {
     const it = await sized(body, (view, content) => view + content);
@@ -331,7 +341,10 @@ await check("size: every other document is as tall as what is in it, up and down
     "plain": "<p>x</p>",
     "a rule that nothing uses": "<style>.modal{position:fixed;height:100vh}</style><p>x</p>",
     "a height in percent inside": "<style>.bar{height:100%}</style><div class='bar'>x</div>",
-    "a width and a font by the window": "<style>p{width:50vw;font-size:2rem}</style><p>x</p>",
+    "a width and a font by the window's width": "<style>p{width:50vw;font-size:clamp(1rem,2vw,2rem)}</style><p>x</p>",
+    "rules that don't apply": "<style>@media print{body{height:100vh}}@media (max-width:10px){p{height:100vh}}@supports (nothing:here){p{height:100vh}}</style><style media='print'>p{height:100vh}</style><p>x</p>",
+    "a layer drawn behind it": "<style>body::before{content:'';position:fixed;top:0;bottom:0}</style><p>x</p>",
+    "placed in a part of its own": "<style>.in{position:absolute;bottom:0}</style><div style='position:relative'><p class='in'>x</p></div>",
   };
   for (const [name, body] of Object.entries(others)) {
     const it = await sized(body);
@@ -343,33 +356,31 @@ await check("size: every other document is as tall as what is in it, up and down
   }
 });
 
-await check("size: folds that open and close again and again stay folds", async () => {
+await check("size: folds and movements are followed to their end", async () => {
   const it = await sized("<p>x</p>");
   for (let n = 0; n < 20; n++) { it.set(n % 2 ? 200 : 2000); await tick(); await tick(); }
   await it.rest();
   assert.equal(it.view, 200);
+  for (let n = 1; n <= 40; n++) { it.set(200 + n * 45); await tick(); }
+  await it.rest();
+  assert.equal(it.view, 2000);
 });
 
-await check("size: a movement is followed to its end; a height that answers its frame each time ends as the window", async () => {
-  const fold = await sized("<p>x</p>");
-  await fold.rest();
-  fold.moves = 1;
-  for (let n = 1; n <= 40; n++) { fold.set(200 + n * 45); await tick(); }
-  fold.moves = 0;
-  await fold.rest();
-  assert.equal(fold.view, 2000);
-  for (const moves of [0, Infinity]) {
-    const it = await sized("<p>x</p>", (view, content) => view + content, { content: 32 });
-    it.moves = moves; // a dot that pulses for ever is no movement of the document
-    const said = await it.rest();
-    assert.ok(said.length <= 13 && said.at(-1) === "fills", String(said));
-    assert.equal(it.view, 700);
-    it.set(500);
-    assert.deepEqual(await it.rest(), []);
-  }
-  // A smaller share comes to rest by itself.
-  const part = await sized("<p>x</p>", (view, content) => Math.round(0.2 * view) + content, { content: 800 });
-  assert.ok((await part.rest()).length <= 8 && Math.abs(part.view - 1000) <= 2, String(part.view));
+await check("size: a rule that matches later makes it one that uses its window, and it stays one", async () => {
+  const it = await sized("<style>details[open] .x{height:60vh}</style><details><summary>More</summary><p class='x'>x</p></details>");
+  assert.deepEqual(await it.rest(), [200]);
+  it.doc.querySelector("details").setAttribute("open", "");
+  assert.deepEqual([await it.rest(), it.view], [["fills"], 700]);
+  it.doc.querySelector("details").removeAttribute("open");
+  it.set(300);
+  assert.deepEqual(await it.rest(), []);
+});
+
+await check("size: what is still taken from the frame comes to rest by itself", async () => {
+  // The most that is left as a report's own height.
+  const it = await sized("<div style='padding-top:39vh'>x</div>", (view, content) => Math.ceil(0.39 * view) + content, { content: 1600 });
+  const said = await it.rest();
+  assert.ok(said.length <= 12 && Math.abs(it.view - 1600 / 0.61) <= 2, String(said));
 });
 
 await check("kitAssets: the hash is the script's SHA-256, ready for a CSP source", () => {

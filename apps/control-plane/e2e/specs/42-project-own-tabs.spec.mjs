@@ -152,7 +152,9 @@ flow("own.height", { server: "empty" }, async ({ page, go, shot }) => {
     ["100vh and more", "<div style='height:100vh'></div>" + text(1600)],
     ["60vh and more", "<div style='height:60vh'></div>" + text(1600)],
     ["one that moves after its window", `<style>main{min-height:100vh;transition:all .3s}</style>${text(1600)}`],
-    ["a height that no style tells", "<div style='padding-top:100vh'>x</div>"],
+    ["a padding of the window's height", "<div style='padding-top:100vh'>x</div>"],
+    ["a bar at the foot of the window", `<div style='position:fixed;bottom:0'>Total</div>${text(1600)}`],
+    ["placed at the foot of the window", `<div style='position:absolute;bottom:0'>Total</div>${text(1600)}`],
     ["fixed", `<div style='position:fixed;inset:0;overflow:auto'>${text(2000)}</div>`],
     ["height: 100%", `<style>html,body,main,#desk{height:100%}body{padding:0}#desk{overflow:auto}</style><div id='desk'>${text(2000)}</div>`],
   ]) {
@@ -174,6 +176,11 @@ flow("own.height", { server: "empty" }, async ({ page, go, shot }) => {
   ]) {
     for (const { view } of [await shows(name, more), await opens(name, true), await opens(name, false)]) assert.equal(view, given, name);
   }
+  const before = await shows("a rule that matches later", `<style>details[open] div{min-height:100vh}</style>${fold}`);
+  assert.equal(before.view, short.view);
+  assert.equal((await opens("a rule that matches later", true)).view, given);
+  assert.equal((await opens("a rule that matches later", false)).view, given, "it stays as it is");
+  await shows("as tall as its window", "<div style='min-height:100vh'></div>");
   await shot("as-tall-as-its-window");
 
   // The reader keeps the place when something above or below it closes or is filtered away.

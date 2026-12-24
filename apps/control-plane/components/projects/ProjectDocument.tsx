@@ -120,12 +120,12 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, o
     return () => { port.current?.close(); port.current = null; live.current = false; clearTimeout(unseen.current); clearTimeout(silent.current); };
   }, []);
   /** The action that was refused, and what works through it as far as the page knows. It is said until something more does. */
-  const [refused, setRefused] = useState<{ action: string; rights?: string[] } | null>(null);
-  const { title = refused?.action, rights = [] } = (refused && access?.[refused.action]) || {};
+  const [refused, setRefused] = useState<{ action: string; title?: string; rights?: string[] } | null>(null);
+  const { title = refused?.title ?? refused?.action, rights = [] } = (refused && access?.[refused.action]) || {};
   if (refused && access && refused.rights?.join() !== rights.join()) setRefused(refused.rights && rights.some((id) => !refused.rights!.includes(id)) ? null : { ...refused, rights });
-  /** What the page says the app may do, and the actions whose refusal had it read again. */
-  const granted = useRef(access), reread = useRef(new Set<string>());
-  useEffect(() => { granted.current = access; }, [access]);
+  /** What the page says the app may do, the same as last read, and the actions whose refusal had it read again. */
+  const granted = useRef(access), known = useRef(access), reread = useRef(new Set<string>());
+  useEffect(() => { granted.current = access; if (access) known.current = access; }, [access]);
   /** One after the other: the first one is shown. */
   const [questions, setQuestions] = useState<Question[]>([]);
   const waiting = useRef<Question[]>([]);
@@ -160,7 +160,7 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, o
     }
     if (!answer.ok && answer.code === "out-of-scope") {
       // While the grants can't be read, any right that is there afterwards is news.
-      setRefused(granted.current ? { action } : { action, rights: [] });
+      setRefused(granted.current ? { action } : { action, title: known.current?.[action]?.title, rights: [] });
       // The page may still say that it is granted. Once: an app that asks again and again must not have the page read each time.
       if (granted.current?.[action]?.rights.length && !reread.current.has(action)) { reread.current.add(action); onRevoked(); }
     } else if (answer.ok) {
