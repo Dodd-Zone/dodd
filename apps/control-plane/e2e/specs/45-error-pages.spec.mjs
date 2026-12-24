@@ -47,7 +47,7 @@ flow("error-pages.one-page", {}, async ({ page, go, phone, shot }) => {
   await eventually(async () => assert.match((await facts(page)).Version, /^\d+\.\d+\.\d+/));
   const said = await facts(page);
   assert.deepEqual(Object.keys(said), ["Message", "Page", "Version", "Time"]);
-  assert.equal(said.Message, `${IN_PAGE}, open (path)`);
+  assert.equal(said.Message, `${IN_PAGE}, open (the rest is left out)`);
   assert.equal(said.Page, "/tasks", "without what was searched for");
   assert.match(said.Time, /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d UTC$/);
   await expectAccessible(page, ".dodd-error-page");

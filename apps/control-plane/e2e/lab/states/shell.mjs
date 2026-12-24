@@ -202,7 +202,7 @@ export const S10 = {
     default: { before: broken("TasksList", IN_PAGE), breaks: IN_PAGE, expect: [/^Dodd could not show this page\. /, "Go to Overview"] },
     "one-page": "the same as default",
     details: { before: broken("TasksList", IN_PAGE), breaks: IN_PAGE, act: ({ page }) => page.locator("summary").filter({ hasText: "Details" }).click(), expect: [IN_PAGE, "Copy details"] },
-    "whole-app": { before: broken("Shell", IN_FRAME), breaks: IN_FRAME, expect: [/^Dodd could not show this page\. /, "Go to Overview"] },
+    "whole-app": { before: broken("Shell", IN_FRAME), breaks: IN_FRAME, expect: [/^Dodd could not show this page\. .* restart Dodd on its computer/, "Go to Overview"] },
     "not-reachable": "waits for a word on a dashboard that does not answer (RD-70)",
     restarting: "the same as restart of P28",
   },

@@ -93,7 +93,7 @@ void (async () => {
       const to = (query: string) => { const r = GET(new Request(`http://localhost/work${query}`)); return [r.status, r.headers.get("location")]; };
       assert.deepEqual([to(""), to("?q=a%20b")], [[307, "/tasks"], [307, "/tasks?q=a%20b"]]);
       const settings = path.join(root, "dodd.config.yaml");
-      fs.writeFileSync(settings, "display:\n  pages: [missions]\n");
+      fs.writeFileSync(settings, "display:\n  pages: [roadmaps]\n");
       try {
         assert.deepEqual(to(""), [307, "/missions"]);
       } finally {

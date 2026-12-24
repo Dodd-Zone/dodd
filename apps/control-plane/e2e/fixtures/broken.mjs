@@ -1,7 +1,7 @@
 // Components that break in the browser, for the error pages (app/error.tsx, app/global-error.tsx): e2e/specs/45-error-pages.spec.mjs and the
 // pictures of S10. Nothing on the server is touched.
-export const IN_PAGE = "A made-up mistake in this page";
-export const IN_FRAME = "A made-up mistake in the frame";
+export const IN_PAGE = "Somebody made up a mistake in this page";
+export const IN_FRAME = "Somebody made up a mistake in the frame";
 
 /** The component `name` breaks when the browser draws it, until `repair`: whatever piece of the script brings it, it comes changed. Call what
  *  this gives before the page is opened. */

@@ -1,5 +1,5 @@
 // Self-test: the two error pages (app/error.tsx, app/global-error.tsx) and what their fold says (lib/error-details.ts).
-//   - the details never hold a stack, a file, a folder, an address or a secret, however the message writes it, and the page's address comes
+//   - the message is kept up to the first thing in it that could be data, a file, an address or a secret, and the page's address comes
 //     without its query;
 //   - both pages say what happened and what to do, with Retry and a way to Overview, in the kit's alert; global-error brings its own <html>
 //     and the few rules that it needs without the app's stylesheet;
@@ -16,7 +16,7 @@ import Module from "node:module";
 
 void (async () => {
   (globalThis as { React?: unknown }).React = await import("react");
-  const { detailsText, errorDetails, messageOf } = await import("../lib/error-details");
+  const { detailsText, errorDetails, LEFT_OUT, messageOf } = await import("../lib/error-details");
   const { default: RouteError } = await import("../app/error");
   const { default: GlobalError } = await import("../app/global-error");
   const { ErrorScreen, retryRoute } = await import("../components/shell/ErrorFrame");
@@ -34,37 +34,56 @@ void (async () => {
     }
   };
 
-  check("a message keeps its words and loses every path and address", () => {
-    const rows: [string, string][] = [
-      ["Cannot read properties of undefined (reading 'title')", "Cannot read properties of undefined (reading 'title')"],
-      ["tasks.map is not a function", "tasks.map is not a function"],
-      ["1 / 2 of the rows", "1 / 2 of the rows"],
-      ["ENOENT: no such file or directory, open 'C:\\made up\\a name\\x.md'", "ENOENT: no such file or directory, open (path)"],
-      ["EACCES: permission denied, scandir '/srv/made up/notes'", "EACCES: permission denied, scandir (path)"],
-      ["Could not open C:/made up/a name/x.md", "Could not open (path)"],
-      ["Could not open \\\\server\\share one\\x.md", "Could not open (path)"],
-      ["Could not open ~/made up/x", "Could not open (path)"],
-      ["Could not open ../made up/x", "Could not open (path)"],
-      ["at=/srv/made up/x", "at=(path)"],
-      ["Failed to fetch https://dodd.invalid/tasks?q=word one", "Failed to fetch (path)"],
-      ["Loading chunk 12 failed. (error: http://dodd.invalid/_next/x.js)", "Loading chunk 12 failed. (error: (path)"],
-      ["Module file:///srv/x.js is broken", "Module (path)"],
-      ["\"content/tasks/a name.md\" is not a task", "(path) is not a task"],
-      ["content/tasks/x.md is not a task", "(path) is not a task"],
-      ["bad row in content\\tasks\\x.md", "bad row in (path)"],
-      ["first line\nsecond /srv/made up\nthird line", "first line second (path) third line"],
-    ];
-    for (const [raw, said] of rows) assert.equal(messageOf(new Error(raw)), said, raw);
+  check("what a browser says of a mistake in the code stays whole", () => {
+    for (const said of [
+      "Cannot read properties of undefined (reading 'title')", "Cannot read properties of null (reading '0')", "Cannot set properties of undefined (setting 'openRow')",
+      "tasks.map is not a function", "readTasks is not defined", "object is not iterable", "Cannot access 'rows' before initialization",
+      "can't access property \"title\", task is undefined", "undefined is not an object (evaluating 'task.title')",
+      "Boom", "Failed to fetch", "Loading chunk 12 failed.", "Rendered more hooks than during the previous render.", "Load failed (no answer)",
+      "Expected at least one row", "Boom:\nat least one row is missing",
+    ]) assert.equal(messageOf(new Error(said)), said.replace("\n", " "), said);
   });
 
-  check("no stack, no secret, and an end", () => {
+  check("a message ends at the first thing that could be data", () => {
+    const rows: [string, string][] = [
+      // Files and folders, in every way that a message has of writing them.
+      ["ENOENT: no such file or directory, open 'C:\\made up\\a name\\x.md'", "ENOENT: no such file or directory, open"],
+      ["ENOENT: no such file or directory, open 'pay-2026.md'", "ENOENT: no such file or directory, open"],
+      ["EACCES: permission denied, scandir '/srv/made up/notes'", "EACCES: permission denied, scandir"],
+      ["Could not open C:/made up/a name/x.md", "Could not open"],
+      ["Could not open \\\\server\\share one\\x.md", "Could not open"],
+      ["Could not open ~/made up/x", "Could not open"],
+      ["Could not read content/missions/2026 pay round/README.md", "Could not read"],
+      ["bad row in content\\Client Example\\plan b.md", "bad row in"],
+      ["blocked //files.corp.example/share/Some Body plans", "blocked"],
+      ["Some Client/plan b.md is damaged", ""],
+      ["Could not read Some Client/plan b.md", "Could not read"],
+      ["Row 3 is wrong: some client plan.md", "Row 3 is wrong:"],
+      ["\"content/tasks/a name.md\" is not a task", ""],
+      ["first line\nsecond /srv/made up\nthird line", "first line second"],
+      // Addresses and names of computers.
+      ["Failed to fetch https://dodd.invalid/tasks?q=word one", "Failed to fetch"],
+      ["Loading chunk 12 failed. (error: http://dodd.invalid/_next/x.js)", "Loading chunk 12 failed. (error:"],
+      ["connect ECONNREFUSED 192.0.2.3:5432", "connect ECONNREFUSED"],
+      ["getaddrinfo ENOTFOUND build-server.corp.example", "getaddrinfo ENOTFOUND"],
+      ["getaddrinfo ENOTFOUND buildserver", "getaddrinfo ENOTFOUND"],
+      // A value that isn't a word, and everything after the name of one that nobody else may see.
+      ["refused: made-up-value-1234 and more words", "refused:"],
+      ["the key is made up words", "the key"],
+      ["Cannot read properties of undefined (reading 'made-up-1234')", "Cannot read properties of undefined (reading"],
+      ["pay.md is not a function, made up", ""],
+    ];
+    for (const [raw, said] of rows) assert.equal(messageOf(new Error(raw)), `${said} ${LEFT_OUT}`.trim(), raw);
+  });
+
+  check("no stack, and an end", () => {
     assert.equal(messageOf(new Error("Boom\n    at Board (webpack-internal:///(app)/x.tsx:1:2)\n    at y")), "Boom");
-    assert.doesNotMatch(messageOf(new Error("refused: api_key=made-up-value-1234")), /made-up-value/);
-    assert.equal(messageOf(new Error("word ".repeat(100_000))).length, 400);
+    const long = messageOf(new Error("word ".repeat(100_000)));
+    assert.ok(long.length <= 400 && long.endsWith(LEFT_OUT), String(long.length));
     const began = performance.now();
-    messageOf(new Error("x".repeat(1_000_000)));
-    assert.ok(performance.now() - began < 1000, "a long word is no work");
-    for (const nothing of [null, undefined, "text", {}, { message: 3 }, new Error("")]) assert.equal(messageOf(nothing), "");
+    for (const sign of ["x", "a.", "'", " ", "\n", "("]) messageOf(new Error(sign.repeat(1_000_000)));
+    assert.ok(performance.now() - began < 1000, "a long message is no work");
+    for (const nothing of [null, undefined, "text", {}, { message: 3 }, new Error(""), new Error(" \n ")]) assert.equal(messageOf(nothing), "");
   });
 
   check("the fold: message, reference, page, version, time", () => {
@@ -75,7 +94,7 @@ void (async () => {
     assert.equal(detailsText("It broke.", rows), "It broke.\nMessage: Boom\nReference: 2338104\nPage: /tasks\nVersion: 0.66.0\nTime: 2026-12-03 10:20:30 UTC");
     const kept = Object.assign(new Error("An error occurred in the Server Components render. The specific message is omitted in production builds to avoid leaking sensitive details."), { digest: "7" });
     assert.deepEqual(errorDetails({ error: kept, page: "/", at, version: null }).slice(0, 4), [["Message", "Only in the log of the dashboard, under this reference"], ["Reference", "7"], ["Page", "/"], ["Version", "Not known"]]);
-    assert.deepEqual(errorDetails({ error: Object.assign(new Error(""), { digest: "/srv/x y" }), page: "", at, version: "" }).map(([name, value]) => `${name}: ${value}`).slice(0, 3), ["Message: The error said nothing", "Page: /", "Version: Not known"]);
+    assert.deepEqual(errorDetails({ error: Object.assign(new Error(""), { digest: "made-up.md" }), page: "", at, version: "" }).map(([name, value]) => `${name}: ${value}`).slice(0, 3), ["Message: The error said nothing", "Page: /", "Version: Not known"]);
   });
 
   const router = { refresh() {}, push() {}, replace() {}, back() {}, forward() {}, prefetch() {} };
