@@ -18,5 +18,5 @@ summary: "A project's page has one header with its numbers and repositories, and
 - A mission that names no project belongs to the project whose `link` in the task settings is that mission.
 - A file that is damaged or may not be read is named, and its number is a dash, not 0. A value of a project that has nothing yet says "No value yet".
 - `missions`, `roadmaps`, `context` and `configuration` are now names of Dodd's own. A page of yours in `ui.nav`, or an HTML file in the project's folder,
-  with one of these ids keeps its name and its place under another id, and the project's page says so. `ui.defaultTab: settings` opens the Overview.
+  with one of these ids keeps its name and its place under another id, and the project's page says so. A `ui.defaultTab` with the old name still opens that page, and `ui.defaultTab: settings` opens the Overview.
 - The guard that keeps an agent's browser away from a project's App access covers `?tab=settings`, too.

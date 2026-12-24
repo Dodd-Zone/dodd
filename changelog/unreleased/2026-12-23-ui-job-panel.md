@@ -12,7 +12,7 @@ summary: "An open job says first what is wrong, shows the whole log of each run,
 - Turning on an agent job, or running it now, asks first and names the tokens of its last run. How a run of Run now ended is said.
 - "Restart needed" marks a job whose definition was edited or added since Dodd was started. Its row, its panel, the counts and Run
   now all go by the definition that runs.
-- A job whose definition breaks while Dodd runs does not start by itself until its file is correct, and the job says so. Its earlier runs still open.
+- A job whose definition breaks while Dodd runs does not start by itself until its file is correct, and the job says so. Its earlier runs still open. Where its name is defined twice and one definition can be used, it goes on starting, and the job says that.
 - A schedule shows its time in UTC and yours. Leaving with a changed schedule that is not saved asks first.
 - A note is saved with Save, no longer when you leave the field. What you typed stays in this browser until then, and never
   replaces a note that was changed elsewhere without saying so.
