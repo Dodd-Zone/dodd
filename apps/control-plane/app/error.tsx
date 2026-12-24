@@ -32,7 +32,7 @@ export default function RouteError({ error, reset }: { error: Error & { digest?:
             </>
           }
         >
-          <p>Something failed while the page was being prepared. Nothing you saved was changed. Try again, or go back to Overview.</p>
+          <p>Something failed while the page was being prepared. Nothing you saved was changed. Retry, or go back to Overview.</p>
           {error.digest ? <p className="st-digest">Error reference: <code>{error.digest}</code></p> : null}
         </ErrorBlock>
       </FocusFrame>

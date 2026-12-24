@@ -37,7 +37,7 @@ export function RetryRouteButton({ reset }: { reset: () => void }) {
   const router = useRouter();
   return (
     <Button variant="open" icon="refresh" onClick={() => retryRoute(router, reset)}>
-      Try again
+      Retry
     </Button>
   );
 }

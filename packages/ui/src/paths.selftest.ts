@@ -43,7 +43,7 @@ test('a value or a listing that is missing or odd never throws', () => {
   assert.match(render(h(PathPicker, { 'aria-label': 'Path', open: true, listing })), />x</);
   assert.match(render(h(PathPicker, { 'aria-label': 'Path', open: true, listing })), /data-part="said"> folder</, 'the icon alone says nothing to a screen reader');
   assert.match(render(h(PathPicker, { 'aria-label': 'Path', open: true })), /Loading…/);
-  assert.doesNotMatch(render(h(PathPicker, { 'aria-label': 'Path', missing: true })), /no longer exists/);
+  assert.doesNotMatch(render(h(PathPicker, { 'aria-label': 'Path', missing: true })), /not there any more/);
 });
 
 console.log(`${passed} path tests passed`);

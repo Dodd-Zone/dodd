@@ -210,7 +210,7 @@ export function Transcript({ label, entries, live = false, gone = false, reason,
   useLayoutEffect(() => {
     if (hit.byPress) list.current?.querySelector('mark[data-now]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [hit.byPress]);
-  // "Try again" goes away while it is read again, and an entry can too: focus stays in the session.
+  // "Retry" goes away while it is read again, and an entry can too: focus stays in the session.
   const section = useRef<HTMLElement>(null);
   const keepFocus = useLostFocus(() => section.current);
 
@@ -254,7 +254,7 @@ export function Transcript({ label, entries, live = false, gone = false, reason,
         {title ? <span data-part="title">{title}</span> : null}
         {unread || inPart ? <span data-part="reason" dir="auto">{textOr(reason, why)}</span> : null}
       </div>
-      {(inPart || (unread && !gone)) && onRetry ? <div data-part="retry" data-beside={inPart || undefined}><Button onClick={(e) => { refuseSecondPress(e.nativeEvent); onRetry(); }}>Try again</Button></div> : null}
+      {(inPart || (unread && !gone)) && onRetry ? <div data-part="retry" data-beside={inPart || undefined}><Button onClick={(e) => { refuseSecondPress(e.nativeEvent); onRetry(); }}>Retry</Button></div> : null}
       {some ? (
         <div ref={box} onScroll={measure} className="dodd-focus" data-part="messages" role="group" aria-label={`${name}, messages`}>
           <KeepPlace box={box} items='[data-part="entry"]'>

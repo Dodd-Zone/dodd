@@ -23,15 +23,23 @@ const automation = (dir, id) => path.join(dir, "codex", "automations", id, "auto
 const codexTask = (dir, id, name, prompt, status, rrule) => put(automation(dir, id), `version = 1\nid = "${id}"\nname = "${name}"\nprompt = "${prompt}"\nstatus = "${status}"\nrrule = "${rrule}"\n`);
 const t3File = (dir) => path.join(dir, "t3", "userdata", "statev2.sqlite");
 
+/** Minutes to the next Monday at 02:00 in Asia/Yerevan, the zone of the made-up jobs: four hours ahead all year. */
+function toMondayAtTwo() {
+  const at = new Date(Date.now());
+  at.setUTCHours(22, 0, 0, 0);
+  while (at.getUTCDay() !== 0 || at.getTime() <= Date.now()) at.setUTCDate(at.getUTCDate() + 1);
+  return (at.getTime() - Date.now()) / MINUTE;
+}
+
 /** [id, title, prompt, on, schedule, minutes to the next run] */
-const T3 = [
-  ["dependency-check", "Dependency check", "Look for updates of the dependencies.", 1, { type: "fixed_time", timeOfDay: "02:00", weekdays: [1] }, 3000],
+const t3Tasks = () => [
+  ["dependency-check", "Dependency check", "Look for updates of the dependencies.", 1, { type: "fixed_time", timeOfDay: "02:00", weekdays: [1] }, toMondayAtTwo()],
   ["watch-tests", "Watch the tests", "Run the tests again.", 0, { type: "interval", everyMs: 15 * MINUTE }, null],
 ];
 /** A schedule in a form that Dodd doesn't know. */
 export const ODD = ["lunar", "By the moon", "Look up.", 1, { type: "lunar", phase: 1 }, null];
 
-export function writeT3(dir, tasks = T3) {
+export function writeT3(dir, tasks = t3Tasks()) {
   const file = t3File(dir);
   fs.rmSync(file, { force: true });
   fs.mkdirSync(path.dirname(file), { recursive: true });

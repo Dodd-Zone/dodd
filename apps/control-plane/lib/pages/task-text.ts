@@ -94,7 +94,7 @@ export function withoutChecklist(notes: string): string {
 /** The smaller fields that the form shows as text, each with what it is called inside a sentence. A list has one entry in a line, the
  *  labels stand between commas. */
 export const DETAILS = {
-  labels: "label list", scheduled: "day to do it on", estimate: "estimate", waiting_on: "reason for waiting", jira: "Jira key",
+  labels: "label list", scheduled: "day it is planned for", estimate: "estimate", waiting_on: "reason for waiting", jira: "Jira key",
   repo: "repository", branch: "branch", worktree: "worktree", pr: "pull request", links: "list of links", refs: "list of files and folders",
 } as const;
 export type Detail = keyof typeof DETAILS;
