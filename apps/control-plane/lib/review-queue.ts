@@ -427,7 +427,8 @@ const update: Adapter<UpdateRecord> = {
   toItem: ({ update: u, project }) => {
     const origin = u.review?.origin, begun = declineBegun(u), why = whyNotApplied(u), never = u.status === "interrupted" && !begun ? null : lost(u);
     return {
-      title: never ? `${never}: ${quote(u.reason)}, for the knowledge of ${project}` : `Apply ${quote(u.reason)} to the knowledge of ${project}?`, leftover: Boolean(never), project, waitingSince: iso(u.createdAt), changesAsked: u.changesAsked ?? null,
+      title: never ? `${never}: ${quote(u.reason)}, for the knowledge of ${project}` : `Apply ${quote(u.reason)} to the knowledge of ${project}?`, project, waitingSince: iso(u.createdAt), changesAsked: u.changesAsked ?? null,
+      leftover: Boolean(never) && u.declinable?.file !== "beyond", // an entry in project-context.yaml brings that one back: it waits for the owner, and "Decline all" leaves it out
       state: u.declinable ? { word: OUT_OF_REACH[u.declinable.file].word, role: "warn" } : begun ? { word: "Interrupted, and the file changed since", role: "danger" }
         : u.status === "interrupted" ? { word: "Interrupted while it was written", role: "danger" } : u.status === "conflict" || u.review?.changedElsewhere ? { word: "A file changed since", role: "warn" }
         : why ? { word: "Too long to show here", role: "warn" } : WAITING,
