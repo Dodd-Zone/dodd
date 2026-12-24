@@ -272,7 +272,8 @@ async function main() {
   const atLeast = (v: View) => assert.deepEqual([v.overdue.partial, v.overdue.change, v.dueToday.partial], [true, undefined, true], "at least, and not compared");
   const noTasks = (v: View) => assert.deepEqual([v.overdue.value, v.dueToday.value, v.projects, v.coming, v.flow], [null, null, null, null, null]);
 
-  const rowsOf = (v: View, field: "overdue" | "dueToday" | "decisions") => v.projects!.rows.map((p) => p[field]);
+  const { rowNumbers } = await import("../lib/pages/words");
+  const rowsOf = (v: View, field: "overdue" | "dueToday" | "decisions") => v.projects!.rows.map((p) => rowNumbers(p)[field].count);
   const dueUnsure = (v: View) => { atLeast(v); assert.ok(![...rowsOf(v, "overdue"), ...rowsOf(v, "dueToday")].includes(0), "a project's 0 isn't known either"); assert.deepEqual(v.missing.coming!.map((m) => m.name), ["Tasks"], "what is due may be missing"); };
   const projectsUnsure = (name: string, file: RegExp) => (v: View) => {
     assert.equal(v.projects!.unsure, true);

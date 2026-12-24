@@ -1,13 +1,12 @@
-// The loader of the Projects list, and the one rule for how a project stands. Overview shows projects by the same rule (RD-51).
-// Pinned by scripts/project-hub.selftest.ts.
+// The loader of the Projects list, and the one place that works out how a project stands and what its numbers are: `listedProject`.
+// Overview and the project's page take both from it (RD-51). Pinned by scripts/project-hub.selftest.ts and project-one-state.selftest.ts.
 
 import { addDays } from "@dodd/tasks/derive";
 import { loadProjects } from "@/lib/data/projects";
 import { workspaceTimeZone, workspaceToday } from "@/lib/data/tasks";
-import type { ProjectStatus } from "@/lib/projects-model";
+import type { ProjectCard, ProjectStatus } from "@/lib/projects-model";
 import { dateInZone } from "@/lib/zone-time";
-import { pageLoader } from "./page-view";
-import { whyUnread } from "./unread";
+import { pageLoader, type PageError } from "./page-view";
 import { counted } from "./words";
 
 /** What waits in a project, and when it last changed. `null` could not be read. */
@@ -21,9 +20,9 @@ export interface ProjectWork {
   atLeast?: boolean;
   /** The last change of its tasks, missions and sessions, in ms. */
   lastActivity: number | null;
-  /** A task file of this project can't be read: the task may be overdue. */
+  /** A task file of this project, or of nobody knows which, can't be read: the task may be overdue. */
   tasksUnread?: boolean;
-  /** Missions and sessions can't be read: the last change may be later. */
+  /** The same of its missions and their sessions: the last change may be later. */
   activityUnread?: boolean;
 }
 export type ProjectState = "Needs attention" | "On track" | "Quiet" | "Paused" | "Archived" | "Unknown";
@@ -52,6 +51,19 @@ export interface ListedProject extends ProjectWork {
   state: ProjectState;
   weight: number;
 }
+/** One project as every page shows it: its numbers, what of them is only "at least", and how it stands. */
+export function listedProject({ key, name, purpose, status, open, late: overdue, dueToday, questions: decisions, atLeast, lastActivity, tasksUnread, activityUnread }: ProjectCard): ListedProject {
+  const work = { status, overdue, dueToday, decisions, atLeast, lastActivity, tasksUnread, activityUnread };
+  return { key, name, purpose, open, ...work, state: projectState(work, workspaceToday(), workspaceTimeZone()), weight: projectWeight(work) };
+}
+
+/** The line for missions and sessions that can't be read. */
+export function activityLine({ items, activity }: { items?: string; activity?: string }): PageError[] {
+  const reason = items ? `The last activity is that of the tasks only. Check the folder content/missions, then retry. The system says: ${items}`
+    : activity ? `A project may have changed later than its last activity says. Correct what can't be read, then retry. ${activity}` : null;
+  return reason ? [{ name: "Missions and sessions", reason }] : [];
+}
+
 /** `labels`: names on open tasks that are not a project. */
 export interface ProjectsPage {
   rows: ListedProject[];
@@ -62,15 +74,8 @@ export const loadProjectsPage = pageLoader("Projects", { rows: [], labels: [] } 
   const read = await loadProjects();
   if (!read.ok) throw new Error(read.error);
   const { projects, invalid, unassigned, otherLabels, unreadable } = read.model;
-  const { questions, questionFiles = [], items, activity, waiting = [], settings } = read.unread;
-  const missions = items ?? activity;
-  const tasksShut = Boolean(whyUnread("tasks"));
-  const [today, timeZone] = [workspaceToday(), workspaceTimeZone()];
-  const rows = projects.map(({ key, name, purpose, status, open, late: overdue, dueToday, questions: decisions, atLeast, lastActivity }): ListedProject => {
-    // The task rule is the one of the project's page (lib/pages/project.ts): a file whose project isn't known may be anyone's.
-    const work = { status, overdue, dueToday, decisions, atLeast, lastActivity, tasksUnread: tasksShut || unreadable.some((t) => t.project === key || !t.project), activityUnread: Boolean(missions) };
-    return { key, name, purpose, open, ...work, state: projectState(work, today, timeZone), weight: projectWeight(work) };
-  });
+  const { questions, questionFiles = [], waiting = [], settings } = read.unread;
+  const rows = projects.map(listedProject);
   return {
     rows,
     // Without the settings, a project that only they name would be called no project.
@@ -87,9 +92,7 @@ export const loadProjectsPage = pageLoader("Projects", { rows: [], labels: [] } 
       ...questionFiles.map(({ id, reason }) => ({ name: `Question ${id}`, reason: `.dodd/decisions/${id}.json can't be read: ${reason}. It may be one more that waits. Correct the file, then retry.` })),
       // The folder of the questions has its own line above.
       ...(questions ? [] : waiting.map((reason) => ({ name: "What waits for you", reason }))),
-      ...(items
-        ? [{ name: "Missions and sessions", reason: `The last activity is that of the tasks only. Check the folder content/missions, then retry. The system says: ${items}` }]
-        : activity ? [{ name: "Missions and sessions", reason: `A project may have changed later than its last activity says. Correct what can't be read, then retry. ${activity}` }] : []),
+      ...activityLine(read.unread),
       ...(settings ? [{ name: "Task settings", reason: `content/tasks/settings.yaml can't be used: ${settings.split("\n")[0]!.replace(/[.:]$/, "")}. Projects that only this file names are missing, and numbers can be too high: a status of your own for finished tasks counts as open.` }] : []),
     ],
   };
