@@ -30,6 +30,7 @@ import { inboundDecision, inboundItemId } from "@dodd/core-lib/inbound-contract"
 import { withoutContent } from "@/lib/format/invalid-file";
 import { makeLogger } from "@/lib/logger";
 import { contributions } from "@/lib/data/contributions";
+import { messageOf } from "@/lib/data/read-error";
 import { bare, withoutFolders } from "@/lib/data/version-sources";
 import { getJobsService, jobsWithState } from "@/lib/jobs";
 import { isArchived, isReturned, readArchive, type ArchiveStore } from "@/lib/data/inbound-archive";
@@ -186,7 +187,8 @@ function readFetchStatus(src: InboundSource): FetchStatus | undefined {
   if (!src.cache) return undefined;
   try {
     const s = JSON.parse(fs.readFileSync(cachePath(src).replace(/\.json$/, ".status.json"), "utf8")) as FetchStatus;
-    return s && (s.state === "ok" || s.state === "off" || s.state === "failed") ? s : undefined;
+    if (!s || !(s.state === "ok" || s.state === "off" || s.state === "failed")) return undefined;
+    return typeof s.reason === "string" ? s : { ...s, reason: undefined };
   } catch {
     return undefined; // no status file: a cache written some other way
   }
@@ -206,10 +208,20 @@ async function readSource(src: InboundSource): Promise<SourceResult> {
   return withoutPlaces(fetchStatus ? { ...res, fetchStatus } : res);
 }
 
+/** Rows that no provider has checked. A number is as good as a text. A row without a key keeps its place in the list with one that
+ *  can be no identity (a line break is in it), so it is shown and can't be archived. */
+function checkedRows(rows: InboundRow[]): InboundRow[] {
+  const text = (value: unknown) => (typeof value === "number" ? String(value) : value);
+  return rows.map((row, i) => {
+    const key = text(row.key);
+    return { ...row, key: typeof key === "string" && key.trim() ? key : `Record without a key\n${i + 1}`, ...(row.title !== undefined && { title: text(row.title) as string }) };
+  });
+}
+
 /** Give an installed provider the same legacy-compatible cache envelope used by core. */
 function presentRowsFile(src: InboundSource): SourceResult {
   const result = readRowsFile(src);
-  if (src.renderer !== "provider") return result;
+  if (src.renderer !== "provider") return { ...result, rows: checkedRows(result.rows) };
   try {
     const provider = contributions().providers[src.module];
     if (!provider?.presentRows) throw new Error("This cached source's dashboard presenter is unavailable.");
@@ -217,7 +229,7 @@ function presentRowsFile(src: InboundSource): SourceResult {
     if (!presented.table) throw new Error("This cached source did not supply a dashboard table.");
     return { ...result, rows: presented.rows, table: presented.table, pastCount: presented.pastCount };
   } catch (err) {
-    return { ...result, rows: [], error: (err as Error).message };
+    return { ...result, rows: [], error: messageOf(err) };
   }
 }
 
@@ -228,7 +240,7 @@ function readSourceRows(src: InboundSource): Promise<SourceResult> {
     case "provider": {
       const provider = contributions().providers[src.module];
       return provider?.readSource ? Promise.resolve().then(() => provider.readSource!(src.id)).catch(err => ({
-        rows: [], cached: false, error: (err as Error).message,
+        rows: [], cached: false, error: messageOf(err),
       })) : Promise.resolve({ rows: [], cached: false, error: "This source's dashboard provider is unavailable." });
     }
     case "rows-file":
@@ -246,7 +258,7 @@ function cachedResult(src: InboundSource): SourceResult | null {
         const read = contributions().providers[src.module]?.cachedSource?.(src.id);
         return read && (read.cached || read.fetchedAt || read.error || read.rows.length) ? withoutPlaces(read) : null;
       } catch (err) {
-        return withoutPlaces({ rows: [], cached: false, error: (err as Error).message });
+        return withoutPlaces({ rows: [], cached: false, error: messageOf(err) });
       }
     }
     case "rows-file":

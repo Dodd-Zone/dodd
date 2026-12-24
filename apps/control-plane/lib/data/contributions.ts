@@ -20,7 +20,7 @@ import { coreVersion, isVolumeFolder } from "@dodd/core-lib";
 import { LOCK_FILE_NAME, readPacksLockFile } from "@dodd/core-lib/pack-host";
 import { jobSources, listModules, loadWorkspaceConfig, moduleContributions, packGateFiles, resolveModuleConfig, type PageContribution } from "@dodd/jobs";
 import { ROOT, WORKSPACE_ROOT, CACHE_ROOT } from "@/lib/config";
-import { codeOf } from "@/lib/data/read-error";
+import { codeOf, messageOf } from "@/lib/data/read-error";
 import { bare, withoutFolders } from "@/lib/data/version-sources";
 import { loadDashboardProvider, type DashboardProvider } from "@/lib/dashboard-provider";
 import { definitionProblem, withoutContent } from "@/lib/format/invalid-file";
@@ -197,7 +197,7 @@ export function contributions(): Contributions {
       if (provider) providers[module.name] = provider;
     } catch (err) {
       unloaded = true;
-      const message = `${module.name}: dashboard provider could not load: ${bare((err as Error).message)}`;
+      const message = `${module.name}: dashboard provider could not load: ${bare(messageOf(err))}`;
       problems.inbound.push(message);
       problems.overview.push(message);
     }

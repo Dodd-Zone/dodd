@@ -4,6 +4,7 @@ import * as moduleBuiltin from "node:module";
 import type { ModuleInfo } from "@dodd/jobs";
 import type { SourceResult } from "./data/inbound";
 import type { AttentionItem } from "./data/attention";
+import { messageOf } from "./data/read-error";
 import { parseDashboardTable, parseTaskChip, TASK_CHIPS_MAX } from "./dashboard-table";
 import type { DashboardTaskChip } from "@dodd/core-lib/dashboard-table";
 
@@ -120,6 +121,9 @@ export function loadDashboardProvider(module: ModuleInfo, context: ProviderConte
     }
     // `detail` is the provider's raw message behind `error`: kept as bounded text, dropped when it is not text.
     if (source.detail !== undefined) source = { ...source, detail: typeof source.detail === "string" ? source.detail.slice(0, DETAIL_MAX) : undefined };
+    // The same for `hint`. An `error` that is not text is still a failure, unless it says that there is none.
+    if (source.hint !== undefined && typeof source.hint !== "string") source = { ...source, hint: undefined };
+    if (source.error !== undefined && typeof source.error !== "string") source = { ...source, error: source.error ? messageOf(source.error) : undefined };
     if (source.table !== undefined) {
       source = { ...source, table: parseDashboardTable(source.table) };
       if (source.rows.some(row => !Object.hasOwn(source.table!.items, row.key))) {

@@ -155,6 +155,17 @@ void (async () => {
     assert.deepEqual([odd.rows, odd.partial.map((p) => p.name), odd.sources[0]!.note], [[], ["Odd feed"], "could not read"]);
     assert.match(odd.partial[0]!.reason, /holds no list of rows/);
 
+    // Without a provider nobody has checked the rows: none is lost for want of a key, and a number is a text.
+    put(".dodd/cache/odd.json", JSON.stringify({ fetchedAt: hourAgo, rows: [{ title: "One" }, { title: 7 }, {}, { key: 12, title: "Twelve" }, { key: "" }] }));
+    put(".dodd/cache/odd.status.json", JSON.stringify({ state: "failed", at: hourAgo, reason: { code: 3 } }));
+    const loose = await buildInboundFeed(), rows = inboundPageOf(loose).rows;
+    assert.deepEqual(rows.map((r) => r.title), ["One", "7", "Record without a key 3", "Twelve", "Record without a key 5"]);
+    assert.equal(new Set(rows.map((r) => r.id)).size, 5);
+    assert.deepEqual(rows.map((r) => inboundRecordOf(loose, r.id)!.archivable), [false, false, false, true, false], "what has no key has no identity to archive");
+    assert.match(inboundPageOf(loose).partial[0]!.reason, /^The last fetch failed .+ ago\. Showing data from .+ ago\.$/, "a reason that is no text is none");
+    fs.rmSync(path.join(root, ".dodd/cache/odd.status.json"));
+    put(".dodd/cache/odd.json", JSON.stringify({ fetchedAt: hourAgo, items: [{ key: "a" }] }));
+
     // The settings and the modules' folders: "No sources are connected yet" stands only where there are none.
     const { recheckContributions } = await import("../lib/data/contributions");
     const both = async (id = "odd:a") => {
@@ -234,6 +245,27 @@ void (async () => {
     for (const said of [late.error, late.hint, late.fetchStatus?.reason]) assert.match(said ?? "", new RegExp(`^(No|Write) ${seen}$`));
     assert.match(late.detail ?? "", new RegExp(`^line 1\n\\{"at":"${seen}"\\}\n${seen}$`));
     assert.match(inboundCachedDecisions().unchecked.join("\n"), new RegExp(`Late: No ${seen}`));
+    // What it says or throws can be no text: that source is named, and the page stays.
+    put("mods/late/dodd.module.yaml", fs.readFileSync(path.join(root, "mods/late/dodd.module.yaml"), "utf8").replace("returns.cjs", "odd.cjs"));
+    const NO_WORDS = "It failed without saying why.";
+    for (const [n, [code, words]] of ([
+      ["return { rows: [], cached: false, error: { code: 7 }, hint: 3 }", NO_WORDS], ["return { rows: [], cached: false, error: new Error('Refused.') }", "Refused."],
+      ["return { rows: [], cached: false, error: 42 }", NO_WORDS], ["return { rows: [], cached: true, error: null, hint: {} }", undefined],
+      ["throw 'Signed out.'", "Signed out."], ["throw undefined", NO_WORDS],
+    ] as [string, string | undefined][]).entries()) {
+      put("mods/late/dodd.module.yaml", fs.readFileSync(path.join(root, "mods/late/dodd.module.yaml"), "utf8").replace(/odd\d*\.cjs/, `odd${n}.cjs`));
+      put(`mods/late/odd${n}.cjs`, `exports.version = 1;\nconst say = () => { ${code}; };\nexports.createDashboardProvider = () => ({ readSource: async () => say(), cachedSource: say });\n`);
+      fs.rmSync(path.join(root, ".dodd/cache/late.status.json"), { force: true });
+      recheckContributions();
+      assert.equal((await buildInboundFeed()).sources.late!.error, words, code);
+      const page = await loadInboundPage();
+      assert.deepEqual([page.error, page.partial.some((p) => p.name === "Late" && p.reason.includes(words ?? "?"))], [undefined, Boolean(words)], code);
+      inboundCachedDecisions();
+    }
+    put("mods/late/odd9.cjs", "throw null;\n");
+    put("mods/late/dodd.module.yaml", fs.readFileSync(path.join(root, "mods/late/dodd.module.yaml"), "utf8").replace(/odd\d*\.cjs/, "odd9.cjs"));
+    recheckContributions();
+    assert.match(contributions().problems.inbound.join("\n"), /late: dashboard provider could not load: It failed without saying why\./);
     fs.rmSync(path.join(root, "mods/late"), { recursive: true });
 
     // A folder that may not be opened: its file isn't found, and asking for it is refused. Windows has no chmod, so the refusal is made up.

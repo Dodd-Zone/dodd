@@ -5,6 +5,12 @@ import { invalidInWords, NO_JSON } from "@/lib/format/invalid-file";
 
 export const codeOf = (err: unknown) => (err as NodeJS.ErrnoException).code;
 
+/** What was thrown or given as a failure, as text: the code of a pack can throw or return anything, and what it says must not take the page down. */
+export function messageOf(err: unknown): string {
+  const said = typeof err === "string" ? err : (err as { message?: unknown } | null | undefined)?.message;
+  return typeof said === "string" && said.trim() ? said : "It failed without saying why.";
+}
+
 export const ofSystem = (err: unknown) => /^(E[A-Z0-9]+|UNKNOWN)$/.test(codeOf(err) ?? "");
 
 /** No path of this PC, which is in every message of the file system, and no words of the YAML parser. */
