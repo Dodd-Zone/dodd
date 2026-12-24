@@ -72,10 +72,11 @@ export function PackPage({ around: { id, label, description, pack, pages }, view
         {error ? <InlineAlert tone="error" text={view ? `${label} can't be read now. This is from before.` : `${label} can't be read`} sources={[error]} {...retry} /> : null}
         {missing ? (
           <InlineAlert
+            key={missing.kind} // a retry may find another reason: its button goes then, and the alert gives the focus back
             tone={missing.all && missing.kind !== "unread" ? "info" : "partial"}
             text={ABSENT[missing.kind][missing.all ? 1 : 0]}
             sources={missing.sources}
-            action={<TextLink as={Link} href="/system?tab=versions" label="Look in Versions and updates" />}
+            action={<TextLink as={Link} href="/system?tab=versions" kind="more" label="Look in Versions and updates" />}
             {...(missing.kind === "unread" ? retry : {})}
           />
         ) : null}

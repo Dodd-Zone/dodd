@@ -132,6 +132,7 @@ flow("packs.states", desktop, async ({ page, go }) => {
     fs.rmSync(more, { recursive: true });
   }
   await eventually(async () => { await unread.getByRole("button", { name: "Retry" }).press("Enter", { timeout: 1000 }).catch(() => {}); await page.getByText("Nothing to show").waitFor({ timeout: 1500 }); }, { timeout: 15_000 });
+  assert.equal(await page.evaluate(() => document.activeElement === document.body), false, "the button is gone, the focus is not");
 });
 
 flow("packs.missing", { server: "empty" }, async ({ page, phone, go }) => {
@@ -147,6 +148,10 @@ flow("packs.missing", { server: "empty" }, async ({ page, phone, go }) => {
   await page.waitForURL((u) => u.search === "?tab=versions&pack=fx-mail");
   await heading(page).filter({ hasText: "Mail" }).waitFor();
   await panel(page).getByText("Overview has no cards of packs, so this pack's are shown nowhere: Letters today.").waitFor();
+
+  await go(url("fx-mail/none"));
+  await page.getByText("Nothing to show.").waitFor();
+  if (phone) await expectTargets(page, { scope: "main" });
 
   // Off: its page says so, and is no 404.
   assert.equal((await go(url("fx-away/list"))).status(), 200);

@@ -31,7 +31,7 @@ that place, `#` to the top. Any other link does nothing. A shadow root in a docu
 | One of its sources is not installed | An alert: some of the page is missing, with the link "Look in Versions and updates". The rows of the others stay |
 | None of its sources is installed | The same alert with "Nothing to show" |
 | No module that runs has a source, and a pack is off or held | The same alerts with "It may be in a pack that doesn't run" |
-| A file of a module, or its folder, can't be used, so nobody knows whether it has the source | An alert that says it can't be read, with the link and Retry, and never "not installed" |
+| A file of a module, or its folder, can't be used, or a pack needs another version of Dodd, so nobody knows whether it has the source | An alert that says it can't be read, with the link and Retry, and never "not installed" |
 | A source can't be read | An alert in that source's section |
 | The pack is off, or can't be used | The pack's open row, which says why |
 | Something that could name the page can't be read (the settings, the pack's folder, a file of a module) | The pack's open row, which says what can't be read |
