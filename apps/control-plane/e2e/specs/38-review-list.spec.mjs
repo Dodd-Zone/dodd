@@ -745,6 +745,14 @@ flow("review.page", both, async ({ page, phone, go, shot }) => {
     await go(pageOf(item.id));
     await heading(page).filter({ hasText: item.title.slice(0, 40) }).waitFor();
     await eventually(async () => assert.ok((await page.title()).startsWith(item.title.slice(0, 30)), `the browser's tab says “${item.title}”: ${await page.title()}`));
+    // Next writes the server's title late, and into <body> when it streams it there: the tab gets its name back.
+    await page.evaluate(() => {
+      const late = document.createElement("title");
+      late.textContent = "The server's late title";
+      for (const title of document.querySelectorAll("head > title, body > title")) title.remove();
+      document.body.prepend(late);
+    });
+    await eventually(async () => assert.ok((await page.title()).startsWith(item.title.slice(0, 30)), `after a late title in <body> the tab still says “${item.title}”: ${await page.title()}`));
     await button(page, item.actions[0].label).waitFor();
     if (["update", "activation", "lesson"].includes(kind)) {
       await panel(page).getByRole("tab", { name: /Compare files/ }).press("Enter");
