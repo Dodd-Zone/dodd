@@ -268,9 +268,9 @@ await check("channel (D28): ready carries the nonce on the window; everything el
 
 /**
  * A page and a document that answer each other, as jsdom lays nothing out. `tall(frame, content)`: how tall the document is in a frame of
- * that height, with so much in it. The browser's window leaves the frame 700.
+ * that height, with so much in it. The browser's window leaves the frame 700, and an app never gets less (`least`).
  */
-async function sized(tall, content) {
+async function sized(tall, content, least = 120) {
   const it = { view: 700, content, said: 0, highest: 0 };
   let changed;
   const own = (on, name, value) => Object.defineProperty(on, name, { configurable: true, get: value });
@@ -286,7 +286,7 @@ async function sized(tall, content) {
     if (m.type !== "resize") return;
     it.said++;
     answer = answer.then(tick).then(() => {
-      const next = m.fills ? 700 : Math.max(120, Math.min(20000, m.height));
+      const next = m.fills ? 700 : Math.max(least, Math.min(20000, m.height));
       it.highest = Math.max(it.highest, next);
       if (next === it.view) return;
       it.view = next;
@@ -346,6 +346,15 @@ await check("size: what moves is followed, and what never rests doesn't drive th
     for (let n = 0; n < 60; n++) { it.set(200 + (n % 2) * 20); await tick(); }
     assert.ok(Math.abs(it.view - closed.view) <= 60, `${name}: ${closed.view}, and ${it.view} after it never rested`);
   }));
+});
+
+await check("size: an app keeps the window's height when it draws itself later", async () => {
+  // 0: nothing yet; 1: a header and 100vh; 2: all of it fixed; 3: long.
+  const it = await sized((v, state) => [200, v + 160, v, 3000][state], 0, 700);
+  for (const [state, view] of [[0, 700], [1, 700], [2, 700], [3, 3000], [0, 700], [1, 700]]) {
+    it.set(state);
+    assert.equal((await it.rest()).view, view, `state ${state}`);
+  }
 });
 
 await check("kitAssets: the hash is the script's SHA-256, ready for a CSP source", () => {

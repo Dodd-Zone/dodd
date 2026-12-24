@@ -467,7 +467,7 @@
       movedAt = performance.now();
       steps = 0;
       step = back = null;
-      if (held === null) say((said === "fills" ? view : said) + more);
+      if (held === null) go((said === "fills" ? view : said) + more); // a step too: it can be taken back
     }
     wait(true);
     return true;

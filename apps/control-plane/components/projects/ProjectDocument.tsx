@@ -41,7 +41,7 @@ interface DocumentProps {
   mode: "report" | "app";
   label: string;
   artifact?: Artifact;
-  /** What the app may do, by the name it calls it. */
+  /** What the app may do, by the name it calls it. Not there while the grants can't be read. */
   access?: ActionRights;
 }
 
@@ -56,6 +56,7 @@ export function ProjectDocument({ version, read, about, ...document }: DocumentP
   /** The reading whose document was refused, and the version that has had a second frame for it. */
   const refused = useRef<{ read: object; version: string }>(null), second = useRef("");
   const again = () => {
+    refused.current = null; // the next reading must not start one more over the frame that starts now
     second.current = "";
     setTries((n) => n + 1);
     refresh();
@@ -74,7 +75,7 @@ export function ProjectDocument({ version, read, about, ...document }: DocumentP
   useEffect(() => {
     if (!asking.current) return;
     asking.current = false;
-    toast(`${document.label} has changed, so its question is gone. Nothing was sent.`);
+    toast(`${document.label} has changed, so its question is gone. What it asked for was not done.`);
   }, [version]); // eslint-disable-line react-hooks/exhaustive-deps -- only a new version takes a question away
   return (
     <div ref={root} tabIndex={-1} className="dodd-project-document dodd-focus">
@@ -121,7 +122,7 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, o
   /** The action that was refused, and how much works through it as far as the page knows. It is said until that is more. */
   const [refused, setRefused] = useState<{ action: string; rights?: number } | null>(null);
   const { title = refused?.action, rights = 0 } = (refused && access?.[refused.action]) || {};
-  if (refused && refused.rights !== rights) setRefused(rights > (refused.rights ?? rights) ? null : { ...refused, rights });
+  if (refused && access && refused.rights !== rights) setRefused(rights > (refused.rights ?? rights) ? null : { ...refused, rights });
   /** One after the other: the first one is shown. */
   const [questions, setQuestions] = useState<Question[]>([]);
   const waiting = useRef<Question[]>([]);

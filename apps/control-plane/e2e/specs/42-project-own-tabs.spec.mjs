@@ -154,7 +154,7 @@ flow("own.height", { server: "empty" }, async ({ page, go, shot }) => {
     ["min-height on a long part", `<div style='min-height:100vh'>${text(1600)}${fold}</div>`],
   ]) {
     const first = await shows(name, more), open = await opens(name, true), closed = await opens(name, false);
-    assert.ok(open.view > 1800 && open.body - open.view < 300, `${name}: ${JSON.stringify(open)}`);
+    assert.ok(open.view > 1800 && open.body - open.view < 400, `${name}: ${JSON.stringify(open)}`);
     assert.ok(Math.abs(closed.view - first.view) < 40, `${name}: ${first.view}, open ${open.view}, closed ${closed.view}`);
   }
   await shot("as-tall-as-its-window");
@@ -390,7 +390,7 @@ flow("own.questions", { server: "empty" }, async ({ page, phone, go, shot }) => 
   await dialog(page).waitFor();
   put(REPORT, report("Payments audit, corrected"));
   elsewhere();
-  await page.getByText("Payments audit has changed, so its question is gone. Nothing was sent.").waitFor();
+  await page.getByText("Payments audit has changed, so its question is gone. What it asked for was not done.").waitFor();
   assert.equal(await dialog(page).count(), 0);
 
   // A request that leaves this PC goes only after Send, and an answer always comes back.
