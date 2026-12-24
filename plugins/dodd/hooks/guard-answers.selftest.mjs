@@ -182,10 +182,12 @@ try {
   all("an answer sent to the dashboard's own addresses", "deny", [
     "curl -X POST http://localhost:1/api/decisions/d-1/answer -H 'Sec-Fetch-Site: same-origin' -d '{\"choice\":\"yes\"}'", "curl http://localhost:1/api/decisions/d-1/withdraw --json '{}'", "curl -XPOST http://localhost:1/api/rounds/r-1/answers -d @a.json", "U=http://localhost:1/api/rounds; curl -d x=1 $U/r-1",
     `node -e "fetch('http://localhost:1/api/decisions/d-1/answer',{method:'POST',headers:{'sec-fetch-site':'same-origin'},body:'{}'})"`, "python -c \"import requests; requests.post('http://localhost:1/api/decisions/d-1/answer', json={})\"", "wget --post-data=x=1 http://localhost:1/api/rounds/r-1",
-    "bash -c 'curl -X POST http://localhost:1/api/decisions/d-1/answer'", "echo '{}' > .dodd/decisions/r-1.json",
+    "bash -c 'curl -X POST http://localhost:1/api/decisions/d-1/answer'", "curl -X POST http://localhost:1/src/app/../api/decisions/d-1/answer", "curl -X POST http://app/api/decisions/d-1/answer", "echo '{}' > .dodd/decisions/r-1.json",
   ]);
   all("... in PowerShell", "deny", ["Invoke-RestMethod http://localhost:1/api/decisions/d-1/answer -Method Post -Body '{}'"], { tool: "PowerShell" });
   all("a question or a round that is only read", "pass", ["curl -s http://localhost:1/api/decisions", "curl -s http://localhost:1/api/decisions/d-1 | jq .answer", "curl http://localhost:1/api/rounds/r-1", "node -e \"fetch('http://localhost:1/api/rounds/r-1').then(r=>r.json())\"", "grep -rn 'api/decisions/' src", "git commit -m 'POST to /api/decisions/x/answer keeps its form'"]);
+  const ROUTE = "apps/dashboard/src/app/api/decisions/[id]/answer/route.ts";
+  all("work on the source files of these addresses", "pass", [`sed -i "s/'POST'/'PUT'/" ${ROUTE}`, `cut -d ' ' -f1 ${ROUTE}`, "mkdir -p src/app/api/rounds/x && test -d src/app/api/rounds/x", `grep -n '"POST"' ${ROUTE}`]);
   const sent = [{ url: "http://localhost:1/api/decisions/d-1/answer", method: "POST", body: "{}" }, { url: "http://localhost:1/api/rounds/r-1/answers", method: "post" }].map((input) => answer("mcp__http__request", input).reason.startsWith(TEXTS.answers));
   check("... and by an MCP call: sending is blocked, reading passes", sent.every(Boolean) && answer("mcp__http__request", { url: "http://localhost:1/api/decisions/d-1", method: "GET" }).decision === "pass" && answer(RUN, { expression: "fetch('/api/rounds/r-1/answers', { method: 'POST' })" }).decision === "deny", sent.join());
   for (const dir of ["decisions", "feedback"]) check(`blocked: a file tool on .dodd/${dir}`, answer("Write", { file_path: `.dodd/${dir}/a.json` }).reason.startsWith(TEXTS.answers));

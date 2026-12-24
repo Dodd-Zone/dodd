@@ -445,8 +445,8 @@ function namesPackSwitch(tool, args, strings) {
 const PROJECT_ACCESS_CLICK_RE = /\bgrant (\d+ selected|selected capabilities)\b|\brevoke\b|pj-access|pj-cap-pick/i;
 /** Shell constructs that hide what runs: with any of them, naming the state anywhere stops the call. */
 const SHELL_INDIRECT_RE = /\$\(|`|<<|\bxargs\b|\|\s*(sh|bash|zsh|dash|cmd|powershell|pwsh|iex|invoke-expression|ri|rm|del|remove-item)\b/i;
-/** The dashboard's addresses that take the user's answers: one question, or a round of them. Reading them is free. */
-const ANSWER_ROUTE_RE = /api[\\/]+(?:decisions|rounds)[\\/]/i;
+/** The dashboard's addresses that take the user's answers: one question, or a round of them. Reading them is free, and `src/app/api/...` is a source file. */
+const ANSWER_ROUTE_RE = /(?<!\w[\\/]app[\\/])api[\\/]+(?:decisions|rounds)[\\/]/i;
 /** SENDS_RE, and the forms of other programs and of code. */
 const sendsAnswer = (text) => SENDS_RE.test(text) || HIDDEN_BODY_RE.test(text) || /--post-data|\b(?:post|put|patch)\(|["'](?:POST|PUT|PATCH)["']/i.test(text);
 /** The lessons API (with or without a trailing slash) and the words that change approval. */
