@@ -21,17 +21,20 @@ const plain = (doc: Document): Document =>
 
 /**
  * The address of the link that was pressed; undefined for a press on anything else. A link can stand in a picture (SVG) or a formula, too.
- * Null for a link that has none written: an animation in a picture can give it one, which only the browser knows.
+ * Null for a link in a picture that has none written: an animation can give it one, which only the browser knows. In the text a link without an
+ * address is a mark for a place, and a fold or a field can stand in it.
+ * Null as well for a part that a picture draws with `use`, if a picture has links: a press on it stays on the page.
  */
-function linkOf(e: Event): string | null | undefined {
+function linkOf(e: Event, doc: Document): string | null | undefined {
   let link: null | undefined;
   for (const at of e.composedPath() as Element[]) {
     if (at.nodeType !== 1) continue;
+    if (at.localName === "use" && doc.querySelector("svg a")) link = null;
     const named = at.localName === "a" || at.localName === "area";
     if (!named && at.namespaceURI !== "http://www.w3.org/1998/Math/MathML") continue;
     const href = at.getAttribute("href") ?? at.getAttributeNS("http://www.w3.org/1999/xlink", "href");
     if (href !== null) return href;
-    if (named) link = null;
+    if (named && at.namespaceURI === "http://www.w3.org/2000/svg") link = null;
   }
   return link;
 }
@@ -63,7 +66,7 @@ export function SnapshotFrame({ title, html }: { title: string; html: string }) 
       // It left for another address all the same: its own document once more.
       if (doc?.URL !== OWN) return turn < 3 ? again() : undefined;
       const press = (e: MouseEvent) => {
-        const link = e.button === 2 ? undefined : linkOf(e); // the right button opens the browser's own menu
+        const link = e.button === 2 ? undefined : linkOf(e, doc); // the right button opens the browser's own menu
         if (link === undefined) return;
         e.preventDefault();
         const to = link === null ? null : snapshotLink(link, window.location.href);

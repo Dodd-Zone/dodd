@@ -72,11 +72,17 @@ export const loadPackPage = pageLoader<PackPageBody, [string, string]>("This pag
   if (!page) throw new Error("The pack does not have it any more.");
   if (page.snapshot) return { ...NO_BODY, own: true, snapshot: readPackSnapshot(page.module, page.id) };
   const read = await buildPackSources(page.sources);
+  // Before a sentence is made of it: `bare` looks at a message as a whole, from its first word. The file can hold anything, so also what is no text.
+  // A place in it can be one in any kind of file, not only in YAML.
+  for (const s of Object.values(read.sources)) {
+    const reason: unknown = s.fetchStatus?.reason;
+    if (s.fetchStatus) s.fetchStatus = { ...s.fetchStatus, reason: typeof reason === "string" ? bare(reason.replace(/^(?:[A-Z]\w*Error: )+/, "")).replace(/^It is not valid YAML(?= at )/, "It can't be read") : undefined };
+  }
   const absent = page.sources.filter((id) => !read.tabs.some((tab) => tab.id === id));
   const why = absent.length ? whyAbsent() : GONE;
   return {
     ...NO_BODY,
-    sources: (await toHealthSources(async () => read)).map((s) => ({ ...s, error: s.error && bare(s.error), detail: inWords(s.detail), freshness: s.freshness && { ...s.freshness, text: bare(s.freshness.text) } })),
+    sources: (await toHealthSources(async () => read)).map((s) => ({ ...s, error: s.error && bare(s.error), detail: inWords(s.detail) })),
     absent,
     why,
     partial: absent.map((id) => ({ name: id, reason: why.reason })),

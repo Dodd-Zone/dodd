@@ -161,11 +161,18 @@ test("no folder of this PC stands in what a source says", async (t) => {
 
 test("nor in what its fetcher said about the last try", async () => {
   const status = ".dodd/cache/fx-letters.status.json";
-  put(status, JSON.stringify({ state: "failed", at: new Date().toISOString(), reason: `cannot open ${path.join(ws, "secrets", "mail.txt")}` }));
+  const said = async (reason: unknown) => {
+    put(status, JSON.stringify({ state: "failed", at: new Date().toISOString(), reason }));
+    return (await loadPackPage("fx-mail", "letters")).sources[0]!.freshness?.text ?? "";
+  };
   try {
-    const [letters] = (await loadPackPage("fx-mail", "letters")).sources;
-    assert.match(letters!.freshness?.text ?? "", /cannot open the workspace/);
-    assert.ok(!letters!.freshness!.text.includes(ws), letters!.freshness!.text);
+    const place = await said(`cannot open ${path.join(ws, "secrets", "mail.txt")}`);
+    assert.match(place, /last fetch failed .+: cannot open the workspace/);
+    assert.ok(!place.includes(ws), place);
+    // What a parser says becomes words, and that the fetch failed still stands before them.
+    for (const before of ["", "SyntaxError: "]) assert.match(await said(`${before}Unexpected token 'm', "{"a": made-up-words}" is not valid JSON`), /last fetch failed .+: It is not valid JSON\.$/);
+    for (const none of [42, ["a"], { a: 1 }, true, null]) assert.match(await said(none), /last fetch failed .+: unknown error$/, "what is no text takes nothing down");
+    assert.match(await said("Unexpected text at line 3, column 4"), /last fetch failed .+: It can't be read at line 3, column 4\.$/);
   } finally {
     fs.rmSync(path.join(ws, status));
   }
