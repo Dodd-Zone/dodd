@@ -266,14 +266,21 @@ flow("mission.page-stays", { server: "empty", kinds: ["desktop"] }, async ({ pag
 flow("mission.late-step", { server: "empty", kinds: ["phone", "desktop"] }, async ({ page, phone, go }) => {
   const file = taskFile(ws, 171), was = fs.readFileSync(file, "utf8");
   try {
-    fs.writeFileSync(file, was.replace(/^due: .*$/m, `due: "${new Date(Date.now() - 5 * 24 * 3600_000).toLocaleDateString("sv")}"`));
+    const late = was.replace(/^due: .*$/m, `due: "${new Date(Date.now() - 5 * 24 * 3600_000).toLocaleDateString("sv")}"`);
+    fs.writeFileSync(file, late);
     await go("about:blank");
     await go(url());
     await eventually(async () => assert.match(await said(section(page, "Checkpoints").getByRole("listitem").filter({ hasText: "Retry report for finance" })), /Late.*5 days overdue/));
     await go(`${dashboard.base}/missions?mission=payouts-reliability`);
     await eventually(async () => assert.match(await said(page.locator(".dodd-panel").getByRole("listitem").filter({ hasText: "Retry report for finance" }).first()), /Late/));
+    // A question holds this step: it is waiting there, too, whatever its task says.
+    await eventually(async () => assert.match(await said(page.locator(".dodd-panel").getByRole("listitem").filter({ hasText: "Retry failed payouts after bank timeout" }).first()), /^Waiting/));
     await go(`${dashboard.base}/roadmaps/payments-2027`);
     await page.locator(".dodd-row").filter({ hasText: "Retry report for finance" }).getByText("Late", { exact: true }).waitFor();
+    // One that waits says so, and still by when it was due.
+    fs.writeFileSync(file, late.replace(/^status: .*$/m, 'status: "waiting"'));
+    await go(url());
+    await eventually(async () => assert.match(await said(section(page, "Checkpoints").getByRole("listitem").filter({ hasText: "Retry report for finance" })), /Waiting.*5 days overdue/));
     if (!phone) return;
     for (const [address, fact] of [["/roadmaps/payments-2027", /% done$/], ["/missions/payouts-reliability", /^Started/]]) {
       await go(dashboard.base + address);
