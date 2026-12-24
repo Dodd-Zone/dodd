@@ -13,10 +13,11 @@ import { ERROR_TITLES, SITE_TITLE } from "@/lib/page-titles";
 /** `:where` weighs nothing: where the app's stylesheet is there, it wins. Without it the browser's own dark colours are used. */
 const PLAIN = `
 .dodd-error-whole { box-sizing: border-box; height: 100%; overflow: auto; padding: 48px 16px; }
-.dodd-error-whole > * { max-width: 720px; margin-inline: auto; }
-.dodd-error-whole > h1 { margin-block: 0 24px; font-size: 24px; }
+.dodd-error-whole > div { max-width: 720px; margin-inline: auto; }
+.dodd-error-whole h1 { margin-block: 0 24px; font-size: 24px; }
 :where(body) { font-family: system-ui, sans-serif; }
-:where(.dodd-error-whole :is(button, a, summary)) { min-height: 32px; }
+:where(.dodd-error-whole [data-part='action']) { display: flex; align-items: center; gap: 12px; margin-block: 12px; }
+:where(.dodd-error-whole :is(button, summary)) { min-height: 32px; }
 :where(.dodd-button:not([data-state='busy']) [data-part='busy']) { visibility: hidden; }
 `;
 
@@ -31,18 +32,20 @@ export default function GlobalError({ error }: { error: Error & { digest?: strin
       </head>
       <body>
         <main className="dodd-error-whole">
-          <h1>Dōdd</h1>
-          <ErrorScreen
-            error={error}
-            title={ERROR_TITLES.frame}
-            advice="If that does not help, restart Dodd on its computer, and keep the details below to hand on."
-            way={<LinkButton href="/" label="Go to Overview" />}
-            retrying={retrying}
-            onRetry={() => {
-              setRetrying(true);
-              window.location.reload();
-            }}
-          />
+          <div>
+            <h1>Dōdd</h1>
+            <ErrorScreen
+              error={error}
+              title={ERROR_TITLES.frame}
+              advice="If that does not help, restart Dodd on its computer, and keep the details below to hand on."
+              way={<LinkButton href="/" label="Go to Overview" />}
+              retrying={retrying}
+              onRetry={() => {
+                setRetrying(true);
+                window.location.reload();
+              }}
+            />
+          </div>
         </main>
       </body>
     </html>
