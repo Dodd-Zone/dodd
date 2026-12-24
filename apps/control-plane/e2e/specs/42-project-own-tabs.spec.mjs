@@ -109,11 +109,13 @@ flow("own.height", { server: "empty" }, async ({ page, go, shot }) => {
   await eventually(async () => { const { view, body } = await heights(page); assert.ok(view === body && body > 4000, `${view} for ${body}`); });
 
   // It opens in a movement: each answer of the page comes when it has grown again.
-  await shows("A moving one", "<style>#b{max-height:0;overflow:hidden;transition:max-height .5s linear}#c:checked~#b{max-height:1800px}</style><input type='checkbox' id='c'><div id='b'><div style='height:1800px'></div></div>");
-  for (const [on, tall] of [[true, 1800], [false, 0]]) {
-    await inside(page).locator("#c").setChecked(on);
-    await page.waitForTimeout(900);
-    await eventually(async () => { const { view, body } = await heights(page); assert.ok(view === body && (tall ? view > tall : view < 900), `${on}: ${view} for ${body}`); });
+  for (const time of [".1s", ".2s", ".5s"]) {
+    await shows("A moving one", `<style>#b{max-height:0;overflow:hidden;transition:max-height ${time} linear}#c:checked~#b{max-height:1800px}</style><input type='checkbox' id='c'><div id='b'><div style='height:1800px'></div></div>`);
+    for (const [on, tall] of [[true, 1800], [false, 0]]) {
+      await inside(page).locator("#c").setChecked(on);
+      await page.waitForTimeout(900);
+      await eventually(async () => { const { view, body } = await heights(page); assert.ok(view === body && (tall ? view > tall : view < 900), `${time}, ${on}: ${view} for ${body}`); });
+    }
   }
 
   // Placed against the window, it counts in no box around it.
@@ -317,7 +319,7 @@ flow("own.app", desktop, async ({ page, go, shot }) => {
   fs.writeFileSync(file, "{");
   try {
     elsewhere();
-    await may.getByText("Can't be read").waitFor();
+    await may.getByText("Can't be read", { exact: true }).waitFor();
     await may.getByText("What was granted can't be read. Until that is repaired the app may do nothing.").waitFor({ state: "attached" });
     await shot("app-unread");
   } finally { fs.writeFileSync(file, good); }

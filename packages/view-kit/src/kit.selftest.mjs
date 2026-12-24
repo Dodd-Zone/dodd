@@ -293,18 +293,27 @@ await check("size: a document says how tall what is in it is, and one that grows
   assert.deepEqual(await heights((view) => view), [700], "it takes what it gets");
   assert.deepEqual(await heights((view) => view + 32), [732, 764, "fills"]);
   // It grew by itself twice, each time just before its frame did. The page then gives it the window's height, and it doesn't get lower.
-  const { win, doc, messages } = await frame("<p>x</p>");
-  let view = 700, tall = 740;
-  for (const [on, name, value] of [[win, "innerWidth", () => 500], [win, "innerHeight", () => view], [doc.documentElement, "clientHeight", () => view], [doc.body, "scrollHeight", () => tall]]) Object.defineProperty(on, name, { configurable: true, get: value });
-  const said = [];
-  for (const [frameTo, contentTo] of [[701, 740], [740, 780], [780, 820], [700, 820], [820, 860], [860, 900], [900, 900]]) {
-    [view, tall] = [frameTo, contentTo];
-    win.dispatchEvent(new win.Event("resize"));
-    await tick();
-    const { height, fills } = messages.at(-1);
-    said.push(fills ? "fills" : height);
-  }
-  assert.deepEqual(said, [740, 780, "fills", 820, 860, 900, 900], "taken for one that fills its window once at most");
+  const steps = async (list) => {
+    const { win, doc, messages } = await frame("<p>x</p>");
+    let view = 700, tall = 740;
+    for (const [on, name, value] of [[win, "innerWidth", () => 500], [win, "innerHeight", () => view], [doc.documentElement, "clientHeight", () => view], [doc.body, "scrollHeight", () => tall]]) Object.defineProperty(on, name, { configurable: true, get: value });
+    const said = [];
+    for (const [frameTo, contentTo] of list) {
+      if (frameTo) {
+        [view, tall] = [frameTo, contentTo];
+        win.dispatchEvent(new win.Event("resize"));
+      }
+      await (frameTo ? tick() : new Promise((resolve) => setTimeout(resolve, 260)));
+      const { height, fills } = messages.at(-1);
+      said.push(fills ? "fills" : height);
+    }
+    return said;
+  };
+  const moving = [[701, 740], [740, 780], [780, 820]];
+  assert.deepEqual(await steps([...moving, [700, 820], [820, 860], [860, 900], [900, 900]]), [740, 780, "fills", 820, 860, 900, 900], "taken for one that fills its window once at most");
+  // The window's height is more than its frame had, and it still grew: only at rest it can say that it doesn't follow.
+  assert.deepEqual(await steps([...moving, [1000, 960], [0], [960, 960], [990, 990], [1020, 1020]]), [740, 780, "fills", "fills", 960, 960, 990, 1020], "asked once more when it rests");
+  assert.deepEqual(await steps([...moving, [1000, 960], [0], [960, 920], [920, 880], [880, 840]]), [740, 780, "fills", "fills", 960, 920, "fills", "fills"], "it does follow, twice as before");
   assert.deepEqual(await heights((view) => 900 + view / 10), [970, 997, 1000, 1000], "a little of it follows: it comes to rest");
 });
 
