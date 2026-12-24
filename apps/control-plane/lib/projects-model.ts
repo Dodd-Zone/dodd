@@ -68,6 +68,8 @@ export interface ProjectCard {
   questions: number | null;
   /** More may wait than `questions` says: something could only be read in part. */
   atLeast?: boolean;
+  /** Why, a sentence for each thing that could not be read. */
+  waitingUnread?: string[];
   /** A task file that can't be read is this project's, or may be: its numbers of tasks can be too low. */
   tasksUnread?: boolean;
   /** The last change of its tasks, missions and sessions, in ms. */
@@ -112,7 +114,7 @@ export interface ProjectInput {
   questions: readonly { id: string; question: string; taskId?: string | null }[];
   /** What waits for the owner in a project, everything that does and not only questions (lib/data/projects.ts).
    *  Without it: the open questions of the project's tasks. */
-  waiting?: (key: string) => Pick<ProjectCard, "questions" | "atLeast">;
+  waiting?: (key: string) => Pick<ProjectCard, "questions" | "atLeast" | "waitingUnread">;
   /** No task can be read. A single file that can't is among `tasks`. */
   tasksShut?: boolean;
   /** The missions of which something can't be read; null: whose it is can't be said, so it may be any project's. */
@@ -122,6 +124,9 @@ export interface ProjectInput {
 
 const MAX_LINES = 12;
 
+/** Whose a task is by its key, where its file can't be read. */
+export const projectOfKey = (task: Task, projectOf: ProjectKeyOf) => projectOf(task.key?.replace(/-\d+$/, ""));
+
 export function buildProjects(input: ProjectInput): ProjectsModel & { detail: (key: string) => ProjectDetail | null } {
   const { projectOf, today } = input;
   // The store stands in for a file it can't read with an open task that has no project: nothing true could be counted from it.
@@ -130,7 +135,7 @@ export function buildProjects(input: ProjectInput): ProjectsModel & { detail: (k
     id: t.id, key: t.key ?? t.id, title: t.title, status: t.status, statusLabel: input.statusLabels[t.status] ?? t.status,
     ...(t.due ? { due: t.due } : {}), late: isOverdue(t, today), updated: t.updated,
   });
-  const unreadable = input.tasks.flatMap((t) => (t.broken ? [{ id: t.id, path: `content/${t.path}`, why: t.broken, project: projectOf(t.key?.replace(/-\d+$/, "")) }] : []));
+  const unreadable = input.tasks.flatMap((t) => (t.broken ? [{ id: t.id, path: `content/${t.path}`, why: t.broken, project: projectOfKey(t, projectOf) }] : []));
   const manifests = new Map(input.manifests.map((m) => [m.manifest.key, m]));
   const rows = new Map<string, TaskProject>(input.settingsProjects.map((p) => [p.key, p]));
   const keys = [...new Set([...input.manifests.map((m) => m.manifest.key), ...input.settingsProjects.map((p) => p.key)])];

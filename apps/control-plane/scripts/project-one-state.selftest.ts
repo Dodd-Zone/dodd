@@ -116,10 +116,23 @@ async function main() {
     const [kept, lost] = [ask("AA-101"), ask("AA-101")], other = ask("BB-102");
     for (const { id } of [lost, other]) put(`.dodd/decisions/${id}.revs/007`, "{");
     assert.deepEqual((await said()).answer, { AA: "Needs attention 1 0 1+", BB: "Unknown 1 0 –", CC: QUIET });
+    assert.equal((await loadProjectFigures("BB")).short.waiting, `The question ${other.id} can't be shown`, "its own, and no other");
     // The file can't say whose it is: it may be any project's.
     await during(".dodd/decisions/Q-damaged1.json", "{", ({ answer }) => assert.deepEqual(answer, { AA: "Needs attention 1 0 1+", BB: "Unknown 1 0 –", CC: "Unknown 1 0 –" }));
     for (const { id } of [lost, other]) fs.rmSync(at(`.dodd/decisions/${id}.revs`), { recursive: true });
     for (const { id } of [kept, lost, other]) fs.rmSync(at(`.dodd/decisions/${id}.json`));
+  });
+  await check("a question of a task whose file can't be read waits in the project of the task's key", async () => {
+    const first = ask("BB-102"), file = "content/tasks/T-0102-of-bb.md", damaged = fs.readFileSync(at(file), "utf8").replace("labels: []", "labels: [a");
+    await during(file, damaged, ({ answer }) => assert.deepEqual(answer, { AA: QUIET, BB: "Unknown – – –", CC: QUIET }));
+    task("BB", 202);
+    const second = ask("BB-202");
+    await during(file, damaged, async ({ answer }) => {
+      assert.deepEqual(answer, { AA: QUIET, BB: "Needs attention 1+ – 1+", CC: QUIET });
+      assert.deepEqual((await loadProjectFigures("BB")).short, { tasks: "1 task file can't be read", waiting: `The task that asked the question ${first.id} can't be read` });
+    });
+    fs.rmSync(at("content/tasks/T-0202-of-bb.md"));
+    for (const { id } of [first, second]) fs.rmSync(at(`.dodd/decisions/${id}.json`));
   });
   await check("a task file that can't be read: its project's numbers miss something, and nothing is said of the others", async () => {
     const file = task("BB", 202, { labels: "[a" }), due = task("CC", 203, { due: workspaceToday() });

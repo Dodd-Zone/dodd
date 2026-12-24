@@ -8,7 +8,7 @@ import "server-only";
 import fs from "node:fs";
 import path from "node:path";
 import { cache } from "react";
-import { loadTaskSettings, projectResolver, readDecisions, type ProjectKeyOf, type Task, type UnreadDecision } from "@dodd/tasks";
+import { loadTaskSettings, projectResolver, readDecisions, type Decision, type ProjectKeyOf, type Task, type UnreadDecision } from "@dodd/tasks";
 import type { Counts } from "@dodd/tasks/counts";
 import { readProjectDocuments, ProjectRegistryError, type InvalidProjectManifest, type ManifestRecord } from "@dodd/core-lib/project-identity";
 import { WORKSPACE_ROOT, CONTENT_ROOT, STATE_ROOT } from "@/lib/config";
@@ -19,7 +19,7 @@ import { displayTitle } from "@/lib/format/display";
 import { lastActivityOf, loggedAt, tasksByMission } from "@/lib/mission-activity";
 import { whyUnread } from "@/lib/pages/unread";
 import { firstNames } from "@/lib/pages/words";
-import { buildProjects, type ProjectCard } from "@/lib/projects-model";
+import { buildProjects, projectOfKey, type ProjectCard } from "@/lib/projects-model";
 import { classifyItem, readItems, type ItemScan } from "@/lib/scan";
 import { missionHomes } from "@/lib/ties";
 
@@ -38,34 +38,50 @@ const counter = cache(() => loadCounts().catch(() => null));
 /** The stores whose items belong to projects: with one of them read in part, none found is not none. */
 const OF_PROJECTS = new Set(["waiting", "update", "activation", "roadmap", "project"]);
 
-/** The project that asked a question which was skipped; null: none did; undefined: any may have, the file or the task can't say. */
-function askedIn({ asker }: UnreadDecision, tasks: Task[], projectOf: ProjectKeyOf): string | null | undefined {
-  if (!asker) return undefined;
-  if (asker.asked_by.kind !== "task") return null;
-  const ref = asker.task_id !== undefined ? asker.task_id : asker.asked_by.ref.trim().toUpperCase();
-  if (ref === null) return null;
-  const task = tasks.find((t) => t.id === ref || t.key === ref);
-  return !task || task.broken ? undefined : (projectOf(task.project) ?? null);
+/** A question that no project's number has. `project`: where it waits; undefined: it may be any one. */
+interface LostQuestion { project?: string; why: string }
+
+/** The questions that can't be read, and those that can while the file of the task that asked them can't: the counter gives these to no project. */
+function lostQuestions(skipped: UnreadDecision[], questions: Decision[], tasks: Task[], projectOf: ProjectKeyOf): LostQuestion[] {
+  /** null: no task did; undefined: not known. */
+  const taskOf = ({ asked_by, task_id }: Pick<Decision, "asked_by" | "task_id">) => {
+    const ref = asked_by.kind !== "task" ? null : task_id !== undefined ? task_id : asked_by.ref.trim().toUpperCase();
+    return ref ? tasks.find((t) => t.id === ref || t.key === ref) : null;
+  };
+  return [
+    ...skipped.flatMap(({ id, reason, asker }): LostQuestion[] => {
+      const task = asker && taskOf(asker), project = task ? (task.broken ? projectOfKey(task, projectOf) : projectOf(task.project)) : null;
+      return task === null || (task && !task.broken && !project) ? [] : [{ ...(project ? { project } : {}), why: `The question ${id} can't be shown: ${reason}.` }];
+    }),
+    ...questions.flatMap((q): LostQuestion[] => {
+      const task = taskOf(q);
+      // One from before its task was kept with it names a key, which a damaged file may hold.
+      const maybe = task === undefined && q.task_id === undefined && tasks.some((t) => t.broken && !t.key);
+      if (!task?.broken && !maybe) return [];
+      const project = task && projectOfKey(task, projectOf);
+      return [{ ...(project ? { project } : {}), why: `The task that asked the question ${q.id} can't be read.` }];
+    }),
+  ];
 }
 
 /**
  * What waits in each project: the number of the shared counter (GET /api/counts), which the project's page shows too.
  * It is null, not 0, where what can't be read could hold something: the counter, the tasks, the folder of the questions,
- * another store of a project's items, or a question this project could have asked. What belongs to no project that is
+ * another store of a project's items, or a question that may wait in this project (`lost`). What belongs to no project that is
  * there (`elsewhere`) says nothing about one.
  */
-function waitingIn(counted: Counts | null, shut: string | null | undefined, asked: (string | null | undefined)[]) {
+function waitingIn(counted: Counts | null, shut: string | null | undefined, lost: LostQuestion[]) {
   const unread = counted?.unread.filter((u) => OF_PROJECTS.has(u.source) && !u.elsewhere) ?? [];
   const failed = !counted || counted.total.waiting.now === null ? "What waits for you can't be read." : shut;
   const rows = new Map(counted?.projects.map((p) => [p.key, p.waiting]));
   return {
     why: failed ? [failed] : [...new Set(unread.map((u) => u.reason))],
-    of: (key: string): Pick<ProjectCard, "questions" | "atLeast"> => {
+    of: (key: string): Pick<ProjectCard, "questions" | "atLeast" | "waitingUnread"> => {
       if (failed) return { questions: null };
       const found = rows.get(key)?.now ?? 0;
       // The row's own `partial` also counts a question of another project.
-      const short = unread.length > 0 || asked.some((p) => p === undefined || p === key);
-      return { questions: found || !short ? found : null, ...(short ? { atLeast: true } : {}) };
+      const why = [...unread, ...lost.filter((q) => !q.project || q.project === key).map((q) => ({ reason: q.why }))].map((u) => u.reason);
+      return { questions: found || !why.length ? found : null, ...(why.length ? { atLeast: true, waitingUnread: why } : {}) };
     },
   };
 }
@@ -135,7 +151,7 @@ export const loadProjects = cache(async (counted?: Counts): Promise<ProjectsRead
     const projectOf = projectResolver(settings);
     // Without the folder of the questions no number is right: the project's page says so for every project.
     const shut = whyUnread("tasks");
-    const waiting = waitingIn(counted ?? (await counter()), unread.questions ? "The questions can't be read." : shut, skipped.map((u) => askedIn(u, tasks, projectOf)));
+    const waiting = waitingIn(counted ?? (await counter()), unread.questions ? "The questions can't be read." : shut, lostQuestions(skipped, questions, tasks, projectOf));
     if (waiting.why.length) unread.waiting = waiting.why;
     const timeZone = workspaceTimeZone();
     const sessions = items.flatMap((i) => {
@@ -149,7 +165,9 @@ export const loadProjects = cache(async (counted?: Counts): Promise<ProjectsRead
         mtime: missionRecorded(slug, i.mtime),
       };
     });
-    const tasksOf = tasksByMission(tasks.filter((t) => !t.broken), missions.map((m) => m.slug), missionHomes(settings.projects));
+    // A mission whose own file can't be read is there all the same.
+    const slugs = [...missions.map((m) => m.slug), ...lost.flatMap((p) => p.id.split("/")[1] ?? [])];
+    const tasksOf = tasksByMission(tasks.filter((t) => !t.broken), slugs, missionHomes(settings.projects));
     return {
       ok: true,
       records: canonical,
