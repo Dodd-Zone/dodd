@@ -194,6 +194,25 @@ away("server-away.discard", { kinds: ["desktop"] }, async ({ page, go }) => {
   await stays("the link opened by itself");
 });
 
+// The yes is for what stood there then: who writes on in the same field keeps the page and the new text.
+away("server-away.discard-and-on", { kinds: ["desktop"] }, async ({ page, go }) => {
+  await go("/page-kit-record");
+  await openRow(page, "Check the backup of the ledger, part 3");
+  const note = panel(page).getByRole("textbox", { name: "Note" });
+  await note.fill("written before the link");
+  await page.waitForLoadState("networkidle");
+  const stays = await same(page), at = page.url();
+  await stop();
+  await panel(page).getByRole("link", { name: "Open full page" }).click();
+  await page.getByRole("alertdialog", { name: "Leave without saving?" }).getByRole("button", { name: "Discard changes" }).click();
+  await says(page, AWAY);
+  await note.fill("written after the yes");
+  await start();
+  await says(page, null);
+  await stays("nothing is loaded");
+  assert.deepEqual([page.url(), await note.inputValue()], [at, "written after the yes"]);
+});
+
 // Two links, and then another build answers: only the page that was asked for last is loaded.
 away("server-away.two-links", { kinds: ["desktop"] }, async ({ page, go }) => {
   await go("/missions");

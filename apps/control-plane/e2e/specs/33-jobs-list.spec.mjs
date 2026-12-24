@@ -406,6 +406,30 @@ flow("jobs.drafts", desktop, async ({ page, go }) => {
 });
 
 // Next answers a refresh that fails, or that another build answers, by loading the whole page anew. The one of every minute must not cause that.
+// "Discard changes", and then the schedule is changed once more while Dodd isn't answering: no page comes over it.
+flow("jobs.schedule-after-discard", desktop, async ({ page, go }) => {
+  reset();
+  await go(url());
+  await openRow(page, "weekly-review");
+  const schedule = part(page, "Schedule");
+  await schedule.getByRole("button", { name: "Edit the schedule of weekly-review" }).press("Enter");
+  await settled(page); // the press right after it is refused
+  await schedule.getByRole("button", { name: "Tuesday" }).click();
+  assert.equal(await schedule.getByRole("button", { name: "Tuesday" }).getAttribute("aria-pressed"), "true");
+  await page.waitForLoadState("networkidle");
+  await page.context().setOffline(true);
+  await page.getByRole("link", { name: "Providers", exact: true }).first().click();
+  await page.getByRole("alertdialog", { name: "Leave without saving?" }).getByRole("button", { name: "Discard changes" }).click();
+  const message = page.locator(".dodd-toasts").getByText("Dodd isn't answering.");
+  await message.waitFor();
+  await schedule.getByRole("button", { name: "Wednesday" }).click();
+  await page.context().setOffline(false);
+  await message.waitFor({ state: "detached" });
+  await page.waitForTimeout(1000); // the other page would have come by then
+  assert.deepEqual([new URL(page.url()).pathname, query(page)], ["/system", "?job=weekly-review"]);
+  assert.equal(await schedule.getByRole("button", { name: "Wednesday" }).getAttribute("aria-pressed"), "true");
+});
+
 flow("jobs.lost", desktop, async ({ page, go }) => {
   await page.clock.install();
   const at = atNoon("?job=weekly-review");

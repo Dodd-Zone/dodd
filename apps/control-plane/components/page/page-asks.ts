@@ -81,7 +81,7 @@ export function untilBack(aloud = true): Promise<"same" | "other"> {
 const address = (to: URL | Location) => to.pathname + to.search;
 const here = (to: URL) => address(to) === address(window.location);
 
-/** What holds no page back that is asked for now: a text that was just given up ("Discard changes"), and one that its record keeps. */
+/** What holds no page back that is asked for now: a text that was just given up ("Discard changes"), and one that its record keeps. One that is changed later is another one (leave-guard.ts). */
 const settled = () => new Set<object>([...[...guards].filter((g) => performance.now() <= g.freeUntil), ...kept]);
 /** The link that was pressed last, until the address changes. `had`: what was settled then, however long its page is waited for. */
 let link: { to: string; from: string; had: Set<object> } | null = null;
@@ -144,6 +144,7 @@ async function readPage(send: () => Promise<Response>, to: URL, kind: "asked" | 
       if (twice || stopped()) { if (answer) return answer; throw failed; }
       twice = true;
       waited = now;
+      waits(); // the second try can take long, too
       continue;
     }
     waits();

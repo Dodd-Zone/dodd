@@ -73,15 +73,18 @@ function onUnload(e: BeforeUnloadEvent) {
 export function useKeptText(typed: boolean) {
   useEffect(() => {
     if (!typed) return;
-    const form = {};
+    let form = {};
     kept.add(form);
-    return () => { kept.delete(form); };
+    // Whoever writes on begins anew, for a page that was asked for before (page-asks.ts).
+    const more = () => { kept.delete(form); kept.add(form = {}); };
+    window.addEventListener("input", more, true);
+    return () => { window.removeEventListener("input", more, true); kept.delete(form); };
   }, [typed]);
 }
 
-/** While `what` names something that is not saved ("name, notes"), leaving asks, with the title of the record around it. `param`: what in the address says which record it is, if it stands beside a list or in a tab. */
-export function useLeaveGuard(what: string | null, param: string | readonly string[] = []) {
-  const names = [param].flat().join("&"), title = useContext(RecordContext)?.title;
+/** While `what` names something that is not saved ("name, notes"), leaving asks, with the title of the record around it. `param`: what in the address says which record it is, if it stands beside a list or in a tab. `text`: another one with each change of what is typed: a yes to "Discard changes" is only for what stood there then. */
+export function useLeaveGuard(what: string | null, param: string | readonly string[] | undefined, text: string | number) {
+  const names = [param ?? []].flat().join("&"), title = useContext(RecordContext)?.title;
   useEffect(() => {
     if (!what) return;
     const from = new URL(window.location.href);
@@ -98,5 +101,5 @@ export function useLeaveGuard(what: string | null, param: string | readonly stri
       window.removeEventListener("beforeunload", onUnload);
       navigation()?.removeEventListener("navigate", onNavigate);
     };
-  }, [what, title, names]);
+  }, [what, title, names, text]);
 }

@@ -212,7 +212,8 @@ void (async () => {
   await test("a page that a link asked for is given up once another link or Back has led on; nobody else's read is", async () => {
     const ROADMAPS = new URL("http://127.0.0.1:4000/roadmaps");
     // `at`: Next asks for a page before its address is there, or after it, where the loading screen of the page stands already.
-    for (const at of ["before its address", "after it"]) for (const next of ["another link", "Back", "the same link", "a filter", "nothing"]) for (const waits of [true, false]) {
+    for (const at of ["before its address", "after it"]) for (const next of ["another link", "Back", "the same link", "a filter", "nothing"]) for (const how of ["after a wait", "after one that failed", "at once"]) {
+      const waits = how === "after a wait", other = answer(200, { buildId: "another", roles: { web: { dev: false } } });
       fresh();
       anew = 0;
       let came = 0;
@@ -223,17 +224,21 @@ void (async () => {
         await end(to.pathname, gone);
         await end("/api/health", gone);
       }
+      if (how === "after one that failed") {
+        await end(to.pathname, gone);
+        await end("/api/health", other);
+      }
       if (next === "another link") pagePressed(TASKS);
       if (next === "the same link") pagePressed(to);
       if (next === "a filter" || next === "Back") elsewhere();
       if (next === "Back") page.dispatchEvent(new Event("popstate"));
       if (waits) {
         await later();
-        await end("/api/health", answer(200, { buildId: "another", roles: { web: { dev: false } } }));
+        await end("/api/health", other);
       }
       await end(to.pathname, answer());
-      const left = waits && (next === "another link" || next === "Back");
-      assert.deepEqual([came, anew], left ? [0, 1] : [1, 0], `${at}: ${next}, ${waits ? "after a wait" : "at once"}`);
+      const left = how !== "at once" && (next === "another link" || next === "Back");
+      assert.deepEqual([came, anew], left ? [0, 1] : [1, 0], `${at}: ${next}, ${how}`);
     }
   });
 
