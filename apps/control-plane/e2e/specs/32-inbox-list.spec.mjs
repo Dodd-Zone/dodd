@@ -204,7 +204,7 @@ flow("inbox.typed", desktop, async ({ page, go }) => {
     // A change that gets no answer says so, and takes nothing away.
     await page.context().setOffline(true);
     await button(page, "Create").click();
-    await panel(page).getByText("Could not create it: The dashboard did not answer.").waitFor();
+    await panel(page).getByText("Could not create it: Dodd isn't answering.").waitFor();
     await page.context().setOffline(false);
     assert.equal(await title.inputValue(), "Half a senten", "after a change that failed");
     // Another note and back; a reload; and a failure that comes while another one is open names its note.

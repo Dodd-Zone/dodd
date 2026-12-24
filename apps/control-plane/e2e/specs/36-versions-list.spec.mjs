@@ -556,6 +556,22 @@ flow("versions.elsewhere", desktop, async ({ page, go }) => {
   await dialog(page).getByRole("button", { name: "Update", exact: true }).click();
   await alert(page, "An update is running: Disk space 0.3.0 to 0.4.0.").waitFor();
   assert.deepEqual(calls.filter((c) => c.startsWith("POST")), []);
+  // A link that is pressed while the dashboard is away for it says the same: nobody has to start Dodd.
+  await page.route(/_rsc=|api\/health/, (r) => r.abort());
+  await page.locator('.dodd-tabs a:not([aria-current="page"])').first().click();
+  const said = page.locator(".dodd-toasts [data-part='toast'] [data-part='text'] > [dir]");
+  await said.waitFor();
+  assert.deepEqual(await said.allTextContents(), ["An update is running: Disk space 0.3.0 to 0.4.0."]);
+  // It answers for a moment, so the link leads on, and is away again: the update is still the reason, also where nothing follows it.
+  const from = page.url();
+  await page.unroute(/_rsc=|api\/health/);
+  await page.waitForURL((at) => at.href !== from);
+  await said.waitFor({ state: "detached" });
+  await page.waitForLoadState("networkidle");
+  await page.route(/_rsc=|api\/health/, (r) => r.abort());
+  await page.locator('.dodd-tabs a:not([aria-current="page"])').last().click();
+  await said.waitFor();
+  assert.deepEqual(await said.allTextContents(), ["An update is running: Disk space 0.3.0 to 0.4.0."]);
 });
 
 flow("versions.question", { server: "empty" }, async ({ page, phone, go }) => {

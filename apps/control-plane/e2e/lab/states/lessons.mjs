@@ -64,7 +64,7 @@ export const P23 = {
       },
       expect: "Not marked verified: The file is locked. Try again.",
     },
-    offline: { url: at("prefer-small-prs"), act: async ({ page, ctx }) => { await ctx.setOffline(true); await verify(page); }, expect: "Not marked verified: The dashboard did not answer. Check the connection, then try again." },
+    offline: { url: at("prefer-small-prs"), act: async ({ page, ctx }) => { await ctx.setOffline(true); await verify(page); }, expect: "Not marked verified: Dodd isn't answering. If it doesn't come back in a minute, start Dodd again." },
     "read-only": "waits for a read-only view in the app: there is none yet",
   },
 };

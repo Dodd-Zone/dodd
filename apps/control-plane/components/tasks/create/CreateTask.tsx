@@ -6,6 +6,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Combobox, DatePicker, Dialog, Field, FormRow, FormSection, InlineAlert, InlineConfirm, Select, Textarea, TextField } from "@dodd/ui";
+import { notKnown, whyNot } from "@/components/page/away";
 import { refreshWhenBack } from "@/components/page/use-refresh";
 import { toast } from "@/components/shell/ToastHost";
 import type { TaskLinks } from "@/lib/pages/new-task";
@@ -30,7 +31,7 @@ function useLinks(open: boolean): { links: Links | null; again: () => void } {
     let live = true;
     fetch("/api/tasks/links", { cache: "no-store" })
       .then((res) => (res.ok ? (res.json() as Promise<Links>) : Promise.reject(new Error(`The dashboard answered ${res.status}`))))
-      .catch((err: unknown): Links => ({ missions: [], steps: [], partial: [], counts: {}, asOf: "", error: { name: "Missions and roadmaps", reason: err instanceof TypeError ? "The dashboard did not answer" : (err as Error).message } }))
+      .catch((err: unknown): Links => ({ missions: [], steps: [], partial: [], counts: {}, asOf: "", error: { name: "Missions and roadmaps", reason: whyNot(err) } }))
       .then((got) => { if (live) setLinks(got); });
     return () => { live = false; };
   }, [open, turn]);
@@ -111,7 +112,7 @@ export function CreateTask({ open, view, project, onClose, onCreated }: { open: 
       const { fields: at, rest } = problemsOf(err instanceof ApiError ? err.issues : []);
       const known = Object.values(at), name = `“${form.title.trim()}”`;
       if (!stays()) {
-        toast(err instanceof TypeError ? `The dashboard did not answer, so it is not known whether ${name} was created.` : `${name} was not created: ${[...known, ...rest].join("; ") || (err as Error).message}`, { tone: "error" });
+        toast(err instanceof TypeError ? notKnown(`It isn't known whether ${name} was created.`) : `${name} was not created: ${[...known, ...rest].join("; ") || (err as Error).message}`, { tone: "error" });
         return;
       }
       if (known.length) refuse(at);
@@ -119,7 +120,7 @@ export function CreateTask({ open, view, project, onClose, onCreated }: { open: 
         setForm((now) => ({ ...now, step: null }));
         again(); // it is taken: the list of free steps is another one now
       }
-      if (err instanceof TypeError) setFailed("The dashboard did not answer, so it is not known whether the task was created. Look in the list before you try again.");
+      if (err instanceof TypeError) setFailed(notKnown("It isn't known whether the task was created.", "Then look in the list before you try again.", true));
       else if (rest.length || !known.length) setFailed(`The task was not created: ${rest.join("; ") || (err as Error).message}`);
     } finally {
       sending.current = false;

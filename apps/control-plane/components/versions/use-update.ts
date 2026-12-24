@@ -7,12 +7,13 @@
 // loads again when it is back. One that somebody else started is followed the same way, and never started a second time.
 
 import { useEffect, useRef, useState } from "react";
+import { notKnown, setWorking, whyNot, workLeft } from "@/components/page/away";
 import { askConfirm, showNotice } from "@/components/shell/AppDialog";
 import type { UpdateStatus } from "@/lib/data/install";
 import { answeredWith, counted } from "@/lib/pages/words";
 import { stopsJob, type RunningJob } from "@/lib/restart-words";
 import { RUNS_MS } from "@/lib/update-steps";
-import { atWork, type AtWork } from "@/lib/version-history";
+import { atWork, workInWords, type AtWork } from "@/lib/version-history";
 
 const ADDRESS = "/api/install/update";
 const ASK_EVERY = 3000;
@@ -29,7 +30,6 @@ interface Plan {
 export type UpdateStep = "idle" | "checking" | "starting" | "restarting" | "clearing" | "away";
 
 const lines = (all: string[]) => all.map((one) => `- ${one}`).join("\n");
-const said = (err: unknown) => (err instanceof TypeError ? "The dashboard did not answer. Check that it runs, then try again." : (err as Error).message);
 interface Refusal { error?: string; blockers?: string[]; running?: RunningJob }
 const refusal = async (r: Response) => (await r.json().catch(() => ({}))) as Refusal;
 const problem = (r: Response, { error, blockers }: Refusal) => `${error ?? answeredWith(r.status)}${blockers?.length ? `\n\n${lines(blockers)}` : ""}`;
@@ -42,7 +42,11 @@ const askToStop = (running: RunningJob, by: "restart" | "update") =>
  *  open, and nothing was started here. `yes`: the job that the owner was asked about already. */
 async function start(by: "restart" | "update", body: object, failed: string, yes?: RunningJob): Promise<boolean | AtWork> {
   for (;;) {
-    const r = await fetch(ADDRESS, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...body, ...(yes ? { stopping: yes } : {}) }) });
+    const r = await fetch(ADDRESS, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...body, ...(yes ? { stopping: yes } : {}) }) }).catch(() => null);
+    if (!r) {
+      await showNotice(notKnown(`It isn't known whether the ${by} began.`, "Then load this page again."), { title: `No answer to the ${by}` });
+      return false;
+    }
     if (r.ok) return true;
     const no = await refusal(r);
     if (!no.running) {
@@ -98,7 +102,10 @@ export function useUpdate(running: AtWork | null, names: Record<string, string>)
   const left = useRef<AbortController>(null);
   useEffect(() => {
     left.current = new AbortController();
-    return () => left.current?.abort();
+    return () => {
+      left.current?.abort();
+      workLeft();
+    };
   }, []);
 
   const follow = async (now: AtWork, pressed: boolean) => {
@@ -110,6 +117,10 @@ export function useUpdate(running: AtWork | null, names: Record<string, string>)
     const quiet = () => void showNotice(`The dashboard has not answered for ten minutes. This page goes on asking. ${restart ? "Check .dodd/updates." : "Look at its window, or start it with start.bat. The log of the update is in .dodd/updates."}`, { title: restart ? "Still restarting?" : "Still updating?" });
     if (!(await comeBack(show, quiet, left.current!.signal))) setStep("idle");
   };
+
+  // What is asked for meanwhile says the same as this page, also after leaving it: the dashboard is meant to be away.
+  const words = step === "away" && work ? /^.+?\.(?= )/.exec(workInWords(work, names))![0] : null;
+  useEffect(() => { if (words) setWorking(words, RUNS_MS); else if (step === "idle") setWorking(null); }, [words, step]);
 
   const at = useRef(step);
   useEffect(() => { at.current = step; });
@@ -125,7 +136,7 @@ export function useUpdate(running: AtWork | null, names: Record<string, string>)
       await todo();
     } catch (err) {
       // Only a look that ended because the page was left is not worth a word.
-      if ((err as Error).name !== "AbortError") await showNotice(said(err), { title });
+      if ((err as Error).name !== "AbortError") await showNotice(whyNot(err), { title });
     } finally {
       setStep((now) => (now === "away" ? now : "idle"));
     }

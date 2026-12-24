@@ -9,6 +9,7 @@ import { useSearchParams } from "next/navigation";
 import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Button, Icon, InlineAlert, refuseSecondPress, Row, ShowMore, Tag, Time } from "@dodd/ui";
 import { useFeedRead } from "@/components/activity/use-feed-read";
+import { notAnswering } from "@/components/page/away";
 import { ListPage, type RowClock } from "@/components/page/ListPage";
 import { ListContext } from "@/components/page/record-context";
 import { useRecordPanel } from "@/components/page/RecordPanel";
@@ -153,7 +154,7 @@ export function SessionsList({ view: given }: { view?: Loading<SessionsPage> }) 
       toolbar={toolbar}
       notes={() => (
         <>
-          {failed ? <InlineAlert key="lost" tone="error" text="The dashboard did not answer. These are the sessions from before." sources={[{ name: "Sessions", reason: "What you chose is read when the dashboard answers again" }]} onRetry={retry} /> : null}
+          {failed ? <InlineAlert key="lost" tone="error" text={`${notAnswering()} These are the sessions from before.`} sources={[{ name: "Sessions", reason: "What you chose is read when Dodd answers again" }]} onRetry={retry} /> : null}
           {unfinished ? (
             <InlineAlert
               key="search" tone={unfinished.building ? "info" : "warning"} text={searchLine(unfinished)}

@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { FormSection, InlineAlert } from "@dodd/ui";
 import { PathsField } from "@/components/tasks/create/PathsField";
+import { notKnown } from "@/components/page/away";
 import { toast } from "@/components/shell/ToastHost";
 import type { TabProject } from "@/lib/pages/project-tab";
 import type { ProjectSettingsForm } from "@/lib/project-settings-form";
@@ -39,9 +40,10 @@ export function Folders({ project: { key, name }, folders, onSaved }: { project:
       await saveSettings({ projects, ...(defaultProject ? { defaultProject } : {}), statuses, priorities }, settings.mtime, {}, settings.identityRevision);
       toast(added.length ? `The folder was added to ${name}` : `The folder was taken out of ${name}. It is still on this computer.`);
     } catch (e) {
-      const why = e instanceof TypeError ? "The dashboard did not answer. Check the connection, then look whether it was saved." : (e as Error).message;
+      const lost = e instanceof TypeError;
+      const what = lost ? notKnown("It isn't known whether the folders were changed.", "Then look at them again before you retry.") : `The folders were not changed. ${(e as Error).message}`;
       return setFailed({
-        text: `The folders were not changed. ${why} Not ${added.length ? "added" : "taken out"}: ${[...added, ...gone].join(", ")}`,
+        text: `${what} ${lost ? (added.length ? "To add" : "To take out") : added.length ? "Not added" : "Not taken out"}: ${[...added, ...gone].join(", ")}`,
         retry: () => { last.current = last.current.then(() => save(added, gone, true)); },
       });
     } finally {

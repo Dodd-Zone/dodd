@@ -9,6 +9,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { Button, FormSection, InlineAlert, InlineConfirm, LinkButton, Status } from "@dodd/ui";
+import { notKnown } from "@/components/page/away";
 import { useChange } from "@/components/page/record-context";
 import type { TabProject } from "@/lib/pages/project-tab";
 import { accessRows, closedApp, nextGrant, type AccessRow } from "@/lib/project-access";
@@ -57,7 +58,7 @@ export function AppAccess({ project: { key }, access: read }: { project: TabProj
       const res = await fetch(`${at}/grants`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...nextGrant(rows, row.granted ? none : one, row.granted ? one : none), artifact: app.artifact, ifRevision: revision, confirmed: true }),
-      }).catch(() => { throw new Error("The dashboard did not answer, so it is not known whether this was saved. The rows show it once the dashboard is back."); });
+      }).catch(() => { throw new Error(notKnown("It isn't known whether this was saved.", "The rows show it once Dodd is back.")); });
       if (!res.ok) throw new Error(`Nothing was changed. ${res.status === 409 ? "The app or its access changed meanwhile. This is how it stands now." : String((await res.json().catch(() => ({}))).error ?? "The dashboard gave no reason.")}`);
       // It is saved. If this doesn't arrive, the page reads it by itself.
       const now = await fetch(`${at}/capabilities`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null), () => null).catch(() => null);

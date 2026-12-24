@@ -6,6 +6,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { notAnswering } from "@/components/page/away";
 import { refreshWhenBack } from "@/components/page/use-refresh";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
@@ -34,7 +35,7 @@ export function RefreshControl({ summary, url, body, label }: {
       setNote(answer.note ?? null);
       await refreshWhenBack(router, true);
     } catch {
-      setError("The dashboard did not answer. Check the connection, then try again.");
+      setError(notAnswering());
     } finally {
       setBusy(false);
     }

@@ -33,7 +33,7 @@ export const P19 = {
     one: { url: at(), change: ({ put }) => put("project-context.yaml", JSON.stringify({ version: 1, sources: [{ id: "only", title: "The only note", path: fileOf("sepa-cutoffs"), owner: "ORBIT", sharedWith: ["ATLAS"] }] })), expect: "The only note" },
     many: { url: at(), change: ({ put }) => { put("project-context.yaml", many(130)); for (let i = 1; i <= 130; i++) put(`content/projects/orbit/note-${i}.md`, `# Note ${i}\n`); }, expect: "The search looks into all of them." },
     "change-fails": "not on this page: nothing is changed here",
-    offline: { url: at(), act: async ({ page, ctx }) => { await page.getByRole("link", { name: "Retry policy for payouts" }).first().waitFor(); await ctx.setOffline(true); await page.getByRole("link", { name: "Retry policy for payouts" }).first().click(); }, expect: "The dashboard did not answer" },
+    offline: { url: at(), act: async ({ page, ctx }) => { await page.getByRole("link", { name: "Retry policy for payouts" }).first().waitFor(); await ctx.setOffline(true); await page.getByRole("link", { name: "Retry policy for payouts" }).first().click(); }, expect: "Dodd isn't answering." },
     "read-only": "not on this page: nothing is changed here",
   },
 };

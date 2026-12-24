@@ -193,7 +193,7 @@ flow("missions.status", { server: "empty", kinds: ["phone", "desktop", "tablet"]
     }, { writes: true });
     await page.route("**/api/missions/move", (route) => route.abort());
     await move(page, "Draft");
-    await panel(page).getByRole("alert").filter({ hasText: "Could not change the status: The dashboard did not answer" }).waitFor();
+    await panel(page).getByRole("alert").filter({ hasText: "Could not change the status: Dodd isn't answering. If it doesn't come back in a minute, start Dodd again." }).waitFor();
     await page.unroute("**/api/missions/move");
     assert.deepEqual([await button(page).innerText(), statusOf(title)], ["On hold", "on-hold"]);
     await expectNotClipped(page);
@@ -383,7 +383,7 @@ flow("missions.away", desktop, async ({ page, go }) => {
     // Before the change arrives.
     await page.route("**/*", (r) => r.abort());
     await move(page, "On hold");
-    await panel(page).getByRole("alert").filter({ hasText: "Could not change the status: The dashboard did not answer" }).waitFor();
+    await panel(page).getByRole("alert").filter({ hasText: "Could not change the status: Dodd isn't answering. If it doesn't come back in a minute, start Dodd again." }).waitFor();
     await stays("the change did not arrive");
     assert.equal(statusOf(title), "active");
     await page.unroute("**/*");

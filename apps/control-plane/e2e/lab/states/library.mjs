@@ -42,7 +42,7 @@ export const P22 = {
     one: "not on this page: the instructions of Dodd's own jobs always stand here",
     many: { change: (kit) => { for (let i = 1; i <= 400; i++) learning(kit, `more-${i}`, `Learning ${i} of many`, "Text."); }, expect: "Show 50 more" },
     "change-fails": { url: at(idOf.report(14)), act: async ({ page }) => { await page.route((u) => u.pathname === "/api/reports/read", (r) => r.fulfill({ status: 500, json: { error: "The file is locked" } })); await markRead(page); }, expect: "Not marked read: The file is locked. Try again." },
-    offline: { url: at(idOf.report(14)), act: async ({ page, ctx }) => { await ctx.setOffline(true); await markRead(page); }, expect: "Not marked read: The dashboard did not answer. Check the connection, then try again." },
+    offline: { url: at(idOf.report(14)), act: async ({ page, ctx }) => { await ctx.setOffline(true); await markRead(page); }, expect: "Not marked read: Dodd isn't answering. If it doesn't come back in a minute, start Dodd again." },
     "read-only": "waits for a read-only view in the app: there is none yet",
   },
 };
