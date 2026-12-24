@@ -277,6 +277,28 @@ check("no pills in the kit: the pill radius is the control radius; tags 3px, seg
   }
 });
 
+check("corners: nothing above 5 px in any stylesheet, from one shared value", () => {
+  const files = [...cssFiles("app"), ...cssFiles("../../packages/ui/src"), "../../packages/view-kit/kit.css"];
+  assert.ok(files.length > 60, `${files.length} stylesheets`);
+  const bad: string[] = [];
+  for (const rel of files) {
+    const css = read(rel).replace(/\/\*[\s\S]*?\*\//g, "");
+    for (const m of css.matchAll(/(?:border(?:-[a-z]+)*-radius|--[\w-]*radius[\w-]*)\s*:\s*([^;}]+)/g)) {
+      if ([...m[1].matchAll(/(\d*\.?\d+)px\b/g)].some((n) => Number(n[1]) > 5)) bad.push(`${rel}: ${m[0].trim()}`);
+    }
+  }
+  assert.deepEqual(bad, []);
+  for (const name of ["--radius", "--brand-radius-control"]) assert.equal(prop(tokens, name), "var(--dodd-radius-md)", name);
+  // The view kit ships without the component tokens, so it writes the value itself.
+  assert.equal(prop(read("../../packages/view-kit/kit.css"), "--radius"), prop(uiTokens, "--dodd-radius-md"), "the view kit");
+});
+
+check("corners: what is meant round stays round (dots, switches, radios)", () => {
+  assert.match(read("app/globals.css"), /\.dot \{[^}]*border-radius: 50%/);
+  assert.match(read("../../packages/ui/src/switch/switch.css"), /border-radius: var\(--_track\);[\s\S]*border-radius: 50%;/);
+  assert.match(read("../../packages/ui/src/choice/choice.css"), /\[type='radio'\] \{ border-radius: 50%; \}/);
+});
+
 check("no glow and no decorative canvas pattern", () => {
   assert.doesNotMatch(prop(tokens, "--glow-danger"), /\d+px\s+color-mix|blur|\b32px\b/);
   assert.doesNotMatch(read("app/styles/shell.css"), /background-image:\s*radial-gradient/);
