@@ -918,7 +918,7 @@ tag; for a release without the file, the section's "### Upgrade notes"; or "None
 ### Pull requests
 #NN · #NN · #NN (release)
 
-**Full changelog:** vPREV...vTHIS · **Install:** Update now on Dodd status, or `node ops/scripts/upgrade.mjs`
+**Full changelog:** vPREV...vTHIS · **Install:** Update now on System > Versions and updates (on 0.65.0 and earlier: Dodd status), or `node ops/scripts/upgrade.mjs`
 ```
 
 To make that mechanical while the text stays hand-written, every entry of a
@@ -1104,8 +1104,8 @@ the rule lives in our tooling:
   which pushes only the tag and `stage`, is the one path to a release.
 - **A release tag must be on `main` (S-15).** `lib/releases.mjs` offers a `v<X.Y.Z>`
   tag as a release only when its commit is reachable from origin's `main`, in one
-  place (`releaseTagState`) that `upgrade.mjs`, the release check, the Dodd status
-  page and doctor all read. `fetchTags` keeps origin's `main` in the private ref
+  place (`releaseTagState`) that `upgrade.mjs`, the release check, System > Versions
+  and updates and doctor all read. `fetchTags` keeps origin's `main` in the private ref
   `refs/dodd/release-check/main` beside the tags (a release folder gains no
   `origin/*` branch). A tag that fails is listed as ignored, with why; with an
   origin but no `main` fetched yet nothing is offered until the next fetch.
@@ -1312,7 +1312,7 @@ preconditions, and omit phases the run could not reach after an error.
 Compare runs with the same mode and scope, including any wait done in a
 separate dry run.
 
-Prod then picks the release up as before: Update now on Dodd status, or
+Prod then picks the release up as before: Update now on System > Versions and updates, or
 `upgrade.mjs`. The pack's `ops/release.mjs` makes its GitHub release the same way,
 titled `dodd-acme <version>`, with the same release notes format and convention.
 
@@ -1848,16 +1848,16 @@ node ops/scripts/staging.mjs status    # branches, the copy's age, which checkou
 1. Branch and change in a worktree of the dev clone (`dev\dodd-core`,
    `dev\packages\<pack>`), as below. The dev dashboard is staging, so a change is
    tried on a fresh copy of your real content (`refresh`, `start`) before any PR.
-2. PR into `stage`, CI, merge, as "The life of a core change" above. Dodd status
-   (/status) then lists the PR under "Waiting for a release" after the next
+2. PR into `stage`, CI, merge, as "The life of a core change" above. System >
+   Versions and updates then lists the PR under "Waiting for a release" after the next
    `release-check` run (Check for releases runs it at once), for the core and each
    pack.
 3. Release through the reviewed PR `stage` -> `main`: `release.mjs <version>
    --prepare` from a `stage` checkout, then `--finish` after the merge
    ("Releasing"; a pack: its own `ops/release.mjs`).
-4. Prod picks it up: `release-check` fetches the new tags each morning, Dodd
-   status (/status) and Needs you show it, and **Update now** installs it
-   ([dashboard.md](dashboard.md), "Dodd status"). `upgrade.mjs` from a plain
+4. Prod picks it up: `release-check` fetches the new tags each morning, System >
+   Versions and updates and Needs you show it, and **Update now** installs it
+   ([dashboard.md](dashboard.md), "Versions and updates"). `upgrade.mjs` from a plain
    terminal does the same.
 
 ### Where a core or pack change is made

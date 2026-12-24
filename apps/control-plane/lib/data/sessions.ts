@@ -167,6 +167,37 @@ export class SessionNotFoundError extends Error {}
 /** A reader that was stopped at its time limit: it is slow, which says nothing about its files. */
 export class SessionReaderTimeout extends Error {}
 
+/** A reader that ran into its time limit is not waited for again so long: it is asked beside the answer, at most twice a minute. */
+const SLOW_MS = 10 * 60_000;
+const SLOW_AGAIN_MS = 30_000;
+const slowReaders = new Map<string, { at: number; asked: boolean }>();
+/** What each list of one agent said last, by the home and the arguments: for while its reader is slow. */
+const lastLists = new Map<string, ScriptResult>();
+/** Arguments can be the words of a search, so only the newest few are kept. */
+const KEPT = 20;
+function keep<T>(kept: Map<string, T>, key: string, value: T): void {
+  kept.delete(key);
+  kept.set(key, value);
+  if (kept.size > KEPT) kept.delete(kept.keys().next().value!);
+}
+/** `read`, or at once SessionReaderTimeout while the last one with this key was too slow. */
+async function unlessSlow<T>(key: string, read: () => Promise<T>): Promise<T> {
+  const run = () => read().then(
+    (found) => { slowReaders.delete(key); return found; },
+    (err) => {
+      if (err instanceof SessionReaderTimeout) keep(slowReaders, key, { at: Date.now(), asked: false });
+      else slowReaders.delete(key);
+      throw err;
+    });
+  const slow = slowReaders.get(key), age = slow ? Date.now() - slow.at : Infinity;
+  if (!slow || age >= SLOW_MS) return run();
+  if (!slow.asked && age >= SLOW_AGAIN_MS) {
+    slow.asked = true;
+    run().catch(() => { /* the next question says it */ });
+  }
+  throw new SessionReaderTimeout("the session reader was too slow a moment ago");
+}
+
 /** The reader script of each agent. */
 const READERS: Record<SessionAgentId, string> = { claude: SESSIONS_SCRIPT, codex: CODEX_SESSIONS_SCRIPT, antigravity: AGY_SESSIONS_SCRIPT };
 
@@ -306,11 +337,27 @@ export async function cachedSessionList(args: string[], timeoutMs = SCRIPT_TIMEO
   const hit = fastCache.get(key);
   if (hit && Date.now() - hit.at < FAST_CACHE_MS) return hit.data;
   let raw: ScriptResult;
+  // Who sets a shorter limit waits no longer than that anyway, and says nothing about the reader.
+  const read = async (home: string) => {
+    if (timeoutMs < SCRIPT_TIMEOUT_MS) return runSessionsScript(args, timeoutMs, agent, home, workspaceScoped);
+    const own = JSON.stringify([agent, home, workspaceScoped, args]);
+    try {
+      return await unlessSlow(own, async () => {
+        const rows = await runSessionsScript(args, timeoutMs, agent, home, workspaceScoped);
+        keep(lastLists, own, rows);
+        return rows;
+      });
+    } catch (err) {
+      const before = err instanceof SessionReaderTimeout ? lastLists.get(own) : undefined;
+      if (!before) throw err;
+      return before;
+    }
+  };
   if (homes.length === 1) {
-    raw = await runSessionsScript(args, timeoutMs, agent, homes[0], workspaceScoped);
+    raw = await read(homes[0]);
   } else {
     // One reader per root. A root that fails is left out unless every root fails.
-    const settled = await Promise.allSettled(homes.map((home) => runSessionsScript(args, timeoutMs, agent, home, workspaceScoped)));
+    const settled = await Promise.allSettled(homes.map(read));
     const ok = settled.flatMap((r, i) => (r.status === "fulfilled" ? [{ home: homes[i], rows: r.value }] : []));
     if (!ok.length) {
       // A reader that failed says more than one that was only slow.
@@ -354,6 +401,8 @@ export interface SessionTree {
   broken: number;
   /** The home could not be read at all: `rows` are the ones of the last time. */
   failed: boolean;
+  /** It failed because its reader ran into the time limit, which says nothing about its files. */
+  slow: boolean;
 }
 
 const lastTree = new Map<string, SessionTreeRow[]>();
@@ -381,13 +430,16 @@ export async function sessionTrees(homes: ReturnType<typeof sessionTreeHomes>): 
     const key = `${tool}:${home}`;
     try {
       if (away || homeUnreadable(home, TRANSCRIPT_DIR[tool])) throw new Error("unreadable");
-      const read = await runSessionsScript(["--tree"], SCRIPT_TIMEOUT_MS, tool, home, scoped);
-      // No transcript folder yet answers with an empty list.
-      const { rows, unreadable, broken } = Array.isArray(read) ? { rows: [], unreadable: 0, broken: 0 } : (read as Pick<SessionTree, "rows" | "unreadable" | "broken">);
-      lastTree.set(key, rows);
-      return { tool, home, rows, unreadable, broken, failed: false };
-    } catch {
-      return { tool, home, rows: lastTree.get(key) ?? [], unreadable: 0, broken: 0, failed: true };
+      const { rows, unreadable, broken } = await unlessSlow(JSON.stringify([key, scoped]), async () => {
+        const read = await runSessionsScript(["--tree"], SCRIPT_TIMEOUT_MS, tool, home, scoped);
+        // No transcript folder yet answers with an empty list.
+        const found = Array.isArray(read) ? { rows: [], unreadable: 0, broken: 0 } : (read as Pick<SessionTree, "rows" | "unreadable" | "broken">);
+        lastTree.set(key, found.rows);
+        return found;
+      });
+      return { tool, home, rows, unreadable, broken, failed: false, slow: false };
+    } catch (err) {
+      return { tool, home, rows: lastTree.get(key) ?? [], unreadable: 0, broken: 0, failed: true, slow: err instanceof SessionReaderTimeout };
     }
   }));
 }

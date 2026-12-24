@@ -247,7 +247,7 @@ function Loaded({ view, failed }: { view: RecordView<RoadmapPageView>; failed: R
   // What the panel is told of the page under it: it reads its task again after a newer reading, and asks for one after a change.
   const under = useMemo(() => ({ list, rows: [], asOf: view.asOf, changed }), [view.asOf, changed]);
   const linked = shown.flatMap(({ phases }) => phases.flatMap((p) => p.steps.flatMap((s) => (opens(s) ? [s.task!.id] : []))));
-  useListSteps(list, panel.record, linked);
+  useListSteps(list, panel.record, linked, JSON.stringify([status, q]));
 
   // A link in the task panel to a stream of this roadmap changes the address without a "hashchange": it is noted at the press and
   // followed once the panel is gone.

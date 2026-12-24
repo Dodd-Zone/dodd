@@ -172,14 +172,14 @@ For a standalone pack, release in its own repository using its documented checks
 
 ## 8. Update prod and the other installs
 
-This install's prod picks the release up from Dodd status (/status): `release-check` fetches the tags daily (or Run now on it), then **Update now** stops the dashboard, upgrades the core and packs, and starts it again. Close the Claude sessions first: each runs the Dodd MCP server from the prod core, and the button lists what blocks it. Or, from a plain terminal in the prod core checkout (and on the other installs):
+This install's prod picks the release up from System > Versions and updates (`/system?tab=versions`): `release-check` fetches the tags daily (or **Check for releases** there), then **Update now** stops the dashboard, upgrades the core and packs, and starts it again. Close the Claude sessions first: each runs the Dodd MCP server from the prod core, and the button lists what blocks it. Or, from a plain terminal in the prod core checkout (and on the other installs):
 
 ```bash
 node ops/scripts/upgrade.mjs --check
 node ops/scripts/upgrade.mjs --ws <workspace>
 ```
 
-which installs, applies the new migrations (asking first), runs `doctor.mjs` and prints the upgrade notes. Dodd status (`/status`) shows a waiting release and pending migrations.
+which installs, applies the new migrations (asking first), runs `doctor.mjs` and prints the upgrade notes. That page shows a waiting release and pending migrations.
 
 ## Output
 

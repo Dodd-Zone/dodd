@@ -573,7 +573,8 @@ some of them. Which groups are closed is kept in the browser; a link to a task i
 drawn at first, then Show more.
 
 With a task open, ↑ and ↓ (from a row) and j and k (from anywhere but a field, while single-key shortcuts are on) go to
-the next or previous task and replace the address. Without one, they move the focus only.
+the next or previous task and replace the address. Without one, they move the focus only. When the open task leaves the
+list by itself, for example because it was set to Done under "Open", j and k go on from where it stood.
 
 **Create task** (`components/tasks/create/`, also in the palette and at `/tasks?create=1`) is a dialog, on a phone at the lower edge, with what a new
 task needs; Do it on, Estimate, Waiting on, Jira and the links of the work are set in its panel. The owner is always you: agents make their own
