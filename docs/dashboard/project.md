@@ -138,7 +138,10 @@ changed says so at its field and in the Save bar ("2 unsaved changes: descriptio
 saved or discarded, also on another page and after a reload; leaving asks nothing. A project that is only
 in the task settings has the fields that they can store, and **Remove project**: it goes out of the task settings, and its tasks go to
 the project that is chosen, or to none. What is only shown: the project's folder and its repositories with Copy path, and what is wrong with a
-folder ("folder missing"). A project without a `project.yaml` has **Folders**, too, where each change is saved at once. `logo` is a picture of the owner's device; Dodd names its file. **App access** (`#pj-access`,
+folder ("folder missing"). A project without a `project.yaml` has **Folders**, too, where each change is saved at once. With a
+`project.yaml`, its section has a path field for the folder of each repository on this computer (**Folder of core on this
+computer**; a project without repositories has **Folders of this project on this computer**), also saved at once. It is written to
+the private `.dodd/machine.yaml`, and a session in that folder then belongs to the project. `logo` is a picture of the owner's device; Dodd names its file. **App access** (`#pj-access`,
 [project-hub.md](../project-hub.md#app-access)), where `?tab=access` leads, saves each press by itself. `kind` and `fonts` are changed in `project.yaml`.
 
 **The form** (`GET` and `PUT /api/projects/<KEY>/settings`) is the same for a
@@ -160,6 +163,15 @@ refused, and so is any change of a `project.yaml` written between braces or of a
 Aliases sent in another order change nothing. A comment on the changed line itself can be lost, and a description
 over several lines isn't possible on an entry written in one line (`{…}`).
 Only the dashboard page's own request may write.
+
+**The folder on this computer** (`PUT /api/projects/<KEY>/settings/folder`, a project with a `project.yaml`). The form of such a
+project also gives `local`: `revision` of `.dodd/machine.yaml` and `dirs`, the folders bound to the project as a whole (absent while
+the file can't be read). The request is `{ revision, repo, add, remove }`: `repo` is an id of `repos`, or `null` for `dirs`. `add`
+is a whole path of an existing folder, not on a network share. One change is one patch: the other lines of the file keep their
+bytes. A changed file is 409 `reason: "changed"`, and nothing is written. Only the dashboard page's own request may write. In
+Claude Code and Antigravity the lessons hook also blocks an agent's tool call that writes the file. A process that forges the
+browser headers, and a Codex session's direct write, are accepted gaps, as for the pack switch
+([modules-and-packs.md](../modules-and-packs.md)).
 
 **Branding** is per field: the Carbon defaults first, then the project's `branding`, with no third layer.
 `accent` becomes `--project-accent` on the project's content region only: it colours markers and borders,
