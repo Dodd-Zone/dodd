@@ -427,18 +427,18 @@ const orGate = (other) => `(${E2E_GATE} || ${other}) }}\n    env:`;
 check('lint: a gate OR-ed with something that is not a group test is reported', wf(edit(ONE_GATE, orGate("github.event_name == 'push'"))).some((x) => /job "checks-dashboard" is neither gated/.test(x)));
 check('lint: the canonical OR of group tests is accepted, in either order', wf(edit(ONE_GATE, orGate("contains(needs.changes.outputs.groups, 'scripts')"))).length === 0);
 // The browser suite in parts: together they must be the whole suite, and dashboard-e2e must answer for every one.
-const PART = '--shard "${GITHUB_JOB##*-}/4"';
+const PART = '--shard "${GITHUB_JOB##*-}/6"';
 const RUN = '        run: node apps/control-plane/e2e/run.mjs ';
 const without = (n) => edit(`  dashboard-e2e-${n}:\n    needs: changes`, `  other-${n}:\n    needs: changes`);
 for (const [name, change, want] of [
   ['one part under another id', without(4), /run by exactly the jobs/],
-  ['fewer parts than the run step names', edit(PART, '--shard "${GITHUB_JOB##*-}/5"'), /must run e2e\/run\.mjs/],
+  ['fewer parts than the run step names', edit(PART, '--shard "${GITHUB_JOB##*-}/7"'), /must run e2e\/run\.mjs/],
   ['the same part in every job', edit(PART, '--shard 1/4'), /must run e2e\/run\.mjs/],
   ['a second --shard', edit(PART, PART + ' --shard 1/9'), /must run e2e\/run\.mjs/],
   ['only some specs', edit(PART, PART + ' --only system'), /must run e2e\/run\.mjs/],
   ['a suite step that can be skipped', edit(RUN, "        if: github.event_name == 'push'\n" + RUN), /must run e2e\/run\.mjs/],
   ['a part with its own GITHUB_JOB', edit('    steps: *e2e-steps', '    env:\n      GITHUB_JOB: x-1\n    steps: *e2e-steps'), /must not set GITHUB_JOB/],
-  ['dashboard-e2e not needing a part', edit('dashboard-e2e-3, dashboard-e2e-4]\n    if', 'dashboard-e2e-3]\n    if'), /must need "dashboard-e2e-4"/],
+  ['dashboard-e2e not needing a part', edit('dashboard-e2e-5, dashboard-e2e-6]\n    if', 'dashboard-e2e-5]\n    if'), /must need "dashboard-e2e-6"/],
   ['dashboard-e2e not looking at a part', edit('${{ needs.dashboard-e2e-2.result }}', 'success'), /must need "dashboard-e2e-2"/],
 ]) {
   check(`lint: ${name} is reported`, wf(change).some((p) => want.test(p)), wf(change));
@@ -446,7 +446,7 @@ for (const [name, change, want] of [
 check('lint: the whole suite in the one job dashboard-e2e is still accepted (the shape on stage today)', (() => {
   const whole = ciText.replace(/  dashboard-e2e-1:[\s\S]*?(?=  # The required check)/, (parts) => parts.slice(0, parts.indexOf('  dashboard-e2e-2:'))
     .replace('dashboard-e2e-1:', 'dashboard-e2e:').replace(PART + ' ', ''))
-    .replace(/dashboard-e2e-1, dashboard-e2e-2, dashboard-e2e-3, dashboard-e2e-4, dashboard-e2e, macos\]/, 'dashboard-e2e, macos]');
+    .replace(/dashboard-e2e-1, dashboard-e2e-2, dashboard-e2e-3, dashboard-e2e-4, dashboard-e2e-5, dashboard-e2e-6, dashboard-e2e, macos\]/, 'dashboard-e2e, macos]');
   return whole !== ciText && lintWorkflow(whole, map, yaml).length === 0;
 })());
 check('lint: !cancelled() and success() alone are not a gate', wf(edit("needs.changes.result == 'success' && needs.changes.outputs.code == 'true' &&\n        contains(needs.changes.outputs.groups, 'scripts') }}", "needs.changes.result == 'success' }}")).some((x) => /job "checks-scripts" is neither gated.*neither the code output nor a group/.test(x)));

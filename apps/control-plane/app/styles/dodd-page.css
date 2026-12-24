@@ -31,6 +31,10 @@
 
 /* The page itself; the same list inside another page brings no room of its own. */
 main > .dodd-page { padding: var(--frame-pt) var(--frame-px) var(--dodd-space-xxl); }
+/* A page with nothing but one sentence and a link: the link is a target of its own, as on the page of a record that is missing (dodd-record.css). */
+@media (max-width: 760px), (pointer: coarse) {
+  main > .dodd-page > .dodd-empty > [data-part='action'] > a { display: inline-flex; align-items: center; min-height: var(--dodd-size-control-phone); }
+}
 @media (min-width: 761px) {
   main:has(> .dodd-page) { overflow-y: auto; }
   /* The scrollbar takes its width from the page's own room, so the rows end in line with the top bar with and without it. */
