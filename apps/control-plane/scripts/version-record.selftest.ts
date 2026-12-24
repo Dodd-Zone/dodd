@@ -151,7 +151,7 @@ test("a pack that does not run says why, and keeps its folder and its version", 
   assert.deepEqual([off.pages, off.jobs, off.modules], [[], [], []]);
   assert.equal(path.basename(off.dir!), "fx-off");
   const ahead = await loadVersion("fx-ahead");
-  assert.match(ahead.why ?? "", /^It is made for core >=9\.0\.0, and this is \d+\.\d+\.\d+\.$/);
+  assert.match(ahead.why ?? "", /^It is made for core 9\.0\.0 or newer, and this is \d+\.\d+\.\d+\.$/);
   assert.equal(ahead.why, `${ahead.row.reasons.join(". ")}.`, "in the words of its row");
   assert.match(ahead.words[0]!.reason, /outside the tested range >=9\.0\.0/, "and those of the check");
   assert.deepEqual([off.why, off.words], [null, []], "the owner turned it off, and that is all");

@@ -107,7 +107,7 @@ void (async () => {
     assert.match(m, /data-tone="error"/);
     assert.match(m, /role="alert"/);
     assert.match(m, /tabindex="-1"/);
-    assert.match(m, /Dodd could not show this page\. Nothing that was saved has changed\. Retry first\. If that does not help, copy the details below and send them with Feedback\./);
+    assert.match(m, /Dodd could not show this page\. Nothing that was saved has changed\. Retry first\. If that does not help, copy the details below and add them to a Feedback report\./);
     assert.match(m, />Retry</);
     assert.match(m, /<a[^>]*href="\/"[^>]*>[\s\S]*?Go to Overview/);
     assert.doesNotMatch(m, /made-up|ENOENT/, "nothing of the message outside the fold");
@@ -121,7 +121,7 @@ void (async () => {
     for (const part of ["<title>Something went wrong · Dodd</title>", '<meta name="viewport"', "<style>"]) assert.ok(head.includes(part), part);
     assert.match(m, /<h1>Dōdd<\/h1>/);
     assert.match(m, /role="alert"/);
-    assert.match(m, /restart Dodd on its computer/);
+    assert.match(m, /restart Dodd on its computer\. Copy the details below before you restart Dodd\./);
     assert.match(m, />Retry</);
     assert.match(m, /<a[^>]*href="\/"[^>]*>[\s\S]*?Go to Overview/);
     assert.doesNotMatch(m, /boom|\/srv/);

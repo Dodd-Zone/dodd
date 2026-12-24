@@ -409,6 +409,20 @@ flow("roadmap.absent", { server: "empty" }, async ({ page, go }) => {
   assert.equal(await page.getByRole("link", { name: "All roadmaps" }).getAttribute("href"), "/roadmaps");
 });
 
+flow("roadmap.from-list", desktop, async ({ page, go }) => {
+  await go(`${dashboard.base}/roadmaps`);
+  await page.getByRole("link", { name: "Payments 2027" }).press("Enter");
+  await shows(page.locator("main"), /45% done/);
+  await eventually(async () => assert.equal(await page.evaluate(() => document.activeElement.id), "main-content", "the focus starts at the page"));
+  // Also the roadmap that was loaded first, opened again from the list.
+  await go(url());
+  await shows(page.locator("main"), /45% done/);
+  await page.evaluate(() => window.next.router.push("/roadmaps"));
+  await page.getByRole("link", { name: "Payments 2027" }).press("Enter");
+  await shows(page.locator("main"), /45% done/);
+  await eventually(async () => assert.equal(await page.evaluate(() => document.activeElement.id), "main-content", "and there again"));
+});
+
 flow("roadmap.damaged", desktop, async ({ page, go }) => {
   await go(url("damaged-2027"));
   await row(page, "Still here").waitFor();
@@ -434,6 +448,17 @@ flow("roadmap.big", { server: "empty" }, async ({ page, go }) => {
   assert.equal(await rows(page).count(), 400);
   await row(page, LONG).waitFor();
   await expectNotClipped(page, { scope: "main" });
+});
+
+// The reason of a failed refresh makes the header taller, but under the facts: they stay where they are, right under the title.
+flow("roadmap.refresh-fails", desktop, async ({ page, go }) => {
+  await go(url(SLUG));
+  const gap = () => page.locator(".dodd-record-header").first().evaluate((e) => e.querySelector("[data-part='facts']").getBoundingClientRect().top - e.querySelector("[data-part='title']").getBoundingClientRect().bottom);
+  const before = await gap();
+  await page.route("**/api/roadmaps/pr-status", (route) => route.fulfill({ json: { error: "gh is not signed in on this computer, so the states of the pull requests can't be read" } }));
+  await page.getByRole("button", { name: "Refresh pull request states" }).press("Enter");
+  await page.locator(".rp-refresh").getByRole("alert").waitFor();
+  assert.ok(Math.abs((await gap()) - before) < 2, `${await gap()}px under the title, ${before}px before`);
 });
 
 flow("roadmap.widths", desktop, async ({ page, go }) => {

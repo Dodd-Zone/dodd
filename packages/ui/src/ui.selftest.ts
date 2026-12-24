@@ -33,6 +33,7 @@ import './decisions.selftest.ts';
 import './reading.selftest.ts';
 import './compare.selftest.ts';
 import './transcript.selftest.ts';
+import './long-texts.selftest.ts';
 
 const renderToStaticMarkup = (node: Parameters<typeof render>[0]) => render(node);
 // React reports a wrong attribute or a missing key as a console error: here that is a failure.

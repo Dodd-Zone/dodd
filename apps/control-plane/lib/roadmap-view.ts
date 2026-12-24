@@ -67,6 +67,8 @@ export interface Stream {
   title: string;
   /** It can't be read: why, without a path of this computer. It has no steps then. */
   error?: string;
+  /** What to do about a file that can't be read. */
+  advice?: "Check" | "Correct";
   mission?: { title: string; href: string };
   summary?: string;
   /** Its "Next" list. */
@@ -106,8 +108,9 @@ export const markOf = (step: Pick<Step, "status" | "due">, today: string): StepM
   (step.status === "todo" || step.status === "doing") && lateDays(step, today) ? "late" : step.status;
 
 /** The parts of a stream's bar: done, in progress, waiting or late, blocked, and the rest open. A dropped step is in none. */
-export function barOf(stream: Stream, today: string) {
-  const marks = stepsOf(stream).filter((s) => s.status !== "dropped").map((s) => markOf(s, today));
+export function barOf(stream: Stream, today: string, held?: (step: Step) => boolean) {
+  // A step that a question holds is waiting, as its mark says, not in progress.
+  const marks = stepsOf(stream).filter((s) => s.status !== "dropped").map((s) => (held?.(s) && isOpenStep(s) ? "waiting" : markOf(s, today)));
   const is = (...wanted: StepMark[]) => marks.filter((m) => wanted.includes(m)).length;
   return { total: stream.total, done: stream.done, running: is("doing"), waiting: is("waiting", "late"), blocked: is("blocked") };
 }
@@ -135,4 +138,4 @@ export function prWords(pr: PrLink, now: number, ago: (iso: string) => string): 
 }
 
 export const driftWords = (n: number) => `Drifting: ${n} ${n === 1 ? "step" : "steps"}`;
-export const driftTip = (n: number) => `${n === 1 ? "1 step says" : `${n} steps say`} something else than ${n === 1 ? "its task" : "their tasks"}. The step says what.`;
+export const driftTip = (n: number) => `${n === 1 ? "1 step says" : `${n} steps say`} something else than ${n === 1 ? "its task" : "their tasks"}. Choose Status: All, then the step says what.`;

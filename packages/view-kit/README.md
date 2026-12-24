@@ -13,7 +13,7 @@ the bridge); this package is the kit half.
   tall the document is, or `fills: true` for a document that uses its window. **A report with no window
   units (`vh`, `vmin`, `cqh`), no height in percent on `html` or `body` and nothing placed against the window
   (`position: fixed`) is as tall as its content. A report that uses them for more than small gaps, and every
-  app, has the height of the browser's window and scrolls inside.** So does a report that is taller than 20000 pixels, or whose
+  app, has the height of the browser's window and scrolls inside.** So does a report that is taller than 100000 pixels (a pack's page: 20000), or whose
   height still changes 2 seconds after the reader or its content did something. This rule is `height.js`,
   which `kitAssets()` puts into the script; the page of a pack, whose document may run nothing, uses it from outside (`@dodd/view-kit/height`). In an app document (`<html data-dodd-mode="app">`) it also exposes `dodd.action(name, input)`; the
   host answers with `{ dodd: "view/1", type: "reply", id, ok, result | error, code }`, accepted
@@ -35,6 +35,9 @@ the bridge); this package is the kit half.
 - **A report's own plain markup** gets the same heading type and the lines of the kit's tables and code
   blocks, without a fill or a text colour of the kit's, and a `<table>` wider than its place scrolls in
   its own box. These rules give way to any style of the report; a table with `border="0"` keeps no lines. The frame loads no font file, so headings take the font of the text.
+- **An app's own buttons** (`button` and the button kinds of `input`) look like those of the dashboard, 32px high and 44px on a phone or
+  under a finger. Any style of the app wins, also its own size; under a finger a button without a `padding` of its own is at least 23px
+  high. The ground follows the text: dark under a light text, light under a dark one, also in an app that is light without saying so.
 - A state is a sign and a word, never a colour or a bar alone: a step, a status and a callout have
   their own drawing, and a callout says its tone to a screen reader.
 - `kitAssets()` returns `{ js, css, jsHash }`; `jsHash` is `sha256-<base64>`, to be quoted in
@@ -50,8 +53,9 @@ the bridge); this package is the kit half.
 | `dodd-steps` | children with `data-state="done\|current\|todo"` |
 | `dodd-callout` | `tone`, `title` |
 | `dodd-cols` | `count="1\|2\|3"` |
-| `dodd-widget` | `label`, `value`, `unit`, `status`, `updated`, `state="ok\|loading\|invalid\|revoked"` |
+| `dodd-widget` | `label`, `value`, `unit`, `status`, `status-label`, `updated`, `state="ok\|loading\|invalid\|revoked"` |
 
-Tones are `ok`, `warn`, `danger`, `info`, `muted`; each is shown as a drawing with its word (a callout's word is for screen readers). The host
+Tones are `ok`, `warn`, `danger`, `info`, `muted`; each is shown as a drawing with its word (a callout's word is for screen readers).
+Without a `status-label` a status says "OK", "Needs attention", "Problem", "For information" or "Nothing to note". The host
 page supplies `<main>` (axe's only finding on a kit-only document is the missing landmark).
 Test: `pnpm --filter @dodd/view-kit selftest`.

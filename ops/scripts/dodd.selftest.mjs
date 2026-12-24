@@ -349,7 +349,7 @@ fs.rmSync(pack);
 
   // Anything but the exact declaration keeps the separate check, each one pinned as it is.
   for (const text of ['{', '[]', 'null', '{}', yes.replace('/1', '/2'), yes.replace('true', 'false'), yes.replace('true', '"true"'),
-    yes.replace('true', '1'), yes.replace('}', `,"pad":"${'x'.repeat(5000)}"}`)]) {
+    yes.replace('true', '1'), `${yes.slice(0, -1)},"pad":"${'x'.repeat(5000)}"}`]) {
     write(declaration, text);
     pin();
     separate(text.slice(0, 80));

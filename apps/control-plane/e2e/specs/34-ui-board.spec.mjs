@@ -165,7 +165,13 @@ describe("Board", { concurrency: true }, () => {
     };
     const columns = board.locator("[data-part=columns]");
     // It starts at its open card, which stands in the last column. After a swipe the columns run on for a moment, so it is there when it stays there.
-    const toStart = () => eventually(async () => assert.equal(await columns.evaluate((el) => { const was = el.scrollLeft; el.scrollLeft = 0; return was; }), 0));
+    const standsAt = (left) => eventually(async () => assert.equal(await columns.evaluate((el, to) => { const was = el.scrollLeft; el.scrollLeft = to; return was; }, left), left));
+    const toStart = () => standsAt(0);
+    // The board snaps back to where a column begins: a swipe that ran a little short on a slow machine ends where it started. And all that
+    // shows of the next column at the start lies at the edge, where a held card takes the board along. So the snapping is off until the
+    // slow finger below: a finger then scrolls as far as it went, and can let go in the next column well short of the edge.
+    const snapping = (on) => columns.evaluate((el, on) => { el.style.scrollSnapType = on ? "" : "none"; }, on);
+    await snapping(false);
     await toStart();
     const card = await middle(board.locator("[data-card=orbit-31]"));
     await drag(card, [20, card[1]]);
@@ -176,10 +182,13 @@ describe("Board", { concurrency: true }, () => {
       await drag([60, card[1]], [340, card[1]]);
       assert.ok((await columns.evaluate((el) => el.scrollLeft)) < 10);
     });
-    await toStart();
+    await standsAt(100); // further on, so that the next column begins well short of the edge and the finger may rest there
     const grip = await middle(handle(board, "ATLAS-142"));
-    await drag(grip, [350, grip[1]]); // the edge of the phone, a little beside the board, where the next column begins
+    const next = await board.locator("[data-column=doing]").boundingBox(), shown = await columns.boundingBox();
+    assert.ok(next.x + 40 < shown.x + shown.width - 48, "the finger lets go short of the edge");
+    await drag(grip, [next.x + 40, grip[1]], 0, 500);
     await eventually(async () => assert.deepEqual(await events(), ["move:atlas-142:doing"]));
+    await snapping(true);
     // A slow finger that stays at the edge takes the board along to the last column, and back to the first.
     const resting = async (locator) => { let was; return eventually(async () => { const now = await middle(locator); const same = String(now) === String(was); was = now; assert.ok(same && now[0] > 16 && now[0] < 344); return now; }); };
     await toStart();

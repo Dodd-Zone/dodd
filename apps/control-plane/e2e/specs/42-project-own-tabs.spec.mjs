@@ -112,13 +112,21 @@ flow("own.report", { server: "empty" }, async ({ page, phone, go, shot }) => {
   await shot("report");
   if (phone) return;
 
-  // The file changes: the page and what stands in the frame are from the same moment.
+  // The file changes: the page says so by itself, and keeps what is being read, with what it says about it, until a press.
   const digest = async () => body(page).locator("[data-part='facts'] code").innerText();
   const was = await digest();
-  put(REPORT, report("Payments audit, corrected"));
-  elsewhere();
+  put(REPORT, report("Payments audit, corrected", "<script>draw()</script>"));
+  await body(page).getByText("This report has a newer version.").waitFor();
+  assert.deepEqual([await heading(page).innerText(), await digest()], ["Payments audit, December", was]);
+  // What is said is of the report that is shown: not the newer one's notice, and a time that still counts.
+  assert.equal(await alert(page, "This report has a script of its own").count(), 0);
+  assert.doesNotMatch(await body(page).locator("[data-part='facts']").textContent(), /unknown/i);
+  await page.getByRole("button", { name: "Show it" }).click();
   await eventually(async () => assert.equal(await heading(page).innerText(), "Payments audit, corrected"));
+  await alert(page, "This report has a script of its own").waitFor();
   assert.notEqual(await digest(), was);
+  assert.equal(await body(page).getByText("This report has a newer version.").count(), 0);
+  assert.ok(await atDocument(page), "the focus stays with the report");
   // Nothing changed in it: it stays, with what was scrolled or opened there.
   await inside(page).locator("html").evaluate((e) => { e.dataset.kept = "yes"; });
   elsewhere();
@@ -128,6 +136,19 @@ flow("own.report", { server: "empty" }, async ({ page, phone, go, shot }) => {
   await page.getByRole("button", { name: "Reload" }).click();
   await eventually(async () => assert.equal(await inside(page).locator("html").getAttribute("data-kept"), null, "Reload loads it anew"));
   await heading(page).waitFor();
+
+  // Its file is gone, or too large, for a moment: what is being read stays, under a line that says so.
+  const whole = fs.readFileSync(path.join(ws, REPORT), "utf8");
+  for (const [damage, said] of [[() => fs.rmSync(path.join(ws, REPORT)), "This report file is missing"], [() => put(REPORT, "x".repeat(1_100_000)), "Payments audit can't be shown"]]) {
+    await inside(page).locator("html").evaluate((e) => { e.dataset.kept = "yes"; });
+    damage();
+    await alert(page, said).waitFor();
+    assert.equal(await inside(page).locator("html").getAttribute("data-kept"), "yes", said);
+    put(REPORT, whole);
+    await alert(page, said).waitFor({ state: "detached" });
+    assert.equal(await inside(page).locator("html").getAttribute("data-kept"), "yes", "the same file again");
+    assert.equal(await body(page).getByText("This report has a newer version.").count(), 0);
+  }
 });
 
 const fold = "<details><summary>More</summary><div style='height:1800px'></div></details>";
@@ -166,6 +187,8 @@ flow("own.height", { server: "empty" }, async ({ page, go }) => {
   assert.ok(Math.abs((await opens("short", false)).view - short.view) <= 1);
   const long = await shows("long", text(4000));
   assert.ok(fits(long) && long.body > 4000, JSON.stringify(long));
+  const longest = await shows("as long as a long report on a phone", text(47000));
+  assert.ok(fits(longest) && longest.body > 47000, JSON.stringify(longest));
   assert.equal((await shows("placed against the window", "<div style='position:absolute;top:0;height:1500px;width:9px'></div>")).view, 1500);
   for (const time of [".1s", ".2s", ".5s"]) {
     const first = await shows(`moves ${time}`, `<style>#b{max-height:0;overflow:hidden;transition:max-height ${time} linear}#c:checked~#b{max-height:1800px}</style><input type='checkbox' id='c'><div id='b'>${text(1800)}</div>`);
@@ -195,6 +218,57 @@ flow("own.height", { server: "empty" }, async ({ page, go }) => {
   const summary = inside(page).locator("summary");
   await stays("opened", summary, () => summary.press("Enter"));
   await stays("closed", summary, () => summary.press("Enter"));
+});
+
+// A reader far down a long report stays there when the newer version takes its place. The line about it stays in sight.
+flow("own.place", { server: "empty" }, async ({ page, go }) => {
+  const long = (title) => report(title, `${text(3000)}<h2 id="later">Further down</h2>${text(3000)}`);
+  // The titles are of one length: a longer one can put the status under it on a phone, and the report's own text then starts lower.
+  put(REPORT, long("A long report 1"));
+  await go(url("audit"));
+  await heading(page).waitFor();
+  const later = () => inside(page).locator("#later");
+  await eventually(async () => assert.ok((await heights(page)).view > 6000));
+  await later().evaluate((e) => e.scrollIntoView({ block: "center" }));
+  const at = async () => Math.round((await later().boundingBox()).y);
+  const was = await at();
+  // For the words of a red run: what stood where each time the place was looked at. `tab` moves with the header above it, `report` with what is in the tab.
+  const seen = [], from = Date.now();
+  const kept = async (when) => {
+    const within = await later().evaluate((e) => Math.round(e.getBoundingClientRect().top));
+    const parts = await page.evaluate(() => {
+      const card = document.querySelector(".dodd-project-document"), shown = card.querySelector(":scope > [data-mode]");
+      let box = card.parentElement;
+      while (box && !(box.scrollHeight > box.clientHeight && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
+      const top = (e) => Math.round(e.getBoundingClientRect().top), tall = (e) => Math.round(e?.getBoundingClientRect().height ?? 0);
+      return {
+        scroll: Math.round((box ?? document.scrollingElement).scrollTop), tab: top(card.parentElement), report: top(shown), frame: top(shown.querySelector("iframe")),
+        frameHeight: tall(shown.querySelector("iframe")), line: tall(card.querySelector("[data-part='newer']")), strip: tall(card.querySelector("[data-part='about']")),
+      };
+    });
+    const place = await at();
+    seen.push(`${when}, after ${Date.now() - from} ms: the place ${place}, inside the report ${within}, ${JSON.stringify(parts)}`);
+    assert.ok(Math.abs(place - was) <= 8, `${when}: the place is at ${place} and was at ${was}\n${seen.join("\n")}`);
+  };
+  await kept("before");
+  put(REPORT, long("A long report 2"));
+  const press = page.getByRole("button", { name: "Show it" });
+  await press.waitFor();
+  const { y, height } = await press.boundingBox();
+  assert.ok(y >= 0 && y + height <= page.viewportSize().height, `the line is in sight: its button is at ${y}`);
+  await kept("the line came");
+  await press.click();
+  await eventually(async () => assert.equal(await heading(page).innerText(), "A long report 2"));
+  await page.waitForTimeout(1500);
+  await kept("the newer one is there");
+  // Reload brings a newer one just the same. Its button is at the top, so it is pressed here without the page going there.
+  put(REPORT, long("A long report 3"));
+  await press.waitFor();
+  await kept("another line came");
+  await page.getByRole("button", { name: "Reload" }).evaluate((e) => e.click());
+  await eventually(async () => assert.equal(await heading(page).innerText(), "A long report 3"));
+  await page.waitForTimeout(1500);
+  await kept("after Reload");
 });
 
 flow("own.window", { server: "empty" }, async ({ page, go, shot }) => {
@@ -253,7 +327,7 @@ flow("own.net", { server: "empty" }, async ({ page, go }) => {
     ["100cqh", "<div style='min-height:100cqh'>x</div>"],
     ["a padding with a name in it, and a long text", `<style>.pad{--h:9px;padding:calc(50vh - var(--h)) 0}</style><div class='pad'>x</div>${text(1600)}`],
     ["a movement without end", "<style>@keyframes glide{to{padding-top:300px}}.glide{animation:glide 1.3s infinite alternate}</style><div class='glide'>x</div>"],
-    ["taller than any frame", text(26000)],
+    ["taller than any frame", text(105000)],
   ]) {
     put(REPORT, report("What the styles don't tell", more));
     await go(url("audit"));
@@ -279,13 +353,24 @@ flow("own.link", desktop, async ({ page, go }) => {
 
 // Links as real reports have them: to a place further down, to Dodd by its full address, and to a file that lies beside the report.
 flow("own.links-real", { server: "empty" }, async ({ page, phone, go, shot }) => {
-  put(REPORT, report("With links", `<p><a href="#later">Later</a> <a href="http://localhost:38472/missions">Missions by address</a> <a href="notes/plan.md">The plan</a></p><div style="height:600px"></div><details><summary>Fold</summary><div style="height:4000px"></div><h2 id="later">Further down</h2></details><div style="height:300px"></div>`));
+  put(REPORT, report("With links", `<p><a href="#later">Later</a> <a href="http://localhost:38472/missions">Missions by address</a> <a href="notes/plan.md">The plan</a> <a href="http://example.com/old-statements">Old statements</a></p><div style="height:600px"></div><details><summary>Fold</summary><div style="height:4000px"></div><h2 id="later">Further down</h2></details><div style="height:300px"></div>`));
   const press = (name) => { const it = inside(page).getByRole("link", { name, exact: true }); return phone ? it.tap() : it.click(); };
   const place = inside(page).getByRole("heading", { name: "Further down" });
   await go(url("audit"));
   await heading(page).waitFor();
+  // An address without https is not opened, but shown to be copied.
+  await press("Old statements");
+  await dialog(page).getByText("Dodd can't open this link").waitFor();
+  assert.match(await dialog(page).innerText(), /Copy it to open it yourself:\s+http:\/\/example\.com\/old-statements/);
+  await dialog(page).getByRole("button", { name: "Copy the address" }).waitFor();
+  await settled(page);
+  assert.equal(await focused(page), "Close");
+  await shot("address");
+  if (!phone) await expectAccessible(page);
+  await page.keyboard.press("Escape");
+  await dialog(page).waitFor({ state: "detached" });
   await press("The plan");
-  await page.getByText("This link can't be opened from a report").waitFor();
+  await page.getByText("This link can't be opened from a report. To follow it, open the report's file in a browser.").waitFor();
   await shot("no-link");
   assert.match(page.url(), /tab=audit$/);
   await press("Later");
@@ -533,6 +618,33 @@ flow("own.app", desktop, async ({ page, go, shot }) => {
   await eventually(async () => assert.equal(await heading(page).innerText(), "Payout desk 3"));
 });
 
+// The app's own buttons: the kit's look, unless the app has one of its own. An app may style them only in part: a size without a
+// padding, a dark text without a ground, a ground without a text.
+flow("own.buttons", { server: "empty" }, async ({ page, phone, go }) => {
+  put(`${APP}/index.html`, `${app(`Payout desk, buttons, ${phone ? "phone" : "desktop"}`)}<style>input { width: 16px; height: 20px; background: rgb(1, 2, 3); } #light { background: #fff; color: #222; } #light button { color: inherit; }</style>
+    <p><input id="own" type="button" value="x"> <button id="off" disabled>Not now</button> <button id="red" style="color: #ef4444">Delete</button> <button id="red-off" style="color: #ef4444" disabled>Delete</button></p><p id="light"><button id="dark-text">Pay</button> <button id="dark-text-off" disabled>Not now</button></p><p style="background: #fff; color-scheme: light"><button id="says-light">Pay</button> <button id="says-light-off" disabled>Not now</button></p>`);
+  approveApp(ws);
+  await go(url("app"));
+  // The colours as they are painted: a computed colour may be written as lab().
+  const look = (id) => shownIn(page).locator(id).evaluate((b) => {
+    const s = getComputedStyle(b), r = b.getBoundingClientRect(), pen = Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d");
+    const light = (color) => { pen.fillStyle = color; pen.fillRect(0, 0, 1, 1); const [red, green, blue] = pen.getImageData(0, 0, 1, 1).data; return Math.round((red + green + blue) / 3); };
+    return { width: Math.round(r.width), height: Math.round(r.height), ground: light(s.backgroundColor), text: light(s.color), corner: s.borderTopLeftRadius, cursor: s.cursor };
+  });
+  const near = (got, want, what) => assert.ok(Math.abs(got - want) <= 3, `${what}: ${got}, not about ${want}`);
+  const height = phone ? 44 : 32, read = await look("#read"), off = await look("#off"), own = await look("#own");
+  assert.deepEqual([read.height, read.corner, read.cursor], [height, "5px", "pointer"]);
+  near(read.ground, 33, "the ground of --surface-2"); near(read.text, 233, "the text of --fg");
+  assert.deepEqual([off.height, off.corner, off.cursor], [height, "5px", "not-allowed"]);
+  near(off.ground, 24, "disabled, the ground of --surface-1"); near(off.text, 142, "disabled, the text of --fg-3");
+  assert.deepEqual([own.width, own.height, own.ground, own.text], [16, phone ? 23 : 20, 2, read.text], "a size and a ground of its own stay, with a light text");
+  for (const id of ["#red", "#red-off"]) assert.ok((await look(id)).ground < 40, `${id}: a bright colour stands on a dark ground, also when disabled`);
+  for (const id of ["#dark-text", "#dark-text-off", "#says-light", "#says-light-off"]) {
+    const it = await look(id);
+    assert.ok(it.text < 140 && it.ground > 220, `${id}: a dark text stands on a light ground, not ${JSON.stringify(it)}`);
+  }
+});
+
 // Pressed once: only a press that the page got instead is made again, and only one of those in a test (see `presser`).
 flow("own.press", { server: "empty" }, async ({ page, phone, go }) => {
   put(REPORT, report("Payments audit, December", "<input type='checkbox' id='c'>"));
@@ -683,13 +795,18 @@ flow("own.questions", { server: "empty" }, async ({ page, phone, go, shot }) => 
   assert.deepEqual(await page.evaluate(() => window.opened), ["https://example.com/statements"]);
   if (!fs.existsSync(path.join(ws, ".dodd", "activation"))) approveApp(ws);
 
-  // Another version takes the question away, and the page says so.
+  // A newer version of a report takes nothing away by itself: the question stays, and the newer one waits for a press.
   await inside(page).getByRole("link", { name: "Another link" }).click();
   await dialog(page).waitFor();
   put(REPORT, report("Payments audit, corrected"));
   elsewhere();
-  await page.getByText("Payments audit has changed, so its question is gone. What it asked for was not done.").waitFor();
-  assert.equal(await dialog(page).count(), 0);
+  await page.getByText("This report has a newer version.").waitFor();
+  assert.equal(await dialog(page).count(), 1, "the question is still there");
+  await settled(page);
+  await dialog(page).getByRole("button", { name: "Cancel" }).click();
+  await dialog(page).waitFor({ state: "detached" });
+  await page.getByRole("button", { name: "Show it" }).click();
+  await eventually(async () => assert.equal(await heading(page).innerText(), "Payments audit, corrected"));
 
   // A request that leaves this PC goes only after Send, and an answer always comes back.
   const sent = [];
@@ -758,4 +875,16 @@ flow("own.questions", { server: "empty" }, async ({ page, phone, go, shot }) => 
   await page.waitForURL("**/review");
   await dialog(page).waitFor({ state: "detached" });
   assert.deepEqual(sent.map((s) => s.confirm ?? null), [null, null, QUESTION.digest, null]);
+
+  // An app that changes takes its open question with it at once: only a report waits for a press.
+  await go(url("app"));
+  await heading(page).waitFor();
+  await inside(page).getByRole("button", { name: "Replay failed payouts" }).click({ delay: 100 });
+  await dialog(page).waitFor();
+  put(`${APP}/index.html`, app(`Payout desk, anew on the ${phone ? "phone" : "desktop"}`));
+  approveApp(ws);
+  elsewhere();
+  await page.getByText("Payout desk has changed, so its question is gone. What it asked for was not done.").waitFor();
+  assert.equal(await dialog(page).count(), 0);
+  assert.equal(await page.getByRole("button", { name: "Show it" }).count(), 0, "no press is waited for");
 });

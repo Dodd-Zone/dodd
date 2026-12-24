@@ -97,6 +97,19 @@ try {
     assert.match(problems(change)[0], /scripts\/x\.selftest\.ts: .*first line/, text);
   }
 
+  // In halves, as CI runs them: together every self-test once. A half that no job runs, or that two jobs run, is named.
+  const whole = buildSuites(app).map((s) => s.name).sort();
+  assert.deepEqual(["1/2", "2/2"].flatMap((part) => buildSuites(app, part).map((s) => s.name)).sort(), whole);
+  assert.throws(() => buildSuites(app, "3/2"), /is not <part>\/<parts>/);
+  const halves = (...parts) => ({ ".github/workflows/ci.yml": base[".github/workflows/ci.yml"].replace(/.*control-plane selftest\n/, parts.map((part) => `      - run: pnpm --filter @dodd/control-plane selftest --shard ${part}\n`).join("")) });
+  assert.deepEqual(problems(halves("1/2", "2/2")), []);
+  const lost = problems(halves("1/2"));
+  assert.equal(lost.length, buildSuites(app, "2/2").length, lost.join("\n"));
+  assert.ok(lost.every((line) => line.endsWith("no job of CI runs it")), lost.join("\n"));
+  const doubled = problems(halves("1/2", "2/2", "2/2"));
+  assert.equal(doubled.length, buildSuites(app, "2/2").length, doubled.join("\n"));
+  assert.ok(doubled.every((line) => line.includes("runs 2 times")), doubled.join("\n"));
+
   // An empty result is a failure, not a pass.
   const none = repo(without(/selftest\.(ts|tsx|mjs)$|specs/));
   assert.throws(() => buildSuites(path.join(none.root, APP)), /no self-test found/);

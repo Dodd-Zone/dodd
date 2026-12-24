@@ -12,8 +12,14 @@ one page has them as tabs, and one with a single page has none. The title of the
   as tall as what is in it, by the rule of a project's own report: a document with styles that use its window (`100vh`, a height in percent on
   `html` or `body`, `position: fixed`) has the height of the browser's window and scrolls inside. So does one that is
   taller than 20000 pixels, or whose height never comes to rest ([view-kit](../../packages/view-kit/README.md)).
-- **The rows of its sources** (`sources`), drawn as on System > Jobs. A source that a page lists is shown only there. The filters keep
-  their address (`?tab=<source>&filter=<id>`).
+- **The rows of its sources** (`sources`), in the list of the other pages: a group for each source with its age, and the source's own
+  groups in it. It has a search, the sources and their filters, 50 rows at a time, and one stop for Tab on each row. A source that a page
+  lists is shown only there. Under System > Jobs the same list has no search.
+  - **A row** has its title and up to eight cells. It opens its record beside the list, on a phone in place of it, with everything that
+    the source sent about it: what had no room in the row, what a cell says only in its tooltip, and the links, which the keys reach there. Commands are to be copied and never run.
+  - **The address** keeps the search (`?q=`), the source and its filter (`?tab=<source>&filter=<id>`) and the open record
+    (`?row=<source>:<key>`). `tab` shows that source alone.
+  - **Git worktrees** come from every project. As long as nothing narrows the list, the source's line says "all projects".
 
 **A document can run nothing.** The frame gives it the origin of the dashboard, so that the page can measure it, and never the right to
 run scripts; the two must never stand together (`lib/snapshot-document.ts`). The document's own policy says it a second time: no script, no
@@ -32,7 +38,7 @@ that place, `#` to the top. Any other link does nothing. A shadow root in a docu
 | None of its sources is installed | The same alert with "Nothing to show" |
 | No module that runs has a source, and a pack is off or held | The same alerts with "It may be in a pack that doesn't run" |
 | A file of a module, or its folder, can't be used, or a pack needs another version of Dodd, so nobody knows whether it has the source | An alert that says it can't be read, with the link and Retry, and never "not installed" |
-| A source can't be read | An alert in that source's section |
+| A source can't be read, was never read, or only in part | An alert under that source's name, and no number where it isn't known: its records are, or may be, missing, with the job to run and Retry. The reason stands in "Details" |
 | The pack is off, or can't be used | The pack's open row, which says why |
 | Something that could name the page can't be read (the settings, the pack's folder, a file of a module) | The pack's open row, which says what can't be read |
 | No pack here has the page | "Pack page not found", with the status 404 |

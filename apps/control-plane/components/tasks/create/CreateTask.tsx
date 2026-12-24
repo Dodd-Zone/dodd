@@ -11,6 +11,7 @@ import { toast } from "@/components/shell/ToastHost";
 import type { TaskLinks } from "@/lib/pages/new-task";
 import type { PageView } from "@/lib/pages/page-view";
 import { priorityWords, type TasksView } from "@/lib/pages/task-fields";
+import { named } from "@/lib/pages/words";
 import { ApiError, createTask, type Task } from "@/lib/tasks-client";
 import { leave, useKeptText } from "@/components/shell/leave-guard";
 import { afterSending, useTyped } from "@/lib/typed-text";
@@ -95,7 +96,7 @@ export function CreateTask({ open, view, project, onClose, onCreated }: { open: 
     try {
       const task = await createTask(fieldsOf(form, usual));
       setForm(afterSending(form, NEW_TASK));
-      const label = `Created ${task.key ?? task.id} · ${view.statuses.find((s) => s.id === task.status)?.label ?? task.status}`;
+      const label = `Created ${named(task.title)} · ${view.statuses.find((s) => s.id === task.status)?.label ?? task.status}`;
       if (task.stepError) toast(`${label}. Its roadmap step was not linked: ${task.stepError}`, { tone: "error" });
       if (stays()) {
         if (!task.stepError) toast(label);
@@ -197,7 +198,7 @@ export function CreateTask({ open, view, project, onClose, onCreated }: { open: 
           <PathsField label="Files and folders" error={wrong.refs} value={listOf(form.refs)} onChange={(paths) => set("refs")(paths.join("\n"))} />
         </FormSection>
         <Field label="Notes" error={wrong.notes} help="Markdown. “## Brief” says what an agent should do; “- [ ]” begins an item of the checklist.">
-          <Textarea mono rows={6} value={form.notes} readOnly={busy} onChange={(e) => set("notes")(e.target.value)} />
+          <Textarea mono rows={5} value={form.notes} readOnly={busy} onChange={(e) => set("notes")(e.target.value)} />
         </Field>
       </form>
     </Dialog>

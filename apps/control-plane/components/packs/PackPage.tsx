@@ -35,8 +35,7 @@ const ABSENT: Record<Why["kind"], [some: string, all: string]> = {
   unread: ["Some of this page can't be read.", "What belongs on this page can't be read."],
 };
 
-/** `query`: the filter that the address names, for a page of sources. */
-export function PackPage({ around: { id, label, description, pack, pages }, view: given, query }: { around: PackPageAround; view: Loading<PackPageBody>; query: { tab?: string; filter?: string } }) {
+export function PackPage({ around: { id, label, description, pack, pages }, view: given }: { around: PackPageAround; view: Loading<PackPageBody> }) {
   const { error } = usePageView(given, BLANK) ?? {};
   const view = useLastView(given, BLANK);
   const { now, refreshing, refresh } = usePageRefresh(view?.asOf, undefined, given);
@@ -53,7 +52,7 @@ export function PackPage({ around: { id, label, description, pack, pages }, view
       );
     }
     if (own) return <EmptyState text={`${pack.label} has not written this page yet. It shows here as soon as the pack does.`} />;
-    if (sources.length) return <div className="dodd-pack-sources"><HealthSources health={sources} query={query} /></div>;
+    if (sources.length) return <HealthSources health={sources} asOf={view!.asOf} alone />;
     return absent.length ? null : <EmptyState text="This page names no source." />; // the alert says it
   }
 

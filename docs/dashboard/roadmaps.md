@@ -16,12 +16,12 @@ its own page still shows them.
 
 A roadmap's own page (frame `0055`, `components/roadmaps/RoadmapPage.tsx`) says where the plan stands, stream by stream,
 and writes nothing of the workspace. The header has the state, the percent done, a "Drifting" warning when steps disagree with
-their tasks (press it for what it means) and, with more than one stream, a card per stream that opens it. The toolbar searches
+their tasks (press it for what it means, and that "Status: All" shows the step) and, with more than one stream, a card per stream that opens it (on a phone, with more than five streams, the cards are folded). The toolbar searches
 steps and shows Open (the default), Done or All; both are in the address, as is the open task (`?task=`). Each stream is a fold,
 open while it has open steps, with its count, its progress and its mission; a finished one is folded. When every stream names the same
 mission, the header says it once and the streams don't. A step is one row: its state, title, task key, pull requests, how late it is.
 It says "Decide in Review" when a question of its own task waits for you, and "Waiting on you" when the roadmap names an action of yours
-for that task. What a session asked or left behind is at the mission and the project, and at no step (`lib/ties.ts`).
+for that task; the bars count a step that a question holds as waiting. What a session asked or left behind is at the mission and the project, and at no step (`lib/ties.ts`).
 
 A row with a task opens it in the panel of the Tasks page: beside the steps from 1241px, where the search, the filters and the other
 steps stay usable, over the page in a narrower window, and as the page on a phone. Opening and closing it leaves the page where it was, with
@@ -39,5 +39,5 @@ Opening a roadmap only reads. A step's GitHub pull request links show the cached
 `.dodd/cache/roadmap-prs.json` and the Inbound GitHub result, read by one reader (`@dodd/roadmaps/pr-states`): the newer
 wins, and merged stays merged. A state older than a day says so. The header says how many states are known and since when ("40 of 260 pull request states checked, 2 hours ago"),
 or that none was checked. Its **Refresh** button asks `gh` (`POST /api/roadmaps/pr-status`, 25 pull requests a press, longest ago first, and it
-says how many are left; a merged one is not asked again) and says so when `gh` is missing, offline or refused. Nothing
+says how many are left; a merged one is not asked again) and says so when `gh` is missing, offline or refused; where nothing could be read it adds that the states shown are from before. Nothing
 refreshes them on a timer.

@@ -10,7 +10,7 @@ import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashbo
 import { readme, RETRIES, taskFile, works, writeMissions } from "../fixtures/missions.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
 import { expectAccessible, focused } from "../lib/list-page.mjs";
-import { eventually } from "../lib/page.mjs";
+import { eventually, settle } from "../lib/page.mjs";
 import { scrolled, settled } from "../lib/record.mjs";
 import { flow } from "../lib/spec.mjs";
 
@@ -49,7 +49,7 @@ flow("mission.page", { server: "empty", kinds: ["phone", "desktop", "tablet", "l
   // The three numbers lead to what they count.
   assert.match(await said(metric(page, "Checkpoints")), /4 of 9 .*Retries and backoff/);
   assert.match(await said(metric(page, "Open tasks")), /9 .*5 assigned to Me · 4 Agent/);
-  await eventually(async () => assert.match(await said(metric(page, "Waiting on me")), /1 .*1 question in Review/));
+  await eventually(async () => assert.match(await said(metric(page, "Waiting on me")), /1 .*1 decision in Review/));
   assert.deepEqual(await head(page).locator("a.dodd-metric").evaluateAll((all) => all.map((a) => a.getAttribute("href"))), ["#checkpoints", "#tasks", "#waiting"]);
 
   assert.match(await said(section(page, "Waiting on me")), /Should failed payouts retry at once or on the next business day\? Your answer goes to ATLAS-142 .*waited 5h/);
@@ -118,9 +118,12 @@ flow("mission.page-task", { server: "empty" }, async ({ page, go }) => {
   await metric(page, "Open tasks").click();
   await eventually(async () => assert.equal(new URL(page.url()).hash, "#tasks"));
   await settled(page);
+  const wide = () => tasks.locator(".dodd-rows").first().evaluate((e) => e.getBoundingClientRect().width);
+  const before = await wide();
   for (const close of [() => page.keyboard.press("Escape"), () => page.goBack()]) {
     await row.click();
     await sheet(page).and(page.locator('[data-state="ready"]')).waitFor();
+    if (await tasks.isVisible()) assert.equal(await wide(), before, "the page under the task stays as it is");
     await eventually(async () => assert.equal(new URL(page.url()).searchParams.get("task"), "T-0148"));
     await settled(page);
     await close();
@@ -133,6 +136,7 @@ flow("mission.page-task", { server: "empty" }, async ({ page, go }) => {
   await section(page, "Checkpoints").getByRole("link", { name: "Classify bank timeouts" }).click();
   await sheet(page).and(page.locator('[data-state="ready"]')).waitFor();
   await page.reload();
+  await settle(page); // until then the server's copy of the panel is still in the document, hidden
   await sheet(page).and(page.locator('[data-state="ready"]')).waitFor();
   assert.match(await said(sheet(page)), /Classify bank timeouts/);
 });
@@ -222,7 +226,7 @@ flow("mission.page-unread", { server: "empty", kinds: ["desktop"] }, async ({ pa
   await page.unroute("**/api/ties");
   await page.route("**/api/ties", (route) => route.fulfill({ status: 500, json: { error: "The file is locked" } }));
   await go(url());
-  await page.getByText("Some of this page can't be read: Waiting, Agents").waitFor();
+  await page.getByText("Some of this page can't be read: what waits for you and which agents work").waitFor();
   await section(page, "Tasks").getByRole("link", { name: "Verify dead-letter queue alert threshold" }).waitFor();
 });
 

@@ -12,7 +12,7 @@ open tasks that are no project, each with a link to its tasks, and the project f
 file and the open tasks that wait on it.
 
 **Waiting** is the shared counter's number, the one the project's page shows as **Waiting on me**: everything that waits in
-Review for that project, not only questions. The task numbers are those of Tasks.
+Review for that project, not only questions. A source of it that can't be read is called **Waiting on me** in both places. The task numbers are those of Tasks.
 
 - "3+" means that something could only be read in part, so at least 3 wait. The numbers of tasks say it too, while a task
   file of the project can't be read. What belongs to no project (Inbound, lessons, feedback reports, an update of a project
@@ -21,7 +21,9 @@ Review for that project, not only questions. The task numbers are those of Tasks
   that could hold one can't be read (a knowledge update, an approval, a roadmap, or a question that this project could have
   asked).
 - A damaged record of approvals concerns the projects that have an app, or whose app or check the record or the open
-  requests still name. If an approved app's folder was removed and the damage took its name, too, its project says 0.
+  requests still name. If an approved app's folder was removed and the damage took its name, too, its project says 0. The
+  list then says above its rows that what waits can't be counted, with a link to Review, and doesn't name it among what
+  can't be read.
 - A question that can't be read is named above the list with its file. It concerns the project of the task that asked it,
   or every project when the file can't say.
 

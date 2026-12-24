@@ -17,7 +17,8 @@ import { HealthSources } from "@/components/pulse/HealthSources";
 import { PageHeading } from "@/components/ui/PageFrame";
 import { buildPulseSources } from "@/lib/data/inbound";
 import { toHealthSources } from "@/lib/data/health-sources";
-import { renamedQuery, systemTabRedirect } from "@/lib/old-addresses";
+import { listsUnderJobs } from "@/lib/data/lists-under-jobs";
+import { renamedQuery, systemTabRedirect, withoutUnreadFilter } from "@/lib/old-addresses";
 import { pageMeta } from "@/lib/page-titles";
 import { loadFeedbackPage } from "@/lib/pages/feedback";
 import { loadJobsPage } from "@/lib/pages/jobs";
@@ -28,11 +29,10 @@ export const dynamic = "force-dynamic";
 type Query = Record<string, string | string[] | undefined>;
 const tabOf = ({ tab }: Query) => [tab].flat()[0];
 
-/** A source's filter chips link to ?tab=<source>&filter=<id>, as on a pack page. */
-async function Health({ query: { tab, filter } }: { query: Query }) {
+/** The sources' own filter is ?filter=<id>, as on a pack page, and the open record ?row=. */
+async function Health() {
   const health = await toHealthSources(buildPulseSources);
-  const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : undefined);
-  return health.length ? <div className="dodd-jobs-health"><HealthSources health={health} query={{ tab: one(tab), filter: one(filter) }} /></div> : null;
+  return health.length ? <div className="dodd-jobs-health"><HealthSources health={health} asOf={new Date().toISOString()} /></div> : null;
 }
 
 export default async function SystemPage({ searchParams }: { searchParams: Promise<Query> }) {
@@ -50,15 +50,17 @@ export default async function SystemPage({ searchParams }: { searchParams: Promi
       </>
     );
   }
-  const renamed = renamedQuery("/system", new URLSearchParams(Object.entries(query).flatMap(([name, value]) => [value ?? []].flat().map((v) => [name, v]))));
-  if (renamed !== null) redirect(renamed ? `/system?${renamed}` : "/system");
+  const asked = new URLSearchParams(Object.entries(query).flatMap(([name, value]) => [value ?? []].flat().map((v) => [name, v])));
+  const renamed = renamedQuery("/system", asked);
+  const leadsTo = (asked.has("filter") ? withoutUnreadFilter(renamed ?? asked, listsUnderJobs()) : null) ?? renamed;
+  if (leadsTo !== null) redirect(leadsTo ? `/system?${leadsTo}` : "/system");
   const view = loadJobsPage();
   return (
     <>
       <RecordTitle />
       <PageHeading title="System" sub={<PageUpdated view={view} />} />
       <JobsList view={view} />
-      <Suspense><Health query={query} /></Suspense>
+      <Suspense><Health /></Suspense>
     </>
   );
 }

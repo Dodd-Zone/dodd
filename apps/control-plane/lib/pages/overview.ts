@@ -10,6 +10,7 @@ import type { Counts, CountSeries, CountsUnread } from "@dodd/tasks/counts";
 import { daysBetween } from "@dodd/tasks/derive";
 import { WORKSPACE_ROOT } from "@/lib/config";
 import { loadCounts, tasksOpen } from "@/lib/data/counts";
+import { SOURCE_GAPS } from "@/lib/data/contributions";
 import { CONFIG, configError, readComing, readDone, readHealth, RUNS, type ComingItem, type DoneItem, type OverviewHealth, type Unread } from "@/lib/data/overview";
 import { loadProjects, type ProjectsRead } from "@/lib/data/projects";
 import { taskStore, workspaceTimeZone, workspaceToday } from "@/lib/data/tasks";
@@ -94,7 +95,7 @@ const ONE_NUMBER = new Set(["candidate", "lesson", "proposal", "inbound", "feedb
  *  can't be read. One with a damaged record has its alert. */
 const ofGone = (u: CountsUnread) => u.source === "update" && Boolean(u.elsewhere) && !/ damaged\.$/.test(u.reason);
 const goneWords = ({ reason }: CountsUnread) => { const n = parseInt(reason, 10); return `${counted(n, "update")} of ${n === 1 ? "a removed project" : "removed projects"}`; };
-/** The names that Review, Jobs and the page of a project have for these. Of a roadmap this page misses more than the owner's actions. */
+/** The names that Review, Jobs and the page of a project have for these. Of a roadmap this page misses more than your steps. */
 const SOURCES: Record<string, string> = { tasks: "Tasks", jobs: "Jobs", waiting: "Waiting", roadmap: "Roadmaps", project: "Projects of these items" };
 const nameOf = (source: string) => SOURCES[source] ?? KIND_NAMES[source as ReviewKind]?.[1] ?? source;
 
@@ -129,7 +130,7 @@ export const loadOverviewPage = pageLoader("Overview", blank, async () => {
   // its own files are well, it is these that can't be read. The Feed has names of its own.
   const tasksShut = total.open.now === null, questions = nameOf("question"), allRoadmaps = (u: CountsUnread) => u.reason === "The roadmaps can't be read.";
   const behindRoadmaps = tasksShut ? SOURCES.tasks! : work?.roadmapsWell && of("roadmap").every(allRoadmaps) && named.some((u) => nameOf(u.source) === questions) ? questions : null;
-  const reasonOf = (u: CountsUnread) => (behindRoadmaps && u.source === "roadmap" && allRoadmaps(u) ? "The owner's actions of roadmaps are missing." : u.reason);
+  const reasonOf = (u: CountsUnread) => (behindRoadmaps && u.source === "roadmap" && allRoadmaps(u) ? "Your roadmap steps are missing." : u.reason);
   const called = (name: string): string => {
     if (name === "Settings") return called(SETTINGS);
     if (name === SETTINGS && tasksShut) return SOURCES.tasks!;
@@ -138,7 +139,9 @@ export const loadOverviewPage = pageLoader("Overview", blank, async () => {
     return (name === SOURCES.roadmap && behindRoadmaps) || name;
   };
   const byName = (unread: Unread): Unread => unread.map((u) => ({ ...u, name: called(u.name) }));
-  const waiting = numberOf(total.waiting, kindsLine(detail.waitingByKind), undefined, of(...ONE_NUMBER));
+  // The settings and the packs have their alert at Health. What keeps a single source from loading is said nowhere else.
+  const atHealth = unread.some((u) => u.name === CONFIG || u.name === "Packs"), gaps = Object.values(SOURCE_GAPS);
+  const waiting = numberOf(total.waiting, kindsLine(detail.waitingByKind), undefined, of(...ONE_NUMBER).filter((u) => !atHealth || !gaps.includes(u.reason)));
 
   return {
     timeZone,

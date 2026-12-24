@@ -51,6 +51,32 @@ flow("page-kit.no-edge", desktop, async ({ page, go }) => {
   assert.deepEqual(await edge(page.locator("#palette-results [aria-selected='true']")), none);
 });
 
+// What a list is searched for can be read when the cursor has left the field, on every list, also with the filters open.
+flow("page-kit.search-read", { kinds: ["phone"], timeout: 180_000 }, async ({ page, go }) => {
+  const words = "retry failed";
+  const lost = [];
+  for (const route of ["/tasks", "/tasks?view=board", "/missions", "/roadmaps", "/roadmaps/2026-q4-atlas-recovery", "/projects", "/inbox", "/library", "/sessions"]) {
+    for (const width of [390, 360]) {
+      await page.setViewportSize({ width, height: 844 });
+      await go(`${route}${route.includes("?") ? "&" : "?"}q=${encodeURIComponent(words)}`);
+      const field = page.locator("main .dodd-toolbar").getByRole("searchbox");
+      await eventually(async () => assert.equal(await field.inputValue(), words, route));
+      const filters = page.locator("main .dodd-toolbar").getByRole("button", { name: /^Filters/ });
+      for (const open of [false, true]) {
+        if (open && !(await filters.count())) continue;
+        if (open) await filters.tap();
+        const [text, room] = await field.evaluate((e) => {
+          const style = getComputedStyle(e), pen = document.createElement("canvas").getContext("2d");
+          pen.font = style.font;
+          return [pen.measureText(e.value).width, e.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)];
+        });
+        if (text > room) lost.push(`${route} at ${width}${open ? ", filters open" : ""}: ${Math.round(room)} of ${Math.round(text)}px`);
+      }
+    }
+  }
+  assert.deepEqual(lost, []);
+});
+
 flow("page-kit.keyboard", {}, async ({ page, phone, go }) => {
   await openList(page, go, `${URL_}?q=t`);
   if (!phone) await expectKeyboard(page);

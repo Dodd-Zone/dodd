@@ -27,6 +27,6 @@ export const loadProjectTasks = pageLoader("Tasks", {} as TasksView, async (key:
   if (error) throw new Error(error.reason);
   return {
     ...view,
-    partial: [...view.problems.map(({ text, name, reason }) => ({ name, reason: `${text.replace(/[^.]$/, "$&.")} ${reason}` })), ...view.partial],
+    partial: [...view.problems.map(({ text, name, reason }) => ({ name: name === "content/tasks/settings.yaml" ? "Task settings" : name, reason: `${text.replace(/[^.]$/, "$&.")} ${reason}` })), ...view.partial],
   };
 });

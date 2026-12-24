@@ -14,6 +14,8 @@ summary: "Review is one list of everything that waits for your decision, and you
 - Before an issue is posted on GitHub you read its exact text with the result of the leak scan. It is posted only as you previewed it.
 - A knowledge update that can't be applied, for example because its file has changed or is gone, stands in a group of its own, "Can't be applied", and isn't counted.
 - After a decision the next item opens by itself. The number in the menu is the number of items you can decide now.
+- Under what waits stand the last five decisions, "Recently decided", and "All history".
+- When a damaged `dodd.config.yaml`, or a pack's folder that can't be read, may hide a request, Review says so, and the number in the menu and on Overview says that there may be more, such as "3+".
 - When one kind can't be read it is named above the list, and the others stay.
 - A question file that holds JSON but no question is left out of every list of questions. Before, it could break the whole list.
 - The Activation tab is gone: skills, checks and apps wait in the list with everything else.

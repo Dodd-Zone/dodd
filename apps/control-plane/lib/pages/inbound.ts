@@ -6,8 +6,7 @@ import type { DashboardCell, DashboardDetail, DashboardTable } from "@dodd/core-
 import { parseInboundItemId } from "@dodd/core-lib/inbound-contract";
 import { buildInboundFeed, type InboundFeed, type InboundRow } from "@/lib/data/inbound";
 import { archiveUnread } from "@/lib/data/inbound-archive";
-import { contributions } from "@/lib/data/contributions";
-import { CONFIG, configError, shutModules } from "@/lib/data/overview";
+import { contributions, sourcesShut } from "@/lib/data/contributions";
 import { taskStore } from "@/lib/data/tasks";
 import { ago } from "@/lib/format/display";
 import type { InboundTask } from "@/lib/inbound-task";
@@ -18,6 +17,7 @@ import { sourceFailure } from "@/lib/format/source-failure";
 import { safeExternalHref } from "@/lib/safe-href";
 import { pageLoader, type PageError } from "./page-view";
 import { recordLoader } from "./record-view";
+import { inOrder } from "./source-rows";
 
 export interface ListedRecord {
   /** The row's own identity, "<source>:<key>": what the address holds. */
@@ -102,19 +102,6 @@ function listed(source: { id: string; label: string }, row: InboundRow, table: D
   };
 }
 
-/** The order the source's table asks for: its own, or its largest groups first and inside one the newest. */
-function inOrder(rows: InboundRow[], table: DashboardTable | undefined): InboundRow[] {
-  if (!table || table.order === "source") return rows;
-  const items = table.items;
-  const sizes = new Map<string, number>();
-  for (const r of rows) if (items[r.key]) sizes.set(items[r.key]!.group, (sizes.get(items[r.key]!.group) ?? 0) + 1);
-  return [...rows].sort((a, b) => {
-    const x = items[a.key], y = items[b.key];
-    if (!x || !y) return Number(!x) - Number(!y);
-    return (sizes.get(y.group)! - sizes.get(x.group)!) || x.group.localeCompare(y.group) || y.sort.localeCompare(x.sort);
-  });
-}
-
 /** How a source was read: what its group says, and what is wrong with it. */
 function stateOf(feed: InboundFeed, id: string, label: string): Pick<ListedSource, "note" | "warns"> & { wrong: PageError | null; unread: boolean } {
   const src = feed.sources[id]!;
@@ -157,13 +144,6 @@ export function inboundPageOf(feed: InboundFeed): InboundPage & { partial: PageE
     rows.push(...inOrder(source.rows, tab.table).map((r) => listed(tab, r, tab.table)));
   }
   return { rows: named(rows), sources, filters, partial };
-}
-
-/** Why sources may be missing although the feed names no problem: the settings say where the packs are, and a folder that may not be opened
- *  reads as none. Without this a page with no sources looks like one that never had any. */
-function sourcesShut(): string | null {
-  if (configError()) return `${CONFIG} can't be used, so the sources of the packs aren't known. Correct the file, then retry.`;
-  return shutModules() ? "The folder or file of a pack or module can't be read, so its sources may be missing. Allow Dodd to read it, then retry." : null;
 }
 
 export const loadInboundPage = pageLoader("Inbound", { rows: [], sources: [], filters: {} } as InboundPage, async () => {

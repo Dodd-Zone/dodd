@@ -130,3 +130,16 @@ export function renamedQuery(page: RenamedPage, query: string | URLSearchParams)
   const same = (a: URLSearchParams) => [...a].map((e) => e.join("=")).sort().join("&");
   return same(q) === same(old) ? null : q.toString();
 }
+
+/**
+ * /system?filter= was a filter of a pack's list under Jobs. That list can have moved to the pack's own page, and then nothing on Jobs reads
+ * it: the query without it, or null when it stays. `sources`: the lists under Jobs, null when not known. As in components/pulse/HealthSources.tsx,
+ * a filter is for the source that `tab` names, or for every source without one.
+ */
+export function withoutUnreadFilter(query: string | URLSearchParams, sources: readonly string[] | null): string | null {
+  const q = new URLSearchParams(query);
+  const tab = q.get("tab");
+  if (!q.has("filter") || !sources || (tab ? sources.includes(tab) : sources.length)) return null;
+  q.delete("filter");
+  return q.toString();
+}

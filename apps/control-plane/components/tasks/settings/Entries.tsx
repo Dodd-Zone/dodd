@@ -3,12 +3,13 @@
 import Link from "next/link";
 import { Checkbox, EditableCollection, Select, TextField, TextLink } from "@dodd/ui";
 import { CATEGORIES } from "@dodd/tasks/derive";
+import { priorityWords } from "@/lib/pages/task-fields";
 import { counted } from "@/lib/pages/words";
 import type { TaskPriorityDef, TaskSettings, TaskStatusDef } from "@/lib/tasks-client";
 import { CATEGORY, idsOf, newKey, needsOne, NO_PRIORITY, NOUN, own, type Counts, type ListName, type Made, type SettingRow } from "./draft";
 
 const KINDS = CATEGORIES.map((value) => ({ value, label: CATEGORY[value] }));
-const COLOURS = [{ value: "none", label: "No colour" }, { value: "danger", label: "Red" }, { value: "warn", label: "Amber" }, { value: "accent", label: "Green" }];
+export const COLOURS = [{ value: "none", label: "No colour" }, { value: "danger", label: "Red" }, { value: "warn", label: "Amber" }, { value: "accent", label: "Green" }];
 const TITLES: Record<ListName, string> = { statuses: "Statuses", priorities: "Priorities" };
 
 interface Props {
@@ -53,7 +54,8 @@ export function Entries({ list, rows, made, saved, counts, wrong, onChange }: Pr
     const href = tasksOf(row.key);
     return {
       id: row.key,
-      name: row.label,
+      // "P1" as in the lists, until somebody writes another name: that stays as it is typed.
+      name: list === "priorities" && saved.priorities.some((p) => p.id === row.key && p.label === row.label) ? priorityWords({ id: row.key, label: row.label }) : row.label,
       usedBy: usedBy(row.key),
       usedHref: href,
       replacement: row.gone ? null : row.to,
@@ -61,7 +63,7 @@ export function Entries({ list, rows, made, saved, counts, wrong, onChange }: Pr
       fields: (
         <>
           <span data-part="id">
-            {old.has(row.key) ? <code>{row.key}</code> : <TextField mono aria-label={`Id of ${name}`} value={row.id} placeholder={ids[row.key]} maxLength={list === "statuses" ? 24 : 16} spellCheck={false} autoCapitalize="none" onChange={(e) => change(row.key, { id: e.target.value.trim().toLowerCase() })} />}
+            {old.has(row.key) ? <code>{list === "priorities" ? row.key.toUpperCase() : row.key}</code> : <TextField mono aria-label={`Id of ${name}`} value={row.id} placeholder={ids[row.key]} maxLength={list === "statuses" ? 24 : 16} spellCheck={false} autoCapitalize="none" onChange={(e) => change(row.key, { id: e.target.value.trim().toLowerCase() })} />}
           </span>
           {list === "statuses" ? (
             <>

@@ -714,6 +714,25 @@ try {
   store.update(ed.id, { body: "notes" });
   const edits = readActivity(stateDir, { kinds: ["task.edited"] }).filter((e) => e.ref === ed.id);
   check("a burst of edits to one task reads as one line naming every field", edits.length === 1 && ["priority", "labels", "notes"].every((f) => edits[0].detail?.includes(f)), JSON.stringify(edits));
+  const dated = store.create({ title: "Move me", due: "2026-12-20" });
+  store.update(dated.id, { due: "2026-12-22" });
+  store.update(dated.id, { due: "2026-12-24", body: "why" });
+  store.update(dated.id, { priority: "p2" });
+  const undated = store.create({ title: "No longer due", due: "2026-12-20" });
+  store.update(undated.id, { due: null });
+  // Typed into the file by hand.
+  const [soon, later] = ["Due soon", "Due later"].map((title) => store.create({ title, due: "2026-12-20" }));
+  const soonFile = join(contentDir, soon.path);
+  writeFileSync(soonFile, readFileSync(soonFile, "utf8").replace("due: 2026-12-20", "due: soon"));
+  store.update(soon.id, { due: "2026-12-28" });
+  const month = join(stateDir, "activity", `${new Date().toISOString().slice(0, 7)}.jsonl`);
+  const line = (from: unknown, to: unknown) => `${JSON.stringify({ at: new Date().toISOString(), kind: "task.edited", ref: later.id, detail: "due", due: { from, to } })}\n`;
+  writeFileSync(month, line("2026-12-20", "2026-02-30"), { flag: "a" });
+  const moves = readActivity(stateDir, { kinds: ["task.edited"] });
+  const dueOf = (ref: string) => JSON.stringify(moves.find((e) => e.ref === ref)?.due);
+  check("a line says where a due date moved, over a burst from the first to the last", dueOf(dated.id) === '{"from":"2026-12-20","to":"2026-12-24"}' && dueOf(undated.id) === '{"from":"2026-12-20","to":null}', `${dueOf(dated.id)} ${dueOf(undated.id)}`);
+  check("a line of an edit that left the due date alone says nothing of it", !("due" in edits[0]));
+  check("a due date that is no day is not in a line, nor read from one", !readFileSync(month, "utf8").includes('"soon"') && [soon, later].every(({ id }) => { const e = moves.find((m) => m.ref === id); return e?.detail === "due" && !("due" in e); }), `${dueOf(soon.id)} ${dueOf(later.id)}`);
   writeFileSync(join(stateDir, "activity", `${new Date().toISOString().slice(0, 7)}.jsonl`), "not json\n", { flag: "a" });
   check("a torn line is skipped, not fatal", readActivity(stateDir).length > 0);
   check("kind filter", readActivity(stateDir, { kinds: ["decision."] }).every((e) => e.kind.startsWith("decision.")));

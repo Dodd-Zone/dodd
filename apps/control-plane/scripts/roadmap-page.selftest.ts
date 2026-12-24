@@ -10,7 +10,8 @@ import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { barOf, driftWords, lateDays, markOf, matches, prWords, stepsOf, totalWords, type Step, type Stream } from "../lib/roadmap-view";
+import { countsHeld, progressOf } from "../lib/mission-checkpoints";
+import { barOf, driftTip, driftWords, lateDays, markOf, matches, prWords, stepsOf, totalWords, type Step, type Stream } from "../lib/roadmap-view";
 import { wordsOf } from "../lib/roadmap-words";
 
 // Next's bundler gives a server file this part of next/navigation; plain Node would load the browser's.
@@ -37,6 +38,11 @@ function counting() {
   const stream = { done: 1, total: 6, phases: [{ anchor: "a", title: "", steps }] } as unknown as Stream;
   // A late step is counted with the waiting ones, and a dropped one nowhere.
   assert.deepEqual(barOf(stream, today), { total: 6, done: 1, running: 1, waiting: 2, blocked: 1 });
+  // The counts of a mission's bars, likewise: a held step leaves "in progress" for "waiting", a done one stays done.
+  const checkpoints = steps as unknown as Parameters<typeof progressOf>[0];
+  assert.deepEqual(countsHeld(checkpoints, (s) => s.status === "doing" || s.status === "done"), { ...progressOf(checkpoints), running: 0, waiting: progressOf(checkpoints).waiting + 1 });
+  // A step that a question holds is waiting, also where its file says it is in progress.
+  assert.deepEqual(barOf(stream, today, (s) => s.status === "doing"), { total: 6, done: 1, running: 0, waiting: 3, blocked: 1 });
   assert.equal(stepsOf(stream).filter((s) => matches(s, "open", "")).length, 5);
   assert.equal(stepsOf(stream).filter((s) => matches(s, "done", "")).length, 1);
   assert.equal(stepsOf(stream).filter((s) => matches(s, "all", "")).length, 7);
@@ -44,6 +50,9 @@ function counting() {
   assert.ok(!matches(step("todo"), "open", "refunds"));
   assert.equal(totalWords([stream], 1), "1 stream · 1 open step");
   assert.equal(driftWords(3), "Drifting: 3 steps");
+  // A drifting step counts as done or dropped, so the page as it opens doesn't show it: the tip says the way.
+  assert.equal(driftTip(1), "1 step says something else than its task. Choose Status: All, then the step says what.");
+  assert.equal(driftTip(3), "3 steps say something else than their tasks. Choose Status: All, then the step says what.");
   const now = Date.parse("2026-12-23T12:00:00Z");
   const ago = () => "2 days ago";
   const pr = { href: "x", number: 412, state: "open", checkedAt: "2026-12-21T11:00:00Z" };
@@ -138,6 +147,21 @@ async function loading() {
   const damaged = await again("pay");
   const broken = damaged.streams.find((s) => s.id === "beta")!;
   assert.ok(broken.error && !broken.error.includes(root), broken.error);
+  // What to do stands in the headline, and the details say what is wrong and where.
+  assert.equal(broken.advice, "Correct");
+  assert.match(broken.error!, /^It is not valid YAML at line \d+, column \d+\.$/);
+  const { unreadWords, toRepair } = await import("../lib/data/read-error");
+  assert.deepEqual(unreadWords("File can't be read (EACCES)"), { advice: "Check", reason: "The file can't be read (EACCES)." });
+  assert.equal(toRepair("Could not parse roadmap.yaml: Flow sequence in block collection must end with a ] at line 1, column 10:\nmore"), "Correct the file, then retry. roadmap.yaml is not valid YAML at line 1, column 10.");
+  assert.equal(toRepair("Stream file must be a mapping"), "Correct the file, then retry. Stream file must be a mapping.");
+  // A damaged file is said in plain words, with the line: the roadmap's own file, and a stream in the list's rows.
+  const { loadRoadmapsPage } = await import("../lib/pages/roadmaps");
+  const rows = (await loadRoadmapsPage()).rows.flatMap((r) => r.streamErrors ?? []);
+  assert.match(rows[0]?.reason ?? "", /^Correct the file, then retry\. .*is not valid YAML at line \d+, column \d+\.$/);
+  put("content/roadmaps/pay/roadmap.yaml", "title: [\n");
+  await new Promise((resolve) => setTimeout(resolve, 1100));
+  assert.match(JSON.stringify([await again("pay"), await loadRoadmapsPage()]), /is not valid YAML at line \d+/);
+  fs.rmSync(path.join(root, "content/roadmaps/pay/roadmap.yaml"));
   assert.equal(damaged.streams.find((s) => s.id === "alpha")!.total, 3);
   stream("beta", '      - { step: "1.1", title: Other, status: todo }\n');
 

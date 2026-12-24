@@ -13,11 +13,12 @@
 // So nothing here may ever give the frame focus: that would count as the owner's input.
 
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Button, InlineAlert, LinkButton, Skeleton } from "@dodd/ui";
 import { toast } from "@/components/shell/ToastHost";
 import type { ActionRights } from "@/lib/project-access";
 import { BRIDGE_VERSION, MAX_MESSAGE, READ_ACTIONS, bridgeMessage, frameNonce, navigationTarget, readyWithNonce } from "@/lib/project-bridge";
+import { refusedLink } from "@/lib/refused-link";
 import { useProjectPage } from "./project-context";
 import { DocumentQuestion, type Question } from "./DocumentQuestion";
 import { TabLink } from "./TabLink";
@@ -28,6 +29,10 @@ type Answer = { ok: boolean; result?: unknown; code?: string; digest?: string; p
 
 /** How long the document may take until the page says that something is wrong. */
 const START_MS = 5000;
+/** A frame is as tall as its report says, up to here (kit.js has the same number). */
+const TALLEST = 100_000;
+/** So long after a new frame has started the page still keeps the room of the one before: the new one settles its height meanwhile. */
+const SETTLE_MS = 1000;
 /** So close together a refused request and the press that the browser reports after it belong together. */
 const PRESS_MS = 300;
 /** A document that Dodd serves has sent its first message when it is loaded. */
@@ -47,28 +52,83 @@ interface DocumentProps {
 }
 
 /**
- * `version`: what the document is made of. Another one gets a new frame, and so does Reload. `read`: what the page has read, another object
- * with each reading. `about` stands over the document.
+ * A line that comes or goes above the report, such as the one about a newer version, moves what is under it. For a reader who is down in the
+ * report the page moves along, so the text stays where it is in the window. `above`: what stood over the report in its tab the last time.
  */
-export function ProjectDocument({ version, read, about, ...document }: DocumentProps & { version: string; read: object; about?: ReactNode }) {
+function keepPlace(root: HTMLElement, above: RefObject<number | null>) {
+  const report = root.querySelector(":scope > [data-mode]")!.getBoundingClientRect().top;
+  const now = report - root.parentElement!.getBoundingClientRect().top, by = above.current === null ? 0 : now - above.current;
+  above.current = now;
+  if (!by) return;
+  let box = root.parentElement;
+  while (box && !(box.scrollHeight > box.clientHeight && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
+  if (report - by < (box?.getBoundingClientRect().top ?? 0)) (box ?? document.scrollingElement!).scrollTop += by;
+}
+
+/** What stands on the page: the version of the document and the last reading of it, and which frame of it. */
+interface Shown<T> {
+  version: string;
+  of: T;
+  tries: number;
+  /** Its document has started: there is something to read, which nothing takes away without a press. */
+  drawn: boolean;
+  /** Reload was pressed at this reading: what the next one brings is shown, too. */
+  asked: object | null;
+}
+
+/**
+ * `version`: what the document is made of. Another one gets a new frame, and so does Reload. A report that is being read keeps its frame
+ * until the reader asks for the new version. `read`: what the page has read, another object with each reading. `about` stands over the
+ * document and `notices` over its card, both said of the version in the frame. `lost`: the latest reading has no document; a report that is
+ * being read stays under that line, and else only the line stands there.
+ */
+export function ProjectDocument<T extends object>({ version, read, about, notices, lost, ...document }: DocumentProps & {
+  version: string; read: T; about?: (read: T) => ReactNode; notices?: (read: T) => ReactNode; lost?: ReactNode;
+}) {
   const { refresh, refreshing, changed } = useProjectPage();
   const root = useRef<HTMLDivElement>(null);
-  const [tries, setTries] = useState(0);
+  const [shown, setShown] = useState<Shown<T>>({ version, of: read, tries: 0, drawn: false, asked: null });
+  const reading = shown.asked !== null && shown.asked !== read; // the one that Reload asked for has arrived
+  if (shown.version !== version && (document.mode !== "report" || !shown.drawn || reading)) setShown({ version, of: read, tries: shown.tries, drawn: false, asked: null });
+  else if (reading || (shown.version === version && shown.of !== read)) setShown({ ...shown, of: read, asked: null });
+  /** The file has changed under a report that is being read. */
+  const newer = shown.version !== version && document.mode === "report" && shown.drawn;
+  const said = newer ? shown.of : read;
+  const above = useRef<number>(null);
+  useLayoutEffect(() => {
+    if (root.current) keepPlace(root.current, above);
+    else above.current = null;
+  });
+  /** The room of the frame that is replaced stays until the next one has its height, so the page doesn't move. */
+  const [room, setRoom] = useState(0);
+  useEffect(() => {
+    if (!room) return;
+    // The frame that Reload has just started may be replaced once more, when its reading brings another version.
+    const timer = setTimeout(() => setRoom(0), shown.drawn && !shown.asked ? SETTLE_MS : START_MS);
+    return () => clearTimeout(timer);
+  }, [room, shown.drawn, shown.asked]);
+  /** A new frame, with the newest version, at the same place in the page. */
+  const anew = (asked: object | null = null) => {
+    setRoom(root.current?.offsetHeight ?? 0);
+    setShown((was) => ({ version, of: read, tries: was.tries + 1, drawn: false, asked }));
+  };
+  const drawn = useCallback(() => setShown((was) => (was.drawn ? was : { ...was, drawn: true })), []);
   /** The reading whose document was refused, and the version that has had a second frame for it. */
   const refused = useRef<{ read: object; version: string }>(null), second = useRef("");
   /** The version whose frame got no presses and has had a new one for it. Once, so that it never goes round. */
   const renewed = useRef("");
   /** Gives it a new frame, or says that it has had one. */
   const renew = () => {
-    if (renewed.current === version) return false;
-    renewed.current = version;
-    setTries((n) => n + 1);
+    if (lost || renewed.current === shown.version) return false; // a new frame of a file that can't be read now would show nothing
+    renewed.current = shown.version;
+    anew();
     return true;
   };
   const again = () => {
+    if (lost) return refresh(); // what is open stays; once the file is back, a newer version is announced like any other
     refused.current = null; // the next reading must not start one more over the frame that starts now
     second.current = renewed.current = "";
-    setTries((n) => n + 1);
+    anew(read);
     refresh();
   };
   useEffect(() => {
@@ -78,27 +138,37 @@ export function ProjectDocument({ version, read, about, ...document }: DocumentP
     // The same words as before, so the refused frame would stay. Once: what is refused again is said there.
     if (was.version !== version || second.current === version) return;
     second.current = version;
-    setTries((n) => n + 1);
+    setShown((was) => ({ ...was, tries: was.tries + 1 }));
   }, [read, version]);
-  /** A question of the document is open. */
+  const show = () => {
+    anew();
+    root.current?.focus({ preventScroll: true }); // the button goes with the line it stands in
+  };
+  /** A question of the document is open; an address that is only shown asks nothing. */
   const asking = useRef(false);
   useEffect(() => {
     if (!asking.current) return;
     asking.current = false;
     toast(`${document.label} has changed, so its question is gone. What it asked for was not done.`);
-  }, [version]); // eslint-disable-line react-hooks/exhaustive-deps -- only a new version takes a question away
+  }, [shown.version]); // eslint-disable-line react-hooks/exhaustive-deps -- only a new version takes a question away
+  if (lost && !shown.drawn) return lost;
   return (
-    <div ref={root} tabIndex={-1} className="dodd-project-document dodd-focus">
-      <div data-part="about">
-        <div data-part="words">{about}</div>
-        <Button variant="secondary" icon="refresh" busy={refreshing} busyLabel="Reloading…" onClick={again}>Reload</Button>
+    <>
+      {lost}
+      {notices?.(said)}
+      <div ref={root} tabIndex={-1} className="dodd-project-document dodd-focus" style={room ? { minHeight: room } : undefined}>
+        <div data-part="about">
+          <div data-part="words">{about?.(said)}</div>
+          <Button variant="secondary" icon="refresh" busy={refreshing} busyLabel="Reloading…" onClick={again}>Reload</Button>
+        </div>
+        {newer && !lost ? <div data-part="newer"><InlineAlert tone="info" text="This report has a newer version." action={<Button variant="secondary" onClick={show}>Show it</Button>} /></div> : null}
+        <Frame key={`${shown.version}:${shown.tries}`} {...document} onRetry={again} onDrawn={drawn} onRefused={() => { refused.current = { read, version }; changed(); }} onRevoked={changed} onDead={renew} asking={asking} retrying={refreshing} focusAfter={root} />
       </div>
-      <Frame key={`${version}:${tries}`} {...document} onRetry={again} onRefused={() => { refused.current = { read, version }; changed(); }} onRevoked={changed} onDead={renew} asking={asking} retrying={refreshing} focusAfter={root} />
-    </div>
+    </>
   );
 }
 
-function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, onRefused, onRevoked, onDead, asking, retrying, focusAfter }: DocumentProps & { onRetry: () => void; onRefused: () => void; onRevoked: () => void; onDead: () => boolean; asking: RefObject<boolean>; retrying: boolean; focusAfter: RefObject<HTMLDivElement | null> }) {
+function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, onDrawn, onRefused, onRevoked, onDead, asking, retrying, focusAfter }: DocumentProps & { onRetry: () => void; onDrawn: () => void; onRefused: () => void; onRevoked: () => void; onDead: () => boolean; asking: RefObject<boolean>; retrying: boolean; focusAfter: RefObject<HTMLDivElement | null> }) {
   const router = useRouter();
   const frame = useRef<HTMLIFrameElement>(null);
   const focused = useRef(false);
@@ -111,6 +181,7 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, o
   /** An open frame stays with the address it began with. */
   const [address] = useState(src);
   const [ready, setReady] = useState(false);
+  useEffect(() => { if (ready) onDrawn(); }, [ready, onDrawn]);
   /** Why there is nothing to see, and whether the frame had the focus then. */
   const [fault, setFault] = useState<{ kind: "timeout" | "navigated"; held: boolean } | null>(null);
   const failed = useCallback((kind: "timeout" | "navigated") => setFault({ kind, held: frame.current !== null && document.activeElement === frame.current }), []);
@@ -143,9 +214,13 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, o
   const asked = useRef(0);
   /** Cancel of the question that is open. */
   const cancel = useRef<HTMLButtonElement>(null);
-  const keep = useCallback((next: Question[]) => { waiting.current = next; asking.current = next.length > 0; setQuestions(next); }, [asking]);
+  const keep = useCallback((next: Question[]) => { waiting.current = next; asking.current = next.some((q) => q.kind !== "address"); setQuestions(next); }, [asking]);
   /** `n` is ours: the frame chooses its ids, and two questions with one id would be one dialog. */
   const ask = useCallback((question: Question) => keep([...waiting.current, { ...question, n: ++asked.current }]), [keep]);
+  /** An address is asked about, or shown, once at a time. */
+  const askOnce = useCallback((question: Extract<Question, { href: string }>) => {
+    if (waiting.current.length < MOST_QUESTIONS && !waiting.current.some((q) => "href" in q && q.href === question.href)) ask(question);
+  }, [ask]);
 
   const reply = useCallback((id: string, answer: Answer) => {
     const { digest: _d, prompt: _p, ...shown } = answer;
@@ -188,6 +263,8 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, o
     keep(rest);
     if (question.kind === "link") {
       if (yes) window.open(question.href, "_blank", "noopener,noreferrer");
+    } else if (question.kind === "address") {
+      // It was only shown.
     } else if (yes) void call(question.id, question.action, question.input, question.digest);
     else reply(question.id, { ok: false, code: "declined" });
   };
@@ -223,15 +300,19 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, o
       }
       const m = bridgeMessage(event.data);
       if (!m || m.type === "ready") return;
-      if (m.type === "resize") setHeight(m.fills ? null : Math.max(120, Math.min(20000, Math.round(m.height!))));
+      if (m.type === "resize") setHeight(m.fills ? null : Math.max(120, Math.min(TALLEST, Math.round(m.height!))));
       else if (m.type === "navigate") {
         const target = navigationTarget(m.href, window.location.origin);
         // Another tab of this project takes the place of this one, as in the tab strip (TabLink).
         if (target?.kind === "dashboard" && target.href.startsWith(`/projects/${projectKey}?`)) router.replace(target.href, { scroll: false });
         else if (target?.kind === "dashboard") router.push(target.href);
-        else if (target?.kind === "external" && waiting.current.length < MOST_QUESTIONS && !waiting.current.some((q) => q.kind === "link" && q.href === target.href)) ask({ kind: "link", href: target.href });
+        else if (target?.kind === "external") askOnce({ kind: "link", href: target.href });
         // A report sends one only for a press; an app can send as many as it likes.
-        else if (!target && (mode === "report" || focused.current)) toast(`This link can't be opened from ${mode === "report" ? "a report" : "an app"}`, { tone: "error" });
+        else if (!target && (mode === "report" || focused.current)) {
+          const no = refusedLink(m.href!, mode, window.location.origin);
+          if ("address" in no) askOnce({ kind: "address", href: no.address });
+          else toast(no.text, { tone: "error" });
+        }
       } else if (m.type === "action") {
         if (mode !== "app") return;
         // Never kept until the press is reported: then a request sent on load would go on with the owner's next press.
@@ -256,7 +337,7 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, o
     window.addEventListener("blur", onBlur);
     window.addEventListener("message", onMessage);
     return () => { window.removeEventListener("blur", onBlur); window.removeEventListener("message", onMessage); };
-  }, [call, mode, reply, router, ask, projectKey]);
+  }, [call, mode, reply, router, askOnce, projectKey]);
 
   useEffect(() => {
     if (ready || !mounted) return;

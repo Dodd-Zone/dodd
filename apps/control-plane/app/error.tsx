@@ -25,7 +25,7 @@ export default function RouteError({ error, reset }: { error: Error & { digest?:
       <ErrorScreen
         error={error}
         title={ERROR_TITLES.page}
-        advice="If that does not help, copy the details below and send them with Feedback."
+        advice="If that does not help, copy the details below and add them to a Feedback report."
         // A link to the page that failed would do nothing.
         way={onOverview ? undefined : <LinkButton as={Link} href="/" label="Go to Overview" />}
         retrying={retrying}

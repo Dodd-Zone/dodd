@@ -61,6 +61,10 @@ export function streamsByMission(roadmaps: readonly ResolvedRoadmap[]): Map<stri
 }
 
 /** The numbers of a progress bar. A dropped checkpoint counts nowhere. */
+/** As `progressOf`, with every open step that `held` names counted as waiting: a question holds it, whatever its file says. */
+export const countsHeld = <S extends Checkpoint>(steps: readonly S[], held: (step: S) => boolean) =>
+  progressOf(steps.map((s) => (s.status !== "done" && s.status !== "dropped" && held(s) ? { ...s, status: "waiting" as const } : s)));
+
 export function progressOf(steps: readonly Checkpoint[]) {
   const is = (status: RoadmapItemStatus) => steps.filter((s) => s.status === status).length;
   return { total: steps.length - is("dropped"), done: is("done"), running: is("doing"), waiting: is("waiting"), blocked: is("blocked") };

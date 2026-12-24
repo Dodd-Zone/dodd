@@ -52,7 +52,7 @@ test("the Lessons list and its panel", async () => {
     "works Title of works Guard 1 delivery 0 recurrences 2h ago Working",
     "changed Title of changed A change waits for approval On prompt 18 deliveries 0 recurrences 2h ago Working",
     "broken Title of broken Its file has a problem On prompt 18 deliveries 0 recurrences 2h ago Working",
-    "not-known Title of not-known On prompt – deliveries – recurrences – ? Unknown",
+    "not-known Title of not-known On prompt – deliveries – recurrences – Unknown",
     "never Title of never No trigger 0 deliveries 0 recurrences Never Never used",
     "old Title of old On prompt 0 deliveries 0 recurrences 2h ago Superseded",
   ]);

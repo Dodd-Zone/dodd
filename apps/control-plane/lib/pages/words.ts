@@ -10,6 +10,24 @@ export function firstNames(names: readonly string[], most = 3): string {
   return more > 0 ? `${names.slice(0, most).join(", ")} and ${more} more` : names.join(", ");
 }
 
+const MEANS: Record<string, string> = {
+  ENOSPC: "the disk is full", EDQUOT: "the disk is full", EROFS: "the disk can only be read", EBUSY: "another program holds the file",
+  EACCES: "the system does not allow it", EPERM: "the system does not allow it", ENOENT: "a file or folder is missing", ENOTDIR: "a file stands where a folder should be", EISDIR: "a folder stands where a file should be",
+};
+/** A message of the file system as the reason of a failure: what it means, and its code for whoever looks for it. Any other text stays. */
+export const inWords = (reason: string) => reason.replace(/^(E[A-Z]{3,}): .*/s, (_, code: string) => (MEANS[code] ? `${MEANS[code]} (${code})` : `the system says ${code}`));
+
+/** Whether the system kept a file back, which is then not known to be damaged. */
+export const isRefused = (reason: string | undefined): boolean => /^E[A-Z]{3,}: /.test(reason ?? "");
+
+/** The fault of the project files as the owner needs it: which ones, and what to do. The reader does not say whether a file is damaged or kept back. Any other text stays. */
+export function projectFileFault(reason: string): string {
+  const files = [...reason.matchAll(/Project manifest (.+?) is invalid\./g)].map(([, file]) => file);
+  if (files.length) return `${files.map((file) => `${file} can't be read or has a mistake in it.`).join(" ")} Correct ${files.length === 1 ? "the file" : "these files"}, then retry.`;
+  if (reason.startsWith("Project manifests must be valid")) return "This folder or a file in it can't be read. Check it, then retry.";
+  return reason.replace(/^Duplicate project key (.+) in project manifests\.$/, "Two project files have the key $1. Give one of them another key, then retry.");
+}
+
 /** A sentence that says a fault and what is missing for it. */
 const FAULT = /^(.+? can't be (?:read|used)(?: in full)?), so (.+)$/s;
 /**
@@ -31,6 +49,10 @@ export function eachOnce(unread: readonly PageError[]): PageError[] {
 
 /** What is said when the dashboard answers with an error that has no words of its own. */
 export const answeredWith = (status: number): string => `The dashboard answered with an error (${status}).`;
+
+/** A record by its title, in a question or a message: of a long one the beginning. */
+export const named = (title: string): string => `“${title.length > 80 ? `${title.slice(0, 79).trimEnd()}…` : title}”`;
+
 /** "1 task", "2 tasks". */
 export const counted = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
 

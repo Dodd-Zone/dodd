@@ -8,6 +8,7 @@ import type { ProjectCard, ProjectStatus } from "@/lib/projects-model";
 import { dateInZone } from "@/lib/zone-time";
 import { pageLoader, type PageError } from "./page-view";
 import { counted } from "./words";
+import { NOT_COUNTED } from "@/lib/review-paused";
 
 /** What waits in a project, and when it last changed. `null` could not be read. */
 export interface ProjectWork {
@@ -68,6 +69,8 @@ export function activityLine({ items, activity }: { items?: string; activity?: s
 export interface ProjectsPage {
   rows: ListedProject[];
   labels: { label: string; open: number }[];
+  /** A damaged record of approvals: what waits in a project can't be counted. */
+  uncounted?: boolean;
 }
 
 export const loadProjectsPage = pageLoader("Projects", { rows: [], labels: [] } as ProjectsPage, async () => {
@@ -78,11 +81,14 @@ export const loadProjectsPage = pageLoader("Projects", { rows: [], labels: [] } 
   const rows = projects.map(listedProject);
   return {
     rows,
+    uncounted: waiting.some((r) => r.startsWith(NOT_COUNTED)),
     // Without the settings, a project that only they name would be called no project.
     labels: settings ? [] : otherLabels,
     counts: {
       projects: rows.length,
       attention: questions || unreadable.length || rows.some((r) => r.decisions === null) ? null : rows.filter((r) => r.state === "Needs attention").length,
+      // What is known to need attention: the line beside the title says it with "+" while `attention` can't be told.
+      attentionAtLeast: rows.filter((r) => r.state === "Needs attention").length,
       unfiled: unassigned,
     },
     partial: [
@@ -91,7 +97,8 @@ export const loadProjectsPage = pageLoader("Projects", { rows: [], labels: [] } 
       ...(questions ? [{ name: "Decisions", reason: `Which decisions wait for you is not known. Check the folder .dodd/decisions, then retry. The system says: ${questions}` }] : []),
       ...questionFiles.map(({ id, reason }) => ({ name: `Question ${id}`, reason: `.dodd/decisions/${id}.json can't be read: ${reason}. It may be one more that waits. Correct the file, then retry.` })),
       // The folder of the questions has its own line above.
-      ...(questions ? [] : waiting.map((reason) => ({ name: "Waiting", reason }))),
+      // What the damaged record of approvals stops is said above the rows, with the link to Review.
+      ...(questions ? [] : waiting.filter((r) => !r.startsWith(NOT_COUNTED)).map((reason) => ({ name: "Waiting on me", reason }))),
       ...activityLine(read.unread),
       ...(settings ? [{ name: "Task settings", reason: `content/tasks/settings.yaml can't be used: ${settings.split("\n")[0]!.replace(/[.:]$/, "")}. Projects that only this file names are missing, and numbers can be too high: a status of your own for finished tasks counts as open.` }] : []),
     ],

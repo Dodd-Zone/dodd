@@ -248,7 +248,7 @@ for (const [name, over, entry] of [
   ['another key changed too', { ...withExport('./src/new.ts'), version: '1.0.1' }],
   ['a script added', { ...withExport('./src/new.ts'), scripts: { postinstall: 'x' } }],
   ['a dependency changed', { ...withExport('./src/new.ts'), dependencies: { a: '2' } }],
-  ['a key named __proto__ added', JSON.stringify({ ...PKG, ...withExport('./src/new.ts') }).replace('{', '{"__proto__":{"x":1},')],
+  ['a key named __proto__ added', `{"__proto__":{"x":1},${JSON.stringify({ ...PKG, ...withExport('./src/new.ts') }).slice(1)}`],
   ['private taken away', { ...withExport('./src/new.ts'), private: undefined }],
   ['private as text', { ...withExport('./src/new.ts'), private: 'true' }],
   ['a public package', JSON.stringify({ ...PKG, private: false, ...withExport('./src/new.ts') }), { manifest: { before: JSON.stringify({ ...PKG, private: false }), after: JSON.stringify({ ...PKG, private: false, ...withExport('./src/new.ts') }), hasFile: () => true } }],

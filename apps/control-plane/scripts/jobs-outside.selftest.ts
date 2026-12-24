@@ -69,7 +69,7 @@ async function draw(tools: OutsideToolState[], query = "", own = [dodd("daily-br
   const { outside, unread } = outsideRows({ tools });
   const view = { rows: [...own, ...outside], unread, scheduler: { running: true, state: "running", reason: null, message: null }, paused: false, configError: null, partial: [], counts: {}, asOf: new Date(NOW).toISOString() } as unknown as JobsView;
   const html = await page(h(JobsList, { view: view as never }), query);
-  const text = (s: string) => s.replace(/<[^>]*>/g, "").replace(/&#x27;/g, "'");
+  const text = (s: string) => s.split(/<[^>]*>/).join("").replace(/&#x27;/g, "'");
   const heads = [...html.matchAll(/<h([23])[^>]*data-part="label".*?<\/h\1>/gs)].map((m) => text(m[0]));
   return { html, heads, count: /data-part="count"[^>]*>(.*?)<\/span>/s.exec(html)?.[1], rows: html.match(/class="dodd-row dodd-job"/g)?.length ?? 0, text: text(html) };
 }

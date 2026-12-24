@@ -2,6 +2,8 @@
 
 export interface Guard {
   what: string;
+  /** The title of the record it belongs to. */
+  of?: string;
   /** An address where the form still stands: only a filter or a tab changed. */
   stays: (to: URL) => boolean;
   freeUntil: number;

@@ -4,29 +4,8 @@
       "count": 10
     }
   },
-  "apps/control-plane/components/inbound/ProviderTable.tsx": {
-    "dodd/legacy-class": {
-      "count": 5
-    },
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/components/inbound/SourceDetail.tsx": {
-    "dodd/legacy-class": {
-      "count": 1
-    }
-  },
   "apps/control-plane/components/primitives/section.tsx": {
     "dodd/legacy-class": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/components/primitives/table.tsx": {
-    "dodd/legacy-class": {
-      "count": 8
-    },
-    "dodd/raw-button": {
       "count": 1
     }
   },
@@ -38,16 +17,6 @@
   "apps/control-plane/components/projects/ProjectDocument.tsx": {
     "dodd/legacy-class": {
       "count": 1
-    }
-  },
-  "apps/control-plane/components/pulse/HealthSources.tsx": {
-    "dodd/legacy-class": {
-      "count": 6
-    }
-  },
-  "apps/control-plane/components/shell/AppDialog.tsx": {
-    "dodd/legacy-class": {
-      "count": 3
     }
   },
   "apps/control-plane/components/shell/PageLoading.tsx": {

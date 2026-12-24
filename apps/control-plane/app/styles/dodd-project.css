@@ -17,7 +17,9 @@ main > .dodd-project { padding: 0 0 var(--dodd-space-xxl); }
 /* The title and the line under it stay together beside any number of repositories. */
 @container (width > 760px) { .dodd-project > .dodd-record-header > [data-part='frame'] > [data-part='head'] { grid-template-rows: auto 1fr; } .dodd-project > .dodd-record-header [data-part='facts'] { align-self: start; } }
 /* A time is as tall as a finger there, and the line around it needn't be. */
-@media (max-width: 760px) { .dodd-project > .dodd-record-header [data-part='facts'] { margin-block: calc(-1 * var(--dodd-space-md)); } }
+@media (max-width: 760px) { .dodd-project > .dodd-record-header [data-part='facts']:has(time) { margin-block: calc(-1 * var(--dodd-space-md)); } }
+/* "Open in Tasks" stands alone above a list: its link is as tall as a finger, and takes no room of its own around it. */
+@media (max-width: 760px) { .dodd-project .dodd-page-links { margin-block: 0; } }
 
 /* The project's logo stands before its key. */
 .dodd-project[data-logo] > .dodd-record-header .dodd-key::before { content: ''; display: inline-block; width: var(--dodd-type-page-title-line); height: var(--dodd-type-page-title-line); margin-inline-end: var(--dodd-space-sm); background: var(--project-logo) center / contain no-repeat; vertical-align: middle; }
@@ -140,6 +142,12 @@ main .dodd-project > .dodd-record-header .dodd-tabs { margin: 0; padding: 0; bor
 @container (width > 1440px) { .dodd-project-overview section:not([data-part='missions']) .dodd-rows { container-type: normal; } }
 @container (width > 1600px) { .dodd-project-overview [data-part='missions'] .dodd-rows:not(:has(.dodd-working-now)) { container-type: normal; } }
 @container (width > 1800px) { .dodd-project-overview [data-part='missions'] .dodd-rows { container-type: normal; } }
+/* Up to there their column grows past the 960 px where @dodd/ui's Row takes the details beside the title: they stay under it here. */
+@container (960px < width <= 1040px) {
+  .dodd-project-overview [data-part='missions'] .dodd-rows:has(.dodd-working-now) > .dodd-row > [data-part='meta'] { display: flex; flex-wrap: wrap; grid-row: 2; grid-column: main / actions; min-height: 0; padding: 0; }
+  .dodd-project-overview [data-part='missions'] .dodd-rows:has(.dodd-working-now) .dodd-row [data-part='cell']:nth-child(n) { justify-content: start; min-height: 0; }
+  .dodd-project-overview [data-part='missions'] .dodd-rows:has(.dodd-working-now) .dodd-row [data-part='cell']:empty { display: none; }
+}
 
 /* ---- Settings: one column of sections in the middle, and the Save bar across the page under it ---- */
 .dodd-project-settings { min-width: 0; }
@@ -219,7 +227,7 @@ main .dodd-project > .dodd-record-header .dodd-tabs { margin: 0; padding: 0; bor
 }
 
 /* ---- A report or app of the project in its frame (ProjectDocument.tsx, frame 0064) ---- */
-.dodd-project-document { display: grid; min-width: 0; border: var(--dodd-border-width) solid var(--dodd-color-separator); border-radius: var(--dodd-radius-md); background: var(--dodd-color-surface); }
+.dodd-project-document { display: grid; align-content: start; overflow-anchor: none; min-width: 0; border: var(--dodd-border-width) solid var(--dodd-color-separator); border-radius: var(--dodd-radius-md); background: var(--dodd-color-surface); }
 /* What it is, with Reload beside the first line; a fold under that is a strip from edge to edge. */
 .dodd-project-document > [data-part='about'] { display: grid; grid-template-columns: minmax(0, 1fr) max-content; align-items: start; gap: var(--dodd-space-xs) var(--dodd-space-md); min-width: 0; padding: var(--dodd-space-sm) var(--dodd-space-lg); border-bottom: var(--dodd-border-width) solid var(--dodd-color-separator); }
 .dodd-project-document > [data-part='about'] > .dodd-button { grid-row: 1; grid-column: 2; }
@@ -230,6 +238,8 @@ main .dodd-project > .dodd-record-header .dodd-tabs { margin: 0; padding: 0; bor
 @media (pointer: coarse), (max-width: 760px) {
   .dodd-project-document p[data-part='source'] > .dodd-link { display: inline-flex; align-items: center; min-height: var(--dodd-size-control-phone); }
 }
+/* The line about a newer version stays in sight while the report is read. */
+.dodd-project-document > [data-part='newer'] { position: sticky; top: 0; z-index: 2; padding: var(--dodd-space-sm) var(--dodd-space-lg); background: var(--dodd-color-surface); }
 .dodd-project-document > [data-mode] { position: relative; min-width: 0; }
 /* Until it has started the document keeps its width, so that it measures its height, and nobody sees or presses anything of it. A report is
    transparent and lies behind what the page says meanwhile, which fills the place and takes the presses. An app is hidden, and has another

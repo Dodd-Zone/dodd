@@ -107,6 +107,14 @@ flow("jobs.list", { server: "empty" }, async ({ page, phone, go }) => {
   assert.match(await said(page, "Release Check"), /On.*Daily at 12:05/, "at the time it is in this workspace");
   assert.match(await said(page, "Maintenance Review"), /Check result.*Monthly on the 1st at 13:30/);
   assert.match(await said(page, "Dodd Improve"), /Off.*Would run Mondays at 14:00/);
+  if (!phone) {
+    const fits = await row(page, "Dodd Improve").locator("[data-part='cell']:nth-child(2)").evaluate((cell) => {
+      const pen = document.createElement("canvas").getContext("2d");
+      pen.font = getComputedStyle(cell).font;
+      return pen.measureText("Would run monthly on the 1st at 13:30").width <= cell.clientWidth;
+    });
+    assert.ok(fits, "the longest usual schedule of a job that is off stands in one line");
+  }
   assert.match(await said(page, "cloud-digest"), /Runs elsewhere.*Runs not recorded here$/);
   assert.match(await row(page, "content-review").getByRole("img", { name: /last 10 runs/i }).getAttribute("aria-label"), /ok, failed$/);
   // No scheduler starts these jobs, and the page says what that means.
@@ -198,6 +206,8 @@ flow("jobs.address", desktop, async ({ page, go }) => {
   const old = [
     ["/pulse", ""], ["/pulse?job=content-review", "?job=content-review"], ["/system?tab=jobs", ""], ["/system?jstate=attention", "?status=failing"], ["/system?jstate=off&jrunner=claude", "?status=off&runner=agent"],
     ["/system?jq=digest&jcat=Knowledge&jgroup=source", "?q=digest+Knowledge"], ["/system?jstate=elsewhere", "?status=elsewhere"],
+    // A filter of a pack's list that is no longer under Jobs.
+    ["/system?filter=failing&status=on", "?status=on"], ["/pulse?filter=failing&jq=digest", "?q=digest"],
   ];
   for (const [from, to] of old) {
     await go(dashboard.base + from);
@@ -334,7 +344,12 @@ flow("jobs.drafts", desktop, async ({ page, go }) => {
     fs.writeFileSync(configFile(ws), `${config}jobs:\n  weekly-review: { note: From the other window }\n`);
     await minute(page);
     await panel(page).getByText("The note is now “From the other window”").waitFor();
-    await button(page, "Review").press("Enter");
+    const theirs = panel(page).locator("pre").getByText("From the other window");
+    assert.deepEqual([await theirs.isVisible(), await button(page, "Discard mine").isVisible()], [true, true]);
+    await button(page, "Keep mine").press("Enter");
+    await panel(page).getByText("Saving replaces the note “From the other window”").waitFor();
+    assert.equal(await theirs.isVisible(), true, "it stays in view until one is saved");
+    await kept("after the choice");
     await afterWrite(page, noon.base, () => button(page, "Save").press("Enter"));
     await eventually(() => assert.match(fs.readFileSync(configFile(ws), "utf8"), /note: "?After the holidays/));
 
@@ -372,7 +387,7 @@ flow("jobs.drafts", desktop, async ({ page, go }) => {
     assert.deepEqual([query(page), await cron.inputValue()], ["?job=session-index", "*/20 * * * *"]);
     // Also before the page itself is left: by a link of the rail, and by closing or reloading the window.
     await page.getByRole("link", { name: "Projects", exact: true }).first().click();
-    await asks.getByText("Not saved: schedule.").waitFor();
+    await asks.getByText("Not saved: schedule of “session-index”.").waitFor();
     await page.keyboard.press("Escape");
     await asks.waitFor({ state: "detached" });
     assert.equal(await page.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true }))), false, "the browser asks");
@@ -524,12 +539,12 @@ flow("jobs.actions", desktop, async ({ page, go }) => {
     const run = part(page, "Runs by itself");
     await settled(page);
     await run.getByRole("button", { name: "Run now" }).click();
-    await run.getByText("Run now? Each run spends tokens.").waitFor();
+    await run.getByText("Run “daily-brief” now? Each run spends tokens.").waitFor();
     await eventually(async () => assert.equal(await focused(page), "Cancel"));
     await openRow(page, "weekly-review");
-    assert.equal(await run.getByText("Run now?").count(), 0);
+    assert.equal(await run.getByText("Run “daily-brief” now?").count(), 0);
     await openRow(page, "daily-brief");
-    assert.deepEqual([await run.getByText("Run now?").count(), asked], [0, []]);
+    assert.deepEqual([await run.getByText("Run “daily-brief” now?").count(), asked], [0, []]);
     await settled(page);
     await run.getByRole("button", { name: "Run now" }).click();
     await settled(page);
@@ -552,7 +567,7 @@ flow("jobs.actions", desktop, async ({ page, go }) => {
     await eventually(async () => assert.match(await said(page, "daily-brief"), /Off/));
     await settled(page);
     await run.getByRole("switch").click();
-    await run.getByText("Turn on? Each run spends tokens.").waitFor();
+    await run.getByText("Turn on “daily-brief”? Each run spends tokens.").waitFor();
     assert.equal(await run.getByRole("switch").isChecked(), false, "not before the answer");
     await settled(page);
     await write(() => run.getByRole("button", { name: "Turn on" }).click());
@@ -665,7 +680,7 @@ flow("jobs.unreadable", desktop, async ({ page, go }) => {
     await go(url());
     await page.getByText("Some of this page can't be read: Job states and runs").waitFor();
     assert.deepEqual(await expectCount(page), [18, 18], "the jobs stay");
-    assert.match(await said(page, "content-review"), /Agent · claude spends tokens Checks lessons, links and stale content \? State unknown Schedule unknown Runs unavailable/, "what its definition says stays");
+    assert.match(await said(page, "content-review"), /Agent · claude spends tokens Checks lessons, links and stale content State unknown Schedule unknown Runs unavailable/, "what its definition says stays");
     assert.equal(await page.getByRole("heading", { name: /^Knowledge/ }).count(), 1, "and so do the groups");
     await page.getByText("The scheduler is off: no job starts by itself.").waitFor();
     assert.equal(await page.getByRole("button", { name: /(Pause|Resume) all jobs/ }).count(), 0, "nobody knows which of them it would be");

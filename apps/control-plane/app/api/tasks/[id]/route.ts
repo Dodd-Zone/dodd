@@ -12,6 +12,7 @@ import { TaskConflictError, TaskNotFoundError, TaskValidationError, type Task } 
 import { taskActionContext, taskGetAction } from "@dodd/tasks/actions";
 import { CONTENT_ROOT, STATE_ROOT } from "@/lib/config";
 import { dashboardRequestError } from "@/lib/dashboard-request";
+import { writeError } from "@/lib/data/read-error";
 import { taskStore } from "@/lib/data/tasks";
 import { invalidateLinkCache } from "@/lib/links";
 import { makeLogger } from "@/lib/logger";
@@ -65,7 +66,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     if (e instanceof TaskNotFoundError) return NextResponse.json({ error: e.message }, { status: 404 });
     if (e instanceof TaskConflictError) return NextResponse.json({ error: e.message, current: store.get(id) }, { status: 409 });
     log.error("task update failed", { id, error: (e as Error).message });
-    return NextResponse.json({ error: (e as Error).message }, { status: 500 });
+    return NextResponse.json({ error: writeError("The task's file", e) }, { status: 500 });
   }
 }
 
@@ -84,6 +85,6 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
   } catch (e) {
     if (e instanceof TaskNotFoundError) return NextResponse.json({ error: e.message }, { status: 404 });
     log.error("task delete failed", { id, error: (e as Error).message });
-    return NextResponse.json({ error: (e as Error).message }, { status: 500 });
+    return NextResponse.json({ error: writeError("The task's file", e, "moved to the trash") }, { status: 500 });
   }
 }

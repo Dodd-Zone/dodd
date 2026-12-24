@@ -38,7 +38,8 @@ are at the top of the file.
   `check` at every state.
 - **Nothing is cut off at the side:** `check` says it for every state, at 1920 and 390 px.
 - **The parts around every page** (menu, top bar, Search, Capture, More, messages, missing and broken pages, the tab's title,
-  old addresses) have their states in `e2e/lab/states/shell.mjs`, under the rows S01 to S12.
+  old addresses) have their states in `e2e/lab/states/shell.mjs`, under rows S01 to S12. The questions and notices in a dialog
+  (S07) are in `dialogs.mjs`, Search (S03) is in `palette.mjs`, Feedback (S06) in `feedback.mjs`.
 - **Add a page:** copy `states/projects.mjs`, name its export like its row, and say something about every state of the row. The file is found by itself; `states/` holds nothing but such files.
 - **In CI** only `e2e/fixtures/lab.selftest.mjs` (the list is whole, the files are the same on every run) and
   `e2e/specs/40-lab.spec.mjs` run: each page's usual state, that no other state's words are on it, and one state twice.
@@ -83,8 +84,8 @@ dependencies of `apps/control-plane` only.
 `pnpm --filter @dodd/control-plane e2e` (or `node apps/control-plane/e2e/run.mjs`) drives the
 dashboard like a person, in a headless Chrome or Edge, and fails when a flow breaks or a page
 breaks a layout rule. Every UI change runs it; CI runs it as the
-`dashboard-e2e-1` to `-4` jobs side by side (GitHub-hosted `ubuntu-latest`; about 4 minutes a part with
-the install and the build; they run when the `dashboard` group is selected), and `dashboard-e2e` is green when all four are. It is built on `playwright-core` and Node's test runner, both already in the repo.
+`dashboard-e2e-1` to `-6` jobs side by side (GitHub-hosted `ubuntu-latest`; about 5 to 8 minutes a part with
+the install and the build; they run when the `dashboard` group is selected), and `dashboard-e2e` is green when all six are. It is built on `playwright-core` and Node's test runner, both already in the repo.
 
 It builds the control plane into `apps/control-plane/.next-e2e` (kept for `--skip-build`),
 generates three disposable workspaces with `e2e/fixtures/e2e-workspace.ts`, serves each on a free

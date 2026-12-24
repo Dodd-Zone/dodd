@@ -12,6 +12,8 @@ summary: "A task opens in a new panel and at an address of its own: change it in
 - Delete can be undone from the message, and a deleted task can be restored at its address.
 - An agent's task can be read and commented, but not changed or deleted, in the dashboard and through `PATCH` and `DELETE /api/tasks/:id` (403). Agents change their tasks through the MCP tools and the command line as before.
 - A priority is written "P1" everywhere, also as the name of a group.
+- A task's own page uses a wide window: what is written stands on the left, what belongs to the task on the right.
+- When a text was changed elsewhere while you typed, the Save bar offers "Keep mine" and "Discard mine", and the other text stays in view.
 
 ## Upgrade steps
 - **Automatic:** Notes that were typed and not saved before the upgrade open in the new form.

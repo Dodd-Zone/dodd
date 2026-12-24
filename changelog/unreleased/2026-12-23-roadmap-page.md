@@ -13,3 +13,4 @@ summary: "A roadmap has a new page: a card for each stream, one row for each ste
   something else about a pull request than Inbound. The CI result is no longer shown.
 - The note on a step that disagrees with its task reads "The plan says done, but task T-0006 is still to do", on the
   page and in what agents read.
+- A damaged roadmap file is said in plain words, with the line, and first what to do.

@@ -129,7 +129,7 @@ export function JobsList({ view }: { view?: Loading<JobsView> }) {
       noun={["job", "jobs"]}
       none="No jobs yet. A module brings them, in its jobs folder"
       fields={fieldsOf}
-      layout={{ cells: [120, 184, 128, 172], wide: true }}
+      layout={{ cells: [120, 248, 128, 172], wide: true }}
       skeleton={{ rows: 12, note: true, group: true }}
       groups={groupsOf}
       record={job.record}

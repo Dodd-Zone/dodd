@@ -37,7 +37,7 @@ export default function GlobalError({ error }: { error: Error & { digest?: strin
             <ErrorScreen
               error={error}
               title={ERROR_TITLES.frame}
-              advice="If that does not help, restart Dodd on its computer, and keep the details below to hand on."
+              advice="If that does not help, restart Dodd on its computer. Copy the details below before you restart Dodd."
               way={<LinkButton href="/" label="Go to Overview" />}
               retrying={retrying}
               onRetry={() => {

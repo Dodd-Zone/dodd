@@ -24,7 +24,7 @@ test('examples: each renders without a report of React, and no name is used twic
 
 test('schedules that the choices can make are read and written back the same', () => {
   const words: Record<string, string> = {
-    '5 * * * *': 'Hourly at minute 5', '0 11 * * *': 'Daily at 11:00', '30 9 * * 1-5': 'Weekdays at 09:30', '0 14 * * 1': 'Mondays at 14:00',
+    '0 * * * *': 'Hourly', '5 * * * *': 'Hourly at :05', '45 * * * *': 'Hourly at :45', '0 11 * * *': 'Daily at 11:00', '30 9 * * 1-5': 'Weekdays at 09:30', '0 14 * * 1': 'Mondays at 14:00',
     '59 23 * * 0': 'Sundays at 23:59', '0 8 * * 1,3,5': 'Mondays, Wednesdays and Fridays at 08:00', '0 0 * * 0,6': 'Saturdays and Sundays at 00:00',
   };
   for (const [cron, line] of Object.entries(words)) {
@@ -32,6 +32,7 @@ test('schedules that the choices can make are read and written back the same', (
     assert.equal(wordsOf(draftOf(cron))?.line, line);
     assert.equal(problemOf(draftOf(cron)), undefined);
   }
+  assert.deepEqual(['0', '5', '05', '45'].map((minute) => wordsOf({ ...draftOf('0 * * * *'), minute })?.sentence), ['every hour,', 'every hour at :05,', 'every hour at :05,', 'every hour at :45,']);
   assert.deepEqual(draftOf('0 9 * * 7').days, [6], 'Sunday is 0 and 7');
   assert.deepEqual(draftOf('0 9 * * 2-4').days, [1, 2, 3]);
   assert.equal(cronOf({ ...draftOf('0 9 * * 1'), days: [0, 1, 2, 3, 4, 5, 6] }), '0 9 * * *');

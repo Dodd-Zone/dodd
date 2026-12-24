@@ -137,7 +137,7 @@ test("the rows of the packs", () => {
   ]);
   const by = Object.fromEntries(rows.map((r) => [r.id, r]));
   assert.deepEqual([by.worktrees!.facts, by.notes!.facts, by.github!.facts], ["1 page · 3 of 5 jobs on", null, null]);
-  assert.deepEqual([by.backups!.reasons, by.mail!.reasons, by.maps!.reasons, by.music!.reasons], [[], ["It has no manifest"], ["It is made for core >=0.66.0, and this is 0.65.0"], ["It can't be loaded. Its panel says why."]]);
+  assert.deepEqual([by.backups!.reasons, by.mail!.reasons, by.maps!.reasons, by.music!.reasons], [[], ["It has no manifest"], ["It is made for core 0.66.0 or newer, and this is 0.65.0"], ["It can't be loaded. Its panel says why."]]);
   assert.deepEqual([by.core!.switch, by.mail!.switch, by.maps!.switch], [null, null, { state: "incompatible", blocked: "it can't run" }]);
   assert.deepEqual(waitingUpdates(rows), ["backups 1.5.0"], "a pack that is off is updated with the others");
 
@@ -350,6 +350,9 @@ test("the list as it is drawn", async () => {
 
   // Nothing narrows this list, so there is no "3 of 3".
   assert.ok(!html.includes('data-part="count"') && !/\d+ of \d+ shown/.test(html));
+
+  // A note in place of the newest release has a mark of its own: on a card it goes on from the word before it, in lower case.
+  assert.match(draw({ ...two, packs: [release("maps", "1.0.0")] }, [pack("maps", "incompatible")]), /Newest release <\/span><span class="dodd-version-note">Not checked yet</);
 
   const never = draw(install({ lastCheck: null }), []);
   assert.equal(never.match(/newest release not known/g)?.length, 1);

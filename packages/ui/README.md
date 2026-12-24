@@ -56,7 +56,7 @@ ring stays outside, or set `--dodd-focus-color: var(--dodd-color-on-emerald)` on
 `kind` is the glyph set, one glyph per status on every page (decision D33): `todo`, `running`,
 `waiting`, `late`, `done`, `failed`, `blocked`, `skipped`. `kind` also takes a tone: `healthy` (the check), `active` (the small dot, in emerald),
 `attention` (the circle with an exclamation, never a triangle), `off` (the dashed circle), `protected` (Tabler's lock) and
-`unknown` (a question mark). The eight glyphs are Dodd's own drawings (`src/status/glyphs.ts`), not pack icons, and stay the only ones.
+`unknown` (a drawn question mark in the ring). The eight glyphs are Dodd's own drawings (`src/status/glyphs.ts`), not pack icons, and stay the only ones.
 The glyph is hidden from assistive technology because the visible word names the status; a blank
 `label` keeps the default word, so a status never has an empty name.
 
@@ -588,35 +588,46 @@ const { toasts, show, dismiss } = useToasts();
 ```
 
 A form with a Save bar. The host moves `state`: typing makes `clean`, `saved` and `error` to `dirty`; saving makes it `saving`, then `saved`, `conflict` or `error`; `saved` goes
-to `clean` after a moment. When the comparison of a conflict is settled, the host sets `dirty` again, and Save and Discard are back; its next save goes over the version that was compared.
-The comparison stands in a modal dialog, so that nobody goes on typing behind it.
+to `clean` after a moment. In a conflict the form shows what was changed elsewhere, and the bar offers "Discard mine" and "Keep mine". After "Keep mine" the host sets `dirty` again; its next save goes over
+the version that was shown, and the bar says so.
 
 ```tsx
-export function ProjectName({ send, compare }: { send: (name: string) => Promise<'saved' | 'conflict' | 'error'>; compare: (mine: string) => Promise<{ stored: string; chosen: string } | null> }) {
+export function ProjectName({ send }: { send: (name: string, over: string) => Promise<'saved' | 'error' | { stored: string }> }) {
   const [name, setName] = useState('Payments platform');
   const [state, setState] = useState<SaveState>('clean');
+  const [theirs, setTheirs] = useState<string | null>(null);
   const edits = useRef(0);
   const stored = useRef(name);
   const changed = () => {
     edits.current += 1;
-    // While it saves, a second save would overtake the first; a conflict is settled in the comparison.
+    // While it saves, a second save would overtake the first; a conflict is settled in the bar.
     setState((now) => (now === 'saving' || now === 'conflict' ? now : 'dirty'));
   };
   const save = async () => {
     const sent = edits.current;
     setState('saving');
-    const end = await send(name).catch(() => 'error' as const);
-    if (end === 'saved') stored.current = name;
+    const end = await send(name, stored.current).catch(() => 'error' as const);
+    if (typeof end === 'object') {
+      setTheirs(end.stored);
+      return setState('conflict');
+    }
+    if (end === 'saved') {
+      stored.current = name;
+      setTheirs(null);
+    }
     // What was typed in the meantime is not saved yet.
     setState(end === 'saved' && edits.current !== sent ? 'dirty' : end);
   };
-  // The comparison ends with what is stored now and what the reader chose, or with nothing when it was only closed.
-  const review = async () => {
-    const end = await compare(name).catch(() => null);
-    if (!end) return;
-    stored.current = end.stored;
-    setName(end.chosen);
-    setState(end.chosen === end.stored ? 'clean' : 'dirty');
+  // The reader has seen the other name: the next save goes over it. It stays in view until then.
+  const keep = () => {
+    stored.current = theirs ?? stored.current;
+    setState('dirty');
+  };
+  const discard = () => {
+    stored.current = theirs ?? stored.current;
+    setName(stored.current);
+    setTheirs(null);
+    setState('clean');
   };
   useEffect(() => {
     if (state !== 'saved') return;
@@ -628,10 +639,13 @@ export function ProjectName({ send, compare }: { send: (name: string) => Promise
       {/* Enter in a field submits the form in every state. */}
       <form id="project" onChange={changed} onSubmit={(e) => { e.preventDefault(); if (state === 'dirty' || state === 'error') void save(); }}>
         <FormSection title="Identity">
-          <Field label="Project name"><TextField value={name} onChange={(e) => setName(e.target.value)} /></Field>
+          <Field label="Project name" help={theirs === null ? undefined : `Saved now: ${theirs}`}><TextField value={name} onChange={(e) => setName(e.target.value)} /></Field>
         </FormSection>
       </form>
-      <SaveBar state={state} change="1 unsaved change: name" form="project" onDiscard={() => { setName(stored.current); setState('clean'); }} onReview={review} />
+      <SaveBar
+        state={state} form="project" onDiscard={discard} onKeep={keep} warns={theirs !== null && state !== 'conflict'}
+        change={theirs === null ? '1 unsaved change: name' : state === 'conflict' ? `The name is now “${theirs}”` : `Saving replaces the name “${theirs}”`}
+      />
     </>
   );
 }
@@ -643,7 +657,7 @@ export function ProjectName({ send, compare }: { send: (name: string) => Promise
 | **Inline alert** | `tone` (`info`, `warning`, `error`, `partial`), `text`, `sources` (`name`, `reason`), `action`; in React also `onRetry` with `retrying`, `takeFocus`, `focusAfter` | `--alert-padding` | `band`, `main`, `glyph`, `text`, `spoken`, `unknown`, `action`, `sources`, `name`, `reason` |
 | **Freshness line** | `updatedAt`, `now`, `timeZone`, `staleAfter` (minutes), `refreshing`, `exact` | `--freshness-gap` | `glyph`, `text` |
 | **Form section**, **Form row** (React only) | `title`, `level`, `note` | `--form-section-padding`, `--form-section-gap`, `--form-section-column` | `head`, `title`, `note` |
-| **Save bar** (React only) | `state` (`clean`, `dirty`, `saving`, `saved`, `conflict`, `error`), `change`, `warns`, `message`, `savedAt`, `saveLabel`, `onSave` or `form`, `onDiscard`, `onReview`, `layout` (`box`, `page`) | `--save-bar-bottom`, `--save-bar-width` | `text`, `status`, `glyph`, `change`, `consequence`, `time`, `actions` |
+| **Save bar** (React only) | `state` (`clean`, `dirty`, `saving`, `saved`, `conflict`, `error`), `change`, `warns`, `message`, `savedAt`, `saveLabel`, `onSave` or `form`, `onDiscard`, `onKeep`, `layout` (`box`, `page`) | `--save-bar-bottom`, `--save-bar-width` | `text`, `status`, `glyph`, `change`, `consequence`, `time`, `actions` |
 
 - One `Toasts` for each page, always mounted: a toast is announced when it is added to a place that was already there. It stands in the lower corner; give it more
   `--toast-bottom` above a tab bar. It lies under an open modal dialog, so a dialog shows its own errors.
@@ -656,8 +670,8 @@ export function ProjectName({ send, compare }: { send: (name: string) => Promise
 - A Form section without a `title` is only the box: for a form whose dialog or page already names it. Fields in a `FormRow` stand side by side while each has 200px.
 - **Save bar** holds no values and never touches the fields: after an error or a conflict everything typed is still there, as long as the host leaves it alone. `change` says what will change and stays
   until it is saved; it is cut after three lines, and Save is described by it. With `warns` it is a consequence: amber, announced and never cut.
-- Pass `onReview` or `onDiscard`: without a way to compare, a conflict offers Discard.
-- Keep the bar mounted while it is `clean`. It is as high as nothing then, but it announces the other states, and it takes the focus of a button that goes away.
+- Pass `onKeep` and `onDiscard`, or a conflict has no way out. Keep the other text in view until one of the two is saved or discarded.
+- Keep the bar mounted while it is `clean`. It is as high as nothing then, but it announces the other states, and it takes the focus of a button that goes away. After Discard, and after "Discard mine", the focus goes back to the field it came from, or, where that is gone with what was typed, to a control beside it. Where nothing had the focus before, as after a reload, it goes to the field whose text was thrown away.
 - Without `onSave` the button submits the form around the bar, or the one named by `form`; Enter in a field then saves too.
 - The bar sticks to the lower edge of the box that scrolls. Give that box a `scroll-padding-bottom` of about 64px, and 112px on a phone, where the buttons stand under the words, so that a field
   reached with Tab is not under it.
