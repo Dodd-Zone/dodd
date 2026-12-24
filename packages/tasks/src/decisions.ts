@@ -64,7 +64,8 @@ export interface Decision {
   created: string;
   /** `task_id` on a numbered task answer: the task that receives it, fixed by its
    *  claim (null: none, and none later). */
-  answer?: { choice: string; note?: string; at: string; rev?: number; claim_digest?: string; task_id?: string | null };
+  /** `decidedBy`: who answered or withdrew, where that is known (a click in the dashboard). */
+  answer?: { choice: string; note?: string; at: string; rev?: number; claim_digest?: string; task_id?: string | null; decidedBy?: "me" };
   damaged?: { rev: number; digest: string };
   withdrawn?: { at: string; reason: string };
   /** When the answer reached the asker (a job run that read it, a task note written). */
@@ -320,13 +321,16 @@ function isQuestion(q: Partial<Decision>, id: string): boolean {
   return q.id === id && typeof q.question === "string" && Array.isArray(q.options) && typeof q.asked_by?.kind === "string" && typeof q.asked_by.ref === "string";
 }
 
+/** `decidedBy`: "me" only from the dashboard's own route, after its check. */
+export interface Decider { decidedBy?: "me" }
+
 /** Record the user's answer: one of the options, or free text when allowed. */
-export function answerDecision(stateDir: string, id: string, choice: string, note?: string): Decision {
-  return withDecisionWrite(stateDir, () => saveAnswer(stateDir, id, choice, note));
+export function answerDecision(stateDir: string, id: string, choice: string, note?: string, by: Decider = {}): Decision {
+  return withDecisionWrite(stateDir, () => saveAnswer(stateDir, id, choice, note, by));
 }
 
 /** Caller owns the decision writer lock. */
-function saveAnswer(stateDir: string, id: string, choice: string, note?: string): Decision {
+function saveAnswer(stateDir: string, id: string, choice: string, note: string | undefined, { decidedBy }: Decider): Decision {
   const q = getDecision(stateDir, id);
   if (!q) throw new DecisionNotFoundError(id);
   if (q.answer?.rev !== undefined || q.damaged) throw new DecisionConflictError(q);
@@ -336,7 +340,7 @@ function saveAnswer(stateDir: string, id: string, choice: string, note?: string)
     throw new TaskValidationError([{ field: "choice", message: `pick one of: ${q.options.join(", ")}` }]);
   }
   if (c.length > 1000) throw new TaskValidationError([{ field: "choice", message: "keep the answer under 1000 characters" }]);
-  const next: Decision = { ...q, answer: { choice: c, ...(note?.trim() ? { note: note.trim().slice(0, 1000) } : {}), at: nextAnswerAt(q.answer?.at) } };
+  const next: Decision = { ...q, answer: { choice: c, ...(note?.trim() ? { note: note.trim().slice(0, 1000) } : {}), at: nextAnswerAt(q.answer?.at), ...(decidedBy ? { decidedBy } : {}) } };
   delete next.delivered_at;
   delete next.withdrawn; // answering a withdrawn question reopens it
   write(stateDir, next);
@@ -381,7 +385,7 @@ export function markDelivered(stateDir: string, seen: readonly Pick<Decision, "i
 }
 
 /** Withdraw a question nobody needs answered any more (the asker moved on). */
-export function withdrawDecision(stateDir: string, id: string, reason = "withdrawn"): Decision {
+export function withdrawDecision(stateDir: string, id: string, reason = "withdrawn", { decidedBy }: Decider = {}): Decision {
   return withDecisionWrite(stateDir, () => {
     const q = getDecision(stateDir, id);
     if (!q) throw new DecisionNotFoundError(id);
@@ -393,7 +397,7 @@ export function withdrawDecision(stateDir: string, id: string, reason = "withdra
     }
     const when = new Date().toISOString();
     // `withdrawn` is new on legacy rows (numbered claims already carry it); older readers ignore it.
-    const done: Decision = { ...q, answer: q.answer ?? { choice: `(${reason})`, at: when }, delivered_at: when, ...(q.answer ? {} : { withdrawn: { at: when, reason } }) };
+    const done: Decision = { ...q, answer: q.answer ?? { choice: `(${reason})`, at: when, ...(decidedBy ? { decidedBy } : {}) }, delivered_at: when, ...(q.answer ? {} : { withdrawn: { at: when, reason } }) };
     write(stateDir, done);
     if (!q.answer) recordActivity(stateDir, { kind: "decision.withdrawn", ref: q.id, title: q.question, detail: reason });
     // Only a real withdrawal is an effect: withdrawing an answered question changes nothing.
@@ -402,7 +406,7 @@ export function withdrawDecision(stateDir: string, id: string, reason = "withdra
   });
 }
 
-export interface ClaimOptions {
+export interface ClaimOptions extends Decider {
   /** Required for a task's question that no earlier claim or ask bound to a task. */
   resolveTask?: TaskResolver;
 }
@@ -457,6 +461,8 @@ function saveClaim(stateDir: string, id: string, payload: { kind: "answer"; choi
       if (q.asked_by.kind === "task") notePendingDelivery(stateDir, id); // before the claim: a crash leaves only a hint
       if (!publishClaim(stateDir, claim)) throw new DecisionConflictError(getDecision(stateDir, id) ?? q);
       const saved = getDecision(stateDir, id)!;
+      // Kept in the mirror only: a claim's format is closed (an older Dodd reads one more field there as damage).
+      if (opts.decidedBy && saved.answer) saved.answer.decidedBy = opts.decidedBy;
       writeNumberedMirror(stateDir, saved); // the complete claim is authoritative
       recordActivity(stateDir, { kind: payload.kind === "answer" ? "decision.answered" : "decision.withdrawn", ref: id, title: q.question, detail: payload.kind === "answer" ? payload.choice : payload.reason, ...(payload.kind === "answer" ? { outcome: "answered" as const } : {}) });
       republishOutcome(stateDir, saved);
@@ -480,7 +486,7 @@ export function answersForPrompt(qs: Decision[]): string {
  *  task's notes (so task_get shows it to the next session working on it) and
  *  the question is marked delivered. Jobs get theirs at their next run;
  *  sessions when they read it back. */
-export function answerAndDeliver(store: TaskStore, stateDir: string, id: string, choice: string, note?: string): Decision {
+export function answerAndDeliver(store: TaskStore, stateDir: string, id: string, choice: string, note?: string, by: Decider = {}): Decision {
   // Keep competing full handoffs out until the note is durable and acknowledged.
   // Lock order is always decision -> task; task writers never take this lock.
   return withDecisionWrite(stateDir, () => {
@@ -491,7 +497,7 @@ export function answerAndDeliver(store: TaskStore, stateDir: string, id: string,
     const repeat = !!prior?.answer && prior.answer.rev === undefined && !prior.withdrawn && !prior.damaged &&
       prior.answer.choice === choice.trim() && prior.answer.note === (note?.trim() ? note.trim().slice(0, 1000) : undefined);
     if (repeat && prior!.delivered_at) return prior!;
-    const q = repeat ? prior! : saveAnswer(stateDir, id, choice, note);
+    const q = repeat ? prior! : saveAnswer(stateDir, id, choice, note, by);
     if (q.asked_by.kind !== "task") return q;
     // A question bound when asked goes to that task only (none when null); the
     // ref is used only for a question an older Dodd asked.
