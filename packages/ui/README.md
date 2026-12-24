@@ -671,7 +671,7 @@ export function ProjectName({ send }: { send: (name: string, over: string) => Pr
 - **Save bar** holds no values and never touches the fields: after an error or a conflict everything typed is still there, as long as the host leaves it alone. `change` says what will change and stays
   until it is saved; it is cut after three lines, and Save is described by it. With `warns` it is a consequence: amber, announced and never cut.
 - Pass `onKeep` and `onDiscard`, or a conflict has no way out. Keep the other text in view until one of the two is saved or discarded.
-- Keep the bar mounted while it is `clean`. It is as high as nothing then, but it announces the other states, and it takes the focus of a button that goes away. After Discard, and after "Discard mine", the focus goes back to the field it came from, or, where that is gone with what was typed, to a control beside it. Where nothing had the focus before, as after a reload, it goes to the first field.
+- Keep the bar mounted while it is `clean`. It is as high as nothing then, but it announces the other states, and it takes the focus of a button that goes away. After Discard, and after "Discard mine", the focus goes back to the field it came from, or, where that is gone with what was typed, to a control beside it. Where nothing had the focus before, as after a reload, it goes to the field whose text was thrown away.
 - Without `onSave` the button submits the form around the bar, or the one named by `form`; Enter in a field then saves too.
 - The bar sticks to the lower edge of the box that scrolls. Give that box a `scroll-padding-bottom` of about 64px, and 112px on a phone, where the buttons stand under the words, so that a field
   reached with Tab is not under it.

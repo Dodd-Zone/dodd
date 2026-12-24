@@ -48,14 +48,14 @@ const beside = (gone: HTMLElement, place: HTMLElement): HTMLElement | undefined 
   return (gone.matches('input, textarea') ? all.filter((e) => e.matches(gone.tagName)).at(-1) : undefined) ?? all[0];
 };
 
-/** The first field of what the bar stands in, never one outside its panel. */
-const firstField = (bar: HTMLElement): HTMLElement | null => {
+/** The fields of what the bar stands in, never those outside its panel. */
+const fieldsAround = (bar: HTMLElement): (HTMLInputElement | HTMLTextAreaElement)[] => {
   const end = bar.closest('.dodd-panel, dialog, main') ?? document.body;
   for (let at = bar.parentElement; at && end.contains(at); at = at.parentElement) {
-    const field = [...at.querySelectorAll<HTMLElement>('input:enabled, select:enabled, textarea:enabled')].find((e) => e.tabIndex >= 0 && e.checkVisibility());
-    if (field) return field;
+    const fields = [...at.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input:enabled, textarea:enabled')].filter((e) => e.tabIndex >= 0 && e.checkVisibility());
+    if (fields.length) return fields;
   }
-  return null;
+  return [];
 };
 
 /**
@@ -71,12 +71,17 @@ export function SaveBar(props: SaveBarProps): ReactElement {
   /** Where the focus was before it came into the bar, and what that stood in, from the inside out. */
   const before = useRef<HTMLElement[]>([]);
   const discarded = useRef(false);
-  const cameFrom = (from: HTMLElement | null) => {
-    before.current = [];
-    for (let at = from; at && !at.contains(bar.current); at = at.parentElement) before.current.push(at);
+  /** What stood in the fields when Discard was pressed. */
+  const typed = useRef<{ field: HTMLInputElement | HTMLTextAreaElement; text: string; way: HTMLElement[] }[]>([]);
+  const wayTo = (from: HTMLElement) => {
+    const way: HTMLElement[] = [];
+    for (let at: HTMLElement | null = from; at && !at.contains(bar.current); at = at.parentElement) way.push(at);
+    return way;
   };
   /** Back to what was typed in, or to the place where that was. */
   const wayBack = () => {
+    // Nothing had the focus before, as after a reload: to the field that lost its text, or to the first one.
+    if (!before.current.some((e) => e.isConnected)) before.current = (typed.current.find((e) => !e.field.isConnected || e.field.value !== e.text) ?? typed.current[0])?.way ?? [];
     const [from, ...around] = before.current;
     const place = from?.isConnected ? undefined : around.find((e) => e.isConnected);
     const back = from && place ? beside(from, place) : from?.isConnected ? from : undefined;
@@ -94,11 +99,11 @@ export function SaveBar(props: SaveBarProps): ReactElement {
     keepFocus.onFocus(e);
     const from = e.relatedTarget;
     if (!(from instanceof HTMLElement) || bar.current?.contains(from)) return;
-    cameFrom(from);
+    before.current = wayTo(from);
   };
   const discard = () => {
-    // Nothing had the focus before, as after a reload. Look now: the form may close with what was typed.
-    if (!before.current.some((e) => e.isConnected)) cameFrom(firstField(bar.current!));
+    // Now, because the form may close with what was typed.
+    typed.current = fieldsAround(bar.current!).map((field) => ({ field, text: field.value, way: wayTo(field) }));
     discarded.current = true;
     onDiscard?.();
   };

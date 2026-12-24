@@ -190,6 +190,7 @@ flow("task-settings.typed", { server: "empty", kinds: ["desktop"] }, async ({ pa
   await page.reload();
   await says(page, /^Unsaved: /);
   await at("Status name");
+  assert.equal(await todo.evaluate((field) => field === document.activeElement), true, "the field that lost its text");
   await none();
 });
 
