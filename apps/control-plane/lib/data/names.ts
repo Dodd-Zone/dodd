@@ -29,7 +29,7 @@ import { LOADER_LIMIT, type SessionRow } from "@/lib/session-list";
 
 /** A file written this shortly before a read may change again under the same date, as in lib/review-index.ts. */
 const SETTLE_MS = 2_000;
-/** Not every change of what waits, or of a pack's jobs, shows in a file date, and transcripts are written all the time.
+/** Not every change of what waits, of a pack's jobs or of a roadmap's steps shows in a file date, and transcripts are written all the time.
  *  Checked when somebody asks: no timer. */
 const MAX_AGE_MS = 30_000;
 
@@ -204,13 +204,12 @@ function roadmapName(dir: string, slug: string): { record: NameRecord; damaged: 
     if (found || damaged) break;
   }
   const front = (readme?.data ?? {}) as Record<string, unknown>;
-  const status = textOf(data.status) ?? textOf(front.status);
   return {
     damaged,
     record: {
       kind: "roadmap", id: slug, keys: [slug], href: `/roadmaps/${encodeURIComponent(slug)}`, at, hint: null,
       title: textOf(data.title) ?? textOf(front.title) ?? /^#\s+(.+)$/m.exec(readme?.content ?? "")?.[1].trim() ?? slug,
-      closed: status === "complete" || status === "archived" || Boolean(data.closed ?? front.closed),
+      closed: false, // the store says it, below
     },
   };
 }
@@ -232,14 +231,17 @@ function readRoadmaps(): Promise<Loaded> {
       if (damaged) unread.push({ source: "roadmap", reason: `The roadmap ${name} can't be read in full.` });
       return record;
     });
-    // The project shown beside the name is the one the Roadmaps page shows, also where it only follows from the
-    // missions. Asked after the names were read: without it only the hint is missing.
-    let projects = new Map<string, string | undefined>();
+    // The project beside the name, and whether the roadmap is closed, are what the Roadmaps page shows, also where the one only
+    // follows from the missions and the other from the steps. Asked after the names were read: without it only these two are missing.
+    let shown = new Map<string, { project?: string; status: string }>();
     try {
-      projects = new Map(loadRoadmaps().map((r) => [r.slug, r.project]));
-    } catch { /* no project beside the names then */ }
-    return loaded(records.map((r) => ({ ...r, hint: projects.get(r.id) ?? null })), unread);
-  }));
+      shown = new Map(loadRoadmaps().map((r) => [r.slug, r]));
+    } catch { /* no project beside the names then, and none of them closed */ }
+    return loaded(records.map((r) => {
+      const own = shown.get(r.id);
+      return { ...r, hint: own?.project ?? null, closed: own?.status === "complete" || own?.status === "archived" };
+    }), unread);
+  }), { maxAge: MAX_AGE_MS });
 }
 
 // ---- missions, lessons and Library items: one walk over the content tree

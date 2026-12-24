@@ -37,6 +37,10 @@
 .dodd-inbound-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--dodd-space-sm) var(--dodd-space-md); margin: 0; }
 .dodd-inbound-facts dt { color: var(--dodd-color-text-secondary); }
 .dodd-inbound-facts dd { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dodd-space-xs); min-width: 0; margin: 0; overflow-wrap: anywhere; }
+/* Under a finger a time is a target of its own. It takes that room outside, so its fact stays as high as the others. */
+@media (max-width: 760px), (pointer: coarse) {
+  .dodd-inbound-facts .dodd-time > [data-part='control'] { margin-block: calc((var(--dodd-type-mono-line) - var(--dodd-size-control-phone)) / 2); }
+}
 .dodd-inbound-facts + .dodd-inbound-words { margin-top: var(--dodd-space-md); padding-top: var(--dodd-space-md); border-top: 1px solid var(--line); }
 .dodd-inbound-words > * > :last-child { margin-bottom: 0; }
 

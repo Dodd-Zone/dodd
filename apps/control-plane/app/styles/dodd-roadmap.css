@@ -13,12 +13,17 @@ main > .dodd-page.dodd-roadmap { padding: 0 0 var(--dodd-space-xxl); }
 .rp-summary { max-width: 70ch; margin: 0; color: var(--dodd-color-text-secondary); overflow-wrap: anywhere; }
 .dodd-roadmap [data-part='fact']:has(.rp-drift) { display: inline-flex; align-items: center; }
 .dodd-roadmap .rp-drift { --button-padding: var(--dodd-space-xs); }
-.dodd-roadmap .rp-drift > [data-part='control'] { color: var(--dodd-color-amber); }
+.dodd-roadmap .rp-drift > [data-part='control'] { color: var(--dodd-color-amber); font: inherit; }
 @media (min-width: 761px) and (pointer: fine) {
   .dodd-roadmap .rp-drift { --button-height: var(--dodd-type-meta-line); }
 }
 .rp-refresh { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--dodd-space-xs) var(--dodd-space-md); color: var(--dodd-color-text-muted); }
 .rp-refresh > .dodd-alert { flex-basis: 100%; }
+/* Why a refresh failed makes the header taller under its facts, not between them and the title. */
+@container (width > 760px) {
+  .dodd-roadmap .dodd-record-header > [data-part='frame'] > [data-part='head']:has(.rp-refresh > .dodd-alert) { grid-template-rows: auto 1fr; }
+  .dodd-roadmap .dodd-record-header > [data-part='frame'] > [data-part='head']:has(.rp-refresh > .dodd-alert) > [data-part='line'] > [data-part='facts'] { align-self: start; }
+}
 
 /* The streams side by side, as many as fit. */
 .rp-summary + nav { margin-top: var(--dodd-space-lg); }
@@ -104,6 +109,13 @@ main > .dodd-page.dodd-roadmap { padding: 0 0 var(--dodd-space-xxl); }
   .rp-total { display: none; }
   .dodd-toolbar > [data-part='tools']:has(> [data-part='filters'][data-open]) .rp-total { display: block; order: 2; flex: 1 0 100%; }
 }
+/* The list of roadmaps, where none has a project: on a phone its status stands beside the title, as beside the key elsewhere,
+   and no card is higher for a warning. */
+@container (max-width: 750px) {
+  .dodd-rows[data-progress-under]:not([data-status-first]) > .dodd-row > [data-part='main'] { order: -2; flex: 1 1 0; }
+  .dodd-rows[data-progress-under]:not([data-status-first]) > .dodd-row > [data-part='status'] { order: -1; }
+}
+
 /* A step's links are a thumb's size on a touch screen, and the row of one line stays as high as the others. */
 @container (min-width: 751px) {
   .rp-phase :is(.rp-pr, .rp-link) { margin-block: calc(-1 * var(--dodd-space-md)); }

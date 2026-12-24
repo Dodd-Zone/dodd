@@ -143,7 +143,7 @@ if (child) {
     let tools = await read();
     assert.deepEqual(Object.values(tools).map((t) => [t.tool, t.state, t.schedules.length]), [["claude-code", "unreadable", 2], ["codex", "unreadable", 2], ["t3", "unreadable", 0]]);
     assert.match(tools["claude-code"]!.reason!, /damaged/);
-    assert.match(tools.codex!.reason!, /database of Codex can't be read \(file is not a database\).*of Codex aren't in a form/);
+    assert.match(tools.codex!.reason!, /database of Codex can't be read: the file is damaged\..*of Codex aren't in a form/);
     for (const t of Object.values(tools)) assert.ok(!t.reason!.includes(path.basename(root)), "no path");
 
     // Newer forms of each store.
@@ -168,7 +168,7 @@ if (child) {
       fs.rmSync(folder, { recursive: true });
       fs.writeFileSync(folder, "");
       const t = (await read())[tool]!;
-      assert.deepEqual([t.state, t.schedules.length, /can't be read \(ENOTDIR\)/.test(t.reason!)], ["unreadable", left, true], tool);
+      assert.deepEqual([t.state, t.schedules.length, /can't be read: a file stands where a folder should be\./.test(t.reason!)], ["unreadable", left, true], tool);
       fs.rmSync(folder);
       fill();
       assert.equal((await read())[tool]!.state, "ok", tool);
@@ -294,7 +294,7 @@ if (child) {
       fsp.copyFile = async () => {
         throw Object.assign(new Error("full"), { code: "ENOSPC" });
       };
-      assert.equal((await read()).t3!.reason, "The scheduled tasks of T3 Code can't be read (ENOSPC).");
+      assert.equal((await read()).t3!.reason, "The scheduled tasks of T3 Code can't be read: the disk is full.");
       assert.deepEqual(copies(), []);
     } finally {
       fsp.copyFile = copy;
@@ -305,8 +305,8 @@ if (child) {
     fs.renameSync(at("tmp"), at("tmp-away"));
     try {
       const { t3, codex } = await read();
-      assert.deepEqual([t3!.state, t3!.reason], ["unreadable", "The temporary folder can't be used, so the database of T3 Code can't be read (ENOENT)."]);
-      assert.deepEqual([codex!.state, codex!.reason], ["unreadable", "The temporary folder can't be used, so the database of Codex can't be read (ENOENT)."]);
+      assert.deepEqual([t3!.state, t3!.reason], ["unreadable", "The temporary folder can't be used, so the database of T3 Code can't be read."]);
+      assert.deepEqual([codex!.state, codex!.reason], ["unreadable", "The temporary folder can't be used, so the database of Codex can't be read."]);
     } finally {
       fs.renameSync(at("tmp-away"), at("tmp"));
     }
@@ -447,7 +447,7 @@ if (child) {
       assert.equal(run.status, 0, run.stderr);
       return Object.values(JSON.parse(run.stdout) as Awaited<ReturnType<typeof read>>);
     };
-    const refused = (faults: { op: string; match: string }[]) => answers(faults).map((t) => [t.state, t.schedules.length, /EACCES/.test(t.reason ?? "")]);
+    const refused = (faults: { op: string; match: string }[]) => answers(faults).map((t) => [t.state, t.schedules.length, /isn.t allowed to read it/.test(t.reason ?? "")]);
     // A folder of each.
     assert.deepEqual(refused([{ op: "readdir", match: "claude-code-sessions" }, { op: "readdir", match: "codex/automations" }, { op: "openSync", match: "t3/userdata" }]),
       [["unreadable", 0, true], ["unreadable", 1, true], ["unreadable", 0, true]]);

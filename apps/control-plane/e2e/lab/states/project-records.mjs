@@ -48,7 +48,7 @@ export const P18 = {
     one: "the same as default: it has one mission and one roadmap",
     many: { change: missions, expect: ["Part 1 of the move", "Show 11 more"] },
     "change-fails": "not on this page: a record's own changes are in its rows (P06, P11)",
-    offline: { change: task, act: async ({ page, ctx }) => { await page.getByRole("link", { name: "Payout rounding" }).first().waitFor(); await ctx.setOffline(true); await page.getByRole("link", { name: "Payout rounding" }).first().press("Enter"); }, expect: "This mission can't be read" },
+    offline: { change: task, act: async ({ page, ctx }) => { await page.getByRole("link", { name: "Payout rounding" }).first().waitFor(); await ctx.setOffline(true); await page.getByRole("link", { name: "Payout rounding" }).first().press("Enter"); }, expect: "The dashboard did not answer" },
     "read-only": "waits for a read-only view in the app: there is none yet",
   },
 };

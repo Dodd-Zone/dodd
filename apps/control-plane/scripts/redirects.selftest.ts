@@ -23,6 +23,9 @@ const served = (files: string[], pathname: string) =>
 /** [address, where it ends today, where it ends after the redesign]; "" stays where it is. */
 const ADDRESSES: [string, string, string][] = [
   ["/tasks", "", ""],
+  ["/overview", "/", "/"],
+  ["/knowledge", "/library", "/library"],
+  ["/work", "", ""],
   ["/tasks/settings", "", ""],
   ["/tasks/T-0008", "", ""],
   ["/missions/2026-12-03-orbit", "", ""],

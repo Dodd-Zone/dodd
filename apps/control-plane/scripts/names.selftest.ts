@@ -237,6 +237,17 @@ async function main() {
   await check("a mission, lesson, task and roadmap are not found twice as Library items", async () => {
     assert.deepEqual(titles(await next(), "library"), ["Zebra note"]);
   });
+  await check("a roadmap is closed by the store's rule: by its steps, or by hand with both lines", async () => {
+    const steps = (status: string) => `stream: s\nphases:\n  - id: "1"\n    title: Work\n    items:\n      - { id: a, title: Step, status: ${status} }\n`;
+    const made = { "word only": ["status: complete", "todo"], "date only": ["closed: 2026-01-05", "todo"], "both lines": ["status: complete\nclosed: 2026-01-05", "todo"], "steps done": ["", "done"], archived: ["status: archived", "todo"] };
+    for (const [name, [header, step]] of Object.entries(made)) {
+      put(`content/roadmaps/gnu-${name.replace(" ", "-")}/README.md`, `---\ntitle: Gnu ${name}\n${header}\n---\n`);
+      put(`content/roadmaps/gnu-${name.replace(" ", "-")}/streams/s.yaml`, steps(step));
+    }
+    const titles = hits(await next("gnu"), "roadmap").map((h) => h.title.slice(4));
+    assert.deepEqual([titles.slice(0, 2).sort(), titles.slice(2).sort()], [["date only", "word only"], ["archived", "both lines", "steps done"]], "the open ones first");
+    for (const name of Object.keys(made)) fs.rmSync(at(`content/roadmaps/gnu-${name.replace(" ", "-")}`), { recursive: true });
+  });
   await check("closed tasks and missions are found, after the open ones", async () => {
     const closed = store.create({ title: "Zebra stripes", project: "ZEB" });
     store.update(closed.id, { status: "done" });

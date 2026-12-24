@@ -80,7 +80,8 @@ arrow at its end. An app's own link to a task leaves the project.
 | Report, too large, linked or not readable | "<name> can't be shown", the reason in a fold, with Retry |
 | App, its folder can't be looked into now | the App tab stays, and its approved version goes on |
 | App, not approved | "Waiting for approval", with a link to its item in Review |
-| App, no approval was ever made on this PC | "Activation is paused on this machine. No skill, check or app is approved here yet.", with a link to Review |
+| App, no approval was ever made on this computer | "This app waits for your approval", and that the first approval is for all skills, checks and apps together, with a link to Review |
+| App, the record of the approvals is damaged | that it doesn't run and why, with a link to Review |
 | App, damaged or not valid | that it doesn't run, with a link to its item in Review |
 | App, another version waits | the approved version, under a line that says so |
 | App, its folder can't be read now | the approved version, under a line that nobody can tell whether another one waits |

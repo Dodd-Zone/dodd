@@ -28,11 +28,11 @@ export const P20 = {
     },
     "save-fails": {
       act: async ({ page }) => {
-        await page.route("**/api/projects/ATLAS/settings", (route) => route.fulfill({ status: 503, json: { error: "Another writer holds the project files. Save again." } }));
+        await page.route("**/api/projects/ATLAS/settings", (route) => route.fulfill({ status: 503, json: { error: "Another writer holds the project files. Retry." } }));
         await describe(page);
         await save(page);
       },
-      expect: "Could not save: Another writer holds the project files. Save again",
+      expect: "Could not save: Another writer holds the project files. Retry",
     },
     "wrong-input": { act: async ({ page }) => { await field(page, /^Name/).fill("Webhook delivery"); await save(page); }, expect: ["Webhook delivery already names the project ORBIT", "Could not save: see the name"] },
     conflict: {

@@ -120,7 +120,7 @@ function SwitchAndRun({ job, ...at }: Props) {
   const { change, busy, error } = useChange();
   const [asking, setAsking] = useState(false);
   const says = (why: string) => <PanelSection title="Runs by itself" {...at}><p className="dodd-none">{why}</p></PanelSection>;
-  if (st && st.managedBy !== "jobs") return says(`Another scheduler (${st.managedBy}) runs this job. Switch it and run it there.`);
+  if (st && st.managedBy !== "jobs") return says(`${st.managedBy === "cowork" ? "Claude Cowork" : "Another scheduler"} runs this job. Switch it and run it there.`);
   if (invalid) return says("It can't be switched or run here while its definition can't be used.");
   if (!st && restart === "added") return says("It can be switched and run once Dodd has been started again.");
 
@@ -149,7 +149,7 @@ function Note({ job: { id, state: st }, ...at }: Props) {
   if (!st || st.managedBy !== "jobs") return null;
   return (
     <PanelSection title="Note" {...at}>
-      <Field label={st.enabled ? "Anything to remember about this job" : "Why it is off"} help={`Kept in dodd.config.yaml as jobs.${id}.note.`}>
+      <Field label={st.enabled ? "Anything to remember about this job" : "Why it is off"} help="Kept with the settings of this workspace.">
         <Textarea
           rows={2} maxLength={300} value={values.note} placeholder={st.enabled ? undefined : "Costs too much for what it finds"} onChange={(e) => set("note", e.target.value)}
           onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); save(); } }}

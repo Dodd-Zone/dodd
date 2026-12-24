@@ -160,6 +160,13 @@ flow("settings.kept", desktop, async ({ page, go }) => {
 flow("settings.look", { server: "empty" }, async ({ page, phone, go }) => {
   await go(url("ATLAS"));
   await says(section(page, "Folder and repositories"), /projects\/atlas.*core example\/core.*tools example\/tools folder missing.*docs example\/docs no folder set/);
+  assert.deepEqual(await section(page, "Folder and repositories").evaluate((el) => ["no folder set", "folder missing"].map((words, i) => {
+    const said = [...el.querySelectorAll("li > span")].find((span) => span.textContent === words), like = said.parentElement.appendChild(document.createElement("i"));
+    like.style.color = `var(--dodd-color-${["text-secondary", "amber"][i]})`;
+    const same = getComputedStyle(said).color === getComputedStyle(like).color;
+    like.remove();
+    return same;
+  })), [true, true], "grey where nothing is wrong, amber where a folder is missing");
   assert.equal(await section(page, "Folder and repositories").getByRole("button", { name: /^Copy path of / }).count(), 3);
   assert.ok(!(await text(form(page))).includes(root), "no path of this PC in full");
   await says(section(page, "Presentation"), /Widgets shown Settlement lag Change these in the project file/);
@@ -182,6 +189,14 @@ flow("settings.look", { server: "empty" }, async ({ page, phone, go }) => {
     assert.equal(await page.getByRole("option", { name: "Settings", exact: true }).count(), 0);
     await page.keyboard.press("Escape");
   });
+});
+
+// A typed field without a list draws its ring as any other field does.
+flow("settings.ring", desktop, async ({ page, go }) => {
+  await go(url("ATLAS"));
+  const colour = form(page).getByRole("textbox", { name: "Colour" });
+  await colour.focus();
+  assert.equal(await colour.evaluate((e) => getComputedStyle(e.parentElement).outlineStyle), "solid");
 });
 
 flow("settings.refused", desktop, async ({ page, go }) => {
@@ -374,7 +389,7 @@ flow("settings.unread", desktop, async ({ page, go }) => {
 flow("settings.access", desktop, async ({ page, go, shot }) => {
   const access = section(page, "App access");
   await go(url("ATLAS", "#pj-access"));
-  await says(access, /Activation is paused on this machine\. No skill, check or app is approved here yet/);
+  await says(access, /This app waits for your approval\. Nothing is approved on this computer yet/);
   assert.equal(await access.getByRole("link", { name: "Review" }).getAttribute("href"), "/review?kind=activation");
   // The owner approves what is there, and then the app of ATLAS, on the page of the dashboard.
   const statuses = await page.evaluate(async () => {

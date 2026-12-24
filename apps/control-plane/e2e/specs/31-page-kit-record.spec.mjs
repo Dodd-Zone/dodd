@@ -81,6 +81,16 @@ flow("record.keys", { kinds: ["desktop"] }, async ({ page, go }) => {
   await page.waitForURL("**/projects");
 });
 
+// Opened by its address, and the search leaves its row out: nothing was pressed and there is no row, yet Escape must not drop the focus.
+flow("record.escape", { kinds: ["desktop"] }, async ({ page, go }) => {
+  await go(`${URL_}?q=nothing-says-this&task=T-0009`);
+  await note(page).waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement === document.body), true, "the focus stays where the browser has it");
+  await page.keyboard.press("Escape");
+  await panel(page).waitFor({ state: "detached" });
+  await eventually(async () => assert.equal(await page.evaluate(() => document.activeElement !== document.body), true, "and goes to the page"));
+});
+
 flow("record.window", { kinds: ["desktop"] }, async ({ page, go }) => {
   await page.setViewportSize({ width: 1920, height: 900 });
   await go(`${URL_}?task=T-0009`);

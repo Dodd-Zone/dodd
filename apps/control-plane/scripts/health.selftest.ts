@@ -134,6 +134,7 @@ async function main() {
       assert.deepEqual([c.group, c.count, c.items.length, c.more], [group, 1, 1, 0], `${id}: ${JSON.stringify(c.items)}`);
       assert.match(c.items[0].href ?? "", href, id);
       assert.ok(c.title && c.meaning && c.fixes, id);
+      if (id === "known-issues") assert.equal(c.items[0].detail, "Last seen 1 Jan 2020");
     }
     assert.deepEqual(problems.checks.map((c) => c.id), expected.map(([id]) => id), "the table's order");
     assert.deepEqual(problems.counts, { needsYou: 2, agents: 9, info: 3, passing: 0 });

@@ -570,7 +570,7 @@ flow("jobs.actions", desktop, async ({ page, go }) => {
     }, { writes: true });
     // One that another scheduler runs.
     await openRow(page, "cloud-digest");
-    await run.getByText("Another scheduler (cowork) runs this job. Switch it and run it there.").waitFor();
+    await run.getByText("Claude Cowork runs this job. Switch it and run it there.").waitFor();
     assert.deepEqual([await panel(page).getByRole("switch").count(), await panel(page).getByRole("button", { name: "Run now" }).count()], [0, 0]);
     await panel(page).getByText("Its runs are not recorded here.").waitFor();
     // Closing reads the page again. That reading ends before the connection does, further down: one that is cut off loads the page anew.

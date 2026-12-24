@@ -51,7 +51,7 @@ export const S06 = {
     "discard-asked": { act: then((page) => dialog(page).getByRole("button", { name: "Cancel", exact: true }).click()), expect: ["Discard what you typed?", "Keep editing"] },
     "save-fails": {
       act: then(async (page) => {
-        await page.route((url) => url.pathname === "/api/feedback", (route) => route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "The report couldn't be saved (EACCES). Nothing was changed." }) }));
+        await page.route((url) => url.pathname === "/api/feedback", (route) => route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "The report couldn't be saved: Dodd isn't allowed to write there. Nothing was changed." }) }));
         await dialog(page).getByRole("button", { name: "Keep in workspace" }).click();
       }),
       expect: "Your text is still here.",

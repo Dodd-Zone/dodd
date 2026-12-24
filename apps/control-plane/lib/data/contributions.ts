@@ -124,7 +124,9 @@ export function contributions(): Contributions {
   const tiles = resolveOverviewTiles(tileDecls, ids);
   const rules = resolveAttentionRules(ruleDecls, ids);
   problems.inbound.push(...inbound.problems.map(line));
-  const sourcesUnread = problems.inbound.length > 0; // those that come after this hide no source
+  // A refused job, page or service of a pack hides no source: its module is loaded. Nor do the problems that come after this.
+  const parts = errors.filter((e) => /^module:.+ (?:job|page|service) '[^']*'$/.test(e.job)).length;
+  const sourcesUnread = problems.inbound.length > parts;
   problems.overview.push(...tiles.problems.map(line), ...rules.problems.map(line));
 
   const ws = loadWorkspaceConfig(WORKSPACE_ROOT);

@@ -17,7 +17,7 @@ import type { Crumb } from "@/components/shell/Trail";
 import type { RecordView } from "@/lib/pages/record-view";
 import { useDetailParam } from "@/lib/use-detail-param";
 import { ListContext, RecordContext, useChangeOf } from "./record-context";
-import { useRecord, type Follow, type ReadRecord } from "./use-record";
+import { NO_ANSWER, useRecord, type Follow, type ReadRecord } from "./use-record";
 
 /** `T`: what the record's loader returns. `R`: a row of its list. */
 export interface RecordKind<T extends object, R = never> {
@@ -142,8 +142,9 @@ export function RecordFrame<T extends object>({ kind, id, read, known, panel }: 
   const missing = kind.words?.missing;
   const header = record ? kind.header(record) : known ?? { title: state === "loading" || kind.idIsNoName ? undefined : id };
   const title = typeof header.title === "string" ? header.title : id;
-  // The browser's tab: an id that is no name says nothing there, either.
-  useRecordName(id, header.title ?? (state === "missing" ? `${noun[0]!.toUpperCase()}${noun.slice(1)} not found` : undefined));
+  // The browser's tab: an id that is no name says nothing there, either. A record's own page that finds none keeps the title of the server.
+  const nameless = !panel && state === "missing" && trashed === undefined;
+  useRecordName(id, nameless ? undefined : header.title ?? (state === "missing" ? `${noun[0]!.toUpperCase()}${noun.slice(1)} not found` : undefined));
   const current = state === "ready";
   const close = panel?.onClose;
   const away = useRef(() => {});
@@ -181,7 +182,7 @@ export function RecordFrame<T extends object>({ kind, id, read, known, panel }: 
         {...(panel ?? { form: "page", level: 1, takeFocus: false })}
         {...(rename ? { onRename, ...(renamed === id ? { renaming: renaming.busy, renameError: said && (other === null ? `Could not save the title: ${said}` : `The title is now “${other}”. Press Enter again to replace it.`) } : {}) } : {})}
         className={(record ? rename : kind.rename) && "dodd-renamable"} record={id} state={state} onRetry={() => void again()} retrying={reading}
-        message={inTrash ? `${gone ? `This ${noun}` : `“${trashed}”`} is in the trash.${gone ? " What you see is from before." : ""}${restoring.error ? ` It could not be restored: ${restoring.error}` : ""}` : state === "missing" ? (typeof missing === "function" ? missing(id) : missing) ?? `No ${noun} called “${id}”. It may have been renamed or deleted.` : gone ? (typeof kind.words?.gone === "function" ? kind.words.gone(id) : kind.words?.gone) ?? `This ${noun} is not there any more. It may have been renamed or deleted. What you see is from before.` : record ? `This ${noun} can't be read now. What you see is from before.` : `This ${noun} can't be read`}
+        message={inTrash ? `${gone ? `This ${noun}` : `“${trashed}”`} is in the trash.${gone ? " What you see is from before." : ""}${restoring.error ? ` It could not be restored: ${restoring.error}` : ""}` : state === "missing" ? (typeof missing === "function" ? missing(id) : missing) ?? `No ${noun} called “${id}”. It may have been renamed or deleted.` : gone ? (typeof kind.words?.gone === "function" ? kind.words.gone(id) : kind.words?.gone) ?? `This ${noun} is not there any more. It may have been renamed or deleted. What you see is from before.` : `${error?.reason === NO_ANSWER ? "The dashboard did not answer" : `This ${noun} can't be read${record ? " now" : ""}`}${record ? ". What you see is from before." : ""}`}
         action={inTrash && kind.restore ? <Button icon="restore" busy={restoring.busy} onClick={() => void restoring.change(() => kind.restore!(id), `“${trashed}” was not restored`)}>Restore from trash</Button> : undefined}
         sources={error && [error]}
         footer={<div ref={setFooter} data-part="slot" />} footerYields={Boolean(record && kind.barYields?.(record))}

@@ -25,7 +25,9 @@ import {
   lockBusy,
 } from "@dodd/jobs";
 import type { JobsService, JobDefinition, JobWithState, JobDetail, RestartReason, TriggerResult, EnabledResult, ScheduleResult, PauseResult } from "@dodd/jobs";
+import { settingsUnwritten } from "@/lib/data/read-error";
 import { refusalInWords, settingsProblem } from "@/lib/format/invalid-file";
+import { makeLogger } from "@/lib/logger";
 import type { JobRun } from "@/lib/jobs-data-types";
 
 let cached: JobsService | undefined;
@@ -107,12 +109,14 @@ export async function triggerJobByName(name: string): Promise<TriggerResult & { 
   return { ...done, run: done.ran ? svc.store.getLastRun(name)?.id ?? null : null };
 }
 
-/** A change of dodd.config.yaml. Where the file refuses it, the error says why in a sentence, and its `path` is for the log only. */
+/** A change of dodd.config.yaml. Where the file or the system refuses it, the error says why in a sentence, and its `path` is for the log only. */
 function saved<T>(change: () => T): T {
   try {
     return change();
   } catch (err) {
-    const words = refusalInWords((err as Error).message);
+    const unwritten = settingsUnwritten("workspace", err);
+    if (unwritten) makeLogger("jobs").error("dodd.config.yaml not written", { error: (err as Error).message });
+    const words = unwritten ?? refusalInWords((err as Error).message);
     throw words ? Object.assign(new Error(words), { path: getJobsService().workspaceConfigPath }) : err;
   }
 }

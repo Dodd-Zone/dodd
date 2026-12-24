@@ -1,4 +1,4 @@
-// Self-test of run.mjs --shard: the four parts CI runs are together exactly the spec files, each once. No dashboard and no
+// Self-test of run.mjs --shard: the six parts CI runs are together exactly the spec files, each once. No dashboard and no
 // browser involved (run.mjs stops after --list).
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { E2E_PARTS } from "../../../ops/scripts/ci-summary.mjs";
 import { SECONDS, byLength, shard } from "../e2e/lib/shard.mjs";
 
 const E2E = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "e2e");
@@ -17,11 +18,13 @@ const list = (...args) => {
   return r.stdout.split(/\r?\n/).filter(Boolean);
 };
 const sorted = (files) => [...files].sort();
+/** The numbers of the parts CI runs, from 1. */
+const PARTS = E2E_PARTS.map((_, i) => i + 1);
 /** The files of all <parts> parts, one after the other. */
 const together = (files, parts) => Array.from({ length: parts }, (_, i) => shard(files, `${i + 1}/${parts}`)).flat();
 
-test("run.mjs: the four parts are together all spec files, each once", () => {
-  const parts = [1, 2, 3, 4].map((n) => list("--shard", `${n}/4`));
+test("run.mjs: the parts of CI are together all spec files, each once", () => {
+  const parts = PARTS.map((n) => list("--shard", `${n}/${PARTS.length}`));
   assert.ok(parts.every((p) => p.length > 0));
   assert.deepEqual(sorted(parts.flat()), sorted(specs));
   assert.deepEqual(sorted(list()), sorted(specs));
@@ -29,12 +32,12 @@ test("run.mjs: the four parts are together all spec files, each once", () => {
 
 test("a new file without a known duration is in exactly one part, and so is every other", () => {
   const more = [...specs, "99-new.spec.mjs", "00-also-new.spec.mjs"];
-  for (const parts of [1, 2, 3, 4, 7]) assert.deepEqual(sorted(together(more, parts)), sorted(more), `${parts} parts`);
+  for (const parts of [1, 2, 3, 4, PARTS.length, 7]) assert.deepEqual(sorted(together(more, parts)), sorted(more), `${parts} parts`);
 });
 
 test("the parts take about as long as each other", () => {
   const known = Object.keys(SECONDS).map((name) => `${name}.spec.mjs`); // only files with a figure: a new one must not fail this
-  const load = [1, 2, 3, 4].map((n) => shard(known, `${n}/4`).reduce((sum, f) => sum + SECONDS[f.replace(/\.spec\.mjs$/, "")], 0));
+  const load = PARTS.map((n) => shard(known, `${n}/${PARTS.length}`).reduce((sum, f) => sum + SECONDS[f.replace(/\.spec\.mjs$/, "")], 0));
   assert.ok(Math.max(...load) <= 1.1 * Math.min(...load), `seconds of the parts: ${load.join(", ")}`);
 });
 
