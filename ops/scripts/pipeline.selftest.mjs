@@ -880,7 +880,8 @@ try {
     const before = index();
     const looked = repoState(pack);
     check('a look at a checkout leaves its .git/index alone', !looked.dirty.length && index() === before);
-    git(pack, 'status', '--porcelain');
+    // Also for somebody who has the variable set in the shell.
+    execFileSync('git', ['status', '--porcelain'], { cwd: pack, stdio: 'ignore', env: { ...process.env, GIT_OPTIONAL_LOCKS: '1' } });
     check('which a plain git status does not', index() !== before);
   }
   // A newer release exists (made on another branch, as a release from the dev clone arrives by fetch).
