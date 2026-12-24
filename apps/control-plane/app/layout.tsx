@@ -8,7 +8,6 @@ import { getWorkspaceSettings } from "@/lib/workspace-settings";
 import { loadContentModel } from "@/lib/content-model";
 import { contentViewOf } from "@/lib/content-model-client";
 import { resolveNav } from "@/lib/nav";
-import { packNav } from "@/lib/data/packs";
 import { isCollapsed, RAIL_COOKIE } from "@/lib/rail-cookie";
 import { stagingInfo } from "@/lib/staging";
 import { SITE_TITLE, TITLE_TEMPLATE } from "@/lib/page-titles";
@@ -80,7 +79,6 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             contentError={content.error}
             nav={nav.destinations}
             navError={nav.problem}
-            packs={packNav()}
             owner={{ name: settings.identity.name, initials: settings.identity.initials, instance: settings.instance }}
             collapsed={collapsed}
           >

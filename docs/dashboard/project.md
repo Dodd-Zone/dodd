@@ -4,14 +4,25 @@ This text belongs to [A project](../dashboard.md#projects-projects-projectskey) 
 release. Until then it counts where the two differ.
 
 **The tabs and Back.** A change of tab replaces the entry in the browser's history: Back leads from any tab to where the project was
-opened. The number cards that lead to a tab and the "All …" links do the same; **Waiting on me** leads to Review and adds an entry.
+opened. The number cards that lead to a tab and the "All …" links do the same, and so does a link in a report or app to another tab; **Waiting on me** leads to Review and adds an entry.
+
+**Tasks, Missions and Roadmaps** are the lists of the pages of the same name, with this project and without its filter: the same
+search, filters, orders and rows, and "N of M" counts inside the project (`TaskRows`, `MissionRows`, `RoadmapsList`, each with
+`project`). Tasks has the board and **Create task**, too, with this project chosen; it has no groups until "Group by" is chosen in
+the menu. The address keeps what is chosen: `?tab=tasks&owner=me&view=board`. **Open in Tasks**, "Open in Missions" and "Open in
+Roadmaps" lead to the page of all projects with the same filters and `project=<KEY>`. A file that can't be read and may be this
+project's is named above the rows. A mission that names no project counts for the one whose `link` in the task settings is that
+mission. A task whose text was begun on the page of one project stays with that project in the form when
+the form is opened on the page of another one.
 
 **A task or a mission opens beside the tab** it is pressed in, on Overview, Tasks and Missions (`components/projects/ProjectRecords.tsx`),
 and on a phone in its place. The address names it: `?tab=missions&mission=<slug>`, `?tab=tasks&task=<id>`. In an open mission its
 tasks and checkpoints open in the same place, and in an open task its mission; one takes the place of the other in the history, so one
 Back leads to the tab: to the row that was pressed, or, after a step from one record to the next, to the row of the one that was open
 last, if it has one. With a record open a change of tab takes the record's entry, and Back then leads to the
-tab before it. **Open full page**, "Open in Tasks" and "Open in Missions" lead to the pages of all of them.
+tab before it. **Open full page** leads to the record's own page, whose trail names the project, and Back from there to the tab with
+its filters. Beside the tab the record ends where the window does, also while the project's header is in view
+(`components/projects/use-room-above.ts`), and scrolls by itself.
 
 Roadmaps, items of Review, sessions, jobs, notes, documents and other projects keep their own pages. A row that leads to one has an
 arrow at its end. An app's own link to a task leaves the project, as before.
@@ -45,7 +56,8 @@ project.yaml has another id, and Settings offers it as the tab to open with, und
 `overview`, `tasks`, `settings`, `access` and `app` were never free.
 
 **A report** has a line over it with its name and path, when it changed, and in a fold its size and hash; **Reload** loads it
-anew. The line and the report are always from the same version of the file; a change shows when the page is read again. How reports and apps are isolated: [project-hub.md](../project-hub.md).
+anew. The line and the report are always from the same version of the file; a change shows when the page is read again. A report
+is as tall as what is in it; an app, and a report with styles that use its window (`100vh`), has the height of the browser's window and scrolls inside. How reports and apps are isolated: [project-hub.md](../project-hub.md).
 
 **Settings** keeps what is typed and not saved in this browser until it is saved or discarded, also on another page and after
 a reload. Nothing asks before leaving.

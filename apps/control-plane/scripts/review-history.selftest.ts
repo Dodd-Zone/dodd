@@ -309,7 +309,7 @@ async function main() {
     const READS: Record<string, string[]> = {
       "@dodd/activation": ["listReceipts", "readActivation", "readObject", "stateFile", "Receipt"], "@dodd/core-lib/outcomes": ["readOutcome", "storeFolder", "Outcome"],
       "@dodd/core-lib/inbound-contract": ["parseInboundItemId"], "@/lib/data/inbound-archive": ["asArchivedDecision"],
-      "@dodd/lessons": ["activationsFile", "entryProblem", "readActivationState", "readProposals", "readQueue", "lessonFromCandidate", "ProposalItem", "QueueItem"],
+      "@dodd/lessons": ["activationsFile", "entryProblem", "readActivationState", "readProposals", "readQueue", "shownDigest", "lessonFromCandidate", "ProposalItem", "QueueItem"],
       "@dodd/project-context": ["createProjectContextService"], "@dodd/tasks": ["projectResolver", "readDecisions", "taskResolver", "Task", "Decision"],
       "@dodd/tasks/feedback": ["FeedbackReport", "dashboardAddress", "feedbackTitle", "getFeedback", "readFeedback"],
       "@dodd/ui/document/html": ["CleanHtml"], "@/lib/data/inbound": ["buildInboundFeed"], "@/lib/data/tasks": ["taskStore"], "@/lib/data/review-history": ["loadReviewHistory", "loadReviewHistoryItem", "receiptKey"],
@@ -402,7 +402,7 @@ async function main() {
     const clean = snapshot();
     const item = async (id: string, when?: string) => (await loadReviewHistoryItem(id, when))!;
     const panel = async (id: string) => (({ row, ...rest }) => (assert.equal(row.id, id), rest))(await item(id));
-    const none = { summary: null, facts: [], texts: [], restore: null, files: null, gone: null }, said = (label: string, value: string) => ({ label, value, code: false });
+    const none = { summary: null, facts: [], texts: [], restore: null, sent: null, files: null, gone: null }, said = (label: string, value: string) => ({ label, value, code: false });
     const { restore: offer, ...two } = await panel(`update:BB/${set.id}`);
     assert.deepEqual([offer?.action, offer?.project, offer?.proposalId], ["propose-related-restore", "BB", set.id]);
     assert.deepEqual({ ...two, restore: null }, { ...none, summary: "Two notes", files: ["b-one", "b-two"].map((n) => ({ path: `projects/bb/${n}.md`, before: BASE_TEXT, after: NEXT })) });
@@ -411,7 +411,9 @@ async function main() {
     assert.deepEqual((await panel("candidate:c-no")).texts, [said("Reason", "Not now")]);
     assert.deepEqual((await panel("proposal:p-reject")).texts, [said("Reason", "Not now")]);
     assert.deepEqual(await panel("candidate:c-take"), { ...none, summary: "## Lesson\n\nCheck the port first, always." });
-    assert.deepEqual(await panel("proposal:p-task"), { ...none, summary: "Idea task." });
+    const sentAs = (cid: string, as: string) => ({ cid, as, expectedSent: lessons.shownDigest("sent-proposal", lessons.readProposals(workspace).items.find((i) => i.cid === cid)!), advised: null });
+    assert.deepEqual(await panel("proposal:p-task"), { ...none, summary: "Idea task.", sent: sentAs("p-task", "task") });
+    for (const cid of ["p-merge", "p-lesson", "p-reject", "p-done"]) assert.equal((await panel(`proposal:${cid}`)).sent, null, `${cid} was not sent, or is done`);
     // The whole approved lesson, and that there is nothing to compare it with.
     const beta = read("content/vault/lessons/beta/README.md");
     assert.deepEqual(await panel("lesson:beta"), { ...none, summary: "Summary for beta.", texts: [{ label: "The lesson as approved", value: beta, code: true }], gone: "A version from before this approval isn't kept." });
@@ -454,6 +456,21 @@ async function main() {
     const before = snapshot();
     await item(`update:BB/${set.id}`);
     assert.deepEqual(changed(before, snapshot()), []);
+    restore(clean);
+  });
+
+  await check("an idea with its issue or task is closed from its panel, and then says where it was built", async () => {
+    const clean = snapshot(), before = history.rows.length;
+    for (const [cid, target] of [["p-issue", { label: "Issue", href: "https://github.com/o/r/issues/1" }], ["p-task", { label: taskMade.key ?? taskMade.id, href: `/tasks?task=${taskMade.id}` }]] as const) {
+      lessons.suggestProposal(workspace, cid, { action: "done", note: "Built in #12.", by: "a review" });
+      const { sent } = (await loadReviewHistoryItem(`proposal:${cid}`))!;
+      assert.deepEqual(sent!.advised, { label: "Already done", note: "Built in #12." }, "what the monthly review advises for it");
+      await send({ path: "/api/proposals", body: { cid, action: "done", note: "Release 0.66.0", expectedSent: sent!.expectedSent } });
+      const { row, texts, sent: left } = (await loadReviewHistoryItem(`proposal:${cid}`))!;
+      assert.deepEqual([row.outcome, row.detail, row.target, texts, left], ["done", "Release 0.66.0", target, [{ label: "Where it was built", value: "Release 0.66.0", code: false }], null]);
+    }
+    assert.equal((await loadReviewHistory()).rows.length, before, "the same idea, not a second row");
+    assert.equal(store.list().find((t) => t.id === taskMade.id)!.status, taskMade.status, "the task stays as it is");
     restore(clean);
   });
 

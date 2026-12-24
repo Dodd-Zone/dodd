@@ -27,7 +27,6 @@ import { closeDetail, useDetailParam, withoutParam } from "../lib/use-detail-par
 void (async () => {
 (globalThis as { React?: unknown }).React = await import("react");
 const { Inspector } = await import("../components/ui/Inspector");
-const { ReviewList } = await import("../app/review/ReviewList");
 const { AppRouterContext } = await import("next/dist/shared/lib/app-router-context.shared-runtime");
 const { PathnameContext, SearchParamsContext } = await import("next/dist/shared/lib/hooks-client-context.shared-runtime");
 
@@ -392,19 +391,6 @@ check("old Tasks addresses have their new ones, once, and the new page reads the
 });
 
 delete (globalThis as { window?: unknown }).window;
-
-check("Review History: the first receipt pushes an entry, another one replaces it", () => {
-  const item = { key: "update:a", kind: "update", title: "A", href: "/review/updates/a", role: "done", glyph: "x", word: "Applied", detail: "d" };
-  const titleLink = (node: unknown): { replace?: boolean } | null => {
-    if (Array.isArray(node)) return node.map(titleLink).find(Boolean) ?? null;
-    const props = (node as { props?: { className?: string; children?: unknown; replace?: boolean } } | null)?.props;
-    if (!props) return null;
-    return props.className === "rv-row-title" ? props : titleLink(props.children);
-  };
-  const rows = (selected: string | null) => titleLink(ReviewList({ items: [item as never], empty: "", label: "History", selected, hrefOf: (i) => `/review?item=${i.key}` }))!.replace;
-  assert.equal(rows(null), false);
-  assert.equal(rows("update:b"), true);
-});
 
 check("an overlay Inspector is a modal dialog at every width", () => {
   const m = renderToStaticMarkup(h(Inspector, { title: "Lessons Intake", meta: "lessons-intake", open: true, overlay: true, onClose: () => {}, children: "detail" }));

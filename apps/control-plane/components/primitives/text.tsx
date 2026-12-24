@@ -61,25 +61,3 @@ export function Text({
     </Tag>
   );
 }
-
-/** Machine value: id, hash, cron expression, exit code, path.
- *  A separate component rather than `<Text role="mono">` so the
- *  "mono means machine data" rule is visible at the call site and
- *  greppable in review. */
-export function Mono({
-  tone,
-  truncate,
-  title,
-  children,
-}: {
-  tone?: Tone;
-  truncate?: boolean;
-  title?: string;
-  children?: ReactNode;
-}) {
-  return (
-    <Text role="mono" tone={tone} truncate={truncate} title={title} as="span">
-      {children}
-    </Text>
-  );
-}

@@ -42,7 +42,9 @@ window the details are a fold above the transcript, and on a phone the session i
   the rest stays.
 
 **What can't be read is named** above the list, and the rest stays: a transcript folder, a file in one, the history of job runs, a task file,
-the session logs. A folder that does not exist (the agent never ran here) is no error. Sessions of Antigravity are not in this list.
+the session logs. A folder that takes longer than 20 seconds to read is named, too, with its sessions as they were read last; it is waited for
+once, then read again in the background, at most twice a minute, so that no page waits for it each time.
+A folder that does not exist (the agent never ran here) is no error. Sessions of Antigravity are not in this list.
 
 Old addresses lead here: `/sessions/codex` and `/sessions/claude` to the filter Where, `?id=` to the open session.
 

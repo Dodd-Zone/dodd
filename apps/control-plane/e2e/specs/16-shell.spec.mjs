@@ -10,6 +10,8 @@
 //     and the owner at its foot.
 // Tab-bar clearance is case 15's.
 import assert from "node:assert/strict";
+import { expectTargets } from "../lib/assertions.mjs";
+import { expectAccessible } from "../lib/list-page.mjs";
 import { eventually, settle } from "../lib/page.mjs";
 import { flow } from "../lib/spec.mjs";
 
@@ -36,7 +38,6 @@ const ROUTES = [
   ["/review/inbound/github/acme%2Fapp/12", "/review/inbound/github/acme%2Fapp/12", null, "review", "waiting"],
   ["/library", "/library", "Knowledge", "knowledge", "library"],
   ["/library/lessons", "/library/lessons", "Knowledge", "knowledge", "lessons"],
-  ["/library/proposals", "/library/proposals", "Knowledge", "knowledge", "proposals"],
   ["/library/next", "/tasks", "Work", "work", "tasks"],
   ["/library/project-context", "/projects", "Projects", "projects", ""],
   ["/library/health", "/library/health", "Knowledge", "knowledge", "health"],
@@ -130,17 +131,16 @@ flow("shell", { parallel: true, timeout: 240_000 }, async ({ page, phone, go, t 
     assert.equal(await titleAt(), withTabs, "the title of a page without tabs stands as high");
     await go("/tasks");
 
-    // Search opens the palette; Capture opens the capture dialog as the brain dump (Q83).
+    // Search opens the palette; Capture opens the capture dialog (Q83).
     await page.locator(".tb-search").click();
     await page.getByRole("dialog").last().waitFor();
     await page.keyboard.press("Escape");
     await page.getByRole("dialog").waitFor({ state: "detached" });
     await page.locator(".topbar").getByRole("button", { name: "Capture", exact: true }).click();
-    await page.locator('[aria-modal="true"] #capture-title').waitFor();
-    assert.equal((await page.locator("#capture-title").textContent())?.trim(), "Quick capture");
-    // Frames 0182/0183: a project picker (optional) and Save to Inbox.
-    await page.getByRole("button", { name: "Save to Inbox" }).waitFor();
-    await page.getByRole("group", { name: "Project (optional)" }).waitFor();
+    // Frame 0068: one box and "Save".
+    const capture = page.getByRole("dialog", { name: "Capture" });
+    await capture.getByRole("textbox", { name: "Note" }).waitFor();
+    await capture.getByRole("button", { name: "Save", exact: true }).waitFor();
     await page.keyboard.press("Escape");
 
     // A page inside another one: the trail in place of the tabs, each of its pages a link.
@@ -232,20 +232,15 @@ flow("shell", { parallel: true, timeout: 240_000 }, async ({ page, phone, go, t 
   }
   await page.setViewportSize({ width: 390, height: 844 });
 
-  // More (0186): Projects, Knowledge, Activity and System pages, installed packs, Task settings; the owner at the foot.
+  // More (0069): the destinations that are not tabs under the menu's names, Task settings, Search and Feedback.
   await go("/");
   await page.locator(".dodd-phone-tabs").getByRole("button", { name: /more/i }).click();
-  const sheet = page.getByRole("dialog").last();
-  await sheet.locator(".phone-more-foot").waitFor();
-  const more = await sheet.evaluate((d) => ({
-    hrefs: [...d.querySelectorAll("a")].map((a) => a.getAttribute("href")),
-    sections: [...d.querySelectorAll("h3")].map((h) => h.textContent.trim()),
-    foot: d.querySelector(".phone-more-foot").textContent,
-  }));
-  for (const h of ["/projects", "/library/lessons", "/activity", "/system?tab=versions", "/system?tab=providers", "/tasks/settings"]) assert.ok(more.hrefs.includes(h), `More lists ${h}`);
-  assert.ok(!more.hrefs.includes("/tasks"), "Work's pages are its tabs, not More");
-  assert.deepEqual(more.sections, ["Projects", "Knowledge", "Activity", "System", "Installed packs", "Work"]);
-  assert.match(more.foot, /Fixture Owner · Owner/);
+  const sheet = page.getByRole("dialog", { name: "More" });
+  await sheet.waitFor();
+  const rows = await sheet.locator("[data-part='row']").evaluateAll((all) => all.map((e) => [e.querySelector("[data-part='label']").textContent.trim(), e.getAttribute("href")]));
+  assert.deepEqual(rows, [["Projects", "/projects"], ["Knowledge", "/library"], ["Activity", "/sessions"], ["System", "/system"], ["Task settings", "/tasks/settings"], ["Search", null], ["Feedback", null]]);
+  await expectTargets(page, { scope: "#more" });
+  await expectAccessible(page, "#more");
 });
 
 flow("shell.collapse", { kinds: ["desktop"] }, async ({ page, go }) => {

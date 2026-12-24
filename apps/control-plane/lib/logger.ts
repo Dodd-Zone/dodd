@@ -24,27 +24,6 @@ export interface Logger {
   scope: (s: string) => Logger;
 }
 
-// Minimal structural shapes for the Express request/response/next used by
-// requestLogger (avoids depending on @types/express).
-export interface RequestLike {
-  method: string;
-  originalUrl?: string;
-  url: string;
-}
-
-export interface ResponseLike {
-  statusCode: number;
-  on(event: "finish", listener: () => void): unknown;
-}
-
-export type NextFunction = () => void;
-
-export type RequestHandler = (
-  req: RequestLike,
-  res: ResponseLike,
-  next: NextFunction
-) => void;
-
 const LEVELS: Levels = { debug: 10, info: 20, warn: 30, error: 40 };
 const THRESHOLD: number =
   LEVELS[(process.env.LOG_LEVEL || "info").toLowerCase() as LogLevel] ?? LEVELS.info;
@@ -71,21 +50,6 @@ export function makeLogger(scope = ""): Logger {
     warn: (msg, meta) => emit("warn", scope, msg, meta),
     error: (msg, meta) => emit("error", scope, msg, meta),
     scope: (s) => makeLogger(scope ? `${scope}:${s}` : s),
-  };
-}
-
-// Express middleware: log every request with method, path, status, ms.
-export function requestLogger(scope = "http"): RequestHandler {
-  const log = makeLogger(scope);
-  return (req, res, next) => {
-    const start = Date.now();
-    res.on("finish", () => {
-      const ms = Date.now() - start;
-      const level: LogLevel =
-        res.statusCode >= 500 ? "error" : res.statusCode >= 400 ? "warn" : "info";
-      log[level](`${req.method} ${req.originalUrl || req.url} -> ${res.statusCode} ${ms}ms`);
-    });
-    next();
   };
 }
 

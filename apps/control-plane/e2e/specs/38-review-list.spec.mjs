@@ -500,6 +500,19 @@ flow("review.post", desktop, async ({ page, go }) => {
   assert.equal(sent(), 1);
   const args = JSON.parse(fs.readFileSync(posted, "utf8"));
   assert.ok(text.includes(args[args.indexOf("--title") + 1]), "the title that was read is the one that was posted");
+
+  // An attempt that nobody knows the end of: the text says so, with the way to look, and it is posted again only from there.
+  const lost = addIdea(ws, "p-grape", "Grape idea", { posting: { id: "a1", at: ago(2), repo: "acme/orbit", title: "Grape idea" } });
+  await go(at(lost));
+  await press(page, "Open an issue");
+  await panel(page).locator(".dodd-alert").filter({ hasText: "has no recorded result, so the issue may be on GitHub" }).waitFor();
+  assert.equal(await panel(page).getByRole("link", { name: "Look at the issues" }).getAttribute("href"), "https://github.com/acme/orbit/issues");
+  await press(page, "Open an issue");
+  await bar(page).getByText("Post this text in acme/orbit again?").waitFor();
+  assert.equal(sent(), 1);
+  await press(page, "Open an issue");
+  await eventually(async () => assert.equal((await stored(lost)).status, "decided"));
+  assert.equal(sent(), 2);
 });
 
 flow("review.fail", both, async ({ page, phone, go }) => {

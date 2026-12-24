@@ -1,10 +1,11 @@
 "use client";
 
-// The open record beside the Inbound list (frame 0045): what its source says, the way to the source, and Archive in Dodd, which hides it
-// here until it shows new activity and changes nothing at the source. Keys, outside a text field: e archives or restores, o opens it at
-// the source. Opening a record writes nothing.
+// The open record beside the Inbound list (frame 0045): what its source says, the way to the source, "Make a task", which copies it into
+// one task and shows that task from then on, and Archive in Dodd, which hides it here until it shows new activity. Neither changes
+// anything at the source. Keys, outside a text field: e archives or restores, o opens it at the source. Opening a record writes nothing.
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useContext, useEffect, useRef } from "react";
 import { Button, InlineAlert, PanelSection, TextLink, type StatusName } from "@dodd/ui";
 import { RecordFooter } from "@/components/page/DraftBar";
@@ -36,10 +37,46 @@ async function send(record: InboundRecord, archived: boolean, previous: Entry = 
   return answer.previous ?? null;
 }
 
+/** A task from the record. The route reads the record from its source again: this only names it. Each refusal is a sentence of its own.
+ *  Without an answer the task may be there, so that one doesn't say that none was made. */
+async function makeTask(record: InboundRecord): Promise<{ task: { id: string; key: string | null; href: string }; created: boolean }> {
+  const res = await fetch("/api/inbound/promote", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: record.id }) }).catch(() => {
+    throw new Error("The dashboard did not answer, so the task may or may not be there. Check the connection, then open the record again.");
+  });
+  const answer = (await res.json().catch(() => ({}))) as { error?: string; reason?: string; task?: { id: string; key: string | null; href: string }; created?: boolean };
+  if (res.ok && answer.task) return { task: answer.task, created: Boolean(answer.created) };
+  const why = res.status === 404 ? `${record.sourceLabel} no longer sends this record, so there is nothing to copy.`
+    : answer.reason === "busy" ? "something else is writing tasks. Try again in a moment."
+      : answer.error || `The dashboard answered with an error (${res.status})`;
+  throw new Error(`No task was made: ${why}`);
+}
+
+/** Makes the record's task. One press at a time; a second press, or a second tab, gets the same task from the route. */
+function useMakeTask(record: InboundRecord) {
+  const { change, busy, error } = useChange();
+  const router = useRouter();
+  const going = useRef(false);
+  const make = async () => {
+    if (going.current) return;
+    going.current = true;
+    let made: Awaited<ReturnType<typeof makeTask>> | null = null;
+    await change(async () => { made = await makeTask(record); }, `“${record.title}”`);
+    going.current = false;
+    if (!made) return;
+    const { task, created } = made as Awaited<ReturnType<typeof makeTask>>;
+    const name = task.key ?? task.id;
+    toast(created ? `Task ${name} made from: ${record.title}` : `This record has the task ${name} already`, { action: { label: "Open", onSelect: () => router.push(task.href) } });
+  };
+  return { make, busy, error };
+}
+
 function Actions({ record }: { record: InboundRecord }) {
   const { change, busy, error } = useChange();
+  const task = useMakeTask(record);
   const { changed } = useContext(ListContext);
   const archived = record.state === "archived";
+  // The route names a record by the key its source gave, as the archive does.
+  const free = !record.task && record.archivable;
   const going = useRef(false);
   const toggle = async () => {
     // One press at a time, also of the key: a second one would archive what is archived already.
@@ -76,12 +113,16 @@ function Actions({ record }: { record: InboundRecord }) {
   return (
     <RecordFooter>
       <div className="inbound-foot">
+        {task.error && !record.task ? <InlineAlert tone="error" text={task.error} /> : null}
         {error ? <InlineAlert tone="error" text={`Not ${archived ? "restored" : "archived"}: ${error}`} /> : null}
-        {record.archivable ? <Button variant="primary" busy={busy} onClick={() => void toggle()}>{archived ? "Restore" : "Archive in Dodd"}</Button> : null}
+        {free && record.tasksUnread ? <InlineAlert tone="warning" text={`This record may have a task already: ${record.tasksUnread}`} /> : null}
+        {free ? <Button variant="primary" busy={task.busy} busyLabel="Making the task…" onClick={() => void task.make()}>Make a task</Button> : null}
+        {record.archivable ? <Button variant={free ? "secondary" : "primary"} busy={busy} onClick={() => void toggle()}>{archived ? "Restore" : "Archive in Dodd"}</Button> : null}
         <p className="dodd-none">
-          {!record.archivable ? "This record has no usable key, so it can't be archived."
-            : archived ? `Restoring puts it back in the list${review}.`
-              : `Hides it here${review} until it shows new activity. Nothing changes at the source.`}
+          {!record.archivable ? "This record has no usable key, so it can't be archived or made a task."
+            : `${free ? `A task gets a copy of its text${record.url ? " and a link back" : ""}. ` : ""}${archived
+              ? `Restoring puts it back in the list${review}.`
+              : `Archiving hides it here${review} until it shows new activity. Nothing changes at the source.`}`}
         </p>
       </div>
     </RecordFooter>
@@ -102,6 +143,12 @@ function Sections({ record, level }: { record: InboundRecord; level: 2 | 3 }) {
       {record.state === "returned" ? (
         <PanelSection title="Returned" level={level}>
           <p>You archived it earlier. The source shows new activity, so it is back.</p>
+        </PanelSection>
+      ) : null}
+      {record.task ? (
+        <PanelSection title="Task" level={level}>
+          <p>{record.task.title} · {record.task.status}</p>
+          <TextLink as={Link} href={record.task.href} label={`Open ${record.task.key ?? record.task.id}`} />
         </PanelSection>
       ) : null}
       <PanelSection title="Details" level={level}>

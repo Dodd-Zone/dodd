@@ -80,8 +80,6 @@ const ADDRESSES: [string, string, string][] = [
   ["/review/activation", "", "/review?kind=activation"],
   ["/review/activation?group=skills", "", "/review?group=skills&kind=activation&item=activation%3Askills"],
   ["/review/activation?approved=skills", "", "/review?approved=skills&tab=history&item=activation%3Askills"],
-  ["/library/proposals", "", "/review?kind=proposal"],
-  ["/library/proposals?idea=p1", "", "/review?idea=p1&kind=proposal&item=proposal%3Ap1"],
   ["/library/next", "/tasks", "/tasks"],
   ["/library/knowledge", "/library/health", "/library/health"],
   // Its own route answers, since only the workspace says which project is meant: no row may take it first.
@@ -138,6 +136,10 @@ void (async () => {
     const replaced = ["library/next/page.tsx", "library/knowledge/page.tsx", "sessions/[agent]/page.tsx"];
     for (const f of replaced) assert.ok(!routes.includes(f), `${f} is back`);
     for (const f of new Set(ROWS.flatMap((r) => [r.with, r.without]).filter((x): x is string => !!x))) assert.ok(routes.includes(f) || added.includes(f) || replaced.includes(f), f);
+  });
+  check("the page of the ideas is gone, and its address leads nowhere", () => {
+    assert.ok(!served(routes, "/library/proposals"));
+    for (const address of ["/library/proposals", "/library/proposals?idea=p1"]) assert.equal(step(now, address), null, address);
   });
   check("every redirect is temporary, and a browser's habitual favicon request reaches the icon", () => {
     for (const r of now) assert.equal(r.permanent, false, r.source);

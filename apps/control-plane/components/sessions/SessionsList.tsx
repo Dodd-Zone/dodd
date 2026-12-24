@@ -145,6 +145,7 @@ export function SessionsList({ view: given }: { view?: Loading<SessionsPage> }) 
       record={{ ...record, of: (s) => (s === opened ? address! : s.id) }}
       none={none}
       narrowed={narrowed}
+      answers={view ? filtersOf(view.read) : undefined}
       start={start}
       pageSize={ALL_ROWS}
       toolbar={toolbar}

@@ -8,9 +8,6 @@
 @media (max-width: 760px) { :root { --field-height: 44px; } }
 
 .sel .i { color: var(--fg-3); flex: none; }
-.tp-trigger { min-width: 150px; }
-.tp-trigger { min-width: 120px; }
-.ll-field .sel { width: 100%; }
 
 .pop {
   position: fixed;
@@ -24,22 +21,5 @@
 }
 
 /* ---- Calendar ---- */
-.tp-opt:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .i.flip { transform: rotate(180deg); }
 .dp-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 6px; padding: 6px 2px 0; border-top: 1px solid var(--line); }
-
-/* ---- Time ---- */
-.tp-pop { padding: 10px; width: 190px; }
-.tp-cols { display: flex; align-items: flex-start; gap: 4px; }
-.tp-col { display: flex; flex: none; flex-direction: column; gap: 2px; width: 60px; max-height: 216px; overflow: auto; padding: 0 2px; scrollbar-width: thin; }
-.tp-sep { align-self: center; padding: 0 2px; color: var(--fg-3); }
-.tp-opt {
-  flex: none; display: grid; place-items: center; width: 56px; height: 34px; border: 0; border-radius: 8px; cursor: pointer;
-  background: transparent; color: var(--fg); font: 600 13px var(--font-mono);
-}
-.tp-opt:hover { background: var(--surface-0); }
-.tp-opt[aria-selected="true"] { background: var(--accent); color: var(--accent-fg); }
-
-/* ---- Combobox suggestions (components/primitives/Combobox.tsx): the dropdown's list ---- */
-.cb-list .sel-option { padding-left: 10px; }
-.cb-list .sel-option[aria-selected="true"] { color: var(--fg); }

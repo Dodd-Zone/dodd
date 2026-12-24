@@ -243,7 +243,11 @@ side, or right below the list's key with a blank line after it, belongs to the l
 and stays. Directly under an entry and indented like its fields, a comment goes with that entry.
 Where a save can't change the file in place (an anchor whose value goes while
 an alias still refers to it, the whole file between braces), it writes the file
-new: every value is kept, the comments are not.
+new: every value is kept, the comments are not. If the file has comments, the
+dashboard asks first, and Cancel saves nothing. `PUT /api/tasks/settings` and
+`POST /api/tasks/projects` answer 422 with `code: "comments"` and the file's
+`mtime` then; the same request with `dropComments: true` saves (with that `mtime`
+as `ifMtime`, only if nothing else changed since).
 
 ```yaml
 projects:

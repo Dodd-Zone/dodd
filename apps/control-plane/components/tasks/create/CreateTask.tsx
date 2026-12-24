@@ -14,7 +14,7 @@ import { priorityWords, type TasksView } from "@/lib/pages/task-fields";
 import { ApiError, createTask, type Task } from "@/lib/tasks-client";
 import { leave, useKeptText } from "@/components/shell/leave-guard";
 import { afterSending, useTyped } from "@/lib/typed-text";
-import { fieldsOf, listOf, NEW_TASK, problemsOf, projectOf, type FieldName, type NewTask } from "./new-task";
+import { fieldsOf, listOf, NEW_TASK, problemsOf, projectOf, typedInto, type FieldName, type NewTask } from "./new-task";
 import { PathsField } from "./PathsField";
 
 type Links = PageView<TaskLinks>;
@@ -69,7 +69,7 @@ export function CreateTask({ open, view, project, onClose, onCreated }: { open: 
     if (sending.current) return;
     setFailed(null);
     setWrong(({ [name]: _, ...rest }) => rest);
-    setForm((now) => ({ ...now, [name]: to ?? "" }));
+    setForm((now) => typedInto(now, name, to, usual));
   };
   const refuse = (what: Partial<Record<FieldName, string>>) => {
     setWrong(what);

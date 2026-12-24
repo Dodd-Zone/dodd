@@ -131,6 +131,7 @@ export function LibraryList({ view }: { view?: Loading<LibraryPage> }) {
       ready={(read) => <Ready view={read as PageView<LibraryPage> | undefined} />}
       reread={reread}
       searching={searching ? "Searching the text of the documents…" : undefined}
+      answers={hits?.term}
       notes={(read, { focusAfter }) => (
         <>
           {lost !== null ? (

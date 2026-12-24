@@ -38,6 +38,14 @@ export const P04 = {
     feedback: { act: async ({ page }) => page.getByRole("link", { name: /Board columns are cut off/ }).press("Enter"), expect: said("All of them can be reached.") },
     files: { act: async ({ page }) => { await openUpdate(page); await panel(page).getByRole("tab", { name: /Compare files/ }).press("Enter"); }, expect: said("Deliveries retry up to 6 times.") },
     "ask-restore": { act: async ({ page }) => askRestore(page), expect: (page) => panel(page).locator("textarea:not(:placeholder-shown)") },
+    "ask-done": {
+      url: `${at("proposal:p-names")}&outcome=issue,task`,
+      act: async ({ page }) => {
+        await panel(page).getByRole("button", { name: "Mark as done", exact: true }).press("Enter");
+        await panel(page).getByRole("textbox", { name: "Where was it built?" }).fill("Release 0.66.0");
+      },
+      expect: (page) => panel(page).locator("textarea:not(:placeholder-shown)"),
+    },
     loading: { hold: NEWEST, expect: "Loading decided items", never: NEWEST },
     empty: { write: seed("stores"), change: nothing, expect: "Nothing was decided yet" },
     "no-match": { url: `${LIST}&q=nothing-like-it`, expect: ["No decided items match these filters", "Clear filters"] },

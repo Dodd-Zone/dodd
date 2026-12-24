@@ -2,9 +2,10 @@
 
 // The Tasks list (frame 0035, phone 0036): which tasks exist, and where each one stands. A row opens the task beside the list.
 // ?view=board draws the found tasks as a board instead. What can be filtered is lib/pages/task-fields.ts.
+// TaskRows is the same list for one project, on the project's own page: no Project filter and no groups by project.
 // Pinned by scripts/tasks-list.selftest.ts and e2e/specs/30-tasks-list.spec.mjs.
 
-import { useEffect } from "react";
+import { useEffect, type ReactNode } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Button, InlineAlert, Menu, TaskRow, type GroupHeaderProps } from "@dodd/ui";
 import { categoryOfTask, isOpen, type TaskCategory } from "@dodd/tasks/derive";
@@ -57,11 +58,13 @@ function Unreadable({ view, board, query }: { view: TasksView; board: boolean; q
   return <InlineAlert tone="partial" text={`${counted(broken.length, "task file")} can't be read: ${firstNames(sources.map((s) => s.name))}`} sources={sources} />;
 }
 
-export function TasksList({ view }: { view?: Loading<TasksView> }) {
+export const TasksList = ({ view }: { view?: Loading<TasksView> }) => <TaskRows view={view} task={useRecordPanel(TASK)} />;
+
+/** `task`: what opens beside the list. `project`: its key, where the list is that of one project. `above`: a line between the toolbar and the rows. */
+export function TaskRows({ view, task, project, above }: { view?: Loading<TasksView>; task: ReturnType<typeof useRecordPanel<object, Task>>; project?: string; above?: ReactNode }) {
   const router = useRouter();
   const path = usePathname();
   const query = useSearchParams();
-  const task = useRecordPanel(TASK);
   const [adding, setAdding] = useOpenedEarly<true>("create-task", !view);
   // An address that asks for the dialog, such as the command of the palette, opens it once.
   const asked = query.has("create");
@@ -75,8 +78,9 @@ export function TasksList({ view }: { view?: Loading<TasksView> }) {
 
   const shape = readFilters(SHAPE, query);
   const board = shape.view === "board";
+  const ways = [...TASK_GROUPS, NONE].filter((g) => !project || g !== "project"), usual = project ? NONE : "project";
   // The columns of the board are its groups.
-  const group = (board ? NONE : shape.group || "project") as TaskGroup | typeof NONE;
+  const group = (board || !ways.includes(shape.group) ? (board ? NONE : usual) : shape.group) as TaskGroup | typeof NONE;
   const refresh = () => void refreshWhenBack(router);
 
   // Back returns to the view before.
@@ -93,7 +97,7 @@ export function TasksList({ view }: { view?: Loading<TasksView> }) {
     const order = [...new Set([...known, ...found.map(of).filter((id) => id !== NONE), NONE])];
     return values.sort === "due" ? groupsByDate(order, found, of) : order;
   };
-  const choices = board ? [] : [...TASK_GROUPS, NONE].filter((g) => g !== group);
+  const choices = board ? [] : ways.filter((g) => g !== group);
 
   return (
     <ListPage<TasksView>
@@ -101,7 +105,9 @@ export function TasksList({ view }: { view?: Loading<TasksView> }) {
       noun={["task", "tasks"]}
       layout="task"
       fields={(read) => taskFields(read, board)}
-      events="/api/roadmaps/events"
+      fixed={project ? { project } : undefined}
+      events={project ? "/api/projects/events" : "/api/roadmaps/events"}
+      ready={() => above}
       groups={(read) => (group === NONE ? undefined : {
         of: groupOf(read, group),
         order: [UNREADABLE, ...(group === "project" ? projectsOf(read) : group === "owner" ? ["me", "ai"] : group === "due" ? Object.keys(DUE_GROUPS) : (group === "status" ? read.statuses : read.priorities).map((x) => x.id)), NONE],
@@ -133,7 +139,7 @@ export function TasksList({ view }: { view?: Loading<TasksView> }) {
               onSelect={(id) => {
                 if (id === "settings") router.push("/tasks/settings");
                 else if (id === "view") show(board ? "list" : "board");
-                else writeFilters(SHAPE, { group: id === "project" ? "" : id });
+                else writeFilters(SHAPE, { group: id === usual ? "" : id });
               }}
             />
           </span>
@@ -143,7 +149,7 @@ export function TasksList({ view }: { view?: Loading<TasksView> }) {
         <>
           <Unreadable view={read} board={board} query={query} />
           {read.problems.map(({ text, ...source }) => <InlineAlert key={text} tone="partial" text={text} sources={[source]} />)}
-          <CreateTask open={Boolean(adding)} view={read} project={query.get("project")} onClose={() => setAdding(null)} onCreated={(t) => { setAdding(null); refresh(); task.go(t.id); }} />
+          <CreateTask open={Boolean(adding)} view={read} project={project ?? query.get("project")} onClose={() => setAdding(null)} onCreated={(t) => { setAdding(null); refresh(); task.go(t.id); }} />
         </>
       )}
       panel={task.panel}

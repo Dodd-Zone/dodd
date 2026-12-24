@@ -1,15 +1,16 @@
 "use client";
 
 // The Missions list (frame 0044): which bodies of work are active, and how far along each one is. A row opens the mission beside the list.
-// What can be filtered is lib/pages/mission-fields.ts. Pinned by scripts/missions.selftest.ts and e2e/specs/36-missions-list.spec.mjs.
+// MissionRows is the same list for one project, on the project's own page. What can be filtered is lib/pages/mission-fields.ts. Pinned by scripts/missions.selftest.ts and e2e/specs/36-missions-list.spec.mjs.
 
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { MissionRow, ROW_LAYOUTS } from "@dodd/ui";
 import { ListPage } from "@/components/page/ListPage";
 import { useRecordPanel } from "@/components/page/RecordPanel";
 import type { Loading } from "@/components/page/use-page-view";
 import { TiesContext, TiesNote, useTies } from "@/components/page/use-ties";
-import { missionFields, statusMark, type MissionsView } from "@/lib/pages/mission-fields";
+import { missionFields, statusMark, type ListedMission, type MissionsView } from "@/lib/pages/mission-fields";
 import { MISSION } from "./MissionPanel";
 
 /** On a phone the status stands beside the key: what waits and who works comes later than the row, and then still has room on its line. */
@@ -21,8 +22,10 @@ const TIED = ["presence", "review", "question", "candidate", "proposal"];
 
 const anyProject = (view?: MissionsView) => !view || view.rows.some((m) => m.project);
 
-export function MissionsList({ view }: { view?: Loading<MissionsView> }) {
-  const mission = useRecordPanel(MISSION);
+export const MissionsList = ({ view }: { view?: Loading<MissionsView> }) => <MissionRows view={view} mission={useRecordPanel(MISSION)} />;
+
+/** `mission`: what opens beside the list. `project`: its key, where the list is that of one project. `above`: a line between the toolbar and the rows. */
+export function MissionRows({ view, mission, project, above }: { view?: Loading<MissionsView>; mission: ReturnType<typeof useRecordPanel<object, ListedMission>>; project?: string; above?: ReactNode }) {
   const ties = useTies();
   return (
     <TiesContext.Provider value={ties.now}>
@@ -31,7 +34,9 @@ export function MissionsList({ view }: { view?: Loading<MissionsView> }) {
         noun={["mission", "missions"]}
         layout={(read) => (anyProject(read) ? COLUMNS : WITHOUT_KEYS)}
         fields={missionFields}
-        events="/api/missions/events"
+        fixed={project ? { project } : undefined}
+        events={project ? "/api/projects/events" : "/api/missions/events"}
+        ready={() => above}
         skeleton={{ rows: 12 }}
         notes={({ asOf }, { focusAfter }) => <TiesNote ties={ties} asOf={asOf} sources={TIED} focusAfter={focusAfter} />}
         row={(m, clock, read) => {

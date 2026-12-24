@@ -4,8 +4,7 @@
 //   - the owner's own save is no change from elsewhere, also where the file keeps a text in another form;
 //   - the answer for one note is not shown at another, and a later note with the same name gets nothing that was typed about the first;
 //   - a captured note is kept until it is saved, and one whose answer was lost is not offered as unsaved;
-//   - a comment whose fate can't be read is not said to be either saved or not;
-//   - an idea's edited words ask before they are left, and a second issue is posted only after a question.
+//   - a comment whose fate can't be read is not said to be either saved or not.
 // Run: node --import tsx scripts/typed-text.selftest.ts
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
@@ -16,11 +15,13 @@ import type { Task } from "@/lib/tasks-client";
 
 const { JSDOM } = createRequire(path.resolve(import.meta.dirname, "../../../packages/view-kit/package.json"))("jsdom");
 const { window: page } = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://127.0.0.1:4000/projects/ATLAS?tab=tasks", pretendToBeVisual: true });
-for (const name of ["document", "location", "history", "localStorage", "sessionStorage", "Node", "Element", "HTMLElement", "HTMLInputElement", "HTMLTextAreaElement", "MutationObserver", "Event", "CustomEvent", "KeyboardEvent", "getComputedStyle"])
+for (const name of ["document", "location", "history", "localStorage", "sessionStorage", "Node", "Element", "HTMLElement", "HTMLInputElement", "HTMLTextAreaElement", "HTMLDialogElement", "MutationObserver", "Event", "CustomEvent", "KeyboardEvent", "getComputedStyle"])
   Object.defineProperty(globalThis, name, { value: page[name], configurable: true, writable: true });
 // jsdom has no media queries and watches no sizes: the frame of a record asks for both. This is a wide screen.
 page.matchMedia = () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} });
 Object.assign(globalThis, { innerWidth: 1600, innerHeight: 900, requestAnimationFrame: (go: () => void) => setTimeout(go), cancelAnimationFrame: clearTimeout, matchMedia: page.matchMedia, ResizeObserver: class { observe() {} unobserve() {} disconnect() {} } });
+// Nor a top layer: Capture is a <dialog>.
+Object.assign(page.HTMLDialogElement.prototype, { showModal(this: HTMLDialogElement) { this.open = true; }, close(this: HTMLDialogElement) { this.open = false; } });
 Object.assign(globalThis, { window: page, self: page, addEventListener: page.addEventListener.bind(page), removeEventListener: page.removeEventListener.bind(page), IS_REACT_ACT_ENVIRONMENT: true });
 
 /** What was asked of the server and not answered yet. */
@@ -311,164 +312,152 @@ test("what is typed about a note stays with it, and so does the answer", async (
 /** Everything this browser keeps of what was typed. */
 const stored = () => Object.keys(page.localStorage).map((key) => page.localStorage.getItem(key)).join(" ");
 const dialogText = () => [...document.querySelectorAll(".app-dialog")].map((one) => one.textContent).join(" ");
-const captureBox = () => document.getElementById("capture-text") as HTMLTextAreaElement;
-const captureStatus = () => document.querySelector("#capture [role=status]")!.textContent!;
+const captureBox = () => document.getElementById("capture-text") as HTMLTextAreaElement | null;
+const dialogSays = () => document.getElementById("capture")?.textContent ?? "";
+const pageSays = () => document.body.textContent!;
 const note = (text: string) => ({ id: "inbox/a.md", title: text, text, captured: new Date().toISOString() });
 
-/** Opens quick capture again, as the header's button does. */
+/** Opens Capture again, as the header's button does. */
 let reopen: () => Promise<unknown>;
-/** Quick capture, open. */
+/** Capture, open. */
 async function capture() {
   const { React, act, open } = await parts;
   const { ShellUIProvider, useShellUI } = await import("@/components/shell/shell-context");
   const { CaptureModal } = await import("@/components/shell/CaptureModal");
-  const { AppDialogHost } = await import("@/components/shell/AppDialog");
+  const { ToastHost } = await import("@/components/shell/ToastHost");
   let shell!: ReturnType<typeof useShellUI>;
   const Opener = () => { shell = useShellUI(); return null; };
   const form = await open();
-  await form.draw(React.createElement(ShellUIProvider, null, React.createElement(Opener), React.createElement(CaptureModal), React.createElement(AppDialogHost)));
+  await form.draw(React.createElement(ShellUIProvider, null, React.createElement(Opener), React.createElement(CaptureModal), React.createElement(ToastHost)));
   reopen = async () => act(() => shell.openCapture());
   await reopen();
-  return form;
+}
+async function typeNote(text: string) {
+  const { act } = await parts, box = captureBox();
+  assert.ok(box, "the box is there");
+  await act(() => {
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(box), "value")!.set!.call(box, text);
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+  });
 }
 /** A note typed and sent: the request that waits for its answer. */
 async function send(text: string) {
-  await type("What is on your mind", text);
-  await press("Save to Inbox");
+  await typeNote(text);
+  await press("Save");
   return waiting("/api/inbox");
 }
+const nothingSent = () => assert.ok(!asked.some((one) => one.url === "/api/inbox"), "nothing more goes out");
 
-test("a note is kept until the answer says it is saved, and what is typed meanwhile is another one", async () => {
+test("a note is kept until the answer says it is saved; then the box is empty and a toast leads to it", async () => {
   await capture();
   const post = await send("Buy oats.");
   assert.match(stored(), /Buy oats\./, "kept in the browser while it is on its way");
-  assert.equal(captureBox().value, "");
-  await type("What is on your mind", "And milk.");
+  assert.deepEqual([captureBox()!.value, captureBox()!.readOnly], ["Buy oats.", true]);
   await post.answer({ id: "inbox/a.md", title: "Buy oats." }, 201);
-  assert.equal(captureBox().value, "And milk.");
-  assert.match(captureStatus(), /Saved to Inbox: Buy oats\./);
+  assert.equal(captureBox(), null, "the dialog closes");
+  assert.match(pageSays(), /Saved to Inbox/);
   assert.doesNotMatch(stored(), /oats/);
+  await press("Open");
+  assert.deepEqual(went, ["/inbox?note=inbox%2Fa.md"]);
 });
 
-test("a note that a reload has cut off is looked for in the Inbox, and is typed text again if it is not there", async () => {
+test("an empty box sends nothing and says why", async () => {
+  await capture();
+  await press("Save");
+  assert.match(dialogSays(), /Write something first\./);
+  nothingSent();
+});
+
+test("a note that a reload has cut off is looked for in the Inbox, and is still typed text if it is not there", async () => {
   // What the page that sent it has left behind.
-  page.localStorage.setItem("dodd.typed:capture-out", JSON.stringify({ text: "Buy oats.", project: "", tab: "gone", since: Date.now() - 120_000 }));
+  page.localStorage.setItem("dodd.typed:capture", JSON.stringify({ text: "Buy oats." }));
+  page.localStorage.setItem("dodd.typed:capture-out", JSON.stringify({ text: "Buy oats.", tab: "gone", since: Date.now() - 120_000 }));
   await capture();
   await waiting("/api/inbox").answer({ notes: [], skipped: [] });
-  assert.equal(captureBox().value, "Buy oats.");
-  assert.match(dialogText(), /not among the waiting notes/);
+  assert.equal(captureBox()!.value, "Buy oats.");
+  assert.match(dialogSays(), /not among the waiting notes/);
 });
 
-test("a note of which only the answer was lost is not put back to be sent again", async () => {
+test("a note of which only the answer was lost counts as saved and is not offered again", async () => {
   await capture();
   await (await send("Errand: buy oats")).drop();
   await waiting("/api/inbox").answer({ notes: [{ ...note("Errand: buy oats"), title: "Errand" }], skipped: [] });
-  assert.equal(captureBox().value, "");
-  assert.match(captureStatus(), /Saved to Inbox: Errand/);
-  assert.equal(dialogText(), "");
+  assert.equal(captureBox(), null);
+  assert.match(pageSays(), /Saved to Inbox/);
   assert.doesNotMatch(stored(), /oats/);
+  nothingSent();
 });
 
-test("while the Inbox can't be read, the page says that it isn't known whether the note was saved", async () => {
-  const { act } = await parts;
+test("while the Inbox can't be read, it says that it isn't known, and looks again before anything is sent", async () => {
   await capture();
   await (await send("Buy oats.")).drop();
   await waiting("/api/inbox").answer({ error: "no" }, 503);
-  assert.equal(captureBox().value, "");
-  assert.match(captureStatus(), /isn't known.*Buy oats\./);
-  assert.match(dialogText(), /isn't known/);
-  await press("OK");
-  await type("What is on your mind", "And milk.");
-  await press("Save to Inbox");
+  assert.equal(captureBox()!.value, "Buy oats.");
+  assert.match(dialogSays(), /isn't known/);
+  await typeNote("Buy oats. And milk.");
+  await press("Save");
   const look = waiting("/api/inbox");
   assert.deepEqual(look.body, {}, "it looks first, and sends nothing");
   await look.answer({ notes: [], skipped: [] });
-  await act(() => new Promise((r) => setTimeout(r, 5)));
-  assert.equal(captureBox().value, "Buy oats.\nAnd milk.");
-  assert.ok(!asked.some((one) => one.url === "/api/inbox"), "nothing was sent");
+  const post = waiting("/api/inbox");
+  assert.equal(post.body.text, "Buy oats. And milk.");
+  await post.answer({ id: "inbox/a.md", title: "Buy oats." }, 201);
+  assert.equal(captureBox(), null);
 });
 
-test("a note that the server refuses is back in the box at once", async () => {
-  await capture();
-  await (await send("Buy oats.")).answer({ error: "note is too long" }, 400);
-  assert.equal(captureBox().value, "Buy oats.");
-  assert.match(dialogText(), /note is too long/);
-  assert.ok(!asked.some((one) => one.url === "/api/inbox"));
-});
-
-test("what is typed while the Inbox is read stays in the box when the pressed note goes out", async () => {
+test("more words than the note that turns out to be saved are not called saved, and wait for another Save", async () => {
   await capture();
   await (await send("Buy oats.")).drop();
   await waiting("/api/inbox").answer({ error: "no" }, 503);
-  await press("OK");
-  await type("What is on your mind", "And milk.");
-  await press("Save to Inbox");
-  const look = waiting("/api/inbox");
-  await type("What is on your mind", "And milk. And bread.");
-  await look.answer({ notes: [note("Buy oats.")], skipped: [] });
-  const post = waiting("/api/inbox");
-  assert.equal(post.body.text, "And milk.");
-  assert.equal(captureBox().value, "And bread.");
-  await post.answer({ id: "inbox/b.md", title: "And milk." }, 201);
-  assert.equal(captureBox().value, "And bread.");
-});
-
-/** A note with a project, sent from the full form ("More options"), whose answer is lost. */
-async function lostFromTheFullForm() {
-  await capture();
-  await waiting("/api/tasks/settings").answer({ settings: { projects: [{ key: "ATLAS", name: "Atlas" }] }, links: [] });
-  await press("Atlas");
-  await press("More options");
-  await type("Title", "Buy oats.");
-  await press("Create");
-  const post = waiting("/api/inbox");
-  assert.deepEqual([post.body.text, post.body.project], ["Buy oats.", "ATLAS"]);
-  await post.drop();
-}
-
-test("the full form does not post a note again when only the answer was lost", async () => {
-  await lostFromTheFullForm();
+  await typeNote("Buy oats. And milk.");
+  await press("Save");
   await waiting("/api/inbox").answer({ notes: [note("Buy oats.")], skipped: [] });
-  assert.equal(dialogText(), "", "nothing says that it was not saved");
-  assert.deepEqual(went, ["/inbox"]);
-  assert.ok(!asked.some((one) => one.url === "/api/inbox"), "nothing more goes out");
-  assert.doesNotMatch(stored(), /oats/);
-});
-
-test("a note of the full form that is not in the Inbox is back in its Title, with its project", async () => {
-  await lostFromTheFullForm();
-  await waiting("/api/inbox").answer({ notes: [], skipped: [] });
-  assert.match(dialogText(), /back in the Title field/);
-  assert.equal(field("Title")!.value, "Buy oats.");
-  await press("OK");
-  await press("Create");
-  const next = waiting("/api/inbox");
-  assert.deepEqual(next.body, { text: "Buy oats.", source: "capture", project: "ATLAS" });
-  await next.answer({ id: "inbox/a.md", title: "Buy oats." }, 201);
-});
-
-test("while the Inbox can't be read, the full form keeps its note and says that it isn't known", async () => {
-  await lostFromTheFullForm();
-  await waiting("/api/inbox").answer({ error: "no" }, 503);
-  assert.match(captureStatus(), /isn't known.*Buy oats\./);
-  assert.equal(field("Title")!.value, "", "it can't be sent a second time from here");
-  assert.match(stored(), /Buy oats\./);
-});
-
-test("the full form is there again when the dialog is opened while its note is on its way", async () => {
-  await capture();
-  await press("More options");
-  await type("Title", "Buy oats.");
-  await press("Create");
+  assert.equal(captureBox()!.value, "Buy oats. And milk.", "the dialog stays, with the words");
+  assert.match(dialogSays(), /The earlier note is saved\. The text here is not saved yet/);
+  nothingSent();
+  await press("Save");
   const post = waiting("/api/inbox");
-  await (await parts).act(() => document.getElementById("capture-close")!.click());
+  assert.equal(post.body.text, "Buy oats. And milk.");
+  await post.answer({ id: "inbox/b.md", title: "Buy oats. And milk." }, 201);
+  assert.equal(captureBox(), null);
+});
+
+test("a note that nothing else keeps comes back into the box when the Inbox does not have it", async () => {
+  page.localStorage.setItem("dodd.typed:capture-out", JSON.stringify({ text: "Buy oats.", tab: "gone", since: Date.now() - 120_000 }));
+  await capture();
+  await waiting("/api/inbox").answer({ notes: [], skipped: [] });
+  assert.equal(captureBox()!.value, "Buy oats.");
+  assert.match(dialogSays(), /Your text is still here/);
+});
+
+test("a note that turns out to be saved is not sent a second time", async () => {
+  await capture();
+  await (await send("Buy oats.")).drop();
+  await waiting("/api/inbox").answer({ error: "no" }, 503);
+  await press("Save");
+  await waiting("/api/inbox").answer({ notes: [note("Buy oats.")], skipped: [] });
+  assert.equal(captureBox(), null);
+  nothingSent();
+});
+
+test("a note that the server refuses stays in the box, with the reason", async () => {
+  await capture();
+  await (await send("Buy oats.")).answer({ error: "note is too long" }, 400);
+  assert.equal(captureBox()!.value, "Buy oats.");
+  assert.match(dialogSays(), /note is too long\. Your text is still here\./);
+  nothingSent();
+});
+
+test("a failure that comes after the dialog was closed is said in a toast, and the text is kept", async () => {
+  const { act } = await parts;
+  await capture();
+  const post = await send("Buy oats.");
+  await act(() => document.querySelector<HTMLButtonElement>("#capture [data-part=actions] button")!.click());
+  assert.equal(captureBox(), null);
+  await post.answer({ error: "note is too long" }, 400);
+  assert.match(pageSays(), /Capture: note is too long\./);
   await reopen();
-  assert.equal(field("Title")?.value, "");
-  assert.match(captureStatus(), /Saving.*Buy oats\./);
-  await type("Title", "And milk.");
-  await post.answer({ id: "inbox/a.md", title: "Buy oats." }, 201);
-  assert.equal(field("Title")!.value, "And milk.");
-  assert.deepEqual(went, [], "nobody is taken anywhere from the second note");
+  assert.equal(captureBox()!.value, "Buy oats.");
 });
 
 test("a page keeps the name of its tab to itself, so that a tab duplicated from it is another one", async () => {
@@ -539,7 +528,7 @@ test("a comment that the next good reading does not have is typed text again", a
 
 test("another tab does not decide from the list it had when the wait ran out, however new", async () => {
   // Sent a moment less than a minute ago from another tab. The list here was read after the sender's, and before the comment was written.
-  page.localStorage.setItem("dodd.typed:comment-out:T-0001", JSON.stringify({ text: "Paid on Friday.", tab: "other", since: Date.now() - 59_700, before: 0, seen: new Date(Date.now() - 60_000).toISOString() }));
+  page.localStorage.setItem("dodd.typed:comment-out:T-0001", JSON.stringify({ text: "Paid on Friday.", tab: "other", since: Date.now() - 59_700, seen: new Date(Date.now() - 60_000).toISOString() }));
   const { act } = await parts;
   await taskComments();
   await waiting("/api/tasks/record").answer(readTask());
@@ -574,12 +563,35 @@ test("a task opened again reads for itself when the answer is lost, with nothing
   await pressComment();
   const post = waiting("/api/tasks/T-0001/comments");
   await first.leave();
-  await taskComments();
+  const second = await taskComments();
   await waiting("/api/tasks/record").answer(readTask());
   await post.drop();
   await (await soonAsked("/api/tasks/record")).answer(readTask());
   assert.equal(field("Add a comment")!.value, "Paid on Friday.");
   assert.equal(onItsWay(), null);
+  // It says so, also when the task is opened once more, until the text is sent or deleted.
+  const said = /Not saved\. Your text is in the field again/;
+  assert.match(document.body.textContent!, said);
+  await second.leave();
+  await taskComments();
+  await waiting("/api/tasks/record").answer(readTask());
+  assert.match(document.body.textContent!, said);
+  await type("Add a comment", "");
+  await type("Add a comment", "Another one.");
+  assert.doesNotMatch(document.body.textContent!, said);
+});
+
+test("an older comment with the same words, unread when this one was sent, doesn't count as this one", async () => {
+  const older = readTask("Paid on Friday.");
+  await new Promise((r) => setTimeout(r, 5));
+  await taskComments();
+  await waiting("/api/tasks/record").answer({ ...readTask(), comments: null });
+  await type("Add a comment", "Paid on Friday.");
+  await pressComment();
+  await waiting("/api/tasks/T-0001/comments").drop();
+  await waiting("/api/tasks/record").answer({ ...older, asOf: new Date().toISOString() });
+  assert.equal(field("Add a comment")!.value, "Paid on Friday.");
+  assert.match(document.body.textContent!, /Your text is in the field again/);
 });
 
 test("a task closed while a comment is on its way says that it isn't known whether it was saved, and where to look", async () => {
@@ -593,58 +605,4 @@ test("a task closed while a comment is on its way says that it isn't known wheth
   await waiting("/api/tasks/T-0001/comments").drop();
   assert.match(document.body.textContent!, /isn’t known whether your comment was saved.*comments of “Pay”/);
   assert.doesNotMatch(document.body.textContent!, /was not saved/);
-});
-
-/** An idea on the Proposals page. */
-async function idea() {
-  const { React, open } = await parts;
-  const { ProposalCard } = await import("@/components/library/ProposalCard");
-  const { AppDialogHost } = await import("@/components/shell/AppDialog");
-  const props = { cid: "p1", title: "Cache the brief", summary: "It is slow.", layer: "core", evidence: [], source: { label: "a session", abs: null }, mentions: [], repo: "o/r", instanceKind: null, status: "pending" };
-  const form = await open();
-  await form.draw(React.createElement(React.Fragment, null, React.createElement(ProposalCard, props), React.createElement(AppDialogHost)));
-  return form;
-}
-/** Whether the browser is told to ask before the page is closed or loaded again. */
-const asksToClose = () => {
-  const closing = new page.Event("beforeunload", { cancelable: true });
-  page.dispatchEvent(closing);
-  return closing.defaultPrevented;
-};
-
-test("an idea's edited title and summary ask before they are left", async () => {
-  const { act } = await parts;
-  await idea();
-  assert.equal(asksToClose(), false, "nothing typed, nothing to ask");
-  await type("Title", "Cache the brief per day");
-  await type("Summary", "It is slow every time.");
-  assert.ok(asksToClose(), "a reload asks");
-  const link = document.body.appendChild(document.createElement("a"));
-  link.href = "/library";
-  await act(() => link.click());
-  assert.match(dialogText(), /Leave without saving\?.*title, summary/);
-  await press("Keep editing");
-  assert.deepEqual([field("Title")!.value, field("Summary")!.value], ["Cache the brief per day", "It is slow every time."]);
-  link.remove();
-  await press("Make a task");
-  const post = waiting("/api/proposals");
-  assert.deepEqual([post.body.title, post.body.summary], ["Cache the brief per day", "It is slow every time."]);
-  await post.answer({ outcome: { ref: "T-0100" } });
-  assert.equal(asksToClose(), false, "what was sent is not unsaved");
-  assert.equal(field("Title")!.value, "Cache the brief per day");
-});
-
-test("a second issue for an idea is posted only after a question", async () => {
-  await idea();
-  await press("Preview GitHub issue");
-  await waiting("/api/proposals").answer({ title: "Cache the brief", body: "Text.", repo: "o/r", findings: 0 });
-  await press("Create issue");
-  await waiting("/api/proposals").answer({ error: "An attempt to post this idea has no recorded result.", again: "a1" }, 409);
-  assert.match(dialogText(), /Is it on GitHub already\?.*no recorded result/);
-  assert.equal(asked.filter((one) => one.url === "/api/proposals").length, 0, "nothing more goes out by itself");
-  await press("Post again");
-  const post = waiting("/api/proposals");
-  assert.deepEqual([post.body.action, post.body.again], ["issue", "a1"]);
-  await post.answer({ outcome: { ref: "https://github.com/o/r/issues/2" } });
-  assert.match(document.body.textContent!, /Issue opened: https:\/\/github\.com\/o\/r\/issues\/2/);
 });

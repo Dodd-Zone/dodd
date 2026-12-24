@@ -9,11 +9,6 @@
       "count": 2
     }
   },
-  "apps/control-plane/app/library/proposals/page.tsx": {
-    "dodd/legacy-class": {
-      "count": 17
-    }
-  },
   "apps/control-plane/app/packs/[pack]/[page]/page.tsx": {
     "dodd/legacy-class": {
       "count": 5
@@ -22,24 +17,6 @@
   "apps/control-plane/app/packs/[pack]/not-found.tsx": {
     "dodd/legacy-class": {
       "count": 2
-    }
-  },
-  "apps/control-plane/app/review/ReceiptInspector.tsx": {
-    "dodd/legacy-class": {
-      "count": 4
-    },
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/app/review/ReviewList.tsx": {
-    "dodd/legacy-class": {
-      "count": 14
-    }
-  },
-  "apps/control-plane/app/review/ReviewScreen.tsx": {
-    "dodd/legacy-class": {
-      "count": 5
     }
   },
   "apps/control-plane/app/review/RoleTag.tsx": {
@@ -164,28 +141,9 @@
       "count": 2
     }
   },
-  "apps/control-plane/components/library/MergeTargets.tsx": {
-    "dodd/legacy-class": {
-      "count": 1
-    }
-  },
   "apps/control-plane/components/library/PendingLesson.tsx": {
     "dodd/legacy-class": {
       "count": 19
-    }
-  },
-  "apps/control-plane/components/library/ProposalCard.tsx": {
-    "dodd/legacy-class": {
-      "count": 30
-    },
-    "dodd/raw-button": {
-      "count": 7
-    },
-    "dodd/raw-input": {
-      "count": 2
-    },
-    "dodd/raw-textarea": {
-      "count": 1
     }
   },
   "apps/control-plane/components/library/SourcePath.tsx": {
@@ -201,14 +159,6 @@
       "count": 2
     }
   },
-  "apps/control-plane/components/primitives/Combobox.tsx": {
-    "dodd/legacy-class": {
-      "count": 4
-    },
-    "dodd/raw-input": {
-      "count": 1
-    }
-  },
   "apps/control-plane/components/primitives/Select.tsx": {
     "dodd/legacy-class": {
       "count": 8
@@ -217,30 +167,9 @@
       "count": 1
     }
   },
-  "apps/control-plane/components/primitives/TimePicker.tsx": {
-    "dodd/legacy-class": {
-      "count": 10
-    },
-    "dodd/raw-button": {
-      "count": 4
-    }
-  },
-  "apps/control-plane/components/primitives/layout.tsx": {
-    "dodd/legacy-class": {
-      "count": 9
-    }
-  },
-  "apps/control-plane/components/primitives/more.tsx": {
-    "dodd/legacy-class": {
-      "count": 3
-    },
-    "dodd/raw-button": {
-      "count": 1
-    }
-  },
   "apps/control-plane/components/primitives/section.tsx": {
     "dodd/legacy-class": {
-      "count": 13
+      "count": 1
     }
   },
   "apps/control-plane/components/primitives/table.tsx": {
@@ -279,31 +208,9 @@
       "count": 10
     }
   },
-  "apps/control-plane/components/sessions/CopyResume.tsx": {
-    "dodd/legacy-class": {
-      "count": 2
-    },
-    "dodd/raw-button": {
-      "count": 1
-    }
-  },
   "apps/control-plane/components/shell/AppDialog.tsx": {
     "dodd/legacy-class": {
       "count": 3
-    }
-  },
-  "apps/control-plane/components/shell/CaptureModal.tsx": {
-    "dodd/legacy-class": {
-      "count": 24
-    },
-    "dodd/raw-button": {
-      "count": 9
-    },
-    "dodd/raw-input": {
-      "count": 2
-    },
-    "dodd/raw-textarea": {
-      "count": 1
     }
   },
   "apps/control-plane/components/shell/ErrorFrame.tsx": {
@@ -317,11 +224,8 @@
     }
   },
   "apps/control-plane/components/shell/PhoneTabs.tsx": {
-    "dodd/legacy-class": {
-      "count": 15
-    },
     "dodd/raw-button": {
-      "count": 4
+      "count": 3
     }
   },
   "apps/control-plane/components/shell/Shell.tsx": {
@@ -339,12 +243,7 @@
   },
   "apps/control-plane/components/ui/Chips.tsx": {
     "dodd/legacy-class": {
-      "count": 3
-    }
-  },
-  "apps/control-plane/components/ui/HowThisWorks.tsx": {
-    "dodd/legacy-class": {
-      "count": 1
+      "count": 2
     }
   },
   "apps/control-plane/components/ui/PageFrame.tsx": {

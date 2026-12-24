@@ -14,6 +14,8 @@ export interface Posting {
   findings: number;
   lines: string[];
   expectedText: string;
+  /** An attempt to post it before that nobody knows the end of, and what to look at first. */
+  earlier?: { attempt: string; issues: string; words: string };
 }
 /** What the owner has chosen beside the bar's own fields. */
 export interface Chosen {
@@ -51,7 +53,7 @@ export function barOf(item: Pick<ReviewQueueItem, "actions">, files: readonly Re
       needsNote: a.needs.some((need) => TEXT_NEEDS.includes(need)),
       field: a.needs.includes("text") ? { label: "Your answer", placeholder: "Your answer" } : undefined,
       blocked: a.needs.includes("reviewed") ? missing : null,
-      confirm: a.needs.includes("confirm") && (posting || !a.preview) ? (posting ? `Post this text in ${posting.repo}?` : `${a.label}?`) : undefined,
+      confirm: a.needs.includes("confirm") && (posting || !a.preview) ? (posting ? `Post this text in ${posting.repo}${posting.earlier ? " again" : ""}?` : `${a.label}?`) : undefined,
     };
   });
   const noted = offered.filter((a) => all(a).some((need) => TEXT_NEEDS.includes(need)));
@@ -70,7 +72,9 @@ export function requestOf(action: ReviewAction, decision: Pick<Decision, "checks
     // The bar asks before it calls: a choice with a question comes here only after the yes.
     confirm: true, target: target ?? undefined, preview: posting?.expectedText,
   };
-  return reviewRequest(action, inputs);
+  const call = reviewRequest(action, inputs);
+  // Only the attempt that was read about: a later one is asked about again.
+  return posting?.earlier && action.preview ? { ...call, body: { ...call.body, again: posting.earlier.attempt } } : call;
 }
 
 export type Outcome =
@@ -181,7 +185,11 @@ export async function readPosting(preview: ReviewCall): Promise<Posting | Outcom
   const text = (name: string) => (typeof body[name] === "string" ? (body[name] as string) : "");
   // Without its repository or its digest it isn't the text that would be posted.
   if (!text("repo") || !text("expectedText") || !text("title") || typeof body.findings !== "number") return { state: "failed", message: "The text couldn't be read in full. Nothing was posted." };
-  return { title: text("title"), body: text("body"), repo: text("repo"), findings: body.findings, lines: Array.isArray(body.lines) ? body.lines.map(String) : [], expectedText: text("expectedText") };
+  const earlier = (body.earlier ?? undefined) as Posting["earlier"];
+  return {
+    title: text("title"), body: text("body"), repo: text("repo"), findings: body.findings, lines: Array.isArray(body.lines) ? body.lines.map(String) : [], expectedText: text("expectedText"),
+    ...(earlier ? { earlier } : {}),
+  };
 }
 
 const ask = async (id: string) => (await (await fetch(`/api/review/item?${new URLSearchParams({ id })}`, { signal: AbortSignal.timeout(GIVE_UP_MS) })).json()) as { status?: string; decidedAt?: string | null };

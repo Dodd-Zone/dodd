@@ -8,7 +8,7 @@
 //   PageTabs        the tabs of a page whose sections are separate addresses
 //                   (?tab=history): links in a <nav>, the current one marked
 //                   aria-current. Changing one replaces the history entry, so Back
-//                   leaves the page. In-place sections use components/ui/Tabs.
+//                   leaves the page.
 //   RegisterLayout  layout L1, register + inspector (frames 0097, 0113, 0136):
 //                   the list, and beside it the Inspector. The Inspector
 //                   itself becomes a sheet at 1240px and a full page with Back

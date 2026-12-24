@@ -23,14 +23,12 @@ flow("library", { parallel: true }, async ({ page, go, phone }) => {
     await page.locator("h1").first().waitFor({ state: "visible" });
     await expectNotClipped(page, { scope: "main" });
   }
-  for (const url of ["/library/proposals", "/library/health"]) {
-    assert.ok((await go(url)).status() < 400, `${url} answers`);
-    await expectNotClipped(page, { scope: "main" });
-  }
+  assert.ok((await go("/library/health")).status() < 400, "/library/health answers");
+  await expectNotClipped(page, { scope: "main" });
 
   // The Knowledge pages' links and copy buttons are 44px targets on a phone (B19 for Knowledge).
   if (phone) {
-    for (const url of ["/library", "/library/lessons", "/library/proposals", "/library/health"]) {
+    for (const url of ["/library", "/library/lessons", "/library/health"]) {
       await go(url);
       await page.locator("h1").first().waitFor({ state: "visible" });
       await expectTargets(page, { scope: "main", allow: ".dodd-row" });

@@ -2,6 +2,7 @@
 // `report` puts what all states of a row said into Markdown, one line for each text, and marks what a reader has to look at.
 import fs from "node:fs";
 import path from "node:path";
+import { allIn } from "./open.mjs";
 
 /** All texts of the page: { text, kind, place, hidden }. A sentence with a link in it is one text; a link or button in it is one of its own too. */
 export const collect = (page) => page.evaluate(() => {
@@ -48,8 +49,9 @@ const cell = (text) => text.replaceAll("|", "\\|").replaceAll("\n", " ");
 
 /** What the made-up files of a workspace say, to tell a task's title from a text of the page. */
 export function dataOf(ws) {
-  const files = fs.readdirSync(ws, { withFileTypes: true, recursive: true }).filter((f) => f.isFile() && /\.(md|ya?ml|json|jsonl)$/.test(f.name));
-  return files.map((f) => fs.readFileSync(path.join(f.parentPath, f.name), "utf8")).join("\n").replace(/\s+/g, " ");
+  const files = allIn(ws).filter((f) => f.isFile() && /\.(md|ya?ml|json|jsonl)$/.test(f.name));
+  const textOf = (file) => { try { return fs.readFileSync(file, "utf8"); } catch (e) { if (e.code === "ENOENT") return ""; throw e; } }; // gone since it was listed
+  return files.map((f) => textOf(path.join(f.parentPath, f.name))).join("\n").replace(/\s+/g, " ");
 }
 const isData = (text, data) => (text.split(" ").length > 2 || /^[A-Z]{2,}(-\d+)?$/.test(text)) && data.includes(text);
 

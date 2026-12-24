@@ -10,7 +10,8 @@
 //     discovered snapshot built at most once when it cannot;
 //   - a record on a frontmatter-discovered source still listed correctly;
 //   - one update by itself (getUpdate, and the list with `only`): the same counts;
-//   - that a discovery which looks for the updates' files alone says what the whole one says;
+//   - that a discovery which looks for the updates' files alone says what the whole one says, also
+//     beyond its limits, where Apply can't reach a file;
 //   - that nothing is written, locked or recovered, and that limits and the empty case hold;
 //   - a time bound on many records.
 import fs from "node:fs";
@@ -277,6 +278,54 @@ test("looking for the updates' files alone says what the whole discovery says, w
   assert.deepEqual(same(x, "the mission changed its project"), { ...all("proposed"), "missions/m-1/README.md": "unavailable", "missions/m-1/sessions/s-1/summary.md": "unavailable", "missions/m-1/sessions/s-3/summary.md": "unavailable" });
   x.registry.discover.frontmatter = false; x.save();
   assert.deepEqual(same(x, "nothing is discovered"), all("unavailable"));
+});
+
+test("beyond the limits of a discovery nothing is offered that Apply would refuse: it says why, can be declined, and a file listed in the registry brings it back", () => {
+  const x = make("beyond", true), tagged = (title: string) => `---\nproject: AA\n---\n# ${title}\nOriginal.\n`;
+  const late = (name: string) => { const rel = `vault/${name}/README.md`, file = x.put(`content/${rel}`, tagged(name)); return { sourceId: name, rel, file, expectedDigest: hash(read(file)), text: read(file) + LINE }; };
+  const propose = (name: string) => { const { rel, file, ...args } = late(name); return { rel, file, p: x.service().proposeUpdate({ project: "AA", reason: name, ...args }) }; };
+  const waits = propose("waits"), begun = propose("begun"), other = propose("other"), done = propose("done"), changed = propose("changed");
+  const pair = [late("set-a"), late("set-b")], set = x.service().proposeRelatedUpdate({ project: "AA", reason: "set", files: pair.map(({ sourceId, expectedDigest, text }) => ({ sourceId, expectedDigest, text })) });
+  const apply = ({ p }: typeof waits) => x.service().applyUpdate({ project: "AA", proposalId: p.id, reviewedDigest: p.nextDigest, confirmed: true });
+  apply(done);
+  x.receipt(begun.p.id, { status: "intent", nextDigest: begun.p.nextDigest });
+  x.receipt(set.id, { status: "intent", revisionSetDigest: set.revisionSetDigest, files: set.files.map((f) => ({ path: f.path, nextDigest: f.nextDigest, outcome: "pending" })) });
+  fs.appendFileSync(changed.file, "- an edit made elsewhere\n");
+
+  const looked: (string[] | undefined)[] = [];
+  const list = () => { looked.length = 0; const all = x.service(undefined, (only) => looked.push(only)).listAllUpdates(); return { ...all, states: Object.fromEntries(all.updates.map((u) => [u.reason, u.declinable ? [u.status, u.declinable.file, !!u.declinable.begun] : u.status])) }; };
+  const near = { waits: "proposed", begun: "interrupted", other: "proposed", done: "applied", changed: "conflict", set: "interrupted" };
+  // Sorted before vault/, so a whole discovery takes them first. The seven files above count as well.
+  let made = 0;
+  const fill = (heads: number) => { while (made + 7 < heads) x.put(`content/missions/m-${made++}/README.md`, tagged("Filler")); };
+  fill(1999);
+  assert.deepEqual([list().states, looked.map((only) => only?.length)], [near, [7]], "surely within the limits: no whole discovery");
+  fill(2000);
+  assert.deepEqual([list().states, looked.map((only) => only?.length)], [near, [7, undefined]], "near them the whole one says it, made once");
+
+  fill(2010);
+  const far = list(), out = (begun: boolean) => ["unavailable", "beyond", begun], WHY = /more files than one discovery looks through.* List that file in project-context\.yaml first\.$/;
+  assert.deepEqual([far.states, far.undecided, looked.length], [{ ...near, waits: out(false), begun: out(true), other: out(false), set: "unavailable" }, { unavailable: 0, unregistered: 0, beyond: 1 }, 2]);
+  assert.deepEqual(x.service().listUpdates({ project: "AA" }).updates, far.updates.map(strip), "listUpdates says the same");
+  const before = [waits, begun, other].map(({ file }) => read(file));
+  for (const u of far.updates.filter((u) => u.status === "unavailable")) {
+    assert.match(u.unavailableReason ?? "", WHY);
+    assert.deepEqual([u.review, u.receipt, u.appliedAt, outcome(() => x.service().getUpdate({ project: "AA", proposalId: u.id }))], [undefined, undefined, undefined, ["update_unavailable", u.unavailableReason]]);
+  }
+  for (const u of [waits, begun]) assert.equal((outcome(() => apply(u)) as string[])[0], "update_unavailable", "that is what Apply says");
+  assert.ok(!fs.existsSync(path.join(x.stateDir, `${waits.p.id}.receipt.json`)));
+  assert.equal(x.service().getUpdate({ project: "AA", proposalId: done.p.id }).status, "applied", "a decided one is read as before");
+
+  const decline = (id: string, expected: string) => x.service().declineUpdate({ project: "AA", proposalId: id, expected }).declined.warning;
+  assert.deepEqual([decline(waits.p.id, waits.p.nextDigest), decline(begun.p.id, begun.p.nextDigest)], [undefined, "Applying it had begun, so part of it may be written."]);
+  assert.throws(() => decline(set.id, set.revisionSetDigest), /reconcile/, "part of a set may be written, so it stays named until it is reconciled");
+  assert.deepEqual([waits, begun, other].map(({ file }) => read(file)), before, "nothing was written");
+
+  for (const { sourceId, rel } of [...pair, { sourceId: "other", rel: other.rel }]) x.registry.sources.push({ id: `listed-${sourceId}`, path: rel, owner: "AA" });
+  x.save();
+  assert.deepEqual(list().states, { ...near, waits: "declined", begun: "declined" }, "what the sentence says helps");
+  assert.equal(x.service().reconcileUpdate({ project: "AA", proposalId: set.id }).status, "returned_to_review");
+  assert.equal(apply(other).status, "applied");
 });
 
 test("listed alone, the numbers are about that update: another one that is damaged says nothing", () => {

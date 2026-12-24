@@ -673,7 +673,7 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
     {
       title: "What happened in Dodd",
       description:
-        "Recent changes, newest first: tasks created, moved or edited, notes captured and triaged, questions asked and answered, sessions dismissed, schedules changed, jobs paused, mission status. Scheduled job runs are not included here (the dashboard's Activity page shows them).",
+        "Recent changes, newest first: tasks created, moved or edited, notes captured and triaged, questions asked and answered, sessions dismissed, schedules changed, jobs paused, mission status. Scheduled job runs are not included here (Activity > Feed on the dashboard shows them).",
       inputSchema: {
         days: z.number().int().min(1).max(90).optional().describe("How far back, default 7."),
         area: z.enum(["task", "inbox", "decision", "session", "job", "mission"]).optional(),

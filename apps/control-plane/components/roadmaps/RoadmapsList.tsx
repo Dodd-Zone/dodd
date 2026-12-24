@@ -4,6 +4,7 @@
 // Pinned by scripts/roadmap-list.selftest.ts and e2e/specs/28-roadmaps-list.spec.mjs.
 
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { Icon, RoadmapRow, ROW_LAYOUTS } from "@dodd/ui";
 import { ListPage } from "@/components/page/ListPage";
 import type { Loading } from "@/components/page/use-page-view";
@@ -19,8 +20,8 @@ const WITHOUT_KEYS = { ...ROW_LAYOUTS.roadmap, key: undefined, statusFirst: fals
 
 const projects = (view?: View) => [...new Set(view?.rows.flatMap((r) => r.project ?? []))].sort();
 
-/** `project`: the list of one project, for the project's own page. There its rows say that they lead to another one: the arrow. */
-export function RoadmapsList({ view, project }: { view?: Loading<View>; project?: string }) {
+/** `project`: the list of one project, for the project's own page. There its rows say that they lead to another one: the arrow. `above`: a line between the toolbar and the rows. */
+export function RoadmapsList({ view, project, above }: { view?: Loading<View>; project?: string; above?: ReactNode }) {
   const fields = (read?: View) => {
     const keys = projects(read);
     const all: ListFields<ListedRoadmap> = { q: search("Search roadmaps", (r) => [r.title, r.slug, r.project, r.kind, r.summary, ...r.streams.map((s) => s.title)]) };
@@ -36,6 +37,7 @@ export function RoadmapsList({ view, project }: { view?: Loading<View>; project?
       fields={fields}
       fixed={project ? { project } : undefined}
       events="/api/roadmaps/events"
+      ready={() => above}
       skeleton={{ rows: 4 }}
       row={({ counts, ...r }, clock) => (
         <RoadmapRow

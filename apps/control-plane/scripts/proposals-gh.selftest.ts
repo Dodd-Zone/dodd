@@ -1,4 +1,4 @@
-// Self-test for the Proposals page's gh account (lib/proposals-gh.ts), with a stub gh.
+// Self-test for the gh account the issues of ideas are posted as (lib/proposals-gh.ts), with a stub gh.
 // Run: pnpm --filter @dodd/control-plane selftest (or node --import tsx this file).
 // The stub (DODD_GH_BIN) answers `gh auth token --user <name>` for one account only and
 // logs every other call with the GH_TOKEN it ran with, so each case shows which account

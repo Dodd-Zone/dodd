@@ -24,7 +24,6 @@ const REVIEW_ITEM = "review/[kind]/[...id]/page.tsx";
 const LESSONS = "review/lessons/page.tsx";
 const UPDATES = "review/updates/page.tsx";
 const ACTIVATION = "review/activation/page.tsx";
-const PROPOSALS = "library/proposals/page.tsx";
 const AGENT = "sessions/[agent]/page.tsx";
 
 /** Every moved address: `from`, the query it needs (`has`), `to`, and the page file it depends on. */
@@ -41,7 +40,7 @@ export const ROWS = [
   { from: "/review/candidate/:id", to: "/review?kind=candidate&item=candidate::id", without: REVIEW_ITEM },
   { from: "/review/update/:project/:id", to: "/review/updates?project=:project&proposalId=:id", without: REVIEW_ITEM },
   { from: "/review/activation/:group(.+)", to: "/review/activation?group=:group", without: REVIEW_ITEM },
-  { from: "/review/proposal/:id", to: "/library/proposals?idea=:id", without: REVIEW_ITEM },
+  { from: "/review/proposal/:id", to: "/review?kind=proposal&item=proposal::id", without: REVIEW_ITEM },
   { from: "/review/inbound/:source/:key(.+)", to: "/inbound?tab=:source", without: REVIEW_ITEM },
   { from: "/review/:kind/:id(.+)", to: "/review", without: REVIEW_ITEM },
 
@@ -62,8 +61,6 @@ export const ROWS = [
   { from: "/review/activation", has: [has("approved", "(?<group>.+)")], to: "/review?tab=history&item=activation::group", without: ACTIVATION },
   { from: "/review/activation", has: [has("group", "(?<group>.+)")], to: "/review?kind=activation&item=activation::group", without: ACTIVATION },
   { from: "/review/activation", to: "/review?kind=activation", without: ACTIVATION },
-  { from: "/library/proposals", has: [has("idea", "(?<id>.+)")], to: "/review?kind=proposal&item=proposal::id", without: PROPOSALS },
-  { from: "/library/proposals", to: "/review?kind=proposal", without: PROPOSALS },
   { from: "/library/next", to: "/tasks", without: "library/next/page.tsx" }, // next steps are tasks now (D18)
   { from: "/library/knowledge", to: "/library/health", without: "library/knowledge/page.tsx" },
   // The list calls it by its whole name.

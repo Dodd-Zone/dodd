@@ -1,4 +1,4 @@
-// Case 1, shell.nav: every rail (desktop) or More (phone) link reaches its page, Back and Forward
+// Case 1, shell.nav: every rail (desktop) or tab bar and More (phone) link reaches its page, Back and Forward
 // work, deep links open their detail, unknown ids say so, and unknown routes answer 404.
 import assert from "node:assert/strict";
 import { expectReachable } from "../lib/assertions.mjs";
@@ -12,20 +12,22 @@ const NOT_FOUND = /not found|nothing found|no longer|doesn.t exist|does not exis
 flow("shell.nav", { parallel: true }, async ({ page, phone, go, bug }) => {
   await go("/tasks");
 
-  // The links the shell offers: the rail on desktop, the More sheet on the phone.
+  // The links the shell offers: the rail on desktop, the tab bar and the More sheet on the phone.
   let hrefs;
   if (phone) {
     await page.locator(".dodd-phone-tabs").getByRole("button", { name: /more/i }).click();
-    const sheet = page.getByRole("dialog").last();
+    const sheet = page.getByRole("dialog", { name: "More" });
     await sheet.waitFor();
-    hrefs = await sheet.locator("a[href^='/']").evaluateAll((a) => [...new Set(a.map((x) => x.getAttribute("href")))]);
-    await expectReachable(page, { scope: "[role=dialog]" }); // the last item clears the sheet's edge after scrolling
+    hrefs = await page.locator(".dodd-phone-tabs a[href^='/'], #more a[href^='/']").evaluateAll((a) => [...new Set(a.map((x) => x.getAttribute("href")))]);
+    await expectReachable(page, { scope: "#more" }); // the last item clears the sheet's edge after scrolling
     await page.keyboard.press("Escape");
     await sheet.waitFor({ state: "hidden" });
   } else {
     hrefs = await page.locator("nav a[href^='/']").evaluateAll((a) => [...new Set(a.map((x) => x.getAttribute("href")))]);
   }
-  assert.ok(hrefs.length >= 10, `the shell offers at least 10 pages, found ${hrefs.length}: ${hrefs}`);
+  // On a phone the other pages of a destination are its tabs, so the shell itself names fewer.
+  const least = phone ? 8 : 10;
+  assert.ok(hrefs.length >= least, `the shell offers at least ${least} pages, found ${hrefs.length}: ${hrefs}`);
   for (const href of hrefs) {
     const res = await go(href);
     assert.ok(res.status() < 400, `${href} answers ${res.status()}`);
@@ -55,8 +57,8 @@ flow("shell.nav", { parallel: true }, async ({ page, phone, go, bug }) => {
     await page.locator(DETAIL).first().waitFor({ state: "visible", timeout: 10_000 }).catch(() => assert.fail(`${url} opens no detail`));
   }
 
-  // Unknown routes: 404.
-  for (const url of ["/does-not-exist", "/projects/NOPE", "/packs/nope/notes"]) assert.equal((await go(url)).status(), 404, `${url} answers 404`);
+  // Unknown routes and the address of a page that is gone: 404.
+  for (const url of ["/does-not-exist", "/library/proposals", "/library/proposals?idea=p1", "/projects/NOPE", "/packs/nope/notes"]) assert.equal((await go(url)).status(), 404, `${url} answers 404`);
   await bug("B14", "an unknown roadmap answers 404", async () => assert.equal((await go("/roadmaps/nope")).status(), 404, "/roadmaps/nope does not answer 404"), { reason: /does not answer 404/ });
 
   // Unknown ids: a message that says so, not a spinner or an empty page.

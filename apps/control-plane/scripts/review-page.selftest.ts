@@ -122,6 +122,10 @@ async function main() {
     const issue = item.actions.find((a) => a.id === "issue")!;
     assert.equal(requestOf(issue, { checks: [], note: "", text: "" }, { target: null, posting: POSTING }).body.expectedText, POSTING.expectedText);
     assert.throws(() => requestOf(issue, { checks: [], note: "", text: "" }, { target: null, posting: null }), /missing: preview/);
+    // After an attempt that nobody knows the end of, the question says "again", and only that attempt is answered.
+    const twice = { ...POSTING, earlier: { attempt: "a1", issues: "https://github.com/acme/orbit/issues", words: "It may be there." } };
+    assert.deepEqual(barOf(item, [], { target: null, posting: twice }).choices.map((c) => c.confirm), ["Post this text in acme/orbit again?", undefined]);
+    assert.deepEqual([POSTING, twice].map((posting) => requestOf(issue, { checks: [], note: "", text: "" }, { target: null, posting }).body.again), [undefined, "a1"]);
   });
 
   const ACTION = { label: "Approve", effect: "Agents get it." };
@@ -192,6 +196,9 @@ async function main() {
       const text = { title: "T", body: "B", repo: "acme/orbit", findings: 0, lines: [], expectedText: "e" };
       answers(json(200, text));
       assert.deepEqual(await readPosting(call), text);
+      const earlier = { attempt: "a1", issues: "https://github.com/acme/orbit/issues", words: "It may be there." };
+      answers(json(200, { ...text, earlier }), json(200, { ...text, earlier: null }));
+      assert.deepEqual([await readPosting(call), await readPosting(call)], [{ ...text, earlier }, text]);
       for (const lacks of ["repo", "expectedText", "title", "findings"]) {
         answers(json(200, { ...text, [lacks]: undefined }));
         assert.match((await readPosting(call) as { message: string }).message, /Nothing was posted/, lacks);

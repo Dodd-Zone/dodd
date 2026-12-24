@@ -25,7 +25,7 @@ contentIndex:
   ownerPrivateFolders: [vault/drafts]   # content-relative folders excluded from content_search and content_read
 
 display:
-  pages: [tasks, inbound, roadmaps, status]   # workspace pages in the rail and phone More; unset = all
+  pages: [tasks, inbox, inbound, roadmaps]    # which pages show under Work; unset = all
   acronyms: [crm, sdk]     # kept upper-case in generated labels
 
 moduleRoots:               # folders of module folders, relative to the workspace
@@ -71,8 +71,9 @@ release:
 - A Claude prompt that uses `{{workspace.identity.*}}` with no value fails the
   run before Claude starts.
 
-**`display.pages`**: which of the workspace's pages the rail and the phone More
-list show, in order inside their destination ([dashboard.md](dashboard.md), "Rail").
+**`display.pages`**: which of the workspace's pages show under Work, as tabs and in the search box's
+list of pages ([dashboard.md](dashboard.md), "Rail"). Their order is fixed: Tasks, Missions, Roadmaps,
+Inbox, Inbound. On a phone, leaving out `tasks` also takes Task settings out of More.
 - Ids: `tasks`, `inbox`, `inbound` and `roadmaps` (under Work). Tasks always leads Work, followed by Missions, when listed.
 - `library` and `sessions` are accepted but change nothing: they are the
   destinations Knowledge and Activity, which are always shown.
@@ -201,7 +202,7 @@ more than one (a work and a personal PC, say).
   - `personal`;
   - `shared`: an install others use.
 - `release` and `upgrade` print it, so a log says which PC it came from.
-- Core proposal issues from the Proposals page: on a `work` install a flagged one is refused,
+- Core proposal issues from Review: on a `work` install a flagged one is refused,
   other installs need a confirmation, and they leave out workspace paths on a `work` install.
 - Set it only after the core is at 0.2.0 or later: on an older core, an unknown
   key makes the whole file invalid and turns every Claude job off.
@@ -284,8 +285,9 @@ The file **replaces** the defaults as a whole. It needs all four keys:
 
 **`kinds`**: `id`, `label`, optional `dot` (reuse another kind's colour), optional
 `capture`.
-- `capture` is what the Capture dialog writes: `folder`, `file`, `frontmatter`,
-  `destination` (hint text), and optional `dated`, `domains`, `extraDirs`, `body`.
+- `capture` is what is written when a note of the Inbox becomes an item of this kind (also
+  `POST /api/items/create`): `folder`, `file`, `frontmatter`, `destination` (hint text), and
+  optional `dated`, `domains`, `extraDirs`, `body`.
 - Placeholders: `{slug}`, `{slugFile}`, `{domain}`, `{today}`.
 
 **`statuses`**: mission statuses, in picker order. Default: `active`, `draft`,
@@ -321,9 +323,9 @@ every workspace on that checkout. Each entry:
 - id: reading                # /library?view=reading
   name: Reading
   description: Unread reports
-  group: Needs action        # rail heading
-  rail: true                 # false = resolvable by id, hidden from the rail
-  hideEmpty: true            # optional: left out of the rail while it has no items
+  group: Needs action        # not drawn
+  rail: true                 # not drawn
+  hideEmpty: true            # optional; not drawn
   preset: today              # optional: today | activity | stale
   filter:                    # optional; keys combine with AND
     kind: report             # or kindIn: [mission, decision]
@@ -334,7 +336,11 @@ every workspace on that checkout. Each entry:
     under: vault             # only items under this content folder
 ```
 
-Order in the file is rail order within a group.
+The dashboard's menu does not list views. An old `/library?view=<id>` address becomes the
+Library's filters where they can show the same ([dashboard.md](dashboard.md), "Old addresses"). A view
+they can't show (`preset: today` or `stale`, `under`, more than one status) shows everything and says
+so, and `?view=inbox` opens the Inbox. `GET /api/items?view=<id>` applies any view. `group`, `rail` and `hideEmpty` are still
+returned by `GET /api/views`; no page draws them.
 
 ## Environment variables
 

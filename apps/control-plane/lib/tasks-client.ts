@@ -13,7 +13,7 @@ export interface ApiIssue {
 }
 
 export class ApiError extends Error {
-  constructor(message: string, public readonly status: number, public readonly issues: ApiIssue[] = [], public readonly current?: Task) {
+  constructor(message: string, public readonly status: number, public readonly issues: ApiIssue[] = [], public readonly current?: Task, public readonly code?: string, public readonly mtime?: number) {
     super(message);
   }
 }
@@ -21,7 +21,7 @@ export class ApiError extends Error {
 async function send<T>(url: string, init: RequestInit): Promise<T> {
   const res = await fetch(url, { ...init, headers: { "content-type": "application/json", ...(init.headers ?? {}) } });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError(data.error ?? `HTTP ${res.status}`, res.status, data.issues ?? [], data.current);
+  if (!res.ok) throw new ApiError(data.error ?? `HTTP ${res.status}`, res.status, data.issues ?? [], data.current, data.code, data.mtime);
   return data as T;
 }
 
@@ -67,21 +67,19 @@ export function getTaskUsage(): Promise<TaskUsage> {
   return send("/api/tasks/usage", { method: "GET" });
 }
 
-export function saveTaskSettings(settings: TaskSettings, ifMtime: number, remap: SettingsRemap = {}, ifIdentity?: string): Promise<{ settings: LoadedSettings; moved: number; movedBy: TaskMove[]; notMoved: TaskNotMoved[]; readAt: string }> {
-  return send("/api/tasks/settings", { method: "PUT", body: JSON.stringify({ settings, ifMtime, ifIdentity, remap }) });
+/** Pages save through components/tasks/settings/save-settings.ts, which asks before comments are lost. */
+export function saveTaskSettings(settings: TaskSettings, ifMtime: number, remap: SettingsRemap = {}, ifIdentity?: string, dropComments?: boolean): Promise<{ settings: LoadedSettings; moved: number; movedBy: TaskMove[]; notMoved: TaskNotMoved[]; readAt: string }> {
+  return send("/api/tasks/settings", { method: "PUT", body: JSON.stringify({ settings, ifMtime, ifIdentity, remap, dropComments }) });
 }
 
-export function addProject(p: Partial<TaskProject>): Promise<TaskProject> {
-  return send("/api/tasks/projects", { method: "POST", body: JSON.stringify(p) });
+/** `withoutComments`: after the yes to that question, the `mtime` of its answer. */
+export function addProject(p: Partial<TaskProject>, withoutComments?: number): Promise<TaskProject> {
+  return send("/api/tasks/projects", { method: "POST", body: JSON.stringify({ ...p, ...(withoutComments === undefined ? {} : { dropComments: true, ifMtime: withoutComments }) }) });
 }
 
 export interface TrashList {
   tasks: { id: string; key?: string; title: string; project?: string; updated: string }[];
   notes: { id: string; title: string; deleted: string }[];
-}
-
-export function listTrash(): Promise<TrashList> {
-  return send("/api/tasks/trash", { method: "GET" });
 }
 
 export function restoreFromTrash(kind: "task" | "note", id: string): Promise<{ restored: string }> {
@@ -120,10 +118,6 @@ export function deleteInboxNote(id: string): Promise<{ trashedAs: string }> {
 /** From the dashboard, so the comment is yours ("me"). */
 export function addTaskComment(id: string, text: string): Promise<TaskComment> {
   return send(`/api/tasks/${encodeURIComponent(id)}/comments`, { method: "POST", body: JSON.stringify({ text }) });
-}
-
-export function listOpenTasks(): Promise<{ tasks: Task[] }> {
-  return send("/api/tasks?open=1", { method: "GET" });
 }
 
 export function captureToInbox(text: string, source?: string, project?: string): Promise<{ id: string; title: string }> {

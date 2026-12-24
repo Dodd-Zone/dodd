@@ -1,7 +1,7 @@
 import "server-only";
 
-// Where a lesson or an improvement idea came from, as the Lessons
-// and Proposals pages show it: the stored path, the full path on this machine (for the
+// Where a lesson or an improvement idea came from, as Lessons
+// and Review show it: the stored path, the full path on this machine (for the
 // copy and "show in Explorer" buttons) and, for a content file, its Library link.
 
 import fs from "node:fs";

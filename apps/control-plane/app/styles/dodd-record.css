@@ -31,6 +31,8 @@
   .dodd-page > [data-part='panel'] > .dodd-panel, .dodd-over > .dodd-panel {
     --_tabs: calc(53px + max(var(--dodd-space-xs), env(safe-area-inset-bottom)));
     min-height: calc(100dvh - 57px - var(--_tabs));
+    /* One that opens from far down its list begins under the top bar, not over it: Back is there. */
+    scroll-margin-top: 57px;
     margin-bottom: calc(var(--_tabs) - var(--phone-clearance, 0px));
   }
 }

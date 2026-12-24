@@ -69,7 +69,7 @@ loaded" and keeps the button. Pictures from the workspace, built-in `data:` pict
 the dashboard's own host (as the browser knows it, so also through a tunnel) load as usual. With
 `DODD_CSP=enforce` only `https:` pictures can load, as `img-src` says; an `http:` one reports that it
 could not be loaded. The code is `lib/outside-pictures.ts`, used through
-`components/ui/RenderedMarkdown.tsx`, the only component that puts rendered Markdown into a page.
+`components/ui/RenderedDocument.tsx`, the only component that puts rendered Markdown into a page.
 
 ## Layout
 
@@ -87,7 +87,7 @@ destinations, always in this order, then the owner (`identity.name`) and "Instan
 - **Projects** (`/projects`): the register and each project's page.
 - **Work**: Tasks, Missions, Roadmaps, Inbox and Inbound. Work opens Tasks
   (Missions when Tasks is hidden).
-- **Knowledge**: the Library's sections: Library (`/library`), Lessons, Proposals,
+- **Knowledge**: the Library's sections: Library (`/library`), Lessons
   and Health (`/library/<section>`).
 - **Activity**: Sessions (`/sessions`) and Feed (`/activity`, the activity feed).
 - **System**: Jobs (`/system`), Versions and updates (`/system?tab=versions`: the core and
@@ -101,7 +101,7 @@ destinations, always in this order, then the owner (`identity.name`) and "Instan
   file: `/missions/<slug>` opens `/missions?mission=<slug>` until that page exists, and `/pulse`
   opens `/system?tab=jobs` once its own page is deleted. The pages of the redesign
   are listed in `lib/nav.ts` with `ready: false`, which keeps them out of every menu.
-- `display.pages` hides workspace pages from the tabs and More
+- `display.pages` hides workspace pages from the tabs and the search box
   ([configuration.md](configuration.md)); their addresses still work.
 - Keys `1`-`7` open the destinations: Overview 1, Review 2, Projects 3, Work 4,
   Knowledge 5, Activity 6, System 7.
@@ -135,11 +135,9 @@ place of the mark: it returns to the page before when that was one of the dashbo
 (`lib/page-back.ts`). The
 tabs are one scrolling row, 44px high, with a fade at its end; a page with a trail has none, and Back is the way out. A tab bar is fixed to the bottom over the safe area:
 Overview, Review (with the same count), Capture (the capture dialog), Work and More, and
-every page ends with room for it. More (a modal sheet, frame 0186) has Search, jump or
-run a command and Refresh this page; the pages of Knowledge, Activity and System; Installed
-packs (each pack's pages with the pack's id, or its About page); Work's Task settings; and
-at the foot the unread reports, active missions and incidents (`?` when a count could not
-be read) and the owner with the date. Work's own pages are its tabs.
+every page ends with room for it. More (a modal sheet, frame 0069) has the destinations that are
+not tabs (Projects, Knowledge, Activity and System), then Task settings (when Tasks is shown),
+Search and Feedback. A destination's own pages are its tabs.
 
 **One frame.** Every page pads itself with the same two values (`--frame-px`, `--frame-pt`, in
 `app/styles/page-frame.css`: 28px sides and 14px top, 16px sides on a phone), so the title sits
@@ -187,17 +185,16 @@ The look is Carbon, the v0.50 design system.
   `StatusTag` (a 20px tinted tag with 3px corners, a glyph and a mono word), `tagTone()` (maps a
   status word to todo, doing, blocked, waiting, done, protected or off), `Segmented`
   (a joined control for a page's views or queues) and `FilterChips` (square chips
-  with counts), both buttons or links, 44px on a phone; `SegmentedProgress` (1px
-  segments in state order with an optional mono legend). The due, priority and
-  state badges, severity chips, mission status and `.pill`/`.s-chip` tags share the
+  with counts), both buttons or links, 44px on a phone. The due, priority and
+  state badges, mission status and `.pill`/`.s-chip` tags share the
   tag look; the register table (`.tbl`) has mono headers, 1px rules and 44px rows.
   There are no pills: `--radius-full` resolves to the 5px control radius. `Field`
-  (label, hint and error wired to the control), `Tabs`, `Inspector` (beside the
-  list, a sheet under 1240px, a full page on a phone), `Toast` and `LineDiff`
+  (label, hint and error wired to the control), `Inspector` (beside the
+  list, a sheet under 1240px, a full page on a phone) and `LineDiff`
   (`lib/line-diff.ts`).
 - **Page frame.** `PageHeading` (title row; on a phone the top bar, with Back on a
-  detail page), `PageTabs` (links for a page's own addresses such as `?tab=`; use
-  `Tabs` for in-place sections) and `RegisterLayout` (list beside an `Inspector`)
+  detail page), `PageTabs` (links for a page's own addresses such as `?tab=`)
+  and `RegisterLayout` (list beside an `Inspector`)
   are in `components/ui/PageFrame.tsx`. No page uses them yet; the redesign moves
   pages onto them one at a time.
 - **State kit.** `components/ui/StateBlocks.tsx` holds the four blocks a page uses
@@ -215,9 +212,9 @@ The look is Carbon, the v0.50 design system.
   unless a component gives them a status color.
 - **Controls.** Single-line fields are 36px high (44px at 760px and below). They
   share the `--surface-0` background with multiline fields. Links
-  use the text color with an accent underline. Dropdowns, dates and times use the
-  dashboard's own controls (`components/primitives/Select.tsx`, `DatePicker.tsx`,
-  `TimePicker.tsx`), never the browser's. Text fields that suggest (a task's
+  use the text color with an accent underline. Dropdowns use the dashboard's own
+  control (`components/primitives/Select.tsx`), dates and times the pickers of
+  `@dodd/ui`; never the browser's. Text fields that suggest (a task's
   project and labels) use `Combobox.tsx`, not a `<datalist>`.
 - **Dialogs.** A confirmation or a notice opens the dashboard's own dialog
   (`components/shell/AppDialog.tsx`, `askConfirm` / `showNotice`), never the
@@ -574,7 +571,8 @@ some of them. Which groups are closed is kept in the browser; a link to a task i
 drawn at first, then Show more.
 
 With a task open, ↑ and ↓ (from a row) and j and k (from anywhere but a field, while single-key shortcuts are on) go to
-the next or previous task and replace the address. Without one, they move the focus only.
+the next or previous task and replace the address. Without one, they move the focus only. When the open task leaves the
+list by itself, for example because it was set to Done under "Open", j and k go on from where it stood.
 
 **Create task** (`components/tasks/create/`, also in the palette and at `/tasks?create=1`) is a dialog, on a phone at the lower edge, with what a new
 task needs; Do it on, Estimate, Waiting on, Jira and the links of the work are set in its panel. The owner is always you: agents make their own
@@ -741,7 +739,7 @@ its type, title, project and how long ago its file changed. A session without a 
 mission. A dot marks a report that was not read. Marking a report read does not count as a change, so the row stays
 where it is. `q`, the filters, `sort` and `item`, the open document, are in the address. The list reads again by itself
 when a document changes (`GET /api/library/events`), and no document opens by itself. The sections are the Knowledge
-destination's tabs (Library, Lessons, Proposals, Health); Dodd's own install is System > Versions and updates.
+destination's tabs (Library, Lessons, Health); Dodd's own install is System > Versions and updates.
 
 - **Search** matches every word, in the title, path, type, project and tags, and the whole search in the text of the
   documents, which the server looks up. It understands `kind:`, `status:`, `tag:` and `job:`. While it looks, the page
@@ -893,23 +891,9 @@ title, how it is delivered, its deliveries in 14 days, its recurrences, and when
 
 See [lessons.md](lessons.md).
 
-**Proposals** (`/library/proposals`) holds the improvement ideas sessions wrote
-down, queued by the proposals-intake job. Ideas raised in more sessions come
-first; `?layer=` and `?suggested=<action>` filter them. Each card shows the
-source session and every other session that raised it (copy the full path, or show
-it in Explorer), the idea's `detail`, and a suggestion when `dodd:improve` left one,
-with **Apply**. For each one, edit the title and summary, then:
-- **Preview GitHub issue** shows the destination, draft and leak scan result.
-  **Create issue** posts the draft after confirmation.
-- **Make a task;**
-- **To lessons:** sends it to the lesson queue;
-- **Merge** it into another idea, or **Reject** it;
-- **Done:** it is already built; the note says where (a PR, a release, a file).
-
-Ideas sent to an issue or a task stay under **Sent to an issue or a task** until
-they are marked Done.
-
-See [shipping.md](shipping.md), "Ideas from sessions".
+The improvement ideas of sessions wait on [Review](#review-review), and what was decided about them is in its
+History ([dashboard/review.md](dashboard/review.md)). Where they come from: [shipping.md](shipping.md), "Ideas from
+sessions".
 
 ### Inbox `/inbox`
 
@@ -1227,7 +1211,7 @@ that failed, one not yet produced, and a page none of whose sources is installed
 each use the state kit's error or empty block. A pack that is off or unusable
 shows the same blocks instead of "not found".
 
-On a phone, More lists every pack page.
+On a phone, too, a pack's pages are reached from Versions and updates; More lists none.
 
 ### Activation `/review/activation`
 A page of its own under Review (frames 0166, phone 0167). What Dodd delivers (workspace skills, Stop-hook

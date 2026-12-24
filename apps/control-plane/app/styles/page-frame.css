@@ -12,7 +12,7 @@
 @media (max-width: 760px) { :root { --frame-px: 16px; } }
 
 /* Cap the page around both panes. Each register still owns its inspector track. */
-.today, .libpage { max-width: var(--frame-max); }
+.today { max-width: var(--frame-max); }
 
 /* ---- Page tabs: links to the page's own sections ---- */
 /* Project pages can start a new group of tabs: a line before it. The look is .dodd-tabs (dodd-topbar.css). */

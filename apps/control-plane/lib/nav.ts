@@ -6,7 +6,7 @@
 // hold pages, drawn as tabs under the top bar rather than in the rail:
 //   Review     Waiting, History
 //   Work       Tasks, Missions, Roadmaps, Inbox, Inbound
-//   Knowledge  Library, Lessons, Proposals, Health
+//   Knowledge  Library, Lessons, Health
 //   Activity   Sessions, Feed
 //   System     Jobs, Versions and updates, Providers
 // The rail follows the address (D55): /missions/<slug> marks Work, whatever
@@ -82,7 +82,6 @@ export const CORE_PAGES: PageDef[] = [
   { id: "missions", href: "/missions", label: "Missions", icon: "map", group: "work" },
   // Knowledge: the Library's sections, each its own address under /library.
   { id: "lessons", href: "/library/lessons", label: "Lessons", icon: "bulb", group: "knowledge" },
-  { id: "proposals", href: "/library/proposals", label: "Proposals", icon: "edit", group: "knowledge" },
   { id: "health", href: "/library/health", label: "Health", icon: "success", group: "knowledge" },
   // Activity: the feed of what changed (/system?tab=activity until v0.53).
   { id: "feed", href: "/activity", label: "Feed", icon: "list", group: "activity" },
@@ -108,7 +107,7 @@ export const WORKSPACE_PAGES: PageDef[] = [
 const ALWAYS = new Set(["library", "sessions"]);
 
 /** Tab order inside each destination (the frames' order); pages not listed follow in display.pages order. */
-const ORDER = ["waiting", "history", "tasks", "missions", "roadmaps", "inbox", "inbound", "library", "lessons", "proposals", "health", "sessions", "feed", "jobs", "versions", "providers", "feedback"];
+const ORDER = ["waiting", "history", "tasks", "missions", "roadmaps", "inbox", "inbound", "library", "lessons", "health", "sessions", "feed", "jobs", "versions", "providers", "feedback"];
 
 /** Page ids that no longer name a workspace entry. A display.pages list naming
  *  one is still valid: the id is dropped quietly instead of reported as unknown.
@@ -213,25 +212,11 @@ export function phoneTabs(destinations: NavDestination[]): PhoneTab[] {
   return order.filter((t): t is PhoneTab => t !== null);
 }
 
-export interface MoreSection {
-  id: string;
-  label: string;
-  entries: NavPage[];
-}
-
-/** The phone More list (frame 0186), one section per destination that is not
- *  a phone tab, in rail order: its pages, or itself when it has none. Overview,
- *  Review and Work are tabs and have no section (Work's pages are its
- *  tabs); Projects has no tab on a phone, so it leads the list. The shell adds the installed packs and Work's Task settings. */
-export function moreSections(destinations: NavDestination[]): MoreSection[] {
+/** The places of the phone's More sheet (frame 0069): each destination that is not a phone tab, in the menu's
+ *  order, under the menu's name. Its pages are its tabs. The sheet adds Task settings, Search and Feedback. */
+export function moreDestinations(destinations: NavDestination[]): NavDestination[] {
   const tabbed = new Set(phoneTabs(destinations).filter((t) => t.kind === "page").map((t) => t.id));
-  const out: MoreSection[] = [];
-  for (const d of destinations) {
-    if (tabbed.has(d.id)) continue;
-    const { children, ...self } = d;
-    out.push({ id: d.id, label: d.label, entries: children.length ? children : [self] });
-  }
-  return out;
+  return destinations.filter((d) => !tabbed.has(d.id));
 }
 
 /** The destination a number key selects ("1" Overview ... "7" System, in rail order), or null:

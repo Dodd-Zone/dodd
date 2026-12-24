@@ -5,23 +5,19 @@
 //     as text and points to it with aria-describedby; no reason when enabled;
 //   - Field: label for= the control's id, hint and error in aria-describedby,
 //     aria-invalid only with an error, the error announced;
-//   - Tabs: tablist/tab/tabpanel roles, aria-selected and aria-controls,
-//     only the selected tab in the Tab order, arrow/Home/End movement;
 //   - Inspector: closed renders nothing; open is a labelled region with its
 //     action surface;
-//   - Toast: a polite live region; every tone has an icon and a word;
 //   - LineDiff: two gutters, text markers, screen-reader words, a focusable
 //     scroll region, the inexact note when the diff fell back;
 //   - PhoneTabs: Overview, Review, Capture, Work, More with aria-current on the
 //     current destination and More marked as opening a dialog;
 //   - RailNav: the mark, seven destinations without key boxes or page rows, expanded and collapsed, the
-//     owner at the foot; MoreSheet (0186): Search, Refresh and Feedback, the sections,
+//     owner at the foot; MoreSheet (0069): the destinations that are not tabs, Task settings, Search and Feedback,
 //     installed packs, Task settings, then the counts and owner;
 //   - DestinationTabs: a destination's pages as links, the current one marked;
 //   - kit v0.53: StatusTag (tone, glyph, word; the tone of a status word),
 //     Segmented and FilterChips (a labelled group, aria-pressed buttons or
-//     aria-current links, mono counts), SegmentedProgress (segments in state
-//     order, proportional over max, a sentence for assistive technology).
+//     aria-current links, mono counts).
 // Run: node --import tsx scripts/components.selftest.ts
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -36,19 +32,16 @@ void (async () => {
 (globalThis as { React?: unknown }).React = await import("react");
 const { Button } = await import("../components/ui/Button");
 const { Field } = await import("../components/ui/Field");
-const { Tabs, nextTabIndex } = await import("../components/ui/Tabs");
 const { Inspector } = await import("../components/ui/Inspector");
-const { ToastList } = await import("../components/ui/Toast");
 const { LineDiff } = await import("../components/ui/LineDiff");
 const { PhoneTabs, MoreSheet } = await import("../components/shell/PhoneTabs");
 const { RailNav } = await import("../components/shell/RailNav");
 const { DestinationTabs } = await import("../components/shell/TopBar");
-const { moreSections } = await import("../lib/nav");
+const { moreDestinations } = await import("../lib/nav");
 const { Select, triggerName } = await import("../components/primitives/Select");
 const { RunStrip } = await import("../components/ui/Chips");
 const { StatusTag, tagTone } = await import("../components/ui/StatusTag");
 const { Segmented, FilterChips } = await import("../components/ui/Segmented");
-const { SegmentedProgress, progressSegments } = await import("../components/ui/SegmentedProgress");
 
 
 let passed = 0;
@@ -106,32 +99,6 @@ check("Field: no error means no aria-invalid and no alert", () => {
   assert.doesNotMatch(m, /aria-invalid|role="alert"|aria-describedby/);
 });
 
-check("Tabs: roles, selection and Tab order", () => {
-  const tabs = [
-    { id: "a", label: "Unified", panel: "unified panel" },
-    { id: "b", label: "Split", badge: 3, panel: "split panel" },
-  ];
-  const m = html(h(Tabs, { label: "Diff view", tabs, selected: "b", onSelect: () => {} }));
-  assert.match(m, /role="tablist" aria-label="Diff view"/);
-  assert.equal((m.match(/role="tab"/g) ?? []).length, 2);
-  assert.match(m, /aria-selected="false"[^>]*tabindex="-1"/);
-  assert.match(m, /aria-selected="true"[^>]*tabindex="0"/);
-  assert.match(m, /role="tabpanel"/);
-  assert.match(m, /split panel/);
-  assert.doesNotMatch(m, /unified panel/);
-  const controls = attr(m, /aria-selected="true" aria-controls="([^"]+)"/);
-  assert.match(m, new RegExp(`role="tabpanel" id="${controls}"`));
-});
-
-check("Tabs: arrow keys wrap, Home and End jump, other keys ignored", () => {
-  assert.equal(nextTabIndex("ArrowRight", 2, 3), 0);
-  assert.equal(nextTabIndex("ArrowLeft", 0, 3), 2);
-  assert.equal(nextTabIndex("Home", 2, 3), 0);
-  assert.equal(nextTabIndex("End", 0, 3), 2);
-  assert.equal(nextTabIndex("Enter", 0, 3), null);
-  assert.equal(nextTabIndex("ArrowRight", 0, 0), null);
-});
-
 check("Inspector: closed renders nothing; open is a labelled region with actions", () => {
   assert.equal(html(h(Inspector, { title: "ATL-138", open: false, onClose: () => {}, children: "x" })), "");
   const m = html(h(Inspector, { title: "ATL-138", meta: "Atlas · open", open: true, onClose: () => {}, actions: h("button", null, "Save"), children: "detail" }));
@@ -141,15 +108,6 @@ check("Inspector: closed renders nothing; open is a labelled region with actions
   assert.match(m, /role="complementary"/, "beside the list on first render (no modal before the width is known)");
   assert.match(m, /aria-label="Close"/);
   assert.match(m, /class="c-inspector-actions"><button>Save<\/button>/);
-});
-
-check("Toast: polite live region; every tone has an icon and a word", () => {
-  const m = html(h(ToastList, { toasts: [ { id: 1, tone: "success", text: "Saved" }, { id: 2, tone: "info", text: "Copied" }, { id: 3, tone: "warning", text: "Stale" } ] }));
-  assert.match(m, /role="status" aria-live="polite"/);
-  assert.match(m, /Done:<\/span><span class="c-toast-text">Saved/);
-  assert.match(m, /Note:<\/span><span class="c-toast-text">Copied/);
-  assert.match(m, /Attention:<\/span><span class="c-toast-text">Stale/);
-  assert.equal((m.match(/<svg/g) ?? []).length, 3);
 });
 
 check("LineDiff: gutters, markers, words and a focusable region", () => {
@@ -256,12 +214,6 @@ check("RailNav collapsed: every entry keeps its name, with a tooltip; the owner 
   assert.match(rail({ counts: many }), />120<\/span><span data-part="name">120 waiting for a decision</);
 });
 
-check("The styles of the owner's line in the phone's More exist", () => {
-  const css = readFileSync(new URL("../app/styles/shell.css", import.meta.url), "utf8");
-  const source = readFileSync(new URL("../components/shell/PhoneTabs.tsx", import.meta.url), "utf8");
-  for (const name of ["dodd-more-owner", "dodd-more-dot"]) assert.ok(source.includes(`"${name}"`) && css.includes(`.${name} {`), name);
-});
-
 check("RailNav: the current destination is the page (Overview) or holds it (the others)", () => {
   const marks = (current: string) =>
     [...rail({ current }).matchAll(/<a [^>]*aria-current="([^"]+)"[^>]*data-page="([^"]+)"|<a [^>]*data-page="([^"]+)"[^>]*aria-current="([^"]+)"/g)].map((m) => `${m[2] ?? m[3]}=${m[1] ?? m[4]}`);
@@ -275,7 +227,7 @@ check("DestinationTabs: the destination's pages as links, the current one marked
   const nav = resolveNav().destinations;
   const m = html(h(DestinationTabs, { nav, address: "/library/lessons", badges: {} }));
   assert.match(m, /<nav aria-label="Knowledge pages" class="dodd-tabs">/);
-  assert.deepEqual([...m.matchAll(/data-page="([^"]+)"/g)].map((x) => x[1]), ["library", "lessons", "proposals", "health"]);
+  assert.deepEqual([...m.matchAll(/data-page="([^"]+)"/g)].map((x) => x[1]), ["library", "lessons", "health"]);
   assert.match(m, /href="\/library\/lessons" aria-current="page"|aria-current="page"[^>]*href="\/library\/lessons"/);
   assert.equal((m.match(/aria-current=/g) ?? []).length, 1);
   const work = html(h(DestinationTabs, { nav, address: "/tasks/settings", badges: { inbound: 120 } }));
@@ -291,35 +243,19 @@ check("DestinationTabs: the destination's pages as links, the current one marked
   assert.match(html(h(DestinationTabs, { nav: byQuery, address: "/system?tab=versions", badges: {} })), /data-page="versions"[^>]*aria-current="page"/);
 });
 
-const more = (packs: { id: string; label: string; pages: { id: string; label: string; href: string }[] }[], counts = { unreadReports: 2, activeMissions: 1 }) =>
-  html(h(MoreSheet, { sections: moreSections(resolveNav().destinations), current: "work", currentPage: "tasks", badges: {}, packs, owner: "D. Chen", date: "Dec 14, 2026", counts, tasks: true, onClose: () => {}, onSearch: () => {}, onRefresh: () => {}, onFeedback: () => {} }));
+const more = (tasks = true, current = "work", badges: Record<string, number | null> = {}) =>
+  html(h(MoreSheet, { rows: moreDestinations(resolveNav().destinations), current, badges, tasks, onClose: () => {}, onSearch: () => {}, onFeedback: () => {} }));
 
-check("MoreSheet (0186): a labelled modal dialog: Search, Refresh and Feedback, the sections, Task settings, the counts and owner at the foot", () => {
-  const m = more([]);
-  assert.match(m, /role="dialog" aria-modal="true" aria-labelledby="phone-more-title"/);
-  assert.match(m, /<h2 id="phone-more-title">More<\/h2>/);
-  const firstRows = [...m.matchAll(/class="phone-more-row"[^>]*>(?:<svg[\s\S]*?<\/svg>)<span>([^<]+)<\/span>/g)].map((x) => x[1]).slice(0, 2);
-  assert.deepEqual(firstRows, ["Search, jump or run a command", "Refresh this page"]);
-  assert.match(m, /class="dodd-button dodd-more-feedback"[\s\S]*?aria-haspopup="dialog"[\s\S]*?>Feedback</);
-  assert.deepEqual([...m.matchAll(/<h3[^>]*>([^<]+)<\/h3>/g)].map((x) => x[1]), ["Projects", "Knowledge", "Activity", "System", "Work"]);
-  for (const href of ["/library", "/library/lessons", "/sessions", "/activity", "/system", "/tasks/settings"]) assert.match(m, new RegExp(`href="${href}"`));
-  assert.match(m, /href="\/system\?tab=versions"/);
-  assert.doesNotMatch(m, /href="\/tasks"|href="\/missions"/, "Work's pages are its chip row, not More");
-  assert.match(m, /class="phone-more-foot"><span>2 unread reports · 1 active mission<\/span>[\s\S]*?D\. Chen · Owner · Dec 14, 2026/);
-  assert.match(more([], { unreadReports: null, activeMissions: 3 }), /\? unread reports · 3 active missions</, "a count that could not be read is ?");
-  assert.doesNotMatch(html(h(MoreSheet, { sections: [], current: "", currentPage: "", badges: {}, packs: [], owner: "o", date: "", counts: { unreadReports: 0, activeMissions: 0 }, tasks: false, onClose: () => {}, onSearch: () => {}, onRefresh: () => {}, onFeedback: () => {} })), /Task settings/, "no Tasks page: no Task settings row");
-});
-
-check("MoreSheet: installed packs only when there are some, one row per pack page with the pack id", () => {
-  assert.doesNotMatch(more([]), /phone-more-packs|\/packs\//, "no pack installed: no Installed packs section and no pack page");
-  const m = more([
-    { id: "worktree-monitoring", label: "Worktree monitoring and cleanup", pages: [ { id: "about", label: "About", href: "/packs/worktree-monitoring" }, { id: "list", label: "Worktrees", href: "/packs/worktree-monitoring/list" } ] },
-    { id: "github", label: "GitHub", pages: [ { id: "about", label: "About", href: "/packs/github" } ] },
-  ]);
-  assert.match(m, /<h3 id="phone-more-packs">Installed packs<\/h3>/);
-  assert.match(m, /href="\/packs\/worktree-monitoring\/list"[\s\S]*?<span class="phone-more-page-label">Worktrees<\/span><span class="phone-more-pack-id" title="Worktree monitoring and cleanup">worktree-monitoring<\/span>/);
-  assert.match(m, /href="\/system\?tab=versions&amp;pack=github"[\s\S]*?<span class="phone-more-page-label">GitHub<\/span>/, "a pack with no pages of its own opens its record in Versions");
-  assert.equal((m.match(/phone-more-pack"/g) ?? []).length, 2);
+check("MoreSheet (0069): a modal dialog of seven rows, the menu's names, Task settings, Search and Feedback", () => {
+  const m = more();
+  assert.match(m, /<dialog [^>]*aria-modal="true"/);
+  assert.match(m, />More</);
+  assert.deepEqual([...m.matchAll(/data-part="label"[^>]*>([^<]+)<\/span>/g)].map((x) => x[1]), ["Projects", "Knowledge", "Activity", "System", "Task settings", "Search", "Feedback"]);
+  assert.deepEqual([...m.matchAll(/<a [^>]*href="([^"]+)"/g)].map((x) => x[1]), ["/projects", "/library", "/sessions", "/system", "/tasks/settings"]);
+  assert.equal((m.match(/aria-haspopup="dialog"/g) ?? []).length, 2);
+  assert.doesNotMatch(more(false), /Task settings/, "no Tasks page: no Task settings row");
+  assert.match(more(true, "knowledge"), /<a [^>]*aria-current="page"[^>]*href="\/library"|<a [^>]*href="\/library"[^>]*aria-current="page"/);
+  assert.match(more(true, "work", { versions: 3 }), /3 releases waiting/, "what waits on a page of a destination stands on its row");
 });
 
 check("every @dodd/ui component that a page draws has its styles in globals.css", () => {
@@ -378,20 +314,6 @@ check("FilterChips: several chips on at once, each with its count", () => {
   assert.match(m, /^<div role="group" aria-label="Filter tasks" class="c-chips">/);
   assert.equal((m.match(/aria-pressed="true"/g) ?? []).length, 2);
   assert.match(m, /class="c-chip" aria-pressed="false"><span>Mine<\/span><span class="c-chip-count">9<\/span>/);
-});
-
-check("SegmentedProgress: one segment per unit in state order, proportional over max, a sentence", () => {
-  const parts = [{ tone: "blocked" as const, count: 1 }, { tone: "done" as const, count: 10 }, { tone: "active" as const, count: 4 }, { tone: "waiting" as const, count: 3 }];
-  const segs = progressSegments(parts, 20);
-  assert.equal(segs.length, 20);
-  assert.deepEqual(segs.map((s) => s[0]).filter((t, i, a) => a.indexOf(t) === i), ["done", "active", "waiting", "blocked", "empty"]);
-  const big = progressSegments([{ tone: "done", count: 300 }, { tone: "blocked", count: 1 }], 400, 24);
-  assert.equal(big.length, 3, "done, blocked, empty");
-  assert.ok(big[1][1] >= 1, "a tiny part stays visible");
-  const m = html(h(SegmentedProgress, { parts, total: 20, label: "Checkpoints", legend: true }));
-  assert.match(m, /role="img" aria-label="Checkpoints: 10 of 20 done, 4 active, 3 waiting, 1 blocked"/);
-  assert.match(m, /<li data-tone="total">10\/20 · 50%<\/li>/);
-  assert.equal((m.match(/class="c-prog-seg"/g) ?? []).length, 20);
 });
 
 console.log(`\ncomponents selftest: ${passed} passed, ${failed.length} failed`);

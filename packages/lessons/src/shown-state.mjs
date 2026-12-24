@@ -18,6 +18,8 @@ const PARTS = {
   proposal: (i) => ({ cid: i.cid, source: i.source, draft: i.draft, mentions: i.mentions, supersededBy: i.supersededBy }),
   // The idea another one is merged into: also whether it is still open.
   "proposal-target": (i) => ({ ...PARTS.proposal(i), status: i.status }),
+  // An idea that became an issue or a task and isn't marked as built yet: also which one it became.
+  "sent-proposal": (i) => ({ ...PARTS.proposal(i), status: i.status, ref: i.outcome?.ref }),
   // The lesson a candidate is merged into: the text of its file, without the two fields a merge writes.
   "lesson-target": (text) => {
     try {
@@ -44,11 +46,12 @@ export class ShownStateError extends Error {
   }
 }
 
-const NOUN = { candidate: "lesson candidate", proposal: "idea" };
-const OPEN = { candidate: ["pending", "deferred", "expired"], proposal: ["pending"] };
+const NOUN = { candidate: "lesson candidate", proposal: "idea", "sent-proposal": "idea" };
+/** Where it isn't decided yet. A sent idea that waits again is another item than the one that was shown, and not a decided one. */
+const OPEN = { candidate: ["pending", "deferred", "expired"], proposal: ["pending"], "sent-proposal": ["issue", "task", "pending"] };
 
 /**
- * Throws unless `item`, as stored now, is what `expected` was taken from and still waits.
+ * Throws unless `item`, as stored now, is what `expected` was taken from and still open.
  * Decided wins over changed. Without `expected` nothing is checked. Call it in the lock of
  * the write that follows.
  */

@@ -253,11 +253,11 @@ improvement-candidates:          # one per proposal that is not a lesson
 \`\`\`
 ```
 
-Every proposal that is not a lesson also goes in the `improvement-candidates` block, with real triple-backtick fences in the report (the backslashes only keep this template intact). The `proposals-intake` job queues them for the dashboard's Proposals page, where an idea earlier sessions raised counts as a mention instead of a duplicate. Before proposing, read the queue (`node <core>/ops/scripts/proposals.mjs list`): an idea already there needs no new entry.
+Every proposal that is not a lesson also goes in the `improvement-candidates` block, with real triple-backtick fences in the report (the backslashes only keep this template intact). The `proposals-intake` job queues them for the dashboard's Review page, where an idea earlier sessions raised counts as a mention instead of a duplicate. Before proposing, read the queue (`node <core>/ops/scripts/proposals.mjs list`): an idea already there needs no new entry.
 
 ### 7. Apply Accepted Improvements
 
-After presenting the report, ask the user which proposals to act on. A `core` one goes through `dodd:ship` (its proposal issue can be opened from the Proposals page); a `pack` or `workspace` one is changed there. For each accepted proposal:
+After presenting the report, ask the user which proposals to act on. A `core` one goes through `dodd:ship` (its proposal issue can be opened from Review); a `pack` or `workspace` one is changed there. For each accepted proposal:
 
 | Type | Action |
 |------|--------|
