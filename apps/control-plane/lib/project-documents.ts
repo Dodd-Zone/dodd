@@ -156,12 +156,12 @@ export function errorDocument(title: string, reason: string): { html: string; ha
 }
 
 /** The end of what holds only text: a tag in it is none. */
-const TEXT_ENDS = Object.fromEntries(["script", "style", "textarea", "title", "xmp", "iframe", "noembed", "noframes"].map((name) => [name, new RegExp(`</${name}`, "gi")]));
+const TEXT_ENDS = Object.fromEntries(["script", "style", "textarea", "title", "xmp", "iframe", "noembed", "noframes"].map((name) => [name, new RegExp(`</${name}(?=[\\s/>])`, "gi")]));
 /** The tag of a script that only holds data. */
-const HOLDS_DATA = /\stype\s*=\s*["']?(?:application\/(?:[\w.+-]*\+)?json|text\/(?:plain|template|x-))/i;
+const HOLDS_DATA = /\stype\s*=\s*["']?(?:application\/(?:[\w.+-]*\+)?json|text\/(?:plain|template|x-(?!javascript|ecmascript)))/i;
 /** Whether a report brings a script that would run elsewhere: here none does, so what it draws is missing. Read once from start to end. */
 export function bringsScript(markup: string): boolean {
-  const next = /<!--(?:-?>)?|<(script|style|textarea|title|xmp|iframe|noembed|noframes)\b[^>]*/gi, comment = /--!?>/g;
+  const next = /<!--(?:-?>)?|<(script|style|textarea|title|xmp|iframe|noembed|noframes)(?=[\s/>])[^>]*/gi, comment = /--!?>/g;
   for (let found; (found = next.exec(markup)); ) {
     const tag = found[1]?.toLowerCase();
     if (!tag && found[0] !== "<!--") continue; // "<!-->" is a whole comment

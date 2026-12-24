@@ -21,6 +21,7 @@ interface LogoFieldProps {
 export function LogoField({ label, error, value, href, unread, onChange, onRefuse }: LogoFieldProps) {
   /** Kept, or the browser may drop it while its window is open. */
   const chooser = useRef<HTMLInputElement | null>(null);
+  /** The name of its file, which is not kept with it. */
   const [picked, setPicked] = useState("");
   const again = useRef<HTMLButtonElement>(null);
   const isNew = value.startsWith("data:");
@@ -50,7 +51,7 @@ export function LogoField({ label, error, value, href, unread, onChange, onRefus
   return (
     <div data-part="logo">
       <Field label={label} error={error ?? (value && !isNew ? unread : undefined)} help={`A picture of up to ${LOGO_MAX_KIB} KiB`}>
-        <TextField value={isNew ? picked : value} placeholder="No logo" readOnly mono title={value && !isNew ? value : undefined} />
+        <TextField value={isNew ? picked || "New picture" : value} placeholder="No logo" readOnly mono title={value && !isNew ? value : undefined} />
       </Field>
       <div data-part="logo-actions">
         {src ? <img src={src} alt="" /> : null}

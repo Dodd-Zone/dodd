@@ -33,13 +33,13 @@ export const draftOf = ({ values, logo }: ProjectSettingsForm): Draft => ({
   defaultTab: values.defaultTab ?? "overview",
 });
 
-/** The body of a save: only what changed. */
 /** The tabs a project can open with. Where an id of its page is one of Dodd's by now, project.yaml still means the page by it. */
 export function firstTabs(own: readonly FirstTab[], { tabs, moved }: { tabs: readonly FirstTab[]; moved: ReadonlyMap<string, string> }, stored: string | null): FirstTab[] {
   const word = new Map([...moved].map(([was, id]) => [id, was]));
   return [...own.filter(({ id }) => !moved.has(id)), ...tabs.map(({ id, name }) => ({ id: id === stored ? id : word.get(id) ?? id, name }))];
 }
 
+/** The body of a save: only what changed. */
 export function saveOf(form: ProjectSettingsForm, { alias, logo, defaultTab, ...changed }: Partial<Draft>) {
   const picture = logo && /^data:([^;,]*)[^,]*,(.*)$/.exec(logo);
   return {

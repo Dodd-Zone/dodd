@@ -7,6 +7,7 @@ import Link from "next/link";
 import { Disclosure, InlineAlert, LinkButton, Path, Status, TextLink, Time } from "@dodd/ui";
 import { useProjectPage } from "@/components/projects/project-context";
 import { ProjectDocument } from "@/components/projects/ProjectDocument";
+import { TabLink } from "@/components/projects/TabLink";
 import type { PageView } from "@/lib/pages/page-view";
 import type { TabProject } from "@/lib/pages/project-tab";
 import { accessRows, actionRights, appReviewHref, closedApp, type AccessRow } from "@/lib/project-access";
@@ -77,7 +78,7 @@ export function AppTab({ project: { key }, view: { access, version, newer } }: {
         projectKey={key} tab="app" mode="app" label={app.label} version={version!} read={access} artifact={app.artifact} access={actionRights(rows)} src={`/api/projects/${at}/documents/app?rev=${app.artifact.digest}`}
         about={
           <>
-            <p data-part="source"><span><b>{app.label}</b> ·</span> <span>app of this project{rows.length ? "" : ", asks for no access"}</span> <TextLink as={Link} href={`/projects/${at}?tab=settings#pj-access`} label="App access" /></p>
+            <p data-part="source"><span><b>{app.label}</b> ·</span> <span>app of this project{rows.length ? "" : ", asks for no access"}</span> <TextLink as={TabLink} href={`/projects/${at}?tab=settings#pj-access`} label="App access" /></p>
             <Rights rows={rows} unread={Boolean(storeError)} />
           </>
         }

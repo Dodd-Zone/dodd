@@ -5,9 +5,9 @@ summary: "A project's report or app is as tall as what is in it, the bar over an
 
 ## What changed
 **Reports and apps of a project**
-- The frame is as tall as its document: a short report has no empty space under it, a long one no second scrollbar. A page made to fill the window gets the window's height.
+- The frame is as tall as its document: a short report has no empty space under it, a long one no second scrollbar. An app, and a page made to fill the window, gets at least the window's height.
 - The bar over an app has its name, a link to App access and a fold "What it may do" with each thing it asks for. The line about "native Overview" and "Grants" is gone.
-- "The app has no access to …" stays until you grant just that.
+- "The app has no access to …" stays until you grant more of just that.
 - A second press of a double click no longer declines the question it opened, and when a new version takes a question away, the page says so.
 - When an app's folder can't be read, the App tab stays and its approved version goes on.
 - The notice about a report's own script is more exact.

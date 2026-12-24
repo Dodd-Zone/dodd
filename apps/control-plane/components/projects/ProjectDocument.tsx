@@ -12,7 +12,6 @@
 // dialog. Loading and refreshing therefore change nothing.
 // So nothing here may ever give the frame focus: that would count as the owner's input.
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Button, InlineAlert, LinkButton, Skeleton } from "@dodd/ui";
@@ -21,6 +20,7 @@ import type { ActionRights } from "@/lib/project-access";
 import { BRIDGE_VERSION, MAX_MESSAGE, READ_ACTIONS, bridgeMessage, frameNonce, navigationTarget, readyWithNonce } from "@/lib/project-bridge";
 import { useProjectPage } from "./project-context";
 import { DocumentQuestion, type Question } from "./DocumentQuestion";
+import { TabLink } from "./TabLink";
 
 type Artifact = { algorithm: "sha256"; digest: string; bytes: number };
 type Answer = { ok: boolean; result?: unknown; code?: string; digest?: string; prompt?: { action: string; destination: string; effect: string } };
@@ -94,7 +94,7 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, o
   /** When a request was refused, because the owner had pressed nothing in the frame yet. */
   const refusedAt = useRef(-Infinity);
   const unseen = useRef<ReturnType<typeof setTimeout>>(undefined);
-  /** Of the document. null: it takes what it is given, so it gets the window's height, less what stands over it. */
+  /** Of the document; an app is never lower than the window. null: it takes what it is given, so it gets the window's height, less what stands over it. */
   const [height, setHeight] = useState<number | null>(null);
   /** An open frame stays with the address it began with. */
   const [address] = useState(src);
@@ -209,7 +209,9 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, o
       }
       else if (m.type === "navigate") {
         const target = navigationTarget(m.href);
-        if (target?.kind === "dashboard") router.push(target.href);
+        // Another tab of this project takes the place of this one, as in the tab strip: Back leaves the project.
+        if (target?.kind === "dashboard" && target.href.startsWith(`/projects/${projectKey}?`)) router.replace(target.href, { scroll: false });
+        else if (target?.kind === "dashboard") router.push(target.href);
         else if (target?.kind === "external" && waiting.current.length < MOST_QUESTIONS && !waiting.current.some((q) => q.kind === "link" && q.href === target.href)) ask({ kind: "link", href: target.href });
       } else if (m.type === "action") {
         if (mode !== "app") return;
@@ -235,7 +237,7 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, o
     window.addEventListener("blur", onBlur);
     window.addEventListener("message", onMessage);
     return () => { window.removeEventListener("blur", onBlur); window.removeEventListener("message", onMessage); };
-  }, [call, mode, reply, router, ask]);
+  }, [call, mode, reply, router, ask, projectKey]);
 
   useEffect(() => {
     if (ready || !mounted) return;
@@ -260,7 +262,7 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, o
       ) : !ready ? <Skeleton label={`Loading ${label}`} rows={8} /> : null}
       {refused && !left && !late ? (
         <div data-refused={refused.action}>
-          <InlineAlert tone="info" text={`The app has no access to “${title}”.`} action={<LinkButton as={Link} href={`/projects/${encodeURIComponent(projectKey)}?tab=settings#pj-access`} label="App access" />} />
+          <InlineAlert tone="info" text={`The app has no access to “${title}”.`} action={<LinkButton as={TabLink} href={`/projects/${encodeURIComponent(projectKey)}?tab=settings#pj-access`} label="App access" />} />
         </div>
       ) : null}
       {left || (late && mode === "app") ? null : (

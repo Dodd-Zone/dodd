@@ -108,8 +108,20 @@ flow("own.height", { server: "empty" }, async ({ page, go, shot }) => {
   await shows("A long one", "<div style='height:4000px'></div>");
   await eventually(async () => { const { view, body } = await heights(page); assert.ok(view === body && body > 4000, `${view} for ${body}`); });
 
+  // It opens in a movement: each answer of the page comes when it has grown again.
+  await shows("A moving one", "<style>#b{max-height:0;overflow:hidden;transition:max-height .5s linear}#c:checked~#b{max-height:1800px}</style><input type='checkbox' id='c'><div id='b'><div style='height:1800px'></div></div>");
+  for (const [on, tall] of [[true, 1800], [false, 0]]) {
+    await inside(page).locator("#c").setChecked(on);
+    await page.waitForTimeout(900);
+    await eventually(async () => { const { view, body } = await heights(page); assert.ok(view === body && (tall ? view > tall : view < 900), `${on}: ${view} for ${body}`); });
+  }
+
+  // Placed against the window, it counts in no box around it.
+  await shows("A placed one", "<div style='position:absolute;top:0;height:1500px;width:9px'></div>");
+  await eventually(async () => assert.equal((await heights(page)).view, 1500));
+
   // These take their height from the window, so they get a window's height, and the bar over them stays in sight.
-  for (const more of ["<div style='min-height:100vh'></div>", "<style>html,body,main,#desk{height:100%}body{padding:0}#desk{overflow:auto}</style><div id='desk'><div style='height:2000px'></div></div>"]) {
+  for (const more of ["<div style='min-height:100vh'></div>", "<div style='position:fixed;inset:0;overflow:auto'><div style='height:2000px'></div></div>", "<style>html,body,main,#desk{height:100%}body{padding:0}#desk{overflow:auto}</style><div id='desk'><div style='height:2000px'></div></div>"]) {
     await shows("As tall as its window", more);
     let last;
     await eventually(async () => {
@@ -123,11 +135,22 @@ flow("own.height", { server: "empty" }, async ({ page, go, shot }) => {
     await page.setViewportSize(size);
     await eventually(async () => assert.equal((await heights(page)).view, last));
   }
+  // Something in it opens and closes: it is as tall as that, and then as its window again.
+  for (const own of ["body{min-height:100vh}", "html,body{height:100%}"]) {
+    await shows("A window with a fold", `<style>${own}</style><details><summary>More</summary><div style='height:1800px'></div></details>`);
+    await page.waitForTimeout(300);
+    const { view: first, window } = await heights(page);
+    assert.ok(first < window && first > window * 0.6, `${own}: ${first} of ${window}`);
+    for (const open of [true, false]) {
+      await inside(page).locator("details").evaluate((e, now) => { e.open = now; }, open);
+      await eventually(async () => { const { view } = await heights(page); assert.ok(open ? view > 1800 : view === first, `${own}, open ${open}: ${view}, ${first} at first`); });
+    }
+  }
   await shot("as-tall-as-its-window");
 });
 
 // The file changes and nothing tells the page: what stands in the frame and what the page says about it are of one version all the same.
-flow("own.report-version", { server: "empty" }, async ({ page, go }) => {
+flow("own.report-version", { server: "empty" }, async ({ page, phone, go }) => {
   const same = async (title) => {
     await eventually(async () => assert.equal(await heading(page).innerText(), title));
     await body(page).locator("[data-part='facts'] code").filter({ hasText: createHash("sha256").update(fs.readFileSync(path.join(ws, REPORT))).digest("hex") }).waitFor({ state: "attached" });
@@ -180,9 +203,9 @@ flow("own.report-version", { server: "empty" }, async ({ page, go }) => {
   await eventually(() => assert.equal(refused, 409));
   await same("Payments audit, final");
 
-  // A notice that came up while the owner was elsewhere.
-  await page.getByRole("navigation", { name: /: tabs$/ }).getByRole("link", { name: "Missions", exact: true }).click();
-  await page.waitForURL(/tab=missions/);
+  // A notice that came up while the owner was on another page.
+  await page.locator(phone ? '.dodd-phone-tabs a[href="/review"]' : '.dodd-rail a[data-page="review"]').click();
+  await page.waitForURL("**/review");
   put("content/_kit/dodd-kit.css", "@import 'x.css';");
   try {
     await page.goBack();
@@ -289,6 +312,15 @@ flow("own.app", desktop, async ({ page, go, shot }) => {
     assert.equal(await refused.count(), left, title);
   }
   await settings.close();
+  // What was granted can't be read.
+  const file = path.join(ws, ".dodd/project-grants.json"), good = fs.readFileSync(file);
+  fs.writeFileSync(file, "{");
+  try {
+    elsewhere();
+    await may.getByText("Can't be read").waitFor();
+    await may.getByText("What was granted can't be read. Until that is repaired the app may do nothing.").waitFor({ state: "attached" });
+    await shot("app-unread");
+  } finally { fs.writeFileSync(file, good); }
 
   // It leaves its page: closed, and Retry really starts it again.
   await inside(page).getByRole("button", { name: "Open the bank's page" }).click();
@@ -347,6 +379,18 @@ flow("own.questions", { server: "empty" }, async ({ page, phone, go, shot }) => 
     return route.fulfill({ json: sent.at(-1).confirm ? { ok: true, result: {} } : QUESTION });
   });
   await go(url("app"));
+  // An app is never lower than the window, whenever it draws itself. It grows with what is in it.
+  const drawn = (html) => inside(page).locator("main").evaluate((e, now) => { const more = e.querySelector("#more") ?? e.appendChild(Object.assign(document.createElement("div"), { id: "more" })); more.innerHTML = now; }, html);
+  const start = (await heights(page)).view;
+  assert.ok(start > 320 && start < page.viewportSize().height, `an app of a few words is ${start} high`);
+  for (const [html, high] of [["<div style='height:3000px'></div>", (view) => view > 3000], ["", (view) => view === start], ["<div style='height:100vh'></div>", (view) => view === start], ["<div style='position:fixed;inset:0'></div>", (view) => view === start]]) {
+    await drawn(html);
+    await eventually(async () => { const { view } = await heights(page); assert.ok(high(view), `${view} for ${html}, ${start} at first`); });
+    await page.waitForTimeout(300);
+    const { view } = await heights(page);
+    assert.ok(high(view), `it stays: ${view} for ${html}`);
+  }
+  await drawn("");
   // Its script presses the button, and nobody else did.
   await inside(page).getByRole("button", { name: "Replay failed payouts" }).evaluate((e) => e.click());
   await inside(page).getByText("Answer: needs-input").waitFor();
@@ -375,8 +419,8 @@ flow("own.questions", { server: "empty" }, async ({ page, phone, go, shot }) => 
 
   // The first press of all in a page just opened, right on the button that sends. It was a double click: the second one hits what is beside the
   // question or its cross in the moment it opens, and counts for nothing.
-  await go(url("missions"));
-  await page.getByRole("navigation", { name: /: tabs$/ }).getByRole("link", { name: "App", exact: true }).click();
+  await go(`${dashboard.base}/review`);
+  await go(url("app"));
   await heading(page).waitFor();
   await page.evaluate(() => new MutationObserver((_, seen) => {
     const spots = document.querySelectorAll("dialog [data-part='scrim'], dialog [data-part='actions'] button");
@@ -392,7 +436,7 @@ flow("own.questions", { server: "empty" }, async ({ page, phone, go, shot }) => 
   assert.equal(await dialog(page).count(), 1, "it still asks");
   // Back leaves the page and its question, and nothing goes out.
   await page.goBack();
-  await page.waitForURL(/tab=missions/);
+  await page.waitForURL("**/review");
   await dialog(page).waitFor({ state: "detached" });
   assert.deepEqual(sent.map((s) => s.confirm ?? null), [null, null, QUESTION.digest, null]);
 });

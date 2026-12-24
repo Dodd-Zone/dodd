@@ -149,6 +149,7 @@ async function main() {
       ["<!-- one --><script>draw()</script><!-- two -->", true], ["<!--><script>draw()</script>", true], ["<p>One</p><!-- <script>draw()</script>", false],
       ['<script type="application/json">{"a":"<!-- <script>"}</script><p>One</p>', false], ['<script type="application/json">{"a":"<!--"}</script><script>draw()</script>', true],
       ["<style>/* <!-- */</style><script>draw()</script>", true], ["<title><script></title><p>One</p>", false], ["<textarea><!--</textarea><script>draw()</script>", true],
+      ["<title-bar><script>draw()</script></title-bar>", true], ["<script-note>One</script-note>", false], ["<script type='text/x-javascript'>draw()</script>", true],
       ["<!-- one --!><script>draw()</script>", true], ["<!---><script>draw()</script>", true], ["<!----><script>draw()</script>", true],
     ] as const) assert.equal(bringsScript(markup), brings, markup);
   });

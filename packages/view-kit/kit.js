@@ -393,10 +393,21 @@
 
   /* ---- Start ---- */
   // The height of what is in the document. root.scrollHeight is never lower than the frame, so a short document would keep a tall one.
-  var lastHeight = 0, lastWidth = window.innerWidth, lastView = window.innerHeight, follows = 0, fills = false;
+  var lastHeight = 0, lastWidth = window.innerWidth, lastView = window.innerHeight, follows = 0, fills = false, mistaken = false;
+  // What is placed against the window itself counts in no box around it. Only so many elements are looked at, as this is done with each change.
+  function placedHeight() {
+    var all = document.body.getElementsByTagName("*"), lowest = 0;
+    for (var i = 0; i < all.length && i < 2000; i++) {
+      var place = getComputedStyle(all[i]).position, over = all[i].offsetParent;
+      if (place !== "fixed" && (place !== "absolute" || (over && over !== document.body))) continue;
+      var box = all[i].getBoundingClientRect();
+      if (box.height > 1) lowest = Math.max(lowest, box.bottom + (place === "fixed" ? 0 : window.scrollY)); // 1px: words for screen readers
+    }
+    return lowest;
+  }
   function contentHeight() {
     var scrollbar = Math.max(0, window.innerHeight - root.clientHeight);
-    return Math.ceil(Math.max(root.getBoundingClientRect().height, document.body.scrollHeight) + scrollbar);
+    return Math.ceil(Math.max(root.getBoundingClientRect().height, document.body.scrollHeight, placedHeight()) + scrollbar);
   }
   function reportSize() {
     var height = contentHeight();
@@ -406,12 +417,27 @@
     }
   }
   // A document that grows with its window (100vh and some more) would grow with every answer of the page. After two such steps it says so,
-  // and the page gives it a height of the page's own.
+  // and the page gives it a height of the page's own. If it doesn't get lower with that, it had only grown by itself meanwhile: not said again.
+  // One that is never lower than its window (min-height: 100vh) stays as tall as its frame when something in it closes. Once what is in it got
+  // lower and rests, the page gives it a height of the page's own again, and it is measured anew.
+  var main = null, mainHeight = 0, resting = 0;
+  function changed() {
+    var inner = main ? main.getBoundingClientRect().height : 0, lower = inner < mainHeight - 1;
+    mainHeight = inner;
+    if (lower) {
+      clearTimeout(resting);
+      resting = setTimeout(function () {
+        if (contentHeight() === window.innerHeight) post("resize", { height: window.innerHeight, fills: true });
+      }, 200);
+    }
+    reportSize();
+  }
   function resized() {
     var grown = window.innerHeight - lastView, was = lastHeight;
     if (window.innerWidth === lastWidth && grown) {
-      follows = (contentHeight() - was) / grown >= 0.5 ? follows + 1 : 0;
-      fills = fills || follows > 1;
+      follows = (contentHeight() - was) / grown > 0.4 ? follows + 1 : 0;
+      if (fills && !follows) mistaken = true;
+      fills = !mistaken && (follows > 1 || (fills && follows > 0));
     }
     lastWidth = window.innerWidth;
     lastView = window.innerHeight;
@@ -430,8 +456,9 @@
     reportSize();
     window.addEventListener("resize", resized);
     if (typeof ResizeObserver !== "function") return window.addEventListener("load", reportSize);
-    var sizes = new ResizeObserver(reportSize);
-    [root, document.body, document.body.firstElementChild].forEach(function (el) { if (el) sizes.observe(el); });
+    main = document.body.firstElementChild;
+    var sizes = new ResizeObserver(changed);
+    [root, document.body, main].forEach(function (el) { if (el) sizes.observe(el); });
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
   else start();

@@ -423,19 +423,15 @@ flow("project.typed", desktop, async ({ page, go }) => {
     await eventually(async () => assert.match(await text(header(page).locator(".dodd-metric").filter({ hasText: "Open" })), /10/));
     assert.equal(await about.inputValue(), "Half a senten");
   });
-  await tab(page, "Tasks").click();
-  const dialog = page.getByRole("alertdialog");
-  await dialog.waitFor();
-  assert.equal(new URL(page.url()).searchParams.get("tab"), "settings");
-  await page.keyboard.press("Escape");
-  await dialog.waitFor({ state: "detached" });
-  assert.equal(await about.inputValue(), "Half a senten");
-  // Back goes to the tab before, so it asks, too.
-  await page.evaluate(() => history.back());
-  await dialog.waitFor();
-  assert.equal(new URL(page.url()).searchParams.get("tab"), "settings");
-  await dialog.getByRole("button", { name: "Discard changes" }).click();
-  await opened(page, "Missions", "missions");
+  // It also stays on another tab and after Back, so nothing asks.
+  for (const leave of [async () => { await tab(page, "Tasks").click(); await opened(page, "Tasks", "tasks"); }, () => page.goBack()]) {
+    await leave();
+    assert.equal(await page.getByRole("alertdialog").count(), 0);
+    await go(url("ATLAS", "?tab=missions"));
+    await tab(page, "Settings").click();
+    await opened(page, "Settings", "settings");
+    await eventually(async () => assert.equal(await about.inputValue(), "Half a senten"));
+  }
 });
 
 flow("project.unread", desktop, async ({ page, go }) => {
