@@ -1,7 +1,7 @@
 // The host side of the project document bridge (gh-contract 4.3): which frame messages count,
 // and where a `navigate` may go. Pure, so the page component and the self-tests share it.
 
-import { givesRights, originOf } from "./frame-links";
+import { givesRights, isDodd } from "./frame-links";
 
 export const BRIDGE_VERSION = "view/1";
 export const MAX_MESSAGE = 64 * 1024;
@@ -9,8 +9,6 @@ export const READ_ACTIONS = new Set(["task.get", "project.feed.read"]);
 const DASHBOARD_PATH = /^\/(projects\/[A-Z][A-Z0-9]{1,9}(\?tab=[a-z0-9_-]{1,64})?|tasks\?task=[A-Za-z0-9-]{1,40}|missions(\/[A-Za-z0-9._-]{1,120})?|roadmaps\/[A-Za-z0-9._-]{1,120}|library(\/[A-Za-z0-9._/-]{0,200})?(\?[A-Za-z0-9=&%._~-]{0,400})?|review)$/;
 const ANY = "http://dodd.invalid";
 
-/** A report is written on this PC and names Dodd by the address it has there, wherever the page is open. */
-const ON_THIS_PC = /^http:\/\/(localhost|127\.0\.0\.1):38472$/;
 
 /**
  * Where a `navigate` message may go: a dashboard path, also with this dashboard's own address (`origin`) before it, an https link to
@@ -27,8 +25,7 @@ export function navigationTarget(href: unknown, origin?: string): { kind: "dashb
   try {
     const url = new URL(href);
     if (url.username || url.password) return null;
-    const from = originOf(url);
-    if ((origin && from === originOf(origin)) || ON_THIS_PC.test(from)) return navigationTarget(url.pathname + url.search);
+    if (isDodd(url, origin)) return navigationTarget(url.pathname + url.search);
     if (url.protocol === "https:") return { kind: "external", href: url.href };
   } catch { /* not a URL */ }
   return null;

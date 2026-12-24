@@ -8,6 +8,12 @@ export const onlyShown = (markup: string): string => markup.replace(/<iframe(?=[
 /** The origin of an address. A host with a dot at its end is the same host. */
 export const originOf = (address: string | URL): string => new URL(address).origin.replace(/\.(?=(:\d+)?$)/, "");
 
+/** Whether it is Dodd's own address: the one that the page is open at (`here`), or the one on this computer, as reports name it. */
+export function isDodd(address: string | URL, here?: string): boolean {
+  const from = originOf(address);
+  return (here !== undefined && from === originOf(here)) || /^http:\/\/(localhost|127\.0\.0\.1):38472$/.test(from);
+}
+
 /** How often a path may be encoded. More than that is no name of anything, and a long one would take long to read. */
 const MOST_READINGS = 5;
 
