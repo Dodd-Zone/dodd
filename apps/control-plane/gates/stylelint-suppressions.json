@@ -103,7 +103,7 @@
   },
   "apps/control-plane/app/styles/surfaces.css": {
     "selector-disallowed-list": {
-      "count": 125
+      "count": 122
     }
   },
   "apps/control-plane/app/styles/system.css": {
