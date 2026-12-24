@@ -647,6 +647,9 @@ flow("review.gone", desktop, async ({ page, go }) => {
   await panel(page).getByRole("button", { name: "Close panel" }).waitFor();
   await heading(page).filter({ hasText: "Not found" }).waitFor();
   await page.waitForFunction(() => document.title.startsWith("Item not found"));
+  // The same on its own page, whose title the server makes of the address.
+  await go("/review/question/Q-neverasked");
+  await page.waitForFunction(() => document.title.startsWith("Item not found"));
   // Removed while it is open, without a decision.
   await go(at(addCandidate(ws, "c-prune", "Prune lesson")));
   await button(page, "Accept").waitFor();

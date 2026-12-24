@@ -184,6 +184,26 @@ flow("review.history-done", desktop, async ({ page, go, shot }) => {
   await expectNotClipped(page);
   await expectAccessible(page);
   assert.deepEqual(writes(), []);
+  // The list is damaged: a plain sentence without a path, the exact words in "Details", and what was typed stays.
+  const file = fileOf(ws, ".dodd/proposals/queue.json"), kept = fs.readFileSync(file);
+  fs.writeFileSync(file, "{");
+  try {
+    await press.click();
+    const damaged = panel(page).locator(".rq-asking .dodd-alert").filter({ hasText: "Nothing was decided: the file with this list is damaged." });
+    await damaged.waitFor();
+    assert.doesNotMatch(await damaged.innerText(), /queue\.json/);
+    await damaged.locator("summary").click();
+    await damaged.getByText(/Invalid queue JSON: /).waitFor();
+    assert.equal(await where.inputValue(), "Release 0.66.0");
+  } finally {
+    fs.writeFileSync(file, kept);
+  }
+  const retry = panel(page).getByRole("button", { name: "Retry" });
+  await eventually(async () => {
+    if (await retry.count()) await retry.press("Enter", { timeout: 1000 });
+    assert.notEqual(await press.getAttribute("aria-disabled"), "true");
+  });
+  await settled(page);
   // The idea changed since: it stays as it is, and so does what was typed. The next press is about what is there now.
   editQueue(ws, "idea", (items) => { items.find((i) => i.cid === "p-names").draft.summary = "Name every port."; });
   await press.click();
@@ -196,7 +216,7 @@ flow("review.history-done", desktop, async ({ page, go, shot }) => {
   await press.waitFor({ state: "detached" });
   await text(page, "Where it was built").waitFor();
   assert.deepEqual([stored().status, stored().outcome], ["done", { ref: "https://github.com/acme/orbit/issues/9", note: "Release 0.66.0", was: "issue" }]);
-  assert.equal(writes().length, 2);
+  assert.equal(writes().length, 3);
   await eventually(async () => assert.equal(await count(page), `1 of ${all}`));
   assert.ok(await heading(page).evaluate((title) => title === document.activeElement), "the focus stays in the record");
 

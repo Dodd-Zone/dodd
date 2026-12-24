@@ -113,6 +113,9 @@ function cameOf(effect: string, body: Record<string, unknown>): { words: string[
 }
 /** What the lists of lesson candidates and ideas say when their file is damaged (packages/lessons/src/queue-state.mjs). */
 const DAMAGED_LIST = /^(Invalid queue JSON|Unsupported or invalid queue state): /;
+/** The same said plainly, without the path that is in it. Null for any other fault. */
+export const damagedList = (error: unknown): { message: string; details: string } | null =>
+  typeof error === "string" && DAMAGED_LIST.test(error) ? { message: "Nothing was decided: the file with this list is damaged. It has to be repaired first.", details: error } : null;
 /** What the answer of a route means. `body`: null for one that isn't JSON, such as the page of a server in between. */
 export function outcomeOf(action: Pick<ReviewAction, "label" | "effect">, status: number, body: Record<string, unknown> | null): Outcome {
   if (status >= 200 && status < 300 && body) {
@@ -125,7 +128,8 @@ export function outcomeOf(action: Pick<ReviewAction, "label" | "effect">, status
   // Without words of the dashboard itself nobody knows how far it came.
   if (!body) return status >= 500 || status < 300 ? { state: "uncertain" } : { state: "failed", message: `The dashboard answered with an error (${status}).` };
   if (status === 409 && body.reason === "decided") return { state: "already", at: typeof body.at === "string" ? body.at : null };
-  if (typeof body.error === "string" && DAMAGED_LIST.test(body.error)) return { state: "failed", message: "Nothing was decided: the file with this list is damaged. It has to be repaired first.", details: body.error };
+  const damaged = damagedList(body.error);
+  if (damaged) return { state: "failed", ...damaged };
   const message = typeof body.error === "string" && body.error ? sentence(body.error) : `The dashboard answered with an error (${status}).`;
   return { state: "failed", message, ...(status === 409 && body.reason === "changed" ? { changed: true } : {}) };
 }
