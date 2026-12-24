@@ -857,15 +857,42 @@ It blocks:
   (Playwright, a preview or browser MCP) whose arguments name `/library/lessons`
   or `/api/lessons`, after percent-decoding.
 
+**How a shell command is read** (`plugins/dodd/hooks/guard-shell.mjs`). Besides the
+command as it stands, the guard judges:
+
+- its text with plain variables and the values of a `for` loop filled in (at most 4000
+  characters);
+- the commands inside it: in `$( )` and backticks, also in a message or an `echo`, and a
+  string or a here-document given to a shell. Text that is only saved or printed is none;
+- the paths it writes, moves or deletes, from the folder it is in at that step (`cd`
+  included), also by a wildcard;
+- a request to an approval route whose content is in a file or a variable, as if it held
+  the approval.
+
+**The whole `.dodd` folder** is never deleted, moved or overwritten, also not from a folder
+above it, by a wildcard, `git clean -fdx` or `git stash --all`. One file or folder in it that
+is not protected stays free. The user's answers (`.dodd/decisions/`) and the reports of
+problems (`.dodd/feedback/`) are not written by hand: `decision_ask` and `feedback_report` are
+the ways.
+
+**The installed Dodd** (`plugins/dodd/hooks/guard-program.mjs`) changes only by an update:
+`dodd-core`, the packs and `versions/` beside the workspace, and the copy of the plugin that a
+harness keeps. Reading it is free, and so is a checkout of its own inside it, such as a
+worktree. In the settings of Claude Code and in Codex's `hooks.json`, the part that switches
+Dodd's hooks on is the user's: `disableAllHooks`, the `DODD_*` variables, the entries of the
+Dodd plugin and of its hooks. An edit of any other setting passes; in a shell, writing one of
+these files is blocked, because its content can't be compared.
+
 The same guard covers applying a knowledge update, which only the user does on
 the dashboard review page (docs/project-context.md, "Deliberate knowledge
 updates"). It blocks the same kinds of call against `.dodd/knowledge-updates/`
 (short name `KNOWLE~1`), the apply code by name (`applyUpdate`,
 `applyRelatedUpdate`, `ownerClick`), `/api/knowledge-updates` together with
-`apply`, the old MCP tool `knowledge_apply_update` under any server prefix, and
+`apply` or `decline`, the old MCP tool `knowledge_apply_update` under any server prefix, and
 a browser tool on `/api/knowledge-updates`. A browser tool on Review is blocked as on the
 Lessons pages: `/review` with any query, and the addresses under it, the ones it had before
-included. Other pages and
+included, `/library/proposals`, and the routes behind the buttons of Review and the answers to
+questions. Other pages and
 files with "review" in their name (`/reviews`, `components/review/`) are not.
 
 It also covers protected activation ([activation.md](activation.md)): a path under
@@ -881,8 +908,7 @@ together. This exception covers only chains of grep, head, ls and cd with
 literal arguments and optional stderr to the null device. Mixed commands,
 substitutions, other redirects and scripts retain the route check. Relative
 removal of the state folder after changing directories is blocked unless the
-disposable-file rule below establishes a safe target. Standalone removal
-keeps the existing fail-closed behavior if approvals are lost.
+disposable-file rule below establishes a safe target.
 
 Pack switch labels in a Stitch design submission's prompt are design copy.
 Other fields, browser clicks, API routes and approval pages stay guarded.
@@ -928,7 +954,8 @@ file and `dodd packs untrust` pass; an MCP argument that is the path of either
 file is blocked. A block names every reason that applies, each once, as far as they fit (after the
 first one, a file counts by its path as written). The
 guard answers in time on long commands: a call longer than 4000 characters that can't
-be checked within 5 seconds is blocked. A long call that names the trust record names it
+be checked within 5 seconds is blocked. Once a first reason is found, it looks for more for
+one second at most. A long call that names the trust record names it
 first, a read included.
 
 **Disposable copies are free** (owner decision Q53). The state checks above stop
@@ -968,9 +995,8 @@ These gaps are **accepted for v0.50** (owner decision 2026-12-09); with
 fail-closed approval they can at worst pause lessons, or require deliberate
 forging:
 
-- shell tricks the patterns do not see: a variable or alias holding the path, a
-  path built at run time, a `cd` in one call and the delete in a later one,
-  other indirection;
+- shell tricks the patterns do not see: an alias, a path or a command built at run
+  time, other indirection;
 - a script that imports the approval code, or a script written to a file and
   then run (the guard sees only the run command);
 - browser automation that reaches the Approve button by clicking through from

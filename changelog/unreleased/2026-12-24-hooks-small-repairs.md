@@ -1,0 +1,15 @@
+---
+type: Fixed
+summary: "Small repairs in the hooks: Dodd's guard judges more calls like their plain form, and it answers long calls sooner."
+---
+
+## What changed
+- The guard reads a shell command with its plain variables filled in and with the commands inside it. `.dodd` as a whole
+  is protected like its parts (docs/lessons.md, "The guard").
+- An agent no longer edits the installed core, an installed pack or the settings that switch Dodd's hooks on. Every other
+  setting stays free, and so does a worktree.
+- While a release is being prepared, a merge through a tool or through GitHub's API follows the same rule as
+  `gh pr merge` (docs/tasks-and-mcp.md, "Merges during a release").
+- Antigravity: a command is also checked from the folder it names itself.
+- Every hook reads its input in the same way, also when a harness hands it over as a file.
+- The Dodd plugin is version 0.17.5.
