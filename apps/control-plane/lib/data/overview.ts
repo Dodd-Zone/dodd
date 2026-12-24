@@ -185,7 +185,7 @@ async function readPacks(now: number, unread: Unread): Promise<OverviewHealth["p
   // What stands in both lists keeps a whole module from loading; the rest is about one card, rule or source.
   const damaged = problems.inbound.some((p) => problems.overview.includes(p)), shut = shutModules();
   if (damaged) unread.push({ name: "Packs", reason: "A pack or module doesn't load. System > Versions and updates says which." });
-  if (shut) unread.push({ name: "Packs", reason: "The folder or file of a pack or module can't be read, so it may be missing." });
+  if (shut) unread.push({ name: "Packs", reason: "The folder or file of a pack or module isn't there or can't be read, so it may be missing." });
   const packs = listPacks(), key = packs.map((p) => `${p.dir}@${p.version}`).join("|");
   if (!keptPacks || keptPacks.key !== key || Math.abs(now - keptPacks.at) > 60_000) keptPacks = { at: now, key, read: packs.length ? packReleases(jobSources(ROOT, WORKSPACE_ROOT).moduleRoots) : Promise.resolve([]) };
   const releases = await keptPacks.read.catch(() => []);

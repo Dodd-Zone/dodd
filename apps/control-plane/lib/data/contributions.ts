@@ -17,6 +17,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { coreVersion, isVolumeFolder } from "@dodd/core-lib";
+import { LOCK_FILE_NAME, readPacksLockFile } from "@dodd/core-lib/pack-host";
 import { jobSources, listModules, loadWorkspaceConfig, moduleContributions, packGateFiles, resolveModuleConfig, type PageContribution } from "@dodd/jobs";
 import { ROOT, WORKSPACE_ROOT, CACHE_ROOT } from "@/lib/config";
 import { codeOf } from "@/lib/data/read-error";
@@ -43,7 +44,7 @@ export interface Contributions {
   problems: { inbound: string[]; overview: string[] };
 }
 
-/** `stamp`: null when a module couldn't be read. Its file can be readable again with the same date, so the next check reads anew. */
+/** `stamp`: null when a module or its provider couldn't be read. Its file can be readable again with the same date, so the next check reads anew. */
 let cached: { stamp: string | null; value: Contributions } | null = null;
 
 /** Also when its rights changed, which leaves the time of its content as it was. */
@@ -76,21 +77,38 @@ function stampOf(moduleRoots: string[]): string {
   return parts.join("|");
 }
 
-/** Whether a module's folder or file is there and can't be read: the readers of modules take such a folder for none. */
+/** A link whose target is gone. */
+const leadsNowhere = (file: string): boolean => {
+  try {
+    return fs.lstatSync(file).isSymbolicLink() && !fs.existsSync(file);
+  } catch {
+    return false;
+  }
+};
+/** Whether a pack isn't there because this PC never had it: the list that computers share names it, and no link leads to it. It is no fault,
+ *  and Versions and updates has a note about it (lib/data/version-sources.ts). */
+function neverHere(root: string): boolean {
+  const pack = path.basename(root) === "modules" ? path.dirname(root) : root, list = readPacksLockFile(path.join(WORKSPACE_ROOT, LOCK_FILE_NAME));
+  return Boolean(list.ok && list.lock?.packs.has(path.basename(pack))) && ![root, pack].some(leadsNowhere);
+}
+
+/** Whether the folder of a pack that the settings name isn't there, or a module's folder or file can't be read or is a link to nowhere: the
+ *  readers of modules take such a folder for none. */
 export function shutModules(): boolean {
   const missing = (error: unknown) => ["ENOENT", "ENOTDIR"].includes(codeOf(error) ?? "");
-  return jobSources(ROOT, WORKSPACE_ROOT).moduleRoots.some((root) => {
+  return jobSources(ROOT, WORKSPACE_ROOT).moduleRoots.some((root, i) => {
     try {
       return fs.readdirSync(root).filter((entry) => !isVolumeFolder(entry)).some((entry) => {
         try {
           fs.accessSync(path.join(root, entry, "dodd.module.yaml"), fs.constants.R_OK);
           return false;
         } catch (error) {
-          return !missing(error);
+          return !missing(error) || (i > 0 && leadsNowhere(path.join(root, entry)));
         }
       });
     } catch (error) {
-      return !missing(error);
+      // The first is the core's own.
+      return !missing(error) || (i > 0 && !neverHere(root));
     }
   });
 }
@@ -104,7 +122,7 @@ export function sourcesShut(): string | null {
 /** Why whole sources of Inbound may be missing, so that none of them can be named. */
 export const SOURCE_GAPS = {
   settings: "dodd.config.yaml can't be used, so the sources of the packs aren't known. Correct the file, then retry.",
-  folder: "The folder or file of a pack or module can't be read, so its sources may be missing. Allow Dodd to read it, then retry.",
+  folder: "The folder or file of a pack or module isn't there or can't be read, so its sources may be missing. Put it back or allow Dodd to read it, then retry.",
   module: "A module doesn't load as it should, so requests may be missing.",
 };
 
@@ -169,6 +187,7 @@ export function contributions(): Contributions {
   const ws = loadWorkspaceConfig(WORKSPACE_ROOT);
   const config = Object.fromEntries(modules.map((m) => [m.name, resolveModuleConfig(m.name, m.manifest, ws)]));
   const providers: Record<string, DashboardProvider> = {};
+  let unloaded = false;
   for (const module of modules) {
     try {
       const provider = loadDashboardProvider(module, {
@@ -176,6 +195,7 @@ export function contributions(): Contributions {
       });
       if (provider) providers[module.name] = provider;
     } catch (err) {
+      unloaded = true;
       const message = `${module.name}: dashboard provider could not load: ${withoutContent((err as Error).message)}`;
       problems.inbound.push(message);
       problems.overview.push(message);
@@ -191,6 +211,6 @@ export function contributions(): Contributions {
   const mods = modules.map((m) => ({ name: m.name, root: m.root, secrets: m.manifest.requires?.secrets ?? [] }));
 
   const value: Contributions = { inbound: inbound.sources, overview: tiles.tiles, attention: rules.rules, providers, pages, modules: mods, config, sourcesUnread, problems };
-  cached = { stamp: errors.length ? null : stamp, value };
+  cached = { stamp: errors.length || unloaded ? null : stamp, value };
   return value;
 }

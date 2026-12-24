@@ -1327,7 +1327,7 @@ async function main() {
       access(file, mode);
     };
     try {
-      assert.deepEqual(await seen(), named("The folder or file of a pack or module can't be read, so its sources may be missing. Allow Dodd to read it, then retry."));
+      assert.deepEqual(await seen(), named("The folder or file of a pack or module isn't there or can't be read, so its sources may be missing. Put it back or allow Dodd to read it, then retry."));
     } finally {
       fs.accessSync = access;
     }
@@ -1341,7 +1341,7 @@ async function main() {
     };
     try {
       const q = await loadReviewQueue();
-      assert.deepEqual([first, q.partial, q.unread.map((u) => u.reason)], [false, true, ["The folder or file of a pack or module can't be read, so its sources may be missing. Allow Dodd to read it, then retry."]]);
+      assert.deepEqual([first, q.partial, q.unread.map((u) => u.reason)], [false, true, ["The folder or file of a pack or module isn't there or can't be read, so its sources may be missing. Put it back or allow Dodd to read it, then retry."]]);
     } finally {
       fs.accessSync = access;
     }
