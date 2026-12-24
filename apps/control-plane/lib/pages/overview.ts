@@ -94,7 +94,7 @@ const ONE_NUMBER = new Set(["candidate", "lesson", "proposal", "inbound", "feedb
  *  can't be read. One with a damaged record has its alert. */
 const ofGone = (u: CountsUnread) => u.source === "update" && Boolean(u.elsewhere) && !/ damaged\.$/.test(u.reason);
 const goneWords = ({ reason }: CountsUnread) => { const n = parseInt(reason, 10); return `${counted(n, "update")} of ${n === 1 ? "a removed project" : "removed projects"}`; };
-/** The names that Review, Jobs and the page of a project have for these. Of a roadmap this page misses more than the owner's actions. */
+/** The names that Review, Jobs and the page of a project have for these. Of a roadmap this page misses more than your steps. */
 const SOURCES: Record<string, string> = { tasks: "Tasks", jobs: "Jobs", waiting: "Waiting", roadmap: "Roadmaps", project: "Projects of these items" };
 const nameOf = (source: string) => SOURCES[source] ?? KIND_NAMES[source as ReviewKind]?.[1] ?? source;
 
@@ -129,7 +129,7 @@ export const loadOverviewPage = pageLoader("Overview", blank, async () => {
   // its own files are well, it is these that can't be read. The Feed has names of its own.
   const tasksShut = total.open.now === null, questions = nameOf("question"), allRoadmaps = (u: CountsUnread) => u.reason === "The roadmaps can't be read.";
   const behindRoadmaps = tasksShut ? SOURCES.tasks! : work?.roadmapsWell && of("roadmap").every(allRoadmaps) && named.some((u) => nameOf(u.source) === questions) ? questions : null;
-  const reasonOf = (u: CountsUnread) => (behindRoadmaps && u.source === "roadmap" && allRoadmaps(u) ? "The owner's actions of roadmaps are missing." : u.reason);
+  const reasonOf = (u: CountsUnread) => (behindRoadmaps && u.source === "roadmap" && allRoadmaps(u) ? "Your roadmap steps are missing." : u.reason);
   const called = (name: string): string => {
     if (name === "Settings") return called(SETTINGS);
     if (name === SETTINGS && tasksShut) return SOURCES.tasks!;

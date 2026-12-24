@@ -285,6 +285,23 @@ async function main() {
     assert.deepEqual(c.unread.filter((u) => u.source !== "inbound" && u.source !== "jobs"), []);
   });
 
+  await check("a pack's file that can't be read any more is named at once, also while its module is in use and the result was kept; so is its return", async () => {
+    const manifest = at("mods/feed/dodd.module.yaml"), access = fs.accessSync;
+    const shut = (c: import("@dodd/tasks/counts").Counts) => c.unread.some((u) => u.reason.startsWith("The folder or file of a pack or module can't be read"));
+    assert.equal(shut(await kept()), false);
+    fs.accessSync = (file, mode) => {
+      if (path.resolve(String(file)) === path.resolve(manifest)) throw Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" });
+      access(file, mode);
+    };
+    try {
+      const c = await counts();
+      assert.deepEqual([shut(c), c.total.waiting.partial], [true, true], "no date has changed");
+    } finally {
+      fs.accessSync = access;
+    }
+    assert.equal(shut(await counts()), false);
+  });
+
   await check("a task file edited in place shows at once; a kept result is read again after 30 seconds", async () => {
     const moves = store.create({ title: "Moves", project: "AA" });
     const question = ask("Where does it belong?", moves.id);

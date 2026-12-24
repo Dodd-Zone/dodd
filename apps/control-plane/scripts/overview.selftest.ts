@@ -398,7 +398,7 @@ async function main() {
     await broken("a file of a roadmap that may not be read", "coming", ["coming", "waiting", "projects"], ...forbid(STREAM));
     await broken("a questions folder that may not be read", "numbers", ["waiting", "projects", "coming", "done"], ...forbid(".dodd/decisions"), (v) => {
       assert.equal(v.coming!.length, 2, "a roadmap is put together with the questions, so its step goes with them");
-      assert.match(said(v)[0]!.reason, /The owner's actions of roadmaps are missing\..*The dated steps of the roadmap plan are missing(\.|$)/, "the fault isn't said again for each roadmap");
+      assert.match(said(v)[0]!.reason, /Your roadmap steps are missing\..*The dated steps of the roadmap plan are missing(\.|$)/, "the fault isn't said again for each roadmap");
       assert.doesNotMatch(said(v)[0]!.reason, /roadmaps? (plan )?can't be read/, "its own files are well");
     });
     await check("a mission that may not be read has one name, for the projects and for Since yesterday", async () => {

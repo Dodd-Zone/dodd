@@ -357,13 +357,10 @@ function pausedNotice(kind: ReviewNotice["kind"], damaged: boolean, route: strin
   };
 }
 
-/** What says that whole sources may be missing, which then aren't among those that failed. A folder that is shut can be opened again
- *  without a new date, so what was read meanwhile isn't kept (`failed`). */
-function missingSources(failed?: () => void): ReviewUnread[] {
-  const shut = sourcesShut();
-  if (shut) failed?.();
-  // A source that a module declares and that was refused, or whose module can't be read, isn't listed at all.
-  return [shut, contributions().sourcesUnread ? SOURCE_GAPS.module : null].flatMap((reason) => (reason ? [{ source: "inbound" as const, reason }] : []));
+/** What says that whole sources may be missing. A source that a module declares and that was refused, or whose module can't be read, isn't
+ *  listed at all, so it isn't among those that failed. */
+export function missingSources(): ReviewUnread[] {
+  return [sourcesShut(), contributions().sourcesUnread ? SOURCE_GAPS.module : null].flatMap((reason) => (reason ? [{ source: "inbound" as const, reason }] : []));
 }
 
 /** The rows an Inbound provider marked as a decision request. A provider that fails is named; when the feed itself
@@ -406,7 +403,7 @@ function cachedInbound(failed?: () => void): { records: InboundRecord[]; unread:
     const cached = inboundCachedDecisions();
     // Each entry is "<label>: <why>", and the why may hold a path.
     const unread = cached.unchecked.map((u) => ({ source: "inbound" as const, reason: `${u.split(": ")[0]} ${u.endsWith(": not loaded yet") ? "isn't loaded yet" : "can't be read"}.` }));
-    return { records: cachedRecords(cached), unread: [...missingSources(failed), ...unread] };
+    return { records: cachedRecords(cached), unread: [...missingSources(), ...unread] };
   } catch {
     failed?.();
     return { records: [], unread: [{ source: "inbound", reason: "Inbound's cache can't be read." }] };
