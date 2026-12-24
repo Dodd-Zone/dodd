@@ -1147,9 +1147,25 @@ The preview uses the updater's selection and range checks on installed packs
 and locally known release tags, without fetching packs. A missing compatible
 release means none is known locally. Refresh release data before concluding
 that one must be published. An incompatible adopted pin stays blocked even
-when a newer tag fits. Disabled packs are omitted. Missing workspace inputs,
-a skipped production plan or no enabled packs leave evidence absent. A pack
-without a tested range cannot establish readiness.
+when a newer tag fits. Disabled packs are omitted. No prod core, no workspace
+configuration or no enabled packs leave evidence absent. A pack without a tested
+range cannot establish readiness.
+
+**Not checked** means there is something to check and it could not be checked: a
+`.git` that git cannot read, an unfinished or damaged download, a core or pack
+folder that is neither a checkout nor a downloaded release, a link that leads
+nowhere, or a module folder that is missing, cannot be listed or holds no module.
+A pack in a folder of a checkout counts as the checkout's. The row says `NOT
+CHECKED` with the reason and is never `ok`; the release PR says so above the
+evidence, and `--prepare` and its dry run say so in their output. Like all
+evidence, it does not stop the release.
+
+A **downloaded release** (a folder with `dodd-release.json` and its install
+receipt, without `.git`) is checked against these two, not with git. A changed,
+added or missing file fails the check (for a pack, the `*.log` files and
+`__pycache__` folders that a job writes do not count, as in the pack gate). So
+does a pack whose manifest and `package.json` name different versions. The prod
+core's commit is the one its manifest names.
 
 The local output names the packs. The PR numbers them and lists installed and
 selected versions, source, tested core range and result without repository
@@ -1215,7 +1231,9 @@ Then, in order:
    workspace copy; what upgrading the prod checkout would do (its version, the
    release sections and upgrade notes in between) and what would block it (changes,
    commits the release does not contain; a single checkout off `main`; in the
-   versions layout, a release folder not detached exactly at `v<its version>`),
+   versions layout, a release folder not detached exactly at `v<its version>`;
+   a downloaded release that differs from its manifest, sits outside the versions
+   layout or is not built from the tag of its version),
    read-only; and a smoke check of
    the staging dashboard started from this checkout (`staging.mjs start --core`,
    `/status` and `/api/brief`, then stopped by its pid). Each is skipped, with the
@@ -2139,7 +2157,9 @@ pin alone. Refused before anything stops:
 - a damaged `dodd.packs.lock.json`, releases that could not be fetched when the tags at hand show nothing to install, and two
   installed folders that claim the id;
 - **another pack's pin would change** (`lock-other-pins`): what is installed in its folder differs from its pin, and a one-pack
-  update must not approve those bytes on the way. `packs.mjs lock` shows the difference;
+  update must not approve those bytes on the way. `packs.mjs lock --preview` shows the difference;
+- **another pack, although it stays:** a required dependency that the planned set does not meet, also a neighbour's
+  (`dependency-version`), and a pinned pack that is held on the installed core;
 - in a single checkout, a pinned pack (`lock-needs-layout`), as in every update there.
 
 `dodd rollback` goes back to the selection before it, lock bytes included.
