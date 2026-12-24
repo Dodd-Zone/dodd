@@ -209,7 +209,7 @@ export function isEligibleContentPath(rel: string, policy: ContentEligibilityPol
 function workspacePolicy(root: string, extra: ContentEligibilityPolicy): ContentEligibilityPolicy {
   let folders: string[] = [];
   try {
-    const raw = parseYaml(fs.readFileSync(configFileOf(root), "utf8"));
+    const raw = parseYaml(fs.readFileSync(configFileOf(root), "utf8"), { logLevel: "error" }); // as every reader of this file (packages/job-config)
     folders = WorkspaceConfigSchema.parse(raw ?? {}).contentIndex?.ownerPrivateFolders ?? [];
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw new Error("Cannot read content index configuration");

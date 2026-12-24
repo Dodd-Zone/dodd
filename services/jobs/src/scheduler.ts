@@ -267,15 +267,16 @@ export interface SchedulerOptions extends JobsServiceOptions {
   drainMs?: number;
   /** Caller holds the scheduler lease, including while running exit listeners. */
   leaseOwned?: boolean;
-  /** Says why a job or module is not loaded, for the log. The dashboard has the words for it (lib/format/invalid-file.ts). */
+  /** Says why a job or module is not loaded, for the log. The dashboard and the launcher's scheduler pass the words of System > Jobs
+   *  (lib/format/invalid-file.ts); `jobs start` has the place only. */
   describe?: (problem: { job: string; message: string }) => { job: string; words: string };
   /** Test seam: replaces node-cron's schedule(). */
   cronSchedule?: CronSchedule;
 }
 
-/** Without the dashboard's words: the place, and where the reason stands. */
+/** Without those words: the place, and where the reason stands. The name of a page or service only if it is one. */
 const placeOnly: NonNullable<SchedulerOptions["describe"]> = ({ job, message }) => ({
-  job: job.replace(/ (page|service) '[\s\S]*$/, ": a $1"),
+  job: job.replace(/ (page|service) '(?![\w.-]{1,64}'$)[\s\S]*$/, ": a $1"),
   words: `it is not loaded${/ at line \d+, column \d+/.exec(message)?.[0].replace(" at", ", see") ?? ""}. System > Jobs says why.`,
 });
 

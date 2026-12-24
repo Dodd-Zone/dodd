@@ -497,6 +497,19 @@ try {
   assert.equal(searchContent(steadyRoot, { query: "steadybeta" }).hits.length, 0);
   writeFileSync(steadyConfig, "contentIndex:\n  ownerPrivateFolders: []\n");
   assert.equal(searchContent(steadyRoot, { query: "steadybeta" }).hits.length, 1);
+  // An unknown tag is no error, and is not reported.
+  {
+    const said: string[] = [];
+    const emit = process.emitWarning;
+    process.emitWarning = ((warning: string | Error) => void said.push(String(warning))) as typeof process.emitWarning;
+    try {
+      writeFileSync(steadyConfig, "jobs:\n  one:\n    note: !made-up abc\ncontentIndex:\n  ownerPrivateFolders: [missions/beta]\n");
+      assert.equal(searchContent(steadyRoot, { query: "steadybeta" }).hits.length, 0);
+    } finally {
+      process.emitWarning = emit;
+    }
+    assert.deepEqual(said, []);
+  }
   writeFileSync(steadyConfig, "contentIndex: [broken: yaml: :\n");
   assert.throws(() => searchContent(steadyRoot, { query: "steadybeta" }), /configuration/);
   writeFileSync(steadyConfig, "contentIndex:\n  ownerPrivateFolders: []\n");
