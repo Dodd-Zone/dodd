@@ -3,7 +3,7 @@
 // What can still be asked for at a decision in Review's History: one line that says what the press does, and a question that has to be
 // answered first. What was typed is kept in this browser until it is sent. Pinned by e2e/specs/38-review-history.spec.mjs.
 
-import { useContext, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { Button, Field, InlineAlert, Textarea } from "@dodd/ui";
 import { RecordContext, useChange } from "@/components/page/record-context";
 import { RecordFooter } from "@/components/page/DraftBar";
@@ -11,6 +11,7 @@ import { useKeptText } from "@/components/shell/leave-guard";
 import { toast } from "@/components/shell/ToastHost";
 import type { ReviewSent } from "@/lib/review-history";
 import { afterSending, forgetTyped, useTyped } from "@/lib/typed-text";
+import { visible } from "@/lib/unseen";
 
 interface AskingProps {
   /** The name under which the text is kept. */
@@ -79,10 +80,13 @@ export function MarkDone({ sent: { cid, as, expectedSent } }: { sent: ReviewSent
   );
 }
 
-/** What was typed for an idea that was closed elsewhere before it was sent. */
-export function NotMarked({ cid }: { cid: string }) {
+/** What was typed for an idea that was closed elsewhere before it was sent. `said`: the texts that are kept with the idea. */
+export function NotMarked({ cid, said }: { cid: string; said: readonly string[] }) {
   const [text, setText] = useTyped(placeOf(cid), "");
-  return text.trim() ? (
+  // It was saved, and only the answer was lost.
+  const saved = Boolean(text) && said.includes(visible(text.trim()));
+  useEffect(() => { if (saved) forgetTyped(placeOf(cid)); }, [saved, cid]);
+  return text.trim() && !saved ? (
     <RecordFooter>
       <InlineAlert tone="warning" text={`This idea was closed elsewhere. What you typed was not saved: “${text.trim()}”`} action={<Button variant="quiet" onClick={() => setText("")}>Discard it</Button>} />
     </RecordFooter>

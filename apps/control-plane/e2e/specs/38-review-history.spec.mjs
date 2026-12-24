@@ -8,7 +8,7 @@ import path from "node:path";
 import { after, before } from "node:test";
 import { fileURLToPath } from "node:url";
 import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
-import { addQuestion, ago, editQueue, fileOf, put } from "../fixtures/review.mjs";
+import { addIdea, addQuestion, ago, editQueue, fileOf, put } from "../fixtures/review.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
 import { count, expectAccessible, links, openList, rows } from "../lib/list-page.mjs";
 import { eventually } from "../lib/page.mjs";
@@ -208,6 +208,27 @@ flow("review.history-done", desktop, async ({ page, go, shot }) => {
   await expectAccessible(page);
   await left.getByRole("button", { name: "Discard it" }).click();
   await left.waitFor({ state: "detached" });
+  // None is left, and the filter still says its outcomes in words.
+  await go(url("&outcome=issue,task"));
+  await eventually(async () => assert.equal(await count(page), `0 of ${all}`));
+  assert.doesNotMatch(await page.locator(".dodd-page").innerText(), /has no “?"?issue/);
+
+  // The same without a press, when the page reads again; and a place that was saved although its answer was lost is no text that waits.
+  const late = addIdea(ws, "p-late", "Late idea", { status: "issue", decided: ago(1), decidedBy: "me", outcome: { ref: "https://github.com/acme/orbit/issues/11" } });
+  await go(at(late));
+  await press.waitFor();
+  await settled(page);
+  await press.click();
+  await where.fill("Release 0.68.0");
+  const close = (note) => editQueue(ws, "idea", (items) => { const i = items.find((one) => one.cid === "p-late"); Object.assign(i, { status: "done", outcome: { ref: i.outcome.ref, note, was: "issue" } }); });
+  close("Elsewhere");
+  await go(at(late));
+  await panel(page).getByText("What you typed was not saved: “Release 0.68.0”").waitFor();
+  close("Release 0.68.0");
+  await go(at(late));
+  await text(page, "Where it was built").waitFor();
+  assert.equal(await panel(page).getByText("What you typed was not saved").count(), 0);
+  editQueue(ws, "idea", (items) => { items.splice(items.findIndex((i) => i.cid === "p-late"), 1); });
 });
 
 flow("review.history-open", desktop, async ({ page, go }) => {

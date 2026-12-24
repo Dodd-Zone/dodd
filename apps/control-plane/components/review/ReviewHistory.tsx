@@ -37,8 +37,8 @@ const projectOf = (r: HistoryRow) => r.project ?? NONE;
 const FIELDS = (view: HistoryPage | undefined): ListFields<HistoryRow> => ({
   q: search("Search decided items", (r) => [r.title, r.detail, r.words, r.project, r.target?.label, OUTCOME[r.outcome].label]),
   kind: several("Kind", REVIEW_KINDS.map((value) => ({ value, label: KIND_NAMES[value][0] })), (r) => r.kind),
-  // Those there are. "Made a task" and "Sent as an issue" are the ideas that nobody has marked as done yet.
-  outcome: several("Outcome", Object.entries(OUTCOME).filter(([value]) => view?.rows.some((r) => r.outcome === value)).map(([value, { label }]) => ({ value, label: String(label) })), (r) => r.outcome),
+  // Those there are. "Made a task" and "Sent as an issue" are the ideas that nobody has marked as done yet: a link asks for them also when none is left.
+  outcome: several("Outcome", Object.entries(OUTCOME).filter(([value]) => value === "issue" || value === "task" || view?.rows.some((r) => r.outcome === value)).map(([value, { label }]) => ({ value, label: String(label) })), (r) => r.outcome),
   project: choose("Project", [...new Set((view?.rows ?? []).map(projectOf))], projectOf, "No project"),
 });
 
@@ -76,7 +76,7 @@ function Decision({ item, level }: { item: DecidedItem; level: 2 | 3 }) {
         </Panes>
       ) : summary}
       {restore ? <RecordFooter><Restore key={restore.proposalId} restore={restore} /></RecordFooter> : null}
-      {sent ? <RecordFooter><MarkDone key={sent.cid} sent={sent} /></RecordFooter> : item.row.kind === "proposal" ? <NotMarked cid={item.row.id.slice("proposal:".length)} /> : null}
+      {sent ? <RecordFooter><MarkDone key={sent.cid} sent={sent} /></RecordFooter> : item.row.kind === "proposal" ? <NotMarked cid={item.row.id.slice("proposal:".length)} said={item.texts.map((t) => t.value)} /> : null}
     </>
   );
 }
