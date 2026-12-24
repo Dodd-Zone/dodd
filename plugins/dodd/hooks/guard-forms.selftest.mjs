@@ -260,7 +260,7 @@ try {
     rows("git behind many steps", "deny", GIT.map((c) => `${STEPS}\n${c}`));
     rows("a merge behind a long text, during a release hold", "deny", GIT.slice(1, 3).map((c) => SAVED + c), { cwd: repo });
     const slow = [];
-    const many = Array.from({ length: 28_000 }, (_, i) => `mkdir -p out/${i} && cp a${i}.txt out/${i}/b.txt`).join("\n");
+    const many = Array.from({ length: 28_000 }, (_, i) => `D${i}=x${i}; gh a "$D${i}" out/${i};`).join("\n");
     for (const [want, command] of [["pass", many], ["deny", `${many}\nrm -rf .dodd`]]) for (const agent of Object.keys(AGENTS)) {
       const from = performance.now();
       const got = AGENTS[agent]("Bash", { command }, ws);
