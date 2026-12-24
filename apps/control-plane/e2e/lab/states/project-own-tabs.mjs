@@ -28,6 +28,7 @@ export const P21 = {
       expect: ["Send this request?", QUESTION.prompt.effect, "Writes outside the workspace"],
     },
     "link-question": { act: ({ page }) => inside(page).getByRole("link", { name: "The statements online" }).click(), expect: ["Open a link outside Dodd?", "https://example.com/statements"] },
+    "link-refused": { change: ({ put }) => put(REPORT, report("Payments audit, December", '<p><a href="notes/plan.md">The plan of the audit</a></p>')), act: ({ page }) => inside(page).getByRole("link", { name: "The plan of the audit" }).click(), expect: "This link can't be opened from a report" },
     "no-access": { url: at("app"), change: approved, act: ({ page }) => press(page, "Read a task"), expect: "The app has no access to “Read project tasks”." },
     "own-script": { change: ({ put }) => put(REPORT, report("Payments audit, December", "<script>draw()</script>")), expect: "This report has a script of its own, and no report runs one here." },
     loading: { before: (page) => page.route("**/documents/audit*", () => {}), expect: (page) => page.locator(".dodd-project-document .dodd-skeleton"), never: "didn't start" },
