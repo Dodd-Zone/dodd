@@ -170,7 +170,7 @@ const releaseFileUrl = () => `https://github.com/${repo}/blob/v${version}/${rele
 /** What an install must do for this version: the release file's steps, else the section's "### Upgrade notes". */
 const installSteps = (rev, body) => releaseSteps(rev) ?? upgradeNotes(body);
 const isAncestor = (a, b) => g.try('merge-base', '--is-ancestor', a, b) !== null;
-const INSTALL = 'Update now on Dodd status, or `node ops/scripts/upgrade.mjs --ws <workspace>`';
+const INSTALL = 'Update now on System > Versions and updates (on 0.65.0 and earlier: Dodd status), or `node ops/scripts/upgrade.mjs --ws <workspace>`';
 
 /** The GitHub release page for `version` from its changelog section and the PRs merged up to `to` (lib/release-notes.mjs). */
 function pageNotes(to, body) {
@@ -855,7 +855,7 @@ async function finish() {
     process.exitCode = 1;
     return;
   }
-  console.log(`\nDone: v${version}. Update local checkouts with git pull --ff-only; prod: Update now on Dodd status, or node ops/scripts/upgrade.mjs --ws <workspace> --check, then upgrade.mjs --ws <workspace>.`);
+  console.log(`\nDone: v${version}. Update local checkouts with git pull --ff-only; prod: Update now on System > Versions and updates, or node ops/scripts/upgrade.mjs --ws <workspace> --check, then upgrade.mjs --ws <workspace>.`);
 }
 
 /** After the tag: remove this version's release lock and tell sibling sessions (release.done). */
