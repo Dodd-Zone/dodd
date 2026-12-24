@@ -7,7 +7,7 @@ import path from "node:path";
 import { after, test } from "node:test";
 import { listModules, loadWorkspaceConfig, moduleContributions } from "@dodd/jobs";
 import { parsePackManifest } from "@dodd/core-lib/pack-host";
-import { definitionProblem, invalidInWords, settingsProblem, withoutContent } from "../lib/format/invalid-file";
+import { definitionProblem, invalidInWords, refusalInWords, settingsProblem, withoutContent } from "../lib/format/invalid-file";
 
 const VALUE = "made-up-value";
 const SPACE = " A space may be missing after the colon.";
@@ -64,6 +64,13 @@ test("what the parser quotes", () => {
   }
   assert.match(settingsProblem("Cannot read C:\\x\\dodd.config.yaml: EACCES: permission denied, open 'C:\\x\\dodd.config.yaml'"), /^EACCES: permission denied/, "the system's own words stay");
   assert.equal(settingsProblem(`Cannot read /x/dodd.config.yaml: Anything new: ${VALUE}`), "It is not valid YAML.");
+});
+
+test("a change that is refused", () => {
+  assert.equal(refusalInWords(`Refusing to edit C:\\x\\dodd.config.yaml: it does not parse (Missing closing "quote at line 2, column 5:\n\n  token: "${VALUE}\n)`), "dodd.config.yaml is not changed, because it can't be used. Correct it first. It is not valid YAML at line 2, column 5.");
+  assert.equal(refusalInWords("Refusing to write /x/dodd.config.yaml: the change would make it invalid:\n  - jobs.a.enabled: Invalid input: expected boolean, received string"), 'dodd.config.yaml is not changed, because it would not be valid any more. "jobs.a.enabled" has to be true or false, and it is a text.');
+  assert.equal(refusalInWords(`Unresolved alias (the anchor must be set before the alias): ${VALUE}`), "dodd.config.yaml is not changed, because it can't be used. Correct it first. It is not valid YAML.");
+  assert.equal(refusalInWords("The note was changed elsewhere in the meantime."), null);
 });
 
 test("the parts of a module", () => {

@@ -62,6 +62,7 @@ test("the Jobs page reads what is there", async () => {
   assert.ok(!JSON.stringify([broken.partial, broken.rows.map((j) => j.invalid)]).includes(path.basename(root)), "no path of this PC");
   // The reason names the file and the place, and nothing that stands in the file: not in the list, the panel, the answer of the API or the log.
   const { GET } = await import("../app/api/jobs/route");
+  const jobs = await import("../lib/jobs");
   const settings = fs.readFileSync(configFile(root), "utf8");
   const logged: string[] = [];
   const outputs = (["log", "warn", "error"] as const).map((name) => mock.method(console, name, (...said: unknown[]) => void logged.push(said.map(String).join(" "))));
@@ -80,6 +81,10 @@ test("the Jobs page reads what is there", async () => {
       const said = [page, await pages.loadJob("lessons-digest"), await (await GET()).json(), logged];
       assert.ok(!JSON.stringify(said).includes("made-up-value"), `${junk}: ${JSON.stringify(said)}`);
       assert.match(to === file ? page.rows.find((j) => j.id === "lessons-digest")!.invalid! : page.configError!, says);
+      if (to !== file) for (const change of [() => jobs.setJobEnabledByName("release-check", false), () => jobs.setJobNoteByName("release-check", "why"), () => jobs.setAllJobsPaused(true)]) {
+        assert.throws(change, (err: Error) => { assert.match(err.message, /^dodd\.config\.yaml is not changed, because it can't be used\. Correct it first\. (It is not valid YAML|"token")/); assert.ok(!err.message.includes("made-up-value")); return true; });
+        assert.equal(fs.readFileSync(to, "utf8"), junk, "and the file stays as it is");
+      }
       fs.writeFileSync(to, to === file ? good : settings);
     }
   } finally {

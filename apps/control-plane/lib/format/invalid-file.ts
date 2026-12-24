@@ -97,5 +97,13 @@ export function definitionProblem({ job, message }: { job: string; message: stri
   return { file: words !== null, words: words ?? withoutContent(message) };
 }
 
+/** Why a change of dodd.config.yaml was refused (packages/job-config, `editWorkspaceConfig`). Null for an error about something else. */
+export function refusalInWords(message: string): string | null {
+  const [, why, rest] = /^Refusing to (?:edit|write) [^\n]*?: (it does not parse|the change would make it invalid|it is already invalid)([\s\S]*)$/.exec(message) ?? [];
+  const wrong = why === undefined || rest === undefined ? invalidInWords(message) : why === "it does not parse" ? `It is not valid YAML${placeIn(rest)}.` : invalidInWords(`Invalid dodd.config.yaml:${rest.slice(rest.indexOf("\n"))}`);
+  if (!wrong) return null;
+  return `dodd.config.yaml is not changed, because ${why === "the change would make it invalid" ? "it would not be valid any more" : "it can't be used. Correct it first"}. ${wrong}`;
+}
+
 /** Why dodd.config.yaml can't be used (packages/job-config, `loadWorkspaceConfig`): what the system says about a file that it could not open is passed on. */
 export const settingsProblem = (error: string): string => /^Cannot read (?:[A-Za-z]:)?[^:\n]*: (E[A-Z]+: [^\n]*)$/.exec(error)?.[1] ?? invalidInWords(error) ?? NO_YAML;
