@@ -63,6 +63,18 @@ flow("packs.page", { server: "empty" }, async ({ page, phone, go }) => {
   await eventually(async () => assert.equal(await page.title(), "All letters · Mail · System · Dodd"));
   assert.equal(await tabs.getByRole("link", { name: "All letters" }).evaluate((e) => e === document.activeElement), true, "the focus stays on the tab");
   await expectNotClipped(page);
+  if (!phone) {
+    const row = page.locator("main tr[data-row-key]").filter({ hasText: "Two books are due" });
+    await row.getByRole("button", { name: "Details: Two books are due" }).press("Enter");
+    await page.getByText("A made-up letter.").waitFor();
+    await page.mouse.move(0, 0);
+    // The rule for the open row of the shared lists, on an element of its own.
+    const quietGreen = await page.evaluate(() => { const e = document.body.appendChild(document.createElement("i")); e.style.background = "var(--dodd-color-tint-emerald)"; const is = getComputedStyle(e).backgroundColor; e.remove(); return is; });
+    const look = (rows) => rows.evaluateAll((all) => all.map((r) => [getComputedStyle(r).backgroundColor, ...[r, ...r.children].map((e) => getComputedStyle(e).boxShadow)]));
+    await eventually(async () => assert.deepEqual(await look(row), [[quietGreen, ...Array(5).fill("none")]], "all of the open row is filled, and no line is at its edge"));
+    assert.ok((await look(page.locator("main tr[data-row-key]:not([data-state])"))).every(([fill]) => fill === "rgba(0, 0, 0, 0)"), "only the open row");
+    await expectAccessible(page);
+  }
 
   await go(url("fx-one/board"));
   await page.getByText("One page has not written this page yet. It shows here as soon as the pack does.").waitFor();

@@ -139,14 +139,6 @@
       "count": 2
     }
   },
-  "apps/control-plane/components/primitives/Select.tsx": {
-    "dodd/legacy-class": {
-      "count": 8
-    },
-    "dodd/raw-button": {
-      "count": 1
-    }
-  },
   "apps/control-plane/components/primitives/section.tsx": {
     "dodd/legacy-class": {
       "count": 1
