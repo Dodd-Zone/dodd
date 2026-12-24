@@ -82,7 +82,7 @@ function Worktree({ row }: { row: WorktreeRow }) {
 
 /** What waits in a mission leads to the item, and several to the mission, whose panel names each. Not to Review with this project: an idea or a
  *  lesson from a session has no project, so that list wouldn't show it. */
-const waitingIn = (tie: Tie | undefined, mission: string) => (tie?.waiting.length ? { count: tie.waiting.length, href: tie.waiting.length === 1 ? tie.waiting[0]!.href : mission } : undefined);
+const waitingIn = (tie: Tie | undefined, { href, linkProps }: RecordLink) => (tie?.waiting.length ? { count: tie.waiting.length, href: tie.waiting.length === 1 ? tie.waiting[0]!.href : href, linkProps: tie.waiting.length === 1 ? undefined : linkProps } : undefined);
 
 export function OverviewTab({ project: { key }, view }: { project: TabProject; view: PageView<Overview> }) {
   const { clock, ties } = useProjectPage();
@@ -119,7 +119,7 @@ export function OverviewTab({ project: { key }, view }: { project: TabProject; v
           {(v) => (
             <RowList label="Active missions" layout={MISSION_COLUMNS}>
               {active(v.rows).map((m) => {
-                const tie = ties?.missions[m.slug], session = first(tie?.working), waiting = waitingIn(tie, here.mission(m.slug).href);
+                const tie = ties?.missions[m.slug], session = first(tie?.working), waiting = waitingIn(tie, here.mission(m.slug));
                 const fresh = clock.now - Date.parse(m.lastActivity) < QUIET_MS;
                 // Who works on it stands in the place of how it is, as in the frame.
                 return (
@@ -127,7 +127,7 @@ export function OverviewTab({ project: { key }, view }: { project: TabProject; v
                     key={m.slug} as={Link} {...here.mission(m.slug)} recordKey={key} title={m.title} progress={m.progress.total ? { ...countsTied(m.steps, ties?.steps), label: "Checkpoints", figure: "of" } : null}
                     meta={[
                       session ? <WorkingNow key="state" {...session} {...clock} as={Link} of={m.title} /> : <Status key="state" kind={fresh ? "done" : "todo"} label={fresh ? "On track" : "Quiet"} />,
-                      waiting ? <RowFact key="waiting" text={`${waiting.count} waiting`} href={waiting.href} tone="attention" as={Link} of={m.title} /> : null,
+                      waiting ? <RowFact key="waiting" text={`${waiting.count} waiting`} href={waiting.href} linkProps={waiting.linkProps} tone="attention" as={Link} of={m.title} /> : null,
                       <Time key="at" value={m.lastActivity} {...clock} format="ago" exact="row" />,
                     ]}
                   />
