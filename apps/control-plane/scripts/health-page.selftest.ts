@@ -244,6 +244,24 @@ async function main() {
     assert.deepEqual(said(await load()), sound);
   });
 
+  if (RIGHTS) await check("a folder beside content/ that a link leads to: its name in the sentence, its place in the fold", async () => {
+    const rel = "content/missions/nova-search/beside.md";
+    put(ws, rel, "[A plan](../../../private/plans/a.md)\n");
+    put(ws, "private/plans/a.md", "# A plan\n");
+    fs.chmodSync(at("private/plans"), 0);
+    await heard();
+    try {
+      const { partial } = await load();
+      assert.deepEqual(partial.map((p) => [p.name, p.reason.split(". ")[0]]), [["plans", "private/plans: This folder can't be read"]]);
+    } finally {
+      fs.chmodSync(at("private/plans"), 0o755);
+      fs.rmSync(at("private"), { recursive: true });
+      fs.rmSync(at(rel));
+    }
+    await heard();
+    assert.deepEqual(said(await load()), sound);
+  });
+
   await check("the event stream says that something changed, also a file that is no document, and not that one was only read", async () => {
     const { GET } = await import("../app/api/health/events/route");
     const { folderEvents } = await import("../lib/folder-events");

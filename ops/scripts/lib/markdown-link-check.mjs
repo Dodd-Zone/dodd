@@ -328,7 +328,8 @@ async function inSlices(steps, sliceMs, turn) {
   }
 }
 
-/** The same result without holding the process; calls made while one is running share it. */
+/** The same result without holding the process; calls made while one is running share it, with the `turn` of the first. The dashboard's
+ *  startup code, whose `turn` waits for the pages, therefore needs a copy of this module of its own: its bundle has one. */
 export function brokenMarkdownLinksAsync(ws, { cache = new Map(), sliceMs = SLICE_MS, readText = textOf, turn = nextTurn } = {}) {
   const key = path.resolve(ws);
   let run = running.get(key);

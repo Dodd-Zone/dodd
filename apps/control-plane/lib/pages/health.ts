@@ -47,12 +47,13 @@ function named(unread: readonly HealthUnread[], also: (checks: CheckId[]) => str
   // "CLAUDE.md" and what it loads, content.yaml and the skills lie outside content/.
   const outside = ({ place, checks }: HealthUnread) => place.startsWith(".") || place === "content.yaml" || checks.every((id) => id === "loaded-size");
   const where = (u: HealthUnread) => {
-    if (u.place.startsWith(".")) return `${u.place}: ${u.reason}`;
+    // "../plans" is a folder of the workspace beside content/ that a link leads to.
+    if (u.place.startsWith(".")) return `${u.place.replace(/^\.\.\//, "")}: ${u.reason}`;
     return outside(u) || Object.hasOwn(CALLED, u.place) || u.reason.includes(placeOf(u.place)) ? u.reason : `${placeOf(u.place)}: ${u.reason}`;
   };
   const logs = unread.filter((u) => SESSION.test(u.place));
   const rows = unread.filter((u) => !logs.includes(u)).map((u) => ({
-    name: CALLED[u.place] ?? (u.source === u.place && !outside(u) ? shortName(u.place) : u.source), reason: [where(u), ...also(u.checks)].join(" "),
+    name: CALLED[u.place] ?? (u.source === u.place && (!outside(u) || u.place.startsWith("../")) ? shortName(u.place) : u.source), reason: [where(u), ...also(u.checks)].join(" "),
   }));
   if (logs.length) rows.push({ name: counted(logs.length, "session log"), reason: [...logs.map(where), ...also([...new Set(logs.flatMap((u) => u.checks))])].join(" ") });
   return rows;
