@@ -1,5 +1,6 @@
 // node ops/scripts/dodd.selftest.mjs
 // The shared action entry point's public planning and adapter contract.
+import './setting-names.selftest.mjs'; // CI runs this file; the import runs that test with it.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import net from 'node:net';

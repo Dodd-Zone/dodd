@@ -42,11 +42,6 @@
       "count": 1
     }
   },
-  "apps/control-plane/components/ui/Chips.tsx": {
-    "dodd/legacy-class": {
-      "count": 2
-    }
-  },
   "apps/control-plane/components/ui/PageFrame.tsx": {
     "dodd/legacy-class": {
       "count": 3

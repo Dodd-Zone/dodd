@@ -4,8 +4,11 @@
 // from git and gh, which take a directory or an injectable runner, so the
 // selftests run them against temp repos and a stub gh.
 import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
 import { runGh } from './gh.mjs';
-import { versionInfo } from './versions.mjs';
+import { readManifest, validateManifest } from './release-artifact.mjs';
+import { folderKind, inspectArtifactFolder, readReceipt, samePath, versionInfo } from './versions.mjs';
 
 /** The release PR title, and the subject of the release commit on stage. */
 export const RELEASE_TITLE = /^Release (\d+\.\d+\.\d+)$/;
@@ -260,6 +263,57 @@ export function reusablePushRun({ g, repo, sha, commands, env, stage = true }) {
 }
 
 /**
+ * What an installed core or pack folder is, for the release checks (read-only). A downloaded
+ * release has no .git, so it is judged by its manifest and install receipt, never by git.
+ * The kind is one of:
+ *   - git: { dirty }, a checkout or worktree git can read, with its uncommitted changes;
+ *   - downloaded: { commit, version, changed }, `changed` being how it differs from its manifest;
+ *   - absent: nothing is there;
+ *   - plain: a folder with neither .git nor a release manifest;
+ *   - unreadable: a damaged checkout or download, or a link that leads nowhere.
+ * plain and unreadable carry `why`, which names no path: it goes into the release PR.
+ */
+export function installedFolder(dir) {
+  const unreadable = (why) => ({ kind: 'unreadable', why });
+  try {
+    if (!fs.existsSync(dir)) {
+      return fs.lstatSync(dir, { throwIfNoEntry: false }) ? unreadable('it is a link that leads nowhere') : { kind: 'absent' };
+    }
+    if (fs.lstatSync(path.join(dir, '.git'), { throwIfNoEntry: false })) {
+      const g = gitIn(dir);
+      // With a broken .git, git answers for a repository around the folder.
+      const top = g.try('rev-parse', '--show-toplevel');
+      const ok = top && samePath(top, dir) && g.try('rev-parse', '--verify', '--quiet', 'HEAD');
+      // A cut or forbidden index fails only here: that is no list of changes, not an empty one.
+      const status = ok ? g.try('status', '--porcelain') : null;
+      return status === null ? unreadable('git cannot read its .git') : { kind: 'git', dirty: status.split('\n').filter(Boolean) };
+    }
+    let kind;
+    try {
+      kind = folderKind(dir);
+    } catch (e) {
+      if (e.code !== 'incomplete') throw e;
+      return unreadable('an unfinished download: the release manifest or the install receipt is missing');
+    }
+    if (!kind) return { kind: 'plain', why: 'it has no .git and no release manifest' };
+    let manifest;
+    try {
+      manifest = readManifest(dir);
+    } catch {
+      return unreadable('its release manifest cannot be read');
+    }
+    if (validateManifest(manifest).length) return unreadable('its release manifest is not valid');
+    const receipt = readReceipt(dir);
+    if (!receipt) return unreadable('its install receipt cannot be read');
+    // Without the digest an edited manifest would pass.
+    if (!/^[0-9a-f]{64}$/.test(receipt.manifestSha256 ?? '')) return unreadable('its install receipt has no manifest digest');
+    return { kind: 'downloaded', commit: manifest.commit, version: manifest.version, changed: inspectArtifactFolder(dir).problems };
+  } catch (e) {
+    return unreadable(`it cannot be inspected (${e.code ?? e.name})`);
+  }
+}
+
+/**
  * What would keep the prod core checkout at `dir` from taking a release (read-only).
  * `release` is a gitIn() of the release checkout, `releaseCommit` the release commit,
  * `prodVersion` the version in the prod checkout's package.json.
@@ -268,32 +322,55 @@ export function reusablePushRun({ g, repo, sha, commands, env, stage = true }) {
  * layout (lib/versions.mjs) the prod path is a junction to versions/<name>@<version>,
  * a worktree detached at v<version>: that is its normal state, so there HEAD must sit
  * exactly on the tag v<prodVersion> instead. Either way uncommitted changes and a HEAD
- * the release does not contain block it. Returns { layout: 'versions' | 'single', state, blockers }.
+ * the release does not contain block it. A downloaded release (no .git) must match its
+ * manifest, sit in the versions layout and be built from the tag v<prodVersion>.
+ * Returns { layout: 'versions' | 'single', state, blockers }, or { notChecked: why } for a
+ * folder that neither git nor a manifest can vouch for, or { absent: true }.
  */
 export function prodBlockers(dir, { release, releaseCommit, prodVersion }) {
-  const pg = gitIn(dir);
+  const installed = installedFolder(dir);
+  if (installed.kind === 'absent') return { absent: true, blockers: [] };
+  if (installed.why) return { notChecked: installed.why, blockers: [] };
   const blockers = [];
-  const dirty = (pg.try('status', '--porcelain') ?? '').split('\n').filter(Boolean);
-  if (dirty.length) blockers.push(`${dirty.length} uncommitted change(s)`);
-  const branch = pg.try('branch', '--show-current');
-  const head = pg.try('rev-parse', 'HEAD');
   const folder = versionInfo(dir);
   const layout = folder && !folder.legacy ? 'versions' : 'single';
-  let state = branch ? `on ${branch}` : 'detached';
-  if (layout === 'versions') {
-    const tag = `v${prodVersion}`;
-    // Peeled: release tags are annotated, so the tag object itself is not HEAD.
-    const tagCommit = pg.try('rev-parse', '--verify', '--quiet', `refs/tags/${tag}^{commit}`);
-    if (branch) blockers.push(`a release folder on branch ${branch}, not detached at ${tag}`);
-    else if (!head || tagCommit !== head) blockers.push(`a release folder whose HEAD ${head ? head.slice(0, 7) : '?'} is not at ${tag}${tagCommit ? '' : ` (no tag ${tag})`}`);
-    else state = `detached at ${tag}`;
-  } else if (branch !== MAIN) blockers.push(`on ${branch ? `branch ${branch}` : 'a detached HEAD'}, not ${MAIN}`);
+  const tag = `v${prodVersion}`;
+  let head;
+  let state;
+  if (installed.kind === 'downloaded') {
+    head = installed.commit;
+    state = `downloaded release ${installed.version}`;
+    if (installed.changed.length) blockers.push(`${installed.changed.length} difference(s) from its downloaded release`);
+    if (layout !== 'versions') blockers.push('a downloaded release outside the versions layout, where an update cannot install');
+    if (installed.version !== prodVersion || (layout === 'versions' && folder.version !== installed.version)) {
+      blockers.push(`its manifest says ${installed.version}, its folder or package.json another version`);
+    } else if (release.try('rev-parse', '--verify', '--quiet', `refs/tags/${tag}^{commit}`) !== head) {
+      blockers.push(`its release is built from ${head.slice(0, 7)}, not from the tag ${tag}`);
+    }
+  } else {
+    const pg = gitIn(dir);
+    if (installed.dirty.length) blockers.push(`${installed.dirty.length} uncommitted change(s)`);
+    const branch = pg.try('branch', '--show-current');
+    head = pg.try('rev-parse', 'HEAD');
+    state = branch ? `on ${branch}` : 'detached';
+    if (layout === 'versions') {
+      // Peeled: release tags are annotated, so the tag object itself is not HEAD.
+      const tagCommit = pg.try('rev-parse', '--verify', '--quiet', `refs/tags/${tag}^{commit}`);
+      if (branch) blockers.push(`a release folder on branch ${branch}, not detached at ${tag}`);
+      else if (!head || tagCommit !== head) blockers.push(`a release folder whose HEAD ${head ? head.slice(0, 7) : '?'} is not at ${tag}${tagCommit ? '' : ` (no tag ${tag})`}`);
+      else state = `detached at ${tag}`;
+    } else if (branch !== MAIN) blockers.push(`on ${branch ? `branch ${branch}` : 'a detached HEAD'}, not ${MAIN}`);
+  }
   if (head && release.try('cat-file', '-e', `${head}^{commit}`) === null) blockers.push(`its HEAD ${head.slice(0, 7)} is not in this repo (local commits there?)`);
   else if (head && release.try('merge-base', '--is-ancestor', head, releaseCommit) === null) blockers.push(`its HEAD ${head.slice(0, 7)} is not contained in the release, so it cannot fast-forward`);
   return { layout, state, blockers };
 }
 
-/** One evidence row: { check, result: ok | failed | skipped | info, detail }. */
+/**
+ * One evidence row: { check, result: ok | failed | skipped | info | unchecked, detail }.
+ * skipped: there is nothing to check. unchecked: there is, and it could not be checked. A row
+ * that failed for one part and could not check another also carries `unchecked: true`.
+ */
 export const evidence = (check, result, detail = '') => ({ check, result, detail: String(detail ?? '').trim() });
 
 /** Format Doctor evidence before Markdown escaping or the outward scan. */
@@ -307,7 +384,10 @@ export function doctorReleaseEvidence(result) {
   return evidence('doctor --quick on the staging copy', result.status === 0 ? 'ok' : 'info', [`exit ${result.status ?? 'none'}: ${summary}`, ...fails].join('\n'));
 }
 
-const MARK = { ok: 'ok', failed: 'FAILED', skipped: 'skipped', info: 'info' };
+const MARK = { ok: 'ok', failed: 'FAILED', skipped: 'skipped', info: 'info', unchecked: 'NOT CHECKED' };
+
+/** The names of the checks that did not check everything they should have. */
+export const notCheckedRows = (rows) => rows.filter((r) => r.result === 'unchecked' || r.unchecked).map((r) => r.check);
 const cell = (s) => String(s ?? '').replace(/\|/g, '\\|').replace(/\r?\n/g, '<br>');
 
 /**
@@ -319,6 +399,7 @@ export function releasePrBody({ version, releaseCommit, rows, commits = [], note
     `Release ${version}: merges \`${STAGE}\` (${String(releaseCommit).slice(0, 7)}, "Release ${version}") into \`${MAIN}\`.`,
     'Opened by `release.mjs --prepare`; docs/shipping.md, "Releasing", has the flow.',
     '',
+    ...(notCheckedRows(rows).length ? [`**Not everything was checked: ${notCheckedRows(rows).join(', ')}.** The evidence below says why. This does not stop the release; decide before you merge.`, ''] : []),
     '## Evidence',
     '',
     '| Check | Result | Detail |',

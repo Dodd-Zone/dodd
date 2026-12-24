@@ -291,7 +291,7 @@ flow("settings.elsewhere", desktop, async ({ page, go }) => {
   await says(bar(page), /1 unsaved change: other name/);
   assert.deepEqual([await about.inputValue(), await other.inputValue()], ["Newer words of an agent", "Fourth name"]);
   // The button is "Discard" by now, and a second Enter on it would take the other name as well.
-  await eventually(async () => assert.equal(await other.evaluate((e) => e === document.activeElement), true, "the focus is back in the field it came from"));
+  await eventually(async () => assert.equal(await about.evaluate((e) => e === document.activeElement), true, "the focus is in the field that lost its text"));
 });
 
 // The project's own file is damaged while somebody types, and an entry of the task settings has its key: that entry never looks like a text of somebody else.

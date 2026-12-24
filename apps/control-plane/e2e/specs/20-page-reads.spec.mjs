@@ -155,7 +155,7 @@ flow("page.reads.project", { server: "empty" }, async ({ page, go, kind }) => {
   feedStatus = 500;
   try {
     await press(page, "Refresh feed values");
-    await eventually(async () => assert.match(await page.getByRole("alert").filter({ hasText: "Could not refresh" }).innerText(), /btc \(http-500\)/));
+    await page.getByRole("alert").getByText("Could not refresh: btc (http-500).").waitFor();
   } finally {
     feedStatus = 200;
   }
