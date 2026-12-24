@@ -24,15 +24,17 @@ path. Project-context validation also reports that file.
 A save that drops a status, priority or project moves the tasks that used it:
 to the replacement, else to the default status, no priority or no project. A
 project that only gets a new name keeps its tasks. A label that is free text is
-never touched.
+never touched. A status or priority that was in no list before the save moves
+only when `remap` names it.
 
 A task that can't be moved stops no other one. After the moves the tasks are read
 once more, and every task that still holds a removed value is named in
 `notMoved` with where it was to go: the file is in use or damaged, the task was
 changed or made during the save, or the file is not the one of the id it names.
 Nothing is stored for later: **send the same `remap` again** to finish. The remap
-may name ids and labels no setting has any more; a project entry with `""` as its
-target clears the label. Add each `notMoved` project `from` as an entry when a
+may name ids and labels no setting has any more; a project or priority entry with
+`""` as its target clears it. Add an entry for each `notMoved` value that the first
+request did not name. Add each `notMoved` project `from` as an entry when a
 task stores something other than the removed key. A save that was cut short after
 writing the settings is finished the same way, with the same body.
 
@@ -232,6 +234,16 @@ A question from a task key that Dodd cannot match is refused while a broken file
 edited on the dashboard (Tasks, Settings). Without the file a workspace has the
 built-in statuses and priorities and no projects. A file that does not parse is
 ignored (the defaults are used) and the Tasks page says why.
+
+You can edit the file by hand, too. A save on the dashboard changes only what
+changed: your comments, blank lines, the order of the keys and top-level keys that
+this version doesn't know stay. A comment goes with the entry it touches, first the
+one below it, so a removed entry takes it along; a block with a blank line on each
+side, or right below the list's key with a blank line after it, belongs to the list
+and stays. Directly under an entry and indented like its fields, a comment goes with that entry.
+Where a save can't change the file in place (an anchor whose value goes while
+an alias still refers to it, the whole file between braces), it writes the file
+new: every value is kept, the comments are not.
 
 ```yaml
 projects:

@@ -33,6 +33,7 @@
 @import "@dodd/ui/field.css";
 @import "@dodd/ui/form-section.css";
 @import "@dodd/ui/colour-field.css";
+@import "@dodd/ui/editable-collection.css";
 @import "@dodd/ui/text-field.css";
 @import "@dodd/ui/search-field.css";
 @import "@dodd/ui/choice-chips.css";
@@ -113,7 +114,6 @@
 @import "./styles/controls.css";
 @import "./styles/reader-extras.css";
 @import "./styles/outside-pictures.css";
-@import "./styles/tasks.css";
 @import "./styles/sessions.css";
 @import "./styles/library-lessons.css";
 @import "./styles/library-register.css";
@@ -355,7 +355,7 @@ a { color: inherit; text-decoration: none; }
 .prio.p2 { background: var(--warn); }
 .prio.p3 { background: var(--fg-soft); }
 
-/* ===== Candidates and notes ===== */
+/* ===== Candidates ===== */
 .candidates { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 12px; }
 .candidate {
   background: var(--panel);
@@ -363,17 +363,6 @@ a { color: inherit; text-decoration: none; }
   border-radius: var(--radius-tile);
   padding: 14px;
   position: relative; overflow: hidden;
-}
-.candidate-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
-.section-label { font-size: 12px; color: var(--fg-soft); margin-bottom: 8px; font-family: var(--font-mono); }
-.note-row { display: flex; gap: 10px; margin-bottom: 8px; }
-.note-row .t { font-family: var(--font-mono); font-size: 12px; color: var(--fg-soft); flex-shrink: 0; width: 44px; }
-.note-row .txt { font-size: 13px; color: var(--fg); }
-.note-textarea {
-  width: 100%; background: var(--elevated); border: 1px solid var(--border);
-  color: var(--fg); font-family: var(--font-sans); font-size: 13px;
-  padding: 10px; border-radius: 6px; margin-top: 6px;
-  resize: vertical; min-height: 60px; outline: none;
 }
 
 /* ===== Sessions ===== */
@@ -439,7 +428,6 @@ kbd { font-family: var(--font-mono); font-size: 12px; color: var(--fg-dim); bord
 
 /* Inbound board: archive control, keyboard selection, archived rows. */
 .ib-board { display: flex; flex-direction: column; gap: var(--space-5); }
-.ib-board-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: var(--text-meta); }
 /* The source's table in a tile; the column header sits on the tile surface. */
 .ib-table-tile { background: var(--surface-1); border: 1px solid var(--line); border-radius: var(--radius-tile); overflow-x: auto; }
 .ib-table-tile .tbl thead th { background: var(--surface-1); padding: 10px 12px; }
@@ -460,7 +448,6 @@ kbd { font-family: var(--font-mono); font-size: 12px; color: var(--fg-dim); bord
 .tbl tbody tr:hover .ib-archive, .tbl tbody tr[data-selected] .ib-archive, .ib-archive:focus-visible { opacity: 1; border-color: var(--line); }
 .ib-archive:hover { color: var(--fg-2); }
 .tbl tbody tr[data-selected] { background: var(--surface-2); box-shadow: inset 2px 0 0 var(--accent); }
-.ib-repeats { color: var(--fg-faint); font-family: var(--font-mono); font-size: var(--text-mono); }
 
 
 
@@ -482,13 +469,8 @@ kbd { font-family: var(--font-mono); font-size: 12px; color: var(--fg-dim); bord
   100% { background-position: -200% 0; }
 }
 
-/* Shared page-error block (Inbound/Sessions failure state). */
-.page-empty { padding: 40px 24px; text-align: center; }
-.page-empty h2 { font-size: 16px; font-weight: 500; color: var(--fg); margin: 0 0 8px; }
-.page-empty .hint { font-size: 13px; color: var(--fg-soft); margin: 4px 0; }
-
 /* An open dropdown keeps the accent edge in hosts that restyle the trigger. */
-:is(.capture-body, .tk-filters, .list-toolbar) .sel[data-open] { border-color: var(--accent); }
+.capture-body .sel[data-open] { border-color: var(--accent); }
 
 /* The staging dashboard (ops/scripts/staging.mjs start): a small badge on the
    accent edge at the top, so it is never mistaken for prod. It ends above every page

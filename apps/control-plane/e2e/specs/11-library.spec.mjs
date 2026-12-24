@@ -1,6 +1,7 @@
 // Case 11, library: the pages of the Library render without clipping, an item opens beside the list with a URL,
 // and Back closes it. (A missing item is case 1, B13; the list itself is 37-library-list.) What the Library
-// changes itself, or is asked to refresh, shows in the open document without a reload; the list counts days in the workspace's zone.
+// changes itself, or is asked to refresh, shows in the open document without a reload, also when somebody types while the page is read
+// again; the list counts days in the workspace's zone.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -52,6 +53,39 @@ flow("library", { parallel: true }, async ({ page, go, phone }) => {
   await page.goBack();
   await page.waitForURL((u) => !u.search.includes("item="));
   assert.equal(new URL(page.url()).pathname, "/library", "Back stays in the Library");
+});
+
+// Next drops a refresh on its way when the address changes, as it does with every letter in the search.
+flow("library.refresh-dropped", { kinds: ["desktop"] }, async ({ page, go }) => {
+  await page.addInitScript(() => { globalThis.EventSource = class { close() {} }; }); // only "r" reads here
+  await go("/library");
+  await settled(page);
+  const reads = [];
+  let hold = null;
+  await page.route((url) => url.pathname === "/library" && url.searchParams.has("_rsc"), async (route) => {
+    if (route.request().headers()["next-router-prefetch"]) return route.continue();
+    reads.push(new URL(route.request().url()).searchParams.get("q"));
+    await hold;
+    await route.continue().catch(() => {}); // the dropped one
+  });
+  const later = () => page.waitForTimeout(1000);
+
+  await page.keyboard.press("r");
+  await eventually(() => assert.equal(reads.length, 1));
+  await later();
+  assert.deepEqual(reads, [null], "one press reads the page once");
+
+  let answer;
+  hold = new Promise((done) => { answer = done; });
+  await page.keyboard.press("r");
+  await eventually(() => assert.equal(reads.length, 2, "the answer to this one is held back"));
+  const search = page.getByRole("searchbox", { name: "Search the library" });
+  await search.fill("export");
+  await page.waitForURL(/[?&]q=export/);
+  answer();
+  await eventually(() => assert.equal(reads.length, 3, "the page is read again"));
+  await later();
+  assert.deepEqual([reads, await search.inputValue()], [[null, null, "export"], "export"], "once, at the new address, and what was typed stays");
 });
 
 const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");

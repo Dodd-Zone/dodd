@@ -1,7 +1,7 @@
 "use client";
 
 // Add project: a name, a key, what it is for and its folder. The colour is picked and can be changed in the project's settings. Opened from the
-// Projects list and from Task settings. What is typed stays in this browser until the project is there or the
+// Projects list. What is typed stays in this browser until the project is there or the
 // form is cancelled, also after closing and a reload. Browser tests: e2e/specs/29-projects-list.spec.mjs.
 
 import { useRouter } from "next/navigation";

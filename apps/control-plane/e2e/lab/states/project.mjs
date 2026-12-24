@@ -1,0 +1,48 @@
+// P17, the page of a project with its Overview: the ATLAS of frame 0051. Its other tabs have states of their own.
+import { atlas, hoursAgo, tree, writeProjectPage } from "../../fixtures/project-page.mjs";
+import fs from "node:fs";
+import path from "node:path";
+
+const MANIFEST = "content/projects/atlas/project.yaml";
+const part = (page, name) => page.getByRole("region", { name, exact: true });
+/** Three values of the project's own: one from a file, one whose file is damaged, and one from a feed that was not asked yet. */
+const values = ({ ws, put }) => {
+  put(MANIFEST, atlas({ lag: "{file: lag.json}", retries: "{file: retries.json}", rate: "{feed: rate}" }));
+  put("content/projects/atlas/_local/widgets/retries.json", "{");
+  fs.appendFileSync(path.join(ws, ".dodd", "machine.yaml"), "providers:\n  http:\n    rate: {kind: feed, url: \"https://example.com/rate.json\", projects: [ATLAS]}\n");
+};
+const refresh = (page) => page.getByRole("button", { name: "Refresh feed values" }).press("Enter");
+
+export const P17 = {
+  url: "/projects/ATLAS",
+  write: ({ root }) => { writeProjectPage(root); },
+  states: {
+    default: { expect: ["Payments platform", "Settlement lag", "Payout rounding", "Payments 2027", "fix/payout-retry", "2 changed files", "merged, can be removed", "folder missing"], never: "feat/elsewhere" },
+    quiet: { url: "/projects/STILL", expect: ["No activity yet", "No missions yet", "No roadmaps yet", "No tasks yet", "No agent works on it now", "Nothing happened yet"], never: "Project facts" },
+    "tab-gone": { url: "/projects/ATLAS?tab=burndown", expect: ["This project has no tab “burndown”, so the overview is shown.", "Payout rounding"] },
+    "worktrees-off": { change: ({ put }) => put("dodd.config.yaml", "moduleRoots: []\n"), expect: ["Payout rounding", "Recent activity"], never: (page) => part(page, "Worktrees") },
+    "worktrees-on": {
+      change: ({ ws, put }) => {
+        const scan = JSON.parse(fs.readFileSync(path.join(ws, "scan.json"), "utf8"));
+        put("scan.json", JSON.stringify({ ...scan, rows: [...scan.rows, tree("feat/more-1", { unpushed: 2 }), tree("feat/more-2", { missing: true }), ...[3, 4].map((n) => tree(`feat/more-${n}`, { changedAt: hoursAgo(20 * n) }))] }));
+      },
+      act: ({ page }) => part(page, "Worktrees").getByRole("button", { name: "Show all 7" }).press("Enter"),
+      expect: ["feat/more-4", "Show fewer", "2 not pushed"],
+    },
+    "own-values": { change: values, expect: ["Settlement lag", "Not all of it can be read: Retries", "No feed value cached"] },
+    loading: { hold: "Settlement lag", expect: "Loading active missions", never: "Payout rounding" },
+    empty: "the same as quiet",
+    "no-match": "not on this page: nothing is searched here",
+    "source-unreadable": { change: ({ block }) => block("content/roadmaps"), expect: ["Roadmap progress can't be read", "Payout rounding"] },
+    unreadable: { change: ({ put }) => put(MANIFEST, "version: 1\nkey: ATLAS\nname: [\n"), expect: "This project can't be read" },
+    // Something that can't be read brings a Retry, and by then the missions can't be read either.
+    "old-data": { once: true, change: values, act: async ({ page, block, listening }) => { await listening(); block("content/missions"); await page.getByRole("button", { name: "Retry" }).first().press("Enter"); }, expect: ["Active missions can't be read now. This is from before.", "Payout rounding"] },
+    "unknown-record": { url: "/projects/NOWHERE", expect: ["No project called “NOWHERE”", "All projects"] },
+    long: { url: "/projects/WORDY", expect: (page) => page.getByRole("heading", { name: /with a word without an end/ }) },
+    one: "the same as default: it has one mission and one roadmap",
+    many: { url: "/projects/MANY", act: ({ page }) => page.getByRole("button", { name: "10 more" }).press("Enter"), expect: ["repository-12", "Show fewer", "Report number 9"] },
+    "change-fails": { change: values, act: async ({ page }) => { await page.route("**/api/projects/ATLAS/feeds", (route) => route.fulfill({ status: 500, json: {} })); await refresh(page); }, expect: "Refresh failed (HTTP 500)." },
+    offline: { change: values, act: async ({ page, ctx }) => { await page.getByRole("button", { name: "Refresh feed values" }).waitFor(); await ctx.setOffline(true); await refresh(page); }, expect: "Refresh failed: the dashboard did not answer." },
+    "read-only": "waits for a read-only view in the app: there is none yet",
+  },
+};

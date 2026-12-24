@@ -36,11 +36,11 @@ project called “x”", also a label that only old tasks carry. Without `?proje
 
 ## Add project
 
-**Add project** (`components/projects/AddProject.tsx`) is one dialog for the list of projects and for Task settings: name, key
+**Add project** (`components/projects/AddProject.tsx`) is the dialog of the list of projects: name, key
 (suggested from the name), description and folder. It writes the project into `content/tasks/settings.yaml` (`POST /api/tasks/projects`);
-from the list the settings of the new project open after it. A key or a name that already names another project is refused,
+after it the settings of the new project open. A key or a name that already names another project is refused,
 also when only a `project.yaml` has it. What is typed stays in the browser until the project is made or discarded.
-Its "About" page and its other folders are set in Task settings.
+Its other folders are set in its Settings tab ([task-settings.md](task-settings.md)).
 
 The button is there before the page is: `components/page/use-opened-early.ts` opens the dialog when the page has come, on this page and
 for "Create task" on Tasks.

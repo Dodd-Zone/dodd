@@ -5,6 +5,9 @@
 // dropped that call: the page kept its old content until something else changed (a task set to Doing and closed,
 // and its mission still said "todo"). patches/next-*.patch has React's own fix (facebook/react#36134).
 //
+// And Next drops a refresh on its way when the address changes, such as with a letter typed in the search: the frame's
+// reader (RefreshHost) then asks again.
+//
 // Everything here is Next's own code as it runs in the browser (the router with its queue and its history
 // handling, the reader of the answer, React DOM), in jsdom. Only the server and the Navigation API are stood in
 // for. The parts are sent when React asks, not after a time, so the order is the same in every run.
@@ -34,7 +37,8 @@ loader._resolveFilename = function (request, ...rest) {
 
 const LIST = "/missions?mission=alpha";
 const RECORD = "/tasks?task=T-0001";
-const tree = (segment: string) => ["", { children: [segment, { children: ["__PAGE__", {}] }] }, null, null, true];
+/** `search`: what the server adds to the page's part when the address has a search of its own. */
+const tree = (segment: string, search = "") => ["", { children: [segment, { children: [`__PAGE__${search}`, {}] }] }, null, null, true];
 
 /** When the part with the task's status is sent. */
 type Arrival = "with the rest" | "when React asks" | "after React listens";
@@ -50,7 +54,8 @@ void (async () => {
   // in which it asks for that part.
   let asked = () => {};
   const Before = () => (asked(), null);
-  Object.assign(globalThis, { __webpack_require__: Object.assign(() => ({ Before }), { u: () => "" }), __next_require__: () => ({ Before }) });
+  const parts: Record<string, unknown> = { Before };
+  Object.assign(globalThis, { __webpack_require__: Object.assign(() => parts, { u: () => "" }), __next_require__: () => parts });
 
   const React = here(OWN.react);
   const { createRoot } = here(OWN["react-dom/client"]);
@@ -58,6 +63,8 @@ void (async () => {
   const { createMutableActionQueue, publicAppRouterInstance: router } = here(next("client/components/app-router-instance"));
   const { createInitialRouterState } = here(next("client/components/router-reducer/create-initial-router-state"));
   const { closeDetail } = await import("../lib/use-detail-param");
+  const { RefreshHost, refreshWhenBack } = await import("../components/page/use-refresh");
+  parts.RefreshHost = RefreshHost;
 
   const turn = () => new Promise((r) => setImmediate(r));
   // By time, not by turns: some of these wait for a real timer, and 500 turns can be over in two milliseconds.
@@ -80,16 +87,16 @@ void (async () => {
     return new Response(body, { headers: { "content-type": "text/x-component" } });
   }) as typeof fetch;
 
-  const page = (status: unknown) => ["$", "main", null, { children: [["$", "$L2", null, {}], ["$", "$1", null, { fallback: "loading", children: status }]] }];
-  const answer = (segment: string) =>
-    `1:"$Sreact.suspense"\n2:I["before",[],"Before"]\n0:${JSON.stringify({ b: "", f: [[tree(segment), ["", page("$L3"), {}, null, false], null, false]], S: false })}\n`;
+  const page = (status: unknown) => ["$", "main", null, { children: [["$", "$L2", null, {}], ["$", "$L4", null, { source: {} }], ["$", "$1", null, { fallback: "loading", children: status }]] }];
+  const answer = (segment: string, search?: string) =>
+    `1:"$Sreact.suspense"\n2:I["before",[],"Before"]\n4:I["host",[],"RefreshHost"]\n0:${JSON.stringify({ b: "", f: [[tree(segment, search), ["", page("$L3"), {}, null, false], null, false]], S: false })}\n`;
   const part = (status: string) => `3:["$","p",null,{"children":"${status}"}]\n`;
 
   // ---- the dashboard, on the list ----
   const queue = createMutableActionQueue(
     createInitialRouterState({
       navigatedAt: Date.now(),
-      initialFlightData: [[tree("missions"), ["", React.createElement("main", null, React.createElement("p", null, "todo")), {}, null, false], null, false]],
+      initialFlightData: [[tree("missions"), ["", React.createElement("main", null, null, React.createElement(RefreshHost, { source: {} }), React.createElement("p", null, "todo")), {}, null, false], null, false]],
       initialCanonicalUrlParts: LIST.split("/"),
       initialParallelRoutes: new Map(),
       location: window.location,
@@ -170,6 +177,62 @@ void (async () => {
     assert.equal(reads.length, 2, "the list was read once");
   }
 
+  /** Answers a read whole. */
+  const send = (read: (typeof reads)[number], status: string) => { read.send(answer("missions", `?${JSON.stringify(Object.fromEntries(new URL(read.path, window.location.href).searchParams))}`) + part(status)); read.end(); };
+  const settled = async () => { for (let i = 0; i < 50; i++) await turn(); };
+
+  /** The first answer is held back, and a letter is typed in the search meanwhile. */
+  async function heldBack() {
+    reads.length = 0;
+    asked = () => {};
+    let done = false;
+    void refreshWhenBack(router, true).then(() => { done = true; });
+    await until("the page is read", () => reads.length === 1);
+    window.history.replaceState(null, "", `${LIST}&q=a`);
+    await settled();
+    send(reads[0], "dropped");
+    await until("it is read again, because Next dropped that", () => reads.length === 2);
+    assert.deepEqual([reads[1].path, shown() === "dropped", done], [`${LIST}&q=a`, false, false]);
+    send(reads[1], "read again");
+    await until("what was read shows", () => shown() === "read again" && done);
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(reads.length, 2, "and nothing is read after that");
+  }
+
+  /** Three presses, the last two while the first is on its way. */
+  async function pressedAgain() {
+    reads.length = 0;
+    const all = [refreshWhenBack(router, true)];
+    await until("the page is read", () => reads.length === 1);
+    all.push(refreshWhenBack(router, true), refreshWhenBack(router, true));
+    await settled();
+    assert.equal(reads.length, 1, "one at a time");
+    send(reads[0], "first");
+    await until("one more, which knows what happened since", () => reads.length === 2);
+    send(reads[1], "second");
+    await Promise.all(all);
+    await settled();
+    assert.deepEqual([shown(), reads.length], ["second", 2]);
+  }
+
+  /** A press is dropped, and somebody presses again before it is asked for once more: the first one is done when that reading has come, not before. */
+  async function leftToTheNext() {
+    reads.length = 0;
+    let done = false;
+    const first = refreshWhenBack(router, true).then(() => { done = true; });
+    await until("the page is read", () => reads.length === 1);
+    window.history.replaceState(null, "", `${LIST}&q=b`);
+    const second = refreshWhenBack(router, true);
+    await until("it is read again", () => reads.length === 2);
+    await settled();
+    assert.deepEqual([done, shown() === "both"], [false, false], "nothing has been read yet");
+    send(reads[1], "both");
+    await Promise.all([first, second]);
+    await until("what was read shows", () => shown() === "both");
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(reads.length, 2, "one reading for both");
+  }
+
   let failed = 0;
   let n = 0;
   for (const back of [true, false]) {
@@ -182,6 +245,16 @@ void (async () => {
         failed += 1;
         console.log(`  FAIL  ${name}\n        ${String((err as Error).message).split("\n")[0]}`);
       }
+    }
+  }
+  for (const [name, run] of [["held back while the address changes", heldBack], ["pressed again on its way", pressedAgain], ["dropped, and pressed again at once", leftToTheNext]] as const) {
+    n += 1;
+    try {
+      await run();
+      console.log(`  ok  ${name}`);
+    } catch (err) {
+      failed += 1;
+      console.log(`  FAIL  ${name}\n        ${String((err as Error).message).split("\n")[0]}`);
     }
   }
   console.log(`\npage-answer selftest: ${n - failed} passed, ${failed} failed`);

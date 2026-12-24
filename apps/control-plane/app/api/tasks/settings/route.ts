@@ -17,7 +17,8 @@ import { makeLogger } from "@/lib/logger";
 const log = makeLogger("tasks");
 
 export async function GET() {
-  return NextResponse.json({ settings: taskStore().settings(), links: linkChoices() });
+  const readAt = new Date().toISOString();
+  return NextResponse.json({ settings: taskStore().settings(), links: linkChoices(), readAt });
 }
 
 export async function PUT(req: Request) {
@@ -33,10 +34,10 @@ export async function PUT(req: Request) {
     const { settings, moved, movedBy, notMoved } = store.saveSettings(body.settings, typeof body.ifMtime === "number" ? body.ifMtime : undefined, remap,
       typeof body.ifIdentity === "string" ? body.ifIdentity : "missing");
     log.info("task settings saved", { projects: settings.projects.length, statuses: settings.statuses.length, moved, notMoved: notMoved.length });
-    return NextResponse.json({ settings, moved, movedBy, notMoved });
+    return NextResponse.json({ settings, moved, movedBy, notMoved, readAt: new Date().toISOString() });
   } catch (e) {
     if (e instanceof TaskSettingsInvalidError) return NextResponse.json({ error: e.message, issues: e.issues }, { status: 400 });
-    if (e instanceof TaskSettingsConflictError) return NextResponse.json({ error: "The settings changed since you opened them (another tab or an edit on disk). Reload and make the change again.", current: store.settings() }, { status: 409 });
+    if (e instanceof TaskSettingsConflictError) return NextResponse.json({ error: "Nothing was saved: the settings changed meanwhile (another tab or an edit on disk). Read them again and make the change once more.", current: store.settings() }, { status: 409 });
     log.error("task settings save failed", { error: (e as Error).message });
     return NextResponse.json({ error: (e as Error).message }, { status: 500 });
   }
