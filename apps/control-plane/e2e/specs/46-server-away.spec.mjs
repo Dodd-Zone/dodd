@@ -243,7 +243,7 @@ away("server-away.new-build", { kinds: ["desktop"] }, async ({ page, go }) => {
     await otherBuild(page);
     const stays = await same(page);
     await stop();
-    await press(page, retry(page.locator(".dodd-alert").filter({ hasText: "Nothing can be saved until each project file can be read" })));
+    await press(page, retry(page.locator(".dodd-alert").filter({ hasText: "Nothing can be saved until each project file can be used" })));
     await says(page, TYPED);
     await start();
     await says(page, "Dodd is back. This page loads again once what you typed is saved or closed.");
