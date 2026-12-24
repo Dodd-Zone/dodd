@@ -50,7 +50,7 @@ async function main() {
     k.edit("2", { text: "Shelf" });
     await quiet();
     assert.equal(self.calls.length, 1, "one at a time");
-    k.edit("2", { text: "Shelves" }, 60_000);
+    k.edit("2", { text: "Shelves" }, 300);
     go(); self.hold = null;
     await quiet();
     assert.equal(text(k, "2"), "Shelves");
@@ -100,8 +100,8 @@ async function main() {
     await again.settle();
     self.down = false;
     again.take(state());
-    await again.settle();
-    assert.deepEqual([self.drafts["2"]?.text, kept], ["Shelf", null]);
+    await new Promise((r) => setTimeout(r, 5));
+    assert.deepEqual([self.drafts["2"]?.text, kept], ["Shelf", null], "by itself, as soon as it answers");
     self.lost = true;
     again.edit("2", { text: "Shelves" });
     await again.settle();
