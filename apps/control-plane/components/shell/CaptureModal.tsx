@@ -28,7 +28,9 @@ type Sent = typeof NONE_OUT;
 let onItsWay = false;
 /** How far the browser's clock may be ahead of the workspace's. */
 const CLOCKS_MS = 60_000;
-const UNKNOWN = "It isn't known whether the note was saved, and the Inbox can't be read. Your text is kept here. Check the connection, then press Save: the Inbox is read first.";
+/** The last look into the Inbox got no answer at all. */
+let silent = false;
+const unknown = () => `It isn't known whether the note was saved${silent ? `. ${notAnswering(true)} Then` : ", and the Inbox can't be read. Your text is kept here. To try again,"} press Save: the Inbox is read first.`;
 const EARLIER = "The earlier note is saved. The text here is not saved yet: press Save to add it as another note.";
 /** How long the Inbox's list may take before it counts as unreadable. */
 const LOOK_MS = 15_000;
@@ -50,6 +52,7 @@ function isSent(note: Listed, sent: Sent): boolean {
 /** The note of the Inbox that was sent, `null` if the Inbox does not have it, `undefined` if the Inbox can't be read. */
 async function look(sent: Sent): Promise<Listed | null | undefined> {
   const res = await fetch("/api/inbox", { cache: "no-store", signal: AbortSignal.timeout(LOOK_MS) }).catch(() => null);
+  silent = !res;
   const list = res?.ok ? ((await res.json().catch(() => null)) as { notes?: Listed[] } | null) : null;
   return list?.notes ? (list.notes.find((note) => isSent(note, sent)) ?? null) : undefined;
 }
@@ -110,7 +113,7 @@ export function CaptureModal() {
   async function settle(sent: Sent, why: string): Promise<boolean> {
     const found = await look(sent);
     if (found === undefined) {
-      fail(UNKNOWN);
+      fail(unknown());
       return false;
     }
     if (found) saved(found.id, sent);
@@ -155,7 +158,7 @@ export function CaptureModal() {
       // One at a time: what became of the last one is found out before the next goes out.
       if (out.text) {
         const found = await look(out);
-        if (found === undefined) return fail(UNKNOWN);
+        if (found === undefined) return fail(unknown());
         // Saved after all: if that was not these words, they wait for another "Save".
         if (found) return saved(found.id, out);
         setOut(NONE_OUT);

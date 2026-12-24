@@ -211,7 +211,7 @@ export const S10 = {
     "not-reachable-typed": {
       url: "/inbox",
       act: async ({ page, ctx }) => { await capture(page); await page.locator("#capture-text").fill(NOTE); await ctx.setOffline(true); await page.locator("#capture-text").press("Control+Enter"); },
-      expect: [/the Inbox can't be read\. Your text is kept here/, kept],
+      expect: ["It isn't known whether the note was saved. Dodd isn't answering. What you typed is still here. If it doesn't come back in a minute, start Dodd again. Then press Save: the Inbox is read first.", kept],
     },
     "not-reachable-broken": {
       before: broken("TasksList", IN_PAGE), breaks: IN_PAGE,
