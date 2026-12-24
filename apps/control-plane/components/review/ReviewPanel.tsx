@@ -28,7 +28,7 @@ import { AtLeast, DecisionsContext } from "./decisions";
 import { decidedHeader } from "./ReviewHistory";
 import { Asked, Compare, Facts, Files, Panes, Part, Revision, Since, Texts, useClock, Words } from "./parts";
 
-const ROLE: Record<ReviewRole, StatusName> = { info: "todo", warn: "attention", danger: "blocked", ok: "done", muted: "off" };
+const ROLE: Record<ReviewRole, StatusName> = { info: "todo", active: "running", warn: "attention", danger: "blocked", ok: "done", muted: "off" };
 /** What the store says about an item, where that is more than that it waits. */
 export const statusOf = ({ state }: ReviewQueueItem) => (state.word === "Waiting" ? undefined : { kind: ROLE[state.role], label: state.word });
 

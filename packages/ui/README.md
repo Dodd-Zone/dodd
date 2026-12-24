@@ -272,7 +272,7 @@ The same contract. A **Field** gives one input its label, help and error; the in
 | **Field** | `label`, `help`, `error`, `required`, `group`, `controlId` | `--field-gap` | `label`, `required`, `help`, `error` |
 | **TextField**, **Textarea** (`text-field.css`) | `mono`, and every prop of the `<input>` or `<textarea>` | `--input-height`, `--input-padding` | `control` |
 | **SearchField** (also `searchFieldHtml`) | `label`, `placeholder`, `results` (a count), and every prop of the `<input>` | `--search-gap`, `--input-height` | `control`, `results`, `clear`, `button`, `tip` |
-| **Checkbox**, **CheckboxGroup**, **RadioGroup** (`choice.css`) | Checkbox: `label` and every prop of the `<input>`. RadioGroup: as Choice chips | `--choice-gap` | `box`, `control`, `label` |
+| **Checkbox**, **CheckboxGroup**, **RadioGroup** (`choice.css`) | Checkbox: `label`, `tag`, `more` and every prop of the `<input>`. RadioGroup: as Choice chips; an option may have a `tag` (beside the label, part of the name) and `more` (words under it, read out after the name; no control) | `--choice-gap` | `box`, `control`, `label`, `name`, `more` |
 | **ChoiceChips** | `options` (`value`, `label`, `disabled`), `value` or `defaultValue`, `onValueChange`, `name`, `disabled` | `--chips-gap`, `--chips-height` | `box`, `control`, `label` |
 | **Switch** | `label`, `disabledReason`, with `checked` also `busy`, `busyLabel` and `error`, and every other prop of the `<input>` | `--switch-gap` | `target`, `control`, `state`, `on`, `off`, `busy`, `error`, `reason` |
 

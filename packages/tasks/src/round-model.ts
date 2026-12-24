@@ -164,5 +164,7 @@ export function countsOf(questions: readonly RoundQuestion[], drafts: RoundDraft
   }
   return c;
 }
-/** The first question that nothing was chosen for yet. */
-export const nextOpen = (r: Round, drafts: RoundDrafts) => r.questions.find((q) => stateOf(q) === "open" && !isReady(q, draftOf(q, drafts))) ?? null;
+/** The owner wants to talk about it, and the agent has not replied yet. */
+export const awaitsReply = (q: RoundQuestion) => isUndecided(q) && q.talk?.at(-1)?.by === "me";
+/** The first question that waits for the owner and has nothing chosen yet; one that the agent has replied to counts again. */
+export const nextOpen = (r: Round, drafts: RoundDrafts) => r.questions.find((q) => isUndecided(q) && !awaitsReply(q) && !isReady(q, draftOf(q, drafts))) ?? null;
