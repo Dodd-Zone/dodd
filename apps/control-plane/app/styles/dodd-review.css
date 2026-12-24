@@ -49,6 +49,8 @@
 .rq-asking { display: grid; gap: var(--dodd-space-md); }
 .rq-asking > [data-part='press'] { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dodd-space-sm) var(--dodd-space-md); }
 .rq-asking > [data-part='press'] > p { flex: 1 1 200px; }
+/* The buttons stay together: without room beside both, the sentence has a line of its own. */
+.rq-asking > [data-part='press'] > [data-part='buttons'] { display: flex; gap: var(--dodd-space-md); margin-inline-start: auto; }
 
 /* The picker of a merge target, on a line of its own in the bar. */
 .rq-bar .dodd-decision > [data-part='needs'] > .dodd-field { flex: 1 0 100%; }

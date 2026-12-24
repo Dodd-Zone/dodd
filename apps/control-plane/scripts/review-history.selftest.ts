@@ -581,6 +581,27 @@ async function main() {
     assert.deepEqual(changed(before, snapshot()).filter((f) => f.startsWith("content/projects/")), [], "no file is put back by asking");
   }));
 
+  await check("an applied update beyond the limits of a search offers no restore and says why; its file in the registry brings it back", () => alone(async () => {
+    // A search finds the README.md of a folder by its head.
+    const far = { id: "far", path: "projects/orbit/README.md", owner: "AA" }, text = "---\nproject: AA\n---\n# Notes\n";
+    const registry = (listed: typeof sources) => put("project-context.yaml", { version: 1, sources: listed, projects: {}, discover: { frontmatter: true } });
+    put(`content/${far.path}`, text); registry([...sources, far]);
+    const made = context.proposeUpdate({ project: "AA", sourceId: "far", expectedDigest: hash(text), text: `${text}Added.\n`, reason: "Far" });
+    context.applyUpdate({ project: "AA", proposalId: made.id, reviewedDigest: made.nextDigest, confirmed: true });
+    const id = `update:AA/${made.id}`, seen = async () => { const { restore: offer, gone, files, row } = (await loadReviewHistoryItem(id))!; return [offer?.action ?? null, gone, files?.length, row.canRestore]; };
+    registry(sources);
+    assert.deepEqual(await seen(), ["restore", null, 1, true], "found by its own head");
+    // Sorted before projects/, so one search takes these first. Nothing that the kept list depends on changes: it is decided as the item is opened.
+    for (let i = 0; i < 2010; i++) put(`content/missions/m-${i}/README.md`, "---\nproject: AA\n---\n# Filler\n");
+    const [offer, why, ...rest] = await seen();
+    assert.deepEqual([offer, rest], [null, [1, true]]);
+    assert.match(String(why), /^A restore can't be proposed: the workspace has more files than one search looks through.* List its files in project-context\.yaml, and it can\.$/);
+    registry([...sources, far]);
+    assert.deepEqual(await seen(), ["restore", null, 1, true], "what the sentence says helps");
+    put(`content/${far.path}`, text + "- A long line of notes.\n".repeat(1000));
+    assert.deepEqual(await seen(), [null, 'A restore can\'t be proposed: the change back of "projects/orbit/README.md" is longer than a review shows. Put its old text back by hand.', 1, true]);
+  }));
+
   await check("the panel gives a question's whole answer, and q finds what the row cut off", () => alone(async () => {
     const answer = `${"Long answer. ".repeat(40)}needle`;
     put(".dodd/decisions/Q-long0001.json", { id: "Q-long0001", question: "How long?", options: ["Yes", "No"], allow_other: true, context: "Some context.", asked_by: { kind: "job", ref: "nightly" }, created: DAY(1), answer: { choice: answer, note: "And a note.", at: DAY(2) } });

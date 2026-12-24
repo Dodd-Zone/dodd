@@ -24,9 +24,9 @@ export function editQueue(ws, which, change) {
 }
 
 /** Each of these adds one item, and returns its id in the address. */
-export function addQuestion(ws, name, question, { options = ["Yes", "No"], hours = 1, by = { kind: "session", ref: "session-42" } } = {}) {
+export function addQuestion(ws, name, question, { options = ["Yes", "No"], hours = 1, by = { kind: "session", ref: "session-42" }, context } = {}) {
   const id = `Q-${name.padEnd(6, "0")}`;
-  put(ws, `.dodd/decisions/${id}.json`, { id, question, options, allow_other: true, asked_by: by, created: ago(hours) });
+  put(ws, `.dodd/decisions/${id}.json`, { id, question, options, allow_other: true, context, asked_by: by, created: ago(hours) });
   return `question:${id}`;
 }
 export function addCandidate(ws, cid, title, { hours = 1, ...more } = {}) {
