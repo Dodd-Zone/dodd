@@ -535,7 +535,7 @@ export function setJobEnabled(svc: JobsService, name: string, enabled: boolean |
     ref: name,
     title: `${cfg.display?.name || name} switched ${effective ? "on" : "off"}`,
     detail: skippedCatchup ? "the fire that had just passed is not run" : undefined,
-    href: `/pulse?job=${encodeURIComponent(name)}`,
+    href: `/system?tab=jobs&job=${encodeURIComponent(name)}`,
   });
   return { job: name, enabled: effective, skippedCatchup };
 }
@@ -724,7 +724,7 @@ export function setJobSchedule(svc: JobsService, name: string, expr: string | nu
     ref: name,
     title: `${defined.display?.name || name}: schedule ${expr === null ? "back to the default" : "changed"}`,
     detail: effective ? `${effective} (${cfg.timezone})` : undefined,
-    href: `/pulse?job=${encodeURIComponent(name)}`,
+    href: `/system?tab=jobs&job=${encodeURIComponent(name)}`,
   });
   return { job: name, cron: effective, timezone: cfg.timezone, override: expr === null ? null : expr.trim(), skippedCatchup };
 }
@@ -751,7 +751,7 @@ export function setSchedulerPaused(svc: JobsService, paused: boolean): PauseResu
     kind: paused ? "jobs.paused" : "jobs.resumed",
     title: paused ? "Scheduled jobs paused" : "Scheduled jobs resumed",
     detail: skipped.length ? `missed while paused, not run: ${skipped.join(", ")}` : undefined,
-    href: "/pulse",
+    href: "/system?tab=jobs",
   });
   return { paused, skipped };
 }
