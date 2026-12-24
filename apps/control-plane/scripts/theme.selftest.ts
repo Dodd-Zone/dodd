@@ -91,7 +91,7 @@ check("brand tokens hold the Carbon values", () => {
     "--brand-color-protected": "#b69af9",
     "--brand-color-technical": "#70c7d9",
     "--brand-radius-control": "5px",
-    "--brand-radius-panel": "6px",
+    "--brand-radius-panel": "5px",
   };
   for (const [k, v] of Object.entries(want)) assert.equal(valueOf(k), v, k);
 });
@@ -266,7 +266,7 @@ check("no pills in the kit: the pill radius is the control radius; tags 3px, seg
     const css = read(rel).replace(/\/\*[\s\S]*?\*\//g, "");
     for (const m of css.matchAll(/border-radius\s*:\s*([^;}]+)/g)) {
       const v = m[1].trim();
-      if (/\b(999|9999)px\b/.test(v) || (/px\b/.test(v) && parseFloat(v) > 6)) bad.push(`${rel}: border-radius: ${v}`);
+      if (/\b(999|9999)px\b/.test(v) || (/px\b/.test(v) && parseFloat(v) > 5)) bad.push(`${rel}: border-radius: ${v}`);
     }
   }
   assert.deepEqual(bad, [], "pill or rounded radii in the kit");

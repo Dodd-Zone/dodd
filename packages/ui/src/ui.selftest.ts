@@ -81,7 +81,7 @@ test('token values match Dodd Carbon v2', () => {
   assert.equal(cssVariables['--dodd-color-coral'], '#FF7887');
   assert.equal(cssVariables['--dodd-color-text-muted'], '#869391');
   assert.equal(cssVariables['--dodd-type-page-title-size'], '20px');
-  assert.equal(cssVariables['--dodd-radius-md'], '6px');
+  assert.equal(cssVariables['--dodd-radius-md'], '5px');
   assert.equal(cssVariables['--dodd-space-page'], '32px');
   assert.equal(cssVariables['--dodd-focus-color'], 'var(--dodd-color-emerald)');
   assert.ok(read('src/tokens/tokens.css').includes('prefers-reduced-motion'));

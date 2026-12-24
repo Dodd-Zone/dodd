@@ -71,7 +71,7 @@
   --brand-font-display: "Space Grotesk";
   --brand-font-body: "Inter";
   --brand-font-mono: "JetBrains Mono";
-  --brand-radius-control: 5px; /* @dodd/ui: 6px */
+  --brand-radius-control: var(--dodd-radius-md);
   --brand-radius-panel: var(--dodd-radius-md);
   --brand-spacing-unit: 8px;
 
@@ -160,7 +160,7 @@
 
   /* ---- Radii ---- */
   --radius-sm: var(--dodd-radius-sm);
-  --radius: 5px;
+  --radius: var(--dodd-radius-md);
   --radius-lg: var(--brand-radius-control);
   --radius-tile: var(--brand-radius-panel);
   --radius-segment: 1px; /* progress segments */

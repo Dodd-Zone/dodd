@@ -72,7 +72,7 @@ export const cssVariables = {
   "--dodd-space-page": "32px",
   "--dodd-radius-none": "0px",
   "--dodd-radius-sm": "3px",
-  "--dodd-radius-md": "6px",
+  "--dodd-radius-md": "5px",
   "--dodd-radius-lg": "10px",
   "--dodd-border-width": "1px",
   "--dodd-border-selected-bar": "2px",
@@ -192,7 +192,7 @@ export const tokens = {
   "radius": {
     "none": "0px",
     "sm": "3px",
-    "md": "6px",
+    "md": "5px",
     "lg": "10px"
   },
   "border": {

@@ -324,7 +324,7 @@ a { color: inherit; text-decoration: none; }
 .markdown code { font-family: var(--font-mono); font-size: 13px; background: var(--elevated); padding: 1px 5px; border-radius: 3px; color: var(--fg); }
 /* A long identifier in running text breaks rather than pushing the page sideways on a phone. */
 .markdown :not(pre) > code { overflow-wrap: anywhere; }
-.markdown pre  { background: var(--panel-2); border: 1px solid var(--border); border-radius: 6px; padding: 12px 14px; overflow: auto; font-family: var(--font-mono); font-size: 13px; }
+.markdown pre  { background: var(--panel-2); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; overflow: auto; font-family: var(--font-mono); font-size: 13px; }
 .markdown a    { color: var(--accent); }
 .markdown table { width: 100%; border-collapse: collapse; margin: 14px 0; font-size: 13px; }
 .markdown th, .markdown td { border: 1px solid var(--border); padding: 6px 10px; text-align: left; }
