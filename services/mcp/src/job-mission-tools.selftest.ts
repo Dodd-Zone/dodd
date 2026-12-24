@@ -189,6 +189,26 @@ try {
   check("with damaged settings a mission with a project is not written", r.refused && /Nothing was written/.test(r.value.error) && folders().join() === whole.join(), r);
   check("nothing half made is left", !folders().some((f) => f.startsWith("_")), folders());
 
+  // --- task_get with comments that can't all be read ---
+  rmSync(join(ws.contentDir, "tasks", "settings.yaml")); // damaged just above
+  const task = (await call("task_create", { title: "Has comments" })).value;
+  await call("task_comment", { id: task.id, text: "still readable" });
+  const own = join(ws.contentDir, "tasks", "comments", `${task.id}.jsonl`);
+  r = await call("task_get", { id: task.id });
+  check("task_get says nothing of problems when there are none", !r.refused && r.value.comments.length === 1 && !("comment_problems" in r.value), r);
+  writeFileSync(own, `${readFileSync(own, "utf8")}{ half a line\n`);
+  r = await call("task_get", { id: task.id });
+  check("a torn line is named beside the comments that can be read", !r.refused && r.value.comments.length === 1 && r.value.comment_problems?.join() === `One line of content/tasks/comments/${task.id}.jsonl can't be read.`, r);
+  // A folder where the file should be can't be read on any system.
+  const left = join(ws.contentDir, ".trash", "tasks", "comments", `${task.id}.jsonl`);
+  mkdirSync(left, { recursive: true });
+  r = await call("task_get", { id: task.id });
+  check("a file left in the trash that can't be read doesn't fail task_get", !r.refused && r.value.title === "Has comments" && r.value.comments?.length === 1 && r.value.comment_problems?.some((p: string) => p.startsWith(`content/.trash/tasks/comments/${task.id}.jsonl can't be read`)), r);
+  rmSync(own);
+  mkdirSync(own);
+  r = await call("task_get", { id: task.id });
+  check("with no comment readable there is no empty list, and no machine path", !r.refused && r.value.title === "Has comments" && !("comments" in r.value) && r.value.comment_problems?.length === 2 && !JSON.stringify(r.value.comment_problems).includes("dodd-mcp-jobs-"), r);
+
   // --- roadmap_create, as an agent calls it (its rules are tested in @dodd/roadmaps) ---
   const plan = { title: "New shop", slug: "shop", streams: [{ id: "web", title: "Web", mission: made, phases: [{ title: "One", items: [{ id: "W-1", title: "Page" }] }] }] };
   const roadmaps = join(ws.contentDir, "roadmaps");

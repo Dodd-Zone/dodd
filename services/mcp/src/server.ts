@@ -6,7 +6,7 @@
 // Errors a caller can fix (a bad field, an unknown id, a stale edit) come back
 // as tool results with isError set, carrying the details, not as exceptions.
 
-import { dirname, resolve } from "node:path";
+import { dirname, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { ActionError } from "@dodd/core-lib/actions";
@@ -133,6 +133,27 @@ function resumeOf(ws: Workspace, t: Task): { resume: string[]; resume_unknown?: 
   const rows = sessions.map((id) => ({ id, command: resumeCommandFor(id, known.get(id) ?? logged.get(id)) }));
   const unknown = rows.filter((r) => !r.command).map((r) => r.id);
   return { resume: rows.flatMap((r) => r.command ?? []), ...(unknown.length ? { resume_unknown: unknown } : {}) };
+}
+
+/** A task's comments, with `comment_problems` naming what of them can't be read. With problems and nothing read,
+ *  there is no `comments`: an empty list would say there are none. */
+function commentsOf(ws: Workspace, id: string) {
+  const problems: string[] = [];
+  const unread = (file: string, what: number | Error) => {
+    const where = `content/${relative(ws.contentDir, file).replaceAll("\\", "/")}`;
+    // An error's own message holds the path on this machine, so only its code is said.
+    const why = typeof what === "number" ? undefined : (what as NodeJS.ErrnoException).code ?? "unknown error";
+    problems.push(why ? `${where} can't be read (${why}).` : `${what === 1 ? "One line" : `${what} lines`} of ${where} can't be read.`);
+  };
+  let comments: ReturnType<typeof listComments> = [];
+  try {
+    comments = listComments(ws.contentDir, id, unread);
+  } catch (e) {
+    const file = (e as NodeJS.ErrnoException).path;
+    unread(file ?? resolve(ws.contentDir, "tasks", "comments", `${id}.jsonl`), e as Error);
+  }
+  if (!problems.length) return { comments };
+  return { ...(comments.length ? { comments } : {}), comment_problems: problems };
 }
 
 function ok(value: unknown): CallToolResult {
@@ -331,7 +352,7 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
             }
           };
           const problems = deliverPending(() => deliverTaskAnswersFor(ws, t.id)).filter((r) => r.status !== "no-task" || namesThis(r.id));
-          return ok({ ...t, ...resumeOf(ws, t), comments: listComments(ws.contentDir, t.id), ...(problems.length ? { delivery_problems: problems } : {}) });
+          return ok({ ...t, ...resumeOf(ws, t), ...commentsOf(ws, t.id), ...(problems.length ? { delivery_problems: problems } : {}) });
         } catch (e) {
           if (!(e instanceof ActionError)) throw e;
           if (e.code === "not-found") return fail(`no task ${a.id}; call task_list to find it`);

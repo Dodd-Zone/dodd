@@ -10,6 +10,8 @@ summary: "Agents can start a job and read its log, and create a mission or a roa
 - While `roadmap.yaml` can't be read, a step update or a sync writes nothing. Before, it could write an old copy in
   `streams/` and report success.
 - A sync names a stream it can't write in `skipped` and goes on with the others.
+- `task_get` no longer fails when some comments of a task can't be read: it returns the task and names them in
+  `comment_problems`.
 
 ## Upgrade steps
 - **After:** restart agent sessions that were open during the update, so they see the new tools.
