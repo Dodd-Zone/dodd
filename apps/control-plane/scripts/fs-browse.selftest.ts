@@ -240,9 +240,9 @@ async function main() {
   }
 
 
-  // reveal stays limited to the workspace and its memory folder
-  r = await call({ op: "reveal", path: path.join(outside, "private.txt") });
-  check("reveal: a file elsewhere is refused", r.status === 400);
+  // nothing on this computer is opened from here
+  r = await call({ op: "reveal", path: path.join(ws, "content") });
+  check("only list and stat are answered", r.status === 400 && /list.*stat/.test(String(r.body.error)), JSON.stringify(r.body));
 
   // DODD_FS_ROOTS adds a folder
   process.env.DODD_FS_ROOTS = outside;

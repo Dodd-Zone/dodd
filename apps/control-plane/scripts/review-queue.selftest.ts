@@ -5,7 +5,7 @@
 //   node --import tsx scripts/review-queue.selftest.ts
 import assert from "node:assert/strict";
 import {
-  ADVICE, ADAPTERS, buildReviewQueue, currentReviewId, isCounted, isKnownAction, parseReviewId, REVIEW_KINDS, reviewItem, reviewRequest, roadmapOwnerActions, waitingOf,
+  ADVICE, ADAPTERS, buildReviewQueue, countOver, currentReviewId, isCounted, isKnownAction, parseReviewId, REVIEW_KINDS, reviewItem, reviewRequest, roadmapOwnerActions, waitingOf,
   type CandidateRecord, type FeedbackRecord, type InboundRecord, type ProposalRecord, type QuestionRecord, type ReviewAction, type ReviewOwnerAction, type ReviewRecord,
 } from "../lib/review-queue";
 import { renamedItem } from "../lib/pages/review-links";
@@ -95,6 +95,16 @@ check("a web address in what a source said is a part of its own, and a Markdown 
     for (const address of cutAtAddresses(text).filter((_, i) => i % 2)) assert.equal(safeExternalHref(address), address);
   }
 });
+
+check("the count over the list: of what waits, of all the rows with a filter, and none where nothing is known", () => {
+    assert.deepEqual(countOver({ narrowed: false, found: 9, rows: 9, waiting: 4, atLeast: false }), { atLeast: false }, "nothing narrows it: as the menu");
+    assert.deepEqual(countOver({ narrowed: true, found: 3, rows: 9, waiting: 4, atLeast: false }), { atLeast: false, shown: 3, total: 9 });
+    assert.deepEqual(countOver({ narrowed: true, found: 9, rows: 9, waiting: 4, atLeast: false }), { atLeast: false, shown: 9, total: 9 }, "a filter that finds every row");
+    assert.deepEqual(countOver({ narrowed: false, found: 9, rows: 9, waiting: 4, atLeast: true }), { atLeast: true }, "4+");
+    for (const rows of [0, 2]) assert.deepEqual(countOver({ narrowed: false, found: rows, rows, waiting: 0, atLeast: true }), { atLeast: true, shown: null, total: null }, "nothing that waits, and a kind can't be read: –, as in the menu, not 0+");
+    assert.deepEqual(countOver({ narrowed: true, found: 1, rows: 2, waiting: 0, atLeast: true }), { atLeast: true, shown: 1, total: 2 });
+    assert.deepEqual(countOver({ narrowed: false, found: 0, rows: 0, waiting: 0, atLeast: false }), { atLeast: false }, "really nothing");
+  });
 
 check("the line under every title: a sentence with its subject, what is asked or what the main choice does, and none that contradicts the title", () => {
   const lineOf = (r: ReviewRecord) => { const { title, note } = reviewItem(r); return [title, note]; };

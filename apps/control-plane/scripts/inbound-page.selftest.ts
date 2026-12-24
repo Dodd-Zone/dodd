@@ -191,6 +191,22 @@ void (async () => {
     assert.deepEqual([damaged.sources, damaged.named, damaged.missing], [0, ["Inbound sources"], false], "a damaged module");
     assert.match(damaged.error, /doesn't load, so the source of this record may be missing/);
 
+    // A file that may not be read, or that another program holds: its reason names the module's file, not where on this computer it is.
+    put("mods/feed/dodd.module.yaml", text);
+    const real = fs.readFileSync;
+    fs.readFileSync = ((file: fs.PathOrFileDescriptor, ...rest: []) => {
+      if (path.resolve(String(file)) === path.resolve(manifest)) throw Object.assign(new Error(`EBUSY: resource busy or locked, open '${path.resolve(manifest)}'`), { code: "EBUSY" });
+      return real(file, ...rest);
+    }) as typeof fs.readFileSync;
+    try {
+      await both();
+      const { inbound, overview } = contributions().problems, said = [...inbound, ...overview].join("\n");
+      assert.match(said, /EBUSY: resource busy or locked, open 'feed\/dodd\.module\.yaml'/);
+      assert.ok(!said.includes(path.basename(root)), said);
+    } finally {
+      fs.readFileSync = real;
+    }
+
     // A folder that may not be opened: its file isn't found, and asking for it is refused. Windows has no chmod, so the refusal is made up.
     fs.rmSync(manifest);
     const none = await both();

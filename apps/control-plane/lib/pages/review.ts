@@ -71,7 +71,11 @@ function revisionOf({ item, summary, evidence, facts, texts, changes, revision, 
 /** One item, or null where nothing waits under this address and nothing says that it was decided. */
 export const loadOpenedItem = recordLoader<OpenedItem>("This item", async (id) => {
   const view = await loadReviewItem(id);
-  if (view.status === "unknown") return null;
+  if (view.status === "unknown") {
+    // What only History has, such as the first approval of all the lessons at once.
+    const past = await loadReviewHistoryItem(id).then((found) => found?.row ?? null, () => null);
+    return past && { ...NOTHING, item: null, decided: { at: past.decidedAt }, past };
+  }
   if (view.status === "unread") throw new Error(view.reason);
   if (view.status === "decided") return { ...NOTHING, item: null, decided: { at: view.decidedAt }, past: await loadReviewHistoryItem(id).then((found) => found?.row ?? null, () => null) };
   return {
