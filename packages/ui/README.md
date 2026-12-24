@@ -11,7 +11,9 @@ use made-up data only: the repository is public.
 **Fonts.** Nothing here ships an `@font-face`. The host app or document must load Space Grotesk,
 Inter and JetBrains Mono itself; the tokens name them with system fallbacks.
 
-Consumed as TypeScript source (like `@dodd/tasks`); there is no bundle step. The two generated
+Consumed as TypeScript source (like `@dodd/tasks`); there is no bundle step. The dashboard lists the package in
+`transpilePackages` and imports `tokens.css` and the CSS of each component it uses in `app/globals.css`: a component
+needs the CSS files named at the top of its own (Metric needs `focus.css` and `sparkline.css`). The two generated
 inputs below are committed, and `pnpm --filter @dodd/ui build` rewrites them.
 
 | Entry | What it gives |
@@ -26,6 +28,7 @@ inputs below are committed, and `pnpm --filter @dodd/ui build` rewrites them.
 | `@dodd/ui/run-dots`, `/health-strip`, `/flow-chart` | The chart components, each with its `.css`; `/flow-chart/html` is the plain form. See "Charts". |
 | `@dodd/ui/row`, `/row/presets`, `/row/html`, `/row.css` | `<RowList>` with `<Row>` or a preset in it, and `rowListHtml({ … })`. See "Rows and lists". |
 | `@dodd/ui/disclosure`, `/disclosure/html`, `/disclosure.css` | `<Disclosure>`, its preset `<GroupHeader>`, and their plain forms. See "Rows and lists". |
+| `@dodd/ui/board`, `/board.css` | `<Board columns={…} cards={…} onMove={…} />`: cards in columns, one for each status (React only). See "Boards". |
 | `@dodd/ui/focus.css` | The one keyboard focus style: class `dodd-focus` on the focusable element draws a 2px emerald outline at 2px offset on `:focus-visible` only, in a system colour under forced colours. Needs `tokens.css`. |
 | `@dodd/ui/button`, `@dodd/ui/button.css` | `<Button variant="primary">Save</Button>` (React only). See "Action components". |
 | `@dodd/ui/text-link`, `@dodd/ui/text-link/html`, `@dodd/ui/text-link.css` | `<TextLink href="/tasks" label="All upcoming" kind="more" />` and `textLinkHtml({ … })`, byte-identical like Status. |
@@ -41,6 +44,8 @@ inputs below are committed, and `pnpm --filter @dodd/ui build` rewrites them.
 | `@dodd/ui/colour-field`, `/editable-collection` | A colour, and a list of things in an order of their own, each with its `.css`. See "Colours and collections". |
 | `@dodd/ui/schedule-editor` | When something runs, with `schedule-editor.css`. See "Schedules". |
 | `@dodd/ui/sheet`, `/sheet.css` | What a phone opens over the page. `useCloseRequest` (Back for what is open) and `usePhone` come from `@dodd/ui`. See "Sheets, and Back on a phone". |
+| `@dodd/ui/dialog`, `/dialog.css` | A modal for one task: in the middle of a wide window, at the lower edge of a phone. It is a `Sheet` (with `sheet.css`) and takes a `footer`. |
+| `@dodd/ui/file-button` | `<FileButton accept="image/png" inputLabel="Image file" onFile={pick}>Upload image</FileButton>`: a `Button` that opens the file chooser. |
 | `@dodd/ui/toast`, `/inline-alert`, `/freshness`, `/form-section`, `/save-bar` | The feedback and form components, each with its `.css`; `/inline-alert/html` and `/freshness/html` are the plain forms. See "Feedback and forms". |
 | `@dodd/ui/document`, `/code-block` | The reading components, each with its `.css`; `/document/html` and `/code-block/html` are the plain forms. See "Reading". |
 
@@ -51,7 +56,7 @@ ring stays outside, or set `--dodd-focus-color: var(--dodd-color-on-emerald)` on
 `kind` is the glyph set, one glyph per status on every page (decision D33): `todo`, `running`,
 `waiting`, `late`, `done`, `failed`, `blocked`, `skipped`. `kind` also takes a tone: `healthy` (the check), `active` (the small dot, in emerald),
 `attention` (the circle with an exclamation, never a triangle), `off` (the dashed circle), `protected` (Tabler's lock) and
-`unknown` (a question mark). The eight glyphs are Dodd's own drawings (`src/status/glyphs.ts`), not pack icons, and stay the only ones.
+`unknown` (a drawn question mark in the ring). The eight glyphs are Dodd's own drawings (`src/status/glyphs.ts`), not pack icons, and stay the only ones.
 The glyph is hidden from assistive technology because the visible word names the status; a blank
 `label` keeps the default word, so a status never has an empty name.
 
@@ -82,11 +87,11 @@ from data never throw: one that is missing or unreadable is "–" or says that i
 
 | Component | Props | Knobs | Parts |
 | --- | --- | --- | --- |
-| **Count badge** (React only) | `count`, `label` (what is counted, for assistive technology), `partial` ("12+"), `tone` (`amber`, `coral`) | `--count-badge-padding` | `value`, `name` |
+| **Count badge** (React only) | `count`, `label` (what is counted, for assistive technology), `partial` ("12+"), `max` (99 draws 120 as "99+"), `tone` (`amber`, `coral`) | `--count-badge-padding` | `value`, `name` |
 | **Key** | `value` (missing: "–") | `--key-width` | none |
 | **Tag** | `label`, `kind` (`label`, `kind`, `source`, `runner`, `priority`), `note` ("spends tokens") | `--tag-width` | `label`, `note` |
 | **Owner mark** (React only) | `owner` (`me`, and `ai` or `agent`; anything else is "Unknown owner"), `readOnly` | `--owner-mark-gap` | `label` |
-| **Working now** (React only) | `startedAt`, `finishedAt`, `href`, `now`, `timeZone`, `as` | `--working-now-gap` | `glyph`, `label` |
+| **Working now** (React only) | `startedAt`, `finishedAt`, `href`, `now`, `timeZone`, `as`, `of` | `--working-now-gap` | `glyph`, `label` |
 | **Risk mark** (React only) | `risk` (`public`, `outside`) | `--risk-mark-gap` | `label` |
 | **Time** | `value`, `now`, `timeZone`, `format`, `exact` | `--time-height` | `control`, `text`, `exact`, `tip` |
 
@@ -123,7 +128,7 @@ All five are in React and in plain HTML. None of them is a tab stop of its own: 
 | --- | --- | --- | --- |
 | **Metric** | `label`, `value`, `href`, `tone`, `change` (`by`, `amount`, `since`), `better` (`up`, `down`), `note`, `history`, `stale`, `loading`, `layout` (`card`, `line`), `as` | `--metric-padding` | `label`, `figure`, `value`, `trend`, `since`, `spoken`, `state`, `note` |
 | **Sparkline** | `values` (one a day, oldest first), `label`, `tone`, `loading` | `--sparkline-width`, `--sparkline-height` | `line`, `dot`, `end`, `empty` |
-| **Value widget** | `label`, `value`, `unit`, `asOf`, `state` (`ok`, `loading`, `invalid`, `revoked`) | `--value-widget-padding` | `label`, `value`, `as-of`, `state` |
+| **Value widget** | `label`, `value`, `unit`, `asOf`, `state` (`ok`, `loading`, `none` for "No value yet", `invalid`, `revoked`), `status` (`kind`, `label`) | `--value-widget-padding` | `head`, `label`, `value`, `as-of`, `state` |
 | **Progress bar** | `label`, `total`, `done`, `running`, `waiting`, `blocked`, `showLabel`, `figure` (`fraction`, `percent`, `of` for "5 of 8"), `legend`, `href`, `as` | `--progress-label-width`, `--progress-figure-width`, `--progress-figure-align` | `label`, `bar`, `segment`, `figure`, `spoken`, `legend`, `entry` |
 | **Steps** | `label`, `steps`, `current` (an index) | `--steps-gap` | `step`, `glyph`, `name`, `spoken` |
 
@@ -160,6 +165,7 @@ Only links in them are tab stops. Everything drawn has its text: run dots are na
 - A health line without a `state` or with one the component does not know, an empty line and a strip without lines are unavailable, never healthy. Such a line
   says "status unavailable" before its `text`, which may be the last good answer. `loading` is a state of a line, so each keeps its place.
   With an `href` but no `detail`, the words of the line are the link.
+  `recovered` is for what failed and is well since ("failed yesterday 06:06, ok since"): it has no colour, and no check beside the word "failed".
   When all is quiet, pass one line: `{ name: 'All healthy', state: 'healthy' }`.
 - The flow chart is drawn for 14 days, up to 680px wide. The host gives the days, zeros included; a day with `null`, one left out between two others and one
   given twice are marked with a dash and counted in the heading ("1 without a number"); a row whose `date` can't be read is only counted there. The chart runs from the
@@ -175,8 +181,8 @@ host. On a phone (at most 760px wide, or a coarse pointer) every target is at le
 | Component | Props | Knobs | Parts |
 | --- | --- | --- | --- |
 | **Button** | `variant` (`primary`, one per screen; `secondary`, the default; `quiet`; `destructive`), `icon`, `label`, `size="phone"` for 44px everywhere, `busy` with `busyLabel`, `disabledReason` with `blocked`, `aria-label` for a longer name; the rest goes to the `<button>`, `className` to the wrapper | `--button-height`, `--button-padding`, `--button-gap` | `control`, `content`, `label`, `busy`, `reason`, `tip` |
-| **Text link** | `href`, `label`, `kind` (`inline`, `external`, `page`, `filter` with `count`, `more`), `as` for the host's router link | `--link-gap` | `label`, `count` |
-| **Tooltip** | `text`, `side`, `align`, `className`, one control as the child | `--tooltip-max-width` | `tip` |
+| **Text link** | `href`, `label`, `kind` (`inline`, `external`, `page`, `filter` with `count` and `current`, `more`), `as` for the host's router link | `--link-gap` | `label`, `count` |
+| **Tooltip** | `text`, `side`, `align`, `className`, `press` (`toggle`: a press shows and hides it), one control as the child | `--tooltip-max-width` | `tip` |
 | **Copy button** | `value`, `label` (its name and tooltip), `words`, `align="end"` (plain form), `write`, `onResult`, `ref` | `--copy-size` | `control`, `label`, `words`, `glyph`, `result`, `tip`, `live` |
 | **Path** | `path`, `copy={false}` for text only, `missing`, `write`, `onResult`, `ref` | `--path-height`, `--path-padding`, `--path-max-width` | `control`, `full`, `text`, `lead`, `head`, `tail`, `missing`, `icon`, `result`, `tip`, `live`, `none` |
 | **Menu** | `items` (`id`, `label`, `icon`, `destructive`), `onSelect(id)`, `label`, `open`, `defaultOpen`, `onOpenChange`, `ref` (its button) | `--menu-min-width`, `--menu-item-height` | `list`, `item`, `label` |
@@ -189,8 +195,11 @@ host. On a phone (at most 760px wide, or a coarse pointer) every target is at le
   nobody can do anything about here, the text is amber and has a sign. A busy or
   disabled button stays focusable (`aria-disabled`) and refuses the press.
 - `busyLabel` reserves its width from the start, so the button does not change size when the work begins.
+- `side="right"` puts a tooltip beside its control: in a narrow column of controls, one underneath would cover the next.
 - A tooltip repeats what the control's name or description already says and is hidden from assistive technology. Never put
-  anything in it that is said nowhere else. One Escape closes the tip only, not the panel around it.
+  anything in it that is said nowhere else. One Escape closes the tip only, not the panel around it. A button that opens a popup
+  (`aria-haspopup`), such as a menu button, gives its tip up while the popup is open; one that only stays open (`aria-expanded`), such as
+  "Collapse sidebar", keeps it.
 - A text link takes relative, `http(s)` and `mailto` addresses. Any other one, such as `javascript:` or a blank one, is drawn as text without a link.
   A blank `label` gives way to the address.
 - `inline` and `external` links keep the line height of their sentence; the other kinds stand alone and are 44px targets on a phone.
@@ -212,8 +221,12 @@ host. On a phone (at most 760px wide, or a coarse pointer) every target is at le
   plain form the host's own script does that.
 - A menu takes focus when it opens and gives it back to its button. Up, Down, Home, End, Enter, Escape and Tab work as in any menu.
   When the host closes it or removes the focused item, focus goes to the button or to a remaining item.
-- An inline confirm puts focus on Cancel. When the host opens it while somebody types, focus goes to the question itself, so the next Space or Enter answers nothing. It ignores the pointer on its action for half a second, so a double-click on the trigger never
-  confirms. Where one confirm serves changing records, pass the record's id as `record`: an open question closes when it changes. A Side panel does that by itself, for its own record. Set `busy` inside `onConfirm`: the question then gives way to `busyLabel`, with nothing left to
+- An inline confirm puts focus on Cancel. When the host opens it while somebody types, focus goes to the question itself, so the next Space or Enter answers nothing.
+  It ignores the pointer on its action for half a second, so a double-click on the trigger never
+  confirms. The half second runs from when the question appears; a refused press does not start it again, so repeated taps confirm in the end.
+  Where one confirm serves changing records, pass the record's id as `record`: an open question closes when it changes. One confirm for
+  several rows also needs `key={record}` and a host that keeps which record it asks about: `open={askedFor === id}`, and on closing
+  `setAskedFor((now) => (now === id ? null : now))`. With a plain yes or no, the question that goes away closes the next one too. A Side panel closes the question by itself, for its own record. Set `busy` inside `onConfirm`: the question then gives way to `busyLabel`, with nothing left to
   press. Without a `trigger` the host opens it with `open`, for example from a menu. Keep it mounted, so that focus can go back.
   One that goes away while it is open calls `onOpenChange(false)`, so the next one does not come up open.
 
@@ -294,7 +307,7 @@ The same contract. A **Field** gives one input its label, help and error; the in
 | Component | Props | Knobs | Parts |
 | --- | --- | --- | --- |
 | **Select** (`select.css`) | `options` (`value`, `label`, `disabled`, `recordKey`, `hint`), `value` or `defaultValue`, `onValueChange`, `label`, `placeholder`, `name`, `loading`, `empty`, `open`, `defaultOpen`, `onOpenChange`, and every other prop of the `<button>` | `--select-max-width`, `--select-list-height`, `--input-height` | `control`, `line`, `name`, `between`, `value`, `count`, `spoken`; of the list `box`, `list`, `option`, `tick`, `key`, `text`, `hint`, `note`, `said`, and in a sheet `body` |
-| **MultiSelect** (`select.css`) | the same, with a list as `value` | the same | the same |
+| **MultiSelect** (`select.css`) | the same, with a list as `value`, and `none`: the words for nothing chosen, such as "All", which are its first option then | the same | the same |
 | **Combobox** (`combobox.css` and `select.css`) | the same without `label`, with `multiple`, `freeText`, and every other prop of the `<input>` | `--combobox-gap`, `--input-height` | `frame`, `chip`, `chosen`, `remove`, `control`, `spoken`, and in a sheet `search` |
 
 - All three need `text-field.css`, `sheet.css`, `button.css` and `focus.css` too.
@@ -358,7 +371,7 @@ A panel that is no dialog calls the hook instead: `useCloseRequest(open, () => s
 
 | | Props | Knobs | Parts |
 | --- | --- | --- | --- |
-| **Sheet** (`sheet.css`, `button.css`) | `title` (its name), `onClose(press?)`, `done` ("Close"), `cross` (an × in its place, named by it; needs `tooltip.css`), `actions` (other buttons), `start` (a ref: what has the focus first; else the first control of the content; when it opens without a press while somebody types, only a text field given here, else the sheet itself, so that the next space presses nothing), and every other prop of the `<dialog>` | `--sheet-max-height` | `scrim`, `box`, `head`, `title`, `actions`, `body` |
+| **Sheet** (`sheet.css`, `button.css`) | `title` (its name), `onClose(press?)`, `done` ("Close"), `cross` (an × in its place, named by it; needs `tooltip.css`), `actions` (other buttons), `footer` (stays at the foot of the box while the content scrolls), `start` (a ref: what has the focus first; else the first control of the content; when it opens without a press while somebody types, only a text field given here, else the sheet itself, so that the next space presses nothing), and every other prop of the `<dialog>` | `--sheet-max-height` | `scrim`, `box`, `head`, `title`, `actions`, `body`, `foot` |
 
 - **Which one:** `Sheet` for what a phone opens over the page. A modal `<dialog>` of your own needs neither: it hears Back as `cancel`, or as `close`
   alone when the browser no longer lets it be refused, so close your state in both. `useCloseRequest` is for everything else: a panel, a list, a popover.
@@ -434,7 +447,7 @@ A panel that is no dialog calls the hook instead: `useCloseRequest(open, () => s
 | Component | Props | Knobs | Parts |
 | --- | --- | --- | --- |
 | **ColourField** (`colour-field.css`) | `value` or `defaultValue` ("#3DDC97", `''` for none), `onValueChange`, `name`, and every other prop of the `<input>` | `--input-height` | `frame`, `sample`, `control`, `error` |
-| **EditableCollection** (`editable-collection.css`) | `label`, `noun`, `items` (`id`, `name`, `fields`, `usedBy`, `replacement`, `error`), `removed`, `onAdd`, `onRename`, `onMove`, `onRemove`, `onRestore`, `headingLevel`, `hideLabel` | `--collection-name-width` | `head`, `title`, `items`, `item`, `line`, `handle`, `name`, `fields`, `error`, `replace`, `used`, `choice`, `empty`, `removed`, `spoken` |
+| **EditableCollection** (`editable-collection.css`) | `label`, `noun`, `items` (`id`, `name`, `fields`, `usedBy`, `usedHref`, `replacement`, `error`), `removed`, `onAdd`, `onRename`, `onMove`, `onRemove`, `onRestore`, `noReplacement`, `as`, `headingLevel`, `hideLabel` | `--collection-name-width` | `head`, `title`, `items`, `item`, `line`, `handle`, `name`, `fields`, `error`, `replace`, `used`, `choice`, `empty`, `removed`, `spoken` |
 
 - **ColourField** works like the date and the time: it reads "3ddc97" and "#3d9" too and writes them in one way.
 - **EditableCollection** keeps nothing. Each change goes to the host, which gives back the new `items`; leave a handler out and its control is gone.
@@ -453,7 +466,7 @@ A panel that is no dialog calls the hook instead: `useCloseRequest(open, () => s
 
 | Component | Props | Knobs | Parts |
 | --- | --- | --- | --- |
-| **ScheduleEditor** (`schedule-editor.css`) | `label`, `cron`, `timezone`, `localTimezone`, `now`, `timezones`, `onTimezoneChange`, `next`, `describe`, `validate`, `onSave`, `onReset`, `open`, `defaultOpen`, `onOpenChange` | `--schedule-max-width` | `line`, `code`, `box`, `choices`, `mode`, `time`, `expression`, `days`, `day`, `zone`, `words`, `error`, `actions` |
+| **ScheduleEditor** (`schedule-editor.css`) | `label`, `cron`, `timezone`, `localTimezone`, `now`, `timezones`, `onTimezoneChange`, `next`, `describe`, `validate`, `onSave`, `onReset`, `onDirtyChange`, `open`, `defaultOpen`, `onOpenChange` | `--schedule-max-width` | `line`, `code`, `box`, `choices`, `mode`, `time`, `expression`, `days`, `day`, `zone`, `words`, `error`, `actions` |
 
 - **ScheduleEditor** makes an hourly, daily, weekday or weekly schedule by choices. Any other expression stays as it is: `describe` gives its words, and
   without them the expression itself is shown. `validate` says what is wrong with one that was typed.
@@ -463,7 +476,8 @@ A panel that is no dialog calls the hook instead: `useCloseRequest(open, () => s
 - With another `label`, `cron` or `timezone` from the host the changes that are not saved are dropped, so one editor can serve every job. Two jobs
   with the same label and schedule need a `key`.
 - `onSave` and `onReset` may return a promise: the editor closes when it is fulfilled, and stays open with the message of its error when it is not,
-  or with what somebody changed in the meantime. Leave `onReset` out while the default is in use.
+  or with what somebody changed in the meantime. Leave `onReset` out while the default is in use. `onDirtyChange` tells whether it holds a
+  schedule that is not saved.
 
 `src/examples/schedules.tsx` has the examples, `src/schedule.selftest.ts` the self-test and `apps/control-plane/e2e/specs/33-ui-schedule.spec.mjs` the browser tests.
 
@@ -481,20 +495,20 @@ The same contract. Every list of records is a **RowList** of **Row**s: one row f
 
 | Component | Props | Knobs | Parts |
 | --- | --- | --- | --- |
-| **Row** (also in `rowListHtml`) | `title`, `href`, `recordKey`, `lead`, `note`, `progress`, `meta` (a list, at most 8), `status`, `actions`, `selected`, `readOnly`, `fault`, `linkProps`, `as` | `--row-min-height`, `--row-title-lines` | `lead`, `key`, `main`, `title`, `name`, `read-only`, `note`, `progress`, `meta`, `cell`, `status`, `fault`, `actions`, `tip` |
+| **Row** (also in `rowListHtml`) | `title`, `href`, `recordKey`, `lead`, `tags`, `note`, `progress`, `meta` (a list, at most 8), `status`, `actions`, `selected`, `readOnly`, `fault`, `linkProps`, `as` | `--row-min-height`, `--row-title-lines` | `lead`, `key`, `main`, `title`, `tags`, `name`, `read-only`, `note`, `progress`, `meta`, `cell`, `status`, `fault`, `actions`, `tip` |
 | **RowList** (also `rowListHtml`) | `label`, `layout` (a preset's name, or `lead`, `key`, `progress`, `figure`, `cells`, `status` in px, and `statusFirst`, `wide`, `progressUnder`) | `--row-padding`, `--row-gap` | none |
-| **RowFact** (React only) | `text`, `href`, `tone` (`normal`, `attention`, `warning`, `quiet`), `as` | none | `fact` |
-| **TaskRow**, **AgendaRow**, **ProjectRow**, **MissionRow** (React only) | those of Row, `now`, `timeZone`, and `owner`, `due`, `priority`; `date`, `owner`; `description`, `open`, `overdue`, `dueToday`, `decisions`, `lastActivity`; `progress`, `session`, `lastActivity`, `waiting` | those of Row | those of Row |
+| **RowFact** (React only) | `text`, `href`, `tone` (`normal`, `attention`, `warning`, `quiet`), `as`, `of` | none | `fact` |
+| **TaskRow**, **AgendaRow**, **ProjectRow**, **MissionRow** (React only) | those of Row, `now`, `timeZone`, and `owner`, `due`, `priority`; `date`, `owner`; `description`, `open`, `overdue`, `dueToday`, `decisions` (reads "2 waiting"; with its `atLeast`, "2+ waiting"), `lastActivity`; `progress`, `session`, `lastActivity`, `waiting` | those of Row | those of Row |
 | **RoadmapRow** (React only) | those of Row, and `progress`, `streams`, `warning`, `lastActivity`, `now`, `timeZone` | those of Row | those of Row |
-| **Disclosure** (also `disclosureHtml`) | `label`, `count`, `detail`, `mono`, `level`, `variant` (`box`, `group`, `section`), `open`, `defaultOpen`, `onOpenChange`, `ref` (its header) | `--disclosure-height`, `--disclosure-padding` | `header`, `chevron`, `label`, `detail`, `content` |
+| **Disclosure** (also `disclosureHtml`) | `label`, `count`, `atLeast` ("2+": something could not be read), `detail`, `mono`, `urgent` (a larger label, and the count as a Count badge: what needs the owner; also needs `count-badge.css`), `level`, `variant` (`box`, `group`, `section`), `open`, `defaultOpen`, `onOpenChange`, `ref` (its header) | `--disclosure-height`, `--disclosure-padding` | `header`, `chevron`, `label`, `detail`, `content` |
 | **GroupHeader** (also `groupHeaderHtml`) | those of Disclosure, but `progress`, or `note` with `warns`, for `detail`, and `nested` for `variant` | those of Disclosure | those of Disclosure |
-| **RegisterToolbar** (React only) | `label`, `search`, `filters` (at most 3: `id`, `control`, `chips` with `label`), `sort`, `active`, `onClear`, `shown`, `total`, `view`, `action`, `more`, `onSelect`, `selection` (`count`, `children`, `onCancel`), `variant` (`flat`, `box`) | `--toolbar-search-width`, `--toolbar-gap` | `tools`, `search`, `filters`, `filter`, `control`, `chips`, `end`, `count`, `selection`, `picked`, `live` |
+| **RegisterToolbar** (React only) | `label`, `search`, `filters` (at most 4, or 3 beside a `sort`: `id`, `control`, `chips` with `label`), `sort`, `active`, `onClear`, `shown`, `total`, `atLeast` ("24 of 61+": something could not be read), `countUnseen`, `view`, `action`, `more`, `onSelect`, `selection` (`count`, `children`, `onCancel`), `variant` (`flat`, `box`) | `--toolbar-search-width`, `--toolbar-gap` | `tools`, `search`, `filters`, `filter`, `control`, `chips`, `end`, `count`, `selection`, `picked`, `live` |
 | **ShowMore** (also `showMoreHtml`) | `state` (`idle`, `loading`, `end`), `count` (of the next page), `onMore` | `--show-more-padding` | `end` |
 | **EmptyState** (also `emptyStateHtml`) | `text`, `action` (one Button or Text link; its words in the plain form) | `--empty-padding` | `text`, `action` |
 | **Skeleton** (also `skeletonHtml`) | `label`, `rows` (at most 20), `layout` (as for RowList), `note` | `--skeleton-bar` | `bar`, `name`, and those of Row |
 
 - The link of a row holds its title alone and covers the whole row. What stands in a slot lies above it: a link, a checkbox, a switch or a menu is a target of its own
-  and never opens the row. Put controls in `lead` and `actions`: there the whole slot is theirs, so a press just beside one does nothing. In `meta` and `note` only the links, buttons and
+  and never opens the row. Put controls in `lead` and `actions`: there the whole slot is theirs, so a press just beside one does nothing. In `tags` (beside the title), `meta` and `note` only the links, buttons and
   form controls themselves are. `actions` keeps its presses also while a button in it is only words, such as "Saved".
 - `selected` is the row whose panel is open. Give focus back to it with a `ref` in `linkProps`.
 - The columns belong to the list, so they line up inside it by themselves. A preset's `layout` also gives them the same width from one list to the next. Keep an
@@ -533,6 +547,37 @@ The same contract. Every list of records is a **RowList** of **Row**s: one row f
 `src/examples/rows.tsx` and `src/examples/lists.tsx` have the examples, `src/rows.selftest.ts` and `src/lists.selftest.ts` the self-tests, and `24-ui-rows.spec.mjs` and `25-ui-lists.spec.mjs` in
 `apps/control-plane/e2e/specs/` the browser tests.
 
+## Boards
+
+The same contract. A **Board** shows records as cards in columns, one column for each status, and lets a card go to another one.
+
+```tsx
+<Board
+  label="Tasks by status"
+  columns={[{ id: 'todo', label: 'To do' }, { id: 'done', label: 'Done', note: 'last 14 days', empty: 'Nothing finished lately' }]}
+  cards={tasks.map((t) => ({ id: t.id, column: t.status, recordKey: t.key, title: t.title, href: t.href, foot: <OwnerMark owner={t.owner} /> }))}
+  onMove={(id, column) => save(id, column)}
+  as={Link}
+/>
+```
+
+| Component | Props | Knobs | Parts |
+| --- | --- | --- | --- |
+| **Board** (`board.css`, `key.css`) | `label`, `columns` (`id`, `label`, `note`, `empty`), `cards` (`id`, `column`, `recordKey`, `title`, `href`, `linkProps`, `selected`, `fixed`, `foot`, `state`), `onMove`, `as`, `headingLevel` | `--board-height`, `--board-column-width` | `columns`, `column`, `head`, `name`, `note`, `count`, `cards`, `card`, `top`, `handle`, `lock`, `title`, `foot`, `state`, `empty`, `ghost`, `spoken` |
+
+- It keeps no places: `onMove` says where a card was dropped, and the card stands there once the host gives back its new `column`. So the host decides what a
+  move that fails looks like, and says it in the card's `state` ("Not moved").
+- The cards of a column stand in the order in which they are given. After a move the card is scrolled into view, and what had the focus on it keeps it.
+- Three ways to move a card. A mouse takes it anywhere, a finger only by its handle, so that a finger on the card scrolls. With the keys, Space or Enter on the handle
+  lifts it, ← → Home and End choose a column, Space or Enter drops it, and Escape or leaving the handle puts it back. A screen reader hears each step.
+- `fixed` says why a card can't be moved: it then has a lock with these words. Without `onMove` no card has a handle.
+- The title is a link that covers the card, so `foot` and `state` hold text and marks, never a control.
+- Set `--board-height` where there may be many cards: they then scroll in their column. Below 208px a column (`--board-column-width`) the board scrolls sideways, and in a
+  place at most 560px wide it shows one column and a piece of the next. `data-more-before` and `data-more-after` say on which side there are more, for a fade of the host.
+- An empty column stays, with its `empty` words: a card can go there.
+
+`src/examples/boards.tsx` has the examples, `src/board.selftest.ts` the self-test and `apps/control-plane/e2e/specs/34-ui-board.spec.mjs` the browser tests.
+
 ## Feedback and forms
 
 The same contract. What went wrong stays on the page until it is dealt with; only a success goes away by itself.
@@ -543,35 +588,46 @@ const { toasts, show, dismiss } = useToasts();
 ```
 
 A form with a Save bar. The host moves `state`: typing makes `clean`, `saved` and `error` to `dirty`; saving makes it `saving`, then `saved`, `conflict` or `error`; `saved` goes
-to `clean` after a moment. When the comparison of a conflict is settled, the host sets `dirty` again, and Save and Discard are back; its next save goes over the version that was compared.
-The comparison stands in a modal dialog, so that nobody goes on typing behind it.
+to `clean` after a moment. In a conflict the form shows what was changed elsewhere, and the bar offers "Discard mine" and "Keep mine". After "Keep mine" the host sets `dirty` again; its next save goes over
+the version that was shown, and the bar says so.
 
 ```tsx
-export function ProjectName({ send, compare }: { send: (name: string) => Promise<'saved' | 'conflict' | 'error'>; compare: (mine: string) => Promise<{ stored: string; chosen: string } | null> }) {
+export function ProjectName({ send }: { send: (name: string, over: string) => Promise<'saved' | 'error' | { stored: string }> }) {
   const [name, setName] = useState('Payments platform');
   const [state, setState] = useState<SaveState>('clean');
+  const [theirs, setTheirs] = useState<string | null>(null);
   const edits = useRef(0);
   const stored = useRef(name);
   const changed = () => {
     edits.current += 1;
-    // While it saves, a second save would overtake the first; a conflict is settled in the comparison.
+    // While it saves, a second save would overtake the first; a conflict is settled in the bar.
     setState((now) => (now === 'saving' || now === 'conflict' ? now : 'dirty'));
   };
   const save = async () => {
     const sent = edits.current;
     setState('saving');
-    const end = await send(name).catch(() => 'error' as const);
-    if (end === 'saved') stored.current = name;
+    const end = await send(name, stored.current).catch(() => 'error' as const);
+    if (typeof end === 'object') {
+      setTheirs(end.stored);
+      return setState('conflict');
+    }
+    if (end === 'saved') {
+      stored.current = name;
+      setTheirs(null);
+    }
     // What was typed in the meantime is not saved yet.
     setState(end === 'saved' && edits.current !== sent ? 'dirty' : end);
   };
-  // The comparison ends with what is stored now and what the reader chose, or with nothing when it was only closed.
-  const review = async () => {
-    const end = await compare(name).catch(() => null);
-    if (!end) return;
-    stored.current = end.stored;
-    setName(end.chosen);
-    setState(end.chosen === end.stored ? 'clean' : 'dirty');
+  // The reader has seen the other name: the next save goes over it. It stays in view until then.
+  const keep = () => {
+    stored.current = theirs ?? stored.current;
+    setState('dirty');
+  };
+  const discard = () => {
+    stored.current = theirs ?? stored.current;
+    setName(stored.current);
+    setTheirs(null);
+    setState('clean');
   };
   useEffect(() => {
     if (state !== 'saved') return;
@@ -583,10 +639,13 @@ export function ProjectName({ send, compare }: { send: (name: string) => Promise
       {/* Enter in a field submits the form in every state. */}
       <form id="project" onChange={changed} onSubmit={(e) => { e.preventDefault(); if (state === 'dirty' || state === 'error') void save(); }}>
         <FormSection title="Identity">
-          <Field label="Project name"><TextField value={name} onChange={(e) => setName(e.target.value)} /></Field>
+          <Field label="Project name" help={theirs === null ? undefined : `Saved now: ${theirs}`}><TextField value={name} onChange={(e) => setName(e.target.value)} /></Field>
         </FormSection>
       </form>
-      <SaveBar state={state} change="1 unsaved change: name" form="project" onDiscard={() => { setName(stored.current); setState('clean'); }} onReview={review} />
+      <SaveBar
+        state={state} form="project" onDiscard={discard} onKeep={keep} warns={theirs !== null && state !== 'conflict'}
+        change={theirs === null ? '1 unsaved change: name' : state === 'conflict' ? `The name is now “${theirs}”` : `Saving replaces the name “${theirs}”`}
+      />
     </>
   );
 }
@@ -598,21 +657,21 @@ export function ProjectName({ send, compare }: { send: (name: string) => Promise
 | **Inline alert** | `tone` (`info`, `warning`, `error`, `partial`), `text`, `sources` (`name`, `reason`), `action`; in React also `onRetry` with `retrying`, `takeFocus`, `focusAfter` | `--alert-padding` | `band`, `main`, `glyph`, `text`, `spoken`, `unknown`, `action`, `sources`, `name`, `reason` |
 | **Freshness line** | `updatedAt`, `now`, `timeZone`, `staleAfter` (minutes), `refreshing`, `exact` | `--freshness-gap` | `glyph`, `text` |
 | **Form section**, **Form row** (React only) | `title`, `level`, `note` | `--form-section-padding`, `--form-section-gap`, `--form-section-column` | `head`, `title`, `note` |
-| **Save bar** (React only) | `state` (`clean`, `dirty`, `saving`, `saved`, `conflict`, `error`), `change`, `warns`, `message`, `savedAt`, `saveLabel`, `onSave` or `form`, `onDiscard`, `onReview`, `layout` (`box`, `page`) | `--save-bar-bottom`, `--save-bar-width` | `text`, `status`, `glyph`, `change`, `consequence`, `time`, `actions` |
+| **Save bar** (React only) | `state` (`clean`, `dirty`, `saving`, `saved`, `conflict`, `error`), `change`, `warns`, `message`, `savedAt`, `saveLabel`, `onSave` or `form`, `onDiscard`, `onKeep`, `layout` (`box`, `page`) | `--save-bar-bottom`, `--save-bar-width` | `text`, `status`, `glyph`, `change`, `consequence`, `time`, `actions` |
 
 - One `Toasts` for each page, always mounted: a toast is announced when it is added to a place that was already there. It stands in the lower corner; give it more
   `--toast-bottom` above a tab bar. It lies under an open modal dialog, so a dialog shows its own errors.
 - A success goes after 6 seconds, with an action after 10, but never while the pointer or focus is on one. An error stays until it is closed.
 - An inline alert stands above the rows of a **partial** read; the host keeps showing them. Name what is missing in `sources`; without them the alert says that it is not known.
-- While `retrying`, the alert and its button stay. When the retry fails too, the same words are announced again. When it worked, the host takes the alert away: pass `focusAfter`, such as a ref to
-  the list with `tabIndex={-1}`, or focus is lost with the button. `takeFocus` is for an error in the place of a whole page.
+- While `retrying`, the alert and its button stay. When the retry fails too, the same words are announced again. When it worked, the host takes the alert away, and the focus goes to the nearest thing around
+  it that is still there. Pass `focusAfter`, such as a ref to the list with `tabIndex={-1}`, where another place is better. The page does not scroll in either case. `takeFocus` is for an error in the place of a whole page.
 - **Freshness line** takes the time of the last refresh that worked, so leave it as it is when one fails, and say that in an alert. The host moves `now` on. A time that can't be read is
   "Update time unknown", never fresh. While `refreshing`, data that is already old still says so.
 - A Form section without a `title` is only the box: for a form whose dialog or page already names it. Fields in a `FormRow` stand side by side while each has 200px.
 - **Save bar** holds no values and never touches the fields: after an error or a conflict everything typed is still there, as long as the host leaves it alone. `change` says what will change and stays
   until it is saved; it is cut after three lines, and Save is described by it. With `warns` it is a consequence: amber, announced and never cut.
-- Pass `onReview` or `onDiscard`: without a way to compare, a conflict offers Discard.
-- Keep the bar mounted while it is `clean`. It is as high as nothing then, but it announces the other states, and it takes the focus of a button that goes away.
+- Pass `onKeep` and `onDiscard`, or a conflict has no way out. Keep the other text in view until one of the two is saved or discarded.
+- Keep the bar mounted while it is `clean`. It is as high as nothing then, but it announces the other states, and it takes the focus of a button that goes away. After Discard, and after "Discard mine", the focus goes back to the field it came from, or, where that is gone with what was typed, to a control beside it. Where nothing had the focus before, as after a reload, it goes to the field whose text was thrown away.
 - Without `onSave` the button submits the form around the bar, or the one named by `form`; Enter in a field then saves too.
 - The bar sticks to the lower edge of the box that scrolls. Give that box a `scroll-padding-bottom` of about 64px, and 112px on a phone, where the buttons stand under the words, so that a field
   reached with Tab is not under it.
@@ -639,7 +698,7 @@ The same contract. One record, in the same elements everywhere: a column beside 
 
 | Component | Props | Knobs | Parts |
 | --- | --- | --- | --- |
-| **Side panel**, **Panel section** (React only) | `record`, `form` (`auto`, `panel`, `sheet`, `page`), `state` (`ready`, `loading`, `missing`, `error`), `message`, `sources`, `onRetry` with `retrying`, `onClose`, `fullPage`, `takeFocus`, `list`, `footer`, and all of the header's; a section takes those of Section header | `--panel-width`, `--panel-height`, `--panel-top`, `--panel-bottom`, `--panel-padding`, `--panel-layer` | `reading`, `header`, `body`, `notice`, `footer`, `spoken` |
+| **Side panel**, **Panel section** (React only) | `record`, `form` (`auto`, `panel`, `sheet`, `page`), `state` (`ready`, `loading`, `missing`, `error`), `message`, `action` (a button under the words of `missing`), `sources`, `onRetry` with `retrying`, `onClose`, `fullPage`, `takeFocus`, `list`, `footer`, `footerYields`, and all of the header's; a section takes those of Section header | `--panel-width`, `--panel-height`, `--panel-top`, `--panel-bottom`, `--panel-padding`, `--panel-layer` | `reading`, `header`, `body`, `notice`, `footer`, `spoken` |
 | **Record header** | `record` (React only), `title`, `hideTitle`, `level`, `recordKey`, `status`, `facts`, `aside`, `details`, `metrics`, `tabs`; in React also `onRename` with `renaming` and `renameError` | `--record-header-block`, `--record-header-inline`, `--record-header-line`, `--record-header-ground` | `frame`, `head`, `line`, `key`, `status`, `facts`, `fact`, `tools`, `title`, `name`, `edit`, `rename`, `field`, `error`, `aside`, `details`, `metrics`, `tabs` |
 | **Local tabs**, **Tab list**, **Tab panel** | `tabs` (`id`, `label`, `count`), `value` or `defaultValue`, `onValueChange`, `id`; the list has a `label`, a panel the id of its `tab` | `--tabs-gap`, `--tabs-line` | `tab`, `label`, `count` |
 | **Section header** | `title`, `level`, `href`, `count`, `action` | `--section-header-gap` | `title`, `name`, `count`, `action` |
@@ -677,7 +736,7 @@ The same contract. One record, in the same elements everywhere: a column beside 
   the keyboard. The panel has no ✕ there. Where the top bar already shows the title, pass `hideTitle`: the panel keeps its name for assistive technology.
 - **Beside a sheet** the page is out of reach. What a control of the record adds to the end of `body` while the sheet is open stays within reach. A menu that is drawn into a container that was in the page before is the host's part: add the container when the menu opens, or draw the menu in the panel.
 - No box around the panel may have a `transform`, a `filter` or a `container-type`: it would hold the sheet inside it. While the footer stands at the lower edge of the window, the panel sets
-  `--toast-bottom` on the page. Where header and footer would leave too little between them, they scroll with the rest.
+  `--toast-bottom` on the page. Where header and footer would leave too little between them, they scroll with the rest: a footer once it takes half of the panel. With `footerYields` it does so on a phone from 40% of what is seen there above the tab bar: for a tall footer that is needed only after reading. The choices of a short question stay in view.
 - A Record header without a panel takes a `record` too: its key is not enough, because the missions of one project share it.
 - A title is never cut. With `onRename` it is a button that turns into a field: Enter or leaving the field saves, also when another record comes or Back closes the panel; Escape drops what was typed. A field in which nobody typed sends nothing. Bind `onRename` to the record it is passed with: `(title) => save(task.id, title)`. Set `renaming` while it is saved; a `renameError`
   keeps what was typed. Pass both only for the record they are about: a save that fails after another record has come belongs into a toast.
@@ -728,8 +787,8 @@ React only. The choices for one record, for the `footer` of a Side panel or the 
 
 | Component | Props | Knobs | Parts |
 | --- | --- | --- | --- |
-| **Decision bar** | `choices` (`id`, `label`, `effect`, `tone`, `needs`, `needsNote`, `field`, `blocked`, `confirm`), `onDecide`, `state`, `message`, `record`, `revision`, `revisionLabel`, `revisionNote`, `onReview`, `checks`, `note`, `children`, `onCheck`, `after`, `label` | `--decision-gap`, `--decision-note-height` | `line`, `status`, `glyph`, `revision`, `needs`, `choices`, `choice`, `effect` |
-| **Applied confirmation** | `text`, `already`, `waiting`, `onNext`, `action`, `onAnnounced` | `--applied-gap` | `words`, `glyph`, `text`, `clear` |
+| **Decision bar** | `choices` (`id`, `label`, `effect`, `tone`, `needs`, `needsNote`, `field`, `blocked`, `confirm`), `onDecide`, `state`, `message`, `record`, `revision`, `revisionLabel`, `revisionNote`, `onReview`, `checks`, `note`, `typed`, `onTyped`, `children`, `onCheck`, `after`, `label` | `--decision-gap`, `--decision-note-height` | `line`, `status`, `glyph`, `revision`, `needs`, `choices`, `choice`, `effect` |
+| **Applied confirmation** | `text`, `already`, `waiting`, `onNext`, `nextLabel` (in place of "Next · 3 waiting"), `action` (when nothing waits, and always with `already`), `onAnnounced` | `--applied-gap` | `words`, `glyph`, `text`, `clear` |
 
 - `onDecide({ choice, revision, checks, note, text })` is called once per decision. Set `state="busy"` in it, and check `revision` when you save.
   Return the promise of the work (an `async` function does): until it settles, or `state` is `failed` or `open` again, the bar sends nothing more, also when
@@ -739,6 +798,8 @@ React only. The choices for one record, for the `footer` of a Side panel or the 
   `uncertain` (no answer came: only "Check again", never a second decision). The bar adds two of its own: a question, and a changed revision.
 - `state` and `message` belong to one record, and only the host knows which: keep them with its id, `state={sent?.id === item.id ? sent.state : 'open'}`. Otherwise the next record stands there as applied, or shows the error of the one before.
 - When `revision` changes, the ticks go and the choices wait until somebody presses Review. A typed text stays. When `record` changes, everything goes.
+- To keep a typed text longer, for another record and back, hold it yourself: `typed={{ note, texts }}` (`texts` by the id of the choice, `NOTHING_TYPED` at first) and `onTyped`.
+  Keep it by record, and empty it once the decision has gone through: then the bar no longer does.
 - Give every choice an `effect`. What it still needs stands under its button, in words; on a phone in place of the effect.
 - `blocked` says that nobody can do this here ("Needs core 0.66"), in amber, with a sign. It is not for a step that somebody still has to do, such as
   "Pick the idea to merge into": begin such a picker with the best match and name it in the `effect`, or leave the choice out until something is picked.
@@ -860,9 +921,9 @@ JSON stops it naming the file.
 | Token (`--dodd-color-…`) | Use |
 | --- | --- |
 | `emerald-hover` | An emerald fill under the pointer (the primary button). Not a text colour. |
-| `hover` | A row or an unfilled control under the pointer: subtler than `selected`, with no bar. A control filled with `raised` uses `selected` on hover. |
+| `hover` | A row or an unfilled control under the pointer: subtler than `selected`. A control filled with `raised` uses `selected` on hover. |
 | `outline` | A control's edge and state indicators: at least 3:1 on every ground. `separator` stays decorative. |
-| `tint-emerald`, `-amber`, `-coral`, `-blue`, `-violet` | The fill behind a notice, row or block of that meaning. |
+| `tint-emerald`, `-amber`, `-coral`, `-blue`, `-violet` | The fill behind a notice, row or block of that meaning. The row whose panel is open has `tint-emerald` over all of it, and no line at its edge. |
 
 The self-test computes contrast for every text colour on `canvas`, `sidebar`, `surface`, `raised`,
 `hover` and `selected`, and on every tint, and fails under 4.5:1. Every colour a glyph, mark, line or bar is drawn in must reach 3:1 there. The exceptions are the empty part of a

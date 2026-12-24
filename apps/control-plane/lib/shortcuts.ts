@@ -1,4 +1,4 @@
-// The dashboard's single-key shortcuts (n, 1-6, j, k, r, /, m, e, o) and the one switch that turns them off.
+// The dashboard's single-key shortcuts (n, 1-7, j, k, r, /, m, e, o) and the one switch that turns them off.
 // They are on by default; the switch is a per-browser preference, kept in localStorage like the other
 // dashboard preferences (`dodd.*` keys, e.g. the collapsed Jobs sections), so it survives a reload and
 // a restart of the dashboard. WCAG 2.1.4: a single-character shortcut must be turnable off or need focus.
@@ -61,6 +61,11 @@ export interface KeyLike {
   target?: unknown;
 }
 
+/** A dialog that is open above the page: a modal `<dialog>`, or one of the shell's own. The panel of a record is none, also as a sheet. */
+function dialogOpen(): boolean {
+  return typeof document !== "undefined" && document.querySelector("dialog[open], .modal-backdrop") !== null;
+}
+
 /** A field the person is typing in: a letter there is text, never a shortcut. */
 export function isTypingTarget(target: unknown): boolean {
   const el = target as { tagName?: string; isContentEditable?: boolean } | null;
@@ -70,54 +75,22 @@ export function isTypingTarget(target: unknown): boolean {
 
 /**
  * Whether a plain key press may run a single-key shortcut: the shortcuts are on, no one has handled the key,
- * no modifier is held, and the focus is not in a field.
+ * no modifier is held, the focus is not in a field, and no dialog is open.
  */
 export function singleKeyAllowed(e: KeyLike, storage: KeyStorage | null = browserStorage()): boolean {
   if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return false;
-  if (isTypingTarget(e.target)) return false;
+  if (isTypingTarget(e.target) || dialogOpen()) return false;
   return shortcutsOn(storage);
 }
 
 /**
  * For a page's own key handler (Inbound, Library): a single-character key is a shortcut and goes through
  * singleKeyAllowed, so the switch turns it off; a named key (Enter, Escape) stays on, but is still not taken
- * from a field, from a dialog above the page or from a press with a modifier.
+ * from a field, while a dialog is open or from a press with a modifier.
  */
 export function pageKeyAllowed(e: KeyLike & { key: string }, storage: KeyStorage | null = browserStorage()): boolean {
-  if ((e.target as Partial<Element> | null)?.closest?.(".modal-backdrop")) return false;
+  // Also by where the press was: a key that has just closed one of the shell's dialogs is still the dialog's.
+  if ((e.target as Partial<Element> | null)?.closest?.(".modal-backdrop") || dialogOpen()) return false;
   if (e.key.length === 1) return singleKeyAllowed(e, storage);
   return !(e.ctrlKey || e.metaKey || e.altKey) && !isTypingTarget(e.target);
-}
-
-/**
- * The position a j or k press moves from: the row that has focus, else the last one the keys selected.
- * Returns the position to move to, kept inside `count` rows.
- */
-export function stepRow(focused: number, selected: number, delta: 1 | -1, count: number): number {
-  const from = focused >= 0 ? focused : selected;
-  return Math.max(0, Math.min(count - 1, from + delta));
-}
-
-/** One agenda row as it is rendered: in a folded group it is not visible until the group is opened. */
-export interface AgendaRow {
-  visible: boolean;
-  focused: boolean;
-}
-
-/**
- * The agenda row (an index into `rows`, in render order) a j or k press moves to, or null when no row is
- * shown. Only the rows that are shown take part, so a closed group is skipped and an opened one is walked;
- * the move starts from the focused row, else from `selected` (an index into `rows`, -1 for none).
- */
-export function stepAgenda(rows: AgendaRow[], selected: number, delta: 1 | -1): number | null {
-  const shown = rows.map((r, index) => ({ r, index })).filter(({ r }) => r.visible);
-  if (!shown.length) return null;
-  const at = shown.findIndex(({ r }) => r.focused);
-  const from = shown.findIndex(({ index }) => index === selected);
-  return shown[stepRow(at, from, delta, shown.length)].index;
-}
-
-/** Whether the focus is inside `region` (the agenda keys j and k act only there). */
-export function focusWithin(region: { contains(node: never): boolean } | null | undefined, active: unknown): boolean {
-  return !!region && !!active && region.contains(active as never);
 }

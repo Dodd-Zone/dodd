@@ -29,8 +29,10 @@ test('examples: every plain form is byte for byte the React output, and no name 
 const bar = (options: Partial<RegisterToolbarProps> = {}) => render(createElement(RegisterToolbar, { label: 'Filter tasks', ...options }));
 const filters = (n: number) => Array.from({ length: n }, (_, i) => ({ id: String(i), control: `filter ${i}` }));
 
-test('Toolbar: at most three filters, and only the parts that are given', () => {
-  assert.throws(() => bar({ filters: filters(4) }), /at most 3 filters, not 4/);
+test('Toolbar: at most four filters, or three and an order, and only the parts that are given', () => {
+  assert.throws(() => bar({ filters: filters(5) }), /at most 4 filters, the order counted as one, not 5/);
+  assert.throws(() => bar({ filters: filters(4), sort: 's' }), /not 5/);
+  assert.match(bar({ filters: filters(4) }) + bar({ filters: filters(3), sort: 's' }), /filter 3.*filter 2/);
   assert.match(bar(), /^<div role="group" aria-label="Filter tasks" class="dodd-toolbar" data-variant="flat"><div data-part="tools"><div data-part="end"><\/div><\/div><span data-part="live" role="status"><\/span><\/div>$/);
   assert.match(bar({ filters: filters(3) }), /aria-expanded="false" aria-controls="([^"]+)".*>Filters<.*<div id="\1" data-part="filters">/);
   assert.match(bar({ sort: 's', active: 2 }), />Filters · 2</);
@@ -48,6 +50,9 @@ test('Toolbar: the count, also when a number is missing, is seen and announced',
   assert.deepEqual(said({ shown: 24, total: null }), ['24 of –', '24 of – shown']);
   assert.deepEqual(said({ shown: null, total: 61 }), ['–', 'Count unavailable']);
   assert.deepEqual(said({ total: 61 }), [undefined, '']);
+  assert.deepEqual(said({ shown: 24, total: 61, atLeast: true }), ['24 of 61+', '24 of at least 61 shown']);
+  assert.deepEqual(said({ shown: 24, atLeast: true }), ['24+', 'at least 24 shown']);
+  assert.deepEqual(said({ shown: 24, total: null, atLeast: true }), ['24 of –', '24 of – shown']);
   for (const odd of ODD.filter((o) => o !== undefined)) assert.equal(said({ shown: odd, total: 3 })[0], '–', String(odd));
 });
 

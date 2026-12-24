@@ -28,6 +28,8 @@ interface PanelProps extends RecordHeaderProps {
   state?: PanelState;
   /** In place of the words of `missing` or `error`: what is wrong, and what to do about it. */
   message?: string | null;
+  /** Under the words of `missing` or `error`: the one thing that still can be done, such as "Restore from trash". */
+  action?: ReactNode;
   /** What could not be read, in a fold under the error. */
   sources?: InlineAlertOptions['sources'];
   /** Reads the record again. */
@@ -43,6 +45,8 @@ interface PanelProps extends RecordHeaderProps {
   list?: RefObject<HTMLElement | null>;
   /** Stays in view at the lower edge: the decision, or Delete. Not before the record has been read. */
   footer?: ReactNode;
+  /** For a tall footer that is needed only after reading: on a phone it stands under the text once it takes 40% of what is seen above the tab bar, not only from half of the panel. */
+  footerYields?: boolean;
   /** PanelSections. Not before the record has been read. Pass the same ones while it is read again. */
   children?: ReactNode;
   className?: string;
@@ -55,6 +59,8 @@ export type SidePanelProps = PanelProps & ({
   onClose: () => void;
 } | { form: 'page'; onClose?: () => void });
 
+/** What the status line says of it. Other words than those of the notice, which would else stand twice, and be read twice. */
+const GONE_SAID = 'Record not found';
 const BLANK: Record<PanelState, string> = { ready: 'Untitled', loading: 'Loading…', missing: 'Not found', error: 'Could not be read' };
 const ROLE = { panel: 'complementary', sheet: 'dialog', page: 'region' } as const;
 const isNothing = (node: ReactNode) => node === undefined || node === null || typeof node === 'boolean' || node === '';
@@ -66,7 +72,7 @@ const isNothing = (node: ReactNode) => node === undefined || node === null || ty
  */
 export function SidePanel(props: SidePanelProps): ReactElement {
   const {
-    record, form: wanted = 'auto', state = 'ready', message, sources, onRetry, retrying, onClose, fullPage, as, takeFocus = true, list, footer, children, className,
+    record, form: wanted = 'auto', state = 'ready', message, action, sources, onRetry, retrying, onClose, fullPage, as, takeFocus = true, list, footer, footerYields = false, children, className,
     title, onRename, ...header
   } = props;
   if (!PANEL_STATES.includes(state)) throw new Error(`unknown panel state: ${String(state)}`);
@@ -86,6 +92,11 @@ export function SidePanel(props: SidePanelProps): ReactElement {
     setRead({ record, state, drawn, said: state === 'ready' && read.state !== 'ready' ? 'Loaded' : state === 'loading' && drawn ? 'Reading this record again' : '' });
   }
 
+  // A record that is not there is said once the status line is there, also in a panel that is drawn so from the start, and again for another record.
+  const missing = state === 'missing';
+  const [told, setTold] = useState<string | null>(null);
+  useEffect(() => setTold(missing ? record : null), [missing, record]);
+
   const [asked] = useState(() => new Map<object, string>());
   const questions = useMemo(() => ({ record, asked }), [record, asked]);
 
@@ -96,7 +107,7 @@ export function SidePanel(props: SidePanelProps): ReactElement {
   useEffect(() => {
     if (drawn) asked.forEach((of, question) => { if (of !== record) asked.delete(question); });
   }, [drawn, record, asked]);
-  useRoom(root, top, over, bottom, drawn && state === 'error', hasFooter);
+  useRoom(root, top, over, bottom, drawn && state === 'error', hasFooter, footerYields);
   usePanelScroll(root, record, wanted, form, takeFocus); // first, because focus may scroll too
   const keepFocus = usePanelFocus({ root, target, list, record, form, alone: wanted === 'page', takeFocus, onClose });
 
@@ -140,12 +151,12 @@ export function SidePanel(props: SidePanelProps): ReactElement {
         </div>
         <div data-part="body" aria-busy={state === 'loading' || undefined}>
           {state === 'loading' && !drawn ? <div data-part="notice"><Skeleton label={textOf(title) ? `Loading ${name}` : 'Loading the record'} layout={{}} note /></div> : null}
-          {state === 'missing' ? <div data-part="notice"><EmptyState text={textOr(message, 'This record is not there any more. It may have been moved or deleted.')} /></div> : null}
-          {state === 'error' ? <div ref={over} data-part="notice"><InlineAlert tone="error" text={textOr(message, 'Could not read this record; try again.')} sources={sources} onRetry={onRetry} retrying={retrying} focusAfter={drawn ? undefined : target} /></div> : null}
+          {state === 'missing' ? <div data-part="notice"><EmptyState text={textOr(message, 'This record is not there any more. It may have been moved or deleted.')} action={action} /></div> : null}
+          {state === 'error' ? <div ref={over} data-part="notice"><InlineAlert tone="error" text={textOr(message, 'Could not read this record; try again.')} sources={sources} action={action} onRetry={onRetry} retrying={retrying} focusAfter={target} /></div> : null}
           {drawn ? <Fragment key={record}>{children}</Fragment> : null}
         </div>
         {hasFooter ? <div ref={bottom} data-part="footer"><Fragment key={record}>{footer}</Fragment></div> : null}
-        <span data-part="spoken" role="status">{read.said}</span>
+        <span data-part="spoken" role="status">{missing ? (told === record ? GONE_SAID : '') : read.said}</span>
       </div>
     </OpenQuestions>
   );

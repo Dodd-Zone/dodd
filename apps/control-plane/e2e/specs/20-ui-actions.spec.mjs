@@ -215,6 +215,18 @@ describe("Tooltip", { concurrency: true }, () => {
 });
 
 describe("Tooltip in a page that changes", { concurrency: true }, () => {
+  check("a button that stays open keeps its tip: only a popup takes its place", async ({ page, ex }) => {
+    const [button, tip] = [ex("stays-open").getByRole("button", { name: "Collapse sidebar" }), ex("stays-open").locator(".dodd-tip")];
+    assert.equal(await button.getAttribute("aria-expanded"), "true");
+    await button.hover();
+    await tip.waitFor();
+    await page.keyboard.press("Escape");
+    await tip.waitFor({ state: "hidden" });
+    await page.mouse.move(1, 1);
+    await tabTo(page, button);
+    await tip.waitFor();
+  }, { cases: true });
+
   check("one Escape closes the tip only, the next one is the panel's", async ({ page, ex, events }) => {
     const tip = ex("panel").locator(".dodd-tip");
     await watchEscape(page);
@@ -975,6 +987,39 @@ describe("Inline confirm under a fast hand", { concurrency: true }, () => {
     }, { cases: true, viewport: { width, height: 900 }, hasTouch: press === "tap" });
   }
 
+  check("the half second runs from the question, not from the last refused press", async ({ page, ex, events }) => {
+    const example = ex("ask-cost");
+    // Presses with a time of their own, so that a slow machine cannot change the result.
+    const bounds = await example.locator("[data-state=idle] > .dodd-button > button").evaluate(async (trigger) => {
+      const before = performance.now();
+      const root = trigger.closest(".dodd-confirm");
+      trigger.click();
+      while (!root.querySelector("[data-part=confirm] button")) await new Promise((done) => { requestAnimationFrame(done); });
+      return { before, after: performance.now() };
+    });
+    const pressAt = (time) => example.locator("[data-part=confirm] button").evaluate((el, at) => {
+      const e = new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 });
+      Object.defineProperty(e, "timeStamp", { value: at });
+      el.dispatchEvent(e);
+    }, time);
+    for (const early of [150, 300, 499]) await pressAt(bounds.before + early);
+    assert.deepEqual(await events(), [], "too soon");
+    assert.ok(await focused(example.getByRole("button", { name: "Cancel" })), "a refused press leaves focus on the safe choice");
+    await pressAt(bounds.after + 500);
+    await eventually(async () => assert.deepEqual(await events(), ["confirm cost"]));
+  }, { cases: true });
+
+  check("one confirm for several rows, keyed by the record, asks about the next row at once", async ({ ex, host, events }) => {
+    const confirm = ex("record-keyed").getByRole("button", { name: "Delete" });
+    await host("recordKeyed", "A");
+    await confirm.waitFor();
+    await host("recordKeyed", "B");
+    // The question about A says that it went away, and the one about B stays.
+    await eventually(async () => assert.deepEqual(await events(), ["A closes"]));
+    await confirm.press("Enter");
+    await eventually(async () => assert.deepEqual(await events(), ["A closes", "delete B", "B closes"]));
+  }, { cases: true });
+
   for (const [name, action] of [["record", "record"], ["record-controlled", "recordControlled"]]) {
     check(`an open question closes when its record changes (${name})`, async ({ page, ex, host, events }) => {
       const [trigger, confirm] = [ex(name).getByRole("button", { name: "Remove" }), ex(name).getByRole("button", { name: "Delete" })];
@@ -1018,8 +1063,8 @@ describe("the whole page", { concurrency: true }, () => {
     assert.deepEqual(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html.slice(0, 160)).join(" | ")}`), []);
   }, { reducedMotion: "reduce", whole: true });
   check("phone, 360px: 44px targets, nothing cut, nothing wider than the screen", async ({ page }) => {
-    // The title of a row is a stretched link: its target is the card, which 24-ui-rows measures. The checkboxes of a document are drawings: they are disabled.
-    await expectTargets(page, { min: 44, allow: ".dodd-row a[data-part=title], .dodd-document li input" });
+    // The title of a row or a board's card is a stretched link: its target is the card, which 24-ui-rows and 34-ui-board measure. The checkboxes of a document are drawings: they are disabled.
+    await expectTargets(page, { min: 44, allow: ":is(.dodd-row, .dodd-board) a[data-part=title], .dodd-document li input" });
     await expectNotClipped(page);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 360);
   }, { view: "phone", whole: true });

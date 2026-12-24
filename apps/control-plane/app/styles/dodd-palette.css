@@ -1,0 +1,55 @@
+/* The command palette (components/shell/Palette.tsx, frame 0066): one field, grouped results, a line that teaches the keys. */
+#palette { align-items: start; padding-top: 11vh; }
+.dodd-palette {
+  display: flex;
+  flex-direction: column;
+  width: min(640px, 92vw);
+  max-height: 68vh;
+  overflow: hidden;
+  border: var(--dodd-border-width) solid var(--dodd-color-separator);
+  border-radius: var(--dodd-radius-md);
+  background: var(--dodd-color-surface);
+}
+.dodd-palette > [data-part='head'] { display: flex; align-items: center; gap: var(--dodd-space-sm); padding: var(--dodd-space-sm) var(--dodd-space-md); border-bottom: var(--dodd-border-width) solid var(--dodd-color-separator); }
+.dodd-palette > [data-part='head'] > .dodd-search { flex: 1; min-width: 0; }
+.dodd-palette > .dodd-alert { margin: var(--dodd-space-sm) var(--dodd-space-sm) 0; }
+#palette-results { flex: 1; min-height: 0; overflow: auto; padding: 0 var(--dodd-space-sm); }
+/* Without a result the sentence stands right under the field: a phone's keyboard covers the lower half. */
+#palette-results:empty { flex: none; }
+#palette-results [data-part='group'] { padding: var(--dodd-space-md) var(--dodd-space-md) var(--dodd-space-xs); color: var(--dodd-color-text-muted); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
+#palette-results [data-part='result'] {
+  display: flex;
+  align-items: center;
+  gap: var(--dodd-space-md);
+  min-width: 0;
+  min-height: 40px;
+  padding: 0 var(--dodd-space-md);
+  border-radius: var(--dodd-radius-sm);
+  color: var(--dodd-color-text);
+  cursor: pointer;
+}
+#palette-results [data-part='result'][aria-selected='true'] { background: var(--dodd-color-selected); }
+#palette-results [data-part='result'] > :is(svg, .dodd-key, kbd) { flex: none; }
+#palette-results [data-part='result'] > svg { color: var(--dodd-color-text-muted); }
+#palette-results [data-part='title'] { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#palette-results [data-part='hint'] { max-width: 40%; overflow: hidden; color: var(--dodd-color-text-muted); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); text-overflow: ellipsis; white-space: nowrap; }
+.dodd-palette kbd { padding: 1px 6px; border-radius: var(--dodd-radius-sm); background: var(--dodd-color-raised); color: var(--dodd-color-text-secondary); font-family: var(--dodd-font-mono); font-size: var(--dodd-type-meta-size); }
+.dodd-palette > [data-part='none'] { padding: var(--dodd-space-lg) var(--dodd-space-md); color: var(--dodd-color-text-muted); }
+.dodd-palette > [data-part='none']:empty { display: none; }
+/* The count is for who can't see the list. */
+.dodd-palette > [data-part='said'] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.dodd-palette > [data-part='foot'] { display: flex; align-items: center; gap: var(--dodd-space-sm); padding: var(--dodd-space-sm) var(--dodd-space-lg); border-top: var(--dodd-border-width) solid var(--dodd-color-separator); color: var(--dodd-color-text-muted); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
+.dodd-palette [data-part='keys'] { display: inline-flex; gap: var(--dodd-space-xs); }
+.dodd-palette-up { transform: rotate(180deg); }
+
+/* On a phone it is the screen, and there are no keys to teach. */
+@media (max-width: 760px) {
+  #palette { align-items: stretch; padding: 0; }
+  .dodd-palette { width: 100%; max-height: none; border: 0; border-radius: 0; }
+  .dodd-palette > [data-part='foot'], .dodd-palette kbd { display: none; }
+}
+
+/* A finger needs more of a row than a pointer, on a tablet too. */
+@media (max-width: 760px), (pointer: coarse) {
+  #palette-results [data-part='result'] { min-height: var(--dodd-size-control-phone); }
+}

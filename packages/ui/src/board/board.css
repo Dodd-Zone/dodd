@@ -1,0 +1,156 @@
+/* Board: cards in columns, one for each status. Needs tokens.css, focus.css and key.css.
+   Knobs: --board-height (the most a column takes before its cards scroll), --board-column-width (the least before the board scrolls sideways).
+   Parts: columns, column, head, name, note, count, cards, card, top, handle, lock, title, foot, state, empty, ghost, spoken.
+   `data-more-before` and `data-more-after` on the board say that there are more columns at that side. */
+.dodd-board { position: relative; container-type: inline-size; min-width: 0; color: var(--dodd-color-text); }
+.dodd-board > [data-part='columns'] {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(var(--board-column-width, 208px), 1fr);
+  gap: var(--dodd-space-md);
+  overflow-x: auto;
+}
+.dodd-board[data-dragging] { cursor: grabbing; user-select: none; }
+
+.dodd-board [data-part='column'] {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  min-width: 0;
+  max-height: var(--board-height, none);
+  border: var(--dodd-border-width) solid var(--dodd-color-separator);
+  border-radius: var(--dodd-radius-md);
+  background: var(--dodd-color-sidebar);
+}
+.dodd-board [data-part='column'][data-drop] { border-color: var(--dodd-color-emerald); background: var(--dodd-color-tint-emerald); }
+
+.dodd-board [data-part='head'] {
+  display: flex;
+  flex: none;
+  align-items: baseline;
+  gap: var(--dodd-space-sm);
+  min-width: 0;
+  padding: var(--dodd-space-md) var(--dodd-space-lg) var(--dodd-space-sm);
+}
+.dodd-board [data-part='name'] {
+  min-width: 0;
+  margin: 0;
+  color: var(--dodd-color-text);
+  font: var(--dodd-type-row-title-weight) var(--dodd-type-row-title-size) / var(--dodd-type-row-title-line) var(--dodd-type-row-title-family);
+  overflow-wrap: anywhere;
+}
+.dodd-board :is([data-part='note'], [data-part='count'], [data-part='empty'], [data-part='foot'], [data-part='state']) {
+  color: var(--dodd-color-text-muted);
+  font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family);
+}
+.dodd-board [data-part='count'] { flex: none; margin-inline-start: auto; font-family: var(--dodd-type-mono-family); }
+.dodd-board [data-part='empty'] { margin: 0; padding: var(--dodd-space-sm) var(--dodd-space-lg) var(--dodd-space-lg); }
+
+.dodd-board [data-part='cards'] {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--dodd-space-sm);
+  min-height: 0;
+  margin: 0;
+  padding: var(--dodd-space-xs) var(--dodd-space-sm) var(--dodd-space-sm);
+  overflow-y: auto;
+  list-style: none;
+}
+.dodd-board :is([data-part='card'], [data-part='ghost']) {
+  position: relative;
+  display: grid;
+  flex: none;
+  gap: var(--dodd-space-xs);
+  box-sizing: border-box;
+  min-width: 0;
+  padding: var(--dodd-space-sm) var(--dodd-space-md) var(--dodd-space-md);
+  border: var(--dodd-border-width) solid var(--dodd-color-separator);
+  border-radius: var(--dodd-radius-md);
+  background: var(--dodd-color-surface);
+}
+/* Hundreds of cards cost nothing until they come into view. */
+.dodd-board [data-part='card'] { content-visibility: auto; contain-intrinsic-size: auto 92px; }
+/* A mouse takes the card itself, so its text can't be marked. */
+.dodd-board [data-part='card'][data-movable] { user-select: none; }
+.dodd-board [data-part='card'][data-selected] { border-color: var(--dodd-color-emerald); background: var(--dodd-color-tint-emerald); }
+.dodd-board [data-part='card'][data-moving] { border-style: dashed; }
+.dodd-board [data-part='card'][data-moving='pointer'] { opacity: 0.4; }
+
+.dodd-board [data-part='top'] { display: flex; align-items: center; justify-content: space-between; gap: var(--dodd-space-sm); min-width: 0; min-height: var(--dodd-space-xl); }
+.dodd-board [data-part='top'] > .dodd-key { min-width: 0; overflow-wrap: anywhere; }
+.dodd-board :is([data-part='handle'], [data-part='lock']) {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--dodd-space-xl);
+  height: var(--dodd-space-xl);
+  margin: 0;
+  margin-inline-end: calc(-1 * var(--dodd-space-xs));
+  padding: 0;
+  border: 0;
+  border-radius: var(--dodd-radius-sm);
+  background: none;
+  color: var(--dodd-color-text-muted);
+}
+.dodd-board [data-part='handle'] {
+  /* Above the link that covers the card; a finger on it moves the card, not the page. */
+  position: relative;
+  z-index: 1;
+  cursor: grab;
+  touch-action: none;
+}
+.dodd-board [data-part='handle'][aria-pressed='true'] { background: var(--dodd-color-selected); color: var(--dodd-color-emerald); }
+.dodd-board[data-dragging] :is([data-part='handle'], [data-part='title']) { cursor: grabbing; }
+
+.dodd-board [data-part='title'] {
+  min-width: 0;
+  color: var(--dodd-color-text);
+  font: var(--dodd-type-row-title-weight) var(--dodd-type-row-title-size) / var(--dodd-type-row-title-line) var(--dodd-type-row-title-family);
+  text-decoration: none;
+  text-underline-offset: var(--dodd-space-xs);
+  overflow-wrap: anywhere;
+}
+/* The link covers the card. */
+.dodd-board a[data-part='title']::after { position: absolute; inset: 0; border-radius: inherit; content: ''; }
+.dodd-board a[data-part='title']:focus-visible { outline-color: transparent; }
+.dodd-board a[data-part='title']:focus-visible::after { outline: var(--dodd-focus-width) solid var(--dodd-focus-color); outline-offset: calc(-1 * var(--dodd-focus-width)); }
+.dodd-board [data-part='foot'] { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dodd-space-xs) var(--dodd-space-md); min-width: 0; overflow-wrap: anywhere; }
+.dodd-board [data-part='foot'] > * { min-width: 0; }
+
+/* The copy under the pointer: a popover, so that it lies above everything and no part of the page is its frame. */
+.dodd-board > [data-part='ghost'] { position: fixed; inset: 0 auto auto 0; height: auto; margin: 0; overflow: visible; border-color: var(--dodd-color-emerald); background: var(--dodd-color-raised); pointer-events: none; }
+
+.dodd-board > [data-part='spoken'] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (hover: hover) {
+  .dodd-board:not([data-dragging]) [data-part='card']:not([data-selected]):hover { background: var(--dodd-color-hover); }
+  .dodd-board:not([data-dragging]) [data-part='handle']:hover { background: var(--dodd-color-selected); color: var(--dodd-color-text); }
+  .dodd-board:not([data-dragging]) a[data-part='title']:hover { text-decoration: underline; }
+}
+
+@media (max-width: 760px), (pointer: coarse) {
+  .dodd-board :is([data-part='handle'], [data-part='lock']) { width: var(--dodd-size-control-phone); height: var(--dodd-size-control-phone); margin-block: calc(-1 * var(--dodd-space-sm)); margin-inline-end: calc(-1 * var(--dodd-space-md)); }
+}
+
+/* One column and a piece of the next one, which says that there are more. */
+@container (max-width: 560px) {
+  .dodd-board > [data-part='columns'] { grid-auto-columns: 84%; gap: var(--dodd-space-sm); overscroll-behavior-x: contain; scroll-snap-type: x proximity; }
+  .dodd-board [data-part='column'] { scroll-snap-align: start; }
+  /* Else each small step at the edge snaps back, and a finger doesn't take the board along. */
+  .dodd-board[data-dragging] > [data-part='columns'] { scroll-snap-type: none; }
+}
+
+@media (forced-colors: active) {
+  .dodd-board :is([data-part='column'][data-drop], [data-part='card'][data-selected]) { border-color: Highlight; }
+  .dodd-board a[data-part='title']:focus-visible::after { outline-color: Highlight; }
+}

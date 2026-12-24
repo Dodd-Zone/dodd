@@ -27,6 +27,7 @@ import path from "node:path";
 
 import { CACHE_ROOT, ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { inboundDecision, inboundItemId } from "@dodd/core-lib/inbound-contract";
+import { withoutContent } from "@/lib/format/invalid-file";
 import { makeLogger } from "@/lib/logger";
 import { contributions } from "@/lib/data/contributions";
 import { getJobsService, jobsWithState } from "@/lib/jobs";
@@ -36,7 +37,9 @@ import { schedulerKnownOff } from "@/lib/scheduler-state";
 import type { InboundSource } from "@/lib/inbound-registry";
 import type { SourceTab } from "@/components/inbound/sources";
 import { timed } from "@/lib/perf";
-import { inboundDecisionItems, type ReviewItem } from "@/lib/review-index";
+import { inboundDecisionItems, type InboundDecision } from "@/lib/review-index";
+import { inboundTasks } from "@/lib/data/inbound-tasks";
+import type { InboundTask } from "@/lib/inbound-task";
 
 const log = makeLogger("inbound");
 
@@ -64,6 +67,8 @@ export interface InboundRow {
   id?: string;
   /** The provider marked this row as an explicit request for the owner's decision (docs/modules-and-packs.md, "Inbound identity and actions"). */
   decision?: { kind: string; label: string | null };
+  /** The task made from this item ("Promote to task"), on every row of the Inbound read; null when there is none. */
+  task?: InboundTask | null;
 }
 
 // The job that writes a cached source, as the scheduler sees it now. Lets a
@@ -158,11 +163,10 @@ function readRowsFile(src: InboundSource): SourceResult {
     const stat = fs.statSync(fp);
     const raw = fs.readFileSync(fp, "utf8");
     const data = JSON.parse(raw) as unknown;
-    const rows: InboundRow[] = Array.isArray((data as { rows?: unknown }).rows)
-      ? ((data as { rows: InboundRow[] }).rows)
-      : Array.isArray(data)
-        ? (data as InboundRow[])
-        : [];
+    const list = Array.isArray(data) ? data : (data as { rows?: unknown } | null)?.rows;
+    // A file of another shape says nothing about the source: that is not "nothing there".
+    if (!Array.isArray(list) || list.some((r) => !r || typeof r !== "object")) return { rows: [], cached: false, error: "The cache file holds no list of rows." };
+    const rows = list as InboundRow[];
     // Backfill age for rows that lack it.
     for (const r of rows) {
       if (!r.age && r.age_iso) r.age = ageLabel(r.age_iso);
@@ -170,8 +174,9 @@ function readRowsFile(src: InboundSource): SourceResult {
     }
     return { rows, cached: true, ...freshness(src, data, stat) };
   } catch (err) {
-    log.warn("cache read failed", { source, error: (err as Error).message });
-    return { rows: [], cached: false, error: (err as Error).message };
+    const error = err instanceof SyntaxError ? "The cache file is not valid JSON." : withoutContent((err as Error).message);
+    log.warn("cache read failed", { source, error });
+    return { rows: [], cached: false, error };
   }
 }
 
@@ -223,13 +228,15 @@ function readSourceRows(src: InboundSource): Promise<SourceResult> {
   }
 }
 
-/** Cheap row count for the nav badge: never spawns gh (see inboundCachedCount). */
-function cachedResult(src: InboundSource): SourceResult {
+/** Cheap row count for the nav badge: never spawns gh (see inboundCachedCount). Null: a provider has read nothing yet. What it has just
+ *  read comes with `cached: false` too, but then with its time, its rows or why it failed. */
+function cachedResult(src: InboundSource): SourceResult | null {
   switch (src.reader) {
     case "gh-search":
     case "provider": {
       try {
-        return contributions().providers[src.module]?.cachedSource?.(src.id) ?? { rows: [], cached: false };
+        const read = contributions().providers[src.module]?.cachedSource?.(src.id);
+        return read && (read.cached || read.fetchedAt || read.error || read.rows.length) ? read : null;
       } catch (err) {
         return { rows: [], cached: false, error: (err as Error).message };
       }
@@ -404,6 +411,8 @@ export interface InboundFeed {
   tabs: SourceTab[];
   /** Declarations that were rejected (unknown reader/renderer, duplicate id, bad cache path). */
   problems: string[];
+  /** Why a row's null `task` may be wrong: the tasks, or a task file, can't be read. */
+  tasksUnread?: string;
 }
 
 /** Size of the actionable feed WITHOUT paying for the GitHub subprocess.
@@ -424,7 +433,7 @@ export function inboundCachedCount(): number {
   const onPacks = onPackPages();
   return contributions()
     .inbound.filter((s) => s.feed && s.page === "inbound" && !onPacks.has(s.id))
-    .reduce((n, s) => n + visibleCount(prepare(s, cachedResult(s), archive)), 0);
+    .reduce((n, s) => { const read = cachedResult(s); return read ? n + visibleCount(prepare(s, read, archive)) : n; }, 0);
 }
 
 export async function buildInboundFeed(): Promise<InboundFeed> {
@@ -444,11 +453,16 @@ export async function buildInboundFeed(): Promise<InboundFeed> {
     const ready = prepare(s, results[i], archive);
     sources[s.id] = p ? { ...ready, producer: p } : ready;
   });
+  // One read of the task list for all rows.
+  const tasks = timed("inbound tasks", () => inboundTasks());
+  for (const [id, source] of Object.entries(sources)) {
+    sources[id] = { ...source, rows: source.rows.map((r) => ({ ...r, task: r.id ? tasks.of(id, r.key) : null })) };
+  }
   // 'all' is the actionable feed: feed sources, archived rows left out.
   const all: InboundRow[] = registered
     .filter((s) => s.feed)
     .flatMap((s) => sources[s.id].rows.filter((r) => !r.archived));
-  all.sort((a, b) => (b.age_iso || "").localeCompare(a.age_iso || ""));
+  all.sort((a, b) => String(b.age_iso || "").localeCompare(String(a.age_iso || "")));
   log.info("aggregated", {
     ...Object.fromEntries(registered.map((s) => [s.id, sources[s.id].rows.length])),
     ms: Date.now() - t0,
@@ -458,14 +472,20 @@ export async function buildInboundFeed(): Promise<InboundFeed> {
     all,
     tabs: registered.map((s) => ({ id: s.id, label: s.label, renderer: s.renderer, table: sources[s.id]?.table })),
     problems: problems.inbound,
+    ...(tasks.unread ? { tasksUnread: tasks.unread } : {}),
   };
 }
 
 /** Sources declared page: pulse (health data such as CI builds), read for
  *  the Pulse page. Cached readers only, so no GitHub subprocess is spawned. */
 export async function buildPulseSources(): Promise<{ tabs: SourceTab[]; sources: Record<string, SourceResult> }> {
+  return readSources(pulseSources());
+}
+
+/** The sources under System > Jobs: `page: pulse`, and on no page of a pack. */
+export function pulseSources(): InboundSource[] {
   const onPacks = onPackPages();
-  return readSources(contributions().inbound.filter((s) => s.page === "pulse" && !onPacks.has(s.id)));
+  return contributions().inbound.filter((s) => s.page === "pulse" && !onPacks.has(s.id));
 }
 
 /** Source ids that a pack page lists (contributes.pages): they render there,
@@ -503,8 +523,8 @@ async function readSources(regs: InboundSource[]): Promise<{ tabs: SourceTab[]; 
 function decisionsOf(
   registered: InboundSource[],
   sources: Record<string, SourceResult | undefined>,
-): { items: ReviewItem[]; unchecked: string[] } {
-  const items: ReviewItem[] = [];
+): { items: InboundDecision[]; unchecked: string[] } {
+  const items: InboundDecision[] = [];
   const unchecked: string[] = [];
   for (const s of registered) {
     const res = sources[s.id];
@@ -515,26 +535,17 @@ function decisionsOf(
   return { items, unchecked };
 }
 
-/** From a feed the page already built: what the Review page lists. */
-export function inboundDecisionsFromFeed(feed: InboundFeed): { items: ReviewItem[]; unchecked: string[] } {
-  const onPacks = onPackPages();
-  return decisionsOf(contributions().inbound.filter((s) => s.page === "inbound" && !onPacks.has(s.id)), feed.sources);
-}
-
-/** The same from the on-disk and in-memory caches only: no provider is asked to fetch, so the nav badge
+/** What Review lists of the sources, from the on-disk and in-memory caches only: no provider is asked to fetch, so the nav badge
  *  never waits on one. Exact once anything has loaded the feed, and low until then (like inboundCachedCount). */
-export function inboundCachedDecisions(): { items: ReviewItem[]; unchecked: string[] } {
+export function inboundCachedDecisions(): { items: InboundDecision[]; unchecked: string[] } {
   const archive = readArchive();
   const onPacks = onPackPages();
   const registered = contributions().inbound.filter((s) => s.page === "inbound" && !onPacks.has(s.id));
-  const sources = Object.fromEntries(registered.map((s) => [s.id, prepare(s, cachedResult(s), archive)]));
+  const sources = Object.fromEntries(registered.map((s) => { const read = cachedResult(s); return [s.id, read ? prepare(s, read, archive) : undefined]; }));
   const out = decisionsOf(registered, sources);
   // A provider read nothing since start-up until the feed loads it: its decisions are unknown, not zero, so the
-  // count is "at least" (Today's Review link and the rail say N+ rather than a number lower than Review's).
+  // count is "at least" (Overview and the rail say so rather than a number lower than Review's).
   // A rows-file source reads the same file here as on the page, so it has nothing to add.
-  for (const s of registered) {
-    const r = sources[s.id];
-    if (s.reader !== "rows-file" && r && !r.cached && !r.error) out.unchecked.push(`${s.label}: not loaded yet`);
-  }
+  for (const s of registered) if (!sources[s.id]) out.unchecked.push(`${s.label}: not loaded yet`);
   return out;
 }

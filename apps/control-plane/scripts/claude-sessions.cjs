@@ -41,7 +41,7 @@ const FAST_READ_BYTES = 65536;
 // A long handover can push the first message past the fast read.
 const FAR_READ_BYTES = 262144;
 const {
-  parseArgs, maskSecrets, newSearch, searchChunk, searchResult, clip, capTimeline, topWords, processInChunks, linesOf, readHead, linesAfter, readTail, newestOf, unreadable, treeRow, finishList,
+  parseArgs, maskSecrets, newSearch, searchChunk, searchResult, clip, capTimeline, intoRun, topWords, processInChunks, linesOf, readHead, linesAfter, readTail, newestOf, unreadable, treeRow, finishList,
   startedBy, wantedBy, withoutT3Note, titleOf, ranIn,
 } = require('./sessions-shared.cjs');
 const { INJECTED_BLOCKS, isLocalEcho, isCleanContent, textBlocks, claudeTyped } = require('./sessions-said.cjs');
@@ -75,7 +75,7 @@ function isSlashOnly(s) {
 }
 
 function isGenuineUser(msg) {
-  if (msg.isMeta) return false;
+  if (msg.isMeta || msg.shell) return false;
   const c = msg.content || '';
   if (!c.trim()) return false;
   if (isLocalEcho(c)) return false;
@@ -221,9 +221,10 @@ function pickLabel({ renameLabel, summaryLabel, userMessages }) {
     return titleOf(goodCandidates[0].content);
   }
 
-  // Fallbacks
+  // Fallbacks. What a shell command printed is never a title.
+  userMessages = userMessages.filter((m) => !/^<bash-/i.test(m.content));
   if (genuineCandidates.length) return titleOf(genuineCandidates[0].content);
-  if (userMessages.length) return titleOf(((opts.tree && firstMessage(userMessages)) || userMessages[0]).content);
+  if (userMessages.length) return titleOf((((opts.tree || userMessages.some((m) => m.shell)) && firstMessage(userMessages)) || userMessages[0]).content);
   return '(empty session)';
 }
 
@@ -377,12 +378,13 @@ function readTree() {
   return { rows, unreadable: blocked, broken };
 }
 
-/** The text of a user line, for titles: without the blocks the harness injects (a linked session's first message
- *  starts with a system-reminder, which became its title). The list over all agents shows a command as it was typed. */
-function userText(obj) {
-  const typed = opts.tree && claudeTyped(obj);
-  if (typed && typed.command) return typed.text;
-  return flattenContent(obj.message.content).replace(INJECTED_BLOCKS, '').replace(/\s+/g, ' ').trim();
+/** A user line, for titles: its text without the blocks the harness injects (a linked session's first message
+ *  starts with a system-reminder, which became its title). The list over all agents shows a command as it was typed, and every list one of the shell. */
+function userMessage(obj) {
+  const typed = claudeTyped(obj);
+  const shell = !!(typed && typed.shell);
+  const content = typed && typed.command && (opts.tree || shell) ? typed.text : flattenContent(obj.message.content).replace(INJECTED_BLOCKS, '').replace(/\s+/g, ' ').trim();
+  return { timestamp: obj.timestamp || null, content, isMeta: !!obj.isMeta, shell };
 }
 
 function readSessionFast(filePath, bytes = FAST_READ_BYTES) {
@@ -420,8 +422,8 @@ function readSessionFast(filePath, bytes = FAST_READ_BYTES) {
     if (!entrypoint && obj.entrypoint) entrypoint = obj.entrypoint;
 
     if (obj.type === 'user' && obj.message) {
-      const c = userText(obj);
-      if (c) userMessages.push({ timestamp: obj.timestamp || null, content: c, isMeta: !!obj.isMeta });
+      const said = userMessage(obj);
+      if (said.content) userMessages.push(said);
       const own = obj.isSidechain === true || obj.isCompactSummary ? null : claudeTyped(obj);
       if (own && !own.command) typed = true;
     } else if (obj.type === 'assistant' && obj.message) {
@@ -490,6 +492,8 @@ async function readSessionDeep(filePath, { timeline = false, terms = null, by = 
   // Tool calls in order, joined to their results by tool_use_id.
   const toolCalls = [];
   const callById = new Map();
+  /** With --tree: the run of the timeline that a call belongs to. */
+  const runOf = new Map();
 
   // Conversation timeline, built only for --detail.
   const messages = [];
@@ -528,15 +532,16 @@ async function readSessionDeep(filePath, { timeline = false, terms = null, by = 
 
     if (obj.type === 'user' && obj.message) {
       userMessageCount++;
-      const c = userText(obj);
-      if (c) userMessages.push({ timestamp: obj.timestamp || null, content: c, isMeta: !!obj.isMeta });
+      const said = userMessage(obj), c = said.content;
+      if (c) userMessages.push(said);
       if (who === null && c && !obj.isMeta) {
         who = startedBy(c);
         // The search leaves a session it is not asked about here, not at the end of the file.
         if (!wantedBy(who, by)) return null;
       }
       if (search) {
-        if (!obj.isMeta) searchChunk(search, 'you', textBlocks(obj.message.content).replace(INJECTED_BLOCKS, ''));
+        const words = said.shell ? c : textBlocks(obj.message.content).replace(INJECTED_BLOCKS, '');
+        if (!obj.isMeta && !/^\s*<bash-/i.test(words)) searchChunk(search, 'you', words);
         if (Array.isArray(obj.message.content)) {
           for (const b of obj.message.content) if (b && b.type === 'tool_result') searchChunk(search, 'tool output', flattenContent(b.content));
         }
@@ -598,12 +603,13 @@ async function readSessionDeep(filePath, { timeline = false, terms = null, by = 
             if (last && last.type === 'text' && !last.truncated) {
               Object.assign(last, clip(`${last.text}\n\n${c.text}`));
             } else {
-              turn.parts.push({ type: 'text', ...clip(c.text) });
+              turn.parts.push({ type: 'text', ...(opts.tree ? { timestamp: obj.timestamp || null } : {}), ...clip(c.text) });
             }
           } else {
             const tools = last && last.type === 'tools' ? last : turn.parts[turn.parts.push({ type: 'tools', calls: {} }) - 1];
             const name = c.name || '?';
             tools.calls[name] = (tools.calls[name] || 0) + 1;
+            if (opts.tree) runOf.set(c.id, tools);
           }
         }
       }
@@ -621,6 +627,7 @@ async function readSessionDeep(filePath, { timeline = false, terms = null, by = 
             blocked: false,
           };
           callById.set(c.id, call);
+          if (runOf.has(c.id)) intoRun(runOf.get(c.id), call);
           if (toolCalls.length < MAX_TOOL_CALLS) toolCalls.push(call);
         }
       }

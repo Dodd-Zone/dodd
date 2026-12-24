@@ -75,9 +75,12 @@ function withoutT3Note(text) {
   return cut ? '' : rest;
 }
 
+/** What Claude Code writes around a text that was pasted. */
+const PASTED = /<\/?pasted_content\b[^>]*>/g;
+
 /** A text as a title. Masked as a whole, so that the cut leaves no piece of a secret that the mask doesn't know. */
 function titleOf(text) {
-  return maskSecrets(text).slice(0, 240);
+  return maskSecrets(text.replace(PASTED, '').trim() || text).slice(0, 240);
 }
 
 // Where a session ran, from what the harness writes about itself: Claude Code's
@@ -182,9 +185,24 @@ function clip(text) {
 
 /** First TIMELINE_HEAD and last TIMELINE_TAIL entries, with a gap marker. */
 function capTimeline(entries) {
-  if (entries.length <= TIMELINE_HEAD + TIMELINE_TAIL) return entries;
+  if (entries.length <= TIMELINE_HEAD + TIMELINE_TAIL) return shortRuns(entries);
   const omitted = entries.length - TIMELINE_HEAD - TIMELINE_TAIL;
-  return [...entries.slice(0, TIMELINE_HEAD), { role: 'gap', omitted }, ...entries.slice(-TIMELINE_TAIL)];
+  return shortRuns([...entries.slice(0, TIMELINE_HEAD), { role: 'gap', omitted }, ...entries.slice(-TIMELINE_TAIL)]);
+}
+
+/** So many calls of one run of tools say what they were, and as many later ones that failed or were refused; the run counts them all. */
+const MAX_RUN_CALLS = 100;
+/** A tool call goes to its run in the timeline. What became of it is written into the same object later, so shortRuns() comes at the end. */
+function intoRun(run, call) {
+  (run.list ??= []).push(call);
+}
+function shortRuns(entries) {
+  for (const run of entries.flatMap((e) => e.parts || [])) {
+    if (!run.list || run.list.length <= MAX_RUN_CALLS) continue;
+    const late = run.list.slice(MAX_RUN_CALLS).filter((call) => call.error || call.blocked);
+    run.list = [...run.list.slice(0, MAX_RUN_CALLS), ...late.slice(0, MAX_RUN_CALLS)];
+  }
+  return entries;
 }
 
 const STOPWORDS = new Set([
@@ -380,6 +398,7 @@ module.exports = {
   MAX_PART_CHARS,
   clip,
   capTimeline,
+  intoRun,
   topWords,
   processInChunks,
   linesOf,

@@ -24,12 +24,16 @@ export interface ProjectSettingsForm {
   kind: ProjectKind;
   /** Opaque; a save sends it back as `ifRevision`. */
   revision: string;
+  /** ISO time from before it was read: of two forms, the later one is what is stored. */
+  readAt: string;
   values: ProjectValues;
   /** Which of `values`, and "logo", this kind can store. A save that names another one is refused. */
   editable: string[];
-  /** `path` is inside the project's folder, as project.yaml names it. */
-  logo: { href: string; path: string } | null;
+  /** `path` is inside the project's folder, as project.yaml names it; without a `href` it can't be shown, and `unread` says why. */
+  logo: { href: string | null; path: string } | null;
   folder: string | null;
+  /** Of a project without a file: every folder that the task settings name, the working directory first. */
+  folders?: string[];
   repositories: ProjectRepository[];
   unread: { source: string; reason: string }[];
 }
@@ -151,7 +155,7 @@ export function takenOver(manifests: { key: string; aliases?: string[] }[], entr
 const FIELD: Record<string, string> = { purpose: "description", "branding.accent": "color", "branding.logo": "logo", "ui.defaultTab": "defaultTab" };
 
 /** project.yaml takes no text that reads like a path of this PC, and `a: b` reads like a drive. */
-const LOOKS_LIKE_A_PATH = "project.yaml can't store it, it reads like a path of this PC (one letter and a colon at the start, or a slash before a word)";
+const LOOKS_LIKE_A_PATH = "project.yaml can't store it, it reads like a path of this computer (one letter and a colon at the start, or a slash before a word)";
 
 const schemaIssues = (error: { issues: { path: PropertyKey[]; code: string; message: string }[] }): Issue[] =>
   error.issues.map(({ path, code, message }) => {
@@ -220,7 +224,7 @@ const EXTENSION: Record<LogoType, string> = { "image/png": "png", "image/jpeg": 
 /** An uploaded logo under the limits it is read with (lib/project-branding.ts). Dodd names the file, not the browser. */
 export function checkLogo(input: unknown): { bytes: Buffer; extension: string } | { issue: Issue } {
   const no = (message: string) => ({ issue: { field: "logo", message } });
-  const tooLarge = `it is larger than ${LOGO_MAX_BYTES / 1024} KiB`;
+  const tooLarge = `it is larger than ${LOGO_MAX_BYTES / 1024} KB`;
   if (!isObject(input) || Object.keys(input).some((key) => key !== "type" && key !== "data")) return no("send { type, data } only; Dodd names the file");
   const { type, data } = input;
   if (typeof type !== "string" || !Object.hasOwn(EXTENSION, type) || typeof data !== "string") return no("a PNG, JPEG, WebP, GIF or SVG image as base64");

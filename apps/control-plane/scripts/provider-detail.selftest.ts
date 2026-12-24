@@ -1,13 +1,10 @@
-// Self-test: a package table's row detail (register + inspector) and task chips,
-// as the host checks and draws them. Fixture data only (an invented "fixture"
-// source); nothing is read from a workspace.
+// Self-test: the table that a pack sends for its source, as the host checks it and draws it as a list, and what it accepts as a task
+// chip. Fixture data only (an invented "fixture" source); nothing is read from a workspace.
 //   - the table schema accepts a detail and refuses unknown keys, unsafe links,
-//     oversized blocks, multi-line or too many commands and unknown icons;
-//   - ProviderTable draws a Details button per row with a detail, opens the
-//     Inspector with facts, blocks, commands to copy and the note, and marks the
-//     open row; mono cells keep their full value in the tooltip;
-//   - a table without details draws no Details column; task chips draw a word
-//     with an icon and a tooltip.
+//     oversized blocks, multi-line or too many commands, unknown icons and unknown tones;
+//   - each record is a row, and opens with facts, blocks, commands to copy and the note; what has no room in the row stands there;
+//   - 700 records: 50 rows with one stop for Tab each;
+//   - the filter and the source of the address, a failure above the rows, as text, and what the list says about all projects.
 // Run: node --import tsx scripts/provider-detail.selftest.ts
 import assert from "node:assert/strict";
 import { createElement as h } from "react";
@@ -17,9 +14,13 @@ import { dashboardTableSchema, taskChipSchema, DETAIL_LIMITS } from "../lib/dash
 
 void (async () => {
 (globalThis as { React?: unknown }).React = await import("react");
-const { ProviderTable } = await import("../components/inbound/ProviderTable");
-const { TaskChips } = await import("../components/tasks/TaskChips");
-const { RecordMarks } = await import("../components/inbound/InboundBoard");
+const { AppRouterContext } = await import("next/dist/shared/lib/app-router-context.shared-runtime");
+const { PathnameContext, SearchParamsContext } = await import("next/dist/shared/lib/hooks-client-context.shared-runtime");
+const { columnsOf, sourceRows } = await import("../lib/pages/source-rows");
+const { healthOf } = await import("../lib/pages/source-health");
+const { Cell } = await import("../components/inbound/ProviderParts");
+const { HealthSources } = await import("../components/pulse/HealthSources");
+const { markOf } = await import("../components/inbound/InboundRecordPanel");
 const { safeExternalHref } = await import("../lib/safe-href");
 
 let passed = 0;
@@ -87,90 +88,151 @@ check("schema: task chips: label, tone, icon, title only", () => {
   assert.equal(taskChipSchema.safeParse({ label: "x".repeat(41) }).success, false);
 });
 
-const tab = (t: DashboardTable) => ({ id: "fixture", label: "Fixture", renderer: "provider", table: t });
-const rows = [{ key: "alpha", type: "item", source: "fixture", srcLabel: "Fixture" }, { key: "beta", type: "item", source: "fixture", srcLabel: "Fixture" }] as never[];
+const rowOf = (key: string, more: object = {}) => ({ key, type: "item", source: "fixture", srcLabel: "Fixture", ...more }) as never;
+const rows = [rowOf("alpha"), rowOf("beta")];
+const source = (t: DashboardTable | undefined, more: object = {}) => ({ tab: { id: "fixture", label: "Fixture", renderer: "provider", table: t }, rows, freshness: null, error: null, ...more });
+/** A page of sources at an address, as the server sends it. */
+const draw = (health: object[], query = "", alone = true) => renderToStaticMarkup(
+  h(AppRouterContext.Provider, { value: { refresh() {}, push() {}, replace() {}, prefetch() {} } as never },
+    h(PathnameContext.Provider, { value: "/packs/fixture/list" },
+      h(SearchParamsContext.Provider, { value: new URLSearchParams(query) }, h(HealthSources, { health: health as never, asOf: "2026-12-24T12:00:00.000Z", ...(alone ? { alone } : {}) }))))).replaceAll("<!-- -->", "");
+const listOf = (m: string) => m.slice(m.indexOf('data-part="rows"'), m.includes('<div data-part="panel">') ? m.indexOf('<div data-part="panel">') : undefined);
+const titles = (m: string) => [...listOf(m).matchAll(/<a data-part="title"[^>]*>(?:<span[^>]*>)?([^<]+)/g)].map((x) => x[1]);
+/** What Tab stops at among the rows. */
+const stops = (m: string) => (listOf(m).match(/<(?:a|button|summary|input)\b(?![^>]*tabindex="-1")/g) ?? []).length;
 
-check("table: a Details button only on rows with a detail, closed by default", () => {
-  const m = renderToStaticMarkup(h(ProviderTable, { rows, tab: tab(table()), filter: "", extras: {} }));
-  assert.equal((m.match(/<span>Details<\/span><\/button>/g) ?? []).length, 1);
-  assert.match(m, /aria-label="Details: Item alpha"/);
-  assert.match(m, /aria-expanded="false"/);
-  assert.doesNotMatch(m, /c-inspector/);
-  assert.match(m, /<th[^>]*><span class="sr-only">Details<\/span><\/th>/, "the Details column has a header for screen readers");
+check("rows: a source's records are the rows of a list: a title that opens the record, and its cells", () => {
+  const m = draw([source(table())]);
+  assert.deepEqual(titles(m).sort(), ["Alpha", "Beta"]);
+  assert.match(m, /<a data-part="title"[^>]*href="\/packs\/fixture\/list\?row=fixture%3Aalpha"/);
+  assert.match(m, /C:\/fixture\/a\/very\/long\/location\/alpha/);
+  assert.doesNotMatch(m, /<table|dodd-panel/, "no table, and nothing is open");
 });
-check("table: an open detail is an Inspector with facts, blocks, commands and the note", () => {
-  const m = renderToStaticMarkup(h(ProviderTable, { rows, tab: tab(table()), filter: "", extras: {}, initialSelected: "alpha" }));
-  assert.match(m, /class="c-inspector"/);
-  assert.match(m, /<h2 id="[^"]+">Item alpha<\/h2>/);
-  assert.match(m, /fixture · alpha/);
-  assert.match(m, /<dt>Where<\/dt>/);
-  assert.match(m, /<pre class="pt-pre" tabindex="0">line one\nline two<\/pre>/);
-  assert.match(m, /<code class="pt-command-text">fixture run alpha --yes<\/code>/);
-  assert.match(m, /aria-label="Copy: Run it in a terminal"/);
-  assert.match(m, /role="status" aria-live="polite"/);
-  assert.match(m, /Nothing runs from this page\./);
-  assert.match(m, /<tr data-row-key="alpha" data-state="selected">/);
-  assert.match(m, /aria-expanded="true"/);
+check("rows: the open record has facts, blocks, commands to copy and the note", () => {
+  const m = draw([source(table())], "row=fixture:alpha");
+  const panel = m.slice(m.indexOf('<div data-part="panel">'));
+  for (const words of [/<h2[^>]*>(?:<[^>]*>)*Item alpha</, /fixture · alpha/, /<dt>Where<\/dt>/, /<pre class="pt-pre" tabindex="0">line one\nline two<\/pre>/, /<code class="pt-command-text">fixture run alpha --yes<\/code>/, /aria-label="Copy: Run it in a terminal"/, /role="status" aria-live="polite"/, /Nothing runs from this page\./]) assert.match(panel, words);
+  assert.match(m, /<li class="dodd-row" data-link="" data-selected="">/, "its row says that it is open");
 });
-check("table: the register sits in the page frame's layout, with the inspector's actions at its foot", () => {
-  const extras = { inspectorActions: (r: { key: string }) => h("button", { type: "button" }, `Archive ${r.key}`) };
-  const open = renderToStaticMarkup(h(ProviderTable, { rows, tab: tab(table()), filter: "", extras, initialSelected: "alpha" }));
-  assert.match(open, /class="pf-register" data-inspector=""/);
-  assert.match(open, /role="region" aria-label="Fixture register"/);
-  assert.match(open, /<footer class="c-inspector-actions"><button type="button">Archive alpha<\/button><\/footer>/);
-  const closed = renderToStaticMarkup(h(ProviderTable, { rows, tab: tab(table()), filter: "", extras }));
-  assert.match(closed, /class="pf-register"(?! data-inspector)/);
-  assert.doesNotMatch(closed, /c-inspector-actions/);
+check("rows: a record that is not sent any more says so, and shows nothing of another one", () => {
+  const m = draw([source(table(), { rows: [rows[1]] })], "row=fixture:alpha");
+  assert.match(m, /The source does not send this record any more/);
+  assert.doesNotMatch(m, /line one/);
 });
-check("table: an inspector is open only for a row that is in the list", () => {
-  const m = renderToStaticMarkup(h(ProviderTable, { rows: [rows[1]], tab: tab(table()), filter: "", extras: {}, initialSelected: "alpha" }));
-  assert.doesNotMatch(m, /c-inspector/, "alpha is not in rows (archived or gone): no inspector, so no stale actions");
-  assert.doesNotMatch(m, /data-inspector/);
+check("rows: a record without a detail of its own has the source's columns", () => {
+  const m = draw([source(table(false))], "row=fixture:beta");
+  assert.match(m.slice(m.indexOf('<div data-part="panel">')), /<dt>Location<\/dt><dd><span>C:\/fixture\/b<\/span>/);
 });
 check("safe links: only plain http(s) addresses are links", () => {
   assert.equal(safeExternalHref("https://example.invalid/a?b=1"), "https://example.invalid/a?b=1");
   assert.equal(safeExternalHref("http://example.invalid/"), "http://example.invalid/");
   for (const bad of ["javascript:alert(1)", "data:text/html,x", "//example.invalid/x", "/relative", "https://a b", "https://a\\b", "https://a\u0000b", "", undefined, 5]) assert.equal(safeExternalHref(bad), null, String(bad));
 });
-check("table: no rows is an empty block that says what would be here", () => {
-  const m = renderToStaticMarkup(h(ProviderTable, { rows: [], tab: tab(table()), filter: "", extras: {} }));
-  assert.match(m, /data-state="empty"/);
-  assert.doesNotMatch(m, /<table/);
+check("record marks: a decision, a returned, an archived and an open record each say so in words", () => {
+  const word = (state: "open" | "returned" | "archived", decision: string | null = null) => markOf({ state, decision }).label;
+  assert.equal(word("open"), "Open");
+  assert.equal(word("open", "Review requested"), "Review requested", "the words of its item in Review");
+  assert.equal(word("returned"), "Returned");
+  assert.equal(word("archived", "Review requested"), "Archived");
 });
-check("table: a filter with no rows is an empty block with a way back", () => {
-  const withFilters = { ...table(), filters: [{ id: "", label: "All" }, { id: "none", label: "Nothing" }] } as DashboardTable;
-  const m = renderToStaticMarkup(h(ProviderTable, { rows, tab: tab(withFilters), filter: "none", extras: {} }));
-  assert.match(m, /data-state="empty"/);
-  assert.match(m, /No records match “Nothing”/);
-  assert.match(m, /Clear the filter \(2\)/);
+check("cells: a chip in a record carries a word and an icon, and what still runs is no warning", () => {
+  const cell = (more: object) => renderToStaticMarkup(h(Cell, { cell: { text: "Running", kind: "chip", ...more } as never }));
+  assert.match(cell({ text: "Checked", tone: "ok" }), /class="s-chip" data-tone="ok"><svg[^>]*>.*?<\/svg>Checked</);
+  assert.match(cell({ text: "Pinned", icon: "pin" }), /class="s-chip"><svg[^>]*>.*?<\/svg>Pinned</);
+  for (const running of [cell({ tone: "running" }), cell({ tone: "running", text: "Building" }), cell({ tone: "warn" })]) {
+    assert.match(running, /class="dodd-status" data-kind="running"/);
+    assert.doesNotMatch(running, /s-chip|data-tone="warn"/);
+  }
+  assert.doesNotMatch(cell({ tone: "danger" }), /data-kind="running"/, "a tone that a source chose stays");
 });
-check("record marks: a decision, a returned and an archived row each say so in words", () => {
-  const word = (row: object) => renderToStaticMarkup(h(RecordMarks, { row: { key: "k", source: "s", srcLabel: "S", type: "item", ...row } as never }));
-  assert.equal(word({}), "");
-  assert.match(word({ decision: { kind: "review-request", label: null } }), /Owner decision/);
-  assert.match(word({ returned: true }), /Returned/);
-  assert.match(word({ archived: true }), /Archived/);
+check("schema: `running` is a tone of a cell, and an unknown one is still refused", () => {
+  const toned = (tone: string) => withDetail({ facts: [{ label: "Check", cells: [{ text: "Running", kind: "chip", tone }] }] });
+  assert.equal(parse(toned("running")).success, true);
+  assert.equal(parse(toned("busy")).success, false);
+  assert.equal(taskChipSchema.safeParse({ label: "x", tone: "running" }).success, true, "a task chip takes every tone of a cell");
 });
-check("table: chips in a detail carry a word and an icon", () => {
-  const m = renderToStaticMarkup(h(ProviderTable, { rows, tab: tab(table()), filter: "", extras: {}, initialSelected: "alpha" }));
-  assert.match(m, /class="s-chip" data-tone="ok"><svg[^>]*>.*?<\/svg>Checked</);
-  assert.match(m, /class="s-chip"><svg[^>]*>.*?<\/svg>Pinned</);
+
+const cells = (name: string, more: object[] = []) => [[{ text: name }], [{ text: `…/${name}`, title: `C:/fixture/${name}` }, ...more]];
+const two = { ...table(false), filters: [{ id: "", label: "All" }, { id: "mine", label: "Mine" }], items: {
+  alpha: { group: "", sort: "1", filters: ["", "mine"], cells: cells("alpha") },
+  beta: { group: "", sort: "2", filters: [""], cells: cells("beta") },
+} } as DashboardTable;
+check("page of sources: the filter of the address, and the source it names", () => {
+  const other = { ...source(two), tab: { id: "other", label: "Other", renderer: "provider", table: two } };
+  for (const [query, shown] of [["", 4], ["tab=fixture&filter=mine", 1], ["filter=mine", 2], ["tab=other", 2], ["q=beta", 2], ["filter=nobody", 0]] as const) assert.equal(titles(draw([source(two), other], query)).length, shown, query);
+  assert.match(draw([source(two)]), /title="C:\/fixture\/alpha"/, "a cell's title is its tooltip");
+  assert.match(draw([source(two)], "filter=nobody"), /No records match these filters\. Show has no &quot;nobody&quot;\./);
+  assert.equal(titles(draw([source(two)], "tab=fixture&q=nothing", false)).length, 2, "under another list the search and the tab are that one's");
 });
-check("table: a mono cell keeps its full value in the tooltip", () => {
-  const m = renderToStaticMarkup(h(ProviderTable, { rows, tab: tab(table()), filter: "", extras: {} }));
-  assert.match(m, /<span class="dashboard-mono" title="C:\/fixture\/a\/very\/long\/location\/alpha">/);
+check("page of sources: a failure and its detail, as text, above the rows that are there", () => {
+  const m = draw([source(two, { failed: true, error: "Only some rows could be read.", detail: "exit 4: <b>sign in</b> first" })]);
+  assert.equal(titles(m).length, 2);
+  assert.match(m, /Only some rows could be read\..*exit 4: &lt;b&gt;sign in&lt;\/b&gt; first.*data-part="title"/s);
+  const none = draw([source(undefined, { rows: [], failed: true, error: "Nothing could be read." })]);
+  assert.match(none, /Fixture.* · –.*Nothing could be read\./s, "how many there are is not known");
+  assert.match(none, /Fixture can&#x27;t be read, so its records are missing here\. Retry,/, "what is missing, and what to do");
+  assert.doesNotMatch(none, /Nothing here|No records/, "a failure is not an empty list");
+  const torn = { ...source(undefined, { rows: [], failed: true, error: "Nothing could be read." }), tab: { id: "torn", label: "Torn", renderer: "provider" } };
+  const alone = draw([source(two), torn], "tab=torn");
+  assert.match(alone, /Torn can&#x27;t be read/);
+  assert.equal(titles(alone).length, 0, "only the source that the address names");
 });
-check("table: without details there is no Details column and no inspector", () => {
-  const m = renderToStaticMarkup(h(ProviderTable, { rows, tab: tab(table(false)), filter: "", extras: {} }));
-  assert.doesNotMatch(m, /Details/);
-  assert.doesNotMatch(m, /data-inspector/);
+check("page of sources: one that was never read is no empty one, and its number is not known", () => {
+  const at = "2026-12-24T11:00:00.000Z", tab = { id: "fixture", label: "Fixture", renderer: "provider", table: two };
+  const read = (src: object | undefined) => healthOf(tab as never, src as never);
+  const hint = "No cache at .dodd/cache/fixture.json.", producer = { job: "fixture-fetch", enabled: true, managedBy: "jobs", lastSuccessAt: null, lastRunAt: null };
+  for (const [src, asks] of [[{ rows: [], cached: false, hint }, "Retry, or wait"], [{ rows: [], cached: false, hint, producer }, "Run the job fixture-fetch under System &gt; Jobs, then retry"],
+    [{ rows: [], cached: false, fetchStatus: { state: "failed", at, reason: "HTTP 401" } }, "Retry, or wait"], [undefined, "Retry, or wait"]] as const) {
+    for (const query of ["", "q=nothing"]) {
+      const m = draw([read(src), { ...source(two), tab: { id: "other", label: "Other", renderer: "provider", table: two } }], query);
+      assert.ok(m.includes(`Fixture can&#x27;t be read, so its records are missing here. ${asks}`), `${JSON.stringify(src)} ${query}`);
+      assert.doesNotMatch(m, /Fixture[^A-Z]*· 0/);
+    }
+  }
+  const none = read({ rows: [], cached: true, fetchedAt: at });
+  assert.equal(none.failed, false, "one that was read and has nothing keeps its 0");
 });
-check("task chips: word, icon and tooltip; none draws nothing", () => {
-  const m = renderToStaticMarkup(h(TaskChips, { chips: [{ label: "Ready", tone: "ok", title: "Ready since today" }, { label: "Pinned", icon: "pin" }] }));
-  assert.match(m, /title="Ready since today"><svg[^>]*>.*?<\/svg>Ready</);
-  assert.match(m, /title="Pinned"><svg[^>]*>.*?<\/svg>Pinned</);
-  assert.equal(renderToStaticMarkup(h(TaskChips, { chips: [] })), "");
-  assert.equal(renderToStaticMarkup(h(TaskChips, {})), "");
+check("page of sources: a source without records says so in its own words, beside how it was read", () => {
+  const m = draw([source(two, { rows: [], freshness: { text: "fetched 4m ago", tone: "muted" } })]);
+  assert.match(m, /Fixture.*fetched 4m ago.*Nothing here\./s);
+  assert.doesNotMatch(m, /role="alert"|No records/);
+});
+
+const LONG = Array.from({ length: 700 }, (_, i) => `tree-${i}`);
+const long = { ...table(false), items: Object.fromEntries(LONG.map((key, i) => [key, {
+  group: `repo-${i % 7}`, sort: String(i), filters: [""], cells: cells(key, [{ text: `#${i}`, kind: "link", href: `https://example.invalid/${i}` }]),
+}])) } as DashboardTable;
+check("a long list: 50 rows with one stop for Tab each, and the others behind a button", () => {
+  const m = draw([source(long, { rows: LONG.map((key) => rowOf(key)) })]);
+  assert.equal(titles(m).length, 50);
+  assert.ok(stops(m) <= 50 + 3, `${stops(m)} stops: the rows, and the headers of the source and its groups`);
+  assert.match(m, /Show 50 more/);
+  // The link that the keys pass by stands in the open record.
+  const open = draw([source(long, { rows: LONG.map((key) => rowOf(key)) })], "row=fixture:tree-3");
+  assert.match(open.slice(open.indexOf('<div data-part="panel">')), /<a\b(?![^>]*tabindex)[^>]*href="https:\/\/example\.invalid\/3"/);
+});
+check("worktrees: the list says that it shows all projects, as long as nothing narrows it", () => {
+  const trees = { ...two, items: two.items };
+  const all = source(trees, { rows: [rowOf("alpha", { type: "worktree" }), rowOf("beta", { type: "worktree" })], freshness: { text: "fetched 4m ago", tone: "muted" } });
+  assert.match(draw([all]), /fetched 4m ago · all projects/);
+  for (const query of ["filter=mine", "q=beta"]) assert.doesNotMatch(draw([all], query), /all projects/, query);
+  assert.doesNotMatch(draw([{ ...all, failed: true, error: "Only some rows could be read." }]), /all projects/, "nor where some may be missing");
+  assert.doesNotMatch(draw([source(two)]), /all projects/, "other records say nothing about projects");
+});
+check("columns: one that says the same of every record is left out, and what has no room stands in the record", () => {
+  const wide = { ...table(false), columns: [{ header: "Name", fill: true }, { header: "State", hideWhenConstant: true }, ...Array.from({ length: 9 }, (_, i) => ({ header: `C${i}` }))], items: Object.fromEntries(["alpha", "beta"].map((key) => [key, {
+    group: "", sort: "", filters: [""], cells: [[{ text: key }], [{ text: "open" }], ...Array.from({ length: 9 }, (_, i) => [{ text: `${key}-${i}` }])], detail: { title: key, facts: [{ label: "Own", cells: [{ text: "fact" }] }] },
+  }])) } as DashboardTable;
+  assert.equal(parse(wide).success, true);
+  const [first] = sourceRows({ id: "fixture", table: wide }, rows);
+  assert.equal(first!.cells.length, 8, "a row has eight at most");
+  assert.deepEqual(first!.detail.facts!.map((f) => f.label), ["Own", "State", "C8"]);
+  // The whole value of a short one: no tooltip on a phone or with the keys.
+  const short = sourceRows({ id: "fixture", table: { ...two, items: { alpha: { ...two.items.alpha!, detail: { title: "alpha", facts: [] } }, beta: two.items.beta! } } as DashboardTable }, rows).find((r) => r.title === "alpha")!;
+  assert.deepEqual(short.detail.facts!.flatMap((f) => f.cells.map((c) => c.text)), ["C:/fixture/alpha"]);
+  const tips = sourceRows({ id: "fixture", table: { ...two, items: { ...two.items, alpha: { ...two.items.alpha!, cells: [[{ text: "alpha" }], [{ text: "3d", kind: "age", title: "since Monday" }, { text: "#1", kind: "link", href: "https://example.invalid/1" }]], detail: { title: "alpha", facts: [{ label: "Address", cells: [{ text: "https://example.invalid/1" }] }] } } } } as DashboardTable }, rows).find((r) => r.title === "alpha")!;
+  assert.deepEqual(tips.detail.facts!.flatMap((f) => f.cells.map((c) => [c.text, c.href])), [["https://example.invalid/1", undefined], ["3d", undefined], ["since Monday", undefined], ["#1", "https://example.invalid/1"]], "a tooltip as words, and the link also where the detail has only its address");
+  assert.ok(columnsOf([first!]).every((w) => w >= 48 && w <= 240));
 });
 
 console.log(`provider detail: ${passed} passed, ${failed.length} failed`);

@@ -1,5 +1,5 @@
 // What waits for the owner and which agents work, per project, mission and roadmap step, for the pages that show
-// "1 waiting" and "Agent working now" in their places (docs/dashboard.md, "Ties"). Pure and client-safe; the reads
+// "1 waiting" and "Agent working now" in their places (docs/dashboard/review.md). Pure and client-safe; the reads
 // are in lib/data/ties.ts.
 //
 // Nothing is guessed from a title:
@@ -9,14 +9,24 @@
 //     (none when those are of different missions). For an agent, the task it names, else liveByTask.
 //   mission: the task names it (`[[<slug>]]`, or the older `project: <slug>`), or the item was found in the
 //     mission's own folder (each mission that holds a log of the session that asked).
-//   step: a roadmap step that uses the task.
+//   step: a roadmap step that uses the task that asked, that the owner's action names or that an agent is on. What a session asked or left
+//     behind is at no step: the session may have worked on many tasks, and nothing says which step waits for it.
 
 import type { Task } from "@dodd/tasks";
 import { slugsNamedBy } from "@dodd/tasks/derive";
 import { liveByTask, type PresenceLike } from "@/lib/data/today-plan";
-import type { ReviewKind, ReviewQueueItem } from "@/lib/review-queue";
+import { isCounted, type ReviewOwnerAction, type ReviewQueueItem, type WaitingKind } from "@/lib/review-queue";
 
-export interface TieWaiting { id: string; kind: ReviewKind; title: string; href: string }
+export interface TieWaiting {
+  id: string;
+  kind: WaitingKind;
+  title: string;
+  href: string;
+  /** ISO time; null when the store doesn't say. */
+  since: string | null;
+  /** What asked, in words. `task`: it is a task, which gets the answer. */
+  askedBy: { label: string; task: boolean } | null;
+}
 export interface TieAgent {
   session: string;
   /** The harness the session runs in. */
@@ -28,7 +38,7 @@ export interface TieAgent {
   startedAt: string | null;
 }
 export interface Tie {
-  /** Only what can be decided now, oldest first: its length is the count. */
+  /** What the shared counter counts (waitingOf), oldest first, then the owner's actions of roadmaps: its length is the count. */
   waiting: TieWaiting[];
   working: TieAgent[];
 }
@@ -51,13 +61,15 @@ export type TieRecord = PresenceLike & { harness?: string; parent?: string; repo
 
 export interface TiesInput {
   /** The Review list's items, oldest first. */
-  items: Pick<ReviewQueueItem, "id" | "kind" | "title" | "project" | "askedBy" | "decidable">[];
+  items: Pick<ReviewQueueItem, "id" | "kind" | "title" | "project" | "askedBy" | "waitingSince" | "decidable" | "leftover">[];
+  ownerActions: readonly ReviewOwnerAction[];
   /** By item id, the content paths the item was found in: a session may be logged in two missions. */
   foundIn: ReadonlyMap<string, readonly string[]>;
   tasks: readonly Task[];
   projectKey: (label: string | undefined) => string | null;
   /** The slugs of the missions there are. */
   missions: ReadonlySet<string>;
+  homes: ReturnType<typeof missionHomes>;
   /** By task id, the steps that use it, as Ties.steps keys them. */
   steps: ReadonlyMap<string, readonly string[]>;
   /** By repository ("owner/name", lower case), the keys of the projects that list it. */
@@ -66,6 +78,10 @@ export interface TiesInput {
   presence: readonly TieRecord[];
   unread: readonly TieUnread[];
 }
+
+/** By the key of a task project, the mission it is about: the mission of its tasks that name none themselves. */
+export const missionHomes = (projects: readonly { key: string; link?: string }[]): ReadonlyMap<string, string> =>
+  new Map(projects.flatMap((p) => { const slug = /^missions\/([^/]+)\/?$/.exec(p.link ?? "")?.[1]; return slug ? [[p.key, slug] as const] : []; }));
 
 const line = (s: string) => { const t = s.replace(/\s+/g, " ").trim(); return t.length > 200 ? `${t.slice(0, 199)}…` : t; };
 
@@ -76,18 +92,19 @@ const startOf = (value: unknown) => {
 };
 
 export function buildTies(input: TiesInput): Ties {
-  const { projectKey, missions, steps, repos, presence } = input;
+  const { projectKey, missions, homes, steps, repos, presence } = input;
   const tasks = input.tasks.filter((t) => !t.broken);
   const byId = new Map(tasks.map((t) => [t.id, t]));
   const found = { projects: new Map<string, Tie>(), missions: new Map<string, Tie>(), steps: new Map<string, Tie>() };
   const missionsOf = (t: Task) => [...slugsNamedBy(t)].filter((s) => missions.has(s));
+  const placesOf = (t: Task) => { const own = missionsOf(t); return own.length ? own : [homes.get(t.project ?? "") ?? []].flat().filter((s) => missions.has(s)); };
 
-  /** Puts one thing at each of its places, once each. */
-  function place(projects: readonly (string | null)[], of: readonly Task[], folders: readonly string[], add: (tie: Tie) => void) {
+  /** Puts one thing at each of its places, once each. `stepsOf`: the tasks whose steps are among them. */
+  function place(projects: readonly (string | null)[], of: readonly Task[], folders: readonly string[], add: (tie: Tie) => void, stepsOf = of) {
     const keys = {
       projects: projects.filter((k): k is string => !!k),
-      missions: [...of.flatMap(missionsOf), ...folders.filter((f) => missions.has(f))],
-      steps: of.flatMap((t) => steps.get(t.id) ?? []),
+      missions: [...of.flatMap(placesOf), ...folders.filter((f) => missions.has(f))],
+      steps: stepsOf.flatMap((t) => steps.get(t.id) ?? []),
     };
     for (const where of ["projects", "missions", "steps"] as const) {
       for (const key of new Set(keys[where])) {
@@ -111,15 +128,20 @@ export function buildTies(input: TiesInput): Ties {
   }
 
   for (const item of input.items) {
-    if (!item.decidable) continue;
-    const waiting: TieWaiting = { id: item.id, kind: item.kind, title: item.title, href: `/review?${new URLSearchParams({ item: item.id })}` };
+    if (!isCounted(item)) continue;
+    const waiting: TieWaiting = { id: item.id, kind: item.kind, title: item.title, href: `/review?${new URLSearchParams({ item: item.id })}`, since: item.waitingSince, askedBy: item.askedBy && { label: item.askedBy.label, task: item.askedBy.kind === "task" } };
     const folders = (input.foundIn.get(item.id) ?? []).flatMap((file) => /^(?:content\/)?missions\/([^/]+)\//.exec(file)?.[1] ?? []);
-    place([item.project], tasksOf(item.askedBy), folders, (tie) => tie.waiting.push(waiting));
+    const of = tasksOf(item.askedBy);
+    place([item.project], of, folders, (tie) => tie.waiting.push(waiting), item.askedBy?.kind === "task" ? of : []);
+  }
+  for (const { id, title, project, roadmap, task } of input.ownerActions) {
+    const waiting: TieWaiting = { id, kind: "owner", title, href: task?.href ?? roadmap.href, since: null, askedBy: { label: roadmap.title, task: false } };
+    place([project], task ? tasksOf({ kind: "task", ref: task.key, label: task.title, href: task.href }) : [], [], (tie) => tie.waiting.push(waiting));
   }
 
   const byKey = new Map(tasks.flatMap((t) => (t.key ? [[t.key, t] as const] : [])));
   /** The task a session is on. One it names, by id or key, open or closed, is the answer, also when it leads to none;
-   *  only a session that names none is matched as "Today" does it, by worker session or worktree. */
+   *  only a session that names none is matched by worker session or worktree. */
   function on(p: TieRecord): { task: Task | null; named: boolean; branch: string | null } {
     const name = p.task?.trim().toUpperCase(), task = name ? byId.get(name) ?? byKey.get(name) : undefined;
     // As an open one: liveByTask takes no closed task, and its branch rule holds for a named one too. One record at

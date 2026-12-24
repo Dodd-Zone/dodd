@@ -48,7 +48,7 @@
 .dodd-document > [data-part='text'] h1 { font: var(--dodd-type-page-title-weight) var(--dodd-type-page-title-size) / var(--dodd-type-page-title-line) var(--dodd-type-page-title-family); letter-spacing: var(--dodd-type-page-title-tracking); }
 .dodd-document > [data-part='text'] h2 { font: var(--dodd-type-section-title-weight) var(--dodd-type-section-title-size) / var(--dodd-type-section-title-line) var(--dodd-type-section-title-family); }
 .dodd-document > [data-part='text'] :is(strong, b) { color: var(--dodd-color-text); font-weight: var(--dodd-type-page-title-weight); }
-.dodd-document > [data-part='text'] a { border-radius: var(--dodd-radius-sm); color: var(--dodd-color-emerald); text-underline-offset: var(--dodd-space-xs); }
+.dodd-document > [data-part='text'] a { border-radius: var(--dodd-radius-sm); color: var(--dodd-color-emerald); text-decoration: underline; text-underline-offset: var(--dodd-space-xs); }
 .dodd-document > [data-part='text'] :is(code, kbd, samp) { color: var(--dodd-color-text); font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); }
 .dodd-document > [data-part='text'] img { max-width: 100%; height: auto; }
 

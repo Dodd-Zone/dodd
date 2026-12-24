@@ -11,36 +11,116 @@
    ============================================================= */
 
 @import "./styles/fonts.css";
+/* The component library (packages/ui): its tokens, which tokens.css below points at, then one line per component in use. */
+@import "@dodd/ui/tokens.css";
+@import "@dodd/ui/focus.css";
+@import "@dodd/ui/tooltip.css";
+@import "@dodd/ui/button.css";
+@import "@dodd/ui/count-badge.css";
+@import "@dodd/ui/sparkline.css";
+@import "@dodd/ui/metric.css";
+@import "@dodd/ui/status.css";
+@import "@dodd/ui/key.css";
+@import "@dodd/ui/tag.css";
+@import "@dodd/ui/owner-mark.css";
+@import "@dodd/ui/time.css";
+@import "@dodd/ui/progress.css";
+@import "@dodd/ui/row.css";
+@import "@dodd/ui/run-dots.css";
+@import "@dodd/ui/freshness.css";
+@import "@dodd/ui/confirm.css";
+@import "@dodd/ui/disclosure.css";
+@import "@dodd/ui/field.css";
+@import "@dodd/ui/form-section.css";
+@import "@dodd/ui/colour-field.css";
+@import "@dodd/ui/editable-collection.css";
+@import "@dodd/ui/text-field.css";
+@import "@dodd/ui/search-field.css";
+@import "@dodd/ui/choice-chips.css";
+@import "@dodd/ui/select.css";
+@import "@dodd/ui/sheet.css";
+@import "@dodd/ui/dialog.css";
+@import "@dodd/ui/toolbar.css";
+@import "@dodd/ui/show-more.css";
+@import "@dodd/ui/empty-state.css";
+@import "@dodd/ui/skeleton.css";
+@import "@dodd/ui/board.css";
+@import "@dodd/ui/inline-alert.css";
+@import "@dodd/ui/text-link.css";
+@import "@dodd/ui/switch.css";
+@import "@dodd/ui/section-header.css";
+@import "@dodd/ui/record-header.css";
+@import "@dodd/ui/side-panel.css";
+@import "@dodd/ui/save-bar.css";
+@import "@dodd/ui/toast.css";
+@import "@dodd/ui/menu.css";
+@import "@dodd/ui/flow-chart.css";
+@import "@dodd/ui/health-strip.css";
+@import "@dodd/ui/risk-mark.css";
+@import "@dodd/ui/choice.css";
+@import "@dodd/ui/combobox.css";
+@import "@dodd/ui/date-picker.css";
+@import "@dodd/ui/path-picker.css";
+@import "@dodd/ui/time-picker.css";
+@import "@dodd/ui/schedule-editor.css";
+@import "@dodd/ui/properties.css";
+@import "@dodd/ui/local-tabs.css";
+@import "@dodd/ui/copy.css";
+@import "@dodd/ui/log.css";
+@import "@dodd/ui/path.css";
+@import "@dodd/ui/code-block.css";
+@import "@dodd/ui/transcript.css";
+@import "@dodd/ui/document.css";
+@import "@dodd/ui/compare-files.css";
+@import "@dodd/ui/applied-confirmation.css";
+@import "@dodd/ui/decision-bar.css";
+@import "@dodd/ui/value-widget.css";
+@import "@dodd/ui/working-now.css";
 @import "./styles/tokens.css";
 @import "./styles/primitives.css";
 @import "./styles/text.css";
 @import "./styles/surfaces.css";
 @import "./styles/shell.css";
+@import "./styles/dodd-rail.css";
+@import "./styles/dodd-topbar.css";
+@import "./styles/dodd-phone.css";
 @import "./styles/components.css";
 @import "./styles/page-frame.css";
-@import "./styles/register.css";
-@import "./styles/review.css";
+@import "./styles/dodd-page.css";
+@import "./styles/dodd-versions.css";
+@import "./styles/dodd-document.css";
+@import "./styles/feed.css";
+@import "./styles/dodd-library.css";
+@import "./styles/dodd-record.css";
+@import "./styles/dodd-feedback.css";
+@import "./styles/dodd-palette.css";
+@import "./styles/dodd-review.css";
+@import "./styles/dodd-missions.css";
+@import "./styles/dodd-tasks.css";
+@import "./styles/dodd-project.css";
+@import "./styles/dodd-jobs.css";
+@import "./styles/dodd-lessons.css";
+@import "./styles/dodd-note.css";
 @import "./styles/status.css";
 @import "./styles/atlas.css";
-@import "./styles/today.css";
-@import "./styles/missions.css";
-@import "./styles/projects.css";
-@import "./styles/roadmaps.css";
+@import "./styles/overview.css";
+@import "./styles/dodd-roadmap.css";
+@import "./styles/dodd-sessions.css";
 @import "./styles/system.css";
 @import "./styles/library.css";
 @import "./styles/inbound.css";
 @import "./styles/controls.css";
-@import "./styles/library-health.css";
 @import "./styles/reader-extras.css";
 @import "./styles/outside-pictures.css";
-@import "./styles/tasks.css";
 @import "./styles/sessions.css";
-@import "./styles/inbox-editor.css";
-@import "./styles/library-lessons.css";
-@import "./styles/library-register.css";
-@import "./styles/packs.css";
+@import "./styles/providers.css";
+@import "./styles/health.css";
 @import "./styles/state-kit.css";
-@import "./styles/capture.css";
+@import "./styles/dodd-capture.css";
+@import "./styles/dodd-more.css";
+@import "./styles/dodd-shortcuts.css";
+@import "./styles/dodd-error.css";
+@import "./styles/dodd-print.css";
 
 /* ---- Page shell used by rewritten pages ----
    Named .jv-page, NOT .page: the legacy stylesheet below still carries
@@ -95,7 +175,7 @@ a { color: inherit; text-decoration: none; }
 .page.active { display: block; }
 
 /* ===== Primitives ===== */
-/* Kind, status and pill tags in the Carbon shape (components.css .c-tag):
+/* Kind, status and pill tags in the Carbon shape (components.css):
    3px corners, a tint fill, no border, a mono 12px word. */
 .kind-chip { text-transform: lowercase; }
 .kind-chip-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--fg-3); flex-shrink: 0; }
@@ -117,17 +197,6 @@ a { color: inherit; text-decoration: none; }
 .dot.warn { background: var(--warn); }
 .dot.danger { background: var(--danger); }
 .dot.unread { background: var(--unread); }
-
-.kind-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
-.kind-dot[data-kind="report"]     { background: var(--kind-report); }
-.kind-dot[data-kind="mission"]    { background: var(--kind-mission); }
-.kind-dot[data-kind="session"]    { background: var(--kind-session); }
-.kind-dot[data-kind="decision"]   { background: var(--kind-decision); }
-.kind-dot[data-kind="learning"]   { background: var(--kind-learning); }
-.kind-dot[data-kind="project"]    { background: var(--kind-project); }
-.kind-dot[data-kind="inbox-item"] { background: var(--kind-inbox-item); }
-.kind-dot[data-kind="ops-job"]    { background: var(--kind-ops-job); }
-.kind-dot[data-kind="claude"]     { background: var(--kind-claude); }
 
 .mono { font-family: var(--font-mono); }
 .dim { color: var(--fg-dim); }
@@ -165,7 +234,7 @@ a { color: inherit; text-decoration: none; }
 ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 5px; border: 2px solid var(--bg); }
 ::-webkit-scrollbar-thumb:hover { background: var(--border-strong); }
 
-/* ===== Modal (capture / process / palette), Mission Board kit =====
+/* ===== The ground behind the palette (components/shell/Palette.tsx) =====
    Overlays are the one place translucency is allowed: a dimmed, slightly
    blurred ground behind a solid tile with the pop shadow. */
 .modal-backdrop {
@@ -176,72 +245,6 @@ a { color: inherit; text-decoration: none; }
   display: grid; place-items: center;
 }
 @media (prefers-reduced-transparency: reduce) { .modal-backdrop { backdrop-filter: none; background: color-mix(in srgb, var(--surface-0) 92%, transparent); } }
-.modal-backdrop.hidden { display: none; }
-.modal {
-  width: min(640px, 92vw);
-  background: var(--surface-1);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-tile);
-  box-shadow: var(--shadow-pop);
-  overflow: hidden;
-}
-#palette { align-items: start; padding-top: 12vh; }
-
-/* Palette: search head, grouped results, a footer that teaches the keys. */
-.palette-head { display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--line); color: var(--fg-3); }
-.palette-input {
-  flex: 1; min-width: 0; background: transparent; border: 0;
-  font-family: var(--font-sans); font-size: 16px;
-  color: var(--fg); outline: none;
-}
-.palette-input::placeholder { color: var(--fg-3); }
-.palette-prefixes { font-size: 12px; color: var(--fg-3); white-space: nowrap; }
-@media (max-width: 560px) { .palette-prefixes { display: none; } }
-.palette-results { max-height: 60vh; overflow: auto; padding: 8px; }
-.palette-results:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.palette-group { padding: 10px 10px 4px; font-size: 12px; color: var(--fg-3); font-weight: 500; font-family: var(--font-mono); }
-.palette-result {
-  display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: var(--radius); cursor: pointer; min-width: 0;
-}
-.palette-result.active { background: var(--surface-2); box-shadow: inset 2px 0 0 var(--accent); }
-.pr-glyph {
-  width: 22px; height: 22px; flex: 0 0 22px; border-radius: 6px; background: var(--surface-2);
-  display: grid; place-items: center; font-family: var(--font-mono); font-size: 12px; color: var(--fg-2);
-}
-.palette-result.active .pr-glyph { background: var(--surface-3); }
-.pr-label { flex: 1; min-width: 0; font-size: 14px; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pr-path { font-family: var(--font-mono); font-size: 12px; color: var(--fg-3); max-width: 40%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pr-kbd { font-family: var(--font-mono); font-size: 12px; color: var(--fg-2); background: var(--surface-2); border-radius: 4px; padding: 1px 6px; }
-.palette-empty { padding: 16px 10px; color: var(--fg-3); font-size: 13px; }
-.palette-footer { padding: 10px 16px; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 16px; font-size: 12px; color: var(--fg-3); }
-.palette-footer .kbd { font-family: var(--font-mono); font-size: 12px; background: var(--surface-2); padding: 1px 6px; border-radius: 4px; color: var(--fg-2); }
-
-/* Capture and process dialogs. */
-.capture-header, .capture-footer { padding: 14px 20px; }
-.capture-header { border-bottom: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; font-size: var(--text-title-lg); font-weight: 600; color: var(--fg); }
-.capture-body { padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; }
-.capture-footer { border-top: 1px solid var(--line); display: flex; justify-content: flex-end; gap: 8px; }
-.capture-body label { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--fg-3); }
-.capture-body input, .capture-body select, .capture-body .sel, .capture-body textarea {
-  background: var(--surface-0); border: 1px solid var(--line-strong);
-  color: var(--fg); padding: 8px 12px; border-radius: var(--radius);
-  font-size: 14px; font-family: inherit; outline: none; color-scheme: dark;
-}
-.capture-body input:focus, .capture-body select:focus, .capture-body textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-weak); }
-.capture-hint {
-  background: var(--surface-1); border: 1px solid var(--line); color: var(--fg-2);
-  padding: 10px 12px; border-radius: var(--radius-lg); font-size: 13px;
-}
-.capture-hint code, .capture-hint .mono { font-family: var(--font-mono); font-size: 12px; color: var(--accent); }
-.icon-btn {
-  background: var(--surface-2); border: 0;
-  color: var(--fg-2);
-  width: 30px; height: 30px;
-  border-radius: var(--radius); cursor: pointer;
-  font-size: 14px; display: inline-grid; place-items: center;
-}
-.icon-btn:hover { background: var(--surface-3); color: var(--fg); }
-.icon-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* ===== Library layout ===== */
 .layout {
@@ -253,7 +256,6 @@ a { color: inherit; text-decoration: none; }
 
 #sidebar { background: var(--panel); border-right: 1px solid var(--border); overflow: auto; }
 #list    { background: var(--bg); border-right: 1px solid var(--border); overflow: auto; min-width: 0; }
-#reader  { background: var(--bg); overflow: hidden; display: flex; flex-direction: column; min-width: 0; }
 
 .tags { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 14px; }
 .tag {
@@ -268,31 +270,7 @@ a { color: inherit; text-decoration: none; }
 
 /* Status strip variants */
 
-/* ===== Library list cards ===== */
-.card-item {
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--border);
-  cursor: pointer;
-  position: relative;
-  transition: background 0.08s;
-}
-.card-item:hover { background: var(--hover); }
-.card-item.unread::before {
-  content: ""; position: absolute; left: 6px; top: 16px;
-  width: 4px; height: 4px; border-radius: 50%; background: var(--unread);
-}
-.card-item.selected { background: var(--accent-soft); border-left: 2px solid var(--accent); padding-left: 14px; }
-
-/* ===== Reader ===== */
-.reader-toolbar {
-  display: flex; align-items: center; gap: 8px;
-  padding: 12px 18px;
-  border-bottom: 1px solid var(--border);
-  flex-shrink: 0;
-}
-.reader-toolbar .crumbs { font-family: var(--font-mono); font-size: 12px; color: var(--fg-soft); }
-.reader-toolbar .spacer { margin-left: auto; }
-.reader-body { flex: 1; overflow: auto; }
+/* ===== Rendered Markdown (a project's context; a document of the Library is @dodd/ui's) ===== */
 .markdown {
   padding: 22px 26px 60px;
   max-width: 780px;
@@ -309,33 +287,21 @@ a { color: inherit; text-decoration: none; }
 .markdown code { font-family: var(--font-mono); font-size: 13px; background: var(--elevated); padding: 1px 5px; border-radius: 3px; color: var(--fg); }
 /* A long identifier in running text breaks rather than pushing the page sideways on a phone. */
 .markdown :not(pre) > code { overflow-wrap: anywhere; }
-.markdown pre  { background: var(--panel-2); border: 1px solid var(--border); border-radius: 6px; padding: 12px 14px; overflow: auto; font-family: var(--font-mono); font-size: 13px; }
+.markdown pre  { background: var(--panel-2); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; overflow: auto; font-family: var(--font-mono); font-size: 13px; }
 .markdown a    { color: var(--accent); }
 .markdown table { width: 100%; border-collapse: collapse; margin: 14px 0; font-size: 13px; }
 .markdown th, .markdown td { border: 1px solid var(--border); padding: 6px 10px; text-align: left; }
 .markdown th { background: var(--panel-2); font-weight: 500; }
 .markdown blockquote { border-left: 2px solid var(--border-strong); padding: 4px 14px; color: var(--fg-dim); margin: 14px 0; }
-.wiki-link { background: var(--accent-soft); color: var(--accent); padding: 1px 5px; border-radius: 3px; text-decoration: none; border-bottom: 1px solid var(--accent-border); font-weight: 500; }
-.wiki-link.broken { background: color-mix(in srgb, var(--danger) 8%, transparent); color: var(--danger); border-color: color-mix(in srgb, var(--danger) 30%, transparent); }
-.extras { padding: 18px 26px 60px; max-width: 780px; border-top: 1px solid var(--border); }
-.extras h3 { font-size: 12px; font-weight: 500; color: var(--fg-dim); margin: 16px 0 8px; font-family: var(--font-mono); }
-.backlinks-list, .sessions-list { display: flex; flex-direction: column; gap: 4px; }
-.backlinks-list a, .sessions-list a { font-size: 13px; color: var(--fg); padding: 4px 8px; border-radius: 4px; display: inline-flex; align-items: center; gap: 6px; }
-.backlinks-list a:hover, .sessions-list a:hover { background: var(--hover); color: var(--accent); }
-.backlinks-list a .path, .sessions-list a .path { color: var(--fg-soft); font-family: var(--font-mono); font-size: 12px; margin-left: 8px; }
-
-/* ===== Tabs (Inbound) ===== */
-/* ===== Inbound rows ===== */
-.src-icon { width: 16px; height: 16px; border-radius: 4px; background: var(--elevated); display: grid; place-items: center; font-size: 12px; font-weight: 600; }
-/* Source icons are neutral: coral is the only brand color, and a source is not a status. */
-.src-icon { color: var(--fg-3); border: 1px solid var(--line-strong); }
+.markdown .wiki-link { background: var(--accent-soft); color: var(--accent); padding: 1px 5px; border-radius: 3px; text-decoration: none; border-bottom: 1px solid var(--accent-border); font-weight: 500; }
+.markdown .wiki-link.broken { background: color-mix(in srgb, var(--danger) 8%, transparent); color: var(--danger); border-color: color-mix(in srgb, var(--danger) 30%, transparent); }
 
 .prio { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; display: inline-block; }
 .prio.p1 { background: var(--warn); }
 .prio.p2 { background: var(--warn); }
 .prio.p3 { background: var(--fg-soft); }
 
-/* ===== Candidates and notes ===== */
+/* ===== Candidates ===== */
 .candidates { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 12px; }
 .candidate {
   background: var(--panel);
@@ -344,31 +310,8 @@ a { color: inherit; text-decoration: none; }
   padding: 14px;
   position: relative; overflow: hidden;
 }
-.candidate-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
-.section-label { font-size: 12px; color: var(--fg-soft); margin-bottom: 8px; font-family: var(--font-mono); }
-.note-row { display: flex; gap: 10px; margin-bottom: 8px; }
-.note-row .t { font-family: var(--font-mono); font-size: 12px; color: var(--fg-soft); flex-shrink: 0; width: 44px; }
-.note-row .txt { font-size: 13px; color: var(--fg); }
-.note-textarea {
-  width: 100%; background: var(--elevated); border: 1px solid var(--border);
-  color: var(--fg); font-family: var(--font-sans); font-size: 13px;
-  padding: 10px; border-radius: 6px; margin-top: 6px;
-  resize: vertical; min-height: 60px; outline: none;
-}
 
 /* ===== Sessions ===== */
-.session-row {
-  padding: 10px 16px;
-  border-bottom: 1px solid var(--border);
-  cursor: pointer;
-  display: grid;
-  grid-template-columns: 24px 1fr auto;
-  gap: 10px; align-items: center;
-  font-size: 13px;
-}
-.session-row:hover { background: var(--hover); }
-.session-row.selected { background: var(--accent-soft); border-left: 2px solid var(--accent); padding-left: 14px; }
-
 .timeline {
   border-left: 1px solid var(--border);
   padding-left: 14px;
@@ -399,10 +342,9 @@ kbd { font-family: var(--font-mono); font-size: 12px; color: var(--fg-dim); bord
    Library — supplemental contract styles
    The export/ mockup is the visual source of truth above. These
    rules cover functional-contract surfaces the static mockup did
-   not exercise (search snippets, active-filter bar, the mission
-   status-changer menu, the inbox "Process" affordance, session
-   breadcrumb + extras lists). Tokens are reused verbatim so the
-   Library page stays visually consistent with the rest of the shell.
+   not exercise (search snippets, active-filter bar, the inbox
+   "Process" affordance). Tokens are reused verbatim so they stay
+   visually consistent with the rest of the shell.
    ============================================================= */
 
 /* Search-result snippet highlighting (#list .snippet mark) */
@@ -410,104 +352,15 @@ kbd { font-family: var(--font-mono); font-size: 12px; color: var(--fg-dim); bord
 .snippet { font-size: 13px; color: var(--fg-dim); margin-top: 4px; line-height: 1.45; }
 .snippet mark { background: var(--accent-soft); color: var(--accent); border-radius: 2px; padding: 0 1px; }
 
-/* Reader path crumb (legacy .path hook used in toolbar + card meta) */
+/* A path (legacy .path hook used in card meta) */
 .path { font-family: var(--font-mono); font-size: 12px; color: var(--fg-soft); }
-
-/* Mission status-changer popup menu (anchored under #status-changer) */
-.status-menu {
-  position: fixed; z-index: 200;
-  background: var(--surface-1); border: 1px solid var(--line-strong);
-  border-radius: var(--radius-lg); box-shadow: var(--shadow-pop);
-  display: flex; flex-direction: column; padding: 4px; min-width: 132px;
-}
-.status-menu button {
-  background: transparent; border: 0; text-align: left;
-  color: var(--fg-dim); padding: 6px 10px; border-radius: 5px;
-  font-size: 13px; cursor: pointer; font-family: inherit;
-  text-transform: capitalize;
-}
-.status-menu button:hover { background: var(--hover); color: var(--fg); }
-
-/* Session breadcrumb (reader) */
-.breadcrumb {
-  display: flex; align-items: center; gap: 8px;
-  padding: 10px 18px 0; font-family: var(--font-mono); font-size: 12px; color: var(--fg-soft);
-}
-.breadcrumb-link { color: var(--accent); cursor: pointer; }
-.breadcrumb-link:hover { text-decoration: underline; }
-.breadcrumb-cur { color: var(--fg-dim); }
-
-/* Reader extras: backlink + session rows (richer than the mockup stub) */
-.backlinks-list, .sessions-list { list-style: none; margin: 0; padding: 0; }
-.backlink-row, .sessions-list .session-row {
-  display: flex; align-items: center; gap: 8px;
-  padding: 5px 8px; border-radius: 5px;
-}
-.backlink-row:hover { background: var(--hover); }
-.backlink-title, .session-title { color: var(--fg); cursor: pointer; font-size: 13px; flex: 1; min-width: 0; }
-.backlink-title:hover, .session-title:hover { color: var(--accent); }
-.backlink-summary, .session-summary { font-size: 12px; color: var(--fg-dim); padding: 0 8px 6px; line-height: 1.4; }
-.session-date { font-family: var(--font-mono); font-size: 12px; color: var(--fg-soft); flex-shrink: 0; width: 84px; }
-.session-siblings { font-family: var(--font-mono); font-size: 12px; color: var(--fg-soft); }
-.session-siblings-list { font-size: 12px; color: var(--fg-dim); margin-bottom: 10px; display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
-.session-sibling { color: var(--accent); cursor: pointer; font-family: var(--font-mono); font-size: 12px; }
-.session-sibling:hover { text-decoration: underline; }
-.session-nav { display: flex; justify-content: space-between; gap: 14px; margin-top: 10px; }
-.session-nav-link { color: var(--accent); cursor: pointer; font-size: 13px; }
-.session-nav-link:hover { text-decoration: underline; }
-
-/* =============================================================
-   Pulse — job-health view (item 8, Phase 3b)
-   A full-page grid of job-health cards backed by run-state. Reuses
-   the .card / .btn / .pill / .dot tokens; the rules below only add
-   the Pulse-specific layout/spacing + the enable toggle + log tail.
-   ============================================================= */
-
-/* One table plus a detail panel for the selected job. The table uses the
-   shared .tbl primitive inside a tile; the rules below are the Pulse-only
-   parts: the attention pills, the run ticks, and the detail panel. */
-
-/* flex: none — the page is a flex column that scrolls; letting the body
-   shrink would clip the table under a detail panel stacked below it. */
-
-
-
-
-/* Inbound board: archive control, keyboard selection, archived rows. */
-.ib-board { display: flex; flex-direction: column; gap: var(--space-5); }
-.ib-board-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: var(--text-meta); }
-/* The source's table in a tile; the column header sits on the tile surface. */
-.ib-table-tile { background: var(--surface-1); border: 1px solid var(--line); border-radius: var(--radius-tile); overflow-x: auto; }
-.ib-table-tile .tbl thead th { background: var(--surface-1); padding: 10px 12px; }
-.ib-table-tile .tbl tbody td { padding: 9px 12px; }
-.ib-table-tile .tbl-group th { background: var(--surface-0); color: var(--fg-3); font-size: 12px; top: 37px; }
-.ib-table-tile .tbl tbody tr:last-child td { border-bottom: 0; }
-/* A source's status line next to the title: two lines at most (a long
-   upstream error used to push the header off screen); the full text is in
-   the title attribute of the line itself or the source tile. */
-.ib-fresh { min-width: 0; flex: 0 1 60%; overflow-wrap: anywhere; text-align: right; }
-.ib-keys { color: var(--fg-faint); font-family: var(--font-mono); font-size: var(--text-mono); }
-.ib-error { color: var(--danger); }
-.ib-archive {
-  font: inherit; font-size: var(--text-meta); color: var(--fg-faint); background: none;
-  border: 1px solid transparent; border-radius: var(--radius-sm); padding: 1px 8px; cursor: pointer;
-  opacity: 0; transition: opacity var(--dur) var(--ease);
-}
-.tbl tbody tr:hover .ib-archive, .tbl tbody tr[data-selected] .ib-archive, .ib-archive:focus-visible { opacity: 1; border-color: var(--line); }
-.ib-archive:hover { color: var(--fg-2); }
-.tbl tbody tr[data-selected] { background: var(--surface-2); box-shadow: inset 2px 0 0 var(--accent); }
-.ib-repeats { color: var(--fg-faint); font-family: var(--font-mono); font-size: var(--text-mono); }
-
-
-
-
 
 /* =============================================================
    Phase 4b — Overview / Inbound / Sessions pages
    Ported from the legacy public/style.css page sections, remapped
    onto the globals.css token set (--panel/--panel-2/--elevated/
    --hover) and reusing the .card / .row / .pill / .btn / .dot /
-   .src-icon / .inbound-row / .prio primitives already defined above.
+   .inbound-row / .prio primitives already defined above.
    ============================================================= */
 
 /* ---------- Overview (/) ---------- */
@@ -517,91 +370,6 @@ kbd { font-family: var(--font-mono); font-size: 12px; color: var(--fg-dim); bord
   0% { background-position: 200% 0; }
   100% { background-position: -200% 0; }
 }
-
-/* ---------- Sessions (/sessions) ---------- */
-.sessions-shell { display: flex; flex-direction: column; gap: var(--space-5); height: 100%; min-height: 0; box-sizing: border-box; }
-.sessions-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; flex-shrink: 0; }
-.sessions-toolbar input[type="search"] {
-  flex: 1; min-width: 240px; max-width: 460px;
-  background: var(--field-ground); border: 1px solid var(--line-strong); color: var(--fg);
-  border-radius: var(--radius-full); padding: 7px 14px; font-size: 13px; font-family: inherit;
-}
-.sessions-toolbar input[type="search"]::placeholder { color: var(--fg-3); }
-.sessions-toolbar input[type="search"]:focus { outline: none; border-color: var(--accent); }
-.sessions-toolbar select, .sessions-toolbar .sel {
-  flex-shrink: 0; background: var(--field-ground); border: 1px solid var(--line-strong); color: var(--fg);
-  border-radius: var(--radius-full); padding: 7px 12px; font-size: 13px; font-family: inherit;
-}
-.sessions-count { margin-left: auto; font-size: 12px; color: var(--fg-3); }
-
-/* The list takes the full width until a session is selected (issue #7: the
-   empty detail pane used to hold four fifths of the screen). List and detail
-   are two tiles. */
-.sessions-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--tile-gap); flex: 1; min-height: 0; }
-.sessions-list { overflow-y: auto; background: var(--surface-1); border: 1px solid var(--line); border-radius: var(--radius-tile); min-height: 0; }
-
-.sessions-empty, .sessions-detail-empty {
-  padding: 40px 24px; text-align: center; color: var(--fg-3); font-size: 13px;
-}
-.sessions-detail-empty p { margin: 6px 0; }
-.sessions-detail-empty .hint { font-size: 12px; color: var(--fg-3); }
-
-/* Tracking panel above a session's detail (components/sessions/SessionTracking). */
-.ss-track {
-  margin: 16px 18px 0; padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: var(--radius-tile);
-  display: flex; flex-direction: column; gap: 10px; font-size: 13px; background: var(--surface-2);
-}
-.ss-track[data-state="untracked"] { border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
-.ss-track-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.ss-track-row a.pill { text-decoration: none; }
-.ss-track-label { font-size: 12px; font-weight: 500; color: var(--fg-3); font-family: var(--font-mono); }
-.ss-track[data-state="untracked"] .ss-track-label { color: var(--warn); }
-.ss-track-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.ss-track-actions select, .ss-track-actions .sel, .ss-track-actions input {
-  font: inherit; font-size: 13px; color: var(--fg); background: var(--surface-0); border: 1px solid var(--line-strong);
-  border-radius: var(--radius); padding: 5px 10px; min-width: 0; flex: 1 1 220px; max-width: 460px;
-}
-.ss-track-error { color: var(--danger); font-size: 12px; }
-
-.sessions-bucket {
-  padding: 10px 14px 6px; font-size: 12px;
-  color: var(--fg-3); font-weight: 500; background: var(--surface-1);
-  border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 1;
-  font-family: var(--font-mono);
-}
-.pill.danger { color: var(--danger); }
-.pill.warn { color: var(--warn); }
-
-/* Tool calls: one chip per tool; a chip opens the list of its calls. */
-.sessions-tools { display: flex; flex-wrap: wrap; gap: 6px; }
-.sessions-tool {
-  font-family: var(--font-mono); font-size: 12px; padding: 2px 10px; border-radius: var(--radius-full); cursor: pointer;
-  background: var(--surface-2); border: 1px solid transparent; color: var(--fg-2);
-}
-.sessions-tool[aria-pressed="true"] { border-color: var(--accent); color: var(--fg); }
-.sessions-tool[data-state="error"] { color: var(--danger); }
-.sessions-tool[data-state="blocked"] { color: var(--warn); border-color: var(--warn); }
-.sessions-calls { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
-.sessions-calls li {
-  display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline;
-  padding: 7px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-0);
-}
-.sessions-calls li[data-state="blocked"] { border-color: var(--warn); }
-.sessions-calls li[data-state="error"] { border-color: var(--danger); }
-.sessions-call-time { font-family: var(--font-mono); font-size: 12px; color: var(--fg-soft); }
-.sessions-call-name { font-family: var(--font-mono); color: var(--fg); }
-.sessions-call-input { font-family: var(--font-mono); font-size: 12px; color: var(--fg-dim); word-break: break-all; flex: 1 1 240px; }
-.sessions-call-result { flex-basis: 100%; font-size: 12px; line-height: 1.5; color: var(--fg-dim); white-space: pre-wrap; overflow-wrap: anywhere; }
-.sessions-calls li[data-state="blocked"] .sessions-call-result { color: var(--warn); }
-.sessions-calls li[data-state="error"] .sessions-call-result { color: var(--danger); }
-
-/* Shared page-error block (Inbound/Sessions failure state). */
-.page-empty { padding: 40px 24px; text-align: center; }
-.page-empty h2 { font-size: 16px; font-weight: 500; color: var(--fg); margin: 0 0 8px; }
-.page-empty .hint { font-size: 13px; color: var(--fg-soft); margin: 4px 0; }
-
-/* An open dropdown keeps the accent edge in hosts that restyle the trigger. */
-:is(.capture-body, .ss-track-actions, .tk-field, .tk-filters, .tk-filter-panel, .sessions-toolbar, .list-toolbar) .sel[data-open] { border-color: var(--accent); }
 
 /* The staging dashboard (ops/scripts/staging.mjs start): a small badge on the
    accent edge at the top, so it is never mistaken for prod. It ends above every page

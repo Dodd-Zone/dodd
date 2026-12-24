@@ -29,6 +29,13 @@ assert.equal(tiles.problems.length, 1);
 assert.match(tiles.problems[0].message, /tile 'ci-health' was removed/);
 
 const unknown = resolveOverviewTiles([{ module: "old", decl: { id: "x", tile: "nope", title: "X" } }], []);
-assert.match(unknown.problems[0].message, /unknown tile 'nope'/, "a never-shipped name still says unknown");
+assert.match(unknown.problems[0].message, /^unknown tile \(known: /, "a never-shipped name still says unknown");
+
+// The field is named, and not what stands in it.
+const VALUE = "made-up-value";
+const declared = { id: "s", label: "S", reader: "rows-file", renderer: "github", cache: "a.json" };
+const refused = resolveInboundSources([{ reader: VALUE }, { renderer: VALUE }, { cache: `https://a:${VALUE}@example.invalid/a` }, { page: VALUE }].map((wrong) => ({ module: "m", decl: { ...declared, ...wrong } })));
+assert.deepEqual(refused.problems.map((p) => p.message.replace(/ \(known: .*/, "")), ["unknown reader", "unknown renderer", "cache must be a relative path inside .dodd/cache", "unknown page"]);
+assert.deepEqual(resolveOverviewTiles([{ module: "m", decl: { id: "t", tile: "tickets", title: "T", source: VALUE } }], ["gh"]).problems.map((p) => p.message), ["its Inbound source is not installed"]);
 
 console.log("registry removed names: ok");

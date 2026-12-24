@@ -50,7 +50,7 @@ test('Row: the link holds the title alone, and nothing else is inside it', () =>
 });
 
 test('Row: missing, blank and odd data', () => {
-  assert.equal(words(row({ title: ' ', recordKey: null, status: null })), '–|Untitled|?|Unknown');
+  assert.equal(words(row({ title: ' ', recordKey: null, status: null })), '–|Untitled|Unknown');
   assert.equal(words(row({ status: 'Marinating' })), 'Retry payouts|Marinating');
   assert.equal(words(row({ recordKey: 'A-1', meta: ['Me'], progress: { label: 'x', total: 2 }, status: 'Done', actions: 'x', fault: "File can't be read" })), 'A-1|Retry payouts|File can&#x27;t be read|x', 'a fault takes the place of what can not be known');
   for (const odd of ODD) assert.ok(row({ title: odd, recordKey: odd, note: 'x', fault: odd, href: odd, status: typeof odd === 'object' && odd ? null : odd }));
@@ -85,9 +85,14 @@ test('Presets: they fill the slots of Row, always with the same columns', () => 
   const counts = { open: { count: 9, href: '#o' }, overdue: { count: 1, href: '#l' }, dueToday: none, decisions: { count: 1, href: '#d' } };
   assert.equal(words(render(createElement(TaskRow, { ...base, owner: 'me', due: '2026-12-19', priority: 'P1', status: 'Doing' }))), 'A-1|T|Me|3 days overdue|19 Dec 2026|P1|Doing');
   assert.equal(words(render(createElement(AgendaRow, { ...base, date: '2026-12-23', owner: 'agent', status: 'Running' }))), 'Tomorrow|23 Dec 2026|A-1|T|Agent|Running');
-  assert.equal(words(render(createElement(ProjectRow, { ...base, ...counts, description: 'About', lastActivity: '2026-12-21', status: 'On track' }))), 'A-1|T|About|9 open|1 overdue|0 due today|1 decision|yesterday|21 Dec 2026|On track');
+  assert.equal(words(render(createElement(ProjectRow, { ...base, ...counts, description: 'About', lastActivity: '2026-12-21', status: 'On track' }))), 'A-1|T|About|9 open|1 overdue|0 due today|1 waiting|yesterday|21 Dec 2026|On track');
+  // A number that was read in part says so; a dash stays a dash.
+  const short = (count: number | null) => words(render(createElement(ProjectRow, { ...base, ...counts, decisions: { count, atLeast: true }, status: 'Unknown' })));
+  assert.match(short(3), /\|3\+ waiting\|/);
+  assert.match(short(null), /\|– waiting\|/);
   assert.equal(words(render(createElement(MissionRow, { ...base, progress: { total: 8, done: 5 }, session: { startedAt: '2026-12-22T09:53:00Z' }, waiting: { count: 2 }, status: 'Active' }))), 'A-1|T|5 of 8|Checkpoints: 5 of 8 done, 3 to do|5 done · 3 to do|Agent working now · 12 min|2 waiting|Active');
   assert.equal(words(render(createElement(RoadmapRow, { ...base, progress: { total: 8, done: 5, running: 1 }, streams: 1, warning: 'Drifting: 3 steps', lastActivity: '2026-12-21', status: 'Complete' }))), 'A-1|T|5 of 8|Steps: 5 of 8 done, 1 running, 2 to do|5 done · 1 running · 2 to do|1 stream|Drifting: 3 steps|yesterday|21 Dec 2026|Complete');
+  assert.equal(words(render(createElement(MissionRow, { ...base, progress: { total: 0 }, status: 'Active' }))), 'A-1|T|Active', 'no checkpoints: no bar');
   const bare = { title: 'T', ...at };
   const unknown = { count: null };
   assert.deepEqual(
@@ -160,6 +165,9 @@ test('Group header: open while work is left, and what stands at its end', () => 
   assert.equal(words(group({ count: 9, progress: { total: 13, done: 4 }, note: 'read' })), 'ATLAS| · 9|4 of 13|Progress: 4 of 13 done, 9 to do');
   assert.match(group({ note: 'read in part', warns: true }), /<span data-part="detail"><span data-tone="attention">read in part<\/span><\/span>/);
   assert.match(group({ nested: true }), /data-variant="section"/);
+  assert.match(group({ urgent: true, count: 2 }), /^<details [^>]*data-urgent="".*<span class="dodd-count-badge">2<\/span>/);
+  assert.deepEqual([0, null].map((count) => words(group({ urgent: true, count }))), ['ATLAS', 'ATLAS| · –'], 'nothing that needs the owner is no badge, and an unknown number stays one');
+  assert.deepEqual([{ count: 2 }, { count: null }, { count: 2, urgent: true }, {}].map((options) => words(group({ ...options, atLeast: true }))), ['ATLAS| · 2+', 'ATLAS| · –', 'ATLAS| |2+', 'ATLAS'], 'more may be there; a number that is not known stays unknown');
   assert.match(progressHtml({ label: 'x', total: 8, done: 5, figure: 'of' }), /data-part="figure" aria-hidden="true">5 of 8</);
 });
 

@@ -873,6 +873,21 @@ try {
   check('packs come from moduleRoots: the git checkout around each one', packs.length === 1 && real(packs[0].dir) === real(pack), JSON.stringify(packs));
   let s = repoState(pack);
   check('a clean checkout at a release: its version, the tag, nothing newer', s.current === '0.2.0' && s.atTag === '0.2.0' && !s.newer.length && !s.dirty.length && s.branch === 'main');
+  {
+    // A file with another time and the same text: git reads it again and, unless told not to, notes that in its index.
+    const index = () => fs.readFileSync(path.join(pack, '.git', 'index')).toString('hex');
+    fs.utimesSync(path.join(pack, 'package.json'), 1_700_000_000, 1_700_000_000);
+    const before = index();
+    // The shell says the opposite, so that the look has to say it itself; also for somebody who has the variable set.
+    const shell = process.env.GIT_OPTIONAL_LOCKS;
+    process.env.GIT_OPTIONAL_LOCKS = '1';
+    const looked = repoState(pack);
+    check('a look at a checkout leaves its .git/index alone', !looked.dirty.length && index() === before);
+    git(pack, 'status', '--porcelain');
+    check('which a plain git status does not', index() !== before);
+    if (shell === undefined) delete process.env.GIT_OPTIONAL_LOCKS;
+    else process.env.GIT_OPTIONAL_LOCKS = shell;
+  }
   // A newer release exists (made on another branch, as a release from the dev clone arrives by fetch).
   git(pack, 'switch', '-q', '-c', 'next');
   release(pack, '0.3.0');

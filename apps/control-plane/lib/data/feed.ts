@@ -11,45 +11,46 @@ import { isSeedRecord } from "@dodd/jobs";
 import { getRoadmap } from "@dodd/roadmaps";
 import {
   FOLD_MS, buildFeed, capturedIn, feedAsOf, feedLogRows, feedReleaseRows, feedRunRows, feedSessionRows, feedSources, feedTaskStatus, feedWindows,
-  isFeedReceipt, loadTaskSettings, projectResolver, readDecisions, sessionHref,
-  type Feed, type FeedAbout, type FeedDraft, type FeedQuery, type FeedReceipt, type FeedRun, type FeedSession, type FeedUnread,
+  isFeedReceipt, loadTaskSettings, noteTitleIn, projectResolver, readDecisions, sessionHref, statusWord,
+  type Feed, type FeedAbout, type FeedDraft, type FeedNames, type FeedQuery, type FeedReceipt, type FeedRun, type FeedSays, type FeedSession, type FeedUnread,
 } from "@dodd/tasks";
 import { CONTENT_ROOT, STATE_ROOT } from "@/lib/config";
 import { parseFrontmatter } from "@/lib/frontmatter.mjs";
+import { deriveCard } from "@/lib/fs-utils";
+import { displayTitle } from "@/lib/format/display";
 import { getJobsService, runsBySessionId } from "@/lib/jobs";
 import { directChild } from "@/lib/safe-slug";
+import { everySession } from "@/lib/data/session-list";
 import { cachedSessionList, sessionAgentOf, unreadableAgents } from "@/lib/data/sessions";
 import { sessionTracking, taskStore } from "@/lib/data/tasks";
-import { SESSION_AGENTS } from "@/lib/session-agents";
+import { SESSION_AGENTS, type SessionAgentId } from "@/lib/session-agents";
 
 export type { Feed, FeedQuery, FeedRow } from "@dodd/tasks";
 
 const DAY = 86_400_000;
-/** The session lists are asked for a few fixed spans only: each is kept on its own, and a later page finds it. */
-const SINCE_DAYS = [8, 32, 400];
 
-/** One page of the feed. `limit` up to 500: "Show more" raises it, and a reload brings the same rows. */
-export async function loadFeed(query: FeedQuery = {}): Promise<Feed> {
+/** One page of the feed. `limit` up to 500: "Show more" raises it, and a reload brings the same rows. `saidOf`: the page's own words for a row, which `q` finds, too. */
+export async function loadFeed(query: FeedQuery = {}, saidOf?: FeedSays): Promise<Feed> {
   const now = new Date();
   const source = feedSources(query);
   const asOf = feedAsOf(query, now);
   const windows = feedWindows(query, now);
   let loaded: Settings | undefined;
   const settings = () => (loaded ??= loadTaskSettings(CONTENT_ROOT)); // read once for an answer
+  const readOnce = oneRead();
   let feed!: Feed;
   let sessions: Awaited<ReturnType<typeof sessionRows>> | undefined;
-  for (const [step, lower] of windows.entries()) {
-    // Listing sessions starts a reader for each agent: once for the first window, and once for all of
-    // them when a page needs more (a rare filter), never once for every step.
-    if (source.sessions && step < 2) sessions = await sessionRows(step ? new Date(0).toISOString() : lower, now);
+  for (const lower of windows) {
+    if (source.sessions) sessions ??= await sessionRows();
     const unread = [...(sessions?.unread ?? [])];
     // Of two records of one event the first counts: the stores come before the log.
-    let drafts = [...(sessions?.rows ?? []), ...(source.releases ? releaseRows(unread) : []), ...(source.runs ? runRows(lower, asOf, unread) : []), ...(source.log ? logRows(lower, unread).map(located).map(taskStatuses(settings, unread)).map(outcomes(unread)).map(ofNote(unread)) : [])];
+    let drafts = [...(sessions?.rows ?? []), ...(source.releases ? releaseRows(unread) : []), ...(source.runs ? runRows(lower, asOf, unread) : []), ...(source.log ? logRows(lower, unread).map(located(sessions?.rows)).map(taskStatuses(settings, unread)).map(outcomes(unread)).map(ofNote(unread, readOnce)) : [])];
     if (source.sessions) {
       const ofJobs = jobSessions(unread);
       drafts = drafts.filter((d) => !(d.about?.kind === "session" && ofJobs.has(d.about.ref)));
     }
-    feed = buildFeed(drafts, unread, query, projects(settings, unread), now, lower);
+    const { project, name } = records(settings, unread, readOnce);
+    feed = buildFeed(drafts, unread, query, project, now, lower, name, saidOf);
     if (feed.next) break;
   }
   return feed;
@@ -60,7 +61,7 @@ type Settings = ReturnType<typeof loadTaskSettings>;
  *  project file with `identityError` (which `error` then repeats). */
 function nameSettings(s: Settings, unread: FeedUnread[]): boolean {
   const own = !!s.error && s.error !== s.identityError;
-  if (own) cannot(unread, "settings", "The task settings can't be read, so closed tasks and projects may show wrongly.");
+  if (own) cannot(unread, "settings", "The task settings can't be read, so closed tasks, states and projects may show wrongly.");
   return own;
 }
 
@@ -98,23 +99,24 @@ function outcomes(unread: FeedUnread[]): (d: FeedDraft) => FeedDraft {
   };
 }
 
+const noteIn = (ref: string) => (text: string) => ({ captured: capturedIn(text), title: noteTitleIn(text, path.basename(ref)) });
 /** A note's file name can be used again, so a row keeps its ref and address only while the note of that name
  *  is the one the line was written about: the same capture time. */
-function ofNote(unread: FeedUnread[]): (d: FeedDraft) => FeedDraft {
+function ofNote(unread: FeedUnread[], read: Read): (d: FeedDraft) => FeedDraft {
   const second = (at: string) => Math.floor(Date.parse(at) / 1000);
   return (d) => {
     if (d.type !== "inbox") return d;
     const nowhere = { ...d, ref: null, href: null };
     if (!d.ref || !/^inbox\/(?:triaged\/\d{4}-\d{2}\/)?[^/\\]+\.md$/.test(d.ref)) return nowhere;
     try {
-      const captured = read(path.join(CONTENT_ROOT, d.ref), capturedIn);
+      const { captured, title } = read(path.join(CONTENT_ROOT, d.ref), noteIn(d.ref));
       // An older line stored none: only a capture can be told, by its own time.
       const same = d.captured ? captured === d.captured : d.event === "inbox.captured" && !!captured && second(captured) === second(d.at);
       if (!same) return nowhere;
       // The Inbox opens only what is still in it.
-      return d.ref.startsWith("inbox/triaged/") ? { ...d, href: null } : d;
+      return { ...d, title, ...(d.ref.startsWith("inbox/triaged/") ? { href: null } : {}) };
     } catch (e) {
-      if (!missing(e)) cannot(unread, "inbox", "A note can't be read, so its rows don't open it.");
+      if (!missing(e)) cannot(unread, "inbox", "A note can't be read, so its rows may have an old name and don't open it.");
       return nowhere;
     }
   };
@@ -146,6 +148,21 @@ function read<T>(file: string, parse: (text: string) => T): T {
   return value;
 }
 
+type Read = typeof read;
+/** For one answer: a file that could not be read is not tried again for each of its rows. */
+function oneRead(): Read {
+  const failed = new Map<string, unknown>();
+  return (file, parse) => {
+    if (failed.has(file)) throw failed.get(file);
+    try {
+      return read(file, parse);
+    } catch (e) {
+      failed.set(file, e);
+      throw e;
+    }
+  };
+}
+
 function listed(dir: string, name: RegExp, unread: FeedUnread[], source: string, reason: string): string[] {
   try {
     return fs.readdirSync(dir).filter((f) => name.test(f)).sort();
@@ -157,9 +174,11 @@ function listed(dir: string, name: RegExp, unread: FeedUnread[], source: string,
 
 function logRows(lower: string, unread: FeedUnread[]): FeedDraft[] {
   const dir = path.join(STATE_ROOT, "activity");
+  // A row for several sessions needs every start of its span.
+  const from = new Date(Math.max(0, Date.parse(lower) - FOLD_MS)).toISOString().slice(0, 7);
   const out: FeedDraft[] = [];
   for (const file of listed(dir, /^\d{4}-\d{2}\.jsonl$/, unread, "activity", "The activity log can't be read.")) {
-    if (file.slice(0, 7) < lower.slice(0, 7)) continue;
+    if (file.slice(0, 7) < from) continue;
     try {
       for (const row of read(path.join(dir, file), logFile)) out.push(row);
     } catch {
@@ -193,11 +212,20 @@ function jobSessions(unread: FeedUnread[]): Set<string> {
   }
 }
 
-/** A line about a session other than its start doesn't name the agent; the transcript's folder does. */
-function located(d: FeedDraft): FeedDraft {
-  if (d.type !== "session" || d.href || !d.about) return d;
-  const agent = sessionAgentOf(d.about.ref);
-  return { ...d, href: agent ? sessionHref(agent, d.about.ref) : "/sessions" };
+/** The page of a session, and its title: `listed` are the agents' own. A start without a transcript there has no page. A line other
+ *  than the start doesn't name the agent; the transcript's folder does. */
+function located(listed: FeedDraft[] = []): (d: FeedDraft) => FeedDraft {
+  const own = new Map(listed.map((s) => [s.ref, s]));
+  // Their list is kept for half a minute, so a new one may not be in it: it is looked for.
+  const soon = Date.now() - 3600_000;
+  return (d) => {
+    if (d.type !== "session" || !d.about) return d;
+    const session = own.get(d.about.ref);
+    if (d.event === "session.started" && (session || Date.parse(d.at) < soon)) return session ? d : { ...d, href: null };
+    const agent = sessionAgentOf(d.about.ref);
+    if (d.event === "session.started") return { ...d, href: agent && sessionHref(agent, d.about.ref) };
+    return { ...d, ...(session && !session.untitled ? { title: session.title } : {}), href: agent ? sessionHref(agent, d.about.ref) : "/sessions" };
+  };
 }
 
 function runRows(lower: string, asOf: string, unread: FeedUnread[]): FeedDraft[] {
@@ -220,37 +248,37 @@ function runRows(lower: string, asOf: string, unread: FeedUnread[]): FeedDraft[]
 
 interface ListedSession { sessionId?: string; startTime?: string | null; mtime?: string; label?: string | null; job?: unknown; isJunk?: boolean }
 
-async function sessionRows(lower: string, now: Date): Promise<{ rows: FeedDraft[]; unread: FeedUnread[] }> {
+/** Every session, whatever the page's range is: the list of them is read once and kept for a moment. */
+async function sessionRows(): Promise<{ rows: FeedDraft[]; unread: FeedUnread[] }> {
   const unread: FeedUnread[] = [];
-  const days = Math.ceil((now.getTime() - Date.parse(lower)) / DAY) + 1;
-  // The reader narrows by the transcript's last change, which is never before the session's start.
-  const since = SINCE_DAYS.find((d) => d >= days);
-  const args = [...(since ? ["--since", `${since}d`] : []), "--limit", "100000"];
   const rows: FeedSession[] = [];
-  const failed = new Set<string>();
-  let damaged: string[] = [];
-  try {
-    damaged = unreadableAgents();
-  } catch {
-    cannot(unread, "sessions", "The sessions can't be read.");
-  }
-  await Promise.all(SESSION_AGENTS.map(async (agent) => {
-    if (damaged.includes(agent.id)) failed.add(agent.label);
-    try {
-      const list = await cachedSessionList(args, undefined, agent.id);
-      for (const s of (Array.isArray(list) ? list : []) as ListedSession[]) {
-        const at = s.startTime || s.mtime;
-        if (s.sessionId && at) rows.push({ sessionId: s.sessionId, agent: agent.id, at, label: s.label, hidden: !!s.job || !!s.isJunk });
-      }
-    } catch {
-      failed.add(agent.label);
-    }
-  }));
-  if (failed.size) {
-    const names = SESSION_AGENTS.map((a) => a.label).filter((label) => failed.has(label));
-    const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
-    cannot(unread, "sessions", `The sessions of ${list} can't be read.`);
-  }
+  // Agents with something that can't be read, and those with sessions all the same.
+  const [short, some] = [new Set<SessionAgentId>(), new Set<SessionAgentId>()];
+  const add = (agent: SessionAgentId, s: ListedSession) => {
+    const at = s.startTime || s.mtime;
+    if (!s.sessionId || !at) return;
+    some.add(agent);
+    rows.push({ sessionId: s.sessionId, agent, at, label: s.label, hidden: !!s.job, unlisted: !!s.isJunk });
+  };
+  await Promise.all([
+    // As the Sessions page has them: the same ones, with the same titles.
+    everySession().then((found) => {
+      for (const s of found.rows) add(s.tool, s);
+      for (const tool of found.unread) short.add(tool);
+    }).catch(() => { short.add("claude").add("codex"); }),
+    // That page has none of these. With the short ones, which are left out: they still name a start in the log.
+    cachedSessionList(["--limit", "100000", "--all"], undefined, "antigravity").then((list) => {
+      for (const s of (Array.isArray(list) ? list : []) as ListedSession[]) add("antigravity", s);
+      if (unreadableAgents().includes("antigravity")) short.add("antigravity");
+    }).catch(() => { short.add("antigravity"); }),
+  ]);
+  const of = (whole: boolean) => {
+    const names = SESSION_AGENTS.filter((a) => short.has(a.id) && some.has(a.id) !== whole).map((a) => a.label);
+    return names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
+  };
+  const [all, part] = [of(true), of(false)];
+  const said = [all && `The sessions of ${all} can't be read.`, part && `Some sessions of ${part} can't be read.`].filter(Boolean).join(" ");
+  if (said) cannot(unread, "sessions", said);
   return { rows: feedSessionRows(rows), unread };
 }
 
@@ -258,29 +286,39 @@ function releaseRows(unread: FeedUnread[]): FeedDraft[] {
   const receipts: FeedReceipt[] = [];
   for (const [folder, source] of [["updates/history", "updater"], ["upgrades", "cli"]] as const) {
     const dir = path.join(STATE_ROOT, folder);
-    for (const file of listed(dir, /\.json$/, unread, "releases", "The update receipts can't be read.")) {
+    for (const file of listed(dir, /\.json$/, unread, "releases", "The records of the updates can't be read.")) {
       try {
         const receipt = read(path.join(dir, file), (text) => JSON.parse(text) as unknown);
-        if (!isFeedReceipt(receipt)) cannot(unread, "releases", "An update receipt can't be read.");
+        if (!isFeedReceipt(receipt)) cannot(unread, "releases", "The record of an update can't be read.");
         else if (receipt.source === source) receipts.push(receipt);
       } catch {
-        cannot(unread, "releases", "An update receipt can't be read.");
+        cannot(unread, "releases", "The record of an update can't be read.");
       }
     }
   }
   return feedReleaseRows(receipts);
 }
 
-/** The project of what a row names, as it is now; null when nothing says it. Each store is read only when a row needs it. */
-function projects(settings: () => Settings, unread: FeedUnread[]): (about: FeedAbout) => string | null {
-  const once = <T>(source: string, load: () => T) => {
+/** The title a mission's or a session log's file gives it: the one its page and the Library show. */
+const titled = (text: string) => {
+  const { data, content } = parseFrontmatter(text);
+  return { project: data.project, title: (typeof data.title === "string" && data.title) || deriveCard(content).h1 || "" };
+};
+
+const NAMES = "an old name or no project";
+const TITLES = "no title or no project";
+
+/** What the record of a row says now: its project (null when nothing says it), and its name. A record that is gone keeps the name the
+ *  log has. Each store is read only when a row needs it, and once for both. */
+function records(settings: () => Settings, unread: FeedUnread[], read: Read): { project: (about: FeedAbout) => string | null; name: FeedNames } {
+  const once = <T>(source: string, load: () => T, lack = "no project") => {
     let value: T | null | undefined;
     return () => {
       if (value !== undefined) return value;
       try {
         return (value = load());
       } catch {
-        cannot(unread, source, `The ${source} can't be read, so some rows have no project.`);
+        cannot(unread, source, `The ${source} can't be read, so some rows have ${lack}.`);
         return (value = null);
       }
     };
@@ -294,10 +332,10 @@ function projects(settings: () => Settings, unread: FeedUnread[]): (about: FeedA
   // The stores list what they can read and don't throw for the rest.
   const listed = once("tasks", () => {
     const list = taskStore().list();
-    if (list.some((t) => t.broken)) cannot(unread, "tasks", "A task can't be read, so some rows have no project.");
+    if (list.some((t) => t.broken)) cannot(unread, "tasks", `A task can't be read, so some rows have ${NAMES}.`);
     return list;
-  });
-  const tasks = once("tasks", () => new Map(listed()?.map((t) => [t.id, t.project])));
+  }, NAMES);
+  const tasks = once("tasks", () => new Map(listed()?.map((t) => [t.id, t])));
   const questions = once("questions", () => {
     const { decisions, unread: skipped } = readDecisions(STATE_ROOT);
     if (skipped.length) cannot(unread, "questions", "A question can't be read, so some rows have no project.");
@@ -305,22 +343,23 @@ function projects(settings: () => Settings, unread: FeedUnread[]): (about: FeedA
   });
   const tracking = once("sessions", () => {
     const found = sessionTracking(listed() ?? []);
-    if (found.logsUnread) cannot(unread, "sessions", "A session log can't be read, so some rows have no project.");
+    if (found.logsUnread) cannot(unread, "sessions", `A session log can't be read, so some rows have ${TITLES}.`);
     return found;
-  });
+  }, TITLES);
   const canonical = (value: unknown) => (typeof value === "string" && value.trim() ? resolver()?.(value) ?? null : null);
-  const ofTask = (id: string | null | undefined) => (id ? canonical(tasks()?.get(id)) : null);
-  const ofMission = (slug: string | undefined) => {
+  const ofTask = (id: string | null | undefined) => (id ? canonical(tasks()?.get(id)?.project) : null);
+  const mission = (slug: string | undefined) => {
     const dir = slug ? directChild(path.join(CONTENT_ROOT, "missions"), slug) : null;
     if (!dir) return null;
     try {
-      return canonical(read(path.join(dir, "README.md"), (text) => parseFrontmatter(text).data.project));
+      return read(path.join(dir, "README.md"), titled);
     } catch (e) {
-      if (!missing(e)) cannot(unread, "missions", "A mission can't be read, so some rows have no project.");
+      if (!missing(e)) cannot(unread, "missions", `A mission can't be read, so some rows have ${NAMES}.`);
       return null;
     }
   };
-  return ({ kind, ref }) => {
+  const ofMission = (slug: string | undefined) => canonical(mission(slug)?.project);
+  const project = ({ kind, ref }: FeedAbout) => {
     switch (kind) {
       case "task": return ofTask(ref);
       case "mission": return ofMission(ref);
@@ -349,4 +388,38 @@ function projects(settings: () => Settings, unread: FeedUnread[]): (about: FeedA
       }
     }
   };
+  const keyed = (id: string) => tasks()?.get(id)?.key ?? id;
+  /** The log somebody wrote of a session: its title, and its page in the Library. */
+  const ofLog = (id: string) => {
+    const log = tracking()?.missions.get(id)?.at(-1);
+    if (!log?.path || !log.detail) return null;
+    const file = `${log.path}/summary.md`;
+    try {
+      return { title: displayTitle({ title: read(path.join(CONTENT_ROOT, file), titled).title, slug: log.detail }), href: `/library?item=${encodeURIComponent(file)}` };
+    } catch (e) {
+      if (!missing(e)) cannot(unread, "sessions", `A session log can't be read, so some rows have ${TITLES}.`);
+      return { title: displayTitle({ slug: log.detail }), href: null };
+    }
+  };
+  const name: FeedNames = (d) => {
+    const ref = d.about?.ref ?? "";
+    // The settings name the statuses of tasks and of a roadmap's steps; a mission has its own few.
+    const words = d.change && "to" in d.change ? { detail: [d.change.from, d.change.to].map((id) => statusWord(id, d.type === "mission" ? [] : settings().statuses)).join(" -> ") } : {};
+    switch (d.about?.kind) {
+      case "task": {
+        const t = tasks()?.get(ref);
+        return { ...d, ...words, ...(t && !t.broken ? { title: `${t.key ?? t.id} ${t.title}` } : {}) };
+      }
+      case "mission": {
+        const now = mission(ref);
+        return { ...d, ...words, ...(now ? { title: displayTitle({ title: now.title, slug: ref }) } : {}) };
+      }
+      case "session": {
+        const log = d.untitled ? ofLog(ref) : null;
+        return log ? { ...d, title: log.title, href: d.href ?? log.href, untitled: false } : d;
+      }
+    }
+    return { ...d, ...words, ...(d.event === "inbox.triaged" && d.detail ? { detail: d.detail.replace(/\bT-\d{4,}\b/g, keyed) } : {}) };
+  };
+  return { project, name };
 }

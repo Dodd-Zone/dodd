@@ -35,7 +35,7 @@ export interface Lesson {
   pending?: "change" | "removal";
 }
 
-/** A lesson change waiting for approval on the Lessons page (Pending). */
+/** A lesson change waiting for approval in Review. */
 export interface PendingApproval {
   id: string;
   /** new: not injected until approved; change: the approved fields are served; removal: still served; damaged: withheld */
@@ -167,7 +167,7 @@ export interface LogFile {
   size: number;
 }
 /** Each session folder's log: interaction-log.md, else a summary.md with `schema: 3`. */
-export function listLogs(ws: string): LogFile[];
+export function listLogs(ws: string, opts?: { /** The beginning of a file, for a caller that has it already. */ headText?: (file: string) => string }): LogFile[];
 /** Whether a summary.md head declares the lean log (`schema: 3`). */
 export function isSchema3Summary(head: string): boolean;
 export const SCHEMA3_SIGNALS_MAX: number;
@@ -378,7 +378,7 @@ export interface KnowledgeHealth {
     alwaysLoadedBytes: number;
   };
 }
-export function knowledgeHealth(ws: string, opts?: { now?: number; memDir?: string; linkExists?: ((name: string) => boolean) | null; staleDays?: number }): KnowledgeHealth;
+export function knowledgeHealth(ws: string, opts?: { now?: number; memDir?: string; linkExists?: ((name: string) => boolean) | null; staleDays?: number; /** For a caller that has the text of a file already. */ readText?: (file: string) => string }): KnowledgeHealth;
 export function healthProblemCount(r: KnowledgeHealth): number;
 
 // ---- the monthly maintenance review (review.mjs; docs/lessons.md, "The monthly maintenance review")
@@ -500,6 +500,8 @@ export interface ProposalItem {
   outcome?: { ref?: string; note?: string; was?: ProposalStatus; prev?: string };
   /** An open issue in the core repo with the same idea, found by the intake. */
   openIssue?: string;
+  /** An attempt to open its issue whose result isn't recorded: the issue may exist. */
+  posting?: { id: string; at: string; repo: string; title: string };
   suggestion?: ProposalSuggestion;
   revises?: string;
   supersededBy?: string;
@@ -533,8 +535,8 @@ export function mergeProposal(ws: string, cid: string, into: string, opts?: Expe
 export function proposalToLesson(ws: string, cid: string, edits?: { title?: string; summary?: string }, opts?: ExpectedItem): ProposalItem;
 /** `task`: a task's id, or a function that makes the task from the stored idea, in the queue's lock. */
 export function proposalToTask(ws: string, cid: string, task: string | ((item: ProposalItem) => string), opts?: ExpectedItem): ProposalItem;
-/** Record that an idea is built (from pending, issue or task). */
-export function markProposalDone(ws: string, cid: string, opts?: { note?: string; ref?: string } & ExpectedItem): ProposalItem;
+/** Record that an idea is built (from pending, issue or task). `expectedSent`: the "sent-proposal" digest of one shown with its issue or task. */
+export function markProposalDone(ws: string, cid: string, opts?: { note?: string; ref?: string; expectedSent?: string } & ExpectedItem): ProposalItem;
 export function suggestProposal(ws: string, cid: string, suggestion: Omit<ProposalSuggestion, "at"> | null): ProposalItem;
 export function suggestProposals(
   ws: string,
@@ -556,8 +558,12 @@ export function proposalToIssue(
     instance?: string;
     /** issueDigest of the previewed text: another text isn't posted. */
     expectedText?: string;
-  } & ExpectedItem,
+    /** The `attempt` of a POSTING_UNKNOWN error, after the owner has confirmed it: post again. */
+    again?: string;
+  } & ExpectedItem & QueueWait,
 ): ProposalItem;
+/** An earlier attempt to post the idea without a recorded result: posting it again takes its `attempt` as `again`. */
+export function unansweredPosting(item: ProposalItem, repo: string | null): { attempt: string; issues: string; words: string } | null;
 export function issueDigest(issue: { repo: string | null; title: string; body: string }): string;
 export function openProposalIssues(repo: string | null, runGh: (args: string[]) => GhResult): OpenProposalIssues;
 export function repoFromRemote(url: string | null | undefined): string | null;
@@ -568,7 +574,7 @@ export interface ExpectedItem { expected?: string }
 /** `expectedInto`: the same for what it is merged into ("lesson-target", "proposal-target"). */
 export interface ExpectedMerge extends ExpectedItem { expectedInto?: string }
 export function shownDigest(kind: "candidate", stored: QueueItem): string;
-export function shownDigest(kind: "proposal" | "proposal-target", stored: ProposalItem): string;
+export function shownDigest(kind: "proposal" | "proposal-target" | "sent-proposal", stored: ProposalItem): string;
 /** `stored`: the text of the lesson's README.md. */
 export function shownDigest(kind: "lesson-target", stored: string): string;
 export class ShownStateError extends Error {
@@ -578,7 +584,7 @@ export class ShownStateError extends Error {
   constructor(reason: "changed" | "decided", message: string, at?: string | null);
 }
 export function assertShown(kind: "candidate", item: QueueItem | undefined, expected: string | undefined): void;
-export function assertShown(kind: "proposal", item: ProposalItem | undefined, expected: string | undefined): void;
+export function assertShown(kind: "proposal" | "sent-proposal", item: ProposalItem | undefined, expected: string | undefined): void;
 export function assertTarget(kind: "lesson-target", stored: string | null | undefined, expected: string | undefined): void;
 export function assertTarget(kind: "proposal-target", stored: ProposalItem | undefined, expected: string | undefined): void;
 

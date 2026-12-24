@@ -5,7 +5,7 @@ import { currentLesson, readProposals, readQueue } from "@dodd/lessons";
 import { recordActivity } from "@dodd/tasks";
 import { KIND_WORD, groupName } from "@/lib/activation-view";
 import { STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
-import { readUpdate } from "@/lib/review-reader";
+import { readStoredUpdate } from "@/lib/review-reader";
 
 export interface Decided {
   /** "<kind>:<id>", the item's address on the Review page. */
@@ -86,7 +86,7 @@ export const updateDecided: Describe<unknown> = (body, result) => {
   if (body.action === "decline") {
     if (result.alreadyDeclined) return null;
     const project = String(body.project), id = String(body.id);
-    return { item: `update:${project}/${id}`, outcome: "declined", title: titled(() => readUpdate(WORKSPACE_ROOT, project, id).reason) ?? "Knowledge update" };
+    return { item: `update:${project}/${id}`, outcome: "declined", title: titled(() => readStoredUpdate(WORKSPACE_ROOT, project, id).reason) ?? "Knowledge update" };
   }
   // A repeat of an applied update decides nothing; one that finishes an interrupted apply does.
   if (body.action !== "apply" || (result.alreadyApplied && !result.recovered)) return null;

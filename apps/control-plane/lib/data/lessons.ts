@@ -16,8 +16,6 @@ import {
   loadLessons,
   pendingApprovals,
   currentSetPreview,
-  currentLesson,
-  parseFrontmatter,
   CANDIDATE_EXPIRY_DAYS,
   readQueue,
   rungOf,
@@ -31,6 +29,7 @@ import {
   type IntakeStatus,
 } from "@dodd/lessons";
 import { WORKSPACE_ROOT } from "@/lib/config";
+import { textOf } from "@/lib/data/doc-cache";
 import { resolveWikiLink } from "@/lib/links";
 
 export interface LessonRow extends Lesson {
@@ -53,14 +52,12 @@ export interface LessonsState {
   firedTotal14: number;
   queueUpdated: string | null;
   intake?: IntakeStatus;
-  /** Lesson changes waiting for approval (the Pending tab), and whether there is a baseline. */
+  /** Lesson changes waiting for approval in Review, and whether there is a baseline. */
   approvals: PendingReview[];
-  /** The `sources:` of each pending change: from the current lesson file (what the digest covers), or for a removal the last approved lesson. */
-  pendingSources: Record<string, unknown[]>;
   /** Days an untouched candidate waits before it expires (the queue's setting). */
   expiryDays: number;
   activation: ActivationStatus;
-  /** With no approval (or a damaged one): the set "Approve current lessons" would approve, for the page to show. */
+  /** With no approval (or a damaged one): the set "Approve current set" would approve, for the page to show. */
   currentSet: { source: "head" | "files"; approve: { id: string; title: string; digest: string; uncommitted: boolean }[]; notInGit: string[]; tooLarge: string[]; invalid: string[] } | null;
 }
 
@@ -76,12 +73,6 @@ export function getLessonsState(): LessonsState {
     recurrences: queue.recurrences[l.id]?.length ?? 0,
   }));
   const approvals = pendingApprovals(WORKSPACE_ROOT);
-  const pendingSources: Record<string, unknown[]> = {};
-  for (const p of approvals) {
-    const fm = p.kind === "removal" ? null : parseFrontmatter(currentLesson(WORKSPACE_ROOT, p.id).text ?? "");
-    const listed = fm?.sources ?? (p.kind === "removal" ? rows.find((l) => l.id === p.id)?.sources : undefined);
-    pendingSources[p.id] = Array.isArray(listed) ? listed : [];
-  }
   return {
     lessons: rows.sort((a, b) => a.id.localeCompare(b.id)),
     problems,
@@ -94,15 +85,17 @@ export function getLessonsState(): LessonsState {
     queueUpdated: queue.updated ?? null,
     intake: queue.intake,
     approvals,
-    pendingSources,
     expiryDays: queue.intake?.expiryDays ?? CANDIDATE_EXPIRY_DAYS,
     activation,
     currentSet: activation.status === "ok" ? null : (({ texts: _texts, ...shown }) => shown)(currentSetPreview(WORKSPACE_ROOT)),
   };
 }
 
-/** Knowledge health, with wiki-links in `sources:` resolved through the Reader's own index. */
+/** Knowledge health, with wiki-links in `sources:` resolved through the Library's own index, and the documents that are read already. */
 export function getKnowledgeHealth(): { report: KnowledgeHealth; count: number } {
-  const report = knowledgeHealth(WORKSPACE_ROOT, { linkExists: (name) => resolveWikiLink(name) !== null });
+  const report = knowledgeHealth(WORKSPACE_ROOT, {
+    linkExists: (name) => resolveWikiLink(name) !== null,
+    readText: (file) => textOf(file),
+  });
   return { report, count: healthProblemCount(report) };
 }

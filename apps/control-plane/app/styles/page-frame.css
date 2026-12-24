@@ -6,42 +6,17 @@
    ============================================================= */
 
 /* ---- Frame padding: one gutter and one title position for every page ----
-   A page's outermost box pads itself with these (.jv-page, .tk-main, .missions,
-   .projects, .rm-page, .sessions-shell, .today, .libhead, .sys-head). */
+   A page's outermost box pads itself with these (.jv-page,
+   .sessions-shell, .today). */
 :root { --frame-px: 28px; --frame-pt: 14px; --frame-max: 1720px; }
 @media (max-width: 760px) { :root { --frame-px: 16px; } }
 
 /* Cap the page around both panes. Each register still owns its inspector track. */
-.tk-page, .today, .sessions-shell, .rm-page, .projects, .missions, .libpage,
-.act-page, .jobs-page, .pk-register { max-width: var(--frame-max); }
-
-/* ---- Page heading: the title and context line, in the shell's top bar (TopBar.tsx PageTitle) ----
-   18px title, then the context line in mono after a slash (0149, 0111). */
-.pf-head { display: flex; align-items: baseline; gap: 10px; min-width: 0; flex: 1 1 auto; }
-/* The title keeps its width up to the whole bar; the context line takes what is left and gives way first. */
-.pf-title { flex: 0 1 auto; max-width: 100%; margin: 0; font: 600 18px/24px var(--font-display); letter-spacing: -0.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pf-sub {
-  flex: 1 1 0; min-width: 0; margin: 0; color: var(--fg-3); font: 400 12px/16px var(--font-mono);
-  overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
-}
-.pf-sub::before { content: "/"; margin-right: 10px; color: var(--fg-4); }
-/* Keep a short link together at the line break. */
-.pf-sub a { display: inline-block; max-width: 100%; color: var(--fg-2); font-size: inherit; text-decoration: none; }
-.pf-sub a:hover { color: var(--fg); text-decoration: underline; }
-.pf-back {
-  display: none; align-items: center; flex: none; align-self: center; gap: 2px; min-width: 44px; min-height: 44px; padding: 0 8px 0 4px;
-  border-radius: var(--radius); color: var(--fg-2); font: 500 14px/1 var(--font-sans); text-decoration: none;
-}
-.pf-back .i { transform: rotate(180deg); }
-.pf-back:hover { background: var(--surface-3); color: var(--fg); }
-.pf-back:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.today { max-width: var(--frame-max); }
 
 /* ---- Page tabs: links to the page's own sections ---- */
-.pf-tabs { margin: 12px 0 0; }
-.pf-tabs .c-tab { text-decoration: none; }
-.pf-tabs .c-tab[aria-current="page"] { color: var(--fg); border-bottom-color: var(--accent); }
-.pf-tabs .c-tab[data-group] { position: relative; margin-left: 14px; }
-.pf-tabs .c-tab[data-group]::before { content: ""; position: absolute; left: -8px; top: 30%; bottom: 30%; border-left: 1px solid var(--line); }
+/* Project pages can start a new group of tabs: a line before it. The look is .dodd-tabs (dodd-topbar.css). */
+.pf-tabs > [data-group]::before { content: ""; position: absolute; left: -12px; top: 30%; bottom: 30%; border-left: 1px solid var(--line); }
 
 /* ---- L1 register + inspector ---- */
 .pf-register { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; margin-top: 16px; }
@@ -50,16 +25,4 @@
 @media (min-width: 1241px) {
   .pf-register[data-inspector] { grid-template-columns: minmax(0, 1fr) minmax(320px, 400px); gap: 0 16px; }
   .pf-register[data-inspector] > .c-inspector { position: sticky; top: 0; max-height: 100vh; border: 1px solid var(--line); border-radius: var(--radius-tile); }
-}
-
-/* ---- Phone: the top bar is the page header; Back shows on a detail page; tabs are 44px targets ---- */
-@media (max-width: 760px) {
-  /* One line when the title and context fit; the context line drops under the title only when it does not. */
-  .pf-head { flex-wrap: wrap; align-items: center; row-gap: 0; }
-  .pf-back { display: inline-flex; margin-left: -8px; }
-  /* The header grows instead of cutting: long titles and context lines wrap (S-C). */
-  .pf-title { flex: none; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
-  .pf-sub { flex: 1 1 140px; line-height: 14px; }
-  .pf-sub::before { content: none; }
-  .pf-tabs .c-tab { min-height: 44px; }
 }

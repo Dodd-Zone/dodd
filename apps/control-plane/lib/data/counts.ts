@@ -12,16 +12,18 @@ import { readdirSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { projectResolver, readActivity, readDecisions, type Decision, type Task } from "@dodd/tasks";
 import { buildCounts, COUNT_DAYS, type CountJob, type Counts, type CountsInput, type CountsUnread, type CountWaiting } from "@dodd/tasks/counts";
+import { readFeedback } from "@dodd/tasks/feedback";
 import { readProposals, readQueue } from "@dodd/lessons";
-import { effectiveJob, isJobEnabled } from "@dodd/jobs";
+import { effectiveJob, isJobEnabled, workspaceConfigError } from "@dodd/jobs";
 import { createProjectContextService, type ProjectContextService } from "@dodd/project-context";
 import { CONTENT_ROOT, STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
+import { contextHeads } from "@/lib/data/context-heads";
 import { inboundCachedDecisions } from "@/lib/data/inbound";
-import { loadReviewQueue } from "@/lib/data/review-queue";
+import { loadReviewQueue, missingSources } from "@/lib/data/review-queue";
 import { taskStore, workspaceTimeZone } from "@/lib/data/tasks";
-import { getJobsService } from "@/lib/jobs";
-import { buildReviewIndex, isOpen, type ReviewInput } from "@/lib/review-index";
-import type { ReviewQueueItem } from "@/lib/review-queue";
+import { runningService } from "@/lib/jobs";
+import { isOpen, type ReviewInput } from "@/lib/review-index";
+import { waitingOf, type ReviewOwnerAction, type ReviewQueueItem } from "@/lib/review-queue";
 import { readReviewInput, reviewStamp, UPDATE_LIMIT } from "@/lib/review-reader";
 
 const DAY_MS = 86_400_000;
@@ -39,8 +41,18 @@ export async function loadCounts(now = new Date()): Promise<Counts> {
 /** The time before which nothing counted can have ended: the days shown, and two more. */
 const windowStart = (now: Date) => new Date(now.getTime() - (COUNT_DAYS + 2) * DAY_MS).toISOString();
 
+/** The store takes a tasks folder it may not look at for none, which would count as 0. Only a missing one is empty. */
+export function tasksOpen(): void {
+  try {
+    readdirSync(join(CONTENT_ROOT, "tasks"));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
+}
+
 function readTasks(): Pick<CountsInput, "tasks" | "projects" | "projectOf"> {
   try {
+    tasksOpen();
     const store = taskStore(), settings = store.settings();
     return { tasks: { items: store.list() }, projects: settings.projects.map((p) => p.key), projectOf: projectResolver(settings) };
   } catch {
@@ -50,7 +62,9 @@ function readTasks(): Pick<CountsInput, "tasks" | "projects" | "projectOf"> {
 
 function readJobs(now: Date): CountsInput["jobs"] {
   try {
-    const service = getJobsService();
+    const service = runningService();
+    // Which jobs are on stands in this file, so without it nobody knows which of them count.
+    if (workspaceConfigError(service)) return { items: null, unread: [{ source: "jobs", reason: "dodd.config.yaml can't be used, so it isn't known which jobs are on or failing. Correct the file, then retry." }] };
     const runs = new Map<string, CountJob["runs"][number][]>();
     // A run that started before the window may have ended inside it.
     for (const r of service.store.runsForCounts(windowStart(now))) {
@@ -72,7 +86,7 @@ function readJobs(now: Date): CountsInput["jobs"] {
 // ---- waiting
 
 /** The queue's open items as the read found them; `foundIn`: the content paths of an item's sources, by item id. */
-interface OpenItems { items: ReviewQueueItem[]; foundIn: ReadonlyMap<string, string[]>; unread: CountsUnread[] }
+interface OpenItems { items: ReviewQueueItem[]; ownerActions: ReviewOwnerAction[]; foundIn: ReadonlyMap<string, string[]>; unread: CountsUnread[] }
 
 /** `failed`: a whole source, a task file or a mission's sessions couldn't be read, so the next call reads again. */
 interface Waiting { source: CountsInput["waiting"]; open: OpenItems; failed: boolean }
@@ -85,11 +99,12 @@ const SETTLE_MS = 2_000;
 /** What the lesson hooks write all day in their folder. Nothing that waits is read from it. */
 const HOOK_STATE = new Set(["fired.jsonl", "sessions"]);
 
+/** The kinds that never have a project: one that is missing makes no project's number short. */
+const NO_PROJECT = new Set(["inbound", "lesson", "candidate", "proposal", "feedback"]);
+
 /** One read, going or done. `files` are the update sources it met, `dates` theirs: they are known only after it. */
 interface Kept { run: Promise<Waiting>; at: number; key: string; trusted: boolean; pending: boolean; failed: boolean; files: string[]; dates: string }
 let kept: Kept | null = null;
-/** For the frontmatter discovery inside the update listing: a file with the same date and size isn't read again. */
-const heads: NonNullable<Parameters<ProjectContextService["listAllUpdatesAsync"]>[0]>["heads"] = new Map();
 
 const mtime = (file: string) => {
   try {
@@ -113,10 +128,17 @@ function waitingStamp() {
   const tasks = join(CONTENT_ROOT, "tasks");
   const folders = ["decisions", "lessons", "proposals"].map((d) => join(STATE_ROOT, d));
   const stored = folders.flatMap(entries).filter((f) => !HOOK_STATE.has(basename(f)));
+  // A feedback report is a folder of its own, and keeping it changes the file inside.
+  const feedback = join(STATE_ROOT, "feedback");
+  stored.push(feedback, ...entries(feedback).map((dir) => join(dir, "report.json")));
+  // Their owner actions. A file they read from elsewhere shows after MAX_AGE_MS.
+  const roadmaps = join(CONTENT_ROOT, "roadmaps");
+  stored.push(roadmaps, ...entries(roadmaps).flatMap((dir) => [dir, ...entries(dir), ...entries(join(dir, "streams"))]));
   const times = [tasks, ...entries(tasks), join(WORKSPACE_ROOT, "dodd.config.yaml"), ...folders, ...stored].map(mtime);
   let inbound = "";
   try {
-    inbound = JSON.stringify(inboundCachedDecisions());
+    // With why sources may be missing: a right to read goes and comes back without a new date.
+    inbound = JSON.stringify([inboundCachedDecisions(), missingSources()]);
   } catch { /* the read names it */ }
   return { key: `${review.key}|${times.join(",")}|${inbound}`, newest: Math.max(review.newest, ...times) };
 }
@@ -161,7 +183,7 @@ function cachedWaiting(now: number): Promise<Waiting> {
 /** The knowledge updates, listed in short pieces, as the reader takes them. What fails is thrown to it, which names it. */
 async function listUpdates(): Promise<Pick<ProjectContextService, "listAllUpdates">> {
   try {
-    const listed = await createProjectContextService({ workspaceRoot: WORKSPACE_ROOT }).listAllUpdatesAsync({ limit: UPDATE_LIMIT, heads });
+    const listed = await createProjectContextService({ workspaceRoot: WORKSPACE_ROOT }).listAllUpdatesAsync({ limit: UPDATE_LIMIT, heads: contextHeads });
     return { listAllUpdates: () => listed };
   } catch (error) {
     return { listAllUpdates: () => { throw error; } };
@@ -180,24 +202,25 @@ async function readWaiting(now: Date, into: Kept): Promise<Waiting> {
     let failed = false;
     // Read once for both: the queue lists what waits, and only this read still has the applied updates.
     const shared = readReviewInput(WORKSPACE_ROOT, await listUpdates());
-    into.files = buildReviewIndex(shared).sources;
+    into.files = [...new Set(shared.updates.flatMap((u) => u.paths))];
     const times = dates(into.files);
     into.dates = times.join();
     if (Math.max(0, ...times) >= started - SETTLE_MS) into.trusted = false;
     await turn();
     const foundIn = new Map<string, string[]>();
     const queue = await loadReviewQueue({ inbound: "cached", shared, itemsOnly: true, storeFailed: () => { failed = true; }, onSource: (id, file) => foundIn.set(id, [...(foundIn.get(id) ?? []), file.replaceAll("\\", "/")]) });
-    const open = queue.items.filter((i) => i.decidable).map((i): CountWaiting => ({ kind: i.kind, project: i.project, opened: i.waitingSince }));
+    const open: CountWaiting[] = waitingOf(queue);
     unread.push(...queue.unread);
     await turn();
     const closed = closedWaiting(shared, now, unread);
     await turn();
     const shut = shutSessions();
-    // Lesson changes, activation and Inbound keep nothing of what is closed.
-    return { source: { items: [...open, ...closed.items], unread, dropsClosed: true }, open: { items: queue.items, foundIn, unread: [...queue.unread, ...shut] }, failed: failed || shared.failed || closed.failed || shut.length > 0 };
+    // Lesson changes, activation, Inbound and rejected feedback reports keep nothing of what is closed.
+    const named = unread.map((u) => (NO_PROJECT.has(u.source) ? { ...u, elsewhere: true } : u));
+    return { source: { items: [...open, ...closed.items], unread: named, dropsClosed: true }, open: { items: queue.items, ownerActions: queue.ownerActions, foundIn, unread: [...queue.unread, ...shut] }, failed: failed || shared.failed || closed.failed || shut.length > 0 };
   } catch {
     const reason = "What waits for you can't be read.";
-    return { source: { items: null, unread: [{ source: "waiting", reason }] }, open: { items: [], foundIn: new Map(), unread: [{ source: "review", reason }] }, failed: true };
+    return { source: { items: null, unread: [{ source: "waiting", reason }] }, open: { items: [], ownerActions: [], foundIn: new Map(), unread: [{ source: "review", reason }] }, failed: true };
   }
 }
 
@@ -252,6 +275,12 @@ function closedWaiting(shared: ReviewInput, now: Date, unread: CountsUnread[]): 
         closed = made && Date.parse(made) < Date.parse(p.decided) ? made : p.created;
       }
       out.push({ kind: "proposal", project: null, opened: p.created, closed, decided: true });
+    }
+  });
+  read("feedback", "Past feedback reports can't be read.", () => {
+    // A rejected one is deleted, so it is missing on the days it waited. What can't be read is named with what waits.
+    for (const r of readFeedback(STATE_ROOT).reports) {
+      if (r.by.who === "agent" && r.keptAt) out.push({ kind: "feedback", project: null, opened: r.at, closed: r.keptAt, decided: true });
     }
   });
   for (const u of shared.updates) {

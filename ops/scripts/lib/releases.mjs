@@ -14,10 +14,12 @@ import { CORE_NAME, CORE_REPO, readManifest } from './release-artifact.mjs';
 import { listReleases } from './release-fetch.mjs';
 import { coreDist } from '../../../packages/core-lib/src/core-dist.mjs';
 
-const git = (dir, ...a) => execFileSync('git', a, { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+const run = (dir, a, env = process.env) => execFileSync('git', a, { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env }).trim();
+const git = (dir, ...a) => run(dir, a);
+/** For commands that only read. Without the variable `git status` writes .git/index anew, and can stand in the way of a git command that runs in that folder. */
 const tryGit = (dir, ...a) => {
   try {
-    return git(dir, ...a);
+    return run(dir, a, { ...process.env, GIT_OPTIONAL_LOCKS: '0' });
   } catch {
     return null;
   }

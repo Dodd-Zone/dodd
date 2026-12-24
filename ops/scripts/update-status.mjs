@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The last one-click update and the last CLI upgrade, and whether a later run
-// superseded each: the facts Dodd status (/status) shows, for readers outside the
+// superseded each: the facts System > Versions and updates shows, for readers outside the
 // dashboard. The health widget pack runs it while the update
 // status file holds a recent failure, so a failure that a later up-to-date CLI
 // upgrade verified (lib/update-receipts.mjs, cliSupersedesUpdate) stops showing there

@@ -88,12 +88,12 @@ node <core>/ops/scripts/proposals.mjs suggest --file <scratch>/maintenance/propo
   - `issue` or `task` (with layer, effort and impact);
   - `reject` when obsolete;
   - `keep` with the question.
-- **Each suggestion** is one or two sentences the user reads to decide on the Lessons and Proposals pages.
+- **Each suggestion** is one or two sentences the user reads to decide in Review.
 
 ### 6. Draft knowledge corrections
 
 - **For each statement in a project source or a shared source that is now wrong,** draft the exact old text (unique in its file) and the new text, with the reason.
-- **The knowledge-update flow** (`knowledge_propose_update`, reviewed on `/library/project-context`) takes one changed block per proposal. Once one proposal for a source is applied, every other pending one for it conflicts.
+- **The knowledge-update flow** (`knowledge_propose_update`, decided in Review) takes one changed block per proposal. Once one proposal for a source is applied, every other pending one for it conflicts.
 - **So:** propose small sources one update each. For a large registry with many corrections, ask the user whether to edit it directly, reviewed as one git diff.
 - **Treat old session summaries as records.** Correct one only when it states a current instruction that is wrong.
 - **Registry and tags:** propose `project-context.yaml` changes (purposes, sharing, relationships) and `project:` tags for untagged content in the report.
@@ -129,8 +129,8 @@ node <core>/ops/scripts/proposals.mjs suggest --file <scratch>/maintenance/propo
 | Output | Where |
 | --- | --- |
 | The report | `content/ops-runs/dodd-maintain/YYYY-MM/YYYY-MM-DD-dodd-maintain.md` |
-| Suggestions | On the queue items (the Lessons and Proposals pages show them) |
-| Knowledge-update proposals | `/library/project-context` (review and apply) |
+| Suggestions | On the queue items (Review shows them) |
+| Knowledge-update proposals | Review, `/review?kind=update` (read and apply) |
 | Applied changes | Lessons, queue decisions, content, `project-context.yaml`, committed |
 
 ## Acceptance

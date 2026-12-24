@@ -1,1 +1,5 @@
-export { default } from "@/components/shell/PageLoading";
+import { ReviewQueue } from "@/components/review/ReviewQueue";
+
+export default function Loading() {
+  return <ReviewQueue />;
+}

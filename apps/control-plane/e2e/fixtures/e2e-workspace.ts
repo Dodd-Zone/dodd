@@ -4,18 +4,20 @@
 // updates, activation groups, Claude and Codex sessions, a pack with inbound sources and a page,
 // job run history (a healthy job, a failing streak, a degraded run, a manual run, a job that never
 // ran) with log files, and a project with long Windows working-directory paths.
+// "lab" is a big and uneven one for looking at pages (lab-size.mjs); no test run builds it unasked.
 // Every date is relative to E2E_NOW (an ISO time; default: now), so relative labels such as
 // "due Friday" or "2d ago" mean the same on every run.
-// Run from apps/control-plane:  node --import tsx e2e/fixtures/e2e-workspace.ts <full|empty> <dir>
+// Run from apps/control-plane:  node --import tsx e2e/fixtures/e2e-workspace.ts <full|empty|lab> <dir>
 // Writes files only (and sessions homes beside <dir>); prints one JSON line with the env it needs. It deletes
 // <dir> first, but only when it is empty or carries the marker file an earlier run wrote.
+// lab takes names of scenarios after <dir>: job-fails, step-drifts, proposal-stale, release-waits, task-overdue, pack-breaks.
 // The runner's optional examples mode instead requires an unused read-only run folder.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-const [mode, rawDir] = process.argv.slice(2);
-if (!["full", "empty", "examples"].includes(mode) || !rawDir) throw new Error("usage: e2e-workspace.ts <full|empty|examples> <dir>");
+const [mode, rawDir, ...scenarios] = process.argv.slice(2);
+if (!["full", "empty", "examples", "lab"].includes(mode) || !rawDir || (scenarios.length && mode !== "lab")) throw new Error("usage: e2e-workspace.ts <full|empty|examples|lab> <dir> [<scenario of lab>...]");
 const root = path.resolve(rawDir);
 const examples = mode === "examples";
 if (examples) {
@@ -43,7 +45,6 @@ const clear = (dir: string) => {
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, MARKER), "made by apps/control-plane/e2e/fixtures/e2e-workspace.ts\n");
 };
-clear(root);
 process.env.DODD_HOME = root;
 const put = (rel: string, text: string | Buffer) => {
   const f = path.join(root, rel);
@@ -56,6 +57,12 @@ const iso = (daysAgo: number, hour = 9, min = 12) => day(-daysAgo, hour, min).to
 const ymd = (daysAhead: number) => day(daysAhead).toISOString().slice(0, 10);
 
 void (async () => {
+  // @ts-expect-error -- the fixture is plain JavaScript, shared with the browser tests
+  const lab = mode === "lab" ? await import("./lab-size.mjs") : undefined;
+  // A mistyped name leaves the workspace of an earlier run as it is.
+  const unknown = scenarios.filter((name) => !lab?.NAMES.includes(name));
+  if (unknown.length) throw new Error(`no scenario called ${unknown.join(", ")}. There are ${lab?.NAMES.join(", ")}`);
+  clear(root);
   (globalThis as { React?: unknown }).React = await import("react");
   fs.mkdirSync(path.join(root, ".dodd"), { recursive: true });
   fs.mkdirSync(path.join(root, "content"), { recursive: true });
@@ -63,6 +70,14 @@ void (async () => {
   if (mode === "empty") {
     put("dodd.config.yaml", "moduleRoots: []\nidentity:\n  name: Empty Owner\n");
     console.log(JSON.stringify({ root }));
+    return;
+  }
+  if (lab) {
+    const homes = path.join(root, "..", path.basename(root) + "-homes");
+    clear(homes);
+    const env = await lab.writeLabSize(root, homes, NOW.getTime());
+    for (const name of new Set(scenarios)) await lab.scenario(name, root, NOW.getTime());
+    console.log(JSON.stringify({ root, ...env }));
     return;
   }
 
@@ -104,12 +119,12 @@ exports.createDashboardProvider = () => ({
           [{ text: r.title || r.key, kind: m.url ? "link" : "text", href: m.url }],
           [{ text: m.repo || "", kind: "text" }],
           [{ text: m.state || "open", kind: "chip", tone: m.tone }],
-          [{ text: r.age || "", kind: "age" }],
+          [{ text: r.age_iso || "", kind: "age" }],
         ],
         detail: { title: r.title || r.key, meta: (m.repo || "") + " · " + (m.author || ""), facts: [{ label: "State", cells: [{ text: m.state || "open", kind: "chip", tone: m.tone }] }], blocks: [{ heading: "Summary", text: m.body || "No further detail." }] },
       };
     }
-    return { rows, cached: true, pastCount: 0, table: { version: 1, columns: [{ header: "Title", fill: true }, { header: "Repository", mono: true }, { header: "State" }, { header: "Age" }], filters: [{ id: "", label: "All" }, { id: "decision", label: "Needs decision" }], empty: "Nothing waiting.", items } };
+    return { rows, cached: true, pastCount: 0, table: { version: 1, ...(id === "fx-reviews" ? { note: "At most 50 requests are read." } : {}), columns: [{ header: "Title", fill: true }, { header: "Repository", mono: true }, { header: "State" }, { header: "Age" }], filters: [{ id: "", label: "All" }, { id: "decision", label: "Needs decision" }], empty: "Nothing waiting.", items } };
   },
 });
 `);
@@ -383,7 +398,7 @@ phases:
   // release-check: never run (left alone on purpose). dodd-improve-weekly: off, two old runs.
   run("dodd-improve-weekly", 30, 9, "success"); run("dodd-improve-weekly", 23, 9, "success");
 
-  // ---- owner questions with long options (Today > Decide, Review) -------------------------------------
+  // ---- owner questions with long options (Review) -------------------------------------
   const first = made[0].id;
   const opts = { resolveTask: (ref: string) => store.get(ref)?.id ?? null };
   askDecision(path.join(root, ".dodd"), { question: "Q73: Three pack repos (workspace-automation, widget, GitHub) lack the deploy key secret, so their CI cannot run the contract tests against the private core. How should we fix it?", options: ["A: You add the secret (reuse the Worktrees pack's key), recommended because it is one click per repo", "B: Give the agents App secrets and admin write; the coordinator makes the change itself", "C: Leave it; rely on reviewers' local contract runs until the public release"], asked_by: { kind: "session", ref: "fixture-session" } }, opts);

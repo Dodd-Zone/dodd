@@ -18,7 +18,7 @@ const attr = (html: string, tag: RegExp, name: string): string | undefined => ne
 /** The words of the button: all that is seen, and what is spoken as its value. */
 const words = (html: string) => {
   const line = /<span data-part="line">(.*?)<\/span><svg/.exec(html)?.[1] ?? '';
-  const text = (s: string) => s.replace(/<[^>]*>/g, '');
+  const text = (s: string) => s.split(/<[^>]*>/).join('');
   return { seen: text(line.replace(/<span data-part="spoken">.*?<\/span>/, '')), value: text(line.replace(/<span[^>]*aria-hidden="true"[^>]*>.*?<\/span>/g, '')) };
 };
 const posts = (html: string) => Array.from(html.matchAll(/<option[^>]*value="([^"]*)"[^>]*>/g), (m) => [m[1], m[0].includes('selected')]);
@@ -53,9 +53,11 @@ test('Select: a list of values from a link, an empty one, and a value that no op
 test('Multi-select: none, some and all, seen and spoken', () => {
   const say = (value: string[], label?: string) => words(render(h(MultiSelect, { label, 'aria-label': 'Type', options: PROJECTS, value })));
   assert.deepEqual(say([], 'Type'), { seen: 'Type', value: '' });
-  assert.deepEqual(say(['n'], 'Type'), { seen: 'Type · 1', value: '1 chosen: NOVA Billing' });
+  assert.deepEqual(say(['n'], 'Type'), { seen: 'Type: NOVA Billing', value: 'NOVA Billing' }, 'one is named, as in a Select');
   assert.deepEqual(say(['a', 'n'], 'Type'), { seen: 'Type · All 2', value: 'All 2 chosen' });
   assert.equal(say(['a', 'gone']).seen, 'ATLAS Payments, gone');
+  const filter = (value: string[]) => words(render(h(MultiSelect, { label: 'Type', none: 'All', options: PROJECTS, value }))).seen;
+  assert.deepEqual([filter([]), filter(['n']), filter(['a', 'n'])], ['Type: All', 'Type: NOVA Billing', 'Type · All 2'], 'nothing chosen has a name, too');
 });
 
 test('Field: label, help and error reach each of the three', () => {

@@ -5,7 +5,7 @@
 | Check | How |
 | --- | --- |
 | The whole install | `node ops/scripts/doctor.mjs --ws <workspace>` ("Checking an install", below) |
-| Jobs | System > Jobs: a banner names the worst late, failed, degraded or invalid job. Today shows failing and stuck jobs. |
+| Jobs | System > Jobs: `?status=failing` lists the failing ones, and a definition that can't be used is named above the list. Overview shows failing jobs. |
 | Content | `/library/health`: broken links, missions without a status, incomplete session logs, old unread reports, old inbox notes. |
 | Config | System > Jobs shows a banner when `dodd.config.yaml` is broken. The Library shows one when `content.yaml` is invalid. The nav warns about unknown `display.pages` ids. |
 | Job definitions | `pnpm --filter @dodd/job-config validate` |
@@ -20,6 +20,11 @@
 | Upgrade and rollback | `node ops/scripts/update-acceptance.mjs --faults` (docs/shipping.md, "Upgrade and rollback fault injection"): the update transaction under injected disk faults, a missing history, a damaged previous release and a machine without git or pnpm. |
 | Paths and secrets | `node ops/scripts/hostile-harness.mjs` ("Hostile-input harness", below): the commands that take a path or print configuration, run against awkward folder names, junctions and secret-shaped values. |
 | Code | `pnpm -r typecheck` and the self-tests, below. |
+
+Every `typecheck` script checks with TypeScript 7, installed as `typescript-7`.
+`typescript` stays version 5: Next and `scripts/typecheck.mjs` use it as a
+library, which the main entry of 7 does not offer. Both packages have a `tsc`, so
+a script names the path of 7's and never a bare `tsc`.
 
 The standalone dashboard typecheck generates Next.js route types for the current
 source in a temporary directory. It works before the first dashboard build and
@@ -101,13 +106,13 @@ blocks `release.mjs`. Either way `.github/workflows/ci.yml` keeps runs short:
 | What | Rule |
 | --- | --- |
 | macOS job | Off unless the repository variable `MACOS_CI` is `1`; then only the release PR (head `stage`, in this repo, into `main`), pushes to `main` and `workflow_dispatch`. Never feature PRs or pushes to `stage`. A manual run with the `macos` input runs it whatever the variable (docs/shipping.md, "macOS CI", which also has its measured cost). A skipped job leaves the `ci` workflow green, which is what `release.mjs --prepare` and `--finish` wait for. |
-| Affected self-tests on PRs | The `changes` job runs `ops/scripts/ci-select.mjs`. On a PR it maps each changed path to self-test groups (`packages`, `hooks`, `scripts`, `dashboard`) with the globs of `.github/path-map.json` (data only; `ops/scripts/lib/path-map.mjs` loads it and `ops/scripts/lib/ci-paths.mjs` is the CI-group view); every heavy step but install, `ensure-native` and typecheck is gated on one group, and a job runs only when one of its steps can. A path no glob matches selects every group, and so does a self-protected path (the map, its loader, the selector, `ci.yml`, the review-tier and council scripts: `SELF_PROTECTED` in `lib/path-map.mjs`), whatever the map says, and so does a symlink, submodule or mode change at any path (read from `git diff --raw`; the repository itself tracks none, and `path-map.selftest.mjs` fails if one appears); `path-map.selftest.mjs` lints the map for dead, shadowed and unused entries. The map's `tiers` list holds the review tier's place rules (`docs/shipping.md`, "Review tier classifier"). A rule must name every group whose commands load a file it matches; `ci-select.selftest.mjs` follows each gated command's imports and fails otherwise. Paths built at run time and folders a self-test scans (`plugins/`, `migrations/`) are mapped by hand, each with a pinned check. A PR is classified with its base's copy of `ci-select.mjs` and the map, so it cannot narrow its own run (a base without them selects every group). A docs-only PR (`docs/`, `changelog/`, `CHANGELOG.md`, `README.md`) selects none and skips the three self-test jobs. A failed diff fails `changes`. Pushes (`stage`, `main`, `train/**`) and manual runs select every group, so the full suite still runs before anything lands. The one exception is a merge-train landing on `stage` whose tree a passed full train run already tested: it selects none (the job reads that run with `actions: read`; docs/shipping.md, "Merge train"). `leak-scan` and `changelog` always run, and `pr-text.yml` is its own workflow. `node ops/scripts/ci-select.mjs --files <a>,<b>` shows what a change would select. |
+| Affected self-tests on PRs | The `changes` job runs `ops/scripts/ci-select.mjs`. On a PR it maps each changed path to self-test groups (`packages`, `hooks`, `scripts`, `dashboard`) with the globs of `.github/path-map.json` (data only; `ops/scripts/lib/path-map.mjs` loads it and `ops/scripts/lib/ci-paths.mjs` is the CI-group view); every heavy step but install, `ensure-native` and typecheck is gated on one group, and a job runs only when one of its steps can. A path no glob matches selects every group, and so does a self-protected path (the map, its loader, the selector, `ci.yml`, the review-tier and council scripts: `SELF_PROTECTED` in `lib/path-map.mjs`), whatever the map says, and so does a symlink, submodule or mode change at any path (read from `git diff --raw`; the repository itself tracks none, and `path-map.selftest.mjs` fails if one appears); `path-map.selftest.mjs` lints the map for dead, shadowed and unused entries. The map's `tiers` list holds the review tier's place rules (`docs/shipping.md`, "Review tier classifier"). A rule must name every group whose commands load a file it matches; `ci-select.selftest.mjs` follows each gated command's imports and fails otherwise. Paths built at run time and folders a self-test scans (`plugins/`, `migrations/`) are mapped by hand, each with a pinned check. A PR is classified with its base's copy of `ci-select.mjs` and the map, so it cannot narrow its own run (a base without them selects every group). A docs-only PR (`docs/`, `changelog/`, `CHANGELOG.md`, `README.md`) selects none and skips the self-test jobs. A failed diff fails `changes`. Pushes (`stage`, `main`, `train/**`) and manual runs select every group, so the full suite still runs before anything lands. The one exception is a merge-train landing on `stage` whose tree a passed full train run already tested: it selects none (the job reads that run with `actions: read`; docs/shipping.md, "Merge train"). `leak-scan` and `changelog` always run, and `pr-text.yml` is its own workflow. `node ops/scripts/ci-select.mjs --files <a>,<b>` shows what a change would select. |
 | Superseded runs | A newer push to a PR, or to a train branch (`train/**`), cancels that PR's or train's running `ci` run (and `pr-text` its older run). Pushes to `main` and `stage` and manual runs have a group per commit and are never cancelled, so the run `--prepare` waits for stays alive. |
-| Self-test jobs | All jobs use Node 26. Pushes, merge queue runs and manual runs also run `checks` on the Node 24 floor. `checks` (typecheck, package and hook self-tests), `checks-scripts` (the parallel suite and script self-tests) and `checks-dashboard` (control-plane build and the rest) run at the same time, each with its own install, on GitHub-hosted `ubuntu-latest`. Every `- run:` command sits in exactly one of them, in replay order, and `ci-local.mjs` and `release.mjs` replay all of them whatever the gates. Most self-tests are not `- run:` lines of their own but entries in a parallel runner's list (next row): add a new self-test to the runner of the job with the least time in the CI log. A self-test of the dashboard is in no list: `pnpm --filter @dodd/control-plane selftest` finds it by name (row "Dashboard self-tests"). Give it its own `- run:` line only when `ci-select.selftest.mjs` pins its direct command. Each job installs pnpm into `runner.temp` and sets `TMPDIR` to it, so jobs that start together never share files. |
-| Browser job | `dashboard-e2e` runs the dashboard [end-to-end suite](dashboard.md#end-to-end-suite) (15 flow cases in headless Chrome, a production build, about 3 minutes plus the build, a cached Next build). It runs when the `dashboard` group is selected, so a docs-only PR skips it, and on GitHub-hosted `ubuntu-latest` like the self-test jobs; if the image ever lacks Google Chrome it fetches Playwright's Chromium. Its steps are named steps with a `run:` key, not `- run:` lines, so `release.mjs` and `ci-local.mjs` do not replay it. A failing run uploads its screenshots and server logs as the `e2e-output` artifact. |
+| Self-test jobs | All jobs use Node 26. Pushes, merge queue runs and manual runs also run `checks` on the Node 24 floor. `checks` (typecheck, package and hook self-tests), `checks-scripts` (the parallel suite and script self-tests), `checks-dashboard` (control-plane build, one half of its self-tests and the smoke runs, with a cached Next build), `checks-dashboard-2` (the same build and the other half) and `checks-dashboard-scripts` (the launcher and release self-tests) run at the same time, each with its own install, on GitHub-hosted `ubuntu-latest`. Every `- run:` command sits in exactly one of them, in replay order (the build of `checks-dashboard-2` is a named step, so the replay builds once), and `ci-local.mjs` and `release.mjs` replay all of them whatever the gates. Most self-tests are not `- run:` lines of their own but entries in a parallel runner's list (next row): add a new self-test to the runner of the job with the least time in the CI log. A self-test of the dashboard is in no list: `pnpm --filter @dodd/control-plane selftest` finds it by name (row "Dashboard self-tests"). Give it its own `- run:` line only when `ci-select.selftest.mjs` pins its direct command. Each job installs pnpm into `runner.temp` and sets `TMPDIR` to it, so jobs that start together never share files. |
+| Browser jobs | `dashboard-e2e-1` to `dashboard-e2e-6` run the dashboard [end-to-end suite](dashboard/tests.md#end-to-end-suite) (headless Chrome, a production build, in six parts side by side, each about 5 to 8 minutes with its own install and cached Next build). They run when the `dashboard` group is selected, so a docs-only PR skips them, on GitHub-hosted `ubuntu-latest` like the self-test jobs; if the image ever lacks Google Chrome it fetches Playwright's Chromium. Their steps (one definition, a YAML anchor) are named steps with a `run:` key, not `- run:` lines, so `release.mjs` and `ci-local.mjs` do not replay it. Each job runs the part its id ends in (`run.mjs --shard`), so "Re-run failed jobs" repeats only the part that failed. The job `dashboard-e2e` needs the six and is green only when all are `success`: it is the one name the council tools and the stage attestation read. `ci-summary` asks for all seven (`E2E_PARTS` in `ci-summary.mjs`), and the workflow lint refuses a split that leaves specs out. A failing part uploads its screenshots and server logs as the `e2e-output-<job>` artifact. |
 | Short jobs | `leak-scan`, `changelog`, `changes` and `pr-text.yml` take seconds and run on `ubuntu-latest`, so they never queue behind a self-test job. Each hosted job bills at least one minute, about 4 per PR push. |
-| Dashboard self-tests | `apps/control-plane/scripts/run-by-name.mjs` finds every `*.selftest.{ts,tsx,mjs}` in `scripts/` and `e2e/fixtures/`, so a new one is only a file. What it needs stands on its first line, as `// @selftest <word>, <word>`: `react-server` (run with `--conditions=react-server`), `slow` (start first), `own-step` (it has a `- run:` line of its own in `ci.yml`, so the runner leaves it out). Any other form fails the run. Pool, environment and time limit are those of the next row. `ci-select.selftest.mjs` compares the files Git knows with what the jobs run and fails on a dashboard self-test that no job runs or that runs twice. |
-| Parallel self-tests | Five runners start self-tests concurrently in one bounded worker pool each (`ops/scripts/lib/parallel-runner.mjs`), longest first: `ci-parallel-packages.mjs` (the nine packages' `selftest` scripts, expanded from each `package.json`, plus the core-lib quota, outcome, text and command-quoting tests), `ci-parallel-hooks.mjs` and `ci-parallel-checks-scripts.mjs` in `checks`, `ci-parallel-selftests.mjs` (versions, pipeline, train and the other script self-tests) in `checks-scripts`, and `ci-parallel-dashboard-scripts.mjs` in `checks-dashboard`. A multi-part script is listed one `--part` per entry, so the pool bounds every process; `ci-parallel-selftests.selftest.mjs` fails when a runner's part list differs from the parts the script fans out to itself. The pool size is the CPU count, at least 4 and at most 6 (8 for the packages, dashboard and `ci-parallel-selftests.mjs` runners); `DODD_SELFTEST_CONCURRENCY` overrides it. They share the install and all must pass. Each suite has a time limit (15 minutes, `DODD_SELFTEST_TIMEOUT_MS`): one still running then has its process tree killed and fails as timed out, so a suite that never exits cannot hold the job until the GitHub job limit. A suite stopped at its limit first has its process tree (pid, parent, age, command) listed in the log. A suite known to end in seconds can carry its own shorter `timeoutMs` (`upgrade-txn.selftest.mjs --part 4`: 5 minutes); when `DODD_SELFTEST_TIMEOUT_MS` is set it decides instead, up or down. In `update-acceptance.mjs --artifacts` and `--faults`, a command that has not exited in 3 minutes (`DODD_UPDATE_ACCEPTANCE_CMD_TIMEOUT_MS`) is stopped and fails its row by name. It exits 1 when a suite fails, 130 when stopped with Ctrl-C and 143 on SIGTERM. |
+| Dashboard self-tests | `apps/control-plane/scripts/run-by-name.mjs` finds every `*.selftest.{ts,tsx,mjs}` in `scripts/` and `e2e/fixtures/`, so a new one is only a file. What it needs stands on its first line, as `// @selftest <word>, <word>`: `react-server` (run with `--conditions=react-server`), `slow` (start first), `own-step` (it has a `- run:` line of its own in `ci.yml`, so the runner leaves it out). Any other form fails the run. Pool, environment and time limit are those of the next row. `--shard 1/2` runs one of two halves, filled by the seconds the long tests took (`SECONDS` in the runner); the two jobs of CI run one each. `ci-select.selftest.mjs` compares the files Git knows with what the jobs run and fails on a dashboard self-test that no job runs or that runs twice. |
+| Parallel self-tests | Five runners start self-tests concurrently in one bounded worker pool each (`ops/scripts/lib/parallel-runner.mjs`), longest first: `ci-parallel-packages.mjs` (the nine packages' `selftest` scripts, expanded from each `package.json`, plus the core-lib quota, outcome, text and command-quoting tests), `ci-parallel-hooks.mjs` and `ci-parallel-checks-scripts.mjs` in `checks`, `ci-parallel-selftests.mjs` (versions, pipeline, train and the other script self-tests) in `checks-scripts`, and `ci-parallel-dashboard-scripts.mjs` in `checks-dashboard-scripts`. A multi-part script is listed one `--part` per entry, so the pool bounds every process; `ci-parallel-selftests.selftest.mjs` fails when a runner's part list differs from the parts the script fans out to itself. The pool size is the CPU count, at least 4 and at most 6 (8 for the packages, dashboard and `ci-parallel-selftests.mjs` runners); `DODD_SELFTEST_CONCURRENCY` overrides it. They share the install and all must pass. Each suite has a time limit (15 minutes, `DODD_SELFTEST_TIMEOUT_MS`): one still running then has its process tree killed and fails as timed out, so a suite that never exits cannot hold the job until the GitHub job limit. A suite stopped at its limit first has its process tree (pid, parent, age, command) listed in the log. A suite known to end in seconds can carry its own shorter `timeoutMs` (`upgrade-txn.selftest.mjs --part 4`: 5 minutes); when `DODD_SELFTEST_TIMEOUT_MS` is set it decides instead, up or down. In `update-acceptance.mjs --artifacts` and `--faults`, a command that has not exited in 3 minutes (`DODD_UPDATE_ACCEPTANCE_CMD_TIMEOUT_MS`) is stopped and fails its row by name. It exits 1 when a suite fails, 130 when stopped with Ctrl-C and 143 on SIGTERM. |
 
 **The runner.** Every Linux job runs on GitHub-hosted `ubuntu-latest`. No workflow reads a runner
 variable or names a self-hosted runner, and `release.selftest.mjs` fails if one does. Never
@@ -236,8 +241,8 @@ It checks:
 - Antigravity (optional): the home checked by `agy-sync`, the Dodd plugin and
   generated instructions. Pass `--agy-home <dir>` to check a specific isolated
   provider from another shell ([antigravity.md](antigravity.md)).
-- the lessons, lesson approval (`lesson approval`: the changes waiting on the
-  Lessons page's Pending tab, no baseline yet, or a damaged
+- the lessons, lesson approval (`lesson approval`: the changes waiting in
+  Review, no baseline yet, or a damaged
   `.dodd/lessons/activations.json`; [lessons.md](lessons.md), "Approving lesson
   changes"), pending migrations, each pack's `requires.core`, and the running
   dashboard.
@@ -264,14 +269,14 @@ dodd rollback               # what going back would move; changes nothing
 dodd rollback --yes         # go back to what you had before the last update
 ```
 
-`dodd update` is the same as Update now on the Status page. It runs the core's
+`dodd update` is the same as Update now on System > Versions and updates. It runs the core's
 `update.mjs`, which runs `upgrade.mjs` in phases ([shipping.md](shipping.md#the-update-transaction-v052)):
 it installs the new releases beside the running ones while the dashboard keeps
 running, stops the dashboard only for the switch and the migrations, and starts it
 again. It prints where its log is when it begins, and its outcome when it ends: the
 state (updated, up to date, rolled back, failed), what moved from which version to
 which, the core folder now in use, the log, and how to roll back. The same outcome is
-in `<workspace>/.dodd/updates/status.json`, which the Status page reads. On Windows
+in `<workspace>/.dodd/updates/status.json`, which System > Versions and updates reads. On Windows
 the restarted dashboard runs in a minimised window that closes when it stops, or without a
 window when it ran in the background before (`dodd logs` shows its output then). Its
 startup output goes to `<workspace>/.dodd/updates/<time>-restart-<n>.log`, one file per
@@ -294,7 +299,7 @@ the core's release comes from depends on how it was installed:
 
 **What blocks an update (Windows).** Before anything stops, the updater looks for programs
 that run from the core or pack folders, and refuses while one does (`blockers` in `dodd update
---check`; "Close these first" on the Status page). The dashboard and what its launcher started,
+--check`; "Close these first" on System > Versions and updates). The dashboard and what its launcher started,
 a pack's own service included, do not count. The launcher is found by going up from the program
 on the dashboard's port to the highest `node`, `pnpm` or `cmd` parent whose command line names
 the core, a pack, the workspace or `start.bat`; what an agent or a terminal above it started
@@ -652,7 +657,7 @@ the Library does not read as `not in the Library`.
   `packages/`, `node_modules/` and the like, `.claude/agents/`): content belongs
   in `content/`, code in the core checkout, and agents in the plugins.
   `.claude/skills/` is not an old layout: it holds the workspace skills that
-  activation approves on `/review/activation` ([activation.md](activation.md)).
+  activation approves in Review ([activation.md](activation.md)).
 - **Old job state** (`scheduled_runs/`, `ops/schedules/`, `ops/cache/`): job
   definitions now live in modules and machine state in `.dodd/`
   ([architecture.md](architecture.md)).
@@ -769,7 +774,7 @@ Check, in order:
    per workspace"). `GET /api/health` and doctor's `scheduler` row show the same state.
 2. **Is the job switched on?** Check System > Jobs, or `jobs.<name>.enabled`. A broken
    `dodd.config.yaml` turns every Claude job off.
-3. **Is it scheduled here?** Its definition needs `managedBy: jobs`. Jobs under
+3. **Is it scheduled here?** Its definition needs `managedBy: jobs`. Jobs that say
    "Runs elsewhere" are not fired by this scheduler.
 4. **Are jobs paused?** System > Jobs shows a banner.
 5. **Was the dashboard running at the fire time?** A missed fire runs once at the
@@ -796,9 +801,9 @@ would do for each job, and why.
   marks the run failed. If the dashboard is up and the run is past its
   `timeoutMin`, check the log. The lock is released when the run's process ends.
 
-### System says "dodd.config.yaml is broken"
+### System > Jobs says that dodd.config.yaml can't be used
 
-The banner gives the parse or validation error. Usual causes:
+The alert gives the parse or validation error. Usual causes:
 
 - a tab character;
 - an unknown top-level key (`job:` for `jobs:`);
@@ -811,7 +816,7 @@ if pack modules were missing.
 
 - **GitHub**: run `gh auth status`. The first load on a new machine waits for
   four searches, up to 15 seconds each; later loads are served from cache and
-  refreshed in the background. A failed search shows its error on the tab.
+  refreshed in the background. A failed search is named above the list, with its reason and Retry.
 - **Jira, Slack, Calendar**: their installed packs write the Inbound caches.
   - Check that it is on and its keys are in `<workspace>/.env`.
   - Check its last run on System > Jobs, and `.dodd/cache/inbound/<source>.status.json`.
@@ -828,12 +833,13 @@ Re-register it with the right `-e DODD_HOME=` ([setup.md](setup.md)).
 
 ### The Sessions page is empty or slow
 
-- It reads `~/.claude/projects/`, or `CLAUDE_CONFIG_DIR`. Check that the
-  dashboard's environment has the same `CLAUDE_CONFIG_DIR` as your Claude Code.
-  The Codex tab reads `~/.codex/sessions/`, or `CODEX_HOME`; it appears only
-  when that folder holds a session.
-- A full-text search (Enter in the filter) reads every transcript and can take
-  seconds on a large history. Plain typing filters only the list.
+- It reads `~/.claude/projects/`, or `CLAUDE_CONFIG_DIR`, and `~/.codex/sessions/`,
+  or `CODEX_HOME`. Check that the dashboard's environment has the same values as your
+  Claude Code and Codex.
+- The list begins with the sessions that you started. Those of agents and jobs are under
+  **Started by**: Agents, or All.
+- The search builds its index when somebody first looks. Until it is whole, a line says how
+  many of the sessions were searched, "Searched 120 of 200 sessions".
 
 ### Pages are slow
 

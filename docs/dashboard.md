@@ -1,19 +1,7 @@
 # Dashboard
 
-The Library's Project context tab (`/library/project-context`) inspects project
-purpose and setup, the project's knowledge-update proposals, its sources
-grouped by mission or folder, a compact overview and relationships.
-It uses the same scoped knowledge service as MCP and `/api/project-context`.
-Its evidence inspector is read-only; its search has a **Whole words** checkbox; a selected source shows whole and formatted, with a paged Raw text view. The page is a source list beside the reader (frame `0137`); the open source is marked, and the reader head shows its path, badges, owner, where it was found and size, and says plainly when its text cannot be shown. On a phone an open source takes the screen (the project picker, overview and updates are out of the way); Back, or the browser's Back, returns to the list with focus on that source's link, and the group it sits in starts open. A selected source also lists the open proposals that include it ("Open in Review", with the Review page's status words; a related set is listed under every file it includes, and a set that was applied and then changed is not open) and offers **Propose a change**: the whole text in an editor and a reason, sent to `/api/knowledge-updates` as a proposal; nothing is applied or committed from there, and you review and apply it on its own page. The editor needs the whole document (the formatted view reads it; a paged raw view does not) and is not offered above 200,000 characters. A proposal in its list opens the separate
-update review page (`/review/updates`, under Review since v0.53; the old `/library/project-context/updates` redirects). It says where the proposal stands in one word with a
-glyph (Pending: not attempted, Blocked: base changed, Changed since applied, Interrupted: needs
-reconciling, Applied, Reconciled), lists every file with its outcome (Written, Original kept, Not attempted,
-Changed elsewhere, or Unknown when an interrupted write may have started), shows each file's diff with the
-file's own line numbers, keeps the digests in a details panel, and has an explicit apply confirmation and
-separately reviewed restore proposals. A single file's interrupted apply is recovered by applying again; an
-interrupted set is reconciled first. **Open the technical workstation** (`&mode=workstation`, frame 0100) shows the same proposal and the same decision file by file: a navigator of the affected files with each outcome word and base, one file's diff at a time (**Unified** or **Split**, side by side; a phone is always unified), **Full digests** on request, and **Return to document review**. Updates use
-`/api/knowledge-updates`; only the page's own click applies (agents propose, the user applies). Neither flow launches agents. See
-[project-context.md](project-context.md).
+What every page shares is on this page: who may call the dashboard, its frame and look, the keys, the rules of Needs you and the HTTP API.
+Each page has a file of its own in [dashboard/](dashboard/README.md); the list is under [Pages](#pages).
 
 The dashboard is `apps/control-plane`, a Next.js 15 (App Router) app, at
 <http://localhost:38472>. Pages are server-rendered from the workspace on each
@@ -68,80 +56,93 @@ loaded" and keeps the button. Pictures from the workspace, built-in `data:` pict
 the dashboard's own host (as the browser knows it, so also through a tunnel) load as usual. With
 `DODD_CSP=enforce` only `https:` pictures can load, as `img-src` says; an `http:` one reports that it
 could not be loaded. The code is `lib/outside-pictures.ts`, used through
-`components/ui/RenderedMarkdown.tsx`, the only component that puts rendered Markdown into a page.
+`components/ui/RenderedDocument.tsx`, the only component that puts rendered Markdown into a page.
 
 ## Layout
 
-The shell follows frames 0149 (desktop) and 0150 (phone), with owner decisions Q82, Q83,
+The menu follows component sheet 0009; the rest of the shell follows frames 0149 (desktop) and 0150 (phone), with owner decisions Q82, Q83,
 Q89 and Q90 (`components/shell/`, `lib/nav.ts`, `app/styles/shell.css`).
 
-**Rail.** A 208px column on the left (184px under 1240px): the Dōdd mark, then six
-destinations, always in this order, then the owner (`identity.name`) and today's date at
-the foot. The rail has no page rows and draws no key boxes.
-- **Today** (`/`).
-- **Work**: Projects, Tasks, Missions, Roadmaps, Inbox and Inbound. Work opens Tasks
-  (Missions when Tasks is hidden).
+**Rail.** The menu on the left, 208px, or 64px once collapsed: the Dōdd mark, then seven
+destinations, always in this order, then Feedback, the owner (`identity.name`) and "Instance: <name>"
+(`instance.name`, left out when it is not set) at the foot. It is built from `@dodd/ui` parts
+(`RailNav.tsx`, `app/styles/dodd-rail.css`), has no page rows and draws no key boxes.
+- **Overview** (`/`): how the work and the workspace are doing. See [overview.md](dashboard/overview.md).
 - **Review** (`/review`): what waits for your decision, with a count beside it as an
-  amber tag ("99+" above 99; a screen reader hears "3 waiting for a decision"). See
-  [Review](#review-review).
-- **Knowledge**: the Library's sections: Library (`/library`), Lessons, Proposals,
-  Next steps, Project context and Health (`/library/<section>`). The old Knowledge
-  tab (`/library/knowledge`) is the second half of Health now and redirects there.
-- **Activity**: Sessions (`/sessions`) and Feed (`/activity`, the activity feed).
-- **System**: Jobs (`/system`), Dodd status (`/status`) and Packs (`/packs`, every
-  installed pack; a pack's pages are under it).
-- Every page keeps its address; the destination is only where it is drawn. Old
-  addresses redirect: `/pulse` to Jobs, `/system?tab=activity` to Feed (with
-  `?days=` and `?area=`).
-- `display.pages` hides workspace pages from the tabs and More
+  amber tag ("–" when it could not be read; a screen reader hears "3 waiting for a decision"). Its tabs are Waiting and History. See
+  [review.md](dashboard/review.md).
+- **Projects** (`/projects`): the list and each project's page.
+- **Work**: Tasks, Missions, Roadmaps, Inbox and Inbound. Work opens Tasks
+  (Missions when Tasks is hidden).
+- **Knowledge**: Library (`/library`), Lessons and Health (`/library/<section>`).
+- **Activity**: Sessions (`/sessions`) and Feed (`/activity`).
+- **System**: Jobs (`/system`), Versions and updates (`/system?tab=versions`: the core and
+  every installed pack), Providers (`/system?tab=providers`) and Feedback (`/system?tab=feedback`). A pack's own pages
+  (`/packs/<pack>/<page>`) mark System too.
+- The rail follows the address: a mission's page marks Work, whatever project it
+  belongs to.
+- **Old addresses.** An address that moved is one row in `lib/redirects.mjs`: `/pulse` leads to Jobs, `/status` and `/packs` to
+  Versions and updates. A row can wait for a page file, so it holds only while that page is there, or once it is gone. What stands in the
+  query of an old address gets its new name from `lib/old-addresses.ts`.
+- `display.pages` hides workspace pages from the tabs and the search box
   ([configuration.md](configuration.md)); their addresses still work.
-- Keys `1`-`6` open the destinations: Today 1, Work 2, Review 3, Knowledge 4,
-  Activity 5, System 6 (the rail item's tooltip names its key).
+- Keys `1`-`7` open the destinations: Overview 1, Review 2, Projects 3, Work 4,
+  Knowledge 5, Activity 6, System 7.
+- The button at the foot collapses the menu to its icons. Every entry then shows its name as a
+  tooltip and keeps it for a screen reader. The choice is one word in the cookie `dodd.rail`
+  (`lib/rail-cookie.ts`), so the first HTML already has the right width; staging and the real
+  dashboard on one PC share it.
 
-**Top bar.** One 56px bar on every page: the page's title (18px) and its context line
-in mono after a slash, then "Search workspace… Ctrl K" (the palette) and Quick capture
-(platinum; opens the capture dialog, as `n` does). A page's `PageHeading` gives the
-title and context line; the shell draws them in the bar (`TopBar.tsx`, `PageTitle`).
-A page that is one of its destination's tabs (`/tasks`, `/library/lessons`) is titled
-with the destination (Work, Knowledge); any other page (`/projects/ATLAS`,
-`/tasks/settings`) keeps its own title. Before the page hydrates, the bar shows the
-destination's name and the h1 stays in the page for screen readers. The context line wraps
-to two lines. A cut title shows its whole text as a tooltip. At 1024px and below
-search and Quick capture show only their icons.
+**Top bar** (`app/styles/dodd-topbar.css`, component sheet 0009). One bar on every page: the page's title with
+one line beside it, then "Search everything" with Ctrl K ([the palette](dashboard/command-palette.md)) and [Capture](dashboard/capture.md)
+(as `n` does). A page's `PageHeading` gives the title and the line; the shell draws them in the bar (`TopBar.tsx`,
+`PageTitle`). A page that is one of its destination's tabs (`/tasks`, `/library/lessons`) is titled
+with the destination (Work, Knowledge). Another page (`/tasks/settings`) keeps its own title, and the page of a record (a project, a
+mission) draws its title itself, below its trail. Before the page hydrates, the bar shows the
+destination's name and the h1 stays in the page for screen readers. A title or line that does not fit
+is cut and shows its whole text as a tooltip. At 1024px and below search shows its icon and Ctrl K.
 
-**Destination tabs.** Under the bar on Work, Knowledge, Activity and System: the
-destination's pages as links, the current one underlined in emerald. Inbound and Dodd
-status show their counts. A page under a tab (a project, a pack page) marks that tab.
+**Tabs.** Under the title on Review, Work, Knowledge, Activity and System: the
+destination's pages as links, the current one underlined in emerald. Waiting has the number of the menu, Inbox the notes that wait, Inbound its
+open records and Versions and updates the releases that wait; no number is shown for 0 or one that can't be read. It is the same number as on the page.
+A project brings its own tabs in the same place and look (`.dodd-tabs`). Going from tab to tab replaces the entry in the
+browser's history ([page-kit.md](dashboard/page-kit.md#tabs-and-back)).
 
-**Phone (760px and below).** No rail. The top bar is the page header (title, context
-line, and Back on a detail page) and draws no search or capture: the title and context
-line share one line when they fit, and the context line stops at two lines. The
-destination's pages are one 44px scrolling row of 32px chips with 44px hit areas and an
-end fade; a page under a tab (a project, Task settings) hides it, and Back is the way out. A tab bar is fixed to the bottom over the safe area:
-Today, Review (with the same count), Capture (the capture dialog), Work and More, and
-every page ends with room for it. More (a modal sheet, frame 0186) has Search, jump or
-run a command and Refresh this page; the pages of Knowledge, Activity and System; Installed
-packs (each pack's pages with the pack's id, or its About page); Work's Task settings; and
-at the foot the unread reports, active missions and incidents (`?` when a count could not
-be read) and the owner with the date. Work's own pages are its chip row.
+**Trail.** A page inside another one (a project, a mission, a roadmap, a task's own page, a pack's page, Task settings) has the pages above it, outermost first,
+as links over its title (`Trail.tsx`) in place of the destination's tabs, so such a page needs no "Back to …" link of its own. Where the page
+draws its title itself, the last level is the page's own name. In a window of 1024px or
+less, everything after the second page shortens to "…". Where the row is too short, the first levels keep their whole text and the long titles share the rest.
+
+**Phone (760px and below; `app/styles/dodd-phone.css`, component sheet 0009).** No rail. The top bar is
+the page header and draws no search or capture: the mark at the left, the title and its context line at
+the right. A long title wraps; the context line is one line. On a page with a trail Back takes the
+place of the mark: it returns to the page before when that was one of the dashboard's, else to the page above
+(`lib/page-back.ts`). A record that is open from a list fills the page, with Back to its list. The
+tabs are one scrolling row, 44px high, with a fade at its end; a page with a trail has none. A tab bar is fixed to the bottom over the safe area:
+Overview, Review (with the same count), Capture, Work and More, and
+every page ends with room for it. More (a sheet, frame 0069) has the destinations that are
+not tabs (Projects, Knowledge, Activity and System), then Task settings (when Tasks is shown),
+Search and Feedback. A destination's own pages are its tabs, and a pack's pages are reached from System > Versions and updates.
 
 **One frame.** Every page pads itself with the same two values (`--frame-px`, `--frame-pt`, in
 `app/styles/page-frame.css`: 28px sides and 14px top, 16px sides on a phone), so the title sits
 in the same place on every page. List pages stay left-aligned and stop growing at
-1720px, including the inspector.
+1720px (`--frame-max`), including the open record.
 
 ## Look
 
 The look is Carbon, the v0.50 design system.
 - **Dark only.** There is no light theme; the dashboard ignores the OS setting.
 - **Emerald** marks what is interactive and selected, and fills the one committing
-  action on a screen. **Platinum** fills Quick capture and the primary open action (Q89). Coral, amber, emerald and blue mean only blocked,
+  action on a screen. **Platinum** fills the primary open action (Q89). Coral, amber, emerald and blue mean only blocked,
   attention, done and active, and always come with an icon and a word, so a status
   reads with the color removed. Violet marks protected files and proposals.
 - **Shape.** Flat panels, fine dividers, 5px corners. No glows and no gradients.
-- **Tokens** are in `app/styles/tokens.css`: the `--brand-*` values, and the app's
+- **Tokens** come from the component library, `@dodd/ui` (`packages/ui`, `--dodd-*`), loaded
+  first in `app/globals.css`. `app/styles/tokens.css` keeps the names the pages use: the `--brand-*`
+  values, which point at the library's tokens or hold a value of their own where the two still differ, and the app's
   own names (`--surface-*`, `--fg-*`, `--accent`, `--primary`, `--ok`, `--warn`,
-  `--danger`, `--info`, `--protected`) pointing at them. Change a color there;
+  `--danger`, `--info`, `--protected`) pointing at them. New code uses `--dodd-*`;
   `scripts/theme.selftest.ts` pins the values.
 - **Lint gates** stop new raw colors, raw controls and legacy classes; today's
   violations are counted, and no rule's total may go up. `apps/control-plane/gates/README.md` lists the
@@ -158,1703 +159,140 @@ The look is Carbon, the v0.50 design system.
   lines, column headers, field names and status words; never prose, titles or
   button labels. Labels are sentence case (no uppercase). The theme selftest fails
   on any other size in a stylesheet or inline style, and on an uppercase label.
-- **Components.** The shared Carbon pieces are in `components/ui/`: `Button`
-  (32px, 44px on a phone: primary is emerald for the one action that commits a
-  decision or a write, open is platinum for the primary open action (at most one per
-  page, panel or dialog: the button that opens what it is for, such as Inbox's Process
-  note, a processed note's Open <key>, a Today question's Answer…, a mission's Open in
-  workbench, an error page's Try again or the not-found page's Go to Today; any other
-  open action there is secondary), then
-  secondary, danger on a coral tint, quiet; a disabled button can show why in mono),
-  `StatusTag` (a 20px tinted tag with 3px corners, a glyph and a mono word), `tagTone()` (maps a
-  status word to todo, doing, blocked, waiting, done, protected or off), `Segmented`
-  (a joined control for a page's views or queues) and `FilterChips` (square chips
-  with counts), both buttons or links, 44px on a phone; `SegmentedProgress` (1px
-  segments in state order with an optional mono legend). The due, priority and
-  state badges, severity chips, mission status and `.pill`/`.s-chip` tags share the
-  tag look; the register table (`.tbl`) has mono headers, 1px rules and 44px rows.
-  There are no pills: `--radius-full` resolves to the 5px control radius. `Field`
-  (label, hint and error wired to the control), `Tabs`, `Inspector` (beside the
-  list, a sheet under 1240px, a full page on a phone), `Toast` and `LineDiff`
-  (`lib/line-diff.ts`).
-- **Page frame.** `PageHeading` (title row; on a phone the top bar, with Back on a
-  detail page), `PageTabs` (links for a page's own addresses such as `?tab=`; use
-  `Tabs` for in-place sections) and `RegisterLayout` (list beside an `Inspector`)
-  are in `components/ui/PageFrame.tsx`. No page uses them yet; the redesign moves
-  pages onto them one at a time.
-- **State kit.** `components/ui/StateBlocks.tsx` holds the four blocks a page uses
-  for what it could not show as usual: `LoadingBlock`, `EmptyBlock`, `ErrorBlock`
-  (names its source) and `PartialBlock` (each part's outcome in words). Each is an
-  icon and a word with an accessible name; empty and error look different on
-  purpose. Page-level loading is `PageLoading`, which the Sessions pages now use
-  too. `app/error.tsx` is the error boundary inside the shell: a page that throws
-  shows it instead of Next's default page (digest only, never the message), with
-  Try again (it refreshes the route's server render, then resets; `reset()` alone
-  re-renders the failed response) and a link to Today. `app/global-error.tsx` covers
-  the layout itself; its Try again reloads the page.
-  Pages move onto the blocks slice by slice.
-- **Icons** are an original line set in `components/ui/Icon.tsx`. Icons are muted
+- **Parts.** What a page is drawn with comes from the component library, `@dodd/ui` (`packages/ui`): buttons, fields, pickers, rows, tags, states,
+  charts, dialogs and sheets, each with its CSS and its examples there. How lists, records, forms and tabs are put together is
+  [the page kit](dashboard/page-kit.md). `components/ui/` holds what belongs to the dashboard: `PageHeading` (`PageFrame.tsx`), `TabStrip`,
+  `RefreshControl`, `RenderedDocument`, and pieces from before the library, some in `components/primitives/`. New code takes the library's.
+- **Loading and errors.** Page-level loading is `PageLoading`, or the skeleton that a list page names. A page that throws shows
+  `app/error.tsx` inside the shell instead of Next's default page: an alert with "Dodd could not show this page.", what to do, **Retry** (it
+  refreshes the route's server render, then resets; `reset()` alone re-renders the failed response) and **Go to Overview**. The fold
+  **Details** has the message, its reference in the dashboard's log, the page, the version and the time, and **Copy details** to add them
+  to a Feedback report. The message ends at the first thing in it that can be told as a file, an address or other data
+  (`lib/error-details.ts`). A name written like a plain word can stay, so the fold says to read them before you hand them on.
+  `app/global-error.tsx` covers the layout itself with the same parts (`components/shell/ErrorFrame.tsx`). Its Retry reloads the page, and
+  it can be read and used without the dashboard's styles. It says to copy the details before you restart Dodd.
+- **While Dodd isn't answering**, the open page stays. A press on a link, Refresh or Retry brings the message "Dodd isn't answering. If it
+  doesn't come back in a minute, start Dodd again.", with **Retry**; where something is typed and not saved, it says that this is still here. Dodd is asked
+  every 3 seconds. When it is back, the message goes, and the page that was asked for opens; where somebody has begun to write meanwhile, that page
+  stays instead. During an update or a restart from Versions and updates the message says that. An error page keeps its details, too, and asks again
+  only when Retry or "Go to Overview" is pressed. The sentence is in `components/page/away.ts`, the waiting in `components/page/page-asks.ts`.
+- **An unknown address** is named in one sentence with a link to Overview (`app/not-found.tsx`). `/work`, `/knowledge` and `/overview` open
+  what the menu opens under these names.
+- **Printing** a page, or saving it as a PDF, gives the whole text, dark on white, without the menu, the toolbars and the buttons. An open
+  record or document prints in place of the list behind it.
+- **Icons** are those of `@dodd/ui`, and an original line set in `components/ui/Icon.tsx`. Icons are muted
   unless a component gives them a status color.
-- **Controls.** Single-line fields are 36px high (44px at 760px and below). They
-  share the `--surface-0` background with multiline fields. Links
-  use the text color with an accent underline. Dropdowns, dates and times use the
-  dashboard's own controls (`components/primitives/Select.tsx`, `DatePicker.tsx`,
-  `TimePicker.tsx`), never the browser's. Text fields that suggest (a task's
-  project and labels, the @project and #label in quick add) use `Combobox.tsx`,
-  not a `<datalist>`.
+- **Controls.** Links use the text color with an accent underline. Dropdowns, dates and times are the pickers of
+  `@dodd/ui`, never the browser's; a field that suggests is its Combobox, not a `<datalist>`. A control is 44px high on a phone and under a finger.
 - **Dialogs.** A confirmation or a notice opens the dashboard's own dialog
   (`components/shell/AppDialog.tsx`, `askConfirm` / `showNotice`), never the
-  browser's `confirm()` or `alert()`. Every dialog (the palette, Capture, Process
+  browser's `confirm()` or `alert()`. Every dialog (the palette, Capture, Feedback
   and these) keeps Tab inside it, closes on Escape and gives focus back to the
-  control that opened it (`lib/use-modal-focus.ts`). One that comes up while the reader types
-  takes the focus itself, not a button, so the next space or Enter doesn't answer it unread. The Inspector does the same where it
-  is a sheet; beside the list it closes on Escape too (not while a dialog or the palette is
-  open or focus is in a text field) and returns focus to the row. The Sessions detail is the
-  shared Inspector too.
-- **One history contract for details** (`lib/use-detail-param.ts`). Every detail is in the
-  address: `/tasks?task=`, `/inbox?note=`, `/missions?mission=`, `/review/activation?group=`,
-  `/sessions?id=`, `/system?job=`, and `?task=` on Today and a roadmap. Opening one from
+  control that opened it (`lib/use-modal-focus.ts`, or the library's `Dialog`). One that comes up while the reader types
+  takes the focus itself, not a button, so the next space or Enter doesn't answer it unread.
+- **One history contract for records** (`lib/use-detail-param.ts`). Every open record is in the
+  address: `/tasks?task=`, `/inbox?note=`, `/missions?mission=`, `/review?item=`, `/library?item=`,
+  `/sessions?session=`, `/system?job=`, `/system?tab=versions&pack=`, `/system?tab=feedback&report=`,
+  `/library/lessons?lesson=`, `/library/health?problem=`, `/inbound?record=`, and `?task=` on a roadmap. Opening one from
   the list adds a history entry, so Back (a phone's back gesture) closes it, also when the
-  first choice is made with the arrow keys or the Inbox's Process; switching to another
+  first choice is made with the arrow keys; switching to another
   record replaces it, so one Back still returns to the list. The ✕ and Escape go
-  back to the page of the dashboard you came from: the list, or the mission a task was
-  opened from. They stay on the page and only drop the record when the entry before is the
+  back to the page of the dashboard you came from: the list, or the page whose link opened the record. They stay on the page and only drop
+  the record when the entry before is the
   same page with anything else in its address (a filter or search changed while the record
   was open is kept), after a deep link, in a new tab, after another site, and in a browser
   without the Navigation API, so closing never leaves the dashboard. The page you land on
-  is read again, so a delete or a status change made just before closing shows (Today is
-  the exception: it shows such a change after a reload). Today, a
-  roadmap, System and Sessions write the address with the browser's own history (their
-  server render does not read it). A page with no register column (Today, a roadmap)
-  shows the Inspector as the sheet at every width (`overlay`).
+  is read again, so a delete or a status change made just before closing shows, unless the
+  dashboard doesn't answer or is a newer build: Next would then load the whole page anew, and
+  what was typed would be gone.
 - **One way to keep filters in the address** (`lib/filter-params.ts`). A page describes its
   parameters once and reads and writes them through the module: several values are comma
   separated, `project=none` is the unfiled tasks, a default is left out, an unknown value is
-  dropped, and a change replaces the address (no history entry) and keeps the open record.
-  No page uses it yet; the rebuilt pages do. `lib/tasks-redirects.ts` holds the old Tasks
-  addresses and their new ones; it is not switched on until the Tasks page is rebuilt.
+  dropped (a list and the Feed keep it: nothing answers to it, and they say so), and a change replaces the address (no history entry) and keeps the open record.
 - **Wrap, don't clip.** A shared button (`.s-btn`) wraps a long label inside its column, and a
   machine value in a facts list (`dd > .t-mono`, a folder path) wraps instead of being cut; a
-  long path has a copy button beside it (`components/primitives/CopyValue.tsx`). The page
+  long path has a copy button beside it (`Path` of `@dodd/ui`). The page
   container scrolls sideways rather than hiding what is wider than it. A sideways scroller inside a page
-  (the board, a register table) must be `position: relative`, so absolutely positioned text in it
+  (the board) must be `position: relative`, so absolutely positioned text in it
   (`.sr-only`) is clipped by it instead of stretching the page.
 - **Phone height.** The phone's scroll container is `100dvh` tall (`100vh` as the fallback), so
   Android Chrome's address bar cannot push the last rows under the tab bar, and the viewport is
   `viewport-fit=cover`, so the safe-area insets apply (`.app` pads left and right for a landscape notch).
 - **Text contrast.** Every text color passes WCAG AA on every surface. `--fg-faint`
   is the faintest text color; `--fg-4` is for lines and fills only.
-- **Narrow screens.** Under 760px a table drops the columns marked `optional` (in
-  `components/primitives/table.tsx`; secondary ones such as Updated or Assignee) and
-  long titles wrap, so no page scrolls sideways. The rail is hidden; the top bar is the
-  page header (Capture is in the tab bar, search in More).
+- **Narrow screens.** Under 760px a list's rows are cards, also those of a module's source, and long titles wrap, so no page scrolls sideways.
 
 ## Pages
 
-### Today `/`
-
-The landing page: what you are working on now, what you should work on, and what
-you can work on, with what needs you beside it.
-
-**The order** (`compareFocus` in `@dodd/tasks/derive`): the deadline first, the
-plan second. A deadline is *close* when it is past or within 7 days
-(`CLOSE_DAYS`).
-1. A close deadline: earliest due first.
-2. Planned ("Do it on") for today or earlier, deadline not close: earliest planned
-   day first.
-3. The rest: planned day, then due date.
-
-Ties go to priority. So a task planned for today but due on the 20th comes after
-one planned for the 18th but due on the 16th, and a task planned for today comes
-before one due in three weeks.
-
-**Header.** The title bar's context line: the date and time, the open task count and
-how many items need you. When a source cannot be read it is named under the title, and
-when the tasks themselves cannot be read the page says so instead of showing an empty
-agenda. On a phone a row of jump chips (Needs you, Now, Agenda, Sessions) scrolls to
-each part; the address does not change.
-
-**Needs you** (`lib/data/today-side.ts`, the `need` tab; frame `0111`). One list, the
-same items as before: Broken (job problems; first when there are any, else a calm line
-at the end), questions, review requests and rules from modules.
-Each row has a kind tag, its title and reason, and its buttons. The first four show on most screens, or two on short desktops
-(at most 820px tall). CSS makes the cut, so the server's first paint already has the final count.
-"Also waiting (N)" names the rest and unfolds them ("Show all N"). Below the list, and
-outside it, **Review changes and requests (N)** links to Review with Review's own count (the
-rail's number): it is a different list from Needs you.
-
-**Answering a question** (owner decision Q91, `lib/today-answer.ts`). A short question
-(one to three options of at most four words each) keeps its answers as buttons. A tap
-does not send the answer: the row shows "Answered X" with **Undo** and the seconds left,
-and the answer is sent after 5 seconds. Undo inside that window drops it, so nothing
-was written. An answer held when another one is tapped, when the tab is hidden, when you
-leave Today, or when the page is reloaded or closed is sent at once (with `keepalive`).
-After leaving Today, a failed send is shown in a dialog. After a reload, or a return
-through the back-forward cache, the page shows the answer as being saved and rereads;
-if the question is still listed, a dialog says the answer was not saved. A longer question shows
-one "Answer…" button that opens it in a sheet (`/?question=<id>`; Escape and Back close
-it). The sheet lists every option as a full-width button, with Other... and Dismiss.
-An answer picked there gets the same 5-second Undo on the row. Review has no
-question inspector yet, so the sheet stands in for it (Q87).
-
-**Agents and Dodd** fold under Needs you. Agents lists AI tasks running and ready to hand
-off: the first tasks of the `ready` work scope, overdue ones included, and "and N more
-ready" linking to `?scope=ready`. Dodd lists Release (a release branch with unreleased
-changes, or a newer release to install), Clean up (untracked sessions), Learning loop
-(lessons that came back after injection; candidates and errors) and FYI (job health,
-today's reports, the notices sessions sent this week). A group shows its first three
-rows and "Show N more".
-
-**Open agenda** (`lib/data/today-agenda.ts`). The user's open tasks with a switch:
-**All open** (the `open` scope: the same count as Tasks), **Planned today** (the
-`planned` scope, as in the brief and `/tasks?scope=planned`: every open task, in any
-open status, with a planned day on or before today, never cut to the top picks),
-**Overdue** and **Waiting or blocked** (one filter for both; its group shows the split,
-"2 waiting · 0 blocked", from the same `waiting` and `blocked` scopes as the Board's
-columns), each with its count, and "Open Tasks" for the full list. Under the switch,
-the week in one line (`horizon` in `lib/data/today-plan.ts`: overdue, today, later
-this week, dated after the window) links to the weekly plan,
-which lives on Tasks (Tasks > Week). Under All open:
-- **Now**: the task to start with (the first overdue, else the first started, else the
-  first pick), with Mark as Doing, Reschedule and Skip, and the tasks a Claude session is working
-  on (presence, active in the last 10 minutes).
-- The rest in groups, each task once: **Overdue**, **In progress** (started, not late, or
-  with a live session), **Can work on** (open, by the order above; the top five picks,
-  marked "top 5 of N" when there are more), and **Waiting or blocked**, folded and never in
-  the plan, even when overdue.
-- When All open lists fewer tasks than its count, a line says how many it shows and what
-  it leaves out (picks beyond the top five, tasks ready for an agent or planned for a
-  later day), with a link to all open tasks.
-
-A row shows the key, priority, title, project, owner, planned day and deadline, one
-signal (a live session, a question waiting, owned by an agent), its checklist progress and
-its due or state badge. Mark as Doing uses the first active status label and changes only the status.
-Hovering or selecting a row shows Mark as Doing, Reschedule and
-Done (with `ifUpdated`, so an edit made meanwhile is reported). Where there is no hover (a
-phone, or any pointer that cannot hover) the buttons are always shown as 44px targets. A
-task with a question waiting shows the question's answers instead, with the same Undo.
-Clicking a row opens the task in the Tasks page's inspector, as a sheet over Today
-(`/?task=`; Back closes it). j and k move between rows.
-
-**Session continuity** (`lib/data/today-continuity.ts`, right column). The agent
-sessions of the last 7 days from the same readers as Activity (Claude Code, Codex, Antigravity),
-newest first, five rows; scheduled Dodd runs are left out and "All sessions" opens the rest. Each row says how
-the session ended **as far as the workspace knows**: *Completed* (a session log with a summary,
-or the full log, records it), *Interrupted* (only a handoff records it) or *Not logged yet* (nothing
-does). A log file counts for a session only when its frontmatter names that session, so a handoff
-stays Interrupted when another session's summary sits in the same folder. It never says "running": there is no heartbeat behind it. Each row has the session's own
-**copy-only** resume command for its harness (`claude --resume`, `codex resume`,
-`agy --resume`, run from its folder); the button copies and says "Copied" only after the clipboard
-write succeeded, and is off when the session's folder is gone. Nothing here starts an agent. A
-harness whose sessions cannot be read, or whose home exists but cannot be listed, is named
-("Could not read: Codex."), never shown as an empty week. Reported-against-verified
-claims (contract-activity rule 3) are not drawn: no session records one yet.
-
-**Workspace** (right column, under continuity). Three counts: projects, active missions,
-and inbox notes / inbound items. Under them, each project with its open tasks and open
-questions (or its status when none waits), linking to its project page. A count that
-cannot be read shows "–" and is named, never shown as zero. The block is streamed
-(`<Suspense>`), so the rest of Today never waits on the project manifests.
-
-**Layout.** The page is in reading order in the DOM: Needs you, the agenda, then
-continuity and Workspace, so Tab and a screen reader follow what is seen. A wide screen
-places continuity and Workspace in a right column (8/4); at 1240px and under, and on a
-phone, it is one column in that order (contract-responsive L4).
-
-**Sources.** Folded at the bottom: the module tiles from `contributes.overview`
-(`tickets`, `upcoming`), plus Today's reports and Activity. A source
-that cannot be read says so on its card; nothing is hidden.
-
-**Badges** (`components/ui/Badges.tsx`) are shared with Tasks (list and board), the
-task view and Missions: a due badge (late: red; today: amber; this week:
-outlined; planned only: dashed; none: quiet) and a priority badge (signal bars and
-the id; tinted only when the task settings give the priority a tone).
-
-Keys: `j` / `k` move between task rows, Enter opens the selected one, Escape
-closes a dialog, `1`-`9` go to a page.
-
-### Missions `/missions`
-
-A register of every mission, with the inspector beside it.
-On phones, **Filters** beside search opens the status and project controls.
-The map of territories was dropped in v0.53; an old `/missions?view=map` link shows the register.
-
-**Register.** One row per mission (frames `0158`, `0105`): title with its project and folder
-name and what needs you under it, status (a glyph and a word), open task count, checkpoints
-(done of total, or "none"), the next step (its most urgent open task) and an **Inspect**
-control; on a phone each row is a card. The title and the Inspect control both open the mission inspector
-(`/missions?mission=<slug>`, frame `0103`); the mission's own document is one link inside
-the inspector, not the title. The Inspect control is 44px or more on every screen and says
-what it opens. The inspector opens beside the register, or as a sheet at 1240px and under,
-and a full page with Back on a phone.
-
-**Inspector and checkpoints.** A checkpoint is a step of a roadmap stream whose `mission`
-names the mission (a stream with none belongs to its roadmap's one mission, when the roadmap
-names exactly one); the inspector reads the same resolved roadmaps as `/roadmaps`, so nothing
-is stored. It lists the checkpoints by stream with their status words, the dependency path of
-open steps that wait on something unresolved, a completion preview (Not ready until every
-checkpoint is done; the decision stays yours), the open tasks and the Needs-you flags. It only
-reads. Verified checkpoints arrive with the checkpoint engine, not in v0.53. An unknown slug
-says so; a roadmap that cannot be read is named, not hidden.
-
-**What belongs to a mission.**
-- A task belongs to a mission when its `links` has `[[<the mission's folder
-  name>]]` (a task filed under a task project, such as `CSA-12`), or when its
-  `project` is the folder name (how tasks were filed before task projects). A
-  task that links several missions shows on each. A task that names no mission
-  shows on the one its task project's `link` is about, when that is a mission.
-- A mission whose README has `project: <KEY>` shows that key, and the project
-  filter matches it.
-- A flag is a Needs-you item that names one of the mission's tasks, numbered with
-  its rank on Today.
-- "Open ground" holds the Needs-you items that name no mission task and the open
-  tasks that belong to no mission; it sits above the register on the Active view.
-
-**Toolbar.** A filter box (matches title and folder name), a status switch with counts
-(Active, the default, Draft, On hold, Complete) and, when any mission has a `project:`, a
-project filter. The page is built to work with a handful of missions and with fifty or more.
-
-### Projects `/projects`, `/projects/<KEY>`
-
-Work lists **Projects** after Missions (frame `0112`). `/projects` is a register: one row (a card on a
-phone) per project with its status tag, repositories, workspace, open and overdue tasks and the
-decisions waiting on you; Details opens the Inspector (above 1240px the first project is open at
-first, so the split is never empty), which shows the project's open tasks, what waits on you in
-Review and its missions, and the project's name opens its page. Above 1240px the inspector is at most as tall as
-the visible page, so its body scrolls and **Open project** stays on screen. A project is listed
-when it has a `content/projects/<slug>/project.yaml`, or when only the task settings carry it (a
-legacy row: listed as "Tasks only"). A manifest that does not validate is named above the list and
-the others still load. Below the register, the open tasks that belong to no project.
-
-`/projects/<KEY>` is the native overview (frames `0118`, `0133`): the project's missions (a
-mission's `project:` names it), the open questions about its tasks, its tasks and "Recent work": the tasks,
-missions and recorded sessions of the project touched most recently, newest first, under the project's
-widgets. It is built only from the workspace, with no
-project markup, and `?tab=overview` always shows it. After Overview come the project's report tabs
-(`ui.nav[]`, then other `*.html` in the folder or its `views/`), then **App** when `app/view.yaml`
-exists; a report shows its path, SHA-256, size and modified time above its frame. `ui.defaultTab` is
-used only when that tab is available now. A tab that cannot be shown names its reason: an unavailable
-report is its own error state, an app that is not approved, damaged or did not start within 5 seconds
-falls back to the overview with one notice. An unknown tab shows the overview with a notice; an
-unknown key is a 404. Reading a page changes nothing under `content/` or `.dodd/`: a feed widget shows
-its cached value and how long ago it was fetched, and only the **Refresh** button under the widgets
-fetches it again. How reports and apps are isolated, their routes and the bridge:
-[project-hub.md](project-hub.md).
-
-The heading row of a project page holds the project switcher, its status tag, "Native project
-workspace" and **Project config** (the Configuration tab); the heading's line gives the repositories
-and the open, completed and needs-decision counts. Above an app, a violet strip names the custom
-workspace, its project scope and what is granted.
-
-**Configuration (`?tab=settings`, frame `0119`).** The metadata editor for a project with a `project.yaml`:
-identity (display name, kind, purpose), lifecycle (status), branding and the landing tab. Each section
-saves on its own with `PUT /api/projects/<KEY>` and sends only what changed; a clear sends `null`. A save
-that finds the file changed since the page loaded says so beside the section and writes nothing, as does a
-manifest elsewhere that is not valid (it is named). The key and the repositories are shown, not edited here;
-an old name stays as an alias. A project with no `project.yaml` shows what it needs instead of a form.
-
-**One settings form** (`GET` and `PUT /api/projects/<KEY>/settings`; no page uses it yet) is the same for a
-project with a `project.yaml` (`kind: "file"`) and one that is only in the task settings (`kind: "settings"`).
-It gives `revision`, `values` (name, description, status, color, aliases, defaultTab), `editable` (what this kind
-can store, "logo" included), `logo`, `folder`, `repositories` (the `repos` of `project.yaml`, with the folder
-`.dodd/machine.yaml` binds and `missing` when it is not on this PC) and `unread`. A save sends
-`{ ifRevision, patch, logo }`: only changed values, `null` or an empty text to clear an optional one, and `logo`
-as `{ type, data }` (base64, the limits below) or `null` to name none. It is one result: everything is stored or
-nothing. The image is written under a name made of its bytes, never over another file, then `project.yaml`; a
-settings entry is changed in place, so comments stay. A value the kind can't store, a removed alias and a name
-another project has are refused (422 `issues`), a changed project is 409 `reason: "changed"`, a held lock 503.
-While a `project.yaml` that can't be read may own a settings entry, the entry is shown with `editable: []` and
-the file named in `unread`. While any project file or the settings file can't be read, names and aliases can't change
-(another project may be in it), and `unread` names the file. A save that would make another project disappear is
-refused, and so is any change of a `project.yaml` written between braces or of a settings file that isn't UTF-8.
-Aliases sent in another order change nothing. A comment on the changed line itself can be lost, and a description
-over several lines isn't possible on an entry written in one line (`{…}`).
-Only the dashboard page's own request may write.
-
-**Branding** is per field: the Carbon defaults first, then the project's `branding`, with no third layer.
-`accent` becomes `--project-accent` on the project's content region only: it colours markers and borders,
-never text, status colours, the rail or any Review control. `logo` is a path inside the project folder (no
-link in any component, up to 256 KiB, typed by its first bytes as PNG, JPEG, WebP, GIF or SVG) and is shown
-only through `<img>`, served by `GET /api/projects/<KEY>/assets/logo` with `Content-Security-Policy:
-sandbox; default-src 'none'`, `nosniff` and `Cross-Origin-Resource-Policy: same-origin`, so an SVG opened
-directly cannot run script. `fonts.display|body|mono` may name a font the dashboard ships (Space Grotesk,
-Inter, JetBrains Mono) or a generic family; anything else falls back. A field that cannot be used falls
-back alone and is listed on the Settings tab; branding never fails a page.
-
-### Roadmaps `/roadmaps`, `/roadmaps/<slug>`
-
-Both pages use the shared page frame (`components/ui/PageFrame.tsx`, frame `0104`).
-The list (frames `0185`, `0134`) is the heading, a filter and status switch with a live-updates
-pill, and a register: one row per roadmap (a card on a phone) with its status, progress (done
-of total, a bar by status), streams, what waits on you, drift and when it was updated, then
-"Waiting on you" as a list across every roadmap, each step with an Open step link into its
-stream. What waits on you is owner actions plus open questions asked by the roadmap's
-tasks, counted once (`tallyWaiting` in `@dodd/roadmaps/waiting`) for the register, the
-heading, each stream card ("1 decision for you") and the brief; a question belongs to the
-first stream whose step uses its task. Across roadmaps (the heading, the list, the brief)
-a complete or archived roadmap's leftovers do not count (`countsAsWaiting`); its own row
-and page still show them. A roadmap opens under a heading with a record key line (slug
-and kind) and, on a phone, Back. Under it a summary card shows done, total and
-percent, the status, drift and ready counts, the done steps without proof, and a stacked
-progress bar with a count for each status. Dropped steps have their own count, outside done
-and total, and the Open filter leaves them out. Streams follow as panels with their own header bar. Steps,
-filters, the phases, "Waiting on you" and
-the task inspector (a task chip opens the Tasks page's inspector as a sheet, `?task=`;
-Back closes it) are unchanged; so is every other URL. A slug with no roadmap shows an
-empty-state block with a way back, with HTTP 404 like every other missing page. Each stream is a fold (a `<details>`): open while it has
-steps left, shut when it is done, and a search or a filter other than Open opens all;
-its Mission link opens the mission inspector, and Document opens the mission file. On a
-phone (frame `0134`) the stream cards are left out, since the stream headers repeat them,
-a step is its title and status on one row with its task under it, and the controls are
-44px.
-
-Opening a roadmap only reads. A step's GitHub pull request links show the cached state
-(`.dodd/cache/roadmap-prs.json`, or the newer Inbound GitHub result), and the summary card
-says how long ago it was checked, or that it was not. Its **Refresh** button asks `gh`
-(`POST /api/roadmaps/pr-status`, 25 pull requests a press, longest ago first, and it says how many
-are left; a merged one is not asked again) and says so when `gh` is missing, offline or refused. Nothing refreshes
-them on a timer.
-
-### Tasks `/tasks`
-
-The page uses the shared page frame (frames 0113 and 0117): the heading row with the
-open, overdue and ready counts under the title, then the view tabs (Today, Board, List:
-links, so `?view=` and every filter stay in the address; a fourth, Week, is the weekly plan
-below) with quick add on one row, then the filter bar and the register: two control rows above the first task, whether or not a task is open. A list row reads status, key, title, then priority, project, labels,
-checklist progress and due date; on a phone the key sits on the first line, the title
-under it and the facts under that. A task opens in the page frame's inspector
-beside the register (`?task=`): a side panel above 1240px, a sheet over the page below
-that, a full page with Back on a phone. The old `?full=1` is ignored.
-
-| View | Shows |
-| --- | --- |
-| Today (default) | Overdue, Doing, Due this week (a deadline within 7 days), Planned for today, Blocked, Ready for an agent, Up next (10), Waiting on others. Each task appears once, in the Today page's order (deadline first, plan second). The buckets follow the status categories. |
-| Board | A column per status in the task settings (closed ones show the last 14 days). Drag a card to change its status; grouped, each group is a lane, and dragging a card to another lane moves it to that project, priority or owner. |
-| List | Open, finished or all, in sections when grouped. |
-
-**The filter bar** above every view is one row: the scope chips (Open, Overdue, Ready, with
-counts), the search box (keys, titles and notes) and a **Filters** button with the count of what
-is set inside it. Filters opens the rest in place: the full scope menu, project (or "No
-project"), label, owner, grouping by project, status (not on the board), priority or owner,
-the List's Open, Finished or All, and Clear filters. The search is written to the address as you type
-(`?q=`), so a view switch, a task opening or a reload keeps it; the box needs no Enter. Clear filters also resets the List's Finished or All. On a phone one **Add & filter** button opens quick
-add and all of it under the views. Rows and cards show a task's key (`CSA-12`) and
-its project's name and color.
-
-The List's Plan / Due column shows while the list pane is 800px wide or more; beside the inspector,
-when it is narrower, the due or late text goes under the title instead. The Board's columns are at least
-200px wide; when they still do not fit, an edge fade and a line of text under the board say it scrolls sideways.
-
-The counts for open, overdue and ready-for-an-agent tasks open the corresponding
-filtered list and keep the current project, label, owner and search filters.
-Tasks counts overdue records in all open statuses, including waiting and blocked.
-Under any other scope the overdue and ready counts are left out, since no one scope matches them.
-
-**Work scopes.** One module, `@dodd/tasks/selectors` (`packages/tasks/src/selectors.ts`), says which tasks
-each displayed count stands for. A scope is a rule over one task and today's date, never over what another list
-took, so the number, the Tasks list its link opens, the brief's group and the MCP `task_list` `scope` are the
-same records. A task in two scopes counts in both. "Today" is the workspace's date, on the machine that holds
-the workspace: Today computes with it and Tasks receives it from the server, so a browser in another time
-zone sees the same overdue and due-today records on both pages. The root layout also hands the browser that
-machine's time zone (`components/shell/WorkspaceClock.tsx`, `lib/zone-time.ts`): the task inspector, Quick
-add's `today` and weekdays, Inbox capture times and the Sessions day groups all use it.
-
-| Scope | Records |
-| --- | --- |
-| `open` | Every task not in the closed category. |
-| `overdue` | Open, due before today, including waiting and blocked. |
-| `overdue-workable` | The same without waiting and blocked (Today's overdue). |
-| `due-today` | Open, due today. |
-| `due-week` | Open, due from today to 7 days ahead, without waiting and blocked (Today's due this week). |
-| `in-progress` | Every task in the active category, late or due today included. |
-| `waiting`, `blocked` | Open tasks in that category. |
-| `planned` | Any open task (started, waiting or blocked included) planned for today or earlier. |
-| `ready` | Owner AI, open category, with a `## Brief`. |
-| `overdue-ready` | Overdue and ready. |
-
-Open tasks per project (the project table on Tasks, Settings, the brief's "Open by project" line) count the
-`open` scope; the table's link is `?scope=open&project=<key>`, and its tooltip gives the total with finished tasks.
-A project's count, its filter, its group lane and MCP `task_list` `project` go through one resolver
-(`projectResolver` in `packages/tasks/src/settings.ts`, `projectKeyOfChoices` in the browser): a label a
-registered project claims as its name or an alias (a former key such as `OLDAPP` under `APP`) counts and
-lists under that project's key. A label whose project identity is broken (an invalid manifest), or that
-matches more than one project, stays as stored. Tasks with no project are their own row ("(no project)" in
-the brief) with their own parameter, `?unfiled=1` (MCP `unfiled: true`); a project named `none` is a project.
-
-URL parameters:
-- `?view=today|week|board|list`;
-- `?task=T-0042` opens a task in the inspector;
-- `?scope=` one of the work scopes above (`open`, `overdue`, `overdue-workable`, `due-today`, `due-week`, `in-progress`, `waiting`, `blocked`, `planned`, `ready`, `overdue-ready`) filters the records by task scope;
-- `?project=CSA` (aliases included), `?unfiled=1` (no project), `?label=`, `?owner=me|ai`, `?q=`, `?group=project|status|priority|owner`;
-- `?show=done|all` is the List's Finished or All tasks (open tasks when it is absent), so a reload or a shared link keeps the list a task was chosen from.
-
-**Week** (`?view=week`, `components/tasks/WeekPlan.tsx`): the weekly plan, the plan Today
-counts, over the tasks the filter bar lets through. A dated grid of at most seven columns
-(Overdue, Today, each later day with something on it up to seven days ahead) is followed by a
-labelled section, **Not on a day**: Later (dated beyond that), Waiting or blocked
-(every waiting or blocked task, dated or not, with its status; it is not work for a day) and
-No dates (open, no deadline, no planned day). The summary line links each of those counts to its
-column. Every open task is in exactly one column, so they add up to the open count under the title. A task sits on its deadline when it is close,
-else on its planned day (marked "planned day"). Nothing is capped; the page scrolls. A task button opens it in the inspector. A phone gets one
-column.
-
-**The task inspector** (the shared Inspector, `components/ui/Inspector.tsx`): the title and
-the key, id and status under it; the fields, notes, comments and facts in the body; Edit
-or Done, Delete and the save state in the footer. Each session recorded on the task shows
-its id (a link to Sessions) and, when its transcript is on this machine, its agent and a
-copy-only resume command (`claude --resume <id>`, `codex resume <id>` or
-`agy --resume <id>`, the harness's own session id), with the `cd "<folder>"; ` in front that
-the Sessions page copies (`--resume` finds a session by its folder); when that folder is gone the button
-says "Folder gone" and copies nothing. The button copies text and says
-"Copied"; it never starts anything. A session whose transcript is not found shows no
-command (`GET /api/tasks/:id/sessions` answers each session's agent and folder). Today and a
-roadmap open the same task inspector as a sheet over their page (`TaskDetail` with
-`overlay`), with `?task=` in their address. A task id that does not exist, or is not a
-valid id, shows "Task not found" instead of loading forever.
-
-**The task panel**: status and priority menus come from the task settings. The
-Project field finds a project by name or key; when nothing matches it offers
-"Add project", which opens the new-project dialog (name, key suggested from the
-name, description, the content folder it is about, color). Labels are chips with
-an x: typing offers the labels in use, and Enter or a comma adds the text as a
-new one. The trash button deletes the task after a confirmation (it moves to the
-trash). Long project names and labels end in an ellipsis; hover shows them whole.
-
-**References** are files and folders on this machine the task is about. "Add files or folders" opens the path picker: places to start from (the workspace,
-the org folder around it, the repos beside the org folder, the core), a folder's
-sub-folders and files to open or tick (several at once, files and folders mixed),
-"Pick this folder", and a field to paste a path. It opens in the task's project's
-working directory. A browser's own file dialog never tells a page where a file is, so the
-picker browses through the dashboard (`POST /api/fs`, names only; no file is read
-or uploaded). It only lists the workspace, the org folder, the core, the workspace's
-Claude memory folder, git repositories directly beside the org folder and any folder
-in `DODD_FS_ROOTS`; any other folder, a `..` that leaves them and a link or junction
-that leads out all answer 403 (S-24: through a remote gateway the picker used to list
-every folder on the PC). A path is first checked as written against those places and only then
-followed through links, so a path that reaches them only through a link from outside them also
-answers 403. A network (UNC) or device path (`\\server\share`, `\\?\`, `\\.\`) answers 403 too,
-and so does a path through a link whose target is one: the dashboard never asks the file system
-about it, so a request cannot make the PC open a network connection. Folder names are compared
-as written on disk, so a name that only folds onto a root's name (a Unicode case variant) is a
-different folder and answers 403. Each reference shows whether it is a folder, a file, missing
-or outside those places (not looked at) now, with a copy button.
-
-### Task settings `/tasks/settings`
-
-The Settings button on the Tasks page. The heading is the shared page heading; on a
-phone it has Back to Tasks, on a desktop a Back to tasks button. It edits `content/tasks/settings.yaml`
-(`docs/tasks-and-mcp.md`): projects (name, description, content folder, color, working
-directory and other directories, with the path picker; the key of
-a saved project is fixed; a project its `project.yaml` registers is read-only here, with a
-link to its project Settings tab, where the manifest is edited), the default project ("New tasks that name no project
-go to"), statuses (label, category, on the board, order) and
-priorities (label, color, order). Changes are a draft until Save. Removing one
-that tasks use asks where those tasks go. The Trash section lists deleted tasks
-and brain-dump notes, each with Restore.
-
-**Quick add** is one line, next to the Today / Board / List switch:
-
-| Token | Effect |
-| --- | --- |
-| `#label` | Adds a label. Repeat for more. |
-| `@project` | Sets the project. |
-| `!p1`, `!p2`, `!p3` (or `!1`) | Sets the priority. |
-| `due:<day>` | Sets the due date. |
-| `on:<day>` | Sets the scheduled day ("Do it on"). |
-| `ai`, `me` | Sets the owner, after at least one title word. |
-
-A `<day>` can be:
-- `today` or `tod`, `tomorrow` or `tom`;
-- a weekday such as `mon`, meaning the next one, never today;
-- `+3` or `+3d`;
-- `2026-11-02`;
-- `11-02`, which rolls over to next year if the date has passed.
-
-A token that is not understood stays in the title and is flagged. A date the calendar lacks
-(`due:2027-02-30`, `on:04-31`) or one not written YYYY-MM-DD (`due:2027-2-3`) is refused with
-the reason and nothing is saved; the task API, the MCP tools and the task schema refuse it too
-(docs/tasks-and-mcp.md). A hand-edited task file with such a
-date shows it as written, marked "not a real date".
-
-**Task detail.**
-- A task opens in **read mode**: the title, status, priority, project, due date,
-  the notes rendered as markdown, the links, and the comments. **Edit** switches
-  to the form; **Done** saves the field being typed in and any unsaved notes,
-  waits for saves still out, and goes back in one press. It stays in the form
-  when a save it waited for failed, a text field holds an edit that did not save
-  (focus goes to that field), the title is empty or the notes are in conflict.
-  A task with an unsent notes draft opens in the form.
-- Links in read mode: a URL (a PR, a Jira issue, `pr`) opens in a new tab with a
-  short label (`widgets#12`, `ABC-123`). A path on this machine (a reference,
-  `repo`, `worktree`, a `[label](path)` in the notes) shows its last two segments,
-  with the whole path as the tooltip; a click copies the path and says "Copied".
-  A `[[wiki-link]]` shows as a wiki-link.
-- The **Work** section shows `repo`, `branch`, `worktree`, `pr` and `worker` when
-  the task has them (docs/tasks-and-mcp.md); the form edits the first four.
-- In the form, every field saves on change, with a version check. If the task changed
-  elsewhere, you get the current version and a message instead of an overwrite.
-  A text field saves on blur, and only when you edited it: typing in one field is
-  never reset by another field's save, and a field you only tab through follows
-  the saved value. An edit that did not save (an invalid value, a lost
-  connection, a change saved elsewhere meanwhile) stays in its field, marked "Not
-  saved" with the reason, until it saves or Escape puts back the saved value;
-  leaving the field again retries it. A field the form stops showing (Waiting on,
-  once the status is no longer waiting) drops its unsaved edit and says so. A
-  single field is last writer wins: after a change saved elsewhere, leaving your
-  edited field again saves your value over it. An empty title is refused with a
-  message and "Put back" (or Escape) restores the saved one.
-- Due and "Do it on" use the date picker (Clear and Today are in it).
-- Checklist boxes (`- [ ]`) in the notes toggle and save at once.
-- Notes save on blur, Ctrl S or "Save notes". Unsaved notes survive a reload as a
-  local draft, together with the saved notes they were typed over. Text typed
-  while a save is out stays unsaved until it is saved too. If the notes were
-  changed elsewhere while you had a draft (also while the tab was closed), nothing saves
-  until you choose **Keep mine** (your draft replaces them) or **Take theirs**
-  (your draft is dropped); "Show the saved notes" shows the other version. A
-  draft that already matches the saved notes (its save landed but the reply was
-  lost) is no conflict: it is dropped, and the task opens in read mode.
-- An AI task with a `## Brief` section gets "Copy launch command".
-- Comments: yours are marked "me"; ones from the MCP server or the API carry the
-  agent's name.
-
-### Library `/library`
-
-**Kept across starts.** What the lists need of each document (its header, first
-heading and first paragraph) is kept in `.dodd/cache/kept/documents-<port>.json`, so
-the first page after a start opens only the documents that changed. Every file's
-dates, size and file number are still read at every start: an entry is used only
-while they are those taken before the read that made it. A file changed less than
-2 seconds before it was read, an unreadable file, a broken header and a file with
-no change date are not kept. A header and heading are written out only up to set
-limits, and so is the kept file.
-The whole kept file is ignored when anything about it is in doubt: another core
-version, build or schema number, another workspace, a cut-off or unreadable file,
-(on macOS and Linux) another user's or one others may write, or one written after
-the current time. It is written in one step, after the dashboard answers and at most
-once a minute, and a start reads the documents ahead in small portions between
-requests. What was deleted leaves it at the next change the dashboard sees, or within
-an hour. Another port's file or temporary file with no write for 7 days is removed.
-After three failed saves in a row the kept file is removed if it can be, and nothing
-more is saved until the next start. `next dev` keeps nothing. Delete the file at any
-time. Windows says when a file system has no change date (FAT, exFAT); macOS and
-Linux give the modification date for it, and some network mounts (sshfs, for example)
-have no real change date either, so there a file replaced by one of the same size and
-date is not seen until it changes again. The number beside Review is not kept.
-
-The Library is a **document register** first (Q86, frames 0136 and 0141): one row
-per document with its type, status, folder and age, under the views as chips with their
-counts, a search, and Job, Topic and Type filters. **Register | Feed** switches the
-same list to the day-by-day activity feed (`?layout=feed`, which opens on the
-Activity view). From 1241px the reader is a split beside the list and the first row is
-open; below that, opening a row replaces the list with the reader. The reader's
-revision, restore and citation parts are a placeholder until the document engine
-exists (Q87). The sections are the Knowledge destination's tabs (Library, Lessons,
-Proposals, Next steps, Project context, Health); Dodd's own install is Dodd status.
-
-**Narrow windows and phones.** The title is the top bar and the tabs scroll sideways.
-At 1240px and under, opening an item replaces the list with the reader, and "Back to
-the list" (or Escape) returns to it with the list scrolled where it was and focus on
-the row that was open. The list drops columns by its own width: Location below 860px, Type below
-700px. With the reader open beside it, that hides Location in windows up to about 1700px wide
-and Type at about 1366px and narrower (measured: Type hidden at 1280 and 1366, Location still
-hidden at 1536). On a phone the views are one scrolling row of chips (the
-current one scrolled into view), each document is one block, and every link and button
-is a 44px target (B19 for the Knowledge pages; e2e `11-library`).
-URL parameters: `?view=`, `?kind=`, `?tag=`, `?job=`, `?layout=feed`, `?item=<id>` (an id with nothing behind it says "Item not found"). The brain-dump view moved to [Inbox](#inbox-inbox): `?view=inbox` redirects there.
-
-**Views** come from `views.yaml`:
-- grouped When (today, activity, stale);
-- Needs action (reading, inbox, active missions);
-- Everything.
-
-**Search** matches as you type. It understands `kind:`, `status:`, `tag:` and
-`job:` tokens.
-
-**The reader** shows the item. Its tools:
-- a status picker for missions (it edits the `status:`
-  frontmatter in place);
-- Copy path;
-- Mark read for reports;
-- Edit for inbox notes.
-
-The details panel lists properties, links out and linked from. Hovering a
-`[[wiki-link]]` shows a preview. A broken link offers to create the missing item.
-A `[[name]]` matches an item's path, slug, file name, title, session or mission
-folder, or one of its frontmatter `aliases:`. When several items match, the one
-whose own slug, file name or title it is wins, then one that lists it as an alias,
-then the most recently changed.
-- **Sources:** an item with `sources:` in its frontmatter shows them, each opening
-  its item. One that is missing, out of range or changed since it was cited is
-  marked ([lessons.md](lessons.md), "Source citations").
-- **Cited by:** the lessons and vault items whose `sources:` cite this item.
-
-**The inbox editor** edits a brain-dump note: its file name, title, properties,
-content and links.
-- Renaming the file rewrites every `[[link]]` to it in other documents.
-- "Link from…" writes a link into another document, after you confirm.
-
-URL parameters: `?view=`, `?kind=`, `?tag=`, `?job=`, `?item=<id>` (an id with nothing behind it says "Item not found"). The brain-dump view moved to [Inbox](#inbox-inbox): `?view=inbox` redirects there.
-
-**Health** (`/library/health`) is one page (Q97, frame 0170): a summary line, a
-Content band, a Knowledge band, and a preview of the open next steps with "All in
-Next steps". The Content band lists:
-- broken wiki-links, with a Repair button when there is a likely target;
-- missions without a valid status;
-- session folders without a `summary.md` (the lean log is `summary.md` alone;
-  `learnings.md` and `interaction-log.md` are the optional full log), in every
-  mission's session folders;
-- reports unread for more than 14 days;
-- inbox notes older than 14 days.
-
-**Next steps** (`/library/next`) lists unchecked `- [ ]` lines from mission READMEs
-and session summaries, grouped by their mission. Each line
-has "Make a task" (the task's project is that mission); the
-file is not changed.
-
-The Knowledge band (it was the Knowledge tab, `/library/knowledge`, which redirects here) lists:
-- lesson errors, dead sources and duplicates;
-- lessons not verified for 90 days;
-- known issues open but unseen for 90 days;
-- v2 session logs that fail the schema;
-- vault sources that do not resolve;
-- what loads into every session (`CLAUDE.md` and its imports, whether external
-  imports are approved, and `MEMORY.md` against its load limit).
-
-The monthly `maintenance-review` report includes these checks
-([lessons.md](lessons.md), "Knowledge health").
-
-`GET /api/health/content` lists the same checks as Needs you, Agents can fix, For information or Passing, with each
-one's items and their addresses (no page uses it yet). It adds two: reports more than 7 days old that are not marked
-read, and relative links between Markdown files that lead to a missing file, to one spelled with other upper and lower
-case, or to a missing heading. Links in code or comments, `_template` and `node_modules` folders, `evidence/` folders
-(copies of outside material), report files the content rules leave out and links that lead out of the workspace are not
-checked (no file call follows those); snapshot copies such as `*.before.md` are. The dashboard does this check in short
-pieces, so other pages are answered meanwhile. `doctor.mjs` warns with the same number of broken links.
-
-A check is passing only when everything it depends on was read. A content folder that can't be read, lessons that were
-never approved (or a damaged approval) and a damaged activation state give `count: null`; a single file that can't be
-read, has damaged front matter or is over 2 MB (links only) keeps its check from passing while the items found stay.
-`unread` names each with the reason and the checks it concerns (`checks`). The same holds for lessons that aren't
-approved yet, a damaged `content.yaml` (mission statuses) and the skill folders, project files, `MEMORY.md` and known
-issues behind the other checks. A file that isn't there is no fault.
-
-**Lessons** (`/library/lessons`) is the learning loop's review page. One switch,
-Candidates | Lessons | Recurring (Q98), with counts; a line above it states the intake
-policy and links to the changes that wait for approval (lesson approval moves to Review):
-- **Candidates:** queued by the lessons-intake job. Edit each one, then Accept,
-  Merge into a lesson, or Reject. Each shows where it came from (copy the full
-  path, or show it in Explorer), its detail, and a suggestion when `dodd:improve`
-  left one: **Use the suggested draft** fills the fields. `?suggested=<action>`
-  filters by the suggested action. Below them, **Held back (n)** lists the new
-  candidates the weekly budget did not offer yet (at most 5 are offered in any
-  7 days), in the order they will be offered, each with **Admit now**; a
-  candidate seen in several sessions says so ([lessons.md](lessons.md), "The queue").
-- **Lessons:** each with its delivery rung, 14-day injections and recurrences,
-  its file and its `sources:` (each with copy and show in Explorer), and a
-  Verified button.
-- **Recurring:** lessons whose problem came back, with the proposed escalation
-  and an Escalate button for rungs 4 and 5 (refused while the lesson has a
-  change waiting for approval; otherwise applied and approved at once).
-- **Lesson approval** moved to Review in v0.53 (Q84): `/review/lessons` (frames 0161 and
-  0129); `/library/lessons?tab=pending` redirects there, and the line above the Lessons switch links there. The waiting changes are a narrow
-  list; the selected one (`?lesson=<id>`, else the first) sits beside it (on a phone it opens on
-  its own, with Back), with the approved and proposed value of every changed field (a new
-  lesson says "No approved version" once and lists each field with its proposed value), the
-  evidence (the `sources:` of the lesson file the digest covers; for a removal, of the
-  last approved lesson), how sessions get it now and after approval (beside the comparison when
-  the pane is wider than 960px, else below it; Advisory,
-  Always, Guard: asks or refuses, Removed, or Not delivered), both digests in full, a checkbox, the line "Applies on
-  this machine." and **Approve change** or **Approve removal**. The action
-  block stays in reach at the foot of the window. Sessions use the last approved
-  version until then. `POST /api/lessons/<id>` with `action: "approve"` accepts
-  only a same-origin request from this page (403 otherwise; 409 when the lesson
-  changed since the page loaded). **Accept** on the Candidates tab approves the
-  new lesson in the same request. With no approval state on this machine
-  (or a damaged one) no lesson is injected, and the tab offers **Approve current
-  lessons**: the set it approves, as committed at git HEAD (`POST /api/lessons`
-  with `action: "approve-current"` and the digests shown, same-origin only).
-
-See [lessons.md](lessons.md).
-
-**Proposals** (`/library/proposals`) holds the improvement ideas sessions wrote
-down, queued by the proposals-intake job. Ideas raised in more sessions come
-first; `?layer=` and `?suggested=<action>` filter them. Each card shows the
-source session and every other session that raised it (copy the full path, or show
-it in Explorer), the idea's `detail`, and a suggestion when `dodd:improve` left one,
-with **Apply**. For each one, edit the title and summary, then:
-- **Preview GitHub issue** shows the destination, draft and leak scan result.
-  **Create issue** posts the draft after confirmation.
-- **Make a task;**
-- **To lessons:** sends it to the lesson queue;
-- **Merge** it into another idea, or **Reject** it;
-- **Done:** it is already built; the note says where (a PR, a release, a file).
-
-Ideas sent to an issue or a task stay under **Sent to an issue or a task** until
-they are marked Done.
-
-See [shipping.md](shipping.md), "Ideas from sessions".
-
-### Inbox `/inbox`
-
-Work > Inbox (frames `0115`, `0116`, `0132`, `0157`): the brain-dump notes nobody has
-processed yet, **newest captured first** (the order of the dates the rows show; a note
-with no `captured` date counts by its file time), as a register, with the open note
-beside it. The heading says how many are waiting and that items from outside are in
-Inbound, which is separate. A row is its note's file key (`note-5`), its captured
-date and time on the workspace's clock (the zone is in the row's tooltip and the open note's heading,
-"2026-12-15 18:16 GMT+4"), its title and the start of its text.
-- **Quick capture** (the panel above the list; desktop only, a phone uses the tab
-  bar's Capture) saves one line to the Inbox, the same call as the top bar
-  (`POST /api/inbox`). It makes no task.
-- **Search the Inbox** matches every word, in a note's title or text (`?q=`).
-- A row opens the note in the inspector (`?note=<id>`): a side panel above 1240px
-  (the first note is open until another is chosen; the list and the inspector share the height
-  left under the capture and search rows, each scrolling on its own, so the note's buttons stay
-  on screen; on a window too short for that the register keeps 360px and the page scrolls), a sheet below that, and a full
-  page with Back on a phone. A link to a note that has since been archived or deleted
-  says so instead of opening nothing. Opening a note changes nothing. A note that
-  cannot be read (a hand-written title with an unquoted colon, say) is skipped on its
-  own: one warning row names the file, on Inbox and on Tasks, and the other notes
-  still show.
-- **Process note** turns the inspector into the preview: the original text, **Process
-  as** (Task, or another kind), **Resulting task title**, and a sentence saying nothing
-  is made yet. **Create task** (or File item) is the one committing action; the
-  result then replaces the preview: Processed, the display key, internal id and
-  source, and the counts after the change (Inbox, Open tasks), with **Open T-nnnn**
-  (`POST /api/inbox/triage`, `POST /api/items/move-inbox`). It is idempotent: pressing
-  it twice, a stale list or a second tab returns the task the note already became
-  and creates nothing more, and a reload of `?note=<id>` for a processed note shows
-  the same result again ("Already processed"). The Library's note editor still opens
-  the shell's process dialog, which makes the same calls.
-- **Archive note** asks first, then moves the note to `inbox/triaged/` with the
-  reason "Archived from the Inbox without creating a task" (`POST
-  /api/inbox/archive`). No task is created.
-- **Edit the note in the Library** opens the inbox editor on it.
-
-`/library?view=inbox` redirects here, keeping `?item=` when it is an inbox note.
-The list shows 200 notes at most; the search narrows the rest. The page is a Work
-tab (id `inbox` in `display.pages`).
-
-### Inbound `/inbound`
-
-One tab per source declared by modules (`contributes.inbound` with
-`page: inbound`). The core has four:
-
-| Tab | Grouping | Notes |
+| Page | Address | What its file describes |
 | --- | --- | --- |
-| GitHub | by repository | Searches with `gh`. "Awaiting my review" is only reviews requested from you personally (`user-review-requested:@me`); one asked of a team you belong to is not listed or counted on Today. "My PRs" is your open pull requests. Every pull request row shows its CI (passing, failing, running or no checks), draft and review decision, open review threads and comment count (one GraphQL search per list; threads count the first 100 on a PR). Filters: awaiting my review, my PRs, needs work (failing CI, open threads or changes requested), issues. |
-| Jira | by project | Read from `.dodd/cache/inbound/`. |
-| Slack | by day | Read from `.dodd/cache/inbound/`. |
-| Calendar | by day | Shows your RSVP. |
-
-The page uses the shared page frame: the heading with one line of counts (active
-records and owner decisions across every source), the sources as tabs with their
-counts, then a toolbar and the register. The sources are one joined control (a tab per source with its count), with how fresh the open
-source is at its right ("Fetched 4m ago"; amber when it is old or its job is off). A source that failed
-or is partial, and a source that did not load, is named in one line under the control; the open source's own
-failure replaces its register with an error block. The toolbar has a search box (it filters the
-open source's titles and keys), the source's own filters (one joined control with counts) and an **Archived** switch.
-Each row has **Details**, which opens the record in the inspector beside the register
-(a sheet at 1240px and under, a full page with Back on a phone), and **Archive in Dodd** (labelled on a
-phone too). On a phone each row is a card with its title in full.
-
-Archiving a row means it is done in Dodd; it changes nothing at the source. A notice above the
-register confirms "Archived in Dodd · source unchanged" and offers **Undo**, which writes back
-the archive entry the row had before (a row that had returned is marked Returned again). It returns if the item gets new activity, and for
-three days after that the row is marked **Returned** (a banner above the register counts them and **Show them** lists only those).
-The archive lives in `.dodd/inbound/archive.json`. Where the row asked for a decision, its
-entry also records what it asked (`decision`: the label, the title and the source's name),
-read from the source when the row is archived; the Review history uses it. A routine row is
-recorded as `null`, one the source couldn't send as `"unknown"`. An entry keeps the one it
-replaced (up to three back), so Undo brings it back as it was. A file that can't be read is
-never written over: archiving is refused until it is repaired or moved away. A row whose
-source marked it as an owner decision shows **Owner decision**; it is the same record as the item in Review.
-Its inspector links to Review and warns that archiving it here removes it from Inbound and Review
-until it is restored or shows new activity, without resolving the decision; the archive notice
-says so again, and Undo puts it back in both.
-Opening a record never writes anything. There is no read or unread state and no
-content digest: Inbound shows what the source reports now.
-
-Each tab shows how fresh its data is, or why it is missing; a failed or missing
-source uses the state kit's error and partial blocks.
-
-### Sessions `/sessions`
-
-Activity's Sessions tab (frame 0171): the top bar's context line counts the sessions
-and the untracked ones; one tools row holds the search, the project, the kinds (All,
-Interactive, Scheduled, Untracked) and the agent switch (Claude Code, Codex), the last
-two as joined controls with counts. A strip says how many sessions of the last 7 days
-no task or session log records, with Show them. The sessions are one register with a
-header row (session, project, kind, model, started, length, cost, tracking):
-interactive sessions grouped by the day they started, on the workspace's clock ("Today · 15 Dec",
-"Yesterday · 14 Dec", a weekday and date within the week, then the month; a session resumed today stays
-under the day it started), then the scheduled runs grouped by job with their cost; each row names the session id and, with several transcript folders, the folder.
-On a phone each is a stacked row. The agent switch shows the number of visible sessions.
-**Filters** opens the project and kind controls. When every visible session is untracked,
-the count in the header replaces the notice. A list that cannot be read, is still loading, or is
-empty uses the state kit's error, loading and empty blocks. The detail of a session
-opens in the shared Inspector: beside the list above 1240px, a sheet below that, and a
-full page with Back on a phone. Escape closes it.
-
-One tab per agent harness that has at least one session on this machine. A
-transcript folder that does not exist (the agent never ran here) counts as no
-sessions, not as an error:
-
-| Tab | Address | Transcripts |
-| --- | --- | --- |
-| Claude Code | `/sessions` (or `/sessions/claude`) | `~/.claude/projects/` (or `CLAUDE_CONFIG_DIR`) |
-| Codex | `/sessions/codex` | `~/.codex/sessions/` (or `CODEX_HOME`), named from Codex's `session_index.jsonl` |
-
-**More than one transcript folder.** A tool that keeps a separate Claude config
-dir or Codex home per profile (T3 Code does) writes its sessions outside the
-folder above. List those folders under `agentHomes` in the private
-`.dodd/machine.yaml` ([project-context.md](project-context.md)):
-
-```yaml
-version: 1
-agentHomes:
-  claude:
-    extraHomes: ['<absolute path of a Claude config dir, the one that holds projects/>']
-  codex:
-    extraHomes: ['<absolute path of a Codex home, the one that holds sessions/>']
-```
-
-The tabs, the search and Untracked then read every folder. A session id found
-in more than one folder shows once, from the first (the default folder before
-the extra ones). Rows and the detail name the folder they came from. Only
-absolute folders that hold `projects/` (Claude) or `sessions/` (Codex) count, up to
-10 per agent; a repeat of the default folder is skipped. With the key unset, a
-workspace-scoped dashboard or an unreadable registry, nothing changes. Session logs
-link by session id, so `session_log_write` marks a session from any folder as tracked.
-Resume a session from an extra folder with that folder as `CLAUDE_CONFIG_DIR` (or
-`CODEX_HOME`) in the shell.
-
-With only one agent there are no tabs. Each tab has its own list, filters,
-search and detail. The rest of this section is the Claude Code tab; the Codex
-tab follows.
-
-**Kinds:**
-- All;
-- Interactive;
-- Scheduled (job runs, grouped by job, with their cost);
-- Untracked: interactive sessions from the last 7 days that no task, session log
-  or dismissal covers. A session log is any session folder's `summary.md`, `handoff.md` or
-  `interaction-log.md` with the session's id as `session_id` or an older `claude_session`, `codex_session` or `antigravity_session` key, under a mission.
-
-**Filtering.** Type to filter by label, project, id and model. Press Enter to
-search the full text of every transcript: your messages, Claude's replies, tool
-inputs and outputs. A conversation of any length is searched (a short one is not
-hidden), and only the newest search's results are shown: a slower earlier answer is
-dropped.
-
-**Detail:**
-- the conversation (Conversation and Tool calls are a tablist: one Tab stop, the
-  arrow keys, Home and End move between them);
-- tool calls, with errors and blocked calls in full;
-- one compact line of stats (turns, errors, blocked, tokens with the output share,
-  compactions) between the tracking panel and the tabs, and topics;
-- a copy-resume button (`cd "<folder>"; claude --resume <id>`, for PowerShell or
-  bash).
-
-Tracking buttons link the session to a task, make a task from it, or dismiss it.
-
-Secret-looking values are masked in search snippets and tool summaries. The text
-of the conversation itself is shown as written.
-
-**The Codex tab** has the same list, search and detail, with these differences:
-- **Kinds:** All; Yours (started from the Codex CLI, app or IDE extension); From
-  Claude Code (tasks the codex plugin handed over).
-- **What a session shows:** what you typed, without the context Codex adds as
-  user messages (environment, `AGENTS.md`, IDE context); Codex's replies; tool
-  calls (a non-zero exit code is an error); tokens, with cached input apart.
-  Codex records no cost and no refused calls, so there is no cost or "blocked".
-- **Hidden:** subagent threads and sessions with nothing typed, as on the Claude
-  Code tab.
-- **Resume:** `cd "<folder>"; codex resume <id>`.
-- **Not tracked:** Codex sessions are not linked to tasks or session logs, and
-  are not in Untracked or Needs you.
-
-### Dodd status `/status`
-
-(The heading is the shared page heading, with one line saying what the page holds.)
-
-This install itself, System's Dodd status tab (with a count while a release of
-the core or a pack is waiting). It was the Library Health page's Install tab;
-`/library/health?tab=install` redirects here, as `?tab=next` and `?tab=knowledge`
-do to their Library tabs. It shows:
-- this core's version and instance, how far it is behind `origin/main` (as of the
-  last fetch; the page never fetches), a newer release tag, and a branch or local
-  edits that would stop `upgrade.mjs`. In the versions layout (the core runs from
-  a release folder, `versions/dodd-core@<version>`) the folder is detached at its
-  tag and fetches only tags, so the page checks that instead: no `origin/main`
-  row, and a warning only for a branch, a HEAD off `v<version>` (the peeled tag)
-  or local edits;
-- the workspace migrations not yet done, with the command for each
-  (`migrate.mjs --json`);
-- **Keyboard:** the "Single-key shortcuts" switch, which turns `n`, `1`-`6`, `j`, `k` and the other
-  single-key shortcuts off in this browser (stored in the browser as `dodd.shortcuts`, not in the
-  workspace; see "Keyboard" below). It is on until switched off;
-- modules skipped because their `requires.core` does not fit this core;
-- **Versions:** one table (Q96), headed "Core or pack", for the core and every pack (a line under
-  the heading says when the newest releases were checked, or that none were): a pack by its id
-  (the stable name Packs uses; its checkout folder, `dodd-acme` also when it runs
-  from `versions/dodd-acme@<version>`, is the detail line, so two checkouts on one
-  branch name are told apart), with one line on why its state is what it is, the
-  installed version, the newest release (what the last release check found for that
-  repo: "Not checked yet" until one has, "Check failed" when its fetch failed, never the
-  installed version standing in), the state (Running, Update waiting, Off, Not compatible,
-  Cannot run, Held), whether it sits on a release tag (prod takes only releases; one
-  phrase for it on Status, Packs and a pack's About: "not at a release tag", or "not a
-  release checkout" for a folder with no release data), and for a
-  contract pack its "Turn off" / "Turn on". Packs held or outside their
-  `requires.core` are listed under the table. The button switches a
-  contract pack for this machine (`packOverrides` in `.dodd/machine.yaml`,
-  docs/modules-and-packs.md, "Private override"). A pack that is off keeps its
-  settings, caches and history, and its pages leave System > Packs and
-  the phone's More list at once; the pack's own page (`/packs/<pack>`) says it is
-  turned off and points back here, instead of "not found". What else the switch
-  reaches, which rows have one, and the guard: docs/modules-and-packs.md, "Private
-  override". Its message (what it restarted or skipped, and what waits for the next
-  start) shows under the button after the click;
-- **Waiting for a release:** for the core and each pack, what its release branch
-  (`stage`, else the remote's default branch) has that the newest release tag
-  lacks, as the last `release-check` run found it: "Dodd core: 2 merged PRs on
-  stage since v0.27.0", "release 0.28.0 prepared on stage" between
-  `release.mjs --prepare` and `--finish`, or "nothing waiting". Each row opens in
-  place to list the PRs (number and title, from the merge commit; a direct commit
-  by its subject), the branch tip and the GitHub compare page. The job fetches the
-  branch into a private ref (`refs/dodd/release-check/<branch>`), so a release
-  folder gains no `origin/*` branch, and the page reads only the job's
-  `release-check.json`. It is informational: it adds nothing to the badge, Needs
-  you or the version dots, which say what this install needs. A branch the job
-  could not fetch shows grey with the error;
-- **The version dots** state each checkout's health. Green: the last release
-  check is under about two days old and fetched cleanly, it found no newer
-  release, and the checkout sits on a release tag on `main` with no local commits
-  or uncommitted changes. Amber: a newer release, a missing, failed or stale
-  check, or a checkout off its tag or dirty. Red: the last update or CLI upgrade
-  failed or rolled back for that repo and nothing later superseded it. The meta
-  line says why. Staging is not held to the tag, branch or dirty rules;
-- **Updates:** when `release-check` last fetched the release tags and branches, the last
-  one-click update, and the last CLI upgrade completion. Each row opens in place
-  (click, Enter or Space) to show every field its status file has: state,
-  versions before and after, times, error, blockers, the attempt and parent
-  attempt, the log path and the superseded note; a path or URL copies in one
-  click (a URL also opens in a new tab). A failure or block shows as a notice on
-  the row, open or not. **Check for releases** on the release-check row runs the
-  `release-check` job through the same trigger as Run now (allowed while
-  scheduled jobs are paused, as Run now is; the page says they are paused). It
-  shows "Checking..." from the job's run-state, so a run started on System >
-  Jobs or by the scheduler shows too, polls while it runs, and refreshes the
-  page's data when it ends; a failed run shows its error on the row. "Job
-  details" opens the job on System > Jobs. These are separate:
-  successful code installation does not prove that the dashboard restarted.
-  A newer independent successful CLI receipt matching the currently installed
-  core/pack revisions makes an older blocked/failed update historical, retaining
-  its error and log without an attention badge. A nested CLI run never hides its
-  outer updater's restart failure; an in-progress updater is never superseded.
-  The rule is `updateOutcome` in `ops/scripts/lib/update-receipts.mjs`, which
-  compares the folders on their real paths (a junction names the same release
-  folder). Readers outside the dashboard get the same answer from
-  `node ops/scripts/update-status.mjs --ws <workspace> [--json]` (read-only;
-  `--core <checkout>` checks another install's core); the health widget uses it
-  (docs/widget.md).
-
-CLI completions write `<state>/updates/cli-status.json` and an immutable dated
-JSON receipt plus log under `<state>/upgrades/`, including before/after revisions,
-timestamps and any parent updater attempt. In the versions layout `after` names the
-release folder each moved repo's junction points to once the upgrade switched it. The updater owns
-`<state>/updates/status.json` and preserves atomic transition receipts under
-`<state>/updates/history/`. Its copied runner uses only Node built-ins. It waits
-up to 30 seconds for the restarted dashboard to listen before reporting success;
-a missing launcher, spawn error or timeout records a restart failure. CLI
-migration/doctor failures produce a failed receipt and nonzero exit. Neither
-command writes receipts with `--check` (release-tag fetching still occurs).
-
-**Update now** appears when a release of the core or a pack is waiting (a Needs
-you row links here too). It runs the preflight first (`GET /api/install/update`).
-The preview shows upgrade blockers, such as uncommitted changes in a single
-checkout or a pack missing from the versions layout. It also checks for Windows
-processes that hold the checkouts (for instance a `--stdio` MCP server or
-the shared HTTP MCP server; sessions connected over HTTP survive restarts because
-their transport is stateless, whereas stdio sessions lose the Dodd tools until
-restarted; `update.mjs --stop-mcp`). After your yes
-(`POST /api/install/update`), `ops/scripts/update.mjs` starts outside the
-dashboard's process tree: it stops the dashboard, runs `upgrade.mjs --yes` (the
-core and packs; automatic migrations only), puts the code back if an install
-fails, and starts the dashboard again in its own window. The page waits and
-reloads when the dashboard is back. Not offered on the staging dashboard.
-
-With a [module launch adapter](configuration.md), the updater
-uses the module to stop and start the dashboard. It waits for one module build
-when an upgrade leaves a missing or stale build receipt. A failed build is
-recorded as a restart failure, with its output in the update log. The 30-second
-startup check begins once the build finishes.
-
-Its count is what needs you: migrations waiting, packs that do not fit, a newer
-release of the core or a pack, and a current failed or blocked update/CLI attempt.
-Earlier failures remain visible as history after a qualifying successful run.
-`doctor.mjs` is the full check ([maintenance.md](maintenance.md),
-"Checking an install").
-
-### Packs `/packs/<pack>`
-
-System's Packs tab (`/packs`, Q95) is a register of every installed pack (a
-checkout outside the core that holds module roots, [modules-and-packs.md](modules-and-packs.md),
-"A pack"): version, state (Running, Off, Not compatible, Unavailable), pages, jobs
-on and release. `?pack=<id>` opens the pack's About as the inspector. Each pack has:
-- **About** (the inspector, and `/packs/<pack>`): a summary strip (version, modules,
-  how many of its jobs are on, pages), its pages with Open page, the checkout (the
-  folder wraps and has a copy button; the release), and one block per module: its
-  jobs (schedule, on or off, Open in Jobs), its config values, and the secrets it
-  names. Secrets are listed by name only and not checked here, since a pack's
-  scripts load their own env files. Turning a pack off or on lives on Dodd status.
-- **Its pages** (`/packs/<pack>/<page>`), declared in `contributes.pages`, in the
-  host frame every pack page shares: Back to Packs, the pack and its version, and
-  About and its pages as one switch. Each shows the module sources it lists, drawn
-  as on System, or the snapshot the pack wrote. An unknown pack or page answers 404
-  with a page of its own that points to Packs and Dodd status.
-  A source a page lists is shown only there. On a phone a pack page has Back to
-  Packs, and a table of records is a list of cards, as on Inbound. A snapshot
-  that failed, one not yet produced, and a page none of whose sources is installed
-  each use the state kit's error or empty block. A pack that is off or unusable
-  shows the same blocks instead of "not found".
-
-On a phone, More lists every pack page.
-
-### Activation `/review/activation`
-Review's Activation tab (frames 0166, phone 0167). What Dodd delivers (workspace skills, Stop-hook
-checks, project app code) waits here for your approval, and the approved revision stays in effect
-meanwhile ([activation.md](activation.md)).
-Register and inspector (the register + inspector v2, `components/register`): the groups that wait on the
-left under a column header (group, kind, state, files, approved revision), the first one shown beside
-the list on a desktop until you choose another, each with a state word and glyph
-(New, Changed, Removed, Cannot be approved, Approval record damaged, Restore requested); the
-selected one (`?group=<key>&state=<state>`) beside it, as a sheet below 1240px and a full page
-with Back on a phone. The inspector shows **every** file: a new or removed file in full, a
-changed one as a line diff, an unchanged one as a row with its hash (a check: the approved and the
-current command list side by side, after a summary that leads the body: each command that changed
-in place ("1 changed · <name>", old and new), was added, repeated or removed, in full, and "Order
-changed" when the shared commands run in another order, with a link to the full comparison in
-execution order; the lists are compared with repeats counted), both digests, the group's history and the line "Approval
-applies on this machine". **Approve revision**, **Approve removal** or **Approve restore** stays
-disabled, with the reason beside it, until every file is on the page and the box "I reviewed
-all N files" is ticked; the click sends both digests, and a group that changed after the page
-loaded answers "stale" and writes nothing. While the state is missing or damaged the page shows
-**Approve current set** instead (skills as committed at `HEAD`, checks in full, app code never
-part of it). Below the register: skills that are links (not delivered) and the last 20 approvals.
-On a desktop the page fills the window: the register scrolls on its own and the inspector is as
-tall as the space under the tabs, so its footer with the box and the approval is always in view.
-
-### Review `/review`
-The page uses the shared page frame (frames 0160 for the layout with the rows of 0165, 0163;
-phone 0165, 0130): a heading row (on a phone, the top bar), the tabs **Needs decision**,
-**Activation** (`/review/activation`) and **History** with counts, and **Later** as a placeholder
-until the decision engine exists. Under the tabs a filter by kind (`?kind=notice|update|lesson|activation|inbound`)
-shows each kind that has items with its count. The list is a register under a column header:
-the kind as a tag (Notice for the two paused items, Knowledge update, Lesson, Activation,
-Inbound), the record key and title, a status chip, where it applies and a short time that never
-wraps ("35m", "5h", "Dec 14"); the whole row opens the item. On a phone each row is a card. What
-could not be read is a partial block above the list, and an empty list is an empty block. A
-History row opens its receipt in the inspector (`?item=`): the outcome, where and when, and
-**Open the review page**; it has no action. There is no owner-question inspector and no Later
-queue yet.
-
-Two lists, read-only. **Needs decision** holds, in this order: one item "Lessons
-paused on this machine" when lessons are held back with no approval (however many
-there are; it links to the Lessons page, where "Approve current lessons" is the way
-back); one item "Activation paused on this machine" while there is no usable approval
-state for skills, checks and apps (second, after the lessons one; it links to
-`/review/activation`). Each paused item has a visible action, **Review initial setup** (or
-**Review and approve again** when the approval state is damaged), and while activation is paused
-the Activation tab reads **Setup** (or **Paused**) instead of a count of 0; knowledge updates that are interrupted, then blocked (their base changed),
-then pending ones, newest first; then lesson changes waiting for approval; then one item per
-skill, Stop-hook check or project app waiting for approval (`/review/activation`); then
-decision requests from Inbound providers (for example a pull request awaiting your
-review), newest first. A decision request is the same item as its Inbound row: its
-list key is `inbound:<source>:<row key>`, it links to that source's Inbound tab, and
-archiving the row there ("Archive in Dodd") clears it from Review until the row shows new
-activity. A provider's routine rows, with no `decision` marker, appear in Inbound only.
-Review reads the provider's rows the way the Inbound page does, waiting at most 8 seconds
-for the feed. A source that fails, or a feed that does not answer in time, is named above
-the list, and the page shows the decision requests the caches already hold.
-**History** holds the latest 20 applied, declined or unavailable updates (an unavailable one
-gives the engine's reason), the owner's approvals of skills, checks and apps (receipts; the
-first approval of a whole set stays on the activation page), and sets that were applied and then changed ("Changed
-since applied": applying again is impossible, so there is nothing to decide). Each
-row opens its receipt in the inspector, which links to its own review page; each status is a word with a glyph (Pending:
-not attempted, Blocked: base changed, Interrupted: needs reconciling, Applied, and
-the lesson words). Nothing is applied from the list. A source that could not be read
-in full, or a listing cut at 500 or at the engine's read limit, is named above the
-list, so an empty list is never taken for "nothing waiting".
-
-`GET /api/review/queue` gives the list the next Review page is built on (no page uses it
-yet): questions, lesson candidates, lesson changes, knowledge updates, activation, ideas
-from sessions and Inbound requests in one list, oldest first, an item without a date last.
-Each item says what is asked, who asked, its project and what the main choice does, and
-carries the calls that decide it: routes that exist, bound to the digest, revision or answer
-state it shows. `count` is the items that can be
-decided now. Candidates over the weekly limit (`held`), the owner's actions of roadmaps
-(`ownerActions`) and the paused notices are given beside the list and never counted.
-`unread` names what had to be left out, and `partial` then says that the count is "at
-least": a store or an Inbound source that can't be read, a module that doesn't load as it should, a damaged question, candidate, idea
-or knowledge update, an undecided knowledge update whose project was renamed or removed, an interrupted one of several files when one of them can't be read, damaged requests for checks and restores, and knowledge updates beyond
-what one read takes. A roadmap that can't be read in full is named without `partial`, because
-owner actions aren't counted; so are the projects' settings (`source: "project"`), without
-which items show no project. A skill or app folder that is a link can't be approved; it is
-neither listed nor named here.
-
-Reading the list decides nothing. The readers it shares with other pages write as they do
-there: the lessons' parse cache (`.dodd/lessons/index.json`) is written again when a lesson
-file changed, reading the roadmaps deletes the presence records of sessions that were last
-seen more than 24 hours ago, and the Inbound sources refresh their caches. For the GitHub pack
-that is a `gh` search, at most one a minute, whose result goes into
-`.dodd/cache/github-inbound.json`.
-
-**A decision in Review applies to the item as it was shown.** Every call that depends on the
-item's state carries the digests it was shown with. When the stored item is another one, the
-route writes nothing and answers 409 with a sentence in `error` and a `reason`:
-
-- `{ error, reason: "changed" }`: the item, or what it would be merged into, isn't what was shown;
-- `{ error, reason: "decided", at }`: it was decided meanwhile; `at` is the time, or null when
-  the store keeps none. This one wins when it changed too.
-
-A question that was removed (404) and a candidate whose own lesson id was taken since (400) carry
-`reason: "changed"` too; an id that the owner's edit of the draft leads to doesn't. A refusal without `reason` is another one, for example the leak scan's, a
-busy store, or an update of several files that was interrupted: its `error` says what to do.
-
-These calls sent twice are answered as done the second time: approving a lesson, a skill, a check
-or an app, applying or declining a knowledge update, admitting or rejecting a lesson candidate, and the same
-answer or dismissal of a question with the same `request_id`. Accepting a candidate, a merge, a
-restore and a decision on an idea from a session get `decided` the second time.
-
-**Decline** closes a knowledge update for good without applying it
-([project-context.md](project-context.md)). It is offered for an open one, and it is the only
-choice when a file changed since it was proposed, when a change is longer than Review shows, or
-when a file isn't available any more, is larger than 1 MiB now or can't be changed here. An
-interrupted update is finished first. Only an interrupted update of one file that Apply can't
-finish any more, because the file holds neither the old nor the new text or is out of reach, is
-offered Decline too, and its `effect` says that part of it may be written.
-
-**Reject several** is `POST /api/review/reject-several` with `{ items: [{ id, expected }], reason }`:
-1 to 50 lesson candidates and ideas (`rejectTogether` on the item), each with the `expected` of its
-own Reject. It is as many single decisions as items. The answer names the ones that are `done` and
-the `refused` ones, each with `reason` (`changed`, `decided` or `error`) and a sentence in
-`message`; those stay as they are, and none undoes another. `done` means that the item is stored
-with this reason and as the owner's decision: one that was rejected before in another way is
-`decided`, and the very same request sent again is `done` again. `outcomeFailed` names the ones of
-`done` whose tracked outcome couldn't be written; the same request writes it later. When a list
-stays locked, the rest isn't tried: each is `refused` with `error` and "Try again".
-
-**Ask for changes** (`ask-changes`, with `needs: ["note"]`) is `POST /api/review/ask-for-changes`
-with `{ id: "<kind>:<id>", expected, note }` and answers `{ id, changesAsked: { note, at } }`. It
-decides nothing: the item waits, counts and keeps its `expected` as before, and shows the note in
-`changesAsked`. A second note replaces the first; the store keeps both. Once the item is a new
-version `changesAsked` is null again. It is offered only where an agent reads the note:
-
-- a lesson candidate, a held back one too, and an idea: `lessons.mjs queue` and `proposals.mjs list` /
-  `show` print it, and `dodd:improve` and `dodd:maintain` act on it, once;
-- a knowledge update that isn't interrupted and whose files are there: `knowledge_update_get` and
-  `knowledge_update_list` give it, and the agent answers with a new proposal;
-- not a question (**Another answer** reaches the asker), a lesson change, activation or an Inbound
-  request: no agent reads those again before the decision.
-
-The reason of a Reject or a Decline and a note are kept with the item, at most 800 characters; a
-longer one is refused, never cut. `decidedBy: "me"` is stored only for a click on the dashboard's
-own page. **Decline**, **Reject several** and **Ask for changes** take nothing else: an agent, curl,
-another origin and an address the dashboard doesn't trust get 403 `browser-only`, and no MCP tool
-does any of them.
-
-What an action (`actions[]`) needs before its `call` is sent; `reviewRequest`
-(`lib/review-queue.ts`) builds the body and stops while something is missing:
-
-- `needs`: what the owner gives first (`reviewed`, `confirm`, `reason`, `note`, `text`,
-  `target`). A merge takes the target's id and digest; `target` holds the suggested one, which
-  is still the owner's to choose.
-- `optional`: what the owner may give as well, such as the reason of **Decline** or **Reject**.
-- `first`: a call that runs before it without another click, such as admitting a held candidate.
-- `preview`: a call whose answer the owner reads before a second click. For an issue it gives the
-  exact text and `expectedText`, and only that text is posted.
-- `onlyWith: "findings"`: offered only when the preview found something, as **Post anyway** is.
-
-`risk`, on an action and for the main choice on the item, says that it posts publicly (`public`) or
-writes outside the workspace (`outside`). `suggested` is the advice of the monthly review for a
-candidate or an idea, when the item offers that action: `action` is the action's id, `target` what
-to merge into while that one exists, and `note` the reason. `edits` names the fields of a
-candidate's draft that the advice changes, with a label and the advised value, or is null. Accept
-as it stands writes the original wording, and its `effect` says so. The list cuts the values; the
-item in full has them whole, each with `send`: what the page puts into `edits` of Accept's body
-when the owner takes that change, or null when the route can't take it (folders, or a guard to
-remove), and then the page doesn't offer it. `reach` and `needs` there are those of the lesson with
-the edits sent: whoever sends any of them needs both these and Accept's own `needs`.
-
-`reach` says when a lesson candidate goes to every session (`always`), asks before or refuses
-matching tool calls (`guard`), or has a prompt trigger that fits nearly every message (`prompts`
-names the words, such as "the"); its Accept then needs `reviewed`. Text that agents wrote is quoted
-and cleaned of invisible characters, and an option that reads like one of Dodd's own buttons is
-shown as `Option 1: "…"`. "Asked by" never shows a path, and names a job only when there is one of
-that name now; when not every job definition can be read, the effect of an answer says so.
-
-`GET /api/review/item?id=<kind>:<id>` (`loadReviewItem`) gives one of these items in full, and
-reads only the store of its kind. It also only reads. `status` says what became of it:
-
-- `waiting`: the `item` as in the list, with
-  - `summary`: the whole text as Markdown, never cut. A character that can't be seen is written
-    out, for example `[U+202E]`, except a joiner inside a word that needs it or inside an emoji.
-    For a lesson candidate it is the lesson that Accept writes. It is null for activation and
-    Inbound, whose own pages show the content;
-  - `files`: for a knowledge update, each file it writes: `path`, and from `line` on the text it
-    was proposed on (`before`) and the `proposed` one. `holds` says which of them the file has now,
-    `other`, or `unknown` when a file of the update isn't available any more; `cut` that the change is longer than Review shows; `note` what changes when the
-    two texts can't show it, such as blank lines. When the update isn't the one
-    in the list any more, the answer is `unread`;
-  - `evidence`: `references` (paths, as text; nothing opens them) and `sessions` (with a link
-    when the session's log names it);
-  - `revision`: label and value pairs, such as the triggers of a lesson, the files of an update
-    and the digest it was shown as; for a lesson change also what was approved before;
-  - `mergeTargets`: what Merge can go into now, each with the `expected` that the merge sends as
-    `expectedInto`;
-- `decided`, with `decidedAt`, null when the store keeps no time;
-- `unknown` (404): nothing of that id waits, and nothing says it was decided;
-- `unread` (503): its store can't be read or is paused, and `reason` says which. A lesson, a skill,
-  check or app, and an Inbound request can wait again after a decision, so they are `unread`, not
-  `decided`, while the store that would say so can't be read.
-
-`GET /api/review/history?kind=&project=&q=&before=&limit=` gives what was decided, of every
-kind, in one list, newest first (no page uses it yet): answered and withdrawn questions,
-decided lesson candidates and ideas, the approvals of lessons and of skills, checks and apps,
-applied and declined knowledge updates and archived Inbound requests. A row has the id its
-item had while it waited. One item can be decided more than once, so a page needs `id` and `decidedAt`
-together as a row's key. The first approval of a whole set on a computer is one row.
-`kind` and `project` take comma lists (`project=none`: no project), `q` looks in title,
-detail, project and target, `limit` is 1 to 100 (50), and `next` goes into `before` for the
-page after. `total` is what the filters match, `all` what there is.
-
-The list says only what the stores keep:
-
-- `decidedBy` is `me` for lesson and activation approvals, for a candidate whose lesson was
-  approved with the same click, for a question decided with the state its page showed, and for
-  a rejected candidate or idea and a declined update whose store says that the owner's click
-  decided it. Otherwise it is `null`: applied updates, merged candidates and archived requests
-  don't record who.
-- A declined update and a rejected candidate or idea have their reason as `detail`, if one was given.
-- A lesson's approval state keeps the latest approval of each lesson only, and an approved
-  removal leaves no record.
-- An archived Inbound request is listed from the source's row while the source sends it, and
-  from what the archive recorded after that. A row archived as routine stays routine, also if
-  its source marks it later. A request archived before the archive recorded it is listed only
-  while its source sends the row; a row that couldn't be read when it was archived is counted
-  in `unread` once its source no longer sends it. The archive drops entries after 120 days.
-- Skills, checks and apps keep a limited number of earlier revisions.
-- Where a private record is gone, its shared outcome under `content/outcomes/` stands in,
-  with less in it.
-- The outcome `kept` is reserved: nothing records it yet.
-
-`loadReviewHistoryItem(id, decidedAt?)` reads one decided item by its address, however far
-back: the row, the summary and, for an applied update or an approval of a skill, check or
-app, the files before and after. Where those aren't kept any more, `filesGone` says so.
-Without `decidedAt` it is the latest decision with that id.
-
-A store that can't be read is named in `unread` and `partial` is true. The stores are read
-again only after one of their files changed, the applied updates apart from the rest: saying
-which can be restored takes the most time, so a changed task or question doesn't pay it.
-Reading decides and writes nothing.
-
-**Ties.** `GET /api/ties` says what waits for you and which agents work, per project, mission
-and roadmap step, for the next pages (no page uses it yet). `?project=<key>`,
-`?mission=<slug>` or `?roadmap=<slug>` gives that part of the full answer:
-`{ projects, missions, steps, partial, unread }`, each of the first three a map of
-`{ waiting, working }`; steps are keyed `<roadmap>/<stream id>:<step id>` (a step's id is its
-own within its stream only), and a key without anything is left out, as is a step without an id.
-
-- `waiting` holds the items of the list above that can be decided now, oldest first, so a
-  project's number is the list filtered by that project.
-- An item is at its own project; at the missions and steps of the task that asked, or, for one
-  found in a session's log, of the tasks that name that session (`sessions`,
-  `worker.session`; none when those are of different missions); and at the mission in whose
-  folder it was found (for a session's question, each mission that holds a log of it).
-- A task is at the missions it names (`[[<slug>]]`, or `project: <slug>`) and at the steps that
-  use it.
-- `working` holds the sessions working now (the last 10 minutes). One that names a task
-  (`presence_set` `task`, its id or key) is at that task, open or closed, and at no place when
-  the name leads to none. Otherwise it is on the task "Today" would show it on. Either way it
-  takes that task's project, missions and steps. A session without a task is at the projects
-  whose `project.yaml` (an older Worktrees profile too) lists the repository of its checkout,
-  else nowhere. An older profile may write a remote as `owner/name` or as a GitHub address; a
-  newer file takes `owner/name` only. A child session (`presence_set` `parent`) is left out
-  while its parent works on the same task. `startedAt` is when the session's
-  record was first written, in UTC, also when it paused since; `null` when the record doesn't say.
-
-The read never waits for Inbound, whose requests are at none of these places; a tab that isn't
-loaded is named in `unread`, and `partial` is then true. So is any other source that can't be
-read: damaged, or not allowed. Only a path that isn't there counts as empty. A damaged approval
-record is named too, and so is a project file with a value of the wrong kind.
-
-The waiting items come from the read the shared counter keeps (`GET /api/counts`): read again
-when a file it came from changes, at most 30 seconds old, and never kept when a store failed.
-A new session log is no such change, so it can take 30 seconds to put a question at its
-mission. A roadmap's steps are kept until a file of it or a task file changes, and not at all
-while it can't be read whole. Which sessions work is read on every request, from the records
-written in the last 10 minutes and their parents.
-
-The count beside Review in the rail is read from the proposals through a cache with
-no timer, because reading them takes about 2 s on a real workspace and blocks the
-dashboard while it runs. It is kept until something it depends on changes: the
-proposals folder, the source files the proposals concern, the registry
-(`project-context.yaml`), the registered projects (`content/tasks/settings.yaml`),
-the lesson approval file or a lesson file (a few stat calls per request). A result
-that read nothing completely is never kept, and one built from files that changed
-within two seconds of the read starting is read again on the next request. When a
-read failed the rail shows no number; when the lists are incomplete it shows "N+" and
-a screen reader hears "at least N". The page itself is always read fresh. The count
-adds the Inbound decision requests found in what providers have already cached; it
-asks no provider to fetch, so it can be low until the Inbound or Review page has loaded the
-feed once. No MCP
-tool, API or file format is involved.
-
-### System `/system`
-
-System's Jobs tab: job health and control. `/pulse` redirects here keeping `?job=`.
-The activity feed was a second tab here (`?tab=activity`, v0.50-v0.52); it is
-Activity > Feed now, and the old address redirects there keeping `?days=` and `?area=`.
-
-**Jobs**: job health and control.
-
-- **Header.** The top bar's context line counts the jobs (on, off, elsewhere, needing
-  attention) and the 30-day Claude spend; Pause/Resume scheduled jobs and Refresh sit at
-  the end of the tools row.
-- **Scheduler off.** When this dashboard's scheduler is not dispatching, a notice above the list
-  is always visible (never folded behind "Show"): "Scheduler off · N enabled jobs will not run
-  on schedule", the reason and how to restore scheduling, and that Run now still works. While it
-  is off or paused, a switched-on job's Next run reads "not scheduled" (off) or "paused", in the
-  list and in the job's inspector, and no job is called Late (on Jobs, Today's Needs you and the
-  brief), since nothing was due to start it. A switched-on job with no next due time reads "none";
-  "unavailable" means the job has no run state to read.
-  The job switch is labelled "Enabled".
-- **Other banners** (jobs paused, another scheduler owns dispatch, `dodd.config.yaml` broken)
-  fold behind one line with "Show". A strip above the table names the worst switched-on job
-  (late, failed, degraded or invalid) with an "Open it" link.
-- **When the jobs cannot be loaded** the page says "The jobs could not be loaded" (with the attempt
-  number and time, which change on each failure so it is announced again), a "Try again" button
-  that reads the jobs again and returns focus to the page, and the raw error under a closed
-  "Technical detail".
-- **Tools row.** The text filter (it also matches the group and the source), the
-  state as one joined control with counts (All, Needs attention, On, Off,
-  Elsewhere), category, runner (Claude or node), and the grouping: by source and group (the default), by state, by
-  category (`display.category`, [jobs.md](jobs.md)) or none. Kept in the URL:
-  `?jcat=`, `?jstate=`, `?jrunner=`, `?jq=`, `?jgroup=state|category|none`.
-- **Rows.** One table with a header row (Job, State, Schedule, Next run, Last runs,
-  30 days). In a narrow list, Next run sits under Schedule and the 30-day summary
-  under Last runs. On a phone each job is a stacked row with the name and state, what it
-  does, then the schedule beside the run strip, which always fits (up to 20 runs).
-  By default in two levels, both collapsible (remembered per browser):
-  the **source**, where the definition was loaded from (Dodd core first, then
-  each pack by name; a new pack gets its own section by itself), then the
-  **group** inside it: the jobs that belong together (`jobs.<name>.group`, else
-  `display.group`, else the job's module; "Other" without one,
-  [jobs.md](jobs.md)). Filters apply inside the grouping; a group or source with
-  nothing left is hidden, and a source heading says "n of m" while filtered. A
-  row says "off", "runs elsewhere" or "paused" (scheduled here while
-  `scheduler.paused`), so nothing the state grouping showed is lost. Grouped by
-  state instead: Invalid config, Scheduled here, Switched off, Runs elsewhere
-  (collapsed). Each row shows the name (and the job id when it differs) with one line on what it does
-  (its `display.summary`, else the first sentence of its `description`,
-  [jobs.md](jobs.md)), the schedule in words, the next fire, the last runs as a strip
-  and the 30-day total. `?job=<name>` opens that job, and opening a row writes it, so Back
-closes the detail; a name with no job shows "Job not found".
-- **Job detail** (the shared Inspector: beside the rows above 1240px, sticky, scrolled
-  fully into view when it opens; a sheet below 1240px; a full page with Back on a phone):
-  - what the job does: the summary, then the full `description`;
-  - the note ("Why it is off" for a switched-off job): saved to `jobs.<name>.note`
-    when you leave the field, and shown on the job's row;
-  - "Needs attention" for a late, failed or degraded switched-on job: the failure
-    streak, the error and the blocked tools;
-  - facts as label and value rows: schedule, next run, source, runner, last success,
-    30 days (completed, failed, interrupted, refused, missed and skipped runs counted
-    separately; [jobs.md](jobs.md), "Run outcomes");
-  - the last run, and the **run history**: the last 20 runs, newest first (when,
-    trigger, outcome, duration, cost for Claude), each with its own log on demand
-    (`GET /api/jobs/<name>?tail=200&run=<id>`, which reads only a log path run-state
-    recorded for one of those runs);
-  - a footer with the switch "Enabled" (writes `jobs.<name>.enabled`;
-    switching on records the fire that just passed as skipped, so the job first runs at
-    its next fire), Change schedule (writes `jobs.<name>.cron` and `timezone`; hourly, daily,
-    weekdays, weekly or a cron expression, with the time picker) and **Run now**, which
-    asks first, in the footer, for a Claude job. A job another scheduler runs has none
-    of these.
-- Module sources with `page: pulse` render below the rows. (`pulse` is the config value;
-  it means System > Jobs.)
-
-**Feedback reports** (`/api/feedback`; the dialog and the list come with the redesign): what the
-user or an agent writes down as wrong or missing in Dodd. Each report is one folder,
-`.dodd/feedback/<id>/`, with `report.json` and, if the user added one, the picture. **Nothing is
-sent anywhere.** A backup that includes `.dodd` includes them; an older Dodd ignores the folder.
-- A report has a kind (`looks-wrong`, `doesnt-work`, `confusing`, `missing`, `idea`), what happened and
-  what was expected (5000 characters each), the page's name, a dashboard address of the record, and the
-  technical details, kept character for character in that one file and in no log. The title is the first
-  line with something to see; it and the page's name carry no hidden characters. The address is kept as a
-  browser resolves it and never leads to another site or to `/api`.
-- A picture is PNG, JPEG or WebP by its first bytes and at most 5 MB, else nothing is stored.
-  `GET /api/feedback/<id>/image` serves it with the response rules of a project's logo.
-- `GET /api/feedback?kind=&who=me|agent&status=waiting|kept&q=` gives `{ reports, total, all, unread }`,
-  newest first; `GET /api/feedback/<id>` one report. Each has a `title` and a `digest`. A report that is
-  damaged or made by a newer Dodd is in `unread` with its `id` and a `digest`, and can only be rejected.
-- Writing is accepted from the dashboard's own page only. The user's report is kept at once. An agent's
-  (the MCP tool `feedback_report`) waits until `POST /api/feedback/<id> { action: "keep" | "reject",
-  expected: <digest> }`; reject deletes it for good. At most 20 wait at a time.
-
-**Feed** (`/activity`, Activity's second tab; the empty window uses the state kit's empty block): up to 1000 events: task, inbox, decision, session,
-job and mission changes from `.dodd/activity/`, plus job runs from run-state, as one
-table grouped by day: time, area (a failed or degraded run says so in words), the
-event, its record (a link where it has one) and who did it (you in the dashboard,
-Claude through the MCP server, the scheduler, a script). 100 at a time, with Show more.
-On phones, **Filters** shows the selected area and opens both period and area controls.
-Filter with:
-- `?days=1|7|30|90` and `?area=task|inbox|decision|session|job|mission`, two joined
-  controls with a count per area;
-- `?q=`, the text filter.
-
-**The feed's read** (`GET /api/feed`, for the redesigned Feed, Overview and a project's page; today's page doesn't
-use it): `?type=` (task, mission, roadmap, review, inbox, session, job, release), `?project=` (keys; `none` is a row
-without one), `?who=me|agent|job`, `?since=24h|7d|30d|90d`, `?q=`, `?before=` (the `next` of the page before) and
-`?limit=` (50, at most 100; the page's own loader takes 500). It answers `{rows, next, partial, unread}`; a row is
-`{id, at, type, title, detail, who, whoLabel, project, href, event, ref, change}`, and its `id` is the same at the next
-load. A store that can't be read is named in `unread`.
-
-- **What happened.** `event` is the log line's kind (`task.created`, `decision.withdrawn`), and for what is read from
-  other stores `job.ran`, `job.degraded`, `job.skipped`, `job.failed`, `session.started` or `release.installed`. A
-  change of a task's status into a closed one is `task.closed`, out of one `task.reopened`. `ref` is the record, as its
-  store names it, or `null`. `change` is `{from, to}` for a status, `{fields}` for an edit (a note's: `name`, `title`,
-  `text`, `property:<name>`), else `null`. A job's error keeps only the last name of each path.
-- **Only what is known.** A row says less rather than guess. The log's lines store what tells: the categories of a
-  task's two statuses, and the note's `captured` time. A note's row has a `ref` only while the note of that name has
-  that time, and an `href` only while that note is still in the inbox. For lines of 0.65.0 and older:
-  - `decision.answered` was also written for a withdrawal. The stored question tells which; a question that is gone or
-    now says something else gives `decision.closed`, which claims neither.
-  - `job.enabled` was also written for switching off. A title ending in "switched off" is `job.disabled`.
-  - `task.status` is `task.closed` or `task.reopened` only when both statuses are still in the settings.
-  - Of a note's lines only `inbox.captured` can be matched, by its own time (same second). The others have no `ref`
-    and no `href`, and a rename leaves `change` `null`.
-- **Who.** `me` is only what the dashboard's own page sent: such a line carries `via: "page"`. An MCP tool call is
-  `agent`, a job's run or script is `job`. A script, the command line, a call of the API without the page, an
-  installed update and every line written before this can't show it are `null`.
-- **What is recorded** in `.dodd/activity/`, beside what was there: a decision made on a Review page (`review.*`), a
-  question that was withdrawn (`decision.withdrawn`), a job switched off (`job.disabled`; an older Dodd shows both
-  as plain lines) and a roadmap step that changed its status (`roadmap.step`). Job runs,
-  agents' sessions and installed releases are read from the stores that keep them.
-- **Rows.** A burst of edits to one task is one row (15 minutes from the first). Clean scheduled runs of a job fold
-  by six hours of the clock. The log is read a month at a time, and a month again only after its file changed.
-
-
-## Capture
-
-| Action | Where | Writes |
-| --- | --- | --- |
-| Brain dump | Quick capture in the top bar, key `n`, the palette, the phone's Capture tab: the capture dialog. | It opens as the brain dump: one box (`POST /api/inbox`). Enter or Save saves; Shift Enter adds a line. It writes `content/inbox/<date>-<slug>.md`; text up to the first `:` becomes the name, else the first words. **More options** shows **Capture new item**: a new typed item (mission, roadmap, decision, learning, lesson) from the `content.yaml` capture spec; an inbox note from there is written by the brain-dump path too. A broken Library link opens the full form with its slug. |
-
-Capture opens on Inbox when that kind is available. The slug is derived from the
-title unless you enter a slug. In the Library inbox, Process asks what to make
-of the note: a task (the default; its title starts as the note's own and nothing is
-written until Create task) or a content item. The dialog then stays on the result: what
-was made and the counts after the change (brain dump, open tasks). Processing the same
-note again, from a stale list or a second tab, creates nothing: the task it already
-became is shown and the counts do not change.
-
-## Acceptance runner
-
-`pnpm --filter @dodd/control-plane acceptance` (or `node ops/scripts/acceptance-runner.mjs`)
-is an opt-in browser check for dashboard page changes; it is not a CI job (the flows are the
-[end-to-end suite](#end-to-end-suite)). It builds
-the control plane into its own dist folder, serves it over a small synthetic workspace
-on a free loopback port (never 38472-38475, scheduler and MCP off, `DODD_NO_BROWSER=1`),
-and drives a headless Chrome or Edge in the dark theme, then removes the build and the
-workspace. For each route, at 390x844, 1024x768 and 1440x900, it:
-- runs axe-core and fails on serious or critical findings;
-- fails when `scrollWidth` is wider than the viewport;
-- saves a full-page screenshot to a temp folder, for PR evidence.
-
-On the `--dialog-routes` (default `/missions`) it also opens the palette from the top
-bar's search button and checks that focus moves inside, that Tab keeps to the dialog in DOM
-order, that Escape closes it and that focus returns to the button.
-
-| Flag | Meaning |
-| --- | --- |
-| `--routes /a,/b` or `--routes-file f.json` | Routes to visit (a JSON array of paths). Default: every static page route except the legacy redirect `/pulse`. In Git Bash set `MSYS_NO_PATHCONV=1` so `/` is not rewritten to a Windows path. |
-| `--dialog-routes /x` | Routes that get the dialog check. The route needs the top bar's `.tb-search` (desktop widths). |
-| `--out <dir>` | Where screenshots, `report.json` and `summary.md` go (default: a new temp folder). |
-| `--browser <exe>` | Chrome or Edge to use. Without it the runner tries Chrome, then Edge, then Playwright's own Chromium; no browser is downloaded. |
-| `--skip-build`, `--keep`, `--no-fail` | Reuse the previous build (it needs an earlier run with `--keep`, which leaves the build in place); keep the build and workspace; exit 0 with findings. |
-| `--selftest-browser` | Run the checks against fixture pages (overflow, unnamed button, image without alt, no focus trap, no focus restore, Escape not closing, a clean page, a dialog that focuses its container) and exit; needs a browser, no server. |
-
-Limits: overflow is the page's `scrollWidth` only, so a clipped or inner-scrolling region is not seen, and only the palette's Tab order is checked, not each page's. Ctrl-C stops the server and removes the build and workspace.
-
-A page PR (package J) runs it over the routes it touches, pastes `summary.md` and the
-screenshots into the PR, and fixes what it reports. Playwright and axe-core are dev
-dependencies of `apps/control-plane` only.
-
-## End-to-end suite
-
-`pnpm --filter @dodd/control-plane e2e` (or `node apps/control-plane/e2e/run.mjs`) drives the
-dashboard like a person, in a headless Chrome or Edge, and fails when a flow breaks or a page
-breaks a layout rule. Every UI change runs it; CI runs it as the
-`dashboard-e2e` job (GitHub-hosted `ubuntu-latest`; about 4 minutes with
-the install and a cold build; it runs when the `dashboard` group is selected). It is built on `playwright-core` and Node's test runner, both already in the repo.
-
-It builds the control plane into `apps/control-plane/.next-e2e` (kept for `--skip-build`),
-generates three disposable workspaces with `e2e/fixtures/e2e-workspace.ts`, serves each on a free
-loopback port (never 38472-38475; scheduler, MCP and widget off; `DODD_NO_BROWSER=1`; the
-sessions homes point at fixture folders), runs the files in `e2e/specs/` with `node --test`, and
-removes the workspaces. The build and serve harness is `ops/scripts/lib/dashboard-harness.mjs`,
-shared with the acceptance runner.
-
-| Flag | Meaning |
-| --- | --- |
-| `--skip-build` | Reuse `.next-e2e` from an earlier run. |
-| `--only <s>` | Only the spec files whose name contains `<s>`, or one of several with commas between them (`--only system,ui-rows`). A name that matches no file stops the run. |
-| `--serve-only` | Build, generate and serve, print the three addresses and wait for Ctrl-C: for exploring a page the way a spec sees it. |
-| `--examples` | With `--serve-only`, populate the read-only copy with a lesson candidate, an improvement proposal and a sample project app with no grants. |
-| `--keep`, `--out <dir>`, `--browser <exe>`, `--concurrency <n>` | Keep the workspaces; put screenshots and server logs in `<dir>`; use this Chrome or Edge; spec files at once (default 3; 2 on a machine with fewer than 4 CPUs). |
-
-A failing step saves a screenshot to `<tmp>/dodd-e2e/<run>/out` (the path is printed), and the
-failure message names every violation it found.
-
-**On GitHub instead of your machine.** `browser-specs.yml` runs only the specs you name, on any branch that has this
-file, and keeps the pictures they take for 7 days:
-
-```bash
-gh workflow run browser-specs.yml --ref <branch> -f specs=outside-pictures,08-settings
-gh run download <run> -n browser-specs -D <folder>
-```
-
-Most specs save a picture only when they fail. A spec saves one with `await shot("name")` in a `flow`, or with `page.screenshot` into the folder
-`process.env.E2E_OUT`. A spec only for pictures goes on a throwaway branch, not into the pull request. The run is no
-test of a pull request: only `ci` tests everything. But it does count on its commit. While it runs, and for good when it
-failed, `evidence.mjs check` refuses that commit, and so does the council's PASS. So try things out on a branch with a
-commit of its own, and look at the names twice before you start it on a pull request's last commit.
-
-For screenshots run `node apps/control-plane/e2e/run.mjs --serve-only --examples`
-from the checkout. Use the printed `ro` address for populated pages and `empty`
-for the empty case. The runner prints the corresponding workspace paths.
-The example generator requires an empty read-only run folder under the real
-temporary root and creates its workspace exclusively. It verifies the queues
-and the sample app before serving. If generation fails, stop and start a fresh
-run. Never infer the newest run from a PID or wildcard, reuse another run's
-root, or clear state after a directory change. Ctrl-C lets the runner clean
-up its own copy. To test the generator alone, run
-`node apps/control-plane/e2e/fixtures/examples.selftest.mjs`; CI runs it with the other
-self-tests of the dashboard.
-
-**The workspaces.** `full` has 3 projects and 16 tasks, owner questions (two with long answer
-options, one copied from a real phone screenshot), 15 inbox notes, missions and roadmaps, lessons
-and activation changes waiting, knowledge updates, Claude and Codex sessions, a pack with inbound
-sources and a page, jobs with run history and log files (healthy, a failing streak, degraded,
-manual, never run, off) and a project with long Windows paths. `empty` has only a config. Dates are
-relative to `E2E_NOW` (default: now), so "due Friday" means the same on every run; specs assert
-structure, never a relative word. The checkout folder is long on purpose (the pack page shows it).
-Two `full` copies run: `ro` for read-only specs and `rw` for specs that write. A write spec uses
-entities of its own, and each viewport its own entities, so reruns and the two viewports never
-collide.
-
-**Shared assertions** (`e2e/lib/assertions.mjs`; `e2e/specs/00-assertions-selftest.spec.mjs` runs each
-against fixture pages that break exactly one rule and pages that keep it):
-
-| Assertion | Rule |
-| --- | --- |
-| `expectNotClipped` | No visible text or control extends past the viewport or past an ancestor that hides overflow. A short strip or a table wrapper that scrolls sideways is fine; a tall region that overflows by accident is not (the Tasks board is allow-listed). |
-| `expectReachable` | After every scroller is at its end, no control near the bottom of the screen is under a fixed or sticky bar, sheet or the tab bar. |
-| `expectTargets` | Every control is at least 44px each way on the phone (a checkbox in a label counts as the label; inline links are exempt). |
-| `expectDetailPattern` | A detail opens as an inspector (desktop: inside the viewport) or sheet (phone: a dialog filling the screen with focus inside), has a `?param=` URL, and closes on Escape (dropping the param) and on Back without leaving the page. |
-| `expectSingleFrame` | A dialog is drawn once, with no second bordered box filling it. |
-| `expectPersisted` | A write is still there after a reload. |
-
-**The 17 cases**, each at 390x844 (touch, Android user agent) and 1440x900 (`layout.sweep` also at
-768x1024 and 1024x768):
-
-| # | Case | Covers |
-| --- | --- | --- |
-| 1 | `shell.nav` | Every rail or More link, Back and Forward, deep links, unknown ids, 404s |
-| 2 | `capture.triage` | Capture, Inbox order, Process a note into a task |
-| 3 | `tasks.crud` | Quick add with tokens, edit, status, comment, the four views, the inspector |
-| 4 | `tasks.from-today-roadmap` | A task from Today or a roadmap chip is the same inspector |
-| 5 | `today.decide` | Long answer options, answering, undo |
-| 6 | `review.knowledge`, `review.activation`, `review.lessons` | The confirm box, the write, the counts |
-| 7 | `system.jobs` | The job inspector, run history, switch off and on, Run now |
-| 8 | `settings` | Task settings (rename, manifest-backed fields, Save bar), pack page, Dodd status |
-| 9 | `projects.hub` | Every hub tab |
-| 10 | `missions.roadmaps` | The mission inspector and its title, roadmaps |
-| 11 | `library` | The kind views, an item in the reader |
-| 12 | `inbound.sessions` | Inbound Details, a session's inspector, Back |
-| 13 | `palette` | Ctrl K, More, Search, query, Enter, Escape |
-| 14 | `empty` | Every main route in the empty workspace, and capture |
-| 15 | `layout.sweep` | 25 routes at four widths: clipping and reachability |
-| 16 | `shell`, `shell.bar` | Every old and new address (final address, h1 in the top bar, rail destination, tab), the rail and bar sizes, search and Quick capture, keys 1-6, the phone header and chip row, a detail page without chips, More; Quick capture at 768 |
-| 17 | `tasks.drafts` | The task editor under held-back saves: typing during a notes or field save, a notes conflict and its choice, one press of Done, an empty title |
-| 20 | `page.reads` | Opening a roadmap or a project sends only GET and changes no workspace file; its Refresh, and a failed one. Its own server and workspace |
-| 25 | `pictures.click`, `pictures.look`, `pictures.enforce` | A picture from another website: no request before the click, one after it, on every page that renders Markdown, also with `DODD_CSP=enforce`; the look, a failure, the owner's own pictures. Its own servers and workspace |
-
-**Known failures.** A bug that exists today is a step wrapped in `bug("B01", title, fn, { on, reason })`
-and listed by id in `e2e/known-bugs.json`. While the id is listed the step must fail (the run stays
-green and prints `known failure B01: …`); when it starts to pass, the run fails with "B01 passes
-now: remove it from known-bugs.json". So a fix PR removes its own ids from the file, and a bug
-cannot come back unnoticed. `on` names the viewports where the bug exists (the step is required
-elsewhere). `reason` is required: a regular expression for what the failure says while the bug
-exists. A failure with another message (a selector that rotted, a changed word) fails the run with
-"B07 fails for another reason", so a step cannot stay "known" after its page changed. The ids
-B01 to B22 are those of the v0.52 bug hunt (a bug that is no longer reproduced has no step); B23 to
-B25 were found by the sweep. Ids are never reused: a fixed id leaves the file and its step stays, now required.
-A step that is not wrapped is required.
-
-**Writing a spec.** A spec registers a flow with `flow(name, { server: "ro" | "rw" | "empty", kinds, parallel }, async ({ page, kind, phone, go, bug, write }) => { … })`
-from `e2e/lib/spec.mjs`; it runs once per viewport, with a fresh browser context. Use `go(url)`
-(it waits for hydration and for the page to stop growing, because many pages fetch in the browser),
-roles and visible text over class names where the page offers them, and your own entities on `rw`.
-Wrap a click that saves in `write(() => …)`: it waits for the server's answer to the write, so the next
-step cannot navigate away mid-request. Wait on a condition (`eventually`, a locator), not a fixed sleep.
-Run one file against a live server with `--serve-only`, then
-`E2E_RO=<ro address> E2E_RW=<rw address> node --test e2e/specs/05-today-decide.spec.mjs`.
-
-**Not covered.** A real phone (dynamic toolbar, `100vh`, safe areas, the on-screen keyboard),
-Safari, Firefox, swipe gestures, loading skeletons and `error.tsx`, the horizontal strips that
-cut words without a scroll cue (B16, B17, B18), Claude-job Run now (it costs tokens), and visual
-fidelity to the design.
+| Overview | `/` | [overview.md](dashboard/overview.md) |
+| Review | `/review` | [review.md](dashboard/review.md): what waits, what was decided, and both as data |
+| Projects | `/projects` | [projects.md](dashboard/projects.md): the list, "Add project", how a project stands |
+| A project | `/projects/<KEY>` | [project.md](dashboard/project.md): header, tabs, Context, Settings, reports and apps |
+| Tasks | `/tasks` | [tasks.md](dashboard/tasks.md): list, board, an open task, "Create task", work scopes |
+| Task settings | `/tasks/settings` | [task-settings.md](dashboard/task-settings.md) |
+| Missions | `/missions`, `/missions/<slug>` | [missions.md](dashboard/missions.md) |
+| Roadmaps | `/roadmaps`, `/roadmaps/<slug>` | [roadmaps.md](dashboard/roadmaps.md) |
+| Inbox | `/inbox` | [inbox.md](dashboard/inbox.md) |
+| Inbound | `/inbound` | [inbound.md](dashboard/inbound.md) |
+| Library | `/library` | [library.md](dashboard/library.md): the list and the open document |
+| Lessons | `/library/lessons` | [lessons.md](dashboard/lessons.md) |
+| Health | `/library/health` | [health.md](dashboard/health.md) |
+| Sessions | `/sessions` | [sessions.md](dashboard/sessions.md) |
+| Feed | `/activity` | [feed.md](dashboard/feed.md), with its API |
+| Jobs | `/system` | [jobs.md](dashboard/jobs.md), with the schedules of other tools |
+| Versions and updates | `/system?tab=versions` | [versions.md](dashboard/versions.md) |
+| Providers | `/system?tab=providers` | [providers.md](dashboard/providers.md) |
+| Feedback | `/system?tab=feedback` | [feedback.md](dashboard/feedback.md): the reports, and the dialog that writes one |
+| A page of a pack | `/packs/<pack>/<page>` | [pack-pages.md](dashboard/pack-pages.md) |
+
+What several pages share: [the page kit](dashboard/page-kit.md) (lists, their records, forms, tabs and Back), [Capture](dashboard/capture.md),
+[the command palette](dashboard/command-palette.md) and [the phone's home screen](dashboard/phone.md). How the dashboard is tested ("Every state
+of a page", "Acceptance runner", "End-to-end suite"): [tests.md](dashboard/tests.md).
+
+**Versions and updates** is where a release is installed: what Update now does, in which order, and what can stop it stands in
+[versions.md](dashboard/versions.md#an-update).
 
 ## Tab titles and icon
 
 Each page sets its browser tab title from `apps/control-plane/lib/page-titles.ts`, page first and
-then the product: "Tasks · Dodd", "Review · Activation · Dodd". A page's view or open record is part of it
-("T-0008 · Tasks · Dodd"). A new page adds an entry there and exports it as its `metadata`;
-`scripts/page-titles.selftest.ts` fails for a page without one. The tab icon is `app/icon.svg`, and
-`/favicon.ico` redirects to it. A page that opens records without a server round trip (Today, the
+then the product: "Work · Tasks · Dodd", "Review · History · Dodd". A page's view or open record is part of it
+("Retry failed payouts · Work · Tasks · Dodd"; its id until the list has read it). The open tab of a project leads in the same way
+("Tasks · Payments platform · Projects · Dodd"). The own page of a mission, a task or a Library item brings its title with it (`recordMeta`), and `<RecordTitle own={id} />` leaves it there until the record is read. A new page adds an entry there and exports it as its `metadata`;
+`scripts/page-titles.selftest.ts` fails for a page without one. An Inbound record is "Record" until it is read, and a session "Session", also while it can't be read. A record that isn't there says so in place of its address: "Lesson not found", "Record not found", "Task not found". Only the own page of a mission or a Library document keeps the name from its address. The tab icon is `app/icon.svg`, and
+`/favicon.ico` redirects to it. A page that opens records without a server round trip (the
 Tasks list, Missions, Sessions) renders `RecordTitle`, which rebuilds the title from the live address so
 it names a record only while that record is open. A record's name or an id taken from the address is cut at
 40 characters, and the error pages are titled "This page could not be shown · Dodd" and "Something went wrong · Dodd".
 
 ## Keyboard
 
-The first Tab focuses “Skip to main content.” In the palette, Tab moves from the
-search field to the results, arrow keys move the selection and Enter opens it.
-Escape closes a dialog and returns focus to its opener when it remains on the page.
-Letter and number shortcuts work outside text fields and dialogs. They are on by default. The
-"Single-key shortcuts" switch on System > Status turns every one of them off in that browser (the
-choice is kept in the browser's storage, key `dodd.shortcuts`); Ctrl K and Esc are not affected.
+The first Tab focuses “Skip to main content.” Escape closes a dialog and returns focus to its opener when it remains on the page. On Android, Back closes
+a dialog, a sheet or an open list of Dodd's own pages in the same way, the one on top first, and stays on the page
+(in a browser that has `CloseWatcher`, as Chrome does).
+Letter and number shortcuts work outside text fields and dialogs. They are on by default. The switch
+"Single-key shortcuts" in the dialog **Keyboard shortcuts** (`?`, or from the palette) turns every one of them off in that browser (the
+choice is kept in the browser's storage, key `dodd.shortcuts`); Ctrl K and Esc are not affected. What the palette's own keys do:
+[command-palette.md](dashboard/command-palette.md).
 
 | Key | Where | Action |
 | --- | --- | --- |
 | Ctrl K / Cmd K | dashboard and palette | Open or close the palette. In the palette, `#` shows tasks only and `>` commands only. |
-| `n` | global | Quick capture (the brain dump) |
-| `1`-`6` | global | Go to the nth rail destination (Today 1, Work 2, Review 3, Knowledge 4, Activity 5, System 6) |
-| `j` / `k` | Today | Next / previous stop, while focus is inside the open agenda (Tab to a row first) |
-| Enter | Today | Run the selected stop's primary action |
-| `j` / `k` | Library, Inbound | Next / previous item (Today has its own, above) |
-| `/` | Library | Focus search |
+| `?` | global | The list of the keys, with their switch |
+| `n` | global | [Capture](dashboard/capture.md) |
+| `1`-`7` | global | Go to the nth destination (Overview 1, Review 2, Projects 3, Work 4, Knowledge 5, Activity 6, System 7) |
+| `j` / `k` | the lists of the page kit (but not Providers, whose rows are no links), a roadmap's steps, the board | Next / previous row. A record that is open beside the list moves along |
+| ↑ / ↓ | the same without the board, from a row or the title of the open record | The same |
+| `/` | the lists of the page kit that have a search, a roadmap's steps | Focus search |
+| Enter | a row | Open it |
+| Esc | an open record | Close it |
 | `r` | Library | Refresh |
-| `m` | Library | Mark the selected report read or unread |
-| Esc | Library | Close the reader, or leave the field |
-| `e` | Inbound | Archive or restore, then move to the next row |
-| `o` / Enter | Inbound | Open the item in a new tab |
-| Ctrl S | task notes, inbox editor | Save |
-| Ctrl Enter | task comment | Send |
-| Enter | Sessions filter | Full-text search; Esc clears it |
+| `m` | Library | Mark the open report read or unread |
+| `e` | Inbound | Archive or restore the open record; it stays open |
+| `o` | Inbound | Open the open record at its source |
+| Ctrl S | task notes, a note of the Inbox, the note of a job | Save |
+| Ctrl Enter | Capture, Feedback, Create task, a task's comment | Send, or create the task |
 
 Dropdowns take arrow keys, Home and End, typeahead, Enter, Space and Esc. The date
 picker takes the arrows (day and week), Page Up and Page Down (month), Enter, Space
@@ -1864,27 +302,31 @@ the global keys are off.
 
 ## Needs you rules
 
-From `lib/data/attention.ts`. Severity order is critical, then attention, then
+The brief (`GET /api/brief`, `dodd_brief`) names what they find; no page lists them. From `lib/data/attention.ts`. Severity order is critical, then attention, then
 notice; newest first within a severity.
 
 | Id | Severity | When |
 | --- | --- | --- |
 | `job:X:stuck` | critical | The last run has been `running` for more than 30 minutes. |
-| `job:X:failing` | critical | 3 or more failures in a row. Buttons: switch off, run, view log. |
-| `job:X:failed` | critical | The last run failed. |
+| `job:X:failing` | critical | 3 or more failures in a row, until a later run ends well or is skipped. |
+| `job:X:failed` | critical | The last run failed, and it is not `failing`. |
 | `job:X:degraded` | attention | The last run succeeded but had blocked tool calls. |
 | `job:X:late` | attention | A scheduled fire is overdue. |
 | `job:X:never` | notice | Switched on, scheduled, never run. |
 | `jobs:scheduler-off` | notice | The scheduler is off but jobs are switched on. |
-| `question:<id>` | attention | An open question in the decisions queue. One button per option. |
+| `releases:…` | notice | Releases of the core or a pack that are newer than this install, all in one. |
+| `question:<id>` | attention | An open question in the decisions queue. |
+| `task:<id>:broken` | attention | A task file that can't be read. |
 | `task:<id>:overdue` | attention | Past its due date. |
 | `tasks:due-today` | notice | Tasks due today. |
 | `tasks:ready-for-agent` | notice | Owner `ai`, a status in the `open` category, with a `## Brief`. |
 | `sessions:untracked` | notice | Untracked interactive sessions in the last 7 days. |
-| `lesson:<id>:recurred` | attention | A lesson's problem came back after the lesson was injected in that session. Opens the Recurring tab. |
-| `lessons:candidates` | notice | Lesson candidates waiting on the Lessons page. |
-| `lessons:approvals` | notice | Lesson changes waiting for approval. Opens the Pending tab. |
+| `lesson:<id>:recurred` | attention | A lesson's problem came back after the lesson was injected in that session. Opens the recurring lessons. |
+| `lessons:candidates` | notice | Lesson candidates waiting in Review. |
+| `lessons:paused` | attention | No approved set of lessons on this machine, or its record is damaged. |
+| `lessons:approvals` | notice | Lesson changes waiting for approval. Opens Review, Kind: Lesson change. |
 | `lessons:errors` | notice | Lesson files that do not validate (left out of the hooks). |
+| `lessons:intake-errors` | notice | Session logs or reports that the last intake could not read. |
 | `reports:today` | notice | Unread reports dated today. |
 | module rules | varies | For example the GitHub module's `review-requests`: pull requests awaiting your review. |
 
@@ -1903,24 +345,32 @@ Ids are workspace-relative paths without `content/`, for example
 | Route | Does |
 | --- | --- |
 | `GET /items?view&kind&job&status&tag&q` | List items with counts. |
-| `GET /items/render?id=` | Rendered item. |
+| `GET /items/render?id=` | One item as HTML. No page asks it. |
 | `GET /items/preview?id=` | Hover card. |
-| `POST /items/create` | Capture a typed item: `{kind, slug, title?, domain?}`. |
-| `POST /items/move-inbox` | Turn an inbox note into a typed item. **Deletes the note.** |
-| `POST /items/link` | Append `- [[to\|title]]` under `## Related` in `from`. |
-| `POST /links/repair` | Rewrite a broken `[[target]]` in a document. |
-| `POST /missions/move` | Set a mission's `status:`. |
-| `GET /search?q&limit` | Full-text search, at most 200 results. |
+| `POST /items/create` | Make a typed item: `{kind, slug, title?, domain?}`. No page asks it: the Inbox makes one from a note. |
+| `POST /items/move-inbox` | Turn an inbox note into a typed item: `{id, toKind, toSlug?, toDomain?}`. Its title, text and properties go along, and the note moves to `inbox/triaged/` (`archivedAs`) with `filed_as` and `filed_kind`. A note that can't be read is refused (409) and stays. `warning` in the answer: the item was made, but the note is still in the inbox. |
+| `POST /missions/move` | Set a mission's `status:`. 409 when `fromStatus` is another one by now. |
+| `GET /missions/record?id=`, `GET /missions/full?id=` | One mission for its panel, and for its own page. |
+| `GET /search?q&limit` | Full-text search, at most 200 results. `only=ids` answers the ids of all results. |
+| `GET /names?q&limit&kind` | Search by name across tasks, projects, missions, roadmaps, waiting reviews, Library items, lessons, jobs and sessions. Read only. Titles, keys, ids and slugs, never texts. Answers `{query, groups: [{kind, hits, total}], unread}`, the group of the best hit first; `limit` is per group (1 to 20, default 6). A hit is `{kind, id, title, hint, href, match}`, `match` marking the parts of the title and `hint` what stands beside it: a task's or project's key, a mission's or roadmap's project, what a waiting item or a lesson is in words, a Library item's path, a job's id, a session's source. Whole key or id first, then a title that starts with the text, word starts, anywhere in the title, then in a key or id; open before closed, then newest. Case and accents make no difference. The names are kept in memory and read again when their files change. What waits is the list the counts are made from (Inbound only as far as it was loaded before). What waits and the sessions are slow to read: once the last read is 30 seconds old, a question is answered from it and they are read again beside the answer. The palette asks it. |
 | `GET /tags` | Tags in use. |
-| `GET /views` | The Library views. |
+| `GET /health?scope=web` | Whether the dashboard, its scheduler and the shared MCP answer, with their version (`scope=web`: without asking the MCP). |
+| `GET /health/content` | The checks of Knowledge > Health, with their items. |
+| `GET /health/problem?id=` | One of them, for its panel. |
+| `GET /health/events` | An event stream: one message, at most every two seconds, after something under `content/` changed on disk. |
+| `GET /views` | The views of `views.yaml`. |
+| `GET /library/record?id=`, `GET /library/picture?id=` | One document, and a picture beside it ([library.md](dashboard/library.md)). |
+| `GET /library/events` | An event stream: one message, at most every two seconds, after a document changed on disk. |
+| `POST /library/events` | The next read looks at every file again: what Retry asks for. Writes nothing. |
 
 **Reports**
 
 | Route | Does |
 | --- | --- |
 | `GET /reports?filter=unread\|read&job&q` | List reports. |
-| `POST /reports/read` | Set `reviewed` on a report. |
-| `POST /bulk-read` | Mark every unread report up to a date read. |
+| `GET /reports/render?id=` | One report as HTML. No page asks it. |
+| `POST /reports/read` | Set `reviewed` on a report: only a Markdown report inside the reports folder. |
+| `POST /bulk-read` | Mark reports read: `{ids}` exactly those, `{upToDate, job?}` every unread one up to a date. The rule of `POST /reports/read` holds here, too. Answers `marked` and `failed`. |
 
 **Inbox (brain dump)**
 
@@ -1931,34 +381,51 @@ Ids are workspace-relative paths without `content/`, for example
 | `GET /inbox/note?id=` | One note. |
 | `PATCH /inbox/note` | Edit or rename a note: `{id, ifMtime, name?, title?, body?, fields?}`. A rename rewrites links in other documents. |
 | `POST /inbox/triage` | Create tasks and move the note to `triaged/`. Answers `counts` (`inbox`, `openTasks`); the same note again returns its tasks with `repeated: true` and creates nothing. |
-| `POST /inbox/archive` | Move the note to `triaged/` without tasks. |
-| `DELETE /inbox/note?id=` | Move the note to the trash. |
+| `POST /inbox/archive` | Move the note to `triaged/` without tasks: `{noteId, reason}`. Answers `archivedAs`. |
+| `POST /inbox/restore` | Move an archived note back into the Inbox: `{id}`, its place in `triaged/`. Answers `restored`. 409 for a note that became a task. |
+| `GET /inbox/record?id=` | One note for the panel of the Inbox, by its address or its file, also an archived or processed one. |
+| `GET /inbox/events` | An event stream: one message a moment after a note changed on disk. |
+| `DELETE /inbox/note?id=` | Move a waiting or an archived note to the trash. |
+
+**Inbound**
+
+| Route | Does |
+| --- | --- |
+| `GET /inbound` | Every `page: inbound` source and its rows, each with its `task` or `null`. |
+| `GET /inbound/record?id=` | One record for its panel (`<source>:<key>`). |
+| `POST /inbound/archive` | Archive or restore a row. The answer carries `previous`, the entry it replaced; a restore that sends it back writes it again (Undo). |
+| `POST /inbound/promote` | `{id, title?, project?}` with the row's `id`, the dashboard's own page only (403 `browser-only`). 201 `{task: {id, key, title, href}, created: true}`; 200 with `created: false` when the item has a task. 404 the item isn't loaded; 409 `reason: busy` while the task store is locked, `reason: unreadable` when the source, the tasks or their settings can't be read; 400 an id or a project that isn't valid. The project is the one sent, else the item's own when Dodd knows it, else the task settings' default, else none. |
 
 **Tasks**
 
 | Route | Does |
 | --- | --- |
 | `GET /tasks?status&owner&project&label&q&open=1` | List tasks. |
-| `POST /tasks` | Create a task. |
+| `POST /tasks` | Create a task. `step` (`<roadmap>/<stream>:<step>`) also writes it into that roadmap step; one that has a task already is refused with 400 before anything is made, and `stepError` in the answer says that the task was made but the step not linked. |
+| `GET /tasks/links` | The missions and the free roadmap steps a new task can be linked to. |
+| `GET /tasks/record?id=` | One task for its panel. |
+| `GET /tasks/:id/sessions` | The title of each session of the task and where it ran, for the list in the open task. |
 | `GET /tasks/:id` | One task. Optional `?ifUpdated=<revision>` returns 409 if the revision no longer matches. |
 | `PATCH /tasks/:id` | Update fields, with `ifUpdated`. `null` clears a field. 409 returns the current task. |
 | `DELETE /tasks/:id` | Move the task and its comments to the trash. |
+| `GET /tasks/usage` | How the tasks use the settings: `statuses` and `priorities` (tasks per id, 0 included, open and closed), `unknownStatuses`, `unknownPriorities`, `unknownProjects` (`{label, open, total}`: labels that are no project), `withoutProject`, `broken` (task files that can't be read, in no other number) and `unread` (`{source, reason}`). See `docs/tasks-and-mcp.md`. |
 | `GET /tasks/settings` | The task settings (with the file's `mtime` and the registered projects' `identityRevision`) and the folders a project can link to. |
-| `PUT /tasks/settings` | Save them: `{settings, ifMtime, ifIdentity, remap?}`. `ifIdentity` is the `identityRevision` from the GET and is required. `remap` (`{statuses: {old: new}, priorities, projects}`) says where the tasks of a removed one go. 409 when the file changed, when a project manifest changed since the GET, or when `ifIdentity` is missing. |
-| `GET /projects/<KEY>/assets/logo` | The project's logo, when the manifest names a usable one (404 otherwise); always with the sandbox policy above. |
+| `PUT /tasks/settings` | Save them: `{settings, ifMtime, ifIdentity, remap?}`. `ifIdentity` is the `identityRevision` from the GET and is required. `remap` (`{statuses: {old: new}, priorities, projects}`) says where the tasks of a removed one go. Answers `moved` (tasks), `movedBy` (`{kind, from, to, count}` per status, priority and project move) and `notMoved` (`{id, reason, moves: [{kind, from, to}]}`: a save with the same `remap` moves them). A damaged `settings.yaml` is refused (400). 409 when the file changed, when a project manifest changed since the GET, or when `ifIdentity` is missing. |
+| `GET /projects/<KEY>/assets/logo` | The project's logo, when the manifest names a usable one (404 otherwise); always with the sandbox policy of "Branding" in [project.md](dashboard/project.md). |
 | `PUT /projects/<KEY>` | Edit a project manifest's core metadata in place: `{patch, ifRevision}` (`name`, `status`, `kind`, `purpose`, `aliases`, `branding`, `ui.defaultTab`; `null` removes an optional field). Comments, untouched lines, a byte-order mark and the line ending survive; an `aliases` list that only grows is appended to in place. Only this project's file is written: another project's invalid file does not block the save and is named in `warnings`, but a new name or alias is refused (409, `reason: unreadable-identity`) while such a file's key cannot be read, and keys and aliases that can be read still count for the shadow check (`reason: shadow`). 409 `reason: stale` when the file changed since `ifRevision`, 422 `invalid`, 404 unknown key, 503 `busy` while another writer holds the lock. |
 | `POST /tasks/projects` | Add a project: `{key, name, description?, link?, color?, dir?, dirs?}`. |
 | `GET /tasks/trash` | Deleted tasks and notes. |
 | `POST /tasks/trash` | Restore one: `{kind: "task" \| "note", id}`. |
-| `POST /fs` | The path picker: `{op: "list", path?}` (a folder's sub-folders and files, and the places to start from; 403 outside the browsable places) or `{op: "stat", paths}` (folder, file, missing or outside). Names only. |
+| `POST /fs` | The path picker: `{op: "list", path?}` (a folder's sub-folders and files, and the places to start from; 403 outside the browsable places), `{op: "stat", paths}` (folder, file, missing or outside) or `{op: "reveal", path}` (show a file of the workspace in the file manager). Names only. |
 | `GET /tasks/:id/comments` | Comments. |
 | `POST /tasks/:id/comments` | Add a comment. The author is "me" from the dashboard, else the `x-dodd-actor` header, else "api". |
-| `POST /next-steps/task` | Make a task from an open next step. |
 
 **Sessions**
 
 | Route | Does |
 | --- | --- |
+| `GET /sessions/list?q&where&project&status&by&before&limit` | One list over the sessions of Claude Code, Codex, T3 Code and the jobs, newest first ([sessions.md](dashboard/sessions.md)). |
+| `GET /sessions/record?id=` | One session for its panel (`<where>:<id>`). |
 | `GET /sessions?agent&detail&filter&project&since&limit&all` | List an agent's sessions (`agent`: `claude`, the default, or `codex`), or one session's detail. |
 | `POST /sessions/:id/track` | `{action: link\|create\|dismiss\|undismiss}`. |
 
@@ -1967,9 +434,14 @@ Ids are workspace-relative paths without `content/`, for example
 | Route | Does |
 | --- | --- |
 | `GET /jobs` | Jobs with their state. |
-| `GET /jobs/:name?tail=N` | One job and its log tail. |
+| `GET /jobs/facts` | Of each job: whether it fails, since when it is on, the tokens of its last run and what runs it. Read only. |
+| `GET /jobs/outside` | The schedules that Claude Code, Codex and T3 Code keep. Read only. |
+| `GET /jobs/record?id=` | One job, or one of those schedules, for its panel. |
+| `GET /jobs/:name?tail=N&run=<id>` | One job with its last 20 runs, and the end of the log of its latest run or of that one. |
+| `GET /jobs/:name/log?run=<id>&from=<byte>` | A part of the log of a recorded run. |
 | `POST /jobs/:name/enabled` | `{enabled: true\|false\|null}`. `null` returns to the default. |
-| `POST /jobs/:name/schedule` | `{cron: "..."\|null}`. |
+| `POST /jobs/:name/schedule` | `{cron: "..."\|null, timezone?}`. `null` returns to the definition's schedule. |
+| `POST /jobs/:name/note` | `{note: "..."\|null, before?}`. `before` is what stood there when the typing began: another note is not replaced. |
 | `POST /jobs/:name/trigger` | Run now. **A Claude job spends tokens.** Returns `ran: false` if another run holds the lock. |
 | `GET /jobs/pause`, `POST /jobs/pause` | Read or set `scheduler.paused`. |
 | `GET /workspace-config` | The config path and its error, if any. |
@@ -1978,7 +450,7 @@ Ids are workspace-relative paths without `content/`, for example
 
 | Route | Does |
 | --- | --- |
-| `GET /decisions?all=1` | List questions. |
+| `GET /decisions?all=1` | List the open questions, with `all=1` the others too. `not_read` names those whose files can't be read (`id` and a fixed `reason`, without a path); it is absent when there are none. |
 | `POST /decisions` | Ask a question. |
 | `POST /decisions/:id/answer` | Answer one. |
 | `POST /decisions/:id/withdraw` | Withdraw one. |
@@ -1987,20 +459,32 @@ Ids are workspace-relative paths without `content/`, for example
 
 | Route | Does |
 | --- | --- |
-| `GET /projects/:key/settings`, `PUT /projects/:key/settings` | One settings form for a project of either kind, saved as one result (Project pages, above). The write takes only the dashboard page's own request. |
-| `GET /review/history` | Everything decided in Review, newest first, in pages (Review, above). Read only. |
-| `GET /review/queue` | Everything that waits for the owner in one list, each item with the calls that decide it (Review, above). Read only. |
-| `POST /review/reject-several` | Rejects 1 to 50 lesson candidates and ideas with one reason, each on its own (Review, above). Only from the dashboard's own page. |
-| `POST /review/ask-for-changes` | Keeps the owner's note with a lesson candidate, an idea or a knowledge update that waits; it decides nothing (Review, above). Only from the dashboard's own page. |
-| `GET /ties` | What waits for you and which agents work, per project, mission and roadmap step; `?project`, `?mission` or `?roadmap` (Ties, above). Changes no file of yours; reading the roadmaps removes presence records older than a day, as other readers of the agents do. |
-| `GET /inbound` | The Inbound feed. |
-| `POST /inbound/archive` | Archive or restore a row. The answer carries `previous`, the entry it replaced; a restore that sends it back writes it again (Undo). |
-| `GET /ci` | The cached CI tree, if a module writes one. |
+| `GET /projects/:key/settings`, `PUT /projects/:key/settings` | The settings form of a project of either kind, saved as one result ([project.md](dashboard/project.md)). The write takes only the dashboard page's own request. |
+| `GET /projects/:key/source?id=` | One source of what agents are given of the project, in full, as its Context tab shows it. Only a source that this project may see. Read only. |
+| `POST /projects/:key/feeds` | Fetch the feeds of the project's Overview again: its **Refresh**. Only from the dashboard's own page. |
+| `GET /projects/:key/worktrees?limit` | The project's worktrees, as an installed pack's scan has them. Read only. |
+| `GET /projects/:key/documents/:tab`, `/projects/:key/app/capabilities`, `…/app/grants`, `…/app/actions` | The reports and the app of a project ([project-hub.md](project-hub.md)). |
+| `GET /project-context`, `GET /knowledge-updates`, `POST /knowledge-updates` | What agents are given of a project, and the updates of it ([project-context.md](project-context.md)). |
+| `GET /roadmaps?slug`, `POST /roadmaps/pr-status` | The roadmaps, and **Refresh** of a roadmap's pull requests ([roadmaps.md](dashboard/roadmaps.md)). |
+| `GET /counts` | The [shared counts](tasks-and-mcp.md#shared-counts). A source that can't be read is named in `unread`. Read only. |
+| `GET /feed` | What changed, newest first ([feed.md](dashboard/feed.md)). Read only. |
+| `/feedback` | The feedback reports ([feedback.md](dashboard/feedback.md)). |
+| `GET /versions/record?id=`, `GET /install/history`, `GET /install/update`, `POST /install/update`, `DELETE /install/update` | A row of Versions and updates, the update history, Update now, and clearing the message of the last update ([versions.md](dashboard/versions.md)). |
+| `POST /packs/:id/enabled` | `{enabled}`: turn a pack on or off on this machine. Only from the dashboard's own page. |
+| `GET /activation`, `POST /activation` | What Dodd delivers and its approval ([activation.md](activation.md)). |
+| `GET /review/history` | Everything decided in Review, newest first, in pages of at most 100 ([review.md](dashboard/review.md#the-history-as-data)). Read only. The tab reads the same list in one go. |
+| `GET /review/history/record?id=` | One decision as the panel shows it, its texts as HTML. Read only. |
+| `GET /review/queue` | Everything that waits for the owner in one list, each item with the calls that decide it ([review.md](dashboard/review.md#what-waits-as-data)). Read only. |
+| `GET /review/record?id=` | One item as the panel shows it: its text as HTML, its files and the revision that a decision is bound to. Read only. |
+| `POST /review/reject-several` | Rejects 1 to 50 lesson candidates and ideas with one reason, each on its own ([review.md](dashboard/review.md#decisions-as-data)). Only from the dashboard's own page. |
+| `POST /review/ask-for-changes` | Keeps the owner's note with a lesson candidate, an idea or a knowledge update that waits; it decides nothing ([review.md](dashboard/review.md#decisions-as-data)). Only from the dashboard's own page. |
+| `POST /proposals` | Decides one idea, `{ cid, action }`: preview or open its issue, make a task or a lesson candidate of it, merge, reject, or mark it as done ([review.md](dashboard/review.md#history)). |
+| `GET /ties` | What waits for you and which agents work, per project, mission and roadmap step; `?project`, `?mission` or `?roadmap` ([review.md](dashboard/review.md#ties)). Changes no file of yours; reading the roadmaps removes presence records older than a day, as other readers of the agents do. |
 | `GET /lessons` | Lessons with rung, 14-day injections and recurrences; pending and recently decided candidates; the escalation report. |
-| `POST /lessons/candidates` | `{ cid, action }`: `accept` (with `edits`: id, title, summary, category, severity, prompt, tools, portable), `merge` (with `into`), `reject` (with an optional `note`, the reason), `admit` (offer a held-back candidate over the weekly budget). 400 with the validation errors when the lesson would not validate. Optional `expected`, for `merge` with `expectedInto`: the digests it was shown with; 409 with `reason` when the stored one differs (Review, above). |
+| `POST /lessons/candidates` | `{ cid, action }`: `accept` (with `edits`: id, title, summary, category, severity, prompt, tools, portable), `merge` (with `into`), `reject` (with an optional `note`, the reason), `admit` (offer a held-back candidate over the weekly budget). 400 with the validation errors when the lesson would not validate. Optional `expected`, for `merge` with `expectedInto`: the digests it was shown with; 409 with `reason` when the stored one differs ([review.md](dashboard/review.md#decisions-as-data)). |
+| `GET /lesson?id=` | One lesson in full, for its panel: its text, numbers, recurrences and sources. Not under `/lessons/`, where every name is a lesson's. |
 | `POST /lessons/:id` | `{ action: "verify" }` sets `last_verified` to today; `{ action: "escalate", rung: 4 \| 5 }` sets `always: true` or `guard: ask`. |
 | `GET /activity?days&kinds&limit` | Activity events. |
 | `GET /brief[?format=json]` | The short brief that the MCP `dodd_brief` returns, at most 3000 characters (the MCP server passes it on unchanged). Sections shrink in turn instead of the end being cut; sources the dashboard could not read are named as unknown. |
-
-Two routes have no caller in the UI: `GET /pulse` (an older aggregate) and
-`GET /reports/render`.
+| `…/events` of `/feed`, `/inbox`, `/missions`, `/overview`, `/projects` and `/roadmaps` | Event streams: one message after what the page shows changed on disk. |
+| `GET /pulse` | An older aggregate. No page asks it. |

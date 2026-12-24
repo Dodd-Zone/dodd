@@ -98,7 +98,7 @@ Reusable knowledge lives in **lessons** (`content/vault/lessons/<id>/README.md`,
 **How a new lesson gets in:** queue it, don't write it.
 - Add the candidate to the report's YAML `lesson-candidates:` block (`title`, `summary` of at most 240 characters, `category`, `severity`, `triggers`, `detail`).
 - Or queue it directly with `lessons.mjs migrate ki <KI-NNN>`, `migrate gotcha "<heading>"` or `migrate memory <file>` when it already exists in an old store.
-- The user accepts it on the dashboard's Lessons page, or with `lessons.mjs accept <cid>` after their yes.
+- The user accepts it in the dashboard's Review, or with `lessons.mjs accept <cid>` after their yes.
 - Don't duplicate: search `content/vault/lessons/` first, and propose a merge (`lessons.mjs merge <cid> <id>`) when a lesson already covers it.
 
 **Promotion rules:**
@@ -120,7 +120,7 @@ This step covers the items this period's sessions added or changed. **The full p
 - Cluster them with each other and with what is already queued or already a lesson.
 - Check whether a proposal is already built (the CHANGELOGs, the code) before suggesting done; cite where.
 
-Record a suggestion on each, so the user sees your recommendation next to it on the Lessons and Proposals pages (with **Apply** or **Use the suggested draft**). Write them as a JSON list and send them in one call each:
+Record a suggestion on each, so the user sees your recommendation next to it in Review. Accept in Review writes the original wording; the suggested one is written by `lessons.mjs accept <cid> --use-suggestion` after the user's yes. Write them as a JSON list and send them in one call each:
 
 ```bash
 node <core>/ops/scripts/lessons.mjs suggest --file <scratch>/lesson-suggestions.json --by "dodd:improve YYYY-MM-DD"
@@ -134,7 +134,7 @@ node <core>/ops/scripts/proposals.mjs suggest --file <scratch>/proposal-suggesti
 **Project knowledge.** If this review changes a lesson or a rule, a project's knowledge or a shared source (`project-context.yaml`) may now say the opposite.
 
 - Search the touched projects (`knowledge_search`) for the changed fact.
-- Draft each correction as a knowledge update (`knowledge_propose_update`; one changed block per proposal, the user applies it on `/library/project-context`).
+- Draft each correction as a knowledge update (`knowledge_propose_update`; one changed block per proposal, the user applies it in Review).
 - Leave the wider knowledge audit to `dodd:maintain`.
 
 ### 3. Identify Patterns
@@ -253,11 +253,11 @@ improvement-candidates:          # one per proposal that is not a lesson
 \`\`\`
 ```
 
-Every proposal that is not a lesson also goes in the `improvement-candidates` block, with real triple-backtick fences in the report (the backslashes only keep this template intact). The `proposals-intake` job queues them for the dashboard's Proposals page, where an idea earlier sessions raised counts as a mention instead of a duplicate. Before proposing, read the queue (`node <core>/ops/scripts/proposals.mjs list`): an idea already there needs no new entry.
+Every proposal that is not a lesson also goes in the `improvement-candidates` block, with real triple-backtick fences in the report (the backslashes only keep this template intact). The `proposals-intake` job queues them for the dashboard's Review page, where an idea earlier sessions raised counts as a mention instead of a duplicate. Before proposing, read the queue (`node <core>/ops/scripts/proposals.mjs list`): an idea already there needs no new entry.
 
 ### 7. Apply Accepted Improvements
 
-After presenting the report, ask the user which proposals to act on. A `core` one goes through `dodd:ship` (its proposal issue can be opened from the Proposals page); a `pack` or `workspace` one is changed there. For each accepted proposal:
+After presenting the report, ask the user which proposals to act on. A `core` one goes through `dodd:ship` (its proposal issue can be opened from Review); a `pack` or `workspace` one is changed there. For each accepted proposal:
 
 | Type | Action |
 |------|--------|
@@ -267,7 +267,7 @@ After presenting the report, ask the user which proposals to act on. A `core` on
 | **claude-md** | Edit `CLAUDE.md` with the proposed changes |
 | **automation** | Add a job definition in `<module>/jobs/<job>/` (prompt.md + config.yaml) — see CLAUDE.md "Scheduled Jobs" |
 | **workflow** | Update relevant conventions, templates, or CLAUDE.md sections |
-| **promotion** | Accept, merge or escalate through the lesson queue: `lessons.mjs accept <cid>` (with `--id`, `--summary` or `--prompt` edits, `--draft-file`, or `--use-suggestion`), `lessons.mjs merge <cid> <id>`, `lessons.mjs escalate <id> <4\|5>`, or the dashboard's Lessons page. Run `lessons.mjs validate` after. A code bug in a service still gets a `KI-NNN` row in `known-issues/README.md` as its record, *plus* a topic lesson if sessions need to know it. |
+| **promotion** | Accept, merge or escalate through the lesson queue: `lessons.mjs accept <cid>` (with `--id`, `--summary` or `--prompt` edits, `--draft-file`, or `--use-suggestion`), `lessons.mjs merge <cid> <id>`, `lessons.mjs escalate <id> <4\|5>`, or the dashboard: Review to accept or merge, the open lesson on the Lessons page to make it stronger. Run `lessons.mjs validate` after. A code bug in a service still gets a `KI-NNN` row in `known-issues/README.md` as its record, *plus* a topic lesson if sessions need to know it. |
 | **close** | A proposal the user agrees is built: `proposals.mjs done <cid> --ref <pr\|commit\|release> --note <how>`. Do the same for every queued idea this review's changes complete, so the queue shows only open work. |
 
 ### 8. Track What Was Learned

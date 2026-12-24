@@ -1,18 +1,21 @@
-// POST /api/proposals  body { cid, action, title?, summary?, into?, force?, note?, expected?, expectedInto?, expectedText? }
-//   preview the issue text "issue" would post, the repo, and the leak scan's findings
+// POST /api/proposals  body { cid, action, title?, summary?, into?, force?, again?, note?, expected?, expectedInto?, expectedSent?, expectedText? }
+//   preview the issue text "issue" would post, the repo, and the leak scan's findings; `earlier`: an
+//           attempt to post it that has no recorded result, with what to look at first
 //   issue   opens a GitHub issue in the core repo from the proposal (title and summary
 //           edits applied). An owner click only: a request that is not the dashboard
 //           page's own (curl, an agent's fetch, a script) gets 403 browser-only, so an
 //           agent can never post, and so never force. The text is leak-scanned first:
 //           on a work install any finding refuses (422); elsewhere the first try
 //           returns 409 with the findings, and a second click with force: true posts it.
+//           While an earlier attempt has no recorded result (the issue may exist), 409 with
+//           `again`, the attempt's id: sent back after the owner has confirmed it, it posts.
 //   task    makes a Dodd task (project: the source mission) and records its id
-//   lesson  queues it as a lesson candidate (decided on the Lessons page)
+//   lesson  queues it as a lesson candidate (decided in Review)
 //   merge   folds it into proposal `into` (its mentions count for that one)
 //   reject  keeps it as rejected, so it is not offered again; `note` is the reason, at most 800
 //           characters, and the dashboard page's own request is recorded as decidedBy "me"
 //   done    it is already built: `note` says where (a PR, a release, a file). Also for an
-//           idea already sent to an issue or a task.
+//           idea already sent to an issue or a task; expectedSent is the digest such a one was shown with.
 // expected (merge also: expectedInto, for the idea it goes into): the digests the item was shown
 // with. When the stored one differs, 409 with `reason` (changed, or decided with `at`) and nothing is
 // done; without them the item is taken as it is stored. preview answers with expectedText, and issue
@@ -21,7 +24,7 @@
 
 import { proposalDecided, recordingDecision } from "@/lib/review-record";
 import { NextResponse } from "next/server";
-import { assertShown, issueDigest, markProposalDone, mergeProposal, proposalIssue, proposalToIssue, proposalToLesson, proposalToTask, readProposals, rejectProposal } from "@dodd/lessons";
+import { assertShown, issueDigest, markProposalDone, mergeProposal, proposalIssue, proposalToIssue, proposalToLesson, proposalToTask, readProposals, rejectProposal, unansweredPosting } from "@dodd/lessons";
 import { parseSessionPath } from "@dodd/lessons/session-roots";
 import { TaskValidationError } from "@dodd/tasks";
 import { WORKSPACE_ROOT } from "@/lib/config";
@@ -47,17 +50,25 @@ async function decide(req: Request) {
   } catch {
     return NextResponse.json({ error: "invalid JSON body" }, { status: 400 });
   }
-  // Posting to GitHub (and forcing past the leak scan) is the owner's click on the Proposals page.
+  // Posting to GitHub (and forcing past the leak scan) is the owner's click on the Review page.
   if (body.action === "issue" && !sameOriginBrowserRequest(req)) {
-    return NextResponse.json({ error: "Opening a GitHub issue from a proposal is a click on the dashboard's Proposals page (/library/proposals). Agents can make it a task or leave it pending.", code: "browser-only" }, { status: 403 });
+    return NextResponse.json({ error: "Opening a GitHub issue from a proposal is a click on the dashboard's Review page (/review). Agents can make it a task or leave it pending.", code: "browser-only" }, { status: 403 });
   }
   const cid = str(body.cid);
   if (!cid) return NextResponse.json({ error: "cid is required" }, { status: 400 });
-  const item = readProposals(WORKSPACE_ROOT).items.find((i) => i.cid === cid);
-  let expected: string | undefined, expectedInto: string | undefined, expectedText: string | undefined;
+  let item: ReturnType<typeof readProposals>["items"][number] | undefined;
   try {
-    [expected, expectedInto, expectedText] = ["expected", "expectedInto", "expectedText"].map((field) => digestField(body, field));
+    item = readProposals(WORKSPACE_ROOT).items.find((i) => i.cid === cid);
+  } catch (err) {
+    // Said in words: an answer without them would leave open whether something was decided.
+    return NextResponse.json({ error: (err as Error).message }, { status: 500 });
+  }
+  let expected: string | undefined, expectedInto: string | undefined, expectedSent: string | undefined, expectedText: string | undefined;
+  try {
+    [expected, expectedInto, expectedSent, expectedText] = ["expected", "expectedInto", "expectedSent", "expectedText"].map((field) => digestField(body, field));
+    if (expectedSent && body.action !== "done") return NextResponse.json({ error: "expectedSent is for the action done" }, { status: 400 });
     assertShown("proposal", item, expected); // every write below compares again, on what it reads itself
+    assertShown("sent-proposal", item, expectedSent);
   } catch (err) {
     const shown = shownStateResponse(err);
     if (shown) return shown;
@@ -77,18 +88,20 @@ async function decide(req: Request) {
         const issue = proposalIssue(item, { title, summary, instance: inst?.name, instanceKind: inst?.kind ?? null });
         const s = scanText(`${issue.title}\n\n${issue.body}`);
         const repo = proposalsRepo();
-        return NextResponse.json({ ...issue, repo, findings: s.findings, lines: s.lines, work: inst?.kind === "work", expectedText: issueDigest({ repo, ...issue }) });
+        return NextResponse.json({ ...issue, repo, findings: s.findings, lines: s.lines, work: inst?.kind === "work", expectedText: issueDigest({ repo, ...issue }), earlier: unansweredPosting(item, repo) });
       }
       case "issue": {
         if (isStaging()) return NextResponse.json({ error: STAGING_REFUSED }, { status: 403 });
         if (expected && !expectedText) return NextResponse.json({ error: "expectedText (from the preview that was read) is required with expected" }, { status: 400 });
         const inst = instanceOf();
         try {
-          const r = proposalToIssue(WORKSPACE_ROOT, cid, { repo: proposalsRepo(), runGh, scan: scanText, instanceKind: inst?.kind ?? null, force: body.force === true, title, summary, instance: inst?.name, expected, expectedText });
+          const r = proposalToIssue(WORKSPACE_ROOT, cid, { repo: proposalsRepo(), runGh, scan: scanText, instanceKind: inst?.kind ?? null, force: body.force === true, title, summary, instance: inst?.name, expected, expectedText, again: str(body.again) });
           log.info("proposal issue opened", { cid, url: r.outcome?.ref });
           return NextResponse.json(r);
         } catch (e) {
           const msg = (e as Error).message;
+          const unknown = e as { code?: string; attempt?: string };
+          if (unknown.code === "POSTING_UNKNOWN") return NextResponse.json({ error: msg, again: unknown.attempt }, { status: 409 });
           if (/work install/.test(msg)) return NextResponse.json({ error: msg }, { status: 422 });
           if (/confirm to post anyway/.test(msg)) return NextResponse.json({ error: msg, needsConfirm: true }, { status: 409 });
           throw e;
@@ -104,7 +117,7 @@ async function decide(req: Request) {
             const sources = [item.source, ...(item.mentions ?? [])].map((m) => `- [[${m.path.replace(/\.md$/i, "")}]]`).join("\n");
             return taskStore().create(
               { title: (title ?? item.draft.title).slice(0, 200), project: (mission ?? "dodd").slice(0, 120), source: `proposal:${cid}`.slice(0, 200) },
-              `An improvement idea from the Proposals page (layer: ${item.draft.layer}).\n\n${summary ?? item.draft.summary}\n\nRaised in:\n${sources}\n`,
+              `An improvement idea from a session (layer: ${item.draft.layer}).\n\n${summary ?? item.draft.summary}\n\nRaised in:\n${sources}\n`,
             ).id;
           }, { expected });
           invalidateLinkCache();
@@ -125,7 +138,7 @@ async function decide(req: Request) {
       case "reject":
         return NextResponse.json(rejectProposal(WORKSPACE_ROOT, cid, str(body.note) ?? "", { expected, ...(sameOriginBrowserRequest(req) ? { decidedBy: "me" } : {}) }));
       case "done":
-        return NextResponse.json(markProposalDone(WORKSPACE_ROOT, cid, { note: str(body.note) ?? "", ref: str(body.ref) ?? "", expected }));
+        return NextResponse.json(markProposalDone(WORKSPACE_ROOT, cid, { note: str(body.note) ?? "", ref: str(body.ref) ?? "", expected, expectedSent }));
       default:
         return NextResponse.json({ error: "action must be issue, task, lesson, merge, reject or done" }, { status: 400 });
     }

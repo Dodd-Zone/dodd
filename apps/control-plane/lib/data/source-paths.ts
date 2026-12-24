@@ -1,12 +1,12 @@
 import "server-only";
 
-// Where a lesson, a lesson candidate or an improvement idea came from, as the Lessons
-// and Proposals pages show it: the stored path, the full path on this machine (for the
+// Where a lesson or an improvement idea came from, as Lessons
+// and Review show it: the stored path, the full path on this machine (for the
 // copy and "show in Explorer" buttons) and, for a content file, its Library link.
 
 import fs from "node:fs";
 import path from "node:path";
-import { memoryDirFor, parseSources, type QueueItem } from "@dodd/lessons";
+import { memoryDirFor, parseSources } from "@dodd/lessons";
 import { WORKSPACE_ROOT } from "@/lib/config";
 import { resolveWikiLink } from "@/lib/links";
 
@@ -25,8 +25,7 @@ export function contentRef(rel: string, meta?: string | null): SourceRef {
 }
 
 /** "memory: <file>": the file in this workspace's Claude memory folder, when it is there. */
-function memoryRef(label: string, memFile?: string): SourceRef {
-  if (memFile) return { label, abs: memFile };
+function memoryRef(label: string): SourceRef {
   const name = label.replace(/^memory:\s*/i, "").trim();
   const dir = memoryDirFor(WORKSPACE_ROOT);
   for (const f of [name, `${name}.md`]) {
@@ -34,12 +33,6 @@ function memoryRef(label: string, memFile?: string): SourceRef {
     if (/^[\w.-]+$/.test(f) && !/^\.+$/.test(f) && fs.existsSync(p)) return { label, abs: p };
   }
   return { label, abs: null, meta: "not in this memory folder" };
-}
-
-/** A lesson candidate's source. */
-export function candidateRef(item: QueueItem): SourceRef {
-  if (item.source.kind === "memory" || /^memory:/i.test(item.source.path)) return { ...memoryRef(item.source.path, item.source.memFile), meta: item.source.date ?? null };
-  return contentRef(item.source.path, item.source.date ?? null);
 }
 
 /** A lesson's `sources:` entries (paths, memories, wiki-links, URLs). */

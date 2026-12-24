@@ -1,0 +1,159 @@
+/* The page kit's list page (components/page/ListPage.tsx): its width, the room between its parts, the filters' dropdown and the place of
+   the side panel. The parts are @dodd/ui's and bring their own style. Built on the @dodd/ui tokens. */
+.dodd-page { --input-height: var(--dodd-size-control); min-width: 0; }
+.dodd-page > [data-part='list'] { container-type: inline-size; min-width: 0; }
+/* The toolbar's line is the first row's, too. */
+.dodd-page .dodd-toolbar + :is(.dodd-skeleton, [data-part='rows'], [data-part='head']) { margin-top: calc(-1 * var(--dodd-border-width)); }
+/* The header of the first group while the rows are read (a record's own header has a part of that name, too): as high as disclosure.css draws it, so the rows below it stay where they are. */
+.dodd-page > [data-part='list'] > [data-part='head'] { box-sizing: border-box; height: var(--dodd-size-control-phone); border: var(--dodd-border-width) solid var(--dodd-color-separator); border-inline-width: 0; background: var(--dodd-color-sidebar); }
+.dodd-page > [data-part='list'] > [data-part='head'] + .dodd-skeleton { margin-top: calc(-1 * var(--dodd-border-width)); }
+.dodd-page .dodd-alert { margin-block: var(--dodd-space-md); }
+.dodd-page > [data-part='panel'] .dodd-alert { margin-block: 0; }
+/* Links in an alert: underlined, as they stand beside words, and apart from each other. */
+.dodd-page :is(.dodd-alert, .dodd-alert + .dodd-disclosure) .dodd-link { text-decoration: underline; }
+.dodd-page .dodd-alert > [data-part='band'] > [data-part='action']:has(.dodd-link) { column-gap: var(--dodd-space-xl); }
+/* A fold right after an alert is its lower part, as the alert's own fold is. It is for what that one can't hold: links. */
+.dodd-page .dodd-alert:has(+ .dodd-disclosure) { margin-block-end: 0; border-end-start-radius: 0; border-end-end-radius: 0; }
+.dodd-page .dodd-alert + .dodd-disclosure { --disclosure-height: calc(var(--dodd-size-control) + var(--dodd-space-xs)); --disclosure-padding: var(--dodd-space-md) var(--dodd-space-lg); margin-block-end: var(--dodd-space-md); border-top: 0; border-radius: 0 0 var(--dodd-radius-md) var(--dodd-radius-md); background: var(--dodd-color-sidebar); }
+.dodd-page .dodd-alert + .dodd-disclosure > summary > [data-part='label'] { color: var(--dodd-color-text-secondary); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
+.dodd-page .dodd-alert + .dodd-disclosure ul { display: grid; gap: var(--dodd-space-sm); margin: 0; padding: 0; list-style: none; color: var(--dodd-color-text-secondary); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
+.dodd-page .dodd-alert + .dodd-disclosure li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--dodd-space-md); }
+.dodd-page .dodd-alert + .dodd-disclosure li > * { min-width: 0; }
+.dodd-page [data-part='rows'] > .dodd-empty { margin-top: var(--dodd-space-md); }
+/* The list takes the focus when what had it goes away. No ring is drawn around all of it. */
+.dodd-page [data-part='rows'].dodd-focus:focus { outline: none; }
+/* The package ends the key at 160px in columns and at half of a card. A list that asks for a wider column, for long ids, gets it, and a
+   card gives the key what the status leaves. */
+@container (width > 750px) {
+  .dodd-page .dodd-row > [data-part='key'] { max-width: max(160px, var(--key-width, 0px)); }
+}
+@container (max-width: 750px) {
+  .dodd-page .dodd-rows[data-status-first] > .dodd-row > [data-part='key'] { max-width: 70%; }
+}
+
+/* The page itself; the same list inside another page brings no room of its own. */
+main > .dodd-page { padding: var(--frame-pt) var(--frame-px) var(--dodd-space-xxl); }
+/* A page with nothing but one sentence and a link: the link is a target of its own, as on the page of a record that is missing (dodd-record.css). */
+@media (max-width: 760px), (pointer: coarse) {
+  main > .dodd-page > .dodd-empty > [data-part='action'] > a { display: inline-flex; align-items: center; min-height: var(--dodd-size-control-phone); }
+}
+@media (min-width: 761px) {
+  main:has(> .dodd-page) { overflow-y: auto; }
+  /* The scrollbar takes its width from the page's own room, so the rows end in line with the top bar with and without it. */
+  .canvas:has(> main > .dodd-page) { container-type: inline-size; }
+  main > .dodd-page { padding-inline-end: calc(var(--frame-px) + 100% - 100cqi); }
+}
+
+/* The open record: beside the list, against the edge of the window, as high as the page's part of it, and it scrolls by itself. */
+@media (min-width: 1241px) {
+  .dodd-page[data-panel] { display: grid; grid-template-columns: minmax(0, 1fr) var(--page-panel, 520px); column-gap: var(--dodd-space-lg); align-items: start; }
+  .dodd-page[data-panel='wide'] { --page-panel: clamp(520px, 52%, 760px); }
+  main > .dodd-page[data-panel] { padding-inline-end: 0; }
+  /* The page's part of the window, whatever stands above it: the top bar, tabs, a warning. */
+  main:has(.dodd-page[data-panel]) { container-type: size; }
+  .dodd-page > [data-part='panel'] { position: sticky; top: 0; height: 100cqb; margin-block: calc(-1 * var(--frame-pt)) calc(-1 * var(--dodd-space-xxl)); }
+  .dodd-page > [data-part='panel'] > * { box-sizing: border-box; height: 100%; }
+  /* Beside it the toolbar stays in view: an open record moves the rows, never the filters out of sight. It covers the room above it, too. */
+  .dodd-page[data-panel] > [data-part='list'] > .dodd-toolbar { position: sticky; top: 0; z-index: 2; margin-top: calc(-1 * var(--frame-pt)); padding-top: var(--frame-pt); background: var(--dodd-color-canvas); box-shadow: var(--toolbar-rest) 0 0 var(--dodd-color-canvas); }
+  /* Folded and open, the filters leave the rows more than half of the height, and scroll by themselves. */
+  .dodd-page[data-panel] > [data-part='list'] > .dodd-toolbar [data-part='filters'][data-open] { max-height: 40cqb; overflow-y: auto; }
+  .dodd-page[data-panel] > [data-part='list'] > [data-part='rows'] { scroll-margin-top: var(--toolbar-height, 0px); }
+  .dodd-page[data-panel] > [data-part='list'] :is(.dodd-row, .dodd-row a, summary, .dodd-alert :is(a, button), .dodd-page-links a, [data-part='links'] button) { scroll-margin-top: calc(var(--toolbar-height, 0px) + var(--dodd-space-xs)); }
+}
+
+/* While several are chosen, what is done to them stays in view, however far down the rows are. */
+.dodd-page > [data-part='list'] > .dodd-toolbar:has(> [data-part='selection']) { position: sticky; top: 0; z-index: 2; background: var(--dodd-color-canvas); }
+.dodd-page > [data-part='list']:has(> .dodd-toolbar > [data-part='selection']) :is(.dodd-row, .dodd-row :is(a, input)) { scroll-margin-top: calc(var(--toolbar-height, 0px) + var(--dodd-space-xs)); }
+
+/* ---- The filters that only a link sets, each with a cross ---- */
+.dodd-page [data-part='links'] { display: flex; flex-wrap: wrap; gap: var(--dodd-space-sm); margin-block: var(--dodd-space-md); }
+
+/* ---- What stands in the toolbar only where one line has room for it: `wide` beside an open record on a large screen, `middle` on a tablet, too ---- */
+.dodd-page .dodd-toolbar :is([data-part='wide'], [data-part='middle']) { display: contents; }
+@container (max-width: 600px) { .dodd-page .dodd-toolbar [data-part='wide'] { display: none; } }
+@container (max-width: 400px) { .dodd-page .dodd-toolbar [data-part='middle'] { display: none; } }
+/* On a phone the ways to look at the list come with the open filters, on a line of their own under them. */
+@container (max-width: 600px) {
+  .dodd-page .dodd-toolbar > [data-part='tools']:has(> [data-part='filters'][data-open]) [data-part='wide'] { display: block; order: 1; flex: 1 0 100%; }
+}
+/* All of it on one line at 1280px, and beside an open record at 1920px: the search gives way. */
+@container (min-width: 751px) and (max-width: 1200px) { .dodd-page .dodd-toolbar > [data-part='tools'] > [data-part='search'] { flex-basis: 90px; } }
+/* A toolbar with such parts needs about 1010px for one line. With less it folds as at 750px (toolbar.css asks for its own width), and its
+   line still ends where the rows do. */
+@property --toolbar-rest { syntax: '<length>'; inherits: true; initial-value: 0px; }
+@container (min-width: 751px) and (max-width: 1010px) {
+  .dodd-page .dodd-toolbar:has([data-part='middle']) { --toolbar-rest: calc(100cqi - 750px); width: 750px; }
+}
+.dodd-page .dodd-toolbar > :is([data-part='tools'], [data-part='selection']) { width: calc(100% + var(--toolbar-rest)); }
+
+/* Where else the page's records wait: links above the rows. */
+.dodd-page-links { display: flex; flex-wrap: wrap; gap: 0 var(--dodd-space-xl); margin-block: var(--dodd-space-md); }
+.dodd-page-links > a { display: inline-flex; align-items: center; min-height: var(--input-height); }
+
+/* ---- The ways to look at the list (ViewTabs.tsx): flat text tabs, the chosen one underlined, as high as the buttons beside them ---- */
+.dodd-view-tabs { display: flex; gap: var(--dodd-space-lg); margin-inline: var(--dodd-space-xs); }
+.dodd-view-tabs > a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--dodd-space-xs) * 1.5);
+  box-sizing: border-box;
+  height: var(--input-height);
+  min-width: var(--input-height);
+  padding: 2px var(--dodd-space-xs) 0;
+  border-bottom: 2px solid transparent;
+  color: var(--dodd-color-text-secondary);
+  font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.dodd-view-tabs > [aria-current] { border-bottom-color: var(--dodd-color-emerald); color: var(--dodd-color-text); }
+@media (hover: hover) { .dodd-view-tabs > a:hover { color: var(--dodd-color-text); } }
+/* Where the search gives way they stand closer, too. */
+@container (max-width: 1140px) { .dodd-view-tabs { gap: var(--dodd-space-sm); margin-inline: 0; } }
+
+/* ---- A due date in a row: words, not a figure, and today's as bright as the title. The package's time.css and text.css both give every time the figures' font. ---- */
+.dodd-page .dodd-row-dated .dodd-time,
+.dodd-page .dodd-row-dated .dodd-time > time { font: inherit; }
+.dodd-page .dodd-row-today .dodd-time[data-tone='normal'] { color: var(--dodd-color-text); }
+
+/* ---- The search has the edge of the filters beside it ---- */
+.dodd-page .dodd-toolbar .dodd-search:not(:focus-within) { border-color: var(--dodd-color-separator); }
+
+/* ---- What stands last in a row ends in one line ---- */
+.dodd-page[data-list='projects'] .dodd-row > [data-part='status'] { justify-content: end; }
+.dodd-page[data-list='notes'] { --tag-width: 80px; }
+
+/* ---- A filter: "Status: Open" ---- */
+.dodd-page .dodd-toolbar .dodd-select > [data-part='control']:not([aria-expanded='true']) { border-color: var(--dodd-color-separator); }
+
+/* ---- The lists of the older parts in these pages (a dropdown in a panel): what the keys or the mouse are on is
+   filled, as in the kit's lists, without the coloured line that the older pages still have. A dropdown's list stands in the body. ---- */
+body:has(.dodd-page) > ul[role='listbox'] > [data-active] { background: var(--dodd-color-selected); box-shadow: none; }
+
+@media (max-width: 760px), (pointer: coarse) {
+  .dodd-page { --input-height: var(--dodd-size-control-phone); }
+  .dodd-page .dodd-alert + .dodd-disclosure { --disclosure-height: var(--dodd-size-control-phone); }
+  /* A list of links in the open record: each with the size of a finger. */
+  .dodd-page > [data-part='panel'] li > a { display: inline-flex; align-items: center; min-height: var(--input-height); }
+}
+
+/* ---- Where the toolbar folds, as in toolbar.css ---- */
+@container (max-width: 750px) {
+  .dodd-page > [data-part='list'] > [data-part='head'] { border-inline-width: var(--dodd-border-width); border-radius: var(--dodd-radius-md); }
+  .dodd-page > [data-part='list'] > [data-part='head'] + .dodd-skeleton { margin-top: var(--dodd-space-sm); }
+  /* The rows are cards there, each in a frame of its own. */
+  .dodd-page .dodd-toolbar > [data-part='tools'] { border-bottom-color: transparent; }
+  /* The open filters stand under the buttons that come after them, so Tab goes there last. */
+  .dodd-page .dodd-toolbar > [data-part='tools'] { reading-flow: flex-visual; }
+  /* Beside "Filters" and the page's button little room is left to type in and to read: the search takes the line while it has focus or words in it. It shrinks a
+     moment later, so that a press on what moved still lands. In the Library, whose button comes and goes with what is found, it always does:
+     a button that arrives while somebody types must not move the rows. */
+  .dodd-page :is([data-list='documents'] .dodd-toolbar, .dodd-toolbar:has([data-part='end'] button)) > [data-part='tools'] > [data-part='search'] { transition: flex-basis 0s 300ms; }
+  .dodd-page :is([data-list='documents'] .dodd-toolbar, .dodd-toolbar:has([data-part='end'] button)) > [data-part='tools'] > [data-part='search']:is(:focus-within, :has(input:not(:placeholder-shown))) { flex-basis: 100%; transition: none; }
+}
+/* The narrowest phones: there "Filters" alone leaves too little. */
+@container (max-width: 344px) {
+  .dodd-page .dodd-toolbar > [data-part='tools'] > [data-part='search'] { transition: flex-basis 0s 300ms; }
+  .dodd-page .dodd-toolbar > [data-part='tools'] > [data-part='search']:is(:focus-within, :has(input:not(:placeholder-shown))) { flex-basis: 100%; transition: none; }
+}

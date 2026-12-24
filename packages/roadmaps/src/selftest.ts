@@ -452,7 +452,7 @@ phases:
       const t = store.create({ title: "Changes its mind", owner: "ai", project: "META" });
       const task = (status: string) => store.update(t.id, { status });
       const dropped = "but this step is dropped: mark it done with proof, or remove the task from it";
-      const reopened = ["dropped", "Stream says dropped, task T is still doing"];
+      const reopened = ["dropped", "The plan says dropped, but task T is still doing"];
       const finished = ["dropped", `Task T is done, ${dropped}`];
       const two = { ...lone("doing", t.id), step: "2", title: "Shares it" };
       const proven = lone("done", t.id, { note: "Proof: tried it" });
@@ -481,11 +481,11 @@ phases:
       }
       task("done"); put(lone("done", t.id));
       task("dropped");
-      assert.deepEqual(seen(), [["dropped", "Task T is dropped, stream says done"]], "finished, then dropped");
+      assert.deepEqual(seen(), [["dropped", "Task T is dropped, but the plan says done"]], "finished, then dropped");
       put(lone("done", t.id, { note: "Proof: tried it" }));
       assert.deepEqual(seen(), [["done", null]], "finished with its own proof, then dropped");
       task("doing");
-      assert.deepEqual(seen(), [["done", "Stream says done, task T is still doing"]], "finished, then reopened");
+      assert.deepEqual(seen(), [["done", "The plan says done, but task T is still doing"]], "finished, then reopened");
       for (const status of ["todo", "done", "dropped"]) {
         put(lone(status, "T-9999"));
         assert.deepEqual(seen(), [[status, null]], "a task that is gone leaves the step as written");
@@ -718,6 +718,8 @@ phases:
     };
     const listed = listRoadmaps(content, state);
     assert.deepEqual(Object.fromEntries(listed.map((r) => [r.slug, r.project])), expected);
+    for (const r of listed) assert.equal(r.projectUnread, getRoadmap(content, state, r.slug)!.projectUnread, `${r.slug}: the list says it, too`);
+    assert.deepEqual(listed.filter((r) => r.projectUnread).map((r) => r.slug).sort(), ["mission-not-text", "missions-not-a-list", "readme-unread", "stream-unread", "unparsed"], "what would say it can't be read");
     for (const [slug, project] of Object.entries(expected)) {
       const one = getRoadmap(content, state, slug)!;
       assert.equal(one.project, project, slug);

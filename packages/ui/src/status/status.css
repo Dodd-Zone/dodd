@@ -40,8 +40,3 @@
 .dodd-status[data-kind='protected'] { color: var(--dodd-color-violet); }
 .dodd-status[data-kind='off'],
 .dodd-status[data-kind='unknown'] { color: var(--dodd-color-text-muted); }
-
-/* The question mark is the one glyph that is a character. */
-.dodd-status[data-kind='unknown'] > [data-part='glyph'] {
-  font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family);
-}

@@ -4,12 +4,14 @@
 //
 //   // @selftest react-server, slow
 //
-// `pnpm --filter @dodd/control-plane selftest` runs it. A bounded number of tests runs at a time, each with a time
+// `pnpm --filter @dodd/control-plane selftest` runs it; `--shard 1/2` runs one of two halves, as the two jobs of CI do. A bounded number of tests runs at a time, each with a time
 // limit and without the caller's DODD_* switches (ops/scripts/lib/parallel-runner.mjs).
 // coverage() compares the files Git knows with what the jobs of CI run; ops/scripts/ci-select.selftest.mjs calls it.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+import { shard } from '../e2e/lib/shard.mjs';
 import { isMainModule } from '../../../packages/core-lib/src/is-main.mjs';
 import { ciCommands } from '../../../ops/scripts/lib/ci-commands.mjs';
 import { runBatch } from '../../../ops/scripts/lib/parallel-runner.mjs';
@@ -24,6 +26,33 @@ export const MARKS = {
   slow: 'starts first, so that it does not run alone at the end',
   'own-step': 'has a step of its own in ci.yml, so this runner leaves it out',
 };
+
+/**
+ * Seconds the long self-tests took on CI (the runner's line "<file>: <n>s"); every other one counts as a few. --shard fills
+ * its parts by these, so a stale figure only makes them uneven.
+ */
+export const SECONDS = {
+  'scripts/versions-sources.selftest.ts': 177,
+  'scripts/feed-sources.selftest.ts': 169,
+  'scripts/project-page.selftest.ts': 151,
+  'scripts/project-context-tab.selftest.ts': 70,
+  'scripts/names.selftest.ts': 69,
+  'e2e/fixtures/lab.selftest.mjs': 66,
+  'scripts/health.selftest.ts': 46,
+  'scripts/job-facts.selftest.ts': 39,
+  'scripts/brief.selftest.ts': 36,
+  'scripts/missions.selftest.ts': 33,
+  'scripts/pack-routes.selftest.mjs': 32,
+  'scripts/inbound-promote.selftest.ts': 31,
+  'scripts/focus-and-words.selftest.ts': 30,
+  'scripts/sessions-extra-homes.selftest.ts': 27,
+  'scripts/review-queue-route.selftest.ts': 27,
+  'scripts/health-page.selftest.ts': 21,
+  'scripts/gates.selftest.mjs': 21,
+  'scripts/project-worktrees.selftest.ts': 20,
+  'scripts/project-settings-form.selftest.ts': 20,
+};
+const OTHER_SECONDS = 4;
 
 /** The words on a self-test's first line; throws when the line is there but not in the one form, or not first. */
 export function marksOf(text) {
@@ -51,9 +80,15 @@ export function findSelftests(app = APP) {
   return [...found.filter(slow), ...found.filter((t) => !slow(t))];
 }
 
-/** The entries for the worker pool: every self-test without a step of its own. */
-export function buildSuites(app = APP) {
-  return findSelftests(app).filter((t) => !t.marks.includes('own-step')).map(({ file, marks }) => ({
+/** The entries for the worker pool: every self-test without a step of its own; with "<part>/<parts>" those of one part. */
+export function buildSuites(app = APP, part) {
+  let tests = findSelftests(app).filter((t) => !t.marks.includes('own-step'));
+  if (part !== undefined) {
+    const byFile = new Map(tests.map((t) => [t.file, t]));
+    const seconds = Object.fromEntries(tests.map((t) => [t.file, SECONDS[t.file] ?? OTHER_SECONDS]));
+    tests = shard([...byFile.keys()], part, seconds).map((file) => byFile.get(file));
+  }
+  return tests.map(({ file, marks }) => ({
     name: file,
     cwd: app,
     args: [...(marks.includes('react-server') ? ['--conditions=react-server'] : []), ...(/\.tsx?$/.test(file) ? ['--import', 'tsx'] : []), file],
@@ -77,13 +112,14 @@ export function coverage(root, files) {
   for (const command of ciCommands(root)) {
     const runner = /^node (ops\/scripts\/ci-parallel-[\w-]+\.mjs)$/.exec(command)?.[1];
     if (runner) addNamed(fs.readFileSync(path.join(root, runner), 'utf8'), runner);
-    else if (command === 'pnpm --filter @dodd/control-plane selftest') {
+    else if (/^pnpm --filter @dodd\/control-plane selftest( --shard \S+)?$/.test(command)) {
+      const part = command.split(' --shard ')[1];
       const script = JSON.parse(fs.readFileSync(path.join(root, APP_IN_REPO, 'package.json'), 'utf8')).scripts?.selftest ?? '';
       addNamed(script, 'the selftest line of package.json');
       if (!/^node scripts\/run-by-name\.mjs(?:\s|$)/.test(script)) problems.push('the selftest line of package.json does not start scripts/run-by-name.mjs (after a conflict take the version of stage)');
       else {
         try {
-          for (const suite of buildSuites(path.join(root, APP_IN_REPO))) add(suite.name, 'run-by-name.mjs');
+          for (const suite of buildSuites(path.join(root, APP_IN_REPO), part)) add(suite.name, part ? `run-by-name.mjs --shard ${part}` : 'run-by-name.mjs');
         } catch (e) {
           problems.push(e.message);
         }
@@ -103,8 +139,9 @@ export function coverage(root, files) {
 
 if (isMainModule(import.meta.url)) {
   try {
-    const suites = buildSuites();
-    console.log(`run-by-name: ${suites.length} self-tests found`);
+    const { values } = parseArgs({ options: { shard: { type: 'string' } } });
+    const suites = buildSuites(APP, values.shard);
+    console.log(`run-by-name: ${suites.length} self-tests found${values.shard ? ` in part ${values.shard}` : ''}`);
     process.exitCode = await runBatch(suites, { label: 'run-by-name' });
     if (process.exitCode === 0) console.log(`run-by-name: ${suites.length}/${suites.length} passed`);
   } catch (e) {

@@ -61,6 +61,9 @@ test('Inline alert: every tone says what it is, and only its words are announced
 test('Inline alert: a partial read names what is missing, or says that it is not known', () => {
   assert.equal(words(alert({ tone: 'partial', sources: [{ name: 'a.json', reason: 'timed out' }, { name: ' ' }] })), 'Incomplete: |Broken|Details|2 sources|a.json|timed out|Unnamed source|could not be read');
   assert.ok(alert({ sources: [{ name: 'a' }] }).includes('>1 source<'));
+  assert.ok(alert({ sources: [{ name: 'a' }, { name: 'b' }], sourceNoun: ['item', 'items'] }).includes('>2 items<'));
+  assert.ok(render(createElement(InlineAlert, { tone: 'error', text: 'x', sources: [{ name: 'a' }], sourceNoun: ['item', 'items'] })).includes('>1 item<'));
+  assert.equal(words(alert({ sources: [{ name: 'a', reason: 'b' }], sourceNoun: null })), 'Error: |Broken|Details|a|b');
   for (const sources of [undefined, null, []]) assert.equal(words(alert({ tone: 'partial', sources })), 'Incomplete: |Broken| · what is missing is not known');
   assert.equal(words(alert({ sources: null })), 'Error: |Broken');
   for (const odd of ODD) assert.ok(alert({ text: odd, sources: [{ name: odd, reason: odd }, null as never] }));
@@ -108,11 +111,11 @@ test('Form section: its title names the group and its note describes it', () => 
   assert.throws(() => render(createElement(FormSection, { title: 'T', level: 1 as never, children: 'x' })), /unknown heading level 1/);
 });
 
-const bar = (props: Partial<SaveBarProps> = {}) => render(createElement(SaveBar, { state: 'dirty', change: '1 change: name', onSave: nothing, onDiscard: nothing, onReview: nothing, ...props }));
+const bar = (props: Partial<SaveBarProps> = {}) => render(createElement(SaveBar, { state: 'dirty', change: '1 change: name', onSave: nothing, onDiscard: nothing, onKeep: nothing, ...props }));
 
 test('Save bar: what each state says and offers', () => {
   assert.deepEqual(SAVE_STATES.map((state) => words(bar({ state }))), [
-    '', '1 change: name|Discard|Save', 'Saving…|1 change: name|Save', 'Saved', 'Changed elsewhere|1 change: name|Review', 'Could not save changes|1 change: name|Discard|Retry',
+    '', '1 change: name|Discard|Save', 'Saving…|1 change: name|Save', 'Saved', 'Changed elsewhere|1 change: name|Discard mine|Keep mine', 'Could not save changes|1 change: name|Discard|Retry',
   ]);
   assert.match(bar({ state: 'saving' }), /<button[^>]* aria-busy="true" aria-disabled="true"/);
   assert.equal(words(bar({ state: 'saved', savedAt: { value: NOW, now: NOW, timeZone: ZONE } })), 'Saved|Just now');
@@ -123,8 +126,8 @@ test('Save bar: what each state says and offers', () => {
 
 test('Save bar: missing words and handlers', () => {
   assert.equal(words(bar({ change: ' ', onDiscard: undefined, saveLabel: ' ' })), 'Unsaved changes|Save');
-  assert.equal(words(bar({ state: 'conflict', change: null, onReview: undefined })), 'Changed elsewhere|Discard', 'there is always a way out');
-  assert.equal(words(bar({ state: 'conflict', onReview: undefined, onDiscard: undefined })), 'Changed elsewhere|1 change: name');
+  assert.equal(words(bar({ state: 'conflict', change: null, onKeep: undefined })), 'Changed elsewhere|Discard mine', 'there is always a way out');
+  assert.equal(words(bar({ state: 'conflict', onKeep: undefined, onDiscard: undefined })), 'Changed elsewhere|1 change: name');
   assert.equal(words(bar({ state: 'error', message: 'The file is locked' })).split('|')[0], 'The file is locked');
   for (const odd of ODD) assert.ok(bar({ state: 'error', change: odd, message: odd, saveLabel: odd }));
 });
@@ -133,7 +136,7 @@ test('Save bar: the button submits only without onSave, and Discard never resets
   const types = (html: string) => [...html.matchAll(/<button [^>]*?\btype="(\w+)"/g)].map((m) => m[1]);
   assert.deepEqual(types(bar()), ['button', 'button']);
   assert.match(bar({ onSave: undefined, form: 'settings' }), /<button [^>]*form="settings" type="submit"/);
-  assert.deepEqual(types(bar({ state: 'conflict', onSave: undefined })), ['button']);
+  assert.deepEqual(types(bar({ state: 'conflict', onSave: undefined })), ['button', 'button']);
 });
 
 test('Save bar: only what became of saving is announced, not every change', () => {

@@ -170,7 +170,7 @@ describe("The sheet of a phone", { concurrency: true }, () => {
       const scrolled = await page.evaluate(() => scrollY);
       assert.ok(scrolled > 0);
       const sheet = example.getByRole("dialog");
-      for (const close of [() => keys(page, "Escape"), () => example.getByRole("button", { name: component === "multi-select" ? "Done" : "Close" }).click()]) {
+      for (const close of [() => keys(page, "Escape"), () => example.getByRole("button", { name: "Close" }).click()]) {
         await control.click();
         assert.ok(await sheet.evaluate((e) => e.matches(":modal") && e.contains(document.activeElement)), component);
         assert.equal(await page.evaluate(() => scrollY), scrolled, `${component}: opening scrolls nothing`);
@@ -231,7 +231,7 @@ describe("The sheet of a phone", { concurrency: true }, () => {
     const sheet = example.getByRole("dialog");
     await control.click();
     await sheet.evaluate((e) => HTMLDialogElement.prototype.close.call(e)); // past the component, as the browser does it
-    await sheet.waitFor({ state: "detached" });
+    await example.locator("dialog").waitFor({ state: "detached" }); // a closed one has no role any more, but its button is there until the component knows
     assert.deepEqual([await expanded(control), await focused(control)], ["false", true]);
     await keys(page, "Enter");
     assert.ok(await sheet.isVisible());
@@ -276,11 +276,12 @@ describe("The sheet of a phone", { concurrency: true }, () => {
     await example.locator("[data-part=control]").click();
     await page.keyboard.type("a");
     await keys(page, "Backspace", "Backspace", "Backspace");
-    await example.getByRole("button", { name: "Done" }).click();
+    await example.getByRole("button", { name: "Close" }).click();
     assert.deepEqual([await example.locator("[data-part=chosen]").allTextContents(), await events()], [["ATLAS", "ORBIT"], []]);
   }, { view: "phone" });
 
   check("a narrower and a wider window while it is open: what is typed and the focus stay", async ({ page, ex, events }) => {
+    await standStill(page);
     const example = ex("combobox", "nothing-chosen");
     const [control, search] = [example.locator("[data-part=control]"), example.locator("[data-part=search]")];
     await control.click();
@@ -295,12 +296,15 @@ describe("The sheet of a phone", { concurrency: true }, () => {
     assert.deepEqual(await events(), ["project:orbit"]);
     const select = ex("select", "closed");
     const button = select.locator("[data-part=control]");
+    // The page scrolls to it, so this press can land where the first one did. As a second press of that one it would be refused.
+    await page.clock.runFor(600);
     await button.click();
+    assert.equal(await expanded(button), "true");
     await page.setViewportSize({ width: 360, height: 780 });
     await select.getByRole("dialog").waitFor();
     assert.ok(await focused(select.getByRole("listbox")));
     await page.setViewportSize({ width: 1920, height: 1080 });
-    await select.getByRole("dialog").waitFor({ state: "detached" });
+    await select.locator("dialog").waitFor({ state: "detached" });
     assert.deepEqual([await focused(button), await expanded(button)], [true, "true"]);
     await keys(page, "ArrowDown", "Enter");
     assert.deepEqual(await events(), ["project:orbit", "priority:p3"]);

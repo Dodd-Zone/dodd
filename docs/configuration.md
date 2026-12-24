@@ -25,7 +25,7 @@ contentIndex:
   ownerPrivateFolders: [vault/drafts]   # content-relative folders excluded from content_search and content_read
 
 display:
-  pages: [tasks, inbound, roadmaps, status]   # workspace pages in the rail and phone More; unset = all
+  pages: [tasks, inbox, inbound, roadmaps]    # which pages show under Work; unset = all
   acronyms: [crm, sdk]     # kept upper-case in generated labels
 
 moduleRoots:               # folders of module folders, relative to the workspace
@@ -49,8 +49,8 @@ jobs:
     enabled: false
     cron: "30 9 * * 1-5"   # schedule override, five fields
     timezone: Europe/London # the zone that schedule is read in
-    category: Briefings    # the kind of work, a tag and filter on System > Jobs (display.category)
-    group: Morning         # the section System > Jobs files it under here (display.group, else its module)
+    category: Briefings    # the kind of work, the groups on System > Jobs (display.category)
+    group: Morning         # the jobs it belongs with, shown in the open job (display.group, else its module)
     note: costs ~$3 a run  # why it is set this way here, shown on System > Jobs
 
 scheduler:
@@ -71,17 +71,17 @@ release:
 - A Claude prompt that uses `{{workspace.identity.*}}` with no value fails the
   run before Claude starts.
 
-**`display.pages`**: which of the workspace's pages the rail and the phone More
-list show, in order inside their destination ([dashboard.md](dashboard.md), "Rail").
-- Ids: `tasks`, `inbox`, `inbound` and `roadmaps` (under Work), `status` (Dodd status, under
-  System). Tasks always leads Work, followed by Missions, when listed.
+**`display.pages`**: which of the workspace's pages show under Work, as tabs and in the search box's
+list of pages ([dashboard.md](dashboard.md), "Layout"). Their order is fixed: Tasks, Missions, Roadmaps,
+Inbox, Inbound. On a phone, leaving out `tasks` also takes Task settings out of More.
+- Ids: `tasks`, `inbox`, `inbound` and `roadmaps` (under Work). Tasks always leads Work, followed by Missions, when listed.
 - `library` and `sessions` are accepted but change nothing: they are the
   destinations Knowledge and Activity, which are always shown.
-- The destinations Today, Work, Knowledge, Activity and System, and Missions under
-  Work, are always there and are not listed here. The ids `overview`, `pulse`,
-  `today`, `missions`, `system` and `investigations` are still accepted in an older
+- The destinations Overview, Review, Projects, Work, Knowledge, Activity and System, and
+  Missions under Work, are always there and are not listed here. The ids `overview`, `pulse`,
+  `status`, `today`, `missions`, `projects`, `system` and `investigations` are still accepted in an older
   config and ignored.
-- The number keys 1-6 select the destinations; this list doesn't change them.
+- The number keys 1-7 select the destinations; this list doesn't change them.
 - An unknown id shows a warning banner. An empty list shows every page.
 - A page left out is only hidden: its URL still works.
 
@@ -99,15 +99,14 @@ names. These add to a built-in list (`ci`, `sla`, `rca`, `ui`, `api`, `qa`,
 
 **`jobs.<name>.note`**: why the job is set as it is on this install, usually why
 it is switched off ("costs ~$3 a run; inbound-fetch replaces it"), at most 300
-characters. System > Jobs shows it on the job's row and edits it in the detail
-panel.
+characters. System > Jobs finds it with the search and edits it in the open job.
 
 **`jobs.<name>.category`**: replaces the definition's `display.category`, the
-kind of work the job does (a tag and a filter on System > Jobs). Read on every
+kind of work the job does (the groups inside a source on System > Jobs). Read on every
 request.
 
-**`jobs.<name>.group`**: replaces the job's group, the context System > Jobs
-files it under inside its source: the definition's `display.group`, else its
+**`jobs.<name>.group`**: replaces the job's group, which the open job on
+System > Jobs shows: the definition's `display.group`, else its
 module ([jobs.md](jobs.md), "display"). At most 40 characters. Read on every
 request.
 
@@ -174,7 +173,7 @@ request.
   `{"schema":"dodd.adapter-status/1","components":[{"name":"tunnel","state":"running","pid":1234,"port":null,"uptimeMs":60000,"detail":null}]}`.
   `name` and `state` are lower-case words; `running` and `ready` are healthy, `off` means
   switched off. Report the adapter's own parts only, with no secrets, tokens or public names.
-- Both the Status page and `dodd update` use the configured adapter. If its check
+- Both System > Versions and updates and `dodd update` use the configured adapter. If its check
   reports a missing or stale receipt after an upgrade, the updater waits for its
   optional `buildEntry` before starting the dashboard. It passes that Node
   script `--ws`, `--core` and `--port`. The build entry must stay inside the module.
@@ -197,13 +196,13 @@ to the tool id this machine's Claude Code exposes.
 
 **`instance`** (core 0.2.0 and later): which install this is, when one person runs
 more than one (a work and a personal PC, say).
-- `name`: a short id, lower-case letters, digits and `-` (for example `work`).
+- `name`: a short id, lower-case letters, digits and `-` (for example `work`). The dashboard shows it at the foot of the menu.
 - `kind`:
   - `work`: the install holds org material;
   - `personal`;
   - `shared`: an install others use.
 - `release` and `upgrade` print it, so a log says which PC it came from.
-- Core proposal issues from the Proposals page: on a `work` install a flagged one is refused,
+- Core proposal issues from Review: on a `work` install a flagged one is refused,
   other installs need a confirmation, and they leave out workspace paths on a `work` install.
 - Set it only after the core is at 0.2.0 or later: on an older core, an unknown
   key makes the whole file invalid and turns every Claude job off.
@@ -286,14 +285,17 @@ The file **replaces** the defaults as a whole. It needs all four keys:
 
 **`kinds`**: `id`, `label`, optional `dot` (reuse another kind's colour), optional
 `capture`.
-- `capture` is what the Capture dialog writes: `folder`, `file`, `frontmatter`,
-  `destination` (hint text), and optional `dated`, `domains`, `extraDirs`, `body`.
+- `capture` is what is written when a note of the Inbox becomes an item of this kind (also
+  `POST /api/items/create`): `folder`, `file`, `frontmatter`, `destination` (hint text), and
+  optional `dated`, `domains`, `extraDirs`, `body`.
 - Placeholders: `{slug}`, `{slugFile}`, `{domain}`, `{today}`.
 
 **`statuses`**: mission statuses, in picker order. Default: `active`, `draft`,
 `on-hold`, `complete`.
 
-**`stale`**: rules for the Stale view, each `{kind, status?, days}`. Defaults:
+**`stale`**: rules that say after how many days an item counts as stale, each
+`{kind, status?, days}`. No dashboard page uses them. Only
+`GET /api/items?view=stale` answers by them. Defaults:
 - active missions, 14 days;
 - draft missions, 30 days;
 - inbox items, 7 days.
@@ -321,9 +323,9 @@ every workspace on that checkout. Each entry:
 - id: reading                # /library?view=reading
   name: Reading
   description: Unread reports
-  group: Needs action        # rail heading
-  rail: true                 # false = resolvable by id, hidden from the rail
-  hideEmpty: true            # optional: left out of the rail while it has no items
+  group: Needs action        # not drawn
+  rail: true                 # not drawn
+  hideEmpty: true            # optional; not drawn
   preset: today              # optional: today | activity | stale
   filter:                    # optional; keys combine with AND
     kind: report             # or kindIn: [mission, decision]
@@ -334,7 +336,11 @@ every workspace on that checkout. Each entry:
     under: vault             # only items under this content folder
 ```
 
-Order in the file is rail order within a group.
+The dashboard's menu does not list views. An old `/library?view=<id>` address becomes the
+Library's filters where they can show the same ([library.md](dashboard/library.md), "Old addresses"). A view
+they can't show (`preset: today` or `stale`, `under`, more than one status) shows everything and says
+so, and `?view=inbox` opens the Inbox. `GET /api/items?view=<id>` applies any view. `group`, `rail` and `hideEmpty` are still
+returned by `GET /api/views`; no page draws them.
 
 ## Environment variables
 
@@ -361,8 +367,8 @@ See [Workspaces from before 0.60](shipping.md#workspaces-from-before-060).
 | Variable | Read by | Default | Effect |
 | --- | --- | --- | --- |
 | `DODD_HOME` | dashboard, scheduler, MCP, scripts, plugin hooks | the core checkout (hooks: the nearest workspace above the session's folder) | The workspace folder. Set it by `start.bat` and in the MCP registration; for the plugin hooks in other repositories, in `~/.claude/settings.json` `env`. In `.env` it has no effect. |
-| `CLAUDE_CONFIG_DIR` | dashboard (Sessions) | `~/.claude` | Where Claude Code keeps `projects/` transcripts. More config dirs (one per profile) go in `agentHomes.claude.extraHomes` of the private `.dodd/machine.yaml` ([dashboard.md](dashboard.md), "Sessions"). |
-| `CODEX_HOME` | dashboard (Sessions) | `~/.codex` | Where Codex keeps `sessions/` and `session_index.jsonl` (the Codex tab). More homes: `agentHomes.codex.extraHomes` in `.dodd/machine.yaml`. |
+| `CLAUDE_CONFIG_DIR` | dashboard (Sessions) | `~/.claude` | Where Claude Code keeps `projects/` transcripts. More config dirs (one per profile) go in `agentHomes.claude.extraHomes` of the private `.dodd/machine.yaml` ([sessions.md](dashboard/sessions.md)). |
+| `CODEX_HOME` | dashboard (Sessions) | `~/.codex` | Where Codex keeps `sessions/` and `session_index.jsonl`. More homes: `agentHomes.codex.extraHomes` in `.dodd/machine.yaml`. |
 | `DODD_SESSION_SOURCE=workspace` | dashboard (Sessions) | unset | Use the fixture session roots under `<workspace>/.dodd/provider-homes/`. Staging copies, shared workspaces and workspaces with an invalid configuration use these roots automatically. |
 | `DODD_CLAUDE_BIN` | scheduler | `claude` on PATH | The Claude CLI that Claude jobs run. |
 | `DODD_DIST_DIR` | dashboard | `.next` (stock non-default port: `.next-port-<port>`) | Next.js build folder. An explicit value overrides stock per-port isolation. |
@@ -379,7 +385,7 @@ See [Workspaces from before 0.60](shipping.md#workspaces-from-before-060).
 | `DODD_FS_ROOTS` | dashboard | empty | Extra folders, separated by `;` on Windows and `:` elsewhere, that the path picker (`POST /api/fs`) may list, besides the workspace, the org folder, the core and the git repositories beside the org folder. Any other folder answers 403, as does a path reached only through a link from outside these folders. A network or device path (`\\server\share`, `\\?\`) is never accepted: an entry like that here is ignored, and it is not asked about. |
 | `DODD_CSP` | dashboard | `report-only` | The page Content-Security-Policy: `enforce` (the browser blocks what the policy refuses), `report-only` (violations are only logged in the browser console) or `off`. Read per request. |
 | `DODD_CSP_EXTRA` | dashboard | empty | Extra script sources for the CSP, space or comma separated origins (for example a mod that loads a remote script). `'unsafe-inline'` and `'unsafe-eval'` are ignored. |
-| `DODD_NO_BROWSER` | `dodd.mjs open`, `lessons.mjs approve` | off | `1` prints the dashboard URL instead of opening it: no browser, no port probe, and no dashboard start, a pack's launch adapter included. `ci-local.mjs`, `ci-parallel-selftests.mjs` and the self-tests that reach the opener set it, so a test run never opens a tab or starts a dashboard. Agent shells do not set it; the lessons tool guard asks before an agent runs `lessons.mjs approve` without `--print` or `dodd.mjs open` without `--plan`. |
+| `DODD_NO_BROWSER` | `dodd.mjs open`, `lessons.mjs approve` | off | `1` prints the dashboard URL instead of opening it: no browser, no port probe, and no dashboard start, a pack's launch adapter included. `ci-local.mjs`, `ci-parallel-selftests.mjs` and the self-tests that reach the opener set it, so a test run never opens a tab or starts a dashboard. Agent shells do not set it; the lessons tool guard blocks an agent that runs `lessons.mjs approve` without `--print` or `dodd.mjs open` without `--plan`, and names the option. |
 | `DODD_SELFTEST_TIMEOUT_MS` | the `ops/scripts/ci-parallel-*.mjs` runners, the dashboard's `run-by-name.mjs` | `900000` (15 min) | Time limit for each suite a parallel runner starts. A suite still running at the limit has its process tree killed and fails, named in the output, even if it printed "passed". The slowest suite takes about 260 s on a loaded PC. |
 | `DODD_SELFTEST_CONCURRENCY` | the `ops/scripts/ci-parallel-*.mjs` runners, the dashboard's `run-by-name.mjs` | the CPU count, at least 4, at most 6 (8 for the packages, dashboard and `ci-parallel-selftests.mjs` runners) | How many suites a parallel runner runs at once. Lower it on a busy PC when a local `release.mjs --prepare` or `ci-local.mjs` replay is starved. |
 | other `DODD_*` and `JARVIS_*` variables | the `ops/scripts/ci-parallel-*.mjs` runners, `run-scripts.mjs` | dropped | A suite never sees the switches of the session that starts it (`DODD_LESSONS_TOOL=0`, say), so they cannot change its result. Only the variables that steer self-tests are passed on (`selftestEnv`, `packages/core-lib/src/test-env.mjs`). |
@@ -403,7 +409,7 @@ See [Workspaces from before 0.60](shipping.md#workspaces-from-before-060).
 | `DODD_MODEL_ADVICE` | `dodd` plugin hooks | on | `0` turns off the model advisor, which suggests a better-fitting model or effort on a clear mismatch ([lessons.md](lessons.md), "The model advisor"). The scheduler sets it for Claude jobs. |
 | `DODD_GIT_GUARD` | `dodd` plugin hooks | on | `0` turns off the git guard, which denies mutating git commands in protected checkouts and base clones ([lessons.md](lessons.md), "The git guard"). |
 | `DODD_PROTECTED_PATHS` | `dodd` plugin hooks | empty | Extra checkouts the git guard protects, separated by semicolons. |
-| `DODD_OUTWARD_GUARD` | `dodd` plugin hooks | on | `0` turns off the git guard's outward-text check, which asks before a PR, issue, release or commit message to Dodd-Zone/dodd carries a local path, this machine's name or an org term ([lessons.md](lessons.md), "The git guard"). |
+| `DODD_OUTWARD_GUARD` | `dodd` plugin hooks | on | `0` turns off the git guard's outward-text check, which blocks a PR, issue, release or commit message to Dodd-Zone/dodd that carries a local path, this machine's name or an org term ([lessons.md](lessons.md), "The git guard"). |
 | `DODD_OUTWARD_REPOS` | `dodd` plugin hooks | empty | Extra `owner/name` repos (`;`-separated) whose outward text the git guard scans. |
 | `LEAK_SCAN_IDENTITY` | `leak-scan.mjs --text`, release.mjs, the git guard | on (off in CI) | `0` drops the rules for this machine's home folder, account name in a path and host name from the text scan. |
 

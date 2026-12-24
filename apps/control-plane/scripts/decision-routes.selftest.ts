@@ -5,7 +5,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadSqlite } from "@dodd/core-lib/scheduler-lease";
-import { answerPreconditionOf, askDecision, claimAnswer, getDecision, openTaskStore } from "@dodd/tasks";
+import { answerDecision, answerPreconditionOf, askDecision, claimAnswer, getDecision, openTaskStore } from "@dodd/tasks";
 
 async function main() {
   const root = fs.mkdtempSync(join(tmpdir(), "dodd-decision-routes-"));
@@ -104,6 +104,81 @@ async function main() {
       assert.equal(raw.status, 500);
       const text = JSON.stringify(await raw.json());
       assert.ok(text.includes('"code":"filesystem"') && !text.includes(root));
+    }
+    {
+      // The list names a question whose file can't be read: missing is not damaged, and not allowed is neither.
+      const { GET } = await import("../app/api/decisions/route");
+      const listed = async (query = "") => (await (await GET(new Request(`http://localhost:38472/api/decisions${query}`))).json()) as { decisions: { id: string }[]; not_read?: { id: string; reason: string }[] };
+      const folder = join(stateDir, "decisions");
+      assert.ok(!("not_read" in (await listed())), "nothing is unread, so nothing is said");
+      fs.writeFileSync(join(folder, "Q-damaged1.json"), "{");
+      for (const query of ["", "?all=1"]) assert.deepEqual((await listed(query)).not_read, [{ id: "Q-damaged1", reason: "its file can't be read" }], `damaged ${query}`);
+      fs.rmSync(join(folder, "Q-damaged1.json"));
+      const held = askDecision(stateDir, { question: "Shut?", options: ["yes", "no"], asked_by: { kind: "session", ref: "fixture" } });
+      /** `fn` while the file or folder may not be opened. Where that can't be arranged (root, Windows), nothing is checked. */
+      const shut = async (file: string, fn: () => Promise<void>) => {
+        const mode = fs.statSync(file).mode;
+        fs.chmodSync(file, 0);
+        try {
+          let open = true;
+          try { if (fs.statSync(file).isDirectory()) fs.readdirSync(file); else fs.readFileSync(file); } catch { open = false; }
+          if (!open) await fn();
+        } finally {
+          fs.chmodSync(file, mode);
+        }
+      };
+      await shut(join(folder, `${held.id}.json`), async () => {
+        const got = await listed();
+        assert.deepEqual([got.not_read?.map((q) => q.id), got.decisions.some((d) => d.id === held.id)], [[held.id], false], "not allowed");
+      });
+      await shut(folder, async () => {
+        await assert.rejects(() => listed(), "a folder that may not be read is not an empty list");
+      });
+    }
+    {
+      // "me" is stored only for a click in the dashboard, and the history shows it only when it is stored.
+      const { questionRow } = await import("../lib/review-history");
+      const PAGE = { host: "localhost:38472", origin: "http://localhost:38472", "sec-fetch-site": "same-origin" };
+      const send = async (route: typeof answer, id: string, body: unknown, from: Record<string, string> = {}) => {
+        const r = await route(new Request(`http://localhost:38472/api/decisions/${id}`, { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json", ...from } }), { params: Promise.resolve({ id }) });
+        assert.equal(r.status, 200, await r.clone().text());
+      };
+      const open = () => askDecision(stateDir, { question: "Who decided?", options: ["yes", "no"], asked_by: { kind: "task", ref: task.id } });
+      const claim = (expected = "unanswered") => ({ expected, request_id: `who-${Math.random().toString(36).slice(2, 12)}` });
+      /** [what the file holds, what the history shows] */
+      const who = (id: string) => {
+        const file = JSON.parse(fs.readFileSync(join(stateDir, "decisions", `${id}.json`), "utf8")) as { answer: { decidedBy?: string } };
+        return [file.answer.decidedBy ?? null, questionRow(getDecision(stateDir, id)!, { project: null, task: null })!.decidedBy];
+      };
+      const got: Record<string, unknown> = {}, want: Record<string, unknown> = {};
+      for (const numbered of [true, false]) {
+        for (const [name, route, body] of [["answer", answer, { choice: "yes" }], ["withdrawal", withdraw, { reason: "moved on" }]] as const) {
+          for (const [sender, from, by] of [["click", PAGE, "me"], ["no Origin", {}, null]] as const) {
+            const id = open().id, key = `${numbered ? "numbered" : "plain"} ${name}, ${sender}`;
+            await send(route, id, { ...body, ...(numbered ? claim() : {}) }, from);
+            got[key] = who(id);
+            want[key] = [by, by];
+          }
+        }
+        // A later answer from elsewhere doesn't keep the name of the click before it.
+        const id = open().id, key = `${numbered ? "numbered" : "plain"} click, then another answer without Origin`;
+        await send(answer, id, { choice: "yes", ...(numbered ? claim() : {}) }, PAGE);
+        await send(answer, id, { choice: "no", ...(numbered ? claim(answerPreconditionOf(getDecision(stateDir, id)!)) : {}) });
+        got[key] = who(id);
+        want[key] = [null, null];
+      }
+      // Stored as before this change: it opens, and no name is guessed.
+      const oldNumbered = open().id, oldPlain = open().id;
+      claimAnswer(stateDir, oldNumbered, { expected: "unanswered", requestId: "old-numbered-1", choice: "yes" }, { resolveTask: () => task.id });
+      answerDecision(stateDir, oldPlain, "yes");
+      got["old numbered answer"] = who(oldNumbered);
+      got["old plain answer"] = who(oldPlain);
+      want["old numbered answer"] = want["old plain answer"] = [null, null];
+      assert.deepEqual(got, want);
+      // A claim's format is closed to 0.65.0: one more field there would read as damaged.
+      for (const e of fs.readdirSync(join(stateDir, "decisions"), { recursive: true, withFileTypes: true })) {
+        if (e.isFile() && /^\d+$/.test(e.name)) assert.ok(!fs.readFileSync(join(e.parentPath, e.name), "utf8").includes("decidedBy"), e.name);
+      }
     }
     const failure = Object.assign(new Error("fixture unrelated write failure"), { errcode: 5 });
     fs.renameSync = () => { throw failure; };

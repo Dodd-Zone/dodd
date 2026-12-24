@@ -119,28 +119,33 @@ async function run(workspace) {
     const origin = `http://127.0.0.1:${port}`;
     const get = (route, init = {}) => fetch(`${origin}${route}`, { redirect: "error", signal: AbortSignal.timeout(120_000), ...init });
 
-    for (const route of ["/packs/fx-unknown", "/packs/fx-unknown/notes"]) {
-      const response = await get(route);
-      await response.text();
-      check(`${route} returns HTTP 404`, () => assert.equal(response.status, 404));
-    }
-    for (const route of [`/packs/${CONTRACT_PACK_ID}`, `/packs/${CONTRACT_PACK_ID}/notes`]) {
-      const response = await get(route);
-      const html = await response.text();
-      check(`${route} reports the installed pack is off`, () => {
-        assert.equal(response.status, 200);
-        assert.match(html, /This pack is turned off/);
-        assert.match(html, /in the Versions table/);
+    const unknown = await get("/packs/fx-unknown/notes");
+    await unknown.text();
+    check("a page of an unknown pack returns HTTP 404", () => assert.equal(unknown.status, 404));
+    const off = await get(`/packs/${CONTRACT_PACK_ID}/notes`);
+    const offHtml = await off.text();
+    check("a page of a pack that is off says so and leads to its switch", () => {
+      assert.equal(off.status, 200);
+      assert.match(offHtml, /This pack is turned off/);
+      assert.match(offHtml, new RegExp(`href="/system\\?tab=versions&amp;pack=${CONTRACT_PACK_ID}"`));
+    });
+    // What was a pack's own About page is its record in System > Versions and updates.
+    for (const id of ["fx-unknown", "fx-held", CONTRACT_PACK_ID]) {
+      const moved = await get(`/packs/${id}`, { redirect: "manual" });
+      check(`/packs/${id} leads to its record in Versions`, () => {
+        assert.ok(moved.status === 307 || moved.status === 308, String(moved.status));
+        assert.equal(moved.headers.get("location"), `/system?tab=versions&pack=${id}`);
       });
     }
-    const heldResponse = await get("/packs/fx-held");
-    const heldHtml = await heldResponse.text();
-    check("a held pack keeps its About page", () => {
-      assert.equal(heldResponse.status, 200);
-      assert.ok(heldHtml.includes("This pack is installed and its pages are unavailable."));
+    const versions = await get("/system?tab=versions");
+    const versionsHtml = await versions.text();
+    // The rows reach the browser as data and are drawn there.
+    check("a pack that is off and one that is held keep their rows", () => {
+      assert.equal(versions.status, 200);
+      for (const id of ["fx-held", CONTRACT_PACK_ID]) assert.ok(versionsHtml.includes(`\\"id\\":\\"${id}\\"`), id);
     });
 
-    // Warm Today's job list while the pack is off.
+    // Overview reads the jobs, so it has them from while the pack was off.
     const before = await get("/");
     assert.equal(before.status, 200);
     await before.text();
@@ -162,14 +167,14 @@ async function run(workspace) {
       assert.ok(html.includes("scheduler is off"), "expected the scheduler-off freshness message");
       assert.ok(!html.includes("its job notes-digest is not installed"));
     });
-    const today = await get("/");
-    const todayHtml = await today.text();
-    check("Today renders after enabling the pack, without a missing-job message", () => {
-      assert.equal(today.status, 200);
-      assert.ok(!todayHtml.includes("its job notes-digest is not installed"));
-      // The module still declares the retired ci-health tile: no card, and one line saying it was removed.
-      assert.ok(!todayHtml.includes("Fixture CI"), "the retired tile draws no card");
-      assert.match(todayHtml, /ci-health(&#x27;|')? was removed/);
+    const start = await get("/");
+    const startHtml = await start.text();
+    check("Overview renders after enabling the pack, without a missing-job message", () => {
+      assert.equal(start.status, 200);
+      assert.ok(!startHtml.includes("its job notes-digest is not installed"));
+      assert.match(startHtml, /<h1[^>]*>Overview</);
+      // The module still declares a card for the start page. Overview draws none.
+      assert.ok(!startHtml.includes("Fixture CI"), "no card of a pack");
     });
     // The same for the retired Inbound reader and renderer: the source is skipped, the page says why.
     const inboundPage = await get("/inbound");
@@ -236,12 +241,40 @@ function writeGithubRows(dir, reviewAt) {
   fs.writeFileSync(path.join(dir, "rows.json"), JSON.stringify({ rows, table, cached: false }));
 }
 
-async function checkInbound(workspace, get, origin) {
-  const page = async (route) => {
-    const response = await get(route);
-    assert.equal(response.status, 200, route);
-    return response.text();
+/** What the server sends along with a page, in the pieces of the answer. */
+function sentWith(html) {
+  return [...html.matchAll(/self\.__next_f\.push\((\[1,"(?:[^"\\]|\\.)*"\])\)<\/script>/g)].map((m) => JSON.parse(m[1])[1]).join("");
+}
+/** A list is drawn in the browser from the page's data. Inbound's has `rows`, a pack page's `own`. */
+function viewOf(html, field = '"rows":[') {
+  const lines = sentWith(html).split("\n");
+  // A development build sends the same once more for React's tools, with "$Y" for what lies too deep.
+  const line = lines.find((l) => l.includes(field) && l.includes('"sources":[') && !l.includes('"$Y"'));
+  assert.ok(line, "the page sends the list's data");
+  // What stands in the data twice is sent once, and named by its line and the way to it: "$1f:sources:0:rows".
+  const whole = (value) => {
+    const [, id, way] = typeof value === "string" ? (/^\$([0-9a-f]+)((?::[^:]+)*)$/.exec(value) ?? []) : [];
+    if (id) {
+      const from = lines.find((l) => l.startsWith(`${id}:`));
+      assert.ok(from, value);
+      return way.split(":").slice(1).reduce((at, key) => whole(at[key === "props" && Array.isArray(at) ? 3 : key]), JSON.parse(from.slice(id.length + 1)));
+    }
+    return value && typeof value === "object" ? (Array.isArray(value) ? value.map(whole) : Object.fromEntries(Object.entries(value).map(([key, v]) => [key, whole(v)]))) : value;
   };
+  return whole(JSON.parse(line.slice(line.indexOf(":") + 1)));
+}
+
+async function checkInbound(workspace, get, origin) {
+  // Where an address ends up (one with old names goes on to the new one), and the answer there.
+  const arrive = async (route) => {
+    const response = await get(route, { redirect: "manual" });
+    const body = await response.text();
+    const to = response.headers.get("location") ?? body.match(/http-equiv="refresh" content="\d+;\s*url=([^"]+)"/i)?.[1]?.replaceAll("&amp;", "&");
+    if (to) return arrive(to.replace(/^https?:\/\/[^/]+/, ""));
+    assert.equal(response.status, 200, route);
+    return { route, body };
+  };
+  const page = async (route) => (await arrive(route)).body;
   const feed = async () => {
     const response = await get("/api/inbound");
     assert.equal(response.status, 200);
@@ -253,16 +286,23 @@ async function checkInbound(workspace, get, origin) {
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(120_000),
   });
-  const reviewIds = (html) => [...html.matchAll(/<li[^>]*data-item-id="([^"]+)"/g)].map(match => match[1]);
-  // The rail's number follows the frame: the response carries it as data for the shell, not as markup.
-  const railCount = (html) => {
-    const found = html.match(/reviewItems\\?":(\d+|null)/);
-    assert.ok(found, "the page carries the shell's counts");
-    return found[1] === "null" ? "0" : found[1];
+  // What the Review page lists: its loader reads this queue, and draws it in the browser.
+  const review = async () => {
+    assert.match(await page("/review"), /<h1>Review<\/h1>/);
+    return (await get("/api/review/queue")).json();
   };
-  const rowKeys = (html) => [...html.matchAll(/<tr\b[^>]*\bdata-row-key="([^"]+)"/g)].map(match => match[1]);
+  const reviewIds = (queue) => queue.items.map(item => item.id);
+  // The menu's number follows the frame: the response carries it as data for the shell, not as markup. "unavailable" also
+  // stands for "at least 0": nothing waits, but a source (here the broken one) could not be read.
+  const railCount = (html) => {
+    const found = html.match(/reviewItems\\?":(\d+|null),\\?"reviewPartial\\?":(true|false)/);
+    assert.ok(found, "the page carries the shell's counts");
+    return found[1] === "null" || (found[1] === "0" && found[2] === "true") ? "unavailable" : found[1];
+  };
+  /** The keys of the records that are not archived, with a source's filter if one is named. */
+  const held = (html, filter) => viewOf(html).rows.filter((r) => r.state !== "archived" && (!filter || r.filters.includes(filter))).map((r) => r.key);
 
-  assert.match(await page(BOOKMARK), /No Inbound sources are installed/);
+  assert.deepEqual(viewOf(await page(BOOKMARK)).sources, []);
   assert.deepEqual((await feed()).tabs, []);
 
   const github = installProvider(workspace, GITHUB_PACK, "github", `
@@ -280,26 +320,21 @@ async function checkInbound(workspace, get, origin) {
   // The dashboard rechecks module roots after its two-second contribution cache expires.
   await delay(2100);
 
-  const bookmarked = await page(BOOKMARK);
-  assert.deepEqual(rowKeys(bookmarked), [REVIEW_KEY], "saved GitHub filter selects the review row");
-  assert.deepEqual(rowKeys(await page(`${BOOKMARK}&tab=broken&filter=unknown`)), [REVIEW_KEY], "first query values win");
-  const missing = await page("/inbound?tab=missing&filter=unknown");
-  assert.deepEqual(rowKeys(missing), [REVIEW_KEY, ROUTINE_KEY], "unknown tab and filter use the defaults");
-  assert.match(missing, /No installed source is called “missing”; showing github/, "and say the asked source is not there");
-  assert.match(missing, />broken<span class="ib-seg-count">could not read<\/span>/, "a failed source's tab says so instead of a count of 0");
-  assert.ok(bookmarked.includes("Review &lt;fixture&gt; &amp; details"));
-  assert.ok(bookmarked.includes('href="https://example.invalid/reviews/17?title=fix%20docs&amp;mode=open"'));
-  const reviewChip = bookmarked.match(/<a\b[^>]*\bhref="([^"]+)"[^>]*>Awaiting my review</);
-  assert.ok(reviewChip, "the review filter is a link");
-  assert.equal(new URL(reviewChip[1].replaceAll("&amp;", "&"), `${origin}${BOOKMARK}`).href, `${origin}${BOOKMARK}`);
-  const links = [...bookmarked.matchAll(/<a\b[^>]*\bhref="([^"]+)"/g)]
-    .map(match => new URL(match[1].replaceAll("&amp;", "&"), `${origin}${BOOKMARK}`));
-  const followUp = links.find(link => link.origin === origin && link.pathname === "/inbound" &&
-    link.searchParams.get("filter") === FOLLOW_UP_FILTER);
-  assert.ok(followUp, "filter link encodes its query value");
-  assert.equal(followUp.searchParams.get("tab"), "github");
-  assert.deepEqual(rowKeys(await page(followUp.pathname + followUp.search)), [ROUTINE_KEY], "the decoded filter selects its own row");
-  console.log("PASS Inbound bookmarks, query fallback and encoded links");
+  const bookmarked = await arrive(BOOKMARK);
+  assert.equal(bookmarked.route, "/inbound?filter=review&source=github", "the old tab is the new source");
+  assert.deepEqual(held(bookmarked.body, "review"), [REVIEW_KEY], "saved GitHub filter selects the review row");
+  const twice = new URL((await arrive(`${BOOKMARK}&tab=broken&filter=unknown`)).route, origin).searchParams;
+  assert.deepEqual([twice.get("source"), twice.get("filter")], ["github", "review"], "first query values win");
+  const missing = viewOf(await page("/inbound?tab=missing&filter=unknown"));
+  assert.ok(!missing.sources.some((s) => s.id === "missing"), "an unknown source stays unknown");
+  assert.match(JSON.stringify(missing.partial), /Synthetic sibling read failed/, "a failed source is named with its reason, not counted as 0");
+  const view = viewOf(bookmarked.body);
+  assert.equal(view.rows.find((r) => r.key === REVIEW_KEY).title, "Review <fixture> & details");
+  assert.ok(view.filters[FOLLOW_UP_FILTER], "a source's own filter is offered");
+  assert.deepEqual(held(bookmarked.body, FOLLOW_UP_FILTER), [ROUTINE_KEY], "and holds its own row");
+  const opened = await (await get(`/api/inbound/record?id=${encodeURIComponent(`github:${REVIEW_KEY}`)}`)).json();
+  assert.equal(opened.url, REVIEW_URL, "the record has its address at the source");
+  console.log("PASS Inbound bookmarks, query fallback and source filters");
 
   const before = await feed();
   assert.deepEqual(before.sources.github.rows.map(({ source, key }) => [source, key]), [
@@ -309,14 +344,14 @@ async function checkInbound(workspace, get, origin) {
   assert.deepEqual(before.sources.github.rows.map(row => row.id), [`github:${REVIEW_KEY}`, `github:${ROUTINE_KEY}`], "rows carry the host identity");
   assert.equal((await post("/api/inbound/archive", { source: "github", key: "bad\nkey", archived: true })).status, 400, "an unusable key cannot be archived");
   assert.equal(before.sources.broken.error, "Synthetic sibling read failed");
-  // One review request, one identity: the Review item id is the Inbound row id with its prefix. The routine PR update is Inbound only.
-  const review = await page("/review");
-  assert.deepEqual(reviewIds(review), [`inbound:${before.sources.github.rows[0].id}`], "the review request is in Review, the routine update is not");
+  // One review request, one identity: the Review item id names the source and the key of the Inbound row. The routine PR update is Inbound only.
+  const waiting = await review();
+  assert.deepEqual(reviewIds(waiting), [`inbound:github/${REVIEW_KEY}`], "the review request is in Review, the routine update is not");
   assert.deepEqual(before.all.map(row => row.id).sort(), [`github:${REVIEW_KEY}`, `github:${ROUTINE_KEY}`].sort(), "both rows are in Inbound");
-  assert.ok(review.includes("Review requested") && !review.includes("Older duplicate"), "Review shows the provider's label, from the newest of two rows with one key");
+  assert.equal(waiting.items[0].state.word, "Review requested", "Review shows the provider's label, from the newest of two rows with one key");
   assert.deepEqual(before.sources.github.rows.map(row => row.key), [REVIEW_KEY, ROUTINE_KEY], "the repeated key is one row in Inbound");
   assert.equal(railCount(await page(BOOKMARK)), "1", "the rail count includes the Inbound decision request");
-  assert.match(review, /could not be read in full: [^<]*broken: Synthetic sibling read failed/, "a failing sibling source is named in Review, not read as nothing waiting");
+  assert.ok(waiting.partial && waiting.unread.some(u => u.source === "inbound" && /can't be read/.test(u.reason)), "a failing sibling source is named in Review, not read as nothing waiting");
   assert.match(await page("/inbound?tab=broken"), /Synthetic sibling read failed/);
   const archived = await post("/api/inbound/archive", { source: "github", key: REVIEW_KEY, archived: true, activityAt: REVIEW_AT });
   assert.equal(archived.status, 200);
@@ -324,13 +359,14 @@ async function checkInbound(workspace, get, origin) {
   const archiveFile = path.join(workspace, ".dodd", "inbound", "archive.json");
   const archive = fs.readFileSync(archiveFile, "utf8");
   assert.equal(JSON.parse(archive)[`github:${REVIEW_KEY}`].activityAt, REVIEW_AT);
-  assert.deepEqual(rowKeys(await page(BOOKMARK)), []);
+  assert.deepEqual(held(await page(BOOKMARK), "review"), []);
   assert.deepEqual((await feed()).all.map(row => row.key), [ROUTINE_KEY]);
-  assert.deepEqual(reviewIds(await page("/review")), [], "archiving the row in Inbound clears it from Review");
-  assert.equal(railCount(await page(BOOKMARK)), "0", "and from the rail count");
+  assert.deepEqual(reviewIds(await review()), [], "archiving the row in Inbound clears it from Review");
+  assert.equal(railCount(await page(BOOKMARK)), "unavailable", "and from the rail count, which stays open while a source is broken");
   writeGithubRows(github, "2026-01-02T00:00:00Z");
-  assert.deepEqual(rowKeys(await page(BOOKMARK)), [REVIEW_KEY], "new activity resurfaces the same row");
-  assert.deepEqual(reviewIds(await page("/review")), [`inbound:github:${REVIEW_KEY}`], "and the same Review item");
+  const back = await page(BOOKMARK);
+  assert.deepEqual(held(back, "review"), [REVIEW_KEY], "new activity resurfaces the same row");
+  assert.deepEqual(reviewIds(await review()), [`inbound:github/${REVIEW_KEY}`], "and the same Review item");
   assert.equal(railCount(await page(BOOKMARK)), "1", "and the rail count");
   console.log("PASS Inbound source identity, archive, reappearance and independent source failure");
 
@@ -339,9 +375,9 @@ async function checkInbound(workspace, get, origin) {
   assert.equal((await feed()).sources.github, undefined);
   const fallback = await page(BOOKMARK);
   assert.match(fallback, /Synthetic sibling read failed/);
-  assert.deepEqual(rowKeys(fallback), []);
-  assert.deepEqual(reviewIds(await page("/review")), [], "a disabled provider leaves no decision request in Review");
-  assert.equal(railCount(fallback), "0", "a disabled provider is not counted in the rail");
+  assert.deepEqual(held(fallback), []);
+  assert.deepEqual(reviewIds(await review()), [], "a disabled provider leaves no decision request in Review");
+  assert.equal(railCount(fallback), "unavailable", "a disabled provider is not counted in the rail");
   assert.equal(fs.readFileSync(archiveFile, "utf8"), archive);
   console.log("PASS Inbound with an absent or disabled provider");
 
@@ -354,16 +390,16 @@ async function checkInbound(workspace, get, origin) {
   writeConfig(workspace, [GITHUB_PACK, BROKEN_PACK, HUNG_PACK]);
   await delay(2100);
   const started = Date.now();
-  const slow = await page("/review");
+  const slow = await review();
   assert.ok(Date.now() - started < 60_000, "Review answered while a provider never did");
-  assert.match(slow, /could not be read in full: [^<]*Inbound: Inbound feed did not respond within \d+ms/, "the hung provider is named as a partial state");
-  assert.deepEqual(reviewIds(slow), [`inbound:github:${REVIEW_KEY}`], "the item the caches know is still listed");
+  assert.ok(slow.partial && slow.unread.some(u => u.source === "inbound" && /only requests that were loaded before/.test(u.reason)), "the hung provider is named as a partial state");
+  assert.deepEqual(reviewIds(slow), [`inbound:github/${REVIEW_KEY}`], "the item the caches know is still listed");
   console.log("PASS Review with a provider that never answers");
 
   await checkPackPage(workspace, page, get);
 }
 
-/** A source a pack page lists: the page applies the filter its links carry, a cell keeps its title,
+/** A source a pack page lists: the page gets every row and the filters, a cell keeps its title,
  *  and the source's old Inbound address opens the page instead of the default tab. */
 async function checkPackPage(workspace, page, get) {
   const dir = installProvider(workspace, HOSTED_PACK, "hosted", `
@@ -389,48 +425,50 @@ async function checkPackPage(workspace, page, get) {
   fs.writeFileSync(path.join(dir, "rows.json"), JSON.stringify(hostedRows));
   writeConfig(workspace, [GITHUB_PACK, BROKEN_PACK, HOSTED_PACK]);
   await delay(2100);
-  const rowKeys = (html) => [...html.matchAll(/<tr\b[^>]*\bdata-row-key="([^"]+)"/g)].map(match => match[1]);
-  const current = (html) => html.match(/<a\b[^>]*aria-current="true"[^>]*>([^<]+)</)?.[1];
+  // Drawn in the browser, too (scripts/provider-detail.selftest.ts).
+  const hosted = async (at) => {
+    const html = await page(at);
+    const { sources, own, partial } = viewOf(html, '"own":');
+    assert.deepEqual([sources.map((s) => s.tab.id), own, partial], [["hosted"], false, []]);
+    return { ...sources[0], keys: sources[0].rows.map((r) => r.key) };
+  };
   const route = `/packs/${HOSTED_PACK}/queue`;
 
-  const all = await page(route);
-  assert.deepEqual(rowKeys(all), ["alpha", "beta"]);
-  assert.equal(current(all), "All");
-  assert.ok(all.includes('title="/work/trees/alpha"'), "a cell's title is its tooltip");
-  assert.ok(all.includes('title="…/trees/beta"'), "a mono cell without one keeps its own text");
-  const mine = await page(`${route}?tab=hosted&filter=mine`);
-  assert.deepEqual(rowKeys(mine), ["alpha"], "the pack page applies ?filter=");
-  assert.equal(current(mine), "Mine", "and marks that filter as current");
-  assert.deepEqual(rowKeys(await page(`${route}?tab=other&filter=mine`)), ["alpha", "beta"], "a filter for another source leaves this one whole");
+  const all = await hosted(route);
+  assert.deepEqual(all.keys, ["alpha", "beta"]);
+  assert.equal(all.tab.table.items.alpha.cells[1][0].title, "/work/trees/alpha", "a cell keeps its title");
+  assert.deepEqual(all.tab.table.filters.map((f) => f.label), ["All", "Mine"]);
+  // The list reads the address itself (e2e/specs/42-pack-pages.spec.mjs), so another filter needs no other answer.
+  assert.deepEqual((await hosted(`${route}?tab=hosted&filter=mine`)).keys, ["alpha", "beta"], "every row, whatever the address asks for");
 
   // Inbound streams behind its loading state, so the redirect may arrive in the page (a refresh meta) instead of a 307.
   const moved = await get("/inbound?tab=hosted&filter=mine", { redirect: "manual" });
   const body = await moved.text();
   const target = moved.headers.get("location") ?? body.match(/http-equiv="refresh" content="\d+;\s*url=([^"]+)"/i)?.[1]?.replaceAll("&amp;", "&");
   assert.equal(target?.replace(/^https?:\/\/[^/]+/, ""), `${route}?tab=hosted&filter=mine`, "the old Inbound address opens the pack page");
-  assert.deepEqual(rowKeys(body), [], "and draws no Inbound tab in its place");
+  assert.ok(!body.includes("/work/trees/alpha"), "and sends no Inbound list in its place");
 
-  // A failed read: the plain error, and the provider's own message folded under it as text, never markup.
+  // A failed read: the plain error, and the provider's own message beside it.
   fs.writeFileSync(path.join(dir, "rows.json"), JSON.stringify({
     cached: false, rows: [], error: "Hosted rows could not be read.", detail: "tool exit 4: <b>sign in</b> first",
   }));
-  const failed = await page(route);
-  assert.ok(failed.includes("Hosted rows could not be read."));
-  assert.match(failed, /<details class="ib-detail"><summary>Details<\/summary><pre>tool exit 4: &lt;b&gt;sign in&lt;\/b&gt; first<\/pre><\/details>/, "the detail is folded and escaped");
+  const failed = await hosted(route);
+  assert.deepEqual([failed.keys, failed.error, failed.detail], [[], "Hosted rows could not be read.", "tool exit 4: <b>sign in</b> first"]);
 
-  // A read that failed part-way: the error and its detail above the rows it returned, on the pack page and on Inbound.
+  // A read that failed part-way: the error and its detail beside the rows it returned, on the pack page and on Inbound.
   const partialRead = { error: "Only some rows could be read.", detail: "page 2: timed out" };
   fs.writeFileSync(path.join(dir, "rows.json"), JSON.stringify({ ...hostedRows, rows: hostedRows.rows.slice(0, 1), ...partialRead }));
-  const partial = await page(route);
-  assert.ok(partial.includes(partialRead.error) && partial.includes(partialRead.detail), "a partly failed source shows its error and detail on the pack page");
-  assert.ok(partial.indexOf(partialRead.detail) < partial.indexOf('data-row-key="alpha"'), "above the rows it returned");
+  const partial = await hosted(route);
+  assert.deepEqual([partial.keys, partial.error, partial.detail], [["alpha"], partialRead.error, partialRead.detail], "a partly failed source has its error, its detail and the rows it returned");
   const github = path.join(path.dirname(dir), GITHUB_PACK);
   const githubRows = JSON.parse(fs.readFileSync(path.join(github, "rows.json"), "utf8"));
   fs.writeFileSync(path.join(github, "rows.json"), JSON.stringify({ ...githubRows, ...partialRead }));
   const inbound = await page("/inbound?tab=github");
-  assert.match(inbound, /github could not be read in full: Only some rows could be read\./, "Inbound warns about a partial read");
-  assert.ok(inbound.includes(partialRead.detail) && inbound.indexOf(partialRead.detail) < inbound.indexOf(`data-row-key="${REVIEW_KEY}"`), "with its detail above the rows it returned");
-  assert.match(inbound, />github<span class="ib-seg-count">2\+<\/span>/, "and its tab says there may be more");
+  const read = viewOf(inbound);
+  assert.equal(read.sources.find((s) => s.id === "github").note, "read in part", "Inbound warns about a partial read");
+  const said = read.partial.find((p) => p.name === "github").reason;
+  assert.ok(said.includes(partialRead.error) && said.includes(partialRead.detail), "with what was wrong");
+  assert.ok(read.rows.some((r) => r.source === "github"), "beside the rows it returned");
   fs.writeFileSync(path.join(github, "rows.json"), JSON.stringify(githubRows));
   console.log("PASS pack page filters, cell titles, source detail and the old Inbound address");
 }

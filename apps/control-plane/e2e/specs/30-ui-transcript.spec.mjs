@@ -85,10 +85,10 @@ describe("Transcript", { concurrency: true }, () => {
     assert.equal(Number((await current()).slice(8)) > Number(at12.slice(8)), true, "next goes on from there");
   });
 
-  check("Try again keeps the focus in the session, and in a log", async ({ page }) => {
+  check("Retry keeps the focus in the session, and in a log", async ({ page }) => {
     for (const [name, words, says] of [["transcript-read-again", "Reading the session…", /loan payout retry loop/], ["log-read-again", "Fetching the log…", /ERROR Retry limit/]]) {
       const it = await host(page, name);
-      await it.getByRole("button", { name: "Try again" }).focus();
+      await it.getByRole("button", { name: "Retry" }).focus();
       await page.keyboard.press("Enter");
       await it.getByText(says).first().waitFor();
       assert.equal(await it.locator("section").first().evaluate((e) => e === document.activeElement), true, `${name}, after "${words}"`);
@@ -262,11 +262,11 @@ describe("Transcript", { concurrency: true }, () => {
     const part = ex("transcript", "read-in-part-with-a-reason-and-a-way-on");
     await part.getByRole("status").getByText("The last hour of this session could not be read.").waitFor();
     assert.equal(await part.getByText("Check why the loan payout retry loop stopped after two attempts.").count(), 1);
-    await part.getByRole("button", { name: "Try again" }).waitFor();
+    await part.getByRole("button", { name: "Retry" }).waitFor();
     const unavailable = ex("transcript", "unavailable");
     await unavailable.getByRole("status").filter({ hasText: "Transcript unavailable" }).waitFor();
     assert.deepEqual([await gone.getByRole("button").count(), await gone.getByRole("searchbox").count()], [0, 0]);
-    await unavailable.getByRole("button", { name: "Try again" }).click();
+    await unavailable.getByRole("button", { name: "Retry" }).click();
     assert.deepEqual(await events(), ["retry"]);
   });
 

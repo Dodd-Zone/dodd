@@ -115,6 +115,7 @@ async function main() {
 
   const { loadTies } = await import("../lib/data/ties");
   const { loadReviewQueue } = await import("../lib/data/review-queue");
+  const { isCounted, waitingOf } = await import("../lib/review-queue");
   const { buildTies, filterTies } = await import("../lib/ties");
   const { closeContentWatchers } = await import("../lib/content-watch");
   const { GET } = await import("../app/api/ties/route");
@@ -132,7 +133,7 @@ async function main() {
     assert.deepEqual(ties.unread, []);
     assert.equal(ties.partial, false);
     assert.deepEqual(places(Q), [`missions/${ALPHA}`, "projects/AA", "steps/first/main:a", "steps/second/main:z", "steps/third/one:s1"]);
-    assert.deepEqual(ties.steps["first/main:a"].waiting, [{ id: Q, kind: "question", title: "Use the new port?", href: `/review?item=question%3A${question.id}` }]);
+    assert.deepEqual(ties.steps["first/main:a"].waiting, [{ id: Q, kind: "question", title: "Use the new port?", href: `/review?item=question%3A${question.id}`, since: new Date(question.created).toISOString(), askedBy: { label: asking.key!, task: true } }]);
   });
   await check("a step id that two streams use is two steps", () => {
     assert.deepEqual(Object.keys(ties.steps).filter((key) => key.startsWith("third/")).sort(), ["third/one:s1", "third/two:s1"]);
@@ -143,8 +144,8 @@ async function main() {
     assert.deepEqual(places("activation:check:BB/main"), ["projects/BB"]);
     assert.deepEqual(places(`question:${loose.id}`), []);
   });
-  await check("a session's finding goes to the tasks that name it, and to the mission whose folder holds it", () => {
-    assert.deepEqual(places("candidate:c-mine"), [`missions/${ALPHA}`, "steps/first/main:b", "steps/third/two:s1"]);
+  await check("a session's finding goes to the mission of the tasks that name it and to the one whose folder holds it, and to no step", () => {
+    assert.deepEqual(places("candidate:c-mine"), [`missions/${ALPHA}`], "nothing says that the step of its task waits for it");
     assert.deepEqual(places("candidate:c-both"), [], "tasks of two missions name that session");
     assert.deepEqual(places("candidate:c-inside"), [`missions/${ALPHA}`]);
   });
@@ -162,9 +163,23 @@ async function main() {
   await check("a project's count is the Review list filtered by that project", async () => {
     const queue = await loadReviewQueue();
     for (const key of ["AA", "BB"]) {
-      assert.deepEqual(ties.projects[key].waiting.map((w) => w.id), queue.items.filter((i) => i.project === key && i.decidable).map((i) => i.id), key);
+      assert.deepEqual(ties.projects[key].waiting.map((w) => w.id), queue.items.filter((i) => i.project === key && isCounted(i)).map((i) => i.id), key);
     }
     assert.deepEqual(Object.keys(ties.projects).sort(), ["AA", "BB"]);
+  });
+  await check("an owner action of a roadmap is at its task's project, mission and steps, one without a task at the roadmap's project; the number stays that of the list", async () => {
+    put("content/roadmaps/fourth/roadmap.json", { title: "Fourth", project: "BB", owner_actions: [{ title: "Sign it", task: worked.id }, { title: "Call them" }] });
+    try {
+      const now = await fresh(), queue = await loadReviewQueue();
+      assert.deepEqual(places("owner:fourth:0", now), [`missions/${ALPHA}`, "projects/AA", "steps/first/main:b", "steps/third/two:s1"]);
+      assert.deepEqual(places("owner:fourth:1", now), ["projects/BB"]);
+      assert.deepEqual(now.projects.BB.waiting.at(-1), { id: "owner:fourth:1", kind: "owner", title: "Call them", href: "/roadmaps/fourth", since: null, askedBy: { label: "Fourth", task: false } });
+      assert.equal(now.projects.AA.waiting.at(-1)!.href, `/tasks?task=${worked.id}`);
+      for (const key of ["AA", "BB"]) assert.equal(now.projects[key].waiting.length, waitingOf(queue).filter((w) => w.project === key).length, key);
+    } finally {
+      fs.rmSync(at("content/roadmaps/fourth"), { recursive: true });
+      closeContentWatchers();
+    }
   });
   await check("agents: working only, one row for a parent and its children on a task, without a task by repository", () => {
     assert.deepEqual(sessions(ties.projects.AA.working), [parent, other, inRepo].sort());
@@ -182,7 +197,7 @@ async function main() {
     assert.deepEqual([rows[inRepo].task, rows[inRepo].branch], [null, "feat/loose"]);
     assert.deepEqual([rows[other].startedAt, rows[inRepo].startedAt], [null, null], "a time that isn't one, and none");
     for (const text of ["started 3", "5", "/home/x/1", "2026-02-30T10:00:00.000Z", "2026-12-20", "2026-12-20T10:00:00", 5, {}]) {
-      const { working } = buildTies({ items: [], foundIn: new Map(), tasks: [], projectKey: () => null, missions: new Set(), steps: new Map(), repos: new Map([["a/b", ["AA"]]]),
+      const { working } = buildTies({ items: [], ownerActions: [], foundIn: new Map(), tasks: [], projectKey: () => null, missions: new Set(), homes: new Map(), steps: new Map(), repos: new Map([["a/b", ["AA"]]]),
         presence: [{ session: "s", state: "working", lastSeen: began, repo: "a/b", startedAt: text }] as never, unread: [] }).projects.AA;
       assert.equal(working[0].startedAt, null, JSON.stringify(text));
     }
@@ -252,6 +267,20 @@ async function main() {
     } finally {
       leave(...older, newer);
       fs.rmSync(at("content/projects/urls"), { recursive: true });
+    }
+  });
+  await check("a task that names no mission is of the one its project is about, one that names another is not", async () => {
+    const settings = "content/tasks/settings.yaml", before = fs.readFileSync(at(settings), "utf8");
+    fs.writeFileSync(at(settings), before.replace("name: Beacon}", `name: Beacon, link: missions/${BETA}}`));
+    const [plain, named] = [[], [`[[${ALPHA}]]`]].map((links) => store.create({ title: "Of the project", project: "BB", links }));
+    const asked = [plain, named].map((t) => tasks.askDecision(stateDir, { question: `Which way for ${t.id}?`, options: ["Yes", "No"], asked_by: { kind: "task", ref: t.id } }, { resolveTask: tasks.taskResolver(store) }));
+    try {
+      const now = await fresh();
+      assert.deepEqual(asked.map((q) => places(`question:${q.id}`, now)), [[`missions/${BETA}`, "projects/BB"], [`missions/${ALPHA}`, "projects/BB"]]);
+    } finally {
+      fs.writeFileSync(at(settings), before);
+      for (const q of asked) fs.rmSync(at(`.dodd/decisions/${q.id}.json`));
+      for (const t of [plain, named]) fs.rmSync(at(`content/${store.get(t.id)!.path}`));
     }
   });
   await check("a link in the roadmaps folder is no roadmap, and a dangling one costs no other its steps", async () => {
@@ -422,7 +451,7 @@ async function main() {
     const taskFile = fs.readdirSync(at("content/tasks")).find((name) => name.startsWith(first.id))!;
     const read = (file: string, times?: number) => ({ op: "readFileSync", match: at(file), ...(times ? { times } : {}) });
     const [now, again] = notAllowed([
-      read("content/roadmaps/third/streams/two.json", 1),
+      read("content/roadmaps/third/streams/two.json", 2), // for its owner actions, and for its steps
       read(`content/tasks/${taskFile}`), read("content/tasks/settings.yaml"),
       read("content/projects/atlas/project.yaml"), read(".dodd/presence/agent-0005.json"),
       read(`.dodd/decisions/${loose.id}.json`), read(".dodd/lessons/queue.json"), read(".dodd/proposals/queue.json"),

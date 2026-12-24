@@ -26,12 +26,14 @@ import './fields.selftest.ts';
 import './schedule.selftest.ts';
 import './rows.selftest.ts';
 import './lists.selftest.ts';
+import './board.selftest.ts';
 import './feedback.selftest.ts';
 import './panels.selftest.ts';
 import './decisions.selftest.ts';
 import './reading.selftest.ts';
 import './compare.selftest.ts';
 import './transcript.selftest.ts';
+import './long-texts.selftest.ts';
 
 const renderToStaticMarkup = (node: Parameters<typeof render>[0]) => render(node);
 // React reports a wrong attribute or a missing key as a console error: here that is a failure.
@@ -80,7 +82,9 @@ test('token values match Dodd Carbon v2', () => {
   assert.equal(cssVariables['--dodd-color-coral'], '#FF7887');
   assert.equal(cssVariables['--dodd-color-text-muted'], '#869391');
   assert.equal(cssVariables['--dodd-type-page-title-size'], '20px');
-  assert.equal(cssVariables['--dodd-radius-md'], '6px');
+  assert.equal(cssVariables['--dodd-radius-md'], '5px');
+  // The owner's rule: corners are 3 to 5 px, so no corner token is larger.
+  assert.deepEqual(Object.entries(cssVariables).filter(([name, value]) => name.startsWith('--dodd-radius-') && parseFloat(String(value)) > 5), []);
   assert.equal(cssVariables['--dodd-space-page'], '32px');
   assert.equal(cssVariables['--dodd-focus-color'], 'var(--dodd-color-emerald)');
   assert.ok(read('src/tokens/tokens.css').includes('prefers-reduced-motion'));
@@ -199,6 +203,8 @@ test('contrast: every text colour reads at 4.5:1 on every ground and every tint'
   assert.deepEqual(Object.keys(tokens.color).sort(), [...TEXT_COLOURS, ...GROUNDS, 'separator', 'on-emerald', 'emerald-hover', 'outline', 'tint'].sort());
   assert.deepEqual(Object.keys(tokens.color.tint), [...TINTS]);
   assert.deepEqual(lowContrast(colour), []);
+  // The open row has it over all of it (D66), so its words need a little more.
+  assert.deepEqual(TEXT_COLOURS.filter((fg) => contrast(colour[fg], tokens.color.tint.emerald) < 4.8), []);
   // The check does find low pairs: the dimmer grey that text-muted replaced was under on these.
   assert.deepEqual(lowContrast({ ...colour, 'text-muted': '#7D8A88' }), ['raised', 'selected', 'tint emerald', 'tint amber', 'tint blue'].map((name) => `text-muted on ${name}`));
   for (const fill of ['emerald', 'emerald-hover', 'amber', 'coral']) assert.ok(contrast(colour['on-emerald'], colour[fill]) >= 4.5, fill);
@@ -287,7 +293,7 @@ Object.assign(COMPONENT_CSS, { metric: 'metric', sparkline: 'sparkline', 'value-
 Object.assign(COMPONENT_CSS, { 'run-dots': 'run-dots', 'health-strip': 'health-strip', 'flow-chart': 'flow-chart' });
 
 // Rows and lists.
-Object.assign(COMPONENT_CSS, { row: 'row', disclosure: 'disclosure', toolbar: 'toolbar', 'show-more': 'show-more', 'empty-state': 'empty', skeleton: 'skeleton' });
+Object.assign(COMPONENT_CSS, { row: 'row', disclosure: 'disclosure', toolbar: 'toolbar', 'show-more': 'show-more', 'empty-state': 'empty', skeleton: 'skeleton', board: 'board' });
 
 // Feedback and forms.
 Object.assign(COMPONENT_CSS, { toast: 'toast', 'inline-alert': 'alert', freshness: 'freshness', 'form-section': 'form-section', 'save-bar': 'save-bar' });
@@ -300,6 +306,7 @@ Object.assign(COMPONENT_CSS, { field: 'field', 'text-field': 'input', 'search-fi
 Object.assign(COMPONENT_CSS, { 'date-picker': 'date-picker', 'time-picker': 'time-picker', 'path-picker': 'path-picker' });
 Object.assign(COMPONENT_CSS, { 'colour-field': 'colour-field', 'editable-collection': 'collection' });
 Object.assign(COMPONENT_CSS, { 'schedule-editor': 'schedule' });
+Object.assign(COMPONENT_CSS, { dialog: 'dialog' });
 
 test('component CSS: colours from tokens only, every knob and part named in the file header', () => {
   for (const [name, knob] of Object.entries(COMPONENT_CSS)) {
@@ -371,6 +378,8 @@ test('Text link: icons, count, a new tab for external, and only safe addresses',
   assert.equal(textLinkHtml({ href: '#a', label: 'A & B' }), '<a class="dodd-link dodd-focus" data-kind="inline" href="#a"><span data-part="label">A &amp; B</span></a>');
   assert.match(textLinkHtml({ href: 'https://x.test', label: 'X', kind: 'external' }), /target="_blank" rel="noopener noreferrer"><span data-part="label">X<\/span><svg[^>]*aria-label="[^"]*opens in a new tab/);
   assert.match(textLinkHtml({ href: '#u', label: 'Unread', kind: 'filter', count: 0 }), /Unread · <\/span><span data-part="count">0<\/span>/);
+  assert.match(textLinkHtml({ href: '#u', label: 'Unread', kind: 'filter', current: true }), /aria-current="true"/);
+  for (const other of [{ kind: 'filter', current: false }, { kind: 'more', current: true }] as const) assert.ok(!textLinkHtml({ href: '#u', label: 'Unread', ...other }).includes('aria-current'), other.kind);
   assert.match(textLinkHtml({ href: '#m', label: 'All', kind: 'more' }), /<svg[^>]*aria-hidden="true"/);
   // A blank label never leaves a link without a name, and a refused address promises no new tab.
   assert.match(textLinkHtml({ href: '/tasks', label: ' ' }), /data-part="label">\/tasks</);

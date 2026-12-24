@@ -3,7 +3,7 @@
 // with the reason. The same operation as the MCP server's inbox_archive.
 
 import { NextResponse } from "next/server";
-import { InboxNoteNotFoundError, archiveNote } from "@dodd/tasks";
+import { InboxNoteNotFoundError, StoreBusyError, archiveNote } from "@dodd/tasks";
 import { CONTENT_ROOT } from "@/lib/config";
 import { invalidateLinkCache } from "@/lib/links";
 import { makeLogger } from "@/lib/logger";
@@ -27,6 +27,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ archivedAs });
   } catch (e) {
     if (e instanceof InboxNoteNotFoundError) return NextResponse.json({ error: e.message }, { status: 404 });
+    if (e instanceof StoreBusyError) return NextResponse.json({ error: e.message }, { status: 409 });
     log.error("archive failed", { error: (e as Error).message });
     return NextResponse.json({ error: (e as Error).message }, { status: 500 });
   }

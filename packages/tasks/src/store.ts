@@ -12,8 +12,8 @@
 // Deleting a task moves its file and its comments to content/.trash/tasks/,
 // where restore() finds them; its id stays taken.
 
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync } from "node:fs";
+import { basename, join, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 // The subpath, not the index: the index also loads better-sqlite3, which the
 // MCP server has no use for.
@@ -33,7 +33,7 @@ import {
 } from "./schema.ts";
 import { joinFrontmatter, slugify, splitFrontmatter, type SplitDoc } from "./format.ts";
 import { readData, splitFrontmatter as frontmatterParts } from "@dodd/core-lib/frontmatter";
-import { recordActivity } from "./activity.ts";
+import { dueMove, recordActivity } from "./activity.ts";
 import { withStoreWrite } from "./write-lock.ts";
 import {
   DEFAULT_SETTINGS,
@@ -44,10 +44,13 @@ import {
   loadTaskSettings,
   projectManifestError,
   saveTaskSettings,
+  unusableSettings,
   type LoadedSettings,
   type TaskProject,
   type TaskSettings,
 } from "./settings.ts";
+import { patchOf, planTask, removesAnything, type PlannedMove, type TaskMove, type TaskNotMoved } from "./settings-moves.ts";
+import { plainReason, settingsReadable } from "./task-usage.ts";
 
 /** Where the tasks of a removed status, priority or project go: old -> new. */
 export interface SettingsRemap {
@@ -244,24 +247,26 @@ interface Remembered {
   doc: SplitDoc;
 }
 
-/** Per tasks folder, for the whole process: callers open a store for every request. A file's entry holds only
- *  while its stamp is the same, and only list() reads it. */
-const remembered = new Map<string, Map<string, Remembered>>();
+/** Per tasks folder, for the whole process: callers open a store for every request, and the dashboard's startup code and its
+ *  pages are separate bundles, so it hangs on globalThis. A file's entry holds only while its stamp is the same, and only list()
+ *  reads it. `clockLead`: the furthest the wall clock has run ahead of the process's steady clock. */
+const MEMORY = Symbol.for("dodd.task-list");
+const memory = ((globalThis as Record<symbol, unknown>)[MEMORY] ??= { remembered: new Map(), clockLead: -Infinity }) as {
+  remembered: Map<string, Map<string, Remembered>>;
+  clockLead: number;
+};
 
 /** A file changed this shortly before it was read is not kept: a second save in the same tick of the file system's
  *  clock (2 seconds on the coarsest) would leave its dates as they are. */
 const SETTLED_MS = 2000;
 
-/** The furthest the wall clock has run ahead of the process's steady clock. */
-let clockLead = -Infinity;
-
 /** A clock set back can give a later save the dates of an earlier one, so nothing kept from before is used. */
 function forgetAfterClockStepBack(): void {
   const lead = Date.now() - performance.now();
-  if (lead < clockLead - 500) {
-    remembered.clear();
-    clockLead = lead;
-  } else clockLead = Math.max(clockLead, lead);
+  if (lead < memory.clockLead - 500) {
+    memory.remembered.clear();
+    memory.clockLead = lead;
+  } else memory.clockLead = Math.max(memory.clockLead, lead);
 }
 
 /** A file's dates, size and identity, and when it last changed; undefined when they can't be read. The change date
@@ -395,7 +400,7 @@ export function openTaskStore(opts: TaskStoreOptions) {
     if (opts.scopedReads) return listFromDisk();
     const s = settings();
     forgetAfterClockStepBack();
-    const known = remembered.get(dir);
+    const known = memory.remembered.get(dir);
     // Built anew each time, so a file that is gone is forgotten.
     const kept = new Map<string, Remembered>();
     const tasks = files().flatMap(({ id, file }) => {
@@ -416,7 +421,7 @@ export function openTaskStore(opts: TaskStoreOptions) {
         : undefined;
       return readAll(dir, "tasks", [{ id, file }], s, keep);
     });
-    remembered.set(dir, kept);
+    memory.remembered.set(dir, kept);
     return tasks;
   }
 
@@ -514,7 +519,13 @@ export function openTaskStore(opts: TaskStoreOptions) {
     checkAgainstSettings(s, parsed.data);
   }
 
+  /** A task's project is chosen with the settings: without them the default is missing, or a key is lost. */
+  function needSettings(s: LoadedSettings) {
+    if (!settingsReadable(s)) throw new TaskValidationError([{ field: "project", message: "content/tasks/settings.yaml can't be used; repair it first." }]);
+  }
+
   function createProjectValue(s: LoadedSettings, project: string | undefined) {
+    needSettings(s);
     // A task that names no project goes to the settings' defaultProject, if any.
     checkProjectManifest(s, project ?? s.defaultProject);
     return projectValue(s, project) ?? s.defaultProject;
@@ -554,6 +565,15 @@ export function openTaskStore(opts: TaskStoreOptions) {
       href: `/tasks?task=${id}`,
     });
     return task;
+  }
+
+  /** Create a task, unless `find` names one that is there already: both under the store's write lock, so two
+   *  callers can't make two. `find` sees every task as it is on disk, and may throw to create nothing. */
+  function createUnless(find: (tasks: Task[]) => Task | undefined, input: unknown, body = ""): { task: Task; created: boolean } {
+    return withStoreWrite(opts.stateDir, "task", () => {
+      const found = find(listFromDisk());
+      return found ? { task: found, created: false } : { task: create(input, body), created: true };
+    });
   }
 
   /** Apply a patch. `ifUpdated` (the `updated` value the caller saw) turns a
@@ -603,9 +623,11 @@ export function openTaskStore(opts: TaskStoreOptions) {
     }
     // A move to another project takes a key there; out of the settings' projects, no key.
     if (p.project !== undefined && next.project !== cur.project) {
+      needSettings(s);
       const registered = findProject(s, next.project);
-      next.key = registered ? reserveKey(registered.key) : undefined;
-    } else if (!next.key && findProject(s, next.project)) {
+      // A task that only changes from a project's name to its key keeps the number it has there.
+      next.key = !registered ? undefined : cur.key?.startsWith(`${registered.key}-`) ? cur.key : reserveKey(registered.key);
+    } else if (!next.key && settingsReadable(s) && findProject(s, next.project)) {
       // A free-text project that a settings project now matches (added after
       // the task): store its key, and give the task a key there.
       const registered = findProject(s, next.project)!;
@@ -627,7 +649,8 @@ export function openTaskStore(opts: TaskStoreOptions) {
       } else {
         const changed = Object.keys(p).filter((k) => JSON.stringify((cur as unknown as Record<string, unknown>)[k]) !== JSON.stringify((next as unknown as Record<string, unknown>)[k]));
         if (changed.length) {
-          recordActivity(opts.stateDir, { kind: "task.edited", ref: id, title, detail: changed.map((k) => (k === "body" ? "notes" : k)).join(", "), href });
+          const due = changed.includes("due") ? dueMove({ from: cur.due ?? null, to: next.due ?? null }) : undefined;
+          recordActivity(opts.stateDir, { kind: "task.edited", ref: id, title, detail: changed.map((k) => (k === "body" ? "notes" : k)).join(", "), href, ...(due ? { due } : {}) });
         }
       }
     }
@@ -649,11 +672,36 @@ export function openTaskStore(opts: TaskStoreOptions) {
       ...(worker ? { worker } : {}),
     }), undefined, "none");
     const detail = `session ${sessionId.slice(0, 8)} ${known ? "is the worker" : "linked"}${worker ? ` (${worker.harness})` : ""}`;
-    recordActivity(opts.stateDir, { kind: "task.session", ref: id, title: `${id} ${next.title}`, detail, href: `/tasks?task=${id}` });
+    recordActivity(opts.stateDir, { kind: "task.session", ref: id, title: `${next.key ?? id} ${next.title}`, detail, href: `/tasks?task=${id}` });
     return next;
   }
 
-  const commentsOf = (base: string, id: string) => join(base, "comments", `${id}.jsonl`);
+  /** The comments of a task in a tasks folder. What is no id of the store, or would lead out of the folder, is no task. */
+  function commentsOf(base: string, id: string): string {
+    const root = resolve(base), path = resolve(root, "comments", `${id}.jsonl`);
+    if (!ID_RE.test(id) || !path.startsWith(root + sep)) throw new TaskNotFoundError(id);
+    return path;
+  }
+
+  /** Moves a task and its comments, both or neither: when the comments are refused, the task goes back, so the same can be tried again.
+   *  Comments that a move left behind in `to` (versions before this one could) are put in front of these, never written over. */
+  function moveTask(id: string, file: string, from: string, to: string): void {
+    const [comments, there] = [commentsOf(from, id), commentsOf(to, id)];
+    mkdirSync(join(to, "comments"), { recursive: true });
+    renameSync(join(from, file), join(to, file));
+    try {
+      if (!existsSync(comments)) return;
+      if (existsSync(there)) {
+        const lines = [there, comments].flatMap((f) => readFileSync(f, "utf8").split("\n").filter(Boolean));
+        writeFileAtomic(comments, `${[...new Set(lines)].join("\n")}\n`);
+        rmSync(there);
+      }
+      renameSync(comments, there);
+    } catch (e) {
+      renameSync(join(to, file), join(from, file));
+      throw e;
+    }
+  }
 
   /** Move a task (and its comments) to content/.trash/tasks/. Its id and key
    *  stay taken; restore() brings it back. */
@@ -666,9 +714,7 @@ export function openTaskStore(opts: TaskStoreOptions) {
     const file = fileOf(id);
     if (!file) throw new TaskNotFoundError(id);
     const cur = read(id, file);
-    mkdirSync(join(trashDir, "comments"), { recursive: true });
-    if (existsSync(commentsOf(dir, id))) renameSync(commentsOf(dir, id), commentsOf(trashDir, id));
-    renameSync(join(dir, file), join(trashDir, file));
+    moveTask(id, file, dir, trashDir);
     recordActivity(opts.stateDir, { kind: "task.deleted", ref: id, title: `${cur.key ?? id} ${cur.title}`, detail: "moved to the trash", href: `/tasks/settings#trash` });
     return cur;
   }
@@ -687,9 +733,7 @@ export function openTaskStore(opts: TaskStoreOptions) {
     const file = filesIn(trashDir).find((f) => f.id === id)?.file;
     if (!file) throw new TaskNotFoundError(id);
     if (fileOf(id)) throw new Error(`a task ${id} already exists; remove or rename it first`);
-    mkdirSync(join(dir, "comments"), { recursive: true });
-    renameSync(join(trashDir, file), join(dir, file));
-    if (existsSync(commentsOf(trashDir, id))) renameSync(commentsOf(trashDir, id), commentsOf(dir, id));
+    moveTask(id, file, trashDir, dir);
     const t = read(id, file);
     recordActivity(opts.stateDir, { kind: "task.restored", ref: id, title: `${t.key ?? id} ${t.title}`, detail: "restored from the trash", href: `/tasks?task=${id}` });
     return t;
@@ -697,53 +741,85 @@ export function openTaskStore(opts: TaskStoreOptions) {
 
   /** Save the settings, then move the tasks that used a status, priority or
    *  project the new settings drop: to `remap[kind][old]`, else to the default
-   *  status, no priority, or no project. Returns the saved settings and how
-   *  many tasks moved. */
-  function saveSettings(input: unknown, ifMtime?: number, remap: SettingsRemap = {}, ifIdentity?: string): { settings: LoadedSettings; moved: number } {
+   *  status, no priority, or no project. A value that was in no list before
+   *  moves only when `remap` names it. A task that can't be moved stops no
+   *  other one. `notMoved` names every task that still holds a removed value and
+   *  where it was to go; a save with the same remap finishes it. `dropComments`:
+   *  see saveTaskSettings. Returns the
+   *  saved settings, how many tasks moved, and each kind of move with its count. */
+  function saveSettings(input: unknown, ifMtime?: number, remap: SettingsRemap = {}, ifIdentity?: string, dropComments = false): { settings: LoadedSettings; moved: number; movedBy: TaskMove[]; notMoved: TaskNotMoved[] } {
     // The old settings say which projects were real ones (a free-text project
     // is left alone).
     const old = settings();
-    const before = listFromDisk();
-    const saved = saveTaskSettings(opts.contentDir, input, ifMtime, ifIdentity);
+    // What moves is told by comparing with them: a read that failed here would leave a removed project's tasks behind.
+    if (!settingsReadable(old)) throw unusableSettings(old.error!);
+    // A tasks folder that can't be listed stops the save before anything is written.
+    files();
+    const saved = saveTaskSettings(opts.contentDir, input, ifMtime, ifIdentity, dropComments);
+    // Built-in lists stand in for a file that can't be read back: moving by them would move tasks that need no move.
+    if (!settingsReadable(saved)) throw new Error("The settings are saved in content/tasks/settings.yaml, but it can't be read back, so no task was moved. Save the same again to finish.");
+    const plan = (t: Task) => planTask(t, old, saved, remap);
+    // Listed after the save: from here on no writer can give a task a removed status.
+    const tasks = listFromDisk();
+    /** A write goes to the file that has the task's id in its name, so only that file's task may be written. */
+    const owners = () => new Map(files().reverse().map((f) => [f.id, f.file]));
+    let ids = owners();
+    const ownFile = (t: Task) => ids.get(t.id) === basename(t.path);
+    const failed = new Map<string, string>();
+    const movedBy = new Map<string, TaskMove>();
     let moved = 0;
-    for (const t of before) {
-      if (t.broken) continue; // its real fields are unknown, and it cannot be saved
-      const patch: TaskPatch = {};
-      if (!saved.statuses.some((x) => x.id === t.status)) {
-        const to = remap.statuses?.[t.status];
-        patch.status = to && saved.statuses.some((x) => x.id === to) ? to : defaultStatus(saved);
-      }
-      if (t.priority && !saved.priorities.some((x) => x.id === t.priority)) {
-        const to = remap.priorities?.[t.priority];
-        patch.priority = to && saved.priorities.some((x) => x.id === to) ? to : null;
-      }
-      // Only a project that was in the settings and is gone; free-text projects stay.
-      if (t.project && findProject(old, t.project) && !findProject(saved, t.project)) {
-        const to = remap.projects?.[t.project];
-        patch.project = to && findProject(saved, to) ? to : null;
-      }
-      if (Object.keys(patch).length) {
-        update(t.id, patch, undefined, "none");
+    let planned = 0;
+    const nothing = new Error("nothing to move");
+    for (const t of tasks) {
+      if (t.broken || !plan(t).moves.length) continue;
+      planned += 1;
+      if (!ownFile(t)) continue;
+      try {
+        let done: PlannedMove[] = [];
+        // Planned again from the task as it is under the lock: another writer may have changed it.
+        update(t.id, (cur: Task) => {
+          done = plan(cur).moves;
+          if (!done.length) throw nothing;
+          return patchOf(done);
+        }, undefined, "none");
         moved += 1;
+        for (const { kind, from, to } of done) {
+          const id = JSON.stringify([kind, from, to]);
+          movedBy.set(id, { kind, from, to, count: (movedBy.get(id)?.count ?? 0) + 1 });
+        }
+      } catch (e) {
+        if (e !== nothing) failed.set(t.path, plainReason(e));
       }
     }
+    // What is left is found by looking: locked, changed or made meanwhile, or in a file with another id.
+    const touches = planned > 0 || removesAnything(old, saved, remap);
+    const left = listFromDisk();
+    ids = owners();
+    const notMoved: TaskNotMoved[] = left.flatMap((t) => {
+      const id = FILE_RE.exec(basename(t.path))![1];
+      if (t.broken) return touches ? [{ id, reason: `content/${t.path} can't be read: ${plainReason(t.broken)}`, moves: [] }] : [];
+      const moves = plan(t).moves.map(({ kind, stored, to }) => ({ kind, from: stored, to }));
+      if (!moves.length) return [];
+      const reason = !ownFile(t) ? `content/${t.path} is not the file of the id it names; correct it by hand` : failed.get(t.path) ?? "it was changed or made during the save";
+      return [{ id, reason, moves }];
+    });
     recordActivity(opts.stateDir, { kind: "tasks.settings", ref: "settings", title: "Task settings saved", detail: moved ? `${moved} task${moved === 1 ? "" : "s"} moved` : undefined, href: "/tasks/settings" });
-    return { settings: saved, moved };
+    return { settings: saved, moved, movedBy: [...movedBy.values()], notMoved };
   }
 
-  /** Add one project to the settings (the project picker's "Add project"). */
-  function addProject(input: unknown): TaskProject {
+  /** Add one project to the settings (the project picker's "Add project"). `dropComments` and `ifMtime`: see saveTaskSettings. */
+  function addProject(input: unknown, dropComments = false, ifMtime?: number): TaskProject {
     const cur = loadTaskSettings(opts.contentDir);
     const error = cur.identityError ?? cur.error;
-    if (error) throw new TaskSettingsInvalidError([{ field: "settings.yaml", message: error }]);
+    if (error) throw new TaskSettingsInvalidError([{ field: settingsReadable(cur) ? "settings.yaml" : "content/tasks/settings.yaml", message: error }]);
     const key = (input as { key?: unknown } | null)?.key;
     if (cur.projects.some((project) => project.key === key)) throw new TaskSettingsInvalidError([{ field: "projects", message: "That project key already exists." }]);
     const { mtime, error: _e, identityError: _i, identityRevision, ...s } = cur;
-    const saved = saveTaskSettings(opts.contentDir, { ...s, projects: [...s.projects, input] }, mtime, identityRevision);
+    const saved = saveTaskSettings(opts.contentDir, { ...s, projects: [...s.projects, input] }, ifMtime ?? mtime, identityRevision, dropComments);
     return saved.projects.find((project) => project.key === key)!;
   }
 
-  return { dir, settings, idOf, list, listFromDisk, get, validate, create, update, linkSession, trash, trashed, restore, saveSettings, addProject };
+  return { dir, settings, idOf, list, listFromDisk, get, validate, create, createUnless, update, linkSession, trash, trashed, restore, saveSettings, addProject };
 }
 
 export type TaskStore = ReturnType<typeof openTaskStore>;

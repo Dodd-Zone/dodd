@@ -97,6 +97,8 @@ test('Document: code and tables can be reached with the keyboard, and tables scr
 test('Document: headings count from the level the page gives, and lists take the direction of their text', () => {
   const at = (headingLevel: DocumentOptions['headingLevel'], html: string) => doc(html, { headingLevel }).split('<div data-part="text">')[1].slice(0, -'</div></article>'.length);
   assert.equal(at(2, '<h1>a</h1><H2 id="b">c</H2><h6>d</h6><hr><header>x</header>'), '<h1 aria-level=2 >a</h1><H2 aria-level=3  id="b">c</H2><h6 aria-level=6 >d</h6><hr><header>x</header>');
+  // A text that begins with "##" leaves no level out: its highest heading is the first one. One in a comment does not count.
+  assert.equal(at(3, '<!--<h1>--><h2>a</h2><h3>b</h3>'), '<!--<h1>--><h2 aria-level=3 >a</h2><h3 aria-level=4 >b</h3>');
   assert.equal(at(undefined, '<h1>a</h1>'), '<h1>a</h1>');
   for (const odd of [1, 7, 'x', null] as never[]) assert.throws(() => doc('<p>x</p>', { headingLevel: odd }), /unknown heading level/);
   assert.equal(render(createElement(Document, { html: asCleanHtml('<h1>a</h1>'), headingLevel: 3 })), doc('<h1>a</h1>', { headingLevel: 3 }));
@@ -153,8 +155,8 @@ test('Picture from another website: its button names the picture and the website
     assert.equal(name(picture({ description: odd })), 'Load picture from example.com');
     assert.match(picture({ description: odd, place: 'box' }), /data-part="name" dir="auto">Picture</);
   }
-  assert.equal(name(picture({ state: 'failed' })), 'Try again: Chart from example.com');
-  assert.equal(name(picture({ state: 'failed', description: null, place: 'box' })), 'Try again: picture from example.com');
+  assert.equal(name(picture({ state: 'failed' })), 'Retry: Chart from example.com');
+  assert.equal(name(picture({ state: 'failed', description: null, place: 'box' })), 'Retry: picture from example.com');
   assert.match(picture({ state: 'failed' }), /role="status"><svg.*<span>Couldn&#x27;t load the picture</);
   assert.match(picture({ state: 'loading' }), /aria-busy="true".*Loading picture….*role="status">Loading picture…</);
   assert.doesNotMatch(picture({ state: 'loading' }), /aria-label/, 'the words shown are the name');

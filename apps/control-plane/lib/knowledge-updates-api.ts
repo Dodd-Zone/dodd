@@ -19,7 +19,7 @@ const Input = z.discriminatedUnion("action", [
 ]);
 /** The owner's own decisions: only a click on the dashboard's page makes them. */
 const BROWSER_ONLY: Record<string, string> = {
-  apply: "Applying a knowledge update needs the user's click on the dashboard review page (/review/updates). Agents propose; the user applies.",
+  apply: "Applying a knowledge update needs the user's click on the dashboard review page (/review). Agents propose; the user applies.",
   decline: "Declining a knowledge update needs the user's click on the dashboard review page. Agents propose; the user decides.",
 };
 /**
@@ -50,6 +50,7 @@ export function knowledgeUpdateResponse(input: unknown, workspaceRoot: string, o
 
 /** Why a decision on a proposal was refused, as every Review action says it (lib/review-refusal.ts). */
 function refusal(args: z.infer<typeof Input>, workspaceRoot: string): Refusal | object {
+  if (args.action === "propose-related-restore") return CHANGED;
   if (args.action !== "apply" && args.action !== "reconcile" && args.action !== "decline") return {};
   // An apply of a single file is refused in an interrupted state only because the file changed.
   return updateRefusal(workspaceRoot, args.project, args.action === "decline" ? args.id : args.proposalId, (set) => (set || args.action === "decline" ? null : CHANGED)) ?? {};

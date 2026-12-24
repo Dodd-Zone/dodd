@@ -3,8 +3,10 @@
 // fixture in a temporary workspace:
 //   node --conditions=react-server --import tsx scripts/pack-state.selftest.ts   (from apps/control-plane)
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import http from "node:http";
 import { once } from "node:events";
+import { registerHooks, syncBuiltinESMExports } from "node:module";
 import fs from "node:fs";
 import path from "node:path";
 // @ts-expect-error plain ESM fixture without type declarations
@@ -35,7 +37,7 @@ async function main() {
     const before = snapshot();
 
     const { packStates, supervisorPost, turnedOffPack } = await import("../lib/pack-state");
-    const { packMeta, shownState } = await import("../lib/pack-row");
+    const { shownState } = await import("../lib/pack-row");
     const { POST } = await import("../app/api/packs/[id]/enabled/route");
     const { packNav } = await import("../lib/data/packs");
     const { ROOT } = await import("../lib/config");
@@ -64,6 +66,22 @@ async function main() {
     res = await post(CONTRACT_PACK_ID, { enabled: true });
     assert.equal(res.status, 200);
     assert.equal(fs.existsSync(machine), false, "a no-op switch creates no machine registry");
+
+    // The system refuses the write: a sentence, without its code and without a path.
+    const open = fs.openSync;
+    fs.openSync = ((file: fs.PathLike, ...rest: [fs.OpenMode]) => {
+      if (String(file).includes("machine.yaml.")) throw Object.assign(new Error(`EACCES: permission denied, open '${file}'`), { code: "EACCES" });
+      return open(file, ...rest);
+    }) as typeof fs.openSync;
+    syncBuiltinESMExports();
+    try {
+      res = await post(CONTRACT_PACK_ID, { enabled: false });
+      assert.deepEqual([res.status, (await res.json()).error], [422, "The settings of this computer can't be written: Dodd isn't allowed to write there. Check that their folder can be written to, then try again."]);
+    } finally {
+      fs.openSync = open;
+      syncBuiltinESMExports();
+    }
+    assert.equal(fs.existsSync(machine), false, "and nothing is written");
 
     // A stand-in for the supervisor's control port (status.json + control-token, as service-supervisor.mjs writes).
     const calls: { path: string; token: string }[] = [];
@@ -111,13 +129,12 @@ async function main() {
     // Its pack page says it is turned off (not "not found"); an unknown id, or an active pack, is not that.
     assert.equal(turnedOffPack(ROOT, ws, CONTRACT_PACK_ID)?.id, CONTRACT_PACK_ID, "an off pack is known as turned off");
     assert.equal(turnedOffPack(ROOT, ws, "no-such-pack"), null);
-    // The row shows the switch's answer at once: off while the server still says active, and the server's word again once it moves.
-    const offNow = { from: "active", to: "disabled" } as const;
-    assert.equal(shownState("active", offNow), "disabled", "the row shows Off before the refreshed page arrives");
-    assert.equal(shownState("disabled", offNow), "disabled", "and the server's state after");
-    assert.equal(shownState("active", null), "active");
-    assert.match(packMeta({ state: "active", reasons: [], modules: ["fx-notes"] }, "disabled"), /^Off · its settings, caches and history are kept · modules: fx-notes$/);
-    assert.match(packMeta({ state: "disabled", reasons: [], modules: [] }, "active"), /^Running$/);
+    // The row shows the switch's answer at once: off while the page is the one read before it, and the server's word from the next read on.
+    const offNow = { to: "disabled", at: Date.now() } as const;
+    const readAt = (ms: number) => new Date(offNow.at + ms).toISOString();
+    assert.equal(shownState("active", readAt(-5), offNow), "disabled", "the row shows Off before the refreshed page arrives");
+    assert.equal(shownState("active", readAt(5), offNow), "active", "and the server's state after");
+    assert.equal(shownState("active", readAt(5), null), "active");
     assert.equal(snapshot(), before, "turning a pack off keeps its config, caches, state, run state and history");
 
     // On: the override goes (no lock says otherwise) and everything comes back.
@@ -178,6 +195,78 @@ async function main() {
     res = await post("fx-incompat", { enabled: true });
     assert.equal(res.status, 409, "and the route refuses a switch that cannot help");
     assert.equal((await res.json()).code, "no-effect");
+
+    // The page's loader (lib/pages/versions.ts): every pack has a row and a panel, also one that does not run; it only reads.
+    // Next's bundler gives a server file this part of next/navigation; plain Node would load the browser's.
+    registerHooks({ resolve: (name, context, next) => next(name === "next/navigation" ? "next/dist/client/components/navigation.react-server.js" : name, context) });
+    const { loadVersionsPage } = await import("../lib/pages/versions");
+    const { loadVersion } = await import("../lib/pages/version");
+    const readFiles = () => fs.readdirSync(ws, { recursive: true, encoding: "utf8" }).sort().join("\n");
+    const filesBefore = readFiles();
+    const page = await loadVersionsPage();
+    assert.equal(page.error, undefined);
+    const listed = Object.fromEntries(page.rows.map((r) => [r.id, r]));
+    assert.deepEqual([listed["fx-incompat"]?.state.label, listed["damaged-pack"]?.state.label], ["Not compatible", "Unavailable"]);
+    assert.equal(listed[CONTRACT_PACK_ID]?.facts?.includes("page"), true, JSON.stringify(listed[CONTRACT_PACK_ID]));
+    for (const { id } of page.rows) assert.equal((await loadVersion(id)).row?.id, id, "each one opens");
+    assert.equal((await loadVersion(CONTRACT_PACK_ID)).kind, "pack");
+    assert.equal((await loadVersion("fx-incompat")).kind, "held");
+    const torn = await loadVersion("damaged-pack"); // its dodd.pack.yaml can't be read
+    assert.deepEqual([torn.kind, torn.modules, torn.jobs], ["held", [], []]);
+    assert.ok(torn.why && torn.words.length, "it says why, in the words of the check too");
+    assert.equal(readFiles(), filesBefore, "reading the page writes nothing");
+    // A checkout whose changes `git status` can't count is not called clean: the row, the panel and a notice say so.
+    const checkout = path.join(ws, "packs", "legacy-pack");
+    const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=fixture", "-c", "user.email=fixture", "-c", "commit.gpgsign=false", ...args], { cwd: checkout, stdio: "pipe" });
+    git("init", "-q");
+    git("add", ".");
+    git("commit", "-qm", "made up");
+    const unknown = (p: Pick<typeof page, "partial">) => p.partial.filter((e) => /local changes are not known/.test(e.reason)).map((e) => e.name).sort();
+    const said = async (id: string) => (await loadVersion(id)).release.find((d) => d.label === "Code")?.value;
+    const clean = await loadVersionsPage();
+    assert.deepEqual([await said("legacy-pack"), unknown(clean)], ["Not at a release tag", []], "an answered question: none");
+    const index = path.join(ws, "not-an-index");
+    fs.writeFileSync(index, "not an index\n".repeat(20));
+    process.env.GIT_INDEX_FILE = index; // `git status` fails in every checkout, and nothing else does
+    try {
+      const blind = await loadVersionsPage();
+      assert.deepEqual([await said("legacy-pack"), unknown(blind)], ["Not at a release tag, local changes not known", ["Dodd core", "legacy-pack"]]);
+      assert.doesNotMatch((await said("core")) ?? "", /no local changes/, "the core's open row does not call itself clean");
+      for (const [id, name] of [["core", "Dodd core"], ["legacy-pack", "legacy-pack"]] as const) assert.deepEqual(unknown(await loadVersion(id)), [name], "each names its own checkout only");
+      assert.deepEqual(blind.partial.filter((e) => /local changes are not known/.test(e.reason) && /[\\/]/.test(e.reason)), [], "without the folders of this PC");
+    } finally {
+      delete process.env.GIT_INDEX_FILE;
+    }
+    fs.rmSync(index);
+    // Tags that can't be listed are not "no release waits".
+    const { releasesWaiting } = await import("../lib/data/install");
+    assert.ok(Array.isArray(await releasesWaiting()));
+    // Only a tag on main is a release, as for the updater: one on a side branch, or on stage alone, is not offered.
+    const offered = async () => (await releasesWaiting()).find((r) => r.name === "legacy-pack")?.to ?? null;
+    git("branch", "-M", "main");
+    fs.writeFileSync(path.join(checkout, "package.json"), '{ "name": "legacy-pack", "version": "1.0.0" }\n');
+    git("tag", "v1.1.0");
+    assert.equal(await offered(), "1.1.0");
+    git("checkout", "-q", "-b", "side");
+    git("commit", "-q", "--allow-empty", "-m", "not released");
+    git("tag", "v1.2.0");
+    assert.equal(await offered(), "1.1.0", "a tag that is not on main is no release");
+    git("remote", "add", "origin", "https://example.invalid/made-up.git");
+    assert.equal(await offered(), null, "the main of origin was never fetched, so no tag can be checked");
+    git("update-ref", "refs/remotes/origin/main", "refs/heads/main");
+    assert.equal(await offered(), "1.1.0");
+    git("update-ref", "refs/dodd/release-check/main", "HEAD");
+    assert.equal(await offered(), "1.2.0", "the main that the release check fetched counts first");
+    fs.writeFileSync(path.join(checkout, ".git", "packed-refs"), "not a ref\n");
+    await assert.rejects(releasesWaiting(), /can't be listed/);
+    fs.rmSync(path.join(checkout, ".git"), { recursive: true, force: true });
+
+    // One store that can't be read is named, and the rest is shown.
+    writeMachineFile(ws, "version: 1\npackOverrides: [\n");
+    const damaged = await loadVersionsPage();
+    assert.ok(damaged.error || damaged.partial.length || damaged.rows.some((r) => r.reasons.length), "a damaged machine file is said");
+    assert.ok(!JSON.stringify([damaged.error, damaged.partial]).includes(JSON.stringify(ws).slice(1, -1)), "without the folders of this PC");
+    fs.rmSync(machine);
 
     // A restart still starting when the control call gives up is reported as starting, not as no supervisor.
     const { applySwitchEffects } = await import("../lib/pack-state");

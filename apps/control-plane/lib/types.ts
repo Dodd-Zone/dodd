@@ -4,94 +4,6 @@
 // contract. Kept framework-agnostic: importable from server components and
 // client components alike.
 
-export type ItemKind =
-  | "report"
-  | "ops-job"
-  | "session"
-  | "mission"
-  | "decision"
-  | "learning"
-  | "lesson"
-  | "project"
-  | "doc"
-  | "inbox-item"
-  // A workspace content.yaml can declare more kinds; keep the names above for autocomplete.
-  | (string & {});
-
-// Mission statuses come from the content model (content.yaml statuses:).
-export type MissionStatus = string;
-
-// A discovered content item (GET /api/items → items[], GET /api/search → results[].item).
-export interface Item {
-  id: string;
-  kind: ItemKind;
-  status?: string | null;
-  title: string;
-  summary?: string;
-  metrics?: Record<string, unknown> | null;
-  reviewed?: boolean;
-  reviewed_at?: unknown;
-  tags?: string[];
-  date?: string;
-  mtime?: number;
-  filename?: string;
-  /** Frontmatter `aliases:`: other names a [[name]] link may use for this document. */
-  aliases?: string[];
-  job?: string;
-  mission?: string;
-  session?: string;
-  slug?: string;
-  domain?: string;
-  area?: string;
-  // search-only enrichments
-  snippet?: string | null;
-  matchCount?: number;
-}
-
-export interface ItemsResponse {
-  counts: {
-    total: number;
-    unread: number;
-    byKind: Record<string, number>;
-  };
-  items: Item[];
-}
-
-export interface SearchResult {
-  item: Item;
-  snippet: string | null;
-  score: number;
-  matchCount?: number;
-}
-
-export interface SearchResponse {
-  query: string;
-  counts: { total: number };
-  results: SearchResult[];
-}
-
-// A saved view from views.yaml (GET /api/views). NOTE field names: id + name
-// (+ optional description) — not the {id,label,count} shape the static mockup used.
-export interface View {
-  id: string;
-  name: string;
-  description?: string;
-  preset?: string;
-  filter?: Record<string, unknown>;
-}
-
-export interface ViewCount {
-  id: string;
-  total: number;
-  unread: number;
-}
-
-// GET /api/tags → [{ tag, count }]
-export interface TagCount {
-  tag: string;
-  count: number;
-}
-
 // ----- Job run-state (Pulse) -----
 // These mirror the @dodd/jobs / @dodd/run-state shapes the /api/jobs* routes
 // return. Kept independent of @dodd/jobs on purpose — the client types must not
@@ -195,27 +107,12 @@ export interface JobSummary {
   source?: { id: string; label: string; kind: "core" | "pack" };
 }
 
-// The jobs_state row half of GET /api/jobs/[name] (runtime overrides + pointers).
-export interface JobStateRow {
-  jobName: string;
-  enabled: boolean | null;
-  lastRunId: number | null;
-  lastSuccessAt: string | null;
-  nextDueAt: string | null;
-}
-
-// GET /api/jobs/[name]?tail=N → { config, state, recent, logTail }
-export interface JobDetailResponse {
-  config: Record<string, unknown>;
-  state: JobStateRow | null;
-  recent: JobRunRow[];
-  logTail: string | null;
-}
-
-// POST /api/jobs/[name]/trigger → { job, ran, result }
+// POST /api/jobs/[name]/trigger → { job, ran, run, result }
 export interface TriggerResponse {
   job: string;
   ran: boolean;
+  /** Its number in the history; null when nothing ran. */
+  run: number | null;
   result: {
     status: "success" | "failed";
     exitCode: number | null;
@@ -233,57 +130,6 @@ export interface EnabledResponse {
   enabled: boolean;
 }
 
-// ----- Reader extras (GET /api/items/render → extras) -----
-export interface SessionSibling {
-  filename: string;
-  id: string;
-}
-export interface MissionSession {
-  id: string;
-  session: string;
-  title: string;
-  summary: string;
-  date: string;
-  mtime: number;
-  siblings: SessionSibling[];
-}
-export interface SessionContextParent {
-  id: string;
-  slug: string;
-  status: string | null;
-  title: string;
-}
-export interface BacklinkItem {
-  id: string;
-  kind: ItemKind;
-  title: string;
-  summary: string;
-  date: string;
-}
-export interface RenderExtras {
-  backlinks?: BacklinkItem[];
-  sessions?: MissionSession[]; // mission
-  parent?: SessionContextParent | null; // session
-  prev?: MissionSession | null;
-  next?: MissionSession | null;
-  siblings?: SessionSibling[];
-  /** Wiki-links in the body (lib/render-extras.ts LinkRef), resolved or broken. */
-  outgoing?: { name: string; id: string | null; title?: string }[];
-  /** Superseded-by / supersedes links from frontmatter, in both directions. */
-  supersede?: unknown;
-}
-
-// GET /api/items/render → { id, frontmatter, html, relPath, extras }
-export interface RenderResponse {
-  id: string;
-  frontmatter: Record<string, unknown>;
-  html: string;
-  relPath: string;
-  extras?: RenderExtras;
-  /** Inbox notes only: the body as markdown, rendered as elements in the reader. */
-  markdown?: string;
-}
-
 export interface CreateResult {
   ok: true;
   id: string;
@@ -298,141 +144,8 @@ export interface MoveMissionResult {
   to: string;
 }
 
-// ----- Reports (GET /api/reports) -----
-// reportsList() rows — used by the Overview "Today's Briefing" widget. Kept
-// loose because the scanner owns the schema; only the read fields are typed.
-export interface ReportRow {
-  id: string;
-  job?: string;
-  title?: string;
-  summary?: string;
-  reviewed?: boolean;
-  date?: string;
-  time?: string;
-  mtime?: number;
-  modified?: string;
-  [key: string]: unknown;
-}
-
-export interface ReportsResponse {
-  counts: { total: number; unread: number };
-  reports: ReportRow[];
-}
-
-// ----- Inbound (GET /api/inbound) -----
-// One unified inbound row across GitHub / Jira / Slack / Cal.
-export interface InboundRow {
-  source: string;
-  srcLabel: string;
-  type: string;
-  key: string;
-  title?: string;
-  url?: string;
-  age?: string;
-  age_iso?: string;
-  prio?: string;
-  status?: string;
-  meta?: Record<string, unknown>;
-  raw?: unknown;
-}
-
-// Per-source envelope: rows + cache/freshness/error/hint metadata.
-export interface InboundSource {
-  rows: InboundRow[];
-  cached: boolean;
-  fetchedAt?: string;
-  stale?: boolean;
-  ageMs?: number;
-  error?: string;
-  hint?: string;
-  summary?: {
-    passing?: number;
-    failing?: number;
-    queued?: number;
-    noBuild?: number;
-    [key: string]: unknown;
-  };
-}
-
-/** A registered source id ("github", "jira", ...); sources come from module declarations. */
-export type InboundSourceId = string;
-
-export interface InboundResponse {
-  sources: Record<InboundSourceId, InboundSource>;
-  all: InboundRow[];
-  tabs: { id: string; label: string; renderer: string }[];
-  problems: string[];
-}
-
-// ----- Pulse (GET /api/pulse) -----
-export interface PulseSchedulerEntry {
-  id: string;
-  name: string;
-  label: string;
-  color: string;
-  schedule: unknown;
-  last_run_at: string | null;
-  last_title: string | null;
-  last_reviewed: unknown;
-  runs_30d: number;
-  unread_30d: number;
-}
-
-export interface PulseResponse {
-  scheduler: PulseSchedulerEntry[];
-  usage: {
-    total: number;
-    spark: { day: string; count: number }[];
-    byProject: { proj: string; count: number }[];
-  } | null;
-  self: {
-    pid: number;
-    node: string;
-    platform: string;
-    uptimeMs: number;
-    bootedAt: string;
-    cwd: string;
-    memMB: number;
-  };
-  framework: { skillsRoot: string | null; pluginCount: number | null; skillCount: number | null };
-  generated_at: string;
-  elapsed_ms: number;
-}
-
 // ----- Sessions (GET /api/sessions) -----
 // Session reader output (scripts/claude-sessions.cjs, scripts/codex-sessions.cjs) — untrusted JSON; fields optional, narrowed at use.
-export interface SessionListRow {
-  sessionId: string;
-  /** Codex: what started the session ("codex-tui", "Codex Desktop", or "Claude Code" when Claude handed the task over). */
-  originator?: string | null;
-  label?: string;
-  cwd?: string;
-  /** The project folder still exists, so --resume can run there. */
-  cwdExists?: boolean;
-  /** The Claude config dir or Codex home the session was read from; set only when the machine lists more than one (agentHomes in .dodd/machine.yaml). */
-  root?: string;
-  model?: string;
-  mtime?: string;
-  startTime?: string;
-  endTime?: string;
-  /** Set when the session is a scheduled Dodd job run (from its prompt). */
-  job?: string | null;
-  /** The run-state row for a scheduled run, joined by session id (cost is exact). */
-  run?: SessionRun | null;
-  /** Deep search only: hit count and a snippet with **bold** terms. */
-  matchCount?: number;
-  matchSnippet?: string | null;
-  /** Where the best match is: "you", "claude" or "codex" (the agent's replies), "tool input" or "tool output". */
-  matchIn?: string | null;
-  /** What accounts for the session (attached by /api/sessions; see lib/data/sessions.ts). */
-  tasks?: SessionRefRow[];
-  missions?: SessionRefRow[];
-  dismissed?: boolean;
-  /** A task, a mission log, a scheduled job or a dismissal accounts for it. */
-  tracked?: boolean;
-  [key: string]: unknown;
-}
-
 /** A task (id T-0042, detail = status) or a session log (id = its mission
  *  slug; detail = log folder) that records a session. */
 export interface SessionRefRow {
@@ -484,10 +197,10 @@ export interface SessionUserMessage {
 
 export interface SessionDetail {
   sessionId: string;
-  /** Codex: what started the session (see SessionListRow). */
+  /** Codex: what started the session ("codex-tui", "Codex Desktop", or "Claude Code" when Claude handed the task over). */
   originator?: string | null;
   cwdExists?: boolean;
-  /** Where the transcript was read from (see SessionListRow). */
+  /** The Claude config dir or Codex home the session was read from; set only when the machine lists more than one (agentHomes in .dodd/machine.yaml). */
   root?: string;
   /** What accounts for the session (attached by /api/sessions; see lib/data/sessions.ts). */
   tasks?: SessionRefRow[];
@@ -525,11 +238,14 @@ export interface SessionDetail {
   /** Links that exist, as in the list. */
   project?: string | null;
   task?: string | null;
+  taskKey?: string | null;
   mission?: string | null;
   /** The folder of the session log that names the session, content-relative. */
   log?: string | null;
-  /** A session log can't be read: `mission` and `log` say nothing then. */
+  /** A session log can't be read: a null `mission` or `log` says nothing then. */
   logsUnread?: boolean;
+  /** A task file can't be read: a null `task` or `project` says nothing then. */
+  tasksUnread?: boolean;
   /** A subagent's: the address of the session that started it. */
   parent?: string | null;
   [key: string]: unknown;
@@ -537,8 +253,9 @@ export interface SessionDetail {
 
 /** One block of a reply: text, or a run of tool calls (name -> count). */
 export type SessionReplyPart =
-  | { type: "text"; text: string; truncated?: boolean }
-  | { type: "tools"; calls: Record<string, number> };
+  /** `timestamp` and `list` only for a session asked for by its address: when it was said, and the first 100 calls of the run. */
+  | { type: "text"; text: string; truncated?: boolean; timestamp?: string | null }
+  | { type: "tools"; calls: Record<string, number>; list?: SessionToolCall[] };
 
 export type SessionMessage =
   | { role: "user"; timestamp: string | null; text: string; truncated?: boolean; command?: boolean }
@@ -557,9 +274,3 @@ export type SessionMessage =
       durationMs?: number;
     }
   | { role: "gap"; omitted: number };
-
-// The /api/sessions error envelope (500 → { error, scriptPath }).
-export interface SessionsError {
-  error: string;
-  scriptPath?: string;
-}

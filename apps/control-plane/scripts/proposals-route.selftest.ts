@@ -16,6 +16,7 @@ const workspace = fs.mkdtempSync(path.join(tmpdir(), "dodd-proposals-route-"));
 const ghDir = fs.mkdtempSync(path.join(tmpdir(), "dodd-proposals-route-gh-"));
 const callLog = path.join(ghDir, "calls.jsonl");
 const stub = path.join(ghDir, "fake-gh.mjs");
+const dropped = path.join(ghDir, "dropped");
 const saved: Record<string, string | undefined> = {};
 for (const key of ["DODD_HOME", "DODD_TRUSTED_HOSTS", "DODD_ALLOW_REMOTE_WRITES", "DODD_GH_BIN", "DODD_GH_ACCOUNTS", "GH_TOKEN", "LEAK_SCAN_DENYLIST", "DODD_STAGING"]) saved[key] = process.env[key];
 process.env.DODD_HOME = workspace;
@@ -34,6 +35,8 @@ fs.writeFileSync(stub, [
   'import fs from "node:fs";',
   "const a = process.argv.slice(2);",
   `fs.appendFileSync(${JSON.stringify(callLog)}, JSON.stringify(a) + "\\n");`,
+  // A title with "Unanswered": the first create gets no answer, as when the network drops.
+  'if (a[1] === "create" && a.join(" ").includes("Unanswered") && !fs.existsSync(' + JSON.stringify(dropped) + ')) { fs.writeFileSync(' + JSON.stringify(dropped) + ', ""); console.error("context deadline exceeded"); process.exit(1); }',
   'if (a[0] === "issue" && a[1] === "create") { console.log("https://github.com/o/r/issues/" + (fs.readFileSync(' + JSON.stringify(callLog) + ', "utf8").trim().split("\\n").length)); process.exit(0); }',
   "process.exit(0);",
   "",
@@ -60,6 +63,7 @@ async function main() {
       item("p-clean", "Cache the brief", "The brief is rebuilt on every call."),
       item("p-leak", "Name the quokkaleak host", "It mentions quokkaleak, which the leak scan refuses."),
       item("p-task", "Make it a task", "Any local caller may turn this into a task."),
+      item("p-lost", "Unanswered idea", "GitHub does not answer the first time."),
     ],
   }, null, 1));
 
@@ -80,7 +84,7 @@ async function main() {
       const r = await post({ cid: "p-clean", action: "issue", force }, hdrs);
       const body = await json(r);
       assert.deepEqual([r.status, body.code], [403, "browser-only"], `${label}, force ${force}`);
-      assert.match(String(body.error), /Proposals page/);
+      assert.match(String(body.error), /Review page \(\/review\)/);
     }
   }
   const forced = await post({ cid: "p-leak", action: "issue", force: true }, CURL);
@@ -99,7 +103,9 @@ async function main() {
   // Other actions still answer any local caller: preview and task.
   const preview = await post({ cid: "p-leak", action: "preview" }, CURL);
   assert.equal(preview.status, 200);
-  assert.ok(Number((await json(preview)).findings) > 0, "the preview shows the leak-scan finding");
+  const previewed = await json(preview);
+  assert.ok(Number(previewed.findings) > 0, "the preview shows the leak-scan finding");
+  assert.equal(previewed.earlier, null, "nothing was tried before");
   const task = await post({ cid: "p-task", action: "task" }, CURL);
   assert.equal(task.status, 200, "an agent can still make a task");
   assert.equal(statusOf("p-task"), "task");
@@ -124,7 +130,64 @@ async function main() {
   assert.equal(statusOf("p-leak"), "issue");
   assert.equal(ghCalls().length, before + 1);
 
-  console.log("proposals route: issue is an owner click; agents get browser-only and cannot force (passed)");
+  // gh gives no answer: the next click posts nothing until the owner has confirmed that attempt.
+  assert.equal((await post({ cid: "p-lost", action: "issue" })).status, 500);
+  const creates = () => ghCalls().filter((c) => c[1] === "create").length;
+  const tried = creates();
+  const asks = await post({ cid: "p-lost", action: "issue" });
+  const asked = await json(asks);
+  assert.deepEqual([asks.status, typeof asked.again, creates()], [409, "string", tried], JSON.stringify(asked));
+  assert.match(String(asked.error), /look at https:\/\/github\.com\/o\/r\/issues/);
+  // Reading the text says so before anything is sent, and names the same attempt.
+  const { earlier } = (await json(await post({ cid: "p-lost", action: "preview" }))) as { earlier?: { attempt: string; issues: string; words: string } | null };
+  assert.deepEqual([earlier?.attempt, earlier?.issues], [asked.again, "https://github.com/o/r/issues"]);
+  assert.match(earlier!.words, /the issue may be on GitHub\. Before you post it again, look at/);
+  assert.equal((await json(await post({ cid: "p-task", action: "done", note: "x", expectedSent: "0".repeat(64) }))).reason, "changed");
+  assert.equal((await post({ cid: "p-lost", action: "issue", again: "another" })).status, 409, "another attempt than the one that stands");
+  assert.equal(creates(), tried);
+  const confirmed = await post({ cid: "p-lost", action: "issue", again: asked.again });
+  assert.equal(confirmed.status, 200, JSON.stringify(await json(confirmed.clone())));
+  assert.deepEqual([statusOf("p-lost"), creates()], ["issue", tried + 1]);
+
+  // One that became an issue or a task is marked done as it was shown. A changed one is refused, and so is one that is done; both stay as they are.
+  const { readProposals, shownDigest } = await import("@dodd/lessons");
+  const stored = (cid: string) => readProposals(workspace).items.find((i) => i.cid === cid)!;
+  const queue = path.join(workspace, ".dodd", "proposals", "queue.json");
+  for (const cid of ["p-task", "p-clean"]) {
+    const was = stored(cid), expectedSent = shownDigest("sent-proposal", was), text = fs.readFileSync(queue, "utf8");
+    const done = (more: object = {}) => post({ cid, action: "done", note: "Built in #12", expectedSent, ...more });
+    const refused = async (r: Response, reason: string | undefined, status = 409) => assert.deepEqual([r.status, (await json(r)).reason], [status, reason], cid);
+    fs.writeFileSync(queue, text.replace(JSON.stringify(was.draft.summary), JSON.stringify("Another text.")));
+    const edited = fs.readFileSync(queue, "utf8");
+    assert.notEqual(edited, text);
+    await refused(await done(), "changed");
+    assert.equal(fs.readFileSync(queue, "utf8"), edited, "a changed idea stays as it is");
+    fs.writeFileSync(queue, text);
+    await refused(await done({ expectedSent: "no digest" }), undefined, 400);
+    await refused(await done({ action: "reject" }), undefined, 400);
+    assert.equal(fs.readFileSync(queue, "utf8"), text);
+    const answer = await done();
+    assert.equal(answer.status, 200, JSON.stringify(await json(answer.clone())));
+    assert.deepEqual([stored(cid).status, stored(cid).outcome], ["done", { ref: was.outcome!.ref, note: "Built in #12", was: was.status }]);
+    const after = fs.readFileSync(queue, "utf8");
+    await refused(await done({ note: "Built elsewhere" }), "decided");
+    assert.equal(fs.readFileSync(queue, "utf8"), after);
+  }
+
+  // A damaged list: the answer has the reason in words, so the page says that nothing was decided. The file stays as it is.
+  const { outcomeOf } = await import("../lib/review-decision");
+  const kept = fs.readFileSync(queue, "utf8");
+  for (const [text, why] of [["{", /^Invalid queue JSON: /], [JSON.stringify({ ...JSON.parse(kept), version: 99 }), /^Unsupported or invalid queue state: /]] as const) {
+    fs.writeFileSync(queue, text);
+    const answer = await post({ cid: "p-leak", action: "reject" }), body = await json(answer);
+    assert.equal(answer.status, 500);
+    assert.match(body.error ?? "", why);
+    assert.deepEqual(outcomeOf({ label: "Reject", effect: "rejected" } as unknown as Parameters<typeof outcomeOf>[0], answer.status, body), { state: "failed", message: "Nothing was decided: the file with this list is damaged. It has to be repaired first.", details: body.error });
+    assert.equal(fs.readFileSync(queue, "utf8"), text);
+  }
+  fs.writeFileSync(queue, kept);
+
+  console.log("proposals route: issue is an owner click; agents get browser-only and cannot force; a sent idea is marked done as it was shown (passed)");
 }
 
 main()

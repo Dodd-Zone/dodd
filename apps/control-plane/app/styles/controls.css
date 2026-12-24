@@ -1,17 +1,10 @@
 /* =============================================================
-   Shared field dimensions, search fields and the date and time pickers.
-   The pickers use the dropdown's trigger (.sel) and their own popovers.
+   Shared field dimensions, search fields and popovers.
    Icons are muted unless a component sets a status color.
    ============================================================= */
 
 :root { --field-height: 36px; --field-ground: var(--surface-0); }
 @media (max-width: 760px) { :root { --field-height: 44px; } }
-
-.sel .i { color: var(--fg-3); flex: none; }
-.dp-trigger, .tp-trigger { min-width: 150px; }
-.tp-trigger { min-width: 120px; }
-.tk-field .sel, .ll-field .sel, .tk-date .sel { width: 100%; }
-.tk-date .sel { flex: 1; }
 
 .pop {
   position: fixed;
@@ -24,60 +17,6 @@
   outline: none;
 }
 
-/* Icon and input share a single field. Paint the edge inside the wrapper so
-   the editable area keeps the full field height. */
-.tk-quick-field, .lib-search, .ibd-search, .a-field {
-  display: flex; align-items: center; gap: 8px; padding: 0 10px;
-  outline: 1px solid var(--line-strong); outline-offset: -1px; border-radius: var(--radius);
-  background: var(--field-ground); color: var(--fg-3);
-}
-:is(.tk-quick-field, .lib-search, .ibd-search, .a-field) input {
-  flex: 1; min-width: 0; min-height: var(--field-height); margin: 0; padding: 0;
-  background: var(--field-ground); border: 0; outline: none; color: var(--fg); font: 400 13px/18px var(--font-sans);
-}
-:is(.tk-quick-field, .lib-search, .ibd-search, .a-field) input::placeholder { color: var(--fg-3); }
-:is(.tk-quick-field, .lib-search, .ibd-search, .a-field):focus-within { outline-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-line); }
-
 /* ---- Calendar ---- */
-.dp-pop { padding: 10px; }
-.dp-head { display: flex; align-items: center; justify-content: space-between; padding: 0 2px 8px; }
-.dp-head b { font: 600 14px var(--font-display); }
-.dp-head > span { display: flex; gap: 4px; }
-.dp-nav {
-  display: grid; place-items: center; width: 34px; height: 34px; cursor: pointer;
-  border: 1px solid var(--line); border-radius: var(--radius-lg); background: transparent; color: var(--fg);
-}
-.dp-nav:hover { border-color: var(--line-strong); }
-.dp-nav:focus-visible, .dp-day:focus-visible, .tp-opt:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .i.flip { transform: rotate(180deg); }
-.dp-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
-.dp-dow { display: grid; place-items: center; height: 26px; font-size: 12px; color: var(--fg-3); font-family: var(--font-mono); }
-.dp-day {
-  display: grid; place-items: center; height: 34px; border: 0; border-radius: 8px; cursor: pointer;
-  background: transparent; color: var(--fg); font: inherit; font-size: 13px;
-}
-.dp-day[data-out] { color: var(--fg-3); opacity: 0.55; }
-.dp-day:hover { background: var(--surface-0); }
-.dp-day[data-today] { box-shadow: inset 0 0 0 1px var(--line-strong); }
-.dp-day[data-selected] { background: var(--accent); color: var(--accent-fg); font-weight: 600; box-shadow: none; opacity: 1; }
 .dp-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 6px; padding: 6px 2px 0; border-top: 1px solid var(--line); }
-
-/* ---- Time ---- */
-.tp-pop { padding: 10px; width: 190px; }
-.tp-cols { display: flex; align-items: flex-start; gap: 4px; }
-.tp-col { display: flex; flex: none; flex-direction: column; gap: 2px; width: 60px; max-height: 216px; overflow: auto; padding: 0 2px; scrollbar-width: thin; }
-.tp-sep { align-self: center; padding: 0 2px; color: var(--fg-3); }
-.tp-opt {
-  flex: none; display: grid; place-items: center; width: 56px; height: 34px; border: 0; border-radius: 8px; cursor: pointer;
-  background: transparent; color: var(--fg); font: 600 13px var(--font-mono);
-}
-.tp-opt:hover { background: var(--surface-0); }
-.tp-opt[aria-selected="true"] { background: var(--accent); color: var(--accent-fg); }
-
-@media (max-width: 760px) {
-  .dp-day { height: 40px; }
-}
-
-/* ---- Combobox suggestions (components/primitives/Combobox.tsx): the dropdown's list ---- */
-.cb-list .sel-option { padding-left: 10px; }
-.cb-list .sel-option[aria-selected="true"] { color: var(--fg); }

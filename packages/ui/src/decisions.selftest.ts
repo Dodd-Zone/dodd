@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createElement } from 'react';
 import { renderToStaticMarkup as render } from 'react-dom/server';
 import { decisionExamples } from './examples/decisions.tsx';
-import { AppliedConfirmation, DecisionBar, DECISION_STATES, PropertiesLine, PropertyChip, PROPERTY_STATES, type AppliedConfirmationProps, type DecisionBarProps, type DecisionChoice, type PropertyChipProps } from './index.ts';
+import { AppliedConfirmation, DecisionBar, DECISION_STATES, NOTHING_TYPED, PropertiesLine, PropertyChip, PROPERTY_STATES, type AppliedConfirmationProps, type DecisionBarProps, type DecisionChoice, type PropertyChipProps } from './index.ts';
 import { textInMarkup } from './markup-text.ts';
 
 let passed = 0;
@@ -77,6 +77,13 @@ test('Decision bar: each choice says what it does and what it still needs', () =
   assert.throws(() => bar({ choices: [{ ...LESSON[0], needs: ['seen'] }] }), /approve needs seen, which is not one of the checks/);
 });
 
+test('Decision bar: what the host kept stands in its fields, and counts as typed', () => {
+  const choices = [{ ...LESSON[1], needsNote: true }, { id: 'other', label: 'Answer', effect: 'Sends it', field: { label: 'Your answer' } }], note = { label: 'Why' };
+  const empty = bar({ choices, note, typed: NOTHING_TYPED }), kept = bar({ choices, note, typed: { note: 'Built already.', texts: { other: 'Port 4300' } } });
+  assert.ok(empty.includes('First fill in “Why”') && !empty.includes('Port 4300'));
+  assert.ok(!kept.includes('First fill in') && kept.includes('>Built already.</textarea>') && kept.includes('>Port 4300</textarea>'), kept);
+});
+
 test('Decision bar: choices are offered only while nothing is decided', () => {
   const offered = DECISION_STATES.filter((state) => bar({ state }).includes('data-part="choices"'));
   assert.deepEqual(offered, ['open', 'failed']);
@@ -86,6 +93,8 @@ test('Decision bar: choices are offered only while nothing is decided', () => {
   assert.equal(textInMarkup(bar({ state: 'uncertain', onCheck: () => {} })), 'No answer came, so it is not known whether this was appliedCheck again');
   assert.ok(bar({ state: 'failed', message: ' ' }).includes('Could not apply this decision'));
   assert.ok(!bar({ state: 'failed' }).includes('Try “'), 'nothing was decided here yet');
+  assert.ok(textInMarkup(bar({ state: 'failed', message: 'The list is damaged', details: 'EACCES /made/up' })).includes('Error: The list is damagedDetailsWhat was reportedEACCES /made/up'), 'the exact words stand in a fold');
+  assert.ok(!bar({ state: 'failed', message: 'x', details: ' ' }).includes('Details'));
   assert.throws(() => bar({ state: 'done' as never }), /unknown state done/);
 });
 
@@ -102,8 +111,11 @@ test('Applied confirmation: its place for words is there before the words; a que
   assert.equal(applied({ text: null }), '<div class="dodd-applied" data-state="none"><div data-part="words" role="status"></div></div>');
   assert.equal(textInMarkup(applied({ text: null, waiting: 0, action: 'Back' })), '');
   assert.equal(textInMarkup(applied({ waiting: 0, action: 'Back' })), 'SavedQueue clear · nothing waits for youBack');
+  assert.equal(textInMarkup(applied({ waiting: 2, onNext: () => {}, nextLabel: 'Next · 2 left to close' })), 'SavedNext · 2 left to close');
   for (const waiting of [null, NaN, -1, {}, undefined] as never[]) assert.equal(textInMarkup(applied({ waiting, onNext: () => {} })), 'Saved');
   assert.match(applied({ text: '', already: true }), /data-state="already"/);
+  assert.equal(textInMarkup(applied({ waiting: 2, onNext: () => {}, action: 'Back' })), 'SavedNext · 2 waiting');
+  assert.equal(textInMarkup(applied({ already: true, waiting: 2, onNext: () => {}, action: 'See it' })), 'SavedNext · 2 waitingSee it');
 });
 
 test('styles: each rule names the way to its own part', () => {

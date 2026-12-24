@@ -94,7 +94,7 @@ Repository map keys match the manifest IDs exactly. `dirs` and `base` are
 absolute paths on the current host. The account is a preference for GitHub
 tools. `agentHomes.claude.extraHomes` and `agentHomes.codex.extraHomes` are lists of
 absolute folders the Sessions page reads besides the default home
-([dashboard.md](dashboard.md), "Sessions"). Top-level `providers`, `agentHomes` and `packs`, project `packs`,
+([sessions.md](dashboard/sessions.md)). Top-level `providers`, `agentHomes` and `packs`, project `packs`,
 and repository `packs` are namespaced mappings to objects. Store account
 preferences and references to external credentials here. Keep credentials in
 their configured secret store. Pack namespaces at either level of the manifest
@@ -269,7 +269,17 @@ sources:          # only what is shared, or needs review metadata
   and 8 MiB of header bytes, and registers up to 2,000 sources. General traversal
   descends to four levels within `content/`; the session rule also checks
   `sessions/*/summary.md` in those folders. The response carries
-  `discoveryTruncated` when discovery is incomplete.
+  `discoveryTruncated` when a folder can't be opened or one of these limits is
+  reached. A folder below the fourth level is left out on purpose and doesn't
+  set it.
+- Reading or listing knowledge updates looks for the files of those updates only,
+  by the same rules. Applying one makes the full pass. When it doesn't
+  reach the file of an undecided update, that update is `unavailable`: Review says
+  why, offers Decline and no Apply. An interrupted set of files is only named there.
+  List the files in `sources`, and the update can be applied or reconciled. One
+  that nobody began to apply and whose file was changed since stays in conflict,
+  because nothing applies it any more; an interrupted update of one file stays
+  interrupted.
 
 `areas` lists the top-level `content/` folders sources may come from. The default
 is `projects, missions, vault, ops-runs`; a workspace with
@@ -297,7 +307,7 @@ bindings that cover the workspace or point into its `content/` tree are skipped.
 
 The pass visits up to 4,096 entries, reads up to 100 document headers and 128 KiB
 of total header bytes, and descends at most four directory levels from each
-root. Hidden and scratch paths, dependency and build folders, and secret-like
+root; deeper folders don't set `discoveryTruncated`. Hidden and scratch paths, dependency and build folders, and secret-like
 paths are skipped. The workspace content-index privacy rules apply to automatic
 discovery in the manifest folder. Explicit registry sources take precedence.
 Manifest `knowledge.primary` paths in the project folder can also name `.txt`
@@ -449,42 +459,34 @@ callers may supply `maxChars`, `limit` (search), `word=1` (search and context),
 /api/project-context?action=read&project=BUDGET&sourceId=budget-guide
 ```
 
-The inspector at `/library/project-context` is linked from the Library tabs and
-rail. Choose a project explicitly, optionally focus on a question (the **W**
-switch beside it matches whole words only, and flipping it re-runs a typed
-search), and it shows, top to bottom:
+The inspector is the Context tab of a project's page (`/projects/<KEY>?tab=context`; the old
+`/library/project-context?project=<KEY>` leads there). It shows:
 
-- **The project** shows purpose, kind, source counts by discovery method, and
-  which workspace content areas are readable.
-- **Knowledge updates**: the project's proposals, newest first. Open ones
-  (needs review, conflict, interrupted) are listed with their reason and link to
-  the review page; applied and unavailable ones sit behind a disclosure. A
-  proposal can still be opened by ID.
-- **Sources**: shared sources first, then the project's own grouped by folder.
-  A mission and its session summaries form one group (the README
-  as "Main page", sessions newest first), groups ordered by latest change.
-  Badges show only what needs attention: Shared, a problem status (missing,
-  denied, too large, ...), and freshness when a review date exists.
-- **Overview**: one entry per source with its title and first line of prose
-  (headings, tables and `Status: draft`-style lines skipped); the bounded
-  excerpt opens on demand, labelled "The first 400 of 1,279 characters" when
-  the shared budget cut it, with a link to the full source. Listed sources come
-  first, then discovered ones newest first; what did not fit is counted. With a
-  question, the matching excerpts show instead, each linking to its source.
-- **A selected source**: shown whole and formatted with the dashboard's safe
-  Markdown renderer (the Library reader's), frontmatter left out. **Raw text**
-  shows the exact characters in 8,000-character parts ("Characters 8,001-16,000
-  of 41,646", Previous, Next, Show all). The page reads the source in service
-  pages up to the 1 MiB file cap; an agent still gets at most 16,000 characters
-  per `knowledge_read` call.
-- **Related projects**.
+- **Search**: Enter searches the texts and titles of every source of the
+  project. **Matching evidence** lists what was found with the words around the
+  match; **Whole words only** leaves out matches inside a word. Sources that
+  can't be searched are named.
+- **Sources** in two groups, Shared and Own, newest first, up to 100; the search
+  looks into all of them. A main source has the tag Main. One whose file is
+  missing, shut, too large or no text says so on its row.
+- **Purpose and summary**, how many sources there are and whose, and which
+  folders of the workspace may be read.
+- **Waiting updates**: the project's knowledge updates that wait. Each one opens
+  on the Review page, where it is decided. The decided ones are counted, and the
+  newest stand under **Recent**.
+- **Related projects**, each with why it is related.
 
-It uses the same service as MCP and HTTP. Source text is displayed literally,
-without executing markup. Selecting a source preserves the active project; an
-unavailable source clears the preview and shows an error. Each source path (in
-the lists, the selected source and the knowledge-update review page) has buttons
-that copy its full path and show it in Explorer, as on the Lessons and Proposals
-pages. Machine-bound sources display their root ID and relative path.
+A source opens beside the lists, and has its place in the address (`item`,
+`view=raw`). **Formatted** shows all of it with the dashboard's safe Markdown
+renderer, and its header as fields; **Raw** shows the file as it is written.
+**Source revision** says which revision it is, whose it is and why the project
+has it. The page reads a source in service pages up to the 1 MiB file cap; an
+agent still gets at most 16,000 characters per `knowledge_read` call.
+
+It uses the same service as MCP and HTTP, and changes nothing: agents propose
+updates (`knowledge_propose_update`), and you decide them on the Review page. A
+path is shown from `content/`, or from the folder's name for a source outside of
+it; no page names a folder of the computer.
 
 `dodd:improve` checks this knowledge as part of its review. For each project its
 sessions touched, and for every shared source, it searches for the facts the
@@ -504,8 +506,9 @@ knowledge (a vault learning shared by several projects) is often what most
 needs correcting. Every entry declaring the same path must grant the project
 too, so an alias declared under another owner blocks it. A proposal belongs to
 the project that made it and is reviewed and applied there; it lists every
-project the change reaches (`projects`, `shared`), and the review page says
-"Shared with A, B: applying this changes the source for all of them". Any
+project the change reaches, by any entry of the path (`projects`; for one file also `shared`), and Review
+names the others beside Apply: "This also changes the knowledge of A and B, which
+share it". Any
 project that can see a global profile can propose a change to it; its proposal
 lists every registered project that sees the source in `projects` and adds
 `global: true` and `exceptProjects`. Removing the project from the source's
@@ -526,7 +529,7 @@ configuration, arbitrary files, or another project's knowledge.
 
 An existing agent reads the source and digest, prepares the proposal, presents
 the diff and reason, and gives the user the review page
-(`/review/updates?project=<key>&proposalId=<id>`). **Agents
+(`/review/update/<project>/<id>`). **Agents
 propose; only the user applies** (owner decision 2026-12-09): there is no MCP
 apply tool, and the HTTP `apply` action runs only for the dashboard page's own
 click (below). Agents never open the page in the user's browser.
@@ -600,6 +603,11 @@ receipt then has `applyBegun: true`, and `declined.warning` says that part of it
 Dodd up to 0.65.0 can't read such a receipt: it shows the update as unavailable and never
 applies it.
 
+An undecided update whose project was renamed or removed can only be declined, by the project key
+it was stored with. It can't be read, applied, restored or given a note in any project, and its
+files aren't looked at. A set of it that was interrupted stays named as unread: it needs its project
+back, and then Reconcile.
+
 **Ask for changes** in Review (`POST /api/review/ask-for-changes`, the user's click too) keeps a
 note with an update that nobody decided, and decides nothing. It is one JSON line in
 `.dodd/knowledge-updates/<id>.changes-asked.jsonl`; the last one counts and the earlier ones stay.
@@ -615,8 +623,8 @@ a later package. Only a proposal's apply is protected: a direct edit of a
 knowledge source file is an ordinary content change, reviewed like any other
 git change.
 
-In Claude Code and Antigravity, the lessons hook's built-in guard asks the user
-before an agent's tool call applies a knowledge update or touches its state
+In Claude Code and Antigravity, the lessons hook's built-in guard blocks
+an agent's tool call that applies a knowledge update or touches its state
 (docs/lessons.md, "The guard"). It covers a shell command that writes under
 `.dodd/knowledge-updates/` (reads excepted), names `applyUpdate`,
 `applyRelatedUpdate` or `ownerClick` (commit and PR messages excepted), or
@@ -625,16 +633,14 @@ with any single-line string argument that resolves under that folder (a read
 too), or whose arguments send that action to the route. It also covers a file
 edit whose target is under that folder, the old `knowledge_apply_update` tool (an MCP server still running an
 older core has it until it restarts), and a browser tool on the review page or
-its API. Proposing, reading, `reconcile` and editing source files do not ask.
+its API. Proposing, reading, `reconcile` and editing source files pass.
 Like the lesson guard it is a speed bump. Shell tricks, scripts written to a
 file and then run, and Codex sessions (no tool hook) are accepted gaps; the
 route's same-origin check is the boundary.
 
-Open a proposal from the inspector's Knowledge updates list (or by ID) to reach
-`/review/updates?project=...&proposalId=...`. The review page
-shows the reason, path, changed block and revision digests. Apply stays disabled
-until its review checkbox is selected. Each proposal gets its own confirmation
-state. The preview represents the changed middle block after removing equal
+Review lists the proposals that wait (`/review?kind=update`), and each has an address of
+its own, `/review/update/<project>/<id>`. It
+shows the reason, the files, what changes in them and the revision digests. The preview represents the changed middle block after removing equal
 prefix/suffix lines; changes over 16000 characters on either side are rejected
 rather than accepted with a partial diff. Split larger changes into proposals.
 Source text and proposed text render literally, without executing markup.
@@ -695,7 +701,8 @@ Reconciliation compares each file with its approved base and target:
   files' update locks, so it reports busy while an apply is still running;
 - anything else stays in Needs decision with the observed outcomes recorded.
   Finish the remaining files by hand and reconcile, or restore the changed
-  files and reconcile.
+  files and reconcile. Review offers the second as **Propose restore**: once that
+  update is applied, Reconcile returns the set to Review.
 
 Related restoration creates a new proposal for the files that differ from
 their originals: a related proposal for two or more, a single-file proposal

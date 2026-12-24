@@ -5,9 +5,11 @@
 //
 //   pnpm --filter @dodd/job-config selftest
 
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { loadJobConfig } from "./load.ts";
+import { listModules } from "./modules.ts";
 import type { JobConfig } from "./schema.ts";
 import {
   effectiveEnabled,
@@ -120,6 +122,15 @@ try {
     check(`a broken file (${label}) keeps a default-on Claude job off`, effectiveEnabled(claudeJob, ws) === false);
     check(`a broken file (${label}) leaves a node job at its default`, effectiveEnabled(nodeJob, ws) === true);
   }
+  // A parse is kept (a broken file isn't parsed again on every job); a failed read is not.
+  for (const label of ["unparsable", "schema-invalid"]) {
+    const brokenFile = join(dir, `broken-${label}.yaml`);
+    check(`a broken file (${label}) is parsed once`, loadWorkspaceConfig(dir, brokenFile) === loadWorkspaceConfig(dir, brokenFile));
+  }
+  const unopenable = join(dir, "a-folder.yaml");
+  mkdirSync(unopenable);
+  const first = loadWorkspaceConfig(dir, unopenable);
+  check("a file that can't be opened is tried again", !!first.error && first !== loadWorkspaceConfig(dir, unopenable));
   const okFile = join(dir, "ok-enabled.yaml");
   writeFileSync(okFile, "jobs:\n  digest:\n    enabled: true\n");
   check("a valid file still enables a Claude job", effectiveEnabled({ ...claudeJob, enabled: false }, loadWorkspaceConfig(dir, okFile)) === true);
@@ -129,6 +140,34 @@ try {
   check("an unparsable file is refused", /does not parse/.test(throws(() => writeJobEnabled(dir, "a", true, file)) ?? ""));
   writeFileSync(file, "- a\n- b\n");
   check("a non-mapping file is refused", /not a mapping/.test(throws(() => writeJobEnabled(dir, "a", true, file)) ?? ""));
+
+  // --- the parser reports errors only: an unknown tag is none, and a damaged file is refused ---
+  const said: string[] = [];
+  const emit = process.emitWarning;
+  process.emitWarning = ((warning: string | Error) => void said.push(String(warning))) as typeof process.emitWarning;
+  try {
+    const TAG = "!made-up";
+    const root = join(dir, "modules");
+    const jobFile = join(root, "tagged", "jobs", "one", "config.yaml");
+    mkdirSync(join(root, "tagged", "jobs", "one"), { recursive: true });
+    const job = `name: one\nfrequency: daily\ncron: "0 9 * * *"\ntimezone: UTC\nrunner: node\nmodel: none\nexec: { command: node, args: [${TAG} job.mjs] }\ndisplay: { name: One, label: O, color: "#111111" }\nmanagedBy: jobs\ntype: cache-writer\noutputs: [.dodd/cache/one.json]\n`;
+    writeFileSync(jobFile, job);
+    check("a job file with an unknown tag still loads", loadJobConfig(jobFile).name === "one");
+    writeFileSync(join(root, "tagged", "dodd.module.yaml"), `name: ${TAG} tagged\n`);
+    check("a module file with an unknown tag still loads", listModules([root]).modules.some((m) => m.name === "tagged"));
+    const tagged = join(dir, "tagged.yaml");
+    writeFileSync(tagged, `scheduler:\n  paused: true\njobs:\n  one:\n    note: ${TAG} kept\n`);
+    check("settings with an unknown tag still load", loadWorkspaceConfig(dir, tagged).config.scheduler?.paused === true);
+    writeSchedulerPaused(dir, false, tagged);
+    check("...and can still be changed, with the rest as it was", loadWorkspaceConfig(dir, tagged).config.scheduler?.paused !== true && readFileSync(tagged, "utf8").includes(`note: ${TAG} kept`), readFileSync(tagged, "utf8"));
+    for (const damaged of [`${job}more: [unclosed\n`, `${job}name: twice\n`, `${job}more: *nobody\n`]) {
+      writeFileSync(jobFile, damaged);
+      check("a damaged job file is refused", throws(() => loadJobConfig(jobFile)) !== null, damaged.slice(-20));
+    }
+    check("an unknown tag is not reported", said.length === 0, said.join(" | "));
+  } finally {
+    process.emitWarning = emit;
+  }
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

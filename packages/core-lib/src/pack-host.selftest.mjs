@@ -72,6 +72,21 @@ bad({ config: { scope: "project", fields: { n: { type: "number", default: "7" } 
 bad({ artifact: { algorithm: "md5", digest: "x", bytes: 1 } }, "invalid", "a bad artifact");
 bad({ issues: { destination: "http://example.invalid/x" } }, "invalid", "a non-https issue destination");
 bad({ surprise: 1 }, "unknown-key", "an unknown key");
+{
+  // What stands in a file is not repeated: a name ends at a colon, and a schema is not quoted.
+  const base = { schema: "dodd.pack/1", id: "p", version: "1.0.0", packApi: 1, host: { core: ">=0.50.0" } };
+  const said = (input) => parsePackManifest(input).errors.map((e) => `${e.path}: ${e.message}`).join("; ");
+  const cases = [
+    ["a missing space in a contribution", 'schema: dodd.pack/1\nid: p\nversion: 1.0.0\npackApi: 1\nhost: { core: ">=0.50.0" }\ncontributions:\n  - { token:made-up-value }\n', "$.contributions[0].token: unknown key 'token' (a space may be missing after the colon)"],
+    ["a missing space at the top", { ...base, "token:made-up-value": null }, "$.token: unknown key 'token' (a space may be missing after the colon)"],
+    ["a name with other signs", { ...base, "made-up-value!": 1 }, "$: unknown key, and its name can't be shown"],
+    ["a plain unknown name", { ...base, surprise: 1 }, "$.surprise: unknown key 'surprise'"],
+    ["a wrong schema", { ...base, schema: "made-up-value" }, "$.schema: schema must be 'dodd.pack/1'"],
+  ];
+  for (const [label, input, expected] of cases) check(`manifest error of ${label}`, said(input).includes(expected) && !said(input).includes("made-up-value"), said(input));
+  const lock = parsePacksLock({ schema: "made-up-value", packs: {} }).errors[0];
+  check("lock error of a wrong schema", lock.code === "unsupported-schema" && !lock.message.includes("made-up-value"), lock.message);
+}
 check("manifest allows x- extensions", parsePackManifest({ schema: "dodd.pack/1", id: "p", version: "1.0.0", packApi: 1, host: { core: ">=0.50.0" }, "x-note": 1 }).ok);
 check("manifest garbage text", !parsePackManifest("a: [unclosed").ok && codes(parsePackManifest("a: [unclosed")).includes("unparseable"));
 check("manifest non-mapping", codes(parsePackManifest("- 1")).includes("invalid"));

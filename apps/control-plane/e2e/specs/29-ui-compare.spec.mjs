@@ -95,7 +95,7 @@ describe("Compare files", { concurrency: true }, () => {
     const unread = ex("compare-files", "files-that-could-not-be-read-with-a-reason-and-a-way-on");
     await unread.getByRole("status").getByText("The changed files could not be read.", { exact: true }).waitFor();
     await unread.getByText("The proposal was moved while it was read. Try again in a moment.", { exact: true }).waitFor();
-    await unread.getByRole("button", { name: "Try again" }).click();
+    await unread.getByRole("button", { name: "Retry" }).click();
     assert.deepEqual(await events(), ["retry"]);
   });
 
@@ -232,7 +232,7 @@ describe("Log", { concurrency: true }, () => {
     await live.getByRole("button", { name: "Copy whole log" }).click();
     await live.getByText("Copied", { exact: true }).first().waitFor();
     assert.deepEqual(await events(), ["copied 30 lines"]);
-    await ex("log", "unavailable-with-a-reason-and-a-way-on").getByRole("button", { name: "Try again" }).press("Enter");
+    await ex("log", "unavailable-with-a-reason-and-a-way-on").getByRole("button", { name: "Retry" }).press("Enter");
     assert.equal((await events()).at(-1), "retry");
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   });

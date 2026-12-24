@@ -134,8 +134,8 @@ test('Compare files: being fetched is not the same as not readable, which has a 
   assert.equal(words({ files: undefined }), 'Changed filesFetching the changed files…');
   assert.equal(words({ files: undefined, onRetry: () => {} }), 'Changed filesFetching the changed files…', 'nothing to try again yet');
   assert.equal(words({ files: null }), 'Changed filesThe changed files could not be read.');
-  for (const files of [null, undefined]) assert.equal(words({ files, ...retry }), 'Changed filesThe changed files could not be read.It was moved.Try again');
-  for (const files of [[], [{ path: 'a', before: 'a', after: 'b' }]]) assert.doesNotMatch(words({ files, ...retry }), /It was moved|Try again/, 'what is there shows');
+  for (const files of [null, undefined]) assert.equal(words({ files, ...retry }), 'Changed filesThe changed files could not be read.It was moved.Retry');
+  for (const files of [[], [{ path: 'a', before: 'a', after: 'b' }]]) assert.doesNotMatch(words({ files, ...retry }), /It was moved|Retry/, 'what is there shows');
   assert.match(compare({ files: STATES }), /<div data-part="none" role="status"><\/div>/, 'the place for it is there before it speaks');
 });
 
@@ -190,15 +190,15 @@ test('Log: every state says so in words', () => {
   const words = (props: Partial<LogProps>) => textInMarkup(log(props));
   assert.equal(words({ text: undefined }), 'Fetching the log…');
   assert.equal(words({ text: null }), 'Log unavailable');
-  assert.equal(words({ text: null, reason: 'This run kept no log.', onRetry: () => {} }), 'Log unavailableThis run kept no log.Try again');
+  assert.equal(words({ text: null, reason: 'This run kept no log.', onRetry: () => {} }), 'Log unavailableThis run kept no log.Retry');
   assert.equal(words({ text: undefined, onRetry: () => {} }), 'Fetching the log…', 'nothing to try again yet');
-  assert.equal(words({ text: undefined, reason: 'It was moved.', onRetry: () => {} }), 'Log unavailableIt was moved.Try again');
+  assert.equal(words({ text: undefined, reason: 'It was moved.', onRetry: () => {} }), 'Log unavailableIt was moved.Retry');
   assert.equal(words({ text: '' }), 'This log is empty.');
   assert.match(words({ text: '', status: 'Running' }), /^RunningNothing written yet\.$/);
   assert.match(words({ status: 'Failed' }), /^Failed/);
   for (const status of ['Success', 'success', { kind: 'done', label: 'Success' } as const]) assert.match(log({ status }), /data-kind="done".*success</i);
   assert.match(log({ label: 'Log of nightly' }), /<section class="dodd-log dodd-focus" aria-label="Log of nightly" tabindex="-1">.*role="group" aria-label="Log of nightly, lines"/s);
-  assert.match(words({ status: null }), /^\?Unknown/);
+  assert.match(words({ status: null }), /^Unknown/);
   assert.match(log({ status: 'Running' }), /<div data-part="line" data-now="true"><span data-part="text">b</);
   assert.doesNotMatch(log({ status: 'Failed' }), /data-now/);
   for (const odd of [NaN, {}, 5, true] as never[]) assert.match(words({ text: odd }), /^Log unavailable/);

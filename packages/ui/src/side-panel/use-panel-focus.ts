@@ -33,6 +33,8 @@ export function usePanelFocus({ root, target, list, record, form, alone, takeFoc
   const shown = useRef<string | null>(null);
   const stood = useRef(form);
   const lost = useRef(false);
+  /** Somebody closed it with Escape, from wherever that was. */
+  const sentAway = useRef(false);
   const now = useRef({ list, alone, onClose, form });
   now.current = { list, alone, onClose, form };
   // While drawing: once the page has changed, the item of the menu that opened this record is gone, and nothing says whose it was.
@@ -59,13 +61,20 @@ export function usePanelFocus({ root, target, list, record, form, alone, takeFoc
 
   useLayoutEffect(() => {
     const panel = root.current!;
+    let entered = panel.contains(document.activeElement);
+    const enter = () => { entered = true; };
+    panel.addEventListener('focusin', enter);
     return () => {
+      panel.removeEventListener('focusin', enter);
       const had = nowhere() ? null : document.activeElement;
       // Once the page has changed: the list may only be there then.
       queueMicrotask(() => {
         // Also what went away together with the panel, such as the item of a menu that is drawn at the end of the page.
         const ours = !had || panel.contains(had) || !had.isConnected;
-        if (ours && !panel.isConnected && !now.current.alone && (nowhere() || !document.activeElement!.isConnected)) giveBack(now.current.list?.current, place.current, opener.current);
+        // A panel that nobody pressed for, went into or closed, and that no row shows, has nothing to give back: a page that draws it while it loads,
+        // and then itself in its place, must not send the focus to the whole page.
+        const owes = entered || sentAway.current || opener.current !== null || place.current !== undefined;
+        if (ours && owes && !panel.isConnected && !now.current.alone && (nowhere() || !document.activeElement!.isConnected)) giveBack(now.current.list?.current, place.current, opener.current);
       });
     };
   }, [root]);
@@ -78,13 +87,16 @@ export function usePanelFocus({ root, target, list, record, form, alone, takeFoc
       const panel = root.current!;
       // A key that is held down says it again and again: it left a field, and must not go on to close the panel.
       if (e.key !== 'Escape' || e.repeat || e.defaultPrevented || e.isComposing || !onClose) return;
-      // From the list too, and for a sheet from another sheet under it.
-      if (!nowhere() && !panel.contains(active) && !(form === 'panel' ? list?.current?.contains(active) : form === 'sheet' && active!.closest(SHEET))) return;
+      // From the list too, and for a sheet from another sheet under it. The page around the panel, which has focus after a link led here, is nowhere.
+      if (!nowhere() && !active!.contains(panel) && !panel.contains(active) && !(form === 'panel' ? list?.current?.contains(active) : form === 'sheet' && active!.closest(SHEET))) return;
       if (Array.from(document.querySelectorAll(OTHER_DIALOG)).some((other) => liesOver(other, panel, form))) return;
       e.preventDefault();
       // What was typed must not go with one press: the first one only leaves the field.
       if (panel.contains(active) && active!.matches(TYPING)) target.current?.focus({ preventScroll: true });
-      else onClose();
+      else {
+        sentAway.current = true;
+        onClose();
+      }
     };
     addEventListener('keydown', onKey);
     return () => removeEventListener('keydown', onKey);

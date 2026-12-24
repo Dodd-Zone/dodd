@@ -10,13 +10,14 @@ import { after, before } from "node:test";
 import { fileURLToPath } from "node:url";
 import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
 import { eventually } from "../lib/page.mjs";
+import { settled } from "../lib/record.mjs";
 import { flow } from "../lib/spec.mjs";
 
 const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 const WIDE = '<svg xmlns="http://www.w3.org/2000/svg" width="4000" height="40"><rect width="4000" height="40"/></svg>';
 const NOTE = "/library?item=vault%2Flearnings%2Fpictures%2FREADME.md";
-const PAGES = [NOTE, "/roadmaps/pictures", "/library/project-context?project=PICS&sourceId=guide"];
+const PAGES = [NOTE, "/roadmaps/pictures", "/projects/PICS?tab=context&item=guide"];
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-pictures-")));
 const ws = path.join(root, "ws");
 const put = (file, text) => {
@@ -52,6 +53,7 @@ before(async () => {
     `![Built in](data:image/png;base64,${PNG})`, "![Beside the note](plan.png)", `![Own](${plain.base}/icon.svg)`, "",
   ].join("\n\n");
   put("content/vault/learnings/pictures/README.md", `---\ntype: learning\ntitle: Pictures\ndate: "2026-12-01"\n---\n\n${text}`);
+  fs.writeFileSync(path.join(ws, "content/vault/learnings/pictures/plan.png"), Buffer.from(PNG, "base64"));
   put("content/projects/pictures/README.md", `---\ntype: project\nproject: PICS\n---\n\n${text}`);
   put("content/roadmaps/pictures/roadmap.yaml", "title: Pictures\nstatus: active\nsections:\n  - { title: Notes, file: notes.md }\n");
   put("content/roadmaps/pictures/notes.md", text);
@@ -106,7 +108,8 @@ flow("pictures.look", { server: "empty" }, async ({ page, phone, go, shot }) => 
   await shot("placeholders");
 
   // The owner's own pictures: beside the note, and the dashboard's own address in full.
-  assert.equal(await picture(page, "Beside the note").getAttribute("src"), "plan.png");
+  assert.equal(await picture(page, "Beside the note").getAttribute("src"), "/api/library/picture?id=vault%2Flearnings%2Fpictures%2Fplan.png");
+  await drawn(page, "Beside the note");
   await drawn(page, "Own");
 
   const link = page.getByRole("link", { name: "Badge", exact: true });
@@ -116,6 +119,7 @@ flow("pictures.look", { server: "empty" }, async ({ page, phone, go, shot }) => 
   const sizes = await page.locator(".outside-picture button").evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height));
   assert.equal(sizes.length, 5);
   if (phone) assert.ok(sizes.every((h) => h >= 44), `44px targets: ${sizes}`);
+  await settled(page);
   await line.click();
   await drawn(page, "Build state");
 
@@ -129,9 +133,11 @@ flow("pictures.look", { server: "empty" }, async ({ page, phone, go, shot }) => 
   }
   await shot("loaded-and-failed");
 
-  // The reader drawing itself again keeps a loaded picture.
-  await page.locator("#copy-path").click();
-  await page.locator("#copy-path", { hasText: "Copied!" }).waitFor();
+  // The document that is read again keeps a loaded picture.
+  const again = page.waitForResponse((r) => r.url().includes("/api/library/record"));
+  fs.utimesSync(path.join(ws, "content/vault/learnings/pictures/README.md"), new Date(), new Date());
+  await again;
+  await page.waitForTimeout(300);
   assert.equal(await picture(page, "Build state").count(), 1);
   assert.deepEqual(asked, ["/line.png", "/missing.png", "/missing.png"]);
 });
@@ -147,7 +153,7 @@ flow("pictures.enforce", { server: "empty" }, async ({ page, ctx, go }) => {
     const res = await go(enforced.base + url);
     assert.match(res.headers()["content-security-policy"] ?? "", /script-src 'self' 'nonce-/, "the policy is enforced");
     await drawn(page, "Built in");
-    await page.waitForTimeout(300);
+    await page.waitForTimeout(600); // a panel refuses a press in its first half second: it may be the second one of a double click
     assert.deepEqual(secure, [], `${url}: nothing before the click`);
     await box(page, "Secure").getByRole("button").click();
     await drawn(page, "Secure");

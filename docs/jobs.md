@@ -82,14 +82,13 @@ managedBy: jobs
     job does for the user, shown under its name on System > Jobs.
   - Without it, System shows the first sentence of `description`.
   - `category` is optional, at most 40 characters: the kind of work the job
-    does. System > Jobs shows it as a tag on the row and filters by it. The
+    does. System > Jobs groups the jobs of a source by it. The
     core's jobs use `Learning loop`, `Inbound`, `Reports & digests`,
     `Maintenance` and `CI & monitoring`; packs add their own (such as
     `Integrations & auth`). A workspace can set another with
     `jobs.<name>.category` in `dodd.config.yaml`.
   - `group` is optional, at most 40 characters: the context, the jobs that
-    belong together. System > Jobs files each job under its source (the core,
-    or the pack the definition was loaded from) and, inside it, under its group.
+    belong together. The open job on System > Jobs shows it, and the search finds it.
     The core's jobs set four: `Learning loop`, `Inbound`, `Reports` and
     `Repos & releases`. Without `group` the job's module is its group, written
     as words (`teamcity-ci` becomes "Teamcity CI"), so jobs of one module sit
@@ -292,8 +291,9 @@ same state as `scheduler`. Neither one exposes paths or lease ids.
   next start.
 - One run at a time. The lock is `.dodd/jobs/jobs.lock` (pid, stale after 60
   minutes). A cron fire and Run now cannot double-run.
-- There are no automatic retries. Three failures in a row put the job on the
-  Today as failing. A run still `running` after 30 minutes shows as stuck.
+- There are no automatic retries. After three failures in a row the brief (`dodd_brief`) names the job
+  under "Needs you" as failing, until a later run ends well or is skipped.
+- A run still `running` after 30 minutes is named there as stuck.
 - At each fire, a switched-off job is skipped without a run row. A paused fire is
   recorded as a skip.
 
@@ -317,6 +317,46 @@ sooner, use **Run now**. Saving a job that is already on settles nothing.
 Switching on by editing `dodd.config.yaml` by hand does not settle anything,
 so the passed fire can still run within 15 minutes.
 
+### Reads for the Jobs page
+
+The switch also keeps **on since**: the time a job last went from off to on,
+in the table `job_switches` of `run-state.db`. A job that was on before this
+record, or was switched by editing the file, has no date (or keeps an older
+one); none is guessed from the run history. The date can also be older than the
+last switch in two cases: the job was switched in an older Dodd after going
+back to it, or the run database was locked during a switch.
+
+Four routes only read, with the same access as the other job reads. Each names
+what it can't read instead of showing it as empty; `facts` counts the folders of
+job definitions it isn't allowed to look into.
+
+| Route | What |
+| --- | --- |
+| `GET /api/jobs/facts` | Per job: `failing` (on, and its latest run failed), `onSince`, `lastTokens` (input and output tokens of the last run of an agent job that reported them; no cache tokens) and `runner` (`agent` or `script`). After an edit of a definition they go by the one the scheduler runs until the restart, as the list does. |
+| `GET /api/jobs/<name>/log?run=<id>&from=<byte>` | A run's whole log in parts of up to 1 MB, cut at a line end. Pass `next` as `from` until it is `null`. Without `run`, the latest run. `about` says what the run was (outcome, trigger, start, duration, exit code, cost, error) and `path` where its log file is. It goes by the run history, so a run is found also when the job's definition is broken or gone. |
+| `GET /api/jobs/record?id=<name>` | One job for the panel of System > Jobs: its row, its last 20 runs, since when it is on and the tokens of the last agent run. With `<tool>:<id>`, one schedule of `GET /api/jobs/outside`. |
+| `GET /api/jobs/outside` | Shown at the end of System > Jobs, too. What Claude Code, Codex and T3 Code on this computer run on their own schedule: title, the prompt's first line, when, on or off, next run. Each tool is `ok`, `none` or `unreadable`. |
+
+The outside schedules come from the files the tools' own apps write, and only
+these: the Claude desktop app's `claude-code-sessions/*/*/scheduled-tasks.json`
+(not Cowork, cloud routines or a session's own `/loop`), Codex's
+`automations/<id>/automation.toml` and `sqlite/codex.db`, and T3 Code's
+`userdata/statev2.sqlite`. A shared or staging workspace reads none of them.
+The files' formats belong to the tools and can change; a form Dodd doesn't know
+shows as `unreadable`. A schedule whose rule Dodd doesn't understand as a whole
+reads "Custom schedule" and gets no next run worked out here. A linked folder of
+an account or an automation is not followed, and what is in it is not named.
+
+Reading makes no file in a tool's folder. A database (with its `-wal` or
+`-journal`) of up to 64 MB is copied to a private temporary folder, read there
+and removed, so the tool's own file is never opened as a database. A larger one
+is read where it lies: through a read-only connection while its `-wal` and `-shm`
+both stand, as unchangeable while it is closed, and not at all after a crash,
+until the tool has been started once. The read-only connection leaves its mark as
+a reader in the `-shm`, as every reader does. In one rare case a file can appear: a large
+database whose tool closes at the very moment it is opened keeps an empty `-wal`
+and a `-shm` until the tool next closes it.
+
 ## State and logs
 
 | Path (in `.dodd/jobs/`) | What |
@@ -330,8 +370,7 @@ so the passed fire can still run within 15 minutes.
 ### Run outcomes
 
 A run's outcome is derived from its status and recorded reason (`runOutcome` in
-`@dodd/jobs`; no stored column). System > Jobs shows it in the run strip's tooltips and
-the job detail's 30-day line, and `jobs list` prints the last run's:
+`@dodd/jobs`; no stored column). The open job on System > Jobs counts them in its 30-day line, and `jobs list` prints the last run's:
 
 | Outcome | Recorded as | Run again? |
 | --- | --- | --- |
@@ -348,7 +387,7 @@ A run that finds the run lock held by another process does not run. It leaves on
 the slot is refused again; a manual trigger leaves one per refusal. The record is neither
 handled nor attempted, so the next sweep or boot still retries the slot, and it is not a
 failure: failure streaks, the 30-day failed count and the job's last run leave it out
-(it counts under `refused` outcomes; the Pulse run strip draws it as a skipped tick, and `/api/pulse` leaves it out of `runs_30d` and `failures_30d`).
+(it counts under `refused` outcomes; System > Jobs draws it as a skipped run, and `/api/pulse` leaves it out of `runs_30d` and `failures_30d`).
 
 A run left `running` by a process that ended without recording an outcome is settled
 when its owner starts again. The dashboard settles manual runs (Run now runs in the
@@ -367,8 +406,7 @@ Edges of the derivation:
   not be verified ended is `interrupted` with the reason `interrupted: stopped by the
   scheduler; process cleanup not verified`. Like any interrupted slot it is handled and
   never re-run automatically (a re-run could overlap leftover processes), and it carries a
-  warning over the last 30 days: the run strip's tooltip and the job detail's 30-day
-  line in System > Jobs, a `warning:` line per job under `jobs list`, and
+  warning over the last 30 days: the open job's 30-day line on System > Jobs, a `warning:` line per job under `jobs list`, and
   `jobs.cleanupNotVerified` (a count) in `GET /api/health`.
 - A run that fails on its own, a spawn error, or a cleanup error outside a stop keeps
   its reason and shows as `failed`; a scheduled slot recorded that way is retried once
@@ -433,8 +471,14 @@ The scheduler reads job definitions once, when the dashboard starts
 - **No restart** for `dodd.config.yaml` `jobs.<name>.enabled`, `cron` and
   `category`, `group` or `scheduler.paused` (re-read every 30 seconds), for a `prompt.md`
   (read at each run), or for dashboard pages (hot reload).
-- System > Jobs shows edited definitions at once even when the scheduler does not
-  run them yet, so check `jobs plan` or the boot log rather than the page.
+- System > Jobs lists the definitions that are on the disk now, but the state of a job
+  (schedule, on or off) comes from the ones the scheduler read at its start. The page's data
+  says which jobs wait for a restart (`restart` in `apps/control-plane/lib/pages/jobs.ts`):
+  `changed` when the job's `config.yaml` is another one since the start, `added` when the job
+  wasn't there then or couldn't be used. Until then the scheduler runs a changed job as it was,
+  and doesn't run an added one. A job that was removed leaves the list at once and isn't run
+  any more. When another process runs the jobs, both come from what this dashboard read when it
+  first needed the jobs.
 
 ### Proving a change left the jobs alone
 
@@ -449,12 +493,12 @@ Any difference in a job's invocation, tools, prompt or schedule is listed.
 
 | Module | Job | Runner | Default | Schedule | Notes |
 | --- | --- | --- | --- | --- | --- |
-| `github` | `task-pr-drift` | node | off | daily 09:15 | Also the Inbound GitHub tab and the review-requests Needs you rule (config: `owner`). The job groups linked PR states and waiting context per open task and asks what acceptance work remains. Task status stays manual. Unchanged terminal states are acknowledged once, with seven-day snooze available; changed states can ask again. Lookups are cached, bounded and partial failures visible. Does nothing without `gh` ([tasks-and-mcp.md](tasks-and-mcp.md), "Code work fields and PR drift"). |
+| `github` | `task-pr-drift` | node | off | daily 09:15 | Also the GitHub source of Inbound and the `review-requests` rule of the brief (config: `owner`). The job groups linked PR states and waiting context per open task and asks what acceptance work remains. Task status stays manual. Unchanged terminal states are acknowledged once, with seven-day snooze available; changed states can ask again. Lookups are cached, bounded and partial failures visible. Does nothing without `gh` ([tasks-and-mcp.md](tasks-and-mcp.md), "Code work fields and PR drift"). |
 | `dodd-improve` | `dodd-improve-weekly` | claude | off | weekly 10:00 | Reviews session logs and an optional `backlogFile`. Proposes lessons in a `lesson-candidates:` block and changes to Dodd in an `improvement-candidates:` block. The workspace can choose Claude Code or Codex and configure the model, effort and prompt. See [configuration.md](configuration.md). |
-| `dodd-improve` | `proposals-intake` | node | on | daily 07:35 | Fills the proposal queue (the Proposals page) from `improvement-candidates` in session logs and reports ([shipping.md](shipping.md), "Ideas from sessions"). Config `proposalsRepo` and `ghUser` (both optional; `ghUser` is the account the Proposals page posts issues as). |
+| `dodd-improve` | `proposals-intake` | node | on | daily 07:35 | Fills the queue of ideas (Review) from `improvement-candidates` in session logs and reports ([shipping.md](shipping.md), "Ideas from sessions"). Config `proposalsRepo` and `ghUser` (both optional; `ghUser` is the account Review posts issues as). |
 | `dodd-improve` | `lessons-intake` | node | on | daily 07:30 | Fills the lesson queue from session logs, improvement reports and new memories ([lessons.md](lessons.md)). Config `memoryDir` (optional), `maxNewPerWeek` (default 5: new candidates offered per rolling 7 days; the rest are held back) and `expiryDays` (default 30). |
 | `dodd-improve` | `maintenance-review` | node | on | monthly, the 1st at 09:30 | Read-only report for `dodd:maintain` covering lesson triggers, both queues, project knowledge, stale content and cleanup candidates. It also reports knowledge health findings for lessons, known issues, session logs, sources and instruction load ([lessons.md](lessons.md), "The monthly maintenance review"). Config `staleMarkers` and `reviewDays` (both optional). |
-| `updates` | `release-check` | node | on | daily 08:05 | Fetches the release tags of the core and each pack (refs only), so Dodd status (/status) and Needs you show a waiting release ([shipping.md](shipping.md), "Dev, staging and prod on one machine"). Also fetches each repo's release branch (`stage`, else the default branch) into the private ref `refs/dodd/release-check/<branch>` and records the merged PRs no release has yet, and a release prepared but not finished, for /status's "Waiting for a release". A failed branch fetch is recorded and never fails the job. Installs nothing. |
+| `updates` | `release-check` | node | on | daily 08:05 | Fetches the release tags of the core and each pack (refs only), so System > Versions and updates and the brief show a waiting release ([shipping.md](shipping.md), "Dev, staging and prod on one machine"). Also fetches each repo's release branch (`stage`, else the default branch) into the private ref `refs/dodd/release-check/<branch>` and records the merged PRs no release has yet, and a release prepared but not finished, for "Waiting for a release" there. A failed branch fetch is recorded and never fails the job. Installs nothing. |
 | `updates` | `council-queue-reporter` | node | off | every minute | Posts the required `dodd/council` status on merge-queue commits of `stage`, as the council GitHub App, from outside any workflow: it judges each queue group with the council gate and posts success or failure on the group commit, and posts nothing on a failed lookup. It also carries a PASS over to the new head of an approved pull request that only got `stage` merged into it, and with `councilSmallChanges: true` (off by default) approves small changes that need no review ([shipping.md](shipping.md), "Small changes without a review"). It needs the module config `councilRepo`, `councilAppId`, `councilAppBotId`, `councilAppBot` and `councilAppTokenCommand` (machine configuration with no defaults, never a repository value; the app is a separate status-only app that no authoring agent holds); the ruleset pins `dodd/council` to that app ([shipping.md](shipping.md), "Landing: merge queue"). It shares the scheduler's serial job queue: a fire while another job of the same process runs waits in that queue and runs right after it (a second fire for the same job is not queued twice), so the status can come later by as long as the job ahead takes; only a lock held by another process (a manual run, a second dashboard) gives a `refused: run lock busy` record, and the sweep retries that slot. Keep long jobs away from it. A status posted by the wrong app stops it until the council configuration changes or `.dodd/cache/council-queue-reporter/last-run.json` is deleted (`--dry-run` ignores that stop). Switch it on only when the app exists and the ruleset is applied. |
 | `updates` | `scratch-sweep` | node | **off** | daily 04:40 | Deletes folders under `<os temp>/dodd-scratch` whose owner process is gone and that are older than 24 hours or past their `keep_until`, then holds the root under 20 GiB, oldest first (only folders with a valid owner marker). A folder with no valid marker waits until nothing in it has changed for 7 days. Never touches a running owner, a `keep_until` in the future, links, or anything outside that root. `node ops/scripts/scratch-sweep.mjs` is a dry run ([maintenance.md](maintenance.md), "Scratch folders"). |
 

@@ -29,7 +29,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const {
-  parseArgs, maskSecrets, newSearch, searchChunk, searchResult, clip, capTimeline, topWords, processInChunks, linesOf, readHead, linesAfter, readTail, newestOf, unreadable, treeRow, finishList,
+  parseArgs, maskSecrets, newSearch, searchChunk, searchResult, clip, capTimeline, intoRun, topWords, processInChunks, linesOf, readHead, linesAfter, readTail, newestOf, unreadable, treeRow, finishList,
   startedBy, wantedBy, withoutT3Note, titleOf, ranIn,
 } = require('./sessions-shared.cjs');
 const { messageText, codexTyped } = require('./sessions-said.cjs');
@@ -311,6 +311,7 @@ async function readSessionDeep(filePath, names, { timeline = false, terms = null
   const userMessages = [];
   const toolCalls = [];
   const callIndex = new Map();
+  const late = new Set();
   const byName = new Map();
   const messages = [];
   let turn = null;
@@ -382,7 +383,7 @@ async function readSessionDeep(filePath, names, { timeline = false, terms = null
       } else if (p.role === 'assistant') {
         assistantMessageCount++;
         if (search) searchChunk(search, 'codex', text);
-        if (timeline && text.trim()) openTurn(ts).parts.push({ type: 'text', ...clip(text) });
+        if (timeline && text.trim()) openTurn(ts).parts.push({ type: 'text', ...(opts.tree ? { timestamp: ts } : {}), ...clip(text) });
       }
       continue;
     }
@@ -395,19 +396,17 @@ async function readSessionDeep(filePath, names, { timeline = false, terms = null
       const t = byName.get(name) || { name, count: 0, errors: 0, blocked: 0 };
       t.count++;
       byName.set(name, t);
-      if (toolCalls.length < MAX_TOOL_CALLS) {
-        const call = { id: p.call_id || p.id || `call-${toolUseCount}`, name, input, timestamp: ts, error: false, blocked: false };
-        toolCalls.push(call);
-        if (p.call_id) callIndex.set(p.call_id, call);
-      } else if (p.call_id) {
-        // Past the cap, a call is kept only if it fails (see the output below).
-        callIndex.set(p.call_id, { id: p.call_id, name, input, timestamp: ts, error: false, blocked: false, late: true });
-      }
+      const call = { id: p.call_id || p.id || `call-${toolUseCount}`, name, input, timestamp: ts, error: false, blocked: false };
+      if (toolCalls.length < MAX_TOOL_CALLS) toolCalls.push(call);
+      // Past the cap, a call is kept only if it fails (see the output below).
+      else late.add(call);
+      if (p.call_id) callIndex.set(p.call_id, call);
       if (timeline) {
         const tr = openTurn(ts);
         const last = tr.parts[tr.parts.length - 1];
         const run = last && last.type === 'tools' ? last : (tr.parts.push({ type: 'tools', calls: {} }), tr.parts[tr.parts.length - 1]);
         run.calls[name] = (run.calls[name] || 0) + 1;
+        if (opts.tree) intoRun(run, call);
       }
       continue;
     }
@@ -422,7 +421,7 @@ async function readSessionDeep(filePath, names, { timeline = false, terms = null
         call.result = maskSecrets(text.replace(/\s+/g, ' ').trim()).slice(0, 1200);
         const t = byName.get(call.name);
         if (t) t.errors++;
-        if (call.late) { delete call.late; toolCalls.push(call); }
+        if (late.has(call)) toolCalls.push(call);
       }
       callIndex.delete(p.call_id);
     }

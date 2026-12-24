@@ -1,5 +1,5 @@
-/* Dodd View Kit (v0.52, G4a). One plain file, no build step, inlined by the host into a
- * sandboxed project document (docs/project-hub.md). It reads only the document it is
+/* Dodd View Kit (v0.52, G4a). Plain, no build step, inlined by the host together with
+ * height.js (kitAssets in src/index.mjs puts it in) into a sandboxed project document (docs/project-hub.md). It reads only the document it is
  * in; it never evaluates a string as code, never builds markup from a string, and posts
  * to its parent only through the bridge messages below ({ dodd: "view/1", id, type, ... }).
  *
@@ -12,7 +12,7 @@
  *   dodd-steps    children carry data-state="done|current|todo"
  *   dodd-callout  tone, title
  *   dodd-cols     count="2|3"
- *   dodd-widget   label, value, unit, status, updated, state="ok|loading|invalid|revoked"
+ *   dodd-widget   label, value, unit, status, status-label, updated, state="ok|loading|invalid|revoked"
  * Links: [[/tasks?task=T-1|label]] in text and data-dodd-link="/missions" become `navigate`
  * messages; the host decides whether it follows them.
  * Bridge out: ready, resize, navigate (reports and apps) and, in an app document
@@ -28,8 +28,29 @@
   var VERSION = "view/1";
   var MAX_MESSAGE = 64 * 1024;
   var ACTION_WAIT_MS = 120000;
-  var TONES = { ok: "✓", warn: "!", danger: "✕", info: "i", muted: "○" };
+  var TONES = { ok: "done", warn: "late", danger: "failed", info: "running", muted: "todo" };
+  // What a status says when the report gives no word of its own.
+  var WORDS = { ok: "OK", warn: "Needs attention", danger: "Problem", info: "For information", muted: "Nothing to note" };
+  var SPOKEN = { ok: "OK: ", warn: "Warning: ", danger: "Error: ", info: "Note: ", muted: "Note: " };
+  // The drawings of @dodd/ui: its status glyphs (a 16 grid) and its icons (a 24 grid). kit.selftest.mjs compares them.
+  var RING = ["circle", { cx: 8, cy: 8, r: 5.25 }];
+  var DOT = { fill: "currentColor", stroke: "none" };
+  function path(d) { return ["path", { d: d }]; }
+  var GLYPHS = {
+    done: [path("M4.5 8.5l2.5 2.5 4.5-5.5")],
+    late: [RING, path("M8 4.75V8.5"), ["circle", Object.assign({ cx: 8, cy: 11, r: 0.75 }, DOT)]],
+    failed: [path("M5 5l6 6M11 5l-6 6")],
+    running: [["circle", Object.assign({ cx: 8, cy: 8, r: 3 }, DOT)]],
+    todo: [RING],
+  };
+  var ICONS = {
+    warning: [path("M12 9v4"), path("M10.363 3.591l-8.106 13.534a1.914 1.914 0 0 0 1.636 2.871h16.214a1.914 1.914 0 0 0 1.636 -2.87l-8.106 -13.536a1.914 1.914 0 0 0 -3.274 0"), path("M12 16h.01")],
+    ascending: [path("M4 6l7 0"), path("M4 12l7 0"), path("M4 18l9 0"), path("M15 9l3 -3l3 3"), path("M18 6l0 12")],
+    descending: [path("M4 6l9 0"), path("M4 12l7 0"), path("M4 18l7 0"), path("M15 15l3 3l3 -3"), path("M18 6l0 12")],
+    unsorted: [path("M8 9l4 -4l4 4"), path("M8 15l4 4l4 -4")], // the kit's own: a column that can be ordered
+  };
   var root = document.documentElement;
+  var isApp = root.getAttribute("data-dodd-mode") === "app";
   var counter = 0;
   var pending = new Map();
   var NONCE = (/^#n=([A-Za-z0-9_-]{16,64})$/.exec(String(location.hash)) || [])[1] || "";
@@ -43,6 +64,24 @@
     return node;
   }
   function attr(node, name) { return (node.getAttribute(name) || "").trim(); }
+  function drawing(name) {
+    var own = Object.prototype.hasOwnProperty.call(GLYPHS, name);
+    var svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    var look = { width: 16, height: 16, viewBox: own ? "0 0 16 16" : "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": own ? 1.5 : 2.25, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true", focusable: "false" };
+    Object.keys(look).forEach(function (key) { svg.setAttribute(key, String(look[key])); });
+    (own ? GLYPHS[name] : ICONS[name]).forEach(function (shape) {
+      var node = svg.appendChild(document.createElementNS("http://www.w3.org/2000/svg", shape[0]));
+      Object.keys(shape[1]).forEach(function (key) { node.setAttribute(key, String(shape[1][key])); });
+    });
+    return svg;
+  }
+  /** The sign beside a word; the word says the same, so the sign is hidden from assistive technology. */
+  function sign(name) {
+    var node = h("span", "dk-glyph");
+    node.setAttribute("aria-hidden", "true");
+    node.appendChild(drawing(name));
+    return node;
+  }
   function number(value, fallback) {
     var n = parseFloat(value);
     return isFinite(n) ? n : fallback;
@@ -54,8 +93,8 @@
     var t = tone(toneName) || "muted";
     var node = h("span", "dk-pill");
     node.setAttribute("data-tone", t);
-    node.appendChild(h("span", "dk-glyph", TONES[t])).setAttribute("aria-hidden", "true");
-    node.appendChild(document.createTextNode(" " + (word || t)));
+    node.appendChild(sign(TONES[t]));
+    node.appendChild(document.createTextNode(word || WORDS[t]));
     return node;
   }
 
@@ -79,9 +118,25 @@
     var t = String(value || "").trim();
     return t.length <= 2000 && (/^\/(?![/\\])[^\u0000-\u0020\u007f\\]*$/.test(t) || /^https:\/\/[^\u0000-\u0020\u007f\\]+$/.test(t)) ? t : "";
   }
+  /** A place in this document, as the browser would go there: a fold around it opens, and the page around the frame scrolls along. */
+  function place(name) {
+    try { name = decodeURIComponent(name); } catch (error) { /* as it is written */ }
+    var to = document.getElementById(name) || document.getElementsByName(name)[0] || (/^(top)?$/i.test(name) ? root : null);
+    if (!to || !to.scrollIntoView) return;
+    var opened = false;
+    for (var fold = to; fold; fold = fold.parentElement) if (fold.nodeName === "DETAILS" && !fold.open) opened = fold.open = true;
+    to.scrollIntoView();
+    if (!opened) return;
+    // The host makes the frame taller only after the fold opened: until then the place may be out of reach.
+    var again = function () { window.removeEventListener("resize", again); to.scrollIntoView(); };
+    window.addEventListener("resize", again);
+    setTimeout(function () { window.removeEventListener("resize", again); }, 1000);
+  }
+  /** A press on a link. The host knows its own full address (http://localhost:...), and says so when it follows none: href is "" for an unsafe one. */
   function navigate(value) {
-    var t = target(value);
-    if (t) post("navigate", { href: t });
+    var t = String(value || "").trim();
+    if (t.charAt(0) === "#") place(t.slice(1));
+    else if (t && !(isApp && /^javascript:/i.test(t))) post("navigate", { href: target(t) || (t.length <= 2000 && /^http:\/\/[^\u0000-\u0020\u007f\\]+$/.test(t) ? t : "") });
   }
   // The host's port: accepted once, only from the parent window.
   window.addEventListener("message", function (event) {
@@ -203,6 +258,38 @@
     var cell = row.cells[index];
     return cell ? cell.textContent.trim() : "";
   }
+  var reached = new WeakSet(), judged = new WeakMap();
+  /**
+   * A plain table wider than the element it stands in is marked, and the styles make it a box that scrolls. One in a box that scrolls
+   * already is left in it. It is judged again only for another width or other cells: what a report itself makes wider than the
+   * frame would else change back and forth with every height that is told to the host.
+   */
+  function fit(table) {
+    var room = table.parentElement;
+    if (!room || !room.clientWidth) return;
+    var style = window.getComputedStyle(room);
+    if (/auto|scroll/.test(style.overflowX)) return;
+    var width = room.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0);
+    var key = width + " " + table.getElementsByTagName("td").length;
+    if (judged.get(table) === key) return;
+    judged.set(table, key);
+    var content = table.hasAttribute("data-dk-wide") ? table.scrollWidth : table.offsetWidth;
+    table.toggleAttribute("data-dk-wide", content > width + 1);
+  }
+  /** A plain table or `pre` that scrolls sideways takes the focus, so that the keys can move it. */
+  function reach() {
+    Array.prototype.forEach.call(document.querySelectorAll("pre, table"), function (box) {
+      if (box.closest(".dk-table-wrap")) return;
+      if (box.nodeName === "TABLE") fit(box);
+      var scrolls = box.scrollWidth > box.clientWidth + 1;
+      if (scrolls && !box.hasAttribute("tabindex")) { box.setAttribute("tabindex", "0"); reached.add(box); }
+      else if (!scrolls && reached.delete(box)) box.removeAttribute("tabindex");
+    });
+  }
+  function mark(th, name) {
+    var button = th.querySelector(".dk-sort");
+    if (button) button.replaceChild(drawing(name), button.lastChild);
+  }
   define("dodd-table", function (el) {
     var table = el.querySelector("table");
     if (!table || !table.tBodies.length) return;
@@ -239,12 +326,14 @@
       heads.forEach(function (th, index) {
         var button = h("button", "dk-sort", th.textContent.trim());
         button.type = "button";
+        button.appendChild(drawing("unsorted"));
         th.textContent = "";
         th.appendChild(button);
         button.addEventListener("click", function () {
           var next = th.getAttribute("aria-sort") === "ascending" ? "descending" : "ascending";
-          heads.forEach(function (other) { other.removeAttribute("aria-sort"); });
+          heads.forEach(function (other) { other.removeAttribute("aria-sort"); mark(other, "unsorted"); });
           th.setAttribute("aria-sort", next);
+          mark(th, next);
           var sign = next === "ascending" ? 1 : -1;
           var rows = Array.prototype.slice.call(body.rows);
           rows.sort(function (a, b) {
@@ -283,6 +372,7 @@
         panels[i].hidden = i !== index;
       });
       if (focus) buttons[index].focus();
+      reach();
     }
     buttons.forEach(function (button, i) { button.addEventListener("click", function () { select(i, false); }); });
     list.addEventListener("keydown", function (event) {
@@ -301,6 +391,7 @@
   });
 
   var STEP_WORD = { done: "Done", current: "In progress", todo: "To do" };
+  var STEP_SIGN = { done: "done", current: "running", todo: "todo" };
   define("dodd-steps", function (el) {
     var steps = Array.prototype.slice.call(el.children);
     var list = h("ol", "dk-steps");
@@ -308,7 +399,9 @@
       var state = Object.prototype.hasOwnProperty.call(STEP_WORD, attr(step, "data-state")) ? attr(step, "data-state") : "todo";
       var item = list.appendChild(h("li", "dk-step"));
       item.setAttribute("data-state", state);
-      item.appendChild(h("span", "dk-step-state", STEP_WORD[state]));
+      var said = item.appendChild(h("span", "dk-step-state"));
+      said.appendChild(sign(STEP_SIGN[state]));
+      said.appendChild(document.createTextNode(STEP_WORD[state]));
       var text = item.appendChild(h("div", "dk-step-body"));
       while (step.firstChild) text.appendChild(step.firstChild);
     });
@@ -323,8 +416,9 @@
     while (el.firstChild) body.appendChild(el.firstChild);
     el.setAttribute("role", "note");
     el.setAttribute("data-tone", kind);
-    el.appendChild(h("span", "dk-glyph", TONES[kind])).setAttribute("aria-hidden", "true");
+    el.appendChild(sign(kind === "warn" ? "warning" : TONES[kind]));
     var text = el.appendChild(h("div", "dk-callout-text"));
+    text.appendChild(h("span", "dk-spoken", SPOKEN[kind]));
     if (heading) text.appendChild(h("p", "dk-callout-title", heading));
     text.appendChild(body);
   });
@@ -343,9 +437,9 @@
     }
     var value = el.appendChild(h("p", "dk-widget-value", attr(el, "value") || "—"));
     if (attr(el, "unit")) value.appendChild(h("span", "dk-widget-unit", " " + attr(el, "unit")));
-    if (tone(attr(el, "status"))) el.appendChild(pill(attr(el, "status")));
+    if (tone(attr(el, "status"))) el.appendChild(pill(attr(el, "status"), attr(el, "status-label")));
     if (attr(el, "updated")) el.appendChild(h("p", "dk-widget-updated", "Updated " + attr(el, "updated")));
-  }, ["label", "value", "unit", "status", "updated", "state"]);
+  }, ["label", "value", "unit", "status", "status-label", "updated", "state"]);
 
   /* ---- Links ---- */
   var SKIP = /^(A|BUTTON|CODE|PRE|SCRIPT|STYLE|TEXTAREA|INPUT|SELECT)$/;
@@ -375,43 +469,63 @@
       node.parentNode.replaceChild(frag, node);
     });
   }
+  // A link is opened by the host, never by the browser: a press that asks it for another tab, a window or a file does nothing. Every press, because a
+  // link in a closed shadow root can't be seen from here, also not around a box to tick. On the window and with the browser's own functions,
+  // taken before any script of an app runs.
+  var apply = Reflect.apply, hold = Event.prototype.preventDefault;
+  var own = function (name) { return Object.getOwnPropertyDescriptor(MouseEvent.prototype, name).get; };
+  var ctrl = own("ctrlKey"), meta = own("metaKey"), shift = own("shiftKey"), alt = own("altKey");
+  window.addEventListener("auxclick", function (event) { apply(hold, event, []); }, true); // the menu of the right button is an event of its own
+  window.addEventListener("click", function (event) {
+    try {
+      if (!apply(ctrl, event, []) && !apply(meta, event, []) && !apply(shift, event, []) && !apply(alt, event, [])) return;
+    } catch (error) { /* made by a script: it has no keys */ }
+    apply(hold, event, []);
+  }, true);
   // Capture phase, so a page handler cannot get in first. A link is never followed by the frame itself:
-  // a safe target becomes a navigate message for the host to decide on, anything else is dropped.
+  // a place in the document is scrolled to, the rest becomes a navigate message for the host to decide on.
   document.addEventListener("click", function (event) {
     var from = event.target instanceof Element ? event.target : null;
     var link = from && from.closest("[data-dodd-link]");
     var anchor = from && from.closest("a, area");
     if (!link && !anchor) return;
+    if (isApp && !link && /^\s*#/.test(anchor.getAttribute("href") || "")) return; // below, after the app's own handlers
     event.preventDefault();
     if (link) navigate(link.getAttribute("data-dodd-link"));
     else navigate(anchor.getAttribute("href") || anchor.getAttributeNS("http://www.w3.org/1999/xlink", "href"));
   }, true);
+  // An app may use such a link as a button: then it cancels the press, and nothing scrolls.
+  if (isApp) window.addEventListener("click", function (event) {
+    var anchor = event.target instanceof Element && event.target.closest("a, area");
+    if (event.defaultPrevented || !anchor) return;
+    event.preventDefault(); // also when a handler gave it another address meanwhile
+    navigate(anchor.getAttribute("href"));
+  });
   document.addEventListener("keydown", function (event) {
     var link = event.target instanceof Element ? event.target.closest("[data-dodd-link]") : null;
     if (link && event.key === "Enter" && !/^(A|BUTTON)$/.test(link.nodeName)) navigate(link.getAttribute("data-dodd-link"));
   });
 
+  /* ---- How tall it is: watchHeight, from height.js ---- */
+  /** A report is as tall as what is in it up to here; on a phone a long one is several times as tall as on a wide screen. */
+  var TALLEST = 100000;
+  /* @height.js */
+
   /* ---- Start ---- */
-  var lastHeight = 0;
-  function reportSize() {
-    var height = Math.ceil(root.scrollHeight);
-    if (height !== lastHeight) {
-      lastHeight = height;
-      post("resize", { height: height });
-    }
-  }
   function start() {
     Object.keys(builders).forEach(function (name) {
       Array.prototype.forEach.call(document.querySelectorAll(name), ensure);
     });
     linkify(document.body);
+    reach();
+    window.addEventListener("resize", reach);
+    document.addEventListener("toggle", reach, true); // a table in a fold has a width only once the fold is open
     Array.prototype.forEach.call(document.querySelectorAll("[data-dodd-link]"), function (node) {
       if (!/^(A|BUTTON)$/.test(node.nodeName)) { node.tabIndex = 0; node.setAttribute("role", "link"); }
     });
     post("ready");
-    reportSize();
-    if (typeof ResizeObserver === "function") new ResizeObserver(reportSize).observe(root);
-    else window.addEventListener("load", reportSize);
+    if (root.getAttribute("data-dodd-mode") === "app") return void post("resize", { height: window.innerHeight, fills: true });
+    watchHeight(window, document, function (height, fills) { post("resize", fills ? { height: height, fills: true } : { height: height }); }, TALLEST);
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
   else start();

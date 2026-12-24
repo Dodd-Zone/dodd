@@ -49,6 +49,25 @@ function Records({ name, controlled = false, deaf = false }: { name: string; con
   );
 }
 
+/** One confirm for several rows: a new question for each record, and the host keeps which record it asks about. */
+function KeyedRecords(): ReactElement {
+  const [askedFor, setAskedFor] = useState<string | null>(null);
+  const [record, setRecord] = useState('A');
+  useHostAction('recordKeyed', (next: string) => { setRecord(next); setAskedFor(next); });
+  const change = (next: boolean) => {
+    emit(`${record} ${next ? 'opens' : 'closes'}`);
+    setAskedFor((now) => (next ? record : now === record ? null : now));
+  };
+  return (
+    <Row>
+      <InlineConfirm
+        key={record} question="Delete it?" confirmLabel="Delete" tone="destructive" record={record} open={askedFor === record}
+        onOpenChange={change} onConfirm={() => emit(`delete ${record}`)} trigger={<Button variant="destructive">Remove</Button>}
+      />
+    </Row>
+  );
+}
+
 function HostMenu(): ReactElement {
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState(ITEMS.map((i) => i.id as string));
@@ -85,6 +104,12 @@ function ChangesContent(): ReactElement {
   return icon ? <Button icon="refresh" label="Refresh" /> : <Button icon="refresh">Refresh</Button>;
 }
 
+/** An icon button that stays open: it opens no popup, so nothing takes the place of its tooltip. */
+function StaysOpen(): ReactElement {
+  const [open, setOpen] = useState(true);
+  return <Button icon="chevron-left" label="Collapse sidebar" aria-expanded={open} onClick={() => setOpen(!open)} />;
+}
+
 /** The host's own handler and ref on a trigger, and refs into the other components. */
 function Refs(): ReactElement {
   const trigger = useRef<HTMLButtonElement>(null);
@@ -119,10 +144,12 @@ export const cases: Readonly<Record<string, ReactElement>> = {
   record: <Records name="record" />,
   'record-controlled': <Records name="recordControlled" controlled />,
   'record-kept-open': <Records name="recordKeptOpen" controlled deaf />,
+  'record-keyed': <KeyedRecords />,
   menu: <HostMenu />,
   row: <ClickableRow />,
   swap: <Tooltip text="Opens the panel" className="mine"><Swaps /></Tooltip>,
   content: <ChangesContent />,
+  'stays-open': <StaysOpen />,
   panel: <div className="ex-panel" onKeyDown={(e) => { if (e.key === 'Escape') emit('panel closes'); }}><Button icon="x" label="Close" /></div>,
   refs: <Refs />,
   'path-hebrew': <Path path="/srv/atlas/ראשון/שני/report.md" />,

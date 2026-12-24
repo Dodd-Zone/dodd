@@ -64,7 +64,7 @@ function defaultToken(account) {
 
 // ------------------------------------------------------------ pinned accounts
 //
-// A caller can be pinned to one gh account (the Proposals page: see below). Unlike
+// A caller can be pinned to one gh account (for the issues of ideas: see below). Unlike
 // DODD_GH_ACCOUNTS it fails closed: when the account's token cannot be had, the
 // call is refused rather than made as gh's active account, and it overrides an
 // ambient GH_TOKEN (which may be another account's).
@@ -107,9 +107,9 @@ export function ghEnvAsUser(user, env = process.env, runToken = lookupToken, lab
   return out;
 }
 
-// ------------------------------------------------------------ the Proposals page's account
+// ------------------------------------------------------------ the account for the issues of ideas
 //
-// The Proposals page (and `proposals.mjs issue`) opens issues in the core repo.
+// Review in the dashboard (and `proposals.mjs issue`) opens issues in the core repo.
 // It runs as modules.dodd-improve.config.ghUser, else the account
 // DODD_GH_ACCOUNTS maps the repo owner to. Whichever names it,
 // the account is strict: no token is an error, never a

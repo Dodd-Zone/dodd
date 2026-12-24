@@ -1,0 +1,74 @@
+/* System > Versions and updates (components/versions/): the versions in a row, the sections under the rows, and an open
+   row. The parts are @dodd/ui's and bring their own style. Built on the @dodd/ui tokens. */
+.dodd-row [data-part='version'] { color: var(--dodd-color-text-secondary); font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); white-space: nowrap; }
+.dodd-row [data-part='version'][data-newer] { color: var(--dodd-color-emerald); }
+
+/* What a number is stands over nothing where the rows are cards. In line it is said, and it is the tip. */
+@container (width > 750px) {
+  .dodd-version-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+
+/* On a card the switch stands beside the versions and the state, and not on a line of its own. */
+@container (max-width: 750px) {
+  /* A note in place of a number goes on from the word before it. In line that word is not drawn, and the note begins the cell. */
+  .dodd-version-note { text-transform: lowercase; }
+  .dodd-row:has(.dodd-versions-switch) > [data-part='meta'] { flex: 1 1 0; min-width: 160px; }
+  /* Why it can't be switched stands under the knob: beside it, it would push the switch onto a line of its own. */
+  .dodd-versions-switch[data-state='disabled'] { flex-direction: column; align-items: flex-end; }
+  .dodd-versions-switch > [data-part='reason'] { margin-inline-start: 0; white-space: nowrap; }
+}
+
+/* The knob says on or off, and the role says it to a screen reader. */
+.dodd-versions-switch [data-part='state'] { display: none; }
+/* On paper a switch is an empty outline, on or off alike. The state stands in the row. */
+@media print {
+  .dodd-versions-switch { display: none; }
+}
+
+.dodd-versions { display: grid; gap: var(--dodd-space-xl); margin-top: var(--dodd-space-xl); }
+.dodd-versions section { min-width: 0; }
+.dodd-versions h2 { margin: 0 0 var(--dodd-space-md); color: var(--dodd-color-text); font: var(--dodd-type-section-title-weight) var(--dodd-type-section-title-size) / var(--dodd-type-section-title-line) var(--dodd-type-section-title-family); }
+.dodd-versions p { max-width: var(--dodd-size-reading-width); margin: 0; color: var(--dodd-color-text-secondary); font: var(--dodd-type-body-weight) var(--dodd-type-body-size) / var(--dodd-type-body-line) var(--dodd-type-body-family); }
+.dodd-versions [data-part='migrations'] { display: grid; gap: var(--dodd-space-lg); margin: 0; padding: 0; list-style: none; }
+.dodd-versions [data-part='migrations'] > li { display: grid; gap: var(--dodd-space-sm); min-width: 0; }
+.dodd-versions [data-part='migrations'] > li > div:first-child { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dodd-space-xs) var(--dodd-space-md); }
+.dodd-versions [data-part='migrations'] > li > div:first-child code { color: var(--dodd-color-text); font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); overflow-wrap: anywhere; }
+
+/* The history: its rows lead nowhere, and are to be read all the same. What a last run left besides is folded under its row. */
+.dodd-versions .dodd-row > [data-part='main'] > [data-part='title'] { color: var(--dodd-color-text); }
+.dodd-version-more { grid-column: 1 / -1; padding-block: 0 var(--dodd-space-md); }
+.dodd-versions .dodd-rows ~ * { margin-top: var(--dodd-space-md); }
+
+/* A fold has the ground of a row. */
+.dodd-versions .dodd-disclosure > [data-part='header'] { background: none; }
+.dodd-versions .dodd-disclosure > [data-part='header'] > [data-part='detail'] { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dodd-space-xs) var(--dodd-space-lg); }
+.dodd-versions .dodd-disclosure + .dodd-disclosure { margin-top: var(--dodd-space-sm); }
+.dodd-versions .dodd-disclosure .dodd-facts { padding: var(--dodd-space-md) var(--dodd-space-md) var(--dodd-space-lg); }
+
+.dodd-facts { display: grid; gap: var(--dodd-space-sm); margin: 0; color: var(--dodd-color-text); font: var(--dodd-type-body-weight) var(--dodd-type-body-size) / var(--dodd-type-body-line) var(--dodd-type-body-family); }
+.dodd-facts > div { display: grid; grid-template-columns: 128px minmax(0, 1fr); gap: var(--dodd-space-lg); }
+.dodd-facts dt { color: var(--dodd-color-text-muted); }
+.dodd-facts dd { display: grid; gap: var(--dodd-space-xs); min-width: 0; margin: 0; }
+.dodd-facts [data-part='value'] { display: flex; align-items: center; gap: var(--dodd-space-sm); min-width: 0; }
+.dodd-facts [data-part='value'] > :first-child { min-width: 0; overflow-wrap: anywhere; }
+.dodd-facts [data-mono] > span:first-child { font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); }
+
+/* The commands of an alert stand under it, as far apart as two alerts. */
+.dodd-page > [data-part='list'] > .dodd-code { margin-block: var(--dodd-space-md); }
+
+/* It is about this browser, and not about a pack. */
+
+/* An open row: what it is, why it does not run, and the fold with its folder and its modules. */
+.dodd-version-first:empty { display: none; }
+.dodd-stream > [data-part='content'] > .dodd-facts { padding: var(--dodd-space-md) var(--dodd-space-lg) var(--dodd-space-lg); }
+.dodd-version-text { max-width: var(--dodd-size-reading-width); margin: 0; color: var(--dodd-color-text-secondary); font: var(--dodd-type-body-weight) var(--dodd-type-body-size) / var(--dodd-type-body-line) var(--dodd-type-body-family); overflow-wrap: anywhere; }
+:is(.dodd-version-text, .dodd-version-details) code { color: var(--dodd-color-text); font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-body-line) var(--dodd-type-mono-family); overflow-wrap: anywhere; }
+.dodd-version-details dt, .dodd-version-details :is(h3, h4) { overflow-wrap: anywhere; }
+.dodd-version-details dt code { color: inherit; }
+.dodd-version-details .dodd-facts > div { align-items: baseline; }
+/* The text of the path stands under the other values; its button reaches out to the left. */
+.dodd-version-details .dodd-path { margin-inline-start: calc(-1 * var(--dodd-space-sm)); }
+.dodd-row.dodd-version-on { flex-wrap: nowrap; }
+.dodd-row.dodd-version-on > [data-part='main'] { flex: 1 1 0; }
+.dodd-version-details section { margin-top: var(--dodd-space-lg); }
+.dodd-version-details :is(h3, h4) { margin: 0 0 var(--dodd-space-sm); color: var(--dodd-color-text); font: var(--dodd-type-row-title-weight) var(--dodd-type-row-title-size) / var(--dodd-type-row-title-line) var(--dodd-type-row-title-family); }

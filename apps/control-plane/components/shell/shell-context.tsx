@@ -1,16 +1,11 @@
 "use client";
 
 // Shell-level UI context. The persistent modals (Ctrl-K palette, capture,
-// process-inbox) live in the shell so every page can trigger them, and the
-// Library list can re-fetch after a capture/process/move write. Pages register
+// feedback) live in the shell so every page can trigger them, and the
+// Library list can re-fetch after a capture. Pages register
 // a refresh callback; the modals call it on success.
 
 import { createContext, useContext, useCallback, useRef, useState, type ReactNode } from "react";
-
-export interface CapturePreset {
-  presetKind?: string;
-  presetSlug?: string;
-}
 
 interface ShellUI {
   // palette
@@ -19,14 +14,16 @@ interface ShellUI {
   closePalette: () => void;
   // capture
   captureOpen: boolean;
-  capturePreset: CapturePreset;
-  openCapture: (preset?: CapturePreset) => void;
+  openCapture: () => void;
   closeCapture: () => void;
-  // process inbox
-  processOpen: boolean;
-  processId: string | null;
-  openProcess: (id: string) => void;
-  closeProcess: () => void;
+  // feedback: the address it was opened from, null while closed
+  feedbackFrom: string | null;
+  openFeedback: () => void;
+  closeFeedback: () => void;
+  // the list of keyboard shortcuts
+  shortcutsOpen: boolean;
+  openShortcuts: () => void;
+  closeShortcuts: () => void;
   // refresh hook — pages register their reload fn; modals fire it after a write
   registerRefresh: (fn: () => void) => void;
   fireRefresh: () => void;
@@ -43,29 +40,22 @@ export function useShellUI(): ShellUI {
 export function ShellUIProvider({ children }: { children: ReactNode }) {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [captureOpen, setCaptureOpen] = useState(false);
-  const [capturePreset, setCapturePreset] = useState<CapturePreset>({});
-  const [processOpen, setProcessOpen] = useState(false);
-  const [processId, setProcessId] = useState<string | null>(null);
+  const [feedbackFrom, setFeedbackFrom] = useState<string | null>(null);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
 
   const refreshRef = useRef<(() => void) | null>(null);
 
   const openPalette = useCallback(() => setPaletteOpen(true), []);
   const closePalette = useCallback(() => setPaletteOpen(false), []);
 
-  const openCapture = useCallback((preset: CapturePreset = {}) => {
-    setCapturePreset(preset);
-    setCaptureOpen(true);
-  }, []);
+  const openCapture = useCallback(() => setCaptureOpen(true), []);
   const closeCapture = useCallback(() => setCaptureOpen(false), []);
 
-  const openProcess = useCallback((id: string) => {
-    setProcessId(id);
-    setProcessOpen(true);
-  }, []);
-  const closeProcess = useCallback(() => {
-    setProcessOpen(false);
-    setProcessId(null);
-  }, []);
+  const openFeedback = useCallback(() => setFeedbackFrom(window.location.pathname + window.location.search), []);
+  const closeFeedback = useCallback(() => setFeedbackFrom(null), []);
+
+  const openShortcuts = useCallback(() => setShortcutsOpen(true), []);
+  const closeShortcuts = useCallback(() => setShortcutsOpen(false), []);
 
   const registerRefresh = useCallback((fn: () => void) => {
     refreshRef.current = fn;
@@ -79,13 +69,14 @@ export function ShellUIProvider({ children }: { children: ReactNode }) {
     openPalette,
     closePalette,
     captureOpen,
-    capturePreset,
     openCapture,
     closeCapture,
-    processOpen,
-    processId,
-    openProcess,
-    closeProcess,
+    feedbackFrom,
+    openFeedback,
+    closeFeedback,
+    shortcutsOpen,
+    openShortcuts,
+    closeShortcuts,
     registerRefresh,
     fireRefresh,
   };

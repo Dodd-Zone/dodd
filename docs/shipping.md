@@ -317,8 +317,8 @@ follows it.
    UNC path without a placeholder segment (`abs-path`), `/Users/<n>` and `/home/<n>`
    (`user-path`), and this machine's home folder, account name in a path and host
    name (not in CI; `LEAK_SCAN_IDENTITY=0` drops those three). On a `work` install,
-   a hit means rewrite it, not post it. The git guard asks before a `gh` call or
-   commit message to Dodd-Zone/dodd carries one ([lessons.md](lessons.md), "The git guard"). Ideas from session logs reach
+   a hit means rewrite it, not post it. The git guard blocks a `gh` call or
+   commit message to Dodd-Zone/dodd that carries one ([lessons.md](lessons.md), "The git guard"). Ideas from session logs reach
    this step through the Proposals queue ("Ideas from sessions" below).
 3. **Branch.** `feat/<slug>` or `fix/<slug>` (`chore/<slug>` for housekeeping),
    in a worktree of the dev clone made from a freshly fetched `origin/stage`
@@ -510,7 +510,8 @@ CI stays as it is.
   it (use the installed core: a checkout that contains the head is refused). The allowlist is the `.leak-scan-allow.json` of the PR's
   base commit, and a PR that changes that file is reported as such.
 - **"Not checked" is no approval.** A missing or short word list, another head, an answer or a file listing that is not complete, a
-  failed fetch, and more than 5,000 file versions, 5,000 commits, 10 MB in a file, 100 MB together or two minutes all end that way. Only
+  failed fetch, and more than 20,000 file versions, 5,000 commits, 10 MB in a file, 300 MB together or two minutes all end that way. Contents
+  are read in batches, so the memory does not grow with the PR. Only
   public repositories are supported: git gets no sign-in.
 - **A result is used again** for the same head, base commit, word list and scanner. When only the title or body changed, only they are read again.
 - **PRs from outside** (a fork, or an author who is not a member or collaborator): the outcome is only in the result file. The
@@ -580,7 +581,9 @@ repository's "Allow auto-merge" setting) and needs the reporter job running ("Se
    gets it too. GitHub can report a matrix as green when a leg was cancelled before a
    runner was assigned, so the job also reads the run's jobs
    (`ops/scripts/ci-summary.mjs`) and fails when a `checks` leg the run must have (Node 26 on a PR;
-   24 and 26 otherwise) is missing or not success. Every new job of `ci.yml` goes into its `needs`.
+   24 and 26 otherwise) is missing or not success, or when a dashboard job the selected groups call for is
+   missing, skipped or not success (`checks-dashboard`, `checks-dashboard-2`, `dashboard-e2e-1` to `-6` and `dashboard-e2e` for
+   `dashboard`, `checks-dashboard-scripts` for `scripts`). Every new job of `ci.yml` goes into its `needs`.
    When GitHub can't be reached or answers with a 5xx, it asks again twice, within two minutes;
    a list that shows a red or missing job, and a 4xx, fail at once.
 3. **`dodd/council`** is the commit status on the PR head that the council coordinator
@@ -794,7 +797,7 @@ person to say where they go.
    interaction log's optional `improvement-candidates:` block. Each has a `title`,
    a `summary`, the `layer` (`core`, `pack`, `workspace`, `lesson` or `unsure`),
    `evidence` and an optional `detail` (at most 2,000 characters: the evidence, the
-   concrete change and where, how to check it), which the Proposals page and the
+   concrete change and where, how to check it), which Review and the
    issue text show. `dodd:improve` and the weekly `dodd-improve-weekly` job write the
    same block into their reports. `lessons.mjs logs` validates it.
 2. **The `proposals-intake` job** (node, daily 07:35, on by default, free) reads
@@ -814,20 +817,16 @@ person to say where they go.
      than automatically collapsing different descriptions or a decided item.
    - Ideas that match an open issue in the core repo are marked (best effort,
      through `gh`). A failed lookup preserves the last-known hints and records
-     the attempted and last-successful check times; the page marks stale hints.
+     the attempted and last-successful check times; Review says when a hint is old.
      The maintenance GitHub CLI runner bounds each call to 30 seconds. The lookup
      reads at most 200 open issues, so a hint is advice rather than proof of absence.
    - **Once per install,** `node ops/scripts/proposals.mjs intake --backfill` also
      imports the "Improvements" bullets of older session summaries.
-   - Parse and candidate errors are shown by source in the run log and Proposals
-     page. Valid entries are retained, the run exits nonzero, and failed source
+   - Parse and candidate errors are shown by source in the run log. Valid entries are retained, the run exits nonzero, and failed source
      portions remain retryable. Backfill is not marked complete after a read failure.
      Both intake queues refuse corrupt existing state and serialize cooperating
      writers; see [Lessons](lessons.md), "The queue", for locks and recovery.
-3. **On the Proposals page** (`/library/proposals`), filter waiting ideas by
-   structured logs and reports or older summary imports when useful. All sources
-   remain visible by default and filtering never changes the queue. On that page, or with
-   `ops/scripts/proposals.mjs`, each idea:
+3. **On Review** (`/review?kind=proposal`), or with `ops/scripts/proposals.mjs`, each idea:
    - **becomes a core proposal:** an issue in the core repo, in the Proposal
      template's shape. Its text is leak-scanned first. On a `work` install a
      finding refuses it; elsewhere it needs a confirmation. The repo is
@@ -836,18 +835,23 @@ person to say where they go.
      `DODD_GH_ACCOUNTS` account for the repo's
      owner. It fails closed: when gh has no token for that
      account nothing is posted and the page says which account to sign in
-     (`gh auth login`); it never falls back to gh's active account;
+     (`gh auth login`); it never falls back to gh's active account.
+     The attempt is written to the idea before `gh` runs. When its result is
+     not known (no answer from GitHub, or the issue was opened and could not be
+     recorded: that answer names its address), the next press posts nothing and
+     asks you to look on GitHub first; it posts again only when you confirm it
+     (`--again` on the command line);
    - **becomes a task** (a pack or workspace change);
    - **goes to the lesson queue** (knowledge, not machinery);
    - **is merged** into another idea, or **rejected**;
    - **is done:** it is already built (`proposals.mjs done <cid> --ref <pr|release>
      --note <how>`). An idea already sent to an issue or a task is marked done the
-     same way once it lands; until then the page lists it under "Sent to an issue or
-     a task".
+     same way once it lands; until then the History of Review lists it as "Sent as an
+     issue" or "Made a task".
 
    Nothing is posted until a person presses the button or runs the command. The
    dashboard's `POST /api/proposals` `issue` action (and its `force` past a leak-scan
-   finding) answers only the Proposals page's own same-origin request: curl, an
+   finding) answers only the dashboard page's own same-origin request: curl, an
    agent's fetch or a script gets 403 `browser-only`. Every action takes an optional
    `expected` (a merge also `expectedInto`), the digest the idea was shown with;
    `preview` gives `expectedText`, and `issue` with it posts exactly that text. When
@@ -857,8 +861,9 @@ person to say where they go.
    each item it looked at: the action it recommends (`done`, `merge`, `issue`,
    `task`, `lesson`, `reject` or `keep`), a target for a merge, and why
    (`proposals.mjs suggest <cid> --action <a> --note <why>`, or `suggest --file`
-   for a batch). The page shows it with an **Apply** button and filters by it
-   (`?suggested=`). A suggestion decides nothing; a decision removes it.
+   for a batch). Review shows it with its reason and makes the suggested choice the
+   main one; for an idea that was sent, its History shows it above **Mark as done**.
+   A suggestion decides nothing; a decision removes it.
 
 A core proposal then follows "The life of a core change" from its step 3.
 
@@ -910,7 +915,7 @@ tag; for a release without the file, the section's "### Upgrade notes"; or "None
 ### Pull requests
 #NN · #NN · #NN (release)
 
-**Full changelog:** vPREV...vTHIS · **Install:** Update now on Dodd status, or `node ops/scripts/upgrade.mjs`
+**Full changelog:** vPREV...vTHIS · **Install:** Update now on System > Versions and updates (on 0.65.0 and earlier: Dodd status), or `node ops/scripts/upgrade.mjs`
 ```
 
 To make that mechanical while the text stays hand-written, every entry of a
@@ -1096,8 +1101,8 @@ the rule lives in our tooling:
   which pushes only the tag and `stage`, is the one path to a release.
 - **A release tag must be on `main` (S-15).** `lib/releases.mjs` offers a `v<X.Y.Z>`
   tag as a release only when its commit is reachable from origin's `main`, in one
-  place (`releaseTagState`) that `upgrade.mjs`, the release check, the Dodd status
-  page and doctor all read. `fetchTags` keeps origin's `main` in the private ref
+  place (`releaseTagState`) that `upgrade.mjs`, the release check, System > Versions
+  and updates and doctor all read. `fetchTags` keeps origin's `main` in the private ref
   `refs/dodd/release-check/main` beside the tags (a release folder gains no
   `origin/*` branch). A tag that fails is listed as ignored, with why; with an
   origin but no `main` fetched yet nothing is offered until the next fetch.
@@ -1189,8 +1194,8 @@ Then, in order:
 1. it runs the leak scan with `--untracked --require-denylist` and makes one
    attempt to find passing CI for the exact checked-out `HEAD`. Reuse requires
    a completed, successful push run of `.github/workflows/ci.yml` on `stage`
-   in which successful jobs for that commit (`checks`, `checks-scripts` and
-   `checks-dashboard` run in parallel) together ran each command in the local replay.
+   in which successful jobs for that commit (`checks`, `checks-scripts`,
+   `checks-dashboard`, `checks-dashboard-2` and `checks-dashboard-scripts` run in parallel) together ran each command in the local replay.
    When `HEAD` is a merge-train landing (`Merge train/<n>: ...` with the same tree
    as its second parent, the train head) or a train head itself, a passed push run
    of that train head on `train/<n>`, checked the same way, counts too ("Merge
@@ -1304,7 +1309,7 @@ preconditions, and omit phases the run could not reach after an error.
 Compare runs with the same mode and scope, including any wait done in a
 separate dry run.
 
-Prod then picks the release up as before: Update now on Dodd status, or
+Prod then picks the release up as before: Update now on System > Versions and updates, or
 `upgrade.mjs`. The pack's `ops/release.mjs` makes its GitHub release the same way,
 titled `dodd-acme <version>`, with the same release notes format and convention.
 
@@ -1840,16 +1845,16 @@ node ops/scripts/staging.mjs status    # branches, the copy's age, which checkou
 1. Branch and change in a worktree of the dev clone (`dev\dodd-core`,
    `dev\packages\<pack>`), as below. The dev dashboard is staging, so a change is
    tried on a fresh copy of your real content (`refresh`, `start`) before any PR.
-2. PR into `stage`, CI, merge, as "The life of a core change" above. Dodd status
-   (/status) then lists the PR under "Waiting for a release" after the next
+2. PR into `stage`, CI, merge, as "The life of a core change" above. System >
+   Versions and updates then lists the PR under "Waiting for a release" after the next
    `release-check` run (Check for releases runs it at once), for the core and each
    pack.
 3. Release through the reviewed PR `stage` -> `main`: `release.mjs <version>
    --prepare` from a `stage` checkout, then `--finish` after the merge
    ("Releasing"; a pack: its own `ops/release.mjs`).
-4. Prod picks it up: `release-check` fetches the new tags each morning, Dodd
-   status (/status) and Needs you show it, and **Update now** installs it
-   ([dashboard.md](dashboard.md), "Dodd status"). `upgrade.mjs` from a plain
+4. Prod picks it up: `release-check` fetches the new tags each morning, System >
+   Versions and updates and the brief show it, and **Update now** installs it
+   ([dashboard.md](dashboard.md), "Versions and updates"). `upgrade.mjs` from a plain
    terminal does the same.
 
 ### Where a core or pack change is made

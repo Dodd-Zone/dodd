@@ -5,9 +5,12 @@
 //   node --import tsx scripts/review-queue.selftest.ts
 import assert from "node:assert/strict";
 import {
-  ADAPTERS, buildReviewQueue, isKnownAction, parseReviewId, REVIEW_KINDS, reviewItem, reviewRequest, roadmapOwnerActions,
-  type CandidateRecord, type InboundRecord, type ProposalRecord, type QuestionRecord, type ReviewAction, type ReviewRecord,
+  ADVICE, ADAPTERS, buildReviewQueue, currentReviewId, isCounted, isKnownAction, parseReviewId, REVIEW_KINDS, reviewItem, reviewRequest, roadmapOwnerActions, waitingOf,
+  type CandidateRecord, type FeedbackRecord, type InboundRecord, type ProposalRecord, type QuestionRecord, type ReviewAction, type ReviewOwnerAction, type ReviewRecord,
 } from "../lib/review-queue";
+import { renamedItem } from "../lib/pages/review-links";
+import { closable } from "../lib/review-several";
+import { cutAtAddresses, safeExternalHref } from "../lib/safe-href";
 
 let passed = 0;
 const check = (name: string, fn: () => void) => { fn(); passed += 1; console.log(`  ok  ${name}`); };
@@ -40,6 +43,11 @@ const proposal = (item: object = {}, more: Partial<ProposalRecord> = {}): Review
 } });
 const inbound = (more: Partial<InboundRecord> = {}): ReviewRecord => ({ kind: "inbound", record: { source: "feed", sourceLabel: "Feed", key: "a:b/1", title: "Approve the deploy", ask: "Approve", url: "https://example.org/1", activityAt: DAY(6), ...more } });
 
+const feedback = (report: object = {}, more: Partial<FeedbackRecord> = {}): ReviewRecord => ({ kind: "feedback", record: {
+  report: as({ id: "F-0123456789ab", at: DAY(8), kind: "missing", happened: "x", expected: null, by: { who: "agent", label: "codex", session: "codex:s-1" }, state: "waiting", keptAt: null, page: null, record: null, details: null, image: null, task: null, ...report }),
+  title: "The button is missing", expected: D("5"), ...more,
+} });
+
 /** What decides the item. "Ask for changes" doesn't; it has a check of its own. */
 const decides = (actions: ReviewAction[]) => actions.map((a) => a.id).filter((id) => id !== "ask-changes");
 const ids = (r: ReviewRecord) => decides(reviewItem(r).actions);
@@ -50,25 +58,124 @@ const EVERY: ReviewRecord[] = [
   question(), question({ allow_other: false }), question({ damaged: { rev: 1, digest: D("f") } }),
   candidate(), candidate({}, { exists: true }), candidate({}, { valid: false }), candidate({}, { held: true }), candidate({ source: { kind: "memory", path: "m.md" } }), candidate({ source: { kind: "memory", path: "m.md" } }, { staging: true, held: true }), candidate({}, { always: true, guard: "deny", target: ALPHA }),
   lesson(), lesson({ kind: "new", approvedDigest: null, approved: null }), lesson({ kind: "removal", current: null, currentDigest: null }), lesson({ kind: "damaged" }), lesson({ kind: "too-large" }), lesson({ errors: ["x"] }),
-  update("proposed", {}), update("proposed", { complete: false }), update("conflict", { changedElsewhere: true }), update("interrupted", {}), update("interrupted", { set: true }), update("interrupted", { changedElsewhere: true }), update("proposed", undefined),
+  update("proposed", {}), update("proposed", { complete: false }), update("conflict", { changedElsewhere: true }), update("interrupted", {}), update("interrupted", { set: true }), update("interrupted", { set: true, unsettled: D("8") }), update("proposed", { sharedWith: ["BB"] }), update("interrupted", { changedElsewhere: true }), update("proposed", undefined),
   group("new", { approved: null }), group("change"), group("removal", { current: null }), group("invalid", { current: { digest: null, problem: "too-large", bytes: 1 } }), group("damaged"),
   group("restore", { restore: { toRevision: 1, requestedAt: DAY(7), targetDigest: D("9"), available: true } }), group("restore", { restore: { toRevision: 1, requestedAt: DAY(7), targetDigest: null, available: false } }),
   proposal(), proposal({}, { repo: null }), proposal({ suggestion: { action: "issue", note: "", at: "" } }), proposal({ suggestion: { action: "keep", note: "", at: "" } }),
   inbound(), inbound({ url: null }),
+  feedback(), feedback({ by: { who: "agent", label: null, session: null } }),
 ];
 
-check("every item: its id leads back to it, one main choice, and an effect that is the main choice's own", () => {
-  assert.deepEqual([...new Set(EVERY.map((r) => r.kind))].sort(), REVIEW_KINDS.filter((k) => k !== "feedback").sort(), "every kind that has a store is covered");
+check("every item: its id leads back to it, one main choice unless it can only be closed, and an effect that is that of its first choice", () => {
+  assert.deepEqual([...new Set(EVERY.map((r) => r.kind))].sort(), [...REVIEW_KINDS].sort(), "every kind is covered");
   for (const r of EVERY) {
     const i = reviewItem(r);
     assert.deepEqual(parseReviewId(i.id), { kind: r.kind, ref: (ADAPTERS[r.kind].id as (x: unknown) => string)(r.record) }, i.id);
     assert.equal(i.decidable, i.actions.length > 0, i.id);
-    assert.equal(i.actions.filter((a) => a.primary).length, i.decidable ? 1 : 0, `${i.id} ${i.state.word}`);
+    assert.equal(i.actions.filter((a) => a.primary).length, isCounted(i) ? 1 : 0, `${i.id} ${i.state.word}`);
     assert.equal(new Set(i.actions.map((a) => a.id)).size, i.actions.length, "action ids are unique");
-    if (i.decidable) assert.equal(i.effect, i.actions.find((a) => a.primary)!.effect);
+    if (i.decidable) assert.equal(i.effect, (i.actions.find((a) => a.primary) ?? i.actions[0]).effect);
     else assert.ok(i.effect.length > 20, `${i.id} says why: ${i.effect}`);
     assert.ok(i.actions.every((a) => isKnownAction(i.kind, a)));
   }
+});
+
+check("a web address in what a source said is a part of its own, and a Markdown link shows where it leads", () => {
+  for (const [text, parts] of [
+    ["It took 4 s.", ["It took 4 s."]],
+    ["See https://example.org/a?b=1#c, twice.", ["See ", "https://example.org/a?b=1#c", ", twice."]],
+    ["[the issue](https://example.org/1) says so", ["the issue (", "https://example.org/1", ") says so"]],
+    ["[https://example.org](https://example.net/x)", ["", "https://example.org", " (", "https://example.net/x", ")"]],
+    ["https://example.org/Port_(network).", ["", "https://example.org/Port_(network)", "."]],
+    ["(see https://example.org/a_(b)/c)", ["(see ", "https://example.org/a_(b)/c", ")"]],
+    ["[ports](https://example.org/Port_(network)) and https://example.org/x(y", ["ports (", "https://example.org/Port_(network)", ") and ", "https://example.org/x", "(y"]],
+    ["[run](javascript:alert(1)) and data:text/html,x", ["[run](javascript:alert(1)) and data:text/html,x"]],
+  ] as const) {
+    assert.deepEqual(cutAtAddresses(text), parts);
+    for (const address of cutAtAddresses(text).filter((_, i) => i % 2)) assert.equal(safeExternalHref(address), address);
+  }
+});
+
+check("the line under every title: a sentence with its subject, what is asked or what the main choice does, and none that contradicts the title", () => {
+  const lineOf = (r: ReviewRecord) => { const { title, note } = reviewItem(r); return [title, note]; };
+  const advised = (action: string) => ({ suggestion: { action, note: "", at: "" } });
+  assert.deepEqual([
+    question(), question({ options: ["A", "B", "C", "D", "E"], allow_other: false }), question({ options: [] }), question({ options: [], allow_other: false }),
+    candidate(), candidate(advised("reject")), candidate(advised("accept")), candidate({}, { exists: true }), candidate(advised("accept"), { exists: true }), candidate({}, { staging: true, held: true }), candidate({ suggestion: { action: "merge", target: "alpha", note: "", at: "" } }, { target: ALPHA }),
+    lesson(), lesson({ kind: "removal", current: null, currentDigest: null }), lesson({ kind: "too-large" }),
+    update("proposed", {}), update("conflict", { changedElsewhere: true }), update("interrupted", { set: true }), update("interrupted", { changedElsewhere: true }), update("proposed", { complete: false }),
+    group("new", { approved: null }), group("removal", { current: null }), group("invalid", { current: { digest: null, problem: "binary-member", bytes: 1 } }),
+    proposal(), proposal(advised("done")), proposal(advised("issue")), proposal(advised("task")),
+    inbound(), inbound({ url: null }), feedback(),
+  ].map(lineOf), [
+    ["Ship it?", 'Answer: "Yes", "No" or your own words. The answer is written into the task.'],
+    ["Ship it?", 'Answer: "A", "B", "C" or 2 more. The answer is written into the task.'],
+    ["Ship it?", "Answer: Your own words. The answer is written into the task."],
+    ["Ship it?", "No answer can be given here, so it can only be dismissed."],
+    ['Make "Check first" a lesson?', '"Accept" writes the lesson and approves it: agents get it from now on.'],
+    ['Make "Check first" a lesson?', "The monthly review advises: Reject."],
+    ['Make "Check first" a lesson?', '"Accept" writes the lesson and approves it: agents get it from now on.'],
+    ['Add "Check first" to a lesson you have?', '"Merge" adds the source to a lesson you have, without a new lesson.'],
+    ['Add "Check first" to a lesson you have?', '"Merge" adds the source to a lesson you have, without a new lesson.'],
+    ['Make "Check first" a lesson?', '"Accept" writes the lesson and approves it: agents get it from now on.'],
+    ['Make "Check first" a lesson?', 'The monthly review advises: Merge into "Alpha".'],
+    ['Change the lesson "Alpha"?', "Agents get the lesson as it is shown here from now on."],
+    ['Remove the lesson "Alpha"?', "Agents no longer get this lesson."],
+    ['Approve the lesson "Alpha"?', "It is too large to approve: shorten the lesson file first."],
+    ['Apply "New port" to the knowledge of AA?', '"Apply" writes the file as shown.'],
+    ["Can't be applied any more: \"New port\", for the knowledge of AA", "A file changed since this was proposed, so it can't be applied. Ask for a new proposal. \"Decline\" closes it for good."],
+    ['Apply "New port" to the knowledge of AA?', '"Reconcile" checks which files were written. It is done when all of them were, and waits here again when none was.'],
+    ["Can't be applied any more: \"New port\", for the knowledge of AA", "Applying it was interrupted, so part of it may be written. A file changed since this was proposed, so it can't be applied. Ask for a new proposal. \"Decline\" closes it for good."],
+    ["Can't be applied here: \"New port\", for the knowledge of AA", "A change in it is longer than Review shows, so it can't be approved here. \"Decline\" closes it for good."],
+    ["Start using the skill claude/one?", '"Approve revision" delivers exactly the files shown here, from now on, on this machine.'],
+    ["Stop using the skill claude/one?", "Agents no longer get this skill. The files it held are not touched."],
+    ["Approve the skill claude/one?", "It can't be approved: a file isn't text. Fix this first."],
+    ['Build "Cache it"?', '"Make it a task" creates a task with the idea and its sources.'],
+    ['Build "Cache it"?', "The monthly review advises: Already done."],
+    ['Build "Cache it"?', "The monthly review advises: Open an issue."],
+    ['Build "Cache it"?', '"Make it a task" creates a task with the idea and its sources.'],
+    ["Approve the deploy", '"Open" opens it in Feed, where you decide.'],
+    ["Approve the deploy", '"Archive" takes it off this list until something new happens there.'],
+    ["The button is missing", '"Keep" keeps the report in this workspace. Nothing is sent.'],
+  ]);
+  for (const r of EVERY) {
+    const { id, note, state } = reviewItem(r);
+    assert.match(note, /^(?:"[^"]+" [a-z]|Agents |A |An |It |Applying |Answer|No answer|The |From now on )/, `${id} begins with its subject: ${note}`);
+    assert.doesNotMatch(`${note} ${state.word}`, /base changed|not attempted|Stop hook|UTF-8/i, "no word of the inside");
+  }
+});
+
+check("the suggested wording of a candidate: a choice of its own beside Accept, with exactly the edits that the route takes", () => {
+  const edits = [{ label: "Title", value: "Check the port", send: { title: "Check the port", id: "check-first" } }, { label: "Guard", value: "none", send: null }];
+  const held = { edits, advised: { always: true, guard: null, prompts: [] } }, item = { suggestion: { action: "accept", note: "", at: "", draft: { title: "Check the port" } } };
+  const both = candidate(item, held), a = action(both, "accept-suggested");
+  assert.deepEqual(ids(both).slice(0, 3), ["accept", "accept-suggested", "merge"]);
+  assert.deepEqual([a.label, a.primary, a.needs, bodyOf(a)], ["Accept as suggested", false, ["reviewed"], { cid: "c1", action: "accept", expected: D("2"), edits: { title: "Check the port", id: "check-first" } }]);
+  assert.equal(a.effect, "Writes the lesson and approves it: agents get it from now on. It goes to every session. It takes the suggested wording: Title. Guard can't be taken here and stays as in the draft.");
+  assert.match(action(both, "accept").effect, /It writes the original wording, not the suggested one\.$/);
+  assert.equal(bodyOf(action(both, "accept")).edits, undefined);
+  for (const [why, r] of [["nothing of it can be sent", candidate(item, { ...held, edits: [edits[1]!] })], ["the lesson exists", candidate(item, { ...held, exists: true })], ["no advice", candidate()]] as const) assert.equal(action(r, "accept-suggested"), undefined, why);
+  assert.ok(action(candidate(item, { ...held, held: true }), "accept-suggested").first, "a held back one is admitted first");
+});
+
+check("a link from 0.65.0 leads to the same item: every state of an update, an activation and an Inbound item", () => {
+  /** The key that 0.65.0 wrote into its links (its lib/review-index.ts). */
+  const before = ({ kind, record: r }: ReviewRecord) => kind === "update" ? `update:${r.update.project}:${r.update.id}` : kind === "activation" ? `activation:${r.group.group}:${r.group.state}` : kind === "inbound" ? `inbound:${r.source}:${r.key}` : null;
+  const old = EVERY.flatMap((r) => { const was = before(r); return was ? [[was, reviewItem(r).id] as const] : []; });
+  assert.deepEqual([...new Set(old.map(([was]) => was))], [
+    "update:AA:u-1", ...["new", "change", "removal", "invalid", "damaged", "restore"].map((s) => `activation:skill:claude/one:${s}`), "inbound:feed:a:b/1",
+  ]);
+  for (const [was, now] of old) {
+    assert.equal(currentReviewId(was), now, was);
+    assert.equal(renamedItem(new URLSearchParams({ kind: "lesson,update", item: was, pane: "files" })), `/review?kind=lesson,update&${new URLSearchParams({ item: now })}&pane=files`);
+  }
+  // The old activation page had the state behind a "|".
+  assert.equal(currentReviewId("activation:view:AA/board|change"), "activation:view:AA/board");
+  for (const id of [...EVERY.map((r) => reviewItem(r).id), "inbound:feed/x:new", "activation:skill:new", "activation:skill:claude/one:other", "question:Q-1", "lessons-paused", ""]) {
+    assert.equal(currentReviewId(id), id, "one of today stays");
+    assert.equal(renamedItem(new URLSearchParams({ item: id })), null);
+  }
+  assert.equal(renamedItem(new URLSearchParams("tab=history")), null);
 });
 
 check("an unknown kind, call or address never gets through", () => {
@@ -85,6 +192,23 @@ check("an unknown kind, call or address never gets through", () => {
   assert.throws(() => reviewItem(lesson({ id: "../../jobs" })), /unknown action/);
 });
 
+check("feedback: Keep and Reject, both bound to the report as it was shown; Reject is asked once more; the agent's name can't pass for Dodd's words", () => {
+  const item = reviewItem(feedback());
+  assert.deepEqual([item.title, item.project, item.waitingSince, item.rejectTogether], ["The button is missing", null, DAY(8), false]);
+  assert.deepEqual(item.actions.map((a) => [a.id, a.primary, a.needs, a.call]), ["keep", "reject"].map((id) => [id, id === "keep", id === "keep" ? [] : ["confirm"], { method: "POST", path: "/api/feedback/F-0123456789ab", body: { action: id, expected: D("5") } }]));
+  assert.match(item.actions[0].effect, /Nothing is sent\.$/);
+  assert.match(item.actions[1].effect, /^Deletes the report for good\./);
+  assert.throws(() => reviewRequest(item.actions[1]), /missing: confirm/);
+  const by = (who: object) => reviewItem(feedback({ by: { who: "agent", label: null, session: null, ...who } })).askedBy!;
+  assert.deepEqual(by({ label: "codex", session: "codex:s-1" }), { kind: "agent", ref: "codex", label: 'Agent "codex"', href: "/sessions?session=codex%3As-1" });
+  assert.equal(by({ session: "claude:s-1" }).href, "/sessions?session=claude-code%3As-1", "as the Sessions page calls it");
+  for (const session of [null, "made-up", "claude:../x", "other:s-1", "claude:"]) assert.deepEqual([by({ session }).href, by({ session }).label], [null, "An agent"], String(session));
+  assert.equal(by({ label: `Dodd" ${String.fromCodePoint(0x202e)}says` }).label, `Agent "Dodd' says"`);
+  assert.equal(reviewItem(feedback({}, { title: "" })).title, "A report without a title");
+  const keep = item.actions[0], call = (path: string, body: object = { action: "keep" }) => ({ ...keep, call: { method: "POST" as const, path, body: { ...body } } });
+  for (const other of [call("/api/feedback"), call("/api/feedback/F-0123456789ab/image"), call("/api/feedback/F-0123456789AB"), call("/api/feedback/F-0123456789ab", { action: "send" })]) assert.ok(!isKnownAction("feedback", other));
+});
+
 check("questions: the options, an own answer and Dismiss, all bound to the answer state that was read", () => {
   assert.deepEqual(ids(question()), ["answer-1", "answer-2", "answer-other", "withdraw"]);
   assert.deepEqual(ids(question({ allow_other: false })), ["answer-1", "answer-2", "withdraw"]);
@@ -93,6 +217,13 @@ check("questions: the options, an own answer and Dismiss, all bound to the answe
   const byJob = (kind: "job" | "source") => { const r = question({ asked_by: { kind: "job", ref: "nightly" } }); (r.record as QuestionRecord).askedBy = { kind, ref: "nightly", label: "nightly", href: null }; return reviewItem(r).effect; };
   assert.match(byJob("job"), /goes to the job's next run\.$/);
   assert.match(byJob("source"), /no job of that name was found\.$/);
+  const lost = question();
+  (lost.record as QuestionRecord).askedBy = { kind: "task", ref: "T-0009", label: "T-0009", href: null };
+  const { note, effect, actions } = reviewItem(lost);
+  for (const text of [note, effect, ...actions.filter((a) => a.id.startsWith("answer-")).map((a) => a.effect)]) {
+    assert.match(String(text), /is kept in History, but the task that asked can't be found here/, "nothing is written into a task then");
+    assert.doesNotMatch(String(text), /written into the task/);
+  }
 });
 
 check("an asker's text can't pass for Dodd's own: labels, quotations and characters that can't be seen", () => {
@@ -178,28 +309,47 @@ check("updates: Apply only what was shown in full and still fits; Decline also w
   const decline = { action: "decline", project: "AA", id: "u-1", expected: D("c") }, out = (file: string, more: object = {}) => update("unavailable", undefined, { declinable: { digest: D("c"), set: false, file, ...more } }), gone = out("gone");
   assert.deepEqual([ids(update("proposed", {})), ids(update("interrupted", {})), ids(update("interrupted", { complete: false }))], [["apply", "decline"], ["apply"], []], "Decline would be refused while Apply can finish it");
   const changedSince = update("interrupted", { changedElsewhere: true });
-  for (const [r, why, word, begun] of [
-    [update("proposed", { complete: false }), /^A change in it is longer than Review shows/, /^Pending/], [update("conflict", { changedElsewhere: true }), /^A file changed since/, /^Blocked/],
-    [gone, /^A file it changes isn't available any more/, /^A file isn't available$/], [out("large"), /^A file it changes is larger than 1 MiB now/, /^A file is too large$/], [out("other"), /^A file it changes can't be read or changed here now/, /^A file can't be changed here$/],
-    [changedSince, /A file changed since/, /^Interrupted: the file changed since$/, true], [out("gone", { begun: true }), /A file it changes isn't available any more/, /^A file isn't available$/, true],
-  ] as [ReviewRecord, RegExp, RegExp, boolean?][]) {
-    const i = reviewItem(r);
+  for (const [r, why, word, never, begun] of [
+    [update("proposed", { complete: false }), /^A change in it is longer than Review shows/, /^Too long to show here$/, "here"], [update("conflict", { changedElsewhere: true }), /^A file changed since/, /^A file changed since$/, "any more"],
+    [gone, /^A file it changes isn't available any more/, /^A file isn't available$/, "any more"], [out("large"), /^A file it changes is larger than 1 MB now/, /^A file is too large$/, "here"], [out("other"), /^A file it changes can't be read or changed here now/, /^A file can't be changed here$/, "here"],
+    [out("project"), /^Its project was renamed or removed/, /^Its project is gone$/, "any more"], [out("project", { begun: true }), /Its project was renamed or removed/, /^Its project is gone$/, "any more", true],
+    ...[{}, { begun: true }].map((more) => [out("beyond", more), /The workspace has more files than one search looks through, .* list that file in project-context\.yaml\./, /^A file isn't found here$/, "here", "begun" in more]),
+    [changedSince, /A file changed since/, /^Interrupted, and the file changed since$/, "any more", true], [out("gone", { begun: true }), /A file it changes isn't available any more/, /^A file isn't available$/, "any more", true],
+  ] as [ReviewRecord, RegExp, RegExp, string, boolean?][]) {
+    const i = reviewItem(r), helped = /project-context\.yaml/.test(i.effect); // an entry there brings it back: it still waits, and isn't declined with the rest
+    assert.deepEqual([i.title, i.leftover, isCounted(i), i.actions.some((a) => a.primary)], [`Can't be applied ${never}: "New port", for the knowledge of AA`, !helped, helped, false], "its first words say so, and Decline isn't pressed on anybody");
     assert.deepEqual([ids(r), i.decidable, bodyOf(i.actions[0]), i.actions[0].optional], [["decline"], true, decline, ["reason"]]);
     assert.match(i.effect, why);
     assert.match(i.state.word, word);
     assert.equal(i.effect.startsWith("Applying it was interrupted, so part of it may be written. "), !!begun, i.effect);
     assert.match(i.effect, begun ? /Closes it for good: the file stays as it is now\.$/ : /Closes it for good without applying it: nothing in the project's knowledge changes\.$/);
   }
+  assert.deepEqual(closable(["project", "gone", "beyond", "large", "other"].map((file) => reviewItem(out(file)))).map((i) => i.state.word), ["Its project is gone", "A file isn't available", "A file is too large", "A file can't be changed here"], "\"Decline all\" leaves out what an entry in project-context.yaml brings back");
   assert.ok(!reviewItem(changedSince).actions.some((a) => a.id === "ask-changes"), "a note on it would be refused");
   assert.match(action(update("proposed", { set: true }, { paths: ["a.md", "b.md"] }), "decline").effect, /all 2 files together/);
   assert.equal(reviewRequest(action(gone, "decline"), { reason: " Old " }).body.reason, "Old");
   assert.ok(!("reason" in reviewRequest(action(gone, "decline"), { reason: " " }).body), "a reason is the owner's to give");
   assert.deepEqual(bodyOf(action(update("proposed", {}), "apply")), { action: "apply", project: "AA", proposalId: "u-1", reviewedDigest: D("c"), confirmed: true });
+  assert.deepEqual([update("proposed", {}), update("interrupted", {}), update("interrupted", { set: true, changedElsewhere: true })].map((r) => [reviewItem(r).title, isCounted(reviewItem(r))]), Array(3).fill(['Apply "New port" to the knowledge of AA?', true]), "what Apply or Reconcile can still finish waits as before");
   assert.deepEqual(ids(update("interrupted", { set: true })), ["reconcile"]);
   assert.deepEqual(ids(update("interrupted", { set: true, changedElsewhere: true })), ["reconcile"], "a set is never declined once applying it has begun");
   assert.deepEqual([ids(update("proposed", undefined)), reviewItem(update("proposed", undefined)).decidable], [[], false]);
   const q = buildReviewQueue({ records: [gone, update("applied", {}, { id: "u-2" }), update("conflict", { changedElsewhere: true }, { id: "u-3", receipt: "applied" }), update("declined", undefined, { id: "u-4" }), update("unavailable", undefined, { id: "u-5" })] });
-  assert.deepEqual([q.items.map((i) => i.id), q.count], [["update:AA/u-1"], 1], "applied and declined ones and sets changed after applying aren't waiting");
+  assert.deepEqual([q.items.map((i) => i.id), q.count], [["update:AA/u-1"], 0], "it is listed and not counted; applied and declined ones and sets changed after applying aren't waiting");
+});
+
+check("updates: before Apply stands whose knowledge changes with it; an interrupted set that Reconcile can't settle has a way back to its old texts", () => {
+  const effect = (sharedWith: string[], more: object = {}) => action(update("proposed", { sharedWith }, more), "apply").effect, two = { paths: ["a.md", "b.md"] };
+  assert.equal(action(update("proposed", {}), "apply").effect, "Writes the file as shown.");
+  assert.deepEqual([effect(["BB"]), effect(["BB", "CC"]), effect(["BB"], two), effect(["BB", "CC", "DD", "EE"], two), effect(["BB", "CC", "DD", "EE", "FF"])], [
+    "Writes the file as shown. This also changes the knowledge of BB, which shares it.", "Writes the file as shown. This also changes the knowledge of BB and CC, which share it.",
+    "Writes the 2 files as shown. This also changes the knowledge of BB, which shares at least one of them.", "Writes the 2 files as shown. This also changes the knowledge of BB, CC, DD and EE, which share at least one of them.",
+    "Writes the file as shown. This also changes the knowledge of BB, CC, DD and 2 more projects, which share it.",
+  ]);
+  const stuck = update("interrupted", { set: true, unsettled: D("8") }), restore = action(stuck, "propose-restore");
+  assert.deepEqual([ids(stuck), restore.primary, isCounted(reviewItem(stuck))], [["reconcile", "propose-restore"], false, true]);
+  assert.throws(() => reviewRequest(restore, { reason: " " }), /missing/, "it needs a reason");
+  assert.deepEqual(reviewRequest(restore, { reason: "Half of it is wrong." }).body, { action: "propose-related-restore", project: "AA", proposalId: "u-1", expectedDigest: D("8"), reason: "Half of it is wrong." });
 });
 
 check("activation: a restore is bound to the recorded revision, also when that is a removal", () => {
@@ -224,7 +374,7 @@ check("proposals: the suggested choice is the main one; an issue needs a reposit
   assert.deepEqual([reviewItem(proposal()).risk, reviewItem(proposal({ suggestion: { action: "issue", note: "", at: "" } })).risk], [null, "public"]);
 });
 
-check("the advice of the monthly review is given only for an action the item offers; a merge names its target while that one exists", () => {
+check("the advice of the monthly review is always given, also where the item has no button for it; a merge names its target while that one exists", () => {
   const advise = (action: string, more: object = {}) => ({ suggestion: { action, note: ` Same\n${"rule"} `, at: DAY(1), ...more } });
   const idea = { id: "c9", title: "Older idea", expected: D("5") }, of = (r: ReviewRecord) => reviewItem(r).suggested;
   assert.deepEqual([of(candidate()), of(proposal())], [null, null]);
@@ -237,7 +387,11 @@ check("the advice of the monthly review is given only for an action the item off
   assert.deepEqual([edit.label, edit.value.length <= 200, edit.value.startsWith("a b"), "send" in edit], ["Detail", true, true, false], "short in the list");
   assert.match(action(edited, "accept").effect, / It writes the original wording, not the suggested one\.$/);
   assert.doesNotMatch(action(candidate(advise("accept")), "accept").effect, /original wording/);
-  for (const r of [candidate(advise("keep")), candidate(advise("tool-fix")), candidate(advise("accept"), { exists: true }), candidate(advise("reject"), { held: true }), proposal(advise("keep")), proposal(advise("issue"), { repo: null })]) assert.equal(of(r), null);
+  for (const [action, r] of [["keep", candidate(advise("keep"))], ["tool-fix", candidate(advise("tool-fix"))], ["tool-fix", candidate(advise("tool-fix"), { held: true })], ["keep", proposal(advise("keep"))], ["accept", candidate(advise("accept"), { exists: true })], ["reject", candidate(advise("reject"), { held: true })], ["issue", proposal(advise("issue"), { repo: null })]] as const) {
+    assert.deepEqual(of(r), { action, target: null, note: "Same rule", ...plain }, "its note says why, and no choice is made by it");
+    assert.ok(!ids(r).includes(action) && ADVICE[action]);
+  }
+  assert.equal(of(candidate(advise("constructor"))), null, "a word that is no advice");
 });
 
 check("each action says its own risk, and the item has the one of its main choice", () => {
@@ -273,20 +427,33 @@ check("the owner's input goes into the field the route reads, and a missing one 
   assert.equal(bodyOf(shown).note, undefined, "the item itself stays as it was");
 });
 
+check("where a request is, as its source names it: a repository with its number, or a ticket, and no number of the source's own", () => {
+  for (const [key, where] of [["acme/orbit#17", "acme/orbit#17"], ["ABC-12", "ABC-12"], ["deploy-1", null], ["a:b/1", null], ["CgkIx8-2", null]]) assert.equal(reviewItem(inbound({ key: key! })).where, where, key!);
+  assert.equal(reviewItem(question()).where, null);
+});
+
 check("the list: oldest first, no date last, counted by what can be decided; one damaged record hides nothing", () => {
   const q = buildReviewQueue({ records: [inbound(), group("change"), question(), candidate(), candidate({ cid: "c2" }, { held: true }), update("conflict", { changedElsewhere: true }), { kind: "proposal", record: as({ item: { cid: "broken" }, repo: null, askedBy: null }) }] });
   assert.deepEqual(q.items.map((i) => i.kind), ["candidate", "update", "question", "inbound", "activation"]);
-  assert.deepEqual([q.count, q.held.map((i) => i.id), q.partial, q.unread], [5, ["candidate:c2"], true, [{ source: "proposal", reason: "1 idea can't be read." }]]);
-  assert.deepEqual((["roadmap", "project", "question"] as const).map((source) => buildReviewQueue({ records: [], unread: [{ source, reason: "x" }] }).partial), [false, false, true], "owner actions are never counted, and without the projects' settings no item is missing");
+  assert.deepEqual([q.count, q.held.map((i) => i.id), q.partial, q.unread], [4, ["candidate:c2"], true, [{ source: "proposal", reason: "1 idea can't be read." }]]);
+  assert.deepEqual((["roadmap", "project", "question"] as const).map((source) => buildReviewQueue({ records: [], unread: [{ source, reason: "x" }] }).partial), [true, false, true], "owner actions are counted, and without the projects' settings no item is missing");
+});
+
+check("what waits, said once: the items that can be decided and the owner's actions, each with its project", () => {
+  const ownerActions = as<ReviewOwnerAction[]>([{ id: "owner:launch:0", title: "Sign", project: "BB" }, { id: "owner:launch:1", title: "Call", project: null }]);
+  const q = buildReviewQueue({ records: [question(), group("invalid", { current: { digest: null, problem: "too-large", bytes: 1 } }), candidate({}, { held: true }), update("conflict", { changedElsewhere: true })], ownerActions });
+  assert.deepEqual(waitingOf(q), [{ kind: "question", project: "AA", opened: DAY(3) }, { kind: "owner", project: "BB", opened: null }, { kind: "owner", project: null, opened: null }]);
+  assert.equal(q.count, 3);
 });
 
 check("owner actions: the newest roadmap first, one entry for a shared task, complete ones left out, unreadable ones named", () => {
   const road = (slug: string, mtime: number, more: object = {}) => ({ slug, title: slug.toUpperCase(), status: "active", mtime, waiting: { actions: 1, decisions: 0, total: 1 }, ...more });
   const shared = { kind: "action", title: "Sign", task: "T-0001", taskKey: "AA-1", taskTitle: "The task" };
-  const full: Record<string, object[]> = { old: [{ ...shared, task: "AA-1" },{ kind: "action", title: "Call", why: "Blocks it" }], fresh: [shared, { kind: "decision", title: "Which?", decisionId: "Q-1" }, { kind: "action", title: "Call" }, { kind: "action", title: "Gone", task: "T-9999" }], done: [shared] };
-  const r = roadmapOwnerActions(as([road("old", 1), road("fresh", 2, { project: "AA" }), road("done", 3, { status: "complete" }), road("bad", 0, { waiting: { actions: 0, decisions: 0, total: 0 }, error: "C:/x" }), road("lost", 0)]), (slug) => as(slug === "lost" ? null : { waitingOnOwner: full[slug] ?? [] }), (ref) => (["T-0001", "AA-1"].includes(ref) ? "T-0001" : null));
-  assert.deepEqual(r.ownerActions.map((a) => [a.roadmap.slug, a.title, a.project, a.task?.key ?? null, a.why]), [["fresh", "Sign", "AA", "AA-1", null], ["fresh", "Call", "AA", null, null], ["fresh", "Gone", "AA", null, null], ["old", "Call", null, null, "Blocks it"]]);
+  const full: Record<string, object[]> = { old: [{ ...shared, task: "AA-1" },{ kind: "action", title: "Call", why: "Blocks it", streamId: "two.b" }], fresh: [shared, { kind: "decision", title: "Which?", decisionId: "Q-1" }, { kind: "action", title: "Call" }, { kind: "action", title: "Gone", task: "T-9999" }], done: [shared] };
+  const r = roadmapOwnerActions(as([road("old", 1), road("fresh", 2, { project: "AA" }), road("done", 3, { status: "complete" }), road("bad", 0, { waiting: { actions: 0, decisions: 0, total: 0 }, error: "C:/x" }), road("lost", 0)]), (slug) => as(slug === "lost" ? null : { waitingOnOwner: full[slug] ?? [] }), (ref) => (["T-0001", "AA-1"].includes(ref) ? { id: "T-0001", project: "BB" } : null));
+  assert.deepEqual(r.ownerActions.map((a) => [a.id, a.title, a.project, a.task?.key ?? null, a.why]), [["owner:fresh:0", "Sign", "BB", "AA-1", null], ["owner:fresh:2", "Call", "AA", null, null], ["owner:fresh:3", "Gone", "AA", null, null], ["owner:old:1", "Call", null, null, "Blocks it"]], "the project of its task, else its roadmap's");
   assert.equal(r.ownerActions[0].task?.href, "/tasks?task=T-0001");
+  assert.deepEqual(r.ownerActions.slice(2).map((a) => a.roadmap.href), ["/roadmaps/fresh", "/roadmaps/old#stream-two-b"], "an action of a stream leads to the stream");
   assert.deepEqual(r.unread.map((u) => u.reason), ["The roadmap bad can't be read in full.", "The roadmap lost can't be read in full."]);
 });
 

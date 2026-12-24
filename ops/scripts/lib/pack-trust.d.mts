@@ -35,3 +35,5 @@ export interface TrustView {
 }
 /** `packs` are the pack folders installed here. */
 export function trustView(workspaceRoot: string, packs: { id: string; dir: string }[]): TrustView;
+/** `core` and every pack of the public catalog: ids that name no one. */
+export function reservedPackIds(): Set<string>;

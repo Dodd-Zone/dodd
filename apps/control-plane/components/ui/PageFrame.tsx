@@ -3,11 +3,12 @@
 //
 //   PageHeading     the page's title and context line. They are drawn in the
 //                   shell's top bar (components/shell/TopBar.tsx, PageTitle),
-//                   beside search and Quick capture; on a phone the bar is the
+//                   beside search and Capture; on a phone the bar is the
 //                   page header, with Back on a detail page.
 //   PageTabs        the tabs of a page whose sections are separate addresses
 //                   (?tab=history): links in a <nav>, the current one marked
-//                   aria-current. In-place sections use components/ui/Tabs.
+//                   aria-current. Changing one replaces the history entry, so Back
+//                   leaves the page.
 //   RegisterLayout  layout L1, register + inspector (frames 0097, 0113, 0136):
 //                   the list, and beside it the Inspector. The Inspector
 //                   itself becomes a sheet at 1240px and a full page with Back
@@ -21,20 +22,21 @@
 import Link from "next/link";
 import { isValidElement, type ReactNode } from "react";
 import { PageTitle } from "@/components/shell/TopBar";
+import type { Crumb } from "@/components/shell/Trail";
 import { TabStrip } from "@/components/ui/TabStrip";
 
 export function PageHeading({
   title,
   sub,
-  back,
+  trail,
 }: {
   title: ReactNode;
   /** The context line after the title: what the page holds, or its record key. */
   sub?: ReactNode;
-  /** A detail page's way out. Shown on a phone only, where there is no rail; `label` names the page it returns to. */
-  back?: { href: string; label: string };
+  /** The pages a nested page lies in, outermost first. Drawn above the title; on a phone the last one is where Back goes. */
+  trail?: Crumb[];
 }) {
-  return <PageTitle title={title} sub={sub} back={back} />;
+  return <PageTitle title={title} sub={sub} trail={trail} />;
 }
 
 export interface PageTab {
@@ -50,11 +52,11 @@ export interface PageTab {
 
 export function PageTabs({ label, tabs, current }: { label: string; tabs: PageTab[]; current: string }) {
   return (
-    <TabStrip label={label} className="pf-tabs c-tablist" current={current}>
+    <TabStrip label={label} className="dodd-tabs pf-tabs" current={current}>
       {tabs.map((t) => (
-        <Link key={t.id} href={t.href} className="c-tab" aria-current={t.id === current ? "page" : undefined} data-group={t.group || undefined}>
+        <Link key={t.id} replace href={t.href} className="c-tab" aria-current={t.id === current ? "page" : undefined} data-group={t.group || undefined}>
           <span>{t.label}</span>
-          {t.badge != null ? <span className="c-tab-badge">{t.badge}</span> : null}
+          {t.badge != null ? <span data-part="count">{t.badge}</span> : null}
         </Link>
       ))}
     </TabStrip>

@@ -21,10 +21,40 @@ and writes using a healthy project's stable key can proceed. A write targeting
 the invalid project or an ambiguous label reports the workspace-relative manifest
 path. Project-context validation also reports that file.
 
+A save that drops a status, priority or project moves the tasks that used it:
+to the replacement, else to the default status, no priority or no project. A
+project that only gets a new name keeps its tasks. A label that is free text is
+never touched. A status or priority that was in no list before the save moves
+only when `remap` names it.
+
+A task that can't be moved stops no other one. After the moves the tasks are read
+once more, and every task that still holds a removed value is named in
+`notMoved` with where it was to go: the file is in use or damaged, the task was
+changed or made during the save, or the file is not the one of the id it names.
+Nothing is stored for later: **send the same `remap` again** to finish. The remap
+may name ids and labels no setting has any more; a project or priority entry with
+`""` as its target clears it. Add an entry for each `notMoved` value that the first
+request did not name. Add each `notMoved` project `from` as an entry when a
+task stores something other than the removed key. A save that was cut short after
+writing the settings is finished the same way, with the same body.
+
+A `settings.yaml` that is there and is not a good file (empty, zero bytes, not
+UTF-8, not a mapping, a list that isn't one, not allowed, a file in place of
+`content/tasks`) is named. Until it is repaired, no save and no "Add project"
+writes over it, no task is made and no task gets another project; everything else
+about a task still works. A missing file, or one with only comments, is good.
+
+`GET /api/tasks/usage` counts how tasks use the settings. A source it can't read
+is named in `unread`. While `settings.yaml` can't be used, tasks are counted by
+the ids they name, nothing is called unknown and `withoutProject.open` is null.
+While the settings, the projects folder or a `project.yaml` can't be read, no
+project label is called unknown. While the tasks folder can't be read, there are
+no numbers.
+
 `packages/tasks` (`@dodd/tasks`) owns these formats. The dashboard, MCP
 and local CLI use the same task library:
 
-- the dashboard (Tasks page, brain-dump box, `/api/tasks`, `/api/inbox`);
+- the dashboard (Tasks, Inbox, Capture, `/api/tasks`, `/api/inbox`);
 - the Dodd MCP server (shared Streamable HTTP daemon or stdio), for Claude, Codex, and Antigravity sessions;
 - the local CLI (`dodd.mjs task-get`).
 
@@ -165,7 +195,7 @@ Examples of the boundary:
 All five work fields are optional: a task without them loads and saves as before.
 
 **Dates must exist.** `due` and `scheduled` are checked on every write (the dashboard API, the MCP
-`task_create` and `task_update` tools, Quick add): a value that is not a calendar day is refused with a
+`task_create` and `task_update` tools, Create task): a value that is not a calendar day is refused with a
 message saying why: "use YYYY-MM-DD" (`20270203`, `2027-2-3`), "no year 0026: use a four-digit year
 from 1000", "no month 13: use 01 to 12" or "not a real date: February 2027 has no day 30". Core 0.60 and
 earlier saved such a date and showed it as the day it
@@ -176,8 +206,8 @@ written; a patch that does not set `due` or `scheduled` still saves, and one tha
 **A broken file is one broken task.** A task file that cannot be read or parsed (a Git conflict in its frontmatter,
 an empty or cut-off file, blank lines before the opening `---`) shows as an open task named "Broken task file: <file>", with the reason in its notes and in `broken`.
 The other tasks load as usual. What it was due can't be known, so it comes first in every list, the brief says
-"Broken task files: 1 (T-0042)", Today lists it under Needs you, and `task_list` names it in `broken_files` whatever the filter. Dodd refuses to change it until the file is repaired by hand.
-A comment, and an answer sent from today's question form, go to their own files and are kept. The stand-in's `updated` is a word that no file matches,
+"Broken task files: 1 (T-0042)", Overview names it under its numbers, and `task_list` names it in `broken_files` whatever the filter. Dodd refuses to change it until the file is repaired by hand.
+A comment, and an answer to a question, go to their own files and are kept. The stand-in's `updated` is a word that no file matches,
 so an edit made from it is refused as changed (HTTP 409) once the file is repaired. An edit without `if_updated` has no such check: `task_update` then replaces what it names.
 Notes with a zero byte in them are refused, because the file would count as broken.
 A question from a task key that Dodd cannot match is refused while a broken file may be the one that carries the key.
@@ -197,13 +227,30 @@ A question from a task key that Dodd cannot match is refused while a broken file
   level-2 heading.
 - Sorting is by due date, then priority (its order in the settings), then last
   update.
-- **Delete** moves the task file and its comments to `content/.trash/tasks/`.
-  Its id and key stay taken, and Tasks, Settings, Trash restores it.
+- **Delete** moves the task file and its comments to `content/.trash/tasks/`,
+  both or neither: when one of the two can't be moved, nothing is, and the
+  message says why. Restore does the same. The id and key of a deleted task stay
+  taken, and Tasks, Settings, Trash restores it.
 
-**Projects, statuses and priorities** live in `content/tasks/settings.yaml`,
-edited on the dashboard (Tasks, Settings). Without the file a workspace has the
+**Projects, statuses and priorities** live in `content/tasks/settings.yaml`.
+The dashboard edits the statuses, the priorities and the default project in Tasks, Settings; a project
+is added on the Projects page and edited in its own Settings tab. Without the file a workspace has the
 built-in statuses and priorities and no projects. A file that does not parse is
 ignored (the defaults are used) and the Tasks page says why.
+
+You can edit the file by hand, too. A save on the dashboard changes only what
+changed: your comments, blank lines, the order of the keys and top-level keys that
+this version doesn't know stay. A comment goes with the entry it touches, first the
+one below it, so a removed entry takes it along; a block with a blank line on each
+side, or right below the list's key with a blank line after it, belongs to the list
+and stays. Directly under an entry and indented like its fields, a comment goes with that entry.
+Where a save can't change the file in place (an anchor whose value goes while
+an alias still refers to it, the whole file between braces), it writes the file
+new: every value is kept, the comments are not. If the file has comments, the
+dashboard asks first, and Cancel saves nothing. `PUT /api/tasks/settings` and
+`POST /api/tasks/projects` answer 422 with `code: "comments"` and the file's
+`mtime` then; the same request with `dropComments: true` saves (with that `mtime`
+as `ifMtime`, only if nothing else changed since).
 
 ```yaml
 projects:
@@ -230,7 +277,7 @@ priorities:                       # highest first
   task id is taken (the MCP tools, `task_get`), its key works too.
 - **Categories** say what a status means: `open` (to pick up; new tasks start in
   the first one), `active` (in progress), `waiting` (on someone else; keeps
-  `waiting_on`), `blocked`, `closed` (finished; sets `done_at`). Today, the board,
+  `waiting_on`), `blocked`, `closed` (finished; sets `done_at`). Overview, the board,
   the counts, the brief and "ready for an agent" (which also skips a task scheduled for a later day) use the category, never the
   status name. Keep at least one `open` and one `closed` status.
 - **The default project** (`defaultProject`, a key from `projects`) is where a
@@ -263,7 +310,7 @@ the same moment are both kept; when the lock stays taken, the add is refused as 
 
 `buildCounts()` (`@dodd/tasks/counts`) is the one counter for waiting, overdue, due today, open and failing jobs,
 in total and per project. It takes plain lists (tasks, waiting items with opening and closing times, job runs) and
-the owner's time zone, and reads nothing itself. The dashboard serves it as `GET /api/counts`; no page uses it yet.
+the owner's time zone, and reads nothing itself. The dashboard serves it as `GET /api/counts`, and Overview (`/`) shows it.
 
 **Each number** has `now`, `yesterday` and `days` (14 values, oldest first, today last). `now` is the current state,
 so it matches the Tasks list with the same filter. A day before today is the state at the end of that day in the
@@ -302,7 +349,10 @@ run lock) before them. If earlier runs exist that aren't loaded, set `older: tru
 at all gives `null`, never 0, also for `decided` and `detail.dueToday`. Both are named in `unread`. A task file that
 can't be read counts as open, as on the Tasks page, and makes the numbers partial. A job of which only refused runs
 are loaded, with older ones missing, makes failing jobs partial. Past days that runs not loaded would decide are
-`null`.
+`null`. An entry of `unread` with `elsewhere: true` misses only what belongs to no project that is there (Inbound,
+lessons, ideas, feedback, an update of a project that was renamed or removed): it makes the total partial, but no
+project's own number. One with `projects: [<key>, …]` can miss only something of these projects (a damaged record of
+approvals), so only their numbers are partial.
 
 **Projects** come ranked by 3 × waiting + 2 × overdue + 1 × due today, then by latest activity; a number that isn't
 known adds nothing to the score, and `unread` names its source. `decided` counts the decisions the owner made that
@@ -314,13 +364,13 @@ task settings can't tell another closed status that means "not done" from one th
 opened (`created`) and closed (`done_at`, else `updated`) per day.
 
 **`GET /api/counts`** reads the sources and answers with these numbers, with `Cache-Control: no-store`. Waiting is what
-the Review list can decide, plus what was closed where the store keeps both times (an expired lesson candidate waited
-until it expired and is not a decision); lesson changes, activation and Inbound keep nothing closed, so waiting always
+the Review list counts (what can be decided there, and your roadmap steps, whose past isn't known), plus what was closed where the store keeps both times (an expired lesson candidate waited
+until it expired and is not a decision); lesson changes, activation, Inbound and rejected feedback reports keep nothing closed, so waiting always
 has `pastPartial: true`. The waiting items are read again when a file they come from changes, and at least every 30
 seconds, because not every such file is watched; a result with a source that couldn't be read is not kept. A new read
 is done in short pieces, so other requests are answered meanwhile, and requests that arrive during it share it. Like the
 Review page, the first read after a lesson change can rewrite the lesson index; the request writes nothing else. It
-never fetches Inbound: a tab not loaded yet is named in `unread` and makes waiting partial. A job definition that
+never fetches Inbound: a source not loaded yet is named in `unread` and makes waiting partial. A job definition that
 doesn't load makes failing jobs partial.
 
 ## The brain dump (inbox)
@@ -352,11 +402,18 @@ dashboard and an agent racing on one note (two processes) make one task, and a c
 second fails busy with nothing written. **Archive** moves the note the same way without
 creating tasks. Every task is validated before any is written. The note moves
 after the tasks exist, so a failure in between leaves tasks and an unmoved note,
-never the reverse.
+never the reverse. Where only the move failed, the answer has the tasks and a `warning`. Until the note has left the inbox its
+tasks are written down in `.dodd/triage-unfinished.json`, so the next call for that note makes only the missing ones.
 
-**Delete** (the trash button on a note in the Library) moves the note to
-`content/.trash/inbox/`, after a confirmation. Tasks, Settings, Trash restores it
-to the inbox.
+A note filed as another kind in the dashboard moves the same way, with `filed_as` (the id of the document) and `filed_kind`
+instead of `became`.
+
+An archived note can go **back**: in the dashboard's Inbox, *Undo* or *Move back to the Inbox* returns it to
+`content/inbox/` without the fields the archive added. A note that became a task or another document stays where it is.
+
+**Delete** (in the Inbox) moves a waiting or an
+archived note to `content/.trash/inbox/`, after a confirmation. *Undo*, or Tasks, Settings, Trash,
+puts it back where it was: into the inbox, or among the archived notes.
 
 In Claude, triage with the `dodd:triage` skill. It proposes tasks and writes
 only after you confirm.
@@ -371,13 +428,14 @@ For questions that can wait for you. Each is one JSON file under
 - A question can name what it rests on: `references`, at most 10 paths, and `sessions`, at
   most 10 session ids. Paths are kept and shown as text; Dodd never opens them. An older Dodd
   ignores both fields and still reads and answers the question.
-- Open questions show in Needs you, with one button per option. Those buttons
-  and the Roadmap page answer with the state they showed and a request id
+- Overview counts the open questions, and Review lists them, each with its options to answer with. A step of a
+  roadmap that a question holds leads there ("Decide in Review"). The route is
+  `POST /api/decisions/<id>/answer`. An option answers with the state it showed and a request id
   (numbered answers, below): a double click is an exact retry, and a stale page
   or a second button gets 409 instead of replacing an answer.
 - Where the answer goes depends on who asked:
   - **a task**: the answer arrives as a comment on the task (numbered answers,
-    from Needs you and Roadmap), or is appended to its notes (older forms and
+    from Review), or is appended to its notes (older forms and
     API clients that send only `{ choice }`);
   - **a Claude job**: the answer is added to its next run's prompt, and marked
     delivered only when that run succeeds;
@@ -476,6 +534,8 @@ preserving legacy behavior on unclaimed questions.
 **Dashboard routes.** `POST /api/decisions/:id/answer` and `/withdraw` take an
 optional `expected` (the precondition the form saw, `answerPreconditionOf`) and
 `request_id` (8–80 of `[A-Za-z0-9_-]`, one per click); send both or neither.
+An answer or withdrawal by a click in the dashboard is stored with `answer.decidedBy: "me"`,
+in the question's file, not in the numbered claim.
 With both, the route claims a numbered revision. With them it also takes `shown`
 (`shownQuestionDigest`: the question's text and context, its options, whether another
 answer is allowed and who asked), and refuses the claim when the stored question differs; the
@@ -591,7 +651,7 @@ System > Jobs) catches that:
   name a GitHub PR exactly; `/files`, `/commits`, `/checks`, query and fragment
   suffixes are accepted, owner/repository case is normalized. Body prose is not
   a source of linked PRs.
-- It groups terminal PRs into one Needs you question per task: what acceptance
+- It groups terminal PRs into one question per task, in Review: what acceptance
   work remains? The context includes other open/closed/merged linked PRs, the
   task's status and `waiting_on`. Closed without merging is labelled explicitly.
   Long PR lists are shortened in the question; the task keeps the full links.
@@ -600,7 +660,7 @@ System > Jobs) catches that:
   task yourself. **Snooze for 7 days** offers the same states again on the first
   run at least seven days after the answer. It does not schedule a new run or
   change task dates. A changed terminal-state group can prompt sooner.
-  An answer from Needs you arrives as a task comment; one sent only as
+  An answer given in Review arrives as a task comment; one sent only as
   `{ choice }` (older forms, API clients) is appended to the task's notes.
 - A fingerprint of the terminal states and full timestamps prevents repeated
   questions for an unchanged group, answered or not. A changed group is checked
@@ -637,8 +697,8 @@ A Claude Code session counts as **tracked** when any of these holds:
 - it was dismissed (`.dodd/sessions/dismissed/<id>`);
 - it is a scheduled job run.
 
-Interactive sessions from the last 7 days that are none of these show as
-**untracked**, at most 200, on the Sessions page and in Needs you.
+The sessions that you started in the last 7 days and that are none of these count as
+**untracked**, at most 200, in the brief (`dodd_brief`). Those that agents started never do.
 
 ### Finding work from a previous session (`session_find`)
 
@@ -841,9 +901,14 @@ append-only lines in `<workspace>/.dodd/notices/<YYYY-MM>.jsonl`
 - `DODD_NOTICES=0` turns delivery off. It needs the presence feed, so
   `DODD_PRESENCE=0` turns it off too.
 - **Merges during a release** (decision C-N3): with a `release.hold` in force
-  for a repo (no `release.done` after it), the git guard **asks** before an
+  for a repo (no `release.done` after it), the git guard checks an
   agent's `gh pr merge` on that repo (`--repo`/`-R`, or the repo of the directory
-  it runs in). It never denies. `wt land` prints a warning, and the release PR's
+  it runs in). It looks up with `gh` which branch the pull request goes into. Into `main` it
+  **asks** the user. Into `stage` it asks when the session holds the release, and
+  **denies** any other session: the pull request waits for `release.done`. Into another
+  branch the merge goes through, without `--auto` and `--admin`. All this needs
+  `gh pr merge <number> --repo <owner>/<name> --merge` alone in one call; any other form,
+  or a branch that can't be looked up, is denied with the right form. `wt land` prints a warning, and the release PR's
   checklist states the hold for merges made in the GitHub UI, which no hook sees.
 - **Cross-session messages** (decision C-N5): `wt land` lists the other
   sessions on the repo from the presence feed, so the agent may tell them with
@@ -879,8 +944,8 @@ workspace points at the core checkout.
 
 | Tool | Does |
 | --- | --- |
-| `dodd_brief` | A short picture of now: today's tasks, Needs you, job health, untracked sessions, active missions. The whole response, including optional summary lines and the footer, stays within 3000 characters: each section keeps its place and shrinks to counts (most urgent rows first, "and N more") before anything is cut, so jobs, sessions and active missions survive a long task list. Fetched from the dashboard's `/api/brief` when its `x-dodd-workspace` header (an opaque hash of the real paths of the dashboard's content and state folders) names this server's own workspace, so a second content tree whose `.dodd` links to the same state folder is another workspace; built from files if the dashboard is down or serves another workspace (a standalone server for a second workspace reaching the default dashboard), so another workspace's tasks and next actions never show here, and then job health, Needs you and sessions read "unknown" with the reason in the footer, never as all clear. Worktrees that need the owner come through Needs you from the Worktrees pack, when it is installed. An open PR counts as needing attention only after 7 days with no activity. It never runs git itself ([worktrees.md](worktrees.md), "Attention report"). Each task group shows its count (`Overdue: 3`), and that count is the work scope of the same name ([dashboard.md](dashboard.md), "Work scopes"): `task_list` with `scope` returns those records. A task in two groups is listed once and the second group says how many are "listed above". A "Next actions" section lists what sessions left to do next (their `presence_set` `next` line, with the task and session; up to three, newest first), so a new session sees what to resume; sessions that left none are not listed. |
-| `task_list` | Filtered task list. `scope` (the work scopes in [dashboard.md](dashboard.md), "Work scopes") returns the records behind a count the brief or the dashboard shows. `project` takes a key, name or alias and lists the tasks still filed under an alias the project absorbed; `unfiled: true` lists the tasks with no project. |
+| `dodd_brief` | A short picture of now: today's tasks, Needs you, job health, untracked sessions, active missions. The whole response, including optional summary lines and the footer, stays within 3000 characters: each section keeps its place and shrinks to counts (most urgent rows first, "and N more") before anything is cut, so jobs, sessions and active missions survive a long task list. Fetched from the dashboard's `/api/brief` when its `x-dodd-workspace` header (an opaque hash of the real paths of the dashboard's content and state folders) names this server's own workspace, so a second content tree whose `.dodd` links to the same state folder is another workspace; built from files if the dashboard is down or serves another workspace (a standalone server for a second workspace reaching the default dashboard), so another workspace's tasks and next actions never show here, and then job health, Needs you and sessions read "unknown" with the reason in the footer, never as all clear. The line "Not checked" names what the dashboard could not read: questions, jobs, sessions, releases, and session logs (the first three, and how many more). Worktrees that need the owner come through Needs you from the Worktrees pack, when it is installed. An open PR counts as needing attention only after 7 days with no activity. It never runs git itself ([worktrees.md](worktrees.md), "Attention report"). Each task group shows its count (`Overdue: 3`), and that count is the work scope of the same name ([tasks.md](dashboard/tasks.md), "Work scopes"): `task_list` with `scope` returns those records. A task in two groups is listed once and the second group says how many are "listed above". A "Next actions" section lists what sessions left to do next (their `presence_set` `next` line, with the task and session; up to three, newest first), so a new session sees what to resume; sessions that left none are not listed. |
+| `task_list` | Filtered task list. `scope` (the work scopes in [tasks.md](dashboard/tasks.md), "Work scopes") returns the records behind a count the brief or the dashboard shows. `project` takes a key, name or alias and lists the tasks still filed under an alias the project absorbed; `unfiled: true` lists the tasks with no project. |
 | `task_get` | One task with its comments. `resume` gives the command that reopens each linked session, for the agent it ran in (from the task's worker, its presence record, then the session's log; with no record, Claude Code). A record that names Claude Code for a version 7 id is passed over, since Claude Code gives out version 4 ids. A session whose command isn't known is listed in `resume_unknown`. |
 | `task_create` | Create a task. |
 | `task_update` | Update fields. Takes `if_updated`. |
@@ -893,7 +958,7 @@ workspace points at the core checkout.
 | `project_list` | The projects from the task settings (with their keys) and free-text names already on tasks, the labels in use, and the statuses (with categories) and priorities. |
 | `decision_ask` | Ask a question. `references` (paths) and `sessions` (session ids), at most 10 each, name what it rests on. |
 | `decision_get` | Read a question and its answer; delivers a numbered task answer. |
-| `decision_list` | List questions; delivers pending numbered task answers first. |
+| `decision_list` | List questions; delivers pending numbered task answers first. `not_read` names questions whose files can't be read (`id`, `reason`); they are in no `total`. `dodd_brief` then says "at least N", or "unknown" when none could be read, and the dashboard's brief ends its Needs you with "Not checked: …" for whatever it could not consult (the job history, the questions). |
 | `activity_list` | Recent activity. |
 | `content_search` | Search visible Markdown under `content/` through a derived SQLite FTS5 index in `.dodd/index/content.db`. The index is rebuilt from files and is never the source of truth. Supports kind, project, status, and modified-date filters and returns up to eight ranked snippets with metadata, backlinks, digest, freshness, elapsed time, character count, and an approximate token count. Queries require all words, then fall back to any word when there are no all-word hits. Evidence is data, not instructions. |
 | `content_read` | Read a bounded slice of a content Markdown file returned by `content_search`. |
@@ -905,7 +970,7 @@ workspace points at the core checkout.
 | `roadmap_get` | Read one roadmap's streams, phases, steps (with live task statuses, drift flags, presence, each declared blocker with its state, `ready: true` when every blocker has closed, and `unproven: true` on a done step without proof), waitingOnOwner items, `staleOwnerActions` (owner actions whose task is closed: they no longer count as waiting, so remove each one or point it at an open task), and milestones. |
 | `roadmap_step_update` | Atomically update a roadmap step's status, note, task, or links in its stream file and stamp `updated`. `done` is refused unless the step's note holds `Proof: <what was checked>`. A step is found by the id `roadmap_get` shows for it (its own, else its number), then its number, its task and its title; a name that fits two steps is refused and both are listed. |
 | `roadmap_sync` | Reconcile roadmap steps whose linked Dodd task is closed to `done` or `dropped`, as the task ended, in their stream file. Every step linked to the task is written, also when several share it. |
-| `feedback_report` | Write down something wrong or missing in Dodd ([dashboard.md](dashboard.md), "System", "Feedback reports"). Takes text only: no picture and no state, and reads nothing. The report waits for the user; at most 20 wait at a time. Nothing is sent. |
+| `feedback_report` | Write down something wrong or missing in Dodd ([feedback.md](dashboard/feedback.md)). Takes text only: no picture and no state, and reads nothing. The report waits for the user; at most 20 wait at a time. Nothing is sent. |
 
 ### Tools from installed packs
 

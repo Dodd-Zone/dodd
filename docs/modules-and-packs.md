@@ -51,12 +51,12 @@ contributes:
 
 ### contributes.inbound
 
-A source for an Inbound tab, or for System > Jobs (`page: pulse`).
+A source of Inbound, or of System > Jobs, below the list (`page: pulse`).
 
 | Key | Meaning |
 | --- | --- |
-| `id` | Lower-case id, also the tab's `?tab=` value. |
-| `label` | Tab label. |
+| `id` | Lower-case id, also its value in Inbound's `?source=` (and in the older `?tab=`). |
+| `label` | The source's name: its group and its choice in the filter Source on Inbound. |
 | `order` | Sort order (the core uses 10, 20, 30, 40). |
 | `reader` | How rows are read: `provider` (the module's dashboard provider, from an installed pack), `gh-search` (live GitHub searches), `rows-file` (a cache file). |
 | `cache` | For file readers: a path under `.dodd/cache/`. |
@@ -72,7 +72,9 @@ failed. The dashboard shows that state.
 
 ### contributes.overview
 
-A Sources card on Today.
+A card of the former start page. The dashboard still checks the entry, but no page draws it: Overview (`/`) has no source
+cards, and the records are on Inbound or the pack's page. The pack's open row in System > Versions and
+updates names such cards, and those of `today: true`, so that its author can take them out.
 
 | Key | Meaning |
 | --- | --- |
@@ -89,13 +91,16 @@ error line on that page saying the name was removed, and skips only that source 
 
 ### contributes.attention
 
-A Needs you rule: `{id, rule, source}`. The rules the dashboard knows today:
+A rule of "Needs you" in the brief: `{id, rule, source}`. The rules the dashboard knows today:
 `review-requests`, which counts pull requests awaiting your review in a
 `gh-search` source.
 
+Its notices stand in the brief only (`GET /api/brief`), which a session reads at its start.
+No page of the dashboard lists them; the pull requests themselves are rows of Inbound.
+
 ### Package snapshots
 
-An installed package can publish a dashboard page and a Today card without declaring an Inbound source:
+An installed package can publish a dashboard page without declaring an Inbound source:
 
 ```yaml
 contributes:
@@ -110,26 +115,30 @@ A producer in the package writes UTF-8 JSON atomically to
 {"html":"<h2>Review queue</h2><p>Two requests await review.</p>","summary":"2 pull requests await review"}
 ```
 
-The page appears in the package menu. Its HTML fragment supports custom layout, embedded CSS
-and data images in a sandboxed frame. Scripts and forms are disabled. Set `today: true` to
-show the optional plain-text summary in a Dodd card that links to the page. The dashboard
-reads the last published snapshot on each server render. A missing file gives a waiting state;
+The dashboard lists the page under **Pages** on the pack's About record (System > Versions and
+updates). Its HTML fragment supports custom layout, embedded CSS
+and data images in a sandboxed frame. Scripts, forms and requests to other addresses are disabled. The frame is as high as the
+document, and text without a colour of its own has the dashboard's. A link to a page of Dodd (`/tasks`) opens in the dashboard,
+an `https` link in a new tab. `today: true` and the optional plain-text
+`summary` are accepted but shown nowhere since Overview replaced the start page's cards. The dashboard
+reads the last published snapshot on each server render and on Reload, and says how old the file is. A missing file gives a waiting state;
 malformed or oversized files (over 1 MiB) give a read error. The package owns refresh timing
 and can include a timestamp or freshness message. Source-based pages continue to use
 `sources` and the dashboard's shared tables. Choose one mode per page.
 
 ### contributes.pages
 
-A page of the module's pack, in the rail's Packs section (core 0.12.0+), at
-`/packs/<pack>/<id>`. It shows the module sources it lists, drawn as on System.
+A page of the module's pack (core 0.12.0+), at `/packs/<pack>/<id>`, listed under
+**Pages** on the pack's About record (System > Versions and updates). It shows the module sources it lists, drawn as on System, or a
+snapshot. What stands there in each state is in [dashboard/pack-pages.md](dashboard/pack-pages.md).
 
 | Key | Meaning |
 | --- | --- |
 | `id` | Lower-case id, the page's URL segment (`about` is taken). |
-| `label` | The rail entry and the page heading. |
+| `label` | The page's name where it is listed, its tab beside the pack's other pages, and its heading. |
 | `order` | Sort order within the pack. |
 | `description` | A line under the heading. |
-| `sources` | `contributes.inbound` source ids to show. Each leaves the page it would otherwise render on (an Inbound tab, or System > Jobs). |
+| `sources` | `contributes.inbound` source ids to show. Each leaves the page it would otherwise be on (Inbound, or System > Jobs). |
 
 A core older than 0.12.0 reports "unknown contribution 'pages'" and keeps those
 sources where they were, so a pack can add `pages` without raising
@@ -146,7 +155,7 @@ The [GitHub pack](https://github.com/Dodd-Zone/dodd-pack-github) owns the GitHub
 and attention callback. Unpack a built release under `<org>/packages/dodd-pack-github`
 or another persistent directory, run
 `node <github-pack>/dist/install.mjs --workspace <workspace>`, and restart the dashboard.
-Its optional `github-reviews` page publishes a review snapshot with a Today summary.
+Its optional `github-reviews` page publishes a review snapshot.
 The pack README documents installation and the refresh command.
 
 A pack is a folder of module folders in its own repository, pointed to by `moduleRoots`.
@@ -176,7 +185,7 @@ block. A plain script can receive the flag and path in `$args`, or bind the path
 with `param([string]$Workspace)`.
 
 An inbound integration pack (an issue tracker, a chat, a calendar) runs its own
-cache job and supplies its Inbound table.
+cache job and supplies the table of its Inbound source.
 
 For a cache-based provider, use `reader: rows-file` and `renderer: provider`.
 Implement synchronous `presentRows(id, source)` in place of `readSource` and
@@ -269,26 +278,30 @@ It exports `version = 1` and `createDashboardProvider(context)`. Context contain
 `workspace`, `cacheDir` and the module's effective `config`.
 
 The returned object implements async `readSource(id)` and synchronous `cachedSource(id)`.
+`cachedSource` never waits for a tool and answers `null` until something was read: Overview, Review and the menu then say that the
+source isn't loaded yet, and never count it as empty. What was read has its `fetchedAt`, also when it holds no row.
 Results have `rows` and `cached`, plus optional timestamps, errors and hints. Beside a plain
 `error` a result may carry `detail`, the raw message behind it (a tool's output, at most 4,000
-characters kept): Inbound and the System and pack-page source sections show it as text in a
-collapsed Details fold under the error. A source with an `error` never shows a bare count on its
-Inbound tab: "could not read" when it has no rows, "N+" when it has some. Cached reads
-must avoid network calls. An optional `attention(id, source)` callback returns a notice,
+characters kept): the System and pack-page source sections show it as text in a collapsed Details
+fold under the error, and Inbound shows it with the reason in its warning above the list. A source
+with an `error` never reads as complete on Inbound: its group says "could not read" or "read in
+part", and the count is "at least". Cached reads must avoid network calls. An optional `attention(id, source)` callback returns a notice,
 a list of notices, or null. The host supplies the notice ID and source. Each notice in a
 list carries its own `key` (letters, digits, `. _ : -`), which the host appends to the
-rule's ID. Today lists the 20 most severe; the rest become one row, "N more from <source>",
+rule's ID. The brief takes the 20 most severe; the rest become one row, "N more from <source>",
 with the most severe hidden severity, linking to the pack page that shows the source (or
-its Inbound tab). A list may hold at most 200 notices; a longer list, a notice without a
+to the source on Inbound). A list may hold at most 200 notices; a longer list, a notice without a
 key or a repeated key is reported as a failed check.
 
-An optional `taskChips(tasks)` callback adds up to three chips to a task on task detail
-and on Work rows. It receives `{id, key, repo, branch, worktree, pr, status}` for each task
-and returns chips by task ID: `{label, tone?, icon?, title?}`, where `label` is at most
-40 characters, `tone` is `ok`, `warn` or `danger`, `icon` is one of the host's chip
-icons (`DASHBOARD_ICONS` in `@dodd/core-lib/dashboard-table`) and `title` is the tooltip.
-It is synchronous and must answer from a cache: the Tasks page, Today and roadmap pages call it
-on every render, so a slow callback slows each of them. Chips for tasks it was not asked about are
+An optional `taskChips(tasks)` callback adds up to three chips to a task. The open task
+shows them as text, at "State" in its details: the `title`, or the `label` where it has none.
+A chip whose `label` is the task's branch is left out: the branch stands there already.
+The rows of Tasks and of roadmaps don't show them. The callback receives
+`{id, key, repo, branch, worktree, pr, status}` for each task and returns chips by task ID: `{label, tone?, icon?, title?}`, where `label` is at most
+40 characters, `tone` is `ok`, `warn`, `danger` or `running`, `icon` is one of the host's chip
+icons (`DASHBOARD_ICONS` in `@dodd/core-lib/dashboard-table`) and `title` says more than the label.
+It is synchronous and must answer from a cache: it is called each time a task is opened or read
+again, so a slow callback slows that. Chips for tasks it was not asked about are
 dropped; a callback that throws or answers badly adds nothing. With the pack absent or off
 there are no chips. See the dashboard provider types and the GitHub implementation for the
 complete shapes.
@@ -297,6 +310,39 @@ Installing a provider grants it the same local execution trust as an installed N
 The host checks the entry path and contract and reports load failures through contribution
 diagnostics. Failed source reads are displayed as errors. A missing optional package creates
 no source. Restart after installing or rebuilding provider code.
+
+#### Worktree facts
+
+A row of a provider's source may carry `worktree`, facts about one git worktree
+(`WorktreeFact` in `apps/control-plane/lib/dashboard-provider.ts`): `repo`, `project` (a
+project key, name or alias, or null), `branch`, `path`, `changed`, `unpushed`, `merged`,
+`removable`, `missing`, `task`, `session` and `changedAt`. The source result may carry
+`worktreeFacts: { unread: [] }`: it says the rows carry facts, also when there are none,
+and names in path-free sentences what could not be read. Without `fetchedAt`, rows or
+reasons it means that there is no scan yet. An older host ignores both.
+
+`GET /api/projects/<KEY>/worktrees?limit=<1-100>` (default 5) answers from the providers'
+cached sources alone:
+
+| Field | What it holds |
+| --- | --- |
+| `state` | `ok`; `off`: no source gives worktrees (when not every pack could be read, `unread` says so); `old`: a source with the id `worktrees` (or rows of type `worktree`) without facts; `waiting`: no scan yet |
+| `rows` | `repo, branch, path, changed, unpushed, merged, removable, missing, changedAt`, `task` (`id, key, title, href`, or null), `usedBy` (`session, where, href`, or null) |
+| `total`, `scannedAt`, `stale`, `more`, `unread` | all rows of the project; the oldest scan time; a stale source; the pack page; `{ source, reason }` for what could not be read |
+
+A row belongs to the project its `project` names, never one guessed from its path. An
+exact key wins; a name that two projects share belongs to neither, and those rows are
+counted in `unread`. A row with a value of the wrong kind (`changedAt` and `fetchedAt`
+are ISO times with nothing around them), or a row of type `worktree` without facts in a
+source that gives them, is left out and counted. A failed source is named: as the pack's
+list when its id is `worktrees` or its pack has given facts since the dashboard started,
+else by its label, as one that may list worktrees. Beside a source with facts, an old one
+and one without a scan are named too. `usedBy` is only a
+session that works now (presence, the last 10 minutes): one in that checkout, else one that
+pushed from it, else the one that made it unless it works in another listed worktree. Rows
+in use come first, then those with changed files, then the rest, removable ones last.
+A presence record of the wrong form is skipped and counted. When `unread` is not empty, an
+empty `rows` does not mean that there are no worktrees.
 
 ### `contributes.services`
 
@@ -332,14 +378,14 @@ my-pack/
   dodd.pack.yaml             optional: how the dashboard names the pack
 ```
 
-**In the dashboard** (core 0.12.0+), each pack is a group in the rail's Packs
-section: an **About** page (`/packs/<id>`: its version and release, its modules,
-their jobs with the last run, their config values, and the secrets they name,
-by name only) and the pages its modules declare (`contributes.pages`). The pack's
-folder is the nearest one above a module root with a `dodd.pack.yaml` or a
-`package.json`. `dodd.pack.yaml` may set `id` (the URL segment; default: the
-folder name, so keep it fixed once links use it), `label` (the rail heading;
-default: the `package.json` name) and `description`.
+**In the dashboard** (core 0.12.0+), each pack has an **About** record in System >
+Versions and updates (`/system?tab=versions&pack=<id>`: its version and release, the
+pages its modules declare in `contributes.pages`, their jobs with the last run, and,
+folded, its folder and its modules, with their config values and the secrets they name,
+by name only). The pack's folder is the nearest one above a module root with a
+`dodd.pack.yaml` or a `package.json`. `dodd.pack.yaml` may set `id` (the URL segment;
+default: the folder name, so keep it fixed once links use it), `label` (the pack's name
+in the dashboard; default: the `package.json` name) and `description`.
 
 A pack's checkout goes in the org folder's `packages/` (`<org>/packages/my-pack`;
 see [setup.md](setup.md)). To install it in a workspace:
@@ -373,11 +419,11 @@ writing the files.
 
 1. In `dodd.config.yaml`, delete the pack's line from `moduleRoots`, then restart the
    dashboard. Its jobs, pages and services stop loading. If the pack runs a supervised
-   service, switching the pack Off first (Dodd status, "Pack state") stops it cleanly.
+   service, switching the pack Off first (its switch on System > Versions and updates) stops it cleanly.
 2. Delete `packOverrides.<id>` from `.dodd/machine.yaml` if it is there. Switching a pack
    Off writes `enabled: false` under that key and removing the pack does not clear it.
    Left behind, it is a warning, not an error: `doctor.mjs` shows "pack override" and
-   Dodd status shows a note, each naming the key. (Switching the pack On before you remove it
+   System > Versions and updates shows a note, each naming the key. (Switching the pack On before you remove it
    also clears the key.) The key becomes an error again, with the same fix, only when a
    folder without a pack manifest is still loaded: it could be the pack, so it is held until
    the key is gone.
@@ -417,7 +463,7 @@ found, as in CI.
 
 ### Provider presentation
 
-A `dashboardProvider` may return a version 1 `table` beside a source result. The table is JSON data: `columns`, `filters`, an `empty` message and per-row `items` containing a group, sort key, filter ids and cells (`text`, `link`, `chip` or `age`). The installed package owns those presentation choices. Core validates the shape, URL schemes, row coverage and filter ids, then renders the cells through its shared table primitives. Archive actions, keyboard navigation, responsive layout and row selection remain host behavior. Providers do not send React components or HTML across the boundary.
+A `dashboardProvider` may return a version 1 `table` beside a source result. The table is JSON data: `columns`, `filters`, an `empty` message and per-row `items` containing a group, sort key, filter ids and cells (`text`, `link`, `chip` or `age`). A chip may have a `tone`: `ok`, `warn`, `danger` or, for something that is still going on, `running`. The installed package owns those presentation choices. Core validates the shape, URL schemes, row coverage and filter ids, then draws the items as the rows of its lists: the `fill` column (else the first) is the row's title, the next eight at most its cells, and what has no room in the row stands in its open record. Archive actions, keyboard navigation, responsive layout and row selection remain host behavior. Providers do not send React components or HTML across the boundary.
 
 Keep the Inbound source ID, row keys and filter IDs stable across provider updates. Inbound uses the declared source ID and row key for archive entries, and the source ID and filter ID in saved `/inbound?tab=…&filter=…` links. A later activity timestamp can bring an archived row back with the same key.
 
@@ -430,15 +476,15 @@ The Inbound contract is `@dodd/core-lib/inbound-contract` (selftest: `node packa
 - **What the host does with a row.** For every source it reads, the dashboard sets the row's `id` (never taken from the provider) and keeps `decision` only when it is well formed. A row with a key that is not usable has no `id` and no `decision`: it is shown, but cannot be archived. `/api/inbound` returns both fields.
 - **Who owns what.** This follows the state map in `packages/core-lib/src/state-layout.mjs`. The pack owns its cache, a file the source declares relative to `.dodd/cache`: the map keeps pack caches there as legacy, rebuildable and not backed up. A pack's new local state goes to `.dodd/packs/<pack id>/` (`packStateFile` in `inbound-state`). The host owns `.dodd/inbound/archive.json`, which the map lists as the legacy `inbound/` entry (durable, backed up, proposed target `packs/inbound/`); the host never writes into a pack's cache or folder, and a pack never writes host state. A path with a drive, an absolute start or a `..` segment is refused, so a pack path cannot name host state. The selftest checks both paths against the map.
 - **Existing installs and migration.** Nothing moves in this contract. A row's ID is its archive key, so entries in an existing `.dodd/inbound/archive.json` keep matching; a source's declared `cache` keeps resolving under `.dodd/cache`; saved `/inbound?tab=&filter=` links keep working; row keys stay as the provider wrote them. `detectInboundState(stateDir, cacheFiles)` finds an existing install by existence only: the archive file, and which declared cache files are present. A provider written before the `decision` field is read as routine. Moving the archive or a cache to `packs/<id>/` later is a migration owned by that change, which reads the old path as a fallback until the migration has run.
-- **Saved links.** `/inbound?tab=<source id>&filter=<filter id>` stays valid. The first `tab` and `filter` win, an unknown tab opens the default with a line saying the asked source is not installed, and other query keys are ignored, not rejected. A source that a pack page lists is not an Inbound tab: its link redirects to that page with its `tab` and `filter`. Whatever page later hosts Inbound must keep these links working with their query.
+- **Saved links.** `/inbound?tab=<source id>&filter=<filter id>` stays valid: it is answered as `?source=<source id>&filter=<filter id>`. The first `tab` and `filter` win, an unknown source lists nothing and the page says that Source has no such value, and other query keys are ignored, not rejected. A source that a pack page lists is not on Inbound: its link redirects to that page with its `tab` and `filter`. Whatever page later hosts Inbound must keep these links working with their query.
 - **Outward actions.** An action that changes something outside Dodd declares `{ owner, repo, account }` before the owner approves it. Immediately before it runs, the caller reads the account and repository that would actually be used and passes both to `checkOutwardTarget`. An account or repository that cannot be read now is a refusal. Logins and names compare case-insensitively.
   `@dodd/core-lib/outward-action` does this for a GitHub action: `ghActingTarget({ owner, repo })` returns the environment the action will run with (the account `DODD_GH_ACCOUNTS` maps the owner to, else gh's active account, with nothing pinned to the declared account) and a `resolve()` that reads the acting login and the repository's current full name through that same environment. `runOutwardAction({ declared, resolve, execute })` resolves once, checks, and only then calls `execute` once with the verified owner and repository, which it must use. A renamed or transferred repository, a switched gh account, an edited mapping or an unreadable lookup each refuse the action and send nothing. Selftest: `node packages/core-lib/src/outward-action.selftest.mjs`, with a fake `gh` and a fake write.
 
-A chip cell may name an `icon` from the host's chip icons. In a `mono` column a text cell truncates with its full value as the tooltip, and wraps on a phone. Any cell may carry a `title` (at most 500 characters), its tooltip: a cell that shows a shortened value, such as a path's last folders, keeps the whole value there.
+A chip cell may name an `icon` from the host's chip icons, drawn where a chip stands in a record. A column's `mono`, `dim` and `optional` are still accepted and change nothing. Any cell may carry a `title` (at most 500 characters), its tooltip: a cell that shows a shortened value, such as a path's last folders, keeps the whole value there.
 
-On a pack page each source's filters are links to `?tab=<source id>&filter=<filter id>` on that page; the page reads them as Inbound does. Beside an open inspector (wider than 1240px) a provider table, on Inbound, a pack page or System > Jobs, hides its `mono`, `dim` and `optional` columns, never its `fill` column, which is the row's identity. System > Jobs applies a source's filter links the same way. A source whose read failed part-way shows its error, and the provider's `detail` folded under it, above the rows it returned (on Inbound as a warning, and its tab reads `N+`).
+On a pack page `?tab=<source id>&filter=<filter id>` shows that source alone with that filter; the page reads them as Inbound does. Under System > Jobs only `filter` applies to the sources, because `tab` is the page's own. A source whose read failed part-way says so above the rows it returned, with its error and the provider's `detail` folded under it (on Inbound in the warning above the list, and its group says "read in part").
 
-An item may carry a `detail`, which the host draws in its Inspector beside the table (layout L1, register + inspector; a sheet at 1240px and below, a full page on a phone). The row gets a Details button. A detail is data only:
+An item may carry a `detail`, which the host draws in the row's open record, beside the list (a sheet at 1240px and below, a full page on a phone). Columns that had no room in the row, and links that the detail lacks, are added to its facts. A detail is data only:
 
 | Key | What | Limit |
 | --- | --- | --- |
@@ -448,7 +494,7 @@ An item may carry a `detail`, which the host draws in its Inspector beside the t
 | `commands` | `{label, text}`: one line each, shown with a Copy button. The page never runs them | 3 commands, 500 characters |
 | `note` | a closing line | 600 characters |
 
-Unknown keys, unsafe links, multi-line commands, unknown icons and anything over a limit make the table invalid, as for any other shape error. A pack that sends `detail`, attention lists or `taskChips` sets `host.core` to a core that has them (v0.50 or later); an older core rejects the table.
+Unknown keys, unsafe links, multi-line commands, unknown icons and anything over a limit make the table invalid, as for any other shape error. A pack that sends `detail`, attention lists or `taskChips` sets `host.core` to a core that has them (v0.50 or later); an older core rejects the table. The tone `running` came after v0.65: a core up to v0.65 rejects a table with it, so a pack that sends it needs a later one in `host.core`.
 
 ## Pack host contract (v0.50, fixture stage)
 
@@ -555,9 +601,10 @@ has it; the writer never reads `.dodd/machine.yaml`.
 
 `dodd packs lock --write --expected-plan <planId> [--adopt <id>@<hash>]... [--remove <id>]...`
 writes the plan the preview showed, with the same flags. Writing the lock is the owner's
-confirmation: the Dodd plugin's guard asks before an agent runs it or edits
-`dodd.packs.lock.json` directly, as it does for the pack switch (in Claude Code and Antigravity;
-it is a speed bump with the same gaps as that guard, and Codex has no tool hook). The guard
+confirmation: when an agent runs this command alone in its call, the Dodd plugin's guard asks
+the user, and it blocks an agent's direct edit of `dodd.packs.lock.json`, as it blocks the pack
+switch (it is a speed bump with the same gaps as that guard; in Codex, which can't ask, the
+command is blocked too). The guard
 also covers the pack trust record, `dodd.packs.trust.json` ([lessons.md](lessons.md), "The guard").
 
 1. It takes `.dodd/updates/packs-write.lock` for the whole write, so a second writer is refused
@@ -744,7 +791,7 @@ from anywhere. `ops/scripts/fixtures/two-module-pack/` is a complete example wit
    (`artifact-mismatch`) until you preview and adopt again. Once a workspace has a lock, a new
    pack is held (`not-locked`) until it is pinned.
 
-6. **Turn it off and on** on Dodd status ("Pack state"), or with
+6. **Turn it off and on** with its switch on System > Versions and updates, or with
    `packOverrides: { my-pack: { enabled: false } }` in `.dodd/machine.yaml`. Off keeps its
    configuration, state, history and pin, and the lock does not change.
 
@@ -796,7 +843,7 @@ A part with no matching contribution, or whose contribution is off because an op
 dependency it `needs` is missing, does not load. An undeclared part is a module error, one per
 part (System > Jobs lists each); a part that is off because an optional pack is missing is
 the pack working as declared, so it is a note ("page 'charts' is off: optional pack
-'charts-pack' is not installed"), shown with the pack notes on Dodd status.
+'charts-pack' is not installed"), shown with the pack notes on System > Versions and updates.
 A pack that is held loads nothing. Contribution ids are unique across all types in a pack,
 so a page and a service cannot share an id; the report says so when they clash. A provider,
 startup or job file may be declared once.
@@ -919,7 +966,7 @@ before module names are de-duplicated, so two copies of a pack cannot hide each 
 levels up, that has an entry named `dodd.pack.yaml`, whatever `package.json` files lie
 between (a `package.json` in `modules/` does not hide the manifest above it). Without a
 manifest, the nearest `package.json` within four levels is the pack folder. This is the
-Packs rail rule, except that the manifest wins. A manifest that exists above four levels
+rule by which the dashboard finds packs, except that the manifest wins. A manifest that exists above four levels
 but out of reach holds the module root (`invalid-manifest`, "levels below its
 `dodd.pack.yaml`"); it is never read as a folder of its own. Folders are compared by real
 path, and the search for the manifest starts from the real path of the module root, so a
@@ -936,7 +983,7 @@ A root with no pack folder is its own folder.
 | Folder name | no `dodd.pack.yaml`, a naming file without `id`, or no pack folder at all | the folder name (`<x>` for a bare `<x>/modules` root) |
 | None (damaged) | `dodd.pack.yaml` is not a regular file (directory, link, dangling link), cannot be read, is empty or only comments, is not valid YAML (including duplicate keys), is not a mapping, or is an invalid contract manifest: any `schema` value other than `dodd.pack/1`, or contract keys (`packApi`, `host`, `contributions`, `dependencies`, `platforms`, `requires`, `config`, `issues`, `artifact`) or a key spelled like `Schema` without a valid `schema` | none: always held, reported as `invalid-manifest` |
 
-The `package.json` name is only the rail label and never an identity. Module names, the
+The `package.json` name is only a name on screen and never an identity. Module names, the
 services root and dashboard provider paths all come from the folder.
 
 **One rule.** A folder whose identity is uncertain is held, not loaded, and its status
@@ -984,7 +1031,7 @@ The rule does not apply in a workspace with no lock and no `packOverrides`. Ther
 files and manifest-less folders load exactly as before. A damaged `dodd.pack.yaml` is
 still held: before v0.50 such a naming file was ignored and its pack loaded.
 
-A held folder contributes no jobs, Inbound sources, Today tiles, pages, providers, startup
+A held folder contributes no jobs, Inbound sources, tiles, pages, providers, startup
 entries, pack services or Antigravity skills and agents. Discovery writes nothing. The
 pack's `dodd.config.yaml` settings, caches, `.dodd/packs/<id>/` folder, run state and
 history stay where they are, and the pack returns unchanged once its identity is clear.
@@ -1023,7 +1070,7 @@ Held packs, and lock entries for packs not installed here, show in install statu
 - **Private override:** `.dodd/machine.yaml` `packOverrides.<id>.enabled`
   ([project-context.md](project-context.md)). It takes precedence over the lock's
   portable `enabled`. The gate reads only this key and does not check the rest of the
-  file. The owner sets it with the switch on Dodd status (`/status`, "Pack state"):
+  file. The owner sets it with the pack's switch on System > Versions and updates (`/system?tab=versions`):
   Off writes `enabled: false`; on removes the entry when the lock's default is on (else
   writes `enabled: true`). It writes through the machine registry's writer and moves no pack
   data: configuration, caches, `.dodd/packs/<id>/`, run state and history stay put.
@@ -1040,7 +1087,7 @@ Held packs, and lock entries for packs not installed here, show in install statu
   identity, has a switch; a switch that could not change whether the pack runs (a pack that
   cannot run for another reason) is shown disabled with the reason. The switch accepts only
   a same-origin request from the dashboard page. In Claude Code and Antigravity the lessons
-  hook's guard asks before an agent's tool calls the route, writes `.dodd/machine.yaml`, or
+  hook's guard blocks an agent's tool call that posts to the route, writes `.dodd/machine.yaml`, or
   clicks the switch in a browser tool. Like the lesson and knowledge guards it is a speed
   bump: a local process that forges the browser headers, scripts written to a file and then
   run, and Codex sessions (no tool hook) are accepted gaps. The writer keeps every section of

@@ -99,7 +99,7 @@ if (control) {
     return execFile.apply(this, args);
   };
   slowed[promisify.custom] = async (file, args, options) => {
-    if (file === "git" && args?.[0] === "tag") await let_go();
+    if (file === "git" && ["for-each-ref", "tag"].includes(args?.[0])) await let_go();
     return execFile[promisify.custom](file, args, options);
   };
   childProcess.execFile = slowed;

@@ -61,134 +61,86 @@ const FILENAME_TITLES = new Set(["summary", "readme", "index", "prompt", "notes"
 export function displayTitle(item: { title?: string; id?: string; slug?: string }): string {
   const raw = (item.title || "").trim();
   if (raw && !FILENAME_TITLES.has(raw.toLowerCase())) {
-    return raw.replace(/^(mission|session|report)\s*:\s*/i, "");
+    // A job that counts writes "1 stale worktree(s)": the number, up to three words before, says which of the two it is.
+    return raw.replace(/^(mission|session|report)\s*:\s*/i, "").replace(/(?<![\p{L}\d.,])(\d+(?:[.,]\d+)*)((?: [\p{L}-]+){1,3})\(s\)/gu, (_, n: string, words: string) => `${n}${words}${n === "1" ? "" : "s"}`);
   }
   const fromId = (item.id || "").split("/").slice(-2, -1)[0];
   const slug = item.slug || fromId || item.id || "";
   return humanizeSlug(slug) || "Untitled";
 }
 
-/** Relative age, coarse on purpose. Precision beyond the day is noise
- *  for anything older than a week, and a long string crowds the row.
+/** Relative age in the words of Time in @dodd/ui: "4 min ago", "3h ago", "3 days ago", always what has passed in full. It knows no time
+ *  zone, so it never says "yesterday".
  *
  *  `now` is for client components rendered on the server too: measured
- *  separately on each side, the label can differ ("3m ago" / "2m ago") and
- *  React throws the server tree away. Pass the server's instant to both. */
+ *  separately on each side, the label can differ ("3 min ago" / "2 min ago")
+ *  and React throws the server tree away. Pass the server's instant to both. */
 export function ago(input: string | number | Date | undefined | null, now: number = Date.now()): string {
   if (input == null) return "";
   const then = input instanceof Date ? input : new Date(input);
   const ms = then.getTime();
   if (!Number.isFinite(ms)) return "";
-  const secs = Math.round((now - ms) / 1000);
-  if (secs < 45) return "just now";
-  const mins = Math.round(secs / 60);
-  if (mins < 60) return `${mins}m ago`;
-  const hours = Math.round(mins / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.round(hours / 24);
-  if (days < 7) return `${days}d ago`;
-  const weeks = Math.round(days / 7);
-  if (weeks < 5) return `${weeks}w ago`;
-  const months = Math.round(days / 30);
-  if (months < 12) return `${months}mo ago`;
-  return `${Math.round(days / 365)}y ago`;
-}
-
-/** Time until a future instant, same coarseness as `ago`.
- *
- *  Returns "" for anything already past. Inbound rendered every one of
- *  its 148 rows as "soon", which is what happens when a formatter has no
- *  branch that can return anything else. */
-export function until(input: string | number | Date | undefined | null): string {
-  if (input == null) return "";
-  const then = input instanceof Date ? input : new Date(input);
-  const ms = then.getTime();
-  if (!Number.isFinite(ms)) return "";
-  const secs = Math.round((ms - Date.now()) / 1000);
-  if (secs <= 0) return "";
-  if (secs < 60) return "in <1m";
-  const mins = Math.round(secs / 60);
-  if (mins < 60) return `in ${mins}m`;
-  const hours = Math.round(mins / 60);
-  if (hours < 24) return `in ${hours}h`;
-  const days = Math.round(hours / 24);
-  if (days < 14) return `in ${days}d`;
-  return `in ${Math.round(days / 7)}w`;
+  const mins = Math.floor((now - ms) / 60_000);
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins} min ago`;
+  if (mins < 1440) return `${Math.floor(mins / 60)}h ago`;
+  const days = Math.floor(mins / 1440);
+  const [n, unit] = days < 14 ? [days, "day"] : days < 30 ? [Math.floor(days / 7), "week"] : days < 365 ? [Math.floor(days / 30), "month"] : [Math.floor(days / 365), "year"];
+  return `${n} ${unit}${n === 1 ? "" : "s"} ago`;
 }
 
 const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const DAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-/** Human reading of a five-field cron expression.
+/** The weekdays of a cron field, Sunday as 0: "1-5", "1,4", "7". Null for what is no list of days. */
+export function cronDays(field: string): number[] | null {
+  const days = field.split(",").flatMap((part) => {
+    const [, from, to] = /^([0-7])(?:-([0-7]))?$/.exec(part) ?? [];
+    if (from === undefined || Number(to ?? from) < Number(from)) return [NaN];
+    return Array.from({ length: Number(to ?? from) - Number(from) + 1 }, (_, i) => (Number(from) + i) % 7);
+  });
+  return days.includes(NaN) ? null : [...new Set(days)].sort((a, b) => a - b);
+}
+
+/** Human reading of a five-field cron expression: "Daily at 07:00", "Mondays at 08:00", "Every 15 min", "Hourly".
  *
- *  Pulse showed raw crons ("0 9 * * *", "15 * / 4 * * *", "45 8 * * 1,4")
- *  as a labelled field on every job card. The cron is the config's
- *  business; a person wants to know when the thing runs. Unparseable
- *  input returns null so the caller can fall back to the raw string in
- *  a mono span rather than render a wrong sentence. */
+ *  The cron is the config's business; a person wants to know when the thing runs. What has no short
+ *  sentence returns null, so the caller can show the raw expression rather than a wrong sentence. */
 export function describeCron(expr: string | undefined | null): string | null {
-  if (!expr) return null;
-  const parts = expr.trim().split(/\s+/);
+  const parts = expr?.trim().split(/\s+/) ?? [];
   if (parts.length !== 5) return null;
-  const [min, hour, dom, mon, dow] = parts;
-
+  const [min, hour, dom, mon, dow] = parts as [string, string, string, string, string];
   const twoDigit = (n: string) => n.padStart(2, "0");
-  const atTime = (h: string, m: string) => `${twoDigit(h)}:${twoDigit(m)}`;
-
   const numeric = (s: string) => /^\d+$/.test(s);
-  const stepOf = (s: string) => {
-    const m = s.match(/^\*\/(\d+)$/);
-    return m ? Number(m[1]) : null;
-  };
+  const stepOf = (s: string) => Number(/^\*\/(\d+)$/.exec(s)?.[1] ?? 0);
+  const everyDay = dom === "*" && mon === "*" && dow === "*";
 
-  // Every minute / every N minutes.
-  if (min === "*" && hour === "*") return "every minute";
-  const minStep = stepOf(min);
-  if (minStep && hour === "*") return `every ${minStep}m`;
-
-  // Hourly at a fixed minute.
-  if (numeric(min) && hour === "*" && dom === "*" && mon === "*" && dow === "*") {
-    return `hourly at :${twoDigit(min)}`;
-  }
-  // Several fixed minutes every hour ("10,40 * * * *": twice an hour).
-  if (/^\d+(,\d+)+$/.test(min) && hour === "*" && dom === "*" && mon === "*" && dow === "*") {
-    const mins = min.split(",").map(twoDigit);
-    return `${mins.length === 2 ? "twice" : `${mins.length} times`} an hour at ${mins.map((m) => `:${m}`).join(", ")}`;
-  }
-
-  // Every N hours at a fixed minute.
-  const hourStep = stepOf(hour);
-  if (numeric(min) && hourStep && dom === "*" && mon === "*" && dow === "*") {
-    return `every ${hourStep}h at :${twoDigit(min)}`;
-  }
-
-  if (!numeric(min) || !numeric(hour)) return null;
-  const time = atTime(hour, min);
-
-  // Weekly / specific weekdays.
-  if (dow !== "*" && dom === "*" && mon === "*") {
-    const days = dow
-      .split(",")
-      .map((d) => Number(d))
-      .filter((d) => Number.isInteger(d) && d >= 0 && d <= 7)
-      .map((d) => (d === 7 ? 0 : d));
-    if (!days.length) return null;
-    if (days.length === 1) return `${DAY_NAMES[days[0]]} ${time}`;
-    if (days.length === 5 && [1, 2, 3, 4, 5].every((d) => days.includes(d))) {
-      return `weekdays ${time}`;
+  if (hour === "*" || stepOf(hour)) {
+    if (!everyDay) return null;
+    const every = stepOf(hour);
+    if (numeric(min)) {
+      const at = Number(min) ? ` at :${twoDigit(min)}` : "";
+      return (every > 1 ? `Every ${every} hours` : "Hourly") + at;
     }
-    return `${days.map((d) => DAY_SHORT[d]).join(", ")} ${time}`;
+    if (hour !== "*") return null;
+    if (min === "*" || min === "*/1") return "Every minute";
+    if (stepOf(min)) return `Every ${stepOf(min)} min`;
+    if (!/^\d+(,\d+)+$/.test(min)) return null;
+    const minutes = min.split(",").map((m) => `:${twoDigit(m)}`);
+    return `${minutes.length === 2 ? "Twice" : `${minutes.length} times`} an hour at ${minutes.join(", ")}`;
   }
 
-  // Monthly on a fixed day.
-  if (numeric(dom) && mon === "*" && dow === "*") {
-    return `monthly on the ${ordinal(Number(dom))} at ${time}`;
+  if (!numeric(min) || !numeric(hour) || mon !== "*") return null;
+  const time = `${twoDigit(hour)}:${twoDigit(min)}`;
+  if (dow !== "*") {
+    const days = dom === "*" ? cronDays(dow) : null;
+    if (!days) return null;
+    if (days.length === 7) return `Daily at ${time}`;
+    if (days.join() === "1,2,3,4,5") return `Weekdays at ${time}`;
+    return `${days.length === 1 ? `${DAY_NAMES[days[0]!]}s` : days.map((d) => DAY_SHORT[d]).join(", ")} at ${time}`;
   }
-
-  // Daily.
-  if (dom === "*" && mon === "*" && dow === "*") return `daily ${time}`;
-
-  return null;
+  if (numeric(dom)) return `Monthly on the ${ordinal(Number(dom))} at ${time}`;
+  return dom === "*" ? `Daily at ${time}` : null;
 }
 
 function ordinal(n: number): string {
@@ -204,31 +156,6 @@ function ordinal(n: number): string {
     default:
       return `${n}th`;
   }
-}
-
-/** Label for a Claude Code session.
- *
- *  Sessions listed six consecutive rows reading "Read the file
- *  services/jobs/definitions/<job>/prompt.md and follow all instructions
- *  in it..." — those are scheduled job runs, and the job name is the
- *  only part that distinguishes them. Recognise that shape and name the
- *  job; otherwise tidy the first user message into a label. */
-export function sessionLabel(firstMessage: string | undefined | null): string {
-  const raw = (firstMessage || "").trim();
-  if (!raw) return "Untitled session";
-
-  // Three shapes over time: services/jobs/definitions/<job>/prompt.md (before
-  // modules), <module>/jobs/<job>/prompt.md, and the per-run rendered prompt
-  // .dodd/jobs/prompts/<job>.md.
-  const jobRun =
-    raw.match(/(?:services[/\\]jobs[/\\]definitions|[/\\]jobs)[/\\]([\w-]+)[/\\]prompt\.md/i) ??
-    raw.match(/\.dodd[/\\]jobs[/\\]prompts[/\\]([\w-]+)\.md/i);
-  if (jobRun) return `Scheduled run: ${jobRun[1]}`;
-
-  const oneLine = raw.replace(/\s+/g, " ").trim();
-  const firstSentence = oneLine.split(/(?<=[.!?])\s/)[0] || oneLine;
-  const label = firstSentence.length > 96 ? `${firstSentence.slice(0, 95)}…` : firstSentence;
-  return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
 /** Flatten markdown to plain text for a one-line summary.

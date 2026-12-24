@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
 import { recordActivity } from "./activity.ts";
+import { cutAtWord, plainWords } from "./excerpt.ts";
 import type { TaskStore } from "./store.ts";
 import { TaskNotFoundError } from "./store.ts";
 import { answerRecords } from "./task-delivery.ts";
@@ -120,8 +121,9 @@ export function addComment(store: TaskStore, contentDir: string, stateDir: strin
   recordActivity(stateDir, {
     kind: "task.comment",
     ref: taskId,
-    title: `${taskId} ${task.title}`,
-    detail: `${name}: ${text.replace(/\s+/g, " ").slice(0, 140)}`,
+    title: `${task.key ?? taskId} ${task.title}`,
+    detail: `${name}: ${cutAtWord(plainWords(text), 139)}`,
+    plain: true,
     href: `/tasks?task=${taskId}`,
     actor: kind === "me" ? "dashboard" : name,
   });

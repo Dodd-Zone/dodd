@@ -28,7 +28,8 @@ export const MODULE_PART_TYPES = Object.freeze(["provider", "startup", "job", "p
 
 /** Parse a module manifest's text with the full YAML parser (flow mappings, block scalars). Throws on invalid YAML. */
 export function parseModuleManifestText(text) {
-  return YAML.parse(text, { uniqueKeys: true }) ?? {};
+  // Errors only, and never "silent": a damaged file would then be accepted.
+  return YAML.parse(text, { uniqueKeys: true, logLevel: "error" }) ?? {};
 }
 
 const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);

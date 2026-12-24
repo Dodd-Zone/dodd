@@ -500,8 +500,8 @@ describe("on a phone", { concurrency: true }, () => {
     const several = ex("multi-select", "none");
     await several.getByRole("combobox").click();
     await several.getByRole("option", { name: "Job" }).click();
-    await several.getByRole("button", { name: "Done" }).click();
-    assert.deepEqual([await several.getByRole("listbox").count(), await line(several.getByRole("combobox"))], [0, "Type · 1"]);
+    await several.getByRole("button", { name: "Close" }).click();
+    assert.deepEqual([await several.getByRole("listbox").count(), await line(several.getByRole("combobox"))], [0, "Type: Job"]);
   }, { view: "phone" });
 
   check("combobox: the sheet has the text field, with 16px text, and gives the focus back", async ({ page, ex, events }) => {

@@ -1,0 +1,45 @@
+/* The Feedback dialog (components/shell/FeedbackDialog.tsx, frame 0067), over @dodd/ui's Dialog. */
+.dodd-feedback form { display: flex; flex-direction: column; gap: var(--dodd-space-lg); padding-top: var(--dodd-space-sm); }
+.dodd-feedback textarea { resize: vertical; }
+
+.dodd-feedback :is([data-part='attached'], [data-part='image']) { display: flex; flex-direction: column; align-items: flex-start; gap: var(--dodd-space-sm); min-width: 0; }
+.dodd-feedback :is([data-part='heading'], [data-part='what'], [data-part='note']) { color: var(--dodd-color-text-muted); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
+.dodd-feedback [data-part='item'] {
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+  gap: var(--dodd-space-sm);
+  min-width: 0;
+  padding: var(--dodd-space-xs) var(--dodd-space-xs) var(--dodd-space-xs) var(--dodd-space-md);
+  border: var(--dodd-border-width) solid var(--dodd-color-separator);
+  border-radius: var(--dodd-radius-md);
+}
+.dodd-feedback [data-part='item'] > [data-part='name'] { flex: 1; min-width: 0; color: var(--dodd-color-text); overflow-wrap: anywhere; }
+.dodd-feedback [data-part='item'] > img { flex: none; width: 48px; height: 36px; object-fit: cover; border-radius: var(--dodd-radius-sm); }
+.dodd-feedback [data-part='refused'] { color: var(--dodd-color-coral); }
+.dodd-feedback [data-part='note'] { margin: 0; }
+.dodd-feedback [data-part='buttons'] { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--dodd-space-sm); }
+
+@media (pointer: coarse), (max-width: 760px) {
+  .dodd-feedback [data-part='image'] > .dodd-button > button, .dodd-feedback [data-part='buttons'] button, .dodd-feedback [data-part='item'] button { min-height: var(--dodd-size-control-phone); }
+  .dodd-feedback [data-part='item'] button { min-width: var(--dodd-size-control-phone); }
+}
+
+/* System > Feedback (components/feedback/, frame 0062): the kind's colour, and what a report holds. */
+.dodd-tag.feedback-looks-wrong > [data-part='label'] { background: var(--dodd-color-tint-amber); color: var(--dodd-color-amber); }
+.dodd-tag.feedback-doesnt-work > [data-part='label'] { background: var(--dodd-color-tint-coral); color: var(--dodd-color-coral); }
+.dodd-tag.feedback-missing > [data-part='label'] { background: var(--dodd-color-tint-blue); color: var(--dodd-color-blue); }
+.dodd-tag.feedback-confusing > [data-part='label'] { background: var(--dodd-color-tint-violet); color: var(--dodd-color-violet); }
+.dodd-tag.feedback-idea > [data-part='label'] { background: var(--dodd-color-tint-emerald); color: var(--dodd-color-emerald); }
+.dodd-page .dodd-row > [data-part='lead'] .dodd-tag.feedback-kind { --tag-width: 96px; }
+.feedback-sent { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dodd-space-md); color: var(--dodd-color-text-muted); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
+.feedback-said { margin: 0; color: var(--dodd-color-text-secondary); white-space: pre-wrap; overflow-wrap: anywhere; }
+.feedback-picture { max-width: 100%; height: auto; border: var(--dodd-border-width) solid var(--dodd-color-separator); border-radius: var(--dodd-radius-md); }
+.feedback-image { display: flex; flex-direction: column; align-items: flex-start; gap: var(--dodd-space-sm); margin: 0; }
+.feedback-image > figcaption { color: var(--dodd-color-text-muted); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
+.feedback-foot { display: flex; flex-direction: column; gap: var(--dodd-space-sm); min-width: 0; width: 100%; }
+.feedback-waits { margin: 0; color: var(--dodd-color-text-secondary); }
+/* The only action of a waiting report: a finger's height, also inside its line. */
+@media (pointer: coarse), (max-width: 760px) {
+  .feedback-waits .dodd-link { display: inline-flex; align-items: center; justify-content: center; min-height: var(--dodd-size-control-phone); min-width: var(--dodd-size-control-phone); }
+}

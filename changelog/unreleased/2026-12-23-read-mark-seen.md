@@ -1,8 +1,9 @@
 ---
 type: Fixed
-summary: "“Mark read” shows at once in the Library — the list and the search no longer answer with the old state right after the click."
+summary: "“Mark read” shows in the Library at once."
 ---
 
 ## What changed
-
-"Mark read" and "Mark unread" were saved, but the list or the search asked for right after the click could still come from the server's memory, because only the file watcher told it about the change, a moment later. The row and the button then kept the old state until the next refresh. The save now says so itself. "Mark reports read" is fixed the same way.
+- "Mark read", "Mark unread" and "Mark all read" were saved, but the list or the search could still show the old state until the next refresh.
+- The open document is read again where it is, and the scroll position stays. When that reading fails, the document stays on the screen.
+- The results of a typed search are read again as well.

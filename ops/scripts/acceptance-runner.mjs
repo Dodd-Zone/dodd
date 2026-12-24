@@ -17,7 +17,7 @@
 // --routes-file is a JSON array of paths. Findings print as a table and go to
 // <out>/report.json and <out>/summary.md; the exit code is 1 on any finding unless
 // --no-fail. It never opens the owner's browser (DODD_NO_BROWSER=1) and removes its
-// build and workspace afterwards (--keep leaves both). docs/dashboard.md, "Acceptance runner".
+// build and workspace afterwards (--keep leaves both). docs/dashboard/tests.md, "Acceptance runner".
 
 import fs from "node:fs";
 import { createRequire } from "node:module";
@@ -37,8 +37,8 @@ export const VIEWPORTS = [
 ];
 export const DEFAULT_ROUTES = [
   "/", "/tasks", "/tasks/settings", "/missions", "/roadmaps", "/inbound", "/review",
-  "/library", "/library/lessons", "/library/proposals", "/library/next", "/library/knowledge", "/library/health",
-  "/library/project-context", "/review/updates", "/review/lessons", "/sessions", "/system", "/status", "/does-not-exist",
+  "/library", "/library/lessons", "/library/health",
+  "/projects", "/review?tab=history", "/sessions", "/system", "/system?tab=versions", "/does-not-exist",
 ];
 const OPENER = ".tb-search";
 const BLOCKING = new Set(["serious", "critical"]);

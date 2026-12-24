@@ -33,6 +33,8 @@ test('a message is cut at its fences and its words of code, and at nothing else'
   assert.deepEqual(shape('a ` b\nc ` d'), [['prose', 'a ` b\nc ` d']], 'a mark alone is text, and none reaches over the end of a line');
   assert.deepEqual(shape('x\n\n```src/a.ts\n1\n\n2\n```\n\ny'), [['prose', 'x'], ['code', '1\n\n2', 'src/a.ts'], ['prose', 'y']]);
   assert.deepEqual(shape('```\r\na\r\n~~~\r\n````\r\nb'), [['code', 'a\n~~~', ''], ['prose', 'b']], 'only its own mark, as long or longer, ends a fence');
+  assert.deepEqual(shape('~~~~ \t a b \n~~~\n~~~~~ \t\nc'), [['code', '~~~', 'a b'], ['prose', 'c']], 'spaces after a mark are no name');
+  assert.deepEqual(shape('```\na\n```\xa0\nb'), [['code', 'a\n```\xa0\nb', '']], 'only spaces and tabs may follow the mark that ends a fence');
   assert.deepEqual(shape('```\nno end'), [['code', 'no end', '']]);
   assert.deepEqual(shape('**a** <b>c</b> [d](e)\n# f'), [['prose', '**a** <b>c</b> [d](e)\n# f']]);
   assert.deepEqual([shape(''), shape('\n\n')], [[], []]);
@@ -115,10 +117,10 @@ test('every state says so in words', () => {
   const words = (props: Partial<TranscriptProps>) => textInMarkup(show(props));
   assert.equal(words({ entries: undefined }), 'Reading the session…');
   assert.equal(words({ entries: null }), 'Transcript unavailableIt could not be read.');
-  for (const entries of [null, undefined]) assert.equal(words({ entries, reason: 'Codex could not be read.', onRetry: () => {} }), 'Transcript unavailableCodex could not be read.Try again');
+  for (const entries of [null, undefined]) assert.equal(words({ entries, reason: 'Codex could not be read.', onRetry: () => {} }), 'Transcript unavailableCodex could not be read.Retry');
   assert.equal(words({ entries: [], reason: 'Codex could not be read.' }), 'Transcript unavailableCodex could not be read.', 'a reason is never dropped');
   const beside = words({ entries: [{ kind: 'gap', count: 2 }], reason: 'Its end could not be read.', onRetry: () => {} });
-  assert.match(beside, /Its end could not be read\.Try again.*2 messages are not shown$/, 'nor beside what was read');
+  assert.match(beside, /Its end could not be read\.Retry.*2 messages are not shown$/, 'nor beside what was read');
   assert.doesNotMatch(beside, /unavailable/);
   assert.equal(words({ entries: null, gone: true, onRetry: () => {} }), 'This session is goneIts transcript was deleted, or it is on another machine.', 'nothing to try again');
   assert.equal(words({}), 'Nothing was said in this session.');

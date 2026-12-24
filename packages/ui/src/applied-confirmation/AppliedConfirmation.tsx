@@ -19,7 +19,9 @@ export interface AppliedConfirmationProps {
   waiting?: number | null;
   /** Opens the next item. */
   onNext?: () => void;
-  /** The way on when nothing waits, such as a LinkButton to the Overview. */
+  /** In place of "Next · 3 waiting", where what comes next doesn't wait for a decision. */
+  nextLabel?: string;
+  /** The way on when nothing waits, such as a LinkButton to the Overview. With `already` it stands there in any case: the way to what was decided. */
   action?: ReactNode;
   /** Called once, when the words have stood long enough: the host then opens the next item by itself. Not after a press on Next. */
   onAnnounced?: () => void;
@@ -27,7 +29,7 @@ export interface AppliedConfirmationProps {
 }
 
 /** Applied confirmation: what a decision has changed, said before the next item opens. Style it with `applied-confirmation.css`, `button.css` and `focus.css`. */
-export function AppliedConfirmation({ text, already = false, waiting, onNext, action, onAnnounced, className }: AppliedConfirmationProps): ReactElement {
+export function AppliedConfirmation({ text, already = false, waiting, onNext, nextLabel, action, onAnnounced, className }: AppliedConfirmationProps): ReactElement {
   const shown = text !== null && text !== undefined;
   const words = shown ? textOr(text, already ? 'Already applied. Nothing was written again' : 'Applied') : '';
   const left = countOf(waiting);
@@ -61,10 +63,10 @@ export function AppliedConfirmation({ text, already = false, waiting, onNext, ac
             onNext();
           }}
         >
-          {`Next · ${left} waiting`}
+          {textOr(nextLabel, `Next · ${left} waiting`)}
         </Button>
       ) : null}
-      {shown && !left ? action : null}
+      {shown && (already || !left) ? action : null}
     </div>
   );
 }

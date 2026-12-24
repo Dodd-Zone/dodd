@@ -73,7 +73,10 @@ const listed = (names: string[]) => (names.length < 2 ? names.join('') : `${name
 /** A draft in words, for a line of its own ("Mondays at 14:00") and for a sentence ("every Monday at 14:00"). Nothing for `custom`. */
 export function wordsOf({ mode, time, minute, days }: Draft): { line: string; sentence: string } | undefined {
   if (mode === 'custom') return undefined;
-  if (mode === 'hourly') return { line: `Hourly at minute ${Number(minute)}`, sentence: `every hour at minute ${Number(minute)},` };
+  if (mode === 'hourly') {
+    const past = Number(minute) ? ` at :${minute.trim().padStart(2, '0').slice(-2)}` : '';
+    return { line: `Hourly${past}`, sentence: `every hour${past},` };
+  }
   if (mode === 'daily' || (mode === 'weekly' && days.length === 7)) return { line: `Daily at ${time}`, sentence: `every day at ${time}` };
   if (mode === 'weekdays') return { line: `Weekdays at ${time}`, sentence: `Monday to Friday at ${time}` };
   const names = days.map((day) => DAY_NAMES[day]);

@@ -74,7 +74,9 @@ const header = (options: Partial<RecordHeaderOptions> = {}) => recordHeaderHtml(
 const reactHeader = (props: Partial<RecordHeaderProps> = {}) => render(createElement(RecordHeader, { title: 'Payouts', ...props }));
 
 test('Record header: what is missing says so, what the record does not have leaves no empty place', () => {
-  assert.equal(words(header({ recordKey: null, status: null, title: ' ', facts: [' ', null, 'P1'] })), '–|?|Unknown|P1|Untitled');
+  assert.equal(words(header({ recordKey: null, status: null, title: ' ', facts: [' ', null, 'P1'] })), '–|Unknown|P1|Untitled');
+  const all = { recordKey: 'AT-1', status: 'Doing', facts: ['today'], aside: 'two repositories' };
+  for (const make of [header, reactHeader]) assert.deepEqual([make(all), make({ ...all, level: 1 })].map(words), ['AT-1|Doing|today|Payouts|two repositories', 'AT-1|Doing|Payouts|today|two repositories'], 'a page says its title before the facts');
   assert.equal(header(), '<div class="dodd-record-header"><div data-part="frame"><div data-part="head"><h2 data-part="title"><span data-part="name" dir="auto">Payouts</span></h2></div></div></div>');
   assert.equal(header({ facts: [null], metrics: [], aside: ' ', details: null, tabs: undefined }), header());
   assert.equal(reactHeader({ facts: [false, null], metrics: [null, false], aside: false, details: null }), header());
@@ -107,6 +109,7 @@ test('Side panel: every state has the same frame, and says what it is', () => {
     'Untitled|Notes|text|Decide', 'Loading…|Loading the record', 'Not found|This record is not there any more. It may have been moved or deleted.',
     'Could not be read|Error: |Could not read this record; try again.|Retry|Retrying…',
   ]);
+  for (const state of PANEL_STATES) assert.equal(panel({ state, action: 'Restore it' }).includes('Restore it'), state === 'missing' || state === 'error', `${state}: what still can be done`);
   for (const state of PANEL_STATES) {
     assert.match(panel({ state }), /^<div role="complementary" tabindex="-1" data-form="auto" data-state="\w+" aria-labelledby="([^"]+)" class="dodd-panel dodd-focus"><div data-part="header">.*<h2 data-part="title" id="\1" class="dodd-focus" tabindex="-1" aria-describedby="[^"]+">/);
     assert.ok(panel({ state, title: 'Known' }).includes('>Known<'), 'a title that is known is shown in every state');

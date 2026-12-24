@@ -1,5 +1,6 @@
-/* Value widget: one fact under its label. Needs tokens.css, and button.css for the spinner. Knobs: --value-widget-padding.
-   Parts: label, value, as-of, state. Every state has the same height. */
+/* Value widget: one fact under its label. Needs tokens.css, button.css for the spinner, and status.css. Knobs: --value-widget-padding.
+   Parts: head (label and status, where there is one), label, value, as-of, state. Every state has the same height, also with a status, as long as
+   label and status fit on one line. */
 .dodd-value-widget {
   display: flex;
   flex-direction: column;
@@ -14,6 +15,10 @@
   font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family);
   overflow-wrap: break-word;
 }
+
+.dodd-value-widget > [data-part='head'] { display: flex; justify-content: space-between; gap: var(--dodd-space-sm); }
+.dodd-value-widget > [data-part='head'] > [data-part='label'] { min-width: 0; }
+.dodd-value-widget > [data-part='head'] > .dodd-status { flex: none; }
 
 .dodd-value-widget > [data-part='value'] {
   display: flex;

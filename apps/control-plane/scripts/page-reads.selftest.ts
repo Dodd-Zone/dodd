@@ -5,8 +5,10 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import http from "node:http";
+import { createRequire, registerHooks, syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { PassThrough } from "node:stream";
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(tmpdir(), "dodd-page-reads-")));
 process.env.DODD_HOME = root;
@@ -69,7 +71,7 @@ void (async () => {
   const row = { source: "github", type: "pr-mine", url: PR, title: "Change", meta: { repo: "acme/reads", pr: "#1", state: "OPEN", draft: false, ci: "passing", comments: 0, unresolved: 0 } };
   inbound({ cached: false, fetchedAt: "2026-12-01T00:00:00Z", rows: [{ source: "github", type: "issue", url: PR, meta: { state: "closed" } }, row] });
   assert.equal(view().prs.checkedAt, "2026-12-01T00:00:00.000Z");
-  assert.deepEqual(link(), { state: "open", draft: false, ci: "passing" });
+  assert.deepEqual(link(), { state: "open", draft: false, checkedAt: "2026-12-01T00:00:00Z" });
   // A file that is not in that shape is ignored: the page renders, and a file without its own time never looks fresh.
   for (const data of [null, 3, { fetchedAt: "2026-12-01T00:00:00Z", rows: { 0: row } }, { rows: [row] }, { fetchedAt: "soon", rows: [row] }, { fetchedAt: "2026-12-01T00:00:00Z", rows: [null, 5, { ...row, url: 7 }, { ...row, type: {} }, { ...row, meta: null }, { ...row, meta: { state: 1 } }] }]) {
     inbound(data);
@@ -81,17 +83,18 @@ void (async () => {
   put(".dodd/cache/roadmap-prs.json", JSON.stringify({ [PR]: { state: "merged", checkedAt: "2026-12-02T00:00:00Z" } }));
   assert.equal(link()?.state, "merged", "a later check wins over the older Inbound row");
   assert.equal(prSummary(view().prs, () => "3d ago"), "Pull requests merged, checked 3d ago");
+  assert.equal(prSummary({ ...view().prs, known: 40, total: 260 }, () => "just now"), "40 of 260 pull request states checked, just now");
   put(".dodd/cache/roadmap-prs.json", JSON.stringify({ [PR]: { state: "closed", checkedAt: "2026-11-01T00:00:00Z" } }));
   assert.equal(link()?.state, "open", "an older check does not");
   put(".dodd/cache/roadmap-prs.json", JSON.stringify({ [PR]: { state: "merged", checkedAt: "2026-11-01T00:00:00Z" } }));
   assert.equal(link()?.state, "merged", "merged is final, also when the Inbound file is newer");
-  // A Refresh knows no CI result: Inbound's stays while both agree on the state. "none" is no result to show.
-  put(".dodd/cache/roadmap-prs.json", JSON.stringify({ [PR]: { state: "open", checkedAt: "2026-12-02T00:00:00Z" } }));
-  assert.equal(link()?.ci, "passing", "the CI result stays after a Refresh");
-  put(".dodd/cache/roadmap-prs.json", JSON.stringify({ [PR]: { state: "closed", checkedAt: "2026-12-02T00:00:00Z" } }));
-  assert.equal(link()?.ci, undefined, "but not beside another state");
-  inbound({ cached: false, fetchedAt: "2026-12-03T00:00:00Z", rows: [{ ...row, meta: { ...row.meta, ci: "none" } }] });
-  assert.deepEqual([link()?.state, link()?.ci], ["open", undefined], "a pull request without checks shows its state only");
+  // A state that claims a time in the future was never checked: it would win over every later answer.
+  inbound({ cached: false, fetchedAt: "2026-12-01T00:00:00Z", rows: [row] });
+  put(".dodd/cache/roadmap-prs.json", JSON.stringify({ [PR]: { state: "closed", checkedAt: "2999-01-01T00:00:00Z" } }));
+  assert.equal(link()?.state, "open");
+  // Both readers say the same: what the store puts on the link is what the page shows.
+  put(".dodd/cache/roadmap-prs.json", "{}");
+  assert.deepEqual(getRoadmap(path.join(root, "content"), path.join(root, ".dodd"), "reads")!.streams[0].phases[0].items[0].linkStates?.[PR], link());
 
   // No gh on PATH: Refresh says so and keeps the cache.
   put(".dodd/cache/roadmap-prs.json", "{}");
@@ -136,6 +139,49 @@ void (async () => {
   assert.equal(fs.readFileSync(calls, "utf8").trim().split("\n").length, 13, "each pull request was asked for once");
   assert.equal(cached().length, 13, "both roadmaps' states are kept");
 
+  // A page of the kit: its heading and its list ask for the same data, which is read once per request.
+  const { createElement: h } = await import("react");
+  // Next's bundler gives a server file this part of next/navigation; plain Node would load the browser's.
+  registerHooks({ resolve: (name, context, next) => next(name === "next/navigation" ? "next/dist/client/components/navigation.react-server.js" : name, context) });
+  const { pageLoader } = await import("../lib/pages/page-view");
+  const { renderToPipeableStream } = createRequire(import.meta.url)("next/dist/compiled/react-server-dom-webpack/server.node") as { renderToPipeableStream: (el: unknown, map: object) => { pipe: (to: PassThrough) => PassThrough } };
+  let reads = 0;
+  const load = pageLoader("reads", { rows: [] as string[] }, (scope: string) => ({ rows: [`${scope} read ${++reads}`] }));
+  const Part = async ({ scope }: { scope: string }) => h("p", null, (await load(scope)).rows[0]);
+  const request = async () => {
+    let sent = "";
+    for await (const part of renderToPipeableStream(h("div", null, h(Part, { scope: "a" }), h(Part, { scope: "a" })), {}).pipe(new PassThrough())) sent += part;
+    return sent;
+  };
+  assert.equal((await request()).match(/a read 1/g)?.length, 2, "both parts have the one read");
+  assert.match(await request(), /a read 2/, "the next request reads again");
+  assert.equal(reads, 2);
+
+  // The Roadmaps list: however many roadmaps and parts of the page there are, a request reads the task store at most once.
+  put("content/tasks/T-0001-ship.md", "---\nid: T-0001\ntitle: Ship\nstatus: todo\n---\n");
+  put("content/roadmaps/broken/roadmap.yaml", "title: [\n");
+  const { loadRoadmapsPage } = await import("../lib/pages/roadmaps");
+  const readFile = fs.readFileSync;
+  let tasks = 0;
+  fs.readFileSync = ((file: string, ...more: []) => {
+    if (String(file).endsWith("T-0001-ship.md")) tasks += 1;
+    return readFile(file, ...more);
+  }) as typeof fs.readFileSync;
+  syncBuiltinESMExports();
+  const Names = async () => {
+    const { rows, partial } = await loadRoadmapsPage();
+    return h("p", null, `${rows.map((r) => r.slug).sort()} without ${partial.map((e) => e.name)}`);
+  };
+  const page = async () => {
+    let sent = "";
+    for await (const part of renderToPipeableStream(h("div", null, h(Names), h(Names)), {}).pipe(new PassThrough())) sent += part;
+    return sent;
+  };
+  assert.equal((await page()).match(/long,reads,short,wide without broken/g)?.length, 2, "a roadmap that can't be read is named, the others stay");
+  assert.equal(tasks, 1, "the first request reads the task store once");
+  await page();
+  assert.ok(tasks <= 2, "and the next one at most once");
+
   // "Mark read" and "Mark unread": the next list and the next search show it at once. The file watcher
   // can't have reported the write yet, so the save itself has to say that something changed.
   put("content/ops-runs/daily/2026-12/2026-12-01-daily.md", "---\ntitle: Daily quillfeather\ndate: 2026-12-01\nreviewed: false\n---\n\n# Daily quillfeather\n");
@@ -150,6 +196,42 @@ void (async () => {
     assert.equal(answer.status, 200);
     assert.deepEqual(seen(), [reviewed, reviewed], `marked ${reviewed ? "read" : "unread"}`);
   }
+
+  // The Tasks list: however many parts ask, a request reads each task file once, and a broken one is a row.
+  put("content/tasks/T-0001-ship.md", "---\nid: T-0001\ntitle: Ship it today\nstatus: todo\n---\n");
+  put("content/tasks/T-0002-broken.md", "---\nid: T-0002\n<<<<<<< HEAD\ntitle: [\n");
+  const { loadTasksPage } = await import("../lib/pages/tasks");
+  const Tasks = async () => {
+    const { rows, error, projects } = await loadTasksPage();
+    return h("p", null, error?.reason ?? `${rows.map((t) => `${t.title}${t.broken ? " broken" : ""}`).sort()} of ${projects.length}`);
+  };
+  tasks = 0;
+  let list = "";
+  for await (const part of renderToPipeableStream(h("div", null, h(Tasks), h(Tasks)), {}).pipe(new PassThrough())) list += part;
+  assert.equal(list.match(/T-0002-broken\.md broken,Ship it today of/g)?.length, 2, list);
+  assert.equal(tasks, 1, "one read of the task store per request");
+
+  // A workspace with statuses of its own, two for work in progress and no `doing`: every old link lists as many tasks as its count says.
+  put("content/tasks/settings.yaml", `statuses:\n${[["todo", "open"], ["building", "active"], ["review", "active"], ["waiting", "waiting"], ["blocked", "blocked"], ["done", "closed"], ["archived", "closed"]].map(([id, category]) => `  - { id: ${id}, label: ${id}, category: ${category} }`).join("\n")}\npriorities: []\n`);
+  for (const [i, status] of ["todo", "building", "review", "waiting", "blocked", "done", "archived", "unheard-of"].entries()) {
+    put(`content/tasks/T-010${i}-x.md`, `---\nid: T-010${i}\ntitle: Is ${status}\nstatus: ${status}\nowner: ai\ndue: 2020-01-0${i + 1}\n---\n\n## Brief\nDo it.\n`);
+  }
+  const { tasksAddress } = await import("../lib/pages/tasks");
+  const { tasksAt } = await import("./lib/tasks-at");
+  const { selectScope, scopeHref, WORK_SCOPES } = await import("@dodd/tasks/selectors");
+  const { taskStore } = await import("../lib/data/tasks");
+  const all = taskStore().list().filter((t) => !t.broken);
+  const { statuses } = taskStore().settings();
+  assert.equal(tasksAddress(new URLSearchParams("scope=in-progress&view=list")), "/tasks?status=building,review");
+  const names = (list: { title: string }[]) => list.map((t) => t.title).sort();
+  for (const scope of WORK_SCOPES) assert.deepEqual(names(tasksAt(scopeHref(scope), all, "2026-12-22", [], statuses)), names(selectScope(all, scope, "2026-12-22")), scope);
+  assert.equal(selectScope(all, "in-progress", "2026-12-22").length, 2);
+  assert.deepEqual([names(tasksAt("/tasks?show=done", all, "2026-12-22", [], statuses)), names(tasksAt("/tasks?status=done", all, "2026-12-22", [], statuses))], [["Is archived", "Is done"], ["Is done"]]);
+
+  // Settings that can't be used: the page says what that means for its numbers, and what to do.
+  put("content/tasks/settings.yaml", "statuses: [\n");
+  const said = (await loadTasksPage()).problems.map((p) => `${p.text} ${p.name}`).join();
+  assert.match(said, /can't be read.*finished tasks counts as open, and numbers can be too high\. Correct content\/tasks\/settings\.yaml/);
 
   feed.close();
   console.log("page-reads selftest: ok");

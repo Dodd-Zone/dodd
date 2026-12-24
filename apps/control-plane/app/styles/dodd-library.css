@@ -1,0 +1,38 @@
+/* The Library list (components/library/LibraryList.tsx) and its open document (DocumentPanel.tsx) on the page kit. Built on the @dodd/ui tokens. */
+.dodd-library-type { --tag-width: 80px; display: inline-flex; flex: 1; align-items: center; justify-content: space-between; gap: var(--dodd-space-sm); }
+.dodd-library-type > [data-part='unread'] { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--dodd-color-emerald); }
+
+.dodd-page[data-list='documents'] .dodd-page-links > a { white-space: pre; }
+/* On a phone the links stand in two columns, so they take the same room before and after their numbers are there. */
+@media (max-width: 760px) { .dodd-page[data-list='documents'] .dodd-page-links { display: grid; grid-template-columns: 1fr 1fr; } }
+
+/* Why "Mark all read" is off hangs under the button, over the room below: in the line it would move the search while somebody types in it.
+   While the rows are read, and over the open filters, it is there for a screen reader only. */
+.dodd-page[data-list='documents'] .dodd-toolbar [data-part='end'] .dodd-button { position: relative; }
+.dodd-page[data-list='documents'] .dodd-toolbar [data-part='end'] [data-part='reason'] { position: absolute; z-index: 1; inset: calc(100% + var(--dodd-space-xs)) 0 auto auto; width: max-content; }
+.dodd-page[data-list='documents']:is(:has(.dodd-skeleton), :has([data-part='filters'][data-open])) .dodd-toolbar [data-part='end'] [data-part='reason'] { clip-path: inset(50%); }
+
+/* A document is there to be read: its panel takes what the list does not need, up to the width of frame 0058. */
+@media (min-width: 1241px) {
+  .dodd-page[data-list='documents'][data-panel] { grid-template-columns: minmax(0, 1fr) clamp(520px, 100% - 860px, 840px); }
+}
+
+/* Beside an open document one line has no room for all of the toolbar: the number and "Mark all read" stand under the filters, also while there
+   is no such button, so that it moves no row when it comes. The search keeps the width of frame 0058. */
+@container (min-width: 751px) and (max-width: 960px) {
+  .dodd-page[data-list='documents'][data-panel] .dodd-toolbar > [data-part='tools'] > [data-part='search'] { flex-basis: 205px; }
+  .dodd-page[data-list='documents'][data-panel] .dodd-toolbar > [data-part='tools'] > [data-part='end'] { flex: 1 0 100%; justify-content: flex-end; min-height: var(--dodd-size-control); }
+}
+/* Its button stands in one line with "Open full page" and the cross. */
+.dodd-page[data-list='documents'] > [data-part='panel'] .dodd-record-header [data-part='aside'] { align-self: start; }
+
+/* The open document. The links in it are followed by one listener around all of it, which takes no room of its own. */
+.dodd-library-record { display: contents; }
+.dodd-library-read { display: inline-flex; align-items: center; gap: var(--dodd-space-xs); }
+.dodd-library-read[data-unread]::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--dodd-color-emerald); }
+.dodd-library-action { display: grid; justify-items: start; gap: var(--dodd-space-xs); }
+.dodd-library-action > .dodd-status-error { font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
+.dodd-library-record .dodd-task-links { padding: var(--dodd-space-xs) var(--dodd-space-md); }
+.dodd-library-record .dodd-task-links > li > span:not(:first-child) { flex: none; max-width: 50%; color: var(--dodd-color-text-muted); }
+.dodd-library-record .dodd-task-links [data-part='problem'] { color: var(--dodd-color-amber); }
+.dodd-library-record > .dodd-panel-section > * { max-width: var(--dodd-size-reading-width); }

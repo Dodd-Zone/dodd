@@ -14,17 +14,19 @@ import { readData, splitFrontmatter } from "@dodd/core-lib/frontmatter";
 import { readProjectDocuments, type InvalidProjectManifest } from "@dodd/core-lib/project-identity";
 import { loadLessons, memoryDirFor } from "@dodd/lessons";
 import { localDate } from "@dodd/tasks/derive";
-import { brokenMarkdownLinksAsync } from "../../../../ops/scripts/lib/markdown-link-check.mjs";
 import { CONTENT_DIRS, CONTENT_ROOT, WORKSPACE_ROOT } from "@/lib/config";
-import { loadContentModel } from "@/lib/content-model";
-import { reuseWhileUnchanged } from "@/lib/content-watch";
+import { contentModel, loadContentModel } from "@/lib/content-model";
+import { bumpContentGeneration, reuseWhileUnchanged } from "@/lib/content-watch";
 import { contentHealth, getContentHealth } from "@/lib/data/content-health";
-import { readDoc } from "@/lib/data/doc-cache";
+import { markNotesReadAhead, notesReadAhead, readDoc, readFilesAhead, type Texts } from "@/lib/data/doc-cache";
+import { checkFileLinks } from "@/lib/data/file-links";
+import { KNOWN_ISSUES, readersOf, readsWhole } from "@/lib/data/health-notes";
 import { getKnowledgeHealth } from "@/lib/data/lessons";
-import { getItems } from "@/lib/data/server";
 import { workspaceToday } from "@/lib/data/tasks";
 import { buildHealth, olderThanDays, type CheckId, type Health, type HealthItem, type HealthUnread } from "@/lib/health-checks";
-import { classifyItem } from "@/lib/scan";
+import { pausedWords } from "@/lib/review-paused";
+import { classifyItem, itemsList } from "@/lib/scan";
+import { shortDay } from "@/lib/zone-time";
 
 /** Unread reports and waiting decisions are flagged after this many days. */
 const WAITING_DAYS = 7;
@@ -38,19 +40,19 @@ const clean = (value: unknown, max = 300) => {
 };
 const item = (title: unknown, href: string | null, detail: string | null = null, since: string | null = null): HealthItem =>
   ({ title: clean(title), detail: detail === null ? null : clean(detail, 1000), href, since });
+/** A day in a sentence: "5 Jun". What is no day stands as the file has it. */
+const day = (date: unknown) => (/^\d{4}-(?:0[1-9]|1[0-2])-\d{2}$/.test(String(date)) ? shortDay(String(date), workspaceToday()) : String(date));
 const library = (id: string) => `/library?${new URLSearchParams({ item: id })}`;
 const lesson = (id: string) => `/library/lessons?${new URLSearchParams({ lesson: id })}`;
 /** The Library opens what lies in a content folder; a file directly in content/ has no address. */
 const fileAddress = (file: string) => (file.includes("/") && CONTENT_DIRS.has(file.split("/")[0]) ? library(file) : null);
 /** The addresses the Roadmaps page answers. */
 const roadmap = (slug: string) => (/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,120}$/.test(slug) ? `/roadmaps/${encodeURIComponent(slug)}` : null);
-const KNOWN_ISSUES = "vault/learnings/known-issues/README.md";
 const HELD: Record<string, string> = {
   "outside-root": "It is a link that leads out of its folder",
   alias: "It is a second link to another skill",
   "duplicate-key": "Two apps have the same name",
 };
-const linkCache = new Map<string, unknown>();
 
 // ---------------------------------------------------------------- what could not be read
 
@@ -70,19 +72,6 @@ const OWN: Record<string, CheckId[]> = {
 /** Every folder the item scan reads: one added there is one here. */
 const FOLDERS = Object.fromEntries(WORKSPACE_CONTENT_DIRS.map((folder) => [folder, OWN[folder] ?? []]));
 const LINKS: CheckId[] = ["wiki-links", "file-links"];
-const SESSION_LOG = /^missions\/[^/]+\/sessions\/[^/]+\/(summary|interaction-log)\.md$/;
-
-/** The checks a file feeds, apart from the links. */
-function readersOf(file: string): CheckId[] {
-  if (SESSION_LOG.test(file)) return ["session-logs"];
-  if (file === KNOWN_ISSUES) return ["known-issues", "vault-sources"];
-  if (/^vault\/lessons\/[^/]+\/README\.md$/.test(file)) return ["lessons", "lessons-unverified"];
-  if (file.startsWith("vault/")) return file.endsWith("/README.md") ? ["vault-sources"] : [];
-  if (file.startsWith("roadmaps/") || file.startsWith("tasks/")) return ["roadmaps"];
-  const kind = classifyItem(file)?.kind;
-  return kind === "mission" ? ["mission-status"] : kind === "report" ? ["reports-unread"] : kind === "inbox-item" ? ["inbox-old"] : [];
-}
-
 /** Front matter that was opened and can't be read; the readers treat such a file as if it had none. */
 function damaged(raw: string, data: unknown): boolean {
   if (data && typeof data === "object" && Object.keys(data).length) return false;
@@ -102,8 +91,28 @@ const unreadableFolder = (source: string, reason: string, ids: CheckId[]): Gap[]
   { source, reason, ids: ids.filter((id) => id === "activation"), whole: false },
 ];
 
+/** The folders where something could not be read the last time. */
+let closed = new Set<string>();
+let known = "";
+/** The watcher doesn't hear of a folder's new rights, or of one that took another's place (lib/content-watch.ts): when that happened
+ *  to a folder of content/, or to one that was closed, the scans are done anew. */
+function noticeFolders(): void {
+  const now = ["", ...Object.keys(FOLDERS), ...closed].map((folder) => {
+    try {
+      const { ino, ctimeMs } = fs.statSync(path.join(CONTENT_ROOT, folder));
+      return `${ino} ${process.platform === "win32" ? "" : ctimeMs}`; // there a read may move it
+    } catch {
+      return "";
+    }
+  }).join("\n");
+  if (now !== known) bumpContentGeneration();
+  known = now;
+}
+
 function findGaps(): Gap[] {
+  const model = contentModel();
   const gaps: Gap[] = [];
+  closed = new Set();
   const all = [...new Set([...Object.values(FOLDERS).flat(), ...LINKS])];
   try {
     fs.readdirSync(CONTENT_ROOT);
@@ -111,13 +120,15 @@ function findGaps(): Gap[] {
     return unreadableFolder("content", "The folder content/ can't be read.", all);
   }
   const file = (rel: string) => {
-    const readers = readersOf(rel);
+    const readers = readersOf(rel, model);
     // What no check reads is not opened.
-    if (!readers.length && !classifyItem(rel)) return;
+    if (!readers.length && !classifyItem(rel, model)) return;
     const source = /\/(README|summary|interaction-log)\.md$/.test(rel) ? path.posix.dirname(rel) : rel;
     const doc = readDoc(path.join(CONTENT_ROOT, rel));
-    if (!doc) gaps.push({ source, reason: "This file can't be read.", ids: [...readers, "wiki-links"], whole: false });
-    else if (readers.length && damaged(doc.raw, doc.data)) {
+    if (!doc) {
+      closed.add(path.posix.dirname(rel));
+      gaps.push({ source, reason: "This file can't be read.", ids: [...readers, "wiki-links"], whole: false });
+    } else if (readers.length && damaged(doc.raw, doc.data)) {
       gaps.push({ source, reason: "The front matter of this file is damaged.", ids: readers, whole: false });
     }
   };
@@ -130,6 +141,7 @@ function findGaps(): Gap[] {
       } catch (e) {
         // A folder that isn't there is empty, not unreadable.
         if (notThere(e, path.join(CONTENT_ROOT, rel))) return;
+        closed.add(rel);
         if (rel === folder) gaps.push(...unreadableFolder(folder, `The folder content/${folder} can't be read.`, ids));
         else gaps.push({ source: rel, reason: "This folder can't be read.", ids, whole: false });
         return;
@@ -145,6 +157,30 @@ function findGaps(): Gap[] {
   }
   return gaps;
 }
+
+/** Every note that the checks read, opened several at once: for a page asked for before the notes were read ahead
+ *  (lib/data/read-ahead.ts), and in next dev. What can't be read here is left to the checks. */
+async function readAhead(): Promise<Texts> {
+  const model = contentModel();
+  const files: { file: string; document: boolean }[] = [];
+  const walk = async (rel: string): Promise<void> => {
+    const entries = await fs.promises.readdir(path.join(CONTENT_ROOT, rel), { withFileTypes: true }).catch(() => []);
+    await Promise.all(entries.map(async (entry) => {
+      if (entry.name.startsWith(".") || entry.name === "node_modules") return;
+      const at = `${rel}/${entry.name}`;
+      if (entry.isDirectory()) await walk(at);
+      else if (entry.isFile() && entry.name.endsWith(".md")) {
+        const document = readsWhole(at, model);
+        // The link check reads the others, except what nobody should edit.
+        if (document || !/(^ops-runs|\/evidence)\//.test(at)) files.push({ file: path.join(CONTENT_ROOT, at), document });
+      }
+    }));
+  };
+  await Promise.all([...CONTENT_DIRS].map(walk));
+  return readFilesAhead(files);
+}
+
+let opening: Promise<Texts | undefined> | null = null;
 
 /** Not there: also what would lie under a file, which Linux calls ENOTDIR and Windows ENOENT. Something that is
  *  there, such as a file where a folder belongs or a link to nothing, can't be read. */
@@ -205,8 +241,9 @@ async function contentChecks(now: Date, failed: () => void): Promise<Found & { g
     failed();
     return rest;
   });
-  const items = await getItems();
-  const titles = new Map(items.map((i) => [i.id, i.title]));
+  const items = itemsList(); // as the report reads them, not as this request's frame did
+  // A session whose summary has no title, or a damaged one, is called by its folder, not "summary".
+  const titles = new Map(items.map((i) => [i.id, i.kind === "session" && i.title === "summary" ? path.posix.basename(path.posix.dirname(i.id)) : i.title]));
   const today = workspaceToday();
   const reportDate = (date: string, mtime: number) => {
     const written = /^\d{4}-\d{2}-\d{2}/.exec(date ?? "")?.[0];
@@ -219,7 +256,7 @@ async function contentChecks(now: Date, failed: () => void): Promise<Found & { g
       .map((i) => ({ i, date: reportDate(i.date, i.mtime) }))
       .filter(({ date }) => olderThanDays(date, WAITING_DAYS, now.getTime(), today))
       .map(({ i, date }) => item(i.title, library(i.id), null, date)),
-    "wiki-links": report.brokenLinks.map((b) => item(b.sourceTitle, library(b.sourceId), `[[${b.target}]] names no page`)),
+    "wiki-links": report.brokenLinks.map((b) => item(titles.get(b.sourceId) ?? b.sourceTitle, library(b.sourceId), `[[${b.target}]] names no page`)),
     "mission-status": report.missionProblems.map((m) => item(m.title, `/missions/${encodeURIComponent(m.id.split("/")[1])}`, m.status ? `Unknown status "${m.status}"` : "No status")),
     "inbox-old": report.staleInbox.map((n) => item(n.title, `/inbox?${new URLSearchParams({ note: n.id })}`, null, n.date)),
     roadmaps: report.roadmapProblems.map((r) => item(titles.get(`roadmaps/${r.slug}/README.md`) ?? r.slug, roadmap(r.slug), noPaths(r.message))),
@@ -264,15 +301,15 @@ function knowledgeChecks(titles: Map<string, string>, gap: (source: string, reas
   const settings = process.env.DODD_CLAUDE_JSON || path.join(os.homedir(), ".claude.json");
   if (outside && cantRead(settings, (at) => JSON.parse(fs.readFileSync(at, "utf8")))) gap("Claude settings", "The record of approved imports can't be read.");
   return {
-    "lessons-unverified": r.lessons.stale.map((l) => item(l.title, lesson(l.id), `Last verified ${l.last_verified}`, l.last_verified ?? null)),
+    "lessons-unverified": r.lessons.stale.map((l) => item(l.title, lesson(l.id), `Last verified ${day(l.last_verified)}`, l.last_verified ?? null)),
     lessons: [
-      ...r.lessons.problems.filter((p) => p.errors.length).map((p) => item(name(p.id), lesson(p.id), p.errors.join("; ").replace("(Lessons > Pending)", "(in Review)"))),
+      ...r.lessons.problems.filter((p) => p.errors.length).map((p) => item(name(p.id), lesson(p.id), p.errors.join("; "))),
       ...r.lessons.deadSources.map((s) => item(name(s.id), lesson(s.id), `Source not found: ${s.detail ?? s.source}`)),
       ...r.lessons.dangling.map((d) => item(name(d.id), lesson(d.id), `Replaced by "${d.superseded_by}", which is not a lesson`)),
       ...r.lessons.duplicates.map((ids) => item(ids.map(name).join(", "), lesson(ids[0]), "Same title")),
     ],
     "vault-sources": r.vaultSources.map((s) => item(titles.get(s.item) ?? s.item, library(s.item), `Source not found: ${s.detail ?? s.source}`)),
-    "known-issues": r.knownIssues.staleOpen.map((k) => item(`${k.id} ${k.title}`, library(KNOWN_ISSUES), `Last seen ${k.lastSeen}`, k.lastSeen ?? null)),
+    "known-issues": r.knownIssues.staleOpen.map((k) => item(`${k.id} ${k.title}`, library(KNOWN_ISSUES), `Last seen ${day(k.lastSeen)}`, k.lastSeen ?? null)),
     "loaded-size": [
       // The workspace's own CLAUDE.md is listed too when it is absent; nothing imports it.
       ...absent.map((file) => item(`${path.basename(file)} is missing`, null, path.resolve(file) === path.resolve(WORKSPACE_ROOT, "CLAUDE.md") ? null : `Imported from the folder ${path.basename(path.dirname(file))}`)),
@@ -289,7 +326,7 @@ function unapprovedLessons(): { reason: string; fixes: Partial<Record<CheckId, s
   const first = "You approve the lessons first, in Review.";
   const rest = "agents repair what else is listed.";
   if (activation.status === "corrupt") {
-    return { reason: "The approval state of the lessons is damaged.", whole: true, fixes: { "lessons-unverified": first, lessons: `You approve the lessons again, in Review; ${rest}` } };
+    return { reason: pausedWords("lesson", true).why, whole: true, fixes: { "lessons-unverified": first, lessons: `You approve the lessons again, in Review; ${rest}` } };
   }
   if (activation.status === "none") {
     // With only damaged lessons there is nothing to approve.
@@ -304,8 +341,8 @@ function unapprovedLessons(): { reason: string; fixes: Partial<Record<CheckId, s
   };
 }
 
-async function fileLinks(gap: (source: string, reason: string) => void): Promise<HealthItem[]> {
-  const { broken, unread } = await brokenMarkdownLinksAsync(WORKSPACE_ROOT, { cache: linkCache });
+async function fileLinks(texts: Texts | undefined, gap: (source: string, reason: string) => void): Promise<HealthItem[]> {
+  const { broken, unread } = await checkFileLinks({ texts });
   for (const u of unread) {
     gap(/\/(README|summary|interaction-log)\.md$/.test(u.file) ? path.posix.dirname(u.file) : u.file,
       u.why === "too-large" ? "This file is over 2 MB and was not checked." : u.file.endsWith(".md") ? "This file can't be read." : "This folder can't be read.");
@@ -324,7 +361,11 @@ function projectFiles(): HealthItem[] {
 }
 
 export async function loadHealth(now = new Date()): Promise<Health> {
+  // The page and its open problem ask at the same time.
+  const texts = notesReadAhead() ? undefined : await (opening ??= readAhead().catch(() => undefined).finally(() => { opening = null; }));
+  markNotesReadAhead();
   const found: Partial<Record<CheckId, HealthItem[] | null>> = {};
+  noticeFolders();
   const gaps = reuseWhileUnchanged("health-unread", [CONTENT_ROOT], findGaps);
   const failed = (source: string, reason: string, ...ids: CheckId[]) => gaps.push({ source, reason, ids, whole: true });
   let titles = new Map<string, string>();
@@ -363,9 +404,9 @@ export async function loadHealth(now = new Date()): Promise<Health> {
     }
   };
   await single("file-links", "links", "The links between files can't be checked.", () =>
-    fileLinks((source, reason) => gaps.push({ source, reason, ids: ["file-links"], whole: false })));
+    fileLinks(texts, (source, reason) => gaps.push({ source, reason, ids: ["file-links"], whole: false })));
   await single("project-files", "projects", "The project files can't be checked.", projectFiles);
-  await single("activation", "activation", "The activation state can't be read.", () => {
+  await single("activation", "activation", pausedWords("activation", true).why, () => {
     const { status, held } = pendingGroups(WORKSPACE_ROOT);
     if (status === "corrupt") throw new Error(status);
     // Review history doesn't hold these; the reason stands in the row.
@@ -377,7 +418,7 @@ export async function loadHealth(now = new Date()): Promise<Health> {
   // Never "passing" for what was not read.
   const unread = new Map<string, HealthUnread>();
   for (const { source, reason, ids, whole } of gaps) {
-    const entry = unread.get(source) ?? { source: clean(titles.get(`${source}/README.md`) ?? titles.get(`${source}/summary.md`) ?? titles.get(source) ?? source), reason, checks: [] };
+    const entry = unread.get(source) ?? { source: clean(titles.get(`${source}/README.md`) ?? titles.get(`${source}/summary.md`) ?? titles.get(source) ?? source), place: clean(source), reason, checks: [] };
     unread.set(source, entry);
     entry.checks.push(...ids.filter((id) => !entry.checks.includes(id)));
     for (const id of ids) if (whole || found[id]?.length === 0) found[id] = null;

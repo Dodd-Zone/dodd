@@ -114,8 +114,9 @@ export interface LiveWorkerSnapshot {
 
 export interface PrStatusSnapshot {
   state: string;
-  ci?: string;
   draft?: boolean;
+  /** When the state was asked for, ISO 8601. */
+  checkedAt?: string;
 }
 
 /** One thing a step waits for (its `depends_on` and `blocked_by` entries), with where it stands now. */
@@ -227,7 +228,7 @@ export interface ResolvedRoadmap {
   stalledSince?: string;
   mtime: number;
   error?: string;
-  /** No `project:` is written, and what would say it (the README, a mission) can't be read. */
+  /** No `project:` is written, and what would say it (a file of the roadmap, a mission) can't be read. */
   projectUnread?: boolean;
 }
 
@@ -249,6 +250,8 @@ export interface RoadmapSummary {
   updated?: string;
   /** ResolvedRoadmap.project. */
   project?: string;
+  /** ResolvedRoadmap.projectUnread. */
+  projectUnread?: boolean;
   streamCount: number;
   streams: { id: string; title: string; pct: number }[];
   /** Owner actions and open questions: tallyWaiting (waiting.ts) over the roadmap's waitingOnOwner. */

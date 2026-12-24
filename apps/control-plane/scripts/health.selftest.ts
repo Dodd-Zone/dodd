@@ -134,11 +134,18 @@ async function main() {
       assert.deepEqual([c.group, c.count, c.items.length, c.more], [group, 1, 1, 0], `${id}: ${JSON.stringify(c.items)}`);
       assert.match(c.items[0].href ?? "", href, id);
       assert.ok(c.title && c.meaning && c.fixes, id);
+      if (id === "known-issues") assert.equal(c.items[0].detail, "Last seen 1 Jan 2020");
     }
     assert.deepEqual(problems.checks.map((c) => c.id), expected.map(([id]) => id), "the table's order");
     assert.deepEqual(problems.counts, { needsYou: 2, agents: 9, info: 3, passing: 0 });
     assert.deepEqual(problems.unread, []);
     assert.equal(byId(problems, "reports-unread").items[0].title, "Old report");
+  });
+
+  await check("who fixes it: only what the report of the monthly maintenance names is left to it", () => {
+    const monthly = problems.checks.filter((c) => /monthly maintenance/.test(c.fixes)).map((c) => c.id);
+    assert.deepEqual(monthly, ["session-logs", "vault-sources", "lessons", "known-issues"]);
+    for (const id of ["wiki-links", "file-links", "mission-status", "roadmaps", "project-files"]) assert.match(byId(problems, id).fixes, /^An agent repairs .* when you ask\.$/, id);
   });
 
   await check("without problems everything passes and the counts add up", () => {
@@ -411,7 +418,7 @@ async function main() {
       assert.equal(byId(h, id).count, null, id);
       assert.match(byId(h, id).fixes, /You approve.*Review/, id);
     }
-    assert.deepEqual(h.unread, [{ source: "lessons", reason: "1 lesson isn't approved yet and wasn't checked.", checks: ["lessons-unverified", "lessons"] }]);
+    assert.deepEqual(h.unread, [{ source: "lessons", place: "lessons", reason: "1 lesson isn't approved yet and wasn't checked.", checks: ["lessons-unverified", "lessons"] }]);
     // With only a damaged lesson there is nothing to approve.
     const damagedOnly = read(workspace({ "CLAUDE.md": "Rules.\n", "content/vault/lessons/bad/README.md": "---\nid: [never closed\n---\n" }));
     assert.ok(!byId(damagedOnly, "lessons").fixes.includes("You approve"), byId(damagedOnly, "lessons").fixes);
@@ -509,6 +516,15 @@ async function main() {
     const many = Array.from({ length: HEALTH_ITEMS_LIMIT + 3 }, (_, i) => ({ title: `${i}`, detail: null, href: null, since: i ? `2027-01-0${1 + (i % 9)}` : null }));
     const [c] = buildHealth({ "wiki-links": many }, []).checks;
     assert.deepEqual([c.count, c.items.length, c.more, c.items[0].since, c.items.at(-1)!.since === null], [203, 200, 3, "2027-01-01", false], "oldest first, the undated one falls off the end");
+  });
+
+  await check("the old address of the part Knowledge leads to its first check that found something, before one that could not run", async () => {
+    const { placeOfKnowledge } = await import("../lib/health-checks");
+    const rows = [{ id: "loaded-size", count: 1 }, { id: "lessons", count: null }, { id: "wiki-links", count: 4 }] as const;
+    assert.equal(placeOfKnowledge(rows), "loaded-size");
+    assert.equal(placeOfKnowledge([...rows, { id: "session-logs", count: 2 }]), "session-logs", "in the order of the former part");
+    assert.equal(placeOfKnowledge(rows.slice(1)), "lessons", "one that could not run, where none found something");
+    assert.equal(placeOfKnowledge(rows.slice(2)), null);
   });
 
   await check("doctor warns with the same number and doesn't fail for it", () => {

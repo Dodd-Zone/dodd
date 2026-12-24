@@ -26,7 +26,7 @@ export async function POST(req: Request) {
   try {
     return NextResponse.json(setAllJobsPaused(body.paused));
   } catch (e) {
-    console.error("[dodd] failed to update scheduler pause:", e);
+    console.error("[dodd] failed to update scheduler pause:", e, (e as { path?: string }).path ?? "");
     return NextResponse.json({ error: "Could not update scheduler pause." }, { status: 400 });
   }
 }

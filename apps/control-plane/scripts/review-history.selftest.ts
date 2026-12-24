@@ -9,6 +9,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
+import { registerHooks, syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -75,7 +76,11 @@ async function main() {
   put("mods/feed/dodd.module.yaml", "name: feed\ncontributes:\n  inbound:\n    - { id: feed, label: The feed, reader: rows-file, renderer: github, cache: feed.json }\n");
   put("content/tasks/settings.yaml", "projects:\n  - {key: AA, name: Atlas}\n  - {key: BB, name: Beacon}\n");
 
+  // As Next does: in the server's React, next/navigation is the server's too.
+  registerHooks({ resolve: (name, context, next) => next(name === "next/navigation" ? "next/dist/client/components/navigation.react-server.js" : name, context) });
   const { loadReviewHistory, loadReviewHistoryItem } = await import("../lib/data/review-history");
+  const { loadDecidedItem, loadHistoryPage } = await import("../lib/pages/review-history");
+  const { keyed, readKey } = await import("../lib/review-history");
   const { GET } = await import("../app/api/review/history/route");
   const get = async (query = "") => {
     const r = await GET(new Request(`http://${HOST}/api/review/history${query}`));
@@ -103,6 +108,11 @@ async function main() {
   put(".dodd/lessons/queue.json", { version: 1, seen: {}, recurrences: {}, escalations: {}, memoryBaseline: null, items: [candidate("c-take", "Check the port first"), candidate("c-merge", "Read the port"), candidate("c-no", "Guess the port")] });
   const idea = (cid: string, title: string) => ({ cid, status: "pending", source, draft: { title, summary: `${title}.`, layer: "core", evidence: [] }, mentions: [], created: DAY(2) });
   put(".dodd/proposals/queue.json", { version: 1, seen: {}, backfilled: null, items: ["task", "issue", "lesson", "merge", "reject", "done"].map((n) => idea(`p-${n}`, `Idea ${n}`)) });
+
+  const feedback = await import("@dodd/tasks/feedback");
+  const report = (happened: string, who = "agent", more: object = {}) => feedback.addFeedback(stateDir, feedback.parseNewFeedback({ kind: "missing", happened, ...more }), { who, label: null, session: null } as never).id;
+  const keptReport = report("The filter is missing\nOn the phone.", "agent", { expected: "It is there.", details: "made-up-details" }), rejected = report("Made-up nonsense"), waits = report("Still waits");
+  report("My own", "me");
 
   for (const id of ["alpha", "beta"]) lessonFile(id);
   const lessons = await import("@dodd/lessons");
@@ -158,7 +168,7 @@ async function main() {
     [`update:AA/${single.id}`, null], [`update:AA/${back.id}`, null], [`update:BB/${set.id}`, null],
     ["activation:skill:claude/two|restore", null], ["activation:skill:claude/one", null], ["activation:check:AA/main", null],
     ["proposal:p-task", "task"], ["proposal:p-merge", "merge"], ["proposal:p-issue", "issue"], ["proposal:p-lesson", "lesson"], ["proposal:p-reject", "reject"], ["proposal:p-done", "done"],
-    ["inbound:feed/deploy-1", "archive"],
+    ["inbound:feed/deploy-1", "archive"], [`feedback:${keptReport}`, "keep"], [`feedback:${rejected}`, "reject"],
   ];
   const inputs = { reviewed: true, confirm: true, reason: "Not now", note: "#12", text: "Later" };
   /** What the owner chose to merge into, bound to the state it was shown in. */
@@ -184,14 +194,12 @@ async function main() {
 
   await check("an id that waited in the queue has the same id after the decision", () => {
     assert.deepEqual(history.unread, []);
-    for (const [id] of decisions) assert.ok(by.has(id), id);
+    for (const [id] of decisions) assert.equal(by.has(id), id !== `feedback:${rejected}`, `${id}: a rejected report is deleted, and no row says what it was`);
   });
 
   const taskMade = store.list().find((t) => t.title === "Idea task")!;
-  const review = (project: string, id: string) => ({ label: "Applied change", href: `/review/updates?project=${project}&proposalId=${id}` });
   const lesson = (id: string) => ({ label: id, href: "/library/lessons?tab=lessons" });
   const job = { label: "nightly", href: "/system?job=nightly" };
-  const group = (kind: string, name: string) => ({ label: name, href: `/review/activation?${new URLSearchParams({ group: `${kind}:${name}` })}` });
   await check("every outcome with its title, detail, target, decider and project", () => {
     type Want = [id: string, title: string, outcome: string, detail: string | null, target: object | null, decidedBy: string | null, project: string | null, canRestore?: boolean];
     const wanted: Want[] = [
@@ -204,29 +212,31 @@ async function main() {
       ["candidate:c-no", "Guess the port", "rejected", "Not now", null, "me", null],
       ["lesson:beta", "Title beta", "approved", "lesson beta", lesson("beta"), "me", null],
       ["lesson:lessons-paused", "The current set of lessons", "approved", "The first approval on this computer", { label: "Lessons", href: "/library/lessons?tab=lessons" }, "me", null],
-      [`update:AA/${single.id}`, "Record the port", "applied", "projects/aa/a-new.md", review("AA", single.id), null, "AA", true],
-      [`update:AA/${back.id}`, "Record the host", "applied", "projects/aa/a-back.md", review("AA", back.id), null, "AA", false],
-      [`update:BB/${set.id}`, "Two notes", "applied", "2 files: projects/bb/b-one.md, projects/bb/b-two.md", review("BB", set.id), null, "BB", true],
-      ["activation:activation-paused", "The current set of skills, checks and apps", "approved", "The first approval on this computer", { label: "Activation", href: "/review/activation" }, "me", null],
-      ["activation:skill:claude/two", "Skill claude/two, revision 2", "approved", "Revision 2 approved", group("skill", "claude/two"), "me", null],
-      ["activation:skill:claude/two|restore", "Skill claude/two, revision 3", "approved", "Restored as revision 3", group("skill", "claude/two"), "me", null],
-      ["activation:skill:claude/one", "Skill claude/one, revision 2", "approved", "Revision 2 approved", group("skill", "claude/one"), "me", null],
-      ["activation:check:AA/main", "Check AA/main, revision 1", "approved", "Revision 1 approved", group("check", "AA/main"), "me", "AA"],
+      [`update:AA/${single.id}`, "Record the port", "applied", "projects/aa/a-new.md", null, null, "AA", true],
+      [`update:AA/${back.id}`, "Record the host", "applied", "projects/aa/a-back.md", null, null, "AA", false],
+      [`update:BB/${set.id}`, "Two notes", "applied", "2 files: projects/bb/b-one.md, projects/bb/b-two.md", null, null, "BB", true],
+      ["activation:activation-paused", "The current set of skills, checks and apps", "approved", "The first approval on this computer", null, "me", null],
+      ["activation:skill:claude/two", "Skill claude/two, revision 2", "approved", "Revision 2 approved", null, "me", null],
+      ["activation:skill:claude/two|restore", "Skill claude/two, revision 3", "approved", "Restored as revision 3", null, "me", null],
+      ["activation:skill:claude/one", "Skill claude/one, revision 2", "approved", "Revision 2 approved", null, "me", null],
+      ["activation:check:AA/main", "Check AA/main, revision 1", "approved", "Revision 1 approved", null, "me", "AA"],
       ["proposal:p-task", "Idea task", "task", `task ${taskMade.key ?? taskMade.id}`, { label: taskMade.key ?? taskMade.id, href: `/tasks?task=${taskMade.id}` }, null, null],
       ["proposal:p-issue", "Idea issue", "issue", "issue https://github.com/o/r/issues/1", { label: "Issue", href: "https://github.com/o/r/issues/1" }, null, null],
-      ["proposal:p-lesson", "Idea lesson", "lesson", "To the lesson candidates", { label: "Lesson candidates", href: "/library/lessons?tab=queue" }, null, null],
-      ["proposal:p-merge", "Idea merge", "merged", 'into "Idea task"', { label: "Idea task", href: "/library/proposals?idea=p-task" }, null, null],
+      ["proposal:p-lesson", "Idea lesson", "lesson", "To the lesson candidates", { label: "Lesson candidates", href: "/review?kind=candidate" }, null, null],
+      ["proposal:p-merge", "Idea merge", "merged", 'into "Idea task"', { label: "Idea task", href: "/review?item=proposal%3Ap-task" }, null, null],
       ["proposal:p-reject", "Idea reject", "rejected", "Not now", null, "me", null],
       ["proposal:p-done", "Idea done", "done", "#12", null, null, null],
       ["inbound:feed/deploy-1", "Approve the deploy", "archived", "Approve", { label: "The feed", href: "https://example.org/deploy/1" }, null, null],
+      [`feedback:${keptReport}`, "The filter is missing", "kept", null, null, "me", null],
     ];
     for (const [id, title, outcome, detail, target, decidedBy, project, canRestore = false] of wanted) {
       const row = by.get(id);
       assert.ok(row, id);
       const { decidedAt, ...rest } = row;
-      assert.deepEqual(rest, { id, kind: id.split(":")[0], title, outcome, detail, target, decidedBy, project, canRestore }, id);
+      assert.deepEqual(rest, { id, kind: id.split(":")[0], title, outcome, detail, target, decidedBy, project, canRestore, ...(id === "proposal:p-issue" ? { posted: true } : {}) }, id);
       assert.equal(new Date(decidedAt!).toISOString(), decidedAt, id);
     }
+    assert.equal(history.rows.filter((r) => r.kind === "feedback").length, 1, "the kept report once: neither the owner's own nor one that waits");
     assert.deepEqual([...by.keys()].sort(), wanted.map((w) => w[0]).sort(), "one row for each decision: no row for the accepted candidate's lesson, none for the baseline's groups, none for plain mail");
     assert.deepEqual([by.get("lesson:lessons-paused")!.decidedAt, by.get("activation:activation-paused")!.decidedAt], [DAY(20), DAY(21)]);
     assert.deepEqual(history.rows.map((r) => r.decidedAt), history.rows.map((r) => r.decidedAt).sort().reverse(), "newest first");
@@ -242,6 +252,32 @@ async function main() {
     const rows = (await loadReviewHistory()).rows.filter((r) => r.id === "activation:skill:claude/one");
     assert.deepEqual(rows.map((r) => r.detail), ["Removal approved", "Revision 3 approved", "Revision 2 approved"]);
     assert.equal(new Set(rows.map(key)).size, 3);
+    restore(clean);
+  });
+
+  await check("every decision has a name of its own in an address: the last one of an item its id alone, an earlier one its time, too", async () => {
+    const clean = snapshot();
+    skill("one", "Third.");
+    approve("skill:claude/one");
+    const page = await loadHistoryPage(), id = "activation:skill:claude/one", [last, first] = page.rows.filter((r) => r.id === id);
+    assert.deepEqual([page.error, page.partial, page.of, new Set(page.rows.map((r) => r.key)).size], [undefined, [], null, page.rows.length]);
+    assert.deepEqual([last!.key, first!.key], [id, `${id}@${first!.decidedAt}`]);
+    assert.deepEqual([(await loadDecidedItem(last!.key)).row.detail, (await loadDecidedItem(first!.key)).row.detail], ["Revision 3 approved", "Revision 2 approved"]);
+    const [file, ...more] = (await loadDecidedItem(last!.key)).files;
+    assert.deepEqual([file!.path, file!.before?.includes("Second."), file!.proposed?.includes("Third."), file!.fault, more.length], ["SKILL.md", true, true, null, 0]);
+    const undated = keyed([{ ...last!, decidedAt: DAY(3) }, { ...last!, decidedAt: null }]);
+    assert.deepEqual(undated.map((r) => readKey(r.key)), [{ id }, { id, decidedAt: null }]);
+    assert.deepEqual(readKey("activation:skill:claude/a@b"), { id: "activation:skill:claude/a@b" });
+    const none = await loadDecidedItem("question:Q-nothing");
+    assert.deepEqual([none.missing, none.error], [true, undefined]);
+    restore(clean);
+  });
+
+  await check("a decision that a damaged store may hold isn't called unknown, and the page names the store", async () => {
+    const clean = snapshot();
+    put(".dodd/proposals/queue.json", "{");
+    const [page, item, other] = [await loadHistoryPage(), await loadDecidedItem("proposal:p-task"), await loadDecidedItem("question:Q-nothing")];
+    assert.deepEqual([page.partial.map((p) => p.name), page.error, item.missing, Boolean(item.error), other.missing], [["Ideas"], undefined, undefined, true, true]);
     restore(clean);
   });
 
@@ -273,11 +309,13 @@ async function main() {
     const READS: Record<string, string[]> = {
       "@dodd/activation": ["listReceipts", "readActivation", "readObject", "stateFile", "Receipt"], "@dodd/core-lib/outcomes": ["readOutcome", "storeFolder", "Outcome"],
       "@dodd/core-lib/inbound-contract": ["parseInboundItemId"], "@/lib/data/inbound-archive": ["asArchivedDecision"],
-      "@dodd/lessons": ["activationsFile", "entryProblem", "readActivationState", "readProposals", "readQueue", "ProposalItem", "QueueItem"],
+      "@dodd/lessons": ["activationsFile", "entryProblem", "readActivationState", "readProposals", "readQueue", "shownDigest", "lessonFromCandidate", "ProposalItem", "QueueItem"],
       "@dodd/project-context": ["createProjectContextService"], "@dodd/tasks": ["projectResolver", "readDecisions", "taskResolver", "Task", "Decision"],
-      "@/lib/data/inbound": ["buildInboundFeed"], "@/lib/data/tasks": ["taskStore"], "@/lib/data/review-history": ["loadReviewHistory"],
+      "@dodd/tasks/feedback": ["FeedbackReport", "dashboardAddress", "feedbackTitle", "getFeedback", "readFeedback"],
+      "@dodd/ui/document/html": ["CleanHtml"], "@/lib/data/inbound": ["buildInboundFeed"], "@/lib/data/tasks": ["taskStore", "workspaceTimeZone"], "@/lib/data/review-queue": ["askerOf", "jobNames", "sourceOf", "taskOf"],"@/lib/data/review-history": ["loadReviewHistory", "loadReviewHistoryItem", "receiptKey", "rowWith"],
+      "@/lib/data/review-asked": ["candidateAsked", "commandLines", "ideaAsked"],
     };
-    for (const rel of ["lib/review-history.ts", "lib/data/review-history.ts", "app/api/review/history/route.ts"]) {
+    for (const rel of ["lib/review-history.ts", "lib/feedback-view.ts", "lib/data/review-history.ts", "lib/data/review-asked.ts", "lib/pages/review-history.ts", "app/api/review/history/route.ts", "app/api/review/history/record/route.ts"]) {
       const text = fs.readFileSync(path.join(APP, rel), "utf8");
       let seen = 0;
       for (const [, names, from] of text.matchAll(/^import (?:type )?\{([^}]+)\} from "([^"]+)";$/gm)) {
@@ -288,7 +326,7 @@ async function main() {
       assert.equal(seen, text.match(/^import .*\{/gm)?.length, `${rel}: every named import was looked at`);
       assert.doesNotMatch(text, /\bimport\(|\brequire\(|\bfetch\(/, rel);
       assert.deepEqual([...text.matchAll(/\bfs\.(\w+)/g)].map((m) => m[1]).filter((n) => !["existsSync", "readdirSync", "readFileSync", "statSync"].includes(n)), [], `${rel}: files are only read`);
-      assert.deepEqual([...text.matchAll(/\bservice\.(\w+)|createProjectContextService\([^)]*\)\.(\w+)/g)].map((m) => m[1] ?? m[2]).filter((n) => n !== "listAllUpdates"), [], `${rel}: updates are only listed`);
+      assert.deepEqual([...text.matchAll(/\bservice\.(\w+)|createProjectContextService\([^)]*\)\.(\w+)/g)].map((m) => m[1] ?? m[2]).filter((n) => !["listAllUpdates", "getUpdate"].includes(n!)), [], `${rel}: updates are only read`);
       assert.deepEqual([...text.matchAll(/\bstore\.(\w+)/g)].map((m) => m[1]).filter((n) => !["settings", "list"].includes(n)), [], `${rel}: tasks are only read`);
     }
   });
@@ -309,6 +347,9 @@ async function main() {
       ["update", "1 decided knowledge update can't be read.", [`update:AA/${single.id}`], () => put(`.dodd/knowledge-updates/${single.id}.json`, "{")],
       ["update", "Which applied updates can be restored can't be checked.", [], () => put("project-context.yaml", "version: [")],
       ["inbound", "The Inbound archive can't be read.", ofKind("inbound"), () => put(".dodd/inbound/archive.json", "{")],
+      ["feedback", `The feedback report ${keptReport} can't be shown: it is damaged or from a newer Dodd.`, [`feedback:${keptReport}`], () => put(`.dodd/feedback/${keptReport}/report.json`, "{")],
+      ["feedback", `The feedback report ${waits} can't be shown: it is damaged or from a newer Dodd.`, [], () => put(`.dodd/feedback/${waits}/report.json`, "{")],
+      ["feedback", "The feedback reports can't be read.", ofKind("feedback"), () => { fs.rmSync(at(".dodd/feedback"), { recursive: true }); put(".dodd/feedback", "in the way"); }],
       // What the archive recorded stands in for the rows the feed can't send.
       ["inbound", "The feed can't be read.", [], () => put(".dodd/cache/feed.json", "{")],
     ];
@@ -357,35 +398,110 @@ async function main() {
     restore(clean);
   });
 
-  await check("one decided item by its address: its summary and applied files, or why they are gone", async () => {
+  await check("one decided item by its address: its texts and applied files, or why they are gone", async () => {
     const clean = snapshot();
     const item = async (id: string, when?: string) => (await loadReviewHistoryItem(id, when))!;
-    const panel = async (id: string) => (({ row, ...rest }) => (assert.equal(row.id, id), rest))(await item(id));
-    const none = { files: null, filesGone: null };
-    assert.deepEqual(await panel(`update:BB/${set.id}`), { summary: "Two notes", files: ["b-one", "b-two"].map((n) => ({ path: `projects/bb/${n}.md`, before: BASE_TEXT, after: NEXT })), filesGone: null });
-    assert.deepEqual(await panel(`question:${byTask.id}`), { summary: "Use the new port?\n\nAnswer: Yes", ...none });
-    assert.deepEqual(await panel("candidate:c-take"), { summary: "Check the port first, always.", ...none });
-    assert.deepEqual(await panel("proposal:p-task"), { summary: "Idea task.", ...none });
-    assert.deepEqual(await panel("lesson:beta"), { summary: "Summary for beta.", ...none });
-    assert.deepEqual(await panel("inbound:feed/deploy-1"), { summary: null, ...none });
+    const panel = async (id: string) => (({ row, askedBy: _from, revision: _of, ...rest }) => (assert.equal(row.id, id), rest))(await item(id));
+    const none = { summary: null, facts: [], texts: [], restore: null, sent: null, files: null, gone: null }, said = (label: string, value: string) => ({ label, value, code: false });
+    const { restore: offer, ...two } = await panel(`update:BB/${set.id}`);
+    assert.deepEqual([offer?.action, offer?.project, offer?.proposalId], ["propose-related-restore", "BB", set.id]);
+    assert.deepEqual({ ...two, restore: null }, { ...none, summary: "Two notes", files: ["b-one", "b-two"].map((n) => ({ path: `projects/bb/${n}.md`, before: BASE_TEXT, after: NEXT })) });
+    assert.deepEqual(await panel(`question:${byTask.id}`), { ...none, texts: [said("Answer", "Yes")] });
+    assert.deepEqual((await panel(`question:${byJob.id}`)).texts, [said("Why it was withdrawn", "dismissed in Review")]);
+    assert.deepEqual((await panel("candidate:c-no")).texts, [said("Reason", "Not now")]);
+    assert.deepEqual((await panel("proposal:p-reject")).texts, [said("Reason", "Not now")]);
+    assert.deepEqual(await panel("candidate:c-take"), { ...none, summary: "## Lesson\n\nCheck the port first, always." });
+    const sentAs = (cid: string, as: string) => ({ cid, as, expectedSent: lessons.shownDigest("sent-proposal", lessons.readProposals(workspace).items.find((i) => i.cid === cid)!), advised: null });
+    assert.deepEqual(await panel("proposal:p-task"), { ...none, summary: "Idea task.", sent: sentAs("p-task", "task") });
+    for (const cid of ["p-merge", "p-lesson", "p-reject", "p-done"]) assert.equal((await panel(`proposal:${cid}`)).sent, null, `${cid} was not sent, or is done`);
+    // The whole approved lesson, and that there is nothing to compare it with.
+    const beta = read("content/vault/lessons/beta/README.md");
+    assert.deepEqual(await panel("lesson:beta"), { ...none, summary: "Summary for beta.", texts: [{ label: "The lesson as approved", value: beta, code: true }], gone: "A version from before this approval isn't kept." });
+    assert.deepEqual(await panel("lesson:lessons-paused"), none);
+    // Both texts of an idea and of a candidate, as while they waited.
+    const more = (file: string, cid: string, change: (item: { draft: Record<string, unknown>; outcome?: object }) => void) => { const q = JSON.parse(read(file)); change(q.items.find((i: { cid: string }) => i.cid === cid)); put(file, q); };
+    more(".dodd/proposals/queue.json", "p-done", (i) => { i.draft.detail = "The longer case."; i.outcome = { note: "Built in June.", ref: "#4711" }; });
+    more(".dodd/lessons/queue.json", "c-no", (i) => { i.draft.detail = "How to guess."; });
+    assert.deepEqual(await panel("proposal:p-done"), { ...none, summary: "Idea done.\n\nThe longer case.", texts: [said("Reason", "Built in June."), said("Where it is built", "#4711")] });
+    assert.equal((await panel("candidate:c-no")).summary, "Guess the port, always.\n\n## Lesson\n\nHow to guess.");
+    assert.deepEqual(await panel("inbound:feed/deploy-1"), none);
     const approved = async (id: string) => (await item(id)).files!.map((f) => [f.path, /First\.|Second\./.exec(f.before ?? "")?.[0], /First\.|Second\./.exec(f.after ?? "")?.[0]]);
     assert.deepEqual(await approved("activation:skill:claude/two"), [["SKILL.md", "First.", "Second."]]);
     assert.deepEqual(await approved("activation:skill:claude/two|restore"), [["SKILL.md", "Second.", "First."]]);
-    assert.deepEqual((await item("activation:check:AA/main")).files, [{ path: "commands", before: null, after: "verify: pnpm test" }]);
-    assert.deepEqual((await panel("activation:activation-paused")), { summary: null, files: null, filesGone: "No single change is kept for this approval." });
+    assert.deepEqual((await item("activation:check:AA/main")).files, [{ path: "Commands", before: null, after: "verify: pnpm test\n" }]);
+    assert.deepEqual((await panel("activation:activation-paused")), { ...none, gone: "No single change is kept for this approval." });
 
+    // Who it came from, as while it waited, and only where its store keeps that.
+    const from = async (id: string) => (({ askedBy }) => askedBy && [askedBy.kind, askedBy.label, askedBy.href])(await item(id));
+    assert.deepEqual(await from(`question:${byTask.id}`), ["task", asking.key ?? asking.id, `/tasks?task=${asking.id}`]);
+    // A task asked by its key, and by its id in lower case, is the same task.
+    for (const [id, ref, task_id] of [["Q-bykey001", asking.key ?? asking.id, asking.id], ["Q-bylow001", asking.id.toLowerCase(), undefined]] as const) {
+      put(`.dodd/decisions/${id}.json`, { id, question: "Which way?", options: ["Yes", "No"], allow_other: false, asked_by: { kind: "task", ref }, task_id, created: new Date().toISOString(), answer: { choice: "Yes", at: new Date().toISOString() } });
+      assert.deepEqual(await from(`question:${id}`), ["task", asking.key ?? asking.id, `/tasks?task=${asking.id}`], ref);
+      fs.rmSync(at(`.dodd/decisions/${id}.json`));
+    }
+    // Without the time it was asked, or with a task made later, its answer goes into no task, so none is named as found.
+    for (const [id, created] of [["Q-notime01", undefined], ["Q-before01", "2020-01-01T00:00:00.000Z"]] as const) {
+      put(`.dodd/decisions/${id}.json`, { id, question: "Which way?", options: ["Yes", "No"], allow_other: false, asked_by: { kind: "task", ref: asking.id }, created, answer: { choice: "Yes", at: new Date().toISOString() } });
+      assert.deepEqual(await from(`question:${id}`), ["task", asking.id, null], id);
+      fs.rmSync(at(`.dodd/decisions/${id}.json`));
+    }
+    assert.deepEqual(await from(`question:${byJob.id}`), ["source", "nightly", null]);
+    assert.deepEqual(await from("candidate:c-take"), ["session", "x", null]);
+    assert.deepEqual((await from("proposal:p-reject"))?.[1], "dodd-improve");
+    assert.deepEqual(await from(`feedback:${keptReport}`), ["agent", "An agent", null]);
+    for (const id of [`update:AA/${single.id}`, "lesson:beta", "activation:skill:claude/two", "inbound:feed/deploy-1"]) assert.equal(await from(id), null, id);
+    // What the store keeps about a revision; a kind whose store keeps nothing has no such lines.
+    const lines = async (id: string) => (await item(id)).revision.map((r) => r.label);
+    assert.deepEqual(await lines(`update:AA/${single.id}`), ["Update", "Proposed", "File"]);
+    assert.deepEqual(await lines(`update:BB/${set.id}`), ["Update", "Proposed", "Files"]);
+    assert.deepEqual((await item("activation:skill:claude/two")).revision, [{ label: "Revision", value: "2" }]);
+    assert.deepEqual(await lines(`question:${byTask.id}`), []);
+    // Only an idea that was sent as an issue was posted where others read it.
+    assert.deepEqual((await loadReviewHistory()).rows.filter((r) => r.posted).map((r) => r.id), ["proposal:p-issue"]);
     const older = (await item("activation:skill:claude/one")).row;
     skill("one", "Third.");
     approve("skill:claude/one");
     assert.equal((await item(older.id)).row.detail, "Revision 3 approved", "without a time: the latest");
     assert.equal((await item(older.id, older.decidedAt!)).row.detail, "Revision 2 approved");
+    // The History of 0.65.0 named an approval by its receipt.
+    const { loadDecidedItem, receiptHref, sharedHref } = await import("../lib/pages/review-history");
+    const link = (id: string) => receiptHref(new URLSearchParams({ tab: "history", item: `activation-receipt:${id}` })), to = (key: string) => `/review?${new URLSearchParams({ tab: "history", item: key })}`;
+    // Accept approved its lesson too, so the lesson's own address leads to the candidate.
+    const shared = (item: string) => sharedHref(new URLSearchParams({ tab: "history", item }));
+    assert.deepEqual([shared("lesson:check-the-port-first"), shared("lesson:beta"), shared("candidate:c-take"), sharedHref(new URLSearchParams({ item: "lesson:check-the-port-first" }))], [to("candidate:c-take"), null, null, null]);
+    const receipts = activation.listReceipts(workspace), of = (group: string, action: string) => receipts.filter((r) => r.group === group && r.action === action);
+    const [last, first] = of("skill:claude/one", "approve"), [back1] = of("skill:claude/two", "restore");
+    assert.deepEqual([link(last!.id), link(first!.id), link(back1!.id)], [to("activation:skill:claude/one"), to(`activation:skill:claude/one@${older.decidedAt}`), to("activation:skill:claude/two|restore")]);
+    assert.equal((await loadDecidedItem(`activation-receipt:${first!.id}`)).row.detail, "Revision 2 approved");
+    assert.deepEqual([link("nothing"), (await loadDecidedItem("activation-receipt:nothing")).missing, receiptHref(new URLSearchParams({ item: "question:Q-1" }))], [null, true, null]);
+    const state = path.relative(workspace, activation.stateFile(workspace)).replaceAll("\\", "/"), whole = read(state);
+    put(state, "{");
+    assert.deepEqual([link(last!.id), (await loadDecidedItem(`activation-receipt:${last!.id}`)).error?.reason], [null, "The approvals of skills, checks and apps can't be read."]);
+    put(state, whole);
+
     assert.deepEqual([await loadReviewHistoryItem(older.id, DAY(1)), await loadReviewHistoryItem("question:Q-nothing"), await loadReviewHistoryItem("nothing")], [null, null, null]);
 
     for (const end of [".json", ".receipt.json"]) fs.rmSync(at(`.dodd/knowledge-updates/${single.id}${end}`));
-    assert.deepEqual(await panel(`update:AA/${single.id}`), { summary: null, files: null, filesGone: "The record of this update is gone: only its outcome is kept." });
+    assert.deepEqual(await panel(`update:AA/${single.id}`), { ...none, gone: "The record of this decision is gone: only its outcome is kept." });
     const before = snapshot();
     await item(`update:BB/${set.id}`);
     assert.deepEqual(changed(before, snapshot()), []);
+    restore(clean);
+  });
+
+  await check("an idea with its issue or task is closed from its panel, and then says where it was built", async () => {
+    const clean = snapshot(), before = history.rows.length;
+    for (const [cid, target] of [["p-issue", { label: "Issue", href: "https://github.com/o/r/issues/1" }], ["p-task", { label: taskMade.key ?? taskMade.id, href: `/tasks?task=${taskMade.id}` }]] as const) {
+      lessons.suggestProposal(workspace, cid, { action: "done", note: "Built in #12.", by: "a review" });
+      const { sent } = (await loadReviewHistoryItem(`proposal:${cid}`))!;
+      assert.deepEqual(sent!.advised, { label: "Already done", note: "Built in #12." }, "what the monthly review advises for it");
+      await send({ path: "/api/proposals", body: { cid, action: "done", note: "Release 0.66.0", expectedSent: sent!.expectedSent } });
+      const { row, texts, sent: left } = (await loadReviewHistoryItem(`proposal:${cid}`))!;
+      assert.deepEqual([row.outcome, row.detail, row.target, texts, left], ["done", "Release 0.66.0", target, [{ label: "Where it was built", value: "Release 0.66.0", code: false }], null]);
+    }
+    assert.equal((await loadReviewHistory()).rows.length, before, "the same idea, not a second row");
+    assert.equal(store.list().find((t) => t.id === taskMade.id)!.status, taskMade.status, "the task stays as it is");
     restore(clean);
   });
 
@@ -483,12 +599,53 @@ async function main() {
     assert.equal((await click("a")).status, 200, "a missing file is normal");
   }));
 
+  await check("a restore is offered only where a file differs from its old text, and pressing it makes an update that waits", () => alone(async () => {
+    const offerOf = async (id: string) => (await loadReviewHistoryItem(id))!.restore;
+    assert.equal(await offerOf(`update:AA/${back.id}`), null, "its file holds the old text again");
+    const before = snapshot();
+    for (const id of [`update:AA/${single.id}`, `update:BB/${set.id}`]) {
+      const { action, project, proposalId, expectedDigest } = (await offerOf(id))!;
+      const made = await send({ path: "/api/knowledge-updates", body: { action, project, proposalId, expectedDigest, reason: "Too early" } });
+      const waits = (await loadReviewQueue()).items.find((i) => i.id === `update:${project}/${String(made.id)}`);
+      assert.equal(waits?.decidable, true, id);
+    }
+    assert.deepEqual(changed(before, snapshot()).filter((f) => f.startsWith("content/projects/")), [], "no file is put back by asking");
+  }));
+
+  await check("an applied update beyond the limits of a search offers no restore and says why; its file in the registry brings it back", () => alone(async () => {
+    // A search finds the README.md of a folder by its head.
+    const far = { id: "far", path: "projects/orbit/README.md", owner: "AA" }, text = "---\nproject: AA\n---\n# Notes\n";
+    const registry = (listed: typeof sources) => put("project-context.yaml", { version: 1, sources: listed, projects: {}, discover: { frontmatter: true } });
+    put(`content/${far.path}`, text); registry([...sources, far]);
+    const made = context.proposeUpdate({ project: "AA", sourceId: "far", expectedDigest: hash(text), text: `${text}Added.\n`, reason: "Far" });
+    context.applyUpdate({ project: "AA", proposalId: made.id, reviewedDigest: made.nextDigest, confirmed: true });
+    const id = `update:AA/${made.id}`, seen = async () => { const { restore: offer, gone, files, row } = (await loadReviewHistoryItem(id))!; return [offer?.action ?? null, gone, files?.length, row.canRestore]; };
+    registry(sources);
+    assert.deepEqual(await seen(), ["restore", null, 1, true], "found by its own head");
+    // Sorted before projects/, so one search takes these first. Nothing that the kept list depends on changes: it is decided as the item is opened.
+    for (let i = 0; i < 2010; i++) put(`content/missions/m-${i}/README.md`, "---\nproject: AA\n---\n# Filler\n");
+    const [offer, why, ...rest] = await seen();
+    assert.deepEqual([offer, rest], [null, [1, true]]);
+    assert.match(String(why), /^A restore can't be proposed: the workspace has more files than one search looks through.* List its files in project-context\.yaml, and it can\.$/);
+    registry([...sources, far]);
+    assert.deepEqual(await seen(), ["restore", null, 1, true], "what the sentence says helps");
+    put(`content/${far.path}`, text + "- A long line of notes.\n".repeat(1000));
+    assert.deepEqual(await seen(), [null, 'A restore can\'t be proposed: the change back of "projects/orbit/README.md" is longer than a review shows. Put its old text back by hand.', 1, true]);
+    fs.rmSync(at(`content/${far.path}`));
+    assert.deepEqual(await seen(), [null, "A restore can't be proposed: a file or a project of this update can't be read here now.", 1, false], "a deleted file is said, too");
+  }));
+
   await check("the panel gives a question's whole answer, and q finds what the row cut off", () => alone(async () => {
     const answer = `${"Long answer. ".repeat(40)}needle`;
     put(".dodd/decisions/Q-long0001.json", { id: "Q-long0001", question: "How long?", options: ["Yes", "No"], allow_other: true, context: "Some context.", asked_by: { kind: "job", ref: "nightly" }, created: DAY(1), answer: { choice: answer, note: "And a note.", at: DAY(2) } });
     const found = await loadReviewHistory({ q: "NEEDLE" });
     assert.deepEqual(found.rows.map((r) => [r.id, r.detail!.includes("needle")]), [["question:Q-long0001", false]]);
-    assert.equal((await loadReviewHistoryItem("question:Q-long0001"))!.summary, `How long?\n\nAnswer: ${answer}\n\nNote: And a note.\n\nSome context.`);
+    const whole = (await loadReviewHistoryItem("question:Q-long0001"))!;
+    assert.deepEqual([whole.summary, whole.texts.map((t) => [t.label, t.value])], ["Some context.", [["Answer", answer], ["Note", "And a note."]]]);
+    const why = "y".repeat(800), items = JSON.parse(read(".dodd/proposals/queue.json")) as { items: { cid: string; outcome?: { note?: string } }[] };
+    items.items.find((i) => i.cid === "p-reject")!.outcome!.note = why;
+    put(".dodd/proposals/queue.json", items);
+    assert.equal((await loadReviewHistoryItem("proposal:p-reject"))!.texts[0]!.value, why);
   }));
 
   await check("files that can't be shown are never silently missing, also when the record breaks after it was listed", () => alone(async () => {
@@ -496,7 +653,7 @@ async function main() {
     age();
     await loadReviewHistory();
     const whole = JSON.parse(read(record)) as { before?: string; after?: string };
-    const gone = async (id: string) => (({ files, filesGone }) => [files, filesGone])((await loadReviewHistoryItem(id))!);
+    const gone = async (id: string) => (({ files, gone: why }) => [files, why])((await loadReviewHistoryItem(id))!);
     fs.writeFileSync(at(record), "{"); // in place: the listed row is still there
     assert.deepEqual(await gone(`update:AA/${single.id}`), [null, "The record of this update can't be read."]);
     delete whole.before;
@@ -554,6 +711,40 @@ async function main() {
     assert.deepEqual(await listed(), damaged);
     fs.rmSync(at(`${revs}/99999999999999999999`));
     assert.deepEqual(await listed(), [true, []]);
+  }));
+
+  await check("a kept report says all that it said while it waited; keeping, damage, a refused access and a deleted folder are seen at once", () => alone(async () => {
+    const opened = (await loadReviewHistoryItem(`feedback:${keptReport}`))!;
+    assert.deepEqual([opened.facts, opened.texts], [[{ label: "Kind", value: "Missing", href: null }], [
+      { label: "What happened", value: "The filter is missing\nOn the phone.", code: false }, { label: "What was expected", value: "It is there.", code: false }, { label: "Technical details", value: "made-up-details", code: true },
+    ]]);
+    const listed = async () => { const q = await loadReviewHistory({ kind: ["feedback"] }); return [q.rows.map((r) => r.id).sort(), q.unread.map((u) => u.reason)]; };
+    const file = `.dodd/feedback/${keptReport}/report.json`, text = read(file), one = [[`feedback:${keptReport}`], []], none = [[], []];
+    age();
+    assert.deepEqual([await listed(), await listed()], [one, one]);
+    feedback.decideFeedback(stateDir, waits, "keep", feedback.feedbackDigest(feedback.getFeedback(stateDir, waits)!)); // in its own folder: the one above keeps its date
+    assert.deepEqual(await listed(), [[`feedback:${keptReport}`, `feedback:${waits}`].sort(), []]);
+    fs.rmSync(at(`.dodd/feedback/${waits}`), { recursive: true });
+    age();
+    assert.deepEqual(await listed(), one);
+    fs.writeFileSync(at(file), "{"); // in place
+    assert.deepEqual(await listed(), [[], [`The feedback report ${keptReport} can't be shown: it is damaged or from a newer Dodd.`]]);
+    fs.writeFileSync(at(file), text);
+    age();
+    // Refused: the date of the file says nothing about it, before and after.
+    const { readFileSync } = fs;
+    fs.readFileSync = ((f: fs.PathOrFileDescriptor, ...rest: []) => { if (path.resolve(String(f)) === path.resolve(at(file))) throw Object.assign(new Error("EACCES: made up"), { code: "EACCES" }); return readFileSync(f, ...rest); }) as typeof fs.readFileSync;
+    syncBuiltinESMExports();
+    fs.utimesSync(at(file), 1, 1);
+    try {
+      assert.deepEqual(await listed(), [[], [`The feedback report ${keptReport} can't be shown: it can't be read.`]]);
+    } finally {
+      fs.readFileSync = readFileSync;
+      syncBuiltinESMExports();
+    }
+    assert.deepEqual(await listed(), one, "allowed again");
+    fs.rmSync(at(".dodd/feedback"), { recursive: true });
+    assert.deepEqual(await listed(), none, "no folder: no report, and nothing is wrong");
   }));
 
   // ---- what is read again
@@ -643,7 +834,7 @@ async function main() {
     assert.deepEqual([routed.rows.length, routed.total > 2, routed.all, routed.next !== null], [2, true, whole.length, true]);
   });
 
-  await check("a wrong cursor, limit or kind is 400; the route stops at 100, the loader at 500", async () => {
+  await check("a wrong cursor, limit or kind is 400; the route stops at 100, the loader at 2,000", async () => {
     const cursor = (value: unknown) => Buffer.from(encodeURIComponent(JSON.stringify(value))).toString("base64url");
     for (const query of ["?before=x", `?before=${cursor(["yesterday", "question:a"])}`, `?before=${cursor([null, "nothing"])}`, `?before=${cursor({})}`, "?limit=0", "?limit=101", "?limit=ten", "?limit=-1", "?kind=notice"]) {
       const r = await get(query);

@@ -99,7 +99,7 @@ describe("Schedule editor", { concurrency: true }, () => {
     assert.equal(await field.inputValue(), "5 * * * *", "it starts with what the choices made");
     await example.getByRole("button", { name: "Save" }).click();
     await example.getByRole("button", { name: /^Edit/ }).waitFor();
-    assert.deepEqual([await events(), await line(example)], [["save:5 * * * *:Asia/Yerevan"], "Hourly at minute 5"]);
+    assert.deepEqual([await events(), await line(example)], [["save:5 * * * *:Asia/Yerevan"], "Hourly at :05"]);
     assert.equal(await line(ex("schedule-editor", "an-expression-with-words-of-its-host")), "Every 30 min · next run in 14 min");
     assert.equal(await line(ex("schedule-editor", "never-scheduled")), "No schedule");
   });
@@ -116,7 +116,7 @@ describe("Schedule editor", { concurrency: true }, () => {
     await example.getByRole("button", { name: "Save" }).click();
     await example.getByRole("button", { name: /^Edit/ }).waitFor();
     assert.deepEqual(await events(), ["zone:Europe/Berlin", "save:30 9 * * 1-5:Europe/Berlin"]);
-    assert.equal(await words(ex("schedule-editor", "by-the-clock-of-another-place")), "Runs every hour at minute 5, New York time (UTC-5)");
+    assert.equal(await words(ex("schedule-editor", "by-the-clock-of-another-place")), "Runs every hour at :05, New York time (UTC-5)");
   });
 });
 

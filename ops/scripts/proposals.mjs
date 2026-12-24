@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // The proposal queue from the command line: improvement ideas that sessions wrote,
-// waiting for a decision. The dashboard's Proposals page (/library/proposals) does
+// waiting for a decision. The dashboard's Review page (/review) does
 // the same, and also turns one into a task. docs/shipping.md, "Ideas from sessions".
 //
 //   node ops/scripts/proposals.mjs [--ws <workspace>] intake [--backfill]   # read logs (and, once, old summaries)
 //   node ops/scripts/proposals.mjs list [--all]                            # pending (or every) item
 //   node ops/scripts/proposals.mjs show <cid>                              # one item and its issue text
-//   node ops/scripts/proposals.mjs issue <cid> [--yes] [--force]           # open it as a core proposal issue
+//   node ops/scripts/proposals.mjs issue <cid> [--yes] [--force] [--again]  # open it as a core proposal issue
 //   node ops/scripts/proposals.mjs lesson <cid>                            # send it to the lesson queue
 //   node ops/scripts/proposals.mjs merge <cid> <into-cid>
 //   node ops/scripts/proposals.mjs reject <cid> [--note <text>]
@@ -15,7 +15,7 @@
 //   node ops/scripts/proposals.mjs suggest <cid> --clear
 //   node ops/scripts/proposals.mjs suggest --file <suggestions.json> [--by <who>]   # [{ cid, action, target?, note }]
 //
-// A suggestion is advice shown next to an item on the Proposals page (actions: done,
+// A suggestion is advice shown next to an item on Review (actions: done,
 // merge, issue, task, lesson, reject, keep); it decides nothing.
 //
 // `issue` scans the text with the leak scan's rules first. On a work install
@@ -23,7 +23,9 @@
 // --force. It shows the text and asks before posting, unless --yes. The repo is
 // modules.dodd-improve.config.proposalsRepo, else the core's origin remote. It posts
 // as modules.dodd-improve.config.ghUser, else the
-// DODD_GH_ACCOUNTS account, and refuses when gh has no token for it.
+// DODD_GH_ACCOUNTS account, and refuses when gh has no token for it. When an earlier
+// attempt has no recorded result it posts nothing and says so; look on GitHub, and
+// post again with --again.
 // A cid may be shortened to any unique part of it.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -126,6 +128,7 @@ if (cmd === 'intake') {
     return { findings: hits.length, lines: hits.map((h) => `line ${h.line} ${h.rule} ${h.shown}`) };
   };
   console.log(`To ${repo || '(no repo)'}:\n\n${issue.title}\n\n${issue.body}`);
+  if (item.posting && !flag('--again')) console.log(`\nAn earlier attempt has no recorded result: the issue may be at https://github.com/${item.posting.repo || repo}/issues.`);
   if (!flag('--yes')) {
     const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
     const a = (await rl.question('Open this issue? [y/N] ')).trim().toLowerCase();
@@ -135,7 +138,7 @@ if (cmd === 'intake') {
       process.exit(0);
     }
   }
-  // The same strict account as the Proposals page: no token for it is an error, never the active account.
+  // The same strict account as the dashboard: no token for it is an error, never the active account.
   const issueGh = (args) => {
     let env;
     try {
@@ -146,14 +149,14 @@ if (cmd === 'intake') {
     return runGh(args, { env });
   };
   try {
-    const r = L.proposalToIssue(WS, cid, { repo, runGh: issueGh, scan, instanceKind: cfg.instance?.kind ?? null, force: flag('--force'), instance: cfg.instance?.name });
+    const r = L.proposalToIssue(WS, cid, { repo, runGh: issueGh, scan, instanceKind: cfg.instance?.kind ?? null, force: flag('--force'), instance: cfg.instance?.name, again: flag('--again') && item.posting ? item.posting.id || 'unknown' : undefined });
     console.log(`Opened ${r.outcome.ref}`);
   } catch (e) {
-    fail(e.message);
+    fail(e.code === 'POSTING_UNKNOWN' ? `${e.message} Then run it again with --again.` : e.message);
   }
 } else if (cmd === 'lesson') {
   const r = L.proposalToLesson(WS, resolveCid(rest[0]));
-  console.log(`Queued as lesson candidate ${r.outcome.ref}: decide it on the Lessons page.`);
+  console.log(`Queued as lesson candidate ${r.outcome.ref}: decide it in Review.`);
 } else if (cmd === 'merge') {
   const r = L.mergeProposal(WS, resolveCid(rest[0]), resolveCid(rest[1]));
   console.log(`Merged into "${r.draft.title}" (${r.mentions.length} mention(s) now).`);

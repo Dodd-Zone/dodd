@@ -1,9 +1,9 @@
 import fs from "node:fs";
 
 const HEAD_BYTES = 4096;
-const MAX_ENTRIES = 20_000;
+export const MAX_ENTRIES = 20_000;
 
-/** File heads a caller keeps from one discovery to the next; a file with the same date and size isn't read again. */
+/** File heads a caller keeps from one discovery to the next; a file that shows no change since isn't read again. */
 export type Heads = Map<string, { stamp: string; used: number; text: string }>;
 
 /** Bound directory enumeration and actual bytes read, including rejected candidates. */
@@ -37,7 +37,8 @@ export function discoveryBudget(maxFiles: number, maxBytes: number, maxEntries =
     try {
       const at = fs.lstatSync(file);
       if (!at.isFile()) return;
-      const stamp = `${at.mtimeMs}:${at.size}`, kept = heads?.get(file);
+      // The change date and the file number too: a file that was taken from the reader, or replaced, may keep its date and size.
+      const stamp = `${at.mtimeMs}:${at.ctimeMs}:${at.ino}:${at.size}`, kept = heads?.get(file);
       if (kept?.stamp === stamp) {
         if (bytes + kept.used > maxBytes) { stop(); return; }
         bytes += kept.used;

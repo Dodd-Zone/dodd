@@ -10,7 +10,7 @@
 import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { isVolumeFolder } from "@dodd/core-lib";
-import { parse as parseYaml } from "yaml";
+import { parse } from "yaml";
 import { ZodError } from "zod";
 import { JobConfigSchema, type JobConfig } from "./schema.ts";
 
@@ -19,6 +19,9 @@ export function formatZodError(err: ZodError): string {
     .map((i) => `  - ${i.path.length ? i.path.join(".") : "(root)"}: ${i.message}`)
     .join("\n");
 }
+
+/** Every file of a job, a module or the workspace. Errors only, and never "silent": a damaged file would then be accepted. */
+export const parseYaml = (text: string): unknown => parse(text, { logLevel: "error" });
 
 export function loadJobConfig(configPath: string, module = ""): JobConfig {
   const raw = parseYaml(readFileSync(configPath, "utf8"));
