@@ -22,8 +22,8 @@ except whether a report was read.
 **A captured note** is changed, processed, archived and deleted in the Inbox. The Library's editor of notes is gone, with
 "Link from…" and its route `POST /api/items/link`.
 
-**Rendered Markdown** reaches a page through `components/ui/RenderedMarkdown.tsx` (the old pages) or `RenderedDocument.tsx`
-(`@dodd/ui`'s Document): both let a picture from another website wait for a press.
+**Rendered Markdown** reaches a page through `components/ui/RenderedDocument.tsx`
+(`@dodd/ui`'s Document), which lets a picture from another website wait for a press.
 
 | Route | Does |
 | --- | --- |

@@ -527,13 +527,7 @@ function decisionsOf(
   return { items, unchecked };
 }
 
-/** From a feed the page already built: what the Review page lists. */
-export function inboundDecisionsFromFeed(feed: InboundFeed): { items: ReviewItem[]; unchecked: string[] } {
-  const onPacks = onPackPages();
-  return decisionsOf(contributions().inbound.filter((s) => s.page === "inbound" && !onPacks.has(s.id)), feed.sources);
-}
-
-/** The same from the on-disk and in-memory caches only: no provider is asked to fetch, so the nav badge
+/** What Review lists of the sources, from the on-disk and in-memory caches only: no provider is asked to fetch, so the nav badge
  *  never waits on one. Exact once anything has loaded the feed, and low until then (like inboundCachedCount). */
 export function inboundCachedDecisions(): { items: ReviewItem[]; unchecked: string[] } {
   const archive = readArchive();
