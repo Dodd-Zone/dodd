@@ -35,6 +35,9 @@ the bridge); this package is the kit half.
 - **A report's own plain markup** gets the same heading type and the lines of the kit's tables and code
   blocks, without a fill or a text colour of the kit's, and a `<table>` wider than its place scrolls in
   its own box. These rules give way to any style of the report; a table with `border="0"` keeps no lines. The frame loads no font file, so headings take the font of the text.
+- **An app's own buttons** (`button` and the button kinds of `input`) look like those of the dashboard, 32px high and 44px on a phone or
+  under a finger. Any style of the app wins, also its own size; under a finger a button without a `padding` of its own is at least 23px
+  high. The ground follows the text: dark under a light text, light under a dark one, also in an app that is light without saying so.
 - A state is a sign and a word, never a colour or a bar alone: a step, a status and a callout have
   their own drawing, and a callout says its tone to a screen reader.
 - `kitAssets()` returns `{ js, css, jsHash }`; `jsHash` is `sha256-<base64>`, to be quoted in
@@ -50,8 +53,9 @@ the bridge); this package is the kit half.
 | `dodd-steps` | children with `data-state="done\|current\|todo"` |
 | `dodd-callout` | `tone`, `title` |
 | `dodd-cols` | `count="1\|2\|3"` |
-| `dodd-widget` | `label`, `value`, `unit`, `status`, `updated`, `state="ok\|loading\|invalid\|revoked"` |
+| `dodd-widget` | `label`, `value`, `unit`, `status`, `status-label`, `updated`, `state="ok\|loading\|invalid\|revoked"` |
 
-Tones are `ok`, `warn`, `danger`, `info`, `muted`; each is shown as a drawing with its word (a callout's word is for screen readers). The host
+Tones are `ok`, `warn`, `danger`, `info`, `muted`; each is shown as a drawing with its word (a callout's word is for screen readers).
+Without a `status-label` a status says "OK", "Needs attention", "Problem", "For information" or "Nothing to note". The host
 page supplies `<main>` (axe's only finding on a kit-only document is the missing landmark).
 Test: `pnpm --filter @dodd/view-kit selftest`.

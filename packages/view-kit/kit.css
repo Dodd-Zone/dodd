@@ -65,6 +65,21 @@ a, .dk-link { color: var(--accent); }
 @media (max-width: 760px) { :where(body table) { display: block; width: fit-content; max-width: 100%; overflow-x: auto; } }
 :where(body table[data-dk-wide]) { display: block; width: fit-content; max-width: 100%; overflow-x: auto; }
 
+/* An app's own buttons, again at zero specificity: whatever the app styles itself wins. It may style them only in part, so
+ * the ground follows the text, whoever set that: under a light text it has the lightness of --dodd-color-raised (under the pointer
+ * -selected, disabled -surface; kit.selftest.mjs compares them), under a dark one it is
+ * light. The limit is 50, so the grey of a disabled button in a light app is a little darker than GrayText. Padding and no least
+ * height, and sideways no more than the browser's own, so that a size of the app's own stays its size. */
+:where(html[data-dodd-mode="app"]) :where(button:not(.dk-sort, .dk-tab), input:is([type="button"], [type="submit"], [type="reset"])) {
+  --_control: var(--dodd-size-control);
+  padding: calc((var(--_control) - 1.5em) / 2 - var(--dodd-border-width)) calc(var(--dodd-space-sm) - var(--dodd-border-width));
+  border: var(--dodd-border-width) solid light-dark(GrayText, transparent); border-radius: var(--radius);
+  background: lab(from currentColor clamp(13, (50 - l) * 999, 92) -3 -3 / 1); color: light-dark(ButtonText, var(--fg));
+  font: var(--dodd-type-row-title-weight) var(--dodd-type-row-title-size)/1.5 var(--font-sans); cursor: pointer;
+}
+@media (hover: hover) { :where(html[data-dodd-mode="app"]) :where(button:not(.dk-sort, .dk-tab), input:is([type="button"], [type="submit"], [type="reset"])):where(:hover) { background: lab(from currentColor clamp(16, (50 - l) * 999, 88) -4 -4 / 1); } }
+:where(html[data-dodd-mode="app"]) :where(button, input:is([type="button"], [type="submit"], [type="reset"])):where(:disabled) { background: lab(from currentColor clamp(9, (50 - l) * 999, 95) -3 -3 / 1); color: light-dark(lab(from GrayText 45 a b / 1), var(--fg-3)); cursor: not-allowed; }
+
 /* A status: sign and word, in its colour, without a fill. */
 .dk-pill { display: inline-flex; align-items: center; gap: var(--space-2); max-width: 100%; vertical-align: middle; color: var(--fg-2); font: var(--dodd-type-meta-weight) var(--text-meta)/1.4 var(--font-sans); }
 .dk-pill[data-tone="ok"] { color: var(--ok); }
@@ -166,4 +181,7 @@ dodd-widget { padding: var(--space-5) var(--space-6); background: var(--surface-
 @media (max-width: 760px), (pointer: coarse) {
   .dk-tab { min-width: var(--dodd-size-control-phone); min-height: var(--dodd-size-control-phone); }
   .dk-input, .dk-sort { min-height: var(--dodd-size-control-phone); }
+  :where(html[data-dodd-mode="app"]) :where(button, input:is([type="button"], [type="submit"], [type="reset"])) { --_control: var(--dodd-size-control-phone); }
+  /* Those that wrap onto a second line don't touch. */
+  :where(html[data-dodd-mode="app"]) :where(button:not(.dk-sort, .dk-tab), input:is([type="button"], [type="submit"], [type="reset"])) { margin-block: var(--dodd-space-xs); }
 }

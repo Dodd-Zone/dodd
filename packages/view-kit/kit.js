@@ -12,7 +12,7 @@
  *   dodd-steps    children carry data-state="done|current|todo"
  *   dodd-callout  tone, title
  *   dodd-cols     count="2|3"
- *   dodd-widget   label, value, unit, status, updated, state="ok|loading|invalid|revoked"
+ *   dodd-widget   label, value, unit, status, status-label, updated, state="ok|loading|invalid|revoked"
  * Links: [[/tasks?task=T-1|label]] in text and data-dodd-link="/missions" become `navigate`
  * messages; the host decides whether it follows them.
  * Bridge out: ready, resize, navigate (reports and apps) and, in an app document
@@ -29,6 +29,8 @@
   var MAX_MESSAGE = 64 * 1024;
   var ACTION_WAIT_MS = 120000;
   var TONES = { ok: "done", warn: "late", danger: "failed", info: "running", muted: "todo" };
+  // What a status says when the report gives no word of its own.
+  var WORDS = { ok: "OK", warn: "Needs attention", danger: "Problem", info: "For information", muted: "Nothing to note" };
   var SPOKEN = { ok: "OK: ", warn: "Warning: ", danger: "Error: ", info: "Note: ", muted: "Note: " };
   // The drawings of @dodd/ui: its status glyphs (a 16 grid) and its icons (a 24 grid). kit.selftest.mjs compares them.
   var RING = ["circle", { cx: 8, cy: 8, r: 5.25 }];
@@ -92,7 +94,7 @@
     var node = h("span", "dk-pill");
     node.setAttribute("data-tone", t);
     node.appendChild(sign(TONES[t]));
-    node.appendChild(document.createTextNode(word || t));
+    node.appendChild(document.createTextNode(word || WORDS[t]));
     return node;
   }
 
@@ -435,9 +437,9 @@
     }
     var value = el.appendChild(h("p", "dk-widget-value", attr(el, "value") || "—"));
     if (attr(el, "unit")) value.appendChild(h("span", "dk-widget-unit", " " + attr(el, "unit")));
-    if (tone(attr(el, "status"))) el.appendChild(pill(attr(el, "status")));
+    if (tone(attr(el, "status"))) el.appendChild(pill(attr(el, "status"), attr(el, "status-label")));
     if (attr(el, "updated")) el.appendChild(h("p", "dk-widget-updated", "Updated " + attr(el, "updated")));
-  }, ["label", "value", "unit", "status", "updated", "state"]);
+  }, ["label", "value", "unit", "status", "status-label", "updated", "state"]);
 
   /* ---- Links ---- */
   var SKIP = /^(A|BUTTON|CODE|PRE|SCRIPT|STYLE|TEXTAREA|INPUT|SELECT)$/;

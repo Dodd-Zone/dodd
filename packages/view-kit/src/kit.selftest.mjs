@@ -87,9 +87,21 @@ await check("every element builds from realistic markup, and author strings stay
   assert.equal(doc.querySelector("dodd-callout b").textContent, "Q-017", "callout keeps the author's inline markup");
   assert.equal(doc.querySelector("dodd-cols").getAttribute("role"), "group");
   assert.equal(doc.querySelector("dodd-widget .dk-widget-value").textContent, "64,210 USD");
+  assert.equal(doc.querySelector("dodd-widget .dk-pill").textContent, "OK");
   const revoked = doc.querySelectorAll("dodd-widget")[1];
   assert.match(revoked.textContent, /Access revoked/);
   assert.equal(revoked.querySelector(".dk-widget-value"), null, "a revoked widget shows no value");
+});
+
+await check("a status says a word: the report's own, else the kit's, never the name of the tone", async () => {
+  const tones = ["ok", "warn", "danger", "info", "muted"];
+  const { doc } = await frame(`${tones.map((t) => `<dodd-widget label="x" value="1" status="${t}"></dodd-widget>`).join("")}
+    <dodd-widget label="x" value="1" status="warn" status-label="Late by a day"></dodd-widget><dodd-widget label="x" value="1" status="bogus"></dodd-widget><dodd-header title="x" status="warn"></dodd-header>`);
+  const said = [...doc.querySelectorAll("dodd-widget, dodd-header")].map((e) => e.querySelector(".dk-pill")?.textContent ?? null);
+  assert.deepEqual(said, ["OK", "Needs attention", "Problem", "For information", "Nothing to note", "Late by a day", null, "Needs attention"]);
+  const widget = doc.querySelector("dodd-widget");
+  widget.setAttribute("status-label", "Quiet");
+  assert.equal(widget.querySelector(".dk-pill").textContent, "Quiet", "a word that comes later");
 });
 
 await check("table sorts numerically and by text, and filters rows", async () => {
@@ -362,6 +374,18 @@ await check("text has 4.5:1 on every surface it stands on", () => {
   for (const surface of ["--surface-0", "--surface-1", "--surface-2", "--surface-3"]) {
     for (const ink of ["--fg", "--fg-2", "--fg-3", "--ok", "--warn", "--danger", "--info", "--accent"]) assert.ok(ratio(ink, surface) >= 4.5, `${ink} on ${surface}: ${ratio(ink, surface).toFixed(2)}`);
   }
+});
+
+await check("an app's button: its ground is that of the tokens under a light text, and light under a dark one", () => {
+  const value = new Map(declared(block));
+  const lightness = (hex) => { const y = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0); return 116 * Math.cbrt(y) - 16; };
+  const grounds = [...css.matchAll(/background: lab\(from currentColor clamp\((\d+), \(50 - l\) \* 999, (\d+)\)/g)].map((m) => m.slice(1).map(Number));
+  assert.equal(grounds.length, 3, "as it is, under the pointer, disabled");
+  ["raised", "selected", "surface"].forEach((token, i) => {
+    const [dark, light] = grounds[i];
+    assert.ok(Math.abs(dark - lightness(value.get(`--dodd-color-${token}`))) < 1, `${token}: ${dark}, not ${lightness(value.get(`--dodd-color-${token}`))}`);
+    assert.ok(light >= 85, `${token}: ${light} under a dark text`);
+  });
 });
 
 await check("kit.css uses tokens only outside its defaults block, and loads nothing", () => {
