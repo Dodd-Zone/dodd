@@ -5,8 +5,7 @@
 
 @media (max-width: 760px) {
   .dodd-capture textarea { min-height: 220px; }
-  .dodd-capture [data-part='buttons'] > .dodd-button { display: flex; flex: 1; }
-  .dodd-capture [data-part='buttons'] button { flex: 1; justify-content: center; }
+  .dodd-capture [data-part='buttons'] > .dodd-button { flex: 1; align-items: stretch; }
 }
 
 @media (pointer: coarse), (max-width: 760px) {
