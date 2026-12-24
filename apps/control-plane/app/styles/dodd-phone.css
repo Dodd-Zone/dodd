@@ -91,8 +91,8 @@
   .canvas:has(.dodd-phone-back) > .dodd-tabs { display: none; }
   .topbar > [data-part='slot']:empty::before { text-align: end; }
 
-  /* A long title makes the bar taller instead of being cut; the line under it stays one line. */
-  .topbar h1 { white-space: normal; overflow-wrap: anywhere; }
+  /* A long title has two lines, and is cut after them; the line under it stays one line. */
+  .topbar h1 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
   .topbar p { color: var(--dodd-color-text-muted); }
   /* A link in the line has a finger's size, up over the title, which can't be pressed. The bar stays as high as it is. */
   .topbar p:has(a) { --_up: 24px; --_down: 6px; }

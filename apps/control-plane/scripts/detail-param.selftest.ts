@@ -98,7 +98,7 @@ function close(urls: (string | null)[], param: string | string[] = "task", optio
 check("withoutParam drops the record and keeps the other query", () => {
   assert.equal(withoutParam("/tasks?view=board&task=T-0003&q=run", "task"), "/tasks?view=board&q=run");
   assert.equal(withoutParam("/system?job=notes-digest", "job"), "/system");
-  assert.equal(withoutParam("/review/activation?group=skill%3Aa&state=new", ["group", "state"]), "/review/activation");
+  assert.equal(withoutParam("/library/health?group=skill%3Aa&state=new", ["group", "state"]), "/library/health");
 });
 
 check("a task opened from a mission closes back onto that mission", () => {
@@ -178,11 +178,11 @@ check("an address that names no record is never a reason to leave the page", () 
 });
 
 check("the array form: any of the names counts, all of them are dropped", () => {
-  assert.deepEqual(close(["/review", "/review/activation?group=a&state=new"], ["group", "state"]), ["back to /review"]);
-  assert.deepEqual(close(["/review/activation?group=a&state=new"], ["group", "state"]), ["replace /review/activation"]);
-  assert.deepEqual(close(["/review/activation?group=a&state=new", "/review/activation?group=a&state=new"], ["group", "state"]), ["replace /review/activation"]);
-  assert.deepEqual(close(["/review/activation", "/review/activation?group=a&state=new"], ["group", "state"]), ["back to /review/activation"]);
-  assert.deepEqual(close(["/review/activation", "/review/activation?kind=skill&group=a&state=new"], ["group", "state"]), ["replace /review/activation?kind=skill"]);
+  assert.deepEqual(close(["/review", "/library/health?group=a&state=new"], ["group", "state"]), ["back to /review"]);
+  assert.deepEqual(close(["/library/health?group=a&state=new"], ["group", "state"]), ["replace /library/health"]);
+  assert.deepEqual(close(["/library/health?group=a&state=new", "/library/health?group=a&state=new"], ["group", "state"]), ["replace /library/health"]);
+  assert.deepEqual(close(["/library/health", "/library/health?group=a&state=new"], ["group", "state"]), ["back to /library/health"]);
+  assert.deepEqual(close(["/library/health", "/library/health?kind=skill&group=a&state=new"], ["group", "state"]), ["replace /library/health?kind=skill"]);
 });
 
 check("a second press before the first lands asks for the same entry, not one further", () => {

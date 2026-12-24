@@ -72,7 +72,7 @@ release:
   run before Claude starts.
 
 **`display.pages`**: which of the workspace's pages show under Work, as tabs and in the search box's
-list of pages ([dashboard.md](dashboard.md), "Rail"). Their order is fixed: Tasks, Missions, Roadmaps,
+list of pages ([dashboard.md](dashboard.md), "Layout"). Their order is fixed: Tasks, Missions, Roadmaps,
 Inbox, Inbound. On a phone, leaving out `tasks` also takes Task settings out of More.
 - Ids: `tasks`, `inbox`, `inbound` and `roadmaps` (under Work). Tasks always leads Work, followed by Missions, when listed.
 - `library` and `sessions` are accepted but change nothing: they are the
@@ -368,7 +368,7 @@ See [Workspaces from before 0.60](shipping.md#workspaces-from-before-060).
 | --- | --- | --- | --- |
 | `DODD_HOME` | dashboard, scheduler, MCP, scripts, plugin hooks | the core checkout (hooks: the nearest workspace above the session's folder) | The workspace folder. Set it by `start.bat` and in the MCP registration; for the plugin hooks in other repositories, in `~/.claude/settings.json` `env`. In `.env` it has no effect. |
 | `CLAUDE_CONFIG_DIR` | dashboard (Sessions) | `~/.claude` | Where Claude Code keeps `projects/` transcripts. More config dirs (one per profile) go in `agentHomes.claude.extraHomes` of the private `.dodd/machine.yaml` ([sessions.md](dashboard/sessions.md)). |
-| `CODEX_HOME` | dashboard (Sessions) | `~/.codex` | Where Codex keeps `sessions/` and `session_index.jsonl` (the Codex tab). More homes: `agentHomes.codex.extraHomes` in `.dodd/machine.yaml`. |
+| `CODEX_HOME` | dashboard (Sessions) | `~/.codex` | Where Codex keeps `sessions/` and `session_index.jsonl`. More homes: `agentHomes.codex.extraHomes` in `.dodd/machine.yaml`. |
 | `DODD_SESSION_SOURCE=workspace` | dashboard (Sessions) | unset | Use the fixture session roots under `<workspace>/.dodd/provider-homes/`. Staging copies, shared workspaces and workspaces with an invalid configuration use these roots automatically. |
 | `DODD_CLAUDE_BIN` | scheduler | `claude` on PATH | The Claude CLI that Claude jobs run. |
 | `DODD_DIST_DIR` | dashboard | `.next` (stock non-default port: `.next-port-<port>`) | Next.js build folder. An explicit value overrides stock per-port isolation. |
