@@ -116,6 +116,39 @@ async function main() {
     assert.deepEqual(c.unread.filter((u) => u.source === "inbound").map((u) => u.reason), ["Nothing read isn't loaded yet.", "Pull requests isn't loaded yet."], "and one that was read just now is loaded");
   });
 
+  await check("with settings or a pack's folder that can't be read, waiting is at least, and it is exact again without a new date", async () => {
+    const { recheckContributions } = await import("../lib/data/contributions");
+    const settings = fs.readFileSync(at("dodd.config.yaml"), "utf8"), away = ["remote", "fresh"], hidden = at("away");
+    const waiting = async (anew = true) => { if (anew) recheckContributions(); const c = await counts(); return [c.total.waiting.now, c.total.waiting.partial, c.unread.filter((u) => u.source === "inbound").map((u) => u.reason)]; };
+    // Only the source whose request waits, so that nothing else makes the number a lower bound.
+    fs.mkdirSync(hidden);
+    for (const name of away) fs.renameSync(at(`mods/${name}`), path.join(hidden, name));
+    const manifest = at("mods/feed/dodd.module.yaml"), kept = `${manifest}.kept`, access = fs.accessSync;
+    try {
+      assert.deepEqual(await waiting(), [1, false, []]);
+      put("dodd.config.yaml", "moduleRoots: [mods\n");
+      assert.deepEqual(await waiting(), [0, true, ["dodd.config.yaml can't be used, so the sources of the packs aren't known. Correct the file, then retry."]], "the menu shows a dash, not nothing");
+      put("dodd.config.yaml", settings);
+      assert.deepEqual(await waiting(false), [1, false, []], "repaired: never exact while the request is still missing");
+      fs.renameSync(manifest, kept);
+      fs.accessSync = (file, mode) => {
+        if (path.resolve(String(file)) === path.resolve(manifest)) throw Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" });
+        access(file, mode);
+      };
+      assert.deepEqual(await waiting(), [0, true, ["The folder or file of a pack or module can't be read, so its sources may be missing. Allow Dodd to read it, then retry."]]);
+      fs.accessSync = access;
+      fs.renameSync(kept, manifest);
+      assert.deepEqual(await waiting(false), [1, false, []], "readable again, with the date it had");
+    } finally {
+      fs.accessSync = access;
+      if (fs.existsSync(kept)) fs.renameSync(kept, manifest);
+      put("dodd.config.yaml", settings);
+      for (const name of away) fs.renameSync(path.join(hidden, name), at(`mods/${name}`));
+      fs.rmdirSync(hidden);
+      recheckContributions();
+    }
+  });
+
   await check("a source that can't be read is null and named without a path", async () => {
     // Node's folder watcher on Linux throws where nobody can catch it when a folder under it becomes a file.
     (await import("../lib/content-watch")).closeContentWatchers();
@@ -249,6 +282,23 @@ async function main() {
     const row = (key: string) => c.projects.find((p) => p.key === key)!;
     assert.deepEqual([row("AA").decided, row("BB").decided], [4, 1], "the two questions before, the set and the declined update; the older question by its answer's task");
     assert.deepEqual(c.unread.filter((u) => u.source !== "inbound" && u.source !== "jobs"), []);
+  });
+
+  await check("a pack's file that can't be read any more is named at once, also while its module is in use and the result was kept; so is its return", async () => {
+    const manifest = at("mods/feed/dodd.module.yaml"), access = fs.accessSync;
+    const shut = (c: import("@dodd/tasks/counts").Counts) => c.unread.some((u) => u.reason.startsWith("The folder or file of a pack or module can't be read"));
+    assert.equal(shut(await kept()), false);
+    fs.accessSync = (file, mode) => {
+      if (path.resolve(String(file)) === path.resolve(manifest)) throw Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" });
+      access(file, mode);
+    };
+    try {
+      const c = await counts();
+      assert.deepEqual([shut(c), c.total.waiting.partial], [true, true], "no date has changed");
+    } finally {
+      fs.accessSync = access;
+    }
+    assert.equal(shut(await counts()), false);
   });
 
   await check("a task file edited in place shows at once; a kept result is read again after 30 seconds", async () => {

@@ -16,9 +16,10 @@ import "server-only";
 import fs from "node:fs";
 import path from "node:path";
 
-import { coreVersion } from "@dodd/core-lib";
+import { coreVersion, isVolumeFolder } from "@dodd/core-lib";
 import { jobSources, listModules, loadWorkspaceConfig, moduleContributions, packGateFiles, resolveModuleConfig, type PageContribution } from "@dodd/jobs";
 import { ROOT, WORKSPACE_ROOT, CACHE_ROOT } from "@/lib/config";
+import { codeOf } from "@/lib/data/read-error";
 import { loadDashboardProvider, type DashboardProvider } from "@/lib/dashboard-provider";
 import { definitionProblem, withoutContent } from "@/lib/format/invalid-file";
 import { resolveInboundSources, type InboundSource } from "@/lib/inbound-registry";
@@ -75,6 +76,38 @@ function stampOf(moduleRoots: string[]): string {
   return parts.join("|");
 }
 
+/** Whether a module's folder or file is there and can't be read: the readers of modules take such a folder for none. */
+export function shutModules(): boolean {
+  const missing = (error: unknown) => ["ENOENT", "ENOTDIR"].includes(codeOf(error) ?? "");
+  return jobSources(ROOT, WORKSPACE_ROOT).moduleRoots.some((root) => {
+    try {
+      return fs.readdirSync(root).filter((entry) => !isVolumeFolder(entry)).some((entry) => {
+        try {
+          fs.accessSync(path.join(root, entry, "dodd.module.yaml"), fs.constants.R_OK);
+          return false;
+        } catch (error) {
+          return !missing(error);
+        }
+      });
+    } catch (error) {
+      return !missing(error);
+    }
+  });
+}
+
+/** Why sources may be missing although the feed names no problem: the settings say where the packs are, and a folder that may not be opened
+ *  reads as none. Without this Inbound with no sources looks like one that never had any, and Review as if nothing waited. */
+export function sourcesShut(): string | null {
+  return loadWorkspaceConfig(WORKSPACE_ROOT).error ? SOURCE_GAPS.settings : shutModules() ? SOURCE_GAPS.folder : null;
+}
+
+/** Why whole sources of Inbound may be missing, so that none of them can be named. */
+export const SOURCE_GAPS = {
+  settings: "dodd.config.yaml can't be used, so the sources of the packs aren't known. Correct the file, then retry.",
+  folder: "The folder or file of a pack or module can't be read, so its sources may be missing. Allow Dodd to read it, then retry.",
+  module: "A module doesn't load as it should, so requests may be missing.",
+};
+
 const line = (p: { module: string; source?: string; id?: string; message: string }) =>
   `${p.module}${p.source || p.id ? ` / ${p.source ?? p.id}` : ""}: ${p.message}`;
 
@@ -84,6 +117,9 @@ const line = (p: { module: string; source?: string; id?: string; message: string
  *  about 25 ms a time on Windows. A manifest edit shows within this window. */
 const RECHECK_MS = 2_000;
 let checkedAt = 0;
+/** What was shut when the list was checked. Once that changes the list isn't trusted any more: otherwise the reason would be gone before
+ *  the sources are back, and a page would take the short list for a whole one. */
+let shutThen: string | null = null;
 
 /** Re-check the stamp on the next call. For a change this process just made (a pack switched on or off),
  *  so the page it re-renders already shows it. */
@@ -92,7 +128,8 @@ export function recheckContributions(): void {
 }
 
 export function contributions(): Contributions {
-  if (cached && Date.now() - checkedAt < RECHECK_MS) return cached.value;
+  if (cached && Date.now() - checkedAt < RECHECK_MS && (!shutThen || shutThen === sourcesShut())) return cached.value;
+  shutThen = sourcesShut();
   const named = jobSources(ROOT, WORKSPACE_ROOT).moduleRoots;
   const moduleRoots = readableRoots(named);
   const stamp = stampOf(moduleRoots);
