@@ -582,17 +582,21 @@ async function main() {
   }));
 
   await check("an applied update beyond the limits of a search offers no restore and says why; its file in the registry brings it back", () => alone(async () => {
-    const id = `update:AA/${single.id}`, seen = async () => { const { restore: offer, gone, files, row } = (await loadReviewHistoryItem(id))!; return [offer?.action ?? null, gone, files?.length, row.canRestore, row.beyond]; };
+    // A search finds the README.md of a folder by its head.
+    const far = { id: "far", path: "projects/orbit/README.md", owner: "AA" }, text = "---\nproject: AA\n---\n# Notes\n";
     const registry = (listed: typeof sources) => put("project-context.yaml", { version: 1, sources: listed, projects: {}, discover: { frontmatter: true } });
-    put(`content/${sources[0].path}`, "---\nproject: AA\n---\n# Notes\nEdited since.\n");
-    registry(sources.slice(1));
+    put(`content/${far.path}`, text); registry([...sources, far]);
+    const made = context.proposeUpdate({ project: "AA", sourceId: "far", expectedDigest: hash(text), text: `${text}Added.\n`, reason: "Far" });
+    context.applyUpdate({ project: "AA", proposalId: made.id, reviewedDigest: made.nextDigest, confirmed: true });
+    const id = `update:AA/${made.id}`, seen = async () => { const { restore: offer, gone, files, row } = (await loadReviewHistoryItem(id))!; return [offer?.action ?? null, gone, files?.length, row.canRestore, row.beyond]; };
+    registry(sources);
     assert.deepEqual(await seen(), ["restore", null, 1, true, undefined], "found by its own head");
     // Sorted before projects/, so one search takes these first.
     for (let i = 0; i < 2010; i++) put(`content/missions/m-${i}/README.md`, "---\nproject: AA\n---\n# Filler\n");
     const [offer, why, ...rest] = await seen();
     assert.deepEqual([offer, rest], [null, [1, false, true]]);
     assert.match(String(why), /^A restore can't be proposed: the workspace has more files than one search looks through.* List its files in project-context\.yaml, and it can\.$/);
-    registry(sources);
+    registry([...sources, far]);
     assert.deepEqual(await seen(), ["restore", null, 1, true, undefined], "what the sentence says helps");
   }));
 

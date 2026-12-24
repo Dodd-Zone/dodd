@@ -1451,7 +1451,7 @@ export function createProjectContextService(options: { workspaceRoot: string; no
       if (declined) status = "declined"; // whatever became of its source
       else if (!registeredKeys.has(record.project)) declinable = closable(record);
       else try { read(quick()); } catch { try { read(yield* complete()); } catch (e) { unavailableReason = e instanceof ProjectContextError ? e.message : undefined; } }
-      const applied = status === "applied" || receipt === "applied" || receipt === "reconciled";
+      const applied = (status as UpdateSummary["status"]) === "applied" || receipt === "applied" || receipt === "reconciled";
       const far = !!discovered && (applied || needsWholeWalk(status, review)) && (yield* isBeyond(pathsOf(record), discovered.areas)), outside = far && !applied;
       if (outside) { status = "unavailable"; unavailableReason = BEYOND; appliedAt = receipt = review = changesAsked = undefined; }
       if (status === "unavailable" && !declinable && !wasDecided(record)) {

@@ -1136,6 +1136,7 @@ async function main() {
     renameProject();
     const q = await loadReviewQueue();
     assert.deepEqual([q.unread, q.partial], [[], false], "both were applied: nothing waits");
+    assert.equal((await loadReviewItem(`update:AA/${proposed.id}`)).status, "decided", "also opened by itself, although its file is gone");
     restore(clean);
     // An interrupted set beyond the limits of a search: Reconcile can't reach its files. The engine's own test makes such a workspace.
     const { readReviewInput } = await import("../lib/review-reader");
