@@ -146,7 +146,7 @@ test("a pack's pages: one Back leads to the page before, and a filter is an entr
   const { PackPage } = await import("@/components/packs/PackPage");
   const { FilterChips } = await import("@/components/ui/Segmented");
   const pages = ["board", "list", "more"].map((id) => ({ id, label: `Page ${id}`, href: `/packs/demo/${id}` }));
-  const view = { own: true, snapshot: null, sources: [], absent: [], partial: [], counts: {}, asOf: "2026-01-03T00:00:00Z" };
+  const view = { own: true, snapshot: null, sources: [], absent: [], why: { kind: "not installed" as const, reason: "" }, partial: [], counts: {}, asOf: "2026-01-03T00:00:00Z" };
   const pack = await browser(["/projects", "/packs/demo/board"], (at) => h(PackPage, { key: at.pathname, around: { ...pages.find((p) => p.href === at.pathname)!, description: null, pack: { id: "demo", label: "Demo" }, pages }, view, query: {} }));
   for (const name of ["Page list", "Page more"]) {
     await pack.press(name);

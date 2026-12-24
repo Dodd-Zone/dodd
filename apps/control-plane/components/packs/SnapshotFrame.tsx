@@ -19,13 +19,21 @@ const plain = (doc: Document): Document =>
     },
   });
 
-/** The address of the link that was pressed; undefined for a press on anything else. A link can stand in a picture (SVG) or a formula, too. */
-function linkOf(e: Event): string | undefined {
+/**
+ * The address of the link that was pressed; undefined for a press on anything else. A link can stand in a picture (SVG) or a formula, too.
+ * Null for a link that has none written: an animation in a picture can give it one, which only the browser knows.
+ */
+function linkOf(e: Event): string | null | undefined {
+  let link: null | undefined;
   for (const at of e.composedPath() as Element[]) {
-    if (at.nodeType !== 1 || !(at.localName === "a" || at.localName === "area" || at.namespaceURI === "http://www.w3.org/1998/Math/MathML")) continue;
+    if (at.nodeType !== 1) continue;
+    const named = at.localName === "a" || at.localName === "area";
+    if (!named && at.namespaceURI !== "http://www.w3.org/1998/Math/MathML") continue;
     const href = at.getAttribute("href") ?? at.getAttributeNS("http://www.w3.org/1999/xlink", "href");
     if (href !== null) return href;
+    if (named) link = null;
   }
+  return link;
 }
 
 function placeIn(doc: Document, address: string): Element | undefined {
@@ -58,7 +66,7 @@ export function SnapshotFrame({ title, html }: { title: string; html: string }) 
         const link = e.button === 2 ? undefined : linkOf(e); // the right button opens the browser's own menu
         if (link === undefined) return;
         e.preventDefault();
-        const to = snapshotLink(link, window.location.href);
+        const to = link === null ? null : snapshotLink(link, window.location.href);
         if (to?.kind === "place") placeIn(doc, to.to)?.scrollIntoView();
         else if (to?.kind === "website" || (to && (e.button === 1 || e.ctrlKey || e.metaKey || e.shiftKey))) window.open(to.to, "_blank", "noopener,noreferrer");
         else if (to) router.push(to.to);

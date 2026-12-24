@@ -181,6 +181,7 @@ flow("packs.document", desktop, async ({ page, go }) => {
     <p><a href="javascript:top.taken=4">Run this</a> <a href="${other.replace("https", "http")}/plain">Not safe</a> <a href="/api/tasks">Raw data</a> <a href="/review/activation">Rights</a></p>
     <p><a href="/.//example.invalid/x">Two slashes</a> <a href="blob:${dashboard.base}/review/activation">In a blob</a> <a href="/%72eview/activation">Written oddly</a></p>
     <svg width="200" height="20"><a xlink:href="/api/tasks"><text y="15">In a picture</text></a></svg>
+    <svg width="200" height="20"><a><set attributeName="href" to="${other}/moved"/><text y="15">Set by a picture</text></a></svg>
     <div><template shadowrootmode="closed"><a href="/api/tasks">Out of sight</a></template></div>
     <img name="URL" alt=""><img name="addEventListener" alt=""><img name="documentElement" alt=""><img name="body" alt="">
     <p><a href="#">To the top</a> <a href="#named">A named place</a> <a href="/tasks">Tasks</a> <a href="#end">The end</a> <a href="${other}/site" target="_top">A website</a></p>
@@ -192,7 +193,7 @@ flow("packs.document", desktop, async ({ page, go }) => {
     await doc.getByRole("button", { name: "Send it" }).click();
     const tabs = page.context().pages().length;
     for (const name of ["Run this", "Not safe", "Raw data", "Rights", "Two slashes", "In a blob", "Written oddly"]) for (const button of ["left", "middle"]) await doc.getByRole("link", { name }).click({ button });
-    await doc.getByText("In a picture").click();
+    for (const name of ["In a picture", "Set by a picture"]) for (const button of ["left", "middle"]) await doc.getByText(name).click({ button });
     assert.equal(await doc.getByText("Out of sight").count(), 0);
     await page.waitForTimeout(500);
     assert.deepEqual([wrong, sent, said, await page.evaluate(() => globalThis.taken ?? null), page.url()], [[], [], [], null, url("fx-mail/today")]);

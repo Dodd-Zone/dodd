@@ -55,7 +55,7 @@ export const NO_BODY: PackPageBody = { own: false, snapshot: null, sources: [], 
 /** Why no module that runs has a source. */
 function whyAbsent(): Why {
   const unread = (reason: string): Why => ({ kind: "unread", reason: `Whether a module here has it is not known: ${reason}` });
-  if (contributions().sourcesUnread || shutModules()) return unread("a pack or a file of a module can't be used. Versions and updates says which.");
+  if (contributions().sourcesUnread || shutModules()) return unread("a pack or a file of a module can't be used, or what it declares isn't valid. Versions and updates names a file that can't be read.");
   try {
     const stopped = packStates(ROOT, WORKSPACE_ROOT).filter((p) => p.state !== "active" && p.state !== "legacy").map((p) => p.id);
     return stopped.length ? { kind: "off", reason: `No module that runs here has this source. It may be in a pack that doesn't run: ${firstNames(stopped)}.` } : GONE;
@@ -76,7 +76,7 @@ export const loadPackPage = pageLoader<PackPageBody, [string, string]>("This pag
   const why = absent.length ? whyAbsent() : GONE;
   return {
     ...NO_BODY,
-    sources: (await toHealthSources(async () => read)).map((s) => ({ ...s, error: s.error && bare(s.error), detail: inWords(s.detail) })),
+    sources: (await toHealthSources(async () => read)).map((s) => ({ ...s, error: s.error && bare(s.error), detail: inWords(s.detail), freshness: s.freshness && { ...s.freshness, text: bare(s.freshness.text) } })),
     absent,
     why,
     partial: absent.map((id) => ({ name: id, reason: why.reason })),

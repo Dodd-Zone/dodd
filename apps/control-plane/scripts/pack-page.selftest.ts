@@ -100,7 +100,7 @@ test("a page of sources: one that fails is named beside the others, and one that
   assert.deepEqual([none.sources, none.absent, none.own, none.error], [[], ["fx-gone"], false, undefined]);
   assert.equal(none.why.kind, "not installed");
   assert.match((await loadPackPage("fx-mail", "never")).error?.reason ?? "", /does not have it any more/);
-  assert.equal(letters.sources[1]!.error, "It is not valid JSON.", "without what the parser quotes");
+  assert.equal(letters.sources[1]!.error, "The cache file is not valid JSON.", "without what the parser quotes");
 });
 
 test("\"not installed\" is said only when everything that could have the source was read, and runs", async () => {
@@ -156,6 +156,18 @@ test("no folder of this PC stands in what a source says", async (t) => {
     assert.ok(!letters!.error!.includes(ws), letters!.error!);
   } finally {
     fs.chmodSync(file, 0o600);
+  }
+});
+
+test("nor in what its fetcher said about the last try", async () => {
+  const status = ".dodd/cache/fx-letters.status.json";
+  put(status, JSON.stringify({ state: "failed", at: new Date().toISOString(), reason: `cannot open ${path.join(ws, "secrets", "mail.txt")}` }));
+  try {
+    const [letters] = (await loadPackPage("fx-mail", "letters")).sources;
+    assert.match(letters!.freshness?.text ?? "", /cannot open the workspace/);
+    assert.ok(!letters!.freshness!.text.includes(ws), letters!.freshness!.text);
+  } finally {
+    fs.rmSync(path.join(ws, status));
   }
 });
 

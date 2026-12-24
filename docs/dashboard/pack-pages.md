@@ -10,7 +10,8 @@ one page has them as tabs, and one with a single page has none. The title of the
 
 - **What the pack wrote itself** (`snapshot: true`): the document in a frame, how old it is, and Reload, which reads it again. The frame is
   as tall as what is in it, by the rule of a project's own report: a document with styles that use its window (`100vh`, a height in percent on
-  `html` or `body`, `position: fixed`) has the height of the browser's window and scrolls inside ([view-kit](../../packages/view-kit/README.md)).
+  `html` or `body`, `position: fixed`) has the height of the browser's window and scrolls inside. So does one that is
+  taller than 20000 pixels, or whose height never comes to rest ([view-kit](../../packages/view-kit/README.md)).
 - **The rows of its sources** (`sources`), drawn as on System > Jobs. A source that a page lists is shown only there. The filters keep
   their address (`?tab=<source>&filter=<id>`).
 

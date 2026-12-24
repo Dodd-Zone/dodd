@@ -18,12 +18,12 @@ export const snapshotDocument = (html: string): string =>
 
 /** As for a project's own page (lib/project-bridge.ts): a link of somebody else's leads to the Review list, never to one approval or to where rights are given. */
 const givesRights = (pathname: string, { search, searchParams }: URL) =>
-  /^\/(review\/|library\/(lessons|project-context\/updates))/.test(pathname) || (["/", "/review"].includes(pathname) && search !== "") || (pathname.startsWith("/projects/") && ["access", "settings", "configuration"].includes(searchParams.get("tab") ?? ""));
+  /^\/(review\/|library\/(lessons|project-context\/updates))/.test(pathname) || (/^\/(review|today)?\/?$/.test(pathname) && search !== "") || (pathname.startsWith("/projects/") && ["access", "settings", "configuration"].includes(searchParams.get("tab") ?? ""));
 
-/** The path of a page as the dashboard reads it. Null for one that is written in no usual way: it could lead elsewhere than it says. */
+/** The path of a page as the dashboard's own table of moved pages reads it: capitals count for nothing. Null for one that is written in no usual way: it could lead elsewhere than it says. */
 function pathOf({ pathname }: URL): string | null {
   try {
-    const path = decodeURIComponent(pathname);
+    const path = decodeURIComponent(pathname).toLowerCase();
     return /\/\/|\\/.test(path) ? null : path;
   } catch {
     return null;
