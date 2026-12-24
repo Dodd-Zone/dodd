@@ -242,6 +242,7 @@ main .dodd-project > .dodd-record-header .dodd-tabs { margin: 0; padding: 0; bor
 }
 /* The line about a newer version, or about a file that is gone, stays in sight while the report is read. */
 .dodd-project-document > :is([data-part='newer'], [data-part='lost']) { position: sticky; top: 0; z-index: 2; padding: var(--dodd-space-sm) var(--dodd-space-lg); background: var(--dodd-color-surface); }
+.dodd-project-document > :is([data-part='newer'], [data-part='lost']) > .dodd-alert { margin: 0; }
 /* On a phone, too, the button stands beside the words: the line takes little of the report. */
 .dodd-project-document > [data-part='newer'] .dodd-alert > [data-part='band'] { flex-wrap: nowrap; }
 .dodd-project-document > [data-part='newer'] .dodd-alert > [data-part='band'] > [data-part='main'] { min-width: 0; }
