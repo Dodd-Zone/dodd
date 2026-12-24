@@ -51,12 +51,15 @@ export const packPage = (packId: string, pageId: string): PackPageAround | null 
 const GONE: Why = { kind: "not installed", reason: "No module that is installed has this source." };
 export const NO_BODY: PackPageBody = { own: false, snapshot: null, sources: [], absent: [], why: GONE };
 
+/** The packs that are installed and don't run. It throws where the packs can't be read. */
+export const stoppedPacks = (): string[] => packStates(ROOT, WORKSPACE_ROOT).filter((p) => p.state !== "active" && p.state !== "legacy").map((p) => p.id);
+
 /** Why no module that runs has a source. */
 function whyAbsent(): Why {
   const unread = (reason: string): Why => ({ kind: "unread", reason: `Whether a module here has it is not known: ${reason}` });
   if (contributions().sourcesUnread || shutModules()) return unread("a pack or a file of a module can't be used, or what it declares isn't valid. Versions and updates names a file that can't be read.");
   try {
-    const stopped = packStates(ROOT, WORKSPACE_ROOT).filter((p) => p.state !== "active" && p.state !== "legacy").map((p) => p.id);
+    const stopped = stoppedPacks();
     return stopped.length ? { kind: "off", reason: `No module that runs here has this source. It may be in a pack that doesn't run: ${firstNames(stopped)}.` } : GONE;
   } catch {
     return unread("the packs can't be read.");

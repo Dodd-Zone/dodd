@@ -79,6 +79,14 @@ void (async () => {
     assert.match(said("shut"), /switched off/, "and above the list where there is no group");
     for (const id of ["mail", "never", "gone"]) assert.throws(() => inboundRecordOf(feed({ [id]: { rows: [], cached: false, hint: "Not read." } }), `${id}:x`), /can't be read: Not read/, "a record of a source that was never read is not gone");
 
+    // Its rows are there, and the last fetch failed: a record that isn't among them may be newer.
+    const failing = feed({ late: read([row("late", "l")], { fetchStatus: { state: "failed", at: hourAgo, reason: "offline" } }) });
+    assert.throws(() => inboundRecordOf(failing, "late:new"), /^Error: The last fetch of late failed, so what it sends now is not known\. offline$/);
+    assert.equal(inboundRecordOf(failing, "late:l")!.key, "l");
+    // Whatever stands after the source: with the settings damaged nobody knows, also of a key that no record may have.
+    for (const id of ["gone:a", "gone:a\nb"]) assert.throws(() => inboundRecordOf(feed({}), id, undefined, () => "Not known."), /Not known/);
+    assert.equal(inboundRecordOf(feed({}), "no-source-named", undefined, () => "Not known."), null);
+
     // The order and the filters of a source's own table.
     const table = {
       columns: [{ header: "Record" }, { header: "State" }],
@@ -99,6 +107,12 @@ void (async () => {
     const noted = feed({ gh: read([row("gh", "a")], { table: { ...(table as object), note: "At most 50 are read." } as never }) });
     assert.equal(inboundPageOf(noted).sources[0]!.about, "At most 50 are read.", "the table's note goes into the source's group");
     assert.deepEqual(listed.rows.find((r) => r.key === "a")!.filters, ["mine"]);
+    assert.equal(inboundPageOf(feed({ gh: read([row("gh", "a")], { table: { ...(table as object), note: "x".repeat(900) } as never }) })).sources[0]!.about!.length, 900, "the note in full");
+    // Two sources with one id for a filter, and one that is called as the list's own "All".
+    const filtered = (id: string, label: string) => ({ columns: [{ header: "Record" }], filters: [{ id: "", label: "All" }, { id, label }], items: { a: { group: "", sort: "", filters: ["", id], cells: [[{ text: "a" }]] } } }) as never;
+    const twice = inboundPageOf(feed({ gh: read([row("gh", "a")], { table: filtered("mine", "Mine") }), mail: read([row("mail", "a")], { table: filtered("mine", "To me") }), forms: read([row("forms", "a")], { table: filtered("mine", "Mine") }), shop: read([row("shop", "a")], { table: filtered("all", "All orders") }) }));
+    assert.deepEqual(twice.filters, { mine: "Mine / To me", "all-of-source": "All orders" });
+    assert.deepEqual(twice.rows.map((r) => r.filters), [["mine"], ["mine"], ["mine"], ["all-of-source"]]);
 
     // One record.
     const record = inboundRecordOf(tabled, "gh:a")!;
@@ -193,8 +207,17 @@ void (async () => {
     put("dodd.config.yaml", "moduleRoots: [mods, packs/fx-notes-pack/modules]\n");
     recheckContributions();
     const { contributions } = await import("../lib/data/contributions");
-    assert.match(contributions().problems.inbound.join("\n"), /job 'notes-stray' is not a job contribution/);
-    assert.deepEqual([contributions().sourcesUnread, (await both("nobody:x")).missing], [false, true], "a refused job hides no source");
+    assert.match(contributions().problems.overview.join("\n"), /job 'notes-stray' is not a job contribution/);
+    const refused = await both("nobody:x");
+    assert.deepEqual([contributions().sourcesUnread, refused.missing, refused.named], [false, true, ["Odd feed"]], "a refused job hides no source, so Inbound names none");
+    // The same pack switched off: whether the record is gone isn't known.
+    put(".dodd/machine.yaml", "version: 1\npackOverrides:\n  fx-notes-pack: { enabled: false }\n");
+    assert.match((await both("nobody:x")).error, /may be of a pack that doesn't run: fx-notes-pack\./);
+    fs.rmSync(path.join(root, ".dodd/machine.yaml"));
+    // A folder whose own name reads like a refused job: its module doesn't load at all.
+    put("mods/old job 'mail'/dodd.module.yaml", "name: [");
+    assert.equal((await both("nobody:x")).missing, false);
+    fs.rmSync(path.join(root, "mods/old job 'mail'"), { recursive: true });
     put("dodd.config.yaml", "moduleRoots: [mods]\n");
 
     put("mods/feed/dodd.module.yaml", "name: [");
@@ -267,6 +290,29 @@ void (async () => {
     recheckContributions();
     assert.match(contributions().problems.inbound.join("\n"), /late: dashboard provider could not load: It failed without saying why\./);
     fs.rmSync(path.join(root, "mods/late"), { recursive: true });
+
+    // The settings may be a link into a folder that may not be opened: that is not "no settings". And a right that comes back while a slow
+    // source answers: what was shut when the page began to read is named.
+    const stat = fs.statSync, settings = path.join(root, "dodd.config.yaml");
+    let shut = true, opens = "";
+    fs.statSync = ((file: fs.PathLike, ...rest: []) => {
+      if (opens && String(file).endsWith(opens)) shut = false;
+      if (shut && path.resolve(String(file)) === settings) throw Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" });
+      return stat(file, ...rest);
+    }) as typeof fs.statSync;
+    try {
+      const linked = await both("nobody:x");
+      assert.match(linked.why, /^dodd\.config\.yaml can't be used/);
+      assert.match(linked.error, /^dodd\.config\.yaml can't be used/);
+      shut = false;
+      recheckContributions();
+      assert.equal(contributions().inbound.length, 1);
+      [shut, opens] = [true, "odd.json"];
+      const page = await loadInboundPage();
+      assert.deepEqual([shut, page.partial[0]?.name], [false, "Inbound sources"]);
+    } finally {
+      fs.statSync = stat;
+    }
 
     // A folder that may not be opened: its file isn't found, and asking for it is refused. Windows has no chmod, so the refusal is made up.
     fs.rmSync(manifest);

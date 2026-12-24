@@ -38,6 +38,7 @@ import { discoverJobDefinitions, effectiveEnabled, loadWorkspaceConfig, type Job
 import { schedulerKnownOff } from "@/lib/scheduler-state";
 import type { InboundSource } from "@/lib/inbound-registry";
 import type { SourceTab } from "@/components/inbound/sources";
+import { nameIn } from "@/lib/pages/source-rows";
 import { timed } from "@/lib/perf";
 import { inboundDecisionItems, type InboundDecision } from "@/lib/review-index";
 import { inboundTasks } from "@/lib/data/inbound-tasks";
@@ -550,7 +551,7 @@ function decisionsOf(
     const res = sources[s.id];
     if (!res) continue;
     if (res.error) unchecked.push(`${s.label}: ${res.error.split("\n")[0]}`);
-    items.push(...inboundDecisionItems(s, res.rows));
+    items.push(...inboundDecisionItems(s, res.rows.map((r) => (r.title ? r : { ...r, title: nameIn(res.table, r.key) }))));
   }
   return { items, unchecked };
 }

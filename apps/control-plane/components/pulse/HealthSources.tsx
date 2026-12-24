@@ -14,7 +14,7 @@ import { useRecordPanel, type RecordKind } from "@/components/page/RecordPanel";
 import type { InboundRow } from "@/lib/data/inbound";
 import type { FreshnessLine } from "@/lib/format/freshness";
 import { hides, pick, search, type ListFields } from "@/lib/pages/list-spec";
-import { columnsOf, INSTANT, isRunning, sourceRows, type SourceRow } from "@/lib/pages/source-rows";
+import { columnsOf, filterNames, INSTANT, isRunning, sourceRows, type SourceRow } from "@/lib/pages/source-rows";
 
 export interface PulseHealthSource {
   tab: SourceTab;
@@ -68,8 +68,7 @@ export function HealthSources({ health, asOf, alone }: { health: PulseHealthSour
   const view = useMemo(() => ({ rows: health.flatMap((h) => sourceRows(h.tab, h.rows)), partial: [], counts: {}, asOf }), [health, asOf]);
   const widths = useMemo(() => columnsOf(view.rows), [view]);
   const sources = new Map(health.map((h) => [h.tab.id, h]));
-  const filters: Record<string, string> = {};
-  for (const { tab } of health) for (const f of tab.table?.filters ?? []) if (f.id) filters[f.id] ??= f.label;
+  const filters = filterNames(health.map((h) => h.tab));
   const fields: ListFields<SourceRow> = !view.rows.length ? {} : {
     ...(alone ? { q: search("Search records", (r) => [r.title, r.detail.title, r.group, ...[r.beside, ...r.cells].flat().flatMap((c) => [c.text, c.title])]) } : {}),
     ...(alone && health.length > 1 ? { tab: pick("Source", Object.fromEntries(health.map(({ tab }) => [tab.id, tab.label])), (r) => r.source) } : {}),

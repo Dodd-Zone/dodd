@@ -4,6 +4,7 @@
 
 import type { DashboardCell, DashboardDetail, DashboardTable } from "@dodd/core-lib/dashboard-table";
 import type { InboundRow } from "@/lib/data/inbound";
+import { ALL } from "./list-spec";
 
 /** The most cells a row has beside its title, as in the package's Row. */
 const MOST_CELLS = 8;
@@ -28,6 +29,23 @@ export interface SourceRow {
   /** The ids of the source's own filters that hold it. */
   filters: string[];
   detail: DashboardDetail;
+}
+
+/** What a source's own table calls a row: the cell of its `fill` column, which is the row's identity (or of its first one). */
+export function nameIn(table: DashboardTable | undefined, key: string): string | undefined {
+  const item = table?.items[key];
+  const column = Math.max(0, table?.columns.findIndex((c) => c.fill) ?? 0);
+  return item?.cells[column]?.map((cell) => cell.text).join(" ") || item?.detail?.title;
+}
+
+/** A source's filter in the address. "all" is the list's own word for every record. */
+export const filterName = (id: string): string => (id === ALL ? "all-of-source" : id);
+
+/** The sources' own filters. Two sources can use one id for different things: the choice then says both, because it finds the records of both. */
+export function filterNames(tabs: readonly { table?: DashboardTable }[]): Record<string, string> {
+  const labels = new Map<string, Set<string>>();
+  for (const { table } of tabs) for (const f of table?.filters ?? []) if (f.id) labels.set(filterName(f.id), (labels.get(filterName(f.id)) ?? new Set()).add(f.label));
+  return Object.fromEntries([...labels].map(([id, said]) => [id, [...said].join(" / ")]));
 }
 
 /** The order the source's table asks for: its own, or its largest groups first and inside one the newest. */
@@ -70,7 +88,7 @@ export function sourceRows({ id: source, table }: { id: string; table?: Dashboar
       return cells.length && missing(at) && (at !== first || cells.length > 1 || name?.href || name?.title) ? [{ label: c.header || "Also", cells: cells.flatMap(whole) }] : [];
     });
     return {
-      id: `${source}:${r.key}`, source, group: item?.group ?? "", title, beside, filters: item?.filters.filter(Boolean) ?? [],
+      id: `${source}:${r.key}`, source, group: item?.group ?? "", title, beside, filters: item?.filters.filter(Boolean).map(filterName) ?? [],
       cells: drawn.map((at) => item?.cells[at] ?? []),
       detail: { title, ...item?.detail, facts: [...(item?.detail?.facts ?? []), ...facts] },
     };

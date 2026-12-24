@@ -15,9 +15,11 @@ import { plainProblem } from "@/lib/format/plain-problem";
 import { repositoryRecord } from "@/lib/repository-record";
 import { sourceFailure } from "@/lib/format/source-failure";
 import { safeExternalHref } from "@/lib/safe-href";
+import { stoppedPacks } from "./pack-page";
 import { pageLoader, type PageError } from "./page-view";
 import { recordLoader } from "./record-view";
-import { inOrder } from "./source-rows";
+import { firstNames } from "./words";
+import { filterName, filterNames, inOrder, nameIn } from "./source-rows";
 
 export interface ListedRecord {
   /** The row's own identity, "<source>:<key>": what the address holds. */
@@ -78,13 +80,6 @@ const line = (value: unknown, max: number) => {
 
 const timeOf = (value: unknown) => (typeof value === "string" && Number.isFinite(Date.parse(value)) ? value : null);
 
-/** What a source's own table calls a row: the cell of its `fill` column, which is the row's identity (or of its first one). */
-function nameIn(table: DashboardTable | undefined, key: string): string | undefined {
-  const item = table?.items[key];
-  const column = Math.max(0, table?.columns.findIndex((c) => c.fill) ?? 0);
-  return item?.cells[column]?.map((cell) => cell.text).join(" ") || item?.detail?.title;
-}
-
 function listed(source: { id: string; label: string }, row: InboundRow, table: DashboardTable | undefined): ListedRecord {
   const given = row as InboundRow & { project?: unknown; meta?: { project?: unknown } };
   return {
@@ -98,7 +93,7 @@ function listed(source: { id: string; label: string }, row: InboundRow, table: D
     project: line(given.project ?? given.meta?.project, 60) || null,
     state: row.archived ? "archived" : row.returned ? "returned" : "open",
     decision: row.decision ? line(row.decision.label, 80) || "Decision requested" : null,
-    filters: table?.items[row.key]?.filters.filter(Boolean) ?? [],
+    filters: table?.items[row.key]?.filters.filter(Boolean).map(filterName) ?? [],
   };
 }
 
@@ -127,7 +122,6 @@ function named(rows: ListedRecord[]): ListedRecord[] {
 export function inboundPageOf(feed: InboundFeed): InboundPage & { partial: PageError[] } {
   const rows: ListedRecord[] = [];
   const sources: ListedSource[] = [];
-  const filters: Record<string, string> = {};
   const partial: PageError[] = feed.problems.map((p) => {
     const plain = plainProblem(p, "A module's Inbound declaration is not loaded.");
     return { name: "Inbound sources", reason: [plain.lead, plain.detail].filter(Boolean).join(" ") };
@@ -139,16 +133,16 @@ export function inboundPageOf(feed: InboundFeed): InboundPage & { partial: PageE
     // is listed is named above the list, whatever is drawn. Old rows that were all read say so in their group, where there is one.
     const standing = source.rows.some((r) => !r.archived);
     if (wrong && (unread || !standing)) partial.push(wrong);
-    sources.push({ id: tab.id, label: tab.label, note: wrong && !unread ? wrong.reason : note, warns, about: line(tab.table?.note, 300) || null });
-    for (const f of tab.table?.filters ?? []) if (f.id) filters[f.id] ??= f.label;
+    sources.push({ id: tab.id, label: tab.label, note: wrong && !unread ? wrong.reason : note, warns, about: line(tab.table?.note, 2000) || null });
     rows.push(...inOrder(source.rows, tab.table).map((r) => listed(tab, r, tab.table)));
   }
-  return { rows: named(rows), sources, filters, partial };
+  return { rows: named(rows), sources, filters: filterNames(feed.tabs), partial };
 }
 
 export const loadInboundPage = pageLoader("Inbound", { rows: [], sources: [], filters: {} } as InboundPage, async () => {
-  const page = inboundPageOf(await buildInboundFeed());
-  const shut = sourcesShut(), archive = archiveUnread();
+  // Before and after: a right that comes back while a slow source answers would leave the list short without a word.
+  const before = sourcesShut(), page = inboundPageOf(await buildInboundFeed());
+  const shut = before ?? sourcesShut(), archive = archiveUnread();
   return { ...page, partial: [...(shut ? [{ name: "Inbound sources", reason: shut }] : []), ...page.partial, ...(archive ? [{ name: "Inbound archive", reason: archive }] : [])] };
 });
 
@@ -200,6 +194,8 @@ export function inboundRecordOf(feed: InboundFeed, id: string, word: (status: st
       // A source that failed or was never read may well send it: that is not "gone".
       const why = source.error ?? (source.rows.length ? undefined : source.hint);
       if (why) throw new Error(`${tab.label} can't be read: ${why}`);
+      // Its rows are from before: this record can be newer than they are.
+      if (source.fetchStatus?.state === "failed") throw new Error(`The last fetch of ${tab.label} failed, so what it sends now is not known. ${source.fetchStatus.reason ?? ""}`.trim());
       return null;
     }
     const item = tab.table?.items[row.key];
@@ -214,8 +210,8 @@ export function inboundRecordOf(feed: InboundFeed, id: string, word: (status: st
       tasksUnread: feed.tasksUnread ?? null,
     };
   }
-  // An address that names no source is of no record, whatever can't be read.
-  const why = parseInboundItemId(id) && shut();
+  // An address that names no source is of no record, whatever can't be read. The key can be one that no record may have.
+  const why = /^[^:]+:./.test(id) && parseInboundItemId(`${id.split(":")[0]}:x`) && shut();
   if (why) throw new Error(why);
   return null;
 }
@@ -229,6 +225,13 @@ function statusWord(status: string): string {
   }
 }
 
-const sourceUnknown = () => sourcesShut() ?? (contributions().sourcesUnread ? "A pack or module doesn't load, so the source of this record may be missing. System > Versions and updates says which." : null);
+function sourceUnknown(): string | null {
+  const why = sourcesShut() ?? (contributions().sourcesUnread ? "A pack or module doesn't load, so the source of this record may be missing. System > Versions and updates says which." : null);
+  const stopped = why ? [] : stoppedPacks();
+  return stopped.length ? `No source that runs here sends this record. It may be of a pack that doesn't run: ${firstNames(stopped)}.` : why;
+}
 
-export const loadInboundRecord = recordLoader<InboundRecord>("Record", async (id) => inboundRecordOf(await buildInboundFeed(), id, statusWord, sourceUnknown));
+export const loadInboundRecord = recordLoader<InboundRecord>("Record", async (id) => {
+  const before = sourcesShut();
+  return inboundRecordOf(await buildInboundFeed(), id, statusWord, () => before ?? sourceUnknown());
+});

@@ -120,7 +120,7 @@ export function applyContributionGate(modules: ModuleInfo[], gate: GateResult): 
       // listing keyed by job shows each of them).
       if (/optional-dependency/.test(p.code)) {
         notes.push({ id: f.id, message: `module '${m.name}': ${p.part} is off: ${p.reason ?? "an optional pack it needs is unavailable"}` });
-      } else errors.push({ job: `module:${m.name} ${p.part}`, configPath: f.file!, message: p.message });
+      } else errors.push({ job: `module:${m.name} ${p.part}`, configPath: f.file!, message: p.message, part: true });
     }
     kept.push({ ...m, manifest: applyModuleParts(m.manifest, mapping), jobs: mapping.jobs });
   }

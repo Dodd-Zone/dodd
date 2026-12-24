@@ -114,10 +114,32 @@ export function shutModules(): boolean {
   });
 }
 
+/** Is the file there and closed to us, or does a file stand where one of its folders belongs? */
+export function closed(file: string): boolean {
+  try {
+    fs.statSync(file);
+    return false;
+  } catch (error) {
+    // Windows says "not there" for a path below a file, so the folders are asked, up to the first that is there.
+    if (!["ENOENT", "ENOTDIR"].includes(codeOf(error) ?? "")) return true;
+  }
+  for (let dir = path.dirname(file); dir !== path.dirname(dir); dir = path.dirname(dir)) {
+    try {
+      fs.readdirSync(dir);
+      return false;
+    } catch (error) {
+      if (codeOf(error) !== "ENOENT") return true;
+    }
+  }
+  return false;
+}
+
 /** Why sources may be missing although the feed names no problem: the settings say where the packs are, and a folder that may not be opened
- *  reads as none. Without this Inbound with no sources looks like one that never had any, and Review as if nothing waited. */
+ *  reads as none. Without this Inbound with no sources looks like one that never had any, and Review as if nothing waited. The loader of the
+ *  settings answers a damaged file with an error, a closed one with silence. */
 export function sourcesShut(): string | null {
-  return loadWorkspaceConfig(WORKSPACE_ROOT).error ? SOURCE_GAPS.settings : shutModules() ? SOURCE_GAPS.folder : null;
+  const settings = loadWorkspaceConfig(WORKSPACE_ROOT);
+  return settings.error || closed(settings.path) ? SOURCE_GAPS.settings : shutModules() ? SOURCE_GAPS.folder : null;
 }
 
 /** Why whole sources of Inbound may be missing, so that none of them can be named. */
@@ -156,8 +178,10 @@ export function contributions(): Contributions {
   if (cached?.stamp === stamp) return cached.value;
 
   const { modules, errors } = listModules(moduleRoots, { coreVersion: coreVersion(ROOT), workspaceRoot: WORKSPACE_ROOT, coreRoot: ROOT });
-  const both = [...errors.map(definitionProblem).map((p) => `${p.job.replace(/^module:/, "")}: ${withoutFolders(p.words)}`), ...named.filter((r) => !moduleRoots.includes(r)).map((r) => `${path.basename(path.dirname(r))}: its folder can't be opened`)];
-  const problems = { inbound: [...both], overview: [...both] };
+  const said = (list: typeof errors) => list.map(definitionProblem).map((p) => `${p.job.replace(/^module:/, "")}: ${withoutFolders(p.words)}`);
+  const both = [...said(errors.filter((e) => !e.part)), ...named.filter((r) => !moduleRoots.includes(r)).map((r) => `${path.basename(path.dirname(r))}: its folder can't be opened`)];
+  // A refused job, page or service of a pack hides no source: its module is loaded. The pack's open row under Versions and updates names it.
+  const problems = { inbound: [...both], overview: [...both, ...said(errors.filter((e) => e.part))] };
   const inboundDecls = [];
   const tileDecls = [];
   const ruleDecls = [];
@@ -180,9 +204,7 @@ export function contributions(): Contributions {
   const tiles = resolveOverviewTiles(tileDecls, ids);
   const rules = resolveAttentionRules(ruleDecls, ids);
   problems.inbound.push(...inbound.problems.map(line));
-  // A refused job, page or service of a pack hides no source: its module is loaded. Nor do the problems that come after this.
-  const parts = errors.filter((e) => /^module:.+ (?:job|page|service) '[^']*'$/.test(e.job)).length;
-  const sourcesUnread = problems.inbound.length > parts;
+  const sourcesUnread = problems.inbound.length > 0; // the problems that come after this hide none
   problems.overview.push(...tiles.problems.map(line), ...rules.problems.map(line));
 
   const ws = loadWorkspaceConfig(WORKSPACE_ROOT);

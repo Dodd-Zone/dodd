@@ -13,6 +13,7 @@ import { ArchiveUnreadableError, asArchivedDecision, asArchiveEntry, setArchived
 import { contributions } from "@/lib/data/contributions";
 import { buildPackSources, collapseDuplicateRows } from "@/lib/data/inbound";
 import { makeLogger } from "@/lib/logger";
+import { nameIn } from "@/lib/pages/source-rows";
 
 const log = makeLogger("inbound");
 /** An archive click doesn't wait longer than this for the source. */
@@ -25,7 +26,7 @@ async function askedBy(source: string, key: string): Promise<ArchivedDecision | 
     const row = collapseDuplicateRows(sources[source]?.rows ?? []).find((r) => r.key === key);
     if (!row) return "unknown";
     const marked = inboundDecision({ ...row, source });
-    const title = typeof row.title === "string" && row.title ? row.title : key;
+    const title = typeof row.title === "string" && row.title ? row.title : nameIn(sources[source]?.table, key) || key;
     return marked ? asArchivedDecision({ label: marked.label, title, source: tabs[0]?.label ?? source }) : null;
   } catch (error) {
     log.warn("the archived row can't be read", { source, error: (error as Error).message });
