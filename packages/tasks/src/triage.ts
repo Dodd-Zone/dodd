@@ -17,7 +17,7 @@ import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
 import { stateDirOf } from "./activity.ts";
-import { InboxNoteNotFoundError, archiveLocked, archivedIdFor, findTriaged, readNote } from "./inbox.ts";
+import { InboxNoteNotFoundError, archiveLocked, archivedIdFor, findTriaged, readNote, whyNotMoved } from "./inbox.ts";
 import { TaskValidationError, type Task } from "./schema.ts";
 import type { TaskStore } from "./store.ts";
 import { withStoreWrite } from "./write-lock.ts";
@@ -82,8 +82,9 @@ function triageLocked(store: TaskStore, contentDir: string, noteId: string, inpu
   try {
     archivedAs = archivedIdFor(contentDir, noteId);
   } catch (e) {
-    const done = e instanceof InboxNoteNotFoundError ? findTriaged(contentDir, noteId) : null;
-    if (!done) throw e;
+    const unread: string[] = [];
+    const done = e instanceof InboxNoteNotFoundError ? findTriaged(contentDir, noteId, unread) : null;
+    if (!done) throw unread.length ? new InboxNoteNotFoundError(noteId, unread) : e;
     const tasks = done.became.flatMap((id) => store.get(id) ?? []);
     return { note: noteId, archivedAs: done.archivedAs, tasks, repeated: true };
   }
@@ -117,7 +118,7 @@ function triageLocked(store: TaskStore, contentDir: string, noteId: string, inpu
     });
   } catch (e) {
     if (!tasks.length) throw e;
-    result.warning = `The note is still in the Inbox, because it could not be moved (${(e as NodeJS.ErrnoException).code ?? "unknown error"}). ${known ? "Process it again to finish: no second task is made." : "Archive or delete it there: processing it again would make a second task."}`;
+    result.warning = `${whyNotMoved(e)} ${known ? "Process it again to finish: no second task is made." : "Archive or delete it there: processing it again would make a second task."}`;
     return result;
   }
   if (note in unfinished) {

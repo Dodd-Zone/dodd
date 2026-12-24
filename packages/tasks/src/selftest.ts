@@ -54,6 +54,7 @@ import {
   slugsNamedBy,
   TaskSettingsConflictError,
   trashNote,
+  readTrashedNotes,
   trashedNotes,
   restoreNote,
   unarchiveNote,
@@ -377,6 +378,30 @@ try {
       const answer = said(large);
       check(`a change that leads a ${name}'s header above its limit is refused with the reason, and the file stays`, /too large.*100,000/.test(answer) && readFileSync(file, "utf8") === before, answer);
     }
+    // A note that can't be archived for that: its task is made once, and the answer gives the reason and what to do.
+    const full = captureNote(at.contentDir, "full: kept"), fullFile = join(at.contentDir, full.id);
+    fill(fullFile);
+    const room = 99_990 - JSON.stringify(readNote(at.contentDir, full.id).fields).length;
+    const fullText = readFileSync(fullFile, "utf8").replace("\nfill: ", `\nfill: ${"r".repeat(room)}`);
+    writeFileSync(fullFile, fullText);
+    const left = triageNote(st, at.contentDir, full.id, [{ fields: { title: "From a full note" } }]);
+    check("a processed note that can't leave the inbox for its size says so, and stays as it was", left.tasks.length === 1 && /too large.*100,000.*Shorten its header first/.test(left.warning ?? "") && readFileSync(fullFile, "utf8") === fullText, left.warning);
+
+    // One file that can't be read hides no other note, in the trash and among the processed ones, and it is named.
+    const large = `---\ntitle: Large\nfill: ${"f".repeat(100_000)}\n---\nText.\n`, damaged = "---\ntitle: Ledger: ask\n---\nText.\n";
+    const gone = captureNote(at.contentDir, "gone: kept"), done = captureNote(at.contentDir, "done: kept");
+    trashNote(at.contentDir, gone.id);
+    const made = triageNote(st, at.contentDir, done.id, [{ fields: { title: "Done" } }]);
+    const processed = join(at.contentDir, ...made.archivedAs.split("/").slice(0, -1));
+    for (const dir of [join(at.contentDir, ".trash", "inbox"), processed]) {
+      writeFileSync(join(dir, "0-large.md"), large);
+      writeFileSync(join(dir, "0-damaged.md"), damaged);
+    }
+    const trash = readTrashedNotes(at.contentDir);
+    check("the trash lists its notes and names the ones that can't be read", trash.notes.map((n) => n.title).join() === "gone" && trash.skipped.map((s) => s.id).sort().join() === "inbox/0-damaged.md,inbox/0-large.md" && trash.skipped.some((s) => /too large.*100,000/.test(s.reason)), JSON.stringify(trash));
+    check("a processed note is found behind files that can't be read", triageNote(st, at.contentDir, done.id, [{ fields: { title: "Done" } }]).repeated === true);
+    const unknown = said(() => triageNote(st, at.contentDir, "inbox/other.md", []));
+    check("a note that is not found names the processed ones that can't be read", /no inbox note inbox\/other\.md.*inbox\/triaged\/\d{4}-\d{2}\/0-damaged\.md and 1 more/.test(unknown), unknown);
   }
   check("empty capture is refused", (() => { try { captureNote(contentDir, "   "); return false; } catch { return true; } })());
   // Naming rules: "name: rest", long single lines, special characters.

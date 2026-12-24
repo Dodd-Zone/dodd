@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync,
 import { join, resolve, sep } from "node:path";
 // The subpath, not the index: the index also loads better-sqlite3, which the
 // MCP server has no use for.
+import { HeaderTooLargeError } from "@dodd/core-lib/frontmatter";
 import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
 import { joinFrontmatter, localDate, slugify, splitFrontmatter } from "./format.ts";
 import { recordActivity, stateDirOf } from "./activity.ts";
@@ -149,8 +150,9 @@ export function listNotes(contentDir: string): InboxNote[] {
 const NOTE_ID = /^inbox\/([^/\\]+\.md)$/;
 
 export class InboxNoteNotFoundError extends Error {
-  constructor(public readonly noteId: string) {
-    super(`no inbox note ${noteId}`);
+  /** `unread`: the processed notes that can't be read, so it may be one of them. */
+  constructor(public readonly noteId: string, unread: string[] = []) {
+    super(`no inbox note ${noteId}${unread.length ? `, unless it is a processed one that can't be read: ${unread[0]}${unread.length > 1 ? ` and ${unread.length - 1} more` : ""}` : ""}`);
     this.name = "InboxNoteNotFoundError";
   }
 }
@@ -351,6 +353,11 @@ export function archiveNote(contentDir: string, noteId: string, opts: ArchiveOpt
   return alone(contentDir, () => archiveLocked(contentDir, noteId, opts));
 }
 
+/** For the answer when the tasks or the document are made and the note could not follow. What to do comes after it. */
+export const whyNotMoved = (err: unknown): string => (err instanceof HeaderTooLargeError
+  ? `The note is still in the Inbox, because it could not be moved: ${err.message}. Shorten its header first.`
+  : `The note is still in the Inbox, because it could not be moved (${(err as NodeJS.ErrnoException).code ?? "unknown error"}).`);
+
 /** The same for triage, which holds the lock already. */
 export function archiveLocked(contentDir: string, noteId: string, opts: ArchiveOptions): string {
   const { file } = notePath(contentDir, noteId);
@@ -380,8 +387,9 @@ export interface TriagedNote {
 }
 
 /** The archived copy of an inbox note that was triaged into tasks, newest month first; null when the
- *  note was never triaged. Notes archived before `triaged_from` was recorded are found by file name. */
-export function findTriaged(contentDir: string, noteId: string): TriagedNote | null {
+ *  note was never triaged. Notes archived before `triaged_from` was recorded are found by file name.
+ *  A file that can't be read is passed over and its id goes into `unread`. */
+export function findTriaged(contentDir: string, noteId: string, unread: string[] = []): TriagedNote | null {
   const m = NOTE_ID.exec(noteId);
   const root = join(contentDir, "inbox", "triaged");
   if (!m || !existsSync(root)) return null;
@@ -394,7 +402,13 @@ export function findTriaged(contentDir: string, noteId: string): TriagedNote | n
       continue;
     }
     for (const file of files) {
-      const { data } = splitFrontmatter(readFileSync(join(dir, file), "utf8"));
+      let data: Record<string, unknown>;
+      try {
+        data = splitFrontmatter(readFileSync(join(dir, file), "utf8")).data;
+      } catch {
+        unread.push(`inbox/triaged/${month}/${file}`);
+        continue;
+      }
       const from = typeof data.triaged_from === "string" ? data.triaged_from : file === m[1] ? noteId : null;
       const became = Array.isArray(data.became) ? data.became.filter((x): x is string => typeof x === "string") : [];
       if (from === noteId && became.length) return { archivedAs: `inbox/triaged/${month}/${file}`, became };
@@ -463,18 +477,24 @@ export function trashNote(contentDir: string, noteId: string): string {
   return `inbox/${target}`;
 }
 
-export function trashedNotes(contentDir: string): TrashedNote[] {
+/** The notes in the trash, last deleted first, and the files that were skipped: as readNotes, one that can't be read hides no other. */
+export function readTrashedNotes(contentDir: string): { notes: TrashedNote[]; skipped: SkippedNote[] } {
   const dir = join(contentDir, ".trash", "inbox");
-  if (!existsSync(dir)) return [];
-  return readdirSync(dir)
-    .filter((f) => f.endsWith(".md"))
-    .map((f) => {
-      const { data, body } = splitFrontmatter(readFileSync(join(dir, f), "utf8"));
-      const title = titleOf({ data, body }, f);
-      return { id: `inbox/${f}`, title, deleted: new Date(statSync(join(dir, f)).mtimeMs).toISOString() };
-    })
-    .sort((a, b) => b.deleted.localeCompare(a.deleted));
+  const notes: TrashedNote[] = [];
+  const skipped: SkippedNote[] = [];
+  for (const f of existsSync(dir) ? readdirSync(dir).filter((name) => name.endsWith(".md")) : []) {
+    try {
+      const title = noteTitleIn(readFileSync(join(dir, f), "utf8"), f);
+      notes.push({ id: `inbox/${f}`, title, deleted: new Date(statSync(join(dir, f)).mtimeMs).toISOString() });
+    } catch (e) {
+      skipped.push({ id: `inbox/${f}`, reason: e instanceof Error ? e.message : String(e) });
+    }
+  }
+  return { notes: notes.sort((a, b) => b.deleted.localeCompare(a.deleted)), skipped };
 }
+
+/** Every readable note in the trash (see readTrashedNotes for the ones skipped). */
+export const trashedNotes = (contentDir: string): TrashedNote[] => readTrashedNotes(contentDir).notes;
 
 /** Put a trashed note back where it was: into the inbox, or among the archived ones. Returns its id there. */
 export function restoreNote(contentDir: string, trashedId: string): string {
