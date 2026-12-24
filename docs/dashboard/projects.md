@@ -18,7 +18,8 @@ Review for that project, not only questions. The task numbers are those of Tasks
 **How a project stands.** *Needs attention*: something waits for you or a task is overdue. *On track*: a task is due today, or
 something changed today or yesterday. *Quiet*: everything else. *Unknown*: something that can't be read could change the
 answer, also a mission or a session log, which is named above the list. A session log concerns the project of its mission; a
-task, a question or a mission whose own file can't say whose it is concerns every project. A paused or archived project shows
+task, a question or a mission whose own file can't say whose it is concerns every project, and so do a damaged file of a
+roadmap and a damaged knowledge update. A paused or archived project shows
 that word.
 
 The Overview, this list and the project's page say the same state and the same numbers, because all three take them from

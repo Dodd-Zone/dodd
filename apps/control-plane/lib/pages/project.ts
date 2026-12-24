@@ -171,8 +171,8 @@ export const sourcesOf = (unread: readonly CountsUnread[], of: (source: string) 
   [...new Map(unread.map((u) => [`${u.source}\n${u.reason}`, { name: of(u.source), reason: u.reason }])).values()];
 
 /** Why a number is "at least", in a few words: the first reason up to its first stop, and how many more there are. */
-function whyShort(unread: readonly CountsUnread[]): string {
-  const reasons = [...new Set(unread.map((u) => u.reason.split(/[:.](?:\s|$)/)[0]!))];
+function whyShort(unread: readonly string[]): string {
+  const reasons = [...new Set(unread.map((reason) => reason.split(/[:.](?:\s|$)/)[0]!))];
   return reasons.length > 1 ? `${reasons[0]}, and ${reasons.length - 1} more` : reasons[0] ?? "";
 }
 
@@ -185,15 +185,18 @@ const NO_NUMBERS: ProjectNumbers = { figures: null, short: { tasks: "", waiting:
 export const loadProjectFigures = pageLoader("The numbers", NO_NUMBERS, async (key: string) => {
   const counts = await loadCounts(), { projects, unread } = counts;
   const read = await loadProjects(counts), own = read.ok ? read.model.projects.find((p) => p.key === key) : undefined;
+  const files = read.ok ? read.model.unreadable.filter((t) => !t.project || t.project === key).length : 0;
   const row = projects.find((p) => p.key === key);
   const tasks = whyUnread("tasks");
   const waiting = unread.filter((u) => u.source !== "jobs" && u.source !== "tasks" && !u.elsewhere);
   const noWaiting = row?.waiting.now === null;
   const inPart = (of: CountSeries): CountSeries => (own ? { ...of, partial: Boolean(own.tasksUnread) } : of);
-  const short = !own || own.questions === null || own.atLeast;
   return {
     figures: row && !tasks ? { open: inPart(row.open), overdue: inPart(row.overdue), waiting: own ? { ...row.waiting, now: own.questions, partial: Boolean(own.atLeast) } : row.waiting, done: doneThisWeek(row.flow) } : null,
-    short: { tasks: own && !own.tasksUnread ? "" : whyShort(unread.filter((u) => u.source === "tasks")), waiting: noWaiting || !short ? "" : whyShort(waiting) },
+    short: {
+      tasks: files ? `${counted(files, "task file")} can't be read` : own && !own.tasksUnread ? "" : whyShort(unread.flatMap((u) => (u.source === "tasks" ? u.reason : []))),
+      waiting: noWaiting ? "" : whyShort(own ? own.waitingUnread ?? [] : waiting.map((u) => u.reason)),
+    },
     partial: [...(tasks ? [{ name: "Tasks", reason: tasks }] : []), ...(noWaiting ? sourcesOf(waiting, () => "What waits for you") : [])],
   };
 });
