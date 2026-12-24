@@ -75,6 +75,8 @@ const reactHeader = (props: Partial<RecordHeaderProps> = {}) => render(createEle
 
 test('Record header: what is missing says so, what the record does not have leaves no empty place', () => {
   assert.equal(words(header({ recordKey: null, status: null, title: ' ', facts: [' ', null, 'P1'] })), '–|?|Unknown|P1|Untitled');
+  const all = { recordKey: 'AT-1', status: 'Doing', facts: ['today'], aside: 'two repositories' };
+  for (const make of [header, reactHeader]) assert.deepEqual([make(all), make({ ...all, level: 1 })].map(words), ['AT-1|Doing|today|Payouts|two repositories', 'AT-1|Doing|Payouts|today|two repositories'], 'a page says its title before the facts');
   assert.equal(header(), '<div class="dodd-record-header"><div data-part="frame"><div data-part="head"><h2 data-part="title"><span data-part="name" dir="auto">Payouts</span></h2></div></div></div>');
   assert.equal(header({ facts: [null], metrics: [], aside: ' ', details: null, tabs: undefined }), header());
   assert.equal(reactHeader({ facts: [false, null], metrics: [null, false], aside: false, details: null }), header());

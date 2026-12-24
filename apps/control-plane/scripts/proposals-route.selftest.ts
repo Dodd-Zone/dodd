@@ -174,6 +174,19 @@ async function main() {
     assert.equal(fs.readFileSync(queue, "utf8"), after);
   }
 
+  // A damaged list: the answer has the reason in words, so the page says that nothing was decided. The file stays as it is.
+  const { outcomeOf } = await import("../lib/review-decision");
+  const kept = fs.readFileSync(queue, "utf8");
+  for (const [text, why] of [["{", /^Invalid queue JSON: /], [JSON.stringify({ ...JSON.parse(kept), version: 99 }), /^Unsupported or invalid queue state: /]] as const) {
+    fs.writeFileSync(queue, text);
+    const answer = await post({ cid: "p-leak", action: "reject" }), body = await json(answer);
+    assert.equal(answer.status, 500);
+    assert.match(body.error ?? "", why);
+    assert.deepEqual(outcomeOf({ label: "Reject", effect: "rejected" } as unknown as Parameters<typeof outcomeOf>[0], answer.status, body), { state: "failed", message: "Nothing was decided: the file with this list is damaged. It has to be repaired first.", details: body.error });
+    assert.equal(fs.readFileSync(queue, "utf8"), text);
+  }
+  fs.writeFileSync(queue, kept);
+
   console.log("proposals route: issue is an owner click; agents get browser-only and cannot force; a sent idea is marked done as it was shown (passed)");
 }
 

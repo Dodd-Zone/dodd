@@ -40,7 +40,7 @@ export const P09 = {
     conflict: {
       once: true,
       act: async ({ page, put }) => { await rename(page); put(FILE, SETTINGS.replace("label: Doing", "label: In hand")); await save(page); },
-      expect: "The statuses changed elsewhere since you began",
+      expect: ["The statuses changed elsewhere since you began", "Keep mine"],
     },
     "save-fails": {
       act: async ({ page }) => {

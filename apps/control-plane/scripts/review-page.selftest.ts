@@ -153,6 +153,11 @@ async function main() {
     assert.deepEqual(outcomeOf(ACTION, 409, { reason: "changed", error: "It changed" }), { state: "failed", message: "It changed.", changed: true });
     assert.deepEqual(outcomeOf(ACTION, 409, { needsConfirm: true, error: "The scan found something" }), { state: "failed", message: "The scan found something." });
     assert.deepEqual(outcomeOf(ACTION, 500, { error: "The file is locked" }), { state: "failed", message: "The file is locked." });
+    for (const said of ["Invalid queue JSON: C:\\made-up\\queue.json; preserve the file and restore a reviewed backup", "Unsupported or invalid queue state: /made-up/queue.json; preserve the file for review"]) {
+      const damaged = outcomeOf(ACTION, 500, { error: said });
+      assert.ok(damaged.state === "failed" && /damaged/.test(damaged.message) && !damaged.message.includes("made-up"), "no path in the sentence");
+      assert.equal(damaged.details, said, "the exact words are kept beside it");
+    }
     assert.deepEqual(outcomeOf(ACTION, 403, null), { state: "failed", message: "The dashboard answered with an error (403)." });
     for (const status of [200, 502, 504]) assert.deepEqual(outcomeOf(ACTION, status, null), { state: "uncertain" }, `${status} without words of the dashboard: nobody knows`);
   });
@@ -270,6 +275,12 @@ async function main() {
     } finally { globalThis.fetch = real; }
   });
 
+  await check("the note names each button it is for in its own quotes", () => {
+    const notes = all.flatMap((i) => barOf(i, [], { target: null, posting: null }).note?.placeholder ?? []);
+    assert.ok(notes.some((n) => n.includes("” or “")), "one of them is for several");
+    for (const n of notes) assert.match(n!, /^Your note, for “[^”]+”(, “[^”]+”)*( or “[^”]+”)?$/);
+  });
+
   await check("the rows: counted are those of the groups that wait; each broken kind has its name", () => {
     const page = reviewRows(queue), of = (group: string) => page.rows.filter((r) => r.group === group);
     assert.equal(page.rows.filter((r) => COUNTED.includes(r.group)).length, queue.count);
@@ -324,6 +335,7 @@ async function main() {
     put(workspace, file, decided);
     const gone = await loadOpenedItem("candidate:c-port");
     assert.deepEqual([gone.item, gone.decided, gone.missing, gone.error], [null, { at: null }, undefined, undefined]);
+    assert.deepEqual([gone.past?.title, gone.past?.outcome], ["Check the port first", "rejected"], "it keeps its name");
   });
 
   await check("an open feedback report: kept elsewhere, rejected elsewhere, rejected here, and a refusal that comes late are told apart", async () => {

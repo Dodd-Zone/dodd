@@ -96,7 +96,8 @@ away. Addresses from before (`scope=`, `show=`, `unfiled=1`, `view=today`, `view
 the workspace's own statuses (`lib/old-addresses.ts`), and the list shows as many tasks as the count beside the link says.
 
 **An open task** (`components/tasks/task/`, read by `lib/pages/task.ts`) is the same beside the list and on its own page, `/tasks/<id>`:
-the title and the properties under it, notes and brief, checklist, linked records, sessions, comments, references and details.
+the title and the properties under it, notes and brief, checklist, linked records, sessions, comments, files and folders, and details. From
+1241px its own page has two columns: notes, checklist and comments on the left, the rest on the right; below that the comments follow the checklist.
 
 - **The owner's task** is changed in place. The title, a property and a tick of the checklist save at once; Edit opens a form with the notes
   and, under More fields, the smaller ones (labels, do it on, estimate, waiting on, Jira, repository, branch, worktree, pull request, links,
@@ -104,7 +105,8 @@ the title and the properties under it, notes and brief, checklist, linked record
   and a reload don't lose it. If the task becomes an agent's meanwhile, the panel shows the text as "Typed and not saved", to copy or
   discard; with something unsaved it can't be given to an agent here.
 - **Changes** (`change-task.ts`) go out one after another, each over the version that the one before left. When somebody else has changed
-  the task meanwhile, a change of another field stands beside theirs; the same field is not replaced, and the panel says so.
+  the task meanwhile, a change of another field stands beside theirs; the same field is not replaced, and the panel says so. In the form both
+  texts stay in view, and the Save bar offers **Keep mine** (then Save, which says what it replaces) and **Discard mine**, which leaves the other fields.
 - **An agent's task** can only be read, here and on the board; `PATCH` and `DELETE` refuse it with 403. Comments are open on every
   task. Giving a task to an agent asks first, as only agents can change it then.
 - **Delete** moves it to the trash, with Undo in the toast. The address of a task in the trash offers Restore from trash, as does
@@ -116,7 +118,7 @@ the title and the properties under it, notes and brief, checklist, linked record
 A roadmap opens the task of a step in the same panel: beside the steps from 1241px, as a sheet below that and as the page on a phone, with
 `?task=` in its address. A mission's own page opens it as a sheet.
 
-**References** are the files and folders on this machine the task is about, with its links. "Files and folders" in the form is a text with one
+**Files and folders** are those on this machine that the task is about, with its links. In the form it is a text with one
 path in a line. **Create task** and the folders of a project in its Settings have the path picker (`PathPicker` of `@dodd/ui`): a path is
 typed, pasted, or found by going through the folders, from the workspace, the org folder around it, the repos beside the org folder or the
 core. A browser's own file dialog never tells a page where a file is, so the

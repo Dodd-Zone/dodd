@@ -105,7 +105,7 @@ export function useSeveral() {
 }
 
 function Troubled({ trouble: { text, sources }, hide }: { trouble: NonNullable<Trouble>; hide: () => void }) {
-  return <InlineAlert tone="error" text={text} sources={sources} action={<Button variant="quiet" onClick={hide}>Hide</Button>} />;
+  return <InlineAlert tone="error" text={text} sources={sources} sourceNoun={["item", "items"]} action={<Button variant="quiet" onClick={hide}>Hide</Button>} />;
 }
 
 /**
@@ -125,7 +125,7 @@ export function useDeclineAll() {
           <InlineConfirm
             // Another set is another question.
             record={items.map((i) => i.id).join(" ")}
-            question={`Decline all ${items.length}? This closes them for good, and nothing more of them is written.`} confirmLabel={`Decline ${items.length}`} busy={busy} busyLabel="Declining…"
+            tone="destructive" question={`Decline all ${items.length}? This closes them for good, and nothing more of them is written.`} confirmLabel={`Decline ${items.length}`} busy={busy} busyLabel="Declining…"
             trigger={<Button>{`Decline all ${items.length}`}</Button>}
             onConfirm={() => void run(items.length, "Declined", () => declineEach(items))}
           />
