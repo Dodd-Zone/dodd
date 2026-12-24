@@ -1027,6 +1027,11 @@ export function getRoadmap(contentDir: string, stateDir: string, slug: string): 
   return readRoadmapDir(dir, slug, allTasks, openDecisions, presenceRows, prCache, projectFinder(contentDir));
 }
 
+/** A roadmap as it reads from `dir`, wherever that folder stands: a new one is checked before it takes its place. */
+export function readRoadmapFolder(contentDir: string, stateDir: string, dir: string, slug: string): ResolvedRoadmap {
+  return readRoadmapDir(dir, slug, openTaskStore({ contentDir, stateDir }).listFromDisk(), [], [], new Map(), projectFinder(contentDir));
+}
+
 /** The file a stream is read from, looked up in the order readRoadmapDir reads: the files roadmap.yaml lists, else the
  *  streams folder, else the roadmap file itself. A file that can't be parsed is passed over; a write never lands in one
  *  the roadmap doesn't read. */
@@ -1053,6 +1058,8 @@ function findStreamTargetFile(
   };
   const rootFile = [join(dir, "roadmap.yaml"), join(dir, "roadmap.yml"), join(dir, "roadmap.json")].find((p) => existsSync(p));
   const cfg = rootFile ? read(rootFile) : null;
+  // The roadmap file says where the streams are. Without it, what stands in streams/ may be an old copy.
+  if (rootFile && !cfg) throw new Error(`Nothing was written. Not read: ${[...unread].join("; ")}`);
   if (rootFile && cfg && Array.isArray(cfg.streams)) {
     for (const [i, entry] of (cfg.streams as (Record<string, unknown> | null)[]).entries()) {
       if (!entry || typeof entry !== "object") continue;
@@ -1098,7 +1105,7 @@ const LOCK_WAIT_MS = 5_000;
 /** One roadmap write at a time in a workspace, over all processes: the dashboard, the MCP server and a job each
  *  read a file, change it and write it back. The lock is the one the task store takes (tasks/src/write-lock.ts),
  *  SQLite's, which the system lets go when a process ends, however it ends. */
-function withRoadmapLock<T>(stateDir: string, write: () => T): T {
+export function withRoadmapLock<T>(stateDir: string, write: () => T): T {
   const sqlite = loadSqlite();
   if (!sqlite) throw new Error("Nothing was written: a roadmap write needs a Node runtime with built-in SQLite.");
   let lock: InstanceType<typeof sqlite.DatabaseSync> | undefined;
@@ -1384,7 +1391,8 @@ function openStream(dir: string, target: NonNullable<ReturnType<typeof findStrea
 
 /** Write how each closed task ended (done or dropped) into every step that names it. The steps are edited by
  *  their place in the file, so two steps that share a task are both written. A step it marks done has no proof
- *  of its own and reads as unproven. `skipped`: the streams that couldn't be read, which are left as they are. */
+ *  of its own and reads as unproven. `skipped`: the streams that couldn't be read or written, which are left as they
+ *  are. With a roadmap file that can't be read, nothing is written. */
 export function syncRoadmap(opts: {
   contentDir: string;
   stateDir: string;
@@ -1400,27 +1408,36 @@ export function syncRoadmap(opts: {
     const read = (notes: ReadNotes = {}) => readRoadmapDir(dir, opts.slug, tasks, [], [], new Map(), projectFinder(opts.contentDir), notes);
     const notes: ReadNotes = {};
     const rm = read(notes);
-    // With no stream to show for it, a roadmap file that can't be read would pass for a sync with nothing to do.
-    if (rm.error && !rm.streams.length) throw new Error(`Nothing was written: ${rm.error.split("\n")[0]}`);
+    // A roadmap file that can't be read would pass for a sync with nothing to do, or write an old copy in streams/.
+    if (rm.error) throw new Error(`Nothing was written: ${rm.error.split("\n")[0]}`);
     let updatedCount = 0;
+    const skipped: RoadmapStreamError[] = [...(notes.streamErrors ?? [])];
     for (const id of new Set(rm.streams.filter((s) => !s.error).map((s) => s.id))) {
-      const target = findStreamTargetFile(dir, id);
-      if (!target) throw new Error(`Stream not found: ${opts.slug}/${id}`);
-      const { items, save } = openStream(dir, target);
+      let target: ReturnType<typeof findStreamTargetFile> = null;
       const changed: [Record<string, unknown>, unknown][] = [];
-      for (const raw of items) {
-        const it = normalizeItem(raw);
-        if (!it || resolveTask(it.task)?.category !== "closed") continue;
-        const ended = baseStatus(it, resolveTask);
-        if (it.status === ended) continue;
-        changed.push([raw, raw.status]);
-        raw.status = ended;
+      try {
+        target = findStreamTargetFile(dir, id);
+        if (!target) throw new Error("Stream not found");
+        const { items, save } = openStream(dir, target);
+        for (const raw of items) {
+          const it = normalizeItem(raw);
+          if (!it || resolveTask(it.task)?.category !== "closed") continue;
+          const ended = baseStatus(it, resolveTask);
+          if (it.status === ended) continue;
+          changed.push([raw, raw.status]);
+          raw.status = ended;
+        }
+        if (changed.length) save();
+      } catch (e) {
+        // One stream that can't be written stops no other one.
+        const inRoot = target?.isRootConfig && target.streamIndex !== undefined;
+        skipped.push({ stream: id, ...(target && !inRoot ? { file: fileIn(dir, target.file) } : {}), reason: readFailure(e) });
+        continue;
       }
-      if (changed.length) save();
       for (const [raw, was] of changed) recordStep(opts, id, raw, was);
       updatedCount += changed.length;
     }
-    return { updatedCount, remainingDrifts: read().driftCount, ...(notes.streamErrors ? { skipped: notes.streamErrors } : {}) };
+    return { updatedCount, remainingDrifts: read().driftCount, ...(skipped.length ? { skipped } : {}) };
   });
 }
 
