@@ -21,10 +21,13 @@ What it is not sure about is left out, and the last line says how many lines tha
 a name that looks like a key, token or password, an entry of a settings list without
 "NAME=value", a line swallowed after a backslash or inside a key block.
 
-A damaged file gives no name at all, in all four formats; the last line says that it is
-damaged and, for an env file, from which line. In an env file, a value that opens a quote,
-a bracket, $( or << and does not close it on its line ends the reading: the names up to
-there are printed, and the rest is left out.
+An env file is read strictly: one line in doubt anywhere, and no name is given. The last
+line then says which line that was and why. A line is clear when it is blank, a comment, or
+NAME=value with every quote, backtick and bracket closed on that line and no "<<", or a
+value in quotes that ends properly, with at most a comment behind it. So an apostrophe in
+an ordinary word (it's) is doubt too: put such a value in double quotes. An empty setting
+directly below a long key-like value is left out, as it could be the end of that value.
+A damaged JSON, YAML or TOML file gives no name either.
 
 A secret that stands where a name belongs is printed when it reads like a word, also a
 short random one: "qzvkrtmw" passes as a name. The tool cannot tell those apart.
@@ -67,7 +70,7 @@ function collector() {
   const names = new Set();
   const left = new Set();
   let damagedFrom; // damaged: no name is given
-  let unsureFrom; // the names above this line stand, the rest is left out
+  let reason; // in fixed words, never text of the file
   /** Counts every line from `from` on that holds something; the number of the first one. */
   const leaveRest = (lines, from) => {
     let first;
@@ -81,21 +84,21 @@ function collector() {
   return {
     add: (parts) => names.add(parts.join('.').replaceAll('.[]', '[]')),
     leave: (line) => left.add(line),
-    /** The names up to here stand; from line index `from` on nothing is certain. */
+    /** No names, and every line from `from` on is counted. */
     unsure(lines, from) {
-      unsureFrom ??= leaveRest(lines, from);
+      leaveRest(lines, from);
     },
     /** The file is damaged at line index `at`: no name from it can be trusted. */
-    damaged(lines, at = 0) {
+    damaged(lines, at = 0, why = 'the file does not parse') {
       names.clear();
       leaveRest(lines, 0);
       damagedFrom ??= at + 1;
+      reason ??= why;
     },
     result: () => ({
       names: [...names],
       left: left.size,
-      ...(damagedFrom && { damagedFrom }),
-      ...(!damagedFrom && unsureFrom && { unsureFrom }),
+      ...(damagedFrom && { damagedFrom, reason }),
     }),
   };
 }
@@ -111,48 +114,61 @@ function closing(line, from, quote) {
   return -1;
 }
 
-/** What an unquoted value leaves open at its end: 'open', 'stray' (a lone closing quote), or
- *  nothing, and then 'comment' when it ends in one. */
-function leftOpen(value) {
+/** Whether a command in double quotes is closed inside them. */
+function commandsClosed(inside) {
+  let depth = 0;
+  for (let i = 0; i < inside.length; i++) {
+    if (inside[i] === '\\') i++;
+    else if (inside[i] === '$' && inside[i + 1] === '(') depth++;
+    else if (inside[i] === ')' && depth) depth--;
+  }
+  return depth === 0 && (inside.split('`').length - 1) % 2 === 0;
+}
+
+/** An unquoted value, or a line a backslash took with it: 'clear', 'comment' (clear, and it ends
+ *  in one) or 'doubt' (a quote or bracket that this line does not close, or "<<"). */
+function scanValue(value) {
   const closers = [];
+  const done = (kind) => (closers.length ? 'doubt' : kind);
   for (let i = 0; i < value.length; i++) {
     const c = value[i];
     if (c === '\\') i++;
-    else if (c === '#' && /\s/.test(value[i - 1] ?? '')) return closers.length ? 'open' : 'comment';
+    else if (c === '#' && /\s/.test(value[i - 1] ?? '')) return done('comment');
     else if (c === '"' || c === "'" || c === '`') {
       // $'...' knows escapes, '...' does not.
       const at = closing(value, i + 1, c === "'" && value[i - 1] === '$' ? '"$' : c);
-      if (at < 0) return i === value.length - 1 && i > 0 && !/[=$(]/.test(value[i - 1]) ? 'stray' : 'open';
+      if (at < 0 || (c === '"' && !commandsClosed(value.slice(i + 1, at)))) return 'doubt';
       i = at;
-    } else if (c === '$' && (value[i + 1] === '(' || value[i + 1] === '{')) {
-      closers.push(value[++i] === '(' ? ')' : '}');
-    } else if (c === closers.at(-1)) closers.pop();
-    else if (c === '<' && value[i + 1] === '<') return 'open';
+    } else if (c === '(' || c === '[' || c === '{') closers.push({ '(': ')', '[': ']', '{': '}' }[c]);
+    else if (c === ')' || c === ']' || c === '}') {
+      if (closers.pop() !== c) return 'doubt';
+    } else if (c === '<' && value[i + 1] === '<') return 'doubt';
   }
-  return closers.length ? 'open' : '';
+  return done('clear');
 }
 
+const OPEN = 'a quote, a bracket, a backtick or "<<" is not closed on its line';
+
+// Strict: one line in doubt and the file gives no name. Where a value ends is never guessed.
 function readEnv(lines, out) {
-  let goesOn = false; // the line above holds an unquoted value that this one could belong to
+  let above = ''; // the unquoted value on the line directly above
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    if (/^\s*(#.*)?$/.test(line)) {
-      goesOn = false;
-      continue;
-    }
+    const before = above;
+    above = '';
+    if (/^\s*(#.*)?$/.test(line)) continue;
+    const doubt = (why) => out.damaged(lines, i, why);
     const m = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_.-]*)[ \t]*=(.*)$/.exec(line);
-    // No assignment, or the padding of a line of base64: a value has run over its line.
-    if (!m || m[2].startsWith('=')) return out.damaged(lines, i);
-    const [, name, raw] = m;
-    let value = raw.trim();
-    if (!isName(name)) return out.unsure(lines, i);
+    if (!m || m[2].startsWith('=')) return doubt('it is no NAME=value');
+    const name = m[1];
+    const value = m[2].trim();
+    if (!isName(name)) return doubt('its name looks like a key or is no ordinary name');
     if (value === '') {
-      // Nothing behind '=' is also how the last line of a broken value looks.
-      if (goesOn || !/^[A-Z0-9_.-]+$|[_.-]/.test(name)) out.leave(i + 1);
+      // The last line of a long key broken over two lines looks the same.
+      if (before.length >= 40 && /^[A-Za-z0-9+/_-]+$/.test(before) && /^[A-Za-z0-9_-]+$/.test(name)) out.leave(i + 1);
       else out.add([name]);
       continue;
     }
-    goesOn = false;
     const quote = /^["'`]/.test(value) ? value[0] : '';
     if (quote) {
       let at = closing(value, 1, quote);
@@ -162,35 +178,34 @@ function readEnv(lines, out) {
         closingLine = lines[j];
         at = closing(closingLine, 0, quote);
       }
-      // An open quote, or text behind the closing one: the file is damaged.
-      if (at < 0 || !/^(\s+#.*|\s*)$/.test(closingLine.slice(at + 1))) return out.damaged(lines, i);
+      if (at < 0) return doubt('its quote is never closed');
+      if (!/^(\s+#.*|\s*)$/.test(closingLine.slice(at + 1))) return doubt('text stands behind the closing quote');
       // A value that ends where the next one opens ('NAME="') has lost its own closing quote.
-      if (j > i && /^\s*(?:export\s+)?[A-Za-z_][A-Za-z0-9_.-]*\s*=\s*$/.test(closingLine.slice(0, at))) return out.damaged(lines, i);
+      if (j > i && /^\s*(?:export\s+)?[A-Za-z_][A-Za-z0-9_.-]*\s*=\s*$/.test(closingLine.slice(0, at))) return doubt('a closing quote is missing');
+      // A shell reads \' inside single quotes otherwise than a dotenv reader.
+      if (quote === "'" && closingLine[at - 1] === '\\') return doubt('a backslash stands before the closing quote');
+      if (quote === '"') {
+        const inside = j === i ? value.slice(1, at) : lines.slice(i, j + 1).join('\n');
+        if (j > i ? /\$\(|`/.test(inside) : !commandsClosed(inside)) return doubt('a command in quotes is not closed on its line');
+      }
       out.add([name]);
       i = j;
-      // A shell reads \' inside single quotes otherwise than a dotenv reader.
-      if (quote === "'" && closingLine[at - 1] === '\\') return out.unsure(lines, i + 1);
-    } else if (value.includes('-----BEGIN')) {
-      out.add([name]);
-      if (value.includes('-----END')) continue;
-      let end = i + 1;
-      while (end < lines.length && !/-----(BEGIN|END)/.test(lines[end])) end++;
-      if (!lines[end]?.includes('-----END') || lines[end].includes('-----BEGIN')) return out.damaged(lines, i);
-      while (i < end) if (/\S/.test(lines[++i])) out.leave(i + 1);
-    } else {
-      out.add([name]);
-      // A backslash at the end takes the next line into the value; it is counted as left out.
-      // A comment takes nothing with it.
-      while (leftOpen(value) !== 'comment' && i < lines.length - 1 && /\\\s*$/.test(lines[i])) {
-        i++;
-        if (/\S/.test(lines[i])) out.leave(i + 1);
-        value = value.replace(/\\$/, '') + lines[i].trimEnd();
-      }
-      const open = leftOpen(value);
-      if (open === 'stray') return out.damaged(lines, i);
-      if ((open && open !== 'comment') || (/^[[{(<]/.test(value) && !/[\]})>](\s+#.*)?$/.test(value))) return out.unsure(lines, i + 1);
-      goesOn = true;
+      continue;
     }
+    if (value.includes('-----BEGIN') && !value.includes('-----END')) return doubt('a key block starts without quotes');
+    let kind = scanValue(value);
+    if (kind === 'doubt') return doubt(OPEN);
+    out.add([name]);
+    // A backslash at the end takes the next line into the value; that line is counted. A comment
+    // takes nothing with it. Each line is looked at once, by itself.
+    let last = value;
+    while (kind !== 'comment' && i < lines.length - 1 && /\\\s*$/.test(last)) {
+      last = lines[++i];
+      if (/\S/.test(last)) out.leave(i + 1);
+      kind = scanValue(last.trim());
+      if (kind === 'doubt') return doubt(OPEN);
+    }
+    if (last === value && kind !== 'comment') above = value;
   }
 }
 
@@ -426,14 +441,14 @@ export function formatOf(file) {
   return base === '.env' || base.startsWith('.env.') || base.endsWith('.env') ? 'env' : null;
 }
 
-/** { names, left, damagedFrom?, unsureFrom? }: the names found, how many lines were left out,
- *  where the file is damaged (then there are no names), or from which line on it was not read. */
+/** { names, left, damagedFrom?, reason? }: the names found and how many lines were left out; or,
+ *  for a damaged or doubtful file, no names, the first such line and why. */
 export function settingNames(source, format) {
   const out = collector();
   const text = source.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
   const lines = text.split('\n');
   // A null byte or a broken character: not the text this tool can judge.
-  if (/[\u0000\uFFFD]/.test(text)) out.damaged(lines);
+  if (/[\u0000\uFFFD]/.test(text)) out.damaged(lines, 0, 'it is not plain text');
   else if (format === 'env') readEnv(lines, out);
   else if (format === 'json') readJson(text, lines, out);
   else if (format === 'yaml') readYaml(text, lines, out);
@@ -473,10 +488,9 @@ export function main(argv, { log = console.log, error = console.error } = {}) {
       error('cannot read the file: not a plain file, or larger than 2 MB');
       return 1;
     }
-    const { names, left, damagedFrom, unsureFrom } = settingNames(decode(fs.readFileSync(args[0])), format);
+    const { names, left, damagedFrom, reason } = settingNames(decode(fs.readFileSync(args[0])), format);
     for (const name of names) log(name);
-    const damage = damagedFrom ? `the file is damaged from line ${damagedFrom} on, so no name is given; `
-      : unsureFrom ? `not sure from line ${unsureFrom} on; ` : '';
+    const damage = damagedFrom ? `no name is given, line ${damagedFrom} is in doubt: ${reason}; ` : '';
     log(`# ${names.length} names; ${damage}${left} ${left === 1 ? 'line' : 'lines'} left out`);
     return 0;
   } catch (e) {
