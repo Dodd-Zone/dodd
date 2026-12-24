@@ -312,7 +312,7 @@ async function main() {
       "@dodd/lessons": ["activationsFile", "entryProblem", "readActivationState", "readProposals", "readQueue", "shownDigest", "lessonFromCandidate", "ProposalItem", "QueueItem"],
       "@dodd/project-context": ["createProjectContextService"], "@dodd/tasks": ["projectResolver", "readDecisions", "taskResolver", "Task", "Decision"],
       "@dodd/tasks/feedback": ["FeedbackReport", "dashboardAddress", "feedbackTitle", "getFeedback", "readFeedback"],
-      "@dodd/ui/document/html": ["CleanHtml"], "@/lib/data/inbound": ["buildInboundFeed"], "@/lib/data/tasks": ["taskStore"], "@/lib/data/review-history": ["loadReviewHistory", "loadReviewHistoryItem", "receiptKey"],
+      "@dodd/ui/document/html": ["CleanHtml"], "@/lib/data/inbound": ["buildInboundFeed"], "@/lib/data/tasks": ["taskStore"], "@/lib/data/review-history": ["loadReviewHistory", "loadReviewHistoryItem", "receiptKey", "rowWith"],
       "@/lib/data/review-asked": ["candidateAsked", "commandLines", "ideaAsked"],
     };
     for (const rel of ["lib/review-history.ts", "lib/feedback-view.ts", "lib/data/review-history.ts", "lib/data/review-asked.ts", "lib/pages/review-history.ts", "app/api/review/history/route.ts", "app/api/review/history/record/route.ts"]) {
@@ -437,8 +437,11 @@ async function main() {
     assert.equal((await item(older.id)).row.detail, "Revision 3 approved", "without a time: the latest");
     assert.equal((await item(older.id, older.decidedAt!)).row.detail, "Revision 2 approved");
     // The History of 0.65.0 named an approval by its receipt.
-    const { loadDecidedItem, receiptHref } = await import("../lib/pages/review-history");
+    const { loadDecidedItem, receiptHref, sharedHref } = await import("../lib/pages/review-history");
     const link = (id: string) => receiptHref(new URLSearchParams({ tab: "history", item: `activation-receipt:${id}` })), to = (key: string) => `/review?${new URLSearchParams({ tab: "history", item: key })}`;
+    // Accept approved its lesson too, so the lesson's own address leads to the candidate.
+    const shared = (item: string) => sharedHref(new URLSearchParams({ tab: "history", item }));
+    assert.deepEqual([shared("lesson:check-the-port-first"), shared("lesson:beta"), shared("candidate:c-take"), sharedHref(new URLSearchParams({ item: "lesson:check-the-port-first" }))], [to("candidate:c-take"), null, null, null]);
     const receipts = activation.listReceipts(workspace), of = (group: string, action: string) => receipts.filter((r) => r.group === group && r.action === action);
     const [last, first] = of("skill:claude/one", "approve"), [back1] = of("skill:claude/two", "restore");
     assert.deepEqual([link(last!.id), link(first!.id), link(back1!.id)], [to("activation:skill:claude/one"), to(`activation:skill:claude/one@${older.decidedAt}`), to("activation:skill:claude/two|restore")]);

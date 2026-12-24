@@ -860,6 +860,22 @@ async function main() {
     fs.unlinkSync(at("content/vault/way-out"));
     restore(clean);
   });
+  await check("a lesson change shows the sources it names: of its file as it is now, or of the approved one where that is gone; and the way to the file", async () => {
+    const clean = snapshot(), file = (id: string) => `content/vault/lessons/${id}/README.md`;
+    const names = (id: string, sources: unknown[]) => put(file(id), read(file(id)).replace(/^created:/m, `sources: ${JSON.stringify(sources)}\ncreated:`));
+    put("content/vault/notes/ports.md", "# Ports\n");
+    names("beta", ["vault/notes/ports.md", LOG, "notes/gone.md", "https://example.test/new", "memory: feedback_x.md"]);
+    const beta = await full("lesson:beta"), way = (p: string) => `/library?${new URLSearchParams({ item: p })}`;
+    assert.deepEqual(beta.evidence.references, [{ path: "vault/notes/ports.md", href: way("vault/notes/ports.md") }, { path: "notes/gone.md", href: null }]);
+    assert.deepEqual([beta.evidence.sessions.map((s) => s.ref), beta.evidence.said], [[SESSION], ["https://example.test/new", "memory: feedback_x.md"]]);
+    assert.deepEqual(beta.facts, [{ label: "In the Library", value: file("beta"), href: way("vault/lessons/beta/README.md") }]);
+    // Approved with its sources, then deleted.
+    assert.equal((await send(reviewRequest(beta.item.actions.find((a) => a.id === "approve")!, { reviewed: true, confirm: true }))).status, 200);
+    fs.rmSync(at("content/vault/lessons/beta"), { recursive: true });
+    const gone = await full("lesson:beta");
+    assert.deepEqual([gone.evidence, gone.facts], [beta.evidence, []]);
+    restore(clean);
+  });
   await check("revision details: what a lesson change changes, the files of a skill, the command of a check, the files of an update", async () => {
     const beta = await full("lesson:beta");
     assert.deepEqual([fact(beta, "Every session"), fact(beta, "Changed")], ["yes (approved: no)", "always"]);
@@ -1184,7 +1200,7 @@ async function main() {
     put("content/projects/bb/b-one.md", NEXT);
     put("project-context.yaml", { version: 1, sources: sources.map((s) => (s.owner === "BB" ? { ...s, sharedWith: ["AA"] } : s)), projects: {}, discover: { frontmatter: false } });
     const v = await full(label), action = v.item.actions.find((a) => a.id === "propose-restore")!, call = reviewRequest(action, { reason: "Half of it." }), before = snapshot();
-    assert.deepEqual([v.item.actions.map((a) => a.id), v.facts], [["reconcile", "propose-restore"], [{ label: "Shared with", value: "AA", href: null }]]);
+    assert.deepEqual([v.item.actions.map((a) => a.id), v.facts], [["reconcile", "propose-restore"], [{ label: "Shared with", value: "AA", href: null }, ...["b-one", "b-two"].map((n) => ({ label: "In the Library", value: `projects/bb/${n}.md`, href: `/library?item=projects%2Fbb%2F${n}.md` }))]]);
     const again = await send(reviewRequest(v.item.actions[0]));
     assert.deepEqual([again.status, again.body.status], [200, "needs_decision"]);
     restore(before);

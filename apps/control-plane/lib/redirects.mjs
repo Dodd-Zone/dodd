@@ -7,8 +7,8 @@
 // Building the new page or deleting the old one is all a slice does; nobody edits a row or switches it on.
 // The rows run in order and the first match wins, so a record comes before its list.
 // An old query on an address that stays (/tasks?scope=overdue) is the page's own: lib/old-addresses.ts.
-// An address whose new one depends on what the workspace holds is a route under app/: app/library/project-context/route.ts and
-// app/review/activation/route.ts.
+// An address whose new one depends on what the workspace holds is a route under app/: app/library/project-context/route.ts,
+// app/review/activation/route.ts and app/review/updates/route.ts.
 // Pinned by scripts/redirects.selftest.ts, which follows every row in both worlds. Plain ESM: Next reads it as is.
 
 import fs from "node:fs";
@@ -39,10 +39,7 @@ export const ROWS = [
   { from: "/library/lessons", has: [has("tab", "queue")], to: "/review?kind=candidate" },
   { from: "/review/lessons", has: [has("lesson", "(?<id>.+)")], to: "/review?kind=lesson&item=lesson::id" }, // what `lessons.mjs approve <id>` opens
   { from: "/review/lessons", to: "/review?kind=lesson" },
-  { from: "/library/project-context/updates", has: [has("project", "(?<project>.+)"), has("proposalId", "(?<id>.+)")], to: "/review?kind=update&item=update::project/:id" },
-  { from: "/library/project-context/updates", to: "/review?kind=update" },
-  { from: "/review/updates", has: [has("project", "(?<project>.+)"), has("proposalId", "(?<id>.+)")], to: "/review?kind=update&item=update::project/:id" },
-  { from: "/review/updates", to: "/review?kind=update" },
+  { from: "/library/project-context/updates", to: "/review/updates" }, // whose route knows the project
   { from: "/library/next", to: "/tasks", without: "library/next/page.tsx" }, // next steps are tasks now (D18)
   { from: "/library/knowledge", to: "/library/health", without: "library/knowledge/page.tsx" },
   // The list calls it by its whole name.

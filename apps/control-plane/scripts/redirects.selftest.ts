@@ -51,11 +51,11 @@ const ADDRESSES: [string, string, string][] = [
   ["/library/lessons?candidate=log%3Amissions%2Fa%2Fsummary.md%23draft-1f", "/review?candidate=log%3Amissions%2Fa%2Fsummary.md%23draft-1f&kind=candidate&item=candidate%3Alog%3Amissions%2Fa%2Fsummary.md%23draft-1f", "/review?candidate=log%3Amissions%2Fa%2Fsummary.md%23draft-1f&kind=candidate&item=candidate%3Alog%3Amissions%2Fa%2Fsummary.md%23draft-1f"],
   ["/review/lessons", "/review?kind=lesson", "/review?kind=lesson"],
   ["/review/lessons?lesson=quote-paths", "/review?lesson=quote-paths&kind=lesson&item=lesson%3Aquote-paths", "/review?lesson=quote-paths&kind=lesson&item=lesson%3Aquote-paths"],
-  ["/review/updates", "/review?kind=update", "/review?kind=update"],
-  ["/review/updates?project=ATLAS&proposalId=p-1", "/review?project=ATLAS&proposalId=p-1&kind=update&item=update%3AATLAS%2Fp-1", "/review?project=ATLAS&proposalId=p-1&kind=update&item=update%3AATLAS%2Fp-1"],
-  ["/library/project-context/updates", "/review?kind=update", "/review?kind=update"],
-  ["/library/project-context/updates?project=ATLAS&proposalId=p-1", "/review?project=ATLAS&proposalId=p-1&kind=update&item=update%3AATLAS%2Fp-1", "/review?project=ATLAS&proposalId=p-1&kind=update&item=update%3AATLAS%2Fp-1"],
-  // Its own route answers, since only the workspace says what of a group waits: scripts/review-old-addresses.selftest.ts.
+  // Their own routes answer, since only the workspace says which project is meant and what of a group waits: scripts/review-old-addresses.selftest.ts.
+  ["/review/updates", "", ""],
+  ["/review/updates?project=ATLAS&proposalId=p-1", "", ""],
+  ["/library/project-context/updates", "/review/updates", "/review/updates"],
+  ["/library/project-context/updates?project=ATLAS&proposalId=p-1", "/review/updates?project=ATLAS&proposalId=p-1", "/review/updates?project=ATLAS&proposalId=p-1"],
   ["/review/activation", "", ""],
   ["/review/activation?group=skill%3Aagents%2Fatlas", "", ""],
   ["/library/next", "/tasks", "/tasks"],

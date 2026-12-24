@@ -3,6 +3,9 @@
 // workspace, each in the exact form that a tool prints or an older message holds:
 //   - `lessons.mjs approve`, `activation.mjs approve` and `request-restore`, the MCP tools, the worktree pack and 0.65.0's own links
 //     lead to the same item in Review, whether it waits or was decided;
+//   - what was decided opens its own entry in History: the last decision or the revision that the address names, and the entry of the whole
+//     set for what was only approved with it;
+//   - the project of an update is found by its key in any case, its name or a former key;
 //   - a group of files that waits twice (changed, and a restore requested) is told apart, also where the address names the group alone;
 //   - an approval asks for the same thing from an old address, from the new one and through the API, and what was refused stays
 //     refused: without the browser's own click, with other digests, and a second time. Following an address writes nothing;
@@ -14,6 +17,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
+import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -52,7 +56,7 @@ async function main() {
   lessons.createBaseline(workspace, (id: string) => read(`content/vault/lessons/${id}/README.md`));
   lessonFile("beta", "always: true\n");
 
-  put("project-context.yaml", { version: 1, sources: ["open", "done"].map((id) => ({ id, path: `projects/aa/${id}.md`, owner: "AA" })), projects: {}, discover: { frontmatter: false } });
+  put("project-context.yaml", { version: 1, sources: ["open", "done"].map((id) => ({ id, path: `projects/aa/${id}.md`, owner: "AA" })), projects: { AA: { aliases: ["oldatlas"] } }, discover: { frontmatter: false } });
   for (const id of ["open", "done"]) put(`content/projects/aa/${id}.md`, "# Notes\nOriginal.\n");
   const context = (await import("@dodd/project-context")).createProjectContextService({ workspaceRoot: workspace });
   const propose = (sourceId: string) => context.proposeUpdate({ project: "AA", sourceId, expectedDigest: hash("# Notes\nOriginal.\n"), text: "# Notes\nOriginal.\n- Added.\n", reason: `Record ${sourceId}` });
@@ -64,31 +68,39 @@ async function main() {
   const group = (name: string) => `skill:claude/${name}`;
   const pending = (name: string, state?: string) => activation.pendingGroups(workspace).groups.find((g) => g.group === group(name) && (!state || g.state === state))!;
   const approve = (name: string) => activation.approveGroup(workspace, { group: group(name), expectedCurrentDigest: pending(name).current!.digest, expectedApprovedDigest: pending(name).approved!.effectiveDigest });
-  for (const name of ["changed", "restored", "both", "settled"]) skill(name, "First.");
+  for (const name of ["changed", "restored", "both", "settled", "kept", "back"]) skill(name, "First.");
   activation.approveCurrentGroups(workspace, { expected: Object.fromEntries(activation.currentSetPreview(workspace).approve.map((g) => [g.group, g.digest])) });
-  for (const name of ["changed", "restored", "both", "settled"]) skill(name, "Second.");
-  for (const name of ["restored", "both", "settled"]) approve(name);
+  for (const name of ["changed", "restored", "both", "settled", "back"]) skill(name, "Second.");
+  for (const name of ["restored", "both", "settled", "back"]) approve(name);
+  // Back to its first text by an approved restore, revision 3, and nothing of it waits.
+  activation.requestRestore(workspace, { group: group("back"), toRevision: 1 });
+  const asked = pending("back", "restore");
+  activation.approveRestore(workspace, { group: group("back"), toRevision: 1, expectedApprovedDigest: asked.approved!.digest, expectedTargetDigest: asked.restore!.targetDigest! });
+  skill("back", "First.");
   for (const name of ["restored", "both"]) activation.requestRestore(workspace, { group: group(name), toRevision: 1 });
   skill("both", "Third.");
   assert.deepEqual(activation.pendingGroups(workspace).groups.map((g) => `${g.group}|${g.state}`).sort(), [`${group("both")}|change`, `${group("both")}|restore`, `${group("changed")}|change`, `${group("restored")}|restore`]);
 
   // ---- following an address, as the browser does: the table, the route, then the page's own "renamed" step
+  // As Next does: in the server's React, next/navigation is the server's too.
+  registerHooks({ resolve: (name, context, next) => next(name === "next/navigation" ? "next/dist/client/components/navigation.react-server.js" : name, context) });
   const rules = ((await import("../lib/redirects.mjs")) as unknown as { activeRedirects: () => Rule[] }).activeRedirects();
-  const route = (await import("../app/review/activation/route")).GET;
+  const routes: Record<string, (req: Request) => Response> = { "/review/activation": (await import("../app/review/activation/route")).GET, "/review/updates": (await import("../app/review/updates/route")).GET };
   const { currentReviewId } = await import("../lib/review-queue");
-  const { renamedItem } = await import("../lib/pages/review-links");
+  const { historyHref, renamedItem } = await import("../lib/pages/review-links");
+  const { loadDecidedItem, receiptHref, sharedHref } = await import("../lib/pages/review-history");
   const { loadReviewItem } = await import("../lib/data/review-item");
   const { loadReviewQueue } = await import("../lib/data/review-queue");
   const follow = (address: string): URL => {
     let url = new URL(address, `http://${HOST}`);
     for (let n = 0; n < 4; n += 1) {
       let to = step(rules, url.pathname + url.search);
-      if (!to && url.pathname === "/review/activation") {
-        const answer = route(new Request(url));
+      if (!to && routes[url.pathname]) {
+        const answer = routes[url.pathname]!(new Request(url));
         assert.equal(answer.status, 307, address);
         to = answer.headers.get("location");
       }
-      if (!to && url.pathname === "/review") to = renamedItem(url.searchParams);
+      if (!to && url.pathname === "/review") to = receiptHref(url.searchParams) ?? sharedHref(url.searchParams) ?? renamedItem(url.searchParams);
       if (!to) return url;
       assert.match(to, /^\/(?!\/)/, `${address}: ${to} stays on this dashboard`);
       url = new URL(to, url);
@@ -170,11 +182,65 @@ async function main() {
     }
   });
 
+  await check("what was decided opens its entry in History, from the address itself or from the panel's link", async () => {
+    /** The entry that somebody ends at. */
+    const entry = async (address: string) => {
+      let url = follow(address);
+      if (url.searchParams.get("tab") !== "history") {
+        assert.equal((await view(url.searchParams.get("item")!)).status, "decided", address);
+        url = follow(historyHref(url.searchParams.get("item")!)); // "Open in History"
+      }
+      const found = await loadDecidedItem(url.searchParams.get("item")!);
+      return "row" in found ? found.row.detail : found;
+    };
+    const back = group("back"), set = "The first approval on this computer";
+    for (const [address, detail] of [
+      [old("activation", { approved: back, revision: "3" }), "Restored as revision 3"],
+      [old("activation", { approved: back, revision: "2" }), "Revision 2 approved"],
+      [old("activation", { approved: back }), "Restored as revision 3"],
+      [old("activation", { group: back }), "Restored as revision 3"],
+      [old("activation", { group: `${back}|restore` }), "Restored as revision 3"],
+      [old("activation", { group: group("settled") }), "Revision 2 approved"],
+      // Decided once, and since then its restore waits: the address says the approval.
+      [old("activation", { approved: group("restored"), revision: "2" }), "Revision 2 approved"],
+      // Approved only with the whole set.
+      [old("activation", { group: group("kept") }), set],
+      [old("activation", { approved: group("kept"), revision: "1", already: "1" }), set],
+      ["/review/lessons?lesson=alpha", set],
+      [`/review/updates?project=AA&proposalId=${done.id}`, "projects/aa/done.md"],
+    ] as const) assert.equal(await entry(address), detail, address);
+    // The panel of a decided item names the item alone, whatever led there.
+    assert.equal(sharedHref(new URLSearchParams({ tab: "history", item: `activation:${group("kept")}` })), historyHref("activation:activation-paused"));
+    for (const item of [`activation:${back}`, "lesson:nope", "activation:activation-paused"]) assert.equal(sharedHref(new URLSearchParams({ tab: "history", item })), null, item);
+  });
+
+  await check("an update is found by its project's key in any case, its name or a former key, waiting or decided", async () => {
+    for (const page of ["/review/updates", "/library/project-context/updates"]) {
+      for (const word of ["AA", "aa", "Atlas", "atlas", "oldatlas", " AA "]) {
+        for (const [update, status] of [[open, "waiting"], [done, "decided"]] as const) {
+          const address = `${page}?${new URLSearchParams({ project: word, proposalId: update.id, mode: "workstation" })}`, url = follow(address);
+          assert.equal(`${url.pathname}${url.search}`, `/review?${new URLSearchParams({ project: "AA", kind: "update", item: `update:AA/${update.id}` })}`, address);
+          assert.equal((await view(url.searchParams.get("item")!)).status, status, address);
+        }
+      }
+      assert.equal(follow(`${page}?project=atlas`).search, "?project=AA&kind=update");
+    }
+    // Its project was renamed since: the update is listed under the key it was stored with.
+    const settings = read("content/tasks/settings.yaml"), registry = read("project-context.yaml");
+    put("content/tasks/settings.yaml", "projects:\n  - {key: AB, name: Atlas}\n");
+    put("project-context.yaml", { ...JSON.parse(registry), sources: [], projects: { AB: { aliases: ["AA"] } } });
+    const id = itemOf(`/review/updates?project=AA&proposalId=${done.id}`)!;
+    assert.deepEqual([id, (await view(id)).status], [`update:AA/${done.id}`, "decided"]);
+    put("content/tasks/settings.yaml", settings);
+    put("project-context.yaml", registry);
+  });
+
   await check("where the approvals can't be read, the address still names the item it says", () => {
     const state = activation.stateFile(workspace), kept = fs.readFileSync(state);
     fs.writeFileSync(state, "{");
     assert.equal(itemOf(old("activation", { group: `${group("both")}|restore` })), `activation:${group("both")}|restore`);
     assert.equal(itemOf(old("activation", { group: group("changed") })), `activation:${group("changed")}`);
+    assert.equal(itemOf(old("activation", { approved: group("back"), revision: "3" })), `activation:${group("back")}`);
     fs.writeFileSync(state, kept);
   });
 
@@ -250,4 +316,8 @@ async function main() {
   console.log(`\nreview old addresses selftest: ${passed} passed`);
 }
 
-main().catch((error) => { console.error(error); process.exitCode = 1; }).finally(() => fs.rmSync(workspace, { recursive: true, force: true }));
+main().catch((error) => { console.error(error); process.exitCode = 1; }).finally(async () => {
+  (await import("../lib/content-watch")).closeContentWatchers();
+  (await import("../lib/jobs")).getJobsService().close();
+  fs.rmSync(workspace, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+});
