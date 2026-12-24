@@ -48,6 +48,16 @@ const beside = (gone: HTMLElement, place: HTMLElement): HTMLElement | undefined 
   return (gone.matches('input, textarea') ? all.filter((e) => e.matches(gone.tagName)).at(-1) : undefined) ?? all[0];
 };
 
+/** The first field of what the bar stands in, never one outside its panel. */
+const firstField = (bar: HTMLElement): HTMLElement | null => {
+  const end = bar.closest('.dodd-panel, dialog, main') ?? document.body;
+  for (let at = bar.parentElement; at && end.contains(at); at = at.parentElement) {
+    const field = [...at.querySelectorAll<HTMLElement>('input:enabled, select:enabled, textarea:enabled')].find((e) => e.tabIndex >= 0 && e.checkVisibility());
+    if (field) return field;
+  }
+  return null;
+};
+
 /**
  * Save bar: the one place of a form that saves it, at the lower edge of what it stands in. It holds no values, so nothing typed is
  * lost when saving fails. Style it with `save-bar.css`, `button.css`, `tooltip.css` and `focus.css`.
@@ -61,6 +71,10 @@ export function SaveBar(props: SaveBarProps): ReactElement {
   /** Where the focus was before it came into the bar, and what that stood in, from the inside out. */
   const before = useRef<HTMLElement[]>([]);
   const discarded = useRef(false);
+  const cameFrom = (from: HTMLElement | null) => {
+    before.current = [];
+    for (let at = from; at && !at.contains(bar.current); at = at.parentElement) before.current.push(at);
+  };
   /** Back to what was typed in, or to the place where that was. */
   const wayBack = () => {
     const [from, ...around] = before.current;
@@ -80,8 +94,13 @@ export function SaveBar(props: SaveBarProps): ReactElement {
     keepFocus.onFocus(e);
     const from = e.relatedTarget;
     if (!(from instanceof HTMLElement) || bar.current?.contains(from)) return;
-    before.current = [];
-    for (let at: HTMLElement | null = from; at && !at.contains(bar.current); at = at.parentElement) before.current.push(at);
+    cameFrom(from);
+  };
+  const discard = () => {
+    // Nothing had the focus before, as after a reload. Look now: the form may close with what was typed.
+    if (!before.current.some((e) => e.isConnected)) cameFrom(firstField(bar.current!));
+    discarded.current = true;
+    onDiscard?.();
   };
   const tooSoon = usePressGuard(state);
   const press = (then?: () => void) => (e: MouseEvent) => {
@@ -117,7 +136,7 @@ export function SaveBar(props: SaveBarProps): ReactElement {
       {time ? <time data-part="time" dateTime={time.dateTime}>{time.text[0].toUpperCase() + time.text.slice(1)}</time> : null}
       {saves || keeps || discards ? (
         <div data-part="actions">
-          {discards ? <Button key="discard" variant="quiet" onClick={press(() => { discarded.current = true; onDiscard(); })}>{state === 'conflict' ? 'Discard mine' : 'Discard'}</Button> : null}
+          {discards ? <Button key="discard" variant="quiet" onClick={press(discard)}>{state === 'conflict' ? 'Discard mine' : 'Discard'}</Button> : null}
           {/* One button through every state, so that it keeps focus. "Keep mine" turns into the button that submits while its press is still on the way: that must not save. */}
           {saves || keeps ? <Button
             key="main" aria-describedby={saves && line ? id : undefined} variant={failed ? 'secondary' : 'primary'} busy={state === 'saving'}

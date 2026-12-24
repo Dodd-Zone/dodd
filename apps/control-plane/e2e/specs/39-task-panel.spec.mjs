@@ -256,6 +256,15 @@ flow("task.notes", { server: "empty" }, async ({ page, phone, go }) => {
   await notes(page).fill("Not this");
   await press(page, "Discard");
   await panel(page).getByText("My own words").waitFor();
+  // The same after a reload, where nothing had the focus before: the form closes, and the focus is on the button that opens it.
+  await press(page, "Edit");
+  await notes(page).fill("Nor this");
+  await settled(page);
+  await page.reload();
+  await eventually(async () => assert.equal(await notes(page).inputValue(), "Nor this"));
+  await settled(page);
+  await press(page, "Discard");
+  await eventually(async () => assert.equal(await focused(page), "Edit"));
   assert.equal(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("dodd.typed:draft")).length), 0);
 
   // Two quick ticks both arrive.

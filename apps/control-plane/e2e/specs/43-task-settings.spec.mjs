@@ -184,6 +184,12 @@ flow("task-settings.typed", { server: "empty", kinds: ["desktop"] }, async ({ pa
   await says(page, /^Unsaved: /);
   await at("Priority name");
   assert.equal(await names(page, "Priority").count(), 4);
+  // Also where nothing had the focus before: the draft is there after a reload, and the first press is on Discard.
+  await todo.fill("Thrown away, too");
+  await says(page, /^Unsaved: /);
+  await page.reload();
+  await says(page, /^Unsaved: /);
+  await at("Status name");
   await none();
 });
 
