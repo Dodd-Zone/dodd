@@ -128,7 +128,7 @@ export interface UpdateSummary {
   /** What the owner asked to change in one that waits. */
   changesAsked?: ChangesAsked;
 }
-export type { ChangesAsked };
+export type { ChangesAsked, Heads };
 /** The owner's decision not to apply an update. `reason`: null without one. `by`: "me" from the dashboard's own page, else null. */
 export interface UpdateDecline { at: string; reason: string | null; by: string | null;
   /** It was declined after applying it had begun: says so, in one sentence. */
@@ -416,7 +416,7 @@ function matchLineEndings(current: string, next: string): string {
   return next;
 }
 
-export function createProjectContextService(options: { workspaceRoot: string; now?: () => Date; /** Test seam: called for every snapshot built, with whether it includes frontmatter discovery. */ onSnapshot?: (discover: boolean) => void; /** Test seam: called each time frontmatter discovery actually runs (a snapshot built with discovery on a registry that enables it), with the paths it looks for when it isn't the whole one. */ onDiscover?: (only?: string[]) => void }) {
+export function createProjectContextService(options: { workspaceRoot: string; now?: () => Date; /** File heads that a caller which reads again and again keeps: a discovery then opens only a file that shows a change (Heads). */ heads?: Heads; /** Test seam: called for every snapshot built, with whether it includes frontmatter discovery. */ onSnapshot?: (discover: boolean) => void; /** Test seam: called each time frontmatter discovery actually runs (a snapshot built with discovery on a registry that enables it), with the paths it looks for when it isn't the whole one. */ onDiscover?: (only?: string[]) => void }) {
   const root = fs.realpathSync(path.resolve(options.workspaceRoot));
   const now = options.now ?? (() => new Date());
   function snapshot(discover = true): Snapshot { return drain(snapshotSteps(discover)); }
@@ -472,7 +472,7 @@ export function createProjectContextService(options: { workspaceRoot: string; no
     options.onDiscover?.(only && [...only]);
     const listed = new Set(s.sources.map((source) => contentPathKey(source.path)));
     const owners = new Map([...s.manifests.values()].map(({ directory, manifest }) => [contentPathKey(directory), manifest.key]));
-    const found = yield* discoverFrontmatter(path.join(root, "content"), s.areas, new Set(s.projects.map(({ key }) => key)), new Set(s.sources.map(({ id }) => id)), heads, only);
+    const found = yield* discoverFrontmatter(path.join(root, "content"), s.areas, new Set(s.projects.map(({ key }) => key)), new Set(s.sources.map(({ id }) => id)), heads ?? options.heads, only);
     s.discoveryTruncated ||= found.truncated;
     for (const source of found.sources) {
       const relative = contentPathKey(source.path);
@@ -1394,12 +1394,14 @@ export function createProjectContextService(options: { workspaceRoot: string; no
   // listed when its stored project is a registered project's key, which is also exactly when
   // listUpdates lists it. One of a project that is gone, or stored under an alias, is listed only while nobody
   // decided it and it can be declined. `undecided` counts the others of them, and the unavailable ones, that nobody applied. `only` lists the
-  // update with this id and reads no other, so every number is about this one.
-  function listAllUpdates(args: { limit?: number; only?: string } = {}) { return drain(allUpdates(args)); }
+  // update with this id and reads no other, so every number is about this one. `open` is for a caller that shows
+  // only what waits: an update that was declined, or a single one that was applied, is neither read further nor
+  // listed, and `total` doesn't count it.
+  function listAllUpdates(args: { limit?: number; only?: string; open?: boolean } = {}) { return drain(allUpdates(args)); }
   /** The same list without holding the process: the turn is given back between short pieces. `heads` is the
    *  caller's to keep, so a later call reads only the changed files of the discovery again. */
   function listAllUpdatesAsync(args: { limit?: number; heads?: Heads } = {}) { return inSlices(allUpdates(args)); }
-  function* allUpdates(args: { limit?: number; heads?: Heads; only?: string }): Generator<void, {
+  function* allUpdates(args: { limit?: number; heads?: Heads; only?: string; open?: boolean }): Generator<void, {
     updates: ProjectUpdateSummary[]; total: number; truncated: boolean;
     /** Records that can't be read at all, so no project lists them. Absent when there are none. */
     skipped?: number;
@@ -1439,6 +1441,7 @@ export function createProjectContextService(options: { workspaceRoot: string; no
           continue;
         }
       }
+      if (args.open && neverOpen(record)) continue;
       total++;
       if (listed.length >= limit) truncated = true; else listed.push(record);
     }
@@ -1466,6 +1469,12 @@ export function createProjectContextService(options: { workspaceRoot: string; no
       updates.push({ id: record.id, project: record.project, sourceId, path: recordPath, paths, reason: record.reason.slice(0, 300), createdAt: record.createdAt, status, appliedAt, ...(receipt ? { receipt } : {}), ...(unavailableReason ? { unavailableReason } : {}), ...(review ? { review } : {}), ...(declined ? { declined } : {}), ...(declinable ? { declinable } : {}), ...(far && applied ? { noRestore: true as const } : {}), ...(changesAsked ? { changesAsked } : {}) });
     }
     return { updates, total, truncated, ...(skipped ? { skipped } : {}), ...(Object.values(undecided).some(Boolean) ? { undecided } : {}) };
+  }
+  /** Declined, or a single update that was applied: nothing can make it wait again. An applied set can: a file of it may
+   *  no longer hold what was applied. */
+  function neverOpen(record: z.infer<typeof Proposal> | RelatedRecord): boolean {
+    try { if (declineOf(record.id, shownAs(record))) return true; } catch { return false; }
+    return !("files" in record) && wasDecided(record);
   }
   /** For one nobody decided: whether applying it has begun. Undefined when its receipt can't be read or is another revision's. */
   function wasBegun(record: z.infer<typeof Proposal> | RelatedRecord): boolean | undefined {

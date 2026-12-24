@@ -17,6 +17,7 @@ import { readProposals, readQueue } from "@dodd/lessons";
 import { effectiveJob, isJobEnabled, workspaceConfigError } from "@dodd/jobs";
 import { createProjectContextService, type ProjectContextService } from "@dodd/project-context";
 import { CONTENT_ROOT, STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
+import { contextHeads } from "@/lib/data/context-heads";
 import { inboundCachedDecisions } from "@/lib/data/inbound";
 import { loadReviewQueue } from "@/lib/data/review-queue";
 import { taskStore, workspaceTimeZone } from "@/lib/data/tasks";
@@ -104,8 +105,6 @@ const NO_PROJECT = new Set(["inbound", "lesson", "candidate", "proposal", "feedb
 /** One read, going or done. `files` are the update sources it met, `dates` theirs: they are known only after it. */
 interface Kept { run: Promise<Waiting>; at: number; key: string; trusted: boolean; pending: boolean; failed: boolean; files: string[]; dates: string }
 let kept: Kept | null = null;
-/** For the frontmatter discovery inside the update listing: a file with the same date and size isn't read again. */
-const heads: NonNullable<Parameters<ProjectContextService["listAllUpdatesAsync"]>[0]>["heads"] = new Map();
 
 const mtime = (file: string) => {
   try {
@@ -183,7 +182,7 @@ function cachedWaiting(now: number): Promise<Waiting> {
 /** The knowledge updates, listed in short pieces, as the reader takes them. What fails is thrown to it, which names it. */
 async function listUpdates(): Promise<Pick<ProjectContextService, "listAllUpdates">> {
   try {
-    const listed = await createProjectContextService({ workspaceRoot: WORKSPACE_ROOT }).listAllUpdatesAsync({ limit: UPDATE_LIMIT, heads });
+    const listed = await createProjectContextService({ workspaceRoot: WORKSPACE_ROOT }).listAllUpdatesAsync({ limit: UPDATE_LIMIT, heads: contextHeads });
     return { listAllUpdates: () => listed };
   } catch (error) {
     return { listAllUpdates: () => { throw error; } };
