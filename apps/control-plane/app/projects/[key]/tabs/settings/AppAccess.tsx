@@ -18,7 +18,7 @@ import { useNewest } from "@/components/page/use-newest";
 /** `waits`: another change is being saved. Without `onSend` it is only shown. */
 function Capability({ row, app, version, busy, waits, onSend }: { row: AccessRow; app: string; version: string; busy: boolean; waits: boolean; onSend?: () => void }) {
   const { title, effect, note, granted, earlier } = row;
-  const act = granted ? "Revoke access" : "Grant access";
+  const act = granted ? "Revoke access" : "Grant selected capabilities";
   return (
     <li>
       <div data-part="what">
@@ -29,7 +29,7 @@ function Capability({ row, app, version, busy, waits, onSend }: { row: AccessRow
       <Status kind={granted ? "done" : "todo"} label={granted ? "Granted" : "Not granted"} />
       {onSend ? <InlineConfirm
         question={granted ? `Revoke “${title}”? ${app} can't do it any more.` : `Grant “${title}” to ${app}?`} confirmLabel={act} tone={granted ? "destructive" : "plain"} record={`${granted}:${version}`}
-        busy={busy} busyLabel="Saving…" onConfirm={onSend} trigger={<Button variant="secondary" busy={waits} aria-label={`${act}: ${title}`}>{granted ? "Revoke" : "Grant"}</Button>}
+        busy={busy} busyLabel="Saving…" onConfirm={onSend} trigger={<Button variant="secondary" busy={waits} aria-label={`${act}: ${title}`}>{granted ? "Revoke" : act}</Button>}
       /> : null}
     </li>
   );

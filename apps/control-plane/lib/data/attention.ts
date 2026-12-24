@@ -216,7 +216,7 @@ export function buildAttention(input: AttentionInput): AttentionItem[] {
         id: `job:${job.name}:degraded`,
         severity: "attention",
         title: job.display?.name || job.name,
-        reason: "ran, check the result: something was refused, so it may be incomplete",
+        reason: "ran, check the result: it may be incomplete",
         href: "/pulse",
         when: run.endedAt ?? undefined,
         source: "jobs",

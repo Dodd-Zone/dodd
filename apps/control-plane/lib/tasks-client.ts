@@ -17,6 +17,10 @@ export class ApiError extends Error {
   constructor(message: string, public readonly status: number, public readonly issues: ApiIssue[] = [], public readonly current?: Task, public readonly code?: string, public readonly mtime?: number) {
     super(message);
   }
+  /** The answer had no words of its own: a server in between, or a route that broke. */
+  get wordless(): boolean {
+    return this.message === answeredWith(this.status);
+  }
 }
 
 async function send<T>(url: string, init: RequestInit): Promise<T> {

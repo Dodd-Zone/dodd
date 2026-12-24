@@ -33,7 +33,7 @@ const EARLIER = "The earlier note is saved. The text here is not saved yet: pres
 const LOOK_MS = 15_000;
 /** Why a note was not saved, as one or two sentences. A status without words is what a server in between answers. */
 const whyOf = (err: unknown) =>
-  err instanceof ApiError && /^HTTP \d+$/.test(err.message) ? `The dashboard could not save the note (${err.message}).` : `${reasonOf(err).replace(/\.$/, "")}.`;
+  err instanceof ApiError && err.wordless ? `The dashboard could not save the note: it answered with an error (${err.status}).` : `${reasonOf(err).replace(/\.$/, "")}.`;
 
 interface Listed { id: string; title: string; text: string; captured: string }
 /** Words without what the Inbox lays out in its own way: line ends, the "#" of a heading and the ":" after a name. */

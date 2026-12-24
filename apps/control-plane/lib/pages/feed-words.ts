@@ -68,10 +68,10 @@ function ofJob(words: RegExp, says: (row: FeedRow, word: string) => Say[]) {
 /** " failed", and for several runs " failed 41 of 120 times". Their detail begins with "since 10:00". */
 const again = (word: string) => new RegExp(` ${word}(?: \\d+(?: of \\d+)? times)?$`);
 const why = (word: string, detail: string | null) => (word.endsWith(" times") && detail ? ` ${detail}` : after(detail));
-/** " ran degraded" of the title in plain words: " ran, check the result", and for several runs " ran 9 times, 3 to check". */
+/** " ran degraded" of the title in plain words: " ran, check the result", and for several runs " had 3 of 9 runs to check". */
 const toCheck = (word: string) => {
   const [, some, all] = /(\d+)(?: of (\d+))? times$/.exec(word) ?? [];
-  return some ? ` ran ${all ?? some} times, ${all ? some : "all"} to check` : " ran, check the result";
+  return some ? ` had ${some}${all ? ` of ${all}` : ""} runs to check` : " ran, check the result";
 };
 const TRIGGERS: Record<string, string> = { manual: " by hand", catchup: " late, to catch up" };
 const plainly = ({ title, detail }: FeedRow): Say[] => [title, after(detail)];

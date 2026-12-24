@@ -78,7 +78,7 @@ function validateCapture(spec: CaptureSpec, { slug, domain }: CaptureOpts): Capt
   const bare = spec.dated ? (slug || "").replace(/^\d{4}-\d{2}-\d{2}-/, "") : slug;
   // isSafeSlug also refuses "." and "..", which SLUG_RE accepts and which resolve to the parent folder.
   if (!slug || !bare || !SLUG_RE.test(bare) || !isSafeSlug(bare)) {
-    return { error: "The file name can have only letters, digits, dots, - and _." };
+    return { error: "The file name can have only letters, digits, dots, - and _, and not dots alone." };
   }
   if (spec.domains && !spec.domains.includes(domain as string)) {
     return { error: `domain must be one of: ${spec.domains.join(", ")}` };
