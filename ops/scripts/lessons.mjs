@@ -95,7 +95,7 @@ import {
 import { localDate } from "../../packages/core-lib/src/local-date.mjs";
 import { publishOutcome } from "../../packages/core-lib/src/outcomes.mjs";
 import { pendingApprovals, readActivationState } from "../../packages/lessons/src/activation.mjs";
-import { spawnSync } from "node:child_process";
+import { spawnSync, wholeEnv } from "../../packages/core-lib/src/child-process.mjs";
 import { fileURLToPath } from "node:url";
 import { projectContextDetail, proposalIssueStates, reviewSettings, workspaceConfig } from "./lib/maintenance-inputs.mjs";
 
@@ -340,7 +340,7 @@ const commands = {
     if (id && !rows.some((p) => p.id === id)) console.log(`${id} has no change waiting for approval`);
     if (flag("--print")) return console.log(page);
     const dodd = path.join(path.dirname(fileURLToPath(import.meta.url)), "dodd.mjs");
-    const r = spawnSync(process.execPath, [dodd, "open", "--ws", ws, "--path", page], { stdio: "inherit" });
+    const r = spawnSync(process.execPath, [dodd, "open", "--ws", ws, "--path", page], { env: wholeEnv(), stdio: "inherit" });
     process.exitCode = r.status ?? 1;
   },
 

@@ -1,7 +1,7 @@
 // The leak scan's --text rules over a text, for the tools that write free text others
 // may read (presence_set, notice_send). Runs the core's ops/scripts/lib/leak-rules.mjs.
 
-import { execFileSync } from "node:child_process";
+import { execFileSync } from "@dodd/core-lib/child-process";
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";

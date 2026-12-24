@@ -1,0 +1,174 @@
+#!/usr/bin/env node
+// What a started program gets of the environment (packages/core-lib/src/child-process.mjs), and that every
+// place in the core starts programs through that file. Values here are made up.
+//   node ops/scripts/child-process.selftest.mjs
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { execFileSync as nodeExecFileSync } from 'node:child_process';
+import {
+  childEnv, execFile, execFileSync, holdsSecret, installedNeeds, moduleNeeds, packToolNeeds, programOf, spawn, spawnSync, updaterEnv, wholeEnv, WITHHELD,
+} from '../../packages/core-lib/src/child-process.mjs';
+import { runGh } from './lib/gh.mjs';
+import { createSupervisor } from './lib/service-supervisor.mjs';
+import { productionRoles } from './lib/supervised-start.mjs';
+import { promisify } from 'node:util';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+let failed = 0;
+const check = (name, ok, detail = '') => { if (!ok) failed++; console.log(`${ok ? 'OK  ' : 'FAIL'} ${name}${!ok && detail ? `  (${detail})` : ''}`); };
+const tmp = fs.mkdtempSync(path.join(process.env.DODD_TEST_TMP || os.tmpdir(), 'dodd-child-settings-'));
+const write = (rel, text) => { const f = path.join(tmp, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); return f; };
+const upper = (names) => new Set([...names].map((n) => n.toUpperCase()));
+
+// Nothing of this machine: the programs' own configuration is read from a made-up home.
+const home = path.join(tmp, 'home');
+fs.mkdirSync(home);
+for (const k of Object.keys(process.env)) if (holdsSecret(k, process.env[k]) || /^(DODD|JARVIS|CLAUDE|CODEX|AGY|GEMINI|ANTIGRAVITY|XDG)_/i.test(k)) delete process.env[k];
+Object.assign(process.env, { HOME: home, USERPROFILE: home, GIT_CONFIG_NOSYSTEM: '1', DODD_NO_BROWSER: '1' });
+
+const MADE_UP = {
+  STRAY_API_TOKEN: 'made-up-stray', ALPHA_LOGIN_SECRET: 'made-up-alpha', BETA_KEY: 'made-up-beta', DELTA_TOKEN: 'made-up-delta',
+  GH_TOKEN: 'made-up-gh', ANTHROPIC_API_KEY: 'made-up-anthropic', DODD_MCP_BRIDGE_TOKEN: 'made-up-bridge', PLAIN_SETTING: 'plain',
+};
+
+const names = 'process.stdout.write(JSON.stringify(Object.keys(process.env)))';
+const seenBy = (options) => upper(JSON.parse(execFileSync(process.execPath, ['-e', names], { encoding: 'utf8', ...options })));
+
+try {
+  // ---- which names hold a secret ----
+  const secret = ['STRAY_API_TOKEN', 'stray_api_token', 'DB_PASSWORD', 'BETA_KEY', 'NOTIFY_WEBHOOK_URL', 'DATABASE_URL', 'SENTRY_DSN', 'CLIENT_SECRET', 'AZURE_DEVOPS_EXT_PAT', 'APIKEY', 'BASIC_AUTH', 'DODD_SERVICE_TOKEN'];
+  const plain = ['PATH', 'PWD', 'OLDPWD', 'HOME', 'SSH_AUTH_SOCK', 'MAX_THINKING_TOKENS', 'CLAUDE_CODE_MAX_OUTPUT_TOKENS', 'TOKEN_FILE', 'GOOGLE_APPLICATION_CREDENTIALS', 'XAUTHORITY', 'GIT_AUTHOR_NAME', 'KEYBOARD', 'TOKENIZERS_PARALLELISM', 'DODD_GH_ACCOUNTS', 'AUTH_URL', 'PASSAGE'];
+  check('names of secrets are known', secret.every((n) => holdsSecret(n)), secret.filter((n) => !holdsSecret(n)).join());
+  check('ordinary names stay', plain.every((n) => !holdsSecret(n)), plain.filter((n) => holdsSecret(n)).join());
+  check('a login inside an address is a secret, a proxy is not', holdsSecret('CACHE_ADDR', 'redis://me:made-up@host/0') && !holdsSecret('HTTPS_PROXY', 'http://me:made-up@proxy:8080'));
+  check('the program behind a command', programOf('C:\\Program Files\\GitHub CLI\\gh.exe') === 'gh' && programOf('pnpm.cmd install --x') === 'pnpm' && programOf('"C:\\a b\\claude.exe" --version') === 'claude' && programOf('/usr/bin/git') === 'git');
+
+  // ---- one environment ----
+  const base = { PATH: 'p', ...MADE_UP };
+  const none = childEnv({ env: base, program: 'taskkill' });
+  check('a program gets no secret that is not its own', none.env.PATH === 'p' && none.env.PLAIN_SETTING === 'plain' && Object.keys(none.env).length === 2, Object.keys(none.env).join());
+  check('what was taken out is told by name, without the bridge', none.removed.join() === 'ALPHA_LOGIN_SECRET,ANTHROPIC_API_KEY,BETA_KEY,DELTA_TOKEN,GH_TOKEN,STRAY_API_TOKEN' && !JSON.stringify(none.removed).includes('made-up'), none.removed.join());
+  check('a declared name comes through, in any case', childEnv({ env: { Beta_Key: 'x', beta_key2_token: 'y' }, needs: ['BETA_KEY'] }).env.Beta_Key === 'x');
+  check('a name that another module declares is taken out, whatever it looks like', !('ALPHA_ACCOUNT' in childEnv({ env: { ALPHA_ACCOUNT: 'x' }, secret: ['alpha_account'] }).env));
+  check('a declaration opens no bridge credentials by accident', !('DODD_MCP_BRIDGE_TOKEN' in childEnv({ env: base, needs: moduleNeeds(path.dirname(write('m/reach/dodd.module.yaml', 'name: reach\nrequires:\n  secrets: [DODD_MCP_BRIDGE_TOKEN]\n')), { env: base }) }).env));
+  check('git and gh keep the sign-in of GitHub', ['git', 'gh', 'dodd'].every((program) => childEnv({ env: base, program }).env.GH_TOKEN && !childEnv({ env: base, program }).env.STRAY_API_TOKEN));
+  check('each agent program keeps its own names', childEnv({ env: base, program: 'claude' }).env.ANTHROPIC_API_KEY && !childEnv({ env: base, program: 'codex' }).env.ANTHROPIC_API_KEY
+    && childEnv({ env: { OPENAI_API_KEY: 'x', GEMINI_API_KEY: 'y' }, program: 'codex' }).removed.join() === 'GEMINI_API_KEY' && childEnv({ env: { OPENAI_API_KEY: 'x', GEMINI_API_KEY: 'y' }, program: 'agy' }).removed.join() === 'OPENAI_API_KEY');
+  const signIn = { AWS_SECRET_ACCESS_KEY: 'x' };
+  check('Claude Code gets the names of AWS only with Bedrock', !childEnv({ env: signIn, program: 'claude' }).env.AWS_SECRET_ACCESS_KEY && !!childEnv({ env: { ...signIn, CLAUDE_CODE_USE_BEDROCK: '1' }, program: 'claude' }).env.AWS_SECRET_ACCESS_KEY);
+
+  // ---- names in the program's own configuration ----
+  const plugin = path.join(tmp, 'plugin');
+  write('plugin/.mcp.json', '{"mcpServers":{"x":{"env":{"K":"${PLUGIN_TOKEN}"}}}}');
+  write('home/.claude/plugins/installed_plugins.json', JSON.stringify({ version: 2, plugins: { 'x@y': [{ installPath: plugin }] } }));
+  write('home/.claude.json', '{"mcpServers":{"a":{"headers":{"Authorization":"Bearer ${SERVER_TOKEN:-}"}}},"history":["what is STRAY_API_TOKEN"]}');
+  write('home/.npmrc', '//registry.example/:_authToken=${REGISTRY_TOKEN}\n');
+  write('home/.codex/config.toml', '[mcp_servers.a]\nbearer_token_env_var = "SERVER_TOKEN"\n');
+  const conf = { HOME: home, USERPROFILE: home, SERVER_TOKEN: 'a', PLUGIN_TOKEN: 'b', REGISTRY_TOKEN: 'c', STRAY_API_TOKEN: 'd' };
+  const kept = (program) => childEnv({ env: conf, program, cwd: tmp }).removed.join();
+  check('Claude Code keeps what its servers and plugins name', kept('claude') === 'REGISTRY_TOKEN,STRAY_API_TOKEN', kept('claude'));
+  check('Codex keeps what its configuration names', kept('codex') === 'PLUGIN_TOKEN,REGISTRY_TOKEN,STRAY_API_TOKEN', kept('codex'));
+  check('pnpm keeps what .npmrc names', kept('pnpm') === 'PLUGIN_TOKEN,SERVER_TOKEN,STRAY_API_TOKEN', kept('pnpm'));
+
+  // ---- what a module needs ----
+  write('ws/dodd.config.yaml', 'moduleRoots: [modules]\n');
+  write('ws/modules/alpha/dodd.module.yaml', 'name: alpha\nrequires:\n  secrets: [ALPHA_LOGIN_SECRET]\n');
+  write('ws/modules/beta/dodd.module.yaml', 'name: beta\n');
+  write('ws/modules/beta/jobs/one/run.mjs', 'console.log(process.env.BETA_KEY);\n');
+  write('ws/modules/gamma/dodd.module.yaml', 'name: gamma\n');
+  write('ws/modules/gamma/jobs/one/run.py', 'import subprocess\nfrom ..shared import x\nsubprocess.run(["gh", "pr", "list"])\n');
+  write('ws/modules/shared/x.py', 'import os\nos.environ["DELTA_TOKEN"]\n');
+  write('tools-pack/dodd.pack.yaml', 'schema: dodd.pack/1\nid: tools\nrequires:\n  secrets: [DELTA_TOKEN]\ncontributions:\n  - { type: tool, id: t }\n');
+  write('tools-pack/modules/tools/dodd.module.yaml', 'name: tools\n');
+  const ws = path.join(tmp, 'ws');
+  const roots = [path.join(ws, 'modules'), path.join(tmp, 'tools-pack', 'modules')];
+  const needs = (name, more = {}) => moduleNeeds(path.join(ws, 'modules', name), { env: MADE_UP, ...more }).sort().join();
+  check('a declared name, and the files that modules share', needs('alpha') === 'ALPHA_LOGIN_SECRET,DELTA_TOKEN', needs('alpha'));
+  check('a name that only stands in the script counts as declared', needs('beta') === 'BETA_KEY,DELTA_TOKEN', needs('beta'));
+  check('a script that calls gh needs the sign-in of gh', needs('gamma') === 'DELTA_TOKEN,GH_TOKEN', needs('gamma'));
+  check('a name in the settings of the module', needs('alpha', { texts: ['{"tokenEnv":"STRAY_API_TOKEN"}'] }).includes('STRAY_API_TOKEN'));
+  write('ws/modules/alpha/lib.mjs', "import '../beta/jobs/one/run.mjs';\n");
+  check('a module that uses files of another one gets its names too', needs('alpha').includes('BETA_KEY'));
+  fs.rmSync(path.join(ws, 'modules/alpha/lib.mjs'));
+
+  // ---- real programs, started with the made-up secrets in this process ----
+  Object.assign(process.env, MADE_UP);
+  check('a script of the core', !seenBy().has('STRAY_API_TOKEN') && seenBy().has('GH_TOKEN') && !seenBy().has('DODD_MCP_BRIDGE_TOKEN'));
+  check('a value the caller sets itself comes through', seenBy({ env: { ...process.env, STRAY_API_TOKEN: 'chosen', DODD_SERVICE_TOKEN: 'chosen' } }).has('STRAY_API_TOKEN') && seenBy({ env: { ...process.env, DODD_SERVICE_TOKEN: 'chosen' } }).has('DODD_SERVICE_TOKEN'));
+  check('an inherited one in `env` does not', !seenBy({ env: { ...process.env, X: '1' } }).has('STRAY_API_TOKEN'));
+  check('Dodd starting itself hands on everything', seenBy({ env: wholeEnv() }).has('STRAY_API_TOKEN'));
+  const viaAsync = await new Promise((resolve) => { let out = ''; const c = spawn(process.execPath, ['-e', names], { stdio: ['ignore', 'pipe', 'inherit'] }); c.stdout.on('data', (d) => { out += d; }); c.on('close', () => resolve(upper(JSON.parse(out)))); });
+  const viaPromise = upper(JSON.parse((await promisify(execFile)(process.execPath, ['-e', names])).stdout));
+  const viaCallback = await new Promise((resolve) => execFile(process.execPath, ['-e', names], (e, out) => resolve(upper(JSON.parse(out)))));
+  check('spawn, execFile and its promise do the same', [viaAsync, viaPromise, viaCallback].every((s) => s.has('PLAIN_SETTING') && !s.has('STRAY_API_TOKEN')));
+
+  const probe = write('probe.cjs', names);
+  const git = spawnSync('git', ['-c', `alias.names=!node "${probe.replace(/\\/g, '/')}"`, 'names'], { cwd: tmp, encoding: 'utf8' });
+  const inGit = upper(JSON.parse(git.stdout || '[]'));
+  check('git: its sign-in, no made-up secret', inGit.has('GH_TOKEN') && !inGit.has('STRAY_API_TOKEN') && !inGit.has('ALPHA_LOGIN_SECRET'), git.stderr);
+  process.env.DODD_GH_BIN = probe;
+  const inGh = upper(JSON.parse(runGh(['api', 'user']).stdout || '[]'));
+  delete process.env.DODD_GH_BIN;
+  check('gh: its sign-in, no made-up secret', inGh.has('GH_TOKEN') && !inGh.has('STRAY_API_TOKEN') && !inGh.has('ALPHA_LOGIN_SECRET'));
+
+  const inUpdater = seenBy({ env: updaterEnv(roots, ws) });
+  check('the updater gets what the modules need, because it starts Dodd again', inUpdater.has('ALPHA_LOGIN_SECRET') && inUpdater.has('BETA_KEY') && inUpdater.has('GH_TOKEN'));
+  check('and nothing that nobody names', !inUpdater.has('STRAY_API_TOKEN') && !inUpdater.has('DODD_MCP_BRIDGE_TOKEN'));
+  check('the dashboard starts the updater with that environment', /const env = updaterEnv\(/.test(fs.readFileSync(path.join(ROOT, 'apps/control-plane/app/api/install/update/route.ts'), 'utf8')));
+
+  // ---- the supervisor's three programs ----
+  write('ws/dodd.config.yaml', `moduleRoots:\n${roots.map((r) => `  - ${JSON.stringify(r.replace(/\\/g, '/'))}\n`).join('')}`);
+  const roleProbe = write('role.cjs', `require('fs').writeFileSync(process.argv[2], JSON.stringify([Object.keys(process.env), process.env.${WITHHELD} || '']));\nsetInterval(() => {}, 1000); process.on('disconnect', () => process.exit(0));\n`);
+  const env = { ...process.env, DODD_HOME: ws };
+  const helperEnv = { ...env };
+  delete helperEnv.DODD_MCP_BRIDGE_TOKEN;
+  const out = (name) => path.join(tmp, `role-${name}.json`);
+  // The real plans, with a program that only writes down the names it got.
+  const roles = productionRoles({ coreRoot: ROOT, workspace: ws, dashboardEnv: env, helperEnv, port: 41999, mcp: { port: 41998 } }).map((r) => ({
+    name: r.name, kind: r.kind, stop: 'kill',
+    build: (ctx) => ({ ...r.build(ctx), command: process.execPath, args: [roleProbe, out(r.name)], cwd: ws }),
+    probe: async () => ({ ok: fs.existsSync(out(r.name)) }),
+  }));
+  const supervisor = createSupervisor({ workspace: ws, roles, readyTimeoutMs: 20000, stopGraceMs: 2000, healthIntervalMs: 500 });
+  await supervisor.start();
+  await supervisor.stop();
+  const role = (name) => { const [keys, withheld] = JSON.parse(fs.readFileSync(out(name), 'utf8')); return { has: (n) => upper(keys).has(n), withheld }; };
+  for (const name of ['web', 'scheduler']) {
+    const r = role(name);
+    check(`${name}: what the modules need, no made-up secret`, r.has('ALPHA_LOGIN_SECRET') && r.has('BETA_KEY') && r.has('GH_TOKEN') && r.has('ANTHROPIC_API_KEY') && !r.has('STRAY_API_TOKEN'));
+    check(`${name}: knows by name what was kept back, for the runs' logs`, r.withheld === 'STRAY_API_TOKEN', r.withheld);
+  }
+  check('web keeps the bridge credentials, the scheduler does not get them', role('web').has('DODD_MCP_BRIDGE_TOKEN') && !role('scheduler').has('DODD_MCP_BRIDGE_TOKEN'));
+  check("mcp: the names of packs with tools, no job's", role('mcp').has('DELTA_TOKEN') && !['ALPHA_LOGIN_SECRET', 'BETA_KEY', 'STRAY_API_TOKEN', 'ANTHROPIC_API_KEY'].some((n) => role('mcp').has(n)));
+  const log = fs.readdirSync(path.join(ws, '.dodd', 'logs')).map((f) => fs.readFileSync(path.join(ws, '.dodd', 'logs', f), 'utf8')).join('\n');
+  check("the role's log names it, without a value", /not handed to scheduler.*STRAY_API_TOKEN/.test(log) && !log.includes('made-up'), log.slice(0, 400));
+  check('packToolNeeds and installedNeeds agree with that', packToolNeeds(roots).join() === 'DELTA_TOKEN' && !installedNeeds(roots, ws).includes('STRAY_API_TOKEN'));
+
+  // ---- every place uses the shared file ----
+  // Not in the list: a person's or Actions' own tools, which an installed Dodd never starts, and three special cases.
+  const TOOLS = /^(?:apps\/control-plane\/(?:gates\/|scripts\/typecheck\.mjs$)|ops\/(?:trials|parity)\/|ops\/scripts\/fixtures\/|ops\/scripts\/(?:build-artifact|build-pack-artifact|changelog-check|ci-local|ci-select|core-only-smoke|council-[a-z-]+|entry-smoke|evidence|hostile-harness|project-isolation\.acceptance|publish-release|release|relocated-build-smoke|review-tier|run-scripts|train|update-acceptance)\.mjs$|ops\/scripts\/lib\/(?:ci-commands|council|council-pass|council-scan|dashboard-harness|entry-smoke-specs|parallel-runner|path-map|pr-objects|release-fetch|release-flow|releases)\.mjs$|packages\/activation\/src\/testkit\.mjs$)/;
+  const SPECIAL = {
+    'packages/core-lib/src/child-process.mjs': 'the shared file',
+    'plugins/dodd/hooks/git-guard-lib.mjs': "a hook: it runs in the person's own agent session",
+    'plugins/dodd/hooks/verify-hook.mjs': 'the same',
+    'ops/scripts/lib/versions.mjs': 'the text of a probe whose own process was started by the shared file',
+  };
+  const LOADS = /(?:\bfrom|\bimport|\brequire|getBuiltinModule)\s*\(?\s*['"`](?:node:)?child_process['"`]/;
+  const files = nodeExecFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 }).split('\n')
+    .filter((f) => /\.(?:[cm]?js|tsx?|mts|cts)$/.test(f) && !/(?:selftest|\.spec)\.|\/e2e\/|(?:^|\/)dist\//.test(f) && fs.existsSync(path.join(ROOT, f)));
+  const loads = files.filter((f) => fs.readFileSync(path.join(ROOT, f), 'utf8').split('\n').some((l) => LOADS.test(l) && !/^\s*(?:import type|\/\/|\*)/.test(l)));
+  const stray = loads.filter((f) => !TOOLS.test(f) && !(f in SPECIAL));
+  check('no other file starts programs by itself (import from core-lib child-process instead)', stray.length === 0, stray.join(', '));
+  check('the special cases still exist', Object.keys(SPECIAL).every((f) => loads.includes(f)), Object.keys(SPECIAL).filter((f) => !loads.includes(f)).join());
+  const whole = files.filter((f) => /\bwholeEnv\(/.test(fs.readFileSync(path.join(ROOT, f), 'utf8'))).sort();
+  const MAY = ['ops/scripts/activation.mjs', 'ops/scripts/lessons.mjs', 'ops/scripts/lib/action-runtime.mjs', 'ops/scripts/lib/supervisor-roles/pack-service.mjs', 'ops/scripts/setup.mjs', 'ops/scripts/statusline.mjs', 'packages/core-lib/src/child-process.d.mts', 'packages/core-lib/src/child-process.mjs', 'packages/core-lib/src/pack-commands.mjs'];
+  check('a whole environment is handed on only where Dodd starts itself or a person typed the command', whole.join() === MAY.sort().join(), whole.filter((f) => !MAY.includes(f)).join(', ') || MAY.filter((f) => !whole.includes(f)).join(', '));
+} catch (e) {
+  check('selftest threw', false, e.stack ?? String(e));
+} finally {
+  fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+}
+console.log(failed ? `\n${failed} failed` : '\nall passed');
+process.exitCode = failed ? 1 : 0;

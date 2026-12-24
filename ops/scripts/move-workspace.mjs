@@ -48,7 +48,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from '../../packages/core-lib/src/child-process.mjs';
 
 import { fileURLToPath } from 'node:url';
 import { claudeKey, makeRewriter, normalizeWinPath, rewriteJson, rewriteRelative } from './lib/path-rewrite.mjs';

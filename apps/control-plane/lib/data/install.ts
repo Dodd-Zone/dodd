@@ -10,12 +10,11 @@ import "server-only";
 // states come from ops/scripts/migrate.mjs --json, so the dashboard and the CLI
 // read the same detect() code.
 
-import { execFile } from "node:child_process";
+import { execFile } from "@dodd/core-lib/child-process";
 import fs from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import { compareVersions, coreVersion } from "@dodd/core-lib";
-import { withoutMcpBridgeCredentials } from "@dodd/core-lib/mcp-bridge-env";
 import { jobSources, listModules, loadWorkspaceConfig } from "@dodd/jobs";
 import { ROOT, STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { withShownId } from "@/lib/format/invalid-file";
@@ -154,7 +153,7 @@ export interface UpdateStatus {
 }
 
 /** For git commands that only read. Without the variable `git status` writes .git/index anew, and can stand in the way of a git command that runs in that folder. It does not keep `git diff` and `git describe --dirty` from that: don't use them here. */
-const gitEnv = () => ({ ...withoutMcpBridgeCredentials(process.env), GIT_OPTIONAL_LOCKS: "0" });
+const gitEnv = () => ({ ...process.env, GIT_OPTIONAL_LOCKS: "0" });
 async function gitIn(dir: string, args: string[]): Promise<string | null> {
   try {
     const { stdout } = await run("git", args, { cwd: dir, windowsHide: true, timeout: 5000, env: gitEnv() });
@@ -256,7 +255,6 @@ const git: Ask = (args) => gitIn(ROOT, args);
 async function migrations(): Promise<{ rows: MigrationRow[]; error: string | null }> {
   try {
     const { stdout } = await run(process.execPath, [path.join(ROOT, "ops", "scripts", "migrate.mjs"), "--ws", WORKSPACE_ROOT, "--json"], {
-      env: withoutMcpBridgeCredentials(process.env),
       cwd: ROOT,
       windowsHide: true,
       timeout: 15000,

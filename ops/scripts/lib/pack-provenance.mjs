@@ -22,7 +22,7 @@
 //
 // Selftest: node ops/scripts/pack-provenance.selftest.mjs
 
-import { execFileSync } from 'node:child_process';
+import { execFileSync } from '../../../packages/core-lib/src/child-process.mjs';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';

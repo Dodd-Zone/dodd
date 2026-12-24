@@ -2,7 +2,7 @@
 // (pack-grants.json, project-grants.json): a regular file with one link and private mode,
 // ignored by Git, read without following a link, and written under a lock with a
 // revision check and an atomic replace. Its callers own the document's schema.
-import { spawnSync } from "node:child_process";
+import { spawnSync } from "@dodd/core-lib/child-process";
 import { createHash } from "node:crypto";
 import {
   closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync, type Stats,

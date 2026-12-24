@@ -71,6 +71,8 @@ export const WorkspaceConfigSchema = z
             /** Why the job is set the way it is here, usually why it is switched off ("costs
              *  ~$3 a run; inbound-fetch replaces it"). Shown on System > Jobs; set there. */
             note: z.string().optional(),
+            /** Names of environment variables this job needs that its module does not name (names only, never values). */
+            secrets: z.array(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "the name of an environment variable")).optional(),
             agent: z.object({
               harness: z.enum(["claude-code", "codex"]),
               model: z.string().min(1).optional(),

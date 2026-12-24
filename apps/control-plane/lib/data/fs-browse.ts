@@ -5,8 +5,7 @@ import "server-only";
 // only: no file is read. The routes using it are POST, so the API's write guard
 // (middleware.ts: loopback host, same origin) applies to them too.
 
-import { spawn } from "node:child_process";
-import { withoutMcpBridgeCredentials } from "@dodd/core-lib/mcp-bridge-env";
+import { spawn } from "@dodd/core-lib/child-process";
 import fs from "node:fs";
 import path from "node:path";
 import { memoryDirFor } from "@dodd/lessons";
@@ -229,7 +228,7 @@ export function revealPath(p: string): void {
         ? ["open", isDir ? [abs] : ["-R", abs]]
         : ["xdg-open", [isDir ? abs : path.dirname(abs)]];
   // Explorer exits 1 even when it worked, so the exit code is not checked.
-  spawn(cmd, args, { detached: true, stdio: "ignore", windowsHide: false, env: withoutMcpBridgeCredentials(process.env) }).on("error", () => undefined).unref();
+  spawn(cmd, args, { detached: true, stdio: "ignore", windowsHide: false }).on("error", () => undefined).unref();
 }
 
 /** What each path is now: a folder, a file, or missing. A path outside the browsable places

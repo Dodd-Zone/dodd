@@ -14,7 +14,8 @@
 // and a JSON reply on stdout, bounded in size and time. It runs with the local user's privileges:
 // grants scope host actions, they do not sandbox pack code.
 
-import { spawn, type ChildProcess } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
+import { spawn } from "@dodd/core-lib/child-process";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult, type Tool } from "@modelcontextprotocol/sdk/types.js";
 import { isFileInside, moduleCandidates, moduleRootsOf, readCoreVersion } from "@dodd/core-lib/pack-commands";

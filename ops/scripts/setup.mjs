@@ -18,7 +18,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline/promises';
-import { spawnSync } from 'node:child_process';
+import { spawnSync, wholeEnv } from '../../packages/core-lib/src/child-process.mjs';
 import { fileURLToPath } from 'node:url';
 import { NODE_FLOOR, nodeFloor } from './lib/node-floor.mjs';
 import { noBrowser } from './lib/action-runtime.mjs';
@@ -219,7 +219,8 @@ const recorded = (rec, org) => rec.installs.some((i) => sameOrg(i?.org, org));
 const sameOrg = (a, b) => typeof a === 'string' && pathKey(realish(a)) === pathKey(realish(b));
 
 function defaultRunner(file, args, { env, capture = false }) {
-  const r = spawnSync(process.execPath, [file, ...args], { env, encoding: 'utf8', windowsHide: true, stdio: capture ? ['ignore', 'pipe', 'pipe'] : 'inherit' });
+  // Core scripts, `dodd open` among them, which starts Dodd: what that hands on is decided there.
+  const r = spawnSync(process.execPath, [file, ...args], { env: wholeEnv(env), encoding: 'utf8', windowsHide: true, stdio: capture ? ['ignore', 'pipe', 'pipe'] : 'inherit' });
   return { status: r.status ?? 1, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };
 }
 const gitOk = (args, cwd) => spawnSync('git', args, { cwd, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });

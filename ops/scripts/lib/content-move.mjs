@@ -25,7 +25,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync } from '../../../packages/core-lib/src/child-process.mjs';
 import { rewriteJson } from './path-rewrite.mjs';
 import { stateDirOf } from './legacy-names.mjs';
 import { isManagedDir } from './managed.mjs';

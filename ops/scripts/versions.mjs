@@ -38,7 +38,7 @@ import './lib/no-background-compile.mjs'; // first: it starts this command again
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync } from '../../packages/core-lib/src/child-process.mjs';
 import { fileURLToPath } from 'node:url';
 import { revertMigrationRun, yamlLib } from './lib/migrations.mjs';
 import { advance, begin, checkSelection, ensureSelection, loadSelection, lockLegacyRollback, pendingTransaction, txnRoot } from './lib/update-transaction.mjs';

@@ -3,13 +3,13 @@
 // services/jobs' executeJob() calls startRun/finishRun around this and serializes
 // via the lockfile.
 
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
+import { childEnv, programOf, spawn, spawnSync, WITHHELD } from "@dodd/core-lib/child-process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { setTimeout as delay } from "node:timers/promises";
 import { onOneLine } from "@dodd/core-lib/linear-text";
-import { withoutMcpBridgeCredentials } from "@dodd/core-lib/mcp-bridge-env";
 import { trackWindowsTree } from "@dodd/core-lib/windows-process-tree";
 import type { JobConfig } from "@dodd/job-config";
 import { buildClaudeInvocation, type RunContext } from "./build-args.ts";
@@ -106,13 +106,34 @@ export interface SpawnOptions {
   logPath?: string;
   env?: NodeJS.ProcessEnv;
   signal?: AbortSignal;
+  /** Which program it is, when `bin` does not say it ("claude", "codex"). */
+  program?: string;
+  /** Names of variables the program needs besides its own, and names that belong to others (docs/jobs.md, "What a job gets from the environment"). */
+  needs?: string[];
+  secret?: string[];
+  /** Written to the log above the output. */
+  note?: string;
 }
 
-function writeLog(logPath: string | undefined, bin: string, args: string[], out: string, err: string): string {
+const namesIn = (list: string | undefined) => (list ?? "").split(",").filter(Boolean);
+
+/** What the log says about the names that were kept back: a job that misses one must not have to guess. */
+function withheldNote(removed: string[], needs: string[]): string {
+  const atStart = namesIn(process.env[WITHHELD]);
+  const wanted = new Set(needs.map((n) => n.toUpperCase()));
+  const restart = atStart.filter((n) => wanted.has(n.toUpperCase()));
+  const all = [...new Set([...removed, ...atStart])].filter((n) => !restart.includes(n)).sort();
+  return [
+    all.length ? `Not handed to this job, because it does not name them: ${all.join(", ")}. If it needs one, add the name to requires.secrets in the module's dodd.module.yaml, or to jobs.<job>.secrets in dodd.config.yaml.` : "",
+    restart.length ? `Named by this job only after Dodd started: ${restart.join(", ")}. Restart Dodd to hand it over.` : "",
+  ].filter(Boolean).join("\n");
+}
+
+function writeLog({ logPath, note }: SpawnOptions, bin: string, args: string[], out: string, err: string): string {
   if (!logPath) return "";
   mkdirSync(dirname(logPath), { recursive: true });
   const cmd = `$ ${bin} ${args.map((a) => (/\s/.test(a) ? JSON.stringify(a) : a)).join(" ")}\n\n`;
-  writeFileSync(logPath, `${cmd}--- stdout ---\n${out}\n--- stderr ---\n${err}\n`, "utf8");
+  writeFileSync(logPath, `${cmd}${note ? `${note}\n\n` : ""}--- stdout ---\n${out}\n--- stderr ---\n${err}\n`, "utf8");
   return logPath;
 }
 
@@ -145,10 +166,14 @@ const unverifiedCleanup = "could not verify Windows job process tree cleanup";
 const guardianStopGraceMs = 250;
 
 /** Low-level: spawn any binary, capture output, enforce timeout and cancellation. */
-export async function spawnCapture(bin: string, args: string[], opts: SpawnOptions = {}): Promise<SpawnResult> {
+export async function spawnCapture(bin: string, args: string[], options: SpawnOptions = {}): Promise<SpawnResult> {
   const t0 = Date.now();
   const windows = process.platform === "win32";
-  const env = withoutMcpBridgeCredentials(opts.env ?? process.env);
+  const { env, removed } = childEnv({
+    env: options.env, program: options.program ?? programOf(bin), needs: options.needs, secret: options.secret, cwd: options.cwd, inherited: process.env,
+  });
+  delete env[WITHHELD];
+  const opts = { ...options, note: withheldNote(removed, options.needs ?? []) };
   if (windows && !windowsJobUnavailable && !opts.signal?.aborted) {
     const guardian = spawnWindowsJob(bin, args, opts.cwd, env);
     const result = await capture(guardian, "job-object", bin, args, opts, t0);
@@ -160,7 +185,7 @@ export async function spawnCapture(bin: string, args: string[], opts: SpawnOptio
   }
   if (opts.signal?.aborted) {
     return { exitCode: null, stdout: "", stderr: "", durationMs: Date.now() - t0, timedOut: false, cancelled: true,
-      logPath: writeLog(opts.logPath, bin, args, "", "") };
+      logPath: writeLog(opts, bin, args, "", "") };
   }
 
   // Unattended jobs need EOF on stdin. Leaving the pipe open makes Claude wait
@@ -301,7 +326,7 @@ function capture(
         if (cleanupWarning) err += `\n[cleanup warning] ${cleanupWarning}\n`;
         if (spawnError) err += `\n[spawn error] ${spawnError}\n`;
         resolve({ exitCode: started && child.pid ? exitCode : null, stdout: out, stderr: err, durationMs: Date.now() - t0,
-          timedOut, cancelled, cleanupError, cleanupWarning, spawnError, logPath: writeLog(opts.logPath, bin, args, out, err) });
+          timedOut, cancelled, cleanupError, cleanupWarning, spawnError, logPath: writeLog(opts, bin, args, out, err) });
       } catch (error) {
         reject(error);
       } finally {
@@ -402,11 +427,15 @@ export interface RunJobOptions {
   /** Environment for a spawned node job (defaults to process.env). Claude jobs ignore it. */
   env?: NodeJS.ProcessEnv;
   signal?: AbortSignal;
+  /** Names of variables the job needs, and names that other modules declare. */
+  needs?: string[];
+  secret?: string[];
 }
 
 /** Build the invocation for a claude job, spawn it, and interpret the result. */
 export async function runClaudeJob(cfg: JobConfig, ctx: RunContext, opts: RunJobOptions): Promise<RunResult> {
   const inv = buildClaudeInvocation(cfg, ctx);
+  const harness = (cfg as JobConfig & { agentHarness?: string }).agentHarness === "codex" ? "codex" : "claude-code";
   const res = await spawnCapture(inv.bin, inv.args, {
     cwd: inv.cwd,
     // An unattended run has nobody to answer the dodd plugin's end-of-session
@@ -416,7 +445,9 @@ export async function runClaudeJob(cfg: JobConfig, ctx: RunContext, opts: RunJob
     timeoutMs: inv.timeoutMs,
     logPath: opts.logPath,
     signal: opts.signal,
+    program: harness === "codex" ? "codex" : "claude",
+    needs: opts.needs,
+    secret: opts.secret,
   });
-  const harness = (cfg as JobConfig & { agentHarness?: string }).agentHarness === "codex" ? "codex" : "claude-code";
   return interpretSpawnResult(res, harness);
 }

@@ -8,7 +8,7 @@
 // the state's revisions (receiptsOf), so a crash cannot lose one.
 import crypto from "node:crypto";
 import fs from "node:fs";
-import { spawnSync } from "node:child_process";
+import { spawnSync } from "../../core-lib/src/child-process.mjs";
 import {
   ActivationError, LIMITS, SKILL_NAME, SKILL_ROOTS, groupDigest, groupFromMembers, memberPathProblem, putObject,
   readActivation, readObject, readRequests, scanSkills, sha256, skillKey, stateFile, withLock, workspaceKey, writeRequests, writeState,

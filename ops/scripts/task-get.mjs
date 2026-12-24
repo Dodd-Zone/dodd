@@ -1,6 +1,6 @@
 // The maintenance dispatcher runs under bare Node. Use the installed task
 // package's loader for this workspace action, as the services do.
-import { spawnSync } from 'node:child_process';
+import { spawnSync } from '../../packages/core-lib/src/child-process.mjs';
 import { fileURLToPath } from 'node:url';
 
 const tasks = new URL('../../packages/tasks/', import.meta.url);

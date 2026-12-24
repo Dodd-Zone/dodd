@@ -26,7 +26,7 @@ import http from "node:http";
 import net from "node:net";
 import path from "node:path";
 import crypto from "node:crypto";
-import { spawn } from "node:child_process";
+import { childEnv as programEnv, spawn, WITHHELD } from "../../../packages/core-lib/src/child-process.mjs";
 import { withoutMcpBridgeCredentials } from "../../../packages/core-lib/src/mcp-bridge-env.mjs";
 import { redactLocal } from "../../../packages/core-lib/src/redact-local.mjs";
 import { maskSecrets } from "../../../packages/core-lib/src/mask-secrets.mjs";
@@ -280,7 +280,10 @@ const CONTROL_HEADER = "x-dodd-supervisor-token";
  * Role spec:
  *   name, kind               identifiers (kind: web|mcp|scheduler)
  *   port?                    loopback port the role listens on (preflight + probe)
- *   build({token,runDir,workspace,supervisorPid}) -> {command,args,cwd,env,baseEnv?}
+ *   build({token,runDir,workspace,supervisorPid}) -> {command,args,cwd,env,baseEnv?,needs?,program?}
+ *                            needs(): the names of variables the role needs of
+ *                            baseEnv; program: whose names it gets besides
+ *                            (packages/core-lib/src/child-process.mjs)
  *                            baseEnv: the full environment a production role
  *                            starts from; without it, childEnv's allowlist
  *   probe({pid,token,runDir,workspace}) -> {ok,detail}
@@ -356,6 +359,15 @@ export function createSupervisor(options) {
   let started = false;
 
   const recordFile = (name) => path.join(runDir, `role-${name}.json`);
+
+  /** The environment of a production role. What is taken out stands in its log, and the role learns the names for its own. */
+  function roleEnv(r, plan) {
+    const { env, removed } = programEnv({ env: { ...plan.baseEnv, ...plan.env }, program: plan.program ?? "", needs: plan.needs?.() ?? [], cwd: plan.cwd, inherited: plan.baseEnv });
+    if (removed.length) note(r, `[supervisor] not handed to ${r.spec.name}, because nothing installed names them: ${removed.join(", ")}`);
+    const names = new Set([...(env[WITHHELD] ?? "").split(",").filter(Boolean), ...removed]);
+    if (names.size) env[WITHHELD] = [...names].join(",");
+    return env;
+  }
 
   function note(r, line, secrets = []) {
     const text = redactLine(line, { secrets: [r.token, ...secrets], roots: redactRoots });
@@ -488,11 +500,12 @@ export function createSupervisor(options) {
       publish();
       return;
     }
+    // An isolated role starts from the allowlist; a production plan names the
+    // launcher environment it starts from (baseEnv) and the names it needs of it.
+    const env = plan.baseEnv ? roleEnv(r, plan) : childEnv(plan.env);
     const child = spawn(plan.command, plan.args, {
       cwd: plan.cwd,
-      // An isolated role starts from the allowlist; a production plan names the
-      // launcher environment it starts from (baseEnv) instead.
-      env: plan.baseEnv ? { ...plan.baseEnv, ...plan.env } : childEnv(plan.env),
+      env,
       shell: false,
       windowsHide: true,
       detached: process.platform !== "win32",

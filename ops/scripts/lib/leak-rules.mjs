@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync } from '../../../packages/core-lib/src/child-process.mjs';
 import { TOKEN_RULES } from '../../../packages/core-lib/src/token-shapes.mjs';
 import { parseVersionDir, rootOf } from './versions.mjs';
 

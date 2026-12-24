@@ -3,7 +3,7 @@
 // component, refuse a link, and keep the real path inside the project folder.
 import fs from "node:fs";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
+import { spawnSync } from "@dodd/core-lib/child-process";
 import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
 import { readProjectDocuments, type InvalidProjectManifest, type ManifestRecord } from "@dodd/core-lib/project-identity";
 

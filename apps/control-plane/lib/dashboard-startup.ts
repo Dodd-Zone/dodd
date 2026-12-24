@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import * as moduleBuiltin from "node:module";
 import { coreVersion } from "@dodd/core-lib";
-import { withoutMcpBridgeCredentials } from "@dodd/core-lib/mcp-bridge-env";
+import { childEnv, moduleNeeds } from "@dodd/core-lib/child-process";
 import { jobSources, listModules } from "@dodd/jobs";
 
 const requireExtension: NodeJS.Require = Reflect.get(moduleBuiltin, "createRequire")(import.meta.url);
@@ -27,7 +27,7 @@ export function startDashboardExtensions(coreRoot: string, workspace: string, po
       ran.add(module.name);
       const outcome = extension.startDashboard({
         coreRoot, workspace, port, moduleRoot: root, node: process.execPath,
-        platform: process.platform, env: withoutMcpBridgeCredentials(process.env),
+        platform: process.platform, env: childEnv({ needs: moduleNeeds(module.dir) }).env,
       });
       void Promise.resolve(outcome).catch(error => {
         ran.delete(module.name);

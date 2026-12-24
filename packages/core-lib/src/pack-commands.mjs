@@ -19,7 +19,7 @@
 // module roots (moduleRoots), as for every other contribution.
 // Selftest: node packages/core-lib/src/pack-commands.selftest.mjs
 
-import { spawnSync } from "node:child_process";
+import { spawnSync, wholeEnv } from "./child-process.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { parseSimpleYaml } from "./models.mjs";
@@ -151,13 +151,14 @@ export function resolvePackCommand({ name, pack = null, ...opts }) {
 export function runPackCommand(command, args, { workspaceRoot, coreRoot, env = process.env, stdio = "inherit" } = {}) {
   const r = spawnSync(process.execPath, [command.file, ...args], {
     stdio,
-    env: {
+    // A person typed it (`dodd <command>`), so it runs in the environment of that shell.
+    env: wholeEnv({
       ...env,
       DODD_CORE_ROOT: coreRoot,
       DODD_WORKSPACE_ROOT: workspaceRoot,
       DODD_HOME: workspaceRoot,
       DODD_PACK_ROOT: command.packDir,
-    },
+    }),
     windowsHide: true,
   });
   if (r.error) throw r.error;

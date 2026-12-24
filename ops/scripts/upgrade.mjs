@@ -72,7 +72,7 @@ import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline/promises';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from '../../packages/core-lib/src/child-process.mjs';
 import { fileURLToPath } from 'node:url';
 import { compareVersions, localDate, sectionsBetween } from './lib/changelog.mjs';
 import { runTee } from './lib/tee.mjs';

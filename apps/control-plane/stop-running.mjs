@@ -3,7 +3,7 @@
 // Exit 0: free; 2: ownership unavailable/changed, left alone; 3: still occupied.
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync } from '../../packages/core-lib/src/child-process.mjs';
 import { fileURLToPath } from 'node:url';
 import { conflictingDashboardPort, inspectDashboardOwner, listenerPids, terminateOwnedDashboard, forceOwnedDashboard } from '../../ops/scripts/lib/dashboard-ownership.mjs';
 

@@ -11,7 +11,7 @@
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from '../../../packages/core-lib/src/child-process.mjs';
 import { readLock } from '../../../packages/core-lib/src/locks.mjs';
 import { advance, begin, ensureSelection, loadSelection, lockHolderGone, pendingTransaction, recover, rollback, txnRoot, updateLockFile } from './update-transaction.mjs';
 import { activeIds, checkPacks } from './pack-check.mjs';

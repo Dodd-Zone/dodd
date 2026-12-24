@@ -32,6 +32,8 @@ import path from "node:path";
 import { LOOPBACK_HOST, createSupervisor } from "./service-supervisor.mjs";
 import { mcpRole, packServiceRole, probeWebHealth, schedulerRole } from "./service-roles.mjs";
 import { isManagedMcpPort, mcpPortFor, runsMcpServer } from "../../../packages/core-lib/src/mcp-ports.mjs";
+import { installedNeeds } from "../../../packages/core-lib/src/child-process.mjs";
+import { moduleRootsOf } from "../../../packages/core-lib/src/pack-commands.mjs";
 import { discoverServices } from "../pack-services.mjs";
 import { coreDist } from "../../../packages/core-lib/src/core-dist.mjs";
 import { dashboardEnvironment } from './launch-port.mjs';
@@ -79,6 +81,8 @@ export function mcpServiceFor({ env, coreRoot, workspace, port, echo = null }) {
   return { port: plan.port };
 }
 
+const BRIDGE_NAMES = ["DODD_MCP_BRIDGE_TOKEN", "DODD_MCP_BRIDGE_HEADERS"];
+
 /**
  * The production roles: web, the shared MCP server when `mcp` ({ port }) is given, the scheduler unless
  * DODD_SCHEDULER=0, and one role per pack service given. Pure.
@@ -96,6 +100,7 @@ export function productionRoles({ coreRoot, workspace, dashboardEnv, helperEnv, 
       // dist "artifact": `next start` on the shipped build (lib/next-project.mjs nextWebCommand).
       ...(webCommand ?? nextWebCommand(dashboard, dashboardEnvironment(dashboardEnv, port, dist), port, dist)),
       baseEnv: dashboardEnv,
+      needs: () => [...installedNeeds(moduleRootsOf(workspace, coreRoot), workspace, { env: dashboardEnv }), ...BRIDGE_NAMES],
       // The scheduler (and the MCP server, once the supervisor owns it) is its own role; the dashboard keeps its bridge.
       env: { ...dashboardEnvironment(dashboardEnv, port, dist), DODD_HOME: workspace, DODD_SCHEDULER: "0", ...(mcp ? { DODD_MCP_HTTP: "0" } : {}) },
     }),
@@ -107,7 +112,7 @@ export function productionRoles({ coreRoot, workspace, dashboardEnv, helperEnv, 
   const mcpRoles = mcp ? [mcpRole({ coreRoot, workspace, port: mcp.port, dashboardPort: port, production: true, baseEnv: helperEnv })] : [];
   if (dashboardEnv.DODD_SCHEDULER === "0") return [web, ...mcpRoles, ...packs];
   const base = schedulerRole({ workspace, allowLiveJobs: true });
-  const scheduler = { ...base, build: (ctx) => ({ ...base.build(ctx), baseEnv: helperEnv }) };
+  const scheduler = { ...base, build: (ctx) => ({ ...base.build(ctx), baseEnv: helperEnv, needs: () => installedNeeds(moduleRootsOf(workspace, coreRoot), workspace, { env: helperEnv }) }) };
   return [web, ...mcpRoles, scheduler, ...packs];
 }
 

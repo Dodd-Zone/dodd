@@ -51,7 +51,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawnSync } from '../../packages/core-lib/src/child-process.mjs';
 import { stateDirOf } from './lib/legacy-names.mjs';
 import { GENERIC, scanText } from './lib/leak-rules.mjs';
 import { retrying } from '../../packages/core-lib/src/locks.mjs';
