@@ -17,7 +17,8 @@ import { HealthSources } from "@/components/pulse/HealthSources";
 import { PageHeading } from "@/components/ui/PageFrame";
 import { buildPulseSources } from "@/lib/data/inbound";
 import { toHealthSources } from "@/lib/data/health-sources";
-import { renamedQuery, systemTabRedirect } from "@/lib/old-addresses";
+import { listsUnderJobs } from "@/lib/data/lists-under-jobs";
+import { renamedQuery, systemTabRedirect, withoutUnreadFilter } from "@/lib/old-addresses";
 import { pageMeta } from "@/lib/page-titles";
 import { loadFeedbackPage } from "@/lib/pages/feedback";
 import { loadJobsPage } from "@/lib/pages/jobs";
@@ -49,8 +50,10 @@ export default async function SystemPage({ searchParams }: { searchParams: Promi
       </>
     );
   }
-  const renamed = renamedQuery("/system", new URLSearchParams(Object.entries(query).flatMap(([name, value]) => [value ?? []].flat().map((v) => [name, v]))));
-  if (renamed !== null) redirect(renamed ? `/system?${renamed}` : "/system");
+  const asked = new URLSearchParams(Object.entries(query).flatMap(([name, value]) => [value ?? []].flat().map((v) => [name, v])));
+  const renamed = renamedQuery("/system", asked);
+  const leadsTo = (asked.has("filter") ? withoutUnreadFilter(renamed ?? asked, listsUnderJobs()) : null) ?? renamed;
+  if (leadsTo !== null) redirect(leadsTo ? `/system?${leadsTo}` : "/system");
   const view = loadJobsPage();
   return (
     <>
