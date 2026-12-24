@@ -138,7 +138,7 @@ function readStore(partial: PageError[]): Store | null {
 
 function readRoadmaps(refused: boolean, partial: PageError[]): ResolvedRoadmap[] {
   const lost = "Checkpoints may be missing here.";
-  const named = (name: string, reason: string) => partial.push({ name: `content/${name}`, reason: `${reason} ${lost}` });
+  const named = (name: string, reason: string, title?: string) => partial.push({ name: title || `content/${name}`, reason: `${reason} ${lost}`, roadmap: true });
   try {
     return entriesIn(at("roadmaps")).filter((e) => e.isDirectory() && !/^[_.]/.test(e.name)).flatMap(({ name }) => {
       const folder = `roadmaps/${name}`;
@@ -149,7 +149,7 @@ function readRoadmaps(refused: boolean, partial: PageError[]): ResolvedRoadmap[]
         const roadmap = whole ? kept : getRoadmap(CONTENT_ROOT, STATE_ROOT, name);
         const streams = roadmap?.streams.filter((s) => s.error).map((s) => s.title) ?? [];
         if (!roadmap || roadmap.error) named(folder, `Correct the files in content/${folder}, then retry.`);
-        else if (streams.length) named(folder, `These streams can't be read: ${streams.join(", ")}. Correct their files, then retry.`);
+        else if (streams.length) named(folder, `These streams of content/${folder} can't be read: ${streams.join(", ")}. Correct their files, then retry.`, roadmap.title);
         return roadmap ?? [];
       } catch (err) {
         named(folder, cantRead(`${folder}/README.md`, err));

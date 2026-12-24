@@ -21,7 +21,7 @@ folder's name. So a copy, a fresh checkout or an edit of many files at once make
 - **Checkpoints by stream.** A checkpoint is a step of a roadmap stream whose `mission` names the mission (a stream with none
   belongs to its roadmap's one mission, when the roadmap names exactly one). Nothing is stored: they are the steps `/roadmaps` shows. The
   first stream with work left is open. A step says what it says on its roadmap: Waiting while a question or an action of yours
-  holds it, Late once its day has passed. By when it was due stands beside it then, also with a task and also while it waits or is
+  holds it (the bar counts it as waiting, not in progress), Late once its day has passed. By when it was due stands beside it then, also with a task and also while it waits or is
   blocked. It says whether it can begin, or what it waits on; an open one without a task also whose it is and by when.
 - **Open tasks**, the eight most urgent with a link to the rest, and **Linked records**: the project, the roadmaps and the README, which leads
   to the mission's own page. So does **Open full page**.

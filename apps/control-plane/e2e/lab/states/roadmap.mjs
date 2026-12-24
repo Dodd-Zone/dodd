@@ -57,11 +57,11 @@ export const P13 = {
         await at.route("**/api/roadmaps/pr-status", (route) => route.fulfill({ status: 500, json: { error: "The file is locked" } }));
         await at.getByRole("button", { name: "Refresh pull request states" }).click();
       },
-      expect: "The file is locked",
+      expect: "Could not refresh the pull request states: the file is locked. What you see is from before.",
     },
     offline: {
       act: async ({ page: at, ctx }) => { await ctx.setOffline(true); await at.getByRole("button", { name: "Refresh pull request states" }).click(); },
-      expect: "The dashboard did not answer.",
+      expect: "Could not refresh the pull request states: the dashboard did not answer. What you see is from before.",
     },
     "read-only": "waits for a read-only view in the app: there is none yet",
   },

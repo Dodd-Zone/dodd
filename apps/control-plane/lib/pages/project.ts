@@ -240,6 +240,6 @@ export const loadProjectMissions = pageLoader("Missions", { rows: [], statuses: 
   const settings = whyUnread("tasks") ? "" : "content/tasks/settings.yaml";
   return {
     rows: rows.filter((m) => m.project === key).sort((a, b) => b.lastActivity.localeCompare(a.lastActivity)), statuses,
-    partial: [...damaged, ...lostMissions().filter((p) => !names.has(p.name)).map((p) => ({ ...p, item: true })), ...partial.flatMap((p) => (p.name.startsWith("content/roadmaps") ? [{ ...p, name: `Roadmaps${p.name.slice("content/roadmaps".length).replace("/", ": ")}` }] : p.name === settings ? [{ ...p, name: "Task settings" }] : []))],
+    partial: [...damaged, ...lostMissions().filter((p) => !names.has(p.name)).map((p) => ({ ...p, item: true })), ...partial.flatMap((p) => (p.roadmap ? [{ ...p, name: p.name.replace(/^content\/roadmaps\/?/, (found) => (found.endsWith("/") ? "Roadmaps: " : "Roadmaps")) }] : p.name === settings ? [{ ...p, name: "Task settings" }] : []))],
   };
 });
