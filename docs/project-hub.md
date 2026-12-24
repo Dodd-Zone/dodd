@@ -191,7 +191,7 @@ of the document takes a question away, the page says so.
 
 | Type | What the page does |
 | --- | --- |
-| `ready`, `resize` | Marks the frame started, sets its height. Until `ready` the page shows that it loads. After 5 s without it the page says so, with Retry: an app is closed then, a report that comes later is still shown. |
+| `ready`, `resize` | Marks the frame started, sets its height: that of the document (120 to 20000 pixels), with nothing to scroll inside. A document that takes its height from its frame (`100vh`, `height: 100%`) sends `fills` and gets the browser's window less the bar over it; what is too much scrolls inside. That also holds for a long document under a part of `50vh` or more. An app is never lower than the window, so that it has room for its own menus and dialogs. Until `ready` the page shows that it loads. After 5 s without it the page says so, with Retry: an app is closed then, a report that comes later is still shown. |
 | `navigate` | Follows `/projects/<KEY>?tab=`, `/tasks?task=`, `/missions`, `/roadmaps/<slug>`, `/library…` (not a lessons or knowledge-update page) or `/review` (the list only); asks before opening an `https:` link in a new tab; drops anything else. |
 | `action` | Apps only. Forwards `{ action, input }` with the artifact it serves to `POST /api/projects/<KEY>/app/actions`, and nothing else the frame sent. A write or proposal goes only after the frame took focus through the owner's input in this page view; `project.trigger` first shows the page's own dialog with the effect and destination, and only its **Send** sends the confirm digest. A refusal for scope shows "The app has no access to …" with a link to App access until the owner grants it more of that action; the app keeps running. |
 

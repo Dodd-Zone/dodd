@@ -391,15 +391,133 @@
     if (link && event.key === "Enter" && !/^(A|BUTTON)$/.test(link.nodeName)) navigate(link.getAttribute("data-dodd-link"));
   });
 
-  /* ---- Start ---- */
-  var lastHeight = 0;
-  function reportSize() {
-    var height = Math.ceil(root.scrollHeight);
-    if (height !== lastHeight) {
-      lastHeight = height;
-      post("resize", { height: height });
+  /* ---- How tall it is ---- */
+  // The page gives the frame each height that is said here. It starts with the height of the browser's window, and `fills` asks for that again.
+  // A document can take its height from its frame (100vh), so an answer can change what was measured. Therefore:
+  // - what changes by itself is said at once, by the difference, so an answer is never answered;
+  // - the rest is done in steps, from a document that rests. When more than SHARE of a step comes back as height, it follows its frame:
+  //   the step is taken back, and what is too much scrolls inside. After a change there are at most STEPS of them.
+  var SHARE = 0.4, STEPS = 8, REST = 150, NODES = 2000;
+  var view = 0, width = 0, height = 0, windowHeight = 0, said = "fills";
+  /** The step that is under way; what stays too much; the height to find again after a step was taken back; how low the content went at rest. */
+  var step = null, held = null, back = null, low = null;
+  var steps = 0, steppedAt = -Infinity, movedAt = -Infinity, resting = 0;
+
+  /** What is in the document. root.scrollHeight is never lower than the frame, so a short document would keep a tall one. */
+  function measure() {
+    var most = Math.max(root.getBoundingClientRect().height, document.body.scrollHeight);
+    // What is placed against the window itself counts in no box around it.
+    var all = document.body.getElementsByTagName("*");
+    for (var i = 0; i < all.length && i < NODES; i++) {
+      var place = getComputedStyle(all[i]).position, over = all[i].offsetParent;
+      if (place !== "fixed" && (place !== "absolute" || (over && over !== document.body))) continue;
+      var box = all[i].getBoundingClientRect();
+      if (box.height > 1) most = Math.max(most, box.bottom + (place === "fixed" ? 0 : window.scrollY)); // 1px: words for screen readers
     }
+    return Math.ceil(most + Math.max(0, window.innerHeight - root.clientHeight)); // with the room of a scrollbar
   }
+  /** How low the last text or picture stands. With min-height: 100vh the document stays as tall as its frame when something closes; this doesn't. */
+  function lowest() {
+    var left = NODES, most = 0, range = document.createRange();
+    (function each(parent, end) {
+      for (var node = parent.firstChild; node && left > 0; node = node.nextSibling) {
+        left--;
+        if (node.nodeType === 3 && /\S/.test(node.nodeValue)) {
+          range.selectNodeContents(node);
+          most = Math.max(most, Math.min(end, range.getBoundingClientRect().bottom));
+        } else if (node.nodeType === 1 && (!node.checkVisibility || node.checkVisibility())) {
+          var bottom = Math.min(end, node.getBoundingClientRect().bottom);
+          if (!node.firstChild) most = Math.max(most, bottom);
+          else each(node, getComputedStyle(node).overflowY === "visible" ? end : bottom);
+        }
+      }
+    })(document.body, Infinity);
+    return most + window.scrollY;
+  }
+  function say(to) {
+    if (to !== "fills") to = Math.round(to);
+    if (to === said) return false;
+    said = to;
+    post("resize", to === "fills" ? { height: windowHeight, fills: true } : { height: to });
+    return true;
+  }
+  function go(to, down) {
+    step = { view: view, height: height, said: said, down: down };
+    steppedAt = performance.now();
+    if (!say(to)) step = null;
+  }
+  function wait(again) {
+    if (resting && !again) return;
+    clearTimeout(resting);
+    resting = setTimeout(function () { resting = 0; look(); if (!resting) settle(); }, REST);
+  }
+  /** Something may have changed: the frame, or what is in it. */
+  function look() {
+    var now = measure(), turned = window.innerHeight !== view || window.innerWidth !== width, more = now - height;
+    if (!turned && !more) return;
+    if (window.innerWidth !== width) step = held = back = null;
+    view = window.innerHeight;
+    width = window.innerWidth;
+    height = now;
+    low = null;
+    if (turned) {
+      if (said === "fills") windowHeight = view;
+      if (step && performance.now() - movedAt > REST) return settle();
+    } else {
+      movedAt = performance.now();
+      steps = 0;
+      step = back = null;
+      if (held === null) say((said === "fills" ? view : said) + more);
+    }
+    wait(true);
+  }
+  /** It rests: is its frame right? */
+  function settle() {
+    var over = height - view, was = step, to = height, before = low;
+    step = null;
+    if (was && was.view !== view) {
+      var share = (height - was.height) / (view - was.view);
+      if (was.down && over > 1 && over <= was.height - was.view + 2) held = over;
+      else if (!was.down && Math.abs(over) > 1 && share > SHARE) {
+        held = was.height - was.view;
+        back = was.height;
+        return say(was.said);
+      } else if (share > 0 && share <= SHARE) to = view + over / (1 - share);
+    }
+    if (back !== null && Math.abs(height - back) > 2) held = null; // it had only grown by itself meanwhile
+    back = null;
+    if (view > windowHeight && over > -2) {
+      low = lowest();
+      if (before !== null && before - low > 1) {
+        to = view - (before - low);
+        return go(to > windowHeight ? to : "fills", true);
+      }
+    }
+    if (Math.abs(over) <= 1 || (held !== null && Math.abs(over - held) <= 64)) return;
+    held = null;
+    if (performance.now() - steppedAt > 1000) steps = 0;
+    if (steps++ < STEPS) go(to);
+  }
+  function watchSize() {
+    view = windowHeight = window.innerHeight;
+    width = window.innerWidth;
+    height = measure();
+    if (Math.abs(height - view) <= 1) post("resize", { height: view, fills: true });
+    else if (height) go(height);
+    window.addEventListener("resize", look);
+    window.addEventListener("load", look);
+    if (typeof ResizeObserver === "function") {
+      var sizes = new ResizeObserver(look);
+      sizes.observe(root);
+      sizes.observe(document.body);
+    }
+    // What changes no box of those two: something placed, or something in a part with min-height: 100vh.
+    var poked = function () { wait(false); };
+    new MutationObserver(poked).observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+    ["change", "toggle", "transitionend"].forEach(function (type) { document.addEventListener(type, poked, true); });
+  }
+
+  /* ---- Start ---- */
   function start() {
     Object.keys(builders).forEach(function (name) {
       Array.prototype.forEach.call(document.querySelectorAll(name), ensure);
@@ -409,9 +527,7 @@
       if (!/^(A|BUTTON)$/.test(node.nodeName)) { node.tabIndex = 0; node.setAttribute("role", "link"); }
     });
     post("ready");
-    reportSize();
-    if (typeof ResizeObserver === "function") new ResizeObserver(reportSize).observe(root);
-    else window.addEventListener("load", reportSize);
+    watchSize();
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
   else start();

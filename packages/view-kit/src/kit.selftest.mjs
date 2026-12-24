@@ -23,7 +23,7 @@ async function check(name, fn) {
 const ports = [];
 /** A host page holding one kit document in an iframe; returns the frame's window and what it posted to the host:
  *  `ready` on the window, then everything else over the port the host hands over (D28), unless `port: false`. */
-async function frame(body, { app = false, port = true, hash = "" } = {}) {
+async function frame(body, { app = false, port = true, hash = "", before } = {}) {
   const dom = new JSDOM(`<!doctype html><body><iframe></iframe></body>`, { runScripts: "outside-only", pretendToBeVisual: true });
   const host = dom.window;
   const messages = [];
@@ -33,6 +33,9 @@ async function frame(body, { app = false, port = true, hash = "" } = {}) {
   win.document.open();
   win.document.write(`<!doctype html><html${app ? ' data-dodd-mode="app"' : ""}><head><title>Fixture</title></head><body>${body}</body></html>`);
   win.document.close();
+  // jsdom lays nothing out: no scrollbar takes room.
+  Object.defineProperty(win.document.documentElement, "clientHeight", { configurable: true, get: () => win.innerHeight });
+  before?.(win);
   win.eval(js);
   await tick();
   const channel = new MessageChannel();
@@ -261,6 +264,88 @@ await check("channel (D28): ready carries the nonce on the window; everything el
   assert.equal(await done, "port");
   const bad = await frame("<p>x</p>", { port: false, hash: "#n=short" });
   assert.equal(bad.messages[0].nonce, "", "a malformed fragment gives no nonce");
+});
+
+/**
+ * A page and a document that answer each other, as jsdom lays nothing out. `tall(frame, content)`: how tall the document is in a frame of
+ * that height, with so much in it. The browser's window leaves the frame 700.
+ */
+async function sized(tall, content) {
+  const it = { view: 700, content, said: 0, highest: 0 };
+  let changed;
+  const own = (on, name, value) => Object.defineProperty(on, name, { configurable: true, get: value });
+  const { win, channel, messages } = await frame("<hr>", { before: (win) => {
+    own(win, "innerHeight", () => it.view);
+    own(win, "innerWidth", () => 500);
+    own(win.document.body, "scrollHeight", () => tall(it.view, it.content));
+    win.document.querySelector("hr").getBoundingClientRect = () => ({ bottom: it.content, height: 1 });
+    win.ResizeObserver = class { constructor(fn) { changed = fn; } observe() {} };
+  } });
+  let answer = Promise.resolve();
+  const hear = (m) => {
+    if (m.type !== "resize") return;
+    it.said++;
+    answer = answer.then(tick).then(() => {
+      const next = m.fills ? 700 : Math.max(120, Math.min(20000, m.height));
+      it.highest = Math.max(it.highest, next);
+      if (next === it.view) return;
+      it.view = next;
+      win.dispatchEvent(new win.Event("resize"));
+    });
+  };
+  messages.forEach(hear);
+  channel.port1.on("message", hear);
+  /** Something in the document changes; `rest`: until nothing is said any more. */
+  it.set = (next) => { it.content = next; changed(); win.document.querySelector("hr").dispatchEvent(new win.Event("change", { bubbles: true })); };
+  it.rest = async () => {
+    for (let last = -1; last !== it.said;) { last = it.said; await new Promise((resolve) => setTimeout(resolve, 400)); }
+    const said = it.said;
+    it.said = 0;
+    return { view: it.view, over: tall(it.view, it.content) - it.view, said };
+  };
+  return it;
+}
+const documents = {
+  "as tall as what is in it": (_, c) => c,
+  "height: 100%": (v) => v,
+  "min-height: 100vh": (v, c) => Math.max(v, c),
+  "min-height: 100vh in a padding": (v, c) => Math.max(v, c) + 32,
+  "100vh, and more under it": (v, c) => v + c,
+  "min-height: 60vh, and more under it": (v, c) => 0.6 * v + c,
+  ...Object.fromEntries([1, 2, 3, 4, 5, 7, 9].map((n) => [`${n}0vh, and more under it`, (v, c) => (n / 10) * v + c])),
+};
+
+await check("size: every kind of document comes to rest, and comes back when something in it closes", async () => {
+  await Promise.all(Object.entries(documents).flatMap(([name, tall]) => [200, 1600].map(async (content) => {
+    const it = await sized(tall, content), where = `${name}, ${content}`;
+    const first = await it.rest();
+    assert.ok(first.said <= 12, `${where}: ${first.said} heights at first`);
+    it.set(content + 1800);
+    const open = await it.rest();
+    it.set(content);
+    const closed = await it.rest();
+    for (const [when, { said }] of Object.entries({ open, closed })) assert.ok(said <= 12, `${where}, ${when}: ${said} heights`);
+    assert.ok(Math.abs(closed.view - first.view) <= 40, `${where}: ${first.view}, open ${open.view}, closed ${closed.view}`);
+    assert.ok(it.highest <= 7000, `${where}: ${it.highest} at the highest`);
+    if (tall(700, content) === content) for (const [seen, high] of [[first, content], [open, content + 1800]]) assert.deepEqual([seen.view, seen.over], [high, 0], where);
+    if (name === "height: 100%" || name.startsWith("100vh")) assert.deepEqual([first.view, open.view], [700, 700], where);
+    if (name.startsWith("min-height: 100vh")) assert.ok(open.over <= 32 && first.over <= 32, `${where}: ${first.over} and ${open.over} to scroll inside`);
+  })));
+});
+
+await check("size: what moves is followed, and what never rests doesn't drive the frame away", async () => {
+  await Promise.all(Object.entries(documents).map(async ([name, tall]) => {
+    const it = await sized(tall, 200), first = await it.rest();
+    for (let n = 1; n <= 40; n++) { it.set(200 + n * 45); await tick(); }
+    const open = await it.rest();
+    if (name === "as tall as what is in it") assert.deepEqual([open.view, open.over], [2000, 0]);
+    if (name.startsWith("min-height: 100vh")) assert.ok(open.over <= 32, `${name}: ${open.over} to scroll inside`);
+    for (let n = 40; n >= 0; n--) { it.set(200 + n * 45); await tick(); }
+    const closed = await it.rest();
+    assert.ok(Math.abs(closed.view - first.view) <= 40, `${name}: ${first.view}, open ${open.view}, closed ${closed.view}`);
+    for (let n = 0; n < 60; n++) { it.set(200 + (n % 2) * 20); await tick(); }
+    assert.ok(Math.abs(it.view - closed.view) <= 60, `${name}: ${closed.view}, and ${it.view} after it never rested`);
+  }));
 });
 
 await check("kitAssets: the hash is the script's SHA-256, ready for a CSP source", () => {

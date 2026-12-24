@@ -94,7 +94,8 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, o
   /** When a request was refused, because the owner had pressed nothing in the frame yet. */
   const refusedAt = useRef(-Infinity);
   const unseen = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const [height, setHeight] = useState(480);
+  /** Of the document. null: it takes what it is given, so the frame has the window's height, less what stands over it. */
+  const [height, setHeight] = useState<number | null>(null);
   /** An open frame stays with the address it began with. */
   const [address] = useState(src);
   const [ready, setReady] = useState(false);
@@ -200,7 +201,7 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, o
       }
       const m = bridgeMessage(event.data);
       if (!m || m.type === "ready") return;
-      if (m.type === "resize") setHeight(Math.max(120, Math.min(20000, Math.round(m.height!))));
+      if (m.type === "resize") setHeight(m.fills ? null : Math.max(120, Math.min(20000, Math.round(m.height!))));
       else if (m.type === "navigate") {
         const target = navigationTarget(m.href);
         if (target?.kind === "dashboard") router.push(target.href);
@@ -265,7 +266,7 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, o
           sandbox="allow-scripts"
           referrerPolicy="no-referrer"
           allow=""
-          style={{ height }}
+          style={height === null ? undefined : { height }}
           data-tab={tab}
           onLoad={() => {
             if (!mounted) return;

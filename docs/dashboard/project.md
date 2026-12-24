@@ -32,7 +32,8 @@ project.yaml has another id, and Settings offers it as the tab to open with, und
 `overview`, `tasks`, `settings`, `access` and `app` were never free.
 
 **A report** has a line over it with its name and path, when it changed, and in a fold its size and hash; **Reload** loads it
-anew. The line and the report are always from the same version of the file; a change shows when the page is read again. How reports and apps are isolated: [project-hub.md](../project-hub.md).
+anew. The line and the report are always from the same version of the file; a change shows when the page is read again. A report
+is as tall as what is in it; an app, and a report made to fill its window, gets at least the height of the browser's window. How reports and apps are isolated: [project-hub.md](../project-hub.md).
 
 **Settings** keeps what is typed and not saved in this browser until it is saved or discarded, also on another page and after
 a reload. Nothing asks before leaving.
