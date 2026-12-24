@@ -82,4 +82,7 @@ test("lab.same: the same state is the same picture, also while the page loads", 
 test("lab.refuses: there is no picture of a page that does not show the state", { timeout: 60_000 }, async () => {
   const { expect } = projects.states["source-unreadable"].spec;
   await using(projects, "healthy", { expect }, (s) => assert.rejects(s.picture(1920), /P16 healthy at 1920px: the page does not show "Some of this page can't be read: Decisions"/));
+  // Nor when a step of it can't be done: then the message says what the page showed instead.
+  const act = ({ page }) => page.getByRole("button", { name: "Retry" }).press("Enter", { timeout: 500 });
+  await using(projects, "no-retry", { expect: "Payments platform", act }, (s) => assert.rejects(s.picture(1920), /P16 no-retry at 1920px: .*Timeout 500ms exceeded.* It says: .*Payments platform/));
 });
