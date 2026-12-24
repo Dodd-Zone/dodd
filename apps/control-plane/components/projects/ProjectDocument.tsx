@@ -122,7 +122,7 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, o
   /** The action that was refused, and what works through it as far as the page knows. It is said until something more does. */
   const [refused, setRefused] = useState<{ action: string; title?: string; rights?: string[] } | null>(null);
   const { title = refused?.title ?? refused?.action, rights = [] } = (refused && access?.[refused.action]) || {};
-  if (refused && access && refused.rights?.join() !== rights.join()) setRefused(refused.rights && rights.some((id) => !refused.rights!.includes(id)) ? null : { ...refused, rights });
+  if (refused && access && refused.rights?.join() !== rights.join()) setRefused(refused.rights && rights.some((id) => !refused.rights!.includes(id)) ? null : { ...refused, title, rights });
   /** What the page says the app may do, the same as last read, and the actions whose refusal had it read again. */
   const granted = useRef(access), known = useRef(access), reread = useRef(new Set<string>());
   useEffect(() => { granted.current = access; if (access) known.current = access; }, [access]);

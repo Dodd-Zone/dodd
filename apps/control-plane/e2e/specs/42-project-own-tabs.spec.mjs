@@ -417,6 +417,7 @@ flow("own.app", desktop, async ({ page, go, shot }) => {
     elsewhere();
     await may.getByText("Can't be read", { exact: true }).waitFor();
     await may.getByText("What was granted can't be read. Until that is repaired the app may do nothing.").waitFor({ state: "attached" });
+    assert.equal(await refused.count(), 1, "it is still said, in the same words");
     await shot("app-unread");
   } finally { fs.writeFileSync(file, good); }
 
