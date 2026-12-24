@@ -269,7 +269,9 @@ sources:          # only what is shared, or needs review metadata
   and 8 MiB of header bytes, and registers up to 2,000 sources. General traversal
   descends to four levels within `content/`; the session rule also checks
   `sessions/*/summary.md` in those folders. The response carries
-  `discoveryTruncated` when discovery is incomplete.
+  `discoveryTruncated` when a folder can't be opened or one of these limits is
+  reached. A folder below the fourth level is left out on purpose and doesn't
+  set it.
 - Reading or listing knowledge updates looks for the files of those updates only,
   by the same rules. Applying one makes the full pass. When it doesn't
   reach the file of an undecided update, that update is `unavailable`: Review says
@@ -305,7 +307,7 @@ bindings that cover the workspace or point into its `content/` tree are skipped.
 
 The pass visits up to 4,096 entries, reads up to 100 document headers and 128 KiB
 of total header bytes, and descends at most four directory levels from each
-root. Hidden and scratch paths, dependency and build folders, and secret-like
+root; deeper folders don't set `discoveryTruncated`. Hidden and scratch paths, dependency and build folders, and secret-like
 paths are skipped. The workspace content-index privacy rules apply to automatic
 discovery in the manifest folder. Explicit registry sources take precedence.
 Manifest `knowledge.primary` paths in the project folder can also name `.txt`

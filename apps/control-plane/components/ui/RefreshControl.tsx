@@ -46,7 +46,8 @@ export function RefreshControl({ summary, url, body, label }: {
       <Button icon="refresh" onClick={refresh} disabled={busy} aria-busy={busy || undefined} aria-label={label}>
         Refresh
       </Button>
-      {error ? (
+      {/* While it still says "Refreshing…", the failure waits: one of the two is said. */}
+      {error && !busy ? (
         <p className="c-refresh-error" role="alert">
           <Icon name="error" size={13} /> {error}
         </p>
