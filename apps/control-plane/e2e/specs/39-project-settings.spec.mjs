@@ -160,6 +160,13 @@ flow("settings.kept", desktop, async ({ page, go }) => {
 flow("settings.look", { server: "empty" }, async ({ page, phone, go }) => {
   await go(url("ATLAS"));
   await says(section(page, "Folder and repositories"), /projects\/atlas.*core example\/core.*tools example\/tools folder missing.*docs example\/docs no folder set/);
+  assert.deepEqual(await section(page, "Folder and repositories").evaluate((el) => ["no folder set", "folder missing"].map((words, i) => {
+    const said = [...el.querySelectorAll("li > span")].find((span) => span.textContent === words), like = said.parentElement.appendChild(document.createElement("i"));
+    like.style.color = `var(--dodd-color-${["text-secondary", "amber"][i]})`;
+    const same = getComputedStyle(said).color === getComputedStyle(like).color;
+    like.remove();
+    return same;
+  })), [true, true], "grey where nothing is wrong, amber where a folder is missing");
   assert.equal(await section(page, "Folder and repositories").getByRole("button", { name: /^Copy path of / }).count(), 3);
   assert.ok(!(await text(form(page))).includes(root), "no path of this PC in full");
   await says(section(page, "Presentation"), /Widgets shown Settlement lag Change these in the project file/);

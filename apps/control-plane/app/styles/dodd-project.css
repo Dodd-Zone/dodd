@@ -159,6 +159,7 @@ main .dodd-project > .dodd-record-header .dodd-tabs { margin: 0; padding: 0; bor
 .dodd-project-settings [data-part='shown'] > [data-part='note'], .dodd-project-settings [data-part='nothing'] { color: var(--dodd-color-text-muted); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
 .dodd-project-settings .dodd-form-section > p { margin: 0; overflow-wrap: anywhere; }
 .dodd-project-settings [data-part='trouble'] { color: var(--dodd-color-amber); }
+.dodd-project-settings [data-part='unset'] { color: var(--dodd-color-text-secondary); }
 .dodd-project-settings [data-part='closed'] { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dodd-space-sm) var(--dodd-space-lg); }
 .dodd-project-settings ul { margin: 0; padding: 0; list-style: none; }
 .dodd-project-settings ul > li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dodd-space-sm) var(--dodd-space-md); min-width: 0; }
@@ -205,8 +206,11 @@ main .dodd-project > .dodd-record-header .dodd-tabs { margin: 0; padding: 0; bor
 /* ---- The list of projects, and its dialog "Add project" ---- */
 /* A long description would make one row five lines high beside one of a single line. All of it is in the project's settings. */
 .dodd-page[data-list='projects'] .dodd-row > [data-part='main'] > [data-part='note'] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-/* On a card the time has the line under the numbers, however long they are. */
-@container (max-width: 750px) { .dodd-page[data-list='projects'] .dodd-row [data-part='cell']:nth-child(5) { flex: 1 0 100%; } }
+/* On a card the time has the line under the numbers, however long they are, and no dot before it there. */
+@container (max-width: 750px) {
+  .dodd-page[data-list='projects'] .dodd-row [data-part='cell']:nth-child(5) { flex: 1 0 100%; }
+  .dodd-page[data-list='projects'] .dodd-rows .dodd-row [data-part='cell']:nth-child(5)::before { content: none; }
+}
 .dodd-add-project form { display: grid; gap: var(--dodd-space-lg); min-width: 0; padding-top: var(--dodd-space-sm); }
 .dodd-add-project textarea { resize: vertical; }
 .dodd-add-project [data-part='buttons'] { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--dodd-space-sm); }

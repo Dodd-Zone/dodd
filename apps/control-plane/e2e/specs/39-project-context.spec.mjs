@@ -61,10 +61,10 @@ flow("context.look", { server: "empty" }, async ({ page, phone, go }) => {
     assert.ok(off.length && off.every((px) => px >= 0 && px <= 24), `${name}: ${off} px from the end`);
   }
   if (phone) {
-    // Also beside the longest state there is: that one wraps, and the arrow stays on its line.
+    // Also beside the longest state of an update: that one wraps, and the arrow stays on its line. The made-up one waits without a state, so a decided row says it.
     for (const width of [390, 360]) {
       await page.setViewportSize({ width, height: 844 });
-      const at = await part(page, "Waiting updates").locator(".dodd-row").first().evaluate((row) => {
+      const at = await part(page, "Recent").locator(".dodd-row").first().evaluate((row) => {
         const status = row.querySelector("[data-part='status']"), words = status.querySelector("[data-part='label']"), was = words.textContent;
         words.textContent = "Interrupted, and the file changed since";
         const [box, state, arrow, time] = [row, status, row.querySelector("[data-part='actions'] > svg"), row.querySelector("time")].map((e) => e.getBoundingClientRect());
