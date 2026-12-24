@@ -13,7 +13,7 @@
 // where restore() finds them; its id stays taken.
 
 import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync } from "node:fs";
-import { basename, join } from "node:path";
+import { basename, join, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 // The subpath, not the index: the index also loads better-sqlite3, which the
 // MCP server has no use for.
@@ -676,7 +676,12 @@ export function openTaskStore(opts: TaskStoreOptions) {
     return next;
   }
 
-  const commentsOf = (base: string, id: string) => join(base, "comments", `${id}.jsonl`);
+  /** The comments of a task in a tasks folder. What is no id of the store, or would lead out of the folder, is no task. */
+  function commentsOf(base: string, id: string): string {
+    const root = resolve(base), path = resolve(root, "comments", `${id}.jsonl`);
+    if (!ID_RE.test(id) || !path.startsWith(root + sep)) throw new TaskNotFoundError(id);
+    return path;
+  }
 
   /** Moves a task and its comments, both or neither: when the comments are refused, the task goes back, so the same can be tried again.
    *  Comments that a move left behind in `to` (versions before this one could) are put in front of these, never written over. */
