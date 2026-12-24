@@ -239,8 +239,10 @@ for (const [format, all, names, left, damagedFrom] of REVIEW) check(format, line
 
 // The other way round: an ordinary example file gives every name, also the empty ones.
 const example = lines('# App', 'APP_NAME=hush', 'APP_URL=http://hush.invalid', '', '# Secrets', 'API_KEY=', 'DB_PASSWORD=', 'PORT=',
-  'HOST=hush', 'DEBUG=false', 'TITLE="hush and hush"', 'LOG_LEVEL=info # hush', 'SMTP_HOST=');
-check('env', example, ['APP_NAME', 'APP_URL', 'API_KEY', 'DB_PASSWORD', 'PORT', 'HOST', 'DEBUG', 'TITLE', 'LOG_LEVEL', 'SMTP_HOST'], 0);
+  'HOST=hush', 'DEBUG=false', 'TITLE="hush and hush"', 'LOG_LEVEL=info # hush', 'SMTP_HOST=',
+  'CALLBACK=https://hush.invalid/back?user=hush&key=hush', 'CONNECTION=Server=hush;Database=hush # \u{1F469}‍\u{1F4BB} hush');
+check('env', example, ['APP_NAME', 'APP_URL', 'API_KEY', 'DB_PASSWORD', 'PORT', 'HOST', 'DEBUG', 'TITLE', 'LOG_LEVEL', 'SMTP_HOST',
+  'CALLBACK', 'CONNECTION'], 0);
 const broken = lines('A=hush', 'CONFIG="', 'hush_user=hush', "hush_motto=it's hush", '"', 'B=hush');
 // Many backslash lines, and one very long quoted value, end in time.
 check('env', 'A=x\\\n'.repeat(100000), [], 100000, 1);
@@ -249,14 +251,14 @@ check('env', `A="${'hush\n'.repeat(100000)}"\n`, ['A'], 0);
 for (const form of ['A=', 'A= # hush', 'export A=hush', 'A=hush # hush', 'A=hush#hush', 'A=$HUSH/hush', 'A=${HUSH}', 'A=${HUSH:-hush/a.b:c@d,e}',
   'A=${H-hush}${H:+hush}${H+}', "A='hush \" ` $( \\ # hush'", "A='hush\nhush=hush\n' # hush", 'A="hush \' \\" \\\\ \\$( \\n $HUSH $ hush"',
   'A="${H:-hush}"  ', 'A="hush\nhush=hush\n" # hush',
-  'A=hush # don\'t say "hush"', 'A="hush\\\\ hush"', "A='hush'\t# hush"]) {
+  'A=hush # don\'t say "hush"', 'A="hush\\\\ hush"', "A='hush'\t# hush", 'A=hush;hush&hush|hush', 'A=hush # \u{1F3F3}️‍\u{1F308}', '# \u{1F9D1}\u{1F3FD}‍\u{1F4BB}\nA=']) {
   check('env', `${form}\n`, ['A'], 0);
 }
 // ...and each of these gives no name.
 for (const form of [' A=hush', 'A =hush', 'A= hush', 'export  A=hush', 'A=hush hush', 'A=hush"hush"', 'A="hush"hush', "A='hush'\"hush\"",
   'A="hush"# hush', 'A=`hush`', 'A=hush\\ hush', 'A=(hush)', 'A={hush}', 'A=$(hush)', 'A=hush$', 'A=$1', 'A=${H:?hush}', 'A=${H:=hush}', 'A=${H:-hush hush}',
   'A="$(hush)"', 'A="$[1]"', 'A="$((1))"', 'A="hush\\x"', 'A="`hush`"', 'A="${H:-hush$}"', 'A="hush', "A='hush", 'A==hush', 'hush',
-  'A=[hush]', 'A=hush;', 'A=hush&', 'A=hush|', 'A=<hush', 'A=hush>', "A='hush\\'", 'A="hush\\\\"', 'A=hush # hush "', "A=hush # hushes' x",
+  'A=[hush]', 'A=hush<<EOF', 'A=hush # hush‍hush', 'A=hush‍', 'A=<hush','A=hush>', "A='hush\\'", 'A="hush\\\\"', 'A=hush # hush "', "A=hush # hushes' x",
   'A=hush # hush\\', 'A=hush\u00a0', 'A=hush #\u00a0', 'A="hush" \f', 'A=hush\u200b', 'A=hush\ufeff', 'A=hush #\u3000hush']) {
   const got = settingNames(`B=hush\n${form}\n`, 'env');
   assert.deepEqual([got.names, got.left, got.damagedFrom], [[], 2, 2], form);
@@ -361,12 +363,12 @@ try {
     return result.stdout + result.stderr;
   };
   assert.equal(run(0, file('.env', 'A=hush\n')).trim().replaceAll('\r', ''), 'A\n# 1 names; 0 lines left out');
-  assert.match(run(0, file('.env.damaged', 'hush\n')), /0 names; no name is given, line 1 is in doubt: it is not in a plain form; 1 line left out/);
+  assert.match(run(0, file('.env.damaged', 'hush\n')), /0 names; no name is given, line 1 is in doubt: it is not in a plain form\. Put the value in quotes; 1 line left out/);
   const half = run(0, file('half.env', 'A=hush\nB=hush\nhush\nC=hush\n'));
-  assert.equal(half.trim(), '# 0 names; no name is given, line 3 is in doubt: it is not in a plain form; 4 lines left out');
+  assert.equal(half.trim(), '# 0 names; no name is given, line 3 is in doubt: it is not in a plain form. Put the value in quotes; 4 lines left out');
   // A value whose end is not certain: no name either.
   const open = run(0, file('open.env', "A=$'hush\nb=hush'\n"));
-  assert.equal(open.trim().replaceAll('\r', ''), '# 0 names; no name is given, line 1 is in doubt: it is not in a plain form; 2 lines left out');
+  assert.equal(open.trim().replaceAll('\r', ''), '# 0 names; no name is given, line 1 is in doubt: it is not in a plain form. Put the value in quotes; 2 lines left out');
   assert.match(run(0, file('notes.txt', 'a: hush\n'), '--format', 'yaml'), /^a\r?\n/);
   assert.match(run(0, file('utf16.env', Buffer.from('﻿A=hush\n', 'utf16le'))), /^A\r?\n/);
   assert.match(run(0, file('deep.json', '['.repeat(100000) + '"hush"')), /left out/);

@@ -23,7 +23,7 @@ a name that looks like a key, token or password, an entry of a settings list wit
 
 Of an env file only these lines are read: blank lines, comments, and NAME=value or
 "export NAME=value" from the start of the line, the value being one word without blanks,
-quotes, backslashes, brackets, ; & | < > or commands, or text in single or double quotes
+quotes, backslashes, brackets, < > or commands, or text in single or double quotes
 without commands, with at most a comment behind it that has its quote marks in pairs; a
 backslash at the end of a quoted text or a comment, and any invisible character outside
 quotes, count as other lines. Any other line anywhere in the file gives no name at all, and
@@ -118,7 +118,7 @@ function collector() {
 // Only a few plain forms are read. Everything else is doubt, so this never has to know how a shell
 // would end an unusual value.
 const EXPANSION = /\$\{[A-Za-z_][A-Za-z0-9_]*(?:(?::-|-|:\+|\+)[A-Za-z0-9_./:@,-]*)?\}/.source;
-const UNQUOTED = new RegExp(`(?:[^\\s'"\`\\\\()[\\]{}$;&|<>]|\\$[A-Za-z_][A-Za-z0-9_]*|${EXPANSION})*`, 'y');
+const UNQUOTED = new RegExp(`(?:[^\\s'"\`\\\\()[\\]{}$<>]|\\$[A-Za-z_][A-Za-z0-9_]*|${EXPANSION})*`, 'y');
 const QUOTED = {
   "'": /[^']*/y,
   '"': new RegExp(`(?:[^"\`\\\\$]|\\\\[\\\\"$nrt]|${EXPANSION}|\\$(?![([{]))*`, 'y'),
@@ -126,14 +126,16 @@ const QUOTED = {
 const REST = /^(?:[ \t]*|[ \t]+#.*)$/; // what may stand behind a value
 // White space other than space and tab, and what can't be seen: a shell takes it for text.
 const ODD = /(?![ \t])[\s\p{C}]/u;
-const PLAIN = 'it is not in a plain form';
+const PLAIN = 'it is not in a plain form. Put the value in quotes';
+// The joiner between the parts of one emoji; in a comment it is part of the picture.
+const JOINER = /(?<=[\p{Extended_Pictographic}\p{Emoji_Modifier}️])‍(?=\p{Extended_Pictographic})/gu;
 
 /** A comment, or the blanks and comment behind a value. A quote mark without its partner can be the
  *  end of a value whose opening quote is lost. */
 function calm(text) {
   const doubles = text.split('"').length - 1;
   const singles = text.match(/(?<!\p{L})'|'(?!\p{L})/gu)?.length ?? 0;
-  return !ODD.test(text) && doubles % 2 === 0 && singles % 2 === 0 && !/\\[ \t]*$/.test(text);
+  return !ODD.test(text.replace(JOINER, '')) &&doubles % 2 === 0 && singles % 2 === 0 && !/\\[ \t]*$/.test(text);
 }
 
 // One line in doubt and the file gives no name.
