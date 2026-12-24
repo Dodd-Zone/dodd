@@ -30,7 +30,7 @@ export interface ListedJob extends Pick<JobSummary, "id" | "name" | "state" | "i
    *  job was "added" since, and then it has no `state` yet. Null: nothing waits for a restart, or it is not known. */
   restart: RestartReason | null;
   /** No definition of this name can be used, so the scheduler leaves its starts out (jobPackHeld). One that is `invalid` and not held has a
-   *  second definition: the usable one goes on. */
+   *  second definition that can be used: its starts go on, until the restart by the definition that was read at the start. */
   held: boolean;
   /** This scheduler starts jobs now: it isn't off, and they aren't paused. Only then can one be late. */
   starts: boolean;

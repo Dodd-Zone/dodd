@@ -595,13 +595,14 @@ flow("jobs.unreadable", desktop, async ({ page, go }) => {
     await go(url());
     await page.getByText("1 job can't be read: lessons-digest").waitFor();
     assert.deepEqual(await expectCount(page), [18, 18]);
-    assert.match(await said(page, "lessons-digest"), /Can't be read.*not scheduled/, "the scheduler leaves its starts out");
+    assert.match(await said(page, "lessons-digest"), /Can't be read/);
     await alerts(page).filter({ hasText: "1 job can't be read" }).getByText("Details").click();
     assert.ok(!(await page.locator("main").innerText()).includes(root), "no path of this computer");
     await expectAccessible(page);
     // Its panel says why, and still has its runs.
     await openRow(page, "lessons-digest");
-    await part(page, "Needs attention").getByText("The definition of this job can't be used.").waitFor();
+    await part(page, "Needs attention").getByText("The definition of this job can't be used. Correct its file, then start Dodd again. Until its file is correct it does not start by itself.").waitFor();
+    await part(page, "Schedule").getByText("Next run: not scheduled").waitFor();
     await part(page, "Runs by itself").getByText("while its definition can't be used").waitFor();
     assert.equal(await panel(page).getByRole("switch").count(), 0);
     await shownRun(page).getByText("This run kept no log.").waitFor();

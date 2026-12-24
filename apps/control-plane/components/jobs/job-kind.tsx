@@ -100,13 +100,14 @@ function RunNow({ job, agent, stale }: { job: RecordView<JobRecord>; agent: bool
     }
   };
   const button = (press?: () => void) => <Button busy={busy} busyLabel="Running…" disabledReason={stale} onClick={press && ((e) => { refuseSecondPress(e.nativeEvent); press(); })}>Run now</Button>;
+  const latest = job.runs?.find((r) => !r.lockBusy && r.outcome !== "skipped" && r.outcome !== "missed");
   return (
     <>
       {agent && !stale ? (
         <InlineConfirm tone="cost" layout="stacked" question={`Run now? ${costs(job)}`} confirmLabel="Run" busy={busy} busyLabel="Running…" trigger={button()} onConfirm={() => void run()} />
       ) : button(() => void run())}
-      {/* It is about that run: not beside a later one. */}
-      <p role="status" className="dodd-none dodd-job-said">{said && !(said.run !== null && (job.runs?.[0]?.id ?? 0) > said.run) ? said.text : null}</p>
+      {/* It is about that run: not beside a later one that ran. */}
+      <p role="status" className="dodd-none dodd-job-said">{said && !(said.run !== null && (latest?.id ?? 0) > said.run) ? said.text : null}</p>
       {error && !busy ? <InlineAlert tone="error" text={error === NO_ANSWER ? error : `The job was not run. ${error}`} /> : null}
     </>
   );

@@ -8,7 +8,7 @@ This takes the place of "The open job" in [dashboard.md](../dashboard.md), "Syst
   - its name, state, source and what runs it, by the same rules as the row;
   - **Needs attention**, only when something is wrong: failed (how often in a row, and why), late, a schedule or a definition that
     can't be used, tools that were refused to the agent, a restart that is needed. A job whose definition breaks while Dodd runs does
-    not start by itself until the file is correct. If the name is defined twice, the usable definition goes on, and the panel says so;
+    not start by itself until the file is correct. If the name is defined twice and one definition can be used, it goes on starting by itself, until the restart by the definition that Dodd read when it started;
   - **What it does**: one sentence, and the full `description` in a fold;
   - **Runs by itself**: the switch (writes `jobs.<name>.enabled`; switching on records the fire that just passed as skipped, so the job
     first runs at its next fire), since when it is on, and **Run now**. A job of an agent asks before it is turned on or run, and
