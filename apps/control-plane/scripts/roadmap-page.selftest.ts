@@ -62,8 +62,9 @@ function counting() {
     ["**Done:** _all_ of *it*, ~~not~~ **`a*b*`**.", "Done: all of it, not a*b*."],
     ["`**kept**` and ``a`b``", "**kept** and a`b"],
     ["two\n  lines", "two lines"],
+    ["**.env** and **~60%**, *(maybe)*, [the plan](plan.txt)", ".env and ~60%, (maybe), the plan (plan.txt)"],
   ]) assert.equal(wordsOf(text!), words);
-  for (const text of ["> 5 retries fail", "- 20% fee", "+ 3 days buffer", "# of open refunds: 4", "Call handlers[type](event) twice", "the [type](event)", "5 * 3 * 2", "a*b*c", "**/*.ts, *.js *", "*/5 * * * *", "snake_case_name, __init__.py", "a ` alone", "1. first", "x < 3 > y"]) assert.equal(wordsOf(text), text);
+  for (const text of ["> 5 retries fail", "- 20% fee", "+ 3 days buffer", "# of open refunds: 4", "Call handlers[type](event) twice", "the [type](event)", "5 * 3 * 2", "a*b*c", "**/*.ts, *.js *", "*/5 * * * *", "Lint *.ts and src/*", "Delete *.log in tmp/* first", "Copy *.yaml, then check config/*.", "Lint **/*.ts and lib/**", "Move *tmp and src/*", "_app and pages/_", "snake_case_name, __init__.py", "a ` alone", "1. first", "x < 3 > y"]) assert.equal(wordsOf(text), text);
   const long = "word `code` ".repeat(400);
   assert.equal(wordsOf(long), "word code ".repeat(400).trim(), "a long text stays whole");
 }
