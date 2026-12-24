@@ -1,7 +1,11 @@
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { isScalar, isSeq, parse as parseYaml, parseDocument, stringify as stringifyYaml, visit } from "yaml";
+import { isDeepStrictEqual } from "node:util";
+import { CST, isAlias, isMap, isNode, isPair, isScalar, isSeq, Lexer, parse as parseYaml, parseDocument, stringify as stringifyYaml, visit, type YAMLSeq } from "yaml";
 import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
+import { localDate } from "@dodd/core-lib/local-date";
+import { projectMatches } from "@dodd/core-lib/project-identity";
+import { loadSqlite } from "@dodd/core-lib/scheduler-lease";
 import { loadTaskSettings, openTaskStore, projectResolver, recordActivity, type Task } from "@dodd/tasks";
 import { answerPreconditionOf, listDecisions, type Decision } from "@dodd/tasks/decisions";
 import { listPresence } from "@dodd/core-lib/presence";
@@ -130,12 +134,14 @@ function keepRefNumbersAsWritten(doc: ReturnType<typeof parseDocument>): void {
   });
 }
 
-function parseDataFile(filePath: string): unknown {
-  const doc = parseDocument(readFileSync(filePath, "utf8"));
+function parseData(text: string): unknown {
+  const doc = parseDocument(text);
   if (doc.errors.length) throw doc.errors[0];
   keepRefNumbersAsWritten(doc);
   return doc.toJS();
 }
+
+const parseDataFile = (filePath: string): unknown => parseData(readFileSync(filePath, "utf8"));
 
 function str(v: unknown): string | undefined {
   return typeof v === "string" && v.trim() ? v.trim() : undefined;
@@ -374,14 +380,14 @@ function isDay(v: string | undefined): boolean {
   return Number.isFinite(at) && new Date(at).toISOString().startsWith(v);
 }
 
-/** `closed`: the day a person closed the roadmap. With `status: complete` it reads as complete, also with open
+/** `closed`: the day a person closed the roadmap, today or earlier: a day to come closes nothing yet. With `status: complete` it reads as complete, also with open
  *  steps; `complete` without it leaves the steps to decide, so a forgotten word hides no open work.
  *  `released`: steps stored as blocked that readiness now reports as todo. They count as blocked here, so a
  *  roadmap does not fall back from active to draft because what it waited on closed. */
 function deriveRoadmapStatus(explicit: string | undefined, closed: string | undefined, counts: StatusCounts, released = 0): string {
   const norm = explicit?.trim().toLowerCase();
   if (norm === "archived" || norm === "on-hold") return norm;
-  if (allSettled(counts) || (norm === "complete" && isDay(closed))) return "complete";
+  if (allSettled(counts) || (norm === "complete" && isDay(closed) && closed! <= localDate())) return "complete";
   if (counts.doing > 0 || counts.done > 0 || counts.waiting > 0 || counts.blocked > 0 || released > 0) return "active";
   return "draft";
 }
@@ -559,16 +565,30 @@ function projectFinder(contentDir: string) {
   };
   /** Whether one of `missions` is there and can't be read, so that its project is not known. */
   const anyUnread = (missions: string[]) => missions.some((ref) => (ofMission(ref), unreadable.has(missionReadme(contentDir, ref) ?? "")));
-  return { keyOf, sharedBy, anyUnread };
+  /** The keys of the projects that share `name`, when more than one does. */
+  const namesakes = (name: unknown): string[] => {
+    const found = typeof name === "string" || typeof name === "number" ? projectMatches(settings.projects, String(name)) : [];
+    return found.length > 1 ? found.map((p) => p.key) : [];
+  };
+  return { keyOf, sharedBy, anyUnread, namesakes };
 }
 
-/** Why a stream file can't be read, without a path of this machine: a file error says what kind, a YAML error
- *  gives its first line (the lines after it quote the file). */
+/** The YAML errors whose message is the parser's own words. The others quote the file (a tag, a directive, a
+ *  stray token), and so may one a later parser adds. */
+const UNQUOTING_YAML = new Set(["BAD_ALIAS", "BAD_INDENT", "BAD_PROP_ORDER", "BAD_SCALAR_START", "BLOCK_AS_IMPLICIT_KEY", "BLOCK_IN_FLOW", "DUPLICATE_KEY", "KEY_OVER_1024_CHARS", "MISSING_CHAR", "MULTILINE_IMPLICIT_KEY", "MULTIPLE_ANCHORS", "MULTIPLE_DOCS", "MULTIPLE_TAGS", "TAB_AS_INDENT"]);
+
+/** Why a stream file can't be read, without a path of this machine or a word of the file: a file error says what
+ *  kind, a YAML error gives its first line (the lines after it quote the file) when that line quotes nothing. */
 function readFailure(e: unknown): string {
   const err = e as NodeJS.ErrnoException;
   if (err.code === "ENOENT") return "File not found";
   if (err.syscall) return `File can't be read (${err.code})`;
   if (err.code?.startsWith("ERR_")) return "File can't be read"; // Node refused the path, and its message repeats it
+  if (err instanceof ReferenceError) return "An alias in the file can't be resolved"; // its message names the alias
+  if (err.name === "YAMLParseError" && !UNQUOTING_YAML.has(err.code ?? "")) {
+    const at = (e as { linePos?: { line: number; col: number }[] }).linePos?.[0];
+    return `Not valid YAML (${err.code})${at ? ` at line ${at.line}, column ${at.col}` : ""}`;
+  }
   return String(err.message).split("\n")[0].replace(/:$/, "");
 }
 
@@ -637,6 +657,8 @@ function readRoadmapDir(
     sources.set(stream, { file: file?.replace(/\\/g, "/"), reason });
   };
 
+  // A roadmap written in one file is its own only stream, so what the file says is said once, by the stream.
+  let oneFile = false;
   if (Array.isArray(cfg.streams)) {
     for (let i = 0; i < cfg.streams.length; i++) {
       const entry = cfg.streams[i];
@@ -675,6 +697,7 @@ function readRoadmapDir(
       }
     }
   } else if (Array.isArray(cfg.phases)) {
+    oneFile = true;
     rawStreams.push(normalizeStream({ id: "main", title: str(cfg.title) ?? str(fm.title) ?? h1 ?? slug, ...cfg }, "main", dir));
   }
 
@@ -807,7 +830,7 @@ function readRoadmapDir(
   const waitingOnOwner: RoadmapWaitingItem[] = [];
   const staleOwnerActions: RoadmapWaitingItem[] = [];
   const addAction = (w: RoadmapWaitingItem) => (resolveTask(w.task)?.category === "closed" ? staleOwnerActions : waitingOnOwner).push(w);
-  for (const a of normalizeOwnerActions(cfg.owner_actions)) {
+  for (const a of oneFile ? [] : normalizeOwnerActions(cfg.owner_actions)) {
     addAction({ kind: "action", title: a.title, why: a.why, task: a.task, streamId: a.stream, ...withTaskMeta(a.task) });
   }
   for (const s of resolvedStreams) {
@@ -877,7 +900,9 @@ function readRoadmapDir(
 
   const totalCounts = sumCounts(resolvedStreams.map((s) => s.counts));
   const title = str(cfg.title) ?? str(fm.title) ?? h1 ?? slug;
-  const status = deriveRoadmapStatus(str(cfg.status) ?? str(fm.status), str(cfg.closed) ?? str(fm.closed), totalCounts, released);
+  // A roadmap file that can't be parsed may say otherwise, and it wins: what the README says of closing waits for it.
+  const closed = parseError ? undefined : str(cfg.closed) ?? str(fm.closed);
+  const status = deriveRoadmapStatus(str(cfg.status) ?? str(fm.status), closed, totalCounts, released);
   const summary = str(cfg.summary) ?? str(fm.summary);
   const updated =
     str(cfg.updated) ??
@@ -895,10 +920,13 @@ function readRoadmapDir(
   // The project may stand in a file that can't be read, or follow from a mission that such a file names.
   const projectUnread = written === undefined && (unread || projects.anyUnread(missions));
   if (written !== undefined && !project) {
+    const shared = projects.namesakes(written);
     notes.projectProblem =
       typeof written === "object"
         ? "project: must be one project's key, name or alias, not a list or a mapping"
-        : `The roadmap's project is "${String(written).trim()}", and no project has that key, name or alias`;
+        : shared.length
+          ? `The roadmap's project is "${String(written).trim()}", and more than one project has that name or alias (${shared.join(", ")}): write the key of the one you mean`
+          : `The roadmap's project is "${String(written).trim()}", and no project has that key, name or alias`;
   }
   // Work on a step's task moves the roadmap even when nobody edits its files.
   const stalled =
