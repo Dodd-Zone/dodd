@@ -308,12 +308,13 @@ flow("projects.add", { server: "empty" }, async ({ page, phone, go }) => {
       await page.getByRole("option", { name: /^Use “/ }).waitFor();
       // Pressed as soon as the folder stands in the field: what was said about the file no longer counts.
       await page.route("**/api/tasks/projects", (route) => route.abort());
-      assert.equal(await folder.evaluate(async (input, to) => {
+      assert.deepEqual(await folder.evaluate(async (input, to) => {
         input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
         for (let n = 0; n < 1000 && (input.value !== to || input.getAttribute("aria-expanded") === "true"); n++) await null;
-        [...input.closest("dialog").querySelectorAll("button")].find((b) => b.textContent.trim() === "Add project").click();
-        return input.value;
-      }, ws), ws);
+        const focused = document.activeElement === input;
+        input.closest("dialog").querySelector("button[type='submit']").click();
+        return { value: input.value, focused };
+      }, ws), { value: ws, focused: true }, "the field stays, with its focus");
       await dialog(page).getByText("The dashboard did not answer, so it is not known whether the project was added.").waitFor();
       assert.equal(await wrong(page).count(), 0, "the folder is not called a file");
       await page.unroute("**/api/tasks/projects");
