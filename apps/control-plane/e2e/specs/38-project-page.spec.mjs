@@ -588,7 +588,9 @@ flow("project.create", desktop, async ({ page, go }) => {
     await eventually(async () => assert.ok((await titles(page)).some((t) => t.includes("Made in the tab"))));
     // It goes to another project while it is open: it leaves the list, and the record stays.
     const file = fs.readdirSync(path.join(ws, "content/tasks")).map((name) => path.join(ws, "content/tasks", name)).find((f) => fs.readFileSync(f, "utf8").includes("title: Made in the tab"));
-    fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace("project: ATLAS", "project: ORBIT"));
+    // In one step, as Dodd writes it: a reading in the middle of a write in place finds half a file, and the record says it can't be read.
+    fs.writeFileSync(`${file}.new`, fs.readFileSync(file, "utf8").replace("project: ATLAS", "project: ORBIT"));
+    fs.renameSync(`${file}.new`, file);
     await eventually(async () => assert.ok(!(await titles(page)).some((t) => t.includes("Made in the tab"))));
     assert.match(await text(page.locator(".dodd-panel")), /Made in the tab/);
   } finally {
