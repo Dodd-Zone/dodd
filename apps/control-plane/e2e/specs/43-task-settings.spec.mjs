@@ -217,6 +217,7 @@ flow("task-settings.trash-two", { server: "empty", kinds: ["desktop", "phone"] }
   for (const [order, go] of Object.entries(orders)) {
     fresh();
     put("content/tasks/T-0091-other.md", "---\nid: T-0091\ntitle: Another one with its id\nstatus: todo\nowner: me\n---\n");
+    await page.goto("about:blank"); // an address with a # that is open already is not loaded again
     await page.goto(url("#trash"));
     await button(page, `Restore ${note}`).press("Enter");
     await button(page, "Restore NOVA-71").press("Enter");
