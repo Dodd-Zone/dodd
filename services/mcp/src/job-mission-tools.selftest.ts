@@ -26,7 +26,7 @@ const ws = { contentDir: join(root, "content"), stateDir: join(root, ".dodd") };
 mkdirSync(ws.contentDir, { recursive: true });
 
 // --- the made-up dashboard ---
-type Run = { id: number; outcome: string; error: string | null; log: string; state: "ok" | "gone" | "unreadable" };
+type Run = { id: number; outcome: string; error: string | null; log: string; state: "ok" | "gone" | "unreadable"; lockBusy?: boolean };
 const job = (id: string, runner: string, enabled: boolean, more: object = {}) => ({
   id,
   state: { runner, enabled, ...(runner === "claude" ? { agent: { model: "some-model" } } : {}) },
@@ -43,11 +43,17 @@ const jobs = [
   job("garbled", "node", true), // the trigger's answer can't be read
   job("dark", "node", true), // the trigger hangs, and then the record can't be read
   job("quiet", "node", true), // has an earlier run; the trigger hangs and records nothing
+  job("crowded", "node", true), // the trigger hangs, and a second start is refused meanwhile
+  job("only-refused", "node", true),
   { id: "broken", state: null, invalid: "job.yaml: runner is missing" },
   { id: "left-over", state: null, orphan: true },
 ];
 const runs = new Map<string, Run[]>([["gone-log", [{ id: 1, outcome: "failed", error: "it stopped", log: "", state: "gone" }]]]);
 runs.set("quiet", [{ id: 500, outcome: "completed", error: null, log: "an earlier run\n", state: "ok" }]);
+// What the dashboard records of a start that was refused because another job held the run lock: no log.
+const refusal = (id: number): Run => ({ id, outcome: "failed", error: "another run holds the lock", log: "", state: "gone", lockBusy: true });
+runs.set("busy", [{ id: 600, outcome: "completed", error: null, log: "it ran\n", state: "ok" }]);
+runs.set("only-refused", [refusal(700)]);
 const triggered: string[] = [];
 let mode: "ok" | "staging" | "other-workspace" | "not-json" = "ok";
 let nextRun = 1;
@@ -62,6 +68,8 @@ const server = http.createServer((req, res) => {
   };
   if (url.pathname === "/api/brief") return send(200, "brief", { [BRIEF_WORKSPACE_HEADER]: mode === "other-workspace" ? "another" : workspaceFingerprint(ws) });
   if (url.pathname === "/api/jobs") return mode === "not-json" ? send(500, "<html>") : send(200, jobs);
+  const detail = /^\/api\/jobs\/([^/]+)$/.exec(url.pathname);
+  if (detail) return send(200, { recent: [...(runs.get(detail[1]) ?? [])].reverse().map((r) => ({ id: r.id })) });
   const [, name, what] = /^\/api\/jobs\/([^/]+)\/(log|trigger)$/.exec(url.pathname) ?? [];
   if (what === "log") {
     if (unreadable.has(name)) return send(500, { error: "The record of job runs can't be read." });
@@ -71,11 +79,16 @@ const server = http.createServer((req, res) => {
     if (!run) return send(404, { error: "no run" });
     const bytes = Buffer.from(run.log);
     const from = Number(url.searchParams.get("from") ?? 0);
-    return send(200, { run: String(run.id), about: { outcome: run.outcome, startedAt: "2026-01-01T00:00:00Z", error: run.error }, size: bytes.length, next: null, text: bytes.subarray(from).toString(), state: run.state, path: "/a/machine/path.log" });
+    return send(200, { run: String(run.id), about: { outcome: run.outcome, lockBusy: run.lockBusy === true, startedAt: "2026-01-01T00:00:00Z", error: run.error }, size: bytes.length, next: null, text: bytes.subarray(from).toString(), state: run.state, path: "/a/machine/path.log" });
   }
   if (what === "trigger" && req.method === "POST") {
     if (mode === "staging") return send(409, { error: "staging", staging: true });
     if (name === "quiet") return void held.push(res);
+    if (name === "crowded") {
+      runs.set(name, [refusal(800)]);
+      return void held.push(res);
+    }
+    if (name === "busy") runs.get(name)!.push(refusal(601));
     if (name === "busy") return send(200, { job: name, ran: false, result: null, run: null });
     triggered.push(name);
     const run: Run = { id: nextRun++, outcome: name === "slow" ? "running" : "completed", error: null, log: `${name} began\n${name} ended\n`, state: "ok" };
@@ -144,6 +157,8 @@ try {
   check("with a record that can't be read before the start nothing is started", r.refused && /Nothing was started: the record of runs can't be read/.test(r.value.error) && triggered.filter((n) => n === "dark").length === 1, r);
   r = await start("quiet");
   check("an earlier run is not taken for the one that was asked for", r.refused && /not known whether quiet started.*no new run yet/.test(r.value.error), r);
+  r = await start("crowded");
+  check("a start that was refused meanwhile is not taken for the new run", r.refused && /not known whether crowded started/.test(r.value.error), r);
   mode = "staging";
   r = await start("sweep");
   check("the staging dashboard's question is left to the user", r.refused && /staging/.test(r.value.error) && triggered.filter((n) => n === "sweep").length === 1, r);
@@ -178,6 +193,13 @@ try {
   }
   r = await call("job_log", { name: "gone-log" });
   check("a log file that is gone is said, with how the run ended", r.refused && /is gone/.test(r.value.error) && r.value.run_error === "it stopped", r);
+
+  r = await call("job_log", { name: "busy" });
+  check("job_log passes over a refused start and names it", !r.refused && r.value.run === 600 && r.value.log === "it ran" && /run 601.*refused/i.test(r.value.note), r);
+  r = await call("job_log", { name: "busy", run: 601 });
+  check("a refused start asked for by number is named as one", r.refused && /601.*refused.*nothing ran/.test(r.value.error), r);
+  r = await call("job_log", { name: "only-refused" });
+  check("a job with only refused starts is said to have run nothing", r.refused && /700.*refused.*nothing ran/.test(r.value.error), r);
 
   // --- mission_create ---
   const missions = join(ws.contentDir, "missions");

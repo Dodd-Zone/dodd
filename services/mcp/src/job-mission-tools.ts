@@ -56,12 +56,15 @@ interface JobRow {
 
 interface LogPart {
   run: string;
-  about: { outcome: string; startedAt: string; error?: string | null; exitCode?: number | null };
+  about: { outcome: string; lockBusy?: boolean; startedAt: string; error?: string | null; exitCode?: number | null };
   size: number;
   next: number | null;
   text: string;
   state: "ok" | "gone" | "unreadable";
 }
+
+/** A start that was refused (another job held the run lock) or skipped is recorded as a run, with no log: nothing ran. */
+const ran = (p: LogPart) => !p.about.lockBusy && p.about.outcome !== "skipped" && p.about.outcome !== "missed";
 
 /** The dashboard that serves this workspace. Another workspace's dashboard is never asked to do anything. */
 function dashboard(ws: Workspace, url: string | undefined) {
@@ -110,6 +113,19 @@ function dashboard(ws: Workspace, url: string | undefined) {
       if (status !== 200) throw new Refused((body as { error?: string }).error ?? `The dashboard could not read the log (${status}).`);
       return body as LogPart;
     },
+    /** The newest run that ran, and the newest start when that one did not run. */
+    async newest(name: string): Promise<{ part: LogPart | null; refused?: string }> {
+      const last = await this.log(name);
+      if (!last || ran(last)) return { part: last };
+      const { status, body } = await get(`/api/jobs/${encodeURIComponent(name)}`);
+      const recent = (body as { recent?: { id: number }[] }).recent;
+      if (status !== 200 || !recent) throw new Refused(`The dashboard could not list the runs of ${name} (${status}).`);
+      for (const { id } of recent) {
+        const part = String(id) === last.run ? null : await this.log(name, String(id));
+        if (part && ran(part)) return { part, refused: last.run };
+      }
+      return { part: null, refused: last.run };
+    },
   };
 }
 
@@ -145,7 +161,7 @@ export function registerJobTools(server: McpServer, ws: Workspace, opts: JobTool
 
         const record = async () => {
           try {
-            return { latest: await dash.log(a.name) };
+            return { latest: (await dash.newest(a.name)).part };
           } catch (e) {
             if (!(e instanceof Refused)) throw e;
             return null; // can't be read, which is not the same as "no run"
@@ -212,7 +228,11 @@ export function registerJobTools(server: McpServer, ws: Workspace, opts: JobTool
         await dash.check();
         const run = a.run === undefined ? undefined : String(a.run);
         // `.` and `..` would be read as part of the route's path.
-        let part = /^\.+$/.test(a.name) ? null : await dash.log(a.name, run);
+        const found = /^\.+$/.test(a.name) ? { part: null } : run ? { part: await dash.log(a.name, run) } : await dash.newest(a.name);
+        let part = found.part;
+        const refused = "refused" in found ? found.refused : undefined;
+        if (!part && refused) throw new Refused(`Run ${refused} of ${a.name}, the newest, is a start that was refused or skipped: nothing ran, and no earlier run that ran is on record.`);
+        if (part && !ran(part)) throw new Refused(`Run ${part.run} of ${a.name} is a start that was refused or skipped: nothing ran, so there is no log.`, part.about.error ? { run_error: part.about.error } : {});
         if (!part) {
           const jobs = await dash.jobs();
           if (!jobs.some((j) => j.id === a.name)) throw unknownJob(a.name, jobs);
@@ -234,6 +254,7 @@ export function registerJobTools(server: McpServer, ws: Workspace, opts: JobTool
         return ok({
           job: a.name,
           run: Number(part.run),
+          ...(refused ? { note: `Run ${refused}, the newest, is a start that was refused or skipped: nothing ran. This is the last run that did.` } : {}),
           outcome: part.about.outcome,
           started: part.about.startedAt,
           ...(part.about.error ? { error: part.about.error } : {}),
