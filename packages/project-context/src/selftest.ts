@@ -334,7 +334,7 @@ try {
     put(x.root, "content/missions/2026-01-01-alpha/a/b/README.md", "---\nproject: AA\n---\n# Deep enough\n");
     put(x.root, "content/missions/2026-01-01-alpha/a/b/c/README.md", "---\nproject: AA\n---\n# Too deep\n");
     const deep = x.service.get("AA");
-    assert.deepEqual(deep.sources.filter((s) => s.origin === "frontmatter").map((s) => s.title), ["Alpha mission", "First session", "Deep enough"]);
+    assert.deepEqual(deep.sources.filter((s) => s.origin === "frontmatter").map((s) => s.title).sort(), ["Alpha mission", "Deep enough", "First session"]);
     assert.equal(deep.discoveryTruncated, false);
   });
   test("an explicit registry entry overrides a discovered one for the same path", () => {
