@@ -452,6 +452,8 @@ async function changes(root: string) {
     [{ folder: second + path.sep }, 422, /already the home “second\/claude”/],
     [{ folder: path.join(user, ".claude") }, 422, /already the home “Default”/],
     [{ name: "  " }, 422, /Give the home a name/],
+    [{ name: "\u200b" }, 422, /Give the home a name/],
+    [{ name: "\u2060\u00ad\u3164\u2800" }, 422, /Give the home a name/],
     [{ name: "x".repeat(41) }, 422, /at most 40/],
     [{ name: "two\nlines" }, 422, /one line/],
     [{ name: "DEFAULT", folder: path.join(user, "a", "t3", "claude") }, 422, /is called/],

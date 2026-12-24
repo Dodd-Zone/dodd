@@ -80,7 +80,8 @@ export const NAME_MAX = 40;
 /** Why this is no name for a home, or null. */
 export function nameFault(name: string): string | null {
   const trimmed = name.trim();
-  if (!trimmed) return "Give the home a name.";
+  // Something to see: not only spaces, joiners and other characters that draw nothing.
+  if (!/[^\s\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]/u.test(trimmed)) return "Give the home a name.";
   if (trimmed.length > NAME_MAX) return `A name has at most ${NAME_MAX} characters.`;
   // Control characters and line breaks: a name is one line.
   if (/[\p{Cc}\p{Zl}\p{Zp}]/u.test(trimmed)) return "A name is one line of text.";
