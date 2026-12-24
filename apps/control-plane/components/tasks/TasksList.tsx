@@ -18,7 +18,7 @@ import { ViewTabs } from "@/components/page/ViewTabs";
 import { filterHref, NONE, one, pushFilters, readFilters, writeFilters } from "@/lib/filter-params";
 import { matching, specOf } from "@/lib/pages/list-spec";
 import { DUE_GROUPS, groupOf, groupsByDate, priorityWords, stateOf, TASK_GROUPS, taskFields, UNREADABLE, type TaskGroup, type TasksView } from "@/lib/pages/task-fields";
-import { counted, firstNames } from "@/lib/pages/words";
+import { counted, firstNames, inWords, isRefused } from "@/lib/pages/words";
 import type { Task } from "@/lib/tasks-client";
 import { dateInZone } from "@/lib/zone-time";
 import { TaskBoard } from "./board/TaskBoard";
@@ -57,7 +57,7 @@ function Unreadable({ view, board, query }: { view: TasksView; board: boolean; q
   const broken = view.rows.filter((t) => t.broken);
   // Whether it answers to them or not, it has no column on the board.
   if (!broken.length || !board && matching(filters, readFilters(specOf(filters), query), broken).length) return null;
-  const sources = broken.map((t) => ({ name: fileOf(t), reason: `${t.broken}. Its project, owner and status are not known. Repair the file by hand.` }));
+  const sources = broken.map((t) => ({ name: fileOf(t), reason: `${inWords(t.broken!)}. Its project, owner and status are not known. ${isRefused(t.broken) ? "Check the file" : "Repair the file by hand"}.` }));
   return <InlineAlert tone="partial" text={`${counted(broken.length, "task file")} can't be read: ${firstNames(sources.map((s) => s.name))}`} sources={sources} />;
 }
 

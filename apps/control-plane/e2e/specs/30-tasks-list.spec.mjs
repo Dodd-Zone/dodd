@@ -650,6 +650,16 @@ flow("tasks.broken", desktop, async ({ page, go }) => {
     fs.rmSync(file, { force: true });
   }
   await eventually(async () => assert.equal(await page.getByText("task file can't be read").count(), 0, "the page follows the repair"));
+  const project = path.join(ws, "content/projects/broken-kite");
+  try {
+    fs.mkdirSync(project, { recursive: true });
+    fs.writeFileSync(path.join(project, "project.yaml"), "version: [\n");
+    await go(url());
+    await page.getByText("Some project files can't be read, so the Project filter may miss a project. The tasks are all here.").first().waitFor();
+    await page.getByText("content/projects/broken-kite/project.yaml can't be read or has a mistake in it. Correct the file, then retry.").first().waitFor({ state: "attached" });
+  } finally {
+    fs.rmSync(project, { recursive: true, force: true });
+  }
 });
 
 // Check 8 and the widths of the design: the list alone, and with a task beside it.

@@ -43,6 +43,8 @@ export function getTask(id: string): Promise<Task> {
 export interface TaskSessionInfo {
   agent: SessionAgentId;
   title?: string;
+  /** Its log can't be read, so whether it has a title is not known. */
+  unread?: true;
   where?: string;
   cwd?: string;
   cwdExists?: boolean;

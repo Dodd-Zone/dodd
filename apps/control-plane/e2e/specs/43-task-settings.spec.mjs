@@ -347,6 +347,35 @@ flow("task-settings.locked", { server: "empty", kinds: ["desktop", "phone"] }, a
   assert.equal(await names(page, "Status").nth(1).inputValue(), "Next");
   await save(page);
   await saved(/label: Next/);
+  // The same while a project file can't be used.
+  await names(page, "Status").nth(1).fill("Soon");
+  await button(page, "Save changes").waitFor();
+  put("content/projects/kite/project.yaml", "version: [\n");
+  await button(page, "Restore NOVA-71").press("Enter");
+  await says(page, "This can't be saved until each project file can be read");
+  assert.deepEqual([await button(page, "Save changes").count(), await names(page, "Status").nth(1).inputValue()], [0, "Soon"]);
+  fs.rmSync(path.join(ws, "content/projects/kite"), { recursive: true });
+  await form(page).getByRole("button", { name: "Retry" }).first().press("Enter");
+  await save(page);
+  await saved(/label: Soon/);
+});
+
+// "P1" as in the lists, and what somebody types stays as it is typed.
+flow("task-settings.p1", { server: "empty", kinds: ["desktop"] }, async ({ page }) => {
+  fresh();
+  put(FILE, SETTINGS.replace("label: Urgent", "label: p1 (urgent)"));
+  await page.goto(url());
+  const first = names(page, "Priority").first();
+  await first.waitFor();
+  assert.equal(await first.inputValue(), "P1 (urgent)");
+  assert.equal(await button(page, "Save changes").count(), 0, "nothing is changed by it");
+  await first.fill("p1");
+  assert.equal(await first.inputValue(), "p1");
+  await first.press("Home");
+  await first.pressSequentially("ab");
+  assert.equal(await first.inputValue(), "abp1", "the caret stays where somebody types");
+  await save(page);
+  await saved(/label: abp1/);
 });
 
 // A long trash: one line for each record in a wide window, two on a phone, and 20 at a time.
@@ -360,10 +389,15 @@ flow("task-settings.trash-many", { server: "empty", kinds: ["desktop", "phone"] 
   assert.ok(heights.every((h) => h <= (kind === "phone" ? 92 : 48)), String(heights));
   await expectNotClipped(page, { scope: ".dodd-task-settings" });
   if (kind === "phone") await expectTargets(page, { scope: ".dodd-trash" });
+  // The last of the 20 goes: the next record takes its place, and the focus stays on a Restore.
+  const last = await list.nth(19).getByRole("button").getAttribute("aria-label");
+  await button(page, last).press("Enter");
+  await eventually(async () => assert.deepEqual([await button(page, last).count(), await list.count()], [0, 20]));
+  await eventually(async () => assert.match(await focused(page), /^Restore /));
   await page.getByRole("button", { name: "Show 20 more" }).press("Enter");
   await eventually(async () => assert.equal(await list.count(), 40));
-  await page.getByRole("button", { name: "Show 5 more" }).press("Enter");
-  await eventually(async () => assert.equal(await list.count(), 45));
+  await page.getByRole("button", { name: "Show 4 more" }).press("Enter");
+  await eventually(async () => assert.equal(await list.count(), 44));
 });
 
 // A review of #369: any save also moved the tasks whose status or priority is in no list.

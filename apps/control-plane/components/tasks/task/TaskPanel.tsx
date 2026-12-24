@@ -12,6 +12,7 @@ import type { Loading } from "@/components/page/use-page-view";
 import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
 import type { RecordView } from "@/lib/pages/record-view";
 import type { TaskRecord } from "@/lib/pages/task";
+import { inWords, isRefused } from "@/lib/pages/words";
 import { restoreFromTrash, type Task } from "@/lib/tasks-client";
 import { ChangedElsewhere, changeTask } from "./change-task";
 import { TaskComments } from "./TaskComments";
@@ -20,8 +21,8 @@ import { TaskDelete, TaskDetails, TaskReferences, TaskSessions } from "./TaskPar
 import { TaskProperties } from "./TaskProperties";
 
 const fileOf = (task: Task) => `content/${task.path}`;
-/** A damaged file has no title that is known for sure. Its place stands under it. */
-const titleOf = (task: Task) => (task.broken ? "Damaged task file" : task.title);
+/** Without its file no title is known for sure. Its place stands under it. */
+const titleOf = (task: Task) => (isRefused(task.broken) ? "Task file that can't be read" : task.broken ? "Damaged task file" : task.title);
 /** Can't be changed here: an agent's, or one whose file is damaged. */
 const isFixed = (task: Task) => task.owner === "ai" || Boolean(task.broken);
 
@@ -34,7 +35,7 @@ function Below({ record }: { record: RecordView<TaskRecord> }) {
   return (
     <div className="dodd-task-head">
       <TaskProperties record={record} fixed={fixed} />
-      {task.broken ? <p className="dodd-none">Its file is damaged, so nothing can be changed here. Repair it by hand: {fileOf(task)}</p> : null}
+      {task.broken ? <p className="dodd-none">{isRefused(task.broken) ? `Its file can't be read: ${inWords(task.broken)}. Nothing can be changed here until it can. Check it:` : "Its file is damaged, so nothing can be changed here. Repair it by hand:"} {fileOf(task)}</p> : null}
       {fixed && !task.broken ? <p className="dodd-none">Agent task · read-only. Write a comment to say something about it.</p> : null}
       {working.map((w) => <WorkingNow key={w.session} as={Link} now={now} timeZone={timeZone} startedAt={w.startedAt ?? now} href={w.href} />)}
     </div>

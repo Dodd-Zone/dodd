@@ -17,8 +17,16 @@ const MEANS: Record<string, string> = {
 /** A message of the file system as the reason of a failure: what it means, and its code for whoever looks for it. Any other text stays. */
 export const inWords = (reason: string) => reason.replace(/^(E[A-Z]{3,}): .*/s, (_, code: string) => (MEANS[code] ? `${MEANS[code]} (${code})` : `the system says ${code}`));
 
-/** The fault of a project file as the owner needs it: which file, and what to do. Any other text stays. */
-export const projectFileFault = (reason: string) => reason.replace(/^Project manifest (.+) is invalid\.$/, "$1 has a mistake in it. Correct the file, then retry.");
+/** Whether the system kept a file back, which is then not known to be damaged. */
+export const isRefused = (reason: string | undefined): boolean => /^E[A-Z]{3,}: /.test(reason ?? "");
+
+/** The fault of the project files as the owner needs it: which ones, and what to do. The reader does not say whether a file is damaged or kept back. Any other text stays. */
+export function projectFileFault(reason: string): string {
+  const files = [...reason.matchAll(/Project manifest (.+?) is invalid\./g)].map(([, file]) => file);
+  if (files.length) return `${files.map((file) => `${file} can't be read or has a mistake in it.`).join(" ")} Correct ${files.length === 1 ? "the file" : "these files"}, then retry.`;
+  if (reason.startsWith("Project manifests must be valid")) return "This folder or a file in it can't be read. Check it, then retry.";
+  return reason.replace(/^Duplicate project key (.+) in project manifests\.$/, "Two project files have the key $1. Give one of them another key, then retry.");
+}
 
 /** A sentence that says a fault and what is missing for it. */
 const FAULT = /^(.+? can't be (?:read|used)(?: in full)?), so (.+)$/s;

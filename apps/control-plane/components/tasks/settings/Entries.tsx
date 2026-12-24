@@ -54,8 +54,8 @@ export function Entries({ list, rows, made, saved, counts, wrong, onChange }: Pr
     const href = tasksOf(row.key);
     return {
       id: row.key,
-      // "P1" as in the lists. What is stored stays until somebody writes another name.
-      name: list === "priorities" ? priorityWords({ id: row.key, label: row.label }) : row.label,
+      // "P1" as in the lists, until somebody writes another name: that stays as it is typed.
+      name: list === "priorities" && saved.priorities.some((p) => p.id === row.key && p.label === row.label) ? priorityWords({ id: row.key, label: row.label }) : row.label,
       usedBy: usedBy(row.key),
       usedHref: href,
       replacement: row.gone ? null : row.to,

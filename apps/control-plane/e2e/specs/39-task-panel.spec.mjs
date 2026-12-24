@@ -520,7 +520,8 @@ flow("task.page", { server: "empty" }, async ({ page, phone, go }) => {
   if (phone) return;
   await page.setViewportSize({ width: 1920, height: 1080 });
   // A path ends where the other values end.
-  const ends = await panel(page).locator(".dodd-linked dd").evaluateAll((all) => all.map((e) => { const path = e.querySelector(".dodd-path [data-part=text]"), range = document.createRange(); range.selectNodeContents(e); return Math.round((path ?? range).getBoundingClientRect().right); }));
+  // A time and a path also hold words that only a screen reader gets; those take no place, but a range measures them.
+  const ends = await panel(page).locator(".dodd-linked dd").evaluateAll((all) => all.map((e) => { const seen = e.querySelector(":is(.dodd-path, .dodd-time) [data-part=text]"), range = document.createRange(); range.selectNodeContents(e); return Math.round((seen ?? range).getBoundingClientRect().right); }));
   assert.ok(ends.length > 3 && Math.max(...ends) - Math.min(...ends) <= 2, `the values end at one edge: ${ends}`);
   // The titles of its sessions can't be read: the short id stands there once.
   await page.route((u) => u.pathname.endsWith("/sessions"), (route) => route.abort());
@@ -528,6 +529,15 @@ flow("task.page", { server: "empty" }, async ({ page, phone, go }) => {
   await panel(page).getByText("Their titles can't be read now.").waitFor();
   const ids = await panel(page).locator(".dodd-task-links > li").filter({ hasText: /Session [0-9a-f]{8}/ }).allInnerTexts();
   assert.ok(ids.length && ids.every((text) => !/([0-9a-f]{8})[\s\S]*\1/.test(text)), ids.join(" | "));
+  // One whose log can't be read is not said to have no title.
+  await page.unrouteAll();
+  await page.route((u) => u.pathname.endsWith("/sessions"), async (route) => {
+    const { sessions } = await (await route.fetch()).json();
+    await route.fulfill({ json: { sessions: Object.fromEntries(Object.entries(sessions).map(([key, { title: _title, ...info }]) => [key, { ...info, unread: true }])) } });
+  });
+  await page.reload();
+  await panel(page).getByRole("link", { name: "Session with a title that can't be read" }).first().waitFor();
+  assert.equal(await panel(page).getByText("Session without a title").count(), 0);
   await page.goBack();
   await panel(page).getByText("Verified the 15m backoff limit").first().waitFor();
   assert.equal(new URL(page.url()).searchParams.get("task"), MINE);
