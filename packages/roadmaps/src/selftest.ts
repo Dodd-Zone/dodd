@@ -596,7 +596,10 @@ phases:
     put("live.json", stream([{ step: "2", title: "By number", status: "todo", task: done.id }, { id: "2", title: "By id", status: "todo" }]));
     put("streams/old.json", stream([{ step: "2", title: "Left behind", status: "todo", task: done.id }]));
     const at = { contentDir, stateDir, slug: "2026-listed" };
-    assert.deepEqual(syncRoadmap(at), { updatedCount: 1, remainingDrifts: 0 });
+    const { skipped, ...synced } = syncRoadmap(at);
+    assert.deepEqual(synced, { updatedCount: 1, remainingDrifts: 0 });
+    assert.deepEqual(skipped?.map((s) => [s.stream, s.file]), [["broken", "broken.json"]], "a sync says which stream it could not read");
+    assert.equal(readFileSync(join(dir, "broken.json"), "utf8"), "{ half written");
     assert.deepEqual([status("live.json"), status("streams/old.json")], [["done", "todo"], ["todo"]]);
     // roadmap_get shows "2" for both steps, so "2" is refused, nothing is written, and the title decides.
     const before = readFileSync(join(dir, "live.json"), "utf8");
@@ -853,7 +856,7 @@ phases:
       syncBuiltinESMExports();
       writeFileSync(file, readFileSync(file, "utf8").replace("status: doing", "status: done"));
       assert.equal(tasks.list()[0].status, "doing", "the kept list is behind here");
-      assert.equal(syncRoadmap({ contentDir: content, stateDir: state, slug: "2026-kept" }).updatedCount, 1);
+      assert.deepEqual(syncRoadmap({ contentDir: content, stateDir: state, slug: "2026-kept" }), { updatedCount: 1, remainingDrifts: 0 }, "what is left is told by the files too");
       assert.equal(JSON.parse(readFileSync(roadmap, "utf8")).phases[0].items[0].status, "done");
     } finally {
       disk.statSync = realStat;
@@ -861,6 +864,9 @@ phases:
       Date.now = realNow;
     }
   }
+
+  // What a write keeps, and writes by several processes at once.
+  await (await import("./selftest-writes.ts")).checkWrites(join(ws, "writes"));
 
   const probs = auditRoadmaps(contentDir, stateDir);
   assert.ok(probs.some((p) => p.slug === "2026-traversal-check" && p.kind === "error"));
