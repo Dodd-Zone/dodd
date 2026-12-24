@@ -6,7 +6,6 @@ import "server-only";
 
 import fs from "node:fs";
 import path from "node:path";
-import { plainWords } from "@dodd/tasks/excerpt";
 import type { ResolvedRoadmap, ResolvedRoadmapItem, ResolvedRoadmapStream, RoadmapCustomSection } from "@dodd/roadmaps/types";
 import { CONTENT_ROOT, STATE_ROOT } from "@/lib/config";
 import { readMission } from "@/lib/data/missions";
@@ -17,6 +16,7 @@ import { renderMarkdown } from "@/lib/markdown";
 import { missionSlugOf } from "@/lib/mission-checkpoints";
 import { prSummary, PR_URL_RE, withPrStates } from "@/lib/roadmap-pr";
 import { ago } from "@/lib/format/display";
+import { wordsOf } from "@/lib/roadmap-words";
 import { streamAnchor, phaseAnchor, type Section, type Step, type Stream } from "@/lib/roadmap-view";
 import type { PageError } from "./page-view";
 import { recordLoader } from "./record-view";
@@ -32,7 +32,7 @@ export interface RoadmapPageView {
   summary?: string;
   sections: Section[];
   streams: Stream[];
-  /** The mission of all its streams that name one, said once: then none of them says it. */
+  /** The one mission that each of its streams names, said once: then none of them says it. */
   mission?: Stream["mission"];
   /** Steps whose status disagrees with their task. */
   drift: number;
@@ -53,9 +53,6 @@ const safeHref = (raw: string) => {
   return /^https?:\/\//i.test(clean) || clean.startsWith("/") ? raw.trim() : null;
 };
 const shortLink = (u: string) => u.replace(/^https?:\/\/(www\.)?/, "").replace(/^github\.com\//, "");
-
-/** A text of the roadmap's files in one line, without its Markdown marks. A very long one stays whole: `plainWords` would cut it. */
-const wordsOf = (text: string) => (text.length > 2000 ? text : plainWords(text) || text);
 
 const reasonOf = (text: string) => withoutPath(text.split("\n")[0]!.split(STATE_ROOT).join("").split(CONTENT_ROOT).join("content"));
 
@@ -111,7 +108,7 @@ function streamOf(s: ResolvedRoadmapStream, broken: ReadonlyMap<string, string>,
   return {
     id: s.id,
     anchor: streamAnchor(s.id),
-    title: s.title,
+    title: wordsOf(s.title),
     ...(s.error ? { error: errors.get(s.id) ?? "Its file can't be read." } : {}),
     // A mission whose file can't be read is still named: the link leads to what is known of it.
     ...(slug && mission ? { mission: { title: "unread" in mission ? slug : mission.title, href: `/missions?mission=${encodeURIComponent(slug)}` } } : {}),
@@ -120,7 +117,7 @@ function streamOf(s: ResolvedRoadmapStream, broken: ReadonlyMap<string, string>,
     sections: sectionsOf(s.sections, s.id),
     phases: s.phases.map((p) => ({
       anchor: phaseAnchor(s.id, p.id),
-      title: s.phases.length > 1 || p.title !== s.title ? phaseTitle(p.id, p.title) : "",
+      title: s.phases.length > 1 || p.title !== s.title ? phaseTitle(p.id, wordsOf(p.title)) : "",
       steps: p.items.map((it) => stepOf(s.id, it, broken, asksForProof)),
     })),
     done: s.counts.done,
@@ -172,8 +169,8 @@ function pageOf(slug: string) {
   const broken = new Map(tasks.flatMap((t) => (t.broken ? [[t.id, "Its file can't be read."] as const] : [])));
   const asksForProof = roadmap.status !== "complete" && roadmap.status !== "archived";
   const streams = roadmap.streams.map((s) => streamOf(s, broken, asksForProof, errors));
-  const missions = streams.flatMap((s) => s.mission ?? []);
-  const mission = missions.length > 1 && missions.every((m) => m.href === missions[0]!.href) ? missions[0] : undefined;
+  const first = streams[0]?.mission;
+  const mission = streams.length > 1 && streams.every((s) => s.mission && s.mission.href === first?.href) ? first : undefined;
   return {
     partial,
     slug,
