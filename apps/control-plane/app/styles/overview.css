@@ -30,7 +30,7 @@ main:has(> .dodd-overview) { overflow-y: auto; }
 
 /* What was finished: a line each also in the narrow column, where a Row list would draw cards. The lines share the columns of the list, so
    the titles begin on one line, also that of an entry without a project. A long project label wraps and leaves them their room. */
-.dodd-overview [data-part='done'] .dodd-rows { --row-title-lines: 3; grid-template-columns: auto fit-content(80px) minmax(0, 1fr) auto; column-gap: var(--dodd-space-sm); }
+.dodd-overview [data-part='done'] .dodd-rows { --row-title-lines: 3; grid-template-columns: auto fit-content(max(80px, 13%)) minmax(0, 1fr) auto; column-gap: var(--dodd-space-sm); }
 .dodd-overview [data-part='done'] .dodd-row {
   display: grid;
   grid-template-columns: subgrid;

@@ -197,6 +197,19 @@ flow("overview.long-label", desktop, async ({ page, go }) => {
     await open(page, go);
     const row = rowsOf(page, "done").filter({ hasText: title });
     await row.getByText("customer-onboarding-and-billing-renewal").waitFor();
+    // The longest key that a registered project can have.
+    fs.writeFileSync(path.join(mission, "README.md"), `---\ntype: mission\ntitle: ${title}\nstatus: complete\nproject: WAREHOUSES\n---\n\n# ${title}\n`);
+    await open(page, go);
+    const key = row.locator("[data-part='key']").getByText("WAREHOUSES");
+    await key.waitFor();
+    for (const width of WIDTHS) {
+      await page.setViewportSize({ width, height: 1080 });
+      const lines = await key.evaluate((e) => { const text = document.createRange(); text.selectNodeContents(e); return new Set([...text.getClientRects()].map((b) => Math.round(b.top))).size; });
+      assert.equal(lines, 1, `a key of ten characters stays on one line at ${width}px`);
+    }
+    fs.writeFileSync(path.join(mission, "README.md"), `---\ntype: mission\ntitle: ${title}\nstatus: complete\nproject: customer-onboarding-and-billing-renewal\n---\n\n# ${title}\n`);
+    await open(page, go);
+    await row.getByText("customer-onboarding-and-billing-renewal").waitFor();
     for (const width of WIDTHS) {
       await page.setViewportSize({ width, height: 1080 });
       await expectNotClipped(page);
@@ -262,6 +275,26 @@ flow("overview.opens", { server: "empty" }, async ({ page, phone, go }) => {
     await eventually(async () => assert.equal(await focused(page), "Update the invoice footer"));
     assert.ok(await row.evaluate((e) => { const b = e.getBoundingClientRect(); return b.top >= 0 && b.bottom <= innerHeight; }), "and it is in view");
   }
+});
+
+// So does every other link of the page: a number, the line of the jobs, the links beside a heading. Also after a row was opened before.
+flow("overview.links-back", { server: "empty" }, async ({ page, go }) => {
+  await open(page, go);
+  const back = async (link, words) => {
+    await link.press("Enter");
+    await page.waitForURL((url) => url.pathname !== "/");
+    await settle(page);
+    await page.goBack();
+    await page.waitForURL(`${base.full}/`);
+    await eventually(async () => assert.ok(await link.evaluate((e) => e === document.activeElement), `the focus is on ${words} again, and not on ${await focused(page)}`));
+    assert.ok(await link.evaluate((e) => { const b = e.getBoundingClientRect(); return b.top >= 0 && b.bottom <= innerHeight; }), `${words} is in view`);
+  };
+  await back(rowsOf(page, "coming").first().locator("a[data-part='title']"), "the row");
+  await back(number(page, "Overdue tasks"), "Overdue tasks");
+  await back(number(page, "Decisions waiting"), "Decisions waiting");
+  await back(part(page, "health").getByRole("link", { name: /Nightly review/ }), "the failing job");
+  await back(part(page, "done").getByRole("link", { name: "All activity" }), "All activity");
+  await back(rowsOf(page, "coming").first().locator("a[data-part='title']"), "the row, opened after a link");
 });
 
 // "Decisions waiting", the menu and the list behind the link are one number, before and after an answer that is given there.

@@ -88,8 +88,10 @@ export function dueLine({ now, partial }: Pick<CountSeries, "now" | "partial">, 
 /** The days of the chart. `closed` counts dropped tasks too, so it is never called "done". */
 const flowOf = (flow: Counts["flow"]): OverviewDay[] | null => flow?.map(({ day, opened, closed }) => ({ date: day, opened, closed })) ?? null;
 
-/** Kinds whose items belong to no project, and a tab of Inbound that isn't loaded yet: only the decisions waiting are uncertain then. */
+/** Kinds whose items belong to no project, and a tab of Inbound that isn't loaded yet: only the decisions waiting are uncertain then. So
+ *  are they for updates of a project that is gone (`elsewhere`): no file is damaged, so an alert with Retry has nothing to offer. */
 const ONE_NUMBER = new Set(["candidate", "lesson", "proposal", "inbound", "feedback"]);
+const onlyWaiting = (u: CountsUnread) => ONE_NUMBER.has(u.source) || (u.source === "update" && Boolean(u.elsewhere));
 /** The names that Review, Jobs and the page of a project have for these. Of a roadmap this page misses more than the owner's actions. */
 const SOURCES: Record<string, string> = { tasks: "Tasks", jobs: "Jobs", waiting: "What waits for you", roadmap: "Roadmaps", project: "Projects of these items" };
 const nameOf = (source: string) => SOURCES[source] ?? KIND_NAMES[source as ReviewKind]?.[1] ?? source;
@@ -112,7 +114,7 @@ export const loadOverviewPage = pageLoader("Overview", blank, async () => {
   })();
   const [{ health, unread }, done] = await Promise.all([readHealth(now), readDone()]);
   const of = (...sources: string[]) => counts.unread.filter((u) => sources.includes(u.source));
-  const lostWaiting = counts.unread.filter((u) => !["tasks", "jobs", ...ONE_NUMBER].includes(u.source));
+  const lostWaiting = counts.unread.filter((u) => !["tasks", "jobs"].includes(u.source) && !onlyWaiting(u));
   // Review misses the projects of its items for a fault that is named here already.
   const named = lost.length || of("tasks").length ? lostWaiting.filter((u) => u.source !== "project") : lostWaiting;
   // Without any count of the jobs it is their file or the record of their runs that can't be read.
@@ -137,7 +139,7 @@ export const loadOverviewPage = pageLoader("Overview", blank, async () => {
 
   return {
     timeZone,
-    waiting: numberOf(total.waiting, kindsLine(detail.waitingByKind), undefined, of(...ONE_NUMBER)),
+    waiting: numberOf(total.waiting, kindsLine(detail.waitingByKind), undefined, counts.unread.filter(onlyWaiting)),
     overdue: numberOf(total.overdue, detail.oldestOverdue ? `oldest ${counted(daysBetween(detail.oldestOverdue, today), "day")}` : ""),
     dueToday: numberOf(total.dueToday, dueLine(total.dueToday, detail.dueToday), detail.perDay.due),
     failing: { ...numberOf(total.failingJobs, "", detail.perDay.failedRuns), latest: detail.latestFailure },

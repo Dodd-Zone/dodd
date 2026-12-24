@@ -4,7 +4,8 @@ This replaces the points below under "Overview `/`" in [dashboard.md](../dashboa
 
 **Four numbers.** What waits is said by kind, the owner's actions of roadmaps first ("6 actions · 4 ideas · 1 lesson"). One read in part
 has a "+" ("4+"; a 0 is then "–"). Why stands once: in the alert above the numbers when it names the source, else in the line under
-the number ("GitHub isn't loaded yet").
+the number ("GitHub isn't loaded yet", until something has read it). A knowledge update of a project that is gone stands there too and has
+no alert, because Retry can't help.
 
 **Coming up · 7 days.** The link beside it, "Tasks due this week", leads to the tasks alone, today's too: dated roadmap steps have no list
 of their own. Where the page is one column the list ends after 20 rows with the same link.
