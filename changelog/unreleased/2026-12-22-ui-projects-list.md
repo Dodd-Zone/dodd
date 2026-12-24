@@ -4,7 +4,7 @@ summary: "The Projects list shows which project needs attention first, and its s
 ---
 
 ## What changed
-- One row for each project: its open, overdue and due tasks, what waits for you, its last change, and whether it needs attention, is on track or is quiet.
+- The Projects list has one row for each project: its open, overdue and due tasks, what waits for you, its last change, and whether it needs attention, is on track or is quiet.
 - Active projects stand first. Paused and archived ones are under Status.
 - Overview, the Projects list and a project's page say the same state and the same numbers for a project.
 - A number that can't be read is a dash, never 0. One that may miss something has a "+", such as "9+".

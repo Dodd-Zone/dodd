@@ -4,7 +4,7 @@ summary: "Missions is a list like the others, and a mission's status can be chan
 ---
 
 ## What changed
-- One row per mission with its checkpoints, last activity, what waits on you and whether an agent works on it now.
+- Missions shows one row per mission with its checkpoints, last activity, what waits on you and whether an agent works on it now.
   The search, the project and status filters and the order are in the address, so a filtered list can be linked and Back returns to it.
 - A mission opens beside the list. Its status is a button there: after a confirmation the new one shows at once in the mission, its row
   and the counts. When the change fails, or somebody else was faster, it says so and nothing is replaced.

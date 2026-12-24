@@ -4,7 +4,7 @@ summary: "A project's Settings tab is one form with one Save, also for a project
 ---
 
 ## What changed
-- One column with identity, lifecycle, branding, presentation, and the folder and repositories with Copy path. One Save bar names what is unsaved.
+- A project's Settings tab is one column with identity, lifecycle, branding, presentation, and the folder and repositories with Copy path. One Save bar names what is unsaved.
 - What you typed and did not save stays in this browser, also on another page and after a reload. Nothing asks before you leave.
 - What can't be saved says why at its field. A field that changed elsewhere meanwhile is never replaced unseen. Saving keeps the comments in your files.
 - A project that is only in the task settings has the same form and can be removed there; its tasks go where you say.

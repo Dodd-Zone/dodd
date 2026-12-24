@@ -4,7 +4,7 @@ summary: "Task settings are one page for statuses, priorities, the default proje
 ---
 
 ## What changed
-- What you type stays in this browser until you save or discard it, also after another page, a reload, a Restore or a slow save. Leaving asks nothing.
+- What you type on Task settings stays in this browser until you save or discard it, also after another page, a reload, a Restore or a slow save. Leaving asks nothing.
 - Statuses and priorities show how many tasks use each one. Removing one that is used asks where its tasks go; for a priority that can be "No priority".
 - A save goes in beside a change that was made elsewhere in another part, and asks when it was in the same one.
 - Tasks with a status or a priority that is not in the list are named, with a button that moves them. Before, any save of the settings gave them the default status or took their priority, without a word.

@@ -1,6 +1,6 @@
 ---
 type: Changed
-summary: "The keys j, k and / work in every new list, and \"?\" shows all keyboard shortcuts."
+summary: "The keys j, k and / work in more lists, and \"?\" shows all keyboard shortcuts."
 ---
 
 ## What changed
