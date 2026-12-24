@@ -248,15 +248,19 @@ fs.mkdirSync(path.join(ws, "content", "vault", "lessons", "_template"), { recurs
   // A header above the limit (100,000 characters when written out) is one that can't be read: that lesson is left out and
   // named, and the session goes on with the others.
   const says = {};
-  for (const [name, text] of [["broken", "---\ntype: lesson\nid: [unclosed\n---\n"], ["large", `---json\n${JSON.stringify({ type: "lesson", id: "other", title: "Other", summary: "Other.", category: "behaviour", always: true, status: "active", severity: "medium", created: "2026-10-01", last_verified: "2026-10-23", triggers: {}, note: "n".repeat(100_000) })}\n---\n`]]) {
+  // One text that 80 places share: 80,000 characters with a text of 1,000, 104,000 with one of 1,300.
+  const shared = (chars) => ["---", "type: lesson", "id: other", "title: Other", "summary: Summary for other.", "category: behaviour", "always: true", "status: active", "severity: medium", "created: 2026-10-01", "last_verified: 2026-10-23", `note: &n ${"n".repeat(chars)}`, `notes: [${Array(80).fill("*n").join(", ")}]`, "---", ""].join("\n");
+  for (const [name, text] of [["under", shared(1000)], ["over", shared(1300)], ["broken", "---\ntype: lesson\nid: [unclosed\n---\n"]]) {
     const at = makeWorkspace(`header-${name}`);
     writeLesson(at, "good", { category: "behaviour", always: true, triggers: {} });
     writeLesson(at, "other", {}, text);
     const r = runHook("session-start", { session_id: "z", cwd: at, source: "startup" });
     const { lessons, problems } = loadLessons(at);
-    says[name] = { status: r.status, stderr: r.stderr, good: JSON.stringify(r.out).includes("Summary for good"), other: JSON.stringify(r.out).includes("Other."), loaded: lessons.map((l) => l.id).join(), named: problems.map((p) => p.id).join(), prompt: runHook("prompt", { session_id: "z", cwd: at, prompt: "hello" }).status };
+    says[name] = { status: r.status, stderr: r.stderr, good: JSON.stringify(r.out).includes("Summary for good"), other: JSON.stringify(r.out).includes("Summary for other"), loaded: lessons.map((l) => l.id).join(), errors: problems.filter((p) => p.errors.length).map((p) => p.id).join(), prompt: runHook("prompt", { session_id: "z", cwd: at, prompt: "hello" }).status };
   }
-  check("a header above the limit stops no session: the hook does as with broken YAML", JSON.stringify(says.large) === JSON.stringify(says.broken) && JSON.stringify(says.broken) === JSON.stringify({ status: 0, stderr: "", good: true, other: false, loaded: "good", named: "other", prompt: 0 }), JSON.stringify(says));
+  const goesOn = { status: 0, stderr: "", good: true, other: false, loaded: "good", errors: "other", prompt: 0 };
+  check("a header just under the limit gives its lesson", JSON.stringify(says.under) === JSON.stringify({ ...goesOn, other: true, loaded: "good,other", errors: "" }), JSON.stringify(says.under));
+  check("a header above the limit stops no session: the hook does as with broken YAML", [says.over, says.broken].every((s) => JSON.stringify(s) === JSON.stringify(goesOn)), JSON.stringify(says));
   const empty = makeWorkspace("empty");
   check("a workspace with no lessons is silent", runHook("session-start", { session_id: "y", cwd: empty, source: "startup" }).out === null);
 }
