@@ -1,43 +1,78 @@
 "use client";
 
-// Pieces the error boundaries share (app/error.tsx, app/global-error.tsx).
-//
-// FocusFrame moves focus onto the error when it appears, so keyboard and
-// screen-reader users start on it, not on the page they left.
-//
-// RetryRouteButton is "Try again" for a route error. Next's reset() alone
-// re-renders the server response the boundary already holds, so a server
-// error never clears (it failed again with the same payload). The retry
-// refreshes the route first, to fetch a new render, and resets in the same
-// transition. Pinned by scripts/state-kit.selftest.ts.
+// What the two error pages share (app/error.tsx, app/global-error.tsx): what happened and what to do, Retry, a way out, and the details in a
+// fold, to hand on. It reads no context of the app: the page for the whole app stands where the frame with all of them has failed.
+// Pinned by scripts/error-pages.selftest.ts; in a browser by e2e/specs/45-error-pages.spec.mjs.
 
-import { useRouter } from "next/navigation";
-import { startTransition, useEffect, useRef, type ReactNode } from "react";
-import { Button } from "@/components/ui/Button";
+import { startTransition, useEffect, useState, type ReactNode } from "react";
+import { CopyButton, Disclosure, InlineAlert } from "@dodd/ui";
+import { detailsText, errorDetails } from "@/lib/error-details";
+import { SITE_TITLE } from "@/lib/page-titles";
+import { holdTitle } from "./hold-title";
 
-export function FocusFrame({ children }: { children: ReactNode }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => ref.current?.focus(), []);
-  return (
-    <div ref={ref} tabIndex={-1} className="st-focus">
-      {children}
-    </div>
-  );
-}
+const WHAT = "Dodd could not show this page.";
 
-/** Refresh the route's server render, then clear the boundary, in one transition. */
-export function retryRoute(router: { refresh: () => void }, reset: () => void) {
-  startTransition(() => {
+/** Refresh the route's server render, then clear the boundary, in one transition. Next's reset() alone draws the answer again that the boundary
+ *  already holds, so an error of the server would never go away. */
+export function retryRoute(router: { refresh: () => void }, reset: () => void, start: (go: () => void) => void = startTransition) {
+  start(() => {
     router.refresh();
     reset();
   });
 }
 
-export function RetryRouteButton({ reset }: { reset: () => void }) {
-  const router = useRouter();
+/** The version of Dodd, asked for only now: nothing of the page that failed is needed for it. null: not known, or not yet. */
+function useVersion(): string | null {
+  const [version, setVersion] = useState<string | null>(null);
+  useEffect(() => {
+    const left = new AbortController();
+    fetch("/api/feedback/context", { signal: left.signal })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((said: { dodd?: unknown } | null) => setVersion(typeof said?.dodd === "string" ? said.dodd : null))
+      .catch(() => {});
+    return () => left.abort();
+  }, []);
+  return version;
+}
+
+export interface ErrorScreenProps {
+  error: unknown;
+  /** The title of the browser's tab, without the product's name. */
+  title: string;
+  /** What to do when Retry doesn't help. */
+  advice: string;
+  /** The way to Overview. */
+  way: ReactNode;
+  retrying: boolean;
+  onRetry: () => void;
+}
+
+export function ErrorScreen({ error, title, advice, way, retrying, onRetry }: ErrorScreenProps) {
+  const version = useVersion();
+  // Of the moment it happened, and of the browser: the server draws this page only when the whole app fails there.
+  const [seen, setSeen] = useState<{ error: unknown; page: string; at: Date } | null>(null);
+  useEffect(() => setSeen({ error, page: window.location.pathname, at: new Date() }), [error]);
+  useEffect(() => {
+    const end = holdTitle(`${title} · ${SITE_TITLE}`);
+    return () => end(true);
+  }, [title]);
+  const rows = seen && errorDetails({ ...seen, version });
   return (
-    <Button variant="open" icon="refresh" onClick={() => retryRoute(router, reset)}>
-      Retry
-    </Button>
+    <div className="dodd-page dodd-error-page">
+      <InlineAlert tone="error" takeFocus text={`${WHAT} Nothing that was saved has changed. Retry first. ${advice}`} action={way} retrying={retrying} onRetry={onRetry} />
+      {rows ? (
+        <Disclosure variant="box" label="Details">
+          <dl>
+            {rows.map(([name, value]) => (
+              <div key={name}>
+                <dt>{name}</dt>
+                <dd dir="auto">{value}</dd>
+              </div>
+            ))}
+          </dl>
+          <CopyButton label="Copy details" words value={detailsText(WHAT, rows)} />
+        </Disclosure>
+      ) : null}
+    </div>
   );
 }

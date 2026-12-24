@@ -62,15 +62,8 @@
 .st-items li[data-tone="warn"] .st-outcome { color: var(--warn); }
 .st-items li[data-tone="danger"] .st-outcome { color: var(--danger); }
 
-/* The error boundaries (app/error.tsx, app/global-error.tsx). */
-.st-page { padding: var(--space-7); box-sizing: border-box; }
-.st-page .st { max-width: 560px; }
-.st-focus { outline: none; }
-.st-digest { margin: 0; color: var(--fg-3); font-size: var(--text-meta); }
-
 @media (max-width: 760px) {
   .st { padding: var(--space-5); max-width: none; }
-  .st-page { padding: var(--space-6) var(--space-5); }
   /* 44px primary actions on the phone (contract-responsive). */
   .st-actions .c-btn { min-height: 44px; }
 }

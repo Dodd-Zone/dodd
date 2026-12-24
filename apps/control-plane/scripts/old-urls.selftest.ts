@@ -1,3 +1,4 @@
+// @selftest react-server
 // Self-test: the old addresses and the count-to-filter links keep working (package J, J14).
 // Bookmarks, Slack messages and notes hold these, so each is pinned with its query:
 //   - /pulse redirects to System > Jobs and keeps ?job= (a stray ?tab= cannot win);
@@ -5,11 +6,13 @@
 //   - /system?tab=activity (v0.50-v0.52) redirects to Activity > Feed (/activity, Q90) with ?days= and ?area=;
 //     /system itself and /system?tab=jobs stay on Jobs;
 //   - /today, and the ?task= and ?question= of the former start page, lead to the page that has them now;
+//   - /work, a name of the menu, opens its first page that the workspace shows;
 //   - the Library Health tabs that became pages redirect to them, and an unknown tab stays on Health;
 //   - the links that turn a count into a filter build the same address as before (Tasks scope, Inbound tab and filter).
-// Run: node --import tsx scripts/old-urls.selftest.ts
+// Run: node --conditions=react-server --import tsx scripts/old-urls.selftest.ts
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { registerHooks } from "node:module";
 import os from "node:os";
 import path from "node:path";
 
@@ -47,6 +50,8 @@ async function check(name: string, fn: () => void | Promise<void>) {
 
 void (async () => {
   try {
+    // Next's bundler gives a server file this part of next/navigation; plain Node would load the browser's.
+    registerHooks({ resolve: (name, context, next) => next(name === "next/navigation" ? "next/dist/client/components/navigation.react-server.js" : name, context) });
     const pulse = (await import("../app/pulse/page")).default as unknown as Page;
     const { healthTabRedirect, renamedQuery, startRedirect, systemTabRedirect } = await import("../lib/old-addresses");
     const { scopeHref } = await import("@dodd/tasks/selectors");
@@ -82,6 +87,18 @@ void (async () => {
       const { GET } = await import("../app/today/route");
       const to = (query: string) => GET(new Request(`http://localhost/today${query}`)).headers.get("location");
       assert.deepEqual([to(""), to("?task=T-1")], ["/", "/?task=T-1"]);
+    });
+    await check("/work opens the first page of Work that the workspace shows", async () => {
+      const { GET } = await import("../app/work/route");
+      const to = (query: string) => { const r = GET(new Request(`http://localhost/work${query}`)); return [r.status, r.headers.get("location")]; };
+      assert.deepEqual([to(""), to("?q=a%20b")], [[307, "/tasks"], [307, "/tasks?q=a%20b"]]);
+      const settings = path.join(root, "dodd.config.yaml");
+      fs.writeFileSync(settings, "display:\n  pages: [missions]\n");
+      try {
+        assert.deepEqual(to(""), [307, "/missions"]);
+      } finally {
+        fs.rmSync(settings);
+      }
     });
     await check("the Library Health tabs that became pages still redirect", () => {
       assert.equal(healthTabRedirect("next"), "/tasks");

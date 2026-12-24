@@ -74,9 +74,3 @@
 .sys-body > .pulse-page { height: auto; overflow: visible; }
 .sys-body > .jv-page { padding-top: var(--space-6); }
 @media (max-width: 760px) { .sys-body { overflow: visible; } }
-
-/* ---- 404 (app/not-found.tsx) ---- */
-.not-found { display: flex; flex-direction: column; gap: var(--space-5); }
-.not-found .nf-places { display: flex; flex-wrap: wrap; gap: 8px; }
-.not-found .c-btn { text-decoration: none; }
-@media (max-width: 760px) { .not-found .nf-places .c-btn { min-height: 44px; } }

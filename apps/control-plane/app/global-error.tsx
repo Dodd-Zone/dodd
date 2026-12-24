@@ -1,43 +1,48 @@
 "use client";
 
-// The last-resort boundary: it replaces the root layout, so the shell is gone
-// and this page brings its own <html>. It runs only when the layout itself
-// throws (the shell's signals, settings or navigation), where error.tsx cannot
-// help. Plain navigation is used rather than the router, which may be what broke:
-// Try again reloads the page, because reset() would re-render the same failed
-// server response.
+// The last-resort boundary: it replaces the root layout, so the frame is gone and this page brings its own <html>. It runs only when the layout
+// itself throws (the menu, the top bar, what they read), where error.tsx cannot help. A plain link and a whole reload instead of the router,
+// which may be what broke. The app's stylesheet may be what is missing, so the few rules that the page can't do without are in it.
 
 import "./globals.css";
-import { FocusFrame } from "@/components/shell/ErrorFrame";
-import { Button } from "@/components/ui/Button";
-import { ErrorBlock } from "@/components/ui/StateBlocks";
+import { useState } from "react";
+import { LinkButton } from "@dodd/ui";
+import { ErrorScreen } from "@/components/shell/ErrorFrame";
 import { ERROR_TITLES, SITE_TITLE } from "@/lib/page-titles";
 
+/** `:where` weighs nothing: where the app's stylesheet is there, it wins. Without it the browser's own dark colours are used. */
+const PLAIN = `
+.dodd-error-whole { box-sizing: border-box; height: 100%; overflow: auto; padding: 48px 16px; }
+.dodd-error-whole > * { max-width: 720px; margin-inline: auto; }
+.dodd-error-whole > h1 { margin-block: 0 24px; font-size: 24px; }
+:where(body) { font-family: system-ui, sans-serif; }
+:where(.dodd-error-whole :is(button, a, summary)) { min-height: 32px; }
+:where(.dodd-button:not([data-state='busy']) [data-part='busy']) { visibility: hidden; }
+`;
+
 export default function GlobalError({ error }: { error: Error & { digest?: string } }) {
+  const [retrying, setRetrying] = useState(false);
   return (
-    <html lang="en">
+    <html lang="en" style={{ colorScheme: "dark" }}>
       <head>
         <title>{`${ERROR_TITLES.frame} · ${SITE_TITLE}`}</title>
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <style>{PLAIN}</style>
       </head>
       <body>
-        <main className="st-page">
-          <FocusFrame>
-            <ErrorBlock
-              label="Page error"
-              titleAs="h1"
-              title="The dashboard could not start this page"
-              actions={
-                <>
-                  <Button variant="open" icon="refresh" onClick={() => window.location.reload()}>Retry</Button>
-                  {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
-                  <a href="/" className="c-btn c-btn--secondary">Reload from Overview</a>
-                </>
-              }
-            >
-              <p>Dodd could not show this page. Nothing you saved was changed.</p>
-              {error.digest ? <p className="st-digest">Error reference: <code>{error.digest}</code></p> : null}
-            </ErrorBlock>
-          </FocusFrame>
+        <main className="dodd-error-whole">
+          <h1>Dōdd</h1>
+          <ErrorScreen
+            error={error}
+            title={ERROR_TITLES.frame}
+            advice="If that does not help, restart Dodd on its computer, and keep the details below to hand on."
+            way={<LinkButton href="/" label="Go to Overview" />}
+            retrying={retrying}
+            onRetry={() => {
+              setRetrying(true);
+              window.location.reload();
+            }}
+          />
         </main>
       </body>
     </html>
