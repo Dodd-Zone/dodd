@@ -22,6 +22,7 @@ import { currentSetPreview as activationSet, requestsFile, scanViews, SKILL_ROOT
 import { parseInboundDecisionId } from "@dodd/core-lib/inbound-contract";
 import { CONTENT_ROOT, ROOT, STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { groupName, KIND_WORD, PROBLEM_WORD } from "@/lib/activation-view";
+import { contributions, SOURCE_GAPS, sourcesShut } from "@/lib/data/contributions";
 import { withDeadline } from "@/lib/deadline";
 import { buildInboundFeed, inboundCachedDecisions } from "@/lib/data/inbound";
 import { openUpdates } from "@/lib/data/project-context";
@@ -355,15 +356,23 @@ function pausedNotice(kind: ReviewNotice["kind"], damaged: boolean, route: strin
   };
 }
 
+/** What says that whole sources may be missing. A source that a module declares and that was refused, or whose module can't be read, isn't
+ *  listed at all, so it isn't among those that failed. */
+export function missingSources(): ReviewUnread[] {
+  const reason = sourcesShut() ?? (contributions().sourcesUnread ? SOURCE_GAPS.module : null);
+  return reason ? [{ source: "inbound", reason }] : [];
+}
+
 /** The rows an Inbound provider marked as a decision request. A provider that fails is named; when the feed itself
  *  doesn't answer, what the caches know is listed, without a link (a cached request holds none). */
 async function inboundRequests(): Promise<{ records: InboundRecord[]; unread: ReviewUnread[] }> {
   const unread: ReviewUnread[] = [];
   try {
+    unread.push(...missingSources());
     const feed = await withDeadline("Inbound feed", buildInboundFeed(), INBOUND_WAIT_MS);
     const records = new Map<string, InboundRecord>();
-    // A source that a module declares and that was refused, or whose module can't be read, isn't in `tabs` at all.
-    if (feed.problems.length) unread.push({ source: "inbound", reason: "A module doesn't load as it should, so requests may be missing." });
+    // Before and after: a right may go or come back while the sources answer.
+    unread.push(...missingSources().filter((now) => !unread.some((u) => u.reason === now.reason)));
     for (const { id, label } of feed.tabs) {
       const source = feed.sources[id];
       if (source?.error) unread.push({ source: "inbound", reason: `${label} can't be read.` });
@@ -393,10 +402,10 @@ function cachedRecords(cached: ReturnType<typeof inboundCachedDecisions>): Inbou
 /** For a caller that never waits for the feed: a tab that isn't loaded yet, or failed, is named. */
 function cachedInbound(failed?: () => void): { records: InboundRecord[]; unread: ReviewUnread[] } {
   try {
-    const cached = inboundCachedDecisions();
+    const missing = missingSources(), cached = inboundCachedDecisions();
     // Each entry is "<label>: <why>", and the why may hold a path.
     const unread = cached.unchecked.map((u) => ({ source: "inbound" as const, reason: `${u.split(": ")[0]} ${u.endsWith(": not loaded yet") ? "isn't loaded yet" : "can't be read"}.` }));
-    return { records: cachedRecords(cached), unread };
+    return { records: cachedRecords(cached), unread: [...missing, ...unread] };
   } catch {
     failed?.();
     return { records: [], unread: [{ source: "inbound", reason: "Inbound's cache can't be read." }] };
