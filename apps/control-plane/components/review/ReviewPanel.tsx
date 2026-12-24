@@ -21,7 +21,7 @@ import type { OpenedItem, ReviewRow } from "@/lib/pages/review";
 import { historyHref, itemHref } from "@/lib/pages/review-links";
 import { counted } from "@/lib/pages/words";
 import { barOf, lookUp, NOT_POSTED, readPosting, requestOf, sendDecision, unshown, type Outcome, type Posting } from "@/lib/review-decision";
-import { ADVICE, askedWord, COUNTED, KIND_NAMES, type ReviewGroup, type ReviewQueueItem } from "@/lib/review-queue";
+import { ADVICE, askedWord, COUNTED, KIND_NAMES, READ_FIRST, type ReviewGroup, type ReviewQueueItem } from "@/lib/review-queue";
 import type { ReviewRole } from "@/lib/review-state";
 import { cutAtAddresses } from "@/lib/safe-href";
 import { afterSending, useTyped } from "@/lib/typed-text";
@@ -59,8 +59,7 @@ export const REVIEW_ITEM: RecordKind<OpenedItem, ReviewRow> = {
   of: (row) => row.id,
   known: (row) => (row.item ? headerOf(row.item) : { title: row.action.title }),
   header: ({ item, files }) => (item ? { ...headerOf(item), tabs: files.length ? <Panes files={files}><TabList label="Parts of this item" /></Panes> : undefined } : { title: "Already decided" }),
-  // With their fields the bars of these two cover nearly half of a phone.
-  barYields: ({ item }) => item?.kind === "candidate" || item?.kind === "update",
+  barYields: ({ item }) => Boolean(item && READ_FIRST.has(item.kind)),
   sections: (opened, at) => (opened.item ? <Item key={opened.item.id} opened={opened} item={opened.item} {...at} /> : <Decided at={opened.decided?.at ?? null} />),
 };
 
