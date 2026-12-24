@@ -90,8 +90,8 @@ const flowOf = (flow: Counts["flow"]): OverviewDay[] | null => flow?.map(({ day,
 
 /** Kinds whose items belong to no project, and a tab of Inbound that isn't loaded yet: only the decisions waiting are uncertain then. */
 const ONE_NUMBER = new Set(["candidate", "lesson", "proposal", "inbound", "feedback"]);
-/** The names that Review, Jobs and the page of a project have for these. */
-const SOURCES: Record<string, string> = { tasks: "Tasks", jobs: "Jobs", waiting: "What waits for you", roadmap: "Owner actions of roadmaps", project: "Projects of these items" };
+/** The names that Review, Jobs and the page of a project have for these. Of a roadmap this page misses more than the owner's actions. */
+const SOURCES: Record<string, string> = { tasks: "Tasks", jobs: "Jobs", waiting: "What waits for you", roadmap: "Roadmaps", project: "Projects of these items" };
 const nameOf = (source: string) => SOURCES[source] ?? KIND_NAMES[source as ReviewKind]?.[1] ?? source;
 
 export const loadOverviewPage = pageLoader("Overview", blank, async () => {
@@ -119,6 +119,21 @@ export const loadOverviewPage = pageLoader("Overview", blank, async () => {
   const jobs = of("jobs").map(({ reason }) => ({ name: total.failingJobs.now !== null ? SOURCES.jobs! : configError() ? CONFIG : RUNS, reason }));
 
   const projects = read && projectsOf(read, lost.length > 0 || lostWaiting.length > 0 || total.waiting.now === null || total.open.partial);
+  const activity = read?.ok && projects?.rows.some((p) => p.activityUnread) ? activityLine(read.unread) : [];
+
+  // One fault has one name, however many parts miss something for it. A roadmap is put together with the tasks and questions it names: while
+  // its own files are well, it is these that can't be read. The Feed has names of its own.
+  const tasksShut = total.open.now === null, questions = nameOf("question"), allRoadmaps = (u: CountsUnread) => u.reason === "The roadmaps can't be read.";
+  const behindRoadmaps = tasksShut ? SOURCES.tasks! : work?.roadmapsWell && of("roadmap").every(allRoadmaps) && named.some((u) => nameOf(u.source) === questions) ? questions : null;
+  const reasonOf = (u: CountsUnread) => (behindRoadmaps && u.source === "roadmap" && allRoadmaps(u) ? "The owner's actions of roadmaps are missing." : u.reason);
+  const called = (name: string): string => {
+    if (name === "Settings") return called(SETTINGS);
+    if (name === SETTINGS && tasksShut) return SOURCES.tasks!;
+    if (name === "Projects" && lost.length) return called(lost.at(-1)!.name);
+    if ((name === "Missions" || name === "Sessions") && activity.length) return activity[0]!.name;
+    return (name === SOURCES.roadmap && behindRoadmaps) || name;
+  };
+  const byName = (unread: Unread): Unread => unread.map((u) => ({ ...u, name: called(u.name) }));
 
   return {
     timeZone,
@@ -132,17 +147,13 @@ export const loadOverviewPage = pageLoader("Overview", blank, async () => {
     health,
     done: done.items,
     missing: {
-      numbers: [...[...of("tasks"), ...named].map(({ source, reason }) => ({ name: nameOf(source), reason })), ...jobs],
-      projects: [
-        ...lost,
-        ...(read && !read.ok && !lost.length ? [{ name: "Projects", reason: read.error }] : []),
-        ...(read?.ok && projects?.rows.some((p) => p.activityUnread) ? activityLine(read.unread) : []),
-      ],
-      coming: work?.unread ?? [],
+      numbers: byName([...[...of("tasks"), ...named].map((u) => ({ name: nameOf(u.source), reason: reasonOf(u) })), ...jobs]),
+      projects: byName([...lost, ...(read && !read.ok && !lost.length ? [{ name: "Projects", reason: read.error }] : []), ...activity]),
+      coming: byName(work?.unread ?? []),
       // What keeps the failing jobs from being known counts for Health too.
       health: [...jobs, ...unread.filter((u) => u.name !== RUNS || !jobs.length)],
-      // The Feed's words. Its name for the settings is "Settings", which on this page are those of the tasks.
-      done: done.unread.map((u) => (u.name === "Settings" ? { ...u, name: SETTINGS } : u)),
+      // The Feed speaks of "some rows": on this page those are the ones of its last list.
+      done: byName(done.unread).map((u) => ({ ...u, reason: u.reason.replace(/\bsome rows\b/, 'some rows of "Since yesterday"') })),
     },
   };
 });
@@ -154,7 +165,7 @@ function lostProjects({ error, identityError, manifestIssues }: LoadedSettings):
   return [
     ...(own ? [{ name: SETTINGS, reason: "The projects and statuses in content/tasks/settings.yaml can't be used, so projects may be missing and numbers too high. Correct the file, then retry." }] : []),
     ...(identityError && !manifestIssues ? [{ name: "content/projects", reason: "The project files in content/projects can't be used, so projects may be missing: the folder can't be read, or two files have the same key. Correct it, then retry." }] : []),
-    ...(manifestIssues?.invalid ?? []).map(({ file, keys }) => ({ name: keys[0] ?? file.split("/").at(-2)!, reason: `${file} can't be read or is not a valid project file, so this project is missing. Correct the file, then retry.` })),
+    ...(manifestIssues?.invalid ?? []).map(({ file, keys }) => ({ name: `Project ${keys[0] ?? file.split("/").at(-2)!}`, reason: `${file} can't be read or is not a valid project file, so this project is missing. Correct the file, then retry.` })),
   ];
 }
 

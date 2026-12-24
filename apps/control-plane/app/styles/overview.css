@@ -28,10 +28,12 @@ main:has(> .dodd-overview) { overflow-y: auto; }
 .dodd-overview [data-part='projects'] > .dodd-link { display: flex; align-items: center; justify-content: space-between; min-height: var(--dodd-size-control-phone); padding-inline: var(--dodd-space-md); border-bottom: var(--dodd-border-width) solid var(--dodd-color-separator); color: var(--dodd-color-text-secondary); }
 .dodd-overview .dodd-flow-chart { box-sizing: border-box; max-width: none; }
 
-/* What was finished: a line each also in the narrow column, where a Row list would draw cards. */
+/* What was finished: a line each also in the narrow column, where a Row list would draw cards. The lines share the columns of the list, so
+   the titles begin on one line, also that of an entry without a project. */
+.dodd-overview [data-part='done'] .dodd-rows { grid-template-columns: auto auto minmax(0, 1fr) auto; column-gap: var(--dodd-space-sm); }
 .dodd-overview [data-part='done'] .dodd-row {
   display: grid;
-  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  grid-template-columns: subgrid;
   gap: 0 var(--dodd-space-sm);
   align-items: start;
   min-height: 0;
@@ -45,7 +47,7 @@ main:has(> .dodd-overview) { overflow-y: auto; }
 .dodd-overview [data-part='done'] .dodd-row > [data-part='lead'] { grid-column: 1; order: 0; color: var(--dodd-color-emerald); }
 .dodd-overview [data-part='done'] .dodd-row > [data-part='key'] { grid-column: 2; order: 0; }
 .dodd-overview [data-part='done'] .dodd-row > [data-part='main'] { grid-column: 3; padding-block: calc((var(--dodd-size-control) - var(--dodd-type-row-title-line)) / 2); }
-.dodd-overview [data-part='done'] .dodd-row > [data-part='meta'] { grid-column: 4; margin: 0; padding: 0; }
+.dodd-overview [data-part='done'] .dodd-row > [data-part='meta'] { grid-column: 4; justify-self: end; margin: 0; padding: 0; }
 /* New since the page was last seen: a line under the check. An accent bar at the left edge is only for the selected row. */
 .dodd-overview .dodd-overview-new > [data-part='lead'] > svg { box-sizing: content-box; padding-block-end: var(--dodd-border-selected-bar); border-block-end: var(--dodd-border-selected-bar) solid var(--dodd-color-emerald); }
 @media (hover: hover) { .dodd-overview [data-part='done'] .dodd-row[data-link]:hover { background: var(--dodd-color-hover); } }

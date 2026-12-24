@@ -1,12 +1,31 @@
 // Words that more than one page's lines and alerts need. Pure; pinned by scripts/projects-list.selftest.ts and scripts/project-page.selftest.ts.
 
 import type { WaitingKind } from "@/lib/review-queue";
+import type { PageError } from "./page-view";
 import type { ListedProject } from "./projects";
 
 /** The first names of what is meant: "OLD, MISC and 2 more". */
 export function firstNames(names: readonly string[], most = 3): string {
   const more = names.length - most;
   return more > 0 ? `${names.slice(0, most).join(", ")} and ${more} more` : names.join(", ");
+}
+
+/** A sentence that says a fault and what is missing for it. */
+const FAULT = /^(.+? can't be (?:read|used)(?: in full)?), so (.+)$/s;
+/**
+ * Each name once, with all that is missing for it: the fault is said first and not again. "1 task file can't be read. What is due may be missing."
+ * A sentence that names something of its own ("The roadmap plan can't be …") stays whole, so nothing that has to be corrected is left out.
+ */
+export function eachOnce(unread: readonly PageError[]): PageError[] {
+  const by = new Map<string, string[]>();
+  for (const { name, reason } of unread) {
+    const said = by.get(name) ?? [], [, fault, lack] = FAULT.exec(reason) ?? [];
+    const known = fault && lack && said.length && (/^(?:An? |The (?:tasks|task settings|questions|roadmaps) )/.test(fault) || said.some((s) => s.startsWith(fault)));
+    const words = known ? lack[0]!.toUpperCase() + lack.slice(1) : reason;
+    if (!said.includes(words)) said.push(words);
+    by.set(name, said);
+  }
+  return [...by].map(([name, said]) => ({ name, reason: said.map((s, i) => (i < said.length - 1 && !/[.!?]$/.test(s) ? `${s}.` : s)).join(" ") }));
 }
 
 /** "1 task", "2 tasks". */

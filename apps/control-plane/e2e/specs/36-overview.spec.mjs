@@ -143,6 +143,13 @@ flow("overview.widths", desktop, async ({ page, go }) => {
         return [top.left - b.left - room, b.right - room - top.right];
       });
       assert.ok(edges.every((e) => Math.abs(e) < 1), `${name} at ${width}px begins and ends with the top bar: ${edges}`);
+      // Also the entry without a project, an installed release.
+      const begins = await rowsOf(page, "done").locator("[data-part='title']").evaluateAll((all) => all.filter((e) => e.checkVisibility()).map((e) => Math.round(e.getBoundingClientRect().left)));
+      assert.ok(name === "quiet" || begins.length > 3, `${name} at ${width}px has entries since yesterday`);
+      assert.ok(new Set(begins).size < 2, `${name} at ${width}px: their titles begin on one line: ${begins}`);
+      const ends = await rowsOf(page, "done").locator("time").evaluateAll((all) => all.filter((e) => e.checkVisibility()).map((e) => Math.round(e.getBoundingClientRect().right)));
+      assert.equal(ends.length, begins.length, `${name} at ${width}px: a time for each entry`);
+      assert.ok(new Set(ends).size < 2, `${name} at ${width}px: their times end on one line: ${ends}`);
     }
     // Side by side, the names, numbers and lines stand on one line, whatever is written under a number.
     for (const width of [800, 1280, 1920]) {
@@ -320,6 +327,7 @@ flow("overview.unread", { server: "empty" }, async ({ page, go, shot }) => {
     await part(page, "top").getByText("Some of this page can't be read: Backups").waitFor();
     await shot("unread");
     assert.equal(await page.locator(".dodd-overview .dodd-alert").count(), 1, "the other parts stay");
+    assert.match(await page.locator(".dodd-overview .dodd-alert").innerText(), /\b1 source\b/);
     assert.match(await part(page, "health").innerText(), /45 of 48 ok/);
     assert.ok(!(await page.locator("main").innerText()).includes(root), "no full path");
     await expectAccessible(page);

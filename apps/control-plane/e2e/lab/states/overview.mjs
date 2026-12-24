@@ -45,8 +45,8 @@ export const P01 = {
     loading: { hold: NEXT, expect: ["Loading projects", "Loading what comes up"], never: NEXT },
     empty: { write: config, expect: ["none yet", "No project needs attention", "Nothing is due in the next 7 days"], never: NEXT },
     "no-match": "not on this page: it has no filters",
-    "source-unreadable": { change: ({ block }) => block(".dodd/decisions"), expect: ["Some of this page can't be read: Questions", "– waiting", NEXT], never: "0 waiting" },
-    unreadable: { cut: NEXT, expect: ["Overview can't be read", "Retry"], never: NEXT },
+    "source-unreadable": { change: ({ block }) => block(".dodd/decisions"), expect: [/^Some of this page can't be read: Questions$/, "– waiting", NEXT], never: "0 waiting" },
+    unreadable: { cut: NEXT, expect: ["Overview can't be read", "Not known: Overview can't be read.", "Retry"], never: NEXT },
     "old-data": {
       change: backup,
       act: async ({ page, loseRefresh }) => { await loseRefresh(NEXT); await page.getByRole("button", { name: "Retry" }).first().press("Enter"); },

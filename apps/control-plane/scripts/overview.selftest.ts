@@ -242,6 +242,9 @@ async function main() {
   /** The parts without their clock, to see that the others stay and that all is well again after the repair. */
   const parts = ({ asOf: _asOf, ...v }: View) => JSON.parse(JSON.stringify(v)) as Record<string, unknown>;
   const well = parts(await load());
+  const { eachOnce, rowNumbers } = await import("../lib/pages/words");
+  /** The alert: each source once. */
+  const said = (v: View) => eachOnce(Object.values(v.missing).flat());
   /** `part` names what is missing; `lost`: the fields that may differ meanwhile. */
   const broken = async (name: string, part: OverviewPart, lost: (keyof OverviewPage)[], spoil: () => void, repair: () => void, look: (v: View) => void = () => {}) => {
     await check(name, async () => {
@@ -256,6 +259,8 @@ async function main() {
       assert.ok(v.missing[part]?.length, `${part} names what is missing`);
       const words = JSON.stringify(v.missing);
       assert.ok(!words.includes(workspace) && !/EACCES|ENOTDIR|JSON at/.test(words), words);
+      // One fault has one name. A tasks folder that may only be listed lets nobody look at the settings in it, which is said of these.
+      assert.deepEqual(said(v).map((s) => s.name), name.includes("tasks folder that may only be listed") ? ["Tasks", "Task settings"] : [v.missing[part]![0]!.name], `one name: ${words}`);
       look(v);
       const now = parts(v);
       for (const field of Object.keys(well)) if (field !== "missing" && !lost.includes(field as never)) assert.deepEqual(now[field], well[field], `${field} stays`);
@@ -280,7 +285,6 @@ async function main() {
   const atLeast = (v: View) => assert.deepEqual([v.overdue.partial, v.overdue.change, v.dueToday.partial], [true, undefined, true], "at least, and not compared");
   const noTasks = (v: View) => assert.deepEqual([v.overdue.value, v.dueToday.value, v.projects, v.coming, v.flow], [null, null, null, null, null]);
 
-  const { rowNumbers } = await import("../lib/pages/words");
   const rowsOf = (v: View, field: "overdue" | "dueToday" | "decisions") => v.projects!.rows.map((p) => rowNumbers(p)[field].count);
   const dueUnsure = (v: View) => { atLeast(v); assert.ok(![...rowsOf(v, "overdue"), ...rowsOf(v, "dueToday")].includes(0), "a project's 0 isn't known either"); assert.deepEqual(v.missing.coming!.map((m) => m.name), ["Tasks"], "what is due may be missing"); };
   const projectsUnsure = (name: string, file: RegExp) => (v: View) => {
@@ -300,15 +304,18 @@ async function main() {
   /** A file's error is kept by its date and size (packages/job-config/src/workspace-config.ts), so here the date changes with the rights. */
   const dated = ([shut, open]: readonly [() => void, () => void]) => [shut, open].map((step, i) => () => { step(); const when = new Date(Date.now() - 60_000 * (i + 2)); fs.utimesSync(at(CONFIG), when, when); }) as [() => void, () => void];
 
-  await broken("a damaged task file", "numbers", OF_TASKS, ...damage(taskFile, "---\nid: [\n---\n"), dueUnsure);
+  await broken("a damaged task file", "numbers", OF_TASKS, ...damage(taskFile, "---\nid: [\n---\n"), (v) => {
+    dueUnsure(v);
+    assert.deepEqual(said(v), [{ name: "Tasks", reason: "1 task file can't be read. What is due may be missing. Some rows of \"Since yesterday\" have an old name or no project." }], "the fault once, then what is missing for it");
+  });
   await broken("damaged task settings", "projects", [...OF_TASKS], ...damage("content/tasks/settings.yaml", "projects: ["), (v) => { projectsUnsure("Task settings", /settings\.yaml/)(v); assert.deepEqual([v.missing.done!.map((m) => m.name), v.missing.numbers], [["Task settings"], []], "one name for one fault"); });
-  await broken("a damaged project file", "projects", ["projects"], ...damage(MOSS, "version: 1\nkey: MOSS\nname: ["), projectsUnsure("MOSS", /content\/projects\/moss\/project\.yaml/));
+  await broken("a damaged project file", "projects", ["projects"], ...damage(MOSS, "version: 1\nkey: MOSS\nname: ["), projectsUnsure("Project MOSS",/content\/projects\/moss\/project\.yaml/));
   await broken("a damaged dodd.config.yaml", "health", ["failing", "health"], ...anew(damage(CONFIG, "jobs: [")), noConfig);
   await broken("a damaged module of a pack", "health", ["health"], ...anew(damage(PACK, "name: [")), packLost([]));
   await broken("a damaged manifest of a pack", "health", ["health"], ...anew(damage("acme/dodd.pack.yaml", "id: [")), (v) => assert.equal(v.health.packs!.partial, true));
   await broken("a damaged roadmap", "coming", ["coming", "waiting", "projects"], ...damage(STREAM, "stream: core\nphases: [\n  due: "), (v) => {
     assert.equal(v.coming!.length, 2, "the tasks stay");
-    assert.deepEqual(v.missing.numbers!.map((m) => m.name), ["Owner actions of roadmaps"], "the name that Review has");
+    assert.match(said(v)[0]!.reason, /^The roadmap plan can't be read in full\. A dated step may be missing\. Some rows of "Since yesterday" /);
     assert.ok(!rowsOf(v, "decisions").includes(0));
   });
   await broken("a damaged question", "numbers", ["waiting", "projects"], ...damage(questionFile), (v) => {
@@ -335,8 +342,8 @@ async function main() {
     await broken("a tasks folder that may not be read", "numbers", OF_TASKS, ...forbid("content/tasks"), noTasks);
     await broken("a tasks folder that may only be listed", "numbers", OF_TASKS, ...forbid("content/tasks", 0o444));
     await broken("task settings that may not be read", "projects", OF_TASKS, ...forbid("content/tasks/settings.yaml"));
-    await broken("a project file that may not be read", "projects", ["projects"], ...forbid(MOSS), projectsUnsure("moss", /content\/projects\/moss\/project\.yaml/));
-    await broken("a project's folder that may not be read", "projects", ["projects"], ...forbid("content/projects/moss"), projectsUnsure("moss", /content\/projects\/moss\/project\.yaml/));
+    await broken("a project file that may not be read", "projects", ["projects"], ...forbid(MOSS), projectsUnsure("Project moss",/content\/projects\/moss\/project\.yaml/));
+    await broken("a project's folder that may not be read", "projects", ["projects"], ...forbid("content/projects/moss"), projectsUnsure("Project moss",/content\/projects\/moss\/project\.yaml/));
     await broken("a folder of projects that may not be read", "projects", ["projects", "waiting"], ...forbid("content/projects"), projectsUnsure("content/projects",/content\/projects can't be used/));
     await broken("a dodd.config.yaml that may not be read", "health", ["failing", "health"], ...anew(dated(forbid(CONFIG))), noConfig);
     await broken("a module's file that may not be read", "health", ["health"], ...anew(forbid(PACK)), (v) => assert.equal(v.health.packs!.partial, true, "also while the module of before is still in use"));
@@ -344,7 +351,27 @@ async function main() {
     await broken("a roadmaps folder that may not be read", "coming", ["coming", "waiting", "projects", "done"], ...forbid("content/roadmaps"));
     await broken("a roadmap that may only be listed", "coming", ["coming", "waiting", "projects", "done"], ...forbid("content/roadmaps/plan", 0o444));
     await broken("a file of a roadmap that may not be read", "coming", ["coming", "waiting", "projects"], ...forbid(STREAM));
-    await broken("a questions folder that may not be read", "numbers", ["waiting", "projects", "coming", "done"], ...forbid(".dodd/decisions"), (v) => assert.equal(v.coming!.length, 2, "a roadmap is put together with the questions, so its step goes with them"));
+    await broken("a questions folder that may not be read", "numbers", ["waiting", "projects", "coming", "done"], ...forbid(".dodd/decisions"), (v) => {
+      assert.equal(v.coming!.length, 2, "a roadmap is put together with the questions, so its step goes with them");
+      assert.match(said(v)[0]!.reason, /The owner's actions of roadmaps are missing\..*The dated steps of the roadmap plan are missing/);
+      assert.doesNotMatch(said(v)[0]!.reason, /roadmaps? (plan )?can't be read/, "its own files are well");
+    });
+    await check("a mission that may not be read has one name, for the projects and for Since yesterday", async () => {
+      put("content/missions/cold/README.md", "---\ntitle: Cold store\nproject: ATLAS\nstatus: complete\n---\n");
+      const log = fs.readFileSync(at(month), "utf8");
+      fs.appendFileSync(at(month), `${JSON.stringify({ at: new Date().toISOString(), actor: "claude", via: "mcp", kind: "mission.status", ref: "cold", title: "Cold store", detail: "active -> complete", href: "/missions/cold" })}\n`);
+      const [shut, open] = forbid("content/missions/cold/README.md");
+      shut(); // before any read: the Feed keeps what it has read of a mission
+      closeContentWatchers();
+      const v = await load();
+      open();
+      assert.ok((await load()).done!.some((d) => d.title === 'Finished mission "Cold store"'));
+      assert.deepEqual([v.missing.projects!.length, v.missing.done!.length, said(v).map((s) => s.name)], [1, 1, ["Missions and sessions"]], JSON.stringify(v.missing));
+      fs.writeFileSync(at(month), log);
+      fs.rmSync(at("content/missions/cold"), { recursive: true });
+      closeContentWatchers();
+      assert.deepEqual(parts(await load()), well);
+    });
     await broken("an activity log that may not be opened", "done", ["done"], ...forbid(".dodd/activity"));
     await broken("receipts that may only be listed", "done", ["done"], ...forbid(".dodd/updates/history", 0o444));
     await check("a mission that may not be read: its roadmap's step has its project again with the right to read it", async () => {
