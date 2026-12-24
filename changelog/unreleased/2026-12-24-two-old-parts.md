@@ -4,5 +4,5 @@ summary: "The card of a link in an open Library document, and Refresh on a proje
 ---
 
 ## What changed
-- The card that a link to another document shows says its kind, its state and its day as that document's own header does: a task is "Doing" or "Overdue", and no longer the word of its file.
-- When the feed values of a project can't be refreshed, the message says what could not be refreshed and why, and has **Retry**. `POST /api/projects/<KEY>/feeds` names the feeds in `error` as "btc (http-500) gave no value."
+- The card that a link to another document shows says its kind, its state and its day in the words and colours of the pages: "On hold", not "on-hold".
+- When the feed values of a project can't be refreshed, the message has **Retry** and says why, also where the dashboard isn't answering.

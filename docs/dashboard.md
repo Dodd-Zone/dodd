@@ -346,7 +346,7 @@ Ids are workspace-relative paths without `content/`, for example
 | --- | --- |
 | `GET /items?view&kind&job&status&tag&q` | List items with counts. |
 | `GET /items/render?id=` | One item as HTML. No page asks it. |
-| `GET /items/preview?id=` | The card of a link in an open document: title, kind, state, date and the start of its text. |
+| `GET /items/preview?id=` | The card of a link in an open document: title, kind, status, date and the start of its text. |
 | `POST /items/create` | Make a typed item: `{kind, slug, title?, domain?}`. No page asks it: the Inbox makes one from a note. |
 | `POST /items/move-inbox` | Turn an inbox note into a typed item: `{id, toKind, toSlug?, toDomain?}`. Its title, text and properties go along, and the note moves to `inbox/triaged/` (`archivedAs`) with `filed_as` and `filed_kind`. A note that can't be read is refused (409) and stays. `warning` in the answer: the item was made, but the note is still in the inbox. |
 | `POST /missions/move` | Set a mission's `status:`. 409 when `fromStatus` is another one by now. |

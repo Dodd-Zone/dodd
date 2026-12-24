@@ -16,14 +16,13 @@ import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { Status, Tag, Time } from "@dodd/ui";
 import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
-import { typeLabel, type DocumentState } from "@/lib/pages/library-fields";
+import { stateOfDocument, typeLabel } from "@/lib/pages/library-fields";
 
 export interface PreviewData {
   id: string;
   title: string;
   kind: string | null;
-  /** As its own header says it. */
-  state: DocumentState | null;
+  status: string | null;
   date: string;
   excerpt: string;
   supersededBy: { id: string | null; title: string } | null;
@@ -173,6 +172,7 @@ export function LinkPreview({
 
   if (!shown || typeof document === "undefined") return null;
 
+  const state = data?.status && data.kind !== "report" ? stateOfDocument({ kind: data.kind ?? "", status: data.status }) : undefined;
   // Below the link, flipped above when it would run off the bottom; clamped to
   // the viewport horizontally.
   const rect = shown;
@@ -193,7 +193,7 @@ export function LinkPreview({
         <>
           <div data-part="facts">
             {data.kind ? <Tag label={typeLabel(data.kind)} kind="kind" /> : null}
-            {data.state ? <Status kind={data.state.kind} label={data.state.label} /> : null}
+            {state ? <Status kind={state.kind} label={state.label} /> : null}
             {data.date ? <Time value={data.date} now={new Date()} timeZone={timeZone} format="date" exact={false} /> : null}
           </div>
           <p data-part="title">{data.title}</p>

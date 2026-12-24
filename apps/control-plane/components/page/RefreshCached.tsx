@@ -36,8 +36,8 @@ export function RefreshCached({ what, url, body = {}, summary, after = "", class
       const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const answer = (await res.json().catch(() => ({}))) as { note?: string; error?: string; updated?: number };
       const why = answer.error ?? (res.ok ? null : `The dashboard answered with an error (${res.status}).`);
-      // Where some of them did come, the answer already tells which did not.
-      if (why) setError(answer.updated ? why : failed(why));
+      // Where some of them did come, the answer already tells which did not, and the one of the feeds always says it whole.
+      if (why) setError(answer.updated || why.startsWith("Could not refresh") ? why : failed(why));
       setNote(answer.note ?? null);
       // Busy until the page has read anew; while the dashboard is away the page stays as it is.
       await refreshWhenBack(router, true);
