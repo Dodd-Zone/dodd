@@ -1,7 +1,7 @@
 "use client";
 
 // A task or a mission of a project opens beside the tab it is pressed in (Overview, Tasks, Missions), and not on the page of all of them.
-// The rows take their link from useRecordLinks(). Inside an open mission its tasks open in the same place, and in an open task its mission:
+// The rows take their link from RecordLinks. Inside an open mission its tasks open in the same place, and in an open task its mission:
 // one takes the place of the other, so one Back leads to the tab. Everything else keeps its own page.
 // Styles: app/styles/dodd-project.css. Pinned by e2e/specs/38-project-page.spec.mjs (project.rows, project.panel).
 

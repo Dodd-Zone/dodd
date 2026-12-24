@@ -61,7 +61,10 @@ main .dodd-project > .dodd-record-header .dodd-tabs { margin: 0; padding: 0; bor
 /* Overview, Tasks and Missions stand in such a list. What an alert has above it is the tab's own room. */
 .dodd-project-records > [data-part='list'] > [data-part='rows'] > .dodd-alert:first-child { margin-top: 0; }
 
-/* ---- The Overview: what is planned beside what happens now; one column under 1040px, and beside an open record ---- */
+/* The arrow of a row that leads to another page: no control, a press on it is one on the row. */
+.dodd-project .dodd-row > [data-part='actions']:has(> svg:only-child) { color: var(--dodd-color-text-muted); pointer-events: none; }
+
+/* ---- The Overview: what is planned beside what happens now; one column under 1040px, also where an open record leaves it no more ---- */
 .dodd-project-overview { display: grid; gap: var(--dodd-space-xl) var(--dodd-space-xxl); min-width: 0; }
 .dodd-project-overview > div { display: contents; }
 .dodd-project-overview section { min-width: 0; }

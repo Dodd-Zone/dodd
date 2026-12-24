@@ -9,7 +9,8 @@ opened. The number cards that lead to a tab and the "All …" links do the same;
 **A task or a mission opens beside the tab** it is pressed in, on Overview, Tasks and Missions (`components/projects/ProjectRecords.tsx`),
 and on a phone in its place. The address names it: `?tab=missions&mission=<slug>`, `?tab=tasks&task=<id>`. In an open mission its
 tasks and checkpoints open in the same place, and in an open task its mission; one takes the place of the other in the history, so one
-Back leads to the tab, to the row that was pressed. With a record open a change of tab takes the record's entry, and Back then leads to the
+Back leads to the tab: to the row that was pressed, or, after a step from one record to the next, to the row of the one that was open
+last, if it has one. With a record open a change of tab takes the record's entry, and Back then leads to the
 tab before it. **Open full page**, "Open in Tasks" and "Open in Missions" lead to the pages of all of them.
 
 Roadmaps, items of Review, sessions, jobs, notes, documents and other projects keep their own pages. A row that leads to one has an

@@ -4,7 +4,7 @@
 
 import Link from "next/link";
 import { useContext } from "react";
-import { Disclosure, Key, PanelSection, Progress, Row, RowList, Status, TaskRow, TextLink, Time, WorkingNow, timeWords, type StatusName } from "@dodd/ui";
+import { Disclosure, Icon, Key, PanelSection, Progress, Row, RowList, Status, TaskRow, TextLink, Time, WorkingNow, timeWords, type StatusName } from "@dodd/ui";
 import { LinkedRecords } from "@/components/page/LinkedRecords";
 import { ListContext, RecordLinks } from "@/components/page/record-context";
 import type { RecordKind } from "@/components/page/RecordPanel";
@@ -59,16 +59,18 @@ function Ahead({ mission: { slug, progress }, none = "\u00a0" }: { mission: Pick
   );
 }
 
-/** `page`: on the mission's own page the section says how many there are, and each row its state. */
+/** `page`: on the mission's own page the section says how many there are, and each row its state. On a project's page, where the tasks beside them
+ *  open in place, these rows have the arrow: they lead to Review. */
 export function WaitingOnMe({ slug, page, ...at }: { slug: string; page?: boolean } & At) {
   const { waiting, clock } = useTie(slug);
+  const away = useContext(RecordLinks) ? <Icon key="arrow" name="chevron-right" /> : null;
   return waiting.length ? (
     <PanelSection title="Waiting on me" count={page ? waiting.length : undefined} {...at}>
       <RowList label="Waiting on me" className="dodd-rows-waiting">
         {waiting.map((w) => (
           <Row
             key={w.id} as={Link} href={w.href} title={w.title} note={w.askedBy && `${w.askedBy.task ? "Your answer goes to" : "From"} ${w.askedBy.label}`}
-            meta={[w.since ? <Time {...clock} value={w.since} format="waited" exact="row" /> : null]} status={page ? STEP.waiting : undefined}
+            meta={[w.since ? <Time {...clock} value={w.since} format="waited" exact="row" /> : null, ...(away ? [away] : [])]} status={page ? STEP.waiting : undefined}
           />
         ))}
       </RowList>

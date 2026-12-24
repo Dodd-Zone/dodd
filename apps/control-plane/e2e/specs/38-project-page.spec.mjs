@@ -12,6 +12,7 @@ import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
 import { LARGE } from "../lib/device.mjs";
 import { expectAccessible, focused } from "../lib/list-page.mjs";
 import { eventually, settle } from "../lib/page.mjs";
+import { settled } from "../lib/record.mjs";
 import { flow } from "../lib/spec.mjs";
 
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-project-page-")));
@@ -358,9 +359,13 @@ flow("project.rows", { server: "empty" }, async ({ page, phone, go }) => {
     assert.equal(new URL(page.url()).search, "?tab=overview");
     if (param) await eventually(async () => assert.equal((await focused(page)).trim(), words, `${name}: the focus is on the row again`));
   }
-  // What leads to another page says so.
+  // What leads to another page says so, and a press on the arrow is one on the row.
   assert.equal(await part(page, "Roadmap progress").locator("li > svg").count(), 1);
   assert.equal(await part(page, "Recent activity").locator(".dodd-row").filter({ hasText: TASK }).first().locator("[data-part='cell'] > svg").count(), 0);
+  await go(url("ATLAS", "?tab=roadmaps"));
+  const arrow = await body(page).locator(".dodd-row").filter({ hasText: "Payments 2027" }).locator("[data-part='actions'] > svg").boundingBox();
+  await page.mouse.click(arrow.x + arrow.width / 2, arrow.y + arrow.height / 2);
+  await page.waitForURL((u) => u.pathname === "/roadmaps/payments-2027");
 });
 
 flow("project.panel", { server: "empty" }, async ({ page, phone, go }) => {
@@ -373,11 +378,25 @@ flow("project.panel", { server: "empty" }, async ({ page, phone, go }) => {
     assert.equal(searchOf(), `?tab=missions&mission=${slug}`);
     await expectAccessible(page);
     await expectNotClipped(page, { scope: "main" });
+    // Beside its tasks, which open here, a question says that it leads to Review.
+    const asked = { id: "Q-0000009997", question: "Round up or down?", options: ["Up", "Down"], allow_other: true, asked_by: { kind: "task", ref: "T-9997" }, task_id: "T-9997", created: hoursAgo(1) };
+    await changed(".dodd/decisions/Q-0000009997.json", JSON.stringify(asked), async () => {
+      await go(url("ATLAS", `?tab=missions&mission=${slug}`));
+      const question = panel.locator(".dodd-row").filter({ hasText: "Round up or down?" });
+      await question.locator("[data-part='cell'] > svg").waitFor();
+      assert.equal(await panel.locator(".dodd-row").filter({ hasText: "Round the last cent" }).first().locator("[data-part='cell'] > svg").count(), 0);
+    });
+    await go(url("ATLAS", "?tab=missions"));
+    await body(page).getByRole("link", { name: /Payout rounding/ }).click();
+    await openRecord(page, "Payout rounding");
 
-    // Its task takes the mission's place, and from there the mission the task's.
+    // Its task takes the mission's place, and from there the mission the task's. What has just appeared takes a press for the second one of a
+    // double click, so each waits as long as a hand does.
+    await settled(page);
     await panel.getByRole("link", { name: /Round the last cent/ }).first().click();
     await panel.filter({ has: page.getByRole("heading", { name: /Round the last cent/ }) }).waitFor();
     assert.equal(searchOf(), "?tab=missions&task=T-9997");
+    await settled(page);
     await panel.getByRole("link", { name: "Payout rounding" }).click();
     await panel.filter({ has: page.getByRole("heading", { name: /Payout rounding/ }) }).waitFor();
     assert.equal(searchOf(), `?tab=missions&mission=${slug}`);
