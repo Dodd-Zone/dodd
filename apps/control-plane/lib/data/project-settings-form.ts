@@ -192,7 +192,7 @@ function placeLogo(key: string, folder: string, relative: string, bytes: Buffer)
 /** The writer's refusal as this route's. */
 function refusal(error: unknown, changes: Partial<ProjectValues>): unknown {
   if (!(error instanceof ProjectRegistryError)) return error;
-  if (error.code === "busy") return new ProjectSettingsError(503, "Another writer holds the project files. Save again.");
+  if (error.code === "busy") return new ProjectSettingsError(503, "Another writer holds the project files. Retry.");
   if (error.reason === "stale") return changedSince();
   const field = error.code === "invalid" ? "(project)" : error.reason === "shadow" || changes.name === undefined ? "aliases" : "name";
   return invalid([{ field, message: error.message }]);
