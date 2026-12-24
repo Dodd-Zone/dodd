@@ -21,7 +21,9 @@ Review for that project, not only questions. A source of it that can't be read i
   that could hold one can't be read (a knowledge update, an approval, a roadmap, or a question that this project could have
   asked).
 - A damaged record of approvals concerns the projects that have an app, or whose app or check the record or the open
-  requests still name. If an approved app's folder was removed and the damage took its name, too, its project says 0.
+  requests still name. If an approved app's folder was removed and the damage took its name, too, its project says 0. The
+  list then says above its rows that what waits can't be counted, with a link to Review, and doesn't name it among what
+  can't be read.
 - A question that can't be read is named above the list with its file. It concerns the project of the task that asked it,
   or every project when the file can't say.
 
