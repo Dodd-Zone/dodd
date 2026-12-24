@@ -164,6 +164,16 @@ async function loading() {
   assert.deepEqual(unreadWords("File can't be read (EACCES)"), { advice: "Check", reason: "The file can't be read (EACCES)." });
   assert.equal(toRepair("Could not parse roadmap.yaml: Flow sequence in block collection must end with a ] at line 1, column 10:\nmore"), "Correct the file, then retry. roadmap.yaml is not valid YAML at line 1, column 10.");
   assert.equal(toRepair("Stream file must be a mapping"), "Correct the file, then retry. Stream file must be a mapping.");
+  // What is no fault of YAML is not called one.
+  assert.deepEqual(unreadWords("File can't be read (UNKNOWN)"), { advice: "Check", reason: "The file can't be read (UNKNOWN)." });
+  assert.equal(toRepair("roadmap.yml must be a mapping"), "Correct the file, then retry. roadmap.yml must be a mapping.");
+  assert.equal(toRepair("Stream path escapes roadmap folder: ../other/x.yaml"), "Correct the file, then retry. Stream path escapes roadmap folder.");
+  assert.equal(toRepair(`Could not parse roadmap.json: Expected property name or '}' in JSON at position 2 (line 3 column 5)`), "Correct the file, then retry. roadmap.json is not valid JSON at line 3, column 5.");
+  // A section says what to do about it, too.
+  put("content/roadmaps/parts/README.md", "---\ntype: roadmap\ntitle: Parts\n---\n");
+  put("content/roadmaps/parts/roadmap.yaml", "sections:\n  - { title: Gone, file: gone.md }\n  - { title: Out, file: ../../out.md }\n");
+  const { loadRoadmapPage: parts } = await import("../lib/pages/roadmap");
+  assert.deepEqual((await parts("parts")).sections.map((s) => s.error), ["the system says ENOENT. Check the file, then retry.", "its path leads out of the roadmap's folder. Correct the path, then retry."]);
   // A damaged file is said in plain words, with the line: the roadmap's own file, and a stream in the list's rows.
   const { loadRoadmapsPage } = await import("../lib/pages/roadmaps");
   const rows = (await loadRoadmapsPage()).rows.flatMap((r) => r.streamErrors ?? []);
