@@ -9,19 +9,19 @@ import { ListPage } from "@/components/page/ListPage";
 import { useRecordPanel } from "@/components/page/RecordPanel";
 import type { Loading } from "@/components/page/use-page-view";
 import type { LessonState, LessonsPage, ListedLesson } from "@/lib/pages/lessons";
-import { choose, pick, search, type ListFields } from "@/lib/pages/list-spec";
+import { pick, search, several, type ListFields } from "@/lib/pages/list-spec";
 import { reviewHref } from "@/lib/pages/review-links";
 import { counted } from "@/lib/pages/words";
 import { pausedLine } from "@/lib/review-paused";
 import { LESSON } from "./LessonPanel";
-import { RUNG, STATE, statusOf } from "./words";
+import { labelOf, RUNG, STATE, statusOf } from "./words";
 
 const number = (n: number | null, one: string, many?: string) => (n === null ? `– ${many ?? `${one}s`}` : counted(n, one, many));
 
 const fields = (view?: LessonsPage): ListFields<ListedLesson> => ({
   q: search("Search lessons", (l) => [l.id, l.title, l.summary]),
   status: pick("Status", Object.fromEntries(Object.entries(STATE).filter(([id]) => id !== "unknown").map(([id, { label }]) => [id, label])), (l) => l.state),
-  category: choose("Category", [...new Set(view?.rows.map((l) => l.category))].sort(), (l) => l.category),
+  category: several("Category", [...new Set(view?.rows.map((l) => l.category))].sort().map((value) => ({ value, label: labelOf(value) })), (l) => l.category),
 });
 
 /** What is not on this page: the decisions that wait in Review, and what the intake could not read. */

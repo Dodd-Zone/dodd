@@ -278,7 +278,7 @@ export function useOptionList(props: OptionList) {
         popup={popup}
         data-several={several || undefined}
         title={label ?? field?.label ?? 'Options'}
-        done={done ?? (several ? 'Done' : undefined)}
+        done={done}
         actions={onClear ? <Button variant="quiet" onClick={clear}>Clear</Button> : undefined}
         start={search ?? list}
         onClose={(press) => close(press ? 'leave' : 'escape')}

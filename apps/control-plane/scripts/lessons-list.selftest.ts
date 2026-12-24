@@ -109,6 +109,7 @@ test("the Lessons list and its panel", async () => {
   assert.ok(opened("broken").text.startsWith("Warning: Its file has a problem: title: missing"));
   const unknown = opened("not-known").text;
   for (const said of ["Deliveries in 14 days Not known", "Last delivered Not known", "Recurrences Not known"]) assert.ok(unknown.includes(said), unknown);
+  assert.ok(waits.text.includes("Category Topic "), "a value of the file begins with a capital, as in the filter");
   assert.ok(!opened("works", { text: null, sources: [] }).text.includes("Sources"));
   // What sets it off: the words as they are, the patterns in a fold, and nothing where there is nothing.
   const set = opened("works", { setOff: { words: ["payout", "cut-off time"], tools: ["^Bash$"], inputs: ["deploy"], folders: ["C:/work"] } });

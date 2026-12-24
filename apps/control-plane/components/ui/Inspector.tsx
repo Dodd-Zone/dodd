@@ -8,8 +8,8 @@
 //   760px & less  a full page with Back (modal, covers the page)
 //
 // The page decides what is selected; the inspector only shows it and calls
-// onClose. Where it is modal (sheet, full page), focus stays inside, Escape
-// closes it and focus returns to the row that opened it
+// onClose. Where it is modal (sheet, full page), focus stays inside, Escape and
+// Android's Back close it and focus returns to the row that opened it
 // (lib/use-modal-focus.ts). Beside the list (above 1240px) Escape closes it too,
 // unless a dialog or the palette is open or focus is in a text field, and focus
 // returns to the row the same way; every page that uses the Inspector gets this
@@ -22,7 +22,7 @@
 // Styles: app/styles/components.css. Pinned by scripts/components.selftest.ts.
 
 import { useEffect, useId, useState, type ReactNode } from "react";
-import { Icon as Back } from "@dodd/ui";
+import { Icon as Back, useCloseRequest } from "@dodd/ui";
 import { Icon } from "@/components/ui/Icon";
 import { useModalFocus } from "@/lib/use-modal-focus";
 
@@ -63,6 +63,7 @@ export function Inspector({
   }, []);
   const modal = overlay || narrow;
   const ref = useModalFocus<HTMLDivElement>(open, onClose, { inline: !modal, inertPage: true });
+  useCloseRequest(open && modal, onClose);
   if (!open) return null;
   // One element at every width: another tag would draw what is in it anew, and typed text would be gone. The role says what it is.
   return (
