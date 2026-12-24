@@ -25,12 +25,12 @@ flow("empty", { server: "empty", parallel: true }, async ({ page, phone, go, wri
     await page.locator(".dodd-phone-tabs").getByRole("button", { name: /capture/i }).click();
     const input = page.getByRole("dialog").locator("input, textarea").first();
     await input.fill(title);
-    await write(() => input.press("Enter"));
+    await write(() => input.press("Control+Enter"));
   } else {
     await page.getByRole("button", { name: "Capture", exact: true }).click();
     const input = page.getByRole("dialog").locator("input, textarea").first();
     await input.fill(title);
-    await write(() => input.press("Enter"));
+    await write(() => input.press("Control+Enter"));
   }
   await go("/inbox");
   await page.locator(".dodd-page .dodd-row", { hasText: title }).first().waitFor();

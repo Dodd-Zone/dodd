@@ -17,7 +17,7 @@ flow("capture.triage", { server: "rw", parallel: true }, async ({ page, base, ki
     const dialog = page.getByRole("dialog");
     await dialog.waitFor();
     await dialog.locator("input, textarea").first().fill(title);
-    await write(() => dialog.locator("input, textarea").first().press("Enter"));
+    await write(() => dialog.locator("input, textarea").first().press("Control+Enter"));
     await dialog.waitFor({ state: "hidden", timeout: 10_000 }).catch(() => {});
   } else {
     // Capture in the top bar opens the same brain dump (Q83).
@@ -25,7 +25,7 @@ flow("capture.triage", { server: "rw", parallel: true }, async ({ page, base, ki
     const dialog = page.getByRole("dialog");
     await dialog.waitFor();
     await dialog.locator("input, textarea").first().fill(title);
-    await write(() => dialog.locator("input, textarea").first().press("Enter"));
+    await write(() => dialog.locator("input, textarea").first().press("Control+Enter"));
     await dialog.waitFor({ state: "hidden", timeout: 10_000 }).catch(() => {});
   }
 

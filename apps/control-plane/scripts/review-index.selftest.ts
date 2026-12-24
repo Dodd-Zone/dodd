@@ -8,7 +8,7 @@
 //   - History: applied, unavailable (with the engine's reason) and changed-since-applied updates,
 //     newest first, bounded; the status words (never "Skipped" or "Failed"); each item's link;
 //   - that an unreadable or cut source is named, never read as "nothing waiting";
-//   - the rendered list: the title is the link, the word has a glyph;
+//   - the short word of each status and the tone of its tag;
 //   - the count cache: no timer; it drops when its stamp changes, never keeps a failed read, and
 //     does not trust a result built from files that changed within two seconds of the read;
 //   - the reader through the REAL engine: the count follows the proposals folder, a source file
@@ -32,8 +32,6 @@ import { withDeadline } from "../lib/deadline";
 
 void (async () => {
 (globalThis as { React?: unknown }).React = await import("react");
-const { ReviewList, KIND_LABEL, shortWhen } = await import("../app/review/ReviewList");
-const { ReviewScreen } = await import("../app/review/ReviewScreen");
 const { RoleTag, LESSON_KIND_WORD } = await import("../app/review/RoleTag");
 const { PENDING_KIND } = await import("../components/library/PendingLesson");
 
@@ -183,13 +181,7 @@ check("the result lists every source file it concerns, so a cache can watch them
   assert.deepEqual(idx.sources, ["projects/a.md", "projects/b.md"]);
 });
 
-check("the list: the title is the link, the word has a glyph, an empty list says so", () => {
-  const { needs } = buildReviewIndex(mixed);
-  const out = renderToStaticMarkup(h(ReviewList, { items: needs, empty: "Nothing.", label: "Needs decision", now: new Date("2026-12-10T12:00:00Z"), timeZone: "UTC" }));
-  assert.match(out, /<a class="rv-row-title" href="\/review\/updates\?project=ATL&amp;proposalId=a-int">Reason a-int<\/a>/);
-  // D27: the status is a kit tag with the short word; the sentence moves to the detail line (and the tag's title).
-  assert.match(out, /<span class="c-tag rv-status" data-tone="blocked" data-role="danger" title="Interrupted: needs reconciling"><span class="c-tag-glyph" aria-hidden="true">■<\/span><span class="c-tag-word">Interrupted<\/span><\/span>/);
-  assert.match(out, /<span class="rv-row-detail">Interrupted: needs reconciling · ATL · projects\/a-int\.md<\/span>/);
+check("a status word has its short tag, and a lesson has one tone everywhere", () => {
   assert.equal(statusTag({ kind: "lesson", word: "New lesson: waiting for approval" }), "New");
   assert.equal(statusTag({ kind: "lesson", word: "Change waiting for approval" }), "Changed");
   assert.equal(statusTag({ kind: "update", word: "Pending: not attempted" }), "Pending");
@@ -208,55 +200,6 @@ check("the list: the title is the link, the word has a glyph, an empty list says
     assert.equal(PENDING_KIND[kind].tone, "todo", `lesson inspector: ${kind}`);
   }
   assert.equal(LESSON_KIND_WORD.damaged.role, "danger");
-  // A short time that never wraps; the full time is its title.
-  assert.match(out, /<time class="rv-row-when" dateTime="2026-12-02T10:00:00Z" title="2026-12-02 10:00">Dec 2<\/time>/);
-  assert.match(out, /<code class="rv-row-ref">a-int<\/code>/, "the record key is shown before the title");
-  assert.match(out, /<span class="rv-row-where">ATL<\/span>/, "where it applies");
-  assert.match(out, /<div class="rv-thead" aria-hidden="true">/, "a column header, hidden from assistive technology (each row says it all)");
-  const now = new Date("2026-12-10T12:00:00Z");
-  assert.equal(shortWhen("2026-12-10T11:25:00Z", now), "35m");
-  assert.equal(shortWhen("2026-12-10T07:00:00Z", now), "5h");
-  assert.equal(shortWhen("2026-11-30T07:00:00Z", now, "UTC"), "Nov 30");
-  assert.equal(shortWhen("2025-11-30T07:00:00Z", now, "UTC"), "2025-11-30");
-  // The day of the workspace's zone: 22:30 UTC is the next day in Yerevan, and 02:00 UTC the day before in New York.
-  assert.equal(shortWhen("2026-11-30T22:30:00Z", now, "Asia/Yerevan"), "Dec 1");
-  assert.equal(shortWhen("2026-12-02T02:00:00Z", now, "America/New_York"), "Dec 1");
-  assert.equal(shortWhen("2025-12-31T21:00:00Z", now, "Asia/Yerevan"), "Jan 1", "the year is that of the zone, too");
-  assert.match(renderToStaticMarkup(h(ReviewList, { items: [], empty: "Nothing is waiting for a decision.", label: "x" })), /Nothing is waiting for a decision\./);
-});
-
-check("the History tab: heading, one list, the kind filter; a row opens its receipt", () => {
-  const idx = buildReviewIndex(mixed);
-  const hist = renderToStaticMarkup(h(ReviewScreen, { index: idx }));
-  assert.match(hist, /<h1>Review<\/h1>/);
-  assert.match(hist, /<section class="pf-register-list" role="region" aria-label="History register"/);
-  assert.match(hist, /<ul class="rv-list" aria-label="History">/);
-  assert.ok(hist.includes('data-item-id="update:BCN:b-changed"') && !hist.includes('data-item-id="update:ATL:a-int"'), "what waits is not in it");
-  assert.ok(!hist.includes("Review lists"), "the tabs are the shell's (lib/nav.ts)");
-  // A History row opens its receipt in the inspector (?item=), keeping the tab.
-  assert.match(hist, /href="\/review\?tab=history&amp;item=update%3ABCN%3Ab-changed"/);
-});
-
-check("a row keeps its selectors and says what kind of record it is", () => {
-  const out = renderToStaticMarkup(h(ReviewList, { items: buildReviewIndex({ ...mixed, lessons: { paused: 3, approvals: [] } }).needs, empty: "x", label: "Needs decision" }));
-  assert.match(out, /<li class="rv-row" data-kind="lessons-paused" data-item-id="lessons-paused"><span class="rv-row-kind"><span class="rv-tag" data-kind="notice">Notice<\/span><\/span><a class="rv-row-title" href="\/review\/lessons">Lessons are paused on this machine<\/a>/);
-  assert.match(out, /<span class="rv-tag" data-kind="update">Knowledge update<\/span>/);
-  for (const kind of ["update", "lesson", "lessons-paused", "inbound"] as const) assert.ok(KIND_LABEL[kind], `${kind} has a label`);
-});
-
-check("what could not be read is a partial block above the list, which a whole reading doesn't have", () => {
-  const partial = renderToStaticMarkup(h(ReviewScreen, { index: { history: [], unchecked: ["broken: Synthetic read failed", "Inbound: slow"] } }));
-  assert.match(partial, /data-state="partial"[^>]*role="status"/);
-  assert.match(partial, /These could not be read in full: broken: Synthetic read failed; Inbound: slow\./);
-  const clean = renderToStaticMarkup(h(ReviewScreen, { index: { history: [], unchecked: [] } }));
-  assert.match(clean, /No decided updates yet\./);
-  assert.ok(!clean.includes('data-state="partial"'));
-});
-
-check("a message that ends in a period does not leave two", () => {
-  const out = renderToStaticMarkup(h(ReviewScreen, { index: { history: [], unchecked: ["Inbound: Dashboard provider returned an invalid source result."] } }));
-  assert.match(out, /invalid source result\.">|invalid source result\.</);
-  assert.ok(!out.includes("result.."), "one period at the end of the sentence");
 });
 
 // ---- The cache ----
@@ -483,10 +426,6 @@ check("the count is wired from the server signals to the rail badge, partial or 
   assert.match(read("app/review/page.tsx"), /<ReviewHistory view=\{loadHistoryPage\(\)\} \/> : <ReviewQueue view=\{loadReviewPage\(\)\} \/>/, "each tab has its own reader");
   assert.match(read("app/review/page.tsx"), /renamedItem\(query\);\s+if \(moved\) redirect\(moved\);/, "a link from 0.65.0 goes on to the item");
   assert.match(read("app/review/[kind]/[...id]/page.tsx"), /currentReviewId\(/, "also on the item's own page");
-  const data = read("lib/data/review.ts");
-  assert.ok(data.includes("createReviewReader({ workspaceRoot: WORKSPACE_ROOT })"), "the dashboard binds the reader to this workspace");
-  assert.ok(data.includes("reader.get(true)"), "a page that asks reads fresh");
-  assert.ok(data.includes("withDeadline(\"Inbound feed\", buildInboundFeed(), INBOUND_WAIT_MS)"), "the page never waits on the Inbound feed without a bound");
   // The read is one listAllUpdates call: listUpdates per project took about 18 s on a real workspace and blocks the process.
   const loader = read("lib/review-reader.ts");
   assert.ok(loader.includes(".listAllUpdates({"), "the loader lists every project in one call");

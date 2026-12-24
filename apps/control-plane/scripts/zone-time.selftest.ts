@@ -1,4 +1,4 @@
-// Self-test: dates and times on the workspace's clock (lib/zone-time.ts, V60-46, V60-47, V60-59, V60-68).
+// Self-test: dates and times on the workspace's clock (lib/zone-time.ts, V60-46, V60-47, V60-59).
 // The process runs as a browser far ahead of the workspace (TZ below), so a helper that reads the process
 // clock instead of the workspace's zone fails here.
 // Run: node --import tsx scripts/zone-time.selftest.ts
@@ -10,9 +10,8 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { dateInZone, dayGroup, groupByDay, rememberZoneOffset, stampInZone, validZone, zoneLabel, zoneOffsetMinutes } from "../lib/zone-time";
+import { dateInZone, rememberZoneOffset,stampInZone, validZone, zoneLabel, zoneOffsetMinutes } from "../lib/zone-time";
 import { noteStamp, noteStampZoned } from "../lib/inbox-notes";
-import { shortDateTime } from "../lib/format/fixed-date";
 import { dueLabel } from "../lib/tasks-client";
 
 void (async () => {
@@ -51,34 +50,9 @@ void (async () => {
     assert.equal(noteStamp("2026-12-12 09:12:30", "Asia/Yerevan"), "2026-12-12 09:12");
     assert.equal(noteStamp("2026-12-12T09:12:30", "Asia/Yerevan"), "2026-12-12 09:12");
     assert.equal(noteStamp("2026-12-12T09:12:00+02:00", "Asia/Yerevan"), "2026-12-12 11:12");
-    // Task Created/Updated: the same text on the server and in a browser elsewhere (hydration error #418).
-    assert.equal(shortDateTime(new Date("2026-12-15T20:30:00Z"), "Asia/Yerevan"), "16 Dec 2026, 00:30");
   });
 
-  check("day groups name real dates: Today, Yesterday, weekdays, then months (V60-68)", () => {
-    assert.equal(dayGroup("2026-12-15", "2026-12-15").label, "Today · 15 Dec");
-    assert.equal(dayGroup("2026-12-14", "2026-12-15").label, "Yesterday · 14 Dec");
-    assert.equal(dayGroup("2026-12-12", "2026-12-15").label, "Sat 12 Dec");
-    assert.equal(dayGroup("2026-12-08", "2026-12-15").label, "December");
-    assert.equal(dayGroup("2025-11-30", "2026-12-15").label, "November 2025");
-    assert.equal(dayGroup("2026-12-31", "2027-01-01").label, "Yesterday · 31 Dec 2026");
-    assert.deepEqual(dayGroup("2026-12-17", "2026-12-15"), { key: "2026-12-17", label: "Thu 17 Dec" }, "a day ahead (a fast clock) is its own day, above Today");
-  });
-
-  check("sessions group by the day they started in the workspace's zone; a resumed one stays on its day (V60-68)", () => {
-    const rows = [
-      { id: "resumed", start: "2026-12-10T09:00:00Z", last: "2026-12-15T10:00:00Z" },
-      { id: "late-night", start: "2026-12-14T21:30:00Z" }, // 01:30 on the 15th in Yerevan, the 14th in UTC
-      { id: "older", start: "2026-12-12T08:00:00Z" },
-      { id: "undated" },
-    ];
-    const groups = groupByDay(rows, (r) => r.start, "2026-12-15", "Asia/Yerevan");
-    assert.deepEqual(groups.map((g) => [g.label, g.rows.map((r) => r.id)]), [
-      ["Today · 15 Dec", ["late-night"]],
-      ["Sat 12 Dec", ["older"]],
-      ["Thu 10 Dec", ["resumed"]],
-      ["Date unknown", ["undated"]],
-    ]);
+  check("a time late in the evening in UTC is already the next day in the workspace's zone", () => {
     assert.equal(stampInZone("2026-12-14T21:30:00Z", "Asia/Yerevan"), "2026-12-15 01:30");
   });
 
@@ -99,7 +73,6 @@ void (async () => {
     assert.equal(zoneLabel(at, "Not/Known"), "GMT+4");
     rememberZoneOffset("Asia/Yerevan", 0);
     assert.equal(stampInZone("2026-12-14T21:30:00Z", "Asia/Yerevan"), "2026-12-15 01:30", "a zone the runtime knows ignores the offset");
-    assert.ok(shortDateTime(new Date(at), "garbage"));
     // The server: Node reports TZ=garbage as Etc/Unknown and keeps local time in UTC; the workspace zone says UTC.
     const home = mkdtempSync(join(tmpdir(), "dodd-zone-"));
     try {

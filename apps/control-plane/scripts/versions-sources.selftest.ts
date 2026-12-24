@@ -38,7 +38,8 @@ interface Source {
 const GIT = "fx-charts"; // a checkout of its own with a release tag, as an installed pack is
 const PACKS = [GIT, CONTRACT_PACK_ID as string, "fx-off"];
 const row = (page: Page, id: string) => page.rows.find((r) => r.id === id);
-const history = (page: Page, key: string) => page.install?.history.find((h) => h.key === key)?.state.label;
+const checkSays = (page: Page) => page.install?.history.check.state?.label;
+const attempts = (page: Page) => page.install?.history.rows?.map((r) => `${r.id} ${r.outcome}`) ?? null;
 const noAdvice = (page: Page) => assert.ok(!JSON.stringify(page.install?.packNotes ?? []).includes("packOverrides"), "nobody is told to delete the \"off\" of a pack that is installed");
 
 async function main() {
@@ -166,7 +167,7 @@ async function main() {
     assert.deepEqual(first.partial, [], "nothing is broken yet");
     assert.deepEqual(first.rows.map((r) => r.id), ["core", GIT, CONTRACT_PACK_ID, "fx-off"]);
     assert.match(row(first, CONTRACT_PACK_ID)!.facts ?? "", /\d+ of \d+ jobs? on/);
-    assert.deepEqual([row(first, GIT)?.state.label, row(first, "fx-off")?.state.label, history(first, "update"), history(first, "check")], ["Up to date", "Off", "Done", "Done"], JSON.stringify(first.rows));
+    assert.deepEqual([row(first, GIT)?.state.label, row(first, "fx-off")?.state.label, attempts(first)?.join(), checkSays(first)], ["Up to date", "Off", "dashboard:fixture-1 updated", "Done"], JSON.stringify(first.rows));
 
     const sources: Source[] = [
       { rel: "dodd.config.yaml", junk: "moduleRoots: 5\n", named: /dodd\.config\.yaml/, empty: ["missing"], all: true, of: PACKS, never: (p) => { assert.equal(p.packsRead, false, "never \"No pack is installed\""); noAdvice(p); } },
@@ -176,20 +177,63 @@ async function main() {
       { rel: `${GIT_AT}/modules/${GIT}/dodd.module.yaml`, junk: "name: 5\nrequires: what\n", named: new RegExp(GIT), empty: ["missing"], of: [GIT], never: (_, open) => assert.equal(open[GIT]!.kind, "unread", "the open row says that nothing of it is loaded, not that there is no such pack") },
       { rel: `packs/${CONTRACT_PACK_ID}/modules/fx-notes/jobs/notes-digest/config.yaml`, junk: "name: 5\n", named: /notes-digest/, empty: ["missing"], of: [CONTRACT_PACK_ID], never: (p) => assert.ok(row(p, GIT)) },
       { rel: ".dodd/migrations.json", named: /the record of the migrations|Migrations/, empty: ["missing"], of: [], never: (p) => assert.ok(!p.install || p.install.migrated === null, "never \"None waits\"") },
-      { rel: ".dodd/updates/status.json", named: /the last update/, empty: ["missing"], of: [], never: (p) => assert.equal(history(p, "update"), "Could not be read") },
-      { rel: ".dodd/updates/cli-status.json", named: /the last command-line upgrade/, empty: ["missing"], of: [], never: (p) => assert.equal(history(p, "command-line"), "Could not be read") },
-      { rel: ".dodd/cache/updates/release-check.json", named: /the last release check/, empty: ["missing"], of: ["core", ...PACKS], never: (p) => { assert.equal(p.checkUnread, true); assert.equal(history(p, "check"), "Could not be read"); assert.ok(!JSON.stringify(p.rows).toLowerCase().includes("not checked yet")); } },
+      { rel: ".dodd/updates/status.json", named: /the last update/, empty: ["missing"], of: [], never: (p) => assert.equal(attempts(p), null, "never \"No update has run\"") },
+      { rel: ".dodd/updates/cli-status.json", named: /the last command-line upgrade/, empty: ["missing"], of: [], never: (p) => assert.deepEqual(attempts(p), ["dashboard:fixture-1 updated"], "the other one stays") },
+      { rel: ".dodd/cache/updates/release-check.json", named: /the last release check/, empty: ["missing"], of: ["core", ...PACKS], never: (p) => { assert.equal(p.checkUnread, true); assert.equal(checkSays(p), "Could not be read"); assert.ok(!JSON.stringify(p.rows).toLowerCase().includes("not checked yet")); } },
       { rel: `${GIT_AT}/package.json`, named: /the version of fx-charts|the checkout of fx-charts/, empty: ["missing"], of: [GIT], never: (p) => assert.notEqual(row(p, GIT)?.state.label, "Up to date") },
       { rel: `${GIT_AT}/.git/HEAD`, named: /the checkout of fx-charts/, of: [GIT], never: (p) => assert.notEqual(row(p, GIT)?.state.label, "Up to date") },
     ];
+    // The main that the release check fetched is a commit that is not there any more: git can't say which tags are on it.
+    const ref = path.join(charts.dir, ".git/refs/dodd/release-check/main");
+    fs.mkdirSync(path.dirname(ref), { recursive: true });
+    fs.writeFileSync(ref, `${"1".repeat(40)}\n`);
+    const lost = await loadVersionsPage();
+    assert.match(names(lost), /the releases of fx-charts/);
+    assert.deepEqual([row(lost, GIT)!.state.label, row(lost, GIT)!.newest, row(lost, "core")!.state.label], ["Not known", null, row(first, "core")!.state.label], "never \"Up to date\"");
+    fs.rmSync(path.join(charts.dir, ".git/refs/dodd"), { recursive: true });
     for (const source of sources) await breaks(source, source.folder ? every.filter((h) => h !== "damaged") : every, good, before);
 
     // Files whose content is valid and still not what Dodd writes there.
-    for (const [rel, junk] of [[".dodd/cache/updates/release-check.json", "{}"], [".dodd/cache/updates/release-check.json", "[]"], [".dodd/updates/status.json", '{"state":5}'], [".dodd/migrations.json", "null"]] as const) {
+    for (const [rel, junk] of [[".dodd/cache/updates/release-check.json", "{}"], [".dodd/cache/updates/release-check.json", "[]"], [".dodd/updates/status.json", '{"state":5}'], [".dodd/updates/status.json", `{"state":"failed","at":"${at}","what":"core"}`], [".dodd/updates/status.json", '{"state":"updated","at":"soon"}'],
+      [".dodd/cache/updates/release-check.json", `{"checkedAt":"${at}","repos":[{"name":"dodd-core","latest":5}]}`], [".dodd/cache/updates/release-check.json", `{"checkedAt":"${at}","repos":[{"name":"dodd-core","unreleased":{"changes":5}}]}`], [".dodd/updates/cli-status.json", '{"state":"failed"}'], [".dodd/migrations.json", "null"]] as const) {
       await breaks({ ...sources.find((s) => s.rel === rel)!, junk }, ["damaged"], good, before);
     }
+    fs.renameSync(path.join(ws, ".dodd/updates/status.json"), path.join(ws, "status.kept"));
+    put(".dodd/updates/status.json", { state: 5 });
+    assert.match((await loadVersionsPage()).partial.map((p) => p.reason).join(), /writes it anew\. Its content is not what Dodd writes there\.$/, "Dodd found that, and not the system");
+    fs.renameSync(path.join(ws, "status.kept"), path.join(ws, ".dodd/updates/status.json"));
+    // The receipts of the attempts: one that can't be read is named, and the others stay.
+    put(".dodd/updates/history/older-1-1.json", { source: "updater", attempt: "older", state: "restarted", at: new Date(Date.now() - 7_200_000).toISOString(), what: [] });
+    put(".dodd/upgrades/by-hand.json", { source: "cli", state: "failed", at: new Date(Date.now() - 9_000_000).toISOString(), before: [], after: [] });
+    const all = ["dashboard:fixture-1 updated", "dashboard:older restarted", "terminal:by-hand failed"];
+    const full = await loadVersionsPage();
+    assert.deepEqual([attempts(full), full.partial], [all, []]);
+    for (const [rel, n, folder] of [[".dodd/updates/history", 1, true], [".dodd/upgrades", 2, true], [".dodd/updates/history/older-1-1.json", 1, false], [".dodd/upgrades/by-hand.json", 2, false]] as const) {
+      await breaks({ rel, folder, named: /the update history/, empty: ["missing"], of: [], never: (p) => { assert.deepEqual(attempts(p), all.filter((_, i) => i !== n)); assert.match(p.partial[0]!.reason, /The other attempts are there\.$/); } }, folder ? every.filter((h) => h !== "damaged") : every, shape(full), before);
+    }
+    for (const rel of [".dodd/updates/history", ".dodd/upgrades"]) fs.rmSync(path.join(ws, rel), { recursive: true });
     // The line that can't be read holds a setting: the place is said, and never the line.
     await breaks({ rel: "dodd.config.yaml", junk: 'modules:\n  fx-charts:\n    config:\n      apiKey: "value-of-fx-charts" oops\n', named: /dodd\.config\.yaml/, all: true, of: PACKS, never: (p, open) => { assert.ok(!JSON.stringify([p, open]).includes("value-of-fx-charts"), "no setting in the message"); assert.match(JSON.stringify(p.partial), /not valid YAML at line 4, column \d+\./); } }, ["damaged"], good, before);
+    // The same for a job, where the parser gives no place and ends with the value.
+    await breaks({ rel: `packs/${CONTRACT_PACK_ID}/modules/fx-notes/jobs/notes-digest/config.yaml`, junk: "name: notes-digest\nexec:\n  token: *made-up-value\n", named: /notes-digest/, of: [CONTRACT_PACK_ID], never: (p, open) => { assert.ok(!JSON.stringify([p, open]).includes("made-up-value"), "no value of a setting"); assert.match(JSON.stringify([p, open]), /It is not valid YAML\./); } }, ["damaged"], good, before);
+    // A backslash in quotes, as in a path: that message begins like the schema's, and has the line of the file below it.
+    for (const rel of [`packs/${CONTRACT_PACK_ID}/modules/fx-notes/jobs/notes-digest/config.yaml`, `packs/${CONTRACT_PACK_ID}/modules/fx-notes/dodd.module.yaml`]) {
+      await breaks({ rel, junk: 'name: notes-digest\nexec:\n  token: "\\qmade-up-value"\n', named: /fx-notes|notes-digest/, of: [CONTRACT_PACK_ID], never: (p, open) => { assert.ok(!JSON.stringify([p, open]).includes("made-up-value"), `${rel}: no value of a setting`); assert.match(JSON.stringify([p, open]), /It is not valid YAML at line 3, column \d+\./); } }, ["damaged"], good, before);
+    }
+    // The pack's own manifest, in the row and in the open row.
+    for (const junk of ["schema: dodd.pack/1\ndescription: *made-up-value\n", 'schema: dodd.pack/1\ndescription: "\\qmade-up-value"\n']) {
+      const manifest = path.join(ws, "packs", CONTRACT_PACK_ID, "dodd.pack.yaml");
+      const kept = fs.readFileSync(manifest);
+      fs.writeFileSync(manifest, junk);
+      try {
+        const page = await loadVersionsPage();
+        const said = JSON.stringify([page, await Promise.all(page.rows.map((r) => loadVersion(r.id)))]);
+        assert.ok(!said.includes("made-up-value"), `no line of the manifest: ${said}`);
+        assert.match(said, /not valid YAML/);
+      } finally {
+        fs.writeFileSync(manifest, kept);
+      }
+    }
     // A registry that has lost the very word for the packs: the pack host takes every pack as on, and the page says why.
     await breaks({ rel: ".dodd/machine.yaml", named: /\.dodd\/machine\.yaml/, of: PACKS, never: (p) => assert.equal(row(p, CONTRACT_PACK_ID)?.state.kind, first.rows.find((r) => r.id === CONTRACT_PACK_ID)!.state.kind) }, ["damaged"], good, before);
     // Settings that were saved and could not be opened since: once the rights are repaired the page is right again, without another save.

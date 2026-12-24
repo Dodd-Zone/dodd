@@ -150,14 +150,3 @@ export function contributions(): Contributions {
   cached = { stamp: errors.length ? null : stamp, value };
   return value;
 }
-
-/** One installed module's effective config ({} when the module is not installed). */
-export function moduleConfig(name: string): Record<string, unknown> {
-  return contributions().config[name] ?? {};
-}
-
-/** A config value as a non-empty string, else null. */
-export function configString(cfg: Record<string, unknown>, key: string): string | null {
-  const v = cfg[key];
-  return typeof v === "string" && v.trim() ? v.trim() : null;
-}

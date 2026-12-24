@@ -7,10 +7,10 @@ import path from "node:path";
 import { after, before } from "node:test";
 import { fileURLToPath } from "node:url";
 import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
-import { ago, writeCheck, writeOff, writeUpdate, writeVersions } from "../fixtures/versions.mjs";
+import { ago, writeCheck, writeHistory, writeOff, writeUpdate, writeVersions } from "../fixtures/versions.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
 import { escapeIsBack } from "../lib/device.mjs";
-import { expectAccessible, expectCount, expectWidths, focused, links, openList, rows } from "../lib/list-page.mjs";
+import { count, expectAccessible, expectWidths, focused, links, openList, rows } from "../lib/list-page.mjs";
 import { eventually } from "../lib/page.mjs";
 import { expectRecord, heading, panel, settled } from "../lib/record.mjs";
 import { flow } from "../lib/spec.mjs";
@@ -35,6 +35,8 @@ const said = async (page, name) => (await row(page, name).innerText()).replace(/
 const section = (page, name) => panel(page).getByRole("region", { name, exact: true });
 const fold = (page, name) => panel(page).locator("details").filter({ has: page.locator("summary").filter({ hasText: name }) });
 const button = (page, name) => page.getByRole("button", { name, exact: true });
+/** A line of the update history, by a part of its title. */
+const attempt = (page, title) => page.locator(".dodd-versions .dodd-row").filter({ hasText: title });
 const updateNow = (page) => page.getByRole("button", { name: /^Update now/ });
 const alert = (page, text) => page.locator(".dodd-page .dodd-alert").filter({ hasText: text });
 const dialog = (page) => page.getByRole("dialog").or(page.getByRole("alertdialog")).filter({ has: page.getByRole("button") }).last();
@@ -53,6 +55,7 @@ async function stop(page, on = {}) {
     const answer = on[name];
     if (answer === undefined) return route.abort();
     const body = typeof answer === "function" ? await answer(request) : answer;
+    if (body === null) return route.abort(); // the dashboard is away
     return route.fulfill({ status: body.http ?? 200, json: body.json ?? body });
   });
   return calls;
@@ -73,7 +76,7 @@ flow("versions.list", { server: "empty" }, async ({ page, phone, go }) => {
   const shift = await page.evaluate(() => globalThis.shift);
   assert.ok(shift < 0.05, `layout shift ${shift}`);
   assert.deepEqual(await links(page).allTextContents(), ["Dodd core", "backups", "Disk space", "maps", "notes", "worktrees"], "the core, then every pack");
-  assert.deepEqual(await expectCount(page), [6, 6]);
+  assert.equal(await count(page), "", "no number in the toolbar");
   assert.match(await page.title(), /^System · Versions and updates/);
 
   assert.match(await said(page, "backups"), /1\.4\.2 .*1\.5\.0 .*Update ready/);
@@ -146,7 +149,7 @@ flow("versions.addresses", desktop, async ({ page, go }) => {
 
 flow("versions.record", { server: "empty" }, async ({ page, phone, go }) => {
   await stop(page);
-  await expectRecord(page, go, { url: url(), param: "pack", name: "worktrees", noun: "version", from: "/api/versions/record", phone, missing: 'There is no pack "gone-for-good" in this workspace.' });
+  await expectRecord(page, go, { url: url(), param: "pack", name: "worktrees", noun: "pack", from: "/api/versions/record", phone, missing: 'There is no pack "gone-for-good" in this workspace.' });
 });
 
 flow("versions.open", { server: "empty" }, async ({ page, phone, go }) => {
@@ -162,8 +165,8 @@ flow("versions.open", { server: "empty" }, async ({ page, phone, go }) => {
   await fold(page, "Each job").locator("summary").press("Enter");
   assert.deepEqual(await fold(page, "Each job").getByRole("link").evaluateAll((all) => all.map((a) => a.getAttribute("href"))), ["/system?job=tree-cleanup", "/system?job=tree-scan"]);
   assert.match(await words(fold(page, "Each job").getByRole("listitem").filter({ hasText: "tree-scan" })), /09:00.*Never run.*On$/);
-  assert.match(await words(section(page, "Release")), /Installed 2\.1\.0 Newest release 2\.1\.0 Release At v2\.1\.0, no local changes Updates With the core and every other pack, in one update/);
-  const details = fold(page, "Details");
+  assert.match(await words(section(page, "Release")), /Installed 2\.1\.0 Newest release 2\.1\.0 Checkout At v2\.1\.0, no local changes Updates With the core and every other pack, in one update/);
+  const details = fold(page, "Folder, settings and secrets");
   assert.equal(await details.evaluate((d) => d.open), false, "the folder and the settings come last, and folded");
   await details.locator("summary").press("Enter");
   assert.match(await words(details), /keepDays 14 .*FX_TREES_TOKEN/);
@@ -194,7 +197,9 @@ flow("versions.open", { server: "empty" }, async ({ page, phone, go }) => {
   await go(url("&pack=core"));
   await section(page, "Full check").getByText("node ops/scripts/doctor.mjs --ws <workspace>").waitFor();
   await section(page, "Full check").getByRole("button", { name: /Copy/ }).waitFor();
-  assert.match(await words(section(page, "Release")), /Branch/, "a development copy says its branch");
+  await fold(page, "Branch and commits").locator("summary").press("Enter");
+  assert.match(await words(fold(page, "Branch and commits")), /Branch .*Commits /, "a development copy says its branch");
+  assert.ok(await fold(page, "Branch and commits").evaluate((el) => el.querySelector("dt").getBoundingClientRect().left - el.getBoundingClientRect().left) >= 12, "its rows keep off the frame");
   await expectNotClipped(page);
   await expectAccessible(page);
   assert.deepEqual(calls, [], "reading starts nothing");
@@ -215,8 +220,8 @@ flow("versions.long", { server: "empty" }, async ({ page, phone, go }) => {
     for (const width of phone ? [390, 360] : [1920, 1440, 1024, 768]) {
       await page.setViewportSize({ width, height: 844 });
       await go(url("&pack=fx-deep"));
-      await fold(page, "Details").locator("summary").press("Enter");
-      await fold(page, "Details").getByText("aSettingWithAVeryLongName").waitFor();
+      await fold(page, "Folder, settings and secrets").locator("summary").press("Enter");
+      await fold(page, "Folder, settings and secrets").getByText("aSettingWithAVeryLongName").waitFor();
       await expectNotClipped(page);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `nothing scrolls sideways at ${width}px`);
     }
@@ -252,7 +257,7 @@ flow("versions.widths", desktop, async ({ page, go }) => {
   // What is open stays open over a change of the width and a page that is read again.
   await links(page).nth(1).click();
   await panel(page).waitFor();
-  const check = page.locator(".dodd-versions details").filter({ hasText: "Last release check" });
+  const check = page.locator(".dodd-versions details").filter({ hasText: "What the check found" });
   await check.locator("summary").click();
   for (const width of [1920, 1024, 768, 1440]) {
     await page.setViewportSize({ width, height: 900 });
@@ -269,6 +274,9 @@ flow("versions.phone", { server: "empty", kinds: ["phone"] }, async ({ page, go 
     await go(url());
     await expectNotClipped(page);
     await expectTargets(page, { scope: "main", allow: ".dodd-row" });
+    // Two numbers on a card say which is which.
+    for (const word of ["Installed", "Newest release"]) assert.equal(await row(page, "backups").getByText(word, { exact: true }).evaluate((e) => e.getBoundingClientRect().width > 20), true, `${word} at ${width}px`);
+    assert.match(await said(page, "backups"), /Installed 1\.4\.2 Newest release 1\.5\.0/);
   }
 });
 
@@ -281,10 +289,10 @@ flow("versions.states", desktop, async ({ page, go }) => {
     await button(page, "Clear message").waitFor();
     assert.match(await said(page, "Dodd core"), /Update failed/);
     await expectAccessible(page);
-    const last = page.locator(".dodd-versions details").filter({ hasText: "Last one-click update" });
-    assert.match(await last.innerText(), /Failed, rolled back/);
-    await last.locator("summary").click();
-    assert.match(await last.innerText(), /core 0\.63\.0 to 0\.64\.0/);
+    assert.match(await attempt(page, "Dodd core 0.63.0 to 0.64.0, backups 1.4.0 to 1.4.2").innerText(), /From the dashboard[\s\S]*Failed, rolled back/);
+    const last = page.locator(".dodd-versions details").filter({ hasText: "Details of this attempt from the dashboard" });
+    await last.locator("summary").press("Enter");
+    assert.match(await last.innerText(), /The build of the dashboard failed[\s\S]*updates\/fixture-1\.log/, "the updater's own words, and its log");
 
     await again({ state: "blocked", error: "Two programs use the folders.", blockers: ["editor (412)", "terminal (97)"] });
     await alert(page, "The last update was blocked, so nothing was stopped or changed.").waitFor();
@@ -300,9 +308,13 @@ flow("versions.states", desktop, async ({ page, go }) => {
     assert.equal(await page.getByText("Update failed").count(), 0, "a restart that failed marks no row");
     await again({ state: "rollback-incomplete", error: "1 file changed since" });
     await alert(page, "files that changed since the update began were left alone").waitFor();
-    assert.equal(await page.getByText(/upgrade\.mjs --recover/).filter({ visible: true }).count(), 0, "a command is not in the sentence");
-    await alert(page, "were left alone").getByText("Details", { exact: true }).click();
-    await alert(page, "were left alone").getByText(/upgrade\.mjs --recover --ws <workspace> --yes --keep-changes/).waitFor();
+    assert.doesNotMatch(await alert(page, "were left alone").innerText(), /upgrade\.mjs/, "a command is not in the sentence");
+    for (const [name, code] of [["After you restored them", "--yes"], ["To keep them as they are", "--yes --keep-changes"]]) {
+      await page.locator(".dodd-code").filter({ hasText: name }).getByText(`node ops/scripts/upgrade.mjs --recover --ws <workspace> ${code}`, { exact: true }).waitFor();
+    }
+    const gaps = await page.locator(".dodd-code").evaluateAll((all) => all.map((el) => el.nextElementSibling.getBoundingClientRect().top - el.getBoundingClientRect().bottom));
+    assert.ok(gaps.length === 2 && gaps.every((gap) => gap >= 8), `the commands stand apart from each other and from the rows: ${gaps}`);
+    await expectAccessible(page);
     assert.match(await said(page, "backups"), /Update failed/);
     writeUpdate(ws, null);
 
@@ -312,11 +324,53 @@ flow("versions.states", desktop, async ({ page, go }) => {
     assert.match(await said(page, "worktrees"), /Check failed/);
     fs.rmSync(path.join(ws, ".dodd", "cache", "updates", "release-check.json"));
     await go(url());
-    assert.match(await said(page, "worktrees"), /Not checked yet/);
     await page.locator(".topbar").getByText("Releases not checked yet").waitFor();
+    assert.match(await said(page, "worktrees"), /2\.1\.0.*newest release not known.*\bOn\b/, "installed, and nothing to compare it with");
+    assert.equal(await page.locator("main").getByText("Not checked yet").count(), 0, "said once, under the title of the page");
+    assert.equal(await page.getByRole("heading", { name: "Waiting for a release" }).count(), 0);
+    await attempt(page, "No release check yet").waitFor();
+    await expectAccessible(page);
   } finally {
     writeUpdate(ws, null);
     writeCheck(ws);
+  }
+});
+
+flow("versions.history", { server: "empty" }, async ({ page, phone, go }) => {
+  let fails = false;
+  await stop(page);
+  await page.route("**/api/install/history?*", (route) => (fails ? route.fulfill({ status: 500, json: { error: "made up" } }) : route.fallback()));
+  const shown = () => page.locator(".dodd-versions .dodd-row").count();
+  const more = page.getByRole("button", { name: /^Show \d+ more$/ });
+  try {
+    await go(url());
+    await page.getByText("No update has run here yet.").waitFor();
+    assert.equal(await attempt(page, "Last release check").getByRole("link", { name: "View job" }).getAttribute("href"), "/system?job=release-check");
+
+    writeHistory(ws, 23);
+    await go(url());
+    assert.equal(await shown(), 21, "the check, and the newest twenty");
+    assert.match(await attempt(page, "Dodd core 0.1.16 to 0.1.17").innerText(), /Failed/);
+    fails = true;
+    await press(more);
+    await page.getByText("Older updates can't be read now.").waitFor();
+    assert.equal(await shown(), 21, "what is there stays");
+    fails = false;
+    await press(page.locator(".dodd-versions").getByRole("button", { name: "Retry" }));
+    await eventually(async () => assert.equal(await shown(), 24));
+    await attempt(page, "Dodd core 0.1.0 to 0.1.1").waitFor();
+    assert.equal(await more.count(), 0);
+    await expectNotClipped(page);
+    await expectAccessible(page);
+    if (phone) await expectTargets(page, { scope: ".dodd-versions", allow: ".dodd-row" });
+
+    writeHistory(ws, 103);
+    await go(url());
+    for (let i = 0; i < 4; i++) { await eventually(async () => assert.equal(await shown(), 21 + 20 * i)); await press(more); }
+    await page.getByText("3 older ones are in the state folder, under updates/history and upgrades.").waitFor();
+    await eventually(async () => assert.match(await focused(page), /^3 older ones/, "the button is gone, and the focus is on what stands there"));
+  } finally {
+    writeHistory(ws, null);
   }
 });
 
@@ -339,7 +393,7 @@ flow("versions.unreadable", desktop, async ({ page, go }) => {
     assert.ok(!(await page.locator("main").innerText()).includes(root), "no path of this computer");
     // An open pack can't be told from one that is gone, so that is not said.
     await go(url("&pack=worktrees"));
-    await panel(page).getByText("This version can't be read").waitFor();
+    await panel(page).getByText("This pack can't be read").waitFor();
     await press(panel(page).locator(".dodd-alert summary"));
     await panel(page).getByText('Whether "worktrees" is installed is not known: dodd.config.yaml.').waitFor();
     assert.equal(await panel(page).getByText("There is no pack").count(), 0);
@@ -393,6 +447,40 @@ flow("versions.update", desktop, async ({ page, go }) => {
   await mark(page);
   status = null; // it ended, and another window cleared its message already
   await loadedAgain(page);
+});
+
+flow("versions.long-update", desktop, async ({ page, go }) => {
+  // One step that takes 25 minutes, and then a dashboard that is away for 11.
+  await page.clock.install();
+  let answer = { status: { state: "upgrading", at: new Date().toISOString() } };
+  await stop(page, { "GET /api/install/update": () => answer });
+  writeUpdate(ws, { state: "upgrading", at: ago(0) });
+  const pass = async (minutes) => {
+    for (let i = 0; i < minutes * 2; i++) {
+      await page.clock.fastForward(30_000);
+      await new Promise((done) => setTimeout(done, 40)); // the question and its answer take real time
+    }
+  };
+  try {
+    await go(url());
+    await alert(page, "An update is running").waitFor();
+    await pass(25);
+    await alert(page, "An update is running").waitFor();
+    assert.deepEqual([await updateNow(page).count(), await dialog(page).count()], [0, 0], "nothing offers a second update");
+    answer = null;
+    await pass(11);
+    await dialog(page).getByText("The dashboard has not answered for ten minutes. This page goes on asking.").waitFor();
+    await page.keyboard.press("Escape");
+    await alert(page, "An update is running").waitFor();
+    assert.equal(await updateNow(page).count(), 0);
+    await mark(page);
+    writeUpdate(ws, null);
+    answer = { status: null };
+    await pass(1);
+    await loadedAgain(page);
+  } finally {
+    writeUpdate(ws, null);
+  }
 });
 
 flow("versions.running", desktop, async ({ page, go }) => {

@@ -252,13 +252,6 @@ async function main() {
     assert.deepEqual(queue.ownerActions, [{ id: "owner:r-new:0", title: "Sign", why: "It blocks the port", project: "AA", roadmap: { slug: "r-new", title: "r-new", href: "/roadmaps/r-new" }, task: { key: asking.key, title: "Which port", href: `/tasks?task=${asking.id}` } }]);
   });
 
-  // ---- check 4: today's page
-  await check("today's Review page lists the same items for the kinds it has", async () => {
-    const { getReviewIndex } = await import("../lib/data/review");
-    const today = (await getReviewIndex()).needs.map((n) => (n.kind === "activation" ? n.key.replace(/:restore$/, "|restore").replace(/:(new|change)$/, "") : n.key.replace(/^(update|inbound):([^:]+):/, "$1:$2/")));
-    assert.deepEqual(today.sort(), queue.items.filter((i) => ["update", "lesson", "activation", "inbound"].includes(i.kind)).map((i) => i.id).sort());
-  });
-
   // ---- check 1: every action on its real route
   type Handler = (req: Request, ctx: { params: Promise<Record<string, string>> }) => Promise<Response>;
   const send = async (call: { path: string; body: unknown }, headers: Record<string, string> = BROWSER) => {

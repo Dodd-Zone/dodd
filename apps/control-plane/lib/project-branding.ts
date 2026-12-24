@@ -19,7 +19,6 @@ const FONT_STACKS: Record<string, string> = {
   "system-ui": "system-ui, sans-serif",
   monospace: "ui-monospace, Consolas, monospace",
 };
-export const FONT_NAMES = ["Space Grotesk", "Inter", "JetBrains Mono", "serif", "sans-serif", "system-ui", "monospace"] as const;
 
 export type LogoType = "image/png" | "image/jpeg" | "image/webp" | "image/gif" | "image/svg+xml";
 

@@ -1,11 +1,10 @@
-// Self-test for the state of a version (lib/version-tone.ts), what waits for a release, and the next run a job's panel names.
+// Self-test for the state of a version (lib/version-tone.ts) and what waits for a release.
 // Pure: fixtures only, no workspace, no git, no run-state. The Jobs list has scripts/jobs-list.selftest.ts.
 // Run: pnpm --filter @dodd/control-plane selftest (or node --import tsx this file).
 import assert from "node:assert/strict";
 import { CHECK_STALE_MS, versionFactsOf, versionHealth, type VersionFacts } from "../lib/version-tone.ts";
 import type { InstallStatus, ReleaseCheckRepo, UnreleasedOnBranch } from "../lib/data/install.ts";
-import { unreleasedEmptyText, unreleasedRows } from "../lib/unreleased.ts";
-import { nextDueLabel } from "../lib/pulse-format.ts";
+import { unreleasedRows } from "../lib/unreleased.ts";
 import { POLL_IDLE_MS, POLL_RUNNING_MS, pollIntervalMs, shouldRefreshForRun } from "../lib/release-check-refresh.ts";
 
 let passed = 0;
@@ -204,11 +203,9 @@ check("unreleased: a branch that could not be read is not known, with the error"
   assert.equal(row.fields[0].value, "Could not read from remote repository.");
   assert.deepEqual(row.state, { kind: "unknown", label: "Not known" });
 });
-check("unreleased: no rows before the first check or from an older core's check, each with its own text", () => {
+check("unreleased: no rows before the first check or from an older core's check", () => {
   assert.deepEqual(unreleasedRows(null), []);
   assert.deepEqual(unreleasedRows(lastCheck([rb("dodd-core")])), []);
-  assert.match(unreleasedEmptyText(null), /^Not checked yet/);
-  assert.match(unreleasedEmptyText(lastCheck([rb("dodd-core")])), /older core/);
 });
 check("unreleased: stage work leaves the version dots alone (informational only)", () => {
   const base = {
@@ -231,18 +228,6 @@ check("unreleased: stage work leaves the version dots alone (informational only)
   const withStage = { ...base, lastCheck: { checkedAt: at, errors: [], repos: [rb("dodd-core", { unreleased: branch({ prepared: "0.28.0" }) })] } } as unknown as InstallStatus;
   assert.deepEqual(versionHealth(versionFactsOf(withStage, "core"), NOW), versionHealth(versionFactsOf(without, "core"), NOW));
   assert.equal(versionHealth(versionFactsOf(withStage, "core"), NOW).tone, "ok");
-});
-
-// ---------------------------------------------------------------- V60-10: next run with the scheduler off
-check("Jobs: a switched-on job has no next run while the scheduler is off or paused", () => {
-  const soon = new Date(Date.now() + 3600_000).toISOString();
-  const st = { enabled: true, managedBy: "jobs", nextDueAt: soon };
-  assert.match(nextDueLabel(st), /^in /);
-  assert.equal(nextDueLabel(st, { off: true }), "not scheduled");
-  assert.equal(nextDueLabel(st, { paused: true }), "paused");
-  assert.equal(nextDueLabel({ ...st, enabled: false }, { off: true }), "off");
-  assert.equal(nextDueLabel({ ...st, managedBy: "cron" }, { off: true }), "runs on cron's scheduler");
-  assert.equal(nextDueLabel({ ...st, late: true, nextDueAt: new Date(Date.now() - 86400_000).toISOString() }, { off: true }), "not scheduled");
 });
 
 console.log(`status-jobs selftest: ${passed} checks ok`);

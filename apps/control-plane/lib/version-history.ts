@@ -4,6 +4,8 @@
 import type { AlertSource } from "@dodd/ui";
 import type { InstallStatus, MigrationRow, UpdateStatus } from "@/lib/data/install";
 import { plainProblem } from "./format/plain-problem";
+import type { UpdateHistoryRow, UpdateOutcome } from "./update-history";
+import { isStep, kindOf, stillRuns, type AttemptKind } from "./update-steps";
 import type { VersionState } from "./version-rows";
 import { CHECK_STALE_MS } from "./version-tone";
 
@@ -17,7 +19,7 @@ export interface Detail {
   /** A path, an address or an id: it gets a copy button. */
   copy?: boolean;
 }
-/** A line that opens to everything that its status file holds. */
+/** A line that opens to all that is known of it. */
 export interface FoldRow {
   key: string;
   title: string;
@@ -30,6 +32,8 @@ export interface PageAlert {
   tone: "info" | "warning" | "error";
   text: string;
   sources?: AlertSource[];
+  /** Commands to choose from, each with what it is for. */
+  commands?: { name: string; code: string }[];
   /** What can be done about it here. */
   retry?: "restart";
   clear?: boolean;
@@ -44,20 +48,15 @@ export interface WaitingMigration {
 /** "core 0.63.0 -> 0.64.0", as the updater writes it, in words. */
 export const inWords = (what: string) => what.replaceAll(" -> ", " to ");
 
-/** What the updater does at the moment. In its first second its file does not say yet whether it updates or only restarts: `either`. */
+/** What the updater does at the moment. */
 export interface AtWork {
-  kind: "update" | "restart" | "either";
+  kind: AttemptKind;
   /** What an update installs: "core 0.63.0 -> 0.64.0". */
   what: string[];
 }
 type Status = Pick<UpdateStatus, "state" | "at" | "what">;
-/** An update that was at work this recently is still at work; an older one stopped on the way. */
-const AT_WORK_MS = 10 * 60_000;
-const BUSY_STATES: readonly string[] = ["preparing", "starting", "stopping", "upgrading", "rolling-back"];
-/** The updater writes what an update installs; for a restart that is an empty list. */
-const kindOf = (last: Pick<Status, "what">): AtWork["kind"] => (last.what ? (last.what.length ? "update" : "restart") : "either");
 /** Null: nothing is at work. That is also so where the status is gone, because somebody cleared the message of the run that ended. */
-export const atWork = (last: Status | null, now: number): AtWork | null => (last && BUSY_STATES.includes(last.state) && now - Date.parse(last.at) < AT_WORK_MS ? { kind: kindOf(last), what: last.what ?? [] } : null);
+export const atWork = (last: Status | null, now: number): AtWork | null => (last && isStep(last.state) && stillRuns(last.at, now) ? { kind: kindOf(last.what), what: Array.isArray(last.what) ? last.what : [] } : null);
 
 /** `names`: what the packs call themselves, by their name in the updater's files. */
 export function workInWords({ kind, what }: AtWork, names: Record<string, string> = {}): string {
@@ -67,87 +66,84 @@ export function workInWords({ kind, what }: AtWork, names: Record<string, string
   return `An update is running${list ? `: ${list}` : ""}. The dashboard restarts, and this page loads again when it is back.`;
 }
 
-const UPDATE: Record<string, VersionState> = {
+const OUTCOME: Record<UpdateOutcome, VersionState> = {
   updated: { kind: "done", label: "Done" },
-  restarted: { kind: "done", label: "Restarted" },
-  "up-to-date": { kind: "done", label: "Nothing to update" },
+  restarted: { kind: "done", label: "Done" },
   "rolled-back": { kind: "failed", label: "Failed, rolled back" },
+  "rollback-incomplete": { kind: "failed", label: "Failed, partly rolled back" },
   failed: { kind: "failed", label: "Failed" },
   blocked: { kind: "blocked", label: "Blocked" },
-  "rollback-incomplete": { kind: "failed", label: "Failed, partly rolled back" },
+  running: { kind: "running", label: "Running" },
+  stopped: { kind: "attention", label: "Did not finish" },
+  unknown: { kind: "unknown", label: "Not known" },
 };
-const COMMAND_LINE: Record<string, VersionState> = { updated: { kind: "done", label: "Done" }, "up-to-date": { kind: "done", label: "Nothing to update" }, failed: { kind: "failed", label: "Failed" }, cancelled: { kind: "skipped", label: "Cancelled" } };
+const BY: Record<UpdateHistoryRow["by"], string> = { dashboard: "From the dashboard", terminal: "From the terminal" };
 
-/** The last one-click update, the last command-line upgrade and the last release check. A later run that worked makes an earlier failure history.
- *  `unread`: why the file of one of them can't be read; it keeps its line. */
-export function historyRows(s: InstallStatus, now: number, unread: { update?: string | null; cli?: string | null; check?: string | null } = {}): FoldRow[] {
-  const lost = (key: string, title: string, reason: string): FoldRow => ({ key, title, state: { kind: "unknown", label: "Could not be read" }, fields: [{ label: "Reason", value: reason }] });
-  const rows: FoldRow[] = [];
-  const { lastUpdate: last, lastCliUpgrade: cli, lastCheck: check } = s;
+/** A line of the update history. */
+export interface HistoryLine {
+  title: string;
+  at?: string | null;
+  note?: string;
+  /** Null: there is nothing to say of it. */
+  state: VersionState | null;
+}
+/** An attempt: what changed, by the names that the list has. */
+export function attemptInWords({ at, by, kind, outcome, what, reason }: UpdateHistoryRow, names: Record<string, string> = {}): HistoryLine {
+  const changes = what.map(({ name, from, to }) => [names[name] ?? (name === "core" ? "Dodd core" : name), to ? (from ? `${from} to ${to}` : to) : ""].filter(Boolean).join(" ")).join(", ");
+  return { title: kind === "restart" ? "Restart of the dashboard" : kind === "either" ? "Update or restart" : changes || "Update", at, note: [BY[by], reason].filter(Boolean).join(" · "), state: OUTCOME[outcome] };
+}
+
+/** Everything that the files of the last run of each kind hold, by the row it belongs to. A command-line upgrade that an update ran is a part of that one. */
+export function attemptDetails({ lastUpdate: last, lastCliUpgrade: cli, lastUpdateSuperseded, lastCliUpgradeSuperseded }: InstallStatus, rowOf: { dashboard: (status: { attempt?: string; startedAt?: string; at?: string }) => string; terminal: (log: string) => string }): Record<string, Detail[]> {
   const repo = (r: { name: string; version: string | null; revision: string | null; dir: string }) => `${r.name} ${r.version ?? "?"}${r.revision ? `, commit ${r.revision.slice(0, 9)}` : ""} (${r.dir})`;
+  const out: Record<string, Detail[]> = {};
   if (last) {
-    const work = atWork(last, now);
-    const unfinished: VersionState = work ? { kind: "running", label: work.kind === "restart" ? "Restarting" : "Running" } : { kind: "attention", label: "Did not finish" };
-    rows.push({
-      key: "update",
-      title: "Last one-click update",
-      // A state that this page does not know was written by a newer updater. It is shown as its own word, never dropped.
-      state: UPDATE[last.state] ?? (BUSY_STATES.includes(last.state) ? unfinished : { kind: "unknown", label: last.state }),
-      at: last.at,
-      fields: [
-        { label: "State", value: last.upgradeState && last.upgradeState !== last.state ? `${last.state} (the upgrade itself: ${last.upgradeState})` : last.state },
-        { label: "Versions", list: (last.what ?? []).map(inWords) },
-        { label: "Error", value: last.error },
-        ...(last.blockers?.length ? [{ label: "Blocked by", list: last.blockers }] : []),
-        { label: "Started", at: last.startedAt },
-        { label: "Last change", at: last.at },
-        { label: "Attempt", value: last.attempt, copy: true },
-        { label: "Log", value: last.log, copy: true },
-        { label: "Since then", value: s.lastUpdateSuperseded ? "A later command-line upgrade put the installed versions in place. This attempt is history." : null },
-      ],
-    });
+    out[rowOf.dashboard(last)] = [
+      { label: "The upgrade", value: last.upgradeState && last.upgradeState !== last.state ? `Ended as "${last.upgradeState}" by itself` : null },
+      { label: "Error", value: last.error },
+      ...(last.blockers?.length ? [{ label: "Blocked by", list: last.blockers }] : []),
+      { label: "Started", at: last.startedAt },
+      { label: "Last change", at: last.at },
+      { label: "Attempt", value: last.attempt, copy: true },
+      { label: "Log", value: last.log, copy: true },
+      { label: "Since then", value: lastUpdateSuperseded ? "A later command-line upgrade put the installed versions in place. This attempt is history." : null },
+    ];
   }
-  if (!last && unread.update) rows.push(lost("update", "Last one-click update", unread.update));
-  if (!cli && unread.cli) rows.push(lost("command-line", "Last command-line upgrade", unread.cli));
   if (cli) {
-    rows.push({
-      key: "command-line",
-      title: "Last command-line upgrade",
-      state: COMMAND_LINE[cli.state] ?? { kind: "unknown", label: cli.state },
-      at: cli.at,
-      fields: [
-        { label: "State", value: cli.state },
-        { label: "Run", value: cli.parentAttempt ? "Part of a one-click update, whose restart has a result of its own" : "On its own, from the command line" },
-        { label: "Part of attempt", value: cli.parentAttempt, copy: true },
-        { label: "Before", list: cli.before.map(repo) },
-        { label: "After", list: cli.after.map(repo) },
-        { label: "Error", value: cli.error },
-        { label: "Started", at: cli.startedAt },
-        { label: "Finished", at: cli.at },
-        { label: "Log", value: cli.log, copy: true },
-        { label: "Since then", value: s.lastCliUpgradeSuperseded ? "A later one-click update finished." : null },
-      ],
-    });
+    const versions = [{ label: "Before", list: cli.before.map(repo) }, { label: "After", list: cli.after.map(repo) }];
+    if (cli.parentAttempt) {
+      const id = rowOf.dashboard({ attempt: cli.parentAttempt });
+      out[id] = [...(out[id] ?? []), ...versions, { label: "Upgrade error", value: cli.error }, { label: "Upgrade log", value: cli.log, copy: true }];
+    }
+    out[rowOf.terminal(cli.log)] = [
+      { label: "Part of attempt", value: cli.parentAttempt, copy: true },
+      ...versions,
+      { label: "Error", value: cli.error },
+      { label: "Started", at: cli.startedAt },
+      { label: "Finished", at: cli.at },
+      { label: "Log", value: cli.log, copy: true },
+      { label: "Since then", value: lastCliUpgradeSuperseded ? "A later one-click update finished." : null },
+    ];
   }
-  if (unread.check) return [...rows, lost("check", "Last release check", unread.check)];
-  const failed = check?.repos.filter((r) => r.fetchError).length ?? 0;
-  rows.push({
-    key: "check",
+  return out;
+}
+
+/** The last release check, with what it found. `unread`: there was one, and its file can't be read. */
+export function lastCheckLine(check: InstallStatus["lastCheck"], now: number, unread = false): HistoryLine & { fields: Detail[] } {
+  if (unread) return { title: "Last release check", state: { kind: "unknown", label: "Could not be read" }, fields: [] };
+  if (!check) return { title: "No release check yet", state: null, fields: [] };
+  const failed = check.repos.filter((r) => r.fetchError).length;
+  return {
     title: "Last release check",
-    state: !check
-      ? { kind: "unknown", label: "Not checked yet" }
-      : failed
-        ? { kind: "attention", label: failed === check.repos.length ? "Failed" : "Partly failed" }
-        : now - Date.parse(check.checkedAt) > CHECK_STALE_MS ? { kind: "attention", label: "Old" } : { kind: "done", label: "Done" },
-    at: check?.checkedAt,
-    fields: check
-      ? [
-        { label: "Checked", at: check.checkedAt },
-        { label: "Found", list: check.repos.map((r) => `${r.name}: ${r.fetchError ? `could not be reached: ${r.fetchError}` : r.latest ? `newest release ${r.latest}` : "no release yet"}`) },
-      ]
-      : [],
-  });
-  return rows;
+    at: check.checkedAt,
+    state: failed
+      ? { kind: "attention", label: failed === check.repos.length ? "Failed" : "Partly failed" }
+      : now - Date.parse(check.checkedAt) > CHECK_STALE_MS ? { kind: "attention", label: "Old" } : { kind: "done", label: "Done" },
+    fields: [
+      { label: "Checked", at: check.checkedAt },
+      { label: "Found", list: check.repos.map((r) => `${r.name}: ${r.fetchError ? `could not be reached: ${r.fetchError}` : r.latest ? `newest release ${r.latest}` : "no release yet"}`) },
+    ],
+  };
 }
 
 const MIGRATION: Record<Exclude<MigrationRow["state"], "done">, { state: VersionState; command: (id: string) => string | null }> = {
@@ -171,11 +167,11 @@ function problemInWords({ module, message }: InstallStatus["packProblems"][numbe
   return core ? `${core[1]} is not loaded: it needs core ${core[2]}, and this is ${core[3]}.` : plainProblem(message, `A part of a pack is not loaded: ${module}.`).lead;
 }
 
-/** What the check of the packs says that is no fault, in sentences; its own words follow where they say more. */
-export function noteInWords({ pack, message, stale }: InstallStatus["packNotes"][number]): string[] {
-  if (stale) return [`It is not installed on this PC, which still remembers that it was turned off. To forget that, delete packOverrides.${pack} from .dodd/machine.yaml.`];
+/** What the check of the packs says that is no fault, in a sentence; `detail` has its files, or the check's own words where they say more. */
+export function noteInWords({ pack, message, stale }: InstallStatus["packNotes"][number]): { text: string; detail?: string } {
+  if (stale) return { text: "It is not installed on this PC, which still remembers that it was turned off.", detail: `To forget that, delete packOverrides.${pack} from .dodd/machine.yaml.` };
   const { lead, detail } = plainProblem(message, /is not installed here/.test(message) ? "It is not installed on this PC." : "The pack has a note.");
-  return detail ? [lead, detail] : [lead];
+  return { text: lead, detail };
 }
 
 const RECOVER = "node ops/scripts/upgrade.mjs --recover --ws <workspace> --yes";
@@ -188,7 +184,7 @@ function whyFailed(error: string | null | undefined, name: string): { lead: stri
 /** The alert of an update or a restart that failed. What helps depends on how far it got (ops/scripts/update.mjs), and a restart helps only
  *  where the dashboard did not start again. */
 function failedAlert(last: UpdateStatus): PageAlert {
-  const kind = kindOf(last); // it writes no `what` while it has no plan yet
+  const kind = kindOf(last.what); // it writes no `what` while it has no plan yet
   const { lead, end, sources } = whyFailed(last.error, kind === "restart" ? "Restart" : "Update");
   const again = kind === "either" ? "try again" : `${kind} again`;
   const untouched = kind === "either" || last.phase === "prepare";
@@ -209,7 +205,7 @@ export function installAlerts(s: InstallStatus, told: string[] = []): PageAlert[
   const problems = s.packProblems.filter((p) => !told.includes(p.module));
   const out: PageAlert[] = [];
   const last = s.lastUpdateSuperseded || s.staging ? null : s.lastUpdate;
-  const run = last && kindOf(last) === "restart" ? "restart" : "update";
+  const run = last && kindOf(last.what) === "restart" ? "restart" : "update";
   const why = whyFailed(last?.error, run === "restart" ? "Restart" : "Update");
   if (last?.state === "blocked") {
     out.push({
@@ -220,14 +216,11 @@ export function installAlerts(s: InstallStatus, told: string[] = []): PageAlert[
   } else if (last?.state === "rollback-incomplete") {
     out.push({
       key: "failed", tone: "error", clear: true,
-      text: "The last update failed. The version from before is back, but files that changed since the update began were left alone. Decide if you restore or keep them; the command for each is under Details.",
-      sources: [
-        ...(last.error ? [{ name: "Update", reason: last.error }] : []),
-        { name: "After you restored them", reason: `run ${RECOVER} in the folder of the core` },
-        { name: "To keep them as they are", reason: `run ${RECOVER} --keep-changes in the folder of the core` },
-      ],
+      text: "The last update failed. The version from before is back, but files that changed since the update began were left alone. Decide if you restore or keep them, then run the command for it in the folder of the core.",
+      sources: last.error ? [{ name: "Update", reason: last.error }] : undefined,
+      commands: [{ name: "After you restored them", code: RECOVER }, { name: "To keep them as they are", code: `${RECOVER} --keep-changes` }],
     });
-  } else if (last && UPDATE[last.state]?.kind === "failed") {
+  } else if (last && OUTCOME[last.state as UpdateOutcome]?.kind === "failed") {
     out.push(failedAlert(last));
   }
   if (s.lastCliUpgrade?.state === "failed" && !s.lastCliUpgradeSuperseded) {

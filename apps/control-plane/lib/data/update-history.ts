@@ -5,9 +5,11 @@ import "server-only";
 
 import fs from "node:fs";
 import path from "node:path";
+import { writeFileAtomic } from "@dodd/core-lib";
 import { isFeedReceipt } from "@dodd/tasks/feed";
 import { STATE_ROOT } from "@/lib/config";
-import { UPDATE_SOURCE, releaseCheck, updateHistoryRows, type StoredReceipt, type UpdateHistory, type UpdateHistoryUnread } from "@/lib/update-history";
+import { UPDATE_SOURCE, receiptOf, releaseCheck, updateHistoryRows, type StoredReceipt, type UpdateHistory, type UpdateHistoryUnread } from "@/lib/update-history";
+import { isUpdateStatus } from "@/lib/update-steps";
 
 /** Nothing there at all. A file in the place of a folder on the way is damage: Linux says ENOTDIR then, Windows ENOENT. */
 function missing(error: unknown, folder: string): boolean {
@@ -61,10 +63,41 @@ function lastCheck(unread: UpdateHistoryUnread[]): UpdateHistory["lastCheck"] {
   return null;
 }
 
+/**
+ * What the updater or upgrade.mjs says of its last run, which is what the alerts of the page are made of. An attempt that it knows and the
+ * folder doesn't, as in the second before the first receipt, has a row all the same. Null: the file is there and can't be used, which
+ * lib/data/version-sources.ts names.
+ */
+function lastRun(file: string, source: "updater" | "cli"): StoredReceipt[] | null {
+  try {
+    const receipt = JSON.parse(fs.readFileSync(path.join(STATE_ROOT, "updates", file), "utf8")) as unknown;
+    if (!isFeedReceipt(receipt) || !(source === "updater" ? isUpdateStatus(receipt as Record<string, unknown>) : receipt.source === source && Number.isFinite(Date.parse(receipt.at ?? "")))) return null;
+    const log = (receipt as { log?: unknown }).log;
+    return [{ file: source === "cli" && typeof log === "string" ? receiptOf(log) : file, last: true, receipt: { ...receipt, source } }];
+  } catch (e) {
+    return missing(e, path.join(STATE_ROOT, "updates")) ? [] : null;
+  }
+}
+
+/** The updater could not be started, so it wrote nothing itself: the status file and a receipt say it, as the updater's own would. */
+export function recordNotStarted(attempt: string, error: string) {
+  const at = new Date().toISOString();
+  const text = `${JSON.stringify({ schema: 1, source: "updater", attempt, startedAt: at, state: "failed", at, error: `could not start the updater: ${error}` }, null, 2)}\n`;
+  writeFileAtomic(path.join(STATE_ROOT, "updates", "status.json"), text);
+  writeFileAtomic(path.join(STATE_ROOT, "updates", "history", `${attempt}-1.json`), text);
+}
+
 /** The newest `limit` attempts to update, and how many there are. */
 export function loadUpdateHistory(limit: number): UpdateHistory {
   const unread: UpdateHistoryUnread[] = [];
-  const list = updateHistoryRows({ updater: receiptsIn("updates/history", "updater", unread), cli: receiptsIn("upgrades", "cli", unread) });
+  const updater = receiptsIn("updates/history", "updater", unread);
+  const cli = receiptsIn("upgrades", "cli", unread);
+  const status = lastRun("status.json", "updater");
+  const list = updateHistoryRows({
+    updater: [...updater, ...(status ?? [])],
+    statusUnread: status === null,
+    cli: [...cli, ...(lastRun("cli-status.json", "cli") ?? []).filter((run) => !cli.some((r) => r.file === run.file))],
+  });
   const check = lastCheck(unread);
   for (const u of list.unread) if (!unread.some((x) => x.reason === u.reason)) unread.push(u);
   return { rows: list.rows.slice(0, limit), total: list.rows.length, lastCheck: check, unread };

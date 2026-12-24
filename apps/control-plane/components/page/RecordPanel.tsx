@@ -21,8 +21,8 @@ import { useRecord, type Follow, type ReadRecord } from "./use-record";
 
 /** `T`: what the record's loader returns. `R`: a row of its list. */
 export interface RecordKind<T extends object, R = never> {
-  /** One of them: "mission". */
-  noun: string;
+  /** One of them: "mission". A function where a list has two kinds of record. */
+  noun: string | ((id: string) => string);
   /** Its name in the list's address: ?mission=<id>. */
   param: string;
   /** What else in the address belongs to the open record, such as its tab. It goes when another one opens, and when it closes. */
@@ -136,7 +136,7 @@ export function RecordFrame<T extends object>({ kind, id, read, known, panel }: 
   const [footer, setFooter] = useState<HTMLElement | null>(null);
   const sections = useRef<HTMLDivElement>(null);
   const param = panel ? kind.param : undefined;
-  const { noun } = kind;
+  const noun = typeof kind.noun === "function" ? kind.noun(id) : kind.noun;
   const missing = kind.words?.missing;
   const header = record ? kind.header(record) : known ?? { title: state === "loading" || kind.idIsNoName ? undefined : id };
   const title = typeof header.title === "string" ? header.title : id;

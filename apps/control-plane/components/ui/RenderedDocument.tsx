@@ -1,6 +1,6 @@
 "use client";
 
-// The Document of the package for HTML from renderMarkdown (lib/markdown.ts), as RenderedMarkdown is for the old pages: the placeholders for
+// The Document of the package for HTML from renderMarkdown (lib/markdown.ts): the placeholders for
 // pictures from other websites work in it (lib/outside-pictures.ts). scripts/outside-pictures.selftest.ts fails when a page uses Document itself.
 
 import { useLayoutEffect, useRef, type ComponentProps } from "react";

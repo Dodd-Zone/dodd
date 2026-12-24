@@ -15,8 +15,8 @@ import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
 import { scheduleWords } from "@/lib/job-schedule";
 import type { RecordView } from "@/lib/pages/record-view";
 import type { VersionRecord } from "@/lib/pages/version";
-import type { VersionRow } from "@/lib/version-rows";
-import { Facts } from "./Details";
+import { CORE_ID, jobsText, type VersionRow } from "@/lib/version-rows";
+import { Facts, State } from "./Details";
 import { afterSwitch, type SwitchPress } from "./use-pack-switch";
 
 type Shown = RecordView<VersionRecord>;
@@ -30,7 +30,7 @@ export const PressesContext = createContext<Record<string, SwitchPress>>({});
 function RowStatus({ row, asOf }: { row: VersionRow; asOf?: string }) {
   const listed = useContext(ListContext).asOf;
   const { state } = afterSwitch(row, asOf ?? listed ?? "", useContext(PressesContext)[row.id]).row;
-  return <Status kind={state.kind} label={state.label} />;
+  return <State state={state} />;
 }
 const header = (row: VersionRow, asOf?: string) => ({ title: row.name, status: <RowStatus row={row} asOf={asOf} />, facts: [row.installed ? `Version ${row.installed}` : "Version not known"] });
 
@@ -54,15 +54,15 @@ function Said({ version: { row, kind, why, words, asOf }, away }: { version: Sho
   return row.reasons.length ? <InlineAlert tone="warning" text={`${row.reasons.join(". ")}.`} /> : null;
 }
 
-function Jobs({ version: { packId, jobs, asOf }, ...at }: { version: Shown } & At) {
+function Jobs({ version: { packId, jobs, jobsUnread, asOf }, ...at }: { version: Shown } & At) {
   const timeZone = useWorkspaceZone() ?? "UTC";
   const now = Date.parse(asOf);
-  if (jobs && !jobs.length) return null;
+  if (jobs && !jobs.length && !jobsUnread) return null;
   return (
     <PanelSection title="Jobs" {...at}>
-      {jobs ? (
+      {jobs && !jobs.length ? <p className="dodd-none">{jobsText({ jobs: 0, jobsOn: 0, jobsUnread })}</p> : jobs ? (
         <>
-          <RowList label="Jobs"><Row as={Link} href={`/system?source=${encodeURIComponent(packId ?? "")}`} title={`${jobs.filter((j) => j.enabled).length} of ${jobs.length} on`} {...onward} /></RowList>
+          <RowList label="Jobs"><Row as={Link} href={`/system?source=${encodeURIComponent(packId ?? "")}`} title={jobsText({ jobs: jobs.length, jobsOn: jobs.filter((j) => j.enabled).length, jobsUnread })} {...onward} /></RowList>
           <Disclosure className="dodd-stream" label="Each job" count={jobs.length}>
             <RowList label="Each job" layout={{ cells: [{ width: 88, end: true }], status: 72 }}>
               {jobs.map((j) => (
@@ -84,7 +84,7 @@ function Details({ version: { packId, kind, dir, modules }, level }: { version: 
   const Name = level === 2 ? "h3" : "h4";
   return dir ? (
     <div className="dodd-panel-section">
-      <Disclosure className="dodd-version-details" label="Details" level={level} detail={modules.length ? "Folder, settings, secrets" : undefined} defaultOpen={kind !== "pack"}>
+      <Disclosure className="dodd-version-details" label={modules.length ? "Folder, settings and secrets" : "Folder and id"} level={level} defaultOpen={kind !== "pack"}>
         <dl className="dodd-facts">
           <div><dt>Folder</dt><dd><Path path={dir} /></dd></div>
           <div><dt>Id</dt><dd><code>{packId}</code></dd></div>
@@ -105,10 +105,15 @@ function Details({ version: { packId, kind, dir, modules }, level }: { version: 
   ) : null;
 }
 
-function Core({ version: { row, release }, ...at }: { version: Shown } & At) {
+function Core({ version: { row, release, checkout }, ...at }: { version: Shown } & At) {
   return (
     <>
-      {release.length ? <PanelSection title="Release" {...at}><Facts rows={release} /></PanelSection> : null}
+      {release.length ? (
+        <PanelSection title="Release" {...at}>
+          <Facts rows={release} />
+          {checkout.length ? <Disclosure className="dodd-stream" label="Branch and commits"><Facts rows={checkout} /></Disclosure> : null}
+        </PanelSection>
+      ) : null}
       {row.newer ? (
         <PanelSection title="Update from the command line" {...at}>
           <p className="dodd-version-text">Update now does the same. In a plain terminal, in the folder of the core:</p>
@@ -140,7 +145,7 @@ function Pack({ version, ...at }: { version: Shown } & At) {
 }
 
 export const VERSION: RecordKind<VersionRecord, VersionRow> = {
-  noun: "version",
+  noun: (id) => (id === CORE_ID ? "core" : "pack"),
   param: "pack",
   from: "/api/versions/record",
   all: VERSIONS,
