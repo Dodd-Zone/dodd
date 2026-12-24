@@ -128,7 +128,7 @@ button.phone-more-row { width: 100%; border: 0; background: transparent; text-al
 .app-dialog-text { margin: 0; color: var(--fg); font-size: 14px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .app-dialog-text + .app-dialog-text { color: var(--fg-2); }
 
-/* ---- System (app/system/page.tsx): a heading with tabs over a scrolling body ---- */
+/* ---- The pack pages (app/packs): a body that scrolls ---- */
 .sys { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .sys-body { flex: 1 1 auto; min-height: 0; overflow: auto; }
 .sys-body > .pulse-page { height: auto; overflow: visible; }

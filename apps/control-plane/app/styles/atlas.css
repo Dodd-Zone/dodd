@@ -1,7 +1,6 @@
 /* =============================================================
-   Atlas / Coral components shared across pages: buttons, links, banners,
-   inputs, skeletons. Heights follow the design: buttons 38px, form
-   fields 36px (44px under 760px). Coral marks the one primary action;
+   Atlas / Coral components shared across pages: buttons, links, skeletons.
+   Buttons are 38px high (44px under 760px). Coral marks the one primary action;
    links use the text color with a coral underline, never browser blue.
    ============================================================= */
 
