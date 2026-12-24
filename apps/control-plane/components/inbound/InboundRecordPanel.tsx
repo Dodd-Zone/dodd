@@ -2,24 +2,27 @@
 
 // The open record beside the Inbound list (frame 0045): what its source says, the way to the source, "Make a task", which copies it into
 // one task and shows that task from then on, and Archive in Dodd, which hides it here until it shows new activity. Neither changes
-// anything at the source. Keys, outside a text field: e archives or restores, o opens it at the source. Opening a record writes nothing.
+// anything at the source. A record that asks for a decision leads to its item in Review. Keys, outside a text field: e archives or
+// restores, o opens it at the source. Opening a record writes nothing.
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useContext, useEffect, useRef } from "react";
-import { Button, InlineAlert, PanelSection, TextLink, type StatusName } from "@dodd/ui";
+import { Button, InlineAlert, PanelSection, TextLink, Time, type StatusName } from "@dodd/ui";
 import { RecordFooter } from "@/components/page/DraftBar";
 import { ListContext, reasonOf, useChange } from "@/components/page/record-context";
 import type { RecordKind } from "@/components/page/RecordPanel";
 import { toast } from "@/components/shell/ToastHost";
+import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
 import type { InboundRecord, ListedRecord } from "@/lib/pages/inbound";
+import { historyHref } from "@/lib/pages/review-links";
 import { pageKeyAllowed } from "@/lib/shortcuts";
-import { ProviderDetail } from "./ProviderParts";
+import { Cell, ProviderDetail } from "./ProviderParts";
 
-/** The mark of a record: what it asks for comes first. */
+/** The mark of a record: what it asks for comes first, in the words of its item in Review. */
 export const markOf = ({ state, decision }: Pick<ListedRecord, "state" | "decision">): { kind: StatusName; label: string } => {
   if (state === "archived") return { kind: "skipped", label: "Archived" };
-  if (decision) return { kind: "waiting", label: "Owner decision" };
+  if (decision) return { kind: "waiting", label: decision };
   return state === "returned" ? { kind: "waiting", label: "Returned" } : { kind: "todo", label: "Open" };
 };
 
@@ -129,15 +132,49 @@ function Actions({ record }: { record: InboundRecord }) {
   );
 }
 
+/** A day, or a time with its offset: what Time can read. Another text of an age cell stands as the source wrote it. */
+const INSTANT = /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)? ?(Z|[+-]\d{2}:?\d{2}))?$/;
+
+/** What the source says, as one card: its facts two to a line, then its words. A time is said as its row says it. */
+function Said({ detail }: { detail: InboundRecord["detail"] }) {
+  const { asOf } = useContext(ListContext);
+  const clock = { now: asOf ?? new Date().toISOString(), timeZone: useWorkspaceZone() ?? "UTC" };
+  const { facts, ...rest } = detail;
+  const words = rest.blocks?.length || rest.commands?.length || rest.note;
+  // A record with only its line under the title has no card.
+  if (!facts?.length && !words) return null;
+  return (
+    <div className="dodd-inbound-card">
+      {facts?.length ? (
+        <dl className="dodd-inbound-facts">
+          {facts.map((fact, i) => (
+            <div key={i}>
+              <dt>{fact.label}</dt>
+              <dd>{fact.cells.map((cell, j) => (cell.kind !== "age" ? <Cell key={j} cell={cell} />
+                : INSTANT.test(cell.text) ? <Time key={j} value={cell.text} {...clock} format="relative" /> : <span key={j}>{cell.text}</span>))}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
+      {words ? <div className="dodd-inbound-words"><ProviderDetail detail={rest} /></div> : null}
+    </div>
+  );
+}
+
 function Sections({ record, level }: { record: InboundRecord; level: 2 | 3 }) {
   const { detail } = record;
+  // Its item in Review; once it is archived, Review's history has it.
+  const item = `inbound:${record.source}/${record.key}`;
+  const review = record.state === "archived" ? historyHref(item) : `/review?${new URLSearchParams({ item })}`;
   const said = detail.meta || detail.facts?.length || detail.blocks?.length || detail.commands?.length || detail.note;
   return (
     <>
       {record.decision ? (
         <PanelSection title="Decision" level={level}>
-          <p>The source asked for your decision. This is the same record as the item in Review: archiving it here does not decide it.</p>
-          <TextLink as={Link} href="/review" label="Open in Review" />
+          <p>The source asked for your decision. {record.state === "archived"
+            ? "You archived the record, so Review lists it in its history."
+            : "This is the same record as the item in Review: archiving it here does not decide it."}</p>
+          <TextLink as={Link} href={review} label="Open in Review" />
         </PanelSection>
       ) : null}
       {record.state === "returned" ? (
@@ -153,7 +190,7 @@ function Sections({ record, level }: { record: InboundRecord; level: 2 | 3 }) {
       ) : null}
       <PanelSection title="Details" level={level}>
         {detail.meta ? <p>{detail.meta}</p> : null}
-        {said ? <ProviderDetail detail={detail} /> : <p className="dodd-none">{record.sourceLabel} says nothing more about it.</p>}
+        {said ? <Said detail={detail} /> : <p className="dodd-none">{record.sourceLabel} says nothing more about it.</p>}
         {record.url ? <TextLink kind="external" href={record.url} label={`Open at ${record.sourceLabel}`} /> : null}
       </PanelSection>
       <Actions record={record} />
