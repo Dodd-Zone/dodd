@@ -137,6 +137,40 @@ try {
     assert.deepEqual(listComments(contentDir, held.id).map((c) => c.text), ["first", "second"], "the lock is free again");
   });
 
+  check("comments that a half-done restore left in the trash stand before the later ones, each once, and a move joins them", () => {
+    const task5 = store.create({ title: "Half restored" });
+    const texts = () => listComments(contentDir, task5.id).map((c) => c.text);
+    for (const text of ["old one", "old two"]) addComment(store, contentDir, stateDir, task5.id, { text, author: me });
+    const [live, left] = [fileOf(task5.id), join(contentDir, ".trash", "tasks", "comments", `${task5.id}.jsonl`)];
+    fs.mkdirSync(join(left, ".."), { recursive: true });
+    fs.renameSync(live, left); // the task was moved back, its comments were refused (0.65.0)
+    assert.deepEqual(texts(), ["old one", "old two"], "without a later comment");
+    addComment(store, contentDir, stateDir, task5.id, { text: "new", author: me });
+    fs.appendFileSync(live, `${fs.readFileSync(left, "utf8").split("\n")[1]}\n`);
+    assert.deepEqual(texts(), ["old one", "old two", "new"], "with one, and a line that stands in both files");
+    assert.equal(fs.readFileSync(live, "utf8").includes("old one"), false, "reading writes nothing");
+
+    // Another task whose id begins the same lies in the trash: it is not this one.
+    fs.writeFileSync(join(contentDir, ".trash", "tasks", `${task5.id}0-another.md`), "---\ntitle: Another\n---\n");
+    assert.equal(texts().length, 3);
+    store.trash(task5.id);
+    assert.equal(fs.existsSync(live), false);
+    store.restore(task5.id);
+    assert.deepEqual([texts(), fs.existsSync(left)], [["old one", "old two", "new"], false], "deleted and restored: the same, in one file");
+  });
+
+  check("comments in the trash belong to the task that lies there, and ones that can't be read are not called none", () => {
+    const task6 = store.create({ title: "Made again by hand" });
+    addComment(store, contentDir, stateDir, task6.id, { text: "of the deleted one", author: me });
+    store.trash(task6.id);
+    fs.writeFileSync(join(contentDir, "tasks", `${task6.id}-again.md`), `---\nid: ${task6.id}\ntitle: Again\nstatus: next\nowner: me\n---\n`);
+    assert.deepEqual(listComments(contentDir, task6.id), []);
+
+    const task7 = store.create({ title: "A folder in the place of the file" });
+    fs.mkdirSync(join(contentDir, ".trash", "tasks", "comments", `${task7.id}.jsonl`), { recursive: true });
+    assert.throws(() => listComments(contentDir, task7.id), { code: "EISDIR" });
+  });
+
   const busy = store.create({ title: "Two writers" });
   const startTogether = String(Date.now() + 3_000);
   await Promise.all([1, 2].map(() => new Promise<void>((done, fail) => {

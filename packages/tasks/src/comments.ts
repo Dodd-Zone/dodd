@@ -9,7 +9,7 @@
 // environment here: the dashboard says "me" for the browser and the caller's
 // name for an API client; the MCP server says which agent it is.
 
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
@@ -61,25 +61,44 @@ function fileOf(contentDir: string, taskId: string): string {
 }
 
 /** A task's comments, oldest first: the <id>.jsonl lines in file order, with
- *  its delivered answers placed among them by time. A torn line is skipped. */
+ *  its delivered answers placed among them by time. A torn line is skipped.
+ *  Those that a restore left in the trash come first (leftInTrash). */
 export function listComments(contentDir: string, taskId: string): TaskComment[] {
   const file = fileOf(contentDir, taskId);
   const answers = answerRecords(contentDir, taskId);
-  if (!answers.length) return listLines(file);
+  // The trash first: a restore that is under way takes them from there to here.
+  const comments = parsed([...new Set([...leftInTrash(contentDir, taskId), ...linesOf(file)])]);
+  if (!answers.length) return comments;
   const merged: TaskComment[] = [];
   let i = 0;
-  for (const c of listLines(file)) {
+  for (const c of comments) {
     while (i < answers.length && answers[i].at < c.at) merged.push(answers[i++]);
     merged.push(c);
   }
   return merged.concat(answers.slice(i));
 }
 
-function listLines(file: string): TaskComment[] {
-  if (!existsSync(file)) return [];
+function linesOf(file: string): string[] {
+  try {
+    return existsSync(file) ? readFileSync(file, "utf8").split("\n").filter((line) => line.trim()) : [];
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return []; // moved since
+    throw e;
+  }
+}
+
+/** The comments of a task that was restored without them, which versions up to 0.65.0 could do when the system refused
+ *  the second file. They are read where they lie; the next move of the task joins the two files (moveTask in store.ts).
+ *  With a task of that id in the trash they belong to that one. */
+function leftInTrash(contentDir: string, taskId: string): string[] {
+  const trash = join(contentDir, ".trash", "tasks"), file = join(trash, "comments", `${taskId}.jsonl`);
+  if (!existsSync(file) || readdirSync(trash).some((name) => name === `${taskId}.md` || (name.startsWith(`${taskId}-`) && name.endsWith(".md")))) return [];
+  return linesOf(file);
+}
+
+function parsed(lines: string[]): TaskComment[] {
   const out: TaskComment[] = [];
-  for (const line of readFileSync(file, "utf8").split("\n")) {
-    if (!line.trim()) continue;
+  for (const line of lines) {
     try {
       const c = JSON.parse(line) as TaskComment;
       if (c && typeof c.text === "string" && c.author) out.push(c);
