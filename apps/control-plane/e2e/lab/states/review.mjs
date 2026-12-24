@@ -98,7 +98,7 @@ export const P03 = {
   url: QUESTION,
   write,
   states: {
-    default: { expect: [choice("Port 4100"), choice("Port 4200")] },
+    default: { expect: [choice("Port 4100"), choice("Port 4200"), "exports/port-use-2026-12-20.csv"] },
     question: "the same as default",
     "lesson-candidate": item("candidate:c-port", said('Make "Check the port first" a lesson?'), choice("Accept"), choice("Reject")),
     "lesson-change": item("lesson:read-first", said('Escalate the lesson "Title of read-first"?'), choice("Approve")),
