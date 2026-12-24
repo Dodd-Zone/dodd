@@ -10,13 +10,14 @@ const { withoutT3Note } = require('./sessions-shared.cjs');
 const NOISE_PREFIXES = [
   /^<task-notification\b/i,
   /^<local-command-(?:caveat|stdout|stderr)\b/i,
+  /^<bash-(?:input|stdout|stderr)\b/i,
   /^<command-(?:name|message|args)>/i,
 ];
 // Blocks the harness adds to a user line; what is left is what the person typed.
 const INJECTED_BLOCKS = /<(system-reminder|task-notification|artifact-view-context|ci-monitor-event|side-sessions-event)\b[^>]*>[\s\S]*?(<\/\1>|$)/g;
 
 function isLocalEcho(s) {
-  return /^<(local-command-(?:caveat|stdout|stderr)|command-(?:name|message|args))\b/i.test(s);
+  return /^<(local-command-(?:caveat|stdout|stderr)|bash-(?:input|stdout|stderr)|command-(?:name|message|args))\b/i.test(s);
 }
 
 function isCleanContent(content, isMeta) {
@@ -37,13 +38,18 @@ function textBlocks(content) {
 }
 
 /** What the person typed on a user line: `{ text }`, `{ text, command: true }`
- *  for a slash command, or null when it is not something they typed (tool
- *  results, meta lines, local command output). */
+ *  for a slash command, with `shell: true` for one typed with "!", or null when
+ *  it is not something they typed (tool results, meta lines, local command
+ *  output). */
 function claudeTyped(obj) {
   if (obj.isMeta) return null;
   const raw = textBlocks(obj.message.content).replace(INJECTED_BLOCKS, '').trim();
   if (!raw) return null;
   if (/^\[Request interrupted by user[^\]]*\]$/.test(raw)) return null;
+  // A shell command, and what it printed, whatever tags stand in them.
+  const shell = /^<bash-input>\s*([\s\S]*?)\s*<\/bash-input>/.exec(raw);
+  if (shell && shell[1]) return { command: true, shell: true, text: `! ${shell[1]}` };
+  if (/^<bash-/i.test(raw)) return null;
   // A slash command the person ran shows as the command, before the noise
   // check (whose prefixes include the command tags).
   const cmd = raw.match(/<command-name>\s*([^<]+?)\s*<\/command-name>/);

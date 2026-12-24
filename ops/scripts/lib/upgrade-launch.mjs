@@ -290,7 +290,7 @@ export async function selectPackReleases(ws, packs, { target, coreMoves = true, 
       problems.push({ code: 'pack-incompatible', pack: id, message: (adopted
         ? `Pack version selection: pack '${id}' is adopted at ${p.current}, which ${here.why}, and the updater never moves an adopted pin. Install a release that supports v${target} and adopt it with dodd packs lock, or turn the pack off`
         : `Pack version selection: no release of pack '${id}' supports core v${target} (${[`${p.current} ${here.why}`, ...skipped].join('; ')}). Turn the pack off`) +
-        ` (Dodd status, "Pack state", or packOverrides.${id}.enabled: false in .dodd/machine.yaml), or run the update from a terminal with --allow-stopped ${id} to keep it installed and held, with its settings kept.` });
+        ` (System > Versions and updates, the pack's switch, or packOverrides.${id}.enabled: false in .dodd/machine.yaml), or run the update from a terminal with --allow-stopped ${id} to keep it installed and held, with its settings kept.` });
     }
     rows.push(row);
   }
@@ -354,12 +354,12 @@ export async function checkTargetPackRanges(ws, { core, packs }, { allowStopped 
     const { folders } = gatePacks({ workspaceRoot: ws, coreRoot: core.dir, coreVersion: target, modules });
     const overrides = readPackOverrides(ws).overrides;
     const includes = (version, range) => { try { return satisfiesRange(version, range); } catch { return null; } };
-    const fix = id => `Install a release of '${id}' whose host.core includes ${target} first, or turn the pack off (Dodd status, "Pack state", ` +
+    const fix = id => `Install a release of '${id}' whose host.core includes ${target} first, or turn the pack off (System > Versions and updates, the pack's switch, ` +
       `or packOverrides.${id}.enabled: false in .dodd/machine.yaml), then run the update again.`;
     // A moving pack is already at its newest release: there is no compatible one to install yet.
     const excluded = (id, version, range, moving) => `Pack range preflight: pack '${id}' ${version} supports core ${range}, which excludes the target core v${target}` +
       `${!moving && includes(core.current, range) === false ? ` (it is already held on the running core v${core.current})` : ''}. ` +
-      (moving ? `No newer release of '${id}' includes ${target}: turn the pack off (Dodd status, "Pack state", or packOverrides.${id}.enabled: false in .dodd/machine.yaml) or wait for a compatible release.` : fix(id));
+      (moving ? `No newer release of '${id}' includes ${target}: turn the pack off (System > Versions and updates, the pack's switch, or packOverrides.${id}.enabled: false in .dodd/machine.yaml) or wait for a compatible release.` : fix(id));
     const problems = [];
     const unprotected = [];
     const stopped = [];

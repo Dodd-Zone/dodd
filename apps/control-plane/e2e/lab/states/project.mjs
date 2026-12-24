@@ -5,10 +5,12 @@ import path from "node:path";
 
 const MANIFEST = "content/projects/atlas/project.yaml";
 const part = (page, name) => page.getByRole("region", { name, exact: true });
-/** Three values of the project's own: one from a file, one whose file is damaged, and one from a feed that was not asked yet. */
+/** The project's own values: one from a file, two of which it says "Warning" and "Problem", one whose file is damaged, and one from a feed that was not asked yet. */
 const values = ({ ws, put }) => {
-  put(MANIFEST, atlas({ lag: "{file: lag.json}", retries: "{file: retries.json}", rate: "{feed: rate}" }));
+  put(MANIFEST, atlas({ lag: "{file: lag.json}", backup: "{file: backup.json}", queue: "{file: queue.json}", retries: "{file: retries.json}", rate: "{feed: rate}" }));
   put("content/projects/atlas/_local/widgets/retries.json", "{");
+  put("content/projects/atlas/_local/widgets/backup.json", JSON.stringify({ value: 41, unit: "h", label: "Last backup", status: "warn", updatedAt: hoursAgo(1) }));
+  put("content/projects/atlas/_local/widgets/queue.json", JSON.stringify({ value: 9, unit: "days", label: "Oldest payout", status: "danger", updatedAt: hoursAgo(1) }));
   fs.appendFileSync(path.join(ws, ".dodd", "machine.yaml"), "providers:\n  http:\n    rate: {kind: feed, url: \"https://example.com/rate.json\", projects: [ATLAS]}\n");
 };
 const refresh = (page) => page.getByRole("button", { name: "Refresh feed values" }).press("Enter");
@@ -29,7 +31,7 @@ export const P17 = {
       act: ({ page }) => part(page, "Worktrees").getByRole("button", { name: "Show all 7" }).press("Enter"),
       expect: ["feat/more-4", "Show fewer", "2 not pushed"],
     },
-    "own-values": { change: values, expect: ["Settlement lag", "Not all of it can be read: Retries", "No feed value cached"] },
+    "own-values": { change: values, expect: ["Settlement lag", "Warning", "Problem", "No value yet", "Not all of it can be read: Retries", "No feed value cached"] },
     loading: { hold: "Settlement lag", expect: "Loading active missions", never: "Payout rounding" },
     empty: "the same as quiet",
     "no-match": "not on this page: nothing is searched here",

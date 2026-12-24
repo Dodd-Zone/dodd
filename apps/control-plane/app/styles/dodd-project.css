@@ -43,7 +43,10 @@ main .dodd-project > .dodd-record-header .dodd-tabs { margin: 0; padding: 0; bor
 
 /* ---- A list tab with an open record: the rules of dodd-page.css and dodd-record.css, one level further in ---- */
 @media (min-width: 1241px) {
-  .dodd-project .dodd-page[data-panel] { grid-template-columns: minmax(0, 1fr) 560px; }
+  /* The lists have the panel of their own pages. */
+  .dodd-project .dodd-page[data-panel]:not([data-list]) { grid-template-columns: minmax(0, 1fr) 560px; }
+  /* It ends where the window does, also while the header stands above it (use-room-above.ts). */
+  .dodd-project .dodd-page > [data-part='panel'] { height: max(320px, 100cqb - var(--room-above, 0px)); }
   .dodd-project > [data-part='tab']:has(> .dodd-page[data-panel]) { padding-inline-end: 0; }
   .dodd-project > [data-part='tab']:has(> .dodd-page[data-panel]) > .dodd-alert { margin-inline-end: var(--frame-px); }
 }
@@ -58,7 +61,7 @@ main .dodd-project > .dodd-record-header .dodd-tabs { margin: 0; padding: 0; bor
   .dodd-project > [data-part='tab']:has(> .dodd-page > [data-part='panel'] > .dodd-panel) > .dodd-alert { margin: var(--dodd-space-lg) var(--dodd-space-lg) 0; }
 }
 
-/* Overview, Tasks and Missions stand in such a list. What an alert has above it is the tab's own room. */
+/* The Overview stands in such a list. What an alert has above it is the tab's own room. */
 .dodd-project-records > [data-part='list'] > [data-part='rows'] > .dodd-alert:first-child { margin-top: 0; }
 
 /* The arrow of a row that leads to another page: no control, a press on it is one on the row. */
@@ -187,7 +190,9 @@ main .dodd-project > .dodd-record-header .dodd-tabs { margin: 0; padding: 0; bor
 .dodd-project-document > [data-mode]:not([data-ready]) { overflow: hidden; }
 .dodd-project-document > [data-mode]:not([data-ready]) > iframe { position: absolute; inset: 0 auto auto 0; visibility: hidden; }
 .dodd-project-document > [data-mode] > :is([data-fallback], [data-refused], .dodd-skeleton) { padding: var(--dodd-space-md) var(--dodd-space-lg); }
-.dodd-project-document iframe { display: block; width: 100%; min-height: 120px; border: 0; border-radius: 0 0 var(--dodd-radius-md) var(--dodd-radius-md); background: var(--dodd-color-canvas); }
+/* A report says how tall it is. Until then, and for an app or a report that uses its window, the frame and its bar fill the window under the top bar. */
+.dodd-project-document { --window: max(20rem, calc(100dvh - 10rem)); }
+.dodd-project-document iframe { display: block; width: 100%; height: var(--window); border: 0; border-radius: 0 0 var(--dodd-radius-md) var(--dodd-radius-md); background: var(--dodd-color-canvas); }
 .dodd-project-document [data-part='rights'] { display: grid; gap: var(--dodd-space-md); margin: 0; padding: 0; list-style: none; }
 .dodd-project-document [data-part='rights'] > li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--dodd-space-xs) var(--dodd-space-lg); }
 .dodd-project-document [data-part='rights'] > li > div { flex: 1 1 260px; min-width: 0; color: var(--dodd-color-text-secondary); overflow-wrap: anywhere; }

@@ -19,9 +19,10 @@ import { toast } from "@/components/shell/ToastHost";
 import type { PageView } from "@/lib/pages/page-view";
 import { NO_SETTINGS, type TaskSettingsPage } from "@/lib/pages/task-settings-view";
 import { counted, firstNames } from "@/lib/pages/words";
-import { ApiError, getTaskSettings, getTaskUsage, saveTaskSettings, type LoadedSettings } from "@/lib/tasks-client";
+import { ApiError, getTaskSettings, getTaskUsage, type LoadedSettings } from "@/lib/tasks-client";
 import { changesOf, draftOf, movedWords, NAMES, problemsIn, refusalOf, rowsOver, same, saveOf, textOfRows, unusable, untouched, type Draft, type ListName, type Made } from "./draft";
 import { Entries } from "./Entries";
+import { saveSettings } from "./save-settings";
 import { Strays } from "./Strays";
 import { Trash } from "./Trash";
 
@@ -115,7 +116,7 @@ function SettingsForm({ page, usage: read, children }: { page: Readable; usage: 
     const lists = LISTS.filter((list) => Object.keys(at[list]).length);
     if (lists.length) refuse(at, `see the ${lists.map((list) => NAMES[list]).join(" and ")}`);
     try {
-      const answer = await saveTaskSettings(sent.settings, over.mtime, sent.remap, over.identityRevision);
+      const answer = await saveSettings(sent.settings, over.mtime, sent.remap, over.identityRevision);
       if (!answer.settings) throw new TypeError("The answer broke off");
       return { sent, answer };
     } catch (e) {
