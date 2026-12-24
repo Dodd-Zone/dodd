@@ -29,7 +29,7 @@ const task = (n: number) => `---\nid: T-000${n}\ntitle: There\nstatus: todo\nown
 async function refused<T>(code: string, fn: () => Promise<T>, only = ""): Promise<T> {
   const { openSync, renameSync } = fs;
   const no = (file: unknown) => {
-    if (String(file).startsWith(at("content")) && String(file).includes(only)) throw Object.assign(new Error(`${code}: refused, open '${String(file)}'`), { code });
+    if (String(file).startsWith(at("content")) && String(file).replaceAll("\\", "/").includes(only)) throw Object.assign(new Error(`${code}: refused, open '${String(file)}'`), { code });
   };
   fs.openSync = ((file: fs.PathLike, flags: fs.OpenMode, mode?: fs.Mode) => {
     if (typeof flags === "string" && /[wax+]/.test(flags)) no(file);

@@ -164,7 +164,7 @@ export const S07 = {
 
     // ---- the other questions in a page
     "run-job": { url: "/system?job=content-review", write: P27.write, act: ({ page }) => press(page, panel(page), "Run now"), expect: inPage(/^Run “content-review” now\? Each run spends tokens/, "Run", panel) },
-    "switch-on": { url: "/system?job=dodd-improve-weekly", write: P27.write, act: async ({ page }) => { await panel(page).getByRole("switch").waitFor(); await settled(page); await panel(page).getByRole("switch").press("Space"); }, expect: inPage(/^Turn on “dodd-improve-weekly”\? Each run spends tokens/, "Turn on", panel) },
+    "switch-on": { url: "/system?job=dodd-improve-weekly", write: P27.write, act: async ({ page }) => { await panel(page).getByRole("switch").waitFor(); await settled(page); await panel(page).getByRole("switch").press("Space"); }, expect: inPage(/^Turn on “Dodd Improve”\? Each run spends tokens/, "Turn on", panel) },
     "pause-all": { url: P27.url, write: P27.write, act: ({ page }) => press(page, page, "Pause all jobs"), expect: inPage(/^Pause all jobs\? 14 jobs will not start until you resume them\./, "Pause all") },
     "delete-note": { url: "/inbox?note=inbox/reverse-charge.md", write: P14.write, act: ({ page }) => askDelete(page), expect: [...inPage(trash(NOTE), "Move to trash", panel), (page) => panel(page).getByRole("heading", { name: NOTE })] },
     "to-an-agent": { act: ({ page }) => choose(page, panel(page).getByRole("combobox", { name: "Owner" }), "Agent"), expect: "Give this task to an agent? Only agents can change it then." },

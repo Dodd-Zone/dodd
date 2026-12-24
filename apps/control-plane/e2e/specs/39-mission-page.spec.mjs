@@ -10,7 +10,7 @@ import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashbo
 import { readme, RETRIES, taskFile, works, writeMissions } from "../fixtures/missions.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
 import { expectAccessible, focused } from "../lib/list-page.mjs";
-import { eventually } from "../lib/page.mjs";
+import { eventually, settle } from "../lib/page.mjs";
 import { scrolled, settled } from "../lib/record.mjs";
 import { flow } from "../lib/spec.mjs";
 
@@ -136,6 +136,7 @@ flow("mission.page-task", { server: "empty" }, async ({ page, go }) => {
   await section(page, "Checkpoints").getByRole("link", { name: "Classify bank timeouts" }).click();
   await sheet(page).and(page.locator('[data-state="ready"]')).waitFor();
   await page.reload();
+  await settle(page); // until then the server's copy of the panel is still in the document, hidden
   await sheet(page).and(page.locator('[data-state="ready"]')).waitFor();
   assert.match(await said(sheet(page)), /Classify bank timeouts/);
 });
