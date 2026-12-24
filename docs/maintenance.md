@@ -21,6 +21,11 @@
 | Paths and secrets | `node ops/scripts/hostile-harness.mjs` ("Hostile-input harness", below): the commands that take a path or print configuration, run against awkward folder names, junctions and secret-shaped values. |
 | Code | `pnpm -r typecheck` and the self-tests, below. |
 
+Every `typecheck` script checks with TypeScript 7, installed as `typescript-7`.
+`typescript` stays version 5: Next and `scripts/typecheck.mjs` use it as a
+library, which the main entry of 7 does not offer. Both packages have a `tsc`, so
+a script names the path of 7's and never a bare `tsc`.
+
 The standalone dashboard typecheck generates Next.js route types for the current
 source in a temporary directory. It works before the first dashboard build and
 while a dev server uses a build directory. Next's dev and build commands manage
