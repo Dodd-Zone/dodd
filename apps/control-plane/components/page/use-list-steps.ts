@@ -21,7 +21,8 @@ export interface OpenRecord<R> {
 /**
  * The open record in its list. It is scrolled into view once, when it opens, and ↑/↓ (from a row, or from the title of its record, where Enter
  * leads) and j/k (from anywhere but a field, where the owner has them on) go to the row before or after. Beside the list the record moves
- * along; without one only the focus moves.
+ * along; without one, and in a list whose rows lead to pages of their own (no `record`), only the focus moves. Where the open row has left the list,
+ * such as a task that was set to Done under "Open", the steps go on from where it stood.
  * `ids`: the records of the drawn rows, in their order; none for a board. Returns `stay()`: a filter or the search changes by hand, and from then on the
  * place in the list is the reader's, also when the open record's row goes and comes back.
  */
@@ -32,6 +33,12 @@ export function useListSteps(list: RefObject<HTMLElement | null>, record: OpenRe
   const all = () => Array.from(list.current?.querySelectorAll<HTMLElement>(LINK) ?? []);
 
   const place = () => (drawn || id === null ? at : all().findIndex((link) => cardOf(link) === id));
+  /** Where the open record stood last. */
+  const stood = useRef<{ id: string; at: number }>(null);
+  useLayoutEffect(() => {
+    const now = place();
+    if (id !== null && now >= 0) stood.current = { id, at: now };
+  });
 
   const seen = useRef({ id, done: false });
   useLayoutEffect(() => {
@@ -58,11 +65,12 @@ export function useListSteps(list: RefObject<HTMLElement | null>, record: OpenRe
   }, [id, drawn]); // eslint-disable-line react-hooks/exhaustive-deps -- once for each step
 
   const press = (e: KeyboardEvent) => {
-    if (!record || e.defaultPrevented || dialogOpen()) return;
+    if (e.defaultPrevented || dialogOpen()) return;
     const arrow = e.key === "ArrowDown" || e.key === "ArrowUp";
     if (!arrow && e.key !== "j" && e.key !== "k") return;
     const here = document.activeElement;
     const inList = Boolean(here && list.current?.contains(here));
+    if (!inList && here?.closest("[data-part='rows']")) return; // another list on this page
     const onTitle = Boolean(here?.matches("h2[tabindex='-1']") && here.closest(".dodd-page > [data-part='panel']"));
     if (arrow ? e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || isTypingTarget(e.target) || !(inList || ((onTitle || here === document.body) && place() >= 0)) : !singleKeyAllowed(e)) return;
     const links = all();
@@ -70,27 +78,27 @@ export function useListSteps(list: RefObject<HTMLElement | null>, record: OpenRe
     const from = inList && here !== list.current ? here : links[place()];
     const down = e.key === "ArrowDown" || e.key === "j";
     const side = down ? Node.DOCUMENT_POSITION_FOLLOWING : Node.DOCUMENT_POSITION_PRECEDING;
-    const ahead = from ? shown.filter((a) => a !== from && from.compareDocumentPosition(a) & side) : shown;
-    const next = down ? ahead[0] : from ? ahead.at(-1) : undefined;
+    const gone = !from && stood.current?.id === id ? stood.current.at : null;
+    const ahead = from ? shown.filter((a) => a !== from && from.compareDocumentPosition(a) & side)
+      : gone !== null ? shown.filter((a) => down === links.indexOf(a) >= gone) : down ? shown : [];
+    const next = ahead.at(down ? 0 : -1);
     if (!next) return; // past the last row, or no rows at all: the page scrolls as it does without this
     e.preventDefault();
     next.focus({ preventScroll: true });
     next.closest(RECORD)?.scrollIntoView({ block: "nearest" });
     const to = cardOf(next) ?? ids[links.indexOf(next)];
-    if (id !== null && to !== undefined && window.matchMedia(BESIDE).matches) {
+    if (record && id !== null && to !== undefined && window.matchMedia(BESIDE).matches) {
       stepped.current = to;
       record.open(to);
     }
   };
   const latest = useRef(press);
   useEffect(() => { latest.current = press; });
-  const steps = Boolean(record);
   useEffect(() => {
-    if (!steps) return;
     const on = (e: KeyboardEvent) => latest.current(e);
     window.addEventListener("keydown", on);
     return () => window.removeEventListener("keydown", on);
-  }, [steps]);
+  }, []);
   return () => { seen.current.done = true; };
 }
 

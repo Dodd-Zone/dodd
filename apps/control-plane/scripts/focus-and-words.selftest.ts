@@ -6,7 +6,7 @@
 //   - a saved due date, status and title are said, and so are reports marked read and the end of a release check;
 //   - a retry that works and "Remove" leave the focus somewhere;
 //   - while a record's page is read again, its due dates stay;
-//   - no single key acts while a dialog is open;
+//   - no single key acts while a dialog is open, and j, k and / work in every list, also where the open row has left it;
 //   - names that stood many times in one place say which one, and the phone's "More" says where it is.
 // Run: node --import tsx scripts/focus-and-words.selftest.ts
 import assert from "node:assert/strict";
@@ -461,6 +461,84 @@ test("no single key acts while a dialog is open", async () => {
   const sheet = at.place.appendChild(document.createElement("div"));
   sheet.setAttribute("aria-modal", "true");
   assert.deepEqual([pageKeyAllowed({ key: "m", target: sheet }), singleKeyAllowed({ target: sheet })], [true, true]);
+});
+
+/** A list of these rows, with a search. `record`: its rows open beside it. */
+async function listOf(ids: string[], record?: { id: string | null; open: (id: string) => void }, noun: [string, string] = ["task", "tasks"]) {
+  const { h } = await parts;
+  const { ListPage } = await import("@/components/page/ListPage");
+  const { search } = await import("@/lib/pages/list-spec");
+  type One = { id: string };
+  const view = { rows: ids.map((id) => ({ id })), partial: [], counts: {}, asOf: "2026-12-20T10:00:00.000Z" };
+  return h(ListPage, {
+    view, noun, layout: "task", fields: { q: search<One>(`Search ${noun[1]}`, (r) => [r.id]) },
+    row: ({ id }: One) => h("div", { key: id, className: "dodd-row" }, h("a", { "data-part": "title", href: `#${id}` }, id)),
+    ...(record ? { record: { ...record, of: (r: One) => r.id } } : {}),
+  } as never);
+}
+
+test("where the open row has left the list, j and k go on from where it stood", async () => {
+  const { open } = await parts;
+  const asides = [globalThis.matchMedia, page.matchMedia];
+  const wide = () => ({ ...media(), matches: true });
+  Object.assign(globalThis, { matchMedia: wide });
+  Object.assign(page, { matchMedia: wide });
+  try {
+    const all = ["a", "b", "c", "d"];
+    for (const [id, pressed, to] of [["b", "j", "c"], ["b", "k", "a"], ["a", "j", "b"], ["a", "k", null], ["d", "k", "c"], ["d", "j", null]] as const) {
+      const opened: string[] = [];
+      const record = { id, open: (next: string) => { opened.push(next); } };
+      const at = await open();
+      await at.draw(await listOf(all, record));
+      await at.draw(await listOf(all.filter((one) => one !== id), record));
+      await key(document.body, pressed);
+      assert.deepEqual(opened, to ? [to] : [], `${pressed} where ${id} stood`);
+      const { act } = await parts;
+      await act(() => forms.pop()!.unmount());
+    }
+  } finally {
+    Object.assign(globalThis, { matchMedia: asides[0] });
+    Object.assign(page, { matchMedia: asides[1] });
+  }
+});
+
+test("in a list whose rows lead to pages of their own, j and k move the focus and / goes to the search", async () => {
+  const { h, open, act } = await parts;
+  const at = await open("/roadmaps");
+  await at.draw(h("div", null, h("section", null, await listOf(["a", "b", "c"])), h("section", null, await listOf(["x", "y"], undefined, ["note", "notes"]))));
+  const walked: (string | null)[] = [];
+  for (const one of ["j", "j", "j", "j", "k"]) {
+    await key(focused() ?? document.body, one);
+    walked.push(focused()?.textContent ?? null);
+  }
+  assert.deepEqual(walked, ["a", "b", "c", "c", "b"], "they stay in their list, past its last row too");
+  await act(() => at.place.querySelector<HTMLElement>('a[href="#x"]')!.focus());
+  await key(focused()!, "j");
+  assert.equal(focused()!.textContent, "y", "the list with the focus moves, not the one above it");
+  await key(focused()!, "/");
+  const search = at.place.querySelector<HTMLInputElement>("input[type='search']")!;
+  assert.equal(focused(), search);
+  await key(search, "j");
+  assert.equal(focused(), search, "in a field it is a letter");
+});
+
+test("the switch turns j, k and / off, and the arrow keys stay", async () => {
+  const { open, act } = await parts;
+  const { setShortcutsOn } = await import("@/lib/shortcuts");
+  const at = await open("/roadmaps");
+  await at.draw(await listOf(["a", "b"]));
+  await act(() => setShortcutsOn(false));
+  try {
+    for (const one of ["j", "/"]) {
+      await key(document.body, one);
+      assert.equal(focused(), null, one);
+    }
+    await act(() => at.place.querySelector<HTMLElement>("a")!.focus());
+    await key(focused()!, "ArrowDown");
+    assert.equal(focused()!.textContent, "b");
+  } finally {
+    await act(() => setShortcutsOn(true));
+  }
 });
 
 // 13: names that say which one.
