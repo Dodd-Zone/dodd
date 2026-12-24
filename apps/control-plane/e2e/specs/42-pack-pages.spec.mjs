@@ -159,7 +159,7 @@ flow("packs.missing", { server: "empty" }, async ({ page, phone, go }) => {
   await page.locator("main").getByRole("link", { name: "Look in Versions and updates" }).press("Enter");
   await page.waitForURL((u) => u.search === "?tab=versions&pack=fx-mail");
   await heading(page).filter({ hasText: "Mail" }).waitFor();
-  await panel(page).getByText("Overview has no cards of packs, so this pack's are shown nowhere: Letters today.").waitFor();
+  await panel(page).getByText("This pack also has a card for Overview (Letters today). Overview shows no cards of packs.").waitFor();
 
   await go(url("fx-mail/none"));
   await page.getByText("Nothing to show.").waitFor();

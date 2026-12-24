@@ -267,6 +267,14 @@ flow("shell.collapse", { kinds: ["desktop"] }, async ({ page, go }) => {
   assert.ok(Math.abs(narrow.middle) <= 1, `in the middle of the narrow menu, not ${narrow.middle}px beside it`);
   assert.ok(narrow.focused, "the focus stays on the button");
   for (const name of names) await rail.getByRole("link", { name: new RegExp(`^${name}`) }).waitFor();
+  // The longest number stands at the corner of its entry and leaves the icon to be seen.
+  const covered = await rail.locator('[data-page="review"]').evaluate((entry) => {
+    const badge = entry.appendChild(Object.assign(document.createElement("span"), { className: "dodd-count-badge", textContent: "999+" }));
+    const [icon, number] = [entry.querySelector("svg"), badge].map((e) => e.getBoundingClientRect());
+    badge.remove();
+    return Math.max(0, Math.min(icon.right, number.right) - Math.max(icon.left, number.left)) * Math.max(0, Math.min(icon.bottom, number.bottom) - Math.max(icon.top, number.top));
+  });
+  assert.ok(covered <= 40, `the number covers ${covered} square px of the icon`);
 
   const work = rail.locator('[data-page="work"]');
   await work.hover();

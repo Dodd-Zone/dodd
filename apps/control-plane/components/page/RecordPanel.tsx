@@ -142,10 +142,13 @@ export function RecordFrame<T extends object>({ kind, id, read, known, panel }: 
   const missing = kind.words?.missing;
   const header = record ? kind.header(record) : known ?? { title: state === "loading" || kind.idIsNoName ? undefined : id };
   const title = typeof header.title === "string" ? header.title : id;
-  // The browser's tab: an id that is no name says nothing there, either. A record's own page that finds none keeps the title of the server,
-  // unless that is made of such an id.
-  const nameless = !panel && state === "missing" && trashed === undefined && !kind.idIsNoName;
-  useRecordName(id, nameless ? undefined : header.title ?? (state === "missing" || state === "error" ? `${noun[0]!.toUpperCase()}${noun.slice(1)} ${state === "missing" ? "not found" : "can't be read"}` : undefined));
+  // The browser's tab: of one that is not there, or can't be read, it says so where nothing names it; one that is not there is not called by
+  // its address. A record's own page that finds none keeps the title of the server, unless that is made of an id that is no name.
+  const absent = state === "missing" && trashed === undefined;
+  const nameless = !panel && absent && !kind.idIsNoName;
+  const fault = state === "missing" ? "not found" : state === "error" ? "can't be read" : undefined;
+  const unnamed = fault && `${noun[0]!.toUpperCase()}${noun.slice(1)} ${fault}`;
+  useRecordName(id, nameless ? undefined : absent ? unnamed : header.title ?? unnamed);
   const current = state === "ready";
   const close = panel?.onClose;
   const away = useRef(() => {});

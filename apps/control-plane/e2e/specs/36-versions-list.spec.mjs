@@ -90,6 +90,17 @@ flow("versions.list", { server: "empty" }, async ({ page, phone, go }) => {
   assert.match(await said(page, "worktrees"), /2\.1\.0 .*2\.1\.0 .*Up to date.*1 page · 1 of 2 jobs on/);
   assert.match(await said(page, "notes"), /1\.0\.0 .*Off/);
   assert.match(await said(page, "maps"), /3\.0\.0 .*Not compatible/);
+  // A switch that can't be used stands beside the state on a card, with no line of its own. None is printed.
+  if (phone) {
+    const maps = rows(page).filter({ hasText: "maps" });
+    const [meta, knob] = await Promise.all([maps.locator("[data-part='meta']").boundingBox(), maps.getByRole("switch").boundingBox()]);
+    assert.ok(knob.x > meta.x && knob.y < meta.y + meta.height && knob.y + knob.height > meta.y, `the switch at ${knob.y}, the versions and the state from ${meta.y} to ${meta.y + meta.height}`);
+    // "Newest release not checked yet": a note goes on from the word before it.
+    assert.deepEqual(await page.locator(".dodd-version-note").evaluateAll((all) => [...new Set(all.map((note) => getComputedStyle(note).textTransform))]).then((found) => found.filter((how) => how !== "lowercase")), []);
+  }
+  await page.emulateMedia({ media: "print" });
+  assert.equal(await page.locator(".dodd-versions-switch").filter({ visible: true }).count(), 0, "no switch on paper");
+  await page.emulateMedia({ media: "screen" });
   await alert(page, "are ready. The dashboard restarts after the update.").waitFor();
   assert.match(await updateNow(page).getAttribute("aria-label"), /^Update now: .*backups 1\.5\.0, Disk space 0\.4\.0$/, "it says what it takes");
   assert.equal(await rows(page).getByRole("button").count(), 0, "one update, one button: none on a row");
@@ -195,7 +206,7 @@ flow("versions.open", { server: "empty" }, async ({ page, phone, go }) => {
   await panel(page).getByText("This pack is turned off. It keeps its settings, caches and history").waitFor();
   assert.equal(await panel(page).getByRole("link", { name: "Open Versions and updates" }).count(), 0, "nothing beside the list leads back to it");
   await go(url("&pack=maps"));
-  await panel(page).getByText(/This pack is installed, and it does not run\. It is made for core >=9\.0\.0, and this is /).waitFor();
+  await panel(page).getByText(/This pack is installed, and it does not run\. It is made for core 9\.0\.0 or newer, and this is /).waitFor();
   await press(panel(page).locator(".dodd-alert summary"));
   await panel(page).locator(".dodd-alert").getByText(/outside the tested range/).waitFor();
   await expectAccessible(page);
@@ -258,7 +269,7 @@ flow("versions.stopped", { server: "empty" }, async ({ page, phone, go }) => {
   await page.waitForURL((u) => u.search === "?tab=versions&pack=notes");
   await heading(page).filter({ hasText: "notes" }).waitFor();
   await go(`${dashboard.base}/packs/maps/anything`);
-  await page.getByText(/it does not run\. It is made for core >=9\.0\.0/).waitFor();
+  await page.getByText(/it does not run\. It is made for core 9\.0\.0 or newer/).waitFor();
 });
 
 flow("versions.widths", desktop, async ({ page, go }) => {
