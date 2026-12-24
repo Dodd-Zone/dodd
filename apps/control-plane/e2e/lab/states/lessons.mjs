@@ -29,6 +29,18 @@ export const P23 = {
     problem: { change: ({ put }) => put(`${FOLDER}/prefer-small-prs/README.md`, "---\ntitle: a: b\n---\n"), url: at("prefer-small-prs"), expect: /^Its file has a problem: / },
     waiting: { url: at("name-the-ledger"), expect: "No session gets it before you approve it." },
     recurring: { url: at("check-bank-cutoff-times"), expect: ["Bank B timeout log review", "Proposed: Always", "Give it to every session"] },
+    // The step after "every session": the lesson came back all the same, and it says which tool calls it is about.
+    "ask-first": {
+      change: (kit) => { writeLesson(kit.ws, "log-upstream-timeout-code", "Record upstream HTTP status on bank timeout", { always: true, triggers: { tools: ["^Bash$"], input: ["deploy"] } }); approveAll(kit); },
+      url: at("log-upstream-timeout-code"),
+      act: async ({ page }) => {
+        const button = page.locator(".dodd-panel").getByRole("button", { name: "Ask before matching tool calls", exact: true });
+        await button.waitFor();
+        await settled(page);
+        await button.press("Enter");
+      },
+      expect: [(page) => page.getByRole("alertdialog", { name: "Ask before matching tool calls?" }), "“Record upstream HTTP status on bank timeout”: A tool call that matches it then waits until you allow it."],
+    },
     loading: { hold: USED, expect: "Loading lessons", never: USED },
     empty: { change: ({ remove }) => { remove(FOLDER); remove(APPROVALS); }, expect: "No lessons yet. A candidate becomes one when you accept it." },
     "no-match": { url: "/library/lessons?q=nothing-like-it", expect: ["No lessons match these filters", "Clear filters"] },
