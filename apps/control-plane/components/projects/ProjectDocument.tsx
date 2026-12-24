@@ -15,6 +15,7 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Button, InlineAlert, LinkButton, Skeleton } from "@dodd/ui";
+import { askDashboard, untilBack } from "@/components/page/page-asks";
 import { toast } from "@/components/shell/ToastHost";
 import type { ActionRights } from "@/lib/project-access";
 import { BRIDGE_VERSION, MAX_MESSAGE, READ_ACTIONS, bridgeMessage, frameNonce, foldsGate, navigationTarget, readyWithNonce, type Folds } from "@/lib/project-bridge";
@@ -53,11 +54,13 @@ interface DocumentProps {
 
 /**
  * A line that comes or goes above the report, such as the one about a newer version, moves what is under it. For a reader who is down in the
- * report the page moves along, so the text stays where it is in the window. `above`: what stood over the report in its tab the last time.
+ * report the page moves along, so the text stays where it is in the window. `above`: the room of the lines over the report the last time. What
+ * stands there all the time doesn't count: its fold that the reader opens, or its words in other lines after the phone is turned.
  */
 function keepPlace(root: HTMLElement, above: RefObject<number | null>) {
   const report = root.querySelector(":scope > [data-mode]")!.getBoundingClientRect().top;
-  const now = report - root.parentElement!.getBoundingClientRect().top, by = above.current === null ? 0 : now - above.current;
+  const about = root.querySelector(":scope > [data-part='about']")!.getBoundingClientRect().height;
+  const now = report - root.parentElement!.getBoundingClientRect().top - about, by = above.current === null ? 0 : now - above.current;
   above.current = now;
   if (!by) return;
   let box = root.parentElement;
@@ -83,20 +86,21 @@ interface Shown<T> {
  * `version`: what the document is made of. Another one gets a new frame, and so does Reload. A report that is being read keeps its frame
  * until the reader asks for the new version. `read`: what the page has read, another object with each reading. `about` stands over the
  * document and `notices` over its card, both said of the version in the frame. `lost`: the latest reading has no document; a report that is
- * being read stays under that line, and else only the line stands there.
+ * being read stays under that line (`below`), and else only the line stands there.
  */
 export function ProjectDocument<T extends object>({ version, read, fileOf, about, notices, lost, ...document }: DocumentProps & {
   /** Of a report: its file. The same tab with another file is another report. */
   fileOf?: (read: T) => string;
-  version: string; read: T; about?: (read: T) => ReactNode; notices?: (read: T) => ReactNode; lost?: ReactNode;
+  version: string; read: T; about?: (read: T) => ReactNode; notices?: (read: T) => ReactNode; lost?: (below: boolean) => ReactNode;
 }) {
   const { refresh, refreshing, changed } = useProjectPage();
   const root = useRef<HTMLDivElement>(null);
   const folds = useRef<Left>(null);
   const [shown, setShown] = useState<Shown<T>>({ version, of: read, tries: 0, drawn: false, asked: null });
-  const reading = shown.asked !== null && shown.asked !== read; // the one that Reload asked for has arrived
+  const reading = !lost && shown.asked !== null && shown.asked !== read; // the one that Reload asked for has arrived
   if (shown.version !== version && (document.mode !== "report" || !shown.drawn || reading)) setShown({ version, of: read, tries: shown.tries, drawn: false, asked: null });
   else if (reading || (shown.version === version && shown.of !== read)) setShown({ ...shown, of: read, asked: null });
+  else if (lost && shown.asked) setShown({ ...shown, asked: null }); // it brought no document: a later one waits for a press
   /** The file has changed under a report that is being read. */
   const newer = shown.version !== version && document.mode === "report" && shown.drawn;
   const said = newer ? shown.of : read;
@@ -130,12 +134,16 @@ export function ProjectDocument<T extends object>({ version, read, fileOf, about
     anew();
     return true;
   };
+  /** A new frame loads its document from Dodd. While nobody answers, the open report stays, and the frame is replaced once Dodd is back. */
+  const whenThere = (go: () => void) => void askDashboard().then((answer) => (answer === "away" ? untilBack().then(go) : go()));
   const again = () => {
     if (lost) return refresh(); // what is open stays; once the file is back, a newer version is announced like any other
-    refused.current = null; // the next reading must not start one more over the frame that starts now
-    second.current = renewed.current = "";
-    anew(read);
-    refresh();
+    whenThere(() => {
+      refused.current = null; // the next reading must not start one more over the frame that starts now
+      second.current = renewed.current = "";
+      anew(read);
+      refresh();
+    });
   };
   useEffect(() => {
     const was = refused.current;
@@ -146,10 +154,10 @@ export function ProjectDocument<T extends object>({ version, read, fileOf, about
     second.current = version;
     setShown((was) => ({ ...was, tries: was.tries + 1 }));
   }, [read, version]);
-  const show = () => {
+  const show = () => whenThere(() => {
     anew();
     root.current?.focus({ preventScroll: true }); // the button goes with the line it stands in
-  };
+  });
   /** A question of the document is open; an address that is only shown asks nothing. */
   const asking = useRef(false);
   useEffect(() => {
@@ -157,17 +165,16 @@ export function ProjectDocument<T extends object>({ version, read, fileOf, about
     asking.current = false;
     toast(`${document.label} has changed, so its question is gone. What it asked for was not done.`);
   }, [shown.version]); // eslint-disable-line react-hooks/exhaustive-deps -- only a new version takes a question away
-  if (lost && !shown.drawn) return lost;
+  if (lost && !shown.drawn) return lost(false);
   return (
     <>
-      {lost}
       {notices?.(said)}
       <div ref={root} tabIndex={-1} className="dodd-project-document dodd-focus" style={room ? { minHeight: room } : undefined}>
         <div data-part="about">
           <div data-part="words">{about?.(said)}</div>
           <Button variant="secondary" icon="refresh" busy={refreshing} busyLabel="Reloading…" onClick={again}>Reload</Button>
         </div>
-        {newer && !lost ? <div data-part="newer"><InlineAlert tone="info" text="This report has a newer version." action={<Button variant="secondary" onClick={show}>Show it</Button>} /></div> : null}
+        {lost ? <div data-part="lost">{lost(true)}</div> : newer ? <div data-part="newer"><InlineAlert tone="info" text="This report has a newer version." action={<Button variant="secondary" onClick={show}>Show it</Button>} /></div> : null}
         <Frame key={`${shown.version}:${shown.tries}`} {...document} file={fileOf?.(said)} version={shown.version} folds={folds} onRetry={again} onDrawn={drawn} onRefused={() => { refused.current = { read, version }; changed(); }} onRevoked={changed} onDead={renew} asking={asking} retrying={refreshing} focusAfter={root} />
       </div>
     </>

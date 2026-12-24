@@ -15,9 +15,9 @@ export function watchHeight(window, document, say, most) {
   // What the second kind may still take from its frame is less than SHARE of it, so its height comes to rest.
   // The net, for what the styles don't tell (a padding with var(), a scrollbar that comes and goes, a movement without end): a document is also of
   // the first kind when it still has new heights LONG after the reader or its content did something, or when it is taller than MOST.
-  var SHARE = 40, NODES = 2000, LONG = 2000, MOST = most || 20000, fills = false, said = 0;
+  var SHARE = 40, NODES = 2000, LONG = 2000, QUIET = 10000, MOST = most || 20000, fills = false, said = 0;
   /** When something was last done, and how many heights came LONG after it. One or two may: a busy PC, a tab that was hidden. */
-  var did = 0, late = 0;
+  var did = 0, late = 0, lastLate = 0;
   function act() {
     did = performance.now();
     late = 0;
@@ -72,7 +72,7 @@ export function watchHeight(window, document, say, most) {
       try { rules = sheet.cssRules; } catch (e) { /* one that may not be read */ }
       return !sheet.disabled && applies(sheet.media && sheet.media.mediaText) && some(rules);
     }) || Array.prototype.some.call(document.querySelectorAll("[style]"), function (node) { return takes(node.style, node); })
-      || Array.prototype.some.call(document.querySelectorAll("svg[height]"), function (node) { return /[\d.]v(h|min|max)/.test(node.getAttribute("height")); });
+      || Array.prototype.some.call(document.querySelectorAll("svg[height]"), function (node) { return /[\d.]([dsl]?v|cq)(h|b|min|max)/.test(node.getAttribute("height")); });
   }
   /** What is in the document. root.scrollHeight is never lower than the frame, so a short document would keep a tall one. */
   function measure() {
@@ -90,7 +90,11 @@ export function watchHeight(window, document, say, most) {
     if (fills) return;
     var tall = measure();
     if (tall === said) return;
-    if (performance.now() - did > LONG) late++;
+    var now = performance.now();
+    if (now - did > LONG) { // a movement without end comes again and again; one that is rare starts the count anew
+      late = now - lastLate > QUIET ? 1 : late + 1;
+      lastLate = now;
+    }
     if (late > 2 || tall > MOST) return fill();
     said = tall;
     say(tall, false);
@@ -108,15 +112,20 @@ export function watchHeight(window, document, say, most) {
   act();
   ask();
   if (!fills) {
-    window.addEventListener("load", function () { act(); look(); }, true); // of a picture, too
-    ["pointerdown", "keydown", "click", "input", "change", "toggle"].forEach(function (type) { document.addEventListener(type, act, true); });
-    // A pointer that moved onto something. When only the page moved under it, nobody did anything.
+    // The load of a picture never reaches the window: it is heard at the document.
+    var loaded = function () { act(); look(); };
+    window.addEventListener("load", loaded);
+    document.addEventListener("load", loaded, true);
+    ["pointerdown", "keydown", "click", "input", "change", "toggle", "wheel", "focusin", "focusout"].forEach(function (type) { document.addEventListener(type, act, true); });
+    // A pointer that moved onto something, or away. When only the page moved under it, nobody did anything.
     var place = "";
-    document.addEventListener("pointerover", function (event) {
-      var now = event.screenX + " " + event.screenY;
-      if (now !== place) act();
-      place = now;
-    }, true);
+    ["pointerover", "pointerout"].forEach(function (type) {
+      document.addEventListener(type, function (event) {
+        var now = event.screenX + " " + event.screenY;
+        if (now !== place) act();
+        place = now;
+      }, true);
+    });
     if (typeof ResizeObserver === "function") {
       var sizes = new ResizeObserver(look);
       sizes.observe(root);

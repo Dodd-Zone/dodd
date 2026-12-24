@@ -517,6 +517,7 @@ await check("size: a document that takes a height from its window gets the windo
     "placed at the foot of the window": "<div style='position:absolute;bottom:0'>x</div>",
     "placed by a share of the window": "<style>.box{position:absolute;top:20%}</style><div class='box'>x</div>",
     "a picture with 60vh in its attribute": "<svg height='60vh'></svg>",
+    "a picture with 60dvh in its attribute": "<svg height='60dvh'></svg>",
     "a share of a container that isn't there": "<style>:root{--desk:100cqh}</style><p>x</p>",
     "fixed, in one list with what is drawn before it": "<style>.bar,.bar::before{position:fixed}</style><p class='bar'>x</p>",
   };
@@ -620,10 +621,11 @@ await check("size, the net: a movement without end ends at the window's height; 
       await moves(it, 500);
       assert.equal(it.view, 700);
     })(),
-    ...["pointerdown", "keydown", "click", "input", "change", "toggle"].map(async (type) => {
+    ...["pointerdown", "keydown", "click", "input", "change", "toggle", "wheel", "focusin", "focusout", "load", "pointerout"].map(async (type) => {
       const it = await sized("<p>x</p>");
       await wait(2300);
-      it.doc.body.firstElementChild.dispatchEvent(new it.doc.defaultView.Event(type));
+      // A load does not bubble, as that of a picture.
+      it.doc.body.firstElementChild.dispatchEvent(new it.doc.defaultView.Event(type, { bubbles: type !== "load" }));
       await moves(it, 600);
       assert.ok(!it.said.includes("fills"), type);
     }),
@@ -638,6 +640,16 @@ await check("size, the net: a movement without end ends at the window's height; 
       it.set(900);
       await it.rest();
       assert.equal(it.view, 900, "one height that comes late");
+    })(),
+    (async () => {
+      let skew = 0; // the clock of the frame, moved on by hand
+      const it = await sized("<p>x</p>", undefined, { before: (win) => { const real = win.performance.now.bind(win.performance); Object.defineProperty(win.performance, "now", { value: () => real() + skew }); } });
+      for (const content of [900, 1000, 1100, 1200, 1300]) {
+        skew += 11000;
+        it.set(content);
+        await it.rest();
+      }
+      assert.equal(it.view, 1300, "late heights with quiet times between them");
     })(),
     (async () => {
       const it = await sized("<p>x</p>");
