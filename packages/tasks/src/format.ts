@@ -34,6 +34,7 @@ export function joinFrontmatter(data: Record<string, unknown>, body: string): st
   const ordered: Record<string, unknown> = {};
   for (const k of keys) if (data[k] !== undefined && data[k] !== null) ordered[k] = data[k];
   const yaml = stringifyYaml(ordered, { lineWidth: 0 }).trimEnd();
+  readData({ open: "", yaml, close: "", body: "", language: "" }); // throws above the limit for a header, before anything is written
   const rest = body.replace(/^\r?\n/, "");
   return join(yaml, `${rest.length ? `\n${rest}` : ""}${rest.endsWith("\n") || !rest.length ? "" : "\n"}`);
 }
