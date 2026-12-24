@@ -37,7 +37,7 @@ export async function PUT(req: Request) {
     return NextResponse.json({ settings, moved, movedBy, notMoved, readAt: new Date().toISOString() });
   } catch (e) {
     if (e instanceof TaskSettingsInvalidError) return NextResponse.json({ error: e.message, issues: e.issues }, { status: 400 });
-    if (e instanceof TaskSettingsConflictError) return NextResponse.json({ error: "The settings changed since you opened them (another tab or an edit on disk). Reload and make the change again.", current: store.settings() }, { status: 409 });
+    if (e instanceof TaskSettingsConflictError) return NextResponse.json({ error: "Nothing was saved: the settings changed meanwhile (another tab or an edit on disk). Read them again and make the change once more.", current: store.settings() }, { status: 409 });
     log.error("task settings save failed", { error: (e as Error).message });
     return NextResponse.json({ error: (e as Error).message }, { status: 500 });
   }

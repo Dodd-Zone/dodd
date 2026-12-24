@@ -9,9 +9,9 @@ import { jobRunner } from "@/lib/job-health";
 import type { ListedJob, Scheduling } from "@/lib/pages/jobs";
 
 /** When a job starts next. One that is off, or that another scheduler runs, has no such time here. */
-export function nextRun({ state: st }: Pick<ListedJob, "state">, { scheduler, paused }: Scheduling, clock: RowClock, exact: true | "row"): ReactNode {
+export function nextRun({ state: st, held }: Pick<ListedJob, "state" | "held">, { scheduler, paused }: Scheduling, clock: RowClock, exact: true | "row"): ReactNode {
   if (st?.managedBy !== "jobs" || !st.enabled) return null;
-  if (!scheduler.running || st.scheduleError) return "not scheduled";
+  if (!scheduler.running || st.scheduleError || held) return "not scheduled";
   if (paused) return "paused";
   const due = Date.parse(st.nextDueAt ?? "");
   if (Number.isNaN(due)) return "none";

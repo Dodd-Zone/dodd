@@ -31,6 +31,7 @@ import { taskStore } from "@/lib/data/tasks";
 import { feedbackView, type Fact, type Text } from "@/lib/feedback-view";
 import { createReviewCache, type ReviewStamp } from "@/lib/review-index";
 import type { ReviewKind } from "@/lib/review-queue";
+import { readUpdate } from "@/lib/review-reader";
 import { restoreOffer, toReviewModel } from "@/lib/review-state";
 import { visible } from "@/lib/unseen";
 import { activationRow, buildReviewHistory, candidateRow, currentSetRow, declinedRow, document, feedbackRow, inboundRow, keyed, lessonRow, outcomeRow, proposalRow, questionRow, updateRow, type AppliedUpdate, type ReviewHistory, type ReviewHistoryFile, type ReviewHistoryItem, type ReviewRestore, type ReviewHistoryQuery, type ReviewHistoryRow, type ReviewHistoryUnread } from "@/lib/review-history";
@@ -183,7 +184,7 @@ const PANEL: Partial<Record<ReviewKind, (ref: string, row: ReviewHistoryRow) => 
 /** What puts an update's files back, bound to what they hold now; null when they can't be read, or hold their old text again. */
 function restoreOf(project: string, proposalId: string): ReviewRestore | null {
   try {
-    const model = toReviewModel(createProjectContextService({ workspaceRoot: WORKSPACE_ROOT }).getUpdate({ project, proposalId })), offer = restoreOffer(model);
+    const model = toReviewModel(readUpdate(WORKSPACE_ROOT, project, proposalId)), offer = restoreOffer(model);
     return offer && { action: offer === "single" ? "restore" : "propose-related-restore", project, proposalId, expectedDigest: model.currentSetDigest };
   } catch {
     return null;

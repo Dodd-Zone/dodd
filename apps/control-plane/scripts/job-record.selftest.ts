@@ -22,7 +22,7 @@ registerHooks({ resolve: (name, context, next) => next(name === "next/navigation
 
 test("one job", async () => {
   // @ts-expect-error -- the fixture is plain JavaScript, shared with the browser tests
-  const { configFile, definition, openRuns, writeJobs, writeRuns } = await import("../e2e/fixtures/jobs.mjs");
+  const { configFile, definition, modulesOf, openRuns, writeJobs, writeRuns } = await import("../e2e/fixtures/jobs.mjs");
   writeJobs(root);
   writeRuns(root);
   const { loadJob, loadJobsPage } = await import("../lib/pages/jobs");
@@ -70,6 +70,20 @@ test("one job", async () => {
   assert.match(broken.invalid!, /config\.yaml/);
   assert.ok(!broken.invalid!.includes(path.basename(root)), "no path of this PC");
 
+  assert.equal(broken.held, true, "no definition of it can be used, so the scheduler leaves its starts out");
+
+  // Defined twice: the usable one goes on.
+  fs.writeFileSync(file, good);
+  const twin = path.join(modulesOf(root, "studio-tools"), "a-twin");
+  fs.cpSync(path.dirname(file), path.join(twin, "jobs", "lessons-digest"), { recursive: true });
+  fs.writeFileSync(path.join(twin, "dodd.module.yaml"), "name: a-twin\ndescription: Made-up jobs.\n");
+  for (const second of [good, good.replace("runner: node", "runner: nobody")]) {
+    fs.writeFileSync(path.join(twin, "jobs", "lessons-digest", "config.yaml"), second);
+    const twice = await agree("lessons-digest");
+    assert.deepEqual([Boolean(twice.invalid), twice.held], [true, false]);
+  }
+  fs.rmSync(twin, { recursive: true });
+
   // An edited one: until the restart everything goes by the definition that runs.
   fs.writeFileSync(file, good.replace('cron: "30 6 * * *"', 'cron: "0 5 * * *"'));
   const edited = await agree("lessons-digest");
@@ -91,7 +105,7 @@ test("one job", async () => {
   runs.raw.exec("ALTER TABLE jobs_state RENAME TO jobs_away");
   const blind = await loadJob("content-review");
   runs.raw.exec("ALTER TABLE jobs_away RENAME TO jobs_state");
-  assert.deepEqual([blind.missing, blind.error, blind.state, blind.about!.runner, names(blind).includes("Run state")], [undefined, undefined, null, "claude", true]);
+  assert.deepEqual([blind.missing, blind.error, blind.state, blind.about!.runner, names(blind).includes("Job states and runs")], [undefined, undefined, null, "claude", true]);
   const kept = followJob(seen, blind);
   assert.deepEqual([kept.before, kept.state, kept.partial], [true, seen.state, blind.partial]);
   assert.deepEqual([followJob(kept, seen).before, followJob(seen, { ...blind, missing: true }).missing], [undefined, true]);

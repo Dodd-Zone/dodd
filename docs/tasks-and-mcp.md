@@ -235,6 +235,16 @@ edited on the dashboard (Tasks, Settings). Without the file a workspace has the
 built-in statuses and priorities and no projects. A file that does not parse is
 ignored (the defaults are used) and the Tasks page says why.
 
+You can edit the file by hand, too. A save on the dashboard changes only what
+changed: your comments, blank lines, the order of the keys and top-level keys that
+this version doesn't know stay. A comment goes with the entry it touches, first the
+one below it, so a removed entry takes it along; a block with a blank line on each
+side, or right below the list's key with a blank line after it, belongs to the list
+and stays. Directly under an entry and indented like its fields, a comment goes with that entry.
+Where a save can't change the file in place (an anchor whose value goes while
+an alias still refers to it, the whole file between braces), it writes the file
+new: every value is kept, the comments are not.
+
 ```yaml
 projects:
   - key: CSA                      # 2-10 capitals or digits, starting with a letter

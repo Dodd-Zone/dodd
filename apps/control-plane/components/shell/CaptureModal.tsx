@@ -21,6 +21,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { slugify } from "@dodd/tasks/derive";
+import { useCloseRequest } from "@dodd/ui";
 import { createItem } from "@/lib/api-client";
 import { ApiError, captureToInbox, getTaskSettings, localDate } from "@/lib/tasks-client";
 import { kindDestination, kindLabel } from "@/lib/kind-meta";
@@ -88,6 +89,7 @@ export function CaptureModal() {
     setFocusTitle(false);
   }, [mode, focusTitle]);
   const dialogRef = useModalFocus<HTMLDivElement>(captureOpen, closeCapture);
+  useCloseRequest(captureOpen, closeCapture);
   /** Another one each time the dialog opens or closes. */
   const turn = useRef({});
   useEffect(() => { turn.current = {}; }, [captureOpen]);

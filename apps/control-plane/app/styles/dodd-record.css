@@ -4,6 +4,9 @@
 /* Toasts stand above the tab bar and the keyboard (ToastHost.tsx). A footer or a Save bar at the lower edge says how high it is itself. */
 :root { --page-bottom: 0px; --toast-bottom: calc(max(var(--page-bottom), var(--keyboard, 0px)) + var(--dodd-space-lg)); }
 
+/* The focus goes to all of the sections where what had it is gone. They reach to the edges of the panel, which would cut off a ring around them. */
+.dodd-panel > [data-part='body'] > [data-part='sections']:focus-visible { outline-offset: calc(-1 * var(--dodd-focus-width)); }
+
 @media (min-width: 1241px) {
   .dodd-page > [data-part='panel'] > .dodd-panel { --panel-width: 100%; --panel-height: 100%; }
 }

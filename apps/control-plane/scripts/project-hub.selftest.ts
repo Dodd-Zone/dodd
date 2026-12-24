@@ -214,13 +214,13 @@ void (async () => {
     const of = (key: string) => view.rows.find((p) => p.key === key)!;
     return { view, of, is: (key: string) => [of(key).decisions, of(key).state] };
   };
-  /** The project's page says the state of the list, and the number of its header is the list's. */
+  /** The project's page says the state of the list, and the number of its header is the list's. All three pages: project-one-state.selftest.ts. */
   const samePage = async (...keys: string[]) => {
     const { of } = await listed();
     for (const key of keys) {
       assert.equal((await loadProjectFacts(key)).state, of(key).state, `the state of ${key}`);
       const { figures } = await loadProjectFigures(key);
-      if (of(key).decisions !== null) assert.deepEqual([of(key).decisions, Boolean(of(key).atLeast)], [figures!.waiting.now, figures!.waiting.partial], `the number of ${key}`);
+      assert.deepEqual([of(key).decisions, Boolean(of(key).atLeast)], [figures!.waiting.now, figures!.waiting.partial], `the number of ${key}`);
     }
   };
   /** `fn` while the file or folder may not be opened. Where that can't be arranged (root, Windows), nothing is checked. */
@@ -323,7 +323,7 @@ void (async () => {
     await shut(log, async () => {
       const view = await listed();
       assert.ok(said(view.view).includes(log), said(view.view));
-      assert.equal(view.of("DUO").state, "Unknown");
+      assert.deepEqual([view.of("SOLO").state, view.of("DUO").state], ["Unknown", "Quiet"], "the mission says whose the log is");
       // The other missions stay listed on the project's Missions tab.
       const tab = await loadProjectMissions("SOLO");
       assert.deepEqual([tab.error, tab.rows.map((m) => m.slug)], [undefined, ["2020-01-01-old"]]);

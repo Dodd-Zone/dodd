@@ -270,6 +270,9 @@ sources:          # only what is shared, or needs review metadata
   descends to four levels within `content/`; the session rule also checks
   `sessions/*/summary.md` in those folders. The response carries
   `discoveryTruncated` when discovery is incomplete.
+- Reading or listing knowledge updates looks for the files of those updates only,
+  by the same rules, so it finds a file that a full pass would stop before.
+  Applying one makes the full pass and refuses a file that it doesn't reach.
 
 `areas` lists the top-level `content/` folders sources may come from. The default
 is `projects, missions, vault, ops-runs`; a workspace with

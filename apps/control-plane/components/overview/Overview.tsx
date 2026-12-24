@@ -17,7 +17,7 @@ import { useRegularRead } from "@/components/page/use-regular-read";
 import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
 import { PageHeading } from "@/components/ui/PageFrame";
 import type { OverviewNumber, OverviewPage, OverviewPart } from "@/lib/pages/overview";
-import { counted, firstNames } from "@/lib/pages/words";
+import { counted, firstNames, rowNumbers } from "@/lib/pages/words";
 import { OverviewUpdated } from "./OverviewUpdated";
 import { useNewMarks } from "./use-new-marks";
 
@@ -145,8 +145,8 @@ export function Overview({ view: given }: { view?: Loading<OverviewPage> }) {
                   <RowList label="Projects needing attention" layout="project">
                     {v.projects.rows.map((p) => (
                       <ProjectRow
-                        key={p.key} as={Link} {...clock} href={`/projects/${encodeURIComponent(p.key)}`} recordKey={p.key} title={p.name} open={{ count: p.open }} overdue={{ count: p.overdue }}
-                        dueToday={{ count: p.dueToday }} decisions={{ count: p.decisions }} lastActivity={p.lastActivity} status={p.state}
+                        key={p.key} as={Link} {...clock} href={`/projects/${encodeURIComponent(p.key)}`} recordKey={p.key} title={p.name}
+                        {...rowNumbers(p)} lastActivity={p.lastActivity} status={p.state}
                       />
                     ))}
                   </RowList>
