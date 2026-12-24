@@ -22,7 +22,7 @@ main:has(> .dodd-overview) { overflow-y: auto; }
 .dodd-overview :is([data-part='coming'], [data-part='done']) { display: flex; flex: 1 0 220px; flex-direction: column; }
 .dodd-overview [data-part='scroll'] { flex: 1 1 0; min-height: 0; contain: size; overflow-y: auto; }
 /* The way to the rest, only in one column. */
-.dodd-overview [data-part='scroll'] > .dodd-link { display: none; }
+.dodd-overview [data-part='scroll'] > .dodd-show-more { display: none; }
 
 /* The line under the projects, as high as a target on a phone. */
 .dodd-overview [data-part='projects'] > .dodd-link { display: flex; align-items: center; justify-content: space-between; min-height: var(--dodd-size-control-phone); padding-inline: var(--dodd-space-md); border-bottom: var(--dodd-border-width) solid var(--dodd-color-separator); color: var(--dodd-color-text-secondary); }
@@ -75,8 +75,8 @@ main:has(> .dodd-overview) { overflow-y: auto; }
   .dodd-overview [data-part='numbers'] { gap: var(--dodd-space-lg); }
   .dodd-overview :is([data-part='coming'], [data-part='done']) { flex: none; }
   .dodd-overview [data-part='scroll'] { flex: none; contain: none; overflow: visible; }
-  .dodd-overview [data-part='coming'] .dodd-row:nth-child(n + 21) { display: none; }
-  .dodd-overview [data-part='scroll'] > .dodd-link { display: flex; align-items: center; min-height: var(--dodd-size-control-phone); }
+  .dodd-overview [data-part='scroll']:not([data-all]) .dodd-row:nth-child(n + 21) { display: none; }
+  .dodd-overview [data-part='scroll'] > .dodd-show-more { display: flex; }
 }
 /* A phone: the numbers two by two, the projects, health, four entries of what was finished, then the rest. */
 @media (max-width: 760px) {
