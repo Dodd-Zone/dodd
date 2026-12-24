@@ -2,6 +2,7 @@
 .dodd-capture textarea { margin-block-start: var(--dodd-space-sm); }
 .dodd-capture [data-part='note'] { margin: 0; color: var(--dodd-color-text-muted); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
 .dodd-capture [data-part='buttons'] { display: flex; justify-content: flex-end; }
+.dodd-capture [data-part='news']:empty { position: absolute; }
 
 @media (max-width: 760px) {
   .dodd-capture textarea { min-height: 220px; }

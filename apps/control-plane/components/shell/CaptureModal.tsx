@@ -197,7 +197,9 @@ export function CaptureModal() {
       onClose={close}
       footer={
         <>
-          {failed ? <InlineAlert tone={failed === EARLIER ? "info" : "error"} text={failed} /> : null}
+          {failed && failed !== EARLIER ? <InlineAlert tone="error" text={failed} /> : null}
+          {/* There all the time, so that a screen reader says the news when it comes: an error says itself, this note does not. */}
+          <div data-part="news" role="status">{failed === EARLIER ? <InlineAlert tone="info" text={failed} /> : null}</div>
           <p data-part="note">Saved to the Inbox. If you close without saving, the text stays here.</p>
           <div data-part="buttons">
             <Button id="capture-submit" variant="primary" busy={busy !== null} busyLabel={busy ?? "Saving…"} onClick={() => void save()}>Save</Button>

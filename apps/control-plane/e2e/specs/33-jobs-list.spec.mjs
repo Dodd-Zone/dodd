@@ -160,6 +160,20 @@ flow("jobs.phone", { server: "empty", kinds: ["phone"] }, async ({ page, go }) =
   assert.deepEqual(await expectCount(page), [1, 18]);
 });
 
+// From a run of one job to another job in the list: that one takes the place of the job and of its run, so one Back leads to the list.
+flow("jobs.back-from-another", desktop, async ({ page, go }) => {
+  await go(url());
+  await openRow(page, "content-health");
+  await part(page, "Runs").locator("[data-run]").nth(2).press("Enter");
+  await eventually(() => assert.match(query(page), /^\?job=content-health&run=/));
+  await settled(page);
+  await openRow(page, "session-index");
+  await eventually(() => assert.equal(query(page), "?job=session-index"));
+  await page.goBack();
+  await panel(page).waitFor({ state: "detached" });
+  await eventually(async () => assert.deepEqual([query(page), await focused(page)], ["", "session-index"], "the list, with the focus on the row that was open"));
+});
+
 flow("jobs.address", desktop, async ({ page, go }) => {
   const shown = [
     ["?status=failing", 1], ["?status=on", 14], ["?status=off", 3], ["?status=nonsense", 0], ["?source=core", 7], ["?runner=agent", 5], ["?runner=script", 13], ["?q=digest", 2], ["?q=lesson+intake", 1], ["?q=knowledge&status=on", 4],

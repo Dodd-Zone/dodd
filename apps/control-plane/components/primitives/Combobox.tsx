@@ -14,6 +14,7 @@
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type InputHTMLAttributes, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
+import { useCloseRequest } from "@dodd/ui";
 
 export interface Suggestion {
   value: string;
@@ -65,6 +66,7 @@ export function Combobox({
     return hit.sort((a, b) => Number(b.value.toLowerCase().startsWith(q)) - Number(a.value.toLowerCase().startsWith(q))).slice(0, MAX);
   }, [query, options]);
   const open = shown.length > 0 && !dismissed;
+  useCloseRequest(open, () => setDismissed(true));
 
   const placeList = useCallback(() => {
     const el = inputRef.current;
