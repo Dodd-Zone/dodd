@@ -1,5 +1,5 @@
-#!/usr/bin/env node
 // Which settings a file has, without their values: for .env, compose, JSON, YAML and TOML files.
+// The command is `dodd setting-names`; dodd.mjs calls main() here.
 //
 // The rule that shapes the whole file: nothing from the input is printed unless it is certainly a
 // name. A file that does not parse gives no names; a line or key the tool is unsure about is left
@@ -8,7 +8,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
 
 export const help = `Prints the names of the settings in a file, never a value.
 
@@ -400,5 +399,3 @@ export function main(argv, { log = console.log, error = console.error } = {}) {
     return 1;
   }
 }
-
-if (isMainModule(import.meta.url)) process.exitCode = main(process.argv.slice(2));
