@@ -810,6 +810,20 @@ try {
     r = res(writeSessionLog(lw, { session_id: a1, kind, content: `---\ntype: session\nschema: 3\nharness: claude-code\ndate: 2026-11-19\nstatus: complete\nsession_ids: [${a1}]\n---\n\n${broken}\nAnd mine.\n` }));
     check(`a ${kind} with new schema 3 frontmatter above the unreadable old text is accepted`, !r.err && readFileSync(file, "utf8").includes(broken), JSON.stringify(r.v));
   }
+  // A header above the limit (100,000 characters when written out) can't be checked, so it is not written.
+  const notes = (chars: number) => `note: &n ${"n".repeat(chars)}\nnotes: [${Array(80).fill("*n").join(", ")}]\n`;
+  for (const kind of ["summary", "handoff", "interaction-log", "learnings"] as const) {
+    const file = join(lw, sharedDir, `${kind}.md`);
+    const mine = covers(`session_id: ${a1}\n`, "Mine.");
+    writeFileSync(file, mine);
+    // The last one is just under the limit until the session's row is added.
+    for (const [name, rows] of [["above the limit", `session_id: ${a1}\n${notes(1300)}`], ["above it, without a session", `schema: 3\n${notes(1300)}`], ["just under it", `fill: ${"f".repeat(480)}\n${notes(1225)}`]]) {
+      for (const dry_run of [true, false]) {
+        r = res(writeSessionLog(lw, { session_id: a1, kind, content: covers(rows, "New."), home: "missions/remote", dry_run }));
+        check(`a ${kind} with a header ${name} is refused with the reason${dry_run ? " in a dry run" : ""}`, r.err && /frontmatter.*too large/.test(r.v.error) && readFileSync(file, "utf8") === mine, JSON.stringify(r.v).slice(0, 300));
+      }
+    }
+  }
   const many = Array.from({ length: 60 }, (_, i) => `cccc${String(i).padStart(4, "0")}-0000-1111-2222-333344445555`);
   r = res(writeSessionLog(lw, { session_id: a1, kind: "summary", content: covers(`session_id: ${a1}\nsession_ids: [${many.join(", ")}]\n`, "Many.") }));
   check("a long list of sessions gets no second session_id row", !r.err && readFileSync(join(lw, sharedDir, "summary.md"), "utf8").match(/^session_id:/gm)?.length === 1, JSON.stringify(r.v));

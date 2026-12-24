@@ -11,6 +11,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { z } from "zod";
+import { readData, splitFrontmatter } from "@dodd/core-lib/frontmatter";
 import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
 import { localDate } from "@dodd/core-lib/local-date";
 import { checkpointFile, findSecrets, GENERAL_MISSION, GENERAL_MISSION_README, isWritableSessionFolder, newSessionFolderName, parseFrontmatter, parseHome, parseLog, resolveSessionHome, SESSION_ID_KEYS, sessionIdsInHead, validateLog } from "@dodd/lessons";
@@ -46,6 +47,20 @@ export function withSessionId(text: string, sessionId: string): string {
   const taken = parseFrontmatter(text) ?? {};
   const row = !("session_id" in taken) ? `session_id: ${sessionId}` : !("session_ids" in taken) ? `session_ids: [${sessionId}]` : null;
   return row ? text.replace(/^---\r?\n/, (m) => `${m}${row}\n`) : text;
+}
+
+/** Why the frontmatter can't be checked although it is YAML (above the limit for its size, say), or null. Broken YAML
+ *  is not a reason: an unreadable old log is carried over with it (wouldDrop). */
+function unchecked(text: string): string | null {
+  if (!/^---\r?\n/.test(text)) return null;
+  try {
+    const parts = splitFrontmatter(text);
+    if (parts) readData(parts);
+    return null;
+  } catch (e) {
+    const { name, message } = e as Error;
+    return name === "YAMLParseError" ? null : message;
+  }
 }
 
 /** The first part of `rel` (content-relative) that does not lead where it says, or null: a link,
@@ -150,10 +165,15 @@ export function writeSessionLog(workspaceRoot: string, a: SessionLogArgs, now = 
   }
   const keyValues = findings.filter((f) => f.kind === "key-value").map((f) => `line ${f.line}: a credential-named key with a value; check it is not a real one`);
 
+  // What can't be read can't be checked: as it was sent, and with the session's row.
+  let why = unchecked(a.content);
+  if (why) return fail(`the frontmatter can't be read: ${why}. Nothing was written`);
   // The session id in the frontmatter must be this session's.
   const { ids } = namedSessions(lines(a.content));
   if (ids.length && !ids.includes(a.session_id)) return fail(`the frontmatter names another session (${ids[0].slice(0, 8)}…), not ${a.session_id.slice(0, 8)}…`);
   const text = withSessionId(a.content, a.session_id);
+  why = unchecked(text);
+  if (why) return fail(`the frontmatter can't be read once your session is in it: ${why}. Nothing was written`);
   // The folder lookup reads ids line by line: a log it cannot find the caller in would lose its session.
   if (!sessionIdsInHead(text).includes(a.session_id)) {
     return fail(`your session id cannot be found in the frontmatter the way logs are looked up: put \`session_id: ${a.session_id}\` on a row of its own, and any other sessions in \`session_ids: [<id>, <id>]\``);
