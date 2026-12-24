@@ -52,7 +52,8 @@ const tells = (title, ...said) => [title, ...said].map((what, i) => (page) => { 
 /** The question in the page, with its button. */
 const inPage = (question, yes, at = (page) => page) => [question, (page) => button(at(page), yes)];
 
-const TRASH = "Move to trash? You can restore it in Task settings.";
+const trash = (title) => `Move “${title}” to trash? You can restore it in Task settings.`;
+const TRASH = trash("Retry failed payouts after bank timeout"), NOTE = "Ask the NOVA accountant about reverse charge for services";
 const askDelete = (page) => press(page, panel(page), "Delete");
 /** The task's delete is asked and answered with yes; `answer` is what the dashboard makes of it. */
 const deleted = (answer) => async ({ page }) => {
@@ -129,7 +130,7 @@ export const S07 = {
     "leave-without-saving": {
       url: "/system?job=session-index", write: P27.write,
       act: async ({ page }) => { await edited(page); await (wide(page) ? button(panel(page), "Close panel") : page.locator(".topbar [data-part='back']")).press("Enter"); },
-      expect: [...asks("Leave without saving?", "Discard changes", "Keep editing"), "Not saved: schedule."],
+      expect: [...asks("Leave without saving?", "Discard changes", "Keep editing"), "Not saved: schedule of “session-index”."],
     },
     "save-without-comments": {
       url: P09.url, write: P09.write,
@@ -162,10 +163,10 @@ export const S07 = {
     },
 
     // ---- the other questions in a page
-    "run-job": { url: "/system?job=content-review", write: P27.write, act: ({ page }) => press(page, panel(page), "Run now"), expect: inPage(/^Run now\? Each run spends tokens/, "Run", panel) },
-    "switch-on": { url: "/system?job=dodd-improve-weekly", write: P27.write, act: async ({ page }) => { await panel(page).getByRole("switch").waitFor(); await settled(page); await panel(page).getByRole("switch").press("Space"); }, expect: inPage(/^Turn on\? Each run spends tokens/, "Turn on", panel) },
+    "run-job": { url: "/system?job=content-review", write: P27.write, act: ({ page }) => press(page, panel(page), "Run now"), expect: inPage(/^Run “content-review” now\? Each run spends tokens/, "Run", panel) },
+    "switch-on": { url: "/system?job=dodd-improve-weekly", write: P27.write, act: async ({ page }) => { await panel(page).getByRole("switch").waitFor(); await settled(page); await panel(page).getByRole("switch").press("Space"); }, expect: inPage(/^Turn on “dodd-improve-weekly”\? Each run spends tokens/, "Turn on", panel) },
     "pause-all": { url: P27.url, write: P27.write, act: ({ page }) => press(page, page, "Pause all jobs"), expect: inPage(/^Pause all jobs\? 14 jobs will not start until you resume them\./, "Pause all") },
-    "delete-note": { url: "/inbox?note=inbox/reverse-charge.md", write: P14.write, act: ({ page }) => askDelete(page), expect: [...inPage(TRASH, "Move to trash", panel), (page) => panel(page).getByRole("heading", { name: "Ask the NOVA accountant about reverse charge for services" })] },
+    "delete-note": { url: "/inbox?note=inbox/reverse-charge.md", write: P14.write, act: ({ page }) => askDelete(page), expect: [...inPage(trash(NOTE), "Move to trash", panel), (page) => panel(page).getByRole("heading", { name: NOTE })] },
     "to-an-agent": { act: ({ page }) => choose(page, panel(page).getByRole("combobox", { name: "Owner" }), "Agent"), expect: "Give this task to an agent? Only agents can change it then." },
     "remove-project": { ...P20.states["settings-only"], write: P20.write, act: ({ page }) => press(page, page, "Remove project"), expect: inPage(/^Remove Side project\?/, "Remove") },
     "app-access": {
@@ -199,7 +200,7 @@ export const S07 = {
     },
     "reject-report": {
       ...P30.states["report-unreadable"], write: P30.write, url: `/system?tab=feedback&report=${DAMAGED}`,
-      act: ({ page }) => press(page, panel(page), "Reject"), expect: "Delete this report for good? It can't be read, so there is no copy of it.",
+      act: ({ page }) => press(page, panel(page), "Reject"), expect: "Reject this report for good? It can't be read, so there is no copy of it.",
     },
     "reject-readable-report": { url: P03.states.feedback.url, write: P02.write, act: ({ page }) => press(page, bar(page), "Reject"), expect: inPage("Reject?", "Reject", bar) },
     "post-issue": { url: "/review?item=proposal%3Ap-ports", write: P02.write, before: onlyRead, act: posting("Open an issue"), expect: inPage("Post this text in acme/orbit?", "Open an issue", bar) },
