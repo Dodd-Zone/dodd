@@ -66,6 +66,7 @@ import { gitInfo, isSessionId, patchPresence, readPresence, siblingLine, touchPr
 import { findGitInvocations } from "./git-guard-lib.mjs";
 import { evaluateGitGuard, needsGitGuard } from "./git-guard.mjs";
 import { REASON_MAX, askText, blockText, callId, commitsLock, exactCommand, shown, withoutProse, wordsAt } from "./guard-answers.mjs";
+import { readStdin } from "./hook-input.mjs";
 import { delegatedSession } from "./t3-delegation.mjs";
 import { activeHold, checkStageNow, formatNotices, lsRemoteHead, unreadFor } from "../../../packages/core-lib/src/notices.mjs";
 import { listSessionFolders, sessionIdsInHead } from "../../../packages/lessons/src/session-roots.mjs";
@@ -81,19 +82,6 @@ const MAX_REMINDERS = 3;
 const CLAIM_RE = /\b(fixed|resolved|done|complete[d]?|verified|works|working now|passes|passing|no impact|safe to|ready to (merge|ship)|all (tests|checks) pass)\b/i;
 /** The self-check's follow-up turn changed a claim (softened, corrected, flagged unverified). */
 const CORRECTION_RE = /\b(not verified|unverified|no evidence|soften(ed)?|correct(ed|ion)|retract(ed)?|i (didn't|did not|haven't|have not) (check|verify|run|test|measure)|was (wrong|an estimate)|estimate[d]?)\b/i;
-
-function readStdin() {
-  return new Promise((resolve) => {
-    let data = "";
-    const done = () => resolve(data);
-    process.stdin.setEncoding("utf8");
-    process.stdin.on("data", (c) => (data += c));
-    process.stdin.on("end", done);
-    process.stdin.on("error", done);
-    // Never hang a session on a stdin that does not close.
-    setTimeout(done, 2000).unref();
-  }).finally(() => process.stdin.destroy());
-}
 
 const emit = (obj) => process.stdout.write(JSON.stringify(obj));
 

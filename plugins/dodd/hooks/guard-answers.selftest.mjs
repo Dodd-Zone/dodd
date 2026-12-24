@@ -150,6 +150,28 @@ try {
   };
   check("through run-hook.mjs: a block, a question and a pass", [launched("rm .dodd/machine.yaml"), launched(GRANT), launched("ls")].join() === "deny,ask,pass", [launched("rm .dodd/machine.yaml"), launched(GRANT), launched("ls")].join());
 
+  // ---------------------------------------------------------------- a harness that hands the call over as a file
+  const asFile = (script, args, payload) => {
+    const file = path.join(root, "call.json");
+    fs.writeFileSync(file, JSON.stringify(payload));
+    const fd = fs.openSync(file, "r");
+    try {
+      const r = spawnSync(process.execPath, [path.join(HERE, script), ...args], { cwd: ws, stdio: [fd, "pipe", "pipe"], encoding: "utf8", env: { ...ENV, DODD_HOME: ws }, timeout: 20_000 });
+      return { status: r.status, deny: /"(?:permissionDecision|decision)":"deny"/.test(r.stdout), err: r.stderr };
+    } finally {
+      fs.closeSync(fd);
+    }
+  };
+  const REFUSED = { session_id: "ga", cwd: ws, tool_name: "Bash", tool_input: { command: "rm .dodd/machine.yaml" } };
+  for (const [script, args, payload] of [
+    ["lessons-hook.mjs", ["tool"], REFUSED],
+    ["codex-hook.mjs", ["tool", "--ws", ws], REFUSED],
+    ["agy-hook.mjs", ["pre-tool-use", "--ws", ws], { conversationId: "ga", workspacePaths: [ws], toolCall: { name: "run_command", args: { CommandLine: "rm .dodd/machine.yaml" } } }],
+  ]) {
+    const runs = [1, 2, 3].map(() => asFile(script, args, payload));
+    check(`${script}: a call that comes as a file is refused, and the hook ends well`, runs.every((r) => r.deny && r.status === 0), JSON.stringify(runs));
+  }
+
   // ---------------------------------------------------------------- session start names the page that exists
   const start = runLessons("session-start", { session_id: "ga", cwd: ws, source: "startup" }, { env: { ...ENV, DODD_HOME: ws } });
   const said = JSON.stringify(start ?? "");

@@ -60,6 +60,7 @@ import { stateDirOf } from "../../../packages/lessons/src/names.mjs";
 import { activeHold } from "../../../packages/core-lib/src/notices.mjs";
 import { gitInfo } from "../../../packages/core-lib/src/presence.mjs";
 import { scanOutward } from "../../../ops/scripts/lib/leak-rules.mjs";
+import { readStdin } from "./hook-input.mjs";
 import { decide as decideGitGuard, holdDecision, outwardDecision, repoOfOrigin } from "./git-guard-lib.mjs";
 import { decide as decideVerify } from "./verify-hook.mjs";
 import { adviseForHook } from "./model-advisor.mjs";
@@ -79,18 +80,6 @@ const BUDGET_MS = { stop: 6000, "session-start": 7000, prompt: 6000, tool: 11000
 const LESSONS_TIMEOUT_MS = 6000;
 /** The line added to a guard that would ask: Codex's PreToolUse cannot ask. */
 export const ASK_NOTE = "Dodd would ask the user before this call, and Codex hooks cannot ask, so it is blocked. Give the user the exact command, its folder and why; if they agree, they run it themselves in a terminal.";
-
-function readStdin() {
-  return new Promise((resolve) => {
-    let data = "";
-    const done = () => resolve(data);
-    process.stdin.setEncoding("utf8");
-    process.stdin.on("data", (c) => (data += c));
-    process.stdin.on("end", done);
-    process.stdin.on("error", done);
-    setTimeout(done, 2000).unref();
-  }).finally(() => process.stdin.destroy());
-}
 
 const text = (v) => (typeof v === "string" ? v.trim() : "");
 
