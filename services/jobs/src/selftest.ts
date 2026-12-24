@@ -231,6 +231,35 @@ check("disabled (effective check false) -> disabled", plan[0].reason === "disabl
   check("a failed period stays visible for restart recovery", !refreshHandledNextDue(store, planRuns([missed], store, at, on)[0]) && store.getJobState(missed.name)?.nextDueAt === staleDue);
 }
 
+// What the scheduler's log says about a job file that is not right: the job, the file and the place, never what stands in it.
+{
+  const fixture = join(dir, "scheduler-config-error");
+  const code = join(fixture, "code");
+  const ws = join(fixture, "workspace");
+  const at = join(code, "modules", "test", "jobs", "torn");
+  mkdirSync(at, { recursive: true });
+  mkdirSync(join(ws, "content"), { recursive: true });
+  writeFileSync(join(ws, "dodd.config.yaml"), "{}\n");
+  writeFileSync(join(code, "modules", "test", "dodd.module.yaml"), "name: test\n");
+  writeFileSync(join(at, "config.yaml"), "name: torn\ntoken: made-up-value: [\n");
+  const oldHome = process.env.DODD_HOME;
+  const logged = async (describe?: (p: { job: string; message: string }) => { job: string; words: string }) => {
+    const file = join(ws, ".dodd", "jobs", "scheduler.log");
+    rmSync(file, { force: true });
+    process.env.DODD_HOME = ws;
+    try {
+      await (await startScheduler({ repoRoot: code, dbPath: join(ws, "run-state.db"), cronSchedule: () => ({ stop() {} }), describe })).stop();
+    } finally {
+      if (oldHome === undefined) delete process.env.DODD_HOME; else process.env.DODD_HOME = oldHome;
+    }
+    return readFileSync(file, "utf8").split("\n").filter((l) => l.includes("config error"));
+  };
+  const own = await logged();
+  check("the log names the job, its file and the line, and nothing of the file", own.length === 1 && own[0].includes("[torn]") && own[0].includes(join(at, "config.yaml")) && /see line 2, column \d+/.test(own[0]) && !own[0].includes("made-up-value"), JSON.stringify(own));
+  const worded = await logged(({ job }) => ({ job, words: "It is not\n  valid." }));
+  check("...in the words of the caller, on one line", worded.length === 1 && worded[0].endsWith(": It is not valid."), JSON.stringify(worded));
+}
+
 // The public startup path repairs persisted metadata without executing a job.
 {
   const fixture = join(dir, "scheduler-startup");

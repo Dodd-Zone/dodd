@@ -267,9 +267,17 @@ export interface SchedulerOptions extends JobsServiceOptions {
   drainMs?: number;
   /** Caller holds the scheduler lease, including while running exit listeners. */
   leaseOwned?: boolean;
+  /** Says why a job or module is not loaded, for the log. The dashboard has the words for it (lib/format/invalid-file.ts). */
+  describe?: (problem: { job: string; message: string }) => { job: string; words: string };
   /** Test seam: replaces node-cron's schedule(). */
   cronSchedule?: CronSchedule;
 }
+
+/** Without the dashboard's words only the place: what the parser and the schema say can quote the file. */
+const placeOnly: NonNullable<SchedulerOptions["describe"]> = ({ job, message }) => ({
+  job: job.replace(/ (page|service) '[\s\S]*$/, ": a $1"),
+  words: `it is not loaded${/ at line \d+, column \d+/.exec(message)?.[0].replace(" at", ", see") ?? ""}. System > Jobs says why.`,
+});
 
 function cancelled(): Error {
   const e = new Error("scheduler start cancelled");
@@ -278,7 +286,7 @@ function cancelled(): Error {
 }
 
 export async function startScheduler(opts: SchedulerOptions = {}): Promise<SchedulerHandle> {
-  const { signal, drainMs, cronSchedule, leaseOwned, ...serviceOpts } = opts;
+  const { signal, drainMs, cronSchedule, leaseOwned, describe = placeOnly, ...serviceOpts } = opts;
   const schedule: CronSchedule = cronSchedule ?? ((expr, fn, o) => cron.schedule(expr, fn, o));
   if (signal?.aborted) throw cancelled();
   const svc = openJobsService(serviceOpts);
@@ -396,7 +404,10 @@ export async function startScheduler(opts: SchedulerOptions = {}): Promise<Sched
     }
 
     log(`boot: pid ${process.pid}, ${svc.jobs.length} definition(s) discovered`);
-    for (const e of svc.errors) log(`config error [${e.job}]: ${e.message}`);
+    for (const e of svc.errors) {
+      const { job, words } = describe(e);
+      log(`config error [${job}]: ${e.configPath}: ${words}`.replace(/\s*\n\s*/g, " "));
+    }
 
     const reclaimed = svc.store.reconcileInterruptedRuns(undefined, leaseOwned, { liveJob: liveRunJob(svc.lockPath) });
     if (reclaimed) log(`reconciled ${reclaimed} interrupted run(s) from a prior boot`);

@@ -127,7 +127,8 @@ export function classifyPackFolder(dir) {
   if (st.size > MAX_DOCUMENT_BYTES) return damaged(`is larger than ${MAX_DOCUMENT_BYTES} bytes`);
   let raw;
   try {
-    raw = YAML.parse(fs.readFileSync(file, "utf8"), { schema: "core", uniqueKeys: true });
+    // logLevel "error": a warning would print the file's own line. Errors still throw ("silent" drops them).
+    raw = YAML.parse(fs.readFileSync(file, "utf8"), { schema: "core", uniqueKeys: true, logLevel: "error" });
   } catch (e) {
     return damaged(e.syscall ? `cannot be read (${e.code})` : `is not valid YAML: ${String(e.message).split("\n")[0]}`);
   }
@@ -164,7 +165,7 @@ export function readPackOverrides(workspaceRoot) {
   const mentions = /packOverrides/.test(text);
   let raw;
   try {
-    raw = YAML.parse(text, { uniqueKeys: true });
+    raw = YAML.parse(text, { uniqueKeys: true, logLevel: "error" });
   } catch {
     return mentions ? fail("The private machine registry is not valid YAML, and it names packOverrides.") : { ok: true, overrides: {} };
   }
@@ -194,7 +195,7 @@ export const MAX_IDENTITY_FILES = 5000;
 function execArgFiles(packDir, folder) {
   let config;
   try {
-    config = YAML.parse(fs.readFileSync(path.join(packDir, folder, "config.yaml"), "utf8"));
+    config = YAML.parse(fs.readFileSync(path.join(packDir, folder, "config.yaml"), "utf8"), { logLevel: "error" });
   } catch {
     return [];
   }
@@ -345,7 +346,7 @@ function namesOf(m) {
 export function moduleNamesOfFolder(moduleDir) {
   const names = [path.basename(moduleDir)];
   try {
-    const raw = YAML.parse(fs.readFileSync(path.join(moduleDir, "dodd.module.yaml"), "utf8"));
+    const raw = YAML.parse(fs.readFileSync(path.join(moduleDir, "dodd.module.yaml"), "utf8"), { logLevel: "error" });
     if (isMapping(raw) && typeof raw.name === "string" && raw.name.trim()) names.push(raw.name.trim());
   } catch {
     // Missing or invalid manifest. Only the folder name is available.

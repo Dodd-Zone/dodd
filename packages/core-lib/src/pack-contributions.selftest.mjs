@@ -3,8 +3,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import YAML from "yaml";
-import { applyModuleParts, mapModuleParts } from "./pack-contributions.mjs";
+import { applyModuleParts, mapModuleParts, parseModuleManifestText } from "./pack-contributions.mjs";
 import { gatePacks, identityFiles, installedIdentity, packGateFiles } from "./pack-gate.mjs";
 import { parsePackManifest, stringifyPacksLock } from "./pack-host.mjs";
 import { CONTRACT_PACK_ID, installContractPack, installSiblingPack, writeMachineFile } from "./fixtures/contract-pack-fixture.mjs";
@@ -24,7 +23,7 @@ function mapFixture(fx, extraRoots = [], over = {}) {
   const modules = [{ name: "fx-notes", root: fx.moduleRoot }, ...extraRoots.map((r) => ({ name: path.basename(path.dirname(r)), root: r }))];
   const gate = gatePacks({ workspaceRoot: fx.ws, coreRoot: null, coreVersion: CORE, modules, ...over });
   const manifestFile = path.join(fx.moduleDir, "dodd.module.yaml");
-  const manifest = YAML.parse(fs.readFileSync(manifestFile, "utf8"));
+  const manifest = parseModuleManifestText(fs.readFileSync(manifestFile, "utf8"));
   const jobs = fs.readdirSync(path.join(fx.moduleDir, "jobs")).sort();
   const folder = gate.decisions[0].folder;
   return { gate, folder, manifest, mapping: mapModuleParts({ folder, moduleDir: fx.moduleDir, manifestFile, manifest, jobs }) };
@@ -264,6 +263,33 @@ const problemText = (mapping) => mapping.problems.map((p) => p.message).join(" |
   check("files: at most 64 paths", !many.ok && many.errors.some((e) => /at most 64/.test(e.message)));
   const plain = parsePackManifest({ ...base, contributions: [{ id: "p", type: "provider", entry: "dist/p.cjs" }] }).manifest;
   check("files: a manifest without job or files covers the manifest and its entries only (no re-pin)", identityFiles("/nonexistent", plain).files.join(",") === "dist/p.cjs,dodd.pack.yaml");
+}
+
+{
+  // The parser prints no line of a file, and a damaged one is refused as before.
+  const fx = installContractPack();
+  const said = [];
+  const emit = process.emitWarning;
+  process.emitWarning = (warning) => void said.push(String(warning));
+  try {
+    const more = (file, text) => fs.appendFileSync(file, text);
+    const manifestFile = path.join(fx.moduleDir, "dodd.module.yaml");
+    const packFile = path.join(fx.packDir, "dodd.pack.yaml");
+    writeMachineFile(fx.ws, "version: 1\nnote: !made-up abc\npackOverrides:\n  other: { enabled: true }\n");
+    for (const file of [packFile, manifestFile, path.join(fx.moduleDir, "jobs", "notes-digest", "config.yaml")]) more(file, "\nx-note: !made-up abc\n");
+    const good = mapFixture(fx);
+    check("a pack whose files have an unknown tag still loads", !good.folder.held, good.gate.errors.map((e) => e.message).join(" | "));
+    check("...and so does the text of its module", parseModuleManifestText(fs.readFileSync(manifestFile, "utf8"))["x-note"] === "abc");
+    more(packFile, "x-more: [unclosed\n");
+    check("a damaged pack file is refused", mapFixture(fx).folder.held);
+    let refused = false;
+    try { parseModuleManifestText("name: [unclosed\n"); } catch { refused = true; }
+    check("a damaged module file is refused", refused);
+    check("nothing of a file was printed", said.length === 0, said.join(" | "));
+  } finally {
+    process.emitWarning = emit;
+    fx.cleanup();
+  }
 }
 
 console.log(`pack-contributions selftest: ${pass}/${total} passed`);
