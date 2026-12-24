@@ -58,7 +58,16 @@ flow("task-settings.save", { server: "empty", kinds: ["desktop", "phone"] }, asy
   assert.deepEqual(await values(names(page, "Status")), ["Backlog", "To do", "Doing", "Waiting", "Blocked", "Done"]);
   await expectAccessible(page);
   await expectNotClipped(page, { scope: "main" });
-  if (kind === "phone") await expectTargets(page, { scope: ".dodd-task-settings" });
+  if (kind === "phone") {
+    await expectTargets(page, { scope: ".dodd-task-settings" });
+    // AA2 of check 4: 220 px for each status, Remove on a line of its own, and a link of 16 px.
+    const rows = await form(page).locator("#statuses [data-part=item]").evaluateAll((all) => all.map((row) => {
+      const box = (part) => row.querySelector(part).getBoundingClientRect();
+      const [remove, count] = [box("[data-part=line] > .dodd-button"), box("[data-part=count]")];
+      return { height: Math.round(row.getBoundingClientRect().height), together: remove.top < count.bottom && count.top < remove.bottom };
+    }));
+    assert.ok(rows.every((row) => row.height <= 172 && row.together), JSON.stringify(rows));
+  }
 
   // The number of tasks stands in each row, also when it is 0.
   assert.deepEqual(await form(page).locator("[data-part=count]").allInnerTexts(), ["0 tasks", "0 tasks", "0 tasks", "0 tasks", "14 tasks", "0 tasks", "0 tasks", "0 tasks", "0 tasks"]);
@@ -92,27 +101,25 @@ flow("task-settings.save", { server: "empty", kinds: ["desktop", "phone"] }, asy
   await eventually(async () => assert.deepEqual(await values(names(page, "Priority")), ["Urgent", "Normal", "Later", "Some day"]));
 });
 
-// Row 5 of the finds: a link, a reload, the answer of a slow save and a Restore each lost what was typed.
+// Row 5 of the finds: a link, a reload, the answer of a slow save and a Restore each lost what was typed. AA1 of check 4: it is kept in this browser.
 flow("task-settings.typed", { server: "empty", kinds: ["desktop"] }, async ({ page }) => {
   fresh();
   await page.goto(url());
   const todo = names(page, "Status").nth(1);
   await todo.fill("Next");
 
-  // A link and a reload ask first.
-  await page.getByRole("link", { name: "Projects", exact: true }).first().click();
-  const question = page.getByRole("alertdialog", { name: "Leave without saving?" });
-  await question.waitFor();
-  await page.keyboard.press("Escape");
-  await question.waitFor({ state: "hidden" });
-  assert.equal(await todo.inputValue(), "Next");
-  const asked = page.waitForEvent("dialog");
-  const reload = page.reload({ timeout: 3000 }).catch(() => {});
-  const ask = await asked;
-  assert.equal(ask.type(), "beforeunload");
-  await ask.dismiss();
-  await reload;
-  assert.equal(await todo.inputValue(), "Next");
+  // Another page, Back and a reload: nothing asks, and the words are still there.
+  for (const leave of [async () => {
+    await page.getByRole("link", { name: "Projects", exact: true }).first().click();
+    await page.waitForURL("**/projects");
+    await page.goBack();
+  }, () => page.reload()]) {
+    await leave();
+    await says(page, "Unsaved: To do renamed to Next");
+    assert.equal(await todo.inputValue(), "Next");
+    assert.equal(await page.getByRole("alertdialog").count(), 0);
+  }
+  assert.equal(read(FILE), SETTINGS);
 
   // A Restore after another tab saved: the page is read again with new settings, and what is typed is still there.
   put(FILE, SETTINGS.replace("defaultProject: ATLAS", "defaultProject: NOVA"));
@@ -125,6 +132,8 @@ flow("task-settings.typed", { server: "empty", kinds: ["desktop"] }, async ({ pa
   let go;
   const held = new Promise((open) => { go = open; });
   await page.route("**/api/tasks/settings", async (route) => { if (route.request().method() === "PUT") await held; await route.continue(); });
+  await button(page, "Add priority").press("Enter");
+  await names(page, "Priority").last().fill("Some day");
   await save(page);
   await says(page, "Saving…");
   await todo.fill("Next in line");
@@ -133,10 +142,29 @@ flow("task-settings.typed", { server: "empty", kinds: ["desktop"] }, async ({ pa
   await saved(/label: Next[,\n]/);
   await says(page, /^Unsaved: Next renamed to Next in line, Urgent renamed to Now$/);
   assert.deepEqual([await todo.inputValue(), await names(page, "Priority").first().inputValue()], ["Next in line", "Now"]);
+  // The new priority is saved by now, and the draft was typed before that: after a reload it is not there twice.
+  await page.reload();
+  await says(page, /^Unsaved: Next renamed to Next in line, Urgent renamed to Now$/);
+  assert.deepEqual(await values(names(page, "Priority")), ["Now", "Normal", "Later", "Some day"]);
   await save(page);
   await saved(/label: Next in line/);
   assert.match(read(FILE), /label: Now/);
   assert.match(read(FILE), /defaultProject: NOVA/, "the other tab's choice stays");
+  assert.equal(read(FILE).match(/some-day/g).length, 1);
+
+  // What is saved or discarded is not kept.
+  const none = async () => {
+    await form(page).getByText("Unsaved").waitFor({ state: "hidden" });
+    await page.reload();
+    await eventually(async () => assert.equal(await todo.inputValue(), "Next in line"));
+    await eventually(async () => assert.deepEqual(await page.evaluate(() => Object.keys(localStorage).filter((name) => name.includes("task-settings"))), []));
+    assert.equal(await form(page).getByText("Unsaved").count(), 0);
+  };
+  await none();
+  await todo.fill("Thrown away");
+  await says(page, "Unsaved: Next in line renamed to Thrown away");
+  await button(page, "Discard").press("Enter");
+  await none();
 });
 
 flow("task-settings.conflict", { server: "empty", kinds: ["desktop"] }, async ({ page }) => {

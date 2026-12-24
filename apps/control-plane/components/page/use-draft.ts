@@ -3,7 +3,7 @@
 import { useContext, useEffect, useMemo, useState } from "react";
 import type { SaveBarProps } from "@dodd/ui";
 import { useKeptText, useLeaveGuard } from "@/components/shell/leave-guard";
-import { forgetTyped, useTyped } from "@/lib/typed-text";
+import { forgetTyped, typedNames, useTyped } from "@/lib/typed-text";
 import { RecordContext, useChange } from "./record-context";
 
 /** What was typed into a field, and what stood there when that began. `over`: what a save would now replace, and the owner has seen it. */
@@ -26,6 +26,8 @@ function fieldsOf(text: string): Fields {
 const nameOf = (keep: string) => `draft:${keep}`;
 /** For a record that is gone: what was typed for it and not saved goes too. */
 export const forgetDraft = (keep: string) => forgetTyped(nameOf(keep));
+/** Read from the browser itself: while a page from the server comes alive, its form shows no draft yet. */
+export const hasDraft = (keep: string) => typedNames(nameOf(keep)).includes("");
 
 /** The fields somebody typed into: in this form, or with a name in this browser, where they outlive it. */
 function useFields(keep: string | undefined): [Fields, (next: (now: Fields) => Fields) => void] {

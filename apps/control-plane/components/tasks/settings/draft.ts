@@ -9,7 +9,7 @@ import { ApiError, type ApiIssue, type LoadedSettings, type SettingsRemap, type 
 
 export type ListName = "statuses" | "priorities";
 export type Draft = Record<ListName | "defaultProject", string>;
-/** What each field is called in the Save bar and in the question before leaving. */
+/** What each field is called in the Save bar. */
 export const NAMES: Record<keyof Draft, string> = { statuses: "statuses", priorities: "priorities", defaultProject: "default project" };
 export const NOUN: Record<ListName, string> = { statuses: "status", priorities: "priority" };
 /** What a task without a priority has. Its tasks can go there when a priority is removed. */
@@ -44,7 +44,23 @@ export const needsOne = (row: SettingRow, counts: Counts): boolean => Boolean(ro
 /** Rows as text, always with the same fields in the same order: so equal rows are equal texts. */
 export const textOfRows = (rows: readonly SettingRow[]): string =>
   JSON.stringify(rows.map(({ key, id, label, category, board, tone, to, gone }) => ({ key, id, label, category, board: board === false ? false : undefined, tone: tone === "none" ? undefined : tone, to, gone })));
-export const rowsOfText = (text: string): SettingRow[] => JSON.parse(text) as SettingRow[];
+/** The text can come from the browser's storage. What isn't a row is left out, and then the stored one is shown. */
+export function rowsOfText(text: string): SettingRow[] {
+  try {
+    const rows = JSON.parse(text) as SettingRow[];
+    return Array.isArray(rows) ? rows.filter((row) => [row?.key, row?.id, row?.label].every((part) => typeof part === "string")) : [];
+  } catch {
+    return [];
+  }
+}
+/** As it is kept beside the draft, and back. */
+export function madeOf(text: string): Made {
+  try {
+    return Object.fromEntries(Object.entries(Object(JSON.parse(text)) as Made).filter(([, id]) => typeof id === "string"));
+  } catch {
+    return {};
+  }
+}
 const storedRows = (settings: TaskSettings, list: ListName): SettingRow[] => settings[list].map((entry) => ({ ...entry, key: entry.id }));
 
 export const draftOf = (settings: TaskSettings): Draft => ({

@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { TaskSettingsSchema } from "@dodd/tasks";
-import { changesOf, draftOf, idsOf, movedWords, newKey, problemsIn, refusalOf, rowsOfText, rowsOver, same, saveOf, textOfRows, unusable, untouched, whyNotRestored, type Draft, type ListName, type SettingRow } from "../components/tasks/settings/draft";
+import { changesOf, draftOf, idsOf, madeOf, movedWords, newKey, problemsIn, refusalOf, rowsOfText, rowsOver, same, saveOf, textOfRows, unusable, untouched, whyNotRestored, type Draft, type ListName, type SettingRow } from "../components/tasks/settings/draft";
 import { ApiError, type LoadedSettings } from "../lib/tasks-client";
 
 const stored = {
@@ -34,6 +34,15 @@ test("a change that is taken back is no change", () => {
   assert.equal(typed("statuses", patch("todo", { label: "To do" })).statuses, before.statuses);
   assert.equal(typed("statuses", (rows) => patch("todo", { board: undefined })(patch("todo", { board: false })(rows))).statuses, before.statuses);
   assert.equal(typed("priorities", patch("p2", { tone: "none" })).priorities, before.priorities);
+});
+
+test("a kept text that is damaged, or from another version, shows what is stored", () => {
+  for (const text of ["", "{", "null", "7", "{}", "[null, 7, {}]", '[{"key":"todo"}]']) {
+    assert.deepEqual(labels(rowsOver(stored, "statuses", text)), ["To do", "Doing", "Waiting", "Blocked", "Done"], text);
+    assert.deepEqual(saveOf(stored, { ...before, statuses: text }).settings.statuses, stored.statuses, text);
+  }
+  for (const text of ["", "{", "null", "7", '{"+1":7}']) assert.deepEqual(madeOf(text), {}, text);
+  assert.deepEqual(madeOf('{"+1":"some-day"}'), { "+1": "some-day" });
 });
 
 test("a removed status that tasks use names where they go, and the Save bar says so", () => {

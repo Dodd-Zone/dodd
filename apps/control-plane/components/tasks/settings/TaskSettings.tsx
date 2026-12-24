@@ -1,16 +1,17 @@
 "use client";
 
 // Task settings (/tasks/settings, frame 0063): the statuses, the priorities and the default project with one Save for the three, and under
-// them the trash, where each Restore is done at once. What is typed stays through every reading, every failed or slow save and every Restore.
+// them the trash, where each Restore is done at once. What is typed stays through every reading, every failed or slow save and every Restore,
+// and in this browser until it is saved or discarded.
 // The projects themselves are on /projects and in the settings of each. Styles: app/styles/dodd-tasks.css.
 // Pinned by scripts/task-settings-form.selftest.ts and e2e/specs/43-task-settings.spec.mjs.
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { EmptyState, FormSection, InlineAlert, Select, Skeleton, TextLink } from "@dodd/ui";
 import { DraftBar } from "@/components/page/DraftBar";
-import { useDraft } from "@/components/page/use-draft";
+import { hasDraft, useDraft } from "@/components/page/use-draft";
 import { useNewest } from "@/components/page/use-newest";
 import { usePageView, type Loading } from "@/components/page/use-page-view";
 import { useRefresh } from "@/components/page/use-refresh";
@@ -20,13 +21,16 @@ import type { PageView } from "@/lib/pages/page-view";
 import { NO_SETTINGS, type TaskSettingsPage } from "@/lib/pages/task-settings-view";
 import { counted, firstNames } from "@/lib/pages/words";
 import { ApiError, getTaskSettings, getTaskUsage, type LoadedSettings } from "@/lib/tasks-client";
-import { changesOf, draftOf, movedWords, NAMES, problemsIn, refusalOf, rowsOver, same, saveOf, textOfRows, unusable, untouched, type Draft, type ListName, type Made } from "./draft";
+import { useTyped } from "@/lib/typed-text";
+import { changesOf, draftOf, madeOf, movedWords, NAMES, problemsIn, refusalOf, rowsOver, same, saveOf, textOfRows, unusable, untouched, type Draft, type ListName, type Made } from "./draft";
 import { Entries } from "./Entries";
 import { saveSettings } from "./save-settings";
 import { Strays } from "./Strays";
 import { Trash } from "./Trash";
 
 const LISTS = ["statuses", "priorities"] as const;
+/** The name of what is typed here, in this browser. */
+const KEEP = "task-settings";
 /** Another tab may save, and a task may be deleted, while this page is open. */
 const AGAIN_MS = 60_000;
 type Wrong = Record<ListName, Record<string, string>>;
@@ -91,7 +95,10 @@ const countsOf = (usage: TaskSettingsPage["usage"]) => (usage && !usage.unread.s
 /** `children` stand between the form and its Save bar, which is the last thing on the page. */
 function SettingsForm({ page, usage: read, children }: { page: Readable; usage: TaskSettingsPage["usage"]; children: ReactNode }) {
   const [{ settings }, setNow] = useNewest({ settings: page.settings, readAt: page.readAt });
-  const [made, setMade] = useState<Made>({});
+  // Kept as long as the draft: what is typed while a new entry is saved still has it under the key it had before.
+  const [madeText, setMadeText] = useTyped(`made:${KEEP}`, "");
+  const made = useMemo(() => madeOf(madeText), [madeText]);
+  const addMade = (more: Made) => { if (Object.keys(more).length) setMadeText((was) => JSON.stringify({ ...madeOf(was), ...more })); };
   const [wrong, setWrong] = useState<Wrong>(RIGHT);
   // The numbers that a save read, until the page is read again.
   const [later, setLater] = useState<{ over: typeof read; usage: typeof read } | null>(null);
@@ -122,7 +129,7 @@ function SettingsForm({ page, usage: read, children }: { page: Readable; usage: 
     } catch (e) {
       if (e instanceof TypeError) {
         // No answer: it may be saved. A new entry then has its id already, or the next reading would show it twice.
-        setMade((was) => ({ ...was, ...sent.made }));
+        addMade(sent.made);
         const read = await getTaskSettings().catch(() => null);
         if (read?.settings && !unusable(read.settings) && same(read.settings, sent.settings)) return { sent, answer: { ...read, movedBy: null, notMoved: [] } };
       }
@@ -147,7 +154,7 @@ function SettingsForm({ page, usage: read, children }: { page: Readable; usage: 
     }
     const { sent, answer } = saved;
     setWrong(RIGHT);
-    setMade((was) => ({ ...was, ...sent.made }));
+    addMade(sent.made);
     setNow(answer);
     const left = answer.notMoved.filter((task) => task.moves.length);
     if (left.length) toast(`Saved, but ${left.map((task) => task.id).slice(0, 5).join(", ")}${left.length > 5 ? ` and ${left.length - 5} more` : ""} could not be moved: ${left[0]!.reason}`, { tone: "error" });
@@ -156,7 +163,9 @@ function SettingsForm({ page, usage: read, children }: { page: Readable; usage: 
     return draftOf(answer.settings);
   }
 
-  const { values, set, moved, bar } = useDraft(draftOf(settings), NAMES, save);
+  const { values, set, moved, bar } = useDraft(draftOf(settings), NAMES, save, { keep: KEEP });
+  const clean = bar.state === "clean";
+  useEffect(() => { if (clean && !hasDraft(KEEP)) setMadeText(""); }, [clean, setMadeText]);
   const change = (name: keyof Draft, value: string) => {
     if (name !== "defaultProject") setWrong((was) => ({ ...was, [name]: {} }));
     set(name, value);
