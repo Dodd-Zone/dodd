@@ -186,6 +186,19 @@ flow("own.height", { server: "empty" }, async ({ page, go, shot }) => {
   await stays("closed", summary, () => summary.press("Enter"));
 });
 
+// A link in a report to another tab does what the tab strip does; one to another page adds an entry.
+flow("own.link", desktop, async ({ page, go }) => {
+  put(REPORT, report("With links", "<a href='/projects/ATLAS?tab=missions'>Its missions</a> <a href='/missions'>All missions</a>"));
+  for (const [name, to, back] of [["Its missions", /tab=missions/, "**/review"], ["All missions", "**/missions", /tab=audit/]]) {
+    await go(`${dashboard.base}/review`);
+    await go(url("audit"));
+    await inside(page).getByRole("link", { name }).click();
+    await page.waitForURL(to);
+    await page.goBack();
+    await page.waitForURL(back);
+  }
+});
+
 // The file changes and nothing tells the page: what stands in the frame and what the page says about it are of one version all the same.
 flow("own.report-version", { server: "empty" }, async ({ page, phone, go }) => {
   const same = async (title) => {

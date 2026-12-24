@@ -214,7 +214,9 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, o
       if (m.type === "resize") setHeight(m.fills ? null : Math.max(120, Math.min(20000, Math.round(m.height!))));
       else if (m.type === "navigate") {
         const target = navigationTarget(m.href);
-        if (target?.kind === "dashboard") router.push(target.href);
+        // Another tab of this project takes the place of this one, as in the tab strip (TabLink).
+        if (target?.kind === "dashboard" && target.href.startsWith(`/projects/${projectKey}?`)) router.replace(target.href, { scroll: false });
+        else if (target?.kind === "dashboard") router.push(target.href);
         else if (target?.kind === "external" && waiting.current.length < MOST_QUESTIONS && !waiting.current.some((q) => q.kind === "link" && q.href === target.href)) ask({ kind: "link", href: target.href });
       } else if (m.type === "action") {
         if (mode !== "app") return;
@@ -240,7 +242,7 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, o
     window.addEventListener("blur", onBlur);
     window.addEventListener("message", onMessage);
     return () => { window.removeEventListener("blur", onBlur); window.removeEventListener("message", onMessage); };
-  }, [call, mode, reply, router, ask]);
+  }, [call, mode, reply, router, ask, projectKey]);
 
   useEffect(() => {
     if (ready || !mounted) return;
