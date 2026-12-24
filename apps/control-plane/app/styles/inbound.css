@@ -33,12 +33,12 @@
 .inbound-foot > .dodd-none { flex: 1 1 14rem; margin: 0; }
 
 /* What the source says about the open record (frame 0045): its facts two to a line, name over value, then its words. */
-.inbound-card { min-width: 0; margin-bottom: var(--dodd-space-sm); padding: var(--dodd-space-md); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-1); }
-.inbound-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--dodd-space-sm) var(--dodd-space-md); margin: 0; }
-.inbound-facts dt { color: var(--dodd-color-text-secondary); }
-.inbound-facts dd { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dodd-space-xs); min-width: 0; margin: 0; overflow-wrap: anywhere; }
-.inbound-facts + .pt-detail:not(:empty) { margin-top: var(--dodd-space-md); padding-top: var(--dodd-space-md); border-top: 1px solid var(--line); }
-.inbound-card .pt-detail > :last-child { margin-bottom: 0; }
+.dodd-inbound-card { min-width: 0; margin-bottom: var(--dodd-space-sm); padding: var(--dodd-space-md); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-1); }
+.dodd-inbound-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--dodd-space-sm) var(--dodd-space-md); margin: 0; }
+.dodd-inbound-facts dt { color: var(--dodd-color-text-secondary); }
+.dodd-inbound-facts dd { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dodd-space-xs); min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.dodd-inbound-facts + .dodd-inbound-words { margin-top: var(--dodd-space-md); padding-top: var(--dodd-space-md); border-top: 1px solid var(--line); }
+.dodd-inbound-words > * > :last-child { margin-bottom: 0; }
 
 /* Beside the inspector the list has about a third of the page: only the title, the state and the row buttons stay,
    with icons for the buttons. The hidden facts are in the inspector. Optional columns are secondary too (they already

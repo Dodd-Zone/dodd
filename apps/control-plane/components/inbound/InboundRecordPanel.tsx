@@ -137,10 +137,11 @@ function Said({ detail }: { detail: InboundRecord["detail"] }) {
   const { asOf } = useContext(ListContext);
   const clock = { now: asOf ?? new Date().toISOString(), timeZone: useWorkspaceZone() ?? "UTC" };
   const { facts, ...rest } = detail;
+  const words = rest.blocks?.length || rest.commands?.length || rest.note;
   return (
-    <div className="inbound-card">
+    <div className="dodd-inbound-card">
       {facts?.length ? (
-        <dl className="inbound-facts">
+        <dl className="dodd-inbound-facts">
           {facts.map((fact, i) => (
             <div key={i}>
               <dt>{fact.label}</dt>
@@ -149,7 +150,7 @@ function Said({ detail }: { detail: InboundRecord["detail"] }) {
           ))}
         </dl>
       ) : null}
-      <ProviderDetail detail={rest} />
+      {words ? <div className="dodd-inbound-words"><ProviderDetail detail={rest} /></div> : null}
     </div>
   );
 }
