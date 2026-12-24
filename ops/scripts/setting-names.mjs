@@ -19,20 +19,15 @@ list as a[].b. In a compose file the names of "environment: [ NAME=value ]" are 
 
 What it is not sure about is left out, and the last line says how many lines that were:
 a name that looks like a key, token or password, an entry of a settings list without
-"NAME=value", a line swallowed after a backslash or inside a key block.
+"NAME=value". A damaged JSON, YAML or TOML file gives no name.
 
-An env file is read strictly: one line in doubt anywhere, and no name is given. The last
-line then says which line that was and why. A line is clear when it is blank, a comment, or
-NAME=value with every quote, backtick and bracket closed on that line and no "<<", or a
-value in quotes that ends properly, with at most a comment behind it. So an apostrophe in
-an ordinary word (it's) is doubt too: put such a value in double quotes. An empty setting
-directly below a long key-like value is left out, as it could be the end of that value.
-A "$(" or "\${" counts as closed only in its plain form ($(plain words), \${NAME:-word}), and a
-backtick is always doubt.
-A damaged JSON, YAML or TOML file gives no name either.
-
-Two limits of an env file: of several settings on one line ("export A=1 B=2") only the first
-is shown, and the end of a short key broken over two lines can pass as a name.
+Of an env file only these lines are read: blank lines, comments, and NAME=value or
+"export NAME=value" from the start of the line, the value being one word without blanks,
+quotes, backslashes, brackets or commands, or text in single or double quotes without
+commands, with at most a comment behind it. Any other line anywhere in the file gives no
+name at all, and the last line says which line it was. An empty setting directly below a
+long key-like value is left out, as it could be the end of that value, and the end of a
+shorter key broken over two lines can pass as a name.
 
 A secret that stands where a name belongs is printed when it reads like a word, also a
 short random one: "qzvkrtmw" passes as a name. The tool cannot tell those apart.
@@ -118,100 +113,55 @@ function collector() {
 
 // ---------------------------------------------------------------- env
 
-/** The index of the quote that closes a string opened before `from`, or -1. */
-function closing(line, from, quote) {
-  for (let i = from; i < line.length; i++) {
-    if (line[i] === '\\' && quote !== "'") i++;
-    else if (line[i] === (quote === '"$' ? "'" : quote)) return i;
-  }
-  return -1;
-}
+// Only a few plain forms are read. Everything else is doubt, so this never has to know how a shell
+// would end an unusual value.
+const EXPANSION = /\$\{[A-Za-z_][A-Za-z0-9_]*(?:(?::-|-|:\+|\+)[A-Za-z0-9_./:@,-]*)?\}/.source;
+const UNQUOTED = new RegExp(`(?:[^\\s'"\`\\\\(){}$]|\\$[A-Za-z_][A-Za-z0-9_]*|${EXPANSION})*`, 'y');
+const QUOTED = {
+  "'": /[^']*/y,
+  '"': new RegExp(`(?:[^"\`\\\\$]|\\\\[\\\\"$nrt]|${EXPANSION}|\\$(?![([{]))*`, 'y'),
+};
+const REST = /^(?:\s+#.*|\s*)$/; // what may stand behind a value
+const PLAIN = 'it is not in a plain form';
 
-// The only expansions whose end is certain: ${NAME}, ${NAME:-plain word} and its like, and
-// $(plain words). Anything else with "${" or "$(", and every backtick, is doubt.
-const PLAIN_EXPANSION = /\$\{[A-Za-z_][A-Za-z0-9_]*(?:(?::-|:=|:\?|:\+|-|=|\?|\+)[^"'$`{}]*)?\}|\$\([\p{L}\p{N} \t_./-]*\)/gu;
-const plainExpansions = (value) => !/`|\$[({]/.test(value.replace(PLAIN_EXPANSION, ''));
-const EXPANSION = 'a "$(", "${" or backtick is not in its plain form';
-
-/** An unquoted value, or a line a backslash took with it: 'clear', 'comment' (clear, and it ends
- *  in one) or 'doubt' (a quote or bracket that this line does not close, or "<<"). */
-function scanValue(value) {
-  const closers = [];
-  const done = (kind, end) => (closers.length || !plainExpansions(value.slice(0, end)) ? 'doubt' : kind);
-  for (let i = 0; i < value.length; i++) {
-    const c = value[i];
-    if (c === '\\') i++;
-    else if (c === '#' && /\s/.test(value[i - 1] ?? '')) return done('comment', i);
-    else if (c === '"' || c === "'" || c === '`') {
-      // $'...' knows escapes, '...' does not.
-      const at = closing(value, i + 1, c === "'" && value[i - 1] === '$' ? '"$' : c);
-      if (at < 0) return 'doubt';
-      i = at;
-    } else if (c === '(' || c === '[' || c === '{') closers.push({ '(': ')', '[': ']', '{': '}' }[c]);
-    else if (c === ')' || c === ']' || c === '}') {
-      if (closers.pop() !== c) return 'doubt';
-    } else if (c === '<' && value[i + 1] === '<') return 'doubt';
-  }
-  return done('clear', value.length);
-}
-
-const OPEN = 'a quote, a bracket or "<<" is not closed on its line, or a "$(", "${" or backtick is not plain';
-
-// Strict: one line in doubt and the file gives no name. Where a value ends is never guessed.
+// One line in doubt and the file gives no name.
 function readEnv(lines, out) {
   let above = ''; // the unquoted value on the line directly above
   for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
     const before = above;
     above = '';
-    if (/^\s*(#.*)?$/.test(line)) continue;
+    if (/^\s*(#.*)?$/.test(lines[i])) continue;
     const doubt = (why) => out.damaged(lines, i, why);
-    const m = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_.-]*)[ \t]*=(.*)$/.exec(line);
-    if (!m || m[2].startsWith('=')) return doubt('it is no NAME=value');
-    const name = m[1];
-    const value = m[2].trim();
+    const m = /^(?:export )?([A-Za-z_][A-Za-z0-9_.-]*)=(?!=)(.*)$/.exec(lines[i]);
+    if (!m) return doubt(PLAIN);
+    const [, name, value] = m;
     if (!isName(name)) return doubt('its name looks like a key or is no ordinary name');
-    if (value === '') {
-      // The last line of a long key broken over two lines looks the same.
-      if (before.length >= 40 && /^[A-Za-z0-9+/_-]+$/.test(before) && /^[A-Za-z0-9_-]+$/.test(name)) out.leave(i + 1);
-      else out.add([name]);
-      continue;
-    }
-    const quote = /^["'`]/.test(value) ? value[0] : '';
+    const quote = QUOTED[value[0]];
     if (quote) {
-      let at = closing(value, 1, quote);
-      let closingLine = value;
+      let line = value;
       let j = i;
-      while (at < 0 && ++j < lines.length) {
-        closingLine = lines[j];
-        at = closing(closingLine, 0, quote);
+      let at = 1;
+      for (;;) {
+        quote.lastIndex = at;
+        quote.exec(line);
+        at = quote.lastIndex;
+        if (at < line.length || ++j === lines.length) break;
+        line = lines[j];
+        at = 0;
       }
-      if (at < 0) return doubt('its quote is never closed');
-      if (!/^(\s+#.*|\s*)$/.test(closingLine.slice(at + 1))) return doubt('text stands behind the closing quote');
-      // A value that ends where the next one opens ('NAME="') has lost its own closing quote.
-      if (j > i && /^\s*(?:export\s+)?[A-Za-z_][A-Za-z0-9_.-]*\s*=\s*$/.test(closingLine.slice(0, at))) return doubt('a closing quote is missing');
-      // A shell reads \' inside single quotes otherwise than a dotenv reader.
-      if (quote === "'" && closingLine[at - 1] === '\\') return doubt('a backslash stands before the closing quote');
-      const inside = j === i ? value.slice(1, at) : [value.slice(1), ...lines.slice(i + 1, j), closingLine.slice(0, at)].join('\n');
-      if (!plainExpansions(inside)) return doubt(EXPANSION);
+      if (j === lines.length) return doubt('its quote is never closed');
+      if (line[at] !== value[0] || !REST.test(line.slice(at + 1))) return doubt(PLAIN);
       out.add([name]);
       i = j;
       continue;
     }
-    if (value.includes('-----BEGIN') && !value.includes('-----END')) return doubt('a key block starts without quotes');
-    let kind = scanValue(value);
-    if (kind === 'doubt') return doubt(OPEN);
-    out.add([name]);
-    // A backslash at the end takes the next line into the value; that line is counted. A comment
-    // takes nothing with it. Each line is looked at once, by itself.
-    let last = value;
-    while (kind !== 'comment' && i < lines.length - 1 && /\\\s*$/.test(last)) {
-      last = lines[++i];
-      if (/\S/.test(last)) out.leave(i + 1);
-      kind = scanValue(last.trim());
-      if (kind === 'doubt') return doubt(OPEN);
-    }
-    if (last === value && kind !== 'comment') above = value;
+    UNQUOTED.lastIndex = 0;
+    const word = UNQUOTED.exec(value)[0];
+    if (!REST.test(value.slice(word.length))) return doubt(PLAIN);
+    // Nothing behind '=' is also how the last line of a long key broken over two lines looks.
+    if (!word && before.length >= 40 && /^[A-Za-z0-9+/_-]+$/.test(before) && /^[A-Za-z0-9_-]+$/.test(name)) out.leave(i + 1);
+    else out.add([name]);
+    above = word;
   }
 }
 

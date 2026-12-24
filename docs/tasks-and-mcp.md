@@ -79,8 +79,9 @@ missing task exits with code 1. The adapter receives the read receipt directly.
 
 To see which settings an env, compose, JSON, YAML or TOML file has, run
 `node <core>/ops/scripts/dodd.mjs setting-names <file>` instead of reading the file:
-it prints names and never a value, and no name at all from a file that is damaged or, for
-an env file, in doubt on any line (`setting-names --help` has its rules and limits).
+it prints names and never a value, and no name from a damaged file. Of an env file only
+blank lines, comments and plain or quoted `NAME=value` lines without commands are read, and
+any other line gives no name at all (`setting-names --help` has the rules and limits).
 
 The CLI uses the selected local workspace. The dashboard uses its existing
 Host check and relies on the gateway to authenticate any remote owner. MCP
