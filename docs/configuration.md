@@ -72,7 +72,7 @@ release:
   run before Claude starts.
 
 **`display.pages`**: which of the workspace's pages show under Work, as tabs and in the search box's
-list of pages ([dashboard.md](dashboard.md), "Rail"). Their order is fixed: Tasks, Missions, Roadmaps,
+list of pages ([dashboard.md](dashboard.md), "Layout"). Their order is fixed: Tasks, Missions, Roadmaps,
 Inbox, Inbound. On a phone, leaving out `tasks` also takes Task settings out of More.
 - Ids: `tasks`, `inbox`, `inbound` and `roadmaps` (under Work). Tasks always leads Work, followed by Missions, when listed.
 - `library` and `sessions` are accepted but change nothing: they are the
