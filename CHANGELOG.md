@@ -12,6 +12,151 @@ lines written before fragments, which the release keeps.
 
 ## Unreleased
 
+## 0.66.0 (2026-12-24)
+
+- **Added:** For people who work on Dodd: named browser tests, with the pictures they take, run on GitHub with one command.
+- **Added:** For people who work on Dodd: a council PASS now needs a clean word-list check of every commit of the pull request and of its branch name.
+- **Added:** For people who build on Dodd: new addresses for the shared counts, for what waits and who works on it, and for Review, Health, project settings and feedback.
+- **Added:** See which repositories you trust and what is installed from them — `dodd packs status` and doctor show `Community: <owner>/<repo>, trusted on <date>`, apart from Dodd-Zone packs
+- **Added:** Trust one pack repository outside Dodd-Zone — `dodd packs trust <owner>/<repo>` shows what it holds and records your yes, and `dodd packs untrust <id>` takes it back
+- **Added:** Roadmaps say which project they belong to, a roadmap can be closed by hand, and the list names stream files that can't be read
+- **Added:** For people who work on Dodd: a made-up workspace as big and uneven as a real one — 133 open tasks, 200 sessions, 34 active missions
+- **Added:** Feedback: write what looks wrong or is missing in Dodd from the menu, More or the palette, and keep it in your workspace.
+- **Added:** An agent can file a feedback report (`feedback_report`). It waits in Review, where you keep or reject it; nothing is sent.
+- **Added:** For people who build on Dodd: `POST /api/inbound/promote` makes a task from an Inbound item.
+- **Added:** For people who build on Dodd: new read addresses for job facts, other tools' schedules and whole run logs. System > Jobs shows the facts, the schedules and the logs.
+- **Added:** A project's Overview shows its worktrees (needs a current Worktrees pack).
+- **Added:** In Review you can also decline a knowledge update or ask for changes.
+- **Added:** For people who build on Dodd: `GET /api/sessions/list` lists and searches the sessions of all agents, as the Sessions page does.
+- **Added:** For people who work on Dodd: one command opens a new dashboard page in each of its states, takes pictures and collects its texts — with made-up data and a clock that stands still
+- **Added:** System has a new page, Providers: from which folders Dodd reads the sessions of Claude Code, Codex and Antigravity.
+- **Added:** In Review you can reject several items with one reason, open an item as a page of its own, and approve a paused set where the page tells you about it.
+- **Added:** A project can be added on the Projects page, and what is typed there stays until the project is made or you discard it.
+- **Added:** System > Feedback lists the reports kept in your workspace; a row opens the report beside the list.
+- **Added:** A record on Inbound becomes a task with one press: Make a task
+- **Added:** Every mission has a page of its own, with its numbers, checkpoints, tasks and README.
+- **Added:** Dodd on a phone's home screen — its own icon, the name Dodd and a window without the browser's bar.
+- **Added:** System > Jobs also lists what Claude Code, Codex and T3 Code on this computer run on a schedule of their own.
+- **Added:** Review names the other projects that a knowledge update changes, and offers a way out for one that was interrupted halfway or whose project is gone.
+- **Changed:** Job schedules are planned with a newer library — saved schedules keep working and keep their run times.
+- **Changed:** A dashboard page shows its frame at once — the counters in the menu follow a moment later.
+- **Changed:** For people who work on Dodd: a change to a file that builds HTML from data now needs a full review.
+- **Changed:** For people who work on Dodd: the dashboard's self-tests are found by name — a new page brings its self-test as a file, and CI fails on one that no job runs.
+- **Changed:** `dodd start` answers at once and says why a start is refused.
+- **Changed:** Pages with tasks load faster — an unchanged task file is no longer read and parsed again.
+- **Changed:** The menu has its new look and can be collapsed to its icons.
+- **Changed:** The phone's top bar and tab bar have their new look, and Back returns to the page you came from.
+- **Changed:** The Projects list shows which project needs attention first, and its search, status and order stay in the address.
+- **Changed:** The Roadmaps list shows each plan's steps by status, and its search and filters stay in the address.
+- **Changed:** The menu has seven destinations: Projects is one of its own, and the number keys 1 to 7 follow the new order.
+- **Changed:** On a phone, lists open as sheets, and Back on Android closes what is open instead of leaving the page.
+- **Changed:** Tasks opens as one list, with what is overdue first and the open task beside it — the week plan is gone.
+- **Changed:** The top bar, the tabs and the way back have their new look, the same on every page.
+- **Changed:** For people who work on Dodd: the checks of a pull request finish sooner; on GitHub the browser tests run in six parts and the dashboard's self-tests in two halves.
+- **Changed:** Create task opens a dialog with the fields of a task, and what is typed there stays until the task is made or you discard it.
+- **Changed:** Dodd's own programs and tests start faster, most of all on Windows.
+- **Changed:** The approval guard blocks an agent's call and names the right way instead of asking you; it asks only about a few exact commands.
+- **Changed:** The approval guard follows the new addresses of the Review page: an agent's scripted browser stays away from all of it.
+- **Changed:** Knowledge > Health is one list of what is structurally wrong, in the groups Needs you, Agents can fix and For information.
+- **Changed:** A start opens only the documents that changed — what the lists need of each one is kept in `.dodd/cache/kept/`.
+- **Changed:** A search in the Library shows matches in the title first, and no row moves while it looks further.
+- **Changed:** Markdown links with brackets, spaces or every title form are read whole, moving content rewrites them safely, and doctor names broken links.
+- **Changed:** For people who work on Dodd: the council queue job asks GitHub only once in a minute in which nothing changed — before, it made about 20 calls for each waiting pull request.
+- **Changed:** A roadmap has a new page: a card for each stream, one row for each step, a search and a filter for Open, Done or All.
+- **Changed:** A task opens in a new panel and at an address of its own: change it in place, tick its checklist, and nothing typed is lost.
+- **Changed:** For people who work on Dodd: the type check runs TypeScript 7, and `pnpm -r typecheck` is several times faster.
+- **Changed:** Activity > Feed says every event in one sentence with who did it, and its search and filters look through the whole feed.
+- **Changed:** The Inbox lists waiting, processed and archived notes, and follows new notes by itself.
+- **Changed:** An open job says first what is wrong, shows the whole log of each run, and an agent job names its cost before it runs.
+- **Changed:** The Jobs list groups jobs by source and purpose, says in words when each runs, and reads itself again every minute.
+- **Changed:** An open lesson shows its whole text, how sessions get it and whether it works, in plain words.
+- **Changed:** Lessons is one list that shows which lessons work, which came back and which were never used.
+- **Changed:** Lesson candidates are decided in Review only; the second queue on the Lessons page is gone.
+- **Changed:** The Library is a new list of every document, with search, filters and a dot at each report you have not read.
+- **Changed:** A document in the Library opens with everything that belongs to it, and has a page of its own.
+- **Changed:** Missions is a list like the others, and a mission's status can be changed where you read it.
+- **Changed:** The open row of a list is filled with a quiet green, and rows, lists and notes no longer have a coloured line at their left edge.
+- **Changed:** The start page is Overview: what waits, what is late, what comes up, how jobs and backups are doing, and what was finished since yesterday.
+- **Changed:** The lists read the same on every page: filters name what is chosen, projects have their names, and the browser's tab says where a page stands in the menu.
+- **Changed:** A project's Context tab shows its sources beside what the project is, and opens a source next to them.
+- **Changed:** A project's page has one header with its numbers and repositories, and six tabs: Overview, Tasks, Missions, Roadmaps, Context and Settings.
+- **Changed:** A project's Settings tab is one form with one Save, also for a project without a project.yaml.
+- **Changed:** The browser's tab says the title of the open record, not its id.
+- **Changed:** Review is one list of everything that waits for your decision, and you decide each item in the panel beside it.
+- **Changed:** Review says in plain words what each item asks and what a choice does, and takes a suggested wording with one press
+- **Changed:** System > Versions and updates lists the core and every pack in one place, in place of Dodd status and Packs.
+- **Changed:** For people who work on Dodd: the review tool says which review a pull request needs: two reviewers, one, or none for a small change — a full review with one score is refused, and approving small changes without a review is off by default.
+- **Changed:** Capture is one box and "Save"; Ctrl+Enter sends it, Enter is a new line.
+- **Changed:** The search (Ctrl K) finds everything by name, grouped by kind.
+- **Changed:** Corners of fields, tiles, alerts and forms are a little less round.
+- **Changed:** The dashboard's documentation has one file for each page, in docs/dashboard/, and the command line names the button that Review has.
+- **Changed:** Every question and notice has the look of the other dialogs and names what it is about.
+- **Changed:** Jobs, Inbound and the log of the scheduler say in a sentence what is wrong with a settings, module or job file.
+- **Changed:** Inbound is one list of everything your sources report, and a record opens beside it.
+- **Changed:** The keys j, k and / work in more lists, and "?" shows all keyboard shortcuts.
+- **Changed:** The phone's More is a short sheet: Projects, Knowledge, Activity, System, Task settings, Search and Feedback.
+- **Changed:** Saved addresses of 0.65.0 lead to what replaced them — Project context, and two filters of the jobs.
+- **Changed:** One name for each thing on the pages: Retry, Planned for, Agent, and "ran, check the result".
+- **Changed:** Links in a project's reports and app and in a pack's pages follow one rule.
+- **Changed:** Pages of a pack: a new frame with tabs, documents as high as their content, working links, and a clear word when something can't be read.
+- **Changed:** A project app that reads a feed is told when the last request failed.
+- **Changed:** Restart and Update now ask first when a job is still running, and name it.
+- **Changed:** Back leaves a page in one step, however many of its tabs you have looked at
+- **Changed:** The board of Tasks is new: a card moves by its handle or with the keys, stays where you dropped it, and says when a move did not go through.
+- **Changed:** The error pages and the page for an unknown address say what to do, and look like the rest of the dashboard.
+- **Changed:** Health opens in about a second instead of several, and says in words what it couldn't read.
+- **Changed:** The ideas of sessions are decided on Review alone: History can mark a sent one as done, and the Proposals page is gone.
+- **Changed:** The Inbox opens a note in the new panel — edit, process, archive and delete it there, and undo the last two.
+- **Changed:** A project's own reports and app show what is in the file now, take the height they need, and say what is wrong when they can't be shown.
+- **Changed:** The History tab of Review lists everything that was decided, and opens each decision beside the list.
+- **Changed:** Sessions is one list of the sessions of Claude Code, Codex, T3 Code and the jobs, with yours first, a search in everything that was said, and what agents started behind a filter.
+- **Changed:** An open session shows its transcript with the tool calls, the agents it started and the words you searched, and beside it where it ran and what it belongs to.
+- **Changed:** Task settings are one page for statuses, priorities, the default project and the trash, and what you typed there is no longer lost.
+- **Changed:** Review opens faster in a large workspace, its list and above all a knowledge update.
+- **Changed:** Versions and updates: the update history lists every past attempt, and only a release tag on main is offered.
+- **Changed:** Versions and updates: an open pack says first why it does not run, then its pages and jobs, with its settings in a fold.
+- **Changed:** Project reports and apps have the look of the new dashboard
+- **Changed:** A task that can't be saved says why and what to do, a refused delete no longer separates a task from its comments, and the schedule editor names an hourly job as the list of jobs does.
+- **Changed:** The documentation and the dodd:triage skill name the pages of the new dashboard
+- **Fixed:** The Git guard reads more forms of a GitHub address.
+- **Fixed:** Dates written at night are right — a lesson candidate, an exported lesson, a new session folder and a job's default date now use this machine's local day.
+- **Fixed:** A page no longer keeps its old content after a refresh — a task set to Doing and closed shows as Doing on its mission at once.
+- **Fixed:** On Linux, a rollback or an update no longer hangs after its result is printed — a fault in Node could stop it at its end on a busy machine.
+- **Fixed:** A page stays open, with what was typed, while Dodd isn't answering, says so in one sentence, and goes on by itself when Dodd is back.
+- **Fixed:** An Inbound archive file that can't be read is no longer written over.
+- **Fixed:** Opening a page — a script that arrives at the wrong moment no longer makes the browser report an error and draw the page a second time.
+- **Fixed:** A mission shows the same last activity on Missions and on its project's page, and a copy or a fresh checkout of the workspace no longer makes every mission look new.
+- **Fixed:** Saving another field of a task no longer puts line breaks into the notes you are typing.
+- **Fixed:** A notice that comes up while you type stays — the next space or Enter no longer closes it before you have read it.
+- **Fixed:** For people who work on Dodd: the council queue job no longer stops when GitHub shows a status it just posted a few seconds late.
+- **Fixed:** For people who work on Dodd: the council queue job is no longer cut off in the middle when many pull requests wait — it ends in time by itself, and the next run goes on where it stopped.
+- **Fixed:** “Mark read” shows in the Library at once.
+- **Fixed:** A file that can't be read is said, never counted as nothing — projects, the session brief, the question tools and the age of inbox notes.
+- **Fixed:** Session titles leave out the note T3 Code puts before a message, and tokens and passwords in them are masked.
+- **Fixed:** A damaged task settings file is never saved over, and saving Task settings no longer stops halfway when a task file is in use.
+- **Fixed:** For people who work on Dodd: self-tests lose their port less often to a test that runs beside them.
+- **Fixed:** Text inside code tags in a note is always shown as text — text after a raw `<code>`, `<kbd>`, `<pre>` or `<script>` is treated like all other text.
+- **Fixed:** What you typed is not lost or sent twice — a captured note, a comment on a task and the GitHub issue of an idea.
+- **Fixed:** A disk that is nearly full no longer turns a saved file into half a file.
+- **Fixed:** Single keys no longer act behind an open dialog, and a screen reader hears more of what the dashboard does.
+- **Fixed:** "Mark as read" changes only a Markdown report inside the reports folder.
+- **Fixed:** Printing a page, or saving it as a PDF, gives the whole text on white paper.
+- **Fixed:** Refresh still reads the page when you type in the search or open something meanwhile
+- **Fixed:** What couldn't be checked is said: local changes of an install, session logs, task files, questions, and the days in Review.
+- **Fixed:** Very long texts no longer slow a page down
+- **Fixed:** Sessions and Feed no longer wait 20 seconds on every visit for a slow transcript folder, and a shell command's output is no longer a title.
+- **Fixed:** Saving the task settings keeps the comments, blank lines and key order of a settings.yaml that you edited by hand.
+- **Fixed:** Links in a project's report work: to a place in the report, and to Dodd by its full address.
+- **Fixed:** Review no longer offers Apply for a knowledge update that can't be applied because the workspace has too many files.
+- **Fixed:** Opening Versions and the daily check for new releases no longer get in the way of git in your pack folders.
+- **Security:** Pictures from other websites in a note load only after a click — rendered Markdown shows a box with the picture's description, its website and a Load picture button, and asks that website for nothing until the button is pressed. Pictures from the workspace, built-in `data:` pictures and pictures on the dashboard's own host load as before.
+- **Removed:** Notices of a pack no longer stand on the start page, and its chips no longer in the lists of tasks.
+- **Removed:** The three older pages of Review are gone: lesson changes, knowledge updates and activation are decided in the list of Review, and their old addresses lead there.
+
+### Upgrade notes
+
+See [`changelog/0.66.0.md`](https://github.com/Dodd-Zone/dodd/blob/v0.66.0/changelog/0.66.0.md) for the steps (Before, Automatic, After, Optional, Verify).
+
 ## 0.65.0 (2026-12-22)
 
 - **Added:** Run Dodd without a terminal: `dodd start --background` and `dodd logs` — works with every launch strategy, a pack's launch adapter included.
