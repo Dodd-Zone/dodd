@@ -135,6 +135,17 @@ assert.equal(JSON.parse(viaCli('rollback', '--plan', '--json').stdout).strategy,
 const noWs = spawnSync(process.execPath, [entry, 'rollback', '--plan', '--json', '--core', artifactCore], { cwd: tmp, encoding: 'utf8', env: { ...process.env, DODD_HOME: '' } });
 assert.match(noWs.stdout + noWs.stderr, /workspace-required/, 'rollback needs the workspace whose selection it restores');
 
+// `sync` without a program, or with an unknown one, says in a sentence what to type; it runs no sync script.
+for (const [args, unknown] of [[['sync'], null], [['sync', 'cursor'], 'cursor']]) {
+  const r = viaCli(...args);
+  assert.equal(r.status, 2, r.stdout + r.stderr);
+  assert.equal(r.stdout, '', 'nothing ran');
+  assert.throws(() => JSON.parse(r.stderr), 'a sentence for a person, not a report');
+  for (const host of ['claude-code', 'codex', 'antigravity']) assert.ok(r.stderr.includes(`dodd sync ${host}`), r.stderr);
+  if (unknown) assert.ok(r.stderr.includes(`"${unknown}"`), r.stderr);
+}
+assert.equal(JSON.parse(viaCli('sync', '--plan', '--json').stderr || viaCli('sync', '--plan', '--json').stdout).code, 'unsupported-harness-mode', 'a program reads --plan --json as before');
+
 // `dodd stop`: the stop half of start (stop-running.mjs for this workspace and port), with no pnpm, no build and no
 // extra arguments. A dashboard on another port gets its own MCP port (the dashboard port + 2) unless DODD_MCP_PORT is set.
 const stopPlan = jsonPlan('stop');

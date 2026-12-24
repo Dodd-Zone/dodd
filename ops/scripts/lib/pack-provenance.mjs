@@ -155,8 +155,9 @@ export function verifyRelease({ dir, id, version, sources = TRUSTED_SOURCES, exe
   if (!top || !same(top, dir)) return fail('not-a-checkout', 'the pack folder is not the top of a Git checkout');
 
   // 2. A trusted origin. The raw URL (config, not `remote get-url`, which applies insteadOf) is never echoed.
-  const url = tryGit('config', '--get', 'remote.origin.url');
+  const url = tryGit('config', '--get-all', 'remote.origin.url');
   if (!url) return fail('no-origin', 'the checkout has no origin remote');
+  if (url.includes('\n')) return fail('untrusted-origin', 'the checkout has more than one origin address');
   const origin = trustedOrigin(url, { sources, exec });
   if (!origin.ok) return fail('untrusted-origin', `origin is ${origin.where}, which is not a trusted source (${Object.values(sources).map((s) => `${s.host}/${s.owner}${s.repo ? `/${s.repo}` : ''}`).join(', ') || 'none'})`);
 
