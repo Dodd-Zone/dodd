@@ -376,6 +376,18 @@ await check("text has 4.5:1 on every surface it stands on", () => {
   }
 });
 
+await check("an app's button: its ground is that of the tokens under a light text, and light under a dark one", () => {
+  const value = new Map(declared(block));
+  const lightness = (hex) => { const y = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0); return 116 * Math.cbrt(y) - 16; };
+  const grounds = [...css.matchAll(/background: lab\(from currentColor clamp\((\d+), \(50 - l\) \* 999, (\d+)\)/g)].map((m) => m.slice(1).map(Number));
+  assert.equal(grounds.length, 3, "as it is, under the pointer, disabled");
+  ["raised", "selected", "surface"].forEach((token, i) => {
+    const [dark, light] = grounds[i];
+    assert.ok(Math.abs(dark - lightness(value.get(`--dodd-color-${token}`))) < 1, `${token}: ${dark}, not ${lightness(value.get(`--dodd-color-${token}`))}`);
+    assert.ok(light >= 85, `${token}: ${light} under a dark text`);
+  });
+});
+
 await check("kit.css uses tokens only outside its defaults block, and loads nothing", () => {
   const outside = css.replace(/\/\* tokens:start \*\/[\s\S]*?\/\* tokens:end \*\//, "").replace(/\/\*[\s\S]*?\*\//g, "");
   assert.doesNotMatch(outside, /#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(|\bcolor-mix\(/, "no colour literal outside the defaults");

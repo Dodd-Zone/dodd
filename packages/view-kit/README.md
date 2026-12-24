@@ -36,7 +36,8 @@ the bridge); this package is the kit half.
   blocks, without a fill or a text colour of the kit's, and a `<table>` wider than its place scrolls in
   its own box. These rules give way to any style of the report; a table with `border="0"` keeps no lines. The frame loads no font file, so headings take the font of the text.
 - **An app's own buttons** (`button` and the button kinds of `input`) look like those of the dashboard, 32px high and 44px on a phone or
-  under a finger. Any style of the app wins, also its own size; an app that declares `color-scheme: light` gets the browser's light colours.
+  under a finger. Any style of the app wins, also its own size; under a finger a button without a `padding` of its own is at least 23px
+  high. The ground follows the text: dark under a light text, light under a dark one, also in an app that is light without saying so.
 - A state is a sign and a word, never a colour or a bar alone: a step, a status and a callout have
   their own drawing, and a callout says its tone to a screen reader.
 - `kitAssets()` returns `{ js, css, jsHash }`; `jsHash` is `sha256-<base64>`, to be quoted in

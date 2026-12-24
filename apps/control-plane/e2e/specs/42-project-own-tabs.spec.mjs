@@ -533,16 +533,31 @@ flow("own.app", desktop, async ({ page, go, shot }) => {
   await eventually(async () => assert.equal(await heading(page).innerText(), "Payout desk 3"));
 });
 
-// The app's own buttons: the kit's look, unless the app has one of its own.
+// The app's own buttons: the kit's look, unless the app has one of its own. An app may style them only in part: a size without a
+// padding, a dark text without a ground, a ground without a text.
 flow("own.buttons", { server: "empty" }, async ({ page, phone, go }) => {
-  put(`${APP}/index.html`, `${app(`Payout desk, buttons, ${phone ? "phone" : "desktop"}`)}<style>#own { width: 20px; height: 20px; padding: 0; background: rgb(1, 2, 3); }</style><p><button id="own">x</button> <button id="off" disabled>Not now</button></p>`);
+  put(`${APP}/index.html`, `${app(`Payout desk, buttons, ${phone ? "phone" : "desktop"}`)}<style>input { width: 16px; height: 20px; background: rgb(1, 2, 3); } #light { background: #fff; color: #222; } #light button { color: inherit; }</style>
+    <p><input id="own" type="button" value="x"> <button id="off" disabled>Not now</button> <button id="red" style="color: #ef4444">Delete</button> <button id="red-off" style="color: #ef4444" disabled>Delete</button></p><p id="light"><button id="dark-text">Pay</button> <button id="dark-text-off" disabled>Not now</button></p><p style="background: #fff; color-scheme: light"><button id="says-light">Pay</button> <button id="says-light-off" disabled>Not now</button></p>`);
   approveApp(ws);
   await go(url("app"));
-  const look = (id) => shownIn(page).locator(id).evaluate((b) => { const s = getComputedStyle(b), r = b.getBoundingClientRect(); return [Math.round(r.height), s.backgroundColor, s.color, s.borderTopLeftRadius, s.cursor]; });
-  const height = phone ? 44 : 32;
-  assert.deepEqual(await look("#read"), [height, "rgb(26, 35, 38)", "rgb(230, 236, 234)", "5px", "pointer"]);
-  assert.deepEqual(await look("#off"), [height, "rgb(18, 26, 28)", "rgb(134, 147, 145)", "5px", "not-allowed"]);
-  assert.deepEqual((await look("#own")).slice(0, 2), [20, "rgb(1, 2, 3)"], "a size and a colour of its own stay");
+  // The colours as they are painted: a computed colour may be written as lab().
+  const look = (id) => shownIn(page).locator(id).evaluate((b) => {
+    const s = getComputedStyle(b), r = b.getBoundingClientRect(), pen = Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d");
+    const light = (color) => { pen.fillStyle = color; pen.fillRect(0, 0, 1, 1); const [red, green, blue] = pen.getImageData(0, 0, 1, 1).data; return Math.round((red + green + blue) / 3); };
+    return { width: Math.round(r.width), height: Math.round(r.height), ground: light(s.backgroundColor), text: light(s.color), corner: s.borderTopLeftRadius, cursor: s.cursor };
+  });
+  const near = (got, want, what) => assert.ok(Math.abs(got - want) <= 3, `${what}: ${got}, not about ${want}`);
+  const height = phone ? 44 : 32, read = await look("#read"), off = await look("#off"), own = await look("#own");
+  assert.deepEqual([read.height, read.corner, read.cursor], [height, "5px", "pointer"]);
+  near(read.ground, 33, "the ground of --surface-2"); near(read.text, 233, "the text of --fg");
+  assert.deepEqual([off.height, off.corner, off.cursor], [height, "5px", "not-allowed"]);
+  near(off.ground, 24, "disabled, the ground of --surface-1"); near(off.text, 142, "disabled, the text of --fg-3");
+  assert.deepEqual([own.width, own.height, own.ground, own.text], [16, phone ? 23 : 20, 2, read.text], "a size and a ground of its own stay, with a light text");
+  for (const id of ["#red", "#red-off"]) assert.ok((await look(id)).ground < 40, `${id}: a bright colour stands on a dark ground, also when disabled`);
+  for (const id of ["#dark-text", "#dark-text-off", "#says-light", "#says-light-off"]) {
+    const it = await look(id);
+    assert.ok(it.text < 140 && it.ground > 220, `${id}: a dark text stands on a light ground, not ${JSON.stringify(it)}`);
+  }
 });
 
 // Pressed once: only a press that the page got instead is made again, and only one of those in a test (see `presser`).
