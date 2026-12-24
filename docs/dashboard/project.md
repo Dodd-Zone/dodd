@@ -143,7 +143,7 @@ nothing. The image is written under a name made of its bytes, never over another
 settings entry is changed in place, so comments stay. A value the kind can't store, a removed alias and a name
 another project has are refused (422 `issues`, shown at their fields), a changed project is 409 `reason: "changed"`, a held lock 503.
 After a 409 the page reads the project again: a change of other fields stays and the save goes out once more; one of the same field is
-named in the Save bar, and only a second press replaces it.
+named in the Save bar, which offers Keep mine and Discard mine; after Keep mine, Save replaces it. A description stands in full under the field until then.
 While a `project.yaml` that can't be read may own a settings entry, the entry is shown with `editable: []` and
 the file named in `unread`. While any project file or the settings file can't be read, names and aliases can't change
 (another project may be in it), and `unread` names the file. A save that would make another project disappear is
