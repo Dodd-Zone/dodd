@@ -103,7 +103,9 @@ async function main() {
   // Other actions still answer any local caller: preview and task.
   const preview = await post({ cid: "p-leak", action: "preview" }, CURL);
   assert.equal(preview.status, 200);
-  assert.ok(Number((await json(preview)).findings) > 0, "the preview shows the leak-scan finding");
+  const previewed = await json(preview);
+  assert.ok(Number(previewed.findings) > 0, "the preview shows the leak-scan finding");
+  assert.equal(previewed.earlier, null, "nothing was tried before");
   const task = await post({ cid: "p-task", action: "task" }, CURL);
   assert.equal(task.status, 200, "an agent can still make a task");
   assert.equal(statusOf("p-task"), "task");
@@ -136,6 +138,13 @@ async function main() {
   const asked = await json(asks);
   assert.deepEqual([asks.status, typeof asked.again, creates()], [409, "string", tried], JSON.stringify(asked));
   assert.match(String(asked.error), /look at https:\/\/github\.com\/o\/r\/issues/);
+  // Reading the text says so before anything is sent, and names the same attempt.
+  const { earlier } = (await json(await post({ cid: "p-lost", action: "preview" }))) as { earlier?: { attempt: string; issues: string; words: string } | null };
+  assert.deepEqual([earlier?.attempt, earlier?.issues], [asked.again, "https://github.com/o/r/issues"]);
+  assert.match(earlier!.words, /the issue may be on GitHub\. Before you post it again, look at/);
+  assert.equal((await json(await post({ cid: "p-task", action: "done", note: "x", expectedSent: "0".repeat(64) }))).reason, "changed");
+  assert.equal((await post({ cid: "p-lost", action: "issue", again: "another" })).status, 409, "another attempt than the one that stands");
+  assert.equal(creates(), tried);
   const confirmed = await post({ cid: "p-lost", action: "issue", again: asked.again });
   assert.equal(confirmed.status, 200, JSON.stringify(await json(confirmed.clone())));
   assert.deepEqual([statusOf("p-lost"), creates()], ["issue", tried + 1]);

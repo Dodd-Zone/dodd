@@ -562,6 +562,8 @@ export function proposalToIssue(
     again?: string;
   } & ExpectedItem & QueueWait,
 ): ProposalItem;
+/** An earlier attempt to post the idea without a recorded result: posting it again takes its `attempt` as `again`. */
+export function unansweredPosting(item: ProposalItem, repo: string | null): { attempt: string; issues: string; words: string } | null;
 export function issueDigest(issue: { repo: string | null; title: string; body: string }): string;
 export function openProposalIssues(repo: string | null, runGh: (args: string[]) => GhResult): OpenProposalIssues;
 export function repoFromRemote(url: string | null | undefined): string | null;

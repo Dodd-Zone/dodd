@@ -120,9 +120,10 @@ function Item({ opened, item, level }: { opened: OpenedItem; item: ReviewQueueIt
   );
 }
 
-function ToPost({ posting: { repo, title, body, findings, lines }, level }: { posting: Posting; level: 2 | 3 }) {
+function ToPost({ posting: { repo, title, body, findings, lines, earlier }, level }: { posting: Posting; level: 2 | 3 }) {
   return (
     <PanelSection title={`What would be posted in ${repo}`} level={level}>
+      {earlier ? <InlineAlert tone="warning" text={earlier.words} action={<TextLink kind="external" href={earlier.issues} label="Look at the issues" />} /> : null}
       {findings ? <InlineAlert tone="warning" text={`The leak scan found ${counted(findings, "place")} in this text that should not be public`} sources={lines.map((line) => ({ name: line, reason: "" }))} /> : <p className="rq-line">The leak scan found nothing in it. Anybody can read it once it is posted.</p>}
       <CodeBlock name="Title" code={title} />
       <CodeBlock name="Text" code={body} numbers={false} />
@@ -266,7 +267,10 @@ function Bar({ opened, item, posting, onPosting }: { opened: OpenedItem; item: R
     }
     const call = requestOf(action, decision, { target, posting });
     decisions.set(id, { state: "busy" });
-    await end(await sendDecision(action, call, choice.effect));
+    const outcome = await sendDecision(action, call, choice.effect);
+    // What came of a text that was sent can stand beside it only when it is read again.
+    if (posting && outcome.state !== "applied" && here.current) onPosting(null);
+    await end(outcome);
   };
 
   const applied = shown?.state === "applied" || shown?.state === "already";

@@ -1,5 +1,6 @@
 // POST /api/proposals  body { cid, action, title?, summary?, into?, force?, again?, note?, expected?, expectedInto?, expectedSent?, expectedText? }
-//   preview the issue text "issue" would post, the repo, and the leak scan's findings
+//   preview the issue text "issue" would post, the repo, and the leak scan's findings; `earlier`: an
+//           attempt to post it that has no recorded result, with what to look at first
 //   issue   opens a GitHub issue in the core repo from the proposal (title and summary
 //           edits applied). An owner click only: a request that is not the dashboard
 //           page's own (curl, an agent's fetch, a script) gets 403 browser-only, so an
@@ -23,7 +24,7 @@
 
 import { proposalDecided, recordingDecision } from "@/lib/review-record";
 import { NextResponse } from "next/server";
-import { assertShown, issueDigest, markProposalDone, mergeProposal, proposalIssue, proposalToIssue, proposalToLesson, proposalToTask, readProposals, rejectProposal } from "@dodd/lessons";
+import { assertShown, issueDigest, markProposalDone, mergeProposal, proposalIssue, proposalToIssue, proposalToLesson, proposalToTask, readProposals, rejectProposal, unansweredPosting } from "@dodd/lessons";
 import { parseSessionPath } from "@dodd/lessons/session-roots";
 import { TaskValidationError } from "@dodd/tasks";
 import { WORKSPACE_ROOT } from "@/lib/config";
@@ -81,7 +82,7 @@ async function decide(req: Request) {
         const issue = proposalIssue(item, { title, summary, instance: inst?.name, instanceKind: inst?.kind ?? null });
         const s = scanText(`${issue.title}\n\n${issue.body}`);
         const repo = proposalsRepo();
-        return NextResponse.json({ ...issue, repo, findings: s.findings, lines: s.lines, work: inst?.kind === "work", expectedText: issueDigest({ repo, ...issue }) });
+        return NextResponse.json({ ...issue, repo, findings: s.findings, lines: s.lines, work: inst?.kind === "work", expectedText: issueDigest({ repo, ...issue }), earlier: unansweredPosting(item, repo) });
       }
       case "issue": {
         if (isStaging()) return NextResponse.json({ error: STAGING_REFUSED }, { status: 403 });

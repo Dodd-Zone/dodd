@@ -458,16 +458,21 @@ const NOTHING_MADE = /\bENOENT\b|has no token for it|gh auth login|could not add
 const lookFor = (a) => `look at https://github.com/${a.repo}/issues for “${a.title}”`;
 
 /**
- * Throws while an earlier try has no recorded result, unless `again` is its id: the owner was asked about that one. An entry that has
- * lost its id or anything else is such a try too, under the id "unknown".
+ * An earlier try to post this idea that has no recorded result: its `attempt`, the page with the issues, and what to do first in words. null: there is none. An entry
+ * that has lost its id or anything else is such a try too, under the id "unknown".
  */
-function assertMayPost(item, repo, again) {
-  if (!item.posting) return;
+export function unansweredPosting(item, repo) {
+  if (!item.posting) return null;
   const a = { repo, title: item.draft.title, ...item.posting };
-  const id = String(a.id || "unknown");
-  if (id === again) return;
   const when = a.at ? ` (${String(a.at).slice(0, 16).replace("T", " ")} UTC)` : "";
-  throw Object.assign(new Error(`An attempt to post this idea${when} has no recorded result, so the issue may be on GitHub. Before you post it again, ${lookFor(a)}. Nothing was posted now.`), { code: "POSTING_UNKNOWN", attempt: id });
+  return { attempt: String(a.id || "unknown"), issues: `https://github.com/${a.repo}/issues`, words: `An attempt to post this idea${when} has no recorded result, so the issue may be on GitHub. Before you post it again, ${lookFor(a)}.` };
+}
+
+/** Throws while there is one, unless `again` is its id: the owner was asked about that one. */
+function assertMayPost(item, repo, again) {
+  const earlier = unansweredPosting(item, repo);
+  if (!earlier || earlier.attempt === again) return;
+  throw Object.assign(new Error(`${earlier.words} Nothing was posted now.`), { code: "POSTING_UNKNOWN", attempt: earlier.attempt });
 }
 
 /**
