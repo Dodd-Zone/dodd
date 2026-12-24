@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
 import { addCandidate, addFeedback, ago, addIdea, addQuestion, editQueue, fileOf, put, writeLesson, writeSkill } from "../fixtures/review.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
-import { count, expectAccessible, focused, links, openList, rows } from "../lib/list-page.mjs";
+import { count, expectAccessible, expectWidths, focused, links, openList, rows } from "../lib/list-page.mjs";
 import { eventually } from "../lib/page.mjs";
 import { heading, openRow, panel, query, settled, watchWrites, whileFailing } from "../lib/record.mjs";
 import { flow } from "../lib/spec.mjs";
@@ -110,6 +110,16 @@ flow("review.list", both, async ({ page, phone, go }) => {
   await group(page, "Owner actions of roadmaps").waitFor({ state: "detached" }); // what it lists: 38-review-history.spec.mjs
 });
 
+flow("review.widths", desktop, async ({ page, go }) => {
+  await go(url());
+  // Each group says how many it has, and the toolbar how many of them can be decided.
+  const groups = await page.locator(".dodd-page > [data-part='list'] .dodd-disclosure").evaluateAll((all) => all.map((g) => [g.querySelector("summary").innerText.replace(/\s+/g, " ").trim(), g.querySelectorAll(".dodd-row").length]));
+  for (const [heading, drawn] of groups) assert.equal(Number(/ · (\d+)/.exec(heading)?.[1]), drawn, `${heading}: with ${drawn} rows`);
+  const decidable = groups.filter(([heading]) => /^(Waiting|Owner actions)/.test(heading)).reduce((sum, [, drawn]) => sum + drawn, 0);
+  assert.equal(await count(page), `${decidable} of ${decidable}`);
+  await expectWidths(page);
+});
+
 flow("review.address", desktop, async ({ page, go }) => {
   const q = await queue(), of = (fits) => q.items.filter((i) => i.decidable && !i.leftover && fits(i)).length;
   for (const [address, n] of [["?kind=lesson", of((i) => i.kind === "lesson")], ["?kind=lesson,question", of((i) => ["lesson", "question"].includes(i.kind))], ["?project=ORBIT", of((i) => i.project === "ORBIT") + 1], ["?kind=owner", 1], ["?q=store+agreement", 1], ["?q=acme%2Forbit%2317", 1], ["?q=port", of((i) => /port/i.test(`${i.title} ${i.effect} ${i.askedBy?.label} ${i.project}`))], ["?kind=nonsense", 0]]) {
@@ -179,6 +189,17 @@ flow("review.read", both, async ({ page, phone, go, shot }) => {
   assert.deepEqual(writes(), [], "reading sends no write");
   const now = files(), touched = [...new Set([...Object.keys(was), ...Object.keys(now)])].filter((f) => was[f] !== now[f] && !/^\.dodd\/(cache|logs|jobs|presence)\//.test(f));
   assert.deepEqual(touched, [], "and changes no file");
+});
+
+flow("review.tab-name", both, async ({ page, go }) => {
+  const item = (await queue()).items.find((i) => i.decidable);
+  await go(url());
+  const row = links(page).filter({ hasText: item.title }).first();
+  await row.waitFor();
+  // No title in the very task that opens the record: the address has moved on before anyone can answer the change.
+  await row.evaluate((link) => { document.title = ""; link.click(); });
+  await eventually(() => assert.equal(query(page).get("item"), item.id));
+  await eventually(async () => assert.ok((await page.title()).startsWith(item.title.slice(0, 30)), `the tab says “${await page.title()}”`));
 });
 
 flow("review.next", both, async ({ page, phone, go }) => {

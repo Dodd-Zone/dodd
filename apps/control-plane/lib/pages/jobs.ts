@@ -5,14 +5,17 @@ import os from "node:os";
 import path from "node:path";
 import { loadWorkspaceConfig, unreadableDefinitions, type LoadedWorkspaceConfig, type RestartReason } from "@dodd/jobs";
 import { ROOT, WORKSPACE_ROOT } from "@/lib/config";
+import { recheckContributions } from "@/lib/data/contributions";
 import { runningFacts } from "@/lib/data/job-facts";
 import { listPacks } from "@/lib/data/packs";
 import { inJobOrder, sourceForDir, type JobSource } from "@/lib/job-groups";
 import { allJobsPaused, jobRun, jobsWithState, recentRunsFor, restartReasons, workspaceConfigStatus } from "@/lib/jobs";
 import type { JobRun } from "@/lib/jobs-data-types";
+import type { OutsideRow, UnreadTool } from "@/lib/outside-rows";
 import { jobDefinitions, loadJobsConfig } from "@/lib/scan";
 import { schedulerRunning, schedulerState } from "@/lib/scheduler-state";
 import type { JobState, JobSummary } from "@/lib/types";
+import { readOutside } from "./outside";
 import { pageLoader, type PageError } from "./page-view";
 import { recordLoader } from "./record-view";
 
@@ -28,6 +31,9 @@ export interface ListedJob extends Pick<JobSummary, "id" | "name" | "state" | "i
   /** The definition on the disk takes effect only after Dodd is started again: its config.yaml was "changed" since the start, or the
    *  job was "added" since, and then it has no `state` yet. Null: nothing waits for a restart, or it is not known. */
   restart: RestartReason | null;
+  /** No definition of this name can be used, so the scheduler leaves its starts out (jobPackHeld). One that is `invalid` and not held has a
+   *  second definition that can be used: its starts go on, until the restart by the definition that was read at the start. */
+  held: boolean;
   /** This scheduler starts jobs now: it isn't off, and they aren't paused. Only then can one be late. */
   starts: boolean;
 }
@@ -37,7 +43,10 @@ export interface Scheduling {
   scheduler: { running: boolean; state: string; reason: string | null; message: string | null };
 }
 export interface JobsView extends Scheduling {
-  rows: ListedJob[];
+  /** Dodd's own jobs, then the schedules that other tools keep. */
+  rows: (ListedJob | OutsideRow)[];
+  /** The tools whose schedules could not be read, or not all of them. */
+  unread: UnreadTool[];
   /** Why dodd.config.yaml can't be used. */
   configError: string | null;
 }
@@ -54,7 +63,7 @@ export interface JobRecord extends ListedJob, Scheduling {
 }
 
 const RUNS = 20;
-const BLANK: JobsView = { rows: [], paused: null, scheduler: { running: true, state: "unknown", reason: null, message: null }, configError: null };
+const BLANK: JobsView = { rows: [], unread: [], paused: null, scheduler: { running: true, state: "unknown", reason: null, message: null }, configError: null };
 
 /** The words of an error without the folders of this computer: a file is told from the workspace, the core or the folder they lie in. */
 function plain(text: string): string {
@@ -89,12 +98,15 @@ const readsInto = (partial: PageError[]) => <T,>(name: string, without: string, 
 };
 
 /** All jobs, or only the one with this name. */
-function readJobs(only?: string): JobsView & { partial: PageError[] } {
+function readJobs(only?: string): Omit<JobsView, "rows" | "unread"> & { rows: ListedJob[]; partial: PageError[] } {
   const partial: PageError[] = [];
   const read = readsInto(partial);
-  const packs = read("Packs", "All jobs stand under Core.", () => listPacks().map(({ id, label, dir }) => ({ id, label, dir })), []);
+  const packs = read("Packs", "All jobs stand under Core.", () => {
+    recheckContributions(); // the definitions are read anew, too: one that knows its pack and one that doesn't would stand in two places
+    return listPacks().map(({ id, label, dir }) => ({ id, label, dir }));
+  }, []);
   const found = definitions();
-  const { states, restart, paused, configError } = read("Run state", "Which jobs are on, whether all are paused, their schedules and their runs are not known.", () => ({
+  const { states, restart, paused, configError } = read("Job states and runs", "Which jobs are on, whether all are paused, their schedules and their runs are not known.", () => ({
     states: new Map(jobsWithState(only).map((s) => [s.name, s as JobState])),
     restart: restartReasons(found.jobs),
     paused: allJobsPaused() as boolean | null,
@@ -103,20 +115,25 @@ function readJobs(only?: string): JobsView & { partial: PageError[] } {
   const { state: how = "unknown", reason = null, message = null } = schedulerState() ?? {};
   const scheduler = { running: schedulerRunning(), state: how, reason, message };
 
+  const usable = new Set(found.jobs.map((j) => j.name));
   const jobs = Object.entries(loadJobsConfig(found)).filter(([id]) => only === undefined || id === only).map(([id, config]): ListedJob => {
     const invalid = config.invalid ? plain(String(config.invalid)) : undefined;
     if (invalid) partial.push({ name: id, reason: invalid, item: true });
     const state = states.get(id) ?? null;
     const about = state ?? (invalid ? null : fromDefinition(id, config, loadWorkspaceConfig(WORKSPACE_ROOT)));
     return {
-      id, name: String(config.name), state, about, invalid, restart: invalid ? null : restart.get(id) ?? null, starts: scheduler.running && paused !== true,
+      id, name: String(config.name), state, about, invalid, restart: invalid ? null : restart.get(id) ?? null, starts: scheduler.running && paused !== true, held: !usable.has(id),
       source: sourceForDir(typeof config.defDir === "string" ? config.defDir : null, packs),
     };
   });
   return { rows: inJobOrder(jobs), paused, scheduler, configError: configError && plain(configError), partial };
 }
 
-export const loadJobsPage = pageLoader("Jobs", BLANK, () => readJobs());
+export const loadJobsPage = pageLoader("Jobs", BLANK, async () => {
+  const { rows, ...own } = readJobs();
+  const { outside, unread } = await readOutside();
+  return { ...own, rows: [...rows, ...outside], unread };
+});
 
 /** One job with its last runs. */
 export const loadJob = recordLoader<JobRecord>("This job", async (id) => {

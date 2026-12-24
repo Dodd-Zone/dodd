@@ -99,12 +99,16 @@ let asked = false;
  */
 export function refreshWhenBack(router: { refresh: () => void }, pressed = false): Promise<void> {
   asked ||= pressed;
-  return waiting ??= last = last.catch(() => {}).then(() => readAgain(router));
+  if (waiting) return waiting;
+  const mine = last.catch(() => {}).then(() => readAgain(router));
+  last = mine.then(() => {});
+  return waiting = mine.then((left) => left?.to);
 }
-async function readAgain(router: { refresh: () => void }) {
+/** `to`: the reading that this one was left to, before it brought anything. */
+async function readAgain(router: { refresh: () => void }): Promise<{ to: Promise<void> } | void> {
   let byHand = false;
   for (let tries = 0; tries < TRIES; tries++) {
-    if (tries && waiting) return; // the one that waits reads all of it
+    if (tries && waiting) return { to: waiting }; // the one that waits reads all of it
     while (!readable(await askDashboard(), byHand || asked)) await wait(LOOK_MS);
     if (!tries) {
       byHand = asked;

@@ -42,7 +42,7 @@ const sheet = (page) => page.locator(".dodd-over > .dodd-panel");
 flow("mission.page", { server: "empty", kinds: ["phone", "desktop", "tablet", "low"] }, async ({ page, phone, go }) => {
   await go(url());
   await section(page, "Checkpoints").waitFor();
-  await eventually(async () => assert.equal(await page.title(), "payouts-reliability · Work · Missions · Dodd"));
+  await eventually(async () => assert.equal(await page.title(), `${PAYOUTS} · Work · Missions · Dodd`));
   await eventually(async () => assert.match(await said(head(page)), /Started \d.*last activity 12 min ago.*Agent working now/));
   assert.match(await said(head(page)), /ATLAS .*Active/);
 

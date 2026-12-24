@@ -55,6 +55,8 @@ export interface ActivityEvent {
   categories?: { from?: string; to?: string };
   /** decision.answered: written by a version that keeps a withdrawal apart. */
   outcome?: "answered";
+  /** task.comment: `detail` is plain words already. Marks that still stand in it are what was in backticks. */
+  plain?: true;
 }
 
 function dirOf(stateDir: string): string {

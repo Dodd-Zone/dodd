@@ -1,7 +1,7 @@
 // P30, Feedback reports: System > Feedback and the report beside the list, frame 0062.
 import fs from "node:fs";
 import path from "node:path";
-import { addFeedback } from "../../fixtures/review.mjs";
+import { addFeedback, feedbackId } from "../../fixtures/review.mjs";
 
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 const ME = { by: { who: "me", label: null, session: null }, state: "kept" };
@@ -31,7 +31,7 @@ export const P30 = {
   write,
   states: {
     default: { expect: ["The due date in the panel shows 24 Dec", "Doesn't work", "Waiting", "Kept"] },
-    "waiting-for-approval": { act: report("Run now does nothing after a job failed."), expect: ["Waiting for approval", "Review"] },
+    "waiting-for-approval": { url: `/system?tab=feedback&report=${feedbackId("Run now does nothing after a job failed.")}`, expect: ["Waiting for approval", "Review"] },
     "with-image": { act: report("The due date in the panel shows 24 Dec"), expect: (page) => page.locator(".dodd-panel img.feedback-picture") },
     "without-image": { act: report("A way to sort missions by their last change."), expect: ["This report stays in this workspace. Nothing is sent.", "No technical details."] },
     "details-emptied": "the same as without-image: that report kept no technical details",

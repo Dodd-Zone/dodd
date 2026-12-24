@@ -8,7 +8,7 @@ import { useContext, useEffect, useRef, type MouseEvent } from "react";
 import { Disclosure, Icon, Key, Metric, PanelSection, Path, Progress, Row, RowFact, RowList, Status, TaskRow, TextLink, Time, WorkingNow, type RowProps } from "@dodd/ui";
 import { RecordPage } from "@/components/page/RecordPage";
 import { useRecordPanel, type RecordKind } from "@/components/page/RecordPanel";
-import { TiesContext, TiesNote, useTies, type TiesRead } from "@/components/page/use-ties";
+import { StepWaits, TiesContext, TiesNote, useTies, type TiesRead } from "@/components/page/use-ties";
 import type { Loading } from "@/components/page/use-page-view";
 import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
 import type { Crumb } from "@/components/shell/Trail";
@@ -94,7 +94,7 @@ function StreamFold({ stream, ties, clock, open, slug }: { stream: MissionStream
                 key={c.id} as={Link} {...link} lead={<Status {...(question ? STEP.waiting : STEP[c.status])} />} title={c.title}
                 tags={c.task?.key ? <Key value={c.task.key} /> : null} note={noteOf(c, clock)}
                 meta={[
-                  question ? <RowFact key="decide" as={Link} tone="attention" text="Decide in Review" href={question.href} />
+                  question ? <StepWaits key="decide" waiting={question} of={c.title} />
                     : tie.working.length ? <WorkingNow key="working" as={Link} {...clock} startedAt={tie.working[0]!.startedAt ?? clock.now} href={tie.working[0]!.href} />
                       : null,
                   link ? <span key="open" className="mp-open"><Icon name="chevron-right" /></span> : null,

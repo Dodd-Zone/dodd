@@ -12,17 +12,19 @@ import { registerHooks } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
-import type { JobRecord } from "../lib/pages/jobs";
+// @ts-expect-error -- the fixture is plain JavaScript, shared with the browser tests
+import { outsideEnv } from "../e2e/fixtures/outside.mjs";
+import type { JobRecord, ListedJob } from "../lib/pages/jobs";
 import type { RecordView } from "../lib/pages/record-view";
 
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-job-record-")));
-process.env.DODD_HOME = root;
-process.env.DODD_SCHEDULER = "0";
+// The list reads the schedules of other tools too: here they have none.
+Object.assign(process.env, { DODD_HOME: root, DODD_SCHEDULER: "0", ...outsideEnv(path.join(root, "tools")) });
 registerHooks({ resolve: (name, context, next) => next(name === "next/navigation" ? "next/dist/client/components/navigation.react-server.js" : name, context) });
 
 test("one job", async () => {
   // @ts-expect-error -- the fixture is plain JavaScript, shared with the browser tests
-  const { configFile, definition, openRuns, writeJobs, writeRuns } = await import("../e2e/fixtures/jobs.mjs");
+  const { configFile, definition, modulesOf, openRuns, writeJobs, writeRuns } = await import("../e2e/fixtures/jobs.mjs");
   writeJobs(root);
   writeRuns(root);
   const { loadJob, loadJobsPage } = await import("../lib/pages/jobs");
@@ -38,7 +40,7 @@ test("one job", async () => {
   const names = (view: RecordView<JobRecord>) => view.partial.map((p) => p.name);
   /** What stands in the row and in the panel. */
   const agree = async (id: string) => {
-    const row = (await loadJobsPage()).rows.find((j) => j.id === id)!;
+    const row = (await loadJobsPage()).rows.find((j) => j.id === id) as ListedJob;
     const { runs: _, onSince: __, lastTokens: ___, paused: ____, scheduler: _____, partial: ______, asOf: _______, counts: ________, ...panel } = await loadJob(id);
     assert.deepEqual(panel, row, id);
     return row;
@@ -70,6 +72,20 @@ test("one job", async () => {
   assert.match(broken.invalid!, /config\.yaml/);
   assert.ok(!broken.invalid!.includes(path.basename(root)), "no path of this PC");
 
+  assert.equal(broken.held, true, "no definition of it can be used, so the scheduler leaves its starts out");
+
+  // Defined twice: the usable one goes on.
+  fs.writeFileSync(file, good);
+  const twin = path.join(modulesOf(root, "studio-tools"), "a-twin");
+  fs.cpSync(path.dirname(file), path.join(twin, "jobs", "lessons-digest"), { recursive: true });
+  fs.writeFileSync(path.join(twin, "dodd.module.yaml"), "name: a-twin\ndescription: Made-up jobs.\n");
+  for (const second of [good, good.replace("runner: node", "runner: nobody")]) {
+    fs.writeFileSync(path.join(twin, "jobs", "lessons-digest", "config.yaml"), second);
+    const twice = await agree("lessons-digest");
+    assert.deepEqual([Boolean(twice.invalid), twice.held], [true, false]);
+  }
+  fs.rmSync(twin, { recursive: true });
+
   // An edited one: until the restart everything goes by the definition that runs.
   fs.writeFileSync(file, good.replace('cron: "30 6 * * *"', 'cron: "0 5 * * *"'));
   const edited = await agree("lessons-digest");
@@ -91,7 +107,7 @@ test("one job", async () => {
   runs.raw.exec("ALTER TABLE jobs_state RENAME TO jobs_away");
   const blind = await loadJob("content-review");
   runs.raw.exec("ALTER TABLE jobs_away RENAME TO jobs_state");
-  assert.deepEqual([blind.missing, blind.error, blind.state, blind.about!.runner, names(blind).includes("Run state")], [undefined, undefined, null, "claude", true]);
+  assert.deepEqual([blind.missing, blind.error, blind.state, blind.about!.runner, names(blind).includes("Job states and runs")], [undefined, undefined, null, "claude", true]);
   const kept = followJob(seen, blind);
   assert.deepEqual([kept.before, kept.state, kept.partial], [true, seen.state, blind.partial]);
   assert.deepEqual([followJob(kept, seen).before, followJob(seen, { ...blind, missing: true }).missing], [undefined, true]);

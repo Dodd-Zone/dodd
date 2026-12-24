@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { definition, openRuns, writeJobs, writeRuns, ZONE } from "../../fixtures/jobs.mjs";
+import { damage, outsideEnv, writeOutside } from "../../fixtures/outside.mjs";
 
 const OFF = "The scheduler is off: 14 jobs are on and will not start by themselves.";
 const own = "backup-nightly";
@@ -22,9 +23,13 @@ const scheduler = ({ put }) => {
   put(".dodd/run/scheduler.lease.json", JSON.stringify({ pid: process.pid, instanceId: "made-up", startedAt: at, heartbeatAt: at }));
 };
 
+/** The folder with the made-up schedules of Claude Code, Codex and T3. There is none but in the states that write it. */
+const tools = ({ root }) => path.join(root, "tools");
+const otherTools = (kit, unread = []) => { scheduler(kit); writeOutside(tools(kit)); for (const tool of unread) damage[tool](tools(kit)); };
+
 export const P27 = {
   url: "/system",
-  write: ({ ws }) => { writeJobs(ws); writeRuns(ws); return { env: { TZ: ZONE } }; },
+  write: (kit) => { writeJobs(kit.ws); writeRuns(kit.ws); return { env: { TZ: ZONE, ...outsideEnv(tools(kit)) } }; },
   states: {
     default: { change: scheduler, expect: ["content-review", "support-mail-read", "Runs elsewhere"], never: OFF },
     off: { url: "/system?status=off", expect: "Would run Mondays at 14:00", never: "content-review" },
@@ -39,12 +44,19 @@ export const P27 = {
       act: async (kit) => { define(kit, "content-review", (text) => text.replace('cron: "0 3 * * *"', 'cron: "0 4 * * *"')); await kit.page.reload(); },
       expect: [/Restart needed\. The definition of this job was changed/],
     },
+    "other-tools": { change: (kit) => otherTools(kit), url: "/system?source=claude-code,codex,t3", expect: ["Scheduled in Claude Code · 2", "Scheduled in Codex · 2", "Scheduled in T3 · 2", "Nightly triage"], never: "content-review" },
+    "other-tools-unreadable": {
+      change: (kit) => otherTools(kit, ["codex", "t3"]), url: "/system?source=claude-code,codex,t3",
+      expect: ["Scheduled in Codex · 2+", "Scheduled in T3 · –", /More may be scheduled in Codex than is shown here\./, /More may be scheduled in T3 than is shown here\./, "Morning brief"],
+    },
+    "other-tools-open": { change: (kit) => otherTools(kit), url: "/system?job=codex:nightly", expect: ["Sort the new issues.", "Codex keeps this schedule and runs it. Dodd only shows it."] },
+    "other-tools-gone": { change: (kit) => otherTools(kit), url: "/system?job=codex:long-gone", expect: "There is no job codex:long-gone in this workspace. It may have been renamed or deleted in Codex." },
     "log-cut": { change: longLog, url: "/system?job=content-health", expect: "This log is longer than 8 MB, so only its end is shown." },
     "try-again": "the same as unreadable: Retry stands beside the message",
     loading: { hold: "support-mail-read", expect: "Loading jobs", never: "support-mail-read" },
     empty: "not on this page: Dodd brings jobs of its own",
     "no-match": { url: "/system?q=nothing-like-it", expect: ["No jobs match these filters", "Clear filters"] },
-    "source-unreadable": { once: true, act: blind, expect: ["Some of this page can't be read: Run state", "State unknown"] },
+    "source-unreadable": { once: true, act: blind, expect: ["Some of this page can't be read: Job states and runs", "State unknown"] },
     unreadable: { change: ({ block }) => block("packs/studio-tools/modules"), expect: ["Jobs can't be read", "Retry"], never: "content-review" },
     "old-data": {
       once: true,
