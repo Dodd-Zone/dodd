@@ -218,6 +218,16 @@ const REVIEW = [
   ['toml', ['environment = [', '  "HUSH_A=hush",', '  "HUSH_B=hush",', ']'], ['environment'], 2],
   ['toml', ['[[env]]', 'name = "HUSH_NAME"', 'value = "hush"'], ['env[]', 'env[].name', 'env[].value'], 1],
   ['toml', ['env = [{ name = "HUSH_NAME", value = "hush" }]'], ['env', 'env[].name', 'env[].value'], 1],
+  // Third look: A7 and A8.
+  ['env', ['A="${B:-"', 'hush_two=x"}"', 'C=1'], [], 3, 1],
+  ['env', ['A=x"${B:-"', 'hush_two=x"}"', 'C=1'], [], 3, 1],
+  ['env', ['A="$(printf \'%s)\' "', 'hush_two=x")"', 'C=1'], [], 3, 1],
+  ['env', ['A="one', '${B:-"', 'hush_two=x"}"', 'C=1'], [], 4, 1],
+  ['json', ['{"environmentVariables": [', '{"name": "HUSH_A", "value": "hush"},', '{"name": "HUSH_B", "value": "hush"}', ']}'],
+    ['environmentVariables', 'environmentVariables[].name', 'environmentVariables[].value'], 2],
+  ['yaml', ['extraEnv:', '  - name: HUSH_A', '    value: hush', '  - name: HUSH_B', '    valueFrom: {ref: hush}'],
+    ['extraEnv', 'extraEnv[].name', 'extraEnv[].value', 'extraEnv[].valueFrom', 'extraEnv[].valueFrom.ref'], 2],
+  ['toml', ['environment = [', '"HUSH_A",', '"HUSH_B",', ']'], ['environment'], 2],
 ];
 // </review fixtures>
 for (const [format, all, names, left, damagedFrom] of REVIEW) check(format, lines(...all), names, left, damagedFrom);
@@ -229,6 +239,31 @@ check('env', example, ['APP_NAME', 'APP_URL', 'API_KEY', 'DB_PASSWORD', 'PORT', 
 const broken = lines('A=hush', 'CONFIG="', 'hush_user=hush', "hush_motto=it's hush", '"', 'B=hush');
 // Many lines taken by backslashes end in time: each is read once.
 check('env', 'A=x\\\n'.repeat(100000), ['A'], 99999);
+
+// The same content in all three structured formats gives the same count: every settings list by
+// name, and entries with "name" under any other key.
+const LISTS = ['environment', 'env', 'extraEnv', 'environmentVariables'];
+const entries = [{ name: 'HUSH_A', value: 'hush' }, { name: 'HUSH_B', valueFrom: 'hush' }];
+const plain = ['HUSH_C', 'HUSH_D=hush'];
+const inline = (e) => `{ ${Object.entries(e).map(([k, v]) => `${k} = ${JSON.stringify(v)}`).join(', ')} }`;
+for (const [key, list, left] of [
+  ...LISTS.flatMap((key) => [[key, entries, 2], [key, plain, 2]]),
+  ['other', entries, 2], ['other', plain, 1],
+]) {
+  const each = list.map((e) => JSON.stringify(e));
+  const counts = [
+    settingNames(`{${JSON.stringify(key)}: [\n${each.join(',\n')}\n]}\n`, 'json'),
+    settingNames(`${key}:\n${each.map((e) => `  - ${e.startsWith('{') ? e.replaceAll('":', '": ') : e}`).join('\n')}\n`, 'yaml'),
+    settingNames(`${key} = [\n${list.map((e) => (typeof e === 'string' ? JSON.stringify(e) : inline(e))).join(',\n')}\n]\n`, 'toml'),
+  // A compose "environment" list in YAML prints NAME=value instead of counting it.
+  ].map((r) => r.left + r.names.filter((n) => n.endsWith('.HUSH_D')).length);
+  assert.deepEqual(counts, [left, left, left], `${key}: ${each.join(' ')}`);
+}
+const tables = 'build:\n  args:\n    - HUSH_C\n';
+assert.deepEqual([settingNames(tables, 'yaml').left, settingNames('{"build": {"args": [\n"HUSH_C"\n]}}', 'json').left,
+  settingNames('[build]\nargs = ["HUSH_C"]\n', 'toml').left], [1, 1, 1]);
+// Many uses of one alias are counted in good time.
+check('yaml', `a: &a [HUSH=hush]\nb:\n${'  - *a\n'.repeat(20000)}`, ['a', 'b'], 20001);
 
 // Damage everywhere: cut the file off, or drop one character, at every position.
 const json = '{"a": "hush", "b": {"c": ["hush", {"d": "hush"}]}, "e": "hush\\"hush"}';
@@ -274,7 +309,7 @@ try {
   assert.equal(half.trim(), '# 0 names; no name is given, line 3 is in doubt: it is no NAME=value; 4 lines left out');
   // A value whose end is not certain: no name either.
   const open = run(0, file('open.env', "A=$'hush\nb=hush'\n"));
-  assert.equal(open.trim().replaceAll('\r', ''), '# 0 names; no name is given, line 1 is in doubt: a quote, a bracket, a backtick or "<<" is not closed on its line; 2 lines left out');
+  assert.equal(open.trim().replaceAll('\r', ''), '# 0 names; no name is given, line 1 is in doubt: a quote, a bracket or "<<" is not closed on its line, or a "$(", "${" or backtick is not plain; 2 lines left out');
   assert.match(run(0, file('notes.txt', 'a: hush\n'), '--format', 'yaml'), /^a\r?\n/);
   assert.match(run(0, file('utf16.env', Buffer.from('﻿A=hush\n', 'utf16le'))), /^A\r?\n/);
   assert.match(run(0, file('deep.json', '['.repeat(100000) + '"hush"')), /left out/);

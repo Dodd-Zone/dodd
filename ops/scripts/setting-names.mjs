@@ -27,7 +27,12 @@ NAME=value with every quote, backtick and bracket closed on that line and no "<<
 value in quotes that ends properly, with at most a comment behind it. So an apostrophe in
 an ordinary word (it's) is doubt too: put such a value in double quotes. An empty setting
 directly below a long key-like value is left out, as it could be the end of that value.
+A "$(" or "\${" counts as closed only in its plain form ($(plain words), \${NAME:-word}), and a
+backtick is always doubt.
 A damaged JSON, YAML or TOML file gives no name either.
+
+Two limits of an env file: of several settings on one line ("export A=1 B=2") only the first
+is shown, and the end of a short key broken over two lines can pass as a name.
 
 A secret that stands where a name belongs is printed when it reads like a word, also a
 short random one: "qzvkrtmw" passes as a name. The tool cannot tell those apart.
@@ -66,6 +71,11 @@ export function isName(text) {
 
 /** A list entry that holds a setting's name in front of its value. */
 const ENTRY = /^([A-Za-z_][A-Za-z0-9_.-]*)=/;
+
+// One rule for JSON, YAML and TOML. In a list of settings every plain entry holds a name; in any
+// list a map with "name" and "value" or "valueFrom" does.
+const SETTINGS = new Set(['environment', 'env', 'extraEnv', 'environmentVariables']);
+const isSettingsList = (key, parent) => SETTINGS.has(key) || (key === 'args' && parent === 'build');
 
 // ---------------------------------------------------------------- collecting
 
@@ -117,40 +127,35 @@ function closing(line, from, quote) {
   return -1;
 }
 
-/** Whether a command in double quotes is closed inside them. */
-function commandsClosed(inside) {
-  let depth = 0;
-  for (let i = 0; i < inside.length; i++) {
-    if (inside[i] === '\\') i++;
-    else if (inside[i] === '$' && inside[i + 1] === '(') depth++;
-    else if (inside[i] === ')' && depth) depth--;
-  }
-  return depth === 0 && (inside.split('`').length - 1) % 2 === 0;
-}
+// The only expansions whose end is certain: ${NAME}, ${NAME:-plain word} and its like, and
+// $(plain words). Anything else with "${" or "$(", and every backtick, is doubt.
+const PLAIN_EXPANSION = /\$\{[A-Za-z_][A-Za-z0-9_]*(?:(?::-|:=|:\?|:\+|-|=|\?|\+)[^"'$`{}]*)?\}|\$\([\p{L}\p{N} \t_./-]*\)/gu;
+const plainExpansions = (value) => !/`|\$[({]/.test(value.replace(PLAIN_EXPANSION, ''));
+const EXPANSION = 'a "$(", "${" or backtick is not in its plain form';
 
 /** An unquoted value, or a line a backslash took with it: 'clear', 'comment' (clear, and it ends
  *  in one) or 'doubt' (a quote or bracket that this line does not close, or "<<"). */
 function scanValue(value) {
   const closers = [];
-  const done = (kind) => (closers.length ? 'doubt' : kind);
+  const done = (kind, end) => (closers.length || !plainExpansions(value.slice(0, end)) ? 'doubt' : kind);
   for (let i = 0; i < value.length; i++) {
     const c = value[i];
     if (c === '\\') i++;
-    else if (c === '#' && /\s/.test(value[i - 1] ?? '')) return done('comment');
+    else if (c === '#' && /\s/.test(value[i - 1] ?? '')) return done('comment', i);
     else if (c === '"' || c === "'" || c === '`') {
       // $'...' knows escapes, '...' does not.
       const at = closing(value, i + 1, c === "'" && value[i - 1] === '$' ? '"$' : c);
-      if (at < 0 || (c === '"' && !commandsClosed(value.slice(i + 1, at)))) return 'doubt';
+      if (at < 0) return 'doubt';
       i = at;
     } else if (c === '(' || c === '[' || c === '{') closers.push({ '(': ')', '[': ']', '{': '}' }[c]);
     else if (c === ')' || c === ']' || c === '}') {
       if (closers.pop() !== c) return 'doubt';
     } else if (c === '<' && value[i + 1] === '<') return 'doubt';
   }
-  return done('clear');
+  return done('clear', value.length);
 }
 
-const OPEN = 'a quote, a bracket, a backtick or "<<" is not closed on its line';
+const OPEN = 'a quote, a bracket or "<<" is not closed on its line, or a "$(", "${" or backtick is not plain';
 
 // Strict: one line in doubt and the file gives no name. Where a value ends is never guessed.
 function readEnv(lines, out) {
@@ -187,10 +192,8 @@ function readEnv(lines, out) {
       if (j > i && /^\s*(?:export\s+)?[A-Za-z_][A-Za-z0-9_.-]*\s*=\s*$/.test(closingLine.slice(0, at))) return doubt('a closing quote is missing');
       // A shell reads \' inside single quotes otherwise than a dotenv reader.
       if (quote === "'" && closingLine[at - 1] === '\\') return doubt('a backslash stands before the closing quote');
-      if (quote === '"') {
-        const inside = j === i ? value.slice(1, at) : lines.slice(i, j + 1).join('\n');
-        if (j > i ? /\$\(|`/.test(inside) : !commandsClosed(inside)) return doubt('a command in quotes is not closed on its line');
-      }
+      const inside = j === i ? value.slice(1, at) : [value.slice(1), ...lines.slice(i + 1, j), closingLine.slice(0, at)].join('\n');
+      if (!plainExpansions(inside)) return doubt(EXPANSION);
       out.add([name]);
       i = j;
       continue;
@@ -235,12 +238,8 @@ function readJson(text, lines, out) {
   const stack = []; // one entry per open { or [ : the path part it adds, or null for "left out"
   let key;
   const open = () => stack.filter((s) => s.key !== undefined).map((s) => s.key);
-  // A list of settings ("environment", a Kubernetes "env", "build": { "args" }) holds names
-  // inside values: not printed, so counted.
-  const settingsList = (at) => {
-    const list = stack[at];
-    return list?.array && (list.name === 'environment' || list.name === 'env' || (list.name === 'args' && stack[at - 1]?.name === 'build'));
-  };
+  // A list of settings holds names inside values: not printed, so counted.
+  const settingsList = (at) => stack[at]?.array && isSettingsList(stack[at].name, stack[at - 1]?.name);
   for (let i = 0; i < bare.length; i++) {
     const { t, line: at } = bare[i];
     if (t === '{' || t === '[') {
@@ -249,15 +248,17 @@ function readJson(text, lines, out) {
       stack.push({ array: t === '[', key: inArray ? '[]' : key, name });
       key = undefined;
     } else if (t === '}' || t === ']') {
-      stack.pop();
+      const done = stack.pop();
+      if (done.nameAt && stack.at(-1)?.array && (done.valued || settingsList(stack.length - 1))) out.leave(done.nameAt);
     } else if (t.startsWith('"') && bare[i + 1]?.t === ':') {
       const name = JSON.parse(t);
       const parents = open();
       key = isName(name) && !parents.includes(null) ? name : null;
       if (key === null) out.leave(at);
       else out.add([...parents, name]);
-      if (name === 'name' && settingsList(stack.length - 2)) out.leave(at);
-    } else if (t.startsWith('"') && stack.at(-1)?.array && (settingsList(stack.length - 1) || ENTRY.test(t.slice(1)))) {
+      if (name === 'name' && stack.length) stack.at(-1).nameAt = at;
+      if ((name === 'value' || name === 'valueFrom') && stack.length) stack.at(-1).valued = true;
+    } else if (t !== ':' && t !== ',' && stack.at(-1)?.array && (settingsList(stack.length - 1) || (t.startsWith('"') && ENTRY.test(t.slice(1))))) {
       out.leave(at);
     }
   }
@@ -309,7 +310,7 @@ function readYaml(text, lines, out) {
   // one that is still being looked at (an alias inside itself) adds nothing.
   const found = new Map();
   const holds = (node, doc) => {
-    const target = YAML.isAlias(node) ? node.resolve(doc) : node;
+    const target = YAML.isAlias(node) ? targets.get(node) : node;
     if (!YAML.isCollection(target)) return false;
     if (!found.has(target)) {
       found.set(target, false);
@@ -322,8 +323,21 @@ function readYaml(text, lines, out) {
     return found.get(target);
   };
   const keyed = (map, name) => map.items.find((p) => p.key?.value === name);
-  const isSetting = (node) => YAML.isMap(node) && Boolean(keyed(node, 'name') && keyed(node, 'value'));
+  const isSetting = (node) => YAML.isMap(node) && Boolean(keyed(node, 'name') && (keyed(node, 'value') || keyed(node, 'valueFrom')));
   let doc;
+  // What each alias stands for, found in one pass over its document: the library's own lookup reads
+  // the document again for every use.
+  let targets;
+  const resolveAll = () => {
+    const anchors = new Map();
+    targets = new Map();
+    YAML.visit(doc, {
+      Node(_, node) {
+        if (YAML.isAlias(node)) targets.set(node, anchors.get(node.source));
+        else if (node.anchor) anchors.set(node.anchor, node);
+      },
+    });
+  };
   // parts is null below a key that was left out: every name there is counted, none printed.
   const walk = (node, parts, parent, grandparent) => {
     if (YAML.isAlias(node)) {
@@ -347,10 +361,10 @@ function readYaml(text, lines, out) {
         walk(value, [...parts, key.value], key.value, parent);
       }
     } else if (YAML.isSeq(node)) {
-      const list = parent === 'environment' || parent === 'env' || (parent === 'args' && grandparent === 'build');
+      const list = isSettingsList(parent, grandparent);
       for (const item of node.items) {
         if (YAML.isAlias(item)) {
-          if (holds(item, doc) || isSetting(item.resolve(doc)) || list) out.leave(lineOf(item));
+          if (holds(item, doc) || isSetting(targets.get(item)) || list) out.leave(lineOf(item));
         } else if (YAML.isMap(item) || YAML.isSeq(item)) {
           // Kubernetes: the name of a setting is the value of "name".
           const named = YAML.isMap(item) && (list || isSetting(item)) && keyed(item, 'name');
@@ -368,6 +382,7 @@ function readYaml(text, lines, out) {
   };
   for (doc of docs) {
     if (doc.contents == null) continue;
+    resolveAll();
     if (YAML.isMap(doc.contents) || YAML.isSeq(doc.contents)) walk(doc.contents, []);
     else out.unsure(lines, 0);
   }
@@ -408,31 +423,34 @@ function readToml(text, lines, out) {
   };
   // A table that is an entry of a list and has "name" and "value": that name is a value.
   const count = (entry) => {
-    if (entry?.name && entry.value) out.leave(entry.name);
+    if (entry?.name && (entry.value || entry.settings)) out.leave(entry.name);
   };
-  const value = (parts, depth, inList) => {
+  // path: the keys as written, also below one that was left out. list: the value is an entry of a
+  // list, and of a list of settings.
+  const value = (parts, depth, path, list) => {
     if (depth > 30) fail();
     const from = i;
     const found = string();
     if (found !== undefined) {
-      if (inList && ENTRY.test(found.replace(/^["']+\s*/, ''))) out.leave(lineAt(from));
+      if (list && (list.settings || ENTRY.test(found.replace(/^["']+\s*/, '')))) out.leave(lineAt(from));
       return;
     }
     if (take(/\[/y)) {
+      const inner = { settings: isSettingsList(path.at(-1), path.at(-2)) };
       for (;;) {
         blank();
         if (take(/\]/y)) return;
-        value(parts && [...parts, '[]'], depth + 1, true);
+        value(parts && [...parts, '[]'], depth + 1, path, inner);
         blank();
         if (!take(/,/y)) return void (take(/\]/y) ?? fail());
       }
     }
     if (take(/\{/y)) {
-      const entry = inList ? {} : null;
+      const entry = list ? { settings: list.settings } : null;
       for (;;) {
         blank();
         if (take(/\}/y)) return count(entry);
-        pair(parts, depth + 1, entry);
+        pair(parts, depth + 1, entry, path);
         blank();
         if (!take(/,/y)) {
           take(/\}/y) ?? fail();
@@ -440,19 +458,21 @@ function readToml(text, lines, out) {
         }
       }
     }
+    if (list?.settings) out.leave(lineAt(from));
     take(/true\b|false\b|[+-]?(?:inf|nan)\b|\d{4}-\d\d-\d\d(?:[Tt ]\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:[Zz]|[+-]\d\d:\d\d)?)?|\d\d:\d\d(?::\d\d(?:\.\d+)?)?|0x[0-9A-Fa-f_]+|0o[0-7_]+|0b[01_]+|[+-]?\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d+)?/y) ?? fail();
   };
-  const pair = (table, depth, entry) => {
+  const pair = (table, depth, entry, above) => {
     const at = i;
     const key = dotted();
     take(/=/y) ?? fail();
     space();
     if (entry && key.length === 1 && key[0] === 'name') entry.name = lineAt(at);
-    if (entry && key.length === 1 && key[0] === 'value') entry.value = true;
+    if (entry && key.length === 1 && (key[0] === 'value' || key[0] === 'valueFrom')) entry.value = true;
     const full = record(table && [...table, ...key], at);
-    value(full, depth);
+    value(full, depth, [...above, ...key]);
   };
   let table = [];
+  let header = []; // the keys of the current table as written
   let entry = null; // of the [[...]] table being read
   try {
     for (blank(); i < text.length; blank()) {
@@ -460,12 +480,13 @@ function readToml(text, lines, out) {
       const bracket = take(/\[\[?/y);
       if (bracket) {
         count(entry);
-        entry = bracket === '[[' ? {} : null;
         const key = dotted();
+        header = key;
+        entry = bracket === '[[' ? { settings: isSettingsList(key.at(-1), key.at(-2)) } : null;
         take(bracket === '[[' ? /\]\]/y : /\]/y) ?? fail();
         table = record(bracket === '[[' ? [...key, '[]'] : key, start);
       } else {
-        pair(table, 0, entry);
+        pair(table, 0, entry, header);
       }
       space();
       take(/#[^\n]*/y);
