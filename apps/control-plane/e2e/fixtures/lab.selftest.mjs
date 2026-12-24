@@ -64,9 +64,11 @@ try {
     writeState(page, spec, root);
     const hash = createHash("sha256");
     // git's index holds the numbers that the disk gave the files.
-    const files = fs.readdirSync(root, { withFileTypes: true, recursive: true }).filter((f) => f.isFile() && !(f.name === "index" && f.parentPath.endsWith(".git"))).map((f) => path.join(f.parentPath, f.name)).sort();
+    const files = fs.readdirSync(root, { withFileTypes: true, recursive: true }).filter((f) => f.isDirectory() || (f.isFile() && !(f.name === "index" && f.parentPath.endsWith(".git")))).map((f) => path.join(f.parentPath, f.name)).sort();
     for (const file of files) {
-      const { mtimeMs } = fs.statSync(file);
+      const stat = fs.statSync(file), { mtimeMs, mode } = stat;
+      // A folder counts with its rights: an empty one that nobody may open is all that "pack-unreadable" adds. Its time is that of the run.
+      if (stat.isDirectory()) { hash.update(`${path.relative(root, file)}\0${mode}\0`); continue; }
       assert.ok(mtimeMs <= NOW, `${path.relative(root, file)} is not from after the time in the workspace`);
       hash.update(`${path.relative(root, file)}\0${Math.round(mtimeMs)}\0`).update(fs.readFileSync(file));
     }
