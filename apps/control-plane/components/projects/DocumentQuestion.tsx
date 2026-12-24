@@ -1,13 +1,15 @@
 "use client";
 
-// What a report or app of a project may do only after a press here: open a link in the web, or send a request that leaves this PC.
+// What a report or app of a project may do only after a press here: open a link in the web, or send a request that leaves this PC. An
+// address that Dodd doesn't open is shown here, to be copied.
 // The guard of the plugin knows `data-confirm` and `pj-confirm-title` (plugins/dodd/hooks/lessons-hook.mjs), so that no agent presses Send.
 
 import type { MouseEvent, RefObject } from "react";
-import { Button, Dialog, RiskMark, usePressGuard } from "@dodd/ui";
+import { Button, CopyButton, Dialog, RiskMark, usePressGuard } from "@dodd/ui";
 
 export type Question = { n?: number } & (
   | { kind: "link"; href: string }
+  | { kind: "address"; href: string }
   | { kind: "request"; id: string; action: string; input: unknown; digest: string; prompt: { action: string; destination: string; effect: string } }
 );
 
@@ -23,6 +25,14 @@ export function DocumentQuestion({ question, from, cancel, onAnswer }: { questio
       <Dialog className="dodd-project-question" title="Open a link outside Dodd?" onClose={no} start={cancel} footer={<div data-part="buttons">{back}<Button variant="primary" onClick={press(true)}>Open link</Button></div>}>
         <p>{from} wants to open this address in a new tab:</p>
         <p><code>{question.href}</code></p>
+      </Dialog>
+    );
+  }
+  if (question.kind === "address") {
+    return (
+      <Dialog className="dodd-project-question" title="Dodd can't open this link" onClose={no} start={cancel} footer={<div data-part="buttons"><Button ref={cancel} onClick={press(false)}>Close</Button></div>}>
+        <p>{from} leads to an address without https. Copy it to open it yourself:</p>
+        <p data-part="address"><code>{question.href}</code> <CopyButton value={question.href} label="Copy the address" words="Copy" /></p>
       </Dialog>
     );
   }
