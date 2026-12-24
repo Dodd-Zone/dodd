@@ -97,6 +97,9 @@ test("the Tasks list", async () => {
   const broken = row("", FILE);
   assert.match(broken, /File can&#x27;t be read/);
   assert.doesNotMatch(broken, /data-part="cell"|To do/, "nothing is said that is not known");
+  const kept = draw("project=ATLAS", ROWS.map((t) => (t.broken ? { ...t, broken: "EACCES: permission denied, open '/w/content/tasks/T-0008-notes.md'" } : t))).html;
+  assert.match(kept, /the system does not allow it \(EACCES\)\. Its project, owner and status are not known\. Check the file\./);
+  assert.doesNotMatch(kept, /'\/w\/|&#x27;\/w\/|by hand/, "one that the system keeps back is not called damaged, and no path of this computer is shown");
 
   // Orders: the file that can't be read is first in each.
   const sorted = (by: string) => listed(`group=none&sort=${by}`);

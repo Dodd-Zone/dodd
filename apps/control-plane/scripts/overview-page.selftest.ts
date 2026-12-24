@@ -113,6 +113,17 @@ test("Overview", async () => {
   assert.deepEqual(eachOnce([{ name: "Roadmaps", reason: plan }, { name: "Packs", reason: "Not allowed" }, { name: "Roadmaps", reason: `${plan}, so ${steps}` }, { name: "Roadmaps", reason: `The roadmap other can't be read, so ${steps}` }]), [
     { name: "Roadmaps", reason: `${plan}. A dated step may be missing. The roadmap other can't be read, so ${steps}` }, { name: "Packs", reason: "Not allowed" },
   ], "a fault once, and nothing that has to be corrected is left out");
+  const { inWords, projectFileFault } = await import("../lib/pages/words");
+  assert.deepEqual(["ENOTDIR: not a directory, scandir 'C:\\w\\content'", "ENOSPC: no space left on device, write", "ELOOP: too many symbolic links", "The file is locked", "EACH: of them"].map(inWords),
+    ["a file stands where a folder should be (ENOTDIR)", "the disk is full (ENOSPC)", "the system says ELOOP", "The file is locked", "the system says EACH"], "a message of the file system says what it means, without a path");
+  const [kite, lark] = ["kite", "lark"].map((name) => `content/projects/${name}/project.yaml`), fault = "can't be read or has a mistake in it.";
+  assert.deepEqual([
+    `Project manifest ${kite} is invalid.`, `Project manifest ${kite} is invalid. Project manifest ${lark} is invalid.`, "Duplicate project key KITE in project manifests.",
+    "Project manifests must be valid, safe version 1 files or legacy Worktrees profiles.", "Something else",
+  ].map(projectFileFault), [
+    `${kite} ${fault} Correct the file, then retry.`, `${kite} ${fault} ${lark} ${fault} Correct these files, then retry.`, "Two project files have the key KITE. Give one of them another key, then retry.",
+    "This folder or a file in it can't be read. Check it, then retry.", "Something else",
+  ], "each project file by its name, and what to do");
   assert.deepEqual(eachOnce([{ name: "Missions", reason: "bad indentation at line 2, column 1:\n" }, { name: "Missions", reason: "Some rows have no title:" }]), [{ name: "Missions", reason: "bad indentation at line 2, column 1. Some rows have no title" }]);
 
   const failed = render({ ...QUIET, projects: null, coming: null, done: null, asOf: new Date(NOW).toISOString(), error: { name: "Overview", reason: "It broke" } }).replaceAll("&#x27;", "'");

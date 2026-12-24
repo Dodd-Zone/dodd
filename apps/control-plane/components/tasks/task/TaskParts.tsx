@@ -16,6 +16,9 @@ import { deleteTask, getTaskSessions, restoreFromTrash, type TaskSessionInfo } f
 
 type Props = { record: RecordView<TaskRecord>; level: 2 | 3 };
 
+/** Without a folder its log can't be read; the logs of Antigravity are never read for a title, so nothing is wrong there. */
+const nameOf = ({ title, where, agent }: TaskSessionInfo) => title ?? (where ? "Session without a title" : agent === "antigravity" ? "Antigravity session" : "Session with a title that can't be read");
+
 /** The newest first. Their titles come a moment later: reading them takes longer than the task. */
 export function TaskSessions({ record: { task }, ...at }: Props) {
   const ids = (task.sessions ?? []).slice(-10).reverse();
@@ -37,8 +40,8 @@ export function TaskSessions({ record: { task }, ...at }: Props) {
           const lost = typeof found === "object" && !info;
           return (
             <li key={id}>
-              {lost ? <span>Its log is not on this computer</span> : <TextLink as={Link} href={`/sessions?id=${encodeURIComponent(id)}`} label={info?.title ?? `Session ${short}`} />}
-              <code>{info?.where ? `${info.where}:${short}` : short}</code>
+              {lost ? <span>Its log is not on this computer</span> : <TextLink as={Link} href={`/sessions?id=${encodeURIComponent(id)}`} label={info ? nameOf(info) : `Session ${short}`} />}
+              {info || lost ? <code>{info?.where ? `${info.where}:${short}` : short}</code> : null}
             </li>
           );
         })}
@@ -51,7 +54,7 @@ export function TaskSessions({ record: { task }, ...at }: Props) {
 
 export function TaskReferences({ record: { paths, links }, ...at }: Props) {
   return paths.length || links.length ? (
-    <PanelSection title="References" count={paths.length + links.length} {...at}>
+    <PanelSection title="Files and folders" count={paths.length + links.length} {...at}>
       <ul className="dodd-task-links">
         {paths.map(({ path, kind }) => <li key={path}><Path path={path} missing={kind === "missing"} />{kind === "outside" ? <span data-part="outside">Outside the folders Dodd reads</span> : null}</li>)}
         {links.map(({ label, href }) => <li key={`${label} ${href}`}>{href ? <TextLink as={href.startsWith("/") ? Link : undefined} href={href} label={label} /> : <span>{label}</span>}</li>)}

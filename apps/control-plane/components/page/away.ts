@@ -2,6 +2,7 @@
 // whether a task was made, says that instead or in front of it. Who asks and waits: page-asks.ts and use-refresh.ts.
 
 import { holding, kept } from "@/components/shell/not-saved";
+import { inWords } from "@/lib/pages/words";
 
 const AWAY = "Dodd isn't answering.";
 
@@ -19,5 +20,5 @@ export function notAnswering(typed = holding().length > 0 || kept.size > 0): str
 /** Whether a reason is that sentence. */
 export const isAway = (why: string): boolean => why.startsWith(AWAY) || Boolean(working && why.startsWith(working.words));
 
-/** Why something could not be done or read, in words. A browser's own for "no answer" are "Failed to fetch" and the like. */
-export const whyNot = (err: unknown): string => (err instanceof TypeError ? notAnswering() : (err as Error).message);
+/** Why something could not be done or read, in words. A browser's own for "no answer" are "Failed to fetch" and the like, and the file system has its codes. */
+export const whyNot = (err: unknown): string => (err instanceof TypeError ? notAnswering() : inWords((err as Error).message));

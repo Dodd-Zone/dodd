@@ -545,6 +545,12 @@ flow("versions.elsewhere", desktop, async ({ page, go }) => {
   await dialog(page).getByRole("button", { name: "Update", exact: true }).click();
   await alert(page, "An update is running: Disk space 0.3.0 to 0.4.0.").waitFor();
   assert.deepEqual(calls.filter((c) => c.startsWith("POST")), []);
+  // A link that is pressed while the dashboard is away for it says the same: nobody has to start Dodd.
+  await page.route(/_rsc=|api\/health/, (r) => r.abort());
+  await page.locator('.dodd-tabs a:not([aria-current="page"])').first().click();
+  const said = page.locator(".dodd-toasts [data-part='toast'] [data-part='text'] > [dir]");
+  await said.waitFor();
+  assert.deepEqual(await said.allTextContents(), ["An update is running: Disk space 0.3.0 to 0.4.0."]);
 });
 
 flow("versions.question", { server: "empty" }, async ({ page, phone, go }) => {
