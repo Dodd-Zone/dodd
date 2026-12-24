@@ -90,7 +90,7 @@ const sentence = (s: string) => (/[.!?…]$/.test(s) ? s : `${s}.`);
 const RECONCILED: Record<string, Outcome> = {
   reconciled: { state: "applied", message: "All of its files were written, so it is done." },
   returned_to_review: { state: "failed", still: true, message: "None of its files was written, so nothing is left to reconcile. It waits here as before." },
-  needs_decision: { state: "failed", still: true, message: "Not every file has the proposed text, so it stays interrupted. “Compare files” shows each one." },
+  needs_decision: { state: "failed", still: true, message: "Not every file has the proposed text, so it stays interrupted. “Compare files” shows each one, and “Propose restore” asks for the old texts back." },
 };
 /** What a good answer says about what was promised before the press: the part that came true, and what didn't (`heed`). */
 function cameOf(effect: string, body: Record<string, unknown>): { words: string[]; heed: boolean } {

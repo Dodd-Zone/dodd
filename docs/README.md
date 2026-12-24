@@ -18,7 +18,7 @@ from packs that the workspace loads.
 | [setup.md](setup.md) | You are installing Dodd on a machine, creating a workspace, or moving one. |
 | [architecture.md](architecture.md) | You want to know how the pieces fit: processes, data on disk, caches, safety rails. |
 | [configuration.md](configuration.md) | You are editing `dodd.config.yaml`, `content.yaml`, `views.yaml`, `.env` or environment variables. |
-| [dashboard.md](dashboard.md) | You want the pages, shortcuts and HTTP API of the dashboard. |
+| [dashboard.md](dashboard.md) | You want the pages, shortcuts and HTTP API of the dashboard. Each page has a file in [dashboard/](dashboard/README.md). |
 | [widget.md](widget.md) | You want Dodd's health at a glance: the always-on-top widget and the band above the Claude prompt, how they start, and what they read. |
 | [tasks-and-mcp.md](tasks-and-mcp.md) | You use tasks, the brain dump, decisions, or the Dodd MCP server from Claude. |
 | [state-outcomes.md](state-outcomes.md) | You want to know what a fresh clone of a workspace shows after decisions, knowledge updates and lessons are settled, and what only a private restore brings back. |

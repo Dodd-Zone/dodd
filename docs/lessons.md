@@ -892,7 +892,7 @@ For source edits, use the editor or a patch. For commit and PR text with
 command examples, prepare a file and use `git commit -F` or `--body-file`.
 Shell code in a here-document can run commands, so the guard still checks it.
 For a queue, a direct file read avoids executing an inline interpreter.
-The [dashboard test runner](dashboard.md#end-to-end-suite) can prepare
+The [dashboard test runner](dashboard/tests.md#end-to-end-suite) can prepare
 example data without hand-editing state.
 
 **Commands that only read files or name something in a text** (owner decision Q82).

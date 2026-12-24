@@ -325,23 +325,28 @@ async function main() {
     assert.deepEqual([...new Set(rowsOf(v, "decisions"))], [null], "not known in any project, and never 0");
     for (const p of v.projects!.rows) assert.equal(p.state, p.overdue ? "Needs attention" : "Unknown", p.key);
   });
-  await check("an update of a project that is gone: the number says so, without an alert that Retry can't answer", async () => {
+  await check("a project that is gone: its update can be declined in Review, so nothing is said; an interrupted set stands at the number, without an alert that Retry can't answer", async () => {
     const { createProjectContextService } = await import("@dodd/project-context");
     put("content/projects/gone/project.yaml", "version: 1\nkey: GONE\nname: Gone\n");
-    put("content/projects/gone/one.md", "# One\n");
-    put("project-context.yaml", "version: 1\nsources:\n  - { id: one, path: projects/gone/one.md, owner: GONE }\nprojects: {}\ndiscover: { frontmatter: false }\n");
-    createProjectContextService({ workspaceRoot: workspace }).proposeUpdate({ project: "GONE", sourceId: "one", expectedDigest: createHash("sha256").update("# One\n").digest("hex"), text: "# More\n", reason: "Says more" });
+    for (const id of ["one", "two"]) put(`content/projects/gone/${id}.md`, "# One\n");
+    put("project-context.yaml", "version: 1\nsources:\n  - { id: one, path: projects/gone/one.md, owner: GONE }\n  - { id: two, path: projects/gone/two.md, owner: GONE }\nprojects: {}\ndiscover: { frontmatter: false }\n");
+    const context = createProjectContextService({ workspaceRoot: workspace }), change = (sourceId: string) => ({ sourceId, expectedDigest: createHash("sha256").update("# One\n").digest("hex"), text: "# More\n" });
+    context.proposeUpdate({ project: "GONE", ...change("one"), reason: "Says more" });
+    const set = context.proposeRelatedUpdate({ project: "GONE", files: [change("one"), change("two")], reason: "Both say more" }), receipt = `.dodd/knowledge-updates/${set.id}.receipt.json`;
     fs.rmSync(at("content/projects/gone"), { recursive: true });
     fs.rmSync(at("project-context.yaml"));
+    const open = await load();
+    put(receipt, JSON.stringify({ status: "intent", revisionSetDigest: set.revisionSetDigest, files: set.files.map((f) => ({ path: f.path, nextDigest: f.nextDigest, outcome: "pending" })) }));
     const v = await load();
     put(".dodd/feedback", "a file in place of the folder");
     const both = await load();
     fs.rmSync(at(".dodd/feedback"));
     fs.rmSync(at(".dodd/knowledge-updates"), { recursive: true });
+    assert.deepEqual([open.waiting.partial, /gone/.test(open.waiting.note), Object.values(open.missing).flat(), open.projects!.unsure], [false, false, [], false], "both can be declined");
     assert.equal(v.waiting.partial, true);
-    assert.match(v.waiting.note, / · 1 undecided knowledge update of a project that is gone$/);
+    assert.match(v.waiting.note, / · 1 interrupted knowledge update of a project that is gone$/);
     assert.deepEqual([Object.values(v.missing).flat(), v.projects!.unsure], [[], false]);
-    assert.match(both.waiting.note, / · The feedback reports can't be read · 1 undecided knowledge update of a project that is gone$/, "it hides no fault");
+    assert.match(both.waiting.note, / · The feedback reports can't be read · 1 interrupted knowledge update of a project that is gone$/, "it hides no fault");
     assert.deepEqual(parts(await load()), well);
   });
   await check("feedback reports that can't be read: the number says so, and nothing else of the page is unsure", async () => {
