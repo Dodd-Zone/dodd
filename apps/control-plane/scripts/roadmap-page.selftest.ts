@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { countsHeld, progressOf } from "../lib/mission-checkpoints";
-import { barOf, driftTip, driftWords, lateDays, markOf, matches, prWords, stepsOf, totalWords, type Step, type Stream } from "../lib/roadmap-view";
+import { barOf, driftingSteps, driftTip, driftWords, lateDays, markOf, matches, prWords, stepsOf, totalWords, type Step, type Stream } from "../lib/roadmap-view";
 import { wordsOf } from "../lib/roadmap-words";
 
 // Next's bundler gives a server file this part of next/navigation; plain Node would load the browser's.
@@ -50,9 +50,12 @@ function counting() {
   assert.ok(!matches(step("todo"), "open", "refunds"));
   assert.equal(totalWords([stream], 1), "1 stream · 1 open step");
   assert.equal(driftWords(3), "Drifting: 3 steps");
-  // A drifting step counts as done or dropped, so the page as it opens doesn't show it: the tip says the way.
-  assert.equal(driftTip(1), "1 step says something else than its task. Choose Status: All, then the step says what.");
-  assert.equal(driftTip(3), "3 steps say something else than their tasks. Choose Status: All, then the step says what.");
+  // A drifting step counts as done or dropped, so the page as it opens doesn't show it: a press on the warning leads there.
+  assert.equal(driftTip(1), "1 step says something else than its task. Press to go to it.");
+  assert.equal(driftTip(3), "3 steps say something else than their tasks. Press to go through them.");
+  const drifts = (id: string, status: Step["status"]) => ({ ...step(status), title: id, drift: "It disagrees" });
+  const two = (id: string, ...steps: Step[]) => ({ ...stream, id, phases: [{ anchor: `phase-${id}-1`, title: "", steps }] });
+  assert.deepEqual(driftingSteps([two("a", step("todo"), drifts("first", "done")), two("b", drifts("second", "dropped"), step("done"))]).map((d) => [d.stream.id, d.step.title]), [["a", "first"], ["b", "second"]]);
   const now = Date.parse("2026-12-23T12:00:00Z");
   const ago = () => "2 days ago";
   const pr = { href: "x", number: 412, state: "open", checkedAt: "2026-12-21T11:00:00Z" };
@@ -71,6 +74,7 @@ function counting() {
     ["**Done:** _all_ of *it*, ~~not~~ **`a*b*`**.", "Done: all of it, not a*b*."],
     ["`**kept**` and ``a`b``", "**kept** and a`b"],
     ["two\n  lines", "two lines"],
+    ["[section](plan.md#next) and [list](notes.txt#a.b)", "section (plan.md#next) and list (notes.txt#a.b)"],
     ["**.env** and **~60%**, *(maybe)*, [the plan](plan.txt)", ".env and ~60%, (maybe), the plan (plan.txt)"],
   ]) assert.equal(wordsOf(text!), words);
   for (const text of ["> 5 retries fail", "- 20% fee", "+ 3 days buffer", "# of open refunds: 4", "Call handlers[type](event) twice", "the [type](event)", "5 * 3 * 2", "a*b*c", "**/*.ts, *.js *", "*/5 * * * *", "Lint *.ts and src/*", "Delete *.log in tmp/* first", "Copy *.yaml, then check config/*.", "Lint **/*.ts and lib/**", "Move *tmp and src/*", "_app and pages/_", "snake_case_name, __init__.py", "a ` alone", "1. first", "x < 3 > y"]) assert.equal(wordsOf(text), text);

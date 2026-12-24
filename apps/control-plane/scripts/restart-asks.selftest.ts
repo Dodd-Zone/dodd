@@ -20,9 +20,17 @@ delete process.env.DODD_SCHEDULER;
 // A process that lives beside this one, as a role of the supervisor or a terminal does.
 const beside = cp.spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
 const started: string[] = [];
+const checked: string[] = [];
 Object.assign(cp, {
   spawn: (_: string, args: string[]) => { started.push(args.join(" ")); return { unref() {} }; },
-  execFile: (_: string, args: string[], __: unknown, done: (err: null, out: { stdout: string }) => void) => { started.push(fs.readFileSync(args.at(-1)!, "utf8")); done(null, { stdout: "0" }); },
+  execFile: (_: string, args: string[], __: unknown, done: (err: null, out: { stdout: string }) => void) => {
+    if (args.includes("--check")) {
+      checked.push(args.join(" "));
+      return done(null, { stdout: JSON.stringify({ plan: { planId: "plan-1", blockers: [] }, blockers: [] }) });
+    }
+    started.push(fs.readFileSync(args.at(-1)!, "utf8"));
+    done(null, { stdout: "0" });
+  },
 });
 syncBuiltinESMExports();
 after(() => {
@@ -120,4 +128,25 @@ test("the server starts nothing without a yes for the job that runs", async () =
   assert.deepEqual(await look(), { running: null });
   assert.equal((await post({ restartOnly: true, stopping: running }))[0], 202);
   assert.equal((await post({ restartOnly: true }))[0], 202);
+});
+
+test("an update of one pack is checked and started for that pack", async () => {
+  const { GET, POST } = await import("../app/api/install/update/route");
+  const url = "http://localhost:38472/api/install/update";
+  const post = (body: unknown) => POST(new Request(url, { method: "POST", body: JSON.stringify(body) }));
+  fs.rmSync(LOCK, { force: true });
+  started.length = 0;
+  assert.equal((await GET(new Request(`${url}?only=backups`))).status, 200);
+  assert.match(checked.at(-1)!, /--check .*--only backups$/);
+  assert.equal((await GET(new Request(url))).status, 200);
+  assert.doesNotMatch(checked.at(-1)!, /--only/, "everything, when no pack is named");
+
+  checked.length = 0;
+  assert.equal((await post({ only: "backups" })).status, 202);
+  assert.match(checked.join(), /--only backups/, "checked again before the start");
+  assert.match(started.at(-1)!, /--expected-plan.*plan-1.*--only.*backups/, "and the updater gets the pack");
+
+  started.length = 0;
+  for (const only of ["core", "", "Backups", "a b", "--yes", 3]) assert.equal((await post({ only })).status, 400, JSON.stringify(only));
+  assert.deepEqual(started, []);
 });

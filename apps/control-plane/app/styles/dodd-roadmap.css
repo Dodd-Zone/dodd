@@ -17,6 +17,8 @@ main > .dodd-page.dodd-roadmap { padding: 0 0 var(--dodd-space-xxl); }
 @media (min-width: 761px) and (pointer: fine) {
   .dodd-roadmap .rp-drift { --button-height: var(--dodd-type-meta-line); }
 }
+/* The step the warning led to: a press with the mouse draws no focus ring. */
+.dodd-roadmap .rp-drifts:focus-within { background: var(--dodd-color-tint-amber); }
 .rp-refresh { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--dodd-space-xs) var(--dodd-space-md); color: var(--dodd-color-text-muted); }
 .rp-refresh > .dodd-alert { flex-basis: 100%; }
 /* Why a refresh failed makes the header taller under its facts, not between them and the title. */
@@ -76,6 +78,8 @@ main > .dodd-page.dodd-roadmap { padding: 0 0 var(--dodd-space-xxl); }
 .rp-phase .dodd-rows { --row-padding: var(--dodd-space-lg); }
 
 /* The mark alone; its word is for a screen reader. */
+/* The arrow alone, not on a line of text: there it would stand above the middle. */
+.rp-open { display: flex; }
 .rp-mark > [data-part='label'] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .rp-pr { display: inline-flex; border-radius: var(--dodd-radius-sm); text-decoration: none; }
 .rp-pr > .dodd-tag > [data-part='label'] { font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); }

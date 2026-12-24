@@ -1,7 +1,8 @@
 "use client";
 
 // System > Versions and updates (frame 0050): the core and every pack in one list, and what an update needs from the owner. A row opens
-// what the core or the pack is, beside the list. An update takes the core and all packs at once, so its button stands above the rows.
+// what the core or the pack is, beside the list. Update now above the rows takes the core and all packs at once. A pack's row with a newer
+// release has an Update of its own, for that pack alone. The core's row has none: the core moves only with its packs.
 // Pinned by scripts/versions.selftest.ts and e2e/specs/36-versions-list.spec.mjs.
 
 import Link from "next/link";
@@ -59,6 +60,16 @@ export function VersionsList({ view }: { view?: Loading<VersionsPage> }) {
           const { row: r, said } = afterSwitch(given, last?.asOf ?? "", pressed);
           const note = said ?? (r.reasons.join(" · ") || undefined);
           const newest = r.newest ?? (never ? null : r.newestNote);
+          // As with Update now: not on staging, and not while an update or a restart runs.
+          const can = r.newer && r.only && last?.install && !last.install.staging && !update.work;
+          const pressedHere = update.one === r.only;
+          const updateRow = can ? (
+            <Button className="dodd-versions-update"
+              aria-label={`Update only ${r.name}`} busy={update.step !== "idle"}
+              busyLabel={!pressedHere ? "Update" : update.step === "checking" ? "Checking…" : update.step === "starting" ? "Updating…" : "Update"}
+              onClick={() => void update.update({ id: r.only!, name: r.name })}
+            >Update</Button>
+          ) : null;
           return (
             <Row
               key={r.id} as={Link} {...link(r.id)} title={r.name} note={note}
@@ -68,12 +79,17 @@ export function VersionsList({ view }: { view?: Loading<VersionsPage> }) {
                 <State key="state" state={r.state} />,
                 r.facts,
               ]}
-              actions={r.switch ? (
-                <Switch
-                  // On is what the owner chose, also for a pack that can't run at the moment.
-                  aria-label={`Pack ${r.name}`} className="dodd-versions-switch" checked={r.switch.state !== "disabled"} busy={pressed?.busy} error={pressed?.failed}
-                  disabledReason={r.switch.blocked ? "Can't be switched" : undefined} onChange={(e) => void press(given, e.target.checked)}
-                />
+              actions={updateRow || r.switch ? (
+                <>
+                  {updateRow}
+                  {r.switch ? (
+                    <Switch
+                      // On is what the owner chose, also for a pack that can't run at the moment.
+                      aria-label={`Pack ${r.name}`} className="dodd-versions-switch" checked={r.switch.state !== "disabled"} busy={pressed?.busy} error={pressed?.failed}
+                      disabledReason={r.switch.blocked ? "Can't be switched" : undefined} onChange={(e) => void press(given, e.target.checked)}
+                    />
+                  ) : null}
+                </>
               ) : undefined}
             />
           );

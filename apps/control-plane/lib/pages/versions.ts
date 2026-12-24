@@ -103,7 +103,8 @@ export async function readVersions({ withMigrations = true } = {}) {
     const { id, label } = identityOf(dir);
     return label === id ? [] : [[dir.toLowerCase(), label]];
   }));
-  const placed = placedRows(s, states, packs, facts, now, { names, checkUnread: Boolean(sources.unread.check), contentsRead: loaded !== null, gitUnread: new Set(sources.gitUnread) });
+  const ids = Object.fromEntries([...states, ...packs, ...(s?.packs ?? [])].map(({ dir }) => [dir.toLowerCase(), identityOf(dir).id]));
+  const placed = placedRows(s, states, packs, facts, now, { names, ids, checkUnread: Boolean(sources.unread.check), contentsRead: loaded !== null, gitUnread: new Set(sources.gitUnread) });
 
   /** What is known of the pack in a row. */
   const packAt = (dir: string) => {
