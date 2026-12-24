@@ -127,7 +127,7 @@ export function closeDetail(router: Router, param: string | string[], { shallow 
   } else router.replace(target, { scroll: false }); // a navigation: it reads the page itself
 }
 
-/** `parts`: other names in the address that belong to the open record, such as its tab. They go with it. */
+/** `parts`: other names in the address that belong to the open record, such as its tab, or that name another kind of record in the same place. They go with it. */
 export function useDetailParam(param: string, { shallow = false, parts = NO_PARTS }: { shallow?: boolean; parts?: readonly string[] } = {}) {
   const router = useRouter();
   const pathname = usePathname();
@@ -155,7 +155,8 @@ export function useDetailParam(param: string, { shallow = false, parts = NO_PART
       next.set(param, id);
       const href = `${pathname}?${next.toString()}`;
       // The live address, not `value`: useSearchParams lags behind it (a second key press before the first lands).
-      const held = new URL(window.location.href).searchParams.has(param);
+      // Also where only one of `parts` stands there: another kind of record is open in the same place.
+      const here = new URL(window.location.href).searchParams, held = [param, ...parts].some((name) => here.has(name));
       const mine = ++moves.current;
       if (shallow) {
         const write = () => window.history[held ? "replaceState" : "pushState"](null, "", href);

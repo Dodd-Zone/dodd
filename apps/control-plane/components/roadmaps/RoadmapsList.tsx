@@ -4,7 +4,7 @@
 // Pinned by scripts/roadmap-list.selftest.ts and e2e/specs/28-roadmaps-list.spec.mjs.
 
 import Link from "next/link";
-import { RoadmapRow, ROW_LAYOUTS } from "@dodd/ui";
+import { Icon, RoadmapRow, ROW_LAYOUTS } from "@dodd/ui";
 import { ListPage } from "@/components/page/ListPage";
 import type { Loading } from "@/components/page/use-page-view";
 import { NONE } from "@/lib/filter-params";
@@ -19,7 +19,7 @@ const WITHOUT_KEYS = { ...ROW_LAYOUTS.roadmap, key: undefined, statusFirst: fals
 
 const projects = (view?: View) => [...new Set(view?.rows.flatMap((r) => r.project ?? []))].sort();
 
-/** `project`: the list of one project, for the project's own page. */
+/** `project`: the list of one project, for the project's own page. There its rows say that they lead to another one: the arrow. */
 export function RoadmapsList({ view, project }: { view?: Loading<View>; project?: string }) {
   const fields = (read?: View) => {
     const keys = projects(read);
@@ -41,7 +41,7 @@ export function RoadmapsList({ view, project }: { view?: Loading<View>; project?
         <RoadmapRow
           key={r.slug} as={Link} {...clock} href={`/roadmaps/${encodeURIComponent(r.slug)}`} recordKey={r.project} title={r.title}
           progress={{ total: counts.total, done: counts.done, running: counts.doing, waiting: counts.waiting, blocked: counts.blocked }}
-          streams={r.streamCount} lastActivity={r.mtime} status={STATUS[r.status] ?? r.status}
+          streams={r.streamCount} lastActivity={r.mtime} status={STATUS[r.status] ?? r.status} actions={project ? <Icon name="chevron-right" /> : undefined}
           // Steps whose status disagrees with their task. Not "late", as in the frame: no date is compared.
           warning={r.driftCount ? `Drifting: ${r.driftCount} ${r.driftCount === 1 ? "step" : "steps"}` : null}
         />

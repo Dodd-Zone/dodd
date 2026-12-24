@@ -64,5 +64,6 @@ test("the Roadmaps list", async () => {
 
   const own = draw(mixed, "project=none", "ATLAS");
   assert.deepEqual([own.titles, own.count, own.html.includes("Project")], [["payments"], "1 of 1", false], "the list of one project");
+  assert.deepEqual([own, some].map((list) => list.rows.map((row) => row.includes('data-part="actions"'))), [[true], [false, false]], "beside tabs whose rows open in place, a row says that it leads to another page");
   assert.deepEqual(draw(ROWS, "", "ATLAS").titles, [], "also while no roadmap has one");
 });

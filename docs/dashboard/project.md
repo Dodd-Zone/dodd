@@ -6,6 +6,16 @@ release. Until then it counts where the two differ.
 **The tabs and Back.** A change of tab replaces the entry in the browser's history: Back leads from any tab to where the project was
 opened. The number cards that lead to a tab and the "All …" links do the same; **Waiting on me** leads to Review and adds an entry.
 
+**A task or a mission opens beside the tab** it is pressed in, on Overview, Tasks and Missions (`components/projects/ProjectRecords.tsx`),
+and on a phone in its place. The address names it: `?tab=missions&mission=<slug>`, `?tab=tasks&task=<id>`. In an open mission its
+tasks and checkpoints open in the same place, and in an open task its mission; one takes the place of the other in the history, so one
+Back leads to the tab: to the row that was pressed, or, after a step from one record to the next, to the row of the one that was open
+last, if it has one. With a record open a change of tab takes the record's entry, and Back then leads to the
+tab before it. **Open full page**, "Open in Tasks" and "Open in Missions" lead to the pages of all of them.
+
+Roadmaps, items of Review, sessions, jobs, notes, documents and other projects keep their own pages. A row that leads to one has an
+arrow at its end. An app's own link to a task leaves the project, as before.
+
 **A tab opens also when it has nothing to show**, and says why in its own place, with the way on:
 
 | Tab | What stands there |

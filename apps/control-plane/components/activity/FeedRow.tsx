@@ -7,6 +7,7 @@ import Link from "next/link";
 import type { ComponentProps } from "react";
 import { Icon, OwnerMark, Row, Status, Tag, Time } from "@dodd/ui";
 import type { RowClock } from "@/components/page/ListPage";
+import type { RecordLink } from "@/components/page/record-context";
 import type { FeedEvent } from "@/lib/pages/feed";
 import { plain, TYPES, WHO, type Part } from "@/lib/pages/feed-words";
 
@@ -28,14 +29,15 @@ function Who({ who, by }: Pick<FeedEvent, "who" | "by">) {
   return who ? <OwnerMark owner={who} /> : <>{by}</>;
 }
 
-/** Without a `key` of its own: the list gives it one. */
-export function FeedRow({ event: { id, at, type, say, who, by, href }, ago = false, now, timeZone }: { event: FeedEvent; ago?: boolean } & RowClock) {
+/** Without a `key` of its own: the list gives it one. `here`: the record opens on this page; the arrow is for one that leads to another. */
+export function FeedRow({ event: { id, at, type, say, who, by, href }, ago = false, here, now, timeZone }: { event: FeedEvent; ago?: boolean; here?: RecordLink | null } & RowClock) {
+  const away = href && !here ? <Icon key="arrow" name="chevron-right" /> : null;
   const tag = <Tag label={TYPES[type]} kind="kind" />;
   return (
     <Row
-      href={href} title={plain(say)} as={Sentence} linkProps={{ say, "data-event": id }}
+      href={here?.href ?? href} selected={here?.selected} title={plain(say)} as={Sentence} linkProps={{ say, "data-event": id, ...here?.linkProps }}
       lead={ago ? tag : <><Time value={at} now={now} timeZone={timeZone} format="time" exact="row" />{tag}</>}
-      meta={[who || by ? <Who key="who" who={who} by={by} /> : null, ago ? <Time key="at" value={at} now={Math.max(now, Date.parse(at))} timeZone={timeZone} format="ago" exact="row" /> : href ? <Icon key="arrow" name="chevron-right" /> : null]}
+      meta={[who || by ? <Who key="who" who={who} by={by} /> : null, ago ? <Time key="at" value={at} now={Math.max(now, Date.parse(at))} timeZone={timeZone} format="ago" exact="row" /> : away, ...(ago ? [away] : [])]}
     />
   );
 }
