@@ -21,12 +21,18 @@ const ASK_EVERY = 3000;
 const QUIET = 10 * 60_000;
 
 interface Plan {
-  plan?: { upToDate?: boolean; error?: string; blockers?: string[]; core?: { current: string; target: string | null }; packs?: { name: string; current: string; target: string | null }[] };
+  plan?: { only?: string; upToDate?: boolean; error?: string; blockers?: string[]; core?: { current: string; target: string | null }; packs?: { name: string; current: string; target: string | null }[] };
   blockers?: string[];
   mcpOnly?: boolean;
   error?: string;
   status?: UpdateStatus | null;
 }
+/** Whether the answer to a question about one pack is about something else: a core that does not know of one pack alone plans everything. */
+export const notThatPack = (plan: Plan["plan"], asked?: string): boolean => Boolean(asked) && plan?.only !== asked;
+/** What the owner is asked. An update of one pack runs no migration. */
+export const updateQuestion = (what: string, one: boolean): string =>
+  `This updates ${what}.${one ? " The core and the other packs stay as they are." : ""}\n\nThe dashboard stops, the update is installed, and the dashboard starts again in its own window. ${one ? "" : "A migration that needs your yes waits on this page. "}Scheduled jobs pause meanwhile. If the install fails, the code goes back to where it was.`;
+
 export type UpdateStep = "idle" | "checking" | "starting" | "restarting" | "clearing" | "away";
 
 const lines = (all: string[]) => all.map((one) => `- ${one}`).join("\n");
@@ -152,6 +158,7 @@ export function useUpdate(running: AtWork | null, names: Record<string, string>)
     if (pre.work) return follow(pre.work, true);
     const wrong = pre.error || pre.plan?.error;
     if (wrong) return showNotice(wrong, { title: "Cannot check the update" });
+    if (notThatPack(pre.plan, pack?.id)) return showNotice(`The answer is not a plan for ${pack!.name} alone, so nothing was started. Load this page again.`, { title: "Cannot check the update" });
     if (pre.plan?.upToDate) return showNotice(pack ? `No newer release of ${pack.name} can be installed.` : "Everything is on its newest release.", { title: "Up to date" });
     if (pre.plan?.blockers?.length) return showNotice(lines(pre.plan.blockers), { title: "The update can't start yet" });
     const stopMcp = Boolean(pre.blockers?.length && pre.mcpOnly);
@@ -167,7 +174,7 @@ export function useUpdate(running: AtWork | null, names: Record<string, string>)
     const { core, packs = [] } = pre.plan ?? {};
     const what = [...(core?.target ? [`the core from ${core.current} to ${core.target}`] : []), ...packs.filter((p) => p.target).map((p) => `${names[p.name] ?? p.name} from ${p.current} to ${p.target}`)].join(", ");
     const ok = await askConfirm(
-      `This updates ${what}.${pack ? " The core and the other packs stay as they are." : ""}\n\nThe dashboard stops, the update is installed, and the dashboard starts again in its own window. A migration that needs your yes waits on this page. Scheduled jobs pause meanwhile. If the install fails, the code goes back to where it was.`,
+      updateQuestion(what, Boolean(pack)),
       { title: "Update now?", confirmLabel: "Update" },
     );
     if (!ok) return;

@@ -222,7 +222,7 @@ function firstListenerPidWin(port) {
 const psQuote = (s) => `'${s.replace(/['\u2018-\u201b]/g, '$&$&')}'`;
 
 /** Processes that hold the checkouts, other than the dashboard's own tree and this one: [{ pid, parent, name, cmd, mcp }]. */
-function holders(dirs) {
+function holders(dirs, marks = dirs) {
   if (!win) return [];
   const listenerPid = firstListenerPidWin(PORT);
   const ps = [
@@ -233,7 +233,7 @@ function holders(dirs) {
     // The dashboard: the listener on the port and its launcher. The climb goes up through node/pnpm/cmd, but those
     // are also what an agent or a terminal that started the launcher looks like: what is excused is the tree under
     // the highest of them whose command line names a checkout, the workspace or start.bat (else the listener's).
-    `$marks = @($dirs) + ${psQuote(WS)}`,
+    `$marks = @(${marks.map(psQuote).join(', ')}) + ${psQuote(WS)}`,
     "function Test-Launcher($p) { $c = ([string]$p.CommandLine).Replace('/', '\\'); $c -match '(^|[\\\\ \"])start\\.bat' -or @($marks | Where-Object { $c.IndexOf($_, [StringComparison]::OrdinalIgnoreCase) -ge 0 }).Count -gt 0 }",
     listenerPid !== null
       ? `$l = ${listenerPid ? `@{ OwningProcess = ${listenerPid} }` : '$null'}`
@@ -444,7 +444,10 @@ try {
 const dirs = [CORE, ...(p.packs ?? []).map((x) => x.dir)];
 // The versions layout installs beside running code: Dodd MCP servers are not holders there.
 const sideBySide = p.layout === 'versions';
-const holdersNow = () => holders(dirs).filter((h) => !(sideBySide && h.mcp));
+// One pack alone replaces its folder and nothing else, so only a program in that folder is in the way. The core and
+// the other packs still say which processes are the dashboard's own.
+const replaced = flag('--only') ? (p.packs ?? []).filter((x) => x.target).map((x) => x.dir) : dirs;
+const holdersNow = () => holders(replaced, dirs).filter((h) => !(sideBySide && h.mcp));
 let waited = null;
 /** Is this a short hook job, or a program one of them started (tsx starts an esbuild service from the core)? */
 function ofHookJob(h, list) {

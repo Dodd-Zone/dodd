@@ -21,12 +21,16 @@ delete process.env.DODD_SCHEDULER;
 const beside = cp.spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
 const started: string[] = [];
 const checked: string[] = [];
+let slow = false;
+let knowsOnly = true;
 Object.assign(cp, {
   spawn: (_: string, args: string[]) => { started.push(args.join(" ")); return { unref() {} }; },
   execFile: (_: string, args: string[], __: unknown, done: (err: null, out: { stdout: string }) => void) => {
     if (args.includes("--check")) {
       checked.push(args.join(" "));
-      return done(null, { stdout: JSON.stringify({ plan: { planId: "plan-1", blockers: [] }, blockers: [] }) });
+      if (slow) return done(Object.assign(new Error(`Command failed: ${args.join(" ")}`), { killed: true }) as never, { stdout: "" });
+      const only = args.includes("--only") && knowsOnly ? args[args.indexOf("--only") + 1] : undefined;
+      return done(null, { stdout: JSON.stringify({ plan: { planId: "plan-1", blockers: [], only }, blockers: [] }) });
     }
     started.push(fs.readFileSync(args.at(-1)!, "utf8"));
     done(null, { stdout: "0" });
@@ -147,6 +151,23 @@ test("an update of one pack is checked and started for that pack", async () => {
   assert.match(started.at(-1)!, /--expected-plan.*plan-1.*--only.*backups/, "and the updater gets the pack");
 
   started.length = 0;
-  for (const only of ["core", "", "Backups", "a b", "--yes", 3]) assert.equal((await post({ only })).status, 400, JSON.stringify(only));
+  for (const only of [null, "core", "", "Backups", "a b", "--yes", 3]) assert.equal((await post({ only })).status, 400, JSON.stringify(only));
   assert.deepEqual(started, []);
+});
+
+test("a plan that is not the one asked for starts nothing, and a check that takes too long says so", async () => {
+  const { GET, POST } = await import("../app/api/install/update/route");
+  const url = "http://localhost:38472/api/install/update";
+  fs.rmSync(LOCK, { force: true });
+  started.length = 0;
+  knowsOnly = false; // an older core leaves --only out and plans everything
+  const res = await POST(new Request(url, { method: "POST", body: JSON.stringify({ only: "backups" }) }));
+  assert.equal(res.status, 409);
+  assert.deepEqual(started, []);
+  knowsOnly = true;
+  slow = true;
+  const late = await GET(new Request(url));
+  assert.equal(late.status, 500);
+  assert.match(((await late.json()) as { error: string }).error, /^Looking at what an update would do took more than 60 seconds/);
+  slow = false;
 });

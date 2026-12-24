@@ -390,3 +390,11 @@ test("the list as it is drawn", async () => {
   assert.match(folded, /<summary[^>]*>[\s\S]*Details of this attempt from the dashboard[\s\S]*<\/summary>[\s\S]*spawn C:\/x/, "the updater's own words are under a fold");
   assert.ok(!folded.split("<details")[0]!.includes(raw));
 });
+
+test("the page takes a plan for one pack only when it is that pack's, and speaks of migrations only for everything", async () => {
+  (globalThis as { React?: unknown }).React = await import("react");
+  const { notThatPack, updateQuestion } = await import("../components/versions/use-update");
+  assert.deepEqual([notThatPack({ only: "backups" }, "backups"), notThatPack({}, "backups"), notThatPack({ only: "notes" }, "backups"), notThatPack({}, undefined)], [false, true, true, false]);
+  assert.doesNotMatch(updateQuestion("backups from 1.0.0 to 1.1.0", true), /migration/i);
+  assert.match(updateQuestion("the core from 1.0.0 to 1.1.0", false), /A migration that needs your yes waits/);
+});
