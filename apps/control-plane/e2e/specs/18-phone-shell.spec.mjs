@@ -74,10 +74,10 @@ flow("phone.keyboard-clearance", phone, async ({ page, go }) => {
 // behind is inert while the sheet is open, Tab stays in the sheet, and closing the sheet gives the page back.
 flow("phone.sheet-inert", phone, async ({ page, go }) => {
   const inSheet = () => page.evaluate(() => [...document.querySelectorAll('[aria-modal="true"]')].pop()?.contains(document.activeElement) ?? false);
-  // A record of the page kit is no sheet on a phone but the page itself (spec 31). The details of Inbound are one.
+  // A record of the page kit is no sheet on a phone but the page itself (spec 31). The set of an activation group is one.
   const sheet = page.locator('[role="dialog"][aria-modal="true"]').last();
-  const details = page.getByRole("button", { name: /details/i }).first();
-  await go("/inbound");
+  const details = page.locator("main [data-register-row] a").first();
+  await go("/review/activation");
   await details.click();
   await sheet.waitFor();
   await eventually(async () => {

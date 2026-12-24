@@ -88,18 +88,19 @@ flow("inbound.archive-undo", { server: "rw" }, async ({ page, base, go }) => {
   const title = "Move the nightly export job to the new storage account";
   const inReview = async () => (await (await page.request.get(`${base}/api/review/queue`)).text()).includes(title);
   assert.ok(await inReview(), "the decision request is in Review before archiving");
-  await go("/inbound?tab=fx-reviews");
-  const archive = page.getByRole("button", { name: new RegExp(`^Archive in Dodd: ${title}`) });
-  // Said before it is done, on every width: the label is visible, and the title warns about Review.
-  assert.match(await archive.innerText(), /Archive in Dodd/, "the row's action is not labelled Archive in Dodd");
-  assert.match((await archive.getAttribute("title")) ?? "", /Inbound and Review/, "the action does not warn that the request leaves Review");
+  await go("/inbound?source=fx-reviews&record=fx-reviews%3Apr-412");
+  const panel = page.locator(".dodd-panel");
+  const archive = panel.getByRole("button", { name: "Archive in Dodd", exact: true });
+  await archive.waitFor();
+  // Said before it is done, on every width: the words beside the button say that the request leaves Review too.
+  assert.match(await panel.innerText(), /Hides it here and in Review/, "the record does not warn that the request leaves Review");
+  await page.waitForTimeout(550); // the panel refuses a press right after it appeared
   await archive.click();
-  const receipt = page.getByRole("status").filter({ hasText: "Archived in Dodd · source unchanged" });
+  const receipt = page.locator(".dodd-toasts [data-part='toast']").filter({ hasText: "Archived in Dodd, the source is unchanged" });
   await receipt.waitFor({ state: "visible" });
-  assert.match(await receipt.innerText(), /out of Review/, "the receipt does not say the request left Review");
   await eventually(async () => assert.equal(await inReview(), false, "archiving left the request in Review"));
+  await page.waitForTimeout(550);
   await receipt.getByRole("button", { name: "Undo" }).click();
-  await receipt.waitFor({ state: "detached" });
   await archive.waitFor({ state: "visible" });
   await eventually(async () => assert.equal(await inReview(), true, "Undo did not put the request back in Review"));
 });

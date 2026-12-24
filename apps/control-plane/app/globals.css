@@ -466,30 +466,8 @@ kbd { font-family: var(--font-mono); font-size: 12px; color: var(--fg-dim); bord
 
 
 
-/* Inbound board: archive control, keyboard selection, archived rows. */
-.ib-board { display: flex; flex-direction: column; gap: var(--space-5); }
-.ib-board-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: var(--text-meta); }
-/* The source's table in a tile; the column header sits on the tile surface. */
-.ib-table-tile { background: var(--surface-1); border: 1px solid var(--line); border-radius: var(--radius-tile); overflow-x: auto; }
-.ib-table-tile .tbl thead th { background: var(--surface-1); padding: 10px 12px; }
-.ib-table-tile .tbl tbody td { padding: 9px 12px; }
-.ib-table-tile .tbl-group th { background: var(--surface-0); color: var(--fg-3); font-size: 12px; top: 37px; }
-.ib-table-tile .tbl tbody tr:last-child td { border-bottom: 0; }
-/* A source's status line next to the title: two lines at most (a long
-   upstream error used to push the header off screen); the full text is in
-   the title attribute of the line itself or the source tile. */
-.ib-fresh { min-width: 0; flex: 0 1 60%; overflow-wrap: anywhere; text-align: right; }
-.ib-keys { color: var(--fg-faint); font-family: var(--font-mono); font-size: var(--text-mono); }
-.ib-error { color: var(--danger); }
-.ib-archive {
-  font: inherit; font-size: var(--text-meta); color: var(--fg-faint); background: none;
-  border: 1px solid transparent; border-radius: var(--radius-sm); padding: 1px 8px; cursor: pointer;
-  opacity: 0; transition: opacity var(--dur) var(--ease);
-}
-.tbl tbody tr:hover .ib-archive, .tbl tbody tr[data-selected] .ib-archive, .ib-archive:focus-visible { opacity: 1; border-color: var(--line); }
-.ib-archive:hover { color: var(--fg-2); }
+/* The chosen row of a source's table (pack pages, System). */
 .tbl tbody tr[data-selected] { background: var(--surface-2); box-shadow: inset 2px 0 0 var(--accent); }
-.ib-repeats { color: var(--fg-faint); font-family: var(--font-mono); font-size: var(--text-mono); }
 
 
 

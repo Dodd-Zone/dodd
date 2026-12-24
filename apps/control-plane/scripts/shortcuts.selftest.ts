@@ -110,7 +110,7 @@ check("every single-key handler goes through the switch", () => {
   assert.match(shell, /singleKeyAllowed\(e\)[\s\S]{0,200}e\.key === "n"/, "shell: n and 1-7");
   // Only a single-character key is gated: Enter (opens a row) and Escape keep working with the switch off.
   // Inbound and Library gate through pageKeyAllowed (checked above), so Enter and Escape keep working with the switch off.
-  assert.match(src("components/inbound/InboundBoard.tsx"), /if \(!pageKeyAllowed\(e\)\) return;/, "inbound: j, k, e, o");
+  assert.match(src("components/inbound/InboundRecordPanel.tsx"), /if \(!pageKeyAllowed\(e\) \|\| e\.repeat\) return;/, "inbound: e, o");
   assert.match(src("components/library/LibraryList.tsx"), /if \(!pageKeyAllowed\(e\)\) return;/, "library: r, /");
   assert.match(src("components/library/DocumentPanel.tsx"), /if \(!pageKeyAllowed\(e\)\) return;/, "library: m");
 });

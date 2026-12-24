@@ -78,6 +78,16 @@ export function readArchive(): ArchiveStore {
   }
 }
 
+/** Why the archive can't be read, or null. A read then finds nothing archived, so a page must say it. */
+export function archiveUnread(): string | null {
+  try {
+    readToWrite();
+    return null;
+  } catch {
+    return "The file .dodd/inbound/archive.json can't be read, so records you archived are listed as open.";
+  }
+}
+
 /** True when the row is archived and has not changed since. */
 export function isArchived(store: ArchiveStore, source: string, key: string, ageIso: string | undefined): boolean {
   const e = store[archiveKey(source, key)];
@@ -128,14 +138,20 @@ function readToWrite(): Record<string, unknown> {
  *  Restoring with `previous` brings the replaced entry back as it was (a row that had returned after new
  *  activity returns again) instead of deleting it. `asked` is what the row asks as Dodd reads it now: null
  *  for a routine row, "unknown" when it couldn't be read, and then what was recorded stays while the row
- *  shows no new activity. */
+ *  shows no new activity.
+ *
+ *  Archiving a row that is archived already (a second press, a second tab) keeps its entry and answers what
+ *  that entry replaced, so either Undo takes the row out of the archive. */
 export function setArchived(source: string, key: string, archived: boolean, activityAt: string | null, previous: ArchiveEntry | null = null, asked?: ArchivedDecision | null | "unknown"): ArchiveEntry | null {
   const store = readToWrite();
   const id = archiveKey(source, key);
   const found = store[id];
   const before = found && typeof found === "object" ? (found as ArchiveEntry) : null;
+  const already = archived && before !== null && isArchived(store as ArchiveStore, source, key, activityAt ?? undefined);
   let entry: ArchiveEntry | null;
-  if (archived) {
+  if (already) {
+    entry = { ...before, ...(asked !== undefined && asked !== "unknown" ? { decision: asked } : {}) };
+  } else if (archived) {
     const decision = asked === "unknown" && before?.decision !== undefined && before.activityAt === activityAt ? before.decision : asked;
     entry = { archivedAt: new Date().toISOString(), activityAt, ...(decision !== undefined ? { decision } : {}), ...(before ? { replaced: withHistory(before, UNDO_DEPTH - 1) } : {}) };
   } else {
@@ -150,5 +166,6 @@ export function setArchived(source: string, key: string, archived: boolean, acti
     if (typeof at === "string" && Date.parse(at) < cutoff) delete store[k]; // an entry that says no date stays
   }
   writeFileAtomic(FILE, JSON.stringify(store, null, 2) + "\n");
-  return before && withHistory(before, 0);
+  const replaced = already ? (before.replaced ?? null) : before;
+  return replaced && withHistory(replaced, 0);
 }

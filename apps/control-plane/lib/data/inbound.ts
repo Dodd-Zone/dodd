@@ -459,7 +459,7 @@ export async function buildInboundFeed(): Promise<InboundFeed> {
   const all: InboundRow[] = registered
     .filter((s) => s.feed)
     .flatMap((s) => sources[s.id].rows.filter((r) => !r.archived));
-  all.sort((a, b) => (b.age_iso || "").localeCompare(a.age_iso || ""));
+  all.sort((a, b) => String(b.age_iso || "").localeCompare(String(a.age_iso || "")));
   log.info("aggregated", {
     ...Object.fromEntries(registered.map((s) => [s.id, sources[s.id].rows.length])),
     ms: Date.now() - t0,
