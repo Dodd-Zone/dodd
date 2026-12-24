@@ -43,4 +43,6 @@ flow("print.document", { server: "empty", kinds: ["desktop"] }, async ({ page, g
     return null;
   });
   assert.equal(cut, null, "cut off by this");
+  const colours = await last.evaluate((line) => [getComputedStyle(line).color, getComputedStyle(document.body).backgroundColor]);
+  assert.deepEqual(colours, ["rgb(0, 0, 0)", "rgb(255, 255, 255)"], "dark on white");
 });

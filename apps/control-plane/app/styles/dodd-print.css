@@ -2,9 +2,10 @@
    of rules for every page: the shell and whatever scrolls by itself give up their heights, and an open record prints in place of the
    list behind it. Imported last. */
 @media print {
-  /* Dark on white, whatever the screen shows. */
-  *, *::before, *::after { color: #000 !important; background-color: transparent !important; border-color: #999 !important; box-shadow: none !important; text-shadow: none !important; }
-  html, body { background: #fff !important; }
+  /* Dark on white, whatever the screen shows: the system's own colours of a light page. */
+  :root { color-scheme: light !important; }
+  *, *::before, *::after { color: CanvasText !important; background-color: transparent !important; border-color: GrayText !important; box-shadow: none !important; text-shadow: none !important; }
+  html, body { background: Canvas !important; }
 
   /* The menu, the top bar but for the page's title, the tabs, toolbars, buttons and what is fixed to a corner or an edge. */
   .skip-to-content, .dodd-rail, .dodd-phone-tabs, .dodd-phone-brand, .topbar > [data-part='tools'], .topbar p, .dodd-trail, .dodd-phone-back, .dodd-tabs,
@@ -14,7 +15,7 @@
   html, body, .app, .app *:has(*):not(svg, svg *, .dodd-sparkline, .dodd-row *) { height: auto !important; max-height: none !important; min-height: 0 !important; overflow: visible !important; container-type: normal !important; }
   /* A row's title in full. */
   .dodd-row * { -webkit-line-clamp: none !important; }
-  .app, .app .canvas, .app .page-container, .app .dodd-page { display: block !important; }
+  .app, .app .canvas, .app main, .app .dodd-page { display: block !important; }
   .app { padding-bottom: 0 !important; } /* paper gets the phone layout, which keeps room under its tabs: an empty last page */
   .dodd-over, .dodd-page > [data-part='panel'], .dodd-panel, .dodd-panel > [data-part='header'] { position: static !important; width: auto !important; }
   pre { white-space: pre-wrap !important; }
