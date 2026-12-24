@@ -1,5 +1,5 @@
 // Case 4, tasks.from-roadmap: a task opened from a step of a roadmap has one frame, an address, the focus, Escape and Back. It is the
-// panel of the Tasks page: a sheet over the page, on a phone the page itself. A task opened from Overview is on the Tasks page
+// panel of the Tasks page: beside the steps, on a phone the page itself. A task opened from Overview is on the Tasks page
 // (36-overview.spec.mjs).
 import assert from "node:assert/strict";
 import { expectDetailPattern, expectSingleFrame } from "../lib/assertions.mjs";
@@ -20,13 +20,11 @@ flow("tasks.from-roadmap", { parallel: true }, async ({ page, phone, go }) => {
   await open();
   await page.locator(`${PANEL}[data-state="ready"]`).waitFor();
   await expectSingleFrame(page, { scope: PANEL });
-  assert.equal(await page.locator(PANEL).getAttribute("role"), phone ? "region" : "dialog");
-  const beside = await page.locator(".dodd-over").evaluate((over) => [...over.parentElement.children].filter((el) => el !== over && el.checkVisibility()).length);
-  if (phone) assert.equal(beside, 0, "the page is still shown around the task");
-  else assert.ok(beside > 0, "the page behind the sheet is gone");
+  assert.equal(await page.locator(PANEL).getAttribute("role"), phone ? "region" : "complementary");
+  assert.equal(await page.locator(".dodd-roadmap > [data-part='list']").isVisible(), !phone, phone ? "the page is still shown around the task" : "the steps beside the task are gone");
 });
 
-// The sheet is open, with the focus in it, before the task is read. When the task comes, or turns out to be gone, it is the same sheet:
+// The panel is open, with the focus in it, before the task is read. When the task comes, or turns out to be gone, it is the same panel:
 // the focus never leaves it, not even between two drawings, where a key or a screen reader would be back at the page behind it.
 flow("tasks.focus-while-loading", { parallel: true }, async ({ page, go }) => {
   for (const gone of [false, true]) {

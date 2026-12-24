@@ -113,6 +113,66 @@ flow("roadmap.task", { server: "empty" }, async ({ page, phone, go }) => {
   });
 });
 
+// Beside the steps from 1241 px on, as in every list; over them in a narrower window.
+flow("roadmap.beside", desktop, async ({ page, go }) => {
+  await go(url());
+  const ready = () => page.locator('.dodd-panel[data-state="ready"]').waitFor();
+  const step = (name) => titles(page).filter({ hasText: name });
+  await step("Write the refund rules").scrollIntoViewIfNeeded();
+  const at = await scrolled(page);
+  await step("Write the refund rules").click();
+  await ready();
+  await settled(page);
+  const box = (locator) => locator.evaluate((el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; });
+  const [task, open, bar] = [await box(panel(page)), await box(row(page, "Write the refund rules")), await box(page.locator(".dodd-roadmap .dodd-toolbar").first())];
+  assert.ok(open.right <= task.left + 1 && bar.right <= task.left + 1, "the steps and the filters end where the task begins");
+  assert.ok(open.top >= bar.bottom - 1 && open.bottom <= 901, "its step is in view, and not under the filters");
+  assert.equal(await panel(page).getAttribute("aria-modal"), null);
+  const ground = (name) => row(page, name).evaluate((el) => getComputedStyle(el).backgroundColor);
+  assert.notEqual(await ground("Write the refund rules"), await ground("Choose the retry limit"), "the open step is marked");
+  await expectNotClipped(page, { scope: "main" });
+  await expectAccessible(page);
+
+  // The page stays usable: another step takes the task's place, and the search finds.
+  await step("Retry failed payouts").click();
+  await eventually(async () => assert.equal(new URL(page.url()).searchParams.get("task"), "T-0001"));
+  await search(page).fill("refund rules");
+  await eventually(async () => assert.equal(await rows(page).count(), 1));
+  assert.equal(new URL(page.url()).searchParams.get("task"), "T-0001", "the task stays open");
+  await search(page).fill("");
+  await eventually(async () => assert.equal(await rows(page).count(), 6));
+
+  // From the page around it, as after a press beside a step, Escape closes it and the focus is on its step.
+  await step("Retry failed payouts").click();
+  await ready();
+  await settled(page);
+  await page.evaluate(() => document.activeElement.blur());
+  await page.keyboard.press("Escape");
+  await panel(page).waitFor({ state: "detached" });
+  await eventually(async () => assert.equal(await focused(page), "Retry failed payouts"));
+
+  // Opened and closed without scrolling: the page is where it was.
+  await go(url());
+  await step("Write the refund rules").scrollIntoViewIfNeeded();
+  await step("Write the refund rules").click();
+  await ready();
+  await settled(page);
+  await page.keyboard.press("Escape");
+  await panel(page).waitFor({ state: "detached" });
+  await eventually(async () => assert.equal(await focused(page), "Write the refund rules"));
+  assert.deepEqual(await scrolled(page), at);
+
+  // With room for one only, it lies over the page as before.
+  await page.setViewportSize({ width: 1100, height: 900 });
+  await step("Retry failed payouts").click();
+  await ready();
+  await settled(page);
+  assert.equal(await panel(page).getAttribute("aria-modal"), "true");
+  await page.keyboard.press("Escape");
+  await panel(page).waitFor({ state: "detached" });
+  await eventually(async () => assert.equal(await focused(page), "Retry failed payouts"));
+});
+
 flow("roadmap.panel-link", { server: "empty" }, async ({ page, go }) => {
   // One task behind two steps, the second in a stream of its own that is finished.
   const file = `content/roadmaps/${SLUG}/streams/yearly.yaml`;
