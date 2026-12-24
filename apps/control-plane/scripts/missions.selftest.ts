@@ -208,7 +208,7 @@ check("each source missing, and damaged", async () => {
   await broken("roadmaps", "a file", (is) => says("content/roadmaps", is));
   await broken("roadmaps/payments/README.md", BAD, (is) => says("content/roadmaps/payments", is));
   await broken("roadmaps/payments/streams/retries.yaml", null, (is) => { quiet(is); assert.deepEqual(is.one.streams, []); });
-  await broken("roadmaps/payments/streams/retries.yaml", "phases: [", (is) => { says("content/roadmaps/payments", is); assert.equal(is.list.rows.find((m) => m.slug === "webhooks")!.progress.total, 1, "its other stream stays"); });
+  await broken("roadmaps/payments/streams/retries.yaml", "phases: [", (is) => { says("Payments 2027", is); assert.match(is.list.partial[0]!.reason, /content\/roadmaps\/payments/); assert.equal(is.list.rows.find((m) => m.slug === "webhooks")!.progress.total, 1, "its other stream stays"); });
 });
 
 check("each source not allowed", async () => {
@@ -245,7 +245,7 @@ check("each source not allowed", async () => {
   refused("readFileSync", "tasks/settings.yaml", ...same("content/tasks/settings.yaml"));
   refused("readdirSync", "roadmaps", ...same("content/roadmaps"));
   refused("readFileSync", "roadmaps/payments/README.md", ...same("content/roadmaps/payments"));
-  refused("readFileSync", "roadmaps/payments/streams/retries.yaml", ...same("content/roadmaps/payments"));
+  refused("readFileSync", "roadmaps/payments/streams/retries.yaml", ...same("Payments 2027"));
   fs.rmSync(log, { force: true });
 });
 

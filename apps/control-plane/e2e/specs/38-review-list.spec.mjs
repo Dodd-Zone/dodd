@@ -619,7 +619,7 @@ flow("review.broken", both, async ({ page, phone, go }) => {
       await page.locator(".dodd-page .dodd-alert").filter({ hasText: `Some of this page can't be read: ${name}` }).waitFor();
       const left = (await queue()).count;
       assert.ok(left > 0 && left < q.count, `${name}: the other kinds are still there`);
-      await eventually(async () => assert.equal(await count(page), `${left} of ${left}`, name));
+      await eventually(async () => assert.equal(await count(page), `${left} of at least ${left}`, name));
       await eventually(async () => assert.equal(await menu(page, phone), `${left}+`, `${name}: at least`));
     } finally { put(ws, file, whole); }
   }
@@ -983,7 +983,7 @@ flow("review.recent", both, async ({ page, phone, go, shot }) => {
   assert.equal(await recent.count(), 0, "no heading where nothing was ever decided");
 
   const n = phone ? "a" : "b", now = Date.now();
-  for (let i = 1; i <= 6; i++) put(ws, `.dodd/decisions/Q-rec${n}0${i}.json`, { id: `Q-rec${n}0${i}`, question: `Decided ${n}${i}?`, options: ["Yes", "No"], allow_other: false, asked_by: { kind: "task", ref: "T-0001" }, created: new Date(now - 86_400_000).toISOString(), answer: { choice: "Yes", at: new Date(now - i * 1000).toISOString() } });
+  for (let i = 1; i <= 6; i++) put(ws, `.dodd/decisions/Q-rec${n}0${i}.json`, { id: `Q-rec${n}0${i}`, question: `Decided ${n}${i}?`, options: ["Yes", "No"], allow_other: false, asked_by: { kind: "task", ref: "T-0001" }, created: new Date(now - 86_400_000).toISOString(), answer: { choice: "Yes", at: new Date(now - i).toISOString() } }); // later than what the flows before have decided
   await go(url());
   await recent.waitFor();
   assert.deepEqual(await titles.allInnerTexts(), [1, 2, 3, 4, 5].map((i) => `Decided ${n}${i}?`), "the last five, newest first");

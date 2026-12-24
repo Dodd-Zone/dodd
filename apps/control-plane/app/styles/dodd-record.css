@@ -119,3 +119,12 @@ main > .dodd-record { --panel-padding: var(--frame-px); padding: 0 0 var(--dodd-
   .dodd-linked > div, .dodd-linked .dodd-link, .dodd-stream > [data-part='content'] > .dodd-link { min-height: var(--dodd-size-control-phone); }
   .dodd-linked .dodd-link { display: inline-flex; align-items: center; justify-content: flex-end; min-width: var(--dodd-size-control-phone); }
 }
+
+/* Under an alert the first section needs no line of its own: the alert's stands there. The sections of a record are in a box, so the
+   panel's own rule for this doesn't reach them. */
+.dodd-panel > [data-part='body'] > [data-part='notice'] + [data-part='sections'] > .dodd-panel-section:first-child,
+.dodd-panel > [data-part='body'] > [data-part='notice'] + [data-part='sections'] > .mp-notes:empty + .mp-columns > .mp-work > div:first-child > .dodd-panel-section,
+.dodd-panel > [data-part='body'] > [data-part='notice'] + [data-part='sections'] > .mp-notes:empty + .mp-columns > .mp-work > div:empty + div > .dodd-panel-section { border-top-width: 0; }
+@media (min-width: 1241px) {
+  .dodd-panel > [data-part='body'] > [data-part='notice'] + [data-part='sections'] > .mp-notes:empty + .mp-columns > .mp-readme > .dodd-panel-section { border-top-width: 0; }
+}

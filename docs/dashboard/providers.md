@@ -9,7 +9,8 @@ where a tool keeps its data. The page only reads, and opening it writes nothing.
   sessions were found, the last change of one, and the state. "Folder missing": it does not exist. "Not a session folder": it
   exists without the tool's session folder. "Can't be read": it is there and can't be listed, or it did not answer within 5 seconds,
   as a network folder that is gone. "Not used here": a default home that does not exist, which is no fault; one that a variable such
-  as `CLAUDE_CONFIG_DIR` puts at another place is "Folder missing". A count that is not known is "–", never 0.
+  as `CLAUDE_CONFIG_DIR` puts at another place is "Folder missing". The first three say under the folder what to do. A count that is
+  not known is left out, never 0.
 - **Each home is read by a process of its own** (`scripts/read-home.cjs`), so one that hangs holds up neither the other rows nor the
   dashboard. Four are read at a time. A row says "Checking" until its home has answered, or has had its 5 seconds.
 - **Counts** are session files: folders are listed and no transcript is opened.

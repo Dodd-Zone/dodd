@@ -329,6 +329,13 @@ void (async () => {
       assert.deepEqual([tab.error, tab.rows.map((m) => m.slug)], [undefined, ["2020-01-01-old"]]);
     });
 
+    // A roadmap that is named by its title and can't be read whole: the Missions tab still says that checkpoints may be missing.
+    put("content/roadmaps/half/roadmap.yaml", "title: Half of it\nstatus: active\n");
+    put("content/roadmaps/half/streams/a.yaml", "phases: [");
+    const half = (await loadProjectMissions("SOLO")).partial?.find((p) => p.name === "Half of it");
+    assert.match(half?.reason ?? "", /content\/roadmaps\/half .*Checkpoints may be missing/);
+    fs.rmSync(at("content/roadmaps/half"), { recursive: true });
+
     // Missing is empty: no missions folder, no alert.
     fs.renameSync(at("content/missions"), at("missions-away"));
     const none = await listed();

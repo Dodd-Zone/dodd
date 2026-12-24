@@ -126,7 +126,7 @@ check("a record's own page keeps the title it came with until the record is read
   assert.equal(liveTitle("/missions/2026-plan", {}, [], "2026-plan"), null);
   assert.equal(liveTitle("/missions/2026-plan", { task: "T-0008" }, [task], "2026-plan"), null, "also with a task open over it");
   assert.equal(liveTitle("/missions/2026-plan", {}, [plan], "2026-plan"), "Payments 2027 · Work · Missions · Dodd");
-  assert.equal(liveTitle("/tasks/T-0009", {}, [{ id: "T-0009", title: "T-0009" }], "T-0009"), "T-0009 · Work · Tasks · Dodd", "one that isn't there is called by its id");
+  assert.equal(liveTitle("/tasks/T-0009", {}, [], "T-0009"), null, "one that isn't there has no name, so the server's \"Task not found\" stays");
   assert.equal(liveTitle("/tasks", { task: "T-0008" }, []), "T-0008 · Work · Tasks · Dodd", "a list has no record of its own");
   for (const file of ["app/tasks/[id]/page.tsx", "app/missions/[slug]/page.tsx"]) assert.match(fs.readFileSync(path.join(APP, "..", file), "utf8"), /<RecordTitle own=/, file);
 });
@@ -246,10 +246,10 @@ check("the layout and the not-found pages carry titles", () => {
   assert.ok(/template: TITLE_TEMPLATE/.test(layout) && /default: SITE_TITLE/.test(layout), "layout title template");
   assert.ok(fs.readFileSync(path.join(APP, "not-found.tsx"), "utf8").includes("title: NOT_FOUND_TITLES.page"), "not-found.tsx");
   // A dynamic page answers its own metadata before its not-found page is read, so it picks the missing-page title itself.
-  for (const [file, key] of [["packs/[pack]/[page]/page.tsx", "packPage"], ["roadmaps/[slug]/page.tsx", "roadmap"], ["projects/[key]/page.tsx", "project"]] as const) {
+  for (const [file, key] of [["packs/[pack]/[page]/page.tsx", "packPage"], ["roadmaps/[slug]/page.tsx", "roadmap"], ["projects/[key]/page.tsx", "project"], ["tasks/[id]/page.tsx", "task"]] as const) {
     assert.ok(fs.readFileSync(path.join(APP, file), "utf8").includes(`title: NOT_FOUND_TITLES.${key}`), file);
   }
-  assert.equal(new Set(Object.values(NOT_FOUND_TITLES)).size, 4);
+  assert.equal(new Set(Object.values(NOT_FOUND_TITLES)).size, 5);
 });
 
 console.log(`\npage titles selftest: ${passed} passed, ${failed.length} failed`);

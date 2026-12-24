@@ -168,7 +168,7 @@ async function main() {
       assert.deepEqual([own.rows.map((m) => m.slug), own.partial.map((p) => p.name), allMissions.partial.map((p) => p.name)], [[ONE], [TWO], [TWO]]);
     });
     // The settings are damaged: named, as on the Missions page.
-    changed("content/tasks/settings.yaml", "projects: [", () => assert.deepEqual(ask().tabs.missions.partial.map((p) => p.name), ["content/tasks/settings.yaml"]));
+    changed("content/tasks/settings.yaml", "projects: [", () => assert.deepEqual(ask().tabs.missions.partial.map((p) => p.name), ["Task settings"]));
     assert.match(ask("AA", [{ op: "readdirSync", match: "content/missions" }]).tabs.missions.error?.reason ?? "", /content\/missions can't be read/);
     changed(`content/missions/${TWO}/README.md`, "---\nproject: [\n---\n", () => {
       const { rows, partial } = ask().tabs.missions;
@@ -296,8 +296,8 @@ async function main() {
   });
   await check("roadmaps: none is no checkpoints; a damaged and a shut one are said on the missions", () => {
     changed("content/roadmaps", null, () => assert.deepEqual(wrong(ask()), {}));
-    changed("content/roadmaps/plan/roadmap.json", "{", () => assert.deepEqual(wrong(ask()).missions, ["content/roadmaps/plan"]));
-    for (const [name, fault] of [["content/roadmaps/plan", { op: "readFileSync", match: "content/roadmaps/plan/roadmap.json" }], ["content/roadmaps", { op: "readdirSync", match: "content/roadmaps" }]] as const) {
+    changed("content/roadmaps/plan/roadmap.json", "{", () => assert.deepEqual(wrong(ask()).missions, ["Roadmaps: plan"]));
+    for (const [name, fault] of [["Roadmaps: plan", { op: "readFileSync", match: "content/roadmaps/plan/roadmap.json" }], ["Roadmaps", { op: "readdirSync", match: "content/roadmaps" }]] as const) {
       const { rows, partial } = ask("AA", [fault]).missions;
       assert.deepEqual([rows.length, partial.map((p) => p.name)], [2, [name]], fault.op);
     }
@@ -319,7 +319,7 @@ async function main() {
     assert.deepEqual(wrong(ask("AA", [{ op: "readdirSync", match: ".dodd/presence" }])), { ties: ["Agents"] });
     const shut = ask("AA", [{ op: "readdirSync", match: ".dodd/decisions" }]);
     assert.ok(wrong(shut).facts?.includes("Questions"), JSON.stringify(wrong(shut)));
-    assert.ok(shut.figures.short.waiting || wrong(shut).figures?.includes("Waiting"), JSON.stringify(shut.figures));
+    assert.ok(shut.figures.short.waiting || wrong(shut).figures?.includes("Waiting on me"), JSON.stringify(shut.figures));
     assert.ok(shut.figures.figures!.waiting.now === null || shut.figures.figures!.waiting.partial);
   });
   await check("the folders of this PC: no file sets none; damaged and shut are said", () => {
