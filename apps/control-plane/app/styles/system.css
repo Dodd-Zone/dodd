@@ -1,5 +1,5 @@
-/* Older parts of System that other pages still use: the health sources under the jobs (components/pulse/HealthSources.tsx) and the
-   tools row of Activity. The jobs themselves are app/styles/dodd-jobs.css. Tokens from tokens.css. */
+/* Older parts of System that are still in use, the health sources under the jobs (components/pulse/HealthSources.tsx) among
+   them. The jobs themselves are app/styles/dodd-jobs.css. Tokens from tokens.css. */
 .pulse-page { height: 100%; overflow: auto; display: flex; flex-direction: column; gap: 12px; padding: var(--space-5) var(--frame-px) var(--space-9); container-type: inline-size; }
 
 .grp { margin: 18px 0 6px; font: 500 12px var(--font-mono); color: var(--fg-3); }

@@ -17,7 +17,7 @@
 }
 .tk-filters input { min-width: 220px; }
 
-/* The close button and the fields of a dialog. */
+/* The close button of a dialog. */
 .tk-close { width: 40px; min-height: 40px; display: grid; place-items: center; border: 0; background: transparent; color: var(--fg-3); cursor: pointer; }
 .tk-close:hover { color: var(--fg); }
 .tk-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius); }
