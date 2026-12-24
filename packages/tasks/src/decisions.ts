@@ -63,8 +63,8 @@ export interface Decision {
   task_id?: string | null;
   created: string;
   /** `task_id` on a numbered task answer: the task that receives it, fixed by its
-   *  claim (null: none, and none later). */
-  /** `decidedBy`: who answered or withdrew, where that is known (a click in the dashboard). */
+   *  claim (null: none, and none later). `decidedBy`: who answered or withdrew,
+   *  where that is known (a click in the dashboard). */
   answer?: { choice: string; note?: string; at: string; rev?: number; claim_digest?: string; task_id?: string | null; decidedBy?: "me" };
   damaged?: { rev: number; digest: string };
   withdrawn?: { at: string; reason: string };
