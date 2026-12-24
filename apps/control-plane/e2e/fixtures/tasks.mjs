@@ -28,9 +28,11 @@ const PROJECTS = [
 ];
 const NOTES = "Confirm exponential backoff caps at 15 minutes and logs the final attempt before moving the payload to dead-letter storage.\n\n## Checklist\n\n- [x] Confirm max retry window in config\n- [x] Normalize regional gateway error codes\n- [ ] Add unit test for 429 Retry-After header\n- [ ] Verify dead-letter queue alert threshold\n- [ ] Update runbook for manual replay\n";
 
+// Whole or not at all, as Dodd writes: the dashboard under test reads these files while a spec changes them.
 const put = (file, text) => {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, text);
+  fs.writeFileSync(`${file}.tmp`, text);
+  fs.renameSync(`${file}.tmp`, file);
 };
 const day = (days) => new Date(Date.now() + days * DAY).toLocaleDateString("sv");
 

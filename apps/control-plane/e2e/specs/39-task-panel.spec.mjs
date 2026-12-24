@@ -189,8 +189,19 @@ flow("task.change", desktop, async ({ page, go }) => {
 
   // A title that somebody else has changed is not replaced unseen, and another field of the same file is.
   await panel(page).getByRole("button", { name: "Verify dead-letter queue alert threshold" }).click();
+  // The file can't be read for a moment, as while somebody writes it: the open title field stays and keeps the focus.
+  const field = panel(page).getByRole("textbox", { name: "Title", exact: true });
+  const focusedField = () => field.evaluate((e) => e === document.activeElement, null, { timeout: 1000 }).catch(() => false);
+  const whole = file("ATLAS-148");
+  fs.writeFileSync(fileOf(ws, numbers["ATLAS-148"]), "---\ntitle: [half\n");
+  await button(page, "Edit").waitFor({ state: "detached" }); // the panel has read the half file: its notes can't be edited
+  assert.equal(await focusedField(), true, "the field is there with the focus while the file can't be read");
+  fs.writeFileSync(fileOf(ws, numbers["ATLAS-148"]), whole);
+  await button(page, "Edit").waitFor();
+  assert.equal(await focusedField(), true, "the field still has the focus");
   writeTask(ws, numbers["ATLAS-148"], { key: "ATLAS-148", title: "Theirs", project: "ATLAS", priority: "p2", due: 0, status: "todo", body: "Notes of ATLAS-148.\n" });
   await row(page, "Theirs").waitFor();
+  assert.equal(await focusedField(), true, "what is typed goes into the title, not to the page's keys");
   await page.keyboard.type("Mine");
   await page.keyboard.press("Enter");
   await panel(page).getByText(/The title is now “Theirs”/).waitFor();

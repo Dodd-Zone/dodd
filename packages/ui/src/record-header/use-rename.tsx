@@ -69,9 +69,10 @@ export function useRename({ title, record, blank, onRename, renaming = false, re
   /** `again` sends a title once more that could not be saved. */
   const save = (again: boolean) => {
     const next = oneLine(text);
-    if (!onRename || renaming || (!again && next === sent.current)) return;
+    if (renaming || (!again && next === sent.current)) return;
     // Nothing was typed: the record may have got another title meanwhile, and the old one must not come back.
     if (!next || next === oneLine(now) || next === edit?.before) return setEdit(null);
+    if (!onRename) return; // it can't be saved now: what was typed stays
     sent.current = next;
     sentFor.current = record;
     onRename(next);
@@ -87,7 +88,9 @@ export function useRename({ title, record, blank, onRename, renaming = false, re
       setEdit(null);
     }
   };
-  if (!onRename) return undefined;
+  // An open field stays also where the record can't be renamed for a moment (its file can't be read, an agent has it): a field that is taken
+  // away and drawn again has lost the focus, and what is typed next goes to the page's keys.
+  if (!onRename && !edit) return undefined;
   // Under the title, not in its heading: what went wrong, and the line that says it has worked.
   const error = (
     <>
