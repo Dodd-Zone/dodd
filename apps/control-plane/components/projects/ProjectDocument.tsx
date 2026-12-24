@@ -56,8 +56,15 @@ export function ProjectDocument({ version, read, about, ...document }: DocumentP
   const [tries, setTries] = useState(0);
   /** The reading whose document was refused, and the version that has had a second frame for it. */
   const refused = useRef<{ read: object; version: string }>(null), second = useRef("");
-  /** The version whose frame got no presses and was loaded anew for it. Once, so that it never goes round. */
+  /** The version whose frame got no presses and has had a new one for it. Once, so that it never goes round. */
   const renewed = useRef("");
+  /** Gives it a new frame, or says that it has had one. */
+  const renew = () => {
+    if (renewed.current === version) return false;
+    renewed.current = version;
+    setTries((n) => n + 1);
+    return true;
+  };
   const again = () => {
     refused.current = null; // the next reading must not start one more over the frame that starts now
     second.current = renewed.current = "";
@@ -86,12 +93,12 @@ export function ProjectDocument({ version, read, about, ...document }: DocumentP
         <div data-part="words">{about}</div>
         <Button variant="secondary" icon="reload" busy={refreshing} busyLabel="Reloading…" onClick={again}>Reload</Button>
       </div>
-      <Frame key={`${version}:${tries}`} {...document} onRetry={again} onRefused={() => { refused.current = { read, version }; changed(); }} onRevoked={changed} onDead={() => { if (renewed.current === version) return; renewed.current = version; setTries((n) => n + 1); }} asking={asking} retrying={refreshing} focusAfter={root} />
+      <Frame key={`${version}:${tries}`} {...document} onRetry={again} onRefused={() => { refused.current = { read, version }; changed(); }} onRevoked={changed} onDead={renew} asking={asking} retrying={refreshing} focusAfter={root} />
     </div>
   );
 }
 
-function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, onRefused, onRevoked, onDead, asking, retrying, focusAfter }: DocumentProps & { onRetry: () => void; onRefused: () => void; onRevoked: () => void; onDead: () => void; asking: RefObject<boolean>; retrying: boolean; focusAfter: RefObject<HTMLDivElement | null> }) {
+function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, onRefused, onRevoked, onDead, asking, retrying, focusAfter }: DocumentProps & { onRetry: () => void; onRefused: () => void; onRevoked: () => void; onDead: () => boolean; asking: RefObject<boolean>; retrying: boolean; focusAfter: RefObject<HTMLDivElement | null> }) {
   const router = useRouter();
   const frame = useRef<HTMLIFrameElement>(null);
   const focused = useRef(false);
@@ -258,7 +265,10 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, o
   const left = fault?.kind === "navigated";
   // A report that comes after all is shown. An app that starts late is not: nobody waits for what it does then.
   const late = fault?.kind === "timeout" && !(mode === "report" && ready);
-  useDeadFrame(frame, ready && !left && !late, focused, onDead);
+  /** The frame gets no presses, and nothing brought it back. */
+  const [dead, setDead] = useState(false);
+  // What the owner typed or pressed in it would be gone with the frame: then only the owner decides.
+  useDeadFrame(frame, ready && !left && !late, () => { if (focused.current || !onDead()) setDead(true); });
   const it = mode === "app" ? "The app" : "The report";
   const [question] = questions;
   return (
@@ -274,6 +284,11 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, o
       {refused && !left && !late ? (
         <div data-refused={refused.action}>
           <InlineAlert tone="info" text={`The app has no access to “${title}”.`} action={<LinkButton as={TabLink} href={`/projects/${encodeURIComponent(projectKey)}?tab=settings#pj-access`} label="App access" />} />
+        </div>
+      ) : null}
+      {dead && !left && !late ? (
+        <div data-part="dead">
+          <InlineAlert tone="error" text={`${it} doesn't get your presses. Reload the page to use it.`} action={<Button variant="secondary" onClick={() => window.location.reload()}>Reload the page</Button>} />
         </div>
       ) : null}
       {left || (late && mode === "app") ? null : (

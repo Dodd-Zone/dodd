@@ -487,7 +487,7 @@ flow("own.press", { server: "empty" }, async ({ page, phone, go }) => {
 });
 
 // A frame can't be made dead on purpose. What the page gets from one, and never from one that works, is sent to it here.
-flow("own.dead-frame", desktop, async ({ page, go }) => {
+flow("own.dead-frame", desktop, async ({ page, go, shot }) => {
   put(REPORT, report("Payments audit, December", "<input type='checkbox' id='c'>"));
   const signs = (type, count, buttons = 0) => frame(page).evaluate((e, [type, count, buttons]) => {
     for (let n = 0; n < count; n++) e.dispatchEvent(new PointerEvent(type, { bubbles: true, isPrimary: true, buttons, clientX: n }));
@@ -515,6 +515,12 @@ flow("own.dead-frame", desktop, async ({ page, go }) => {
   await shown();
   for (let n = 0; n < 5; n++) { await signs("pointerdown", 1, 1); await rest(); }
   assert.equal(await kept(), "yes", "once, and never again");
+  const said = alert(page, "The report doesn't get your presses. Reload the page to use it.");
+  assert.equal(await said.count(), 1);
+  await expectAccessible(page);
+  await shot("dead");
+  await said.getByRole("button", { name: "Reload the page" }).press("Enter");
+  await eventually(async () => assert.equal(await said.count(), 0));
 
   // What the owner typed or pressed in it stays.
   await open();
@@ -522,6 +528,7 @@ flow("own.dead-frame", desktop, async ({ page, go }) => {
   await eventually(async () => assert.equal(await page.evaluate(() => document.activeElement?.nodeName), "IFRAME"));
   await page.waitForTimeout(100);
   for (let n = 0; n < 4; n++) { await signs("pointerdown", 1, 1); await rest(); }
+  await said.waitFor();
   assert.equal(await kept(), "yes");
   assert.equal(await inside(page).locator("#c").isChecked(), true);
 });

@@ -191,7 +191,7 @@ main .dodd-project > .dodd-record-header .dodd-tabs { margin: 0; padding: 0; bor
 .dodd-project-document > [data-mode]:not([data-ready]) > iframe { position: absolute; inset: 0 auto auto 0; }
 .dodd-project-document > [data-mode='report']:not([data-ready]) > iframe { z-index: -1; opacity: 0; }
 .dodd-project-document > [data-mode='app']:not([data-ready]) > iframe { visibility: hidden; }
-.dodd-project-document > [data-mode] > :is([data-fallback], [data-refused], .dodd-skeleton) { padding: var(--dodd-space-md) var(--dodd-space-lg); }
+.dodd-project-document > [data-mode] > :is([data-fallback], [data-refused], [data-part='dead'], .dodd-skeleton) { padding: var(--dodd-space-md) var(--dodd-space-lg); }
 /* A report says how tall it is. Until then, and for an app or a report that uses its window, the frame and its bar fill the window under the top bar. */
 .dodd-project-document { --window: max(20rem, calc(100dvh - 10rem)); }
 .dodd-project-document iframe { display: block; width: 100%; height: var(--window); border: 0; border-radius: 0 0 var(--dodd-radius-md) var(--dodd-radius-md); background: var(--dodd-color-canvas); }
