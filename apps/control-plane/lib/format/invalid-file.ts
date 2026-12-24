@@ -15,8 +15,8 @@ function shown(raw: string): string {
 /** The place of a setting: its names, joined with dots. Each of them may be as long as a name. */
 const shownPlace = (raw: string) => (raw.split(":")[0]!.split(".").every((name) => NAME.test(name)) ? `"${raw.split(":")[0]}"` : "a name that can't be shown");
 
-/** A name that doesn't fit its folder is said, if it is one. */
-const namedInQuotes = (text: string) => text.replace(/( name )'([\s\S]*)'$/, (all, before: string, name: string) => (NAME.test(name) ? all : `${before.trimEnd()}, which can't be shown`));
+/** A name that doesn't fit its folder is said, if it is one. One of several lines has lost its last quote here. */
+const namedInQuotes = (text: string) => text.replace(/( name )'([\s\S]*)$/, (all, before: string, name: string) => (name.endsWith("'") && NAME.test(name.slice(0, -1)) ? all : `${before.trimEnd()}, which can't be shown`));
 /** What this core says about a job that stands in the wrong folder or lacks a file (packages/job-config, `placementProblems`). The path is made
  *  of what stands in the file, so the setting is named in its place. */
 function placement(line: string): string | null {
@@ -27,6 +27,8 @@ function placement(line: string): string | null {
 }
 /** The setting and what is said about it. A name can hold a space or a colon, so the line is parted where the schema's own words begin. */
 const parts = (line: string): (string | undefined)[] => /^(.*?): ((?:Invalid|Unrecognized|Too (?:big|small))\b.*)$/.exec(line) ?? /^(\S+): (.+)$/.exec(line) ?? [];
+/** The schemas' own rules (packages/job-config: schema.ts, modules.ts, workspace-config.ts), and what zod says itself. Another text is not passed on. */
+const RULE = /^(?:Invalid|Too big|Too small|runner: |exec\.cwd must |trustedFixedPrompt only |a job must declare |content-ingesting job |lower-case |Choose a snapshot page |A Today summary |org: moved into |metaMission was removed |promptFile must |owner\/name$)/;
 /** One line of the schema's answer: "moduleRoots: Invalid input: expected array, received number". */
 function problem(line: string): string {
   const placed = placement(line);
@@ -41,6 +43,7 @@ function problem(line: string): string {
   if (choice) return `${name} has to be one of ${choice.replaceAll('"', "").replaceAll("|", ", ")}`;
   const [, many, unknown] = /^Unrecognized key(s?): (.+)$/.exec(said) ?? [];
   if (unknown) return `${unknown.replace(/^"|"$/g, "").split('", "').map(shown).join(", ")} ${many ? "are no settings" : "is no setting"} that this core knows`;
+  if (!RULE.test(said)) return `${name} is not valid`;
   return `${name}: ${said.startsWith(`${key}: `) ? said.slice(key.length + 2) : said}`;
 }
 
@@ -49,7 +52,7 @@ const SPACE = "A space may be missing after the colon.";
 function sentences(lines: string[]): string {
   const first = lines.slice(0, 3);
   const cut = first.some((line) => { const [, key, said] = parts(line); return key?.includes(":") || /^Unrecognized keys?: .*:/.test(said ?? ""); });
-  return `${first.map(problem).join("; ")}${lines.length > 3 ? `; and ${lines.length - 3} more` : ""}.${cut ? ` ${SPACE}` : ""}`;
+  return `${first.map(problem).join("; ") || "a setting is not valid"}${lines.length > 3 ? `; and ${lines.length - 3} more` : ""}.${cut ? ` ${SPACE}` : ""}`;
 }
 
 /** The headings that this core writes above the schema's answer (packages/job-config). The parser has messages that begin with "Invalid", too, and
@@ -62,7 +65,10 @@ const placeIn = (message: string): string => (/ at line \d+, column \d+/.exec(me
 export function invalidInWords(message: string): string | null {
   const list = SCHEMA.exec(message)?.[1];
   if (list) {
-    const text = sentences(list.split("\n").map((line) => line.replace(/^\s*- /, "").trim()).filter(Boolean));
+    // Each answer begins with "  - ". Another line belongs to a text of the file with several lines. Such a text can have lines that begin like
+    // that, too, and a job in the wrong place repeats its texts, so there only the known sentences count.
+    const lines = list.split("\n").flatMap((line) => (line.startsWith("  - ") ? [line.slice(4).trim()] : []));
+    const text = sentences(message.startsWith("Invalid job definition ") ? lines.filter(placement) : lines);
     return text[0]!.toUpperCase() + text.slice(1);
   }
   const place = placeIn(message);

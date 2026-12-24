@@ -30,12 +30,14 @@ const FIXED = new RegExp(
     "a release entry needs ",
     "an adopted entry has ",
     "repo is recorded ",
-    "(?:manifest|lock) is larger than \\d+ bytes$",
+    "(?:manifest|lock) is (?:too large|larger than \\d+ bytes)$",
+    "cannot read (?:manifest|lock): E[A-Z]+$",
   ].join("|")})`,
 );
 /** The texts that repeat something, and how they are said. */
 const REPEATS: [RegExp, string][] = [
   [/^(manifest|lock) is not valid (YAML|JSON): [\s\S]*$/, "$1 is not valid $2"],
+  [/^cannot read (manifest|lock): (?!E[A-Z]+$)[\s\S]*$/, "cannot read $1"],
   [/^(?:not a version(?: comparator)?: [\s\S]*|empty version range)$/, 'not a range of versions, like ">=0.65.0"'],
   [/^'[\s\S]*' is listed twice$/, "it is listed twice"],
   [/^'[\s\S]*' is both required and optional$/, "it is both required and optional"],

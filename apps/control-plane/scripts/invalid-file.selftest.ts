@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
-import { listModules, loadWorkspaceConfig, moduleContributions } from "@dodd/jobs";
+import { discoverJobs, listModules, loadWorkspaceConfig, moduleContributions } from "@dodd/jobs";
 import { parsePackManifest, parsePacksLock } from "@dodd/core-lib/pack-host";
 import { definitionProblem, invalidInWords, refusalInWords, settingsProblem, withoutContent } from "../lib/format/invalid-file";
 
@@ -97,6 +97,36 @@ test("a job in the wrong place", () => {
   assert.equal(definitionProblem({ job: "a", message: `${heading}exec script does not exist: C:/x/${VALUE}` }).words, "The script that exec.args names is not there.");
 });
 
+test("a job with a text of several lines", () => {
+  // Made by the reader itself: a typed message has one line only.
+  const job = (text: string) => {
+    const jobs = `j${++made}`;
+    put(`${jobs}/digest/config.yaml`, text);
+    const [error] = discoverJobs(path.join(root, jobs), { codeRoot: root }).errors;
+    assert.ok(error, text);
+    const { words } = definitionProblem(error);
+    assert.ok(!/made-up|value/.test(words), words);
+    return words;
+  };
+  const good = "name: digest\ndisplay: { name: Digest, label: DI, color: \"#64748b\" }\ndescription: Made up.\nfrequency: daily\ntimezone: Europe/London\nrunner: node\nmodel: none\noutput: a.md\n";
+  const args = (text: string) => `${good}exec: { command: node, base: job, args: ["-e", ${JSON.stringify(text)}] }\n`;
+  const script = "The script that exec.args names is not there.";
+  assert.equal(job(args(`const options = {\n  password: "${VALUE}",\n};`)), script);
+  assert.equal(job(args(`x:\n  - token: ${VALUE}\n  - name: runner: claude ${VALUE}`)), script, "lines that begin like an answer");
+  assert.equal(job(`${good}exec: { command: node, base: job, args: [run.mjs], cwd: "a\\ntoken: ${VALUE}" }\n`), "The folder in exec.cwd is not there.");
+  assert.match(job(`${good.replace("name: digest", `name: |\n  my ${VALUE}`)}exec: { command: node, base: job, args: [config.yaml] }\n`), /^Folder 'digest' does not match the job name, which can't be shown\.$/);
+  assert.match(settings(`jobs:\n  "a\\npassword: ${VALUE}\\nb": 1\n`), /^A setting is not valid\.|^"jobs/, "a name of several lines");
+  assert.equal(invalidInWords(`Invalid job config at C:/x/config.yaml:\n  - a: a new rule about ${VALUE}`), '"a" is not valid.');
+});
+
+test("the schemas' own rules are all known", () => {
+  // A rule that is worded anew is still said, only shorter; this finds it.
+  const from = (file: string) => fs.readFileSync(new URL(`../../../packages/job-config/src/${file}`, import.meta.url), "utf8");
+  const rules = ["schema.ts", "modules.ts", "workspace-config.ts"].flatMap((file) => [...from(file).matchAll(/(?:\.regex\(\/.*?\/, |\.refine\([^"\n]*?(?:\n\s*)?|message:\s+)(?:"((?:[^"\\]|\\.)*)"|'([^']*)')/g)].map((m) => (m[1] ?? m[2])!)).filter((rule) => rule.length > 8);
+  assert.ok(rules.length >= 15, String(rules.length));
+  for (const rule of rules) assert.match(invalidInWords(`Invalid job config at C:/x/config.yaml:\n  - key: ${rule}`)!, /^"key": /, rule);
+});
+
 test("the check of a pack", () => {
   const base = 'schema: dodd.pack/1\nid: p\nversion: 1.0.0\npackApi: 1\nhost: { core: ">=0.50.0" }\n';
   for (const tail of [`contributions:\n  - { token:${VALUE} }\n`, `dependencies:\n  required: { token:${VALUE} }\n`, `config:\n  scope: project\n  fields: { token:${VALUE} and more }\n`, `issues: *${VALUE}\n`, `token:${VALUE}: 1\n`]) {
@@ -118,6 +148,7 @@ test("the check of a pack", () => {
   const lock = (text: string) => check(parsePacksLock(text).errors, (list) => `dodd.packs.lock.json is invalid: ${list} Pack identity cannot be checked, so no pack folder is loaded.`);
   assert.equal(lock(`{ "schema": ${VALUE} }`), "dodd.packs.lock.json is invalid: $: lock is not valid JSON. Pack identity cannot be checked, so no pack folder is loaded.");
   assert.equal(lock(`{ "schema": "dodd.packs.lock/2", "packs": { "my token:${VALUE}": 1 } }`), "dodd.packs.lock.json is invalid: $.packs: not a pack id. Pack identity cannot be checked, so no pack folder is loaded.");
+  assert.equal(check([{ path: "$", message: "cannot read lock: EACCES" }], (list) => `dodd.packs.lock.json is invalid: ${list}`), "dodd.packs.lock.json is invalid: $: cannot read lock: EACCES");
   assert.match(lock(`{ "schema": "dodd.packs.lock/2", "packs": { "acme": { "version": "1.0.0", "source": "${VALUE}", "origin": "release" } } }`), /\$\.packs\.acme\.source: it is not a trusted source/);
   assert.equal(withoutContent("$.config.scope: scope must be one of project"), "$.config.scope: scope must be one of project");
 });
