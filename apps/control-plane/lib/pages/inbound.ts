@@ -66,6 +66,13 @@ const line = (value: unknown, max: number) => {
 
 const timeOf = (value: unknown) => (typeof value === "string" && Number.isFinite(Date.parse(value)) ? value : null);
 
+/** What a source's own table calls a row: the cell of its `fill` column, which is the row's identity (or of its first one). */
+function nameIn(table: DashboardTable | undefined, key: string): string | undefined {
+  const item = table?.items[key];
+  const column = Math.max(0, table?.columns.findIndex((c) => c.fill) ?? 0);
+  return item?.cells[column]?.map((cell) => cell.text).join(" ") || item?.detail?.title;
+}
+
 function listed(source: { id: string; label: string }, row: InboundRow, table: DashboardTable | undefined): ListedRecord {
   const given = row as InboundRow & { project?: unknown; meta?: { project?: unknown } };
   return {
@@ -73,7 +80,7 @@ function listed(source: { id: string; label: string }, row: InboundRow, table: D
     source: source.id,
     sourceLabel: source.label,
     key: row.key,
-    title: line(row.title, 300) || line(row.key, 300),
+    title: line(row.title, 300) || line(nameIn(table, row.key), 300) || line(row.key, 300),
     time: timeOf(row.age_iso),
     project: line(given.project ?? given.meta?.project, 60) || null,
     state: row.archived ? "archived" : row.returned ? "returned" : "open",

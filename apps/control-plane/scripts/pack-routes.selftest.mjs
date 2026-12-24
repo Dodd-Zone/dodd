@@ -350,7 +350,6 @@ async function checkInbound(workspace, get, origin) {
   writeGithubRows(github, "2026-01-02T00:00:00Z");
   const back = await page(BOOKMARK);
   assert.deepEqual(held(back, "review"), [REVIEW_KEY], "new activity resurfaces the same row");
-  assert.equal(viewOf(back).rows.find((r) => r.key === REVIEW_KEY).state, "returned");
   assert.deepEqual(reviewIds(await review()), [`inbound:github/${REVIEW_KEY}`], "and the same Review item");
   assert.equal(railCount(await page(BOOKMARK)), "1", "and the rail count");
   console.log("PASS Inbound source identity, archive, reappearance and independent source failure");

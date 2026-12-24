@@ -91,6 +91,9 @@ void (async () => {
     assert.deepEqual(listed.rows.map((r) => r.key), ["b", "a", "bad"], "the table's order, and a row outside it last");
     assert.deepEqual(listed.filters, { mine: "Mine" });
     assert.equal(listed.sources[0]!.about, null);
+    const untitled = (columns: unknown) => inboundPageOf(feed({ gh: read([row("gh", "a", { title: undefined }), row("gh", "b", { title: undefined })], { table: { ...(table as object), columns } as never }) })).rows;
+    assert.deepEqual(untitled([{ header: "Record" }, { header: "State", fill: true }]).map((r) => r.title), ["b", "waits"], "a row with no title is called what the table's fill column says, else its key");
+    assert.equal(untitled([{ header: "Record" }, { header: "State" }]).find((r) => r.key === "a")!.title, "a", "without a fill column, the first cell");
     const noted = feed({ gh: read([row("gh", "a")], { table: { ...(table as object), note: "At most 50 are read." } as never }) });
     assert.equal(inboundPageOf(noted).sources[0]!.about, "At most 50 are read.", "the table's note goes into the source's group");
     assert.deepEqual(listed.rows.find((r) => r.key === "a")!.filters, ["mine"]);

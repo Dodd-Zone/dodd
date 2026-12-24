@@ -57,8 +57,8 @@ export const P15 = {
   url: "/inbound",
   write: (kit) => write(kit),
   states: {
-    default: { expect: ["Support mail", "Partner forms", PAYOUT, FORM, "Owner decision"] },
-    "source-partly": { expect: [/can't be read: Partner forms/, "read in part", FORM] },
+    default: { expect: ["Support mail", "Partner forms", PAYOUT, /can't be read: Partner forms/, "read in part", FORM, "Owner decision"] },
+    "source-partly": "the same as default: the frame's usual page has one source that was read only in part",
     "source-failed": { write: (kit) => write(kit, { alerts: { rows: [], cached: false, error: "The token was refused." } }, WITH_ALERTS), expect: [/can't be read: .*Release alerts/, PAYOUT] },
     promoted: "waits for the second pull request of RD-57: the record has no button for a task yet",
     record: { url: open, expect: ["Archive in Dodd", "Hides it here and in Review until it shows new activity. Nothing changes at the source.", "Open at Support mail"] },
@@ -70,7 +70,7 @@ export const P15 = {
     "old-data": "not on this page: it is read again only after a change or Retry, and a source that then fails is named (source-partly)",
     "unknown-record": { url: "/inbound?record=mail%3Anever-there", expect: "No source sends this record any more. It may have been closed or deleted there." },
     long: { write: (kit) => write(kit, { mail: { rows: [row("m-1", `${"A subject line that somebody wrote without ever taking a breath ".repeat(3)}${"without-a-place-to-break-".repeat(6)}`, 1)] } }), url: open, expect: "A subject line that somebody wrote" },
-    one: { write: (kit) => write(kit, { mail: { rows: MAIL.slice(0, 1) }, forms: { rows: [] } }), expect: PAYOUT },
+    one: { write: (kit) => write(kit, { mail: { rows: MAIL.slice(0, 1) }, forms: { rows: [] } }), expect: PAYOUT, never: FORM },
     many: { write: (kit) => write(kit, { mail: { rows: Array.from({ length: 150 }, (_, i) => row(`n-${i}`, `Mail ${i + 1} of many`, i + 1)) } }), expect: ["Show 50 more", /can.t be read: Partner forms/] },
     "change-fails": {
       url: open,

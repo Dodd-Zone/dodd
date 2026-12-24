@@ -86,7 +86,7 @@ flow("inbound.returned", { server: "rw" }, async ({ page, phone, base, go }) => 
   await go("/inbound?status=returned");
   await eventually(async () => assert.match(await said(page, title), /Returned/));
   await openRow(page, title);
-  assert.match((await panel(page).innerText()).replace(/\s+/g, " "), /You archived it earlier\. The source shows new activity, so it is back\./);
+  await panel(page).getByText("You archived it earlier. The source shows new activity, so it is back.").waitFor(); // the panel stands before the record is read
   await settled(page);
   await button(page, "Archive in Dodd").click();
   await button(page, "Restore").waitFor();
