@@ -48,6 +48,12 @@ const feedback = (report: object = {}, more: Partial<FeedbackRecord> = {}): Revi
   title: "The button is missing", expected: D("5"), ...more,
 } });
 
+const round = (more: object = {}, drafts: object | null = {}): ReviewRecord => ({ kind: "round", record: {
+  round: as({ schema: 1, id: "R-abc123def", title: "How version 2 starts", settles: "s", asked_by: { kind: "task", ref: "T-0001" }, agent: "codex", created: DAY(3), questions: [
+    { id: "1", section: "First", question: "Where does it run?", kind: "one", options: [{ label: "Here" }, { label: "There" }] }, { id: "2", section: "First", question: "What is its name?", kind: "text" },
+  ], ...more }), drafts: as(drafts), askedBy: { kind: "task", ref: "T-0001", label: "AA-1", href: "/tasks?task=T-0001" }, project: "AA",
+} });
+
 /** What decides the item. "Ask for changes" doesn't; it has a check of its own. */
 const decides = (actions: ReviewAction[]) => actions.map((a) => a.id).filter((id) => id !== "ask-changes");
 const ids = (r: ReviewRecord) => decides(reviewItem(r).actions);
@@ -64,6 +70,7 @@ const EVERY: ReviewRecord[] = [
   proposal(), proposal({}, { repo: null }), proposal({ suggestion: { action: "issue", note: "", at: "" } }), proposal({ suggestion: { action: "keep", note: "", at: "" } }),
   inbound(), inbound({ url: null }),
   feedback(), feedback({ by: { who: "agent", label: null, session: null } }),
+  round(), round({}, null),
 ];
 
 check("every item: its id leads back to it, one main choice unless it can only be closed, and an effect that is that of its first choice", () => {
@@ -71,13 +78,27 @@ check("every item: its id leads back to it, one main choice unless it can only b
   for (const r of EVERY) {
     const i = reviewItem(r);
     assert.deepEqual(parseReviewId(i.id), { kind: r.kind, ref: (ADAPTERS[r.kind].id as (x: unknown) => string)(r.record) }, i.id);
-    assert.equal(i.decidable, i.actions.length > 0, i.id);
-    assert.equal(i.actions.filter((a) => a.primary).length, isCounted(i) ? 1 : 0, `${i.id} ${i.state.word}`);
+    assert.equal(i.decidable, i.actions.length > 0 || i.page !== null, i.id);
+    assert.equal(i.actions.filter((a) => a.primary).length, isCounted(i) && !i.page ? 1 : 0, `${i.id} ${i.state.word}`);
     assert.equal(new Set(i.actions.map((a) => a.id)).size, i.actions.length, "action ids are unique");
-    if (i.decidable) assert.equal(i.effect, (i.actions.find((a) => a.primary) ?? i.actions[0]).effect);
+    if (i.actions.length) assert.equal(i.effect, (i.actions.find((a) => a.primary) ?? i.actions[0]).effect);
     else assert.ok(i.effect.length > 20, `${i.id} says why: ${i.effect}`);
     assert.ok(i.actions.every((a) => isKnownAction(i.kind, a)));
   }
+});
+
+check("a round of questions is one item with a page of its own: how many have an answer, the next open one, and nothing that decides it here", () => {
+  const typed = { 1: { choices: ["Here"], key: "k1" } }, both = { ...typed, 2: { text: "Shelf", key: "k2" } };
+  const shown = (r: ReviewRecord) => { const i = reviewItem(r); return [i.state.word, i.state.role, i.note]; };
+  assert.deepEqual([round(), round({}, typed), round({}, both), round({}, null)].map(shown), [
+    ["0 of 2 answered", "info", "2 questions. The next open one: Where does it run?"],
+    ["1 of 2 answered", "active", "2 questions. The next open one: What is its name?"],
+    ["2 of 2 answered", "active", "2 questions. All of them have an answer. Look and send."],
+    ["Typed answers unreadable", "warn", "2 questions. The next open one: Where does it run?"],
+  ]);
+  const i = reviewItem(round());
+  assert.deepEqual([i.id, i.page, i.actions, isCounted(i)], ["round:R-abc123def", "/review/round/R-abc123def", [], true]);
+  assert.ok(EVERY.filter((r) => r.kind !== "round").every((r) => reviewItem(r).page === null));
 });
 
 check("a web address in what a source said is a part of its own, and a Markdown link shows where it leads", () => {
@@ -140,7 +161,7 @@ check("the line under every title: a sentence with its subject, what is asked or
   ]);
   for (const r of EVERY) {
     const { id, note, state } = reviewItem(r);
-    assert.match(note, /^(?:"[^"]+" [a-z]|Agents |A |An |It |Applying |Answer|No answer|The |From now on )/, `${id} begins with its subject: ${note}`);
+    assert.match(note, /^(?:"[^"]+" [a-z]|Agents |A |An |It |Applying |Answer|No answer|The |From now on |[0-9]+ questions?\. )/, `${id} begins with its subject: ${note}`);
     assert.doesNotMatch(`${note} ${state.word}`, /base changed|not attempted|Stop hook|UTF-8/i, "no word of the inside");
   }
 });
@@ -173,7 +194,7 @@ check("a link from 0.65.0 leads to the same item: every state of an update, an a
   assert.equal(currentReviewId("activation:view:AA/board|change"), "activation:view:AA/board");
   for (const id of [...EVERY.map((r) => reviewItem(r).id), "inbound:feed/x:new", "activation:skill:new", "activation:skill:claude/one:other", "question:Q-1", "lessons-paused", ""]) {
     assert.equal(currentReviewId(id), id, "one of today stays");
-    assert.equal(renamedItem(new URLSearchParams({ item: id })), null);
+    assert.equal(renamedItem(new URLSearchParams({ item: id })), id.startsWith("round:") ? "/review/round/R-abc123def" : null, "a round has a page of its own");
   }
   assert.equal(renamedItem(new URLSearchParams("tab=history")), null);
 });
