@@ -1,6 +1,7 @@
 // Self-test: a change of tab replaces the entry in the browser's history, so Back leaves the page. The real links, the list's place and the
 // question about typed text in jsdom, over a history of this file's own: jsdom has no Navigation API, and Next's router isn't here.
 //   - the tabs of a project and its number cards, and the tabs under the top bar: three tabs, one Back, the page before;
+//   - the sources of Inbound, and a pack's About and pages, in the same way; a filter adds an entry;
 //   - a page that is no tab, and one that is still on its way, keep their entry;
 //   - a press with Ctrl, Shift or the middle button is the browser's;
 //   - the focus stays on the tab, and typed text is asked about first;
@@ -138,6 +139,24 @@ test("the tabs under the top bar: three tabs, one Back, the page before", async 
     assert.equal(app.here(), "/projects", start);
     await close!();
   }
+});
+
+test("the sources of Inbound, and a pack's About and pages: one Back leads to the page before", async () => {
+  const { React: { createElement: h } } = await parts;
+  const { SourceSwitch } = await import("@/components/inbound/SourceSwitch");
+  const { PackHostBar } = await import("@/components/packs/PackHostBar");
+  const { FilterChips } = await import("@/components/ui/Segmented");
+  const inbound = await browser(["/projects", "/inbound"], (at) => h(SourceSwitch, { current: at.searchParams.get("tab") ?? "mail", tabs: ["mail", "forms", "chat"].map((id) => ({ id, label: `Source ${id}`, count: "2" })) }));
+  for (const name of ["Source forms", "Source chat", "Source mail"]) await inbound.press(name);
+  assert.deepEqual(inbound.urls(), ["/projects", "/inbound?tab=mail"]);
+  await close!();
+  const pack = await browser(["/projects", "/packs/demo/board"], () => h(PackHostBar, { current: "board", pack: { id: "demo", label: "Demo", version: "1.0.0", pages: ["board", "list"].map((id) => ({ id, label: `Page ${id}`, href: `/packs/demo/${id}` })) } }));
+  for (const name of ["Page list", "About"]) await pack.press(name);
+  assert.deepEqual(pack.urls(), ["/projects", "/system?tab=versions&pack=demo"]);
+  await close!();
+  const chips = await browser(["/projects", "/demo"], () => h(FilterChips, { label: "State", selected: "all", options: [{ id: "open", label: "Open", href: "/demo?state=open" }] }));
+  await chips.press("Open");
+  assert.deepEqual(chips.urls(), ["/projects", "/demo", "/demo?state=open"], "a filter is no tab");
 });
 
 test("a record open beside the list: the tab takes its entry, and Back leads to the list", async () => {
