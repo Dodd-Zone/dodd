@@ -70,7 +70,9 @@ export function outsideWhen({ words, zone, on, nextRun }: Pick<OutsideRow, "word
   const own = validZone(zone ?? undefined);
   const due = Date.parse(nextRun ?? "");
   const at = new Date(due > clock.now ? due : clock.now);
-  const elsewhere = zone !== null && /\d:\d\d|^Cron /.test(words) && (!own || zoneOffsetMinutes(at, own) !== zoneOffsetMinutes(at, clock.timeZone));
+  const apart = own ? zoneOffsetMinutes(at, own) - zoneOffsetMinutes(at, clock.timeZone) : NaN;
+  // "Every hour at :05" is the same minute everywhere but in the zones that are half an hour or a quarter off.
+  const elsewhere = zone !== null && (/\d:\d\d|^Cron /.test(words) ? apart !== 0 : / at :\d\d/.test(words) && apart % 60 !== 0);
   const said = elsewhere ? `${words} (${zone})` : words;
   // The others, such as "Once on …" or "Custom schedule", are no words to go on with.
   return on || /^(Once|Only|When|Custom|Cron)\b/.test(words) ? said : wouldRun(said);

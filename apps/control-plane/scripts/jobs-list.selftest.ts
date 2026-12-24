@@ -64,6 +64,10 @@ test("what is wrong with a job", async () => {
   assert.deepEqual(wrong(null, { invalid: "frequency: Required" }).map((t) => t[2]), ["frequency: Required"]);
   assert.deepEqual([wrong({}, { invalid: "x" }), wrong({ managedBy: "cowork" }, { invalid: "x" }), wrong(null, { invalid: "x" })].map(([t]) => /Until its file is correct it does not start by itself\.$/.test(String(t![1]))), [true, false, false], "its scheduled starts are left out, as jobPackHeld has it");
   assert.match(wrong({}, { invalid: "x", held: false })[0]![1]!, /^A definition .* Another definition of the same name can be used, so its scheduled starts go on\.$/, "defined twice: the scheduler asks only whether one can be used");
+  const broken = (over: Parameters<typeof state>[0], more: Parameters<typeof wrong>[1] = {}) => String(wrong(over, { invalid: "x", ...more })[0]![1]).split("then start Dodd again.")[1];
+  assert.deepEqual([broken({ enabled: false }), broken({ enabled: false }, { held: false })], [" It is off, so it does not start by itself.", " It is off, so it does not start by itself."], "no starts are promised for one that is off");
+  assert.deepEqual([broken({}, { held: false, starts: false }), broken({ scheduleError: "no such zone" }, { held: false })], ["", ""], "nor while nothing starts it");
+  assert.match(broken({}, { starts: false })!, /^ Until its file is correct/, "a pause that ends does not start it either");
   const { nextRun } = await import("../components/jobs/job-words");
   const starts = { paused: false, scheduler: { running: true, state: "running", reason: null, message: null } };
   const next = (held: boolean) => nextRun({ state: state({ nextDueAt: "2026-12-23T12:00:00Z" }), held }, starts, clock, "row");
