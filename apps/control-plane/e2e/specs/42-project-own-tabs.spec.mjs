@@ -297,8 +297,11 @@ flow("own.links-real", { server: "empty" }, async ({ page, phone, go, shot }) =>
   await inside(page).locator("html").evaluate((e) => e.addEventListener("click", () => { e.dataset.pressed = "yes"; }, true));
   await press("Missions by address");
   await page.waitForURL(`${dashboard.base}/missions`).catch(async (error) => {
-    const got = await inside(page).locator("html").getAttribute("data-pressed", { timeout: 1000 }).catch(() => null);
-    throw new Error(`${got ? "the report got the press and the dashboard did not follow it" : "the report did not get the press"}: ${error.message}`);
+    const side = await inside(page).locator("html").getAttribute("data-pressed", { timeout: 1000 }).then(
+      (got) => (got ? "the report got the press and the dashboard did not follow it" : "the report did not get the press"),
+      () => `the report is gone, the page is at ${page.url()}`,
+    );
+    throw new Error(`${side}: ${error.message}`, { cause: error });
   });
 });
 
