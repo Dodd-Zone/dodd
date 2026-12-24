@@ -21,12 +21,13 @@
 //
 // The workspace still picks which of its pages appear, with dodd.config.yaml
 // display.pages (ids from WORKSPACE_PAGES): a page left out is only hidden
-// from the tabs and the phone More list, and its URL still works. Library and
+// from the tabs (without Tasks, More has no Task settings either), and its URL
+// still works. Library and
 // Sessions are always shown; naming or omitting them changes nothing.
 //
 // On a phone (760px and below) the rail gives way to a tab bar: Overview, Review,
 // Capture, Work, More (Overview, Work, Capture, More without Review). More lists
-// the pages of the destinations that are not tabs, then the packs.
+// the destinations that are not tabs, Task settings, Search and Feedback.
 //
 // Pure and client-safe: the server resolves it, the client Shell renders it.
 
