@@ -458,6 +458,20 @@ flow("settings.folders", desktop, async ({ page, go }) => {
   await folders.getByRole("button", { name: `Remove ${other}` }).press("Enter");
   await says(folders, /The folders were not changed\. The task settings can't be used, so nothing was saved\./);
   assert.equal(read("content/tasks/settings.yaml"), "projects: [\n");
+  // A file that can't be changed in place, with comments: it asks, and after a no the path need not be typed again.
+  const mine = "# mine\n{projects: [{key: SIDE, name: Side project}, {key: OTHER, name: The other one}]}\n";
+  put("content/tasks/settings.yaml", mine);
+  await add.fill(first);
+  await add.press("Tab");
+  const question = page.getByRole("alertdialog", { name: "Save without the comments?" });
+  await question.waitFor();
+  await page.keyboard.press("Escape");
+  await says(folders, /The folders were not changed\. content\/tasks\/settings\.yaml keeps its comments, so nothing was saved\. Not added: /);
+  assert.equal(read("content/tasks/settings.yaml"), mine);
+  await folders.getByRole("button", { name: "Retry" }).press("Enter");
+  await question.getByRole("button", { name: "Save without comments" }).press("Enter");
+  await folders.getByText(first, { exact: true }).waitFor();
+  await eventually(async () => assert.ok(stored().includes(first)));
   put("content/tasks/settings.yaml", whole);
   await press(page, "Discard");
 });

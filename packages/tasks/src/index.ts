@@ -61,6 +61,7 @@ export {
   TaskSettingsSchema,
   TaskSettingsInvalidError,
   TaskSettingsConflictError,
+  TaskSettingsCommentsError,
 } from "./settings.ts";
 export { projectManifestError } from "./settings.ts";
 export { saveTaskProject } from "./project-entry.ts";

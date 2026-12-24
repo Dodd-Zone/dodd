@@ -9,7 +9,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { parse, stringify } from "yaml";
-import { DEFAULT_SETTINGS, loadTaskSettings, openTaskStore, saveTaskProject, saveTaskSettings, TaskSettingsConflictError, TaskSettingsInvalidError, type LoadedSettings, type TaskSettings } from "./index.ts";
+import { DEFAULT_SETTINGS, loadTaskSettings, openTaskStore, saveTaskProject, saveTaskSettings, TaskSettingsCommentsError, TaskSettingsConflictError, TaskSettingsInvalidError, type LoadedSettings, type TaskSettings } from "./index.ts";
 
 const HEAD = "# Task settings, edited on the dashboard (Tasks, Settings). See the core's docs/tasks-and-mcp.md.\n";
 const root = fs.mkdtempSync(path.join(tmpdir(), "dodd-settings-text-"));
@@ -26,12 +26,21 @@ function workspace(text: string | null) {
 /** What a form sends: the settings that were loaded, with the change. */
 const asked = ({ projects, defaultProject, statuses, priorities }: LoadedSettings, change: Partial<TaskSettings> = {}): TaskSettings =>
   ({ projects, ...(defaultProject ? { defaultProject } : {}), statuses, priorities, ...change });
+/** Whether the last `saved` was refused first, because comments would be lost. */
+let asks = false;
 /** The file after a save of this change. The same save again must change nothing, and what is read back is what was asked for. */
 function saved(text: string, change: (s: LoadedSettings) => Partial<TaskSettings>): string {
   const w = workspace(text), before = w.load();
   assert.equal(before.error, undefined);
   const wanted = asked(before, change(before));
-  saveTaskSettings(w.content, wanted, before.mtime, before.identityRevision);
+  asks = false;
+  try { saveTaskSettings(w.content, wanted, before.mtime, before.identityRevision); }
+  catch (e) {
+    if (!(e instanceof TaskSettingsCommentsError)) throw e;
+    asks = true;
+    assert.equal(w.read(), text, "nothing is written before the yes");
+    saveTaskSettings(w.content, wanted, before.mtime, before.identityRevision, true);
+  }
   const after = w.read();
   assert.deepEqual(asked(w.load()), JSON.parse(JSON.stringify(wanted)));
   saveTaskSettings(w.content, wanted, w.load().mtime);
@@ -296,9 +305,35 @@ priorities:
       const after = saved(text, change), raw = parse(after) as Record<string, unknown>;
       assert.deepEqual([raw["x-shared"], raw["x-copy"]], ["/made/up", { key: "AA", name: "Atlas", dir: "/made/up" }]);
       assert.ok(after.startsWith(HEAD));
+      assert.ok(asks && !after.includes("# mine"));
     }
     // A mapping between braces is written whole, too; the key that isn't known stays.
     assert.deepEqual(parse(saved("{ x-own: [1, 2], projects: [{ key: AA, name: Atlas }] }\n", (s) => ({ projects: edited(s.projects, "AA", { name: "Maps" }) })))["x-own"], [1, 2]);
+  });
+
+  check("a save asks before a person's comments are lost, and only then", () => {
+    const maps = (s: LoadedSettings) => ({ projects: edited(s.projects, "AA", { name: "Maps" }) });
+    const windows = (text: string) => text.replaceAll("\n", "\r\n");
+    const braces = "{ projects: [{ key: AA, name: Atlas }] }\n";
+    const one = (text: string) => { saved(text, maps); return asks; };
+    assert.deepEqual([`${braces}# mine\n`, windows(`# mine\n${braces}`), `\uFEFF# mine\n${braces}`].map(one), [true, true, true]);
+    // Dodd's own first line, a "#" in a value, and a file that is changed in place.
+    assert.deepEqual([braces, HEAD + braces, windows(HEAD + braces), '{ x-own: "# no", x-more: a#b, projects: [{ key: AA, name: Atlas }] }\n', "x-all: &a { key: AA, name: Atlas }\nx-text: |\n  # text\nprojects:\n  - *a\n", FILE].map(one), Array(6).fill(false));
+
+    // Nothing moves before the yes, a change meanwhile comes first, and a damaged file is still refused.
+    const w = workspace(`# mine\n${braces}`), store = w.store(), form = w.load();
+    const less = asked(form, { projects: [] });
+    assert.throws(() => store.saveSettings(less, form.mtime, {}, form.identityRevision), TaskSettingsCommentsError);
+    assert.throws(() => store.addProject({ key: "DD", name: "Delta" }), TaskSettingsCommentsError);
+    assert.throws(() => store.saveSettings(less, form.mtime - 1000, {}, form.identityRevision, true), TaskSettingsConflictError);
+    assert.equal(w.read(), `# mine\n${braces}`);
+    assert.throws(() => store.addProject({ key: "DD", name: "Delta" }, true, form.mtime - 1000), TaskSettingsConflictError);
+    // Tasks move without a question when the settings stay as they are.
+    w.put("content/tasks/T-0001-x.md", "---\nid: T-0001\ntitle: Made up\nstatus: gone\nowner: me\n---\n");
+    assert.equal(store.saveSettings(asked(form), form.mtime, { statuses: { gone: "done" } }, form.identityRevision).moved, 1);
+    assert.equal(w.read(), `# mine\n${braces}`);
+    assert.equal(store.addProject({ key: "DD", name: "Delta" }, true, w.load().mtime).key, "DD");
+    assert.deepEqual(w.load().projects.map((p) => p.key), ["AA", "DD"]);
   });
 
   check("a default that was written out, and a default project that names none, stay as they are", () => {
