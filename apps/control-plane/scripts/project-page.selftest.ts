@@ -162,6 +162,11 @@ async function main() {
       assert.deepEqual([tabs.missions.rows.map((m) => m.slug), tabs.allMissions.rows.filter((m) => m.project === "CC").map((m) => m.slug), facts.missions], [[LOOSE], [LOOSE], 1]);
       assert.deepEqual(ask("BB").tabs.missions.rows.map((m) => m.slug), [OTHER], "one that names its project is that project's");
     });
+    // A header that only the strict reader of the Missions page refuses: the tab names it as that page does, once.
+    changed(`content/missions/${TWO}/README.md`, "---\nstatus: active\nproject: AA\ntags:\n\t- x\n---\n\n# Two\n", () => {
+      const { missions: own, allMissions } = ask().tabs;
+      assert.deepEqual([own.rows.map((m) => m.slug), own.partial.map((p) => p.name), allMissions.partial.map((p) => p.name)], [[ONE], [TWO], [TWO]]);
+    });
     // The settings are damaged: named, as on the Missions page.
     changed("content/tasks/settings.yaml", "projects: [", () => assert.deepEqual(ask().tabs.missions.partial.map((p) => p.name), ["content/tasks/settings.yaml"]));
     assert.match(ask("AA", [{ op: "readdirSync", match: "content/missions" }]).tabs.missions.error?.reason ?? "", /content\/missions can't be read/);

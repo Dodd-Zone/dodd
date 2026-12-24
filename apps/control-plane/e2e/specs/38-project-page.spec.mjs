@@ -228,7 +228,7 @@ flow("project.failures", desktop, async ({ page, go }) => {
   // A mission that can't be read is named by the page and by the tab, and the others stay.
   await changed("content/missions/2026-12-03-damaged/README.md", "---\nproject: [\n---\n", async () => {
     await go(url("ATLAS", "?tab=missions"));
-    await eventually(async () => assert.match(await text(alerts(page).last()), /Some of this page can't be read: 2026-12-03-damaged/));
+    await eventually(async () => assert.match(await text(alerts(page).last()), /1 mission can't be read: 2026-12-03-damaged/));
     assert.equal(await alerts(page).count(), 1, "said once");
     assert.match(await text(body(page)), /Payout rounding/);
   });

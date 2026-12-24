@@ -31,7 +31,7 @@ export const P18 = {
     empty: "the same as no-tasks, no-missions and no-roadmaps",
     "no-match": { url: at("tasks", "&status=done&due=overdue"), expect: ["No tasks match these filters", "Clear filters"] },
     "only-over": { change: ({ put }) => put(`content/missions/${MISSION}/README.md`, "---\nstatus: complete\nproject: ATLAS\n---\n\n# Payout rounding\n"), expect: ["No missions match these filters", "Show all missions"] },
-    "source-unreadable": { change: ({ put }) => put("content/missions/2026-12-03-damaged/README.md", "---\nproject: [\n---\n"), expect: ["Some of this page can't be read: 2026-12-03-damaged", "Payout rounding"] },
+    "source-unreadable": { change: ({ put }) => put("content/missions/2026-12-03-damaged/README.md", "---\nproject: [\n---\n"), expect: ["1 mission can't be read: 2026-12-03-damaged", "Payout rounding"] },
     unreadable: { change: ({ block }) => block("content/missions"), expect: "Missions can't be read" },
     // The mission that can't be read brings the Retry with which the list is read again.
     "old-data": { once: true, change: ({ put }) => put("content/missions/2026-12-03-damaged/README.md", "---\nproject: [\n---\n"), act: async ({ page, block }) => { const retry = page.locator(".dodd-page [data-part='list']").getByRole("button", { name: "Retry" }).first(); await retry.waitFor(); block("content/missions"); await retry.press("Enter"); }, expect: ["Missions can't be read now. These are the ones from before.", "Payout rounding"] },

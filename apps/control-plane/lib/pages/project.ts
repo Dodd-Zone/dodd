@@ -233,10 +233,12 @@ export const loadProjectMissions = pageLoader("Missions", { rows: [], statuses: 
   if (refused) throw new Error(refused);
   const { error, rows, statuses, partial } = await loadMissionsPage();
   if (error) throw new Error(error.reason);
+  // Whose a damaged mission is can't be said, so each project names it: every one that the Missions page does, and what the header counts.
+  const damaged = partial.filter((p) => p.item), names = new Set(damaged.map((p) => p.name));
   // A task that can't be read is said beside the tasks, and a folder of them that can't above every tab.
   const settings = whyUnread("tasks") ? "" : "content/tasks/settings.yaml";
   return {
     rows: rows.filter((m) => m.project === key).sort((a, b) => b.lastActivity.localeCompare(a.lastActivity)), statuses,
-    partial: [...lostMissions(), ...partial.filter((p) => p.name.startsWith("content/roadmaps") || p.name === settings)],
+    partial: [...damaged, ...lostMissions().filter((p) => !names.has(p.name)).map((p) => ({ ...p, item: true })), ...partial.filter((p) => p.name.startsWith("content/roadmaps") || p.name === settings)],
   };
 });
