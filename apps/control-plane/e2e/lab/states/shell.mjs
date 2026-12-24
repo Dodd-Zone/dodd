@@ -189,7 +189,7 @@ export const S09 = {
     "deleted-record": { url: `/tasks/${MINE}`, change: ({ remove: take }) => take("content/tasks/T-0004-task.md"), expect: ["This task does not exist any more.", "All tasks"] },
     project: { url: "/projects/GONE", expect: ["No project called “GONE”", "All projects"] },
     roadmap: { url: "/roadmaps/gone", expect: ["No roadmap called “gone”. It may have been renamed or deleted.", "All roadmaps"] },
-    "pack-page": { url: "/packs/gone/page", expect: ["No installed pack has this page", "Open Versions and updates"] },
+    "pack-page": { url: "/packs/gone/page", expect: ["There is no page “page” in a pack “gone”. Either may have been renamed or removed.", "Look in Versions and updates"] },
   },
 };
 
