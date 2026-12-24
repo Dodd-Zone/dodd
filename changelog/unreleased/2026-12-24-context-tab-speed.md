@@ -1,5 +1,5 @@
 ---
-type: fixed
+type: Fixed
 summary: A project's tab Context opens faster; on a phone the tabs beside the Overview start higher.
 ---
 
