@@ -44,6 +44,7 @@ const parts = (async () => {
   const { ToastHost } = await import("@/components/shell/ToastHost");
   const act = async (go: () => unknown) => { await React.act(async () => { await go(); }); };
   globalThis.fetch = ((url: string, init?: RequestInit) => new Promise<Response>((done, fail) => {
+    init?.signal?.addEventListener("abort", () => fail(init.signal!.reason));
     const settled = (go: () => void) => act(async () => { go(); await new Promise((r) => setTimeout(r, 5)); });
     asked.push({
       url: String(url), body: init?.body ? JSON.parse(init.body as string) : {},
@@ -653,6 +654,53 @@ test("a failure that comes after the dialog was closed is said in a toast, and t
   assert.match(pageSays(), /Capture: note is too long\./);
   await reopen();
   assert.equal(captureBox()!.value, "Buy oats.");
+});
+
+test("a note that is never answered is looked for after a while, and the text can be sent again", async (t) => {
+  const { act } = await parts;
+  const over: (() => void)[] = [];
+  t.mock.method(AbortSignal, "timeout", (ms: number) => {
+    const stop = new AbortController();
+    if (ms > 15_000) over.push(() => stop.abort(new DOMException("The operation was aborted due to timeout", "TimeoutError")));
+    return stop.signal;
+  });
+  await capture();
+  await send("Buy oats.");
+  assert.equal(over.length, 1, "the note has a time limit");
+  await act(async () => { over[0]!(); await new Promise((r) => setTimeout(r, 5)); });
+  await waiting("/api/inbox").answer({ notes: [], skipped: [] });
+  assert.equal(captureBox()!.readOnly, false);
+  assert.match(dialogSays(), /No answer came\. It is not among the waiting notes/);
+  assert.equal(captureBox()!.value, "Buy oats.");
+});
+
+test("why a note could not be written is said also while the Inbox can't be read", async () => {
+  await capture();
+  await (await send("Buy oats.")).answer({ error: "The Inbox folder is full." }, 500);
+  await waiting("/api/inbox").answer({ error: "no" }, 503);
+  assert.match(dialogSays(), /The Inbox folder is full\. It isn't known whether the note was saved/);
+});
+
+test("a late answer leaves the mark of another window's newer note alone", async () => {
+  const { act } = await parts;
+  const newer = JSON.stringify({ text: "Call Ann.", tab: "another", since: Date.now() });
+  await capture();
+  const post = await send("Buy oats.");
+  await act(() => {
+    page.localStorage.setItem("dodd.typed:capture-out", newer);
+    page.dispatchEvent(new page.Event("storage"));
+  });
+  await post.answer({ id: "inbox/a.md", title: "Buy oats." }, 201);
+  assert.equal(page.localStorage.getItem("dodd.typed:capture-out"), newer);
+});
+
+test("an earlier note that is found saved while the dialog opens doesn't close it", async () => {
+  page.localStorage.setItem("dodd.typed:capture", JSON.stringify({ text: "Buy oats." }));
+  page.localStorage.setItem("dodd.typed:capture-out", JSON.stringify({ text: "Buy oats.", tab: "gone", since: Date.now() - 120_000 }));
+  await capture();
+  await waiting("/api/inbox").answer({ notes: [note("Buy oats.")], skipped: [] });
+  assert.equal(captureBox()!.value, "", "the box is free for the next one");
+  assert.equal(document.querySelector("#capture [role=status]")!.textContent, "Note: The earlier note is saved.");
 });
 
 test("a page keeps the name of its tab to itself, so that a tab duplicated from it is another one", async () => {
