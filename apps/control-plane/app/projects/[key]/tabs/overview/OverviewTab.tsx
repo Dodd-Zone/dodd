@@ -19,7 +19,7 @@ import { stateOf } from "@/lib/pages/task-fields";
 import { recordAt } from "@/lib/pages/project-records";
 import { counted } from "@/lib/pages/words";
 import type { WorktreeRow } from "@/lib/project-worktrees";
-import type { TieAgent } from "@/lib/ties";
+import type { Tie, TieAgent } from "@/lib/ties";
 import { dateInZone } from "@/lib/zone-time";
 import { Part } from "@/components/projects/Part";
 import type { Fact, Overview } from "./load";
@@ -77,6 +77,10 @@ function Worktree({ row }: { row: WorktreeRow }) {
   );
 }
 
+/** What waits in a mission leads to the item, and several to the mission, whose panel names each. Not to Review with this project: an idea or a
+ *  lesson from a session has no project, so that list wouldn't show it. */
+const waitingIn = (tie: Tie | undefined, mission: string) => (tie?.waiting.length ? { count: tie.waiting.length, href: tie.waiting.length === 1 ? tie.waiting[0]!.href : mission } : undefined);
+
 export function OverviewTab({ project: { key }, view }: { project: TabProject; view: PageView<Overview> }) {
   const { clock, ties } = useProjectPage();
   const facts = useLast(view.facts), missions = useLast(view.missions), roadmaps = useLast(view.roadmaps);
@@ -116,7 +120,7 @@ export function OverviewTab({ project: { key }, view }: { project: TabProject; v
                 return (
                   <MissionRow
                     key={m.slug} {...clock} as={Link} {...here.mission(m.slug)} recordKey={key} title={m.title} progress={m.progress}
-                    session={session} waiting={tie?.waiting.length ? { count: tie.waiting.length, href: `/review?project=${enc(key)}` } : undefined} lastActivity={m.lastActivity}
+                    session={session} waiting={waitingIn(tie, here.mission(m.slug).href)} lastActivity={m.lastActivity}
                     status={session || clock.now - Date.parse(m.lastActivity) < QUIET_MS ? { kind: "done", label: "On track" } : { kind: "todo", label: "Quiet" }}
                   />
                 );

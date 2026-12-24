@@ -118,7 +118,7 @@ export const loadOverviewPage = pageLoader("Overview", blank, async () => {
   // Without any count of the jobs it is their file or the record of their runs that can't be read.
   const jobs = of("jobs").map(({ reason }) => ({ name: total.failingJobs.now !== null ? SOURCES.jobs! : configError() ? CONFIG : RUNS, reason }));
 
-  const projects = read && projectsOf(read, lost.length > 0 || lostWaiting.length > 0 || total.waiting.now === null || total.open.partial);
+  const projects = read && projectsOf(read, lost.length > 0 || lostWaiting.some((u) => !u.elsewhere) || total.waiting.now === null || total.open.partial);
   const activity = read?.ok && projects?.rows.some((p) => p.activityUnread) ? activityLine(read.unread) : [];
 
   // One fault has one name, however many parts miss something for it. A roadmap is put together with the tasks and questions it names: while

@@ -200,7 +200,7 @@ void (async () => {
 
   const { loadProjectFacts, loadProjectFigures, loadProjectMissions } = await import("../lib/pages/project");
   const { activationsFile } = await import("@dodd/lessons");
-  const { stateFile } = await import("@dodd/activation");
+  const { observeCheck, requestsFile, stateFile } = await import("@dodd/activation");
   const { createProjectContextService } = await import("@dodd/project-context");
   const at = (rel: string) => path.join(root, rel);
   // While a project file is not valid the knowledge updates can't be read at all, so it is put aside for these checks.
@@ -374,14 +374,38 @@ void (async () => {
     assert.deepEqual([feedback.is("DUO"), feedback.view.rows.filter((p) => p.atLeast)], [[0, "Quiet"], []]);
     await samePage("SOLO", "DUO", "ATL");
     fs.rmSync(at(".dodd/feedback"), { recursive: true });
-    // By one that can hold a project's items: none found is not none.
+    // The set of approved skills belongs to no project, so damaged it takes no project's number either.
     for (const file of [stateFile(root), activationsFile(root)]) fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(stateFile(root), "{");
-    const part = await listed();
-    assert.deepEqual(part.is("DUO"), [null, "Unknown"]);
-    assert.ok(part.view.partial.some((p) => p.name === "Waiting"), JSON.stringify(part.view.partial));
-    await samePage("DUO");
+    const skills = await listed();
+    assert.ok((await missing()).includes("activation"));
+    assert.deepEqual([skills.is("SOLO"), skills.is("DUO"), skills.view.partial.filter((p) => p.name === "Waiting")], [[0, "Quiet"], [0, "Quiet"], []]);
+    await samePage("SOLO", "DUO", "ATL");
+    // But it holds the apps and checks of projects, too: none found is not none for a project with an app, or whose check it names.
+    put("content/projects/solo/app/index.html", "<p>Made up</p>\n");
+    const app = await listed();
+    assert.deepEqual([app.is("SOLO"), app.is("DUO")], [[null, "Unknown"], [0, "Quiet"]]);
+    assert.ok(app.view.partial.some((p) => p.name === "Waiting"), JSON.stringify(app.view.partial));
+    await samePage("SOLO", "DUO", "ATL");
+    fs.rmSync(at("content/projects/solo/app"), { recursive: true });
+    // Named in the record, also in lower case, or only in the requests beside a record that is empty.
+    for (const record of ['{"groups":{"check:DUO/verify":', '{"groups":{"check:duo/verify":', ""]) {
+      if (!record) observeCheck(root, { key: "check:DUO/verify", commands: [{ label: "verify", command: "pnpm test" }] });
+      fs.writeFileSync(stateFile(root), record);
+      const check = await listed();
+      assert.deepEqual([check.is("SOLO"), check.is("DUO")], [[0, "Quiet"], [null, "Unknown"]], record || "empty");
+      await samePage("SOLO", "DUO");
+    }
+    // Both of them damaged: a check that waits stands only in the requests, so it may be any project's.
+    fs.writeFileSync(requestsFile(root), "{");
+    assert.deepEqual((await listed()).is("SOLO"), [null, "Unknown"]);
+    fs.rmSync(requestsFile(root));
+    // Where it can't even be opened, nobody knows whose it names.
     fs.rmSync(stateFile(root));
+    fs.mkdirSync(stateFile(root));
+    assert.deepEqual((await listed()).is("SOLO"), [null, "Unknown"]);
+    await samePage("SOLO", "DUO");
+    fs.rmdirSync(stateFile(root));
 
     // The counter itself can't be read: no number, never 0.
     noCounter.on = true;

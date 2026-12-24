@@ -18,7 +18,7 @@ import { feedbackDigest, feedbackTitle, readFeedback } from "@dodd/tasks/feedbac
 import { discoverJobDefinitions, loadWorkspaceConfig } from "@dodd/jobs";
 import { broadPrompts, changesAskedOf, currentSetPreview as lessonSet, heldOrder, ID_RE, lessonFromCandidate, LESSONS_DIR, parseFrontmatter, readQueue, shownDigest, validateLesson, type QueueItem, type Triggers } from "@dodd/lessons";
 import { parseSessionPath, sessionIdsInHead } from "@dodd/lessons/session-roots";
-import { currentSetPreview as activationSet, SKILL_ROOTS } from "@dodd/activation";
+import { currentSetPreview as activationSet, requestsFile, scanViews, SKILL_ROOTS, stateFile } from "@dodd/activation";
 import { parseInboundDecisionId } from "@dodd/core-lib/inbound-contract";
 import { CONTENT_ROOT, ROOT, STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { groupName, KIND_WORD, PROBLEM_WORD } from "@/lib/activation-view";
@@ -50,6 +50,23 @@ export interface QueueOptions {
   itemsOnly?: boolean;
   /** Told the content path an item was found in, by item id. */
   onSource?: (id: string, file: string) => void;
+}
+
+/** Whose approvals a damaged record can hide. Skills belong to no project; a project's app or check does, so it is one with an app folder, or one
+ *  that the record or the requests beside it still name. Nothing is said where that can't be told: then it may be any project. One case stays
+ *  unseen: the removal of an app waits, and the damage took its name. */
+function approvalsOf(projectKey: (label: string | undefined) => string | null): Pick<ReviewUnread, "elsewhere" | "projects"> {
+  try {
+    const { groups, held } = scanViews(WORKSPACE_ROOT), keys = [...groups, ...held].map((g) => g.key);
+    if (keys.includes("view:*")) return {};
+    let requests = "";
+    try { requests = fs.readFileSync(requestsFile(WORKSPACE_ROOT), "utf8"); } catch (err) { if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err; }
+    const named = [...keys, requests, fs.readFileSync(stateFile(WORKSPACE_ROOT), "utf8")].flatMap((text) => [...text.matchAll(/\b(?:view|check):([^/"\s]+)\//g)].map((m) => projectKey(m[1])));
+    const projects = [...new Set(named.filter((key) => key !== null))].sort();
+    return projects.length ? { projects } : { elsewhere: true };
+  } catch {
+    return {};
+  }
 }
 
 /** Everything that waits for the owner. */
@@ -152,7 +169,7 @@ export async function readStores(only?: ReviewKind, options: QueueOptions = {}):
   // With the items only there is no notice to say it, so a damaged approval record is named as unread.
   if (paused < 0 && options.itemsOnly) unread.push({ source: "lesson", reason: pausedLine("lesson", true) });
   const act = wants("activation") ? shared?.activation : null;
-  if (act?.status === "corrupt" && options.itemsOnly) unread.push({ source: "activation", reason: pausedLine("activation", true) });
+  if (act?.status === "corrupt" && options.itemsOnly) unread.push({ source: "activation", reason: pausedLine("activation", true), ...approvalsOf(projectKey) });
   if (act?.status === "ok") {
     // An app's and a check's key name their project: view:<project>/app, check:<project>/<name>.
     for (const group of act.groups) records.push({ kind: "activation", record: { group, project: projectKey(/^(?:view|check):([^/]+)\//.exec(group.group)?.[1]) } });

@@ -7,7 +7,7 @@ import path from "node:path";
 import { cache } from "react";
 import { invalidManifestMessage, readMachineRegistry, readProjectDocuments, ProjectRegistryError, type InvalidProjectManifest, type ManifestRecord } from "@dodd/core-lib/project-identity";
 import { loadTaskSettings, projectResolver } from "@dodd/tasks";
-import type { CountFlow, CountSeries, CountsUnread, ProjectCountRow } from "@dodd/tasks/counts";
+import { mayLack, type CountFlow, type CountSeries, type CountsUnread, type ProjectCountRow } from "@dodd/tasks/counts";
 import { slugsNamedBy } from "@dodd/tasks/derive";
 import { CONTENT_ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { loadCounts } from "@/lib/data/counts";
@@ -190,7 +190,7 @@ export const loadProjectFigures = pageLoader("The numbers", NO_NUMBERS, async (k
   const files = read.ok ? read.model.unreadable.filter((t) => !t.project || t.project === key).length : 0;
   const row = projects.find((p) => p.key === key);
   const tasks = whyUnread("tasks");
-  const waiting = unread.filter((u) => u.source !== "jobs" && u.source !== "tasks" && !u.elsewhere);
+  const waiting = unread.filter((u) => u.source !== "jobs" && u.source !== "tasks" && mayLack(u, key));
   const noWaiting = row?.waiting.now === null;
   const inPart = (of: CountSeries): CountSeries => (own ? { ...of, partial: Boolean(own.tasksUnread) } : of);
   return {
