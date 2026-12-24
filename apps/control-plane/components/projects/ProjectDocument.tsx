@@ -300,7 +300,7 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, o
       }
       const m = bridgeMessage(event.data);
       if (!m || m.type === "ready") return;
-      if (m.type === "resize") setHeight(m.fills ? null : Math.max(120, Math.min(TALLEST, Math.round(m.height!))));
+      if (m.type === "resize") setHeight((first) => (m.fills ? null : first ?? Math.max(120, Math.min(TALLEST, Math.round(m.height!)))));
       else if (m.type === "navigate") {
         const target = navigationTarget(m.href, window.location.origin);
         // Another tab of this project takes the place of this one, as in the tab strip (TabLink).
