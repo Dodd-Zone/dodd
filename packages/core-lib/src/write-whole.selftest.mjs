@@ -54,7 +54,7 @@ test("a disk that fills up keeps the old file and leaves nothing beside it", { s
     for (const data of ['"n".repeat(300_000)', "new Uint8Array(300_000)"]) {
       const script = `const { writeFileAtomic } = await import(${atomic});
         try { writeFileAtomic(process.argv[1], ${data}); console.log("saved"); } catch (e) { console.log(e.code); }`;
-      const run = spawnSync("bash", ["-c", 'ulimit -f 64; exec "$@"', "bash", process.execPath, "--input-type=module", "-e", script, file], { encoding: "utf8", cwd: path.dirname(fileURLToPath(import.meta.url)) });
+      const run = spawnSync("bash", ["-c", 'ulimit -f 64; exec "$NODE" "$@"', "bash", "--input-type=module", "-e", script, file], { encoding: "utf8", env: { ...process.env, NODE: process.execPath }, cwd: path.dirname(fileURLToPath(import.meta.url)) });
       assert.match(run.stdout.trim(), /^(EFBIG|ENOSPC)$/, run.stderr);
       assert.equal(fs.readFileSync(file, "utf8"), old);
       assert.deepEqual(fs.readdirSync(dir), ["store.json"]);

@@ -16,12 +16,11 @@ const isAddress = (angle, plain) => {
 };
 
 // Nothing, or one title, which may hold escaped quotes and go on over lines up to an empty one.
-const TITLE = /[ \t]*(?:(?:"[^"\\]*(?:\\[\s\S][^"\\]*)*"|'[^'\\]*(?:\\[\s\S][^'\\]*)*'|\([^()\\]*(?:\\[\s\S][^()\\]*)*\))[ \t]*)?(?=\r?\n|\r?$)/y;
+const TITLE = /^[ \t]*(?:(?:"[^"\\]*(?:\\[\s\S][^"\\]*)*"|'[^'\\]*(?:\\[\s\S][^'\\]*)*'|\([^()\\]*(?:\\[\s\S][^()\\]*)*\))[ \t]*)?(?=\r?\n|\r?$)/;
 
 /** Whether nothing but a title stands from `at`, where a definition's address ends. */
 export function onlyTitleAt(text, at) {
-  TITLE.lastIndex = at;
-  const found = TITLE.exec(text);
+  const found = TITLE.exec(text.slice(at)); // V8 copies nothing for a slice
   return !!found && !/\n[ \t]*\r?\n/.test(found[0]);
 }
 

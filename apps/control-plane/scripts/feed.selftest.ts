@@ -59,16 +59,17 @@ async function main() {
   // ---- the dashboard's own server: routes called over HTTP, as a browser page and as a script call them
   (await import("../lib/page-requests")).markPageRequests();
   type Handler = (req: Request, ctx: { params: Promise<Record<string, string>> }) => Promise<Response>;
-  const routes: Record<string, Handler> = {};
+  const routes = new Map<string, Handler>();
   for (const [url, file] of [["/api/tasks", "tasks"], ["/api/proposals", "proposals"], ["/api/lessons/candidates", "lessons/candidates"], ["/api/activation", "activation"], ["/api/missions/move", "missions/move"]]) {
-    routes[url!] = ((await import(`../app/api/${file}/route`)) as { POST: Handler }).POST;
+    routes.set(url!, ((await import(`../app/api/${file}/route`)) as { POST: Handler }).POST);
   }
   const server = http.createServer(async (req, res) => {
     let body = "";
     for await (const chunk of req) body += String(chunk);
     // Anything else on this PC may call a port of the system's range: it gets a 404.
-    if (!Object.hasOwn(routes, req.url!)) return void res.writeHead(404).end();
-    const r = await routes[req.url!]!(new Request(`http://${req.headers.host}${req.url}`, { method: "POST", headers: req.headers as Record<string, string>, body }), { params: Promise.resolve({}) });
+    const route = routes.get(req.url!);
+    if (typeof route !== "function") return void res.writeHead(404).end();
+    const r = await route(new Request(`http://${req.headers.host}${req.url}`, { method: "POST", headers: req.headers as Record<string, string>, body }), { params: Promise.resolve({}) });
     res.writeHead(r.status);
     res.end(await r.text());
   });
