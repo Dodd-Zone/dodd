@@ -42,10 +42,12 @@ const jobs = [
   job("blind", "node", true), // runs, and then its record of runs can't be read
   job("garbled", "node", true), // the trigger's answer can't be read
   job("dark", "node", true), // the trigger hangs, and then the record can't be read
+  job("quiet", "node", true), // has an earlier run; the trigger hangs and records nothing
   { id: "broken", state: null, invalid: "job.yaml: runner is missing" },
   { id: "left-over", state: null, orphan: true },
 ];
 const runs = new Map<string, Run[]>([["gone-log", [{ id: 1, outcome: "failed", error: "it stopped", log: "", state: "gone" }]]]);
+runs.set("quiet", [{ id: 500, outcome: "completed", error: null, log: "an earlier run\n", state: "ok" }]);
 const triggered: string[] = [];
 let mode: "ok" | "staging" | "other-workspace" | "not-json" = "ok";
 let nextRun = 1;
@@ -73,6 +75,7 @@ const server = http.createServer((req, res) => {
   }
   if (what === "trigger" && req.method === "POST") {
     if (mode === "staging") return send(409, { error: "staging", staging: true });
+    if (name === "quiet") return void held.push(res);
     if (name === "busy") return send(200, { job: name, ran: false, result: null, run: null });
     triggered.push(name);
     const run: Run = { id: nextRun++, outcome: name === "slow" ? "running" : "completed", error: null, log: `${name} began\n${name} ended\n`, state: "ok" };
@@ -139,6 +142,8 @@ try {
   check("with a record that can't be read it is not known whether the job started", r.refused && /not known whether dark started/.test(r.value.error) && !/no new run/.test(r.value.error), r);
   r = await start("dark");
   check("with a record that can't be read before the start nothing is started", r.refused && /Nothing was started: the record of runs can't be read/.test(r.value.error) && triggered.filter((n) => n === "dark").length === 1, r);
+  r = await start("quiet");
+  check("an earlier run is not taken for the one that was asked for", r.refused && /not known whether quiet started.*no new run yet/.test(r.value.error), r);
   mode = "staging";
   r = await start("sweep");
   check("the staging dashboard's question is left to the user", r.refused && /staging/.test(r.value.error) && triggered.filter((n) => n === "sweep").length === 1, r);
