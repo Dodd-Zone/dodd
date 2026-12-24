@@ -48,8 +48,8 @@ flow("review.history", both, async ({ page, phone, go, shot }) => {
   for (const words of [/^Answered Question/, /3h ago ORBIT$/]) assert.match(whole, words);
   for (const [title, outcome] of [["rerun the full suite", "Rejected"], ["Pause the ATLAS sync", "Withdrawn"], ["flaky date parser", "Sent as an issue"], ["Board columns", "Kept"], ["retry policy", "Applied"], ["another port", "Declined"], ["Quote the path twice", "Merged"]]) assert.ok((await row(page, title).innerText()).includes(outcome), `${title}: ${outcome}`);
   assert.match(await row(page, "rerun the full suite").innerText(), /\bMe\b/);
-  assert.match(await row(page, "flaky date parser").innerText(), /Posts publicly/);
-  assert.doesNotMatch(await row(page, "rerun the full suite").innerText(), /Posts publicly/);
+  assert.match(await row(page, "flaky date parser").innerText(), /Posted publicly/);
+  assert.doesNotMatch(await row(page, "rerun the full suite").innerText(), /publicly/);
   assert.doesNotMatch(await row(page, "Pause the ATLAS sync").innerText(), /\bMe\b/, "nobody is named where the store doesn't say");
   await expectAccessible(page);
   await expectNotClipped(page);
@@ -96,6 +96,8 @@ flow("review.history-item", both, async ({ page, phone, go, shot }) => {
   await text(page, "End of the reason.").waitFor();
   const report = (await (await fetch(`${dashboard.base}/api/review/history?kind=feedback`)).json()).rows[0].id;
   await go(at(report));
+  await settled(page); // the panel refuses a press in its first half second
+  await panel(page).getByText("Technical details").click();
   for (const words of ["The last one can't be reached.", "All of them can be reached.", "width: 640"]) await text(page, words).waitFor();
   assert.equal(await panel(page).getByRole("link", { name: "/tasks?view=board" }).getAttribute("href"), "/tasks?view=board");
   await settled(page);

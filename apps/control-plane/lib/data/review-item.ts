@@ -224,7 +224,7 @@ function panel({ kind, record: r }: ReviewRecord): Panel | null {
     case "question": {
       const q = r.question;
       return {
-        summary: [q.context], revision: [["Question", q.id], ["Asked", day(q.created)], ["Answers go to", `${q.asked_by.kind} ${r.askedBy.label}`], ["Shown as", r.shown]],
+        summary: [q.context], facts: [{ label: "Task", value: r.taskTitle ?? null, href: r.askedBy.href }], revision: [["Question", q.id], ["Asked", day(q.created)], ["Answers go to", `${q.asked_by.kind} ${r.askedBy.label}`], ["Shown as", r.shown]],
         evidence: { said: [], references: (q.references ?? []).map((written) => reference(String(written))), sessions: (q.sessions ?? []).map((id) => sessionOf(String(id))).map(({ ref, label, href }) => ({ ref, label: clean(label), href })) },
       };
     }

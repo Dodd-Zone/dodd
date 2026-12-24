@@ -104,7 +104,7 @@ export async function readStores(only?: ReviewKind, options: QueueOptions = {}):
   };
 
   const store = taskStore();
-  let tasks: Task[] = [];
+  let tasks: Task[] = [], tasksRead = false;
   let projectKey: (label: string | undefined) => string | null = () => null;
   try {
     const settings = store.settings();
@@ -113,6 +113,7 @@ export async function readStores(only?: ReviewKind, options: QueueOptions = {}):
     // projectResolver gives back a label it doesn't know; here that is no project.
     projectKey = (label) => { const key = resolve(label); return key && known.has(key) ? key : null; };
     tasks = store.list();
+    tasksRead = true;
   } catch {
     options.storeFailed?.();
     // A question then has no project and shows its plain ref.
@@ -130,8 +131,9 @@ export async function readStores(only?: ReviewKind, options: QueueOptions = {}):
     const resolveTask = taskResolver(store);
     for (const q of decisions.filter((d) => !d.answer && !d.withdrawn)) {
       read("question", `The question ${q.id} can't be read.`, () => {
-        const task = q.asked_by.kind === "task" ? taskOf(q, tasks, resolveTask) : undefined;
-        records.push({ kind: "question", record: { question: q, expected: answerPreconditionOf(q), shown: shownQuestionDigest(q), requestId: randomUUID(), askedBy: askerOf(q, task, jobs, options.onSource && ((file) => options.onSource!(`question:${q.id}`, file))), jobsUnread, project: projectKey(task?.project) } });
+        const byTask = q.asked_by.kind === "task", task = byTask ? taskOf(q, tasks, resolveTask) : undefined;
+        const lost = byTask && !task ? lostTask(q, tasksRead ? tasks : null, resolveTask, () => store.trashed()) : null;
+        records.push({ kind: "question", record: { question: q, expected: answerPreconditionOf(q), shown: shownQuestionDigest(q), requestId: randomUUID(), askedBy: askerOf(q, task, jobs, options.onSource && ((file) => options.onSource!(`question:${q.id}`, file))), jobsUnread, lost, taskTitle: task?.title, project: projectKey(task?.project) } });
         if (!q.options.every(isAnswer)) unread.push({ source: "question", reason: `The question ${q.id} has an answer that isn't valid text; that answer isn't offered.` });
       });
     }
@@ -228,17 +230,33 @@ export async function readStores(only?: ReviewKind, options: QueueOptions = {}):
   return { records, ownerActions, notices, unread, shared };
 }
 
-/** The task that asked: the one bound when the question was asked (null: none then), else the one its ref names. */
-export function taskOf(q: Decision, tasks: Task[], resolve: ReturnType<typeof taskResolver>): Task | undefined {
-  let id = q.task_id;
-  if (id === undefined) {
-    try {
-      id = resolve(q.asked_by.ref, q.created ?? ""); // as the answer finds it: without a time, none
-    } catch {
-      id = null; // a broken task file leaves it open: say nothing rather than guess
-    }
+type Resolve = ReturnType<typeof taskResolver>;
+/** The id of the task that asked: the one bound when the question was asked (null: none then), else the one its ref names, as the answer finds it:
+ *  without a time, none. undefined: a broken task file leaves it open. */
+function askingId(q: Decision, resolve: Resolve): string | null | undefined {
+  if (q.task_id !== undefined) return q.task_id;
+  try {
+    return resolve(q.asked_by.ref, q.created ?? "");
+  } catch {
+    return undefined;
   }
+}
+/** The task that asked, where it can be opened. */
+export function taskOf(q: Decision, tasks: Task[], resolve: Resolve): Task | undefined {
+  const id = askingId(q, resolve);
   return id ? tasks.find((t) => t.id === id && !t.broken) : undefined;
+}
+/** Why the task that asked can't be opened, where its answer is kept for it all the same or can't be saved; null: there is none. `tasks`: null when they can't be read. */
+function lostTask(q: Decision, tasks: Task[] | null, resolve: Resolve, trashed: () => Task[]): "trash" | "unread" | "unsaved" | null {
+  const id = askingId(q, resolve);
+  if (id === undefined) return "unsaved";
+  if (!id) return null;
+  if (!tasks || tasks.some((t) => t.id === id)) return "unread";
+  try {
+    return trashed().some((t) => t.id === id) ? "trash" : null;
+  } catch {
+    return "unread";
+  }
 }
 
 const reachOf = (fm: Record<string, unknown>): ReviewReach => ({

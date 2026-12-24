@@ -75,7 +75,7 @@ export const P09 = {
       expect: "LONGESTKEY-10452",
     },
     one: "the same as default",
-    many: { change: ({ put }) => { for (let n = 1; n <= 60; n++) put(...trashed(`T-1${String(n).padStart(3, "0")}`, `ATLAS-${900 + n}`, `Deleted task ${n}`)); }, expect: "Deleted task 60" },
+    many: { change: ({ put }) => { for (let n = 1; n <= 60; n++) put(...trashed(`T-1${String(n).padStart(3, "0")}`, `ATLAS-${900 + n}`, `Deleted task ${n}`)); }, expect: [/^Deleted task \d+$/, "Show 20 more"] },
     "read-only": "waits for a read-only view in the app: there is none yet",
   },
 };

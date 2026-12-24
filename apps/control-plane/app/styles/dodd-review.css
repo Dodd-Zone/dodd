@@ -5,6 +5,14 @@
 /* A text as somebody wrote it, line by line, and in a box of its own where the words are an agent's and not Dodd's. */
 .rq-written { overflow-wrap: anywhere; white-space: pre-wrap; }
 .rq-theirs { padding: var(--dodd-space-md); border: var(--dodd-border-width) solid var(--dodd-color-separator); border-radius: var(--dodd-radius-md); background: var(--dodd-color-surface); }
+/* Evidence: each kind under its name, and a path with its button at the end of the line. */
+.rq-part + .rq-part { margin-top: var(--dodd-space-lg); }
+.rq-part > :is(h3, h4) { margin: 0 0 var(--dodd-space-sm); color: var(--dodd-color-text-secondary); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
+.rq-list > .rq-file { display: flex; align-items: center; justify-content: space-between; gap: var(--dodd-space-md); }
+.rq-file > :first-child { min-width: 0; overflow-wrap: anywhere; }
+.rq-file > :last-child { flex: none; }
+/* A text for GitHub is read whole before it is posted, so its lines wrap. */
+[data-part='posting'] .dodd-code > [data-part='code'] > code { overflow-wrap: anywhere; white-space: pre-wrap; }
 .rq-list { display: grid; gap: var(--dodd-space-sm); margin: 0; padding: 0; list-style: none; }
 .rq-list > li { min-width: 0; overflow-wrap: anywhere; }
 .rq-list > li > .dodd-button { max-width: 100%; margin-inline-start: calc(-1 * var(--dodd-space-md)); overflow-wrap: anywhere; }
@@ -36,6 +44,12 @@
 @media (max-width: 760px), (pointer: coarse) {
   .rq-pick > .dodd-choice { justify-content: start; }
   .rq-way { display: inline-flex; align-items: center; min-height: var(--dodd-size-control-phone); }
+}
+
+/* On a card the kind stands right beside its box, and an item without one needs no room for it. The box's 44px reach over the lines around it. */
+@container (max-width: 750px) {
+  .rq-pick:empty { display: none; }
+  .rq-pick > .dodd-choice { margin-block: calc(-1 * var(--dodd-space-sm)); margin-inline-end: calc(-1 * var(--dodd-space-lg)); }
 }
 
 /* The set that ends a pause, right under its notice. */

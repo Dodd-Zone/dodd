@@ -86,6 +86,13 @@ function row(kind: ReviewKind, ref: string, r: Given): ReviewHistoryRow {
   return made;
 }
 
+/** The same row with a link, which is only known when the row is handed out. Its whole text stays with it: a plain copy would lose that. */
+export function linkedRow(r: ReviewHistoryRow, target: NonNullable<ReviewHistoryRow["target"]>): ReviewHistoryRow {
+  const made: ReviewHistoryRow = { ...r, target: { label: line(target.label, 80), href: target.href } }, all = uncut.get(r);
+  if (all !== undefined) uncut.set(made, all);
+  return made;
+}
+
 const taskHref = (id: string) => `/tasks?${new URLSearchParams({ task: id })}`;
 const lessonTarget = (id: string) => ({ label: id, href: "/library/lessons?tab=lessons" });
 
@@ -94,7 +101,6 @@ const lessonTarget = (id: string) => ({ label: id, href: "/library/lessons?tab=l
 /** An answered or withdrawn question; null while it waits. */
 export function questionRow(q: Decision, at: { project: string | null; task: { id: string; label: string } | null }): ReviewHistoryRow | null {
   if (q.damaged || (!q.answer && !q.withdrawn)) return null;
-  const { kind, ref } = q.asked_by;
   const note = q.answer?.note ? ` (${q.answer.note})` : "";
   return row("question", q.id, {
     title: q.question, project: at.project,
@@ -102,7 +108,7 @@ export function questionRow(q: Decision, at: { project: string | null; task: { i
     detail: q.withdrawn ? q.withdrawn.reason : `${q.answer!.choice}${note}`,
     decidedAt: q.withdrawn?.at ?? q.answer!.at,
     decidedBy: q.answer?.decidedBy === "me" ? "me" : null, // stored for a click only
-    target: at.task ? { label: at.task.label, href: taskHref(at.task.id) } : kind === "job" ? { label: ref, href: `/system?${new URLSearchParams({ job: ref })}` } : null,
+    target: at.task ? { label: at.task.label, href: taskHref(at.task.id) } : null,
   });
 }
 
