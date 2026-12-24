@@ -50,7 +50,7 @@ test('Row: the link holds the title alone, and nothing else is inside it', () =>
 });
 
 test('Row: missing, blank and odd data', () => {
-  assert.equal(words(row({ title: ' ', recordKey: null, status: null })), '–|Untitled|?|Unknown');
+  assert.equal(words(row({ title: ' ', recordKey: null, status: null })), '–|Untitled|Unknown');
   assert.equal(words(row({ status: 'Marinating' })), 'Retry payouts|Marinating');
   assert.equal(words(row({ recordKey: 'A-1', meta: ['Me'], progress: { label: 'x', total: 2 }, status: 'Done', actions: 'x', fault: "File can't be read" })), 'A-1|Retry payouts|File can&#x27;t be read|x', 'a fault takes the place of what can not be known');
   for (const odd of ODD) assert.ok(row({ title: odd, recordKey: odd, note: 'x', fault: odd, href: odd, status: typeof odd === 'object' && odd ? null : odd }));

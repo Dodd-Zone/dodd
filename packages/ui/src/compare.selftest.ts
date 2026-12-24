@@ -198,7 +198,7 @@ test('Log: every state says so in words', () => {
   assert.match(words({ status: 'Failed' }), /^Failed/);
   for (const status of ['Success', 'success', { kind: 'done', label: 'Success' } as const]) assert.match(log({ status }), /data-kind="done".*success</i);
   assert.match(log({ label: 'Log of nightly' }), /<section class="dodd-log dodd-focus" aria-label="Log of nightly" tabindex="-1">.*role="group" aria-label="Log of nightly, lines"/s);
-  assert.match(words({ status: null }), /^\?Unknown/);
+  assert.match(words({ status: null }), /^Unknown/);
   assert.match(log({ status: 'Running' }), /<div data-part="line" data-now="true"><span data-part="text">b</);
   assert.doesNotMatch(log({ status: 'Failed' }), /data-now/);
   for (const odd of [NaN, {}, 5, true] as never[]) assert.match(words({ text: odd }), /^Log unavailable/);

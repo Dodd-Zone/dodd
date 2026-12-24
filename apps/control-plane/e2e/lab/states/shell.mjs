@@ -171,10 +171,10 @@ export const S08 = {
       once: true,
       act: async ({ page }) => {
         await remove(page, TITLE);
-        await fails(page, "/api/tasks/trash", "The file can't be moved now (EBUSY).");
+        await fails(page, "/api/tasks/trash", "The task's file can't be moved out of the trash now, because another program uses the file. Try again in a moment.");
         await press(page, page.locator(".dodd-toasts"), "Undo");
       },
-      expect: [(page) => page.locator('.dodd-toasts [data-tone="error"]').filter({ hasText: `“${TITLE}” is still in the trash: The file can't be moved now (EBUSY).` }), (page) => button(page.locator(".dodd-toasts"), "Retry")],
+      expect: [(page) => page.locator('.dodd-toasts [data-tone="error"]').filter({ hasText: `“${TITLE}” is still in the trash: The task's file can't be moved out of the trash now, because another program uses the file. Try again in a moment.` }), (page) => button(page.locator(".dodd-toasts"), "Retry")],
     },
   },
 };
