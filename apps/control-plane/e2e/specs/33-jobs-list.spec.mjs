@@ -7,6 +7,7 @@ import { after, before } from "node:test";
 import { fileURLToPath } from "node:url";
 import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
 import { configFile, definition, modulesOf, openRuns, writeJobs, writeLease, writeRuns, ZONE } from "../fixtures/jobs.mjs";
+import { outsideEnv } from "../fixtures/outside.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
 import { count, expectAccessible, expectCount, expectWidths, focused, links, openList, rows } from "../lib/list-page.mjs";
 import { afterWrite, eventually, settle } from "../lib/page.mjs";
@@ -33,7 +34,7 @@ before(async () => {
   writeRuns(ws);
   runs = openRuns(ws);
   config = fs.readFileSync(configFile(ws), "utf8");
-  const homes = Object.fromEntries(["CLAUDE_CONFIG_DIR", "CODEX_HOME", "AGY_HOME", "ANTIGRAVITY_HOME"].map((name) => [name, path.join(root, "homes", name)]));
+  const homes = outsideEnv(path.join(root, "homes")); // no other tool has a schedule here: 33-jobs-outside.spec.mjs
   for (const dir of Object.values(homes)) fs.mkdirSync(dir, { recursive: true });
   const start = (TZ) => startDashboard({ app: path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".."), env: dashboardEnv({ home: ws, dist: ".next-e2e", extra: { DODD_WIDGET: "0", TZ, ...homes } }) });
   dashboard = await start(ZONE);

@@ -12,12 +12,14 @@ import { registerHooks } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
-import type { JobRecord } from "../lib/pages/jobs";
+// @ts-expect-error -- the fixture is plain JavaScript, shared with the browser tests
+import { outsideEnv } from "../e2e/fixtures/outside.mjs";
+import type { JobRecord, ListedJob } from "../lib/pages/jobs";
 import type { RecordView } from "../lib/pages/record-view";
 
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-job-record-")));
-process.env.DODD_HOME = root;
-process.env.DODD_SCHEDULER = "0";
+// The list reads the schedules of other tools too: here they have none.
+Object.assign(process.env, { DODD_HOME: root, DODD_SCHEDULER: "0", ...outsideEnv(path.join(root, "tools")) });
 registerHooks({ resolve: (name, context, next) => next(name === "next/navigation" ? "next/dist/client/components/navigation.react-server.js" : name, context) });
 
 test("one job", async () => {
@@ -38,7 +40,7 @@ test("one job", async () => {
   const names = (view: RecordView<JobRecord>) => view.partial.map((p) => p.name);
   /** What stands in the row and in the panel. */
   const agree = async (id: string) => {
-    const row = (await loadJobsPage()).rows.find((j) => j.id === id)!;
+    const row = (await loadJobsPage()).rows.find((j) => j.id === id) as ListedJob;
     const { runs: _, onSince: __, lastTokens: ___, paused: ____, scheduler: _____, partial: ______, asOf: _______, counts: ________, ...panel } = await loadJob(id);
     assert.deepEqual(panel, row, id);
     return row;

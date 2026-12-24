@@ -508,6 +508,8 @@ return <MissionPage slug={slug} view={loadMission(slug)} />;
   `groups.head` returns only says that there is one); beside an open record the toolbar stays in view; Enter on a row leads to the title
   of its record, Escape back to the row. A page gives the times in its rows `exact="row"`, and leaves out a button that can do nothing now.
   Groups that are for information only can be folded at first (`groups.folded`, with `keep`); a search or a filter opens them.
+  In a list of two levels a group whose `head` returns null has its rows right under the outer header, and an outer group in `within.last`
+  can stand without a row (`stands`), with an alert under its header (`top`), where its source can't be read.
   A filter named `project` shows the names of the projects beside their keys. The `title` (or `name`) of the open row is what the browser's tab says, also after a new reading and for a row that the filters leave out; a record panel says the title of its `header`. The page needs a `<RecordTitle />`.
   A link with a value that a filter doesn't have finds nothing, and the list says which.
 - **What waits and who works** is `const ties = useTies()`: `<TiesNote ties={ties} asOf={asOf} sources={[…]} />` in the page's `notes` (it names a source that

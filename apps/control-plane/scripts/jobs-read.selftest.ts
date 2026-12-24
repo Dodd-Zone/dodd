@@ -12,10 +12,13 @@ import { registerHooks } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
+// @ts-expect-error -- the fixture is plain JavaScript, shared with the browser tests
+import { outsideEnv } from "../e2e/fixtures/outside.mjs";
+import type { JobsView, ListedJob } from "../lib/pages/jobs";
 
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-jobs-read-")));
-process.env.DODD_HOME = root;
-process.env.DODD_SCHEDULER = "0";
+// The page reads the schedules of other tools too: here they have none (scripts/jobs-outside-read.selftest.ts has some).
+Object.assign(process.env, { DODD_HOME: root, DODD_SCHEDULER: "0", ...outsideEnv(path.join(root, "tools")) });
 // Next's bundler gives a server file this part of next/navigation; plain Node would load the browser's.
 registerHooks({ resolve: (name, context, next) => next(name === "next/navigation" ? "next/dist/client/components/navigation.react-server.js" : name, context) });
 /** Every file with its content, but for SQLite's own bookkeeping beside the history. */
@@ -26,7 +29,8 @@ test("the Jobs page reads what is there", async () => {
   const { configFile, definition, modulesOf, openRuns, writeJobs, writeRuns } = await import("../e2e/fixtures/jobs.mjs");
   writeJobs(root);
   writeRuns(root);
-  const { loadJobsPage } = await import("../lib/pages/jobs");
+  const pages = await import("../lib/pages/jobs");
+  const loadJobsPage = async () => (await pages.loadJobsPage()) as Omit<JobsView, "rows"> & { rows: ListedJob[] };
   const { getJobsService } = await import("../lib/jobs");
   const { jobRunner, jobStatus, jobSummary } = await import("../lib/job-health");
   const { purposeOf } = await import("../lib/job-groups");
