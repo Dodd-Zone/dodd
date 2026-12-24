@@ -25,7 +25,7 @@ export function useProcess(note: NoteRecord, actions: NoteActions, held?: string
   const send = async () => {
     if (!reason && (await actions.create(form, title.trim(), project))) setTyped(afterSending(typed, NO_FORM));
   };
-  return { id: useId(), form, set: (to: Partial<typeof typed>) => setTyped((now) => ({ ...now, ...to })), title, project, reason, send };
+  return { id: useId(), held, form, set: (to: Partial<typeof typed>) => setTyped((now) => ({ ...now, ...to })), title, project, reason, send };
 }
 export type Process = ReturnType<typeof useProcess>;
 
@@ -80,7 +80,8 @@ export function NoteProcess({ note, process, actions, phone, level }: { note: No
         )}
         {shown && !phone ? <Preview note={note} process={process} /> : null}
         {!phone && actions.failed?.action === "create" ? <InlineAlert tone="error" text={`Could not create it: ${actions.failed.why}`} /> : null}
-        <p className="dodd-none">{makes} Nothing is written until you choose Create.</p>
+        {/* On a phone Create is not there while the bar of the text stands in its place. */}
+        <p className="dodd-none">{makes} {phone && process.held ? `${process.held}. Create is here after that.` : "Nothing is written until you choose Create."}</p>
       </form>
     </PanelSection>
   );
