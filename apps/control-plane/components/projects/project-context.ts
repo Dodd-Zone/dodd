@@ -16,6 +16,8 @@ export interface ProjectPageState {
   /** Reads the whole page again. What was typed stays. */
   refresh: () => void;
   refreshing: boolean;
+  /** The same, but nobody pressed anything: it waits while the dashboard is away. */
+  changed: () => void;
 }
 
 export const ProjectPageContext = createContext<ProjectPageState | null>(null);

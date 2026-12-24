@@ -28,6 +28,8 @@ type Answer = { ok: boolean; result?: unknown; code?: string; digest?: string; p
 const START_MS = 5000;
 /** So close together a refused request and the press that the browser reports after it belong together. */
 const PRESS_MS = 300;
+/** A document that Dodd serves has sent its first message when it is loaded. */
+const REFUSED_MS = 150;
 /** More questions than that at once come from no press: the rest are declined. */
 const MOST_QUESTIONS = 5;
 
@@ -44,7 +46,7 @@ interface DocumentProps {
 
 /** `version`: what the document is made of. Another one gets a new frame, and so does Reload. `about` stands over the document. */
 export function ProjectDocument({ version, about, ...document }: DocumentProps & { version: string; about?: ReactNode }) {
-  const { refresh, refreshing } = useProjectPage();
+  const { refresh, refreshing, changed } = useProjectPage();
   const root = useRef<HTMLDivElement>(null);
   const [tries, setTries] = useState(0);
   const again = () => {
@@ -57,12 +59,12 @@ export function ProjectDocument({ version, about, ...document }: DocumentProps &
         <div data-part="words">{about}</div>
         <Button variant="quiet" icon="reload" busy={refreshing} busyLabel="Reloading…" onClick={again}>Reload</Button>
       </div>
-      <Frame key={`${version}:${tries}`} {...document} onRetry={again} retrying={refreshing} focusAfter={root} />
+      <Frame key={`${version}:${tries}`} {...document} onRetry={again} onRefused={changed} retrying={refreshing} focusAfter={root} />
     </div>
   );
 }
 
-function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, retrying, focusAfter }: DocumentProps & { onRetry: () => void; retrying: boolean; focusAfter: RefObject<HTMLDivElement | null> }) {
+function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, onRefused, retrying, focusAfter }: DocumentProps & { onRetry: () => void; onRefused: () => void; retrying: boolean; focusAfter: RefObject<HTMLDivElement | null> }) {
   const router = useRouter();
   const frame = useRef<HTMLIFrameElement>(null);
   const focused = useRef(false);
@@ -79,6 +81,7 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, r
   const loads = useRef(0);
   // The frame gets its src only after this component mounted, so its load listener sees the first load.
   const [mounted, setMounted] = useState(false);
+  const silent = useRef<ReturnType<typeof setTimeout>>(undefined);
   // The channel (D28): a nonce in this document's URL fragment, then a MessagePort. The window
   // carries only `ready` with the nonce; the port is live after the kit's `hello` repeats it.
   const nonce = useRef("");
@@ -87,7 +90,7 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, r
   useEffect(() => {
     nonce.current = frameNonce();
     setMounted(true);
-    return () => { port.current?.close(); port.current = null; live.current = false; clearTimeout(unseen.current); };
+    return () => { port.current?.close(); port.current = null; live.current = false; clearTimeout(unseen.current); clearTimeout(silent.current); };
   }, []);
   /** The action that was refused, as the grants stood then. */
   const [refused, setRefused] = useState<{ action: string; revision?: string | null } | null>(null);
@@ -241,6 +244,8 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, r
           onLoad={() => {
             if (!mounted) return;
             loads.current += 1;
+            // The page names the version it speaks of, and another one is refused: after Back, or when the file changed on the way. So the page is read again, once.
+            if (loads.current === 1) silent.current = setTimeout(() => { if (!port.current) onRefused(); }, REFUSED_MS);
             if (loads.current > 1) {
               // Left its document: the channel and the owner's focus end with it.
               port.current?.close(); port.current = null; live.current = false; focused.current = false;
