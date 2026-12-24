@@ -2,7 +2,6 @@
 // `partial`; only a file that isn't there makes the task missing, or `trashed`.
 // Pinned by scripts/task-record.selftest.ts.
 
-import fs from "node:fs";
 import path from "node:path";
 import { deliverTaskAnswersFor, listComments, type TaskComment } from "@dodd/tasks";
 import { slugsNamedBy } from "@dodd/tasks/derive";
