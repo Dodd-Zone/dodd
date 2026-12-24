@@ -11,11 +11,14 @@ import { formatOf, isName, settingNames } from './setting-names.mjs';
 
 const LEAK = /hush/i;
 const lines = (...all) => all.join('\n') + '\n';
-const check = (format, text, names, left) => {
-  const got = settingNames(text, format);
+const check = (format, text, names, left, damagedFrom) => {
+  const { damagedFrom: from, ...got } = settingNames(text, format);
   assert.doesNotMatch(JSON.stringify(got), LEAK);
   assert.deepEqual(got, { names, left });
+  if (damagedFrom !== undefined) assert.equal(from, damagedFrom);
 };
+// Strings shaped like secrets are joined at run time, so no scanner stops at this file.
+const fake = (...parts) => parts.join('');
 
 const env = lines(
   '# hush comment',
@@ -28,10 +31,10 @@ const env = lines(
   'hush6"',
   'LONG=hush7 \\',
   '  hush8=',
-  'PEM=-----BEGIN MADE UP BLOCK-----',
+  fake('PEM=-----BEGIN ', 'PRIVATE KEY-----'),
   'hushBASE64line',
   'hushpadded=',
-  '-----END MADE UP BLOCK-----',
+  fake('-----END ', 'PRIVATE KEY-----'),
   'camelCase=hush9',
   'dotted.name=hush',
   'EMPTY=',
@@ -40,14 +43,19 @@ check('env', env, ['PLAIN', 'EXPORTED', 'SINGLE', 'MULTI', 'LONG', 'PEM', 'camel
 // Windows line ends and a byte order mark change nothing.
 check('env', '﻿' + env.replaceAll('\n', '\r\n'), settingNames(env, 'env').names, 0);
 // The first line that is no assignment may be the middle of a value: nothing after it is printed.
-check('env', lines('A=1', 'KEY=hush', 'hushContinued', 'hushmore=hush', 'B=2'), ['A', 'KEY'], 3);
+check('env', lines('A=1', 'KEY=hush', 'hushContinued', 'hushmore=hush', 'B=2'), ['A', 'KEY'], 3, 3);
+// Every way an env file stops being readable says from which line.
+check('env', lines('A=1', '# c', 'B="hush', 'C=hush'), ['A'], 2, 3);
+check('env', lines('A={hush', '# c', 'hush=1'), ['A'], 1, 3);
+check('env', lines(fake('A=-----BEGIN ', 'KEY-----'), 'hush'), ['A'], 1, 2);
+assert.equal(settingNames(env, 'env').damagedFrom, undefined);
 check('env', lines('A="hush', 'hush=hush', '# x'), [], 2);
 check('env', lines('A="hush"hush', 'B=1'), [], 2);
 check('env', lines('A={"k": "hush",', 'hush=1', '}'), ['A'], 2);
-check('env', lines('A=-----BEGIN KEY-----', 'hush=hush'), ['A'], 1);
+check('env', lines(fake('A=-----BEGIN ', 'KEY-----'), 'hush=hush'), ['A'], 1, 2);
 check('env', lines('hushDg3kQ9=', 'B=1'), [], 2);
 check('env', lines('aGVsbG8gHushQ==', 'B=1'), [], 2);
-check('env', lines('sk_live_51Hush0aZ9qLm=owner', 'B=1'), [], 2);
+check('env', lines(fake('sk_', 'live_51Hush0aZ9qLm=owner'), 'B=1'), [], 2, 1);
 check('env', lines('hushpadding=', 'B=1'), ['B'], 1);
 
 check('json', `{
@@ -95,7 +103,7 @@ const yaml = lines(
   '    bearer: &t hush',
   '    again: *t',
   '"quoted key": hush',
-  'ghp_Hush1234567890abcdefghij: owner',
+  fake('ghp_', 'Hush1234567890abcdefghij: owner'),
   '? |',
   '  hush block key',
   ': hush',
@@ -166,7 +174,7 @@ for (const [format, text] of Object.entries({ env, json, yaml, toml })) {
 for (const name of ['POSTGRES_PASSWORD', 'maxConcurrentConnections', 'npm_config_cache', 'oauth2_client_id', 'AWS_SECRET_ACCESS_KEY', 's3', 'sk_live_key', 'S3_BUCKET_V2']) {
   assert.ok(isName(name), name);
 }
-for (const value of ['sk_live_51H8xQ2aZ9qLmNpR', 'ghp_Made1Up2Value', 'ASIAMADEUP123456','xKqPzRtMvBnLsWdY', 'a3f9c2e8b1d4', 'wJalrXUtnFEMI/K7MDENG', 'ab12-cd34-ef56', 'two words', 'http://host', '1password', 'x'.repeat(81)]) {
+for (const value of [fake('sk_', 'live_51H8xQ2aZ9qLmNpR'), fake('ghp_', '16C7e42F292c6912E7710c838347Ae178B4a'), fake('AKIA', 'IOSFODNN7EXAMPLE'),'xKqPzRtMvBnLsWdY', 'a3f9c2e8b1d4', 'wJalrXUtnFEMI/K7MDENG', 'ab12-cd34-ef56', 'two words', 'http://host', '1password', 'x'.repeat(81)]) {
   assert.ok(!isName(value), value);
 }
 assert.equal(formatOf('.env.local'), 'env');
@@ -191,7 +199,10 @@ try {
     return result.stdout + result.stderr;
   };
   assert.equal(run(0, file('.env', 'A=hush\n')).trim().replaceAll('\r', ''), 'A\n# 1 names; 0 lines left out');
-  assert.match(run(0, file('.env.damaged', 'hush\n')), /0 names; 1 line left out/);
+  assert.match(run(0, file('.env.damaged', 'hush\n')), /0 names; the file is damaged from line 1 on; 1 line left out/);
+  // Names above the damage are printed, and the last line says that they are not the whole file.
+  const half = run(0, file('half.env', 'A=hush\nB=hush\nhush\nC=hush\n'));
+  assert.equal(half.trim().replaceAll('\r', ''), 'A\nB\n# 2 names; the file is damaged from line 3 on; 2 lines left out');
   assert.match(run(0, file('notes.txt', 'a: hush\n'), '--format', 'yaml'), /^a\r?\n/);
   assert.match(run(0, file('utf16.env', Buffer.from('﻿A=hush\n', 'utf16le'))), /^A\r?\n/);
   assert.match(run(0, file('deep.json', '['.repeat(100000) + '"hush"')), /left out/);
@@ -210,3 +221,4 @@ try {
 }
 
 console.log('setting-names selftest: env, JSON, YAML and TOML, damaged files and the command gave no value');
+

@@ -22,7 +22,8 @@ What it is not sure about is left out, and the last line says how many lines tha
 a name that looks like a key, token or password, an "environment" entry without "=",
 a line it cannot read.
 A JSON, YAML or TOML file that does not parse gives no names at all. In an env file
-everything from the first line it cannot read is left out.
+everything from the first line it cannot read is left out. The last line then says from which
+line on the file is damaged: the names above it are not the whole file.
 
 A secret that stands where a name belongs and looks like an ordinary word is printed:
 the tool cannot tell those apart.
@@ -64,18 +65,23 @@ export function isName(text) {
 function collector() {
   const names = new Set();
   const left = new Set();
+  let damagedFrom; // the first line of the part that could not be read
   return {
     add: (parts) => names.add(parts.join('.').replaceAll('.[]', '[]')),
     leave: (line) => left.add(line),
     leaveRest(lines, from) {
-      for (let i = from; i < lines.length; i++) if (/\S/.test(lines[i]) && !/^\s*#/.test(lines[i])) left.add(i + 1);
+      for (let i = from; i < lines.length; i++) {
+        if (!/\S/.test(lines[i]) || /^\s*#/.test(lines[i])) continue;
+        damagedFrom ??= i + 1;
+        left.add(i + 1);
+      }
     },
     /** A file that does not parse: no name from it can be trusted. */
     nothing(lines) {
       names.clear();
       this.leaveRest(lines, 0);
     },
-    result: () => ({ names: [...names], left: left.size }),
+    result: () => ({ names: [...names], left: left.size, ...(damagedFrom && { damagedFrom }) }),
   };
 }
 
@@ -336,7 +342,8 @@ export function formatOf(file) {
   return base === '.env' || base.startsWith('.env.') || base.endsWith('.env') ? 'env' : null;
 }
 
-/** { names, left }: the names found, and how many lines were left out. */
+/** { names, left, damagedFrom? }: the names found, how many lines were left out, and from which
+ *  line on the file could not be read. */
 export function settingNames(source, format) {
   const out = collector();
   const text = source.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
@@ -382,9 +389,10 @@ export function main(argv, { log = console.log, error = console.error } = {}) {
       error('cannot read the file: not a plain file, or larger than 2 MB');
       return 1;
     }
-    const { names, left } = settingNames(decode(fs.readFileSync(args[0])), format);
+    const { names, left, damagedFrom } = settingNames(decode(fs.readFileSync(args[0])), format);
     for (const name of names) log(name);
-    log(`# ${names.length} names; ${left} ${left === 1 ? 'line' : 'lines'} left out`);
+    const damage = damagedFrom ? `the file is damaged from line ${damagedFrom} on; ` : '';
+    log(`# ${names.length} names; ${damage}${left} ${left === 1 ? 'line' : 'lines'} left out`);
     return 0;
   } catch {
     // Never the error itself: parser and file errors quote what they read.
