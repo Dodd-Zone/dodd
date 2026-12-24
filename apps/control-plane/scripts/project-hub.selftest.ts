@@ -363,7 +363,7 @@ void (async () => {
     put(receipt, "not a receipt");
     assert.deepEqual(await missing(), ["inbound", "update"]);
     assert.deepEqual([left.is("DUO"), left.of("DUO").atLeast, left.of("ATL").atLeast], [[0, "Quiet"], undefined, undefined]);
-    assert.ok(!left.view.partial.some((p) => p.name === "What waits for you"), JSON.stringify(left.view.partial));
+    assert.ok(!left.view.partial.some((p) => p.name === "Waiting"), JSON.stringify(left.view.partial));
     await samePage("DUO", "ATL");
     fs.rmSync(at(receipt));
     fs.renameSync(at("solo-away"), at("content/projects/solo"));
@@ -383,13 +383,13 @@ void (async () => {
     fs.writeFileSync(stateFile(root), "{");
     const skills = await listed();
     assert.ok((await missing()).includes("activation"));
-    assert.deepEqual([skills.is("SOLO"), skills.is("DUO"), skills.view.partial.filter((p) => p.name === "What waits for you")], [[0, "Quiet"], [0, "Quiet"], []]);
+    assert.deepEqual([skills.is("SOLO"), skills.is("DUO"), skills.view.partial.filter((p) => p.name === "Waiting")], [[0, "Quiet"], [0, "Quiet"], []]);
     await samePage("SOLO", "DUO", "ATL");
     // But it holds the apps and checks of projects, too: none found is not none for a project with an app, or whose check it names.
     put("content/projects/solo/app/index.html", "<p>Made up</p>\n");
     const app = await listed();
     assert.deepEqual([app.is("SOLO"), app.is("DUO")], [[null, "Unknown"], [0, "Quiet"]]);
-    assert.ok(app.view.partial.some((p) => p.name === "What waits for you"), JSON.stringify(app.view.partial));
+    assert.ok(app.view.partial.some((p) => p.name === "Waiting"), JSON.stringify(app.view.partial));
     await samePage("SOLO", "DUO", "ATL");
     fs.rmSync(at("content/projects/solo/app"), { recursive: true });
     // Named in the record, also in lower case, or only in the requests beside a record that is empty.
@@ -418,7 +418,7 @@ void (async () => {
       assert.ok(gone.view.rows.every((p) => p.decisions === null), JSON.stringify(gone.view.rows.map((p) => p.decisions)));
       assert.deepEqual([gone.of("SOLO").state, gone.of("ATL").state], ["Unknown", "Needs attention"]);
       assert.equal(gone.view.counts.attention, null);
-      assert.match(gone.view.partial.find((p) => p.name === "What waits for you")!.reason, /can't be read/);
+      assert.match(gone.view.partial.find((p) => p.name === "Waiting")!.reason, /can't be read/);
     } finally {
       noCounter.on = false;
     }
@@ -427,7 +427,7 @@ void (async () => {
     fs.renameSync(at("broken-away"), at("content/projects/broken"));
     const { is, view } = await listed();
     assert.deepEqual(is("DUO"), [null, "Unknown"]);
-    assert.ok(view.partial.some((p) => p.name === "What waits for you"), JSON.stringify(view.partial));
+    assert.ok(view.partial.some((p) => p.name === "Waiting"), JSON.stringify(view.partial));
     await samePage("DUO");
   });
   if (fs.existsSync(at("broken-away"))) fs.renameSync(at("broken-away"), at("content/projects/broken"));

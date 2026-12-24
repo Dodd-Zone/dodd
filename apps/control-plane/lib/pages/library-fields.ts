@@ -12,6 +12,8 @@ export const typeOf = (kind: string) => (kind === "inbox-item" ? "note" : kind);
 export const typeLabel = (kind: string) => (kind === "inbox-item" ? "Note" : kindLabel(kind));
 /** Folders of the workspace's content stand under content/, those of its modules and packs do not. */
 export const placeOf = (id: string) => (/^(modules|packs)\//.test(id) ? id : `content/${id}`);
+/** What a file or a folder is called where its title isn't known: a README by its folder. */
+export const shortName = (id: string) => id.replace(/\/(README|summary|SKILL)\.md$/, "").split("/").pop()!.replace(/\.md$/, "");
 /** Its address beside the list, and that of its own page. */
 export const itemHref = (id: string) => `/library?item=${encodeURIComponent(id)}`;
 export const itemPage = (id: string) => `/library/item/${id.split("/").map(encodeURIComponent).join("/")}`;

@@ -98,6 +98,15 @@ export function stampOf(file: string): FileStamp | null {
   }
 }
 
+/** The same, without holding the process. */
+export async function stampOfAsync(file: string): Promise<FileStamp | null> {
+  try {
+    return stampOfStats(await stat(file, { bigint: true }));
+  } catch {
+    return null;
+  }
+}
+
 /** Whether this is within the limits. */
 function fits(taken: unknown): boolean {
   const todo: unknown[] = [taken];

@@ -427,7 +427,7 @@ flow("library.unreadable", desktop, async ({ page, go }) => {
     fs.mkdirSync(path.dirname(broken), { recursive: true });
     fs.writeFileSync(broken, "---\ntitle: Ledger: with a colon\n---\n\nText.\n");
     await go(url());
-    await page.getByText(/^The details at the top of 1 document can't be read: content\/missions\/2026-12-03-broken\/README\.md/).waitFor();
+    await page.getByText(/^The details at the top of 1 document can't be read: 2026-12-03-broken/).waitFor();
     assert.deepEqual(await expectCount(page), [ALL + 1, ALL + 1], "it is listed all the same");
     fs.rmSync(path.dirname(broken), { recursive: true });
     await page.getByText("The details at the top of 1 document").waitFor({ state: "detached" });

@@ -16,4 +16,4 @@ export interface MarkdownLinkCheck {
 }
 
 export function brokenMarkdownLinks(ws: string, opts?: { cache?: Map<string, unknown> }): MarkdownLinkCheck;
-export function brokenMarkdownLinksAsync(ws: string, opts?: { cache?: Map<string, unknown>; sliceMs?: number }): Promise<MarkdownLinkCheck>;
+export function brokenMarkdownLinksAsync(ws: string, opts?: { cache?: Map<string, unknown>; sliceMs?: number; readText?: (file: string) => string; turn?: () => Promise<void> }): Promise<MarkdownLinkCheck>;

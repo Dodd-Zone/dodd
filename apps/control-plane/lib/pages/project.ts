@@ -199,13 +199,13 @@ export const loadProjectFigures = pageLoader("The numbers", NO_NUMBERS, async (k
       tasks: files ? `${counted(files, "task file")} can't be read` : own && !own.tasksUnread ? "" : whyShort(unread.flatMap((u) => (u.source === "tasks" ? u.reason : []))),
       waiting: noWaiting ? "" : whyShort(own ? own.waitingUnread ?? [] : waiting.map((u) => u.reason)),
     },
-    partial: [...(tasks ? [{ name: "Tasks", reason: tasks }] : []), ...(noWaiting ? sourcesOf(waiting, () => "What waits for you") : [])],
+    partial: [...(tasks ? [{ name: "Tasks", reason: tasks }] : []), ...(noWaiting ? sourcesOf(waiting, () => "Waiting") : [])],
   };
 });
 
-/** Who works on the project and what waits in it; `missions`: the same for each of its missions that has any, and for those that its tasks name. */
-export interface ProjectTies extends Tie { missions: Record<string, Tie>; unread: string[] }
-const NO_TIES: ProjectTies = { waiting: [], working: [], missions: {}, unread: [] };
+/** Who works on the project and what waits in it; `missions`: the same for each of its missions that has any, and for those that its tasks name; `steps`: the steps that something holds. */
+export interface ProjectTies extends Tie { missions: Record<string, Tie>; steps: Record<string, Tie>; unread: string[] }
+const NO_TIES: ProjectTies = { waiting: [], working: [], missions: {}, steps: {}, unread: [] };
 
 /** The missions that the project's tasks name, also those of no project or of another: a task leads to them on this page. */
 function namedByTasks(key: string): string[] {
@@ -222,6 +222,7 @@ export const loadProjectTies = pageLoader("Who works on this project", NO_TIES, 
   return {
     ...(ties.projects[key] ?? { waiting: [], working: [] }),
     missions: Object.fromEntries(Object.entries(ties.missions).filter(([slug]) => here.has(slug))),
+    steps: Object.fromEntries(Object.entries(ties.steps).filter(([, step]) => step.waiting.length)),
     unread: [...new Set(ties.unread.map((u) => u.source))],
     partial: sourcesOf(ties.unread.filter((u) => Object.hasOwn(AGENTS, u.source)), (source) => AGENTS[source]!),
   };

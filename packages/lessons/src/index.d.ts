@@ -167,7 +167,7 @@ export interface LogFile {
   size: number;
 }
 /** Each session folder's log: interaction-log.md, else a summary.md with `schema: 3`. */
-export function listLogs(ws: string): LogFile[];
+export function listLogs(ws: string, opts?: { /** The beginning of a file, for a caller that has it already. */ headText?: (file: string) => string }): LogFile[];
 /** Whether a summary.md head declares the lean log (`schema: 3`). */
 export function isSchema3Summary(head: string): boolean;
 export const SCHEMA3_SIGNALS_MAX: number;
@@ -378,7 +378,7 @@ export interface KnowledgeHealth {
     alwaysLoadedBytes: number;
   };
 }
-export function knowledgeHealth(ws: string, opts?: { now?: number; memDir?: string; linkExists?: ((name: string) => boolean) | null; staleDays?: number }): KnowledgeHealth;
+export function knowledgeHealth(ws: string, opts?: { now?: number; memDir?: string; linkExists?: ((name: string) => boolean) | null; staleDays?: number; /** For a caller that has the text of a file already. */ readText?: (file: string) => string }): KnowledgeHealth;
 export function healthProblemCount(r: KnowledgeHealth): number;
 
 // ---- the monthly maintenance review (review.mjs; docs/lessons.md, "The monthly maintenance review")

@@ -580,11 +580,13 @@ flow("jobs.actions", desktop, async ({ page, go }) => {
     await eventually(async () => assert.equal(await focused(page), "Cancel"));
     await page.keyboard.press("Escape");
     await eventually(async () => assert.match(await focused(page), /^Pause all jobs/, "back to the button"));
-    await page.context().setOffline(true);
+    // Only the write gets no answer. With the whole page offline, a reading of the page in that time loads the browser's offline page instead.
+    const unanswered = (route) => (route.request().method() === "POST" ? route.abort() : route.fallback());
+    await page.route("**/api/jobs/pause", unanswered);
     await button(page, "Pause all jobs").press("Enter");
     await button(page, "Pause all").press("Enter");
     await page.getByText("The jobs could not be paused. The dashboard did not answer.").waitFor();
-    await page.context().setOffline(false);
+    await page.unroute("**/api/jobs/pause", unanswered);
     await button(page, "Pause all jobs").press("Enter");
     await write(() => button(page, "Pause all").press("Enter"));
     await page.getByText("All jobs are paused. What falls due is skipped").waitFor();

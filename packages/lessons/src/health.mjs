@@ -11,7 +11,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { listLogs, readLog } from "./logs.mjs";
+import { listLogs, parseLog, validateLog } from "./logs.mjs";
 import { memoryDirFor } from "./memory.mjs";
 import { parseSources, resolveSource } from "./sources.mjs";
 import { externalImportsUnapproved, loadLessons, parseFrontmatter } from "./store.mjs";
@@ -137,8 +137,14 @@ export function instructionFiles(ws) {
   return files;
 }
 
+/** The parsed logs of the last report, until a log's dates, size, rights or number change: the dashboard asks again after every change of any note. */
+const parsedLogs = new Map();
+
 /** The whole report. `memDir` defaults to Claude Code's memory folder for the workspace. */
-export function knowledgeHealth(ws, { now = Date.now(), memDir = memoryDirFor(ws), linkExists = null, staleDays = STALE_DAYS } = {}) {
+export function knowledgeHealth(ws, { now = Date.now(), memDir = memoryDirFor(ws), linkExists = null, staleDays = STALE_DAYS, readText } = {}) {
+  // Without the caller's texts, listLogs() reads only the beginning of a log.
+  const headText = readText && ((file) => { try { return readText(file).slice(0, 2000); } catch { return ""; } });
+  readText ??= (file) => fs.readFileSync(file, "utf8");
   const content = path.join(ws, "content");
   const { lessons, problems } = loadLessons(ws);
   const ids = new Set(lessons.map((l) => l.id));
@@ -164,7 +170,7 @@ export function knowledgeHealth(ws, { now = Date.now(), memDir = memoryDirFor(ws
 
   let staleOpen = [];
   try {
-    const ki = parseKnownIssues(fs.readFileSync(path.join(content, "vault", "learnings", "known-issues", "README.md"), "utf8"));
+    const ki = parseKnownIssues(readText(path.join(content, "vault", "learnings", "known-issues", "README.md")));
     staleOpen = ki
       .filter((r) => r.status === "open")
       .map((r) => ({ ...r, days: daysSince(r.lastSeen, now) }))
@@ -180,9 +186,15 @@ export function knowledgeHealth(ws, { now = Date.now(), memDir = memoryDirFor(ws
   let v1 = 0;
   let v2 = 0;
   let v3 = 0;
-  for (const log of listLogs(ws)) {
+  const logs = listLogs(ws, { headText });
+  const listed = new Set(logs.map((log) => log.file));
+  for (const file of parsedLogs.keys()) if (!listed.has(file)) parsedLogs.delete(file);
+  for (const log of logs) {
     try {
-      const r = readLog(log.file, ids);
+      const s = fs.statSync(log.file, { bigint: true }), stamp = [s.mtimeNs, s.ctimeNs, s.size, s.ino, s.dev].join(" ");
+      let kept = parsedLogs.get(log.file);
+      if (kept?.stamp !== stamp) parsedLogs.set(log.file, (kept = { stamp, parsed: parseLog(readText(log.file)) }));
+      const r = validateLog(kept.parsed, ids);
       if (r.schema >= 2) {
         if (r.schema === 3) v3++;
         else v2++;
@@ -210,7 +222,7 @@ export function knowledgeHealth(ws, { now = Date.now(), memDir = memoryDirFor(ws
       } else if (e.name === "README.md") {
         let fm = null;
         try {
-          fm = parseFrontmatter(fs.readFileSync(p, "utf8"));
+          fm = parseFrontmatter(readText(p));
         } catch {
           /* unreadable */
         }
