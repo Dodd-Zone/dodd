@@ -210,6 +210,9 @@ check("columns: one that says the same of every record is left out, and what has
   const [first] = sourceRows({ id: "fixture", table: wide }, rows);
   assert.equal(first!.cells.length, 8, "a row has eight at most");
   assert.deepEqual(first!.detail.facts!.map((f) => f.label), ["Own", "State", "C8"]);
+  // The whole value of a short one: no tooltip on a phone or with the keys.
+  const short = sourceRows({ id: "fixture", table: { ...two, items: { alpha: { ...two.items.alpha!, detail: { title: "alpha", facts: [] } }, beta: two.items.beta! } } as DashboardTable }, rows).find((r) => r.title === "alpha")!;
+  assert.deepEqual(short.detail.facts!.flatMap((f) => f.cells.map((c) => c.text)), ["C:/fixture/alpha"]);
   assert.ok(columnsOf([first!]).every((w) => w >= 48 && w <= 240));
 });
 

@@ -54,7 +54,7 @@ function RowCell({ cell, clock }: { cell: DashboardCell; clock: RowClock }) {
       : tone === "ok" || tone === "danger" ? <Status kind={tone === "ok" ? "done" : "failed"} label={text} />
         : tone === "warn" ? <RowFact tone="warning" text={text} />
           : cell.quiet ? <RowFact tone="quiet" text={text} /> : <Tag label={text} />;
-  return <span title={title}>{mark}</span>;
+  return <span className="dodd-source-mark" title={title}>{mark}</span>;
 }
 
 /** Rows about git worktrees come from every project: the list says so, because the same rows stand on the page of one project, too. */

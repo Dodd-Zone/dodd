@@ -43,6 +43,9 @@ export function inOrder<R extends Pick<InboundRow, "key">>(rows: R[], table: Das
   });
 }
 
+/** A record has room for the whole value of a text. */
+const whole = (cell: DashboardCell): DashboardCell => (cell.title && (cell.kind ?? "text") === "text" ? { ...cell, text: cell.title, title: undefined } : cell);
+
 /** Its records, and where its rows have columns. */
 export function sourceRows({ id: source, table }: { id: string; table?: DashboardTable }, given: InboundRow[]): SourceRow[] {
   const rows = inOrder(given, table);
@@ -57,12 +60,13 @@ export function sourceRows({ id: source, table }: { id: string; table?: Dashboar
     const item = items[n];
     const [name, ...beside] = item?.cells[first] ?? [];
     const title = name?.text.trim() || item?.detail?.title || r.title || r.key;
-    const linked = new Set((item?.detail?.facts ?? []).flatMap((f) => f.cells.flatMap((c) => c.href ?? [])));
-    // A link of a row stands in its record too, where the keys reach it: in the row it is no stop of its own.
-    const missing = (at: number) => !item?.detail || (at !== first && !drawn.includes(at)) || item.cells[at]!.some((c) => c.href && !linked.has(c.href));
+    const said = new Set((item?.detail?.facts ?? []).flatMap((f) => f.cells.flatMap((c) => [c.href, c.text, c.title])));
+    // A link of a row stands in its record too, where the keys reach it: in the row it is no stop of its own. So does the whole value of a cell
+    // that shows a short one: its tooltip needs a mouse.
+    const missing = (at: number) => !item?.detail || (at !== first && !drawn.includes(at)) || item.cells[at]!.some((c) => (c.href && !said.has(c.href)) || (c.title && !said.has(c.title)));
     const facts = columns.flatMap((c, at) => {
       const cells = item?.cells[at] ?? [];
-      return cells.length && missing(at) && (at !== first || cells.length > 1 || name?.href) ? [{ label: c.header || "Also", cells }] : [];
+      return cells.length && missing(at) && (at !== first || cells.length > 1 || name?.href || name?.title) ? [{ label: c.header || "Also", cells: cells.map(whole) }] : [];
     });
     return {
       id: `${source}:${r.key}`, source, group: item?.group ?? "", title, beside, filters: item?.filters.filter(Boolean) ?? [],

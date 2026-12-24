@@ -149,6 +149,7 @@ flow("packs.rows", { server: "empty" }, async ({ page, phone, go }) => {
     await expectAll(page, 50);
     const list = page.locator(".dodd-page > [data-part='list']");
     await list.getByText(/· all projects/).waitFor();
+    await list.getByText("Nothing waiting.").waitFor(); // the other source was read, and has none
     await list.getByRole("button", { name: "Show 50 more" }).waitFor();
     assert.equal(await page.locator("main table").count(), 0, "the same rows as in the other lists");
     await expectNotClipped(page);
@@ -173,7 +174,7 @@ flow("packs.rows", { server: "empty" }, async ({ page, phone, go }) => {
     for (const leave of [phone ? null : () => page.keyboard.press("Escape"), () => page.goBack()].filter(Boolean)) {
       await openRow(page, "branch-15");
       assert.equal(query(page).get("row"), "fx-letters:folder-14");
-      await panel(page).getByText("C:/made-up").or(panel(page).getByText("A made-up letter.")).first().waitFor();
+      await panel(page).getByText("C:/made-up/a-folder-with-a-long-name/project-0/branch-15").waitFor(); // the row has its end only
       assert.equal(await panel(page).getByRole("link", { name: "#15" }).getAttribute("href"), "https://example.invalid/pull/15", "the link of the row, where the keys reach it");
       if (phone) await expectWholeScreen(panel(page), "the record is the page");
       else assert.equal(await page.locator(".dodd-row[data-selected]").count(), 1, "its row is marked");

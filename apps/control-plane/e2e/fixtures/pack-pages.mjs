@@ -37,12 +37,14 @@ export const damageSnapshot = (ws) => put(ws, SNAPSHOT, "{");
 export const DIGEST = `<style>h2{margin:0 0 8px}td,th{padding:4px 16px 4px 0;text-align:left}</style><h2>Three letters since yesterday</h2><p>Two of them ask for an answer. <a href="/packs/fx-mail/letters">All letters</a></p><table><tr><th>From</th><th>Subject</th></tr><tr><td>Billing</td><td>The invoice for December</td></tr><tr><td>Library</td><td>Two books are due</td></tr><tr><td>Club</td><td>The new year's table</td></tr></table>`;
 
 export function writeLetters(ws, count = 3) {
+  put(ws, ".dodd/cache/fx-torn.json", "{");
   const day = (n) => new Date(Date.now() - n * 86_400_000).toISOString();
   put(ws, ".dodd/cache/fx-letters.json", JSON.stringify({ fetchedAt: new Date().toISOString(), rows: Array.from({ length: count }, (_, i) => ({ key: `letter-${i}`, type: "item", title: ["The invoice for December", "Two books are due", "The new year's table"][i] ?? `Letter number ${i + 1}`, age_iso: day(i), age: `${i}d`, meta: { from: ["billing", "library", "club"][i % 3], answer: i % 2 === 0 } })) }));
 }
 
 /** Folders of several projects, as a pack for git worktrees sends them: long paths, checks and links to pull requests. */
 export function writeFolders(ws, count = 700) {
+  put(ws, ".dodd/cache/fx-torn.json", JSON.stringify({ fetchedAt: new Date().toISOString(), rows: [] }));
   const checks = [["Running", "running"], ["Checked", "ok"], ["Failed", "danger"], ["Waiting", "warn"]];
   put(ws, ".dodd/cache/fx-letters.json", JSON.stringify({ fetchedAt: new Date().toISOString(), rows: Array.from({ length: count }, (_, i) => {
     const name = i === 7 ? `${"a-branch-without-a-place-to-break-".repeat(4)}end` : `branch-${i + 1}`;
@@ -75,7 +77,6 @@ export function writePackPages(ws) {
   pack(ws, "fx-away", { label: "Away", pages: ["list"], module: "contributes:\n  pages:\n    - { id: list, label: List, snapshot: true }\n" });
   put(ws, "dodd.config.yaml", `moduleRoots:\n${["fx-mail", "fx-one", "fx-away"].map((id) => `  - packs/${id}/modules\n`).join("")}`);
   put(ws, ".dodd/machine.yaml", "version: 1\npackOverrides:\n  fx-away: { enabled: false }\n");
-  put(ws, ".dodd/cache/fx-torn.json", "{");
   put(ws, "content/README.md", "# Made-up workspace\n");
   writeLetters(ws);
   writeSnapshot(ws, DIGEST);
