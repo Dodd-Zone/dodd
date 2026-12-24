@@ -50,6 +50,7 @@ export function knowledgeUpdateResponse(input: unknown, workspaceRoot: string, o
 
 /** Why a decision on a proposal was refused, as every Review action says it (lib/review-refusal.ts). */
 function refusal(args: z.infer<typeof Input>, workspaceRoot: string): Refusal | object {
+  if (args.action === "propose-related-restore") return CHANGED;
   if (args.action !== "apply" && args.action !== "reconcile" && args.action !== "decline") return {};
   // An apply of a single file is refused in an interrupted state only because the file changed.
   return updateRefusal(workspaceRoot, args.project, args.action === "decline" ? args.id : args.proposalId, (set) => (set || args.action === "decline" ? null : CHANGED)) ?? {};
