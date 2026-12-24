@@ -18,6 +18,7 @@ import { sourceFailure } from "@/lib/format/source-failure";
 import { safeExternalHref } from "@/lib/safe-href";
 import { pageLoader, type PageError } from "./page-view";
 import { recordLoader } from "./record-view";
+import { inOrder } from "./source-rows";
 
 export interface ListedRecord {
   /** The row's own identity, "<source>:<key>": what the address holds. */
@@ -100,19 +101,6 @@ function listed(source: { id: string; label: string }, row: InboundRow, table: D
     decision: row.decision ? line(row.decision.label, 80) || "Decision requested" : null,
     filters: table?.items[row.key]?.filters.filter(Boolean) ?? [],
   };
-}
-
-/** The order the source's table asks for: its own, or its largest groups first and inside one the newest. */
-function inOrder(rows: InboundRow[], table: DashboardTable | undefined): InboundRow[] {
-  if (!table || table.order === "source") return rows;
-  const items = table.items;
-  const sizes = new Map<string, number>();
-  for (const r of rows) if (items[r.key]) sizes.set(items[r.key]!.group, (sizes.get(items[r.key]!.group) ?? 0) + 1);
-  return [...rows].sort((a, b) => {
-    const x = items[a.key], y = items[b.key];
-    if (!x || !y) return Number(!x) - Number(!y);
-    return (sizes.get(y.group)! - sizes.get(x.group)!) || x.group.localeCompare(y.group) || y.sort.localeCompare(x.sort);
-  });
 }
 
 /** How a source was read: what its group says, and what is wrong with it. */

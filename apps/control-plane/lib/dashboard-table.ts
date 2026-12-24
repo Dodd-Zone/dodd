@@ -6,7 +6,7 @@ const safeHref = z.string().refine(href => /^(https?:\/\/|\/(?!\/))/.test(href) 
 const cell = z.object({
   text: z.string(), kind: z.enum(["text", "link", "chip", "age"]).optional(),
   href: safeHref.optional(),
-  tone: z.enum(["ok", "warn", "danger"]).optional(), quiet: z.boolean().optional(),
+  tone: z.enum(["ok", "warn", "danger", "running"]).optional(), quiet: z.boolean().optional(),
   icon: z.enum(DASHBOARD_ICONS).optional(),
   /** The cell's tooltip, for a value the cell shortens (a whole path behind its last folders). */
   title: z.string().max(500).optional(),

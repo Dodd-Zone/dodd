@@ -14,4 +14,25 @@
 .dodd-pack-page > .dodd-tabs > a { max-width: 100%; }
 .dodd-pack-page > .dodd-tabs > a > span { overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 760px) { .dodd-pack-page > .dodd-tabs > a { justify-content: center; min-width: var(--dodd-size-control-phone); } }
+/* What a source says about itself, over its rows (components/pulse/HealthSources.tsx). */
+.dodd-source-says { display: grid; gap: var(--dodd-space-sm); margin-block: var(--dodd-space-sm); color: var(--dodd-color-text-secondary); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); overflow-wrap: anywhere; }
+.dodd-source-says:empty { display: none; }
+.dodd-source-says > :is(p, .dodd-alert) { max-width: var(--dodd-size-reading-width); margin: 0; }
+
+/* The list of the sources stands in a page that has more above it. Its open record has the same place as beside any other list (dodd-page.css,
+   dodd-record.css): beside the rows down to the window's edge, over them on a smaller screen, and in place of the page on a phone. */
+@media (min-width: 1241px) {
+  main > :is(.dodd-pack-page, .dodd-jobs-health):has(> .dodd-page[data-panel]) { padding-inline-end: 0; }
+  .dodd-pack-page:has(> .dodd-page[data-panel]) > :not(.dodd-page) { margin-inline-end: var(--frame-px); }
+  :is(.dodd-pack-page, .dodd-jobs-health) > .dodd-page > [data-part='panel'] { margin-block-start: 0; }
+}
+@media (min-width: 761px) and (max-width: 1240px) {
+  .canvas:has(> main > * > .dodd-page[data-panel]) { container-type: normal; }
+  main > .dodd-pack-page:has(> .dodd-page[data-panel]) { padding-inline-end: calc(var(--frame-px) - var(--page-scrollbar, 0px)); }
+}
+@media (max-width: 760px) {
+  main > :is(.dodd-pack-page, .dodd-jobs-health):has(> .dodd-page > [data-part='panel'] > .dodd-panel) { display: block; padding: 0; }
+  .dodd-pack-page:has(> .dodd-page > [data-part='panel'] > .dodd-panel) > :not(.dodd-page),
+  main:has(> .dodd-jobs-health > .dodd-page > [data-part='panel'] > .dodd-panel) > :not(.dodd-jobs-health) { display: none; }
+}
 .dodd-pack-page > [data-part='about'] { max-width: var(--dodd-size-reading-width); margin: 0; color: var(--dodd-color-text-secondary); font: var(--dodd-type-body-weight) var(--dodd-type-body-size) / var(--dodd-type-body-line) var(--dodd-type-body-family); overflow-wrap: anywhere; }

@@ -35,8 +35,8 @@ export interface RecordKind<T extends object, R = never> {
   restore?: (id: string) => Promise<unknown>;
   /** What a new reading leaves of the last one. */
   follow?: Follow<T>;
-  /** The route that reads one, made with recordRoute(). */
-  from: string;
+  /** The route that reads one, made with recordRoute(). Without it the row holds all of its record, such as what the source of a pack sends, and nothing more is read. One with a page of its own has a route. */
+  from?: string;
   /** The list, for a record's page that has nothing to show: { href: "/missions", label: "All missions" }. */
   all: Crumb;
   /** The address of its own page. `query`: that of the list, for what goes along: its filter, the open part of the record. */
@@ -115,9 +115,27 @@ export function useRecordPanel<T extends object, R>(kind: RecordKind<T, R>, { fo
 
 const within = (form: "sheet" | undefined, panel: ReactNode) => (form ? <div className="dodd-over">{panel}</div> : panel);
 
-function RecordPanel<T extends object>({ kind, id, form, listHref, takeFocus, onClose }: { kind: RecordKind<T>; id: string; form?: "sheet"; listHref: string; takeFocus: boolean; onClose: () => void }) {
-  const { list, rows, asOf } = useContext(ListContext);
-  const read = useRecord<T>(kind.from, id, { listAsOf: asOf, follow: kind.follow });
+interface PanelProps<T extends object> { kind: RecordKind<T>; id: string; form?: "sheet"; listHref: string; takeFocus: boolean; onClose: () => void }
+
+function RecordPanel<T extends object>(props: PanelProps<T>) {
+  return props.kind.from === undefined ? <HeldPanel {...props} /> : <ReadPanel {...props} from={props.kind.from} />;
+}
+
+function ReadPanel<T extends object>({ from, ...props }: PanelProps<T> & { from: string }) {
+  const { asOf } = useContext(ListContext);
+  return <PanelOf {...props} read={useRecord<T>(from, props.id, { listAsOf: asOf, follow: props.kind.follow })} />;
+}
+
+/** The record is its row. One that the list doesn't have, also not behind a filter, is not there. */
+function HeldPanel<T extends object>(props: PanelProps<T>) {
+  const { rows, asOf, changed } = useContext(ListContext);
+  const row = (rows as never[]).find((r) => props.kind.of(r) === props.id) as T | undefined;
+  const record = row ? { ...row, partial: [], counts: {}, asOf: asOf ?? "" } : null;
+  return <PanelOf {...props} read={{ record, state: record ? "ready" : "missing", gone: false, reading: false, read: async () => changed?.() }} />;
+}
+
+function PanelOf<T extends object>({ kind, id, form, listHref, takeFocus, onClose, read }: PanelProps<T> & { read: ReadRecord<T> }) {
+  const { list, rows } = useContext(ListContext);
   const query = useSearchParams();
   const covers = usePanelForm(form) === "page";
   usePhoneBack(covers ? listHref : null, onClose);

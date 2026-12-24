@@ -7,8 +7,7 @@ const styles = new URL("../app/styles/", import.meta.url);
 const LATE_IN_CORAL = /\b(late|overdue)\b[^{}]*\{[^}]*--(danger|dodd-color-coral)/;
 
 assert.match(".tk-late { color: var(--danger); }", LATE_IN_CORAL, "the rule finds what it looks for");
-// Not system.css: its .pulse-late is the tone "danger" of a source that has stopped (components/pulse/HealthSources.tsx), not a date that has passed.
-const files = readdirSync(styles).filter((name) => name.endsWith(".css") && name !== "system.css");
+const files = readdirSync(styles).filter((name) => name.endsWith(".css"));
 assert.ok(files.length > 10);
 for (const name of files) assert.doesNotMatch(readFileSync(new URL(name, styles), "utf8").replace(/\/\*[\s\S]*?\*\//g, ""), LATE_IN_CORAL, name);
 console.log(`status tones selftest: ${files.length} files passed`);

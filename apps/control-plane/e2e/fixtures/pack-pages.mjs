@@ -20,8 +20,8 @@ exports.createDashboardProvider = () => ({
   cachedSource: () => null,
   presentRows: (id, source) => {
     const rows = source.rows || [];
-    const items = Object.fromEntries(rows.map((r) => [r.key, { group: "Open", sort: r.age_iso, filters: ["", ...(r.meta.answer ? ["answer"] : [])], cells: [[{ text: r.title, kind: "text" }], [{ text: r.meta.from, kind: "text" }], [{ text: r.age, kind: "age" }]], detail: { title: r.title, meta: r.meta.from, facts: [], blocks: [{ heading: "Text", text: "A made-up letter." }] } }]));
-    return { rows, cached: true, pastCount: 0, table: { version: 1, columns: [{ header: "Subject", fill: true }, { header: "From", mono: true }, { header: "Age" }], filters: [{ id: "", label: "All" }, { id: "answer", label: "Needs an answer" }], empty: "Nothing waiting.", items } };
+    const items = Object.fromEntries(rows.map((r) => [r.key, { group: r.meta.project || "Open", sort: r.age_iso, filters: ["", ...(r.meta.answer ? ["answer"] : [])], cells: [[{ text: r.title, kind: "text" }], [{ text: r.meta.from, kind: "text", title: r.meta.folder }], [{ text: r.age, kind: "age" }], r.meta.check ? [{ text: r.meta.check, kind: "chip", tone: r.meta.tone }, { text: "#" + r.meta.pull, kind: "link", href: "https://example.invalid/pull/" + r.meta.pull }] : []], detail: { title: r.title, meta: r.meta.from, facts: [], blocks: [{ heading: "Text", text: "A made-up letter." }] } }]));
+    return { rows, cached: true, pastCount: 0, table: { version: 1, columns: [{ header: "Subject", fill: true }, { header: "From", mono: true }, { header: "Age" }, { header: "Pull request", hideWhenConstant: true }], filters: [{ id: "", label: "All" }, { id: "answer", label: "Needs an answer" }], empty: "Nothing waiting.", items } };
   },
 });
 `;
@@ -39,6 +39,16 @@ export const DIGEST = `<style>h2{margin:0 0 8px}td,th{padding:4px 16px 4px 0;tex
 export function writeLetters(ws, count = 3) {
   const day = (n) => new Date(Date.now() - n * 86_400_000).toISOString();
   put(ws, ".dodd/cache/fx-letters.json", JSON.stringify({ fetchedAt: new Date().toISOString(), rows: Array.from({ length: count }, (_, i) => ({ key: `letter-${i}`, type: "item", title: ["The invoice for December", "Two books are due", "The new year's table"][i] ?? `Letter number ${i + 1}`, age_iso: day(i), age: `${i}d`, meta: { from: ["billing", "library", "club"][i % 3], answer: i % 2 === 0 } })) }));
+}
+
+/** Folders of several projects, as a pack for git worktrees sends them: long paths, checks and links to pull requests. */
+export function writeFolders(ws, count = 700) {
+  const checks = [["Running", "running"], ["Checked", "ok"], ["Failed", "danger"], ["Waiting", "warn"]];
+  put(ws, ".dodd/cache/fx-letters.json", JSON.stringify({ fetchedAt: new Date().toISOString(), rows: Array.from({ length: count }, (_, i) => {
+    const name = i === 7 ? `${"a-branch-without-a-place-to-break-".repeat(4)}end` : `branch-${i + 1}`;
+    const [check, tone] = checks[i % checks.length];
+    return { key: `folder-${i}`, type: "worktree", title: name, age_iso: new Date(Date.now() - (i + 1) * 3_600_000).toISOString(), age: `${i + 1}h`, meta: { from: `…/${name}`, folder: `C:/made-up/a-folder-with-a-long-name/project-${i % 7}/${name}`, project: `Project ${i % 7}`, answer: i % 10 === 0, check, tone, pull: i + 1 } };
+  }) }));
 }
 
 export function writePackPages(ws) {

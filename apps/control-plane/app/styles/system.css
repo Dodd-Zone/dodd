@@ -1,5 +1,5 @@
-/* Older parts of System that are still in use, the health sources under the jobs (components/pulse/HealthSources.tsx) among
-   them. The jobs themselves are app/styles/dodd-jobs.css. Tokens from tokens.css. */
+/* Older parts of System that are still in use. The jobs are app/styles/dodd-jobs.css, the sources under them dodd-document.css.
+   Tokens from tokens.css. */
 .pulse-page { height: 100%; overflow: auto; display: flex; flex-direction: column; gap: 12px; padding: var(--space-5) var(--frame-px) var(--space-9); container-type: inline-size; }
 
 .grp { margin: 18px 0 6px; font: 500 12px var(--font-mono); color: var(--fg-3); }
@@ -23,17 +23,8 @@
   max-height: 280px;
   color: var(--fg-2);
 }
-.pulse-dim { color: var(--fg-3); }
-.pulse-late { color: var(--danger); }
-.pulse-warn { color: var(--warn); }
-
 .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 14px 0 6px; }
 .abtn--small { min-height: 32px; padding: 0 11px; }
-
-/* ---- Health sources under the rows (page: pulse), e.g. the CI build tree ---- */
-.pulse-health-source { margin-top: 18px; overflow-x: auto; }
-.pulse-health-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 12px; font-size: 12px; }
-.pulse-health-source .tbl thead th { background: var(--surface-1); }
 
 /* ---- Phone ---- */
 @media (max-width: 760px) {

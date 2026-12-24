@@ -1,0 +1,89 @@
+// The records of a source as the rows of a list (components/pulse/HealthSources.tsx): the table that a pack sends has columns, a row has a title,
+// a few cells and an open record. What has no room in the row stands in the record, so nothing that the source sent is lost.
+// Pure; pinned by scripts/provider-detail.selftest.ts.
+
+import type { DashboardCell, DashboardDetail, DashboardTable } from "@dodd/core-lib/dashboard-table";
+import type { InboundRow } from "@/lib/data/inbound";
+
+/** The most cells a row has beside its title, as in the package's Row. */
+const MOST_CELLS = 8;
+
+/** A day, or a time with its offset: what Time can read. Another text of an age cell stands as the source wrote it. */
+export const INSTANT = /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)? ?(Z|[+-]\d{2}:?\d{2}))?$/;
+
+/** A check that still runs is no warning. `running` has a tone of its own; a pack from before it sends the word as a warning. */
+export const isRunning = ({ kind, tone, text }: DashboardCell): boolean => kind === "chip" && (tone === "running" || (tone === "warn" && text.trim().toLowerCase() === "running"));
+
+export interface SourceRow {
+  /** "<source>:<key>": what the address holds. */
+  id: string;
+  source: string;
+  /** The source's own group, such as a repository; "" for none. */
+  group: string;
+  title: string;
+  /** What stands beside the title in the source's column for it. */
+  beside: DashboardCell[];
+  /** One entry for each column of the row. */
+  cells: DashboardCell[][];
+  /** The ids of the source's own filters that hold it. */
+  filters: string[];
+  detail: DashboardDetail;
+}
+
+/** The order the source's table asks for: its own, or its largest groups first and inside one the newest. */
+export function inOrder<R extends Pick<InboundRow, "key">>(rows: R[], table: DashboardTable | undefined): R[] {
+  if (!table || table.order === "source") return rows;
+  const items = table.items;
+  const sizes = new Map<string, number>();
+  for (const r of rows) if (items[r.key]) sizes.set(items[r.key]!.group, (sizes.get(items[r.key]!.group) ?? 0) + 1);
+  return [...rows].sort((a, b) => {
+    const x = items[a.key], y = items[b.key];
+    if (!x || !y) return Number(!x) - Number(!y);
+    return (sizes.get(y.group)! - sizes.get(x.group)!) || x.group.localeCompare(y.group) || y.sort.localeCompare(x.sort);
+  });
+}
+
+/** Its records, and where its rows have columns. */
+export function sourceRows({ id: source, table }: { id: string; table?: DashboardTable }, given: InboundRow[]): SourceRow[] {
+  const rows = inOrder(given, table);
+  const columns = table?.columns ?? [];
+  const items = rows.map((r) => table?.items[r.key]);
+  const first = Math.max(0, columns.findIndex((c) => c.fill));
+  // A column that says the same of every record says nothing in a row.
+  const says = (at: number) => new Set(items.map((item) => JSON.stringify(item?.cells[at] ?? []))).size > 1;
+  const all = columns.map((_, at) => at).filter((at) => at !== first);
+  const drawn = all.filter((at) => !columns[at]!.hideWhenConstant || rows.length < 2 || says(at)).slice(0, MOST_CELLS);
+  return rows.map((r, n) => {
+    const item = items[n];
+    const [name, ...beside] = item?.cells[first] ?? [];
+    const title = name?.text.trim() || item?.detail?.title || r.title || r.key;
+    const linked = new Set((item?.detail?.facts ?? []).flatMap((f) => f.cells.flatMap((c) => c.href ?? [])));
+    // A link of a row stands in its record too, where the keys reach it: in the row it is no stop of its own.
+    const missing = (at: number) => !item?.detail || (at !== first && !drawn.includes(at)) || item.cells[at]!.some((c) => c.href && !linked.has(c.href));
+    const facts = columns.flatMap((c, at) => {
+      const cells = item?.cells[at] ?? [];
+      return cells.length && missing(at) && (at !== first || cells.length > 1 || name?.href) ? [{ label: c.header || "Also", cells }] : [];
+    });
+    return {
+      id: `${source}:${r.key}`, source, group: item?.group ?? "", title, beside, filters: item?.filters.filter(Boolean) ?? [],
+      cells: drawn.map((at) => item?.cells[at] ?? []),
+      detail: { title, ...item?.detail, facts: [...(item?.detail?.facts ?? []), ...facts] },
+    };
+  });
+}
+
+/** Room for a cell's words: a tag has an edge around it, a mark a drawing before it. */
+const roomOf = (cell: DashboardCell) => (cell.kind === "age" ? 80 : cell.text.length * 7 + (cell.kind !== "chip" ? 0 : cell.tone ? 24 : 16));
+const LEAST = 48;
+/** The package's row gives a cell no more. */
+const MOST = 240;
+
+/** The least width of each column. Every group is a list of its own, and their columns line up only where all have the same widths. */
+export function columnsOf(rows: readonly SourceRow[]): number[] {
+  const widths: number[] = [];
+  for (const { cells } of rows) cells.forEach((cell, at) => {
+    const wide = cell.reduce((sum, c) => sum + roomOf(c), 8 * Math.max(0, cell.length - 1));
+    widths[at] = Math.min(MOST, Math.max(LEAST, widths[at] ?? 0, wide));
+  });
+  return widths;
+}

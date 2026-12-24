@@ -28,11 +28,10 @@ export const dynamic = "force-dynamic";
 type Query = Record<string, string | string[] | undefined>;
 const tabOf = ({ tab }: Query) => [tab].flat()[0];
 
-/** A source's filter chips link to ?tab=<source>&filter=<id>, as on a pack page. */
-async function Health({ query: { tab, filter } }: { query: Query }) {
+/** The sources' own filter is ?filter=<id>, as on a pack page, and the open record ?row=. */
+async function Health() {
   const health = await toHealthSources(buildPulseSources);
-  const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : undefined);
-  return health.length ? <div className="dodd-jobs-health"><HealthSources health={health} query={{ tab: one(tab), filter: one(filter) }} /></div> : null;
+  return health.length ? <div className="dodd-jobs-health"><HealthSources health={health} asOf={new Date().toISOString()} /></div> : null;
 }
 
 export default async function SystemPage({ searchParams }: { searchParams: Promise<Query> }) {
@@ -58,7 +57,7 @@ export default async function SystemPage({ searchParams }: { searchParams: Promi
       <RecordTitle />
       <PageHeading title="System" sub={<PageUpdated view={view} />} />
       <JobsList view={view} />
-      <Suspense><Health query={query} /></Suspense>
+      <Suspense><Health /></Suspense>
     </>
   );
 }

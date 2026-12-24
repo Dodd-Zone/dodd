@@ -1,6 +1,6 @@
 // A page that a pack brings (/packs/<pack>/<page>, contributes.pages of one of its modules). In place of a page of a pack that does not run
 // stands what System > Versions and updates says of that pack; a pack or a page that is not there is this segment's 404 (not-found.tsx).
-// The filters of a source's table carry `?tab=<source>&filter=<id>`; the first value of each counts, as on Inbound.
+// What a list of its sources shows is in the address (`?tab=<source>&filter=<id>`, `q`, the open `row`) and read there by the list.
 
 import { notFound } from "next/navigation";
 import { PackPage } from "@/components/packs/PackPage";
@@ -12,9 +12,7 @@ import { idOf } from "@/lib/pages/words";
 
 export const dynamic = "force-dynamic";
 
-type Query = Record<string, string | string[] | undefined>;
 type Params = Promise<{ pack: string; page: string }>;
-const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 
 /** The page, or what stands in its place. It is known before the answer goes out, and with it whether the answer is a 404. */
 async function look(params: Params) {
@@ -28,12 +26,9 @@ async function look(params: Params) {
   return { packId, pageId, stopped: none ? null : stopped };
 }
 
-export default async function Page({ params, searchParams }: { params: Params; searchParams?: Promise<Query> }) {
+export default async function Page({ params }: { params: Params }) {
   const { packId, pageId, around, stopped } = await look(params);
-  if (around) {
-    const query = (await searchParams) ?? {};
-    return <PackPage key={`${packId}/${pageId}`} around={around} view={loadPackPage(packId, pageId)} query={{ tab: first(query.tab), filter: first(query.filter) }} />;
-  }
+  if (around) return <PackPage key={`${packId}/${pageId}`} around={around} view={loadPackPage(packId, pageId)} />;
   if (!stopped) notFound();
   return <StoppedPack id={packId} view={stopped} />;
 }
