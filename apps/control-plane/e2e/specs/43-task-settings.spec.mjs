@@ -390,7 +390,7 @@ flow("task-settings.trash-many", { server: "empty", kinds: ["desktop", "phone"] 
   await expectNotClipped(page, { scope: ".dodd-task-settings" });
   if (kind === "phone") await expectTargets(page, { scope: ".dodd-trash" });
   // The last of the 20 goes: the next record takes its place, and the focus stays on a Restore.
-  const last = await list.nth(19).getByRole("button").getAttribute("aria-label");
+  const last = await list.nth(19).getByRole("button", { name: /^Restore / }).getAttribute("aria-label");
   await button(page, last).press("Enter");
   await eventually(async () => assert.deepEqual([await button(page, last).count(), await list.count()], [0, 20]));
   await eventually(async () => assert.match(await focused(page), /^Restore /));

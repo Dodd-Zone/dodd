@@ -491,6 +491,9 @@ flow("task.delete", desktop, async ({ page, go }) => {
 
 // Its own address: from the panel and back, for one that is not there, and deleting there leads to the list.
 flow("task.page", { server: "empty" }, async ({ page, phone, go }) => {
+  // The tests before this one write the tasks anew, without the sessions and files of this one.
+  writeTasks(ws);
+  writeAround(ws, homes.CLAUDE_CONFIG_DIR);
   if (phone) await go(url(`/${MINE}`));
   else {
     await go(url(`?task=${MINE}`));
@@ -524,14 +527,14 @@ flow("task.page", { server: "empty" }, async ({ page, phone, go }) => {
   const ends = await panel(page).locator(".dodd-linked dd").evaluateAll((all) => all.map((e) => { const seen = e.querySelector(":is(.dodd-path, .dodd-time) [data-part=text]"), range = document.createRange(); range.selectNodeContents(e); return Math.round((seen ?? range).getBoundingClientRect().right); }));
   assert.ok(ends.length > 3 && Math.max(...ends) - Math.min(...ends) <= 2, `the values end at one edge: ${ends}`);
   // The titles of its sessions can't be read: the short id stands there once.
-  await page.route((u) => u.pathname.endsWith("/sessions"), (route) => route.abort());
+  await page.route((u) => /^\/api\/tasks\/[^/]+\/sessions$/.test(u.pathname), (route) => route.abort());
   await page.reload();
   await panel(page).getByText("Their titles can't be read now.").waitFor();
   const ids = await panel(page).locator(".dodd-task-links > li").filter({ hasText: /Session [0-9a-f]{8}/ }).allInnerTexts();
   assert.ok(ids.length && ids.every((text) => !/([0-9a-f]{8})[\s\S]*\1/.test(text)), ids.join(" | "));
   // One whose log can't be read is not said to have no title.
   await page.unrouteAll();
-  await page.route((u) => u.pathname.endsWith("/sessions"), async (route) => {
+  await page.route((u) => /^\/api\/tasks\/[^/]+\/sessions$/.test(u.pathname), async (route) => {
     const { sessions } = await (await route.fetch()).json();
     await route.fulfill({ json: { sessions: Object.fromEntries(Object.entries(sessions).map(([key, { title: _title, ...info }]) => [key, { ...info, unread: true }])) } });
   });

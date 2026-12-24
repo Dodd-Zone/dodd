@@ -85,7 +85,7 @@ function Deleted({ record: { kind, id, recordKey, title, deleted }, asOf }: { re
     <li>
       <span data-part="what">{kind}{recordKey ? <Key value={recordKey} /> : null}</span>
       <span data-part="title" dir="auto">{title}</span>
-      <span data-part="when">deleted <Time value={deleted} now={Math.max(Date.parse(asOf), Date.parse(deleted))} timeZone={timeZone} format="ago" /></span>
+      <span data-part="when"><span>deleted </span><Time value={deleted} now={Math.max(Date.parse(asOf), Date.parse(deleted))} timeZone={timeZone} format="ago" /></span>
       <span data-part="actions"><Button ref={button} busy={state === "busy"} busyLabel="Restoring…" onClick={() => void restore()} aria-label={`Restore ${recordKey ?? title}`}>Restore</Button></span>
       {failed ? <span data-part="wrong" role="alert">{failed}</span> : null}
     </li>

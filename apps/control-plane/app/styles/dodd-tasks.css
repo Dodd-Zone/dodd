@@ -141,6 +141,8 @@
   .dodd-trash > li { row-gap: 0; padding-block: var(--dodd-space-xs) var(--dodd-space-md); }
   .dodd-trash [data-part='what'] { flex: 0 1 auto; min-width: 0; }
   .dodd-trash [data-part='when'] { flex: 1 1 0; }
+  /* Beside a time that is as high as a finger the word made the row a third line high. The title of the list says it. */
+  .dodd-trash [data-part='when'] > span:first-child { display: none; }
   .dodd-trash [data-part='title'] { order: 1; flex: 1 0 100%; }
   .dodd-trash [data-part='wrong'] { order: 2; }
 }
