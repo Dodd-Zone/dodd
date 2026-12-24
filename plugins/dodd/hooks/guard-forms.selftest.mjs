@@ -85,7 +85,7 @@ try {
   ]);
   rows("parts of it that are not written out", "deny", [
     "rm -rf .dodd/$d", "rm -rf .dodd/{lessons,jobs}", "rm -rf .dodd/{a,activation}/x", 'while read d; do rm -rf ".dodd/$d"; done < list', 'for d in $(ls .dodd); do rm -rf ".dodd/$d"; done', "rm -rf .dodd/l*/x",
-    "for d in a b c d e f g h lessons; do rm -rf .dodd/$d; done", `for d in ${Array.from({ length: 90 }, (_, i) => `x${i}`).join(" ")} lessons; do rm -rf .dodd/$d; done`, "for a in x lessons; do for b in 1 2 3; do rm -rf .dodd/$a/$b; done; done",
+    "for d in a b c d e f g h lessons; do rm -rf .dodd/$d; done", `for d in ${Array.from({ length: 90 }, (_, i) => `x${i}`).join(" ")} lessons; do rm -rf .dodd/$d; done`, "for a in x lessons; do for b in 1 2 3; do rm -rf .dodd/$a/$b; done; done", "for a in 1 2 3 4 5 6 7 8 9; do echo $a; done; for b in 1 2 3 4 5 6 7 8 lessons; do rm -rf .dodd/$b; done",
     'D="$PWD/.dodd"; rm -rf "$D/lessons"', 'D="$PWD"/.dodd; rm -rf $D', "D=${D:-.dodd}; rm -rf $D", "rm -rf ${D:-.dodd}", "R=.; D=$R/.dodd; rm -rf $D/lessons", "cp x.json .dodd/$KIND/",
   ]);
   rows("a text for a shell", "deny", [
@@ -120,7 +120,7 @@ try {
     `gh pr merge 5 --repo dodd-zone/dodd; ${deep(8000, "true")}`,
   ], { cwd: repo });
   rows("reading, and other requests, during a hold", "pass", [
-    "gh pr view 5", "git status", `gh api ${MERGE}`, "gh api repos/dodd-zone/dodd/pulls/5 --jq .merged", "gh api graphql -f query='query { viewer { login } }'", "Q='query { viewer { login } }'; gh api graphql -f query=\"$Q\"", "Q='{\n  viewer { login }\n}'; for i in 1 2; do L=$(gh api graphql -f query=\"$Q\" --jq .data); done", `gh api repos/dodd-zone/dodd/issues/5/comments -f body="see ${MERGE}"`, "gh pr merge 5 --repo other/repo",
+    "gh pr view 5", "git status", `gh api ${MERGE}`, "gh api repos/dodd-zone/dodd/pulls/5 --jq .merged", "gh api graphql -f query='query { viewer { login } }'", "for p in 1 2 3 4 5 6 7 8 9; do gh pr view $p --json mergedAt; done; for q in 1 2 3 4 5 6 7 8 9; do gh pr diff $q; done", "Q='query { viewer { login } }'; gh api graphql -f query=\"$Q\"", "Q='{\n  viewer { login }\n}'; for i in 1 2; do L=$(gh api graphql -f query=\"$Q\" --jq .data); done", `gh api repos/dodd-zone/dodd/issues/5/comments -f body="see ${MERGE}"`, "gh pr merge 5 --repo other/repo",
   ], { cwd: repo });
   {
     const mcp = (tool_name, tool_input) => evaluateGitGuard({ session_id: "gf", cwd: repo, tool_name, tool_input })?.decision ?? "pass";

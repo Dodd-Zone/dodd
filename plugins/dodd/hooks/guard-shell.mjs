@@ -401,34 +401,43 @@ export function withVariables(text) {
   const plain = (value) => value.replace(/"([^"]*)"|'([^']*)'/g, (all, a, b) => a ?? b).replace(/\$\(mktemp\b[^()\n]*\)/g, `${tmp}/made-up`).replace(/\$\(pwd\b[^()\n]*\)/g, "$PWD");
   for (const m of command.matchAll(SET_RE)) add(m[1], plain(m[2]));
   for (const m of command.matchAll(LOOP_RE)) for (const word of m[2].match(/(?:"[^"\n]*"|'[^'\n]*'|[^\s"'])+/g) ?? []) for (const one of braces(plain(word))) add(m[1], one);
-  const used = new Set();
-  const uses = (t, depth) => {
+  /** The names that a text uses, also through the value of another. */
+  const uses = (t, into = new Set()) => {
     for (const m of t.matchAll(NAME_RE)) {
       const name = m[1] ?? m[3];
-      if (!values.has(name) || used.has(name)) continue;
-      used.add(name);
-      if (depth < 6) for (const v of values.get(name)) uses(v, depth + 1);
+      if (!values.has(name) || into.has(name)) continue;
+      into.add(name);
+      for (const v of values.get(name)) uses(v, into);
     }
+    return into;
   };
-  uses(command, 0);
-  const names = [...used];
-  const lists = names.map((name) => [...values.get(name)]);
-  const all = lists.reduce((n, l) => n * l.length, 1);
+  // Every combination counts only for names that meet in one step.
+  let groups = [];
+  for (const step of new Set(segmentsOf(command))) {
+    const names = step.includes("$") ? uses(step) : [];
+    if (!names.size) continue;
+    const met = groups.filter((g) => [...names].some((n) => g.has(n)));
+    groups = [...groups.filter((g) => !met.includes(g)), new Set([...met.flatMap((g) => [...g]), ...names])];
+  }
+  const lists = groups.map((g) => [...g].map((name) => [name, [...values.get(name)]]));
+  const sizes = lists.map((g) => g.reduce((n, [, l]) => n * l.length, 1));
+  const all = Math.max(1, ...sizes);
   const most = Math.max(1, Math.min(FILL_MAX, Math.floor(FILL_TEXT_MAX / Math.max(1, command.length))));
   let count = all;
   if (all > most) {
     // Not every combination: each value once, beside the others in step.
     out.cut = true;
-    count = Math.min(most, Math.max(...lists.map((l) => l.length)));
+    count = Math.min(most, Math.max(...lists.flatMap((g) => g.map(([, l]) => l.length))));
   }
   const seen = new Set([text, command]);
   for (let k = 0; k < count; k++) {
-    let rest = k;
-    const chosen = new Map(names.map((name, i) => {
-      const l = lists[i];
-      const value = l[out.cut ? k % l.length : rest % l.length];
-      rest = Math.floor(rest / l.length);
-      return [name, value];
+    const chosen = new Map(lists.flatMap((g, i) => {
+      let rest = k % sizes[i];
+      return g.map(([name, l]) => {
+        const value = l[sizes[i] > most ? k % l.length : rest % l.length];
+        rest = Math.floor(rest / l.length);
+        return [name, value];
+      });
     }));
     const fill = (t, depth, inside) => t.replace(NAME_RE, (ref, a, other, b) => {
       const name = a ?? b;
