@@ -25,7 +25,7 @@ contentIndex:
   ownerPrivateFolders: [vault/drafts]   # content-relative folders excluded from content_search and content_read
 
 display:
-  pages: [tasks, inbound, roadmaps, status]   # workspace pages in the rail and phone More; unset = all
+  pages: [tasks, inbox, inbound, roadmaps]    # workspace pages in the tabs and phone More; unset = all
   acronyms: [crm, sdk]     # kept upper-case in generated labels
 
 moduleRoots:               # folders of module folders, relative to the workspace
@@ -71,8 +71,8 @@ release:
 - A Claude prompt that uses `{{workspace.identity.*}}` with no value fails the
   run before Claude starts.
 
-**`display.pages`**: which of the workspace's pages the rail and the phone More
-list show, in order inside their destination ([dashboard.md](dashboard.md), "Rail").
+**`display.pages`**: which of the workspace's pages show as tabs under their destination
+and in the phone More list, in this order within a destination ([dashboard.md](dashboard.md), "Rail").
 - Ids: `tasks`, `inbox`, `inbound` and `roadmaps` (under Work). Tasks always leads Work, followed by Missions, when listed.
 - `library` and `sessions` are accepted but change nothing: they are the
   destinations Knowledge and Activity, which are always shown.
@@ -322,9 +322,9 @@ every workspace on that checkout. Each entry:
 - id: reading                # /library?view=reading
   name: Reading
   description: Unread reports
-  group: Needs action        # rail heading
-  rail: true                 # false = resolvable by id, hidden from the rail
-  hideEmpty: true            # optional: left out of the rail while it has no items
+  group: Needs action        # not drawn
+  rail: true                 # not drawn
+  hideEmpty: true            # optional; not drawn
   preset: today              # optional: today | activity | stale
   filter:                    # optional; keys combine with AND
     kind: report             # or kindIn: [mission, decision]
@@ -335,7 +335,10 @@ every workspace on that checkout. Each entry:
     under: vault             # only items under this content folder
 ```
 
-Order in the file is rail order within a group.
+The dashboard's menu does not list views. An old `/library?view=<id>` address becomes the
+Library's filters that show the same ([dashboard.md](dashboard.md), "Old addresses"), and
+`GET /api/items?view=<id>` applies the view. `group`, `rail` and `hideEmpty` are still
+returned by `GET /api/views`; no page draws them.
 
 ## Environment variables
 

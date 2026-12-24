@@ -15,10 +15,11 @@ identity:
   # email: you@example.com
 
 display:
-  # Workspace pages shown in the rail and the phone More list, in order inside
-  # their destination; unset = all. Today, Work, Knowledge, Activity and System
-  # (and Missions under Work) are always there.
-  # pages: [tasks, inbound, roadmaps, status]
+  # Workspace pages shown as tabs under their destination and in the phone More
+  # list, in this order within a destination; unset = all. Overview, Review,
+  # Projects, Work, Knowledge, Activity and System (and Missions under Work) are
+  # always there.
+  # pages: [tasks, inbox, inbound, roadmaps]
   acronyms: []
 
 # Logical capability -> the tool ID your Claude Code exposes (see each job's

@@ -111,7 +111,8 @@ A producer in the package writes UTF-8 JSON atomically to
 {"html":"<h2>Review queue</h2><p>Two requests await review.</p>","summary":"2 pull requests await review"}
 ```
 
-The page appears in the package menu. Its HTML fragment supports custom layout, embedded CSS
+The dashboard lists the page under **Pages** on the pack's About record (System > Versions and
+updates) and, on a phone, under More > **Installed packs**. Its HTML fragment supports custom layout, embedded CSS
 and data images in a sandboxed frame. Scripts and forms are disabled. `today: true` and the optional plain-text
 `summary` are accepted but shown nowhere since Overview replaced the start page's cards. The dashboard
 reads the last published snapshot on each server render. A missing file gives a waiting state;
@@ -121,13 +122,14 @@ and can include a timestamp or freshness message. Source-based pages continue to
 
 ### contributes.pages
 
-A page of the module's pack, in the rail's Packs section (core 0.12.0+), at
-`/packs/<pack>/<id>`. It shows the module sources it lists, drawn as on System.
+A page of the module's pack (core 0.12.0+), at `/packs/<pack>/<id>`, listed under
+**Pages** on the pack's About record (System > Versions and updates) and, on a phone,
+under More > **Installed packs**. It shows the module sources it lists, drawn as on System.
 
 | Key | Meaning |
 | --- | --- |
 | `id` | Lower-case id, the page's URL segment (`about` is taken). |
-| `label` | The rail entry and the page heading. |
+| `label` | The page's name where it is listed, and its heading. |
 | `order` | Sort order within the pack. |
 | `description` | A line under the heading. |
 | `sources` | `contributes.inbound` source ids to show. Each leaves the page it would otherwise render on (an Inbound tab, or System > Jobs). |
@@ -366,14 +368,15 @@ my-pack/
   dodd.pack.yaml             optional: how the dashboard names the pack
 ```
 
-**In the dashboard** (core 0.12.0+), each pack is a group in the rail's Packs
-section: an **About** record (`/system?tab=versions&pack=<id>`: its version and release, its modules,
-their jobs with the last run, their config values, and the secrets they name,
-by name only) and the pages its modules declare (`contributes.pages`). The pack's
-folder is the nearest one above a module root with a `dodd.pack.yaml` or a
-`package.json`. `dodd.pack.yaml` may set `id` (the URL segment; default: the
-folder name, so keep it fixed once links use it), `label` (the rail heading;
-default: the `package.json` name) and `description`.
+**In the dashboard** (core 0.12.0+), each pack has an **About** record in System >
+Versions and updates (`/system?tab=versions&pack=<id>`: its version and release, the
+pages its modules declare in `contributes.pages`, their jobs with the last run, and,
+folded, its folder, their config values and the secrets they name, by name only). On a
+phone, More > **Installed packs** links to the pack's pages, or to this record when it
+has none. The pack's folder is the nearest one above a module root with a
+`dodd.pack.yaml` or a `package.json`. `dodd.pack.yaml` may set `id` (the URL segment;
+default: the folder name, so keep it fixed once links use it), `label` (the pack's name
+in the dashboard; default: the `package.json` name) and `description`.
 
 A pack's checkout goes in the org folder's `packages/` (`<org>/packages/my-pack`;
 see [setup.md](setup.md)). To install it in a workspace:
@@ -954,7 +957,7 @@ before module names are de-duplicated, so two copies of a pack cannot hide each 
 levels up, that has an entry named `dodd.pack.yaml`, whatever `package.json` files lie
 between (a `package.json` in `modules/` does not hide the manifest above it). Without a
 manifest, the nearest `package.json` within four levels is the pack folder. This is the
-Packs rail rule, except that the manifest wins. A manifest that exists above four levels
+rule by which the dashboard finds packs, except that the manifest wins. A manifest that exists above four levels
 but out of reach holds the module root (`invalid-manifest`, "levels below its
 `dodd.pack.yaml`"); it is never read as a folder of its own. Folders are compared by real
 path, and the search for the manifest starts from the real path of the module root, so a
@@ -971,7 +974,7 @@ A root with no pack folder is its own folder.
 | Folder name | no `dodd.pack.yaml`, a naming file without `id`, or no pack folder at all | the folder name (`<x>` for a bare `<x>/modules` root) |
 | None (damaged) | `dodd.pack.yaml` is not a regular file (directory, link, dangling link), cannot be read, is empty or only comments, is not valid YAML (including duplicate keys), is not a mapping, or is an invalid contract manifest: any `schema` value other than `dodd.pack/1`, or contract keys (`packApi`, `host`, `contributions`, `dependencies`, `platforms`, `requires`, `config`, `issues`, `artifact`) or a key spelled like `Schema` without a valid `schema` | none: always held, reported as `invalid-manifest` |
 
-The `package.json` name is only the rail label and never an identity. Module names, the
+The `package.json` name is only a name on screen and never an identity. Module names, the
 services root and dashboard provider paths all come from the folder.
 
 **One rule.** A folder whose identity is uncertain is held, not loaded, and its status
