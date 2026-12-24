@@ -902,7 +902,7 @@ flow("own.links-presses", desktop, async ({ page, go }) => {
   page.on("download", (it) => tabs.push(it.url()));
   for (const tab of ["audit", "app"]) {
     await go(url(tab));
-    await shownIn(page).getByRole("heading", { level: 1 }).waitFor();
+    await shownIn(page).locator("h1").first().waitFor();
     for (const how of [{ button: "middle" }, { modifiers: ["Control"] }, { modifiers: ["Shift"] }, { modifiers: ["Alt"] }]) {
       for (const id of ["seen", "unseen", "box", "sum", "framed"]) {
         await inside(page).locator(`#${id}`).click({ ...how, position: { x: 20, y: 12 }, force: true }); // the frame takes no press
