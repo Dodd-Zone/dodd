@@ -35,6 +35,8 @@ export interface Contributions {
   modules: { name: string; root: string; secrets: string[] }[];
   /** Each installed module's effective config (manifest defaults + dodd.config.yaml modules.<name>.config). */
   config: Record<string, Record<string, unknown>>;
+  /** A module, a pack or a declaration could not be used, so a source that isn't here may be in it. */
+  sourcesUnread: boolean;
   /** One line each, already prefixed with the module (and declaration) it came from. */
   problems: { inbound: string[]; overview: string[] };
 }
@@ -120,6 +122,7 @@ export function contributions(): Contributions {
   const tiles = resolveOverviewTiles(tileDecls, ids);
   const rules = resolveAttentionRules(ruleDecls, ids);
   problems.inbound.push(...inbound.problems.map(line));
+  const sourcesUnread = problems.inbound.length > 0; // those that come after this hide no source
   problems.overview.push(...tiles.problems.map(line), ...rules.problems.map(line));
 
   const ws = loadWorkspaceConfig(WORKSPACE_ROOT);
@@ -146,7 +149,7 @@ export function contributions(): Contributions {
   }
   const mods = modules.map((m) => ({ name: m.name, root: m.root, secrets: m.manifest.requires?.secrets ?? [] }));
 
-  const value: Contributions = { inbound: inbound.sources, overview: tiles.tiles, attention: rules.rules, providers, pages, modules: mods, config, problems };
+  const value: Contributions = { inbound: inbound.sources, overview: tiles.tiles, attention: rules.rules, providers, pages, modules: mods, config, sourcesUnread, problems };
   cached = { stamp: errors.length ? null : stamp, value };
   return value;
 }

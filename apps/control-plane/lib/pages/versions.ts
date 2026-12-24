@@ -127,7 +127,7 @@ export async function readVersions({ withMigrations = true } = {}) {
     facts,
     /** By the module's name. */
     config,
-    /** By the pack's id. */
+    /** By the pack's folder. */
     cards,
     /** Why the pack of an id that has no row can be installed all the same; undefined when it is not. */
     hiding: (id: string): UnreadSource | undefined => sources.hiding.find(({ of }) => typeof of === "object" && path.basename(of.dir).toLowerCase() === id) ?? sources.hiding[0] ?? (statesRead ? undefined : unread.find((u) => u.name === "Pack states")),

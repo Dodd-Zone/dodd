@@ -14,7 +14,7 @@ import { after, before, test } from "node:test";
 import type { loadPackPage as Load, packPage as Around } from "../lib/pages/pack-page";
 import type { loadVersion as LoadVersion } from "../lib/pages/version";
 // @ts-expect-error plain ESM fixture without type declarations
-import { installContractPack } from "../../../packages/core-lib/src/fixtures/contract-pack-fixture.mjs";
+import { installContractPack, writeMachineFile } from "../../../packages/core-lib/src/fixtures/contract-pack-fixture.mjs";
 
 const fx = installContractPack("dodd-pack-page-");
 const ws: string = fx.ws;
@@ -98,7 +98,65 @@ test("a page of sources: one that fails is named beside the others, and one that
   assert.deepEqual([half.sources.length, half.absent, half.partial.map((p) => p.name)], [1, ["fx-gone"], ["fx-gone"]]);
   const none = await loadPackPage("fx-mail", "none");
   assert.deepEqual([none.sources, none.absent, none.own, none.error], [[], ["fx-gone"], false, undefined]);
+  assert.equal(none.why.kind, "not installed");
   assert.match((await loadPackPage("fx-mail", "never")).error?.reason ?? "", /does not have it any more/);
+  assert.equal(letters.sources[1]!.error, "It is not valid JSON.", "without what the parser quotes");
+});
+
+test("\"not installed\" is said only when everything that could have the source was read, and runs", async () => {
+  const { recheckContributions } = await import("../lib/data/contributions");
+  const none = async () => {
+    recheckContributions();
+    const { absent, why, partial, error } = await loadPackPage("fx-mail", "none");
+    assert.deepEqual([absent, error, partial[0]!.reason], [["fx-gone"], undefined, why.reason]);
+    return why;
+  };
+  const installed = await none();
+  assert.deepEqual(installed, { kind: "not installed", reason: "No module that is installed has this source." });
+  const more = "packs/fx-mail/modules/fx-more";
+  const manifest = path.join(ws, more, "dodd.module.yaml");
+  const broken: [string, () => void][] = [
+    ["a file that is no YAML", () => put(`${more}/dodd.module.yaml`, "name: fx-more\ncontributes: { inbound: [\n")],
+    ["a declaration that is not valid", () => put(`${more}/dodd.module.yaml`, "name: fx-more\ncontributes:\n  inbound:\n    - { id: fx-gone, reader: nobody-knows-it }\n")],
+  ];
+  // Windows and the administrator read a file without the right to do so.
+  if (process.platform !== "win32" && process.getuid?.() !== 0) {
+    broken.push(["a file that may not be read", () => { put(`${more}/dodd.module.yaml`, "name: fx-more\n"); fs.chmodSync(manifest, 0); }]);
+    broken.push(["a folder that may not be opened", () => { put(`${more}/dodd.module.yaml`, "name: fx-more\n"); fs.chmodSync(path.dirname(manifest), 0); }]);
+  }
+  for (const [name, damage] of broken) {
+    try {
+      damage();
+      const why = await none();
+      assert.equal(why.kind, "unread", name);
+      assert.match(why.reason, /^Whether a module here has it is not known: /, name);
+    } finally {
+      fs.chmodSync(path.dirname(manifest), 0o700);
+      fs.rmSync(path.join(ws, more), { recursive: true });
+    }
+    assert.deepEqual(await none(), installed, `${name}: right again after the repair`);
+  }
+  const machine = path.join(ws, ".dodd/machine.yaml");
+  try {
+    writeMachineFile(ws, "version: 1\npackOverrides:\n  fx-plain: { enabled: false }\n");
+    assert.deepEqual(await none(), { kind: "off", reason: "No module that runs here has this source. It may be in a pack that doesn't run: fx-plain." });
+  } finally {
+    fs.rmSync(machine);
+  }
+  assert.deepEqual(await none(), installed, "and when it is on again");
+});
+
+test("no folder of this PC stands in what a source says", async (t) => {
+  if (process.platform === "win32" || process.getuid?.() === 0) return t.skip("every file can be read here");
+  const file = path.join(ws, ".dodd/cache/fx-letters.json");
+  fs.chmodSync(file, 0);
+  try {
+    const [letters] = (await loadPackPage("fx-mail", "letters")).sources;
+    assert.match(letters!.error ?? "", /EACCES/);
+    assert.ok(!letters!.error!.includes(ws), letters!.error!);
+  } finally {
+    fs.chmodSync(file, 0o600);
+  }
 });
 
 test("a page that is not there is told from one that nobody could read", async () => {

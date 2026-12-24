@@ -79,6 +79,9 @@ test("not written yet is empty; everything else that can't be used says so, and 
     fs.rmSync(file);
     fs.symlinkSync(outside, file);
     assert.throws(read, /not a file in the dashboard's cache/, "a link that leads out of the cache");
+    fs.rmSync(file);
+    fs.symlinkSync(path.join(workspace, "never-there.json"), file);
+    assert.throws(read, /leads to a file that isn't there/, "a link to nothing is not \"not written yet\"");
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== "EPERM") throw err;
     t.diagnostic("no right to make a link here");
@@ -98,6 +101,7 @@ test("the document can run nothing, and asks no address", () => {
   const policy = /Content-Security-Policy" content="([^"]+)"/.exec(text)?.[1] ?? "";
   assert.deepEqual(policy.split("; ").sort(), ["base-uri 'none'", "default-src 'none'", "form-action 'none'", "img-src data:", "style-src 'unsafe-inline'"]);
   assert.ok(text.indexOf("Content-Security-Policy") < text.indexOf("<p>Mine</p>"), "before anything of the pack");
+  assert.doesNotMatch(snapshotDocument('<div><template ShadowRootMode="closed"><a href="/tasks">x</a></template></div>'), /shadowrootmode/i);
   assert.ok(text.indexOf("<style>") < text.indexOf("<p>Mine</p>"), "a style of the pack wins");
 });
 
@@ -107,10 +111,14 @@ test("where its links lead", () => {
   assert.equal(to("/tasks?task=T-0001#x"), "page /tasks?task=T-0001#x");
   assert.equal(to("http://127.0.0.1:4100/inbound"), "page /inbound");
   assert.equal(to("/review"), "page /review");
+  assert.equal(to("/"), "page /");
+  assert.equal(to("/library/item/notes/A%20day"), "page /library/item/notes/A%20day");
   assert.equal(to("https://example.test/a?b=1"), "website https://example.test/a?b=1");
   assert.equal(to("#part-2"), "place part-2");
   const nowhere = [
     "http://example.test/", "javascript:alert(1)", "data:text/html,x", "file:///etc/hosts", "mailto:a@example.com", "//example.test/", `https://u:${"p"}@example.test/`, "https://", "/api/tasks",
+    "/.//example.test/x", "/..//example.test/x", "/tasks//example.test", "/%2F/example.test", "/%5Cexample.test", "/%E0%A4%A", "/%61pi/tasks", "/library/%6cessons", "/%72eview/activation", "/library/proposals?idea=x", "/?question=Q-1",
+    "blob:http://127.0.0.1:4100/api/tasks", "blob:http://127.0.0.1:4100/review/activation", "http://127.0.0.1:4100//example.test/x", "/api",
     "/review/activation", "/review?item=x", "/library/lessons?tab=pending", "/library/project-context/updates", "/projects/ATLAS?tab=settings", "/projects/ATLAS?x=1&tab=access",
   ];
   for (const href of nowhere) assert.equal(to(href), null, href);

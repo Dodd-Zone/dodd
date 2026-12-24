@@ -6,7 +6,8 @@ import { EmptyState, TextLink } from "@dodd/ui";
 import { PageTitle } from "@/components/shell/TopBar";
 import { idOf } from "@/lib/pages/words";
 
-const short = (part: unknown) => idOf(String(part ?? "")).slice(0, 40);
+const whole = (part: unknown) => idOf(String(part ?? ""));
+const short = (part: unknown) => whole(part).slice(0, 40);
 
 /** No pack here has the page of the address. */
 export default function NoPackPage() {
@@ -17,7 +18,7 @@ export default function NoPackPage() {
       <div className="dodd-page">
         <EmptyState
           text={`There is no page “${short(page)}” in a pack “${short(pack)}”. Either may have been renamed or removed.`}
-          action={<TextLink as={Link} href={`/system?tab=versions&pack=${encodeURIComponent(short(pack))}`} label="Look in Versions and updates" />}
+          action={<TextLink as={Link} href={`/system?tab=versions&pack=${encodeURIComponent(whole(pack))}`} label="Look in Versions and updates" />}
         />
       </div>
     </>

@@ -4,10 +4,16 @@
 
 import type { PulseHealthSource } from "@/components/pulse/HealthSources";
 import { toHealthSources } from "@/lib/data/health-sources";
+import { ROOT, WORKSPACE_ROOT } from "@/lib/config";
+import { contributions } from "@/lib/data/contributions";
 import { buildPackSources } from "@/lib/data/inbound";
+import { shutModules } from "@/lib/data/overview";
 import { readPackSnapshot, type PackSnapshot } from "@/lib/data/pack-snapshot";
 import { listPacks, type PackPage } from "@/lib/data/packs";
+import { bare } from "@/lib/data/version-sources";
+import { packStates } from "@/lib/pack-state";
 import { pageLoader } from "./page-view";
+import { firstNames } from "./words";
 
 export interface PackPageAround {
   id: string;
@@ -17,14 +23,17 @@ export interface PackPageAround {
   /** Every page of the pack, this one too. */
   pages: { id: string; label: string; href: string }[];
 }
+export type Why = { kind: "not installed" | "off" | "unread"; reason: string };
 export interface PackPageBody {
   /** The pack writes this page itself. */
   own: boolean;
   /** Null: it has not written one yet. */
   snapshot: PackSnapshot | null;
   sources: PulseHealthSource[];
-  /** Sources that the page names and no module here has. */
+  /** Sources that the page names and no module that runs has. */
   absent: string[];
+  /** What of that is known. `not installed` is said only when everything that could have them was read, and no pack is off or held. */
+  why: Why;
 }
 
 const find = (packId: string, pageId: string): { around: PackPageAround; page: PackPage } | null => {
@@ -40,7 +49,23 @@ const find = (packId: string, pageId: string): { around: PackPageAround; page: P
 /** Null when no pack that runs has this page. */
 export const packPage = (packId: string, pageId: string): PackPageAround | null => find(packId, pageId)?.around ?? null;
 
-export const NO_BODY: PackPageBody = { own: false, snapshot: null, sources: [], absent: [] };
+const GONE: Why = { kind: "not installed", reason: "No module that is installed has this source." };
+export const NO_BODY: PackPageBody = { own: false, snapshot: null, sources: [], absent: [], why: GONE };
+
+/** Why no module that runs has a source. */
+function whyAbsent(): Why {
+  const unread = (reason: string): Why => ({ kind: "unread", reason: `Whether a module here has it is not known: ${reason}` });
+  if (contributions().sourcesUnread || shutModules()) return unread("a pack or a file of a module can't be used. Versions and updates says which.");
+  try {
+    const stopped = packStates(ROOT, WORKSPACE_ROOT).filter((p) => p.state !== "active" && p.state !== "legacy").map((p) => p.id);
+    return stopped.length ? { kind: "off", reason: `No module that runs here has this source. It may be in a pack that doesn't run: ${firstNames(stopped)}.` } : GONE;
+  } catch {
+    return unread("the packs can't be read.");
+  }
+}
+
+/** What a reader says about a file has the file's place on this PC, and a parser quotes what is in it. */
+const inWords = (text: string | null | undefined) => text && text.split("\n").map(bare).join("\n");
 
 export const loadPackPage = pageLoader<PackPageBody, [string, string]>("This page", NO_BODY, async (packId, pageId) => {
   const page = find(packId, pageId)?.page;
@@ -48,10 +73,12 @@ export const loadPackPage = pageLoader<PackPageBody, [string, string]>("This pag
   if (page.snapshot) return { ...NO_BODY, own: true, snapshot: readPackSnapshot(page.module, page.id) };
   const read = await buildPackSources(page.sources);
   const absent = page.sources.filter((id) => !read.tabs.some((tab) => tab.id === id));
+  const why = absent.length ? whyAbsent() : GONE;
   return {
     ...NO_BODY,
-    sources: await toHealthSources(async () => read),
+    sources: (await toHealthSources(async () => read)).map((s) => ({ ...s, error: s.error && bare(s.error), detail: inWords(s.detail) })),
     absent,
-    partial: absent.map((id) => ({ name: id, reason: "No module that is installed has this source." })),
+    why,
+    partial: absent.map((id) => ({ name: id, reason: why.reason })),
   };
 });

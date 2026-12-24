@@ -30,7 +30,10 @@ export function readPackSnapshot(module: string, page: string): PackSnapshot | n
     text = fs.readFileSync(file, "utf8");
   } catch (err) {
     const { code } = err as NodeJS.ErrnoException;
-    if (code === "ENOENT") return null;
+    if (code === "ENOENT") {
+      if (fs.lstatSync(file, { throwIfNoEntry: false })) throw new Error("It leads to a file that isn't there.", { cause: err });
+      return null;
+    }
     throw code ? new Error(`The file with it can't be read (${code}).`, { cause: err }) : err;
   }
   let html: unknown;

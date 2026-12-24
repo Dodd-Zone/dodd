@@ -1,49 +1,42 @@
 "use client";
 
-// The document that a pack wrote, as high as what is in it, at least as high as the room that is left in the window. It can run nothing
-// (lib/snapshot-document.ts), so this page measures it and follows its links. Pinned by e2e/specs/42-pack-pages.spec.mjs.
+// The document that a pack wrote. It can run nothing (lib/snapshot-document.ts), so this page asks how tall it is, by the rule of a project's
+// own report (packages/view-kit/height.js), and follows its links. Pinned by e2e/specs/42-pack-pages.spec.mjs.
 
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useReducer, useRef } from "react";
+import { watchHeight } from "@dodd/view-kit/height";
 import { snapshotDocument, snapshotLink, SNAPSHOT_SANDBOX } from "@/lib/snapshot-document";
 
 const OWN = "about:srcdoc";
-const LEAST = 240;
 
-/** From where the frame begins to the end of the window; on a phone, where the page scrolls as a whole, the least. */
-function roomOf(frame: HTMLElement): number {
-  if (!window.matchMedia("(min-width: 761px)").matches) return LEAST;
-  const page = frame.closest(".dodd-page");
-  const under = page ? Number.parseFloat(getComputedStyle(page).paddingBottom) || 0 : 0;
-  return Math.max(LEAST, Math.floor(window.innerHeight - (frame.getBoundingClientRect().top + (frame.closest("main")?.scrollTop ?? 0) + window.scrollY) - under - 2));
-}
+/** An element of the document can have the name of something that a document has: `<img name="URL">` stands for `document.URL` then, but not here. */
+const plain = (doc: Document): Document =>
+  new Proxy(doc, {
+    get(_, key) {
+      const value: unknown = Reflect.get(Document.prototype, key, doc);
+      return typeof value === "function" ? value.bind(doc) : value;
+    },
+  });
 
-/**
- * It is measured at one height, never at the one it has. A document that still does not fit in the height it asked for follows its window
- * (`100vh`), and would grow without end: it keeps the room and scrolls inside. While this lasts the box around the frame keeps its height,
- * so that the page does not move.
- */
-function fit(frame: HTMLIFrameElement, doc: Document) {
-  const box = frame.parentElement!;
-  const root = doc.documentElement;
-  const over = () => root.scrollHeight - root.clientHeight;
-  const room = roomOf(frame);
-  box.style.minHeight = `${box.offsetHeight}px`;
-  frame.style.height = `${room}px`;
-  if (over() > 0) {
-    const across = Math.max(0, frame.clientHeight - root.clientHeight); // the bar of a table that is wider than the window
-    frame.style.height = `${root.scrollHeight + across + 1}px`;
-    if (over() > 0) frame.style.height = `${room}px`;
+/** The address of the link that was pressed; undefined for a press on anything else. A link can stand in a picture (SVG) or a formula, too. */
+function linkOf(e: Event): string | undefined {
+  for (const at of e.composedPath() as Element[]) {
+    if (at.nodeType !== 1 || !(at.localName === "a" || at.localName === "area" || at.namespaceURI === "http://www.w3.org/1998/Math/MathML")) continue;
+    const href = at.getAttribute("href") ?? at.getAttributeNS("http://www.w3.org/1999/xlink", "href");
+    if (href !== null) return href;
   }
-  box.style.minHeight = "";
 }
-const nameOf = (place: string) => {
+
+function placeIn(doc: Document, address: string): Element | undefined {
+  let name = address;
   try {
-    return decodeURIComponent(place);
+    name = decodeURIComponent(address);
   } catch {
-    return place;
+    /* as it is written */
   }
-};
+  return doc.getElementById(name) ?? doc.getElementsByName(name)[0] ?? (/^(top)?$/i.test(name) ? doc.documentElement : undefined);
+}
 
 /** Give it a `key` of the snapshot's time: a new document in the same frame would be a step of its own for Back. */
 export function SnapshotFrame({ title, html }: { title: string; html: string }) {
@@ -54,47 +47,45 @@ export function SnapshotFrame({ title, html }: { title: string; html: string }) 
 
   useEffect(() => {
     const el = frame.current!;
+    const now = () => el.contentDocument && plain(el.contentDocument);
     let end = () => {};
     const begin = () => {
       end();
-      const doc = el.contentDocument;
+      const doc = now();
       // It left for another address all the same: its own document once more.
       if (doc?.URL !== OWN) return turn < 3 ? again() : undefined;
-      let next = 0;
-      const look = () => {
-        cancelAnimationFrame(next);
-        next = requestAnimationFrame(() => fit(el, doc));
-      };
       const press = (e: MouseEvent) => {
-        const link = (e.target as Element | null)?.closest?.("a[href], area[href]");
-        if (!link) return;
+        const link = e.button === 2 ? undefined : linkOf(e); // the right button opens the browser's own menu
+        if (link === undefined) return;
         e.preventDefault();
-        const to = snapshotLink(link.getAttribute("href")!, window.location.href);
-        if (to?.kind === "place") doc.getElementById(nameOf(to.to))?.scrollIntoView();
-        else if (to?.kind === "website" || (to && (e.ctrlKey || e.metaKey || e.shiftKey))) window.open(to.to, "_blank", "noopener,noreferrer");
+        const to = snapshotLink(link, window.location.href);
+        if (to?.kind === "place") placeIn(doc, to.to)?.scrollIntoView();
+        else if (to?.kind === "website" || (to && (e.button === 1 || e.ctrlKey || e.metaKey || e.shiftKey))) window.open(to.to, "_blank", "noopener,noreferrer");
         else if (to) router.push(to.to);
       };
-      const size = new ResizeObserver(look);
-      if (doc.body) size.observe(doc.body);
-      size.observe(el.parentElement!);
-      window.addEventListener("resize", look);
-      doc.addEventListener("click", press);
-      fit(el, doc);
+      for (const type of ["click", "auxclick"] as const) doc.addEventListener(type, press, true);
+      // One that uses its window has the height that the styles give the frame, and scrolls inside.
+      const say = (height: number, fills: boolean) => { el.style.height = fills ? "" : `${Math.max(120, height)}px`; };
+      let still = () => {};
+      try {
+        still = watchHeight(el.contentWindow!, doc, say);
+      } catch {
+        say(0, true); // an element with a name that the rule asks for
+      }
       end = () => {
-        cancelAnimationFrame(next);
-        size.disconnect();
-        window.removeEventListener("resize", look);
-        doc.removeEventListener("click", press);
+        still();
+        for (const type of ["click", "auxclick"] as const) doc.removeEventListener(type, press, true);
       };
     };
     el.addEventListener("load", begin);
     // The page's own HTML has the frame already, so it may have been there before this.
-    if (el.contentDocument?.URL === OWN && el.contentDocument.readyState === "complete") begin();
+    const there = now();
+    if (there?.URL === OWN && there.readyState === "complete") begin();
     return () => {
       el.removeEventListener("load", begin);
       end();
     };
   }, [text, turn, router]);
 
-  return <div data-part="document"><iframe key={turn} ref={frame} title={title} sandbox={SNAPSHOT_SANDBOX} referrerPolicy="no-referrer" srcDoc={text} /></div>;
+  return <iframe key={turn} ref={frame} title={title} sandbox={SNAPSHOT_SANDBOX} referrerPolicy="no-referrer" srcDoc={text} />;
 }

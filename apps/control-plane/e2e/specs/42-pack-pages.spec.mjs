@@ -101,11 +101,28 @@ flow("packs.states", desktop, async ({ page, go }) => {
   await torn.waitFor();
   assert.doesNotMatch(await torn.innerText(), /Nothing waiting/, "one that can't be read is not empty");
   await go(url("fx-mail/half"));
-  await page.getByText("Some of this page is not installed: fx-calls").waitFor();
+  await page.getByText("Some of this page doesn't run here: fx-calls").waitFor();
   await page.getByText("Two books are due").first().waitFor();
   await go(url("fx-mail/none"));
-  await page.getByText("Nothing to show: no installed module has fx-calls.").waitFor();
+  // Another pack here is off, and could have it.
+  await page.getByText("Nothing to show: no module that runs here has fx-calls.").waitFor();
   await expectAccessible(page);
+  // While the file of another module can't be used, nobody knows whether it has the source.
+  const more = path.join(ws, "packs/fx-mail/modules/fx-more");
+  fs.mkdirSync(more);
+  fs.writeFileSync(path.join(more, "dodd.module.yaml"), "name: fx-more\ncontributes: { inbound: [\n");
+  const unread = page.locator(".dodd-alert").filter({ hasText: "Some of this page can't be read: fx-calls" });
+  try {
+    // The dashboard looks at its modules again after two seconds.
+    await eventually(async () => { await go(url("fx-mail/none")); await unread.waitFor({ timeout: 1500 }); }, { timeout: 15_000 });
+    assert.equal(await page.getByText(/Nothing to show|not installed/).count(), 0);
+    await unread.getByText("Details", { exact: true }).click();
+    await unread.getByText(/^Whether a module here has it is not known/).waitFor();
+    await expectAccessible(page);
+  } finally {
+    fs.rmSync(more, { recursive: true });
+  }
+  await eventually(async () => { await unread.getByRole("button", { name: "Retry" }).press("Enter", { timeout: 1000 }).catch(() => {}); await page.getByText("Nothing to show").waitFor({ timeout: 1500 }); }, { timeout: 15_000 });
 });
 
 flow("packs.missing", { server: "empty" }, async ({ page, phone, go }) => {
@@ -162,23 +179,34 @@ flow("packs.document", desktop, async ({ page, go }) => {
     <base href="${other}/"><meta http-equiv="refresh" content="0;url=${other}/away">
     <form action="/api/tasks" method="post"><button>Send it</button></form>
     <p><a href="javascript:top.taken=4">Run this</a> <a href="${other.replace("https", "http")}/plain">Not safe</a> <a href="/api/tasks">Raw data</a> <a href="/review/activation">Rights</a></p>
-    <p><a href="/tasks">Tasks</a> <a href="#end">The end</a> <a href="${other}/site" target="_top">A website</a></p>
-    <div style="height:3000px"></div><p id="end">The last line</p>`);
+    <p><a href="/.//example.invalid/x">Two slashes</a> <a href="blob:${dashboard.base}/review/activation">In a blob</a> <a href="/%72eview/activation">Written oddly</a></p>
+    <svg width="200" height="20"><a xlink:href="/api/tasks"><text y="15">In a picture</text></a></svg>
+    <div><template shadowrootmode="closed"><a href="/api/tasks">Out of sight</a></template></div>
+    <img name="URL" alt=""><img name="addEventListener" alt=""><img name="documentElement" alt=""><img name="body" alt="">
+    <p><a href="#">To the top</a> <a href="#named">A named place</a> <a href="/tasks">Tasks</a> <a href="#end">The end</a> <a href="${other}/site" target="_top">A website</a></p>
+    <div style="height:3000px"></div><p id="end">The last line</p><a name="named">Here</a>`);
   try {
     await go(url("fx-mail/today"));
     const doc = inside(page);
     await doc.getByRole("heading", { name: "A document that tries" }).waitFor();
     await doc.getByRole("button", { name: "Send it" }).click();
-    for (const name of ["Run this", "Not safe", "Raw data", "Rights"]) await doc.getByRole("link", { name }).click();
+    const tabs = page.context().pages().length;
+    for (const name of ["Run this", "Not safe", "Raw data", "Rights", "Two slashes", "In a blob", "Written oddly"]) for (const button of ["left", "middle"]) await doc.getByRole("link", { name }).click({ button });
+    await doc.getByText("In a picture").click();
+    assert.equal(await doc.getByText("Out of sight").count(), 0);
     await page.waitForTimeout(500);
     assert.deepEqual([wrong, sent, said, await page.evaluate(() => globalThis.taken ?? null), page.url()], [[], [], [], null, url("fx-mail/today")]);
+    assert.equal(page.context().pages().length, tabs, "nor in a new tab");
+    await settledAt(page, (at) => at.over === 0 && at.height > 3000);
     assert.equal(await page.title(), "Mail today · Mail · System · Dodd");
     assert.equal(await frame(page).getAttribute("sandbox"), "allow-same-origin", "never together with allow-scripts");
     await doc.getByRole("heading", { name: "A document that tries" }).waitFor();
 
     // A place in it, another website in a tab of its own, and a page of the dashboard.
-    await doc.getByRole("link", { name: "The end" }).click();
-    await eventually(async () => assert.equal(await doc.getByText("The last line").evaluate((e) => { const f = e.ownerDocument.defaultView.frameElement.getBoundingClientRect(); const y = f.top + e.getBoundingClientRect().top; return y > 0 && y < top.innerHeight; }), true, "the place is in view"));
+    for (const [link, place] of [["The end", "The last line"], ["To the top", "A document that tries"], ["A named place", "Here"], ["To the top", "A document that tries"]]) {
+      await doc.getByRole("link", { name: link }).click();
+      await eventually(async () => assert.equal(await doc.getByText(place, { exact: true }).evaluate((e) => { const f = e.ownerDocument.defaultView.frameElement.getBoundingClientRect(); const y = f.top + e.getBoundingClientRect().top; return y > 0 && y < top.innerHeight; }), true, `${place} is in view`));
+    }
     const [tab] = await Promise.all([page.context().waitForEvent("page"), doc.getByRole("link", { name: "A website" }).click()]);
     await tab.waitForURL(`${other}/site`);
     assert.deepEqual([sent, await tab.evaluate(() => opener)], [[`${other}/site`], null], "it can't reach back");
@@ -198,10 +226,10 @@ flow("packs.height", { server: "empty" }, async ({ page, phone, go }) => {
   const show = async (html) => { writeSnapshot(ws, html); await go(url("fx-mail/today")); };
   try {
     await show("<p>Short</p>");
-    const short = await settledAt(page, (at) => at.over === 0 && at.height >= 240);
+    const short = await settledAt(page, (at) => at.over === 0 && at.height === 120);
     if (!phone) assert.equal(await page.evaluate(() => { const m = document.querySelector("main"); return m.scrollHeight - m.clientHeight; }), 0, "a short one needs no scrollbar");
     await show(`<div style="height:2500px">Long</div>`);
-    await settledAt(page, (at) => at.over === 0 && at.height > 2500 && at.height < 2600);
+    await settledAt(page, (at) => at.over === 0 && at.height > 2500 && at.height < 2540);
     await expectNotClipped(page);
     // A fold that opens and closes, with the keys only.
     await show(`<details><summary>More of it</summary><div style="height:1800px">Folded</div></details>`);
@@ -212,17 +240,47 @@ flow("packs.height", { server: "empty" }, async ({ page, phone, go }) => {
     assert.equal(await inside(page).locator("summary").evaluate((e) => e === e.ownerDocument.activeElement), true, "the focus stays");
     await page.keyboard.press("Enter");
     await settledAt(page, (at) => at.height === short.height);
-    // One that is as high as its window, and a bit: it keeps the room, and does not grow without end.
-    await show(`<div style="height:100vh">As high as the window</div><p>And a line</p>`);
-    await page.waitForTimeout(600);
-    const once = await fits(page);
-    await page.waitForTimeout(600);
-    assert.deepEqual([await fits(page), once.height], [once, short.height]);
+    // The same in a part that floats, which the body's own size doesn't tell.
+    await show(`<div style="float:left"><details><summary>More of it</summary><div style="height:1800px">Folded</div></details></div>`);
+    await settledAt(page, (at) => at.height === short.height);
+    await inside(page).locator("summary").press("Enter");
+    await settledAt(page, (at) => at.over === 0 && at.height > 1800);
+    await inside(page).locator("summary").press("Enter");
+    await settledAt(page, (at) => at.height === short.height);
+    // One that uses its window has the height of the browser's window, less what stands over it, and scrolls inside. It does not grow.
+    const room = Math.max(320, page.viewportSize().height - 160);
+    for (const html of [
+      `<div style="height:100vh">As high as the window</div><p>And a line</p>`,
+      `<style>body{min-height:100vh}</style><div style="height:3000px">Long</div>`,
+      `<style>html,body{height:100%}</style><details><summary>More of it</summary><div style="height:1800px">Folded</div></details>`,
+      `<p style="position:fixed;bottom:0">At the foot</p>`,
+      // Fields with the names of what the rule asks an element for.
+      `<form><input name="parentNode"><input name="nodeType"><p style="position:absolute;top:20%">In a form</p></form>`,
+      `<form style="position:absolute"><input name="getBoundingClientRect">In a form</form>`,
+    ]) {
+      await show(html);
+      await settledAt(page, (at) => at.height === room);
+      if (html.includes("summary")) await inside(page).locator("summary").press("Enter");
+      await page.waitForTimeout(600);
+      const once = await fits(page);
+      assert.equal(once.height, room, html);
+      if (/3000|summary/.test(html)) assert.ok(once.over > 1000, "the rest is reached by scrolling");
+    }
+    // A change of the window's height leaves the place where it was read.
+    await show(`<style>body{min-height:100vh}</style><div style="height:3000px">Long</div>`);
+    await settledAt(page, (at) => at.height === room);
+    const top = () => frame(page).evaluate((f) => Math.round(f.contentDocument.documentElement.scrollTop));
+    await frame(page).evaluate((f) => { f.contentDocument.documentElement.scrollTop = 1500; });
+    const size = page.viewportSize();
+    await page.setViewportSize({ ...size, height: size.height - 100 });
+    await settledAt(page, (at) => at.height === Math.max(320, room - 100));
+    assert.equal(await top(), 1500);
+    await page.setViewportSize(size);
     // Another width breaks its lines anew.
     await show(`<p>${"Words that take more lines on a narrow window. ".repeat(60)}</p>`);
     const wide = await settledAt(page, (at) => at.over === 0);
     await page.setViewportSize({ width: phone ? 360 : 768, height: phone ? 844 : 500 });
-    await settledAt(page, (at) => at.over === 0 && (phone ? at.height >= wide.height : at.height > 240));
+    await settledAt(page, (at) => at.over === 0 && (phone ? at.height >= wide.height : at.height > 120));
     await expectNotClipped(page);
   } finally {
     writeSnapshot(ws, DIGEST);

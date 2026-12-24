@@ -9,8 +9,8 @@ one page has them as tabs, and one with a single page has none. The title of the
 **What the page holds** is one of two things:
 
 - **What the pack wrote itself** (`snapshot: true`): the document in a frame, how old it is, and Reload, which reads it again. The frame is
-  as high as its document, at least as high as the room that is left in the window. A document that follows the height of its window
-  (`100vh`) keeps that room and scrolls inside.
+  as tall as what is in it, by the rule of a project's own report: a document with styles that use its window (`100vh`, a height in percent on
+  `html` or `body`, `position: fixed`) has the height of the browser's window and scrolls inside ([view-kit](../../packages/view-kit/README.md)).
 - **The rows of its sources** (`sources`), drawn as on System > Jobs. A source that a page lists is shown only there. The filters keep
   their address (`?tab=<source>&filter=<id>`).
 
@@ -19,7 +19,7 @@ run scripts; the two must never stand together (`lib/snapshot-document.ts`). The
 form, no request to any address. Pictures have to be part of it (`data:`), and a font of its own is not loaded.
 
 **Links in a document** are ordinary links. A page of Dodd opens in the dashboard, an `https` address in a new tab, and `#place` goes to
-that place. Any other link does nothing.
+that place, `#` to the top. Any other link does nothing. A shadow root in a document (`shadowrootmode`) is not drawn.
 
 **In place of the page:**
 
@@ -29,6 +29,8 @@ that place. Any other link does nothing.
 | The file is damaged, larger than 1 MiB, or can't be opened | An alert with the reason and Retry. After Reload the document from before stays under it |
 | One of its sources is not installed | An alert that names it, and the rows of the others |
 | None of its sources is installed | "Nothing to show", with their names |
+| No module that runs has a source, and a pack is off or held | The same with "no module that runs here", and the packs that don't run |
+| A file of a module, or its folder, can't be used, so nobody knows whether it has the source | An alert with the reason and Retry, and never "not installed" |
 | A source can't be read | An alert in that source's section |
 | The pack is off, or can't be used | The pack's open row, which says why |
 | Something that could name the page can't be read (the settings, the pack's folder, a file of a module) | The pack's open row, which says what can't be read |

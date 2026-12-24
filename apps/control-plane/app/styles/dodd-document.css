@@ -4,8 +4,9 @@
 .dodd-document-frame > header { display: flex; align-items: center; justify-content: space-between; gap: var(--dodd-space-md); padding: var(--dodd-space-xs) var(--dodd-space-lg); border-bottom: var(--dodd-border-width) solid var(--dodd-color-separator); background: var(--dodd-color-sidebar); }
 .dodd-document-frame > header > p { min-width: 0; margin: 0; color: var(--dodd-color-text-secondary); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); overflow-wrap: anywhere; }
 .dodd-document-frame > header > .dodd-button { flex: none; }
-/* Until the page has measured it, and without a script, it is as high as half of the window and scrolls inside. */
-.dodd-document-frame iframe { display: block; width: 100%; height: 50vh; min-height: 240px; border: 0; color-scheme: dark; }
+/* A document says how tall it is. Until then, without a script, and for one that uses its window, it has the room of a project's own report
+   (dodd-project.css) and scrolls inside. */
+.dodd-document-frame iframe { display: block; width: 100%; height: max(20rem, calc(100dvh - 10rem)); border: 0; color-scheme: dark; }
 
 .dodd-pack-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--dodd-space-lg); align-content: start; }
 .dodd-pack-page > .dodd-alert { margin: 0; }
