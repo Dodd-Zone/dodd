@@ -1,9 +1,9 @@
-// Self-test for the work plan (lib/data/today-plan.ts: the week of Tasks, and which task a live session works on) and for the
-// links that a count opens on Tasks. Pure: fixtures only, no workspace.
+// Self-test for which task a live session works on (lib/data/today-plan.ts) and for the links that a count opens on Tasks.
+// Pure: fixtures only, no workspace.
 // Run: pnpm --filter @dodd/control-plane selftest (or node --import tsx this file).
 import assert from "node:assert/strict";
 import { buildBrief, type Task } from "@dodd/tasks";
-import { buildWorkPlan, liveByTask } from "../lib/data/today-plan.ts";
+import { liveByTask } from "../lib/data/today-plan.ts";
 import { tasksAt } from "./lib/tasks-at.ts";
 import { countScope, projectCounts, projectKeyOfChoices, scopeHref } from "@dodd/tasks/selectors";
 
@@ -32,70 +32,28 @@ const nodate = task({ title: "no date", priority: "p1" });
 const live = task({ title: "live todo" });
 const all = [late13, late6, waiting, started, dueToday, dueFri, due19, plannedTue, far, nodate, live];
 
-const plan = buildWorkPlan(all, TODAY, [], {
-  live: new Map([[live.id, { session: "s-1", branch: "feat/x" }]]),
-  questions: new Map([[late6.id, { question: "T-0002: PR merged on 2026-11-04, mark done?", actions: [{ label: "Yes", post: { url: "/x" } }] }]]),
-});
-
-check("overdue: by deadline, waiting left out", () => assert.deepEqual(plan.overdue.map((t) => t.title), ["late 13", "late 6"]));
-check("in progress: started, and a task with a live session even at todo", () => assert.deepEqual(plan.doing.map((t) => t.title).sort(), ["live todo", "started"]));
-check("can work on: close deadlines first, then a far deadline, then no dates", () => assert.deepEqual(plan.open.map((t) => t.title).slice(0, 5), ["due today", "due fri", "due day 7", "far", "no date"]));
-check("the question rides on its task", () => assert.equal(plan.overdue[1].signal?.kind, "question"));
-check("live is marked and listed", () => assert.deepEqual(plan.live.map((t) => t.title), ["live todo"]));
-check("waiting or blocked tasks are set aside", () => assert.deepEqual(plan.stuck.map((t) => t.title), ["waiting late"]));
-check("focus is the first overdue", () => assert.equal(plan.focus?.title, "late 13"));
-
-const days = Object.fromEntries(plan.horizon.days.map((d) => [d.date, d.tasks.map((t) => t.title)]));
-check("strip: today always shows", () => assert.deepEqual(days[TODAY], ["due today"]));
-check("strip: a close deadline sits on its due day, not its planned day", () => assert.deepEqual(days["2026-11-13"], ["due fri"]));
-check("strip: day 7 is inside the window", () => assert.deepEqual(days["2026-11-19"], ["due day 7"]));
-check("strip: a far deadline with a plan inside the window sits on the planned day, marked", () => {
-  assert.deepEqual(days["2026-11-17"], ["planned tue"]);
-  assert.deepEqual(plan.horizon.days.find((d) => d.date === "2026-11-17")?.planned, [plannedTue.id]);
-});
-check("strip: days with nothing are left out", () => assert.equal(days["2026-11-14"], undefined));
-check("strip: dated beyond the window appears under Later; no dates stay off", () => assert.deepEqual(plan.horizon.later.map((t) => t.id), [far.id]));
-check("due this week includes started and agent-ready deadlines and excludes planned-only and blocked tasks", () => {
-  const activeDue = task({ title: "active due", status: "doing", due: TODAY });
-  const agentDue = task({ title: "agent due", owner: "ai", body: "## Brief\nRun tests", due: TODAY });
-  const blockedDue = task({ title: "blocked due", status: "blocked", due: TODAY });
-  const scoped = buildWorkPlan([activeDue, agentDue, blockedDue, plannedTue, due19], TODAY, []);
-  assert.equal(scoped.load.soon, 3);
-  assert.deepEqual(scoped.dueThisWeek.map((t) => t.id).sort(), [activeDue.id, agentDue.id, due19.id].sort());
-});
-check("strip: agent work planned for later is not ready today, and shows as agent work on its day", () => {
-  const laterAgent = task({ title: "agent later", owner: "ai", body: "## Brief\nRun tests", scheduled: "2026-11-17" });
-  const p = buildWorkPlan([laterAgent], TODAY, []);
-  assert.equal(p.readyTotal, 0);
-  assert.equal(p.horizon.days.find((d) => d.date === "2026-11-17")?.tasks[0]?.bucket, "agent");
-  // Due within the week it was offered to the owner, before their own work.
-  const mine = task({ title: "mine" });
-  const due = buildWorkPlan([{ ...laterAgent, due: "2026-11-18" }, mine], TODAY, []);
-  assert.deepEqual(due.open.map((t) => t.id), [mine.id]);
-  assert.equal(due.horizon.days.find((d) => d.date === "2026-11-18")?.tasks[0]?.bucket, "agent");
-});
-check("strip labels", () => assert.deepEqual(plan.horizon.days.map((d) => d.label), ["Today", "Fri 13", "Tue 17", "Thu 19"]));
-
 // ---------------------------------------------------------------- counts and the records their links open
 {
-  // Each headline count is the shared scope's count, and its link lists the same records on Tasks.
-  const opened = (href: string) => tasksAt(href, all, TODAY).map((t) => t.id).sort();
-  check("overdue count: the plan's list is the overdue-workable scope, and its link opens those records", () => {
-    assert.equal(plan.links.overdue, "/tasks?view=list&scope=overdue-workable");
-    assert.deepEqual(opened(plan.links.overdue), plan.overdue.map((t) => t.id).sort());
-    assert.equal(plan.load.overdue, opened(plan.links.overdue).length);
+  // A count is the shared scope's count, and its link lists the same records on Tasks.
+  const listed = (href: string, rows = all) => tasksAt(href, rows, TODAY).map((t) => t.title).sort();
+  const same = (scope: Parameters<typeof scopeHref>[0], rows: Task[], titles: string[]) => {
+    assert.deepEqual(listed(scopeHref(scope), rows), titles);
+    assert.equal(countScope(rows, scope, TODAY), titles.length);
+  };
+  check("overdue-workable: its link opens those records, waiting left out", () => {
+    assert.equal(scopeHref("overdue-workable"), "/tasks?view=list&scope=overdue-workable");
+    same("overdue-workable", all, ["late 13", "late 6"]);
   });
-  check("overdue including waiting or blocked is its own scope: it holds the waiting task the plan leaves out", () => {
-    assert.deepEqual(tasksAt("/tasks?scope=overdue", all, TODAY).map((t) => t.title).sort(), ["late 13", "late 6", "waiting late"]);
+  check("overdue including waiting or blocked is its own scope: it holds the waiting task", () => {
+    assert.deepEqual(listed("/tasks?scope=overdue"), ["late 13", "late 6", "waiting late"]);
   });
-  check("in progress counts every started task, late ones too, and its link opens them", () => {
-    assert.deepEqual(plan.inProgress.map((t) => t.title).sort(), ["late 13", "started"]);
-    assert.equal(plan.load.doing, plan.inProgress.length);
-    assert.deepEqual(opened(plan.links.inProgress), plan.inProgress.map((t) => t.id).sort());
-  });
-  check("due this week: the count, the dialog list and the link are the same records", () => {
-    assert.equal(plan.load.soon, plan.dueThisWeek.length);
-    assert.deepEqual(opened(plan.links.dueThisWeek), plan.dueThisWeek.map((t) => t.id).sort());
+  check("in progress counts every started task, late ones too, and its link opens them", () => same("in-progress", all, ["late 13", "started"]));
+  check("due this week: the count and the link are the same records", () => same("due-week", all, ["due day 7", "due fri", "due today"]));
+  check("due this week includes started and agent-ready deadlines and excludes planned-only and blocked tasks", () => {
+    const activeDue = task({ title: "active due", status: "doing", due: TODAY });
+    const agentDue = task({ title: "agent due", owner: "ai", body: "## Brief\nRun tests", due: TODAY });
+    const blockedDue = task({ title: "blocked due", status: "blocked", due: TODAY });
+    same("due-week", [activeDue, agentDue, blockedDue, plannedTue, due19], ["active due", "agent due", "due day 7"]);
   });
 }
 
@@ -149,17 +107,18 @@ check("strip labels", () => assert.deepEqual(plan.horizon.days.map((d) => d.labe
 }
 
 {
-  // The ready preview, its total and the link are one scope: `ready`. A ready task that the plan files as overdue is in all three.
+  // The total and the link are one scope: `ready`. An overdue task is in it too.
   const brief = "## Brief\nDo it.";
   const readyLate = task({ title: "ready late", owner: "ai", body: brief, due: "2026-11-01" });
   const readyA = task({ title: "ready a", owner: "ai", body: brief });
   const readyB = task({ title: "ready b", owner: "ai", body: brief });
   const ready = [readyLate, readyA, readyB, task({ title: "mine", owner: "me" })];
-  const p = buildWorkPlan(ready, TODAY, [], { openLimit: 2 });
-  check("agents: the ready preview is the ready scope, overdue ones included, most urgent first", () => assert.deepEqual(p.agent.map((t) => t.title), ["ready late", "ready a"]));
   check("agents: the ready total is the scope's count, and its link opens exactly those records", () => {
-    assert.equal(p.readyTotal, 3);
-    assert.equal(tasksAt(scopeHref("ready"), ready, TODAY).length, p.readyTotal);
+    assert.equal(countScope(ready, "ready", TODAY), 3);
+    assert.deepEqual(tasksAt(scopeHref("ready"), ready, TODAY).map((t) => t.title).sort(), ["ready a", "ready b", "ready late"]);
+  });
+  check("agents: work planned for later is not ready today", () => {
+    assert.equal(countScope([task({ title: "agent later", owner: "ai", body: brief, scheduled: "2026-11-17" })], "ready", TODAY), 0);
   });
 }
 
