@@ -297,6 +297,9 @@ const without = (text, places) => places.sort((a, b) => b[0] - a[0]).reduce((kep
 /** The command without the texts of its here-documents; the rest of the line that begins one stays. */
 export const withoutDocs = (text, powershell = false) => (text.includes("<<") ? without(text, readAll(text, powershell).docs) : text);
 
+const CODE_ARG_RE = /\b(?:node|deno|bun|tsx|python3?|py|ruby|php|perl)(?:\.exe)?(?:\s+--?\w[\w=:.-]*)*?\s+(?:-\w*[ecpr]|--eval|--print)\s+("(?:[^"\\]|\\[^])*"|'[^']*')/gi;
+/** The code that a command gives to an interpreter as an argument: `python -c "..."`, `node -e '...'`. */
+export const codeArgs = (text) => [...text.matchAll(CODE_ARG_RE)].map((m) => (m[1][0] === "'" ? m[1].slice(1, -1) : m[1].slice(1, -1).replace(/\\(["$`\\])/g, "$1")));
 /** The code that a command gives to an interpreter in a here-document. */
 export const codeDocs = (text, powershell = false) => (text.includes("<<") ? readAll(text, powershell).codes : []);
 
@@ -538,6 +541,11 @@ export function powershellForm(command, powershell = false) {
     } else if (c === "}") {
       blocks.pop();
       out += "\n";
+    } else if (c === "." && /^\.\w+\([^()\n]*\)/.test(text.slice(i, i + 300))) {
+      // The commas of a method divide no list: `'a/b'.Replace('/', '-')`.
+      const call = /^\.\w+\([^()\n]*\)/.exec(text.slice(i, i + 300))[0];
+      out += call.replace(/\s+/g, "");
+      i += call.length - 1;
     } else if (c === ",") out += " ";
     else if (c === "$" && text[i + 1] === "_" && !/\w/.test(text[i + 2] ?? "")) {
       const ref = /^\$_(?:\.(?:FullName|PSPath|Path)\b)?/i.exec(text.slice(i, i + 14))[0];
@@ -595,12 +603,12 @@ const JOINS_RE = /\b(?:join|resolve|joinpath)\(|\+|["'`)]\s*\/|\/\s*["'`]|\$\{/;
 
 /**
  * The paths that code writes, deletes or moves: [{ word, how, named }]. For a path in a variable (`named`) the texts that
- * the variable gets in the code, also through others; when it gets none there, every text of the code. `plain`: the code
- * stands by itself, so what is inside a text of it isn't code.
+ * the variable gets in the code, also through others; when it gets none there, every text of the code. What stands inside
+ * a text of the code isn't code.
  */
-export function codeWrites(code, plain = false) {
+export function codeWrites(code) {
   const out = [];
-  const places = plain ? textPlaces(code) : [];
+  const places = textPlaces(code);
   const isCode = (m) => {
     let [low, high] = [0, places.length];
     while (low < high) {
@@ -613,7 +621,7 @@ export function codeWrites(code, plain = false) {
   /** The texts of one line of one path in a part of the code. */
   const texts = (s, from) => {
     const joined = JOINS_RE.test(s);
-    const all = plain ? places.filter(([a]) => a >= from && a < from + s.length).map(([a, b]) => code.slice(a, b).replace(/^["'`]{3}|^["'`]/, "")) : [...s.matchAll(STRING_RE)].map((m) => m[2]);
+    const all = places.filter(([a]) => a >= from && a < from + s.length).map(([a, b]) => code.slice(a, b).replace(/^["'`]{3}|^["'`]/, ""));
     return all.filter((w) => !/\n/.test(w)).filter((w) => /\w/.test(w) && (!joined || /[^\\/][\\/]/.test(w)));
   };
   const given = (name, seen) => {

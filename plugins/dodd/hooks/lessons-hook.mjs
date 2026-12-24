@@ -68,7 +68,7 @@ import { SENDS_RE, findGitInvocations, mergesByTool } from "./git-guard-lib.mjs"
 import { evaluateGitGuard, needsGitGuard } from "./git-guard.mjs";
 import { REASON_MAX, askText, blockText, callId, commitsLock, exactCommand, shown, withoutProse, wordsAt } from "./guard-answers.mjs";
 import { HOME_NAMES, changesSwitch, programKind } from "./guard-program.mjs";
-import { behindFunction, codeDocs, codeWrites, innerCommands, namedWords, namesSet, passesOn, powershellForm, programName, segmentsOf, simpleCommands, withVariables, withoutDocs, writtenWords } from "./guard-shell.mjs";
+import { behindFunction, codeArgs, codeDocs, codeWrites, innerCommands, namedWords, namesSet, passesOn, powershellForm, programName, segmentsOf, simpleCommands, withVariables, withoutDocs, writtenWords } from "./guard-shell.mjs";
 import { readStdin } from "./hook-input.mjs";
 import { delegatedSession } from "./t3-delegation.mjs";
 import { activeHold, checkStageNow, formatNotices, lsRemoteHead, unreadFor } from "../../../packages/core-lib/src/notices.mjs";
@@ -773,8 +773,6 @@ const CHANGES_FOLDER_RE = /^(cd|pushd|set-location|push-location|sl|chdir)$/;
 const NAMED_PART_RE = /\bpackages\/activation(?=\/(?:package\.json|node_modules)\b(?!\/\.\.))/g;
 /** Code that deletes, moves or writes a path that is written out in it. */
 const CODE_WRITES_RE = /\b(?:(rm|rmdir|unlink|rename|rmtree|removedirs|move)|writeFile|appendFile)(?:Sync)?\(\s*(["'`])([^"'`\n]+)\2/g;
-/** Code as an argument of an interpreter. */
-const CODE_ARG_RE = /\b(?:node|deno|bun|tsx|python3?|py|ruby|php|perl)(?:\.exe)?\s[^\n;|]*?-\w*[ecpr]\b|--(?:eval|print)\b/i;
 /** Claude Code's own command that switches the plugin off. */
 const PLUGIN_OFF_RE = /(?<![\w-])claude(?:\.exe|\.cmd)?\s+plugins?\s+(?:disable|uninstall|remove|rm)\b[^;&|\n]*\bdodd(?:@\S*)?(?![\w-])/i;
 /** Programs that delete or move, in a text that couldn't be read to its end. */
@@ -927,17 +925,17 @@ function* writtenReasons(call, command, textOnly, filled) {
     const kind = reached(m[3], m[1] ? "gone" : "write", false);
     if (kind) yield hit(kind, shown(m[0]));
   }
-  for (const code of [text, ...codeDocs(emptyMessages(command), call.tool === "PowerShell")]) {
-    // In the command itself only what an interpreter is given counts (-c, -e).
-    if (code === text && !CODE_ARG_RE.test(text)) continue;
-    const writes = codeWrites(code, code !== text);
+  const docs = codeDocs(emptyMessages(command), call.tool === "PowerShell");
+  for (const code of [...docs, ...codeArgs(text)]) {
+    const writes = codeWrites(code);
     // It isn't known in which of the folders the code runs.
     folders = all;
     for (const { word, how, named } of writes) {
       const kind = word.length < 1000 ? reached(word, named && !STATE_END_RE.test(word) ? "write" : how, false, false, true) : "";
       if (kind) yield hit(kind, shown(word));
     }
-    if (code === text) continue;
+    // The addresses in an argument are looked for in the command itself (approvalReasons).
+    if (!docs.includes(code)) continue;
     // A request: its address with the host, or in code that writes no file (else it can be the text of a source file).
     for (const [re, kind, too] of [[ANSWER_ROUTE_RE, "answers"], [asAddress(APPROVE_ROUTE_RE), "lessons", APPROVE_WORD_RE], [asAddress(ACTIVATION_ROUTE_RE), "activation", APPROVE_WORD_RE], [asAddress(KNOWLEDGE_ROUTE_RE), "knowledge", APPLY_ACTION_RE]]) {
       if (!re.test(code) || !sendsAnswer(code) || (too && !too.test(code))) continue;

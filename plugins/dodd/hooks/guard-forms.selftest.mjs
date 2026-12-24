@@ -184,6 +184,7 @@ try {
     PY("p = 'src/app/api/decisions/x/route.ts'\ns = open(p).read()\ns = s.replace(\"fetch('/api/decisions/x/answer', { method: 'POST' })\", 'x')\nopen(p, 'w').write(s)"), PY("fs.rmSync('.dodd')", "cat > t.mjs <<'EOF'"), PY("shutil.rmtree('.dodd')", "cat > t.py <<'EOF'"), PY("await fetch('http://localhost:38472/api/decisions').then((r) => r.json())", "node --input-type=module - <<'EOF'"), PY("open('.claude/settings.json','w')", "python3 x.py <<'EOF'"), PY("Path('.dodd/orchestration/x.md').write_text('see .dodd/decisions')"),
     PY("p = 'src/t.mjs'\ns = open(p).read()\ns = s.replace('x', \"fs.rmSync('.dodd')\")\na = '''\n  fs.writeFileSync('.claude/settings.json', '{}');\n'''\nopen(p, 'w').write(s + a)"), PY("const f = path.join(root, '.dodd', 'updates', 'x.json');\nfs.writeFileSync(f, '{}');\nfs.rmSync(f);\nconst up = path.join(import.meta.dirname, '..');\nfs.rmSync(root, { recursive: true });", "node --input-type=module - <<'EOF'"),
     `cd ${C} && python3 - <<'EOF'\nopen('a.md', 'w').write('x')\nEOF\ncd ${slash(root)}/org/dodd-core && git log -1`,
+    `node -e '\nconst fs=require("fs"),f="scripts/t.ts";let s=fs.readFileSync(f,"utf8");\nconst rep=(a,b)=>{s=s.replace(a,()=>b)};\nrep(\`".dodd/decisions/x.json", "{"\`, "y");\nfs.writeFileSync(f,s);\n'`, `powershell -NoProfile -Command "cmd /c rmdir 'out/node_modules'.Replace('/','-')"`,
     `python3 -c "import json; print(json.load(open('.claude/settings.json')))"`,
   ]);
   rows("a trial workspace under a well known name", "pass", [
