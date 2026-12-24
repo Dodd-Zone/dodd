@@ -869,13 +869,17 @@ command as it stands, the guard judges:
 - the paths it writes, moves or deletes, from the folder it is in at that step (`cd`
   included), also by a wildcard. A program such as `timeout`, `sudo` or `npx` is skipped, and
   the one behind it counts;
+- each block of a PowerShell command, also when it is written on one line, and each name of a
+  list with commas;
 - a request to an approval route whose content is in a file or a variable, as if it held
   the approval.
 
 What is protected as a whole (`.dodd` itself, its protected parts, the installed Dodd, the
 settings files below) is judged the other way round: a step that names it is stopped unless
 its program is known to be harmless. Reading, copying or packing from it, git's reading
-commands and Dodd's own commands are. A script that is run is not looked into. When a command
+commands and Dodd's own commands are, as long as no option makes them write. A script that is
+run is not looked into, but code that stands in the command is: behind `-c` or `-e`, or in a
+here-document for Python or Node. When a command
 is too long or nested too deep to be read to its end, it is stopped if it names protected
 state, or deletes something and names `.dodd`.
 
@@ -966,7 +970,9 @@ file and `dodd packs untrust` pass; an MCP argument that is the path of either
 file is blocked. A block names every reason that applies, each once, as far as they fit (after the
 first one, a file counts by its path as written). The
 guard answers in time on long commands: a call longer than 4000 characters that can't
-be checked within 5 seconds is blocked. Once a first reason is found, it looks for more for
+be checked within 5 seconds is blocked. A command longer than 300,000 characters is judged by its
+text alone, here and in the git guard: a hook that runs into its time limit (10 seconds) doesn't
+stop the call, so the answer has to come before. Once a first reason is found, it looks for more for
 one second at most. A long call that names the trust record names it
 first, a read included.
 
