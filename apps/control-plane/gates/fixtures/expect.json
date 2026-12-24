@@ -11,7 +11,7 @@
   },
   "bad-edges.css": {
     "as": "apps/control-plane/app/styles/gate-fixture.css",
-    "rules": { "coloured-edge": 18 }
+    "rules": { "coloured-edge": 21 }
   },
   "bad.tsx": {
     "as": "apps/control-plane/components/tasks/GateFixture.tsx",
