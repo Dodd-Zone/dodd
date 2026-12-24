@@ -6,7 +6,8 @@ summary: "Agents can start a job and read its log, and create a mission or a roa
 ## What changed
 - Four MCP tools: `job_start`, `job_log`, `mission_create` and `roadmap_create`.
 - A job that costs tokens starts only with `confirm_tokens: true`. A job that is switched off is not
-  started. A started job does its own actions for real. Credentials in a job's log are masked. The job tools need the
+  started. A started job does its own actions for real. Known shapes of credentials are masked
+  in a job's log. The job tools need the
   dashboard of the workspace to be running.
 - While `roadmap.yaml` can't be read, a step update or a sync writes nothing. Before, it could write an old copy in
   `streams/` and report success.

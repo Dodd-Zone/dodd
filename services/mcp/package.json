@@ -14,6 +14,7 @@
   },
   "dependencies": {
     "@dodd/core-lib": "workspace:*",
+    "@dodd/job-config": "workspace:*",
     "@dodd/content-index": "workspace:*",
     "@dodd/lessons": "workspace:*",
     "@dodd/project-context": "workspace:*",

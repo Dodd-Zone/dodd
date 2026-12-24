@@ -3,7 +3,7 @@
 //
 //   node --import tsx src/job-mission-tools.selftest.ts
 
-import fs, { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import fs, { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { syncBuiltinESMExports } from "node:module";
 import type { AddressInfo } from "node:net";
@@ -46,6 +46,11 @@ const jobs = [
   job("quiet", "node", true), // has an earlier run; the trigger hangs and records nothing
   job("crowded", "node", true), // the trigger hangs, and a second start is refused meanwhile
   job("only-refused", "node", true),
+  job("same", "node", true), // is running already
+  job("errs", "node", true), // runs, and the trigger answers with an error
+  job("errs-early", "node", true), // the trigger answers with an error, and nothing is recorded
+  job("odd", "node", true), // the trigger answers JSON of another shape
+  job("odd-log", "node", true), // runs, and then its log route answers JSON of another shape
   { id: "broken", state: null, invalid: "job.yaml: runner is missing" },
   { id: "left-over", state: null, orphan: true },
 ];
@@ -55,8 +60,10 @@ runs.set("quiet", [{ id: 500, outcome: "completed", error: null, log: "an earlie
 const refusal = (id: number): Run => ({ id, outcome: "failed", error: "another run holds the lock", log: "", state: "gone", lockBusy: true });
 runs.set("busy", [{ id: 600, outcome: "completed", error: null, log: "it ran\n", state: "ok" }]);
 runs.set("only-refused", [refusal(700)]);
+runs.set("same", [{ id: 900, outcome: "running", error: null, log: "", state: "gone" }]);
+const misshapen = new Set<string>(); // jobs whose log route answers JSON of another shape
 const triggered: string[] = [];
-let mode: "ok" | "staging" | "other-workspace" | "not-json" = "ok";
+let mode: "ok" | "staging" | "other-workspace" | "not-json" | "slow-brief" = "ok";
 let nextRun = 1;
 const held: http.ServerResponse[] = [];
 const unreadable = new Set<string>(); // jobs whose record of runs can't be read
@@ -67,12 +74,14 @@ const server = http.createServer((req, res) => {
     res.writeHead(status, { "content-type": "application/json", connection: "close", ...headers });
     res.end(typeof value === "string" ? value : JSON.stringify(value));
   };
+  if (url.pathname === "/api/brief" && mode === "slow-brief") return void held.push(res);
   if (url.pathname === "/api/brief") return send(200, "brief", { [BRIEF_WORKSPACE_HEADER]: mode === "other-workspace" ? "another" : workspaceFingerprint(ws) });
   if (url.pathname === "/api/jobs") return mode === "not-json" ? send(500, "<html>") : send(200, jobs);
   const detail = /^\/api\/jobs\/([^/]+)$/.exec(url.pathname);
   if (detail) return send(200, { recent: [...(runs.get(detail[1]) ?? [])].reverse().map((r) => ({ id: r.id })) });
   const [, name, what] = /^\/api\/jobs\/([^/]+)\/(log|trigger)$/.exec(url.pathname) ?? [];
   if (what === "log") {
+    if (misshapen.has(name)) return send(200, {});
     if (unreadable.has(name)) return send(500, { error: "The record of job runs can't be read." });
     const id = url.searchParams.get("run");
     const all = runs.get(name) ?? [];
@@ -93,14 +102,21 @@ const server = http.createServer((req, res) => {
       return void held.push(res);
     }
     if (name === "busy") runs.get(name)!.push(refusal(601));
+    if (name === "same") return (runs.get(name)!.push(refusal(901)), send(200, { job: name, ran: false, result: null, run: null }));
+    if (name === "errs-early") return send(400, { error: "database or disk is full" });
+    if (name === "odd") return send(200, "null");
     if (name === "busy") return send(200, { job: name, ran: false, result: null, run: null });
     triggered.push(name);
     const run: Run = { id: nextRun++, outcome: name === "slow" ? "running" : "completed", error: null, log: `${name} began\n${name} ended\n`, state: "ok" };
+    // As the real routes: a run that has not ended has no log file yet.
+    if (name === "slow") Object.assign(run, { log: "", state: "gone" });
     runs.set(name, [...(runs.get(name) ?? []), run]);
     if (name === "slow") return void held.push(res);
     if (name === "blind") unreadable.add(name);
     if (name === "dark") return void (unreadable.add(name), held.push(res));
     if (name === "garbled") return send(200, "<html>");
+    if (name === "errs") return send(400, { error: "database or disk is full" });
+    if (name === "odd-log") misshapen.add(name);
     return send(200, { job: name, ran: true, result: {}, run: run.id });
   }
   send(404, { error: "no such route" });
@@ -109,12 +125,12 @@ await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
 const dashboardUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
 async function connect(url: string) {
-  const mcp = createDoddServer(ws, { jobs: { dashboardUrl: url, waitMs: 300 } });
+  const mcp = createDoddServer(ws, { jobs: { dashboardUrl: url, waitMs: 300, askMs: 1500 } });
   const [ct, st] = InMemoryTransport.createLinkedPair();
   await mcp.connect(st);
   const client = new Client({ name: "selftest", version: "0" });
   await client.connect(ct);
-  return async (name: string, args: Record<string, unknown> = {}) => {
+  const call = async (name: string, args: Record<string, unknown> = {}) => {
     const r = (await client.callTool({ name, arguments: args })) as { isError?: boolean; content: { text?: string }[] };
     const text = r.content[0]?.text ?? "";
     let value: any = text;
@@ -125,6 +141,7 @@ async function connect(url: string) {
     }
     return { refused: r.isError === true, value };
   };
+  return Object.assign(call, { tools: async () => (await client.listTools()).tools });
 }
 
 try {
@@ -163,6 +180,33 @@ try {
   check("an earlier run is not taken for the one that was asked for", r.refused && /not known whether quiet started.*no new run yet/.test(r.value.error), r);
   r = await start("crowded");
   check("a start that was refused meanwhile is not taken for the new run", r.refused && /not known whether crowded started/.test(r.value.error), r);
+  r = await call("job_log", { name: "slow" });
+  check("job_log of a job that still runs is no error", !r.refused && r.value.outcome === "running" && typeof r.value.run === "number" && r.value.started && r.value.note === "The job still runs. Its log can be read when it has ended." && !("log" in r.value), r);
+  r = await start("same");
+  check("a job that runs already is said to run, without the advice to try again", r.refused && /same is running already \(run 900\)/.test(r.value.error) && !/try again/i.test(r.value.error), r);
+  r = await start("errs");
+  check("an error of the trigger after a run is not told as not started", !r.refused && typeof r.value.run === "number" && /disk is full/.test(r.value.note), r);
+  r = await start("errs-early");
+  check("an error of the trigger with no run recorded is not known", r.refused && /not known whether errs-early started.*disk is full/.test(r.value.error) && !/not started/.test(r.value.error), r);
+  r = await start("odd");
+  check("an answer of the trigger of another shape is not known", r.refused && /not known whether odd started/.test(r.value.error), r);
+  r = await start("odd-log");
+  check("a log of another shape after a start gives no raw error", !r.refused && typeof r.value.run === "number" && /can't be read/.test(r.value.note), r);
+  r = await call("job_log", { name: "odd-log" });
+  check("job_log says in words that an answer of another shape can't be read", r.refused && /can't be read/.test(r.value.error ?? ""), r);
+  mode = "slow-brief";
+  r = await start("sweep");
+  check("a slow dashboard is said to be slow, not to be off", r.refused && /slow/.test(r.value.error) && !/dodd start/.test(r.value.error), r);
+  mode = "ok";
+  const config = join(root, "dodd.config.yaml");
+  writeFileSync(config, "jobs: [\n");
+  const unstarted = triggered.length;
+  r = await start("sweep");
+  check("with a damaged dodd.config.yaml not even a script job is started", r.refused && /Nothing was started.*dodd\.config\.yaml/.test(r.value.error) && !JSON.stringify(r.value).includes("dodd-mcp-jobs-") && triggered.length === unstarted, r);
+  rmSync(config);
+  const tools = await call.tools();
+  const hints = (name: string) => tools.find((t) => t.name === name)?.annotations;
+  check("the tools say what they may do", hints("job_start")?.openWorldHint === true && hints("job_start")?.readOnlyHint === false && hints("mission_create")?.destructiveHint === false && hints("roadmap_create")?.destructiveHint === false, tools.filter((t) => /job_|_create/.test(t.name)).map((t) => [t.name, t.annotations]));
   mode = "staging";
   r = await start("sweep");
   check("the staging dashboard's question is left to the user", r.refused && /Nothing was started: this is the staging dashboard, where the user/.test(r.value.error) && triggered.filter((n) => n === "sweep").length === 1, r);
@@ -246,7 +290,11 @@ try {
   writeFileSync(join(ws.contentDir, "tasks", "settings.yaml"), "projects: [\n");
   const whole = folders();
   r = await call("mission_create", { title: "With a damaged file", project: "WEB" });
-  check("with damaged settings a mission with a project is not written", r.refused && /Nothing was written/.test(r.value.error) && folders().join() === whole.join(), r);
+  check("with damaged settings a mission with a project is not written", r.refused && /Nothing was written: the projects can't be read/.test(r.value.error) && !JSON.stringify(r.value).includes("dodd-mcp-jobs-") && folders().join() === whole.join(), r);
+  r = await call("roadmap_create", { title: "With a damaged file", project: "WEB", streams: [{ id: "s", title: "S" }] });
+  check("nor a roadmap", r.refused && /Nothing was written: the projects can't be read/.test(String(r.value)) && !String(r.value).includes("dodd-mcp-jobs-"), r);
+  r = await call("mission_create", { title: "   ", slug: "blank" });
+  check("a title of blanks is refused", r.refused && /needs a title/.test(r.value.error) && folders().join() === whole.join(), r);
   check("nothing half made is left", !folders().some((f) => f.startsWith("_")), folders());
 
   renameSync(missions, `${missions}-kept`);
@@ -255,6 +303,24 @@ try {
   check("a missions folder that can't be read is a refusal without a machine path", r.refused && /Nothing was written: .*missions.*\([A-Z]+\)/.test(r.value.error ?? "") && !JSON.stringify(r.value).includes("dodd-mcp-jobs-"), r);
   rmSync(missions);
   renameSync(`${missions}-kept`, missions);
+
+  // A move that is refused for a moment, as while another program holds the new file, is tried again.
+  const once = fs.renameSync;
+  let held2 = 2;
+  fs.renameSync = ((from: fs.PathLike, to: fs.PathLike) => {
+    if (String(to).endsWith(`${day}-for-a-moment`) && held2-- > 0) throw Object.assign(new Error("held"), { code: "EPERM" });
+    once(from, to);
+  }) as typeof fs.renameSync;
+  syncBuiltinESMExports();
+  try {
+    r = await call("mission_create", { title: "For a moment" });
+  } finally {
+    fs.renameSync = once;
+    syncBuiltinESMExports();
+  }
+  check("a move that is refused for a moment is tried again", !r.refused && existsSync(join(missions, `${day}-for-a-moment`, "README.md")), r);
+  mkdirSync(join(missions, "usual"));
+  check("a new mission's folder has the usual rights", statSync(join(missions, `${day}-for-a-moment`)).mode === statSync(join(missions, "usual")).mode);
 
   // A move that fails leaves no half made folder behind.
   const rename = fs.renameSync;

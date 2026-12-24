@@ -2,7 +2,8 @@
 // stream. It is made beside its place, read back the way every page reads it, and only then moved there, so it is
 // there whole or not at all, and never over something that exists.
 
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { existsSync, lstatSync, mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { stringify as stringifyYaml } from "yaml";
 import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
@@ -42,6 +43,30 @@ const STEP_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/;
 /** Names Windows keeps for devices: no file can have them. */
 const DEVICE = /^(con|prn|aux|nul|com\d|lpt\d)$/;
 
+/** Windows refuses a move while another process holds a new file open (antivirus, the search indexer) for a moment,
+ *  so it is tried again, as writeFileAtomic does. A folder that has appeared in the place ends it at once. */
+const RETRYABLE = new Set(["EPERM", "EBUSY", "EACCES"]);
+export function moveIntoPlace(made: string, dir: string): void {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      renameSync(made, dir);
+      return;
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code ?? "";
+      if (!RETRYABLE.has(code) || attempt >= 8 || lstatSync(dir, { throwIfNoEntry: false })) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25 * (attempt + 1));
+    }
+  }
+}
+
+/** A folder to make something in, beside its place, with the usual rights. Folders that start with `_` are read by
+ *  nothing. */
+export function newFolderBeside(root: string): string {
+  const made = join(root, `_new-${randomBytes(6).toString("hex")}`);
+  mkdirSync(made);
+  return made;
+}
+
 const line = (text: string) => text.replace(/\s+/g, " ").trim();
 const refuse = (why: string) => new Error(`Nothing was written: ${why}`);
 
@@ -58,9 +83,17 @@ export function createRoadmap(opts: { contentDir: string; stateDir: string } & N
 
   let project: string | undefined;
   if (opts.project !== undefined) {
-    const settings = loadTaskSettings(contentDir);
+    const unread = () => refuse("the projects can't be read (content/tasks/settings.yaml or a project file).");
+    let settings;
+    try {
+      settings = loadTaskSettings(contentDir);
+    } catch {
+      throw unread();
+    }
     const key = projectResolver(settings)(opts.project);
     const keys = settings.projects.map((p) => p.key);
+    // A file that can't be read gives the defaults and an `error`, so a missing project proves nothing then.
+    if ((!key || !keys.includes(key)) && settings.error) throw unread();
     if (!key || !keys.includes(key)) throw refuse(`there is no project ${opts.project}. There are: ${keys.join(", ") || "none"}.`);
     project = key;
   }
@@ -75,14 +108,18 @@ export function createRoadmap(opts: { contentDir: string; stateDir: string } & N
     if (streamIds.has(s.id)) throw refuse(`two streams have the id ${s.id}.`);
     streamIds.add(s.id);
     if (!line(s.title)) throw refuse(`stream ${s.id} needs a title.`);
-    if (s.mission !== undefined && !(/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(s.mission) && existsSync(join(missionsRoot, s.mission, "README.md")))) {
+    // The folder's own spelling is stored: another one names nothing where capitals count.
+    let mission: string | undefined;
+    if (s.mission !== undefined) {
       let there: string[] = [];
       try {
         if (existsSync(missionsRoot)) there = readdirSync(missionsRoot).filter((m) => existsSync(join(missionsRoot, m, "README.md")));
       } catch (e) {
         throw refuse(`the missions can't be read (${(e as NodeJS.ErrnoException).code ?? "unknown error"}).`);
       }
-      throw refuse(`there is no mission ${s.mission}. ${there.length ? `The latest are: ${there.sort().slice(-20).join(", ")}.` : "There is none yet."}`);
+      const asked = s.mission.toLowerCase();
+      mission = there.find((m) => m === s.mission) ?? there.find((m) => m.toLowerCase() === asked);
+      if (!mission) throw refuse(`there is no mission ${s.mission}. ${there.length ? `The latest are: ${there.sort().slice(-20).join(", ")}.` : "There is none yet."}`);
     }
     const phaseIds = new Set<string>();
     const stepIds = new Set<string>();
@@ -116,7 +153,7 @@ export function createRoadmap(opts: { contentDir: string; stateDir: string } & N
       title: line(s.title),
       updated: now,
       ...(s.summary?.trim() ? { summary: s.summary.trim() } : {}),
-      ...(s.mission ? { mission: s.mission } : {}),
+      ...(mission ? { mission } : {}),
       phases,
     };
   });
@@ -132,36 +169,43 @@ export function createRoadmap(opts: { contentDir: string; stateDir: string } & N
     streams: streams.map((s) => ({ file: `streams/${s.stream}.yaml` })),
   });
 
-  return withRoadmapLock(stateDir, () => {
-    const root = join(contentDir, "roadmaps");
-    const dir = join(root, slug);
-    const exists = () => refuse(`content/roadmaps/${slug} exists already.`);
-    if (lstatSync(dir, { throwIfNoEntry: false })) throw exists();
-    mkdirSync(root, { recursive: true });
-    // Folders that start with `_` are read by nothing.
-    const made = mkdtempSync(join(root, "_new-"));
-    try {
-      writeFileAtomic(join(made, "README.md"), readme);
-      writeFileAtomic(join(made, "roadmap.yaml"), plan);
-      for (const s of streams) writeFileAtomic(join(made, "streams", `${s.stream}.yaml`), yaml(s));
-      const read = readRoadmapFolder(contentDir, stateDir, made, slug);
-      const failed = read.error ?? read.streams.find((s) => s.error)?.error;
-      if (failed) throw refuse(`it would not read back (${failed.split("\n")[0]}).`);
-      for (const s of read.streams) {
-        for (const it of s.phases.flatMap((p) => p.items)) {
-          const bad = it.blockers?.find((b) => b.kind === "unknown" || (!b.resolved && b.reason));
-          if (bad) throw refuse(`step ${it.id} of stream ${s.id} depends on ${bad.ref}, which ${bad.reason}.`);
-        }
-      }
+  try {
+    return withRoadmapLock(stateDir, () => {
+      const root = join(contentDir, "roadmaps");
+      const dir = join(root, slug);
+      const exists = () => refuse(`content/roadmaps/${slug} exists already.`);
+      if (lstatSync(dir, { throwIfNoEntry: false })) throw exists();
+      mkdirSync(root, { recursive: true });
+      // Folders that start with `_` are read by nothing.
+      const made = newFolderBeside(root);
       try {
-        renameSync(made, dir);
-      } catch (e) {
-        if (lstatSync(dir, { throwIfNoEntry: false })) throw exists();
-        throw refuse(`the roadmap's folder can't be made (${(e as NodeJS.ErrnoException).code ?? "unknown error"}).`);
+        writeFileAtomic(join(made, "README.md"), readme);
+        writeFileAtomic(join(made, "roadmap.yaml"), plan);
+        for (const s of streams) writeFileAtomic(join(made, "streams", `${s.stream}.yaml`), yaml(s));
+        const read = readRoadmapFolder(contentDir, stateDir, made, slug);
+        const failed = read.error ?? read.streams.find((s) => s.error)?.error;
+        if (failed) throw refuse(`it would not read back (${failed.split("\n")[0]}).`);
+        for (const s of read.streams) {
+          for (const it of s.phases.flatMap((p) => p.items)) {
+            const bad = it.blockers?.find((b) => b.kind === "unknown" || (!b.resolved && b.reason));
+            if (bad) throw refuse(`step ${it.id} of stream ${s.id} depends on ${bad.ref}, which ${bad.reason}.`);
+          }
+        }
+        try {
+          moveIntoPlace(made, dir);
+        } catch (e) {
+          if (lstatSync(dir, { throwIfNoEntry: false })) throw exists();
+          throw refuse(`the roadmap's folder can't be made (${(e as NodeJS.ErrnoException).code ?? "unknown error"}).`);
+        }
+      } finally {
+        rmSync(made, { recursive: true, force: true });
       }
-    } finally {
-      rmSync(made, { recursive: true, force: true });
-    }
-    return { slug, streams: streams.map((s) => s.stream), steps };
-  });
+      return { slug, streams: streams.map((s) => s.stream), steps };
+    });
+  } catch (e) {
+    // The system's own words hold the machine's path.
+    const { code, syscall } = e as NodeJS.ErrnoException;
+    if (!syscall) throw e;
+    throw refuse(`the roadmap can't be made in content/roadmaps (${code}).`);
+  }
 }

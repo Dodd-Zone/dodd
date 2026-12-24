@@ -75,6 +75,7 @@ export function registerRoadmapTools(
       title: "Create a roadmap",
       description:
         "Create a roadmap with its first streams in content/roadmaps/<slug>/. Every step starts as todo (change it later with roadmap_step_update). All or nothing: with a bad id, an unknown project, mission, task or dependency nothing is written. A roadmap that exists is never written over.",
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
       inputSchema: {
         title: z.string().min(3).max(120),
         slug: z.string().max(80).optional().describe("Folder name: lower-case words with hyphens. Made as YYYY-MM-<title> when left out."),

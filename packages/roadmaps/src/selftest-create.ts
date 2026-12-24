@@ -1,7 +1,7 @@
 // createRoadmap: run by selftest.ts, in a folder of its own.
 
 import assert from "node:assert/strict";
-import fs, { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import fs, { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { dirname, join } from "node:path";
 import { localDate } from "@dodd/core-lib/local-date";
@@ -116,8 +116,38 @@ export function checkCreate(root: string): void {
   }
   assert.deepEqual(folders(), before);
 
+  // A stream's mission is stored as its folder is spelled.
+  make(one({ slug: "spelled", streams: [{ id: "s", title: "S", mission: "2026-01-01-LAUNCH" }] }) as NewRoadmap);
+  assert.match(readFileSync(join(roadmaps, "spelled", "streams", "s.yaml"), "utf8"), /mission: 2026-01-01-launch\n/);
+
+  // A move that is refused for a moment is tried again, and the folder has the usual rights.
+  const move = fs.renameSync;
+  let refusals = 2;
+  fs.renameSync = ((from: fs.PathLike, to: fs.PathLike) => {
+    if (String(to).endsWith("for-a-moment") && refusals-- > 0) throw Object.assign(new Error("held"), { code: "EPERM" });
+    move(from, to);
+  }) as typeof fs.renameSync;
+  syncBuiltinESMExports();
+  try {
+    make(one({ slug: "for-a-moment" }) as NewRoadmap);
+  } finally {
+    fs.renameSync = move;
+    syncBuiltinESMExports();
+  }
+  assert.equal(statSync(join(roadmaps, "for-a-moment")).mode, statSync(join(roadmaps, "empty")).mode);
+
+  // A roadmaps folder that can't be used is said in words, without a machine path.
+  const flat = join(root, "flat");
+  mkdirSync(join(flat, "content"), { recursive: true });
+  writeFileSync(join(flat, "content", "roadmaps"), "a file\n");
+  assert.throws(
+    () => createRoadmap({ contentDir: join(flat, "content"), stateDir: join(flat, ".dodd"), ...(one({}) as NewRoadmap) }),
+    (e: Error) => /^Nothing was written: .*content\/roadmaps.*\([A-Z]+\)/.test(e.message) && !e.message.includes(flat),
+  );
+
   // With a damaged settings file a project is not guessed at.
+  const now = folders();
   put("tasks/settings.yaml", "projects: [\n");
-  assert.throws(() => make(one({ project: "WEB" }) as NewRoadmap));
-  assert.deepEqual(folders(), before);
+  assert.throws(() => make(one({ project: "WEB" }) as NewRoadmap), /^Error: Nothing was written: the projects can't be read/);
+  assert.deepEqual(folders(), now);
 }
