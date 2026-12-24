@@ -28,11 +28,6 @@
       "count": 1
     }
   },
-  "apps/control-plane/app/styles/inbound.css": {
-    "selector-disallowed-list": {
-      "count": 40
-    }
-  },
   "apps/control-plane/app/styles/page-frame.css": {
     "selector-disallowed-list": {
       "count": 6
@@ -63,17 +58,17 @@
   },
   "apps/control-plane/app/styles/surfaces.css": {
     "selector-disallowed-list": {
-      "count": 72
+      "count": 43
     }
   },
   "apps/control-plane/app/styles/system.css": {
     "selector-disallowed-list": {
-      "count": 9
+      "count": 3
     }
   },
   "apps/control-plane/app/styles/text.css": {
     "selector-disallowed-list": {
-      "count": 26
+      "count": 24
     }
   }
 }
