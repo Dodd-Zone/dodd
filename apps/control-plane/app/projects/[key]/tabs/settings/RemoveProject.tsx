@@ -4,11 +4,11 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Button, Field, FormSection, InlineAlert, InlineConfirm, Select } from "@dodd/ui";
 import type { LoadedSettings } from "@dodd/tasks";
+import { forgetDraft } from "@/components/page/use-draft";
 import { toast } from "@/components/shell/ToastHost";
 import type { TabProject } from "@/lib/pages/project-tab";
 import { counted } from "@/lib/pages/words";
 import { saveTaskSettings } from "@/lib/tasks-client";
-import { forgetTyped } from "@/lib/typed-text";
 import { typedFor } from "./form";
 import type { Removal } from ".";
 
@@ -31,7 +31,7 @@ export function RemoveProject({ project: { key, name }, removal: { tasks, labels
 
   /** What was typed for it and not saved goes too, so that a new project with this key doesn't show it. */
   const left = () => {
-    forgetTyped(typedFor(key));
+    forgetDraft(typedFor(key));
     router.push("/projects");
   };
 
