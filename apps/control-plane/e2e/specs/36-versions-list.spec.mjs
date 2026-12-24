@@ -183,7 +183,7 @@ flow("versions.open", { server: "empty" }, async ({ page, phone, go }) => {
   await fold(page, "Each job").locator("summary").press("Enter");
   assert.deepEqual(await fold(page, "Each job").getByRole("link").evaluateAll((all) => all.map((a) => a.getAttribute("href"))), ["/system?job=tree-cleanup", "/system?job=tree-scan"]);
   assert.match(await words(fold(page, "Each job").getByRole("listitem").filter({ hasText: "tree-scan" })), /09:00.*Never run.*On$/);
-  assert.match(await words(section(page, "Release")), /Installed 2\.1\.0 Newest release 2\.1\.0 Code At v2\.1\.0, no local changes Updates With the core and every other pack, in one update/);
+  assert.match(await words(section(page, "Release")), /Installed 2\.1\.0 Newest release 2\.1\.0 Code At v2\.1\.0, no local changes Updates Alone, or with the core and every other pack/);
   const details = fold(page, "Folder, settings and secrets");
   assert.equal(await details.evaluate((d) => d.open), false, "the folder and the settings come last, and folded");
   await details.locator("summary").press("Enter");

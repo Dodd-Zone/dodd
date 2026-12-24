@@ -64,7 +64,7 @@ export function VersionsList({ view }: { view?: Loading<VersionsPage> }) {
           const can = r.newer && (r.id === CORE_ID || r.repo) && last?.install && !last.install.staging && !update.work;
           const pressedHere = update.one === (r.id === CORE_ID ? null : r.id);
           const updateRow = can ? (
-            <Button
+            <Button className="dodd-versions-update"
               aria-label={r.id === CORE_ID ? "Update Dodd core and every pack" : `Update only ${r.name}`} busy={update.step !== "idle"}
               busyLabel={!pressedHere ? "Update" : update.step === "checking" ? "Checking…" : update.step === "starting" ? "Updating…" : "Update"}
               onClick={() => void update.update(r.id === CORE_ID ? undefined : { id: r.id, name: r.name })}
