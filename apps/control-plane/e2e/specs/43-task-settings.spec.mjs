@@ -61,12 +61,21 @@ flow("task-settings.save", { server: "empty", kinds: ["desktop", "phone"] }, asy
   if (kind === "phone") {
     await expectTargets(page, { scope: ".dodd-task-settings" });
     // AA2 of check 4: 220 px for each status, Remove on a line of its own, and a link of 16 px.
-    const rows = await form(page).locator("#statuses [data-part=item]").evaluateAll((all) => all.map((row) => {
-      const box = (part) => row.querySelector(part).getBoundingClientRect();
-      const [remove, count] = [box("[data-part=line] > .dodd-button"), box("[data-part=count]")];
-      return { height: Math.round(row.getBoundingClientRect().height), together: remove.top < count.bottom && count.top < remove.bottom };
+    const rows = await form(page).locator("[data-part=items] > [data-part=item]").evaluateAll((all) => all.map((row) => {
+      const parts = { handle: "[data-part=handle]", name: "[data-part=name]", id: "[data-part=id]", kind: "[data-part=kind]", board: ".dodd-choice", count: "[data-part=count]", remove: "[data-part=line] > .dodd-button" };
+      const lines = [];
+      let end = -1;
+      for (const [part, at] of Object.entries(parts)) {
+        const box = row.querySelector(at)?.getBoundingClientRect();
+        if (!box) continue;
+        if (box.top >= end) lines.push([]);
+        lines.at(-1).push(part);
+        end = Math.max(end, box.bottom);
+      }
+      return { height: Math.round(row.getBoundingClientRect().height), lines: lines.map((line) => line.join(" ")).join(", ") };
     }));
-    assert.ok(rows.every((row) => row.height <= 172 && row.together), JSON.stringify(rows));
+    assert.deepEqual(rows.map((row) => row.lines), [...Array(6).fill("handle name, id kind, board count remove"), ...Array(3).fill("handle name, id kind, count remove")]);
+    assert.ok(rows.every((row) => row.height <= 172), JSON.stringify(rows));
   }
 
   // The number of tasks stands in each row, also when it is 0.
@@ -420,6 +429,34 @@ flow("task-settings.no-answer", { server: "empty", kinds: ["desktop"] }, async (
   await saved(/label: Some day/);
   await form(page).getByText("Unsaved").waitFor({ state: "hidden" });
   assert.deepEqual(await values(names(page, "Priority")), ["Urgent", "Normal", "Later", "Some day"]);
+  assert.equal(read(FILE).match(/some-day/g).length, 1);
+});
+
+// A review of #427: the page was left before the answer, and the draft had the new entry a second time.
+flow("task-settings.left-early", { server: "empty", kinds: ["desktop"] }, async ({ page }) => {
+  fresh();
+  await page.goto(url());
+  await button(page, "Add priority").click();
+  await names(page, "Priority").last().fill("Some day");
+  let go;
+  const held = new Promise((open) => { go = open; });
+  await page.route("**/api/tasks/settings", async (route) => {
+    if (route.request().method() !== "PUT") return route.continue();
+    await held;
+    await route.fetch();
+    await route.abort().catch(() => {}); // its page is gone
+  });
+  await save(page);
+  await says(page, "Saving…");
+  await page.reload();
+  await says(page, "Unsaved: Some day added");
+  assert.equal(read(FILE), SETTINGS);
+  go();
+  await saved(/label: Some day/);
+  await page.reload();
+  await eventually(async () => assert.deepEqual(await values(names(page, "Priority")), ["Urgent", "Normal", "Later", "Some day"]));
+  await eventually(async () => assert.deepEqual(await page.evaluate(() => Object.keys(localStorage).filter((name) => name.includes("task-settings"))), []));
+  assert.equal(await form(page).getByText(/Unsaved|changed elsewhere/).count(), 0);
   assert.equal(read(FILE).match(/some-day/g).length, 1);
 });
 

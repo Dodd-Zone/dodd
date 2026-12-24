@@ -17,7 +17,7 @@ type Fields = Record<string, Typed>;
 /** Fields as text and back. What doesn't have the form of a draft is none. */
 function fieldsOf(text: string): Fields {
   try {
-    return Object.fromEntries(Object.entries(Object(JSON.parse(text)) as Fields).filter(([, f]) => typeof f?.now === "string" && typeof f.from === "string"));
+    return Object.fromEntries(Object.entries(Object(JSON.parse(text)) as Fields).filter(([, f]) => typeof f?.now === "string" && typeof f.from === "string" && ["undefined", "string"].includes(typeof f.over)));
   } catch {
     return {};
   }

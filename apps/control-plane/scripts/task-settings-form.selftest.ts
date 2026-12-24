@@ -45,6 +45,16 @@ test("a kept text that is damaged, or from another version, shows what is stored
   assert.deepEqual(madeOf('{"+1":"some-day"}'), { "+1": "some-day" });
 });
 
+test("a new entry that was saved before its answer came is there once, and nothing is unsaved", () => {
+  const draft = typed("priorities", (rows) => [...rows, { key: "+1", id: "", label: "Some day" }]);
+  const { settings, made } = saveOf(stored, draft);
+  const now = { ...stored, ...settings } as LoadedSettings;
+  assert.equal(textOfRows(rowsOver(now, "priorities", draft.priorities, made)), draftOf(now).priorities);
+  // Not saved after all: it is still a new one.
+  assert.deepEqual(saveOf(stored, draft, made).settings, settings);
+  assert.deepEqual(changesOf(stored, draft, usage, made).words, ["Some day added"]);
+});
+
 test("a removed status that tasks use names where they go, and the Save bar says so", () => {
   const draft = typed("statuses", patch("blocked", { to: "waiting" }));
   const sent = saveOf(stored, draft);

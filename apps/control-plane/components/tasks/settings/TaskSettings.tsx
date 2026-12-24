@@ -95,10 +95,11 @@ const countsOf = (usage: TaskSettingsPage["usage"]) => (usage && !usage.unread.s
 /** `children` stand between the form and its Save bar, which is the last thing on the page. */
 function SettingsForm({ page, usage: read, children }: { page: Readable; usage: TaskSettingsPage["usage"]; children: ReactNode }) {
   const [{ settings }, setNow] = useNewest({ settings: page.settings, readAt: page.readAt });
-  // Kept as long as the draft: what is typed while a new entry is saved still has it under the key it had before.
+  // Kept as long as the draft: what is typed while a new entry is saved, or left before the answer, still has it under the key it had before.
   const [madeText, setMadeText] = useTyped(`made:${KEEP}`, "");
   const made = useMemo(() => madeOf(madeText), [madeText]);
   const addMade = (more: Made) => { if (Object.keys(more).length) setMadeText((was) => JSON.stringify({ ...madeOf(was), ...more })); };
+  const dropMade = (these: Made) => { if (Object.keys(these).length) setMadeText((was) => JSON.stringify(Object.fromEntries(Object.entries(madeOf(was)).filter(([key]) => !Object.hasOwn(these, key))))); };
   const [wrong, setWrong] = useState<Wrong>(RIGHT);
   // The numbers that a save read, until the page is read again.
   const [later, setLater] = useState<{ over: typeof read; usage: typeof read } | null>(null);
@@ -122,17 +123,19 @@ function SettingsForm({ page, usage: read, children }: { page: Readable; usage: 
     const at = { statuses: problemsIn(sent.rows.statuses, "statuses", known?.statuses), priorities: problemsIn(sent.rows.priorities, "priorities", known?.priorities) };
     const lists = LISTS.filter((list) => Object.keys(at[list]).length);
     if (lists.length) refuse(at, `see the ${lists.map((list) => NAMES[list]).join(" and ")}`);
+    // Before it goes out: the page can be gone when the answer comes, and the entry would be there a second time.
+    addMade(sent.made);
     try {
       const answer = await saveSettings(sent.settings, over.mtime, sent.remap, over.identityRevision);
       if (!answer.settings) throw new TypeError("The answer broke off");
       return { sent, answer };
     } catch (e) {
       if (e instanceof TypeError) {
-        // No answer: it may be saved. A new entry then has its id already, or the next reading would show it twice.
-        addMade(sent.made);
+        // No answer: it may be saved.
         const read = await getTaskSettings().catch(() => null);
         if (read?.settings && !unusable(read.settings) && same(read.settings, sent.settings)) return { sent, answer: { ...read, movedBy: null, notMoved: [] } };
       }
+      else dropMade(sent.made);
       if (!(e instanceof ApiError) || !e.issues.length) throw e;
       const no = refusalOf(e.issues, sent);
       return refuse(no.at, no.words);
@@ -154,7 +157,6 @@ function SettingsForm({ page, usage: read, children }: { page: Readable; usage: 
     }
     const { sent, answer } = saved;
     setWrong(RIGHT);
-    addMade(sent.made);
     setNow(answer);
     const left = answer.notMoved.filter((task) => task.moves.length);
     if (left.length) toast(`Saved, but ${left.map((task) => task.id).slice(0, 5).join(", ")}${left.length > 5 ? ` and ${left.length - 5} more` : ""} could not be moved: ${left[0]!.reason}`, { tone: "error" });
@@ -163,9 +165,13 @@ function SettingsForm({ page, usage: read, children }: { page: Readable; usage: 
     return draftOf(answer.settings);
   }
 
-  const { values, set, moved, bar } = useDraft(draftOf(settings), NAMES, save, { keep: KEEP });
-  const clean = bar.state === "clean";
-  useEffect(() => { if (clean && !hasDraft(KEEP)) setMadeText(""); }, [clean, setMadeText]);
+  const { values, set, dirty, moved, bar } = useDraft(draftOf(settings), NAMES, save, { keep: KEEP });
+  // What was typed here is what is stored, apart from the keys of new entries: an answer that nobody waited for. Nothing is unsaved then.
+  useEffect(() => {
+    const there = draftOf(settings);
+    for (const name of LISTS) if (values[name] !== there[name] && textOfRows(rowsOver(settings, name, values[name], made)) === there[name]) set(name, there[name]);
+  }, [settings, made, values.statuses, values.priorities]); // eslint-disable-line react-hooks/exhaustive-deps -- `set` is new with each drawing
+  useEffect(() => { if (!dirty && !hasDraft(KEEP)) setMadeText(""); }, [dirty, setMadeText]);
   const change = (name: keyof Draft, value: string) => {
     if (name !== "defaultProject") setWrong((was) => ({ ...was, [name]: {} }));
     set(name, value);
