@@ -233,7 +233,7 @@ async function main() {
       const row = by.get(id);
       assert.ok(row, id);
       const { decidedAt, ...rest } = row;
-      assert.deepEqual(rest, { id, kind: id.split(":")[0], title, outcome, detail, target, decidedBy, project, canRestore }, id);
+      assert.deepEqual(rest, { id, kind: id.split(":")[0], title, outcome, detail, target, decidedBy, project, canRestore, ...(id === "proposal:p-issue" ? { posted: true } : {}) }, id);
       assert.equal(new Date(decidedAt!).toISOString(), decidedAt, id);
     }
     assert.equal(history.rows.filter((r) => r.kind === "feedback").length, 1, "the kept report once: neither the owner's own nor one that waits");
