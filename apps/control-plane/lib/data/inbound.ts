@@ -29,7 +29,7 @@ import { CACHE_ROOT, ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { inboundDecision, inboundItemId } from "@dodd/core-lib/inbound-contract";
 import { withoutContent } from "@/lib/format/invalid-file";
 import { makeLogger } from "@/lib/logger";
-import { contributions } from "@/lib/data/contributions";
+import { closed, contributions } from "@/lib/data/contributions";
 import { messageOf } from "@/lib/data/read-error";
 import { bare, withoutFolders } from "@/lib/data/version-sources";
 import { getJobsService, jobsWithState } from "@/lib/jobs";
@@ -104,6 +104,8 @@ export interface SourceResult {
   /** The provider's own message behind `error` (a tool's output): shown folded under it, as text. */
   detail?: string;
   hint?: string;
+  /** Its cache was never written. */
+  unfetched?: true;
   summary?: unknown;
   producer?: SourceProducer;
   /** Rows hidden because they are archived (see lib/data/inbound-archive.ts). */
@@ -129,10 +131,13 @@ function cachePath(src: InboundSource): string {
 }
 
 function noCache(src: InboundSource, fp: string): SourceResult {
+  // Windows and Linux say "not there" of a file in a folder that is closed to us.
+  if (closed(fp)) return { rows: [], cached: false, error: "The cache file, or a folder it is in, can't be opened." };
   const run = src.producer ? ` Run the ${src.producer} job (System, Jobs, Run now).` : "";
   return {
     rows: [],
     cached: false,
+    unfetched: true,
     hint: `No cache at ${path.relative(WORKSPACE_ROOT, fp).replace(/\\/g, "/")}.${run}`,
   };
 }

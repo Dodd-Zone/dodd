@@ -24,8 +24,10 @@ export interface PulseHealthSource {
   error: string | null;
   /** `error` is a failure: it can't be read, or it was never read here. */
   failed?: boolean;
-  /** The job here that fetches it. */
-  job?: string | null;
+  /** It has no cache yet. */
+  unfetched?: boolean;
+  /** What to do about it, also where its rows are the ones from before a fetch that failed. */
+  todo?: string | null;
   /** The provider's own message behind `error`, folded under it. */
   detail?: string | null;
 }
@@ -81,7 +83,7 @@ export function HealthSources({ health, asOf, alone }: { health: PulseHealthSour
       fields={fields}
       layout={{ cells: widths, wide: widths.reduce((sum, w) => sum + w, 0) > 320 }}
       record={record}
-      toolbar={health.some((h) => h.failed) ? { atLeast: true } : {}}
+      toolbar={(_, __, ___, ____, { tab }) => ({ atLeast: health.some((h) => h.failed && (!hides(tab ?? "") || tab === h.tab.id)) })}
       groups={{
         of: (r) => `${r.source}\n${r.group}`,
         keep: "source-groups",
@@ -92,6 +94,7 @@ export function HealthSources({ health, asOf, alone }: { health: PulseHealthSour
           // Each source says how it was read, also where none of its rows is drawn yet, or none is there.
           last: health.map((h) => h.tab.id),
           stands: (id, values) => (!hides(values.tab ?? "") || values.tab === id) && (Boolean(sources.get(id)?.failed) || !(values.q || hides(values.filter ?? ""))),
+          tells: (values) => hides(values.tab ?? "") && !values.q && !hides(values.filter ?? ""),
           head: (id, rows, found) => {
             const h = sources.get(id)!;
             const all = !h.failed && h.rows.length > 0 && found.length === rows.length && h.rows.some(isWorktree) ? "all projects" : null;
@@ -101,11 +104,13 @@ export function HealthSources({ health, asOf, alone }: { health: PulseHealthSour
             };
           },
           top: (id, alert) => {
-            const { tab, rows, error, failed, detail, job } = sources.get(id)!;
+            const { tab, rows, error, failed, unfetched, detail, todo } = sources.get(id)!;
+            const how = rows.length ? "can only be read in part, so records may be missing" : `${unfetched ? "was not fetched yet" : "can't be read"}, so its records are missing`;
             return (
               <div className="dodd-source-says">
-                {error && failed ? <InlineAlert tone={rows.length ? "partial" : "error"} text={`${tab.label} ${rows.length ? "can only be read in part, so records may be missing" : "can't be read, so its records are missing"} here. ${job ? `Run the job ${job} under System > Jobs, then retry` : "Retry, or wait until it is fetched again"}.`} sources={[{ name: tab.label, reason: [error, detail].filter(Boolean).join(" ") }]} {...alert} /> : null}
+                {error && failed ? <InlineAlert tone={rows.length ? "partial" : "error"} text={`${tab.label} ${how} here. ${todo ?? "Retry, or wait until it is fetched again"}.`} sources={[{ name: tab.label, reason: [error, detail].filter(Boolean).join(" ") }]} {...alert} /> : null}
                 {error && !failed ? <p>{error}</p> : null}
+                {todo && !failed ? <p>{todo}.</p> : null}
                 {!error && !rows.length ? <p>{tab.table?.empty ?? "The source did not supply a table, so its records can't be drawn."}</p> : null}
                 {tab.table?.note ? <p>{tab.table.note}</p> : null}
               </div>

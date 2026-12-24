@@ -24,7 +24,8 @@
    dodd-record.css): beside the rows down to the window's edge, over them on a smaller screen, and in place of the page on a phone. */
 @media (min-width: 1241px) {
   main > :is(.dodd-pack-page, .dodd-jobs-health):has(> .dodd-page[data-panel]) { padding-inline-end: 0; }
-  .dodd-pack-page:has(> .dodd-page[data-panel]) > :not(.dodd-page) { margin-inline-end: var(--frame-px); }
+  .dodd-pack-page:has(> .dodd-page[data-panel]) > :not(.dodd-page, .dodd-tabs) { margin-inline-end: var(--frame-px); }
+  .dodd-pack-page:has(> .dodd-page[data-panel]) > .dodd-tabs { margin-inline-end: 0; }
   :is(.dodd-pack-page, .dodd-jobs-health) > .dodd-page > [data-part='panel'] { margin-block-start: 0; }
 }
 @media (min-width: 761px) and (max-width: 1240px) {

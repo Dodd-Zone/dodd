@@ -78,7 +78,7 @@ export const loadPackPage = pageLoader<PackPageBody, [string, string]>("This pag
   // A place in it can be one in any kind of file, not only in YAML.
   for (const s of Object.values(read.sources)) {
     const reason: unknown = s.fetchStatus?.reason;
-    if (s.fetchStatus) s.fetchStatus = { ...s.fetchStatus, reason: typeof reason === "string" ? bare(reason.replace(/^(?:[A-Z]\w*Error: )+/, "")).replace(/^It is not valid YAML(?= at )/, "It can't be read") : undefined };
+    if (s.fetchStatus) s.fetchStatus = { ...s.fetchStatus, reason: typeof reason === "string" ? bare(reason.replace(/^(?:(?:[A-Z]\w*)?Error: )+/, "")).replace(/^It is not valid YAML(?= at )/, "It can't be read") : undefined };
   }
   const absent = page.sources.filter((id) => !read.tabs.some((tab) => tab.id === id));
   const why = absent.length ? whyAbsent() : GONE;
