@@ -62,9 +62,9 @@ const abs = (u: string) => (u.startsWith("http") ? u : `${ORIGIN}${u}`);
  * A browser at the last of `urls`, with what it was asked to do. `api: false` is one without the Navigation
  * API (which lists this origin's entries only, so an entry from another site is simply not in the list).
  */
-function browser(urls: (string | null)[], { api = true, movesOn = false } = {}) {
+function browser(urls: (string | null)[], { api = true, movesOn = false, loadedSince = false } = {}) {
   const calls: string[] = [];
-  const entries = urls.map((u, i) => ({ url: u === null ? null : abs(u), key: `k${i}` }));
+  const entries = urls.map((u, i) => ({ url: u === null ? null : abs(u), key: `k${i}`, sameDocument: !loadedSince || i === urls.length - 1 }));
   const navigation = {
     currentEntry: { index: urls.length - 1, key: `k${urls.length - 1}` },
     entries: () => entries,
@@ -228,8 +228,8 @@ await checkAsync("a page the user has already left again is not read", async () 
 });
 
 /** The hook on a page rendered for `url`, with the address at `live`: its open() and what it did. */
-function hook(url: string, shallow = false, live = url, { before = [], movesOn = false }: { before?: string[]; movesOn?: boolean } = {}) {
-  const b = browser([...before, live], { movesOn });
+function hook(url: string, shallow = false, live = url, { before = [], ...how }: { before?: string[]; movesOn?: boolean; loadedSince?: boolean } = {}) {
+  const b = browser([...before, live], how);
   const u = new URL(abs(url));
   let call: (id: string) => void = () => {};
   let close = () => {};
@@ -271,8 +271,8 @@ check("opening from the list pushes one entry; moving between records replaces i
 
 await checkAsync("another record takes the place of the open one and of its own steps: one Back leads to the list, not into the record before", async () => {
   const [list, first, pane] = ["/tasks?q=a", "/tasks?q=a&task=T-0001", "/tasks?q=a&task=T-0001&pane=log"];
-  const run = async (before: string[], go: (page: ReturnType<typeof hook>) => void, movesOn = false) => {
-    const page = hook(pane, true, pane, { before, movesOn });
+  const run = async (before: string[], go: (page: ReturnType<typeof hook>) => void, how: { movesOn?: boolean; loadedSince?: boolean } = {}) => {
+    const page = hook(pane, true, pane, { before, ...how });
     go(page);
     await settled();
     return page.calls;
@@ -285,7 +285,8 @@ await checkAsync("another record takes the place of the open one and of its own 
   // Two keys one after the other, a close before the first has landed, and somebody who has left by then.
   assert.deepEqual((await run([list, first], (page) => { next(page); page.open("T-0003"); })).filter((call) => call.startsWith("replaceState")), ["replaceState /tasks?q=a&task=T-0003"]);
   assert.deepEqual((await run([list, first], (page) => { next(page); page.close(); })).filter((call) => call !== "refresh"), [`back to ${first}`, `back to ${list}`]);
-  assert.deepEqual(await run([list, first], next, true), [`back to ${first}`]);
+  assert.deepEqual(await run([list, first], next, { movesOn: true }), [`back to ${first}`]);
+  assert.deepEqual(await run([list, first], next, { loadedSince: true }), ["replaceState /tasks?q=a&task=T-0002"], "going there would load the page, and nobody would write the address");
 });
 
 check("push or replace follows the live address, not the parameters the page has rendered", () => {

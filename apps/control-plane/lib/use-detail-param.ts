@@ -39,7 +39,8 @@ import { refreshWhenBack, sameDashboard } from "@/components/page/use-refresh";
 
 type Router = ReturnType<typeof useRouter>;
 const NO_PARTS: readonly string[] = [];
-export type Entry = { url: string | null; key: string };
+/** `sameDocument`: false where going there loads the page anew. */
+export type Entry = { url: string | null; key: string; sameDocument?: boolean };
 export type NavigationLike = {
   currentEntry: { index: number; key: string } | null;
   entries(): Entry[];
@@ -160,7 +161,8 @@ export function useDetailParam(param: string, { shallow = false, parts = NO_PART
         const write = () => window.history[held ? "replaceState" : "pushState"](null, "", href);
         const nav = navigation();
         const first = held ? entriesBefore([param, ...parts], nav, window.location.href).first : null;
-        if (!nav || !first) return write();
+        // Nobody would be left to write the address after a load.
+        if (!nav || !first || first.sameDocument === false) return write();
         const places = [first.key, nav.currentEntry?.key];
         const going = nav.traverseTo(first.key);
         going.committed.catch(() => {});

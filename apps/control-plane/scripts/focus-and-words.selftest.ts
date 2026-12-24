@@ -591,3 +591,50 @@ test("Remove at the logo leaves the focus on Browse", async () => {
   await press([...at.place.querySelectorAll("button")].find((b) => b.textContent!.startsWith("Remove")));
   assert.match(focused()?.textContent ?? "nothing", /^Browse/);
 });
+
+// 16: Back on Android, for the sheet and the lists that are not from @dodd/ui. In a browser: 18-phone-shell.spec.mjs.
+
+test("Back closes the list that is open, then the sheet it is in, and a panel beside the page not at all", async () => {
+  const { React, h, act, later, open } = await parts;
+  const { Inspector } = await import("@/components/ui/Inspector");
+  const { Select } = await import("@/components/primitives/Select");
+  const { Combobox } = await import("@/components/primitives/Combobox");
+  type Watcher = { oncancel?: (e: Event) => void };
+  const watchers: Watcher[] = [];
+  class CloseWatcher implements Watcher {
+    oncancel?: (e: Event) => void;
+    constructor() { watchers.push(this); }
+    destroy() { watchers.splice(watchers.indexOf(this), 1); }
+  }
+  /** As the browser does it: the one opened last is asked. */
+  const back = () => act(async () => { watchers.at(-1)?.oncancel?.(new page.Event("cancel", { cancelable: true })); await later(); });
+  const Sheet = ({ overlay }: { overlay: boolean }) => {
+    const [shown, setShown] = React.useState(true);
+    const [text, setText] = React.useState("");
+    return h(Inspector, { title: "Details", open: shown, onClose: () => setShown(false), overlay },
+      h(Select, { "aria-label": "Kind", value: "a", options: [{ value: "a", label: "A" }, { value: "b", label: "B" }], onChange: () => {} }),
+      h(Combobox, { "aria-label": "Idea", value: text, onChange: setText, options: [{ value: "payout" }] }));
+  };
+  Object.assign(globalThis, { CloseWatcher });
+  try {
+    const at = await open();
+    await at.draw(h(Sheet, { overlay: true }));
+    const sheet = () => at.place.querySelector('[role="dialog"]');
+    const lists = () => document.querySelectorAll('[role="listbox"]').length;
+    await press(at.place.querySelector('[aria-haspopup="listbox"]'));
+    assert.equal(lists(), 1);
+    await back();
+    assert.deepEqual([lists(), Boolean(sheet())], [0, true], "the options");
+    await type(at.place.querySelector<HTMLInputElement>('[role="combobox"]')!, "pay");
+    assert.equal(lists(), 1);
+    await back();
+    assert.deepEqual([lists(), Boolean(sheet()), at.place.querySelector<HTMLInputElement>('[role="combobox"]')!.value], [0, true, "pay"], "the suggestions");
+    await back();
+    assert.deepEqual([sheet(), watchers.length], [null, 0], "the sheet");
+    const beside = await open();
+    await beside.draw(h(Sheet, { overlay: false }));
+    assert.equal(watchers.length, 0, "beside the page there is nothing for Back to close");
+  } finally {
+    Reflect.deleteProperty(globalThis, "CloseWatcher");
+  }
+});

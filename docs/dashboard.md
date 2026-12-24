@@ -2006,7 +2006,7 @@ it names a record only while that record is open. A record's name or an id taken
 The first Tab focuses “Skip to main content.” In the palette, Tab moves from the
 search field to the results, arrow keys move the selection and Enter opens it.
 Escape closes a dialog and returns focus to its opener when it remains on the page. On Android, Back closes
-a dialog, a sheet or an open list in the same way and stays on the page.
+a dialog, a sheet or an open list of Dodd's own pages in the same way, the one on top first, and stays on the page.
 Letter and number shortcuts work outside text fields and dialogs. They are on by default. The
 "Single-key shortcuts" switch on System > Status turns every one of them off in that browser (the
 choice is kept in the browser's storage, key `dodd.shortcuts`); Ctrl K and Esc are not affected.
