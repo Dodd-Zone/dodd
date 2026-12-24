@@ -233,7 +233,7 @@ a { color: inherit; text-decoration: none; }
 ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 5px; border: 2px solid var(--bg); }
 ::-webkit-scrollbar-thumb:hover { background: var(--border-strong); }
 
-/* ===== Modal (capture / process / palette), Mission Board kit =====
+/* ===== The ground behind the palette (components/shell/Palette.tsx) =====
    Overlays are the one place translucency is allowed: a dimmed, slightly
    blurred ground behind a solid tile with the pop shadow. */
 .modal-backdrop {
@@ -244,42 +244,6 @@ a { color: inherit; text-decoration: none; }
   display: grid; place-items: center;
 }
 @media (prefers-reduced-transparency: reduce) { .modal-backdrop { backdrop-filter: none; background: color-mix(in srgb, var(--surface-0) 92%, transparent); } }
-.modal-backdrop.hidden { display: none; }
-.modal {
-  width: min(640px, 92vw);
-  background: var(--surface-1);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-tile);
-  box-shadow: var(--shadow-pop);
-  overflow: hidden;
-}
-
-/* Capture and process dialogs. */
-.capture-header, .capture-footer { padding: 14px 20px; }
-.capture-header { border-bottom: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; font-size: var(--text-title-lg); font-weight: 600; color: var(--fg); }
-.capture-body { padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; }
-.capture-footer { border-top: 1px solid var(--line); display: flex; justify-content: flex-end; gap: 8px; }
-.capture-body label { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--fg-3); }
-.capture-body input, .capture-body select, .capture-body textarea {
-  background: var(--surface-0); border: 1px solid var(--line-strong);
-  color: var(--fg); padding: 8px 12px; border-radius: var(--radius);
-  font-size: 14px; font-family: inherit; outline: none; color-scheme: dark;
-}
-.capture-body input:focus, .capture-body select:focus, .capture-body textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-weak); }
-.capture-hint {
-  background: var(--surface-1); border: 1px solid var(--line); color: var(--fg-2);
-  padding: 10px 12px; border-radius: var(--radius-lg); font-size: 13px;
-}
-.capture-hint code, .capture-hint .mono { font-family: var(--font-mono); font-size: 12px; color: var(--accent); }
-.icon-btn {
-  background: var(--surface-2); border: 0;
-  color: var(--fg-2);
-  width: 30px; height: 30px;
-  border-radius: var(--radius); cursor: pointer;
-  font-size: 14px; display: inline-grid; place-items: center;
-}
-.icon-btn:hover { background: var(--surface-3); color: var(--fg); }
-.icon-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* ===== Library layout ===== */
 .layout {

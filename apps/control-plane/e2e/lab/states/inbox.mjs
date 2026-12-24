@@ -68,7 +68,7 @@ export const P14 = {
       expect: ["The text of the note is now “Written by an agent meanwhile.”", "The text as it is saved now"],
     },
     "archive-undo": { once: true, url: open, act: ({ page }) => button(page, "Archive").press("Enter"), expect: [`“${NOTE}” is archived`, "Undo"] },
-    "delete-asks": { url: open, act: ({ page }) => remove(page), expect: ["Move to trash? You can restore it in Task settings.", "Cancel"] },
+    "delete-asks": { url: open, act: ({ page }) => remove(page), expect: [`Move “${NOTE}” to trash? You can restore it in Task settings.`, "Cancel"] },
     "delete-undo": { once: true, url: open, act: async ({ page }) => { await remove(page); await button(page, "Move to trash").press("Enter"); }, expect: [`“${NOTE}” is in the trash`, "Undo"] },
     "in-trash": { change: ({ ws }) => { fs.mkdirSync(`${ws}/content/.trash/inbox`, { recursive: true }); fs.renameSync(fileOf(ws, "reverse-charge"), `${ws}/content/.trash/inbox/reverse-charge.md`); }, url: open, expect: ["is in the trash.", "Restore from trash"] },
     "note-unreadable": { change: ({ ws }) => { writeBroken(ws); }, url: "/inbox?note=inbox/quick-idea.md", expect: ["This note can't be read", "Retry"] },

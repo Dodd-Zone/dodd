@@ -532,7 +532,7 @@ flow("tasks.create-late", desktop, async ({ page, go }) => {
   await row(page, "ATLAS-154").getByRole("link").first().click();
   await panel(page).getByText("Notes of ATLAS-154").waitFor();
   answer();
-  await page.getByText(/^Created T-\d+/).first().waitFor();
+  await page.getByText(/^Created “Answered late”/).first().waitFor();
   assert.equal(asked(page, "task"), id("ATLAS-154"));
   await page.unroute(isNew);
   await page.getByRole("button", { name: "Open", exact: true }).press("Enter");
@@ -558,7 +558,7 @@ flow("tasks.create-left", desktop, async ({ page, go }) => {
   await page.evaluate(() => { window.addEventListener("popstate", () => { window.left = true; }, { once: true }); history.back(); });
   await page.waitForFunction(() => window.left);
   answer();
-  await page.getByText(/^Created T-\d+/).first().waitFor();
+  await page.getByText(/^Created “Answered elsewhere”/).first().waitFor();
   await page.getByRole("heading", { name: "Projects" }).first().waitFor();
   assert.deepEqual([new URL(page.url()).pathname, asked(page, "task")], ["/projects", null]);
   await page.unroute(isNew);
