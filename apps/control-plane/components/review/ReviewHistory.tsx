@@ -7,7 +7,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useContext, useEffect, useRef, useState } from "react";
-import { Button, Document, Field, InlineAlert, Key, PanelSection, Row, RowFact, Status, TabList, TabPanel, Tag, Textarea, TextLink, Time, type RecordHeaderProps, type StatusProps } from "@dodd/ui";
+import { Button, Field, InlineAlert, Key, PanelSection, Row, RowFact, Status, TabList, TabPanel, Tag, Textarea, TextLink, Time, type RecordHeaderProps, type StatusProps } from "@dodd/ui";
 import { RecordFooter } from "@/components/page/DraftBar";
 import { ListPage } from "@/components/page/ListPage";
 import { RecordContext } from "@/components/page/record-context";
@@ -15,8 +15,8 @@ import { useRecordPanel, type RecordKind } from "@/components/page/RecordPanel";
 import type { Loading } from "@/components/page/use-page-view";
 import { useKeptText } from "@/components/shell/leave-guard";
 import { toast } from "@/components/shell/ToastHost";
+import { RenderedDocument } from "@/components/ui/RenderedDocument";
 import { NONE } from "@/lib/filter-params";
-import { watchPictures } from "@/lib/outside-pictures";
 import { choose, search, several, type ListFields } from "@/lib/pages/list-spec";
 import type { DecidedItem, HistoryPage, HistoryRow } from "@/lib/pages/review-history";
 import { outcomeOf, send } from "@/lib/review-decision";
@@ -79,13 +79,11 @@ function Decision({ item, level }: { item: DecidedItem; level: 2 | 3 }) {
 }
 
 function Summary({ item: { row, text, facts, texts, files, gone }, level }: { item: DecidedItem; level: 2 | 3 }) {
-  const pictures = useRef<HTMLElement>(null);
-  useEffect(() => (pictures.current ? watchPictures(pictures.current) : undefined), [text]);
   // What the row says beside its title is in the texts or the files already, where there are any.
   const line = texts.length || files.length ? null : row.detail;
   return (
     <>
-      {text !== null ? <PanelSection title="What was asked" level={level}><Document ref={pictures} html={text} headingLevel={level === 2 ? 3 : 4} /></PanelSection> : null}
+      {text !== null ? <PanelSection title="What was asked" level={level}><RenderedDocument html={text} headingLevel={level === 2 ? 3 : 4} /></PanelSection> : null}
       <Facts facts={facts} />
       <Texts texts={texts} level={level} />
       {line || row.target || gone ? (

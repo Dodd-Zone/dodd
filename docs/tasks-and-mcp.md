@@ -391,7 +391,7 @@ instead of `became`.
 An archived note can go **back**: in the dashboard's Inbox, *Undo* or *Move back to the Inbox* returns it to
 `content/inbox/` without the fields the archive added. A note that became a task or another document stays where it is.
 
-**Delete** (in the Inbox, or the trash button on a note in the Library) moves a waiting or an
+**Delete** (in the Inbox) moves a waiting or an
 archived note to `content/.trash/inbox/`, after a confirmation. *Undo*, or Tasks, Settings, Trash,
 puts it back where it was: into the inbox, or among the archived notes.
 

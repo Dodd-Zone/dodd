@@ -62,12 +62,13 @@ export function useRecordPanel<T extends object, R>(kind: RecordKind<T, R>, { fo
   // The focus stays where it is for a record in the address that the browser loaded, and while the keys move through the list. A link
   // of another page, such as a row of Overview, asked for its record: the focus goes to it.
   const [stepped, setStepped] = useState(() => Boolean(id) && !cameByLink(path));
-  const show = (next: string, byKey: boolean) => {
+  const show = (next: string, byKey: boolean, step = false) => {
     // The live address: `id` comes a moment later, and then Down and Up in a row would end on the wrong record.
     if (new URL(window.location.href).searchParams.get(kind.param) === next) return;
     leave(() => {
       setStepped(byKey);
-      open(next);
+      if (step) window.history.pushState(null, "", hrefWith(next));
+      else open(next);
     });
   };
   const hrefWith = (next?: string) => {
@@ -89,6 +90,8 @@ export function useRecordPanel<T extends object, R>(kind: RecordKind<T, R>, { fo
     record: { id, of: kind.of, open: (next: string) => show(next, true) },
     /** Opens another record, or none, in place of the one that is open: after a decision, for example. The panel takes the focus. */
     go: (next: string) => show(next, false),
+    /** The same from a link in the open one: a step of its own, so Back returns to the one before. */
+    follow: (next: string) => show(next, false, true),
     close: onClose,
     link: (next: string) => ({
       href: hrefWith(next),

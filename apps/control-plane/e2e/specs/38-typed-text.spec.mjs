@@ -70,7 +70,7 @@ flow("typed.process", { server: "rw", kinds: ["desktop"] }, async ({ page, base,
   };
   const fromLibrary = async () => {
     await go(`/library?item=${encodeURIComponent(note.id)}`);
-    await page.locator("#reader").getByRole("button", { name: "Process", exact: true }).click();
+    await page.locator(".dodd-panel").getByRole("link", { name: "Open in Inbox" }).press("Enter");
     await page.waitForURL((u) => u.pathname === "/inbox" && u.searchParams.get("note") === note.id);
     await drawn();
   };
