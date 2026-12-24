@@ -46,7 +46,7 @@ function packFolder(dir) {
   const g = gitIn(dir);
   if (g.try('rev-parse', '--show-toplevel') === null) return own;
   const tracked = g.try('ls-files', '--', '.');
-  if (tracked === null || g.try('status', '--porcelain', '--', '.') === null) return { kind: 'unreadable', why: 'git cannot read its .git' };
+  if (tracked === null || g.try('--no-optional-locks', 'status', '--porcelain', '--', '.') === null) return { kind: 'unreadable', why: 'git cannot read its .git' };
   return tracked ? { kind: 'git' } : own;
 }
 
@@ -96,14 +96,15 @@ async function addHollow(details, rows, ws, hollow) {
   const seen = new Set();
   for (const { root, listed, why } of hollow) {
     const dir = gate.packDirOf(root) ?? root;
-    const id = gate.classifyPackFolder(dir).manifest?.id ?? path.basename(dir);
+    const named = gate.classifyPackFolder(dir);
+    const id = named.manifest?.id ?? named.namingId ?? path.basename(dir);
     if (seen.has(dir) || overrides[id]?.enabled === false || locked[id]?.enabled === false) continue;
     if (rows.some(r => r.enabled === false && r.dir && samePath(r.dir, dir))) continue;
     seen.add(dir);
     const entry = details.find(d => d.dir && samePath(d.dir, dir));
     // A pack with a row and an empty folder was judged; one whose folder cannot be listed was not.
     if (entry) { if (!listed) notMade(entry, why); continue; }
-    details.push({ id, status: notChecked, version: coreVersion(dir), selected: null, source: 'installed', why, unchecked: true });
+    details.push({ id, status: notChecked, version: coreVersion(dir), selected: null, source: installedFolder(dir).kind === 'downloaded' ? 'downloaded release' : 'installed', why, unchecked: true });
   }
 }
 
@@ -164,7 +165,8 @@ export async function releasePackEvidence({ ws, prodCore, target, ref, log = () 
       const rejected = failure?.code === 'pack-incompatible';
       const pin = pins.get(row.id);
       // A downloaded pack has no tags to select from: what is installed is checked against its manifest.
-      const installed = folder ? packFolder(folder.dir) : null;
+      // The installed folder, not the scratch copy of a newer release that the gate looked at.
+      const installed = folder ? packFolder(row.dir ?? folder.dir) : null;
       const source = row.adopted ? 'adopted pin' : row.target ? `local tag v${row.target}`
         : installed?.kind === 'downloaded' ? 'downloaded release' : 'installed';
       const selected = rejected && !row.adopted ? null : row.target ?? row.current;
@@ -179,7 +181,7 @@ export async function releasePackEvidence({ ws, prodCore, target, ref, log = () 
         status = blocked;
         why = differs;
       }
-      const entry = { id: row.id, dir: folder?.dir ?? row.dir, status, version: row.current, selected, source, range: row.range, why };
+      const entry = { id: row.id, dir: row.dir ?? folder?.dir, status, version: row.current, selected, source, range: row.range, why };
       // Plain or unreadable: nothing says which release it is.
       if (installed?.why) notMade(entry, installed.why);
       details.push(entry);
@@ -198,9 +200,10 @@ export async function releasePackEvidence({ ws, prodCore, target, ref, log = () 
       return line;
     });
     const row = evidence(check, result, [summary, ...lines].join('\n'));
-    return details.some(d => d.status === notChecked || d.unchecked) ?{ ...row, unchecked: true } : row;
+    return details.some(d => d.status === notChecked || d.unchecked) ? { ...row, unchecked: true } : row;
   } catch (error) {
-    log(`  Pack compatibility check failed (${error.code ?? error.name})`);
+    // The log stays on this PC, so it may say which folder it was. The PR body does not.
+    log(`  Pack compatibility check failed (${error.code ?? error.name}${error.path ? ` at ${error.path}` : ''})`);
     return evidence(check, 'failed', `${candidate}: blocked (could not inspect pack inputs)`);
   }
 }

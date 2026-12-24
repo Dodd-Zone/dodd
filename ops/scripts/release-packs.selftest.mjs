@@ -9,6 +9,7 @@ import { installedIdentity } from '../../packages/core-lib/src/pack-gate.mjs';
 import { RECEIPT_FILE, assembleArtifact, sha256File } from './lib/release-artifact.mjs';
 import { gitIn, prodBlockers } from './lib/release-flow.mjs';
 import { releasePackEvidence } from './lib/release-packs.mjs';
+import { repoState, upgradeProblems } from './lib/releases.mjs';
 import { INSTALL_RECEIPT_SCHEMA, writeState } from './lib/versions.mjs';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'release-packs-'));
@@ -302,6 +303,48 @@ try {
     fs.truncateSync(path.join(root, 'cut-pack', '.git', 'index'), 10);
     use('cut-pack');
     rowIs(await inspect(), 'unchecked', /pack 1: not checked \(git cannot read its \.git\)/);
+  });
+  await check('the updater does not read a failed git status as no changes', () => {
+    const state = repoState(cutCore);
+    assert.match(upgradeProblems(state, '1.0.0').join(), /git status failed in .*cut-core, so nobody knows/);
+  });
+  await check('a git pack with a newer release and a cut index is not checked', async () => {
+    const dir = path.join(root, 'behind-pack');
+    checkout(dir, packFiles('behind', '1.0.0', '>=1.0.0'));
+    git(dir, 'tag', 'v1.0.0');
+    put(dir, 'dodd.pack.yaml', manifest('behind', '1.1.0', '>=1.0.0'));
+    commit(dir, '1.1.0');
+    git(dir, 'tag', 'v1.1.0');
+    git(dir, 'checkout', '-q', '--detach', 'v1.0.0');
+    fs.truncateSync(path.join(dir, '.git', 'index'), 10);
+    use('behind-pack');
+    rowIs(await inspect(), 'failed', /not checked: git cannot read its \.git\), installed 1\.0\.0, selected 1\.1\.0/);
+  });
+  await check('a pack with a newer release and an empty module folder is listed once', async () => {
+    const dir = path.join(root, 'hollow-behind');
+    checkout(dir, packFiles('hollow-behind', '1.0.0', '>=1.0.0'));
+    git(dir, 'tag', 'v1.0.0');
+    put(dir, 'dodd.pack.yaml', manifest('hollow-behind', '1.1.0', '>=1.0.0'));
+    commit(dir, '1.1.0');
+    git(dir, 'tag', 'v1.1.0');
+    git(dir, 'checkout', '-q', '--detach', 'v1.0.0');
+    fs.rmSync(path.join(dir, 'modules', 'access'), { recursive: true });
+    use('hollow-behind');
+    const { detail } = await inspect();
+    assert.match(detail, /pack 1:/);
+    assert.doesNotMatch(detail, /pack 2:/);
+  });
+  await check('a pack that has only a naming file and is turned off by its id is left out', async () => {
+    const dir = path.join(root, 'named-folder');
+    put(dir, 'dodd.pack.yaml', { id: 'named-off', label: 'Named' });
+    fs.mkdirSync(path.join(dir, 'modules'), { recursive: true });
+    put(ws, '.dodd/machine.yaml', { packOverrides: { optional: { enabled: false }, 'named-off': { enabled: false } } });
+    use('named-folder');
+    try {
+      assert.doesNotMatch((await inspect()).detail, /no module/);
+    } finally {
+      put(ws, '.dodd/machine.yaml', { packOverrides: { optional: { enabled: false } } });
+    }
   });
 
   // ---------- A1: a module folder that gives no module
