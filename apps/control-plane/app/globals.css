@@ -110,7 +110,6 @@
 @import "./styles/library.css";
 @import "./styles/inbound.css";
 @import "./styles/controls.css";
-@import "./styles/reader-extras.css";
 @import "./styles/outside-pictures.css";
 @import "./styles/sessions.css";
 @import "./styles/providers.css";
@@ -175,19 +174,7 @@ a { color: inherit; text-decoration: none; }
 .page.active { display: block; }
 
 /* ===== Primitives ===== */
-/* Kind, status and pill tags in the Carbon shape (components.css):
-   3px corners, a tint fill, no border, a mono 12px word. */
-.kind-chip { text-transform: lowercase; }
-.kind-chip-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--fg-3); flex-shrink: 0; }
-
-/* A mission's status (StatusBadge): active is blue (running work), a draft is
-   neutral (todo), on hold amber (waiting), complete emerald (done). */
-.status-badge { color: var(--fg); }
-.status-badge.active    { background: var(--info-weak); color: var(--info); }
-.status-badge.draft     { background: var(--surface-2); color: var(--fg); }
-.status-badge.on-hold   { background: var(--warn-weak); color: var(--warn); }
-.status-badge.complete  { background: var(--ok-weak); color: var(--ok); }
-
+/* Pills in the Carbon shape (components.css): 3px corners, a tint fill, no border, a mono 12px word. */
 .pill.warn { background: var(--warn-weak); color: var(--warn); }
 .pill.ok { background: var(--ok-weak); color: var(--ok); }
 .pill.danger { background: var(--danger-weak); color: var(--danger); }

@@ -293,9 +293,18 @@ flow("library.document", desktop, async ({ page, go }) => {
   const mission = idOf.mission("2026-12-01-payout-audit");
   await go(url("?type=mission"));
   await audit(page).click();
-  await panel(page).locator("a.wiki-link").first().waitFor();
+  const link = panel(page).locator("a.wiki-link").first();
+  await link.waitFor();
   await settled(page);
-  await panel(page).locator("a.wiki-link").first().click();
+  // With the focus, as under the mouse, the link says what it leads to.
+  await link.focus();
+  const card = page.locator(".dodd-link-card");
+  await card.getByText("Why it is so.").waitFor();
+  assert.deepEqual([await card.locator("[data-part='facts'] > *").allInnerTexts(), await card.locator("[data-part='title']").innerText()], [["Decision", "1 Oct"], "Round payouts at the invoice, not at the line"]);
+  assert.equal(await link.getAttribute("aria-describedby"), await card.getAttribute("id"));
+  await page.keyboard.press("Escape");
+  await card.waitFor({ state: "detached" });
+  await link.click();
   await panel(page).getByRole("heading", { name: "Round payouts at the invoice, not at the line" }).waitFor();
   assert.deepEqual([item(page), await rows(page).count()], [VAULT_ITEM, 4], "the filters stay");
   await page.goBack();

@@ -59,7 +59,7 @@ void (async () => {
   machine(false);
   assert.deepEqual(readWidget(root, "ATL", widget, { keepCache: true }), { state: "revoked" });
   assert.ok(fs.existsSync(cache));
-  assert.deepEqual(await (await press("ATL")).json(), { updated: 0, total: 1, error: "Could not refresh: btc (revoked)." });
+  assert.deepEqual(await (await press("ATL")).json(), { updated: 0, total: 1, error: "btc (revoked) gave no value." });
   assert.ok(!fs.existsSync(cache));
 
   // Pull request states: nothing cached, then the newer of the two caches with its age.

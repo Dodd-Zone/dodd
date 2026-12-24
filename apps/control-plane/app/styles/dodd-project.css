@@ -116,7 +116,9 @@ main .dodd-project > .dodd-record-header .dodd-tabs { margin: 0; padding: 0; bor
 /* A mission without checkpoints has no bar, and its title takes that room. */
 .dodd-project-overview [data-part='missions'] .dodd-rows { --row-gap: var(--dodd-space-md); }
 .dodd-project-overview [data-part='missions'] .dodd-row:not(:has(> [data-part='progress'])) > [data-part='main'] { grid-column: main / cell; }
-.dodd-project-overview .c-refresh { margin-top: var(--dodd-space-md); }
+/* How old the values of the feeds are, and their Refresh. */
+.dodd-project-feeds { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--dodd-space-xs) var(--dodd-space-md); margin-top: var(--dodd-space-md); color: var(--dodd-color-text-muted); }
+.dodd-project-feeds > .dodd-alert { flex-basis: 100%; }
 .dodd-project-overview [data-part='bars'] { --progress-label-width: 200px; --progress-figure-width: 64px; border: var(--dodd-border-width) solid var(--dodd-color-separator); border-radius: var(--dodd-radius-md); background: var(--dodd-color-surface); }
 .dodd-project-overview [data-part='bars'] > li { display: flex; align-items: center; gap: var(--dodd-space-md); padding: var(--dodd-space-md) var(--dodd-space-lg); }
 .dodd-project-overview [data-part='bars'] > li > .dodd-progress { flex: 1; min-width: 0; }

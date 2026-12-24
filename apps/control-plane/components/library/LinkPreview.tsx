@@ -14,13 +14,16 @@
 
 import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { KindChip, StatusBadge } from "@/components/ui/Chips";
+import { Status, Tag, Time } from "@dodd/ui";
+import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
+import { typeLabel, type DocumentState } from "@/lib/pages/library-fields";
 
 export interface PreviewData {
   id: string;
   title: string;
   kind: string | null;
-  status: string | null;
+  /** As its own header says it. */
+  state: DocumentState | null;
   date: string;
   excerpt: string;
   supersededBy: { id: string | null; title: string } | null;
@@ -64,6 +67,7 @@ export function LinkPreview({
   html: string;
 }) {
   const tooltipId = useId();
+  const timeZone = useWorkspaceZone() ?? "UTC";
   const [shown, setShown] = useState<DOMRect | null>(null);
   const [data, setData] = useState<PreviewData | null | undefined>(undefined);
   const timer = useRef<number | null>(null);
@@ -180,23 +184,21 @@ export function LinkPreview({
     : { left, bottom: window.innerHeight - rect.top + gap };
 
   return createPortal(
-    <div id={tooltipId} role="tooltip" className="link-preview" style={style}>
+    <div id={tooltipId} role="tooltip" className="dodd-link-card" style={style}>
       {data === undefined ? (
-        <div className="link-preview-hint">Loading…</div>
+        <p data-part="hint">Loading…</p>
       ) : data === null ? (
-        <div className="link-preview-hint">Preview unavailable.</div>
+        <p data-part="hint">Preview unavailable.</p>
       ) : (
         <>
-          <div className="link-preview-meta">
-            {data.kind && <KindChip kind={data.kind} />}
-            {data.status && <StatusBadge status={data.status} />}
-            {data.date && <span className="link-preview-date">{data.date.slice(0, 10)}</span>}
+          <div data-part="facts">
+            {data.kind ? <Tag label={typeLabel(data.kind)} kind="kind" /> : null}
+            {data.state ? <Status kind={data.state.kind} label={data.state.label} /> : null}
+            {data.date ? <Time value={data.date} now={new Date()} timeZone={timeZone} format="date" exact={false} /> : null}
           </div>
-          <div className="link-preview-title">{data.title}</div>
-          {data.supersededBy && (
-            <div className="link-preview-superseded">Superseded by {data.supersededBy.title}</div>
-          )}
-          {data.excerpt && <p className="link-preview-excerpt">{data.excerpt}</p>}
+          <p data-part="title">{data.title}</p>
+          {data.supersededBy ? <p data-part="replaced">Replaced by “{data.supersededBy.title}”</p> : null}
+          {data.excerpt ? <p data-part="text">{data.excerpt}</p> : null}
         </>
       )}
     </div>,

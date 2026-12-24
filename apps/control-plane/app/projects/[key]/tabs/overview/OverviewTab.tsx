@@ -10,9 +10,9 @@ import { isOpen } from "@dodd/tasks/derive";
 import type { Task } from "@dodd/tasks";
 import { FeedRow } from "@/components/activity/FeedRow";
 import { RecordLinks, type RecordLink } from "@/components/page/record-context";
+import { RefreshCached } from "@/components/page/RefreshCached";
 import { useLast, useProjectPage } from "@/components/projects/project-context";
 import { useShownRows } from "@/components/projects/ProjectRecords";
-import { RefreshControl } from "@/components/ui/RefreshControl";
 import type { PageView } from "@/lib/pages/page-view";
 import type { TabProject } from "@/lib/pages/project-tab";
 import { stateOf } from "@/lib/pages/task-fields";
@@ -107,7 +107,7 @@ export function OverviewTab({ project: { key }, view }: { project: TabProject; v
           {(v) => (
             <>
               <ul data-part="values">{v.facts.map((f) => <FactValue key={f.id} fact={f} />)}</ul>
-              {v.feeds ? <RefreshControl summary={v.feeds} url={`/api/projects/${enc(key)}/feeds`} label="Refresh feed values" /> : null}
+              {v.feeds ? <RefreshCached className="dodd-project-feeds" what="feed values" url={`/api/projects/${enc(key)}/feeds`} summary={v.feeds} /> : null}
             </>
           )}
         </Part>

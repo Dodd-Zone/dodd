@@ -32,6 +32,7 @@ put("inbox/2026-12-05-note.md", "type: inbox\ntitle: A note");
 put("tasks/settings.yaml", "", ["statuses:", ...[["todo", "To do", "open"], ["doing", "In my hands", "active"], ["check", "To check", "waiting"], ["done", "Done", "closed"]].map(([id, label, category]) => `  - { id: ${id}, label: ${label}, category: ${category} }`)].join("\n"));
 const TASKS = [["done", "", { kind: "done", label: "Done" }], ["doing", "", { kind: "running", label: "In my hands" }], ["check", "", { kind: "waiting", label: "To check" }], ["todo", "", { kind: "todo", label: "To do" }], ["todo", "\ndue: 2026-12-01", { kind: "late", label: "Overdue", word: "To do" }]] as const;
 TASKS.forEach(([status, more], i) => put(`tasks/T-000${i + 1}-one.md`, `id: T-000${i + 1}\ntitle: Task ${i + 1}\nstatus: ${status}\nowner: me${more}`));
+const card = async (id: string) => (await (await import("../app/api/items/preview/route")).GET(new Request(`http://localhost/api/items/preview?id=${encodeURIComponent(id)}`))).json() as Promise<{ state: unknown }>;
 const report = (day: string) => `ops-runs/health/2026-12/2026-12-${day}-health.md`;
 
 test("the Library is read once and as it is", async () => {
@@ -50,7 +51,9 @@ test("the Library is read once and as it is", async () => {
   for (const [i, [status, , state]] of TASKS.entries()) {
     const open = await loadDocument(`tasks/T-000${i + 1}-one.md`);
     assert.deepEqual([open.status, open.state], [status, state], "and the open one says the same");
+    assert.deepEqual((await card(`tasks/T-000${i + 1}-one.md`)).state, state, "and the card of a link to it");
   }
+  assert.deepEqual([(await card("missions/2026-12-02-done/README.md")).state, (await card(report("02"))).state], [{ kind: "done", label: "Complete" }, null], "a mission in its own words, a report has none");
   assert.equal(by["First session"]!.project, "ATLAS", "a session has the project of its mission");
   assert.deepEqual([by.Audit!.status, by.Audit!.slug, by.Done!.project], ["active", "2026-12-01-audit", undefined]);
   assert.deepEqual([by["Health 01"]!.reviewed, by["Health 02"]!.reviewed, by.Audit!.reviewed], [true, false, undefined], "only a report is read or not");

@@ -28,5 +28,5 @@ export async function POST(req: Request, { params }: { params: Promise<{ key: st
 async function refresh(key: string, feeds: string[]): Promise<Record<string, unknown>> {
   const results = await Promise.all(feeds.map(async (name) => ({ name, state: await refreshFeed(WORKSPACE_ROOT, key, name, { force: true }) })));
   const failed = results.flatMap(({ name, state }) => (state.state === "ok" ? [] : [`${name} (${state.state === "error" ? state.reason : state.state})`]));
-  return { updated: feeds.length - failed.length, total: feeds.length, ...(failed.length ? { error: `Could not refresh: ${failed.join(", ")}.` } : {}) };
+  return { updated: feeds.length - failed.length, total: feeds.length, ...(failed.length ? { error: `${failed.join(", ")} gave no value.` } : {}) };
 }

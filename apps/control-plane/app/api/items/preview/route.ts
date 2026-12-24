@@ -1,5 +1,5 @@
 // GET /api/items/preview?id=<logical-id> — the small card the reader shows when
-// a [[wiki-link]] is hovered or focused: title, kind, status, date and the start
+// a [[wiki-link]] is hovered or focused: title, kind, state, date and the start
 // of the body as plain text.
 //
 // Stricter than the render route on purpose. safeResolveItem accepts any path
@@ -14,6 +14,9 @@ import { getLinkIndex } from "@/lib/links";
 import { readDoc } from "@/lib/data/doc-cache";
 import { supersedeInfo } from "@/lib/render-extras";
 import { displayTitle, plainText } from "@/lib/format/display";
+import { listed, taskStates } from "@/lib/pages/library";
+import { stateOfDocument } from "@/lib/pages/library-fields";
+import type { Item } from "@/lib/scan";
 
 const EXCERPT_CHARS = 400;
 
@@ -43,7 +46,7 @@ export async function GET(req: Request) {
     id,
     title: displayTitle({ title: item.title, id: item.id, slug: item.slug }),
     kind: item.kind ?? null,
-    status: item.status ?? null,
+    state: stateOfDocument(listed(item as Item, () => undefined, taskStates())) ?? null,
     date: item.date ?? "",
     excerpt: plainText(body, EXCERPT_CHARS),
     supersededBy: successor ? { id: successor.id, title: successor.title } : null,
