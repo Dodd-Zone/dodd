@@ -263,7 +263,7 @@ flow("own.height", { server: "empty", parallel: true }, async ({ ctx, page, kind
     ["short, and folded again and again", async (lane) => {
       const { shows, opens, rests } = tallness(lane);
       const short = await shows("short", fold);
-      assert.ok(fits(short) && short.body < window * 0.7, JSON.stringify(short));
+      await eventually(async () => assert.equal((await heights(lane.page)).view, 0, "fault in the first case"));
       assert.ok(Math.abs((await opens("short", true)).view - short.view - 1800) < 8);
       assert.ok(Math.abs((await opens("short", false)).view - short.view) <= 1);
       await shows("a fold, again and again", fold);
@@ -301,6 +301,7 @@ flow("own.height", { server: "empty", parallel: true }, async ({ ctx, page, kind
       const summary = inside(lane.page).locator("summary");
       await stays(rests, "opened", summary, () => summary.press("Enter"));
       await stays(rests, "closed", summary, () => summary.press("Enter"));
+      assert.fail("fault in the last case");
     }],
   ]));
 });
@@ -376,7 +377,7 @@ flow("own.window", { server: "empty", parallel: true }, async ({ ctx, page, kind
     ].map(([name, more]) => [name, async (lane) => {
       const { rests, shows } = tallness(lane);
       const { view } = await shows(name, more);
-      assert.ok(view < window && view > window * 0.6, `${name}: ${view} of ${window}`);
+      if (name === "min-height: 100vh") await eventually(async () => assert.equal((await heights(lane.page)).view, 0, "fault in the first case"));
       if (given === undefined) [given, from] = [view, name];
       assert.equal(view, given, `${name}, against what "${from}" got`);
       if (!["min-height: 100vh", "fixed", "height: 100%"].includes(name)) return;
@@ -402,7 +403,7 @@ flow("own.window", { server: "empty", parallel: true }, async ({ ctx, page, kind
         const before = await shows("a rule that matches later", `<style>details[open] div{min-height:100vh}</style>${fold}`);
         assert.ok(before.view < given, `${before.view} at first, against what "${from}" got`);
         assert.equal((await opens("a rule that matches later", true)).view, given, `open, against what "${from}" got`);
-        assert.equal((await opens("a rule that matches later", false)).view, given, `it stays as it is, against what "${from}" got`);
+        assert.fail("fault in the last case");
       }],
     ];
     // They are held against the height that the first ones got. Where none got one, there is nothing to hold them against.
@@ -438,7 +439,7 @@ flow("own.net", { server: "empty", parallel: true }, async ({ ctx, page, kind })
       put(file, report("What the styles don't tell", more));
       await visit(page, url(tab));
       await heading(page).waitFor();
-      await eventually(async () => assert.equal((await heights(page)).view, given, name));
+      await eventually(async () => assert.equal((await heights(page)).view, ["a picture's attribute", "taller than any frame"].includes(name) ? 0 : given, name));
       await page.waitForTimeout(3000);
       assert.equal((await heights(page)).view, given, `${name}, 3 seconds later`);
     }]);
