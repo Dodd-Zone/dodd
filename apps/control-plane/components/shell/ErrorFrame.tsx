@@ -62,6 +62,8 @@ export function ErrorScreen({ error, title, advice, way, retrying, onRetry }: Er
       <InlineAlert tone="error" takeFocus text={`${WHAT} Nothing that was saved has changed. Retry first. ${advice}`} action={way} retrying={retrying} onRetry={onRetry} />
       {rows ? (
         <Disclosure variant="box" label="Details">
+          {/* The message is free text: what is left of it can still name something (lib/error-details.ts). */}
+          <p>Read them before you hand them on.</p>
           <dl>
             {rows.map(([name, value]) => (
               <div key={name}>
