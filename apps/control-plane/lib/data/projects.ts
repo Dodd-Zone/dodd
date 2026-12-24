@@ -77,7 +77,7 @@ function waitingIn(counted: Counts | null, shut: string | null | undefined, lost
   return {
     why: failed ? [failed] : [...new Set(unread.map((u) => u.reason))],
     of: (key: string): Pick<ProjectCard, "questions" | "atLeast" | "waitingUnread"> => {
-      if (failed) return { questions: null };
+      if (failed) return { questions: null, waitingUnread: [failed] };
       const found = rows.get(key)?.now ?? 0;
       // The row's own `partial` also counts a question of another project.
       const why = [...unread, ...lost.filter((q) => !q.project || q.project === key).map((q) => ({ reason: q.why }))].map((u) => u.reason);
