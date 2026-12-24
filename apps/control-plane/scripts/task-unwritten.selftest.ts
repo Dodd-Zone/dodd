@@ -1,7 +1,7 @@
 // @selftest react-server
 // Self-test: what a person reads when the system does not let Dodd write a task (lib/data/read-error.ts, app/api/tasks/).
 //   - creating, changing, deleting and restoring a task, restoring a note and saving the task settings: a sentence with what to do, no code and
-//     no path of this computer, and the file is as it was;
+//     no path of this computer, and the file is as it was; the same for a task made from a note, a session or an idea;
 //   - what a store says in words of its own stays.
 // Run: node --conditions=react-server --import tsx scripts/task-unwritten.selftest.ts
 import assert from "node:assert/strict";
@@ -25,11 +25,11 @@ const at = (file: string) => path.join(root, file);
 const put = (file: string, text: string) => { fs.mkdirSync(path.dirname(at(file)), { recursive: true }); fs.writeFileSync(at(file), text); };
 const task = (n: number) => `---\nid: T-000${n}\ntitle: There\nstatus: todo\nowner: me\ncreated: 2026-12-01T08:00:00Z\nupdated: 2026-12-01T08:00:00.000Z\n---\n`;
 
-/** While `fn` runs, the system refuses to write or move anything in content/, or only the files whose path has `only` in it. */
-async function refused<T>(code: string, fn: () => Promise<T>, only = ""): Promise<T> {
+/** While `fn` runs, the system refuses to write or move anything in content/ (or `inside`), or only the files whose path has `only` in it. */
+async function refused<T>(code: string, fn: () => Promise<T>, only = "", inside = "content"): Promise<T> {
   const { openSync, renameSync } = fs;
   const no = (file: unknown) => {
-    if (String(file).startsWith(at("content")) && String(file).replaceAll("\\", "/").includes(only)) throw Object.assign(new Error(`${code}: refused, open '${String(file)}'`), { code });
+    if (String(file).startsWith(at(inside)) && String(file).replaceAll("\\", "/").includes(only)) throw Object.assign(new Error(`${code}: refused, open '${String(file)}'`), { code, path: String(file) });
   };
   fs.openSync = ((file: fs.PathLike, flags: fs.OpenMode, mode?: fs.Mode) => {
     if (typeof flags === "string" && /[wax+]/.test(flags)) no(file);
@@ -69,6 +69,8 @@ test("each reason has its words and what to do", () => {
   assert.equal(writeError("The task's file", Object.assign(new Error("unable to open database file"), { code: "ERR_SQLITE_ERROR" })), state);
   assert.equal(cantWrite("The task's file", Object.assign(new Error("no"), { code: "EACCES", path: "/x/.dodd/tasks/ids/T-0003" })), state.replace("now.", "now, because Dodd isn't allowed to write there."));
   assert.ok(cantWrite("The task's file", Object.assign(new Error("no"), { code: "EACCES", path: "/x/.dodd/y/content/tasks/a.md" })).endsWith(folder));
+  assert.equal(writeError("The list of ideas", Object.assign(new Error("Queue is locked: /x/.dodd/proposals/queue.json.lock; retry"), { code: "QUEUE_LOCKED" })),
+    "The list of ideas can't be written now, because another change is being written or one was interrupted. Try again in a moment. If it stays so, check that the folder .dodd and what is in it can be written to.");
   assert.deepEqual([whyLeft("in use by another program (EBUSY)", "Try again."), whyLeft("content/tasks/a.md is not the file of the id it names; correct it by hand", "Try again.")],
     ["in use by another program. Try again.", "content/tasks/a.md is not the file of the id it names; correct it by hand."]);
 });
@@ -111,6 +113,41 @@ test("a task, a note and the settings that can't be written say so in words, and
     settings: [500, `The file of the task settings can't be written ${why}`],
   });
   assert.deepEqual(inContent(), before);
+});
+
+test("a task made from a note, a session or an idea that can't be written says so in the same words, and nothing changes", async () => {
+  const queue = ".dodd/proposals/queue.json", session = "0f0f0f0f-1111-4222-8333-444444444444";
+  put("dodd.config.yaml", "moduleRoots: []\n");
+  put("content/tasks/T-0001-there.md", task(1));
+  put("content/inbox/b-note.md", "---\nkind: braindump\n---\nAnother note.\n");
+  put(queue, JSON.stringify({ version: 1, seen: {}, backfilled: null, items: ["p-one", "p-two"].map((cid) => ({ cid, status: "pending", draft: { title: "Cache the brief", summary: "It is rebuilt on every call.", layer: "core" }, source: { path: "missions/general/sessions/2026-12-15-fixture/summary.md", date: "2026-12-15" }, mentions: [] })) }));
+  const [triage, track, proposals] = await Promise.all([import("../app/api/inbox/triage/route"), import("../app/api/sessions/[id]/track/route"), import("../app/api/proposals/route")]);
+  const said = async (res: Response) => [res.status, (await res.json()).error];
+  const req = (body: unknown) => new Request("http://localhost:38472/api/x", { method: "POST", headers: { host: "localhost:38472", origin: "http://localhost:38472" }, body: JSON.stringify(body) });
+  const note = async (body: object) => said(await triage.POST(req({ noteId: "inbox/b-note.md", ...body })));
+  const from = async (body: object) => said(await track.POST(req(body), { params: Promise.resolve({ id: session }) }));
+  const idea = async (action: string, cid = "p-one") => said(await proposals.POST(req({ action, cid, note: "No." })));
+  const files = () => ["content/tasks", "content/inbox"].flatMap((dir) => fs.readdirSync(at(dir), { recursive: true }).map(String)).filter((name) => /\.\w+$/.test(name)).sort();
+  const before = [files(), fs.readFileSync(at(queue), "utf8")];
+
+  const inDodd = "now, because Dodd isn't allowed to write there. Check that the folder .dodd and what is in it can be written to, then try again.";
+  const why = "now, because Dodd isn't allowed to write there. Check that its folder can be written to, then try again.";
+  assert.deepEqual(await refused("EACCES", async () => ({
+    note: await note({ tasks: [{ title: "New" }] }), archived: await note({ tasks: [], reason: "Done" }),
+    session: await from({ action: "create", title: "New" }), linked: await from({ action: "link", taskId: "T-0001" }), idea: await idea("task"),
+  })), {
+    note: [500, `The task's file can't be written ${why}`], archived: [500, `The note's file can't be archived ${why}`],
+    session: [500, `The task's file can't be written ${why}`], linked: [500, `The task's file can't be written ${why}`], idea: [500, `The task's file can't be written ${why}`],
+  });
+  // What stands in .dodd: the list of ideas, and which sessions are put aside.
+  assert.deepEqual(await refused("EACCES", async () => ({ rejected: await idea("reject"), aside: await from({ action: "dismiss" }) }), ".tmp", ".dodd"), {
+    rejected: [500, `The list of ideas can't be written ${inDodd}`], aside: [500, `The note that this session needs no task can't be written ${inDodd}`],
+  });
+  assert.deepEqual([files(), fs.readFileSync(at(queue), "utf8")], before);
+
+  // Words of a store's own stay as they are.
+  assert.deepEqual(await idea("merge"), [400, "into (a proposal cid) is required"]);
+  assert.equal((await from({ action: "link", taskId: "T-9999" }))[0], 404);
 });
 
 test("a task and its comments go to the trash and back together, whichever of the two is refused", async () => {

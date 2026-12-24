@@ -29,6 +29,7 @@ import { parseSessionPath } from "@dodd/lessons/session-roots";
 import { TaskValidationError } from "@dodd/tasks";
 import { WORKSPACE_ROOT } from "@/lib/config";
 import { instanceOf, proposalsRepo, runGh, scanText } from "@/lib/data/proposals";
+import { ofSystem, writeError } from "@/lib/data/read-error";
 import { STAGING_REFUSED, isStaging } from "@/lib/staging";
 import { taskStore } from "@/lib/data/tasks";
 import { sameOriginBrowserRequest } from "@/lib/dashboard-request";
@@ -38,6 +39,9 @@ import { makeLogger } from "@/lib/logger";
 
 const log = makeLogger("proposals");
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
+
+/** The list itself was refused, not the task that an idea becomes. */
+const ofIdeas = (err: unknown) => (err as { code?: string }).code === "QUEUE_LOCKED" || /[\\/]\.dodd[\\/]proposals[\\/]/.test(String((err as NodeJS.ErrnoException).path ?? ""));
 
 export async function POST(req: Request) {
   return recordingDecision(decide, proposalDecided)(req, undefined);
@@ -147,7 +151,9 @@ async function decide(req: Request) {
     if (shown) return shown;
     const msg = (err as Error).message;
     // "has no token for it": the Proposals gh account is not signed in (lib/proposals-gh.ts); nothing was posted.
-    const status = /^no proposal|already|required|must be at most|cannot|no core repo|has no token for it/.test(msg) ? 400 : 500;
-    return NextResponse.json({ error: msg }, { status });
+    // The system's own words name a path, which can hold any of these.
+    if (!ofSystem(err) && /^no proposal|already|required|must be at most|cannot|no core repo|has no token for it/.test(msg)) return NextResponse.json({ error: msg }, { status: 400 });
+    log.error("an idea could not be decided", { cid, action: String(body.action), error: msg });
+    return NextResponse.json({ error: writeError(body.action === "task" && !ofIdeas(err) ? "The task's file" : "The list of ideas", err) }, { status: 500 });
   }
 }

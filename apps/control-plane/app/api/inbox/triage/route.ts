@@ -11,6 +11,7 @@
 import { NextResponse } from "next/server";
 import { InboxNoteNotFoundError, TaskValidationError, triageNote } from "@dodd/tasks";
 import { CONTENT_ROOT } from "@/lib/config";
+import { writeError } from "@/lib/data/read-error";
 import { processingCounts, taskStore } from "@/lib/data/tasks";
 import { invalidateLinkCache } from "@/lib/links";
 import { makeLogger } from "@/lib/logger";
@@ -39,6 +40,6 @@ export async function POST(req: Request) {
     if (e instanceof TaskValidationError) return NextResponse.json({ error: e.message, issues: e.issues }, { status: 400 });
     if (e instanceof InboxNoteNotFoundError) return NextResponse.json({ error: e.message }, { status: 404 });
     log.error("triage failed", { error: (e as Error).message });
-    return NextResponse.json({ error: (e as Error).message }, { status: 500 });
+    return NextResponse.json({ error: inputs.length ? writeError("The task's file", e) : writeError("The note's file", e, "archived") }, { status: 500 });
   }
 }
