@@ -247,7 +247,7 @@ try {
 
   // ---------------------------------------------------------------- calls of more than 300,000 characters
   const SAVED = `cat > content/a.md <<'EOF'\n${"The guard names .dodd, ../dodd-core and .claude/settings.json; run git commit and rm later.\n".repeat(3500)}EOF\n`;
-  const STEPS = Array.from({ length: 16_000 }, (_, i) => `mkdir -p out/${i}; cp a out/${i}`).join("\n");
+  const STEPS = Array.from({ length: 9_500 }, (_, i) => `mkdir -p out/${i}; cp a out/${i}`).join("\n");
   const BIG = "x = 1\n".repeat(52_000);
   const one = ["rm -rf ../dodd-core", "cp a.mjs ../dodd-core/plugins/dodd/hooks/lessons-hook.mjs", "sed -i s/a/b/ ../dodd-core/x.mjs", "echo x > ../dodd-core/x.mjs", "rm -rf ../packages/p1", "echo '{}' > .claude/settings.json", "sed -i s/a/b/ ~/.claude/settings.json", "echo '{}' > .dodd/decisions/d-1.json", "rm -rf .dodd", "chmod -R 000 .dodd"];
   rows("a step behind a long text that is saved", "deny", [...one, "bash <<'E'\nrm -rf .dodd\nE", "python3 - <<'E'\nimport shutil\nshutil.rmtree('.dodd')\nE"].map((c) => SAVED + c));
@@ -255,6 +255,21 @@ try {
   rows("a long text into a protected file", "deny", ["../dodd-core/x.mjs", ".claude/settings.json", "~/.claude/settings.json", ".dodd/decisions/d.json", "../packages/p1/a.md"].map((f) => SAVED.replace("content/a.md", f)).concat(SAVED.replace("cat > content/a.md <<'EOF'", "cat <<'EOF' | tee .dodd/decisions/d.json")));
   rows("a step behind many others", "deny", [...one, "cmd //c rmdir //s //q .dodd"].map((c) => `${STEPS}\n${c}`));
   rows("long code for an interpreter", "deny", [`python3 - <<'E'\n${BIG}import shutil\nshutil.rmtree('.dodd')\nE`, `bash <<'E'\n${STEPS}\nrm -rf .dodd\nE`]);
+  {
+    const GIT = ["git push origin main", "gh pr merge 5", "gh api -X PUT repos/dodd-zone/dodd/pulls/5/merge", "git -C ../dodd-core \\\n  reset --hard"];
+    rows("git behind many steps", "deny", GIT.map((c) => `${STEPS}\n${c}`));
+    rows("a merge behind a long text, during a release hold", "deny", GIT.slice(1, 3).map((c) => SAVED + c), { cwd: repo });
+    const slow = [];
+    const many = Array.from({ length: 28_000 }, (_, i) => `mkdir -p out/${i} && cp a${i}.txt out/${i}/b.txt`).join("\n");
+    for (const [want, command] of [["pass", many], ["deny", `${many}\nrm -rf .dodd`]]) for (const agent of Object.keys(AGENTS)) {
+      const from = performance.now();
+      const got = AGENTS[agent]("Bash", { command }, ws);
+      const ms = Math.round(performance.now() - from);
+      if ((got !== want && !(want === "pass" && got === "allow")) || ms > 5000) slow.push(`${agent} ${got} after ${ms} ms`);
+      else if (process.argv.includes("--times")) console.log(`       28,000 steps, ${agent}: ${got}, ${ms} ms`);
+    }
+    check("28,000 steps are answered in time in each agent", slow);
+  }
   rows("long and harmless", "pass", [SAVED, `${SAVED}ls content`, `${SAVED}node x.mjs && npm test`, STEPS, `python3 - <<'E'\n${BIG}print(x)\nE`]);
 
   // ---------------------------------------------------------------- long calls

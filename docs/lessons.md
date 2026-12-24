@@ -970,9 +970,11 @@ file and `dodd packs untrust` pass; an MCP argument that is the path of either
 file is blocked. A block names every reason that applies, each once, as far as they fit (after the
 first one, a file counts by its path as written). The
 guard answers in time on long commands: a call longer than 4000 characters that can't
-be checked within 4.5 seconds is blocked. A command longer than 300,000 characters is judged by its
-text alone, here and in the git guard: a hook that runs into its time limit (10 seconds) doesn't
-stop the call, so the answer has to come before. Once a first reason is found, it looks for more for
+be checked within 4.5 seconds is blocked. A command longer than 300,000 characters is read without
+the here-documents it only saves. If it is still longer than that, it is stopped as soon as it names `.dodd`,
+the installed Dodd or a settings file, and in the git guard when it names a git or gh command that changes
+something. A hook that runs into its time limit (10 seconds) doesn't stop the call, so the answer has to come
+before. Once a first reason is found, it looks for more for
 one second at most. A long call that names the trust record names it
 first, a read included.
 

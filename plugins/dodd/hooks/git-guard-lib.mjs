@@ -19,7 +19,7 @@ import { createRequire } from "node:module";
 import { spawnSync } from "node:child_process";
 import { remoteParts, repoFromRemoteUrl, trimRepoEnding } from "../../../packages/core-lib/src/repo-url.mjs";
 import { askText, exactCommand } from "./guard-answers.mjs";
-import { innerCommands, namesSet, withVariables } from "./guard-shell.mjs";
+import { innerCommands, namesSet, readable, withVariables } from "./guard-shell.mjs";
 
 /** Subcommands denied in a protected checkout. `branch` is denied only with a
  *  mutating flag or a branch name; `restore` is here because it is `checkout -- <file>`. */
@@ -908,6 +908,11 @@ export function denyReason(inv, entry) {
   ].filter(Boolean).join(" ");
 }
 
+/** What changes a repository, in the text of a command that is too long to be read step by step. */
+const CHANGES_RE = /\bgit(?:\.exe)?\b[^\n]{0,300}?\b(?:push|commit|merge|rebase|reset|checkout|switch|restore|clean|stash|pull|cherry-pick|revert|am|apply|branch|tag|worktree|rm|mv|add|update-ref|config|remote|submodule|filter-branch|gc)\b|\bgh(?:\.exe)?\b[^\n]{0,300}?\b(?:create|edit|comment|merge|review|api|upload|delete|close|reopen|ready)\b|api\.github\.com/i;
+/** Is a command too long for the git guard, without the texts it only saves? Every check of this file then goes by its text (decide). */
+const tooLong = (command) => typeof command === "string" && readable(command).long;
+
 /**
  * Decide one PreToolUse call. Returns { decision: "deny", reason } or null (allow).
  * opts: { env, home, win, exists, realpath, readDir, readFile, parseYaml, homeDir }.
@@ -915,8 +920,16 @@ export function denyReason(inv, entry) {
 export function decide(input, opts = {}) {
   const tool = input?.tool_name;
   if (tool !== "Bash" && tool !== "PowerShell") return null;
-  const command = input?.tool_input?.command;
-  if (typeof command !== "string" || !/git/i.test(command)) return null;
+  const whole = input?.tool_input?.command;
+  if (typeof whole !== "string") return null;
+  const { text: command, long } = readable(whole);
+  if (long) {
+    return !CHANGES_RE.test(command.replace(/[\\`]\r?\n/g, " ")) ? null : {
+      decision: "deny",
+      reason: "Dodd git guard: this command is too long to be checked in time, and it names git or gh with something that changes a repository. Write long texts with a file tool and run that command by itself.",
+    };
+  }
+  if (!/git/i.test(command)) return null;
   const env = opts.env ?? process.env;
   const win = opts.win ?? process.platform === "win32";
   const exists = opts.exists ?? fs.existsSync;
@@ -992,7 +1005,9 @@ export function prMerges(command) {
   const out = new Map();
   const add = (repo, any = false) => out.set(`${repo} ${any}`, any ? { repo, any } : { repo });
   const api = (at) => add(at[1] && /^[\w.-]+\/[\w.-]+$/.test(`${at[1]}/${at[2]}`) ? normRepo(`${at[1]}/${at[2]}`) : null);
-  const text = String(command ?? "");
+  // One that is too long names no merge: decide has stopped it otherwise.
+  if (tooLong(command)) return [];
+  const { text } = readable(String(command ?? ""));
   // The plain text first: what it shows is kept when the commands inside it can't be read.
   const texts = new Set([text]);
   let cut = false;
@@ -1252,7 +1267,7 @@ export function outwardDecision(input, { scan, repoOf = () => null, readFile = (
   const tool = input?.tool_name;
   if (tool !== "Bash" && tool !== "PowerShell") return null;
   const command = input?.tool_input?.command;
-  if (typeof command !== "string" || !/\bgh\b|git/i.test(command)) return null;
+  if (typeof command !== "string" || !/\bgh\b|git/i.test(command) || tooLong(command)) return null;
   const cwd = input.cwd || process.cwd();
   const fl = pathFlavor(win);
   const repos = outwardRepos(env);

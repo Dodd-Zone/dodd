@@ -94,10 +94,6 @@ function workspace(cwd, env) {
   return null;
 }
 
-/** A longer command isn't read in time: its text decides. */
-const READ_MAX = 300_000;
-const CHANGES_RE = /\bgit(?:\.exe)?\b[^\n]{0,300}?\b(?:push|commit|merge|rebase|reset|checkout|switch|restore|clean|stash|pull|cherry-pick|revert|am|apply|branch|tag|worktree|rm|mv|add|update-ref|config|remote|submodule|filter-branch|gc)\b|\bgh(?:\.exe)?\b[^\n]{0,300}?\b(?:create|edit|comment|merge|review|api|upload|delete|close|reopen|ready)\b|api\.github\.com/i;
-
 /**
  * Evaluate the git guard (protected checkouts/branches, release hold, outward text)
  * for one PreToolUse payload. Returns { decision: "deny"|"ask", reason } or null.
@@ -105,10 +101,6 @@ const CHANGES_RE = /\bgit(?:\.exe)?\b[^\n]{0,300}?\b(?:push|commit|merge|rebase|
  */
 export function evaluateGitGuard(input) {
   let verdict = null;
-  const command = /^(?:Bash|PowerShell)$/.test(String(input?.tool_name)) ? input.tool_input?.command : "";
-  if (typeof command === "string" && command.length > READ_MAX) {
-    return !CHANGES_RE.test(command) ? null : { decision: "deny", reason: "Dodd git guard: this command is too long to be checked in time, and it names git or gh with something that changes a repository. Write long texts with a file tool and run that command by itself." };
-  }
   try {
     const cwd = input.cwd || process.cwd();
     const home = workspace(cwd, process.env);
