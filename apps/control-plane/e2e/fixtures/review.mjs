@@ -24,9 +24,9 @@ export function editQueue(ws, which, change) {
 }
 
 /** Each of these adds one item, and returns its id in the address. */
-export function addQuestion(ws, name, question, { options = ["Yes", "No"], hours = 1, by = { kind: "session", ref: "session-42" }, context } = {}) {
+export function addQuestion(ws, name, question, { options = ["Yes", "No"], hours = 1, by = { kind: "session", ref: "session-42" }, context, references, sessions } = {}) {
   const id = `Q-${name.padEnd(6, "0")}`;
-  put(ws, `.dodd/decisions/${id}.json`, { id, question, options, allow_other: true, context, asked_by: by, created: ago(hours) });
+  put(ws, `.dodd/decisions/${id}.json`, { id, question, options, allow_other: true, context, references, sessions, asked_by: by, created: ago(hours) });
   return `question:${id}`;
 }
 export function addCandidate(ws, cid, title, { hours = 1, ...more } = {}) {
@@ -69,7 +69,7 @@ export async function seedReview(ws, { kinds = true } = {}) {
     { source: "feed", srcLabel: "The feed", type: "mail", key: "mail-1", title: "Just mail", age_iso: ago(19) },
   ] : [] });
   put(ws, "content/tasks/settings.yaml", "projects:\n  - { key: ORBIT, name: Orbit app }\n  - { key: ATLAS, name: Atlas reporting }\n");
-  put(ws, "content/tasks/T-0001-port.md", "---\nid: T-0001\ntitle: Choose the preview port\nstatus: doing\nowner: me\nproject: ORBIT\n---\n");
+  put(ws, "content/tasks/T-0001-port.md", "---\nid: T-0001\ntitle: Choose the preview port\nstatus: doing\nowner: me\nproject: ORBIT\ncreated: 2026-10-01T09:00:00.000Z\n---\n");
   put(ws, `content/${LOG}`, "---\nsession_id: 11111111-2222-4333-8444-555555555555\nharness: claude-code\nstatus: completed\n---\n\n# The ports session\n");
   put(ws, queueFile.candidate, { version: 1, seen: {}, recurrences: {}, escalations: {}, memoryBaseline: null, items: [] });
   put(ws, queueFile.idea, { version: 1, seen: {}, backfilled: null, items: [] });
@@ -86,7 +86,11 @@ export async function seedReview(ws, { kinds = true } = {}) {
   activation.approveCurrentGroups(ws, { expected: Object.fromEntries(activation.currentSetPreview(ws).approve.map((g) => [g.group, g.digest])) });
   if (!kinds) return;
 
-  addQuestion(ws, "port", "Which port does the ORBIT preview use?", { options: ["Port 4100", "Port 4200"], hours: 50, by: { kind: "task", ref: "T-0001" } });
+  addQuestion(ws, "port", "Which port does the ORBIT preview use?", {
+    options: ["Port 4100", "Port 4200"], hours: 50, by: { kind: "task", ref: "T-0001" },
+    context: "The mail sandbox took port 4100 on 3 of the last 10 starts. The preview then stopped without a message.\n\nPort 4200 is free on every machine, but two bookmarks and the guide still name 4100.",
+    references: ["projects/orbit/ports.md", "exports/port-use-2026-12-20.csv"], sessions: ["11111111-2222-4333-8444-555555555555", "session-42"],
+  });
   addCandidate(ws, "c-port", "Check the port first", { hours: 40 });
   addCandidate(ws, "c-quote", "Quote each path", { hours: 38, draft: { title: "Quote each path", summary: "Quote each path again.", id: "quote-paths", category: "action", triggers: { prompt: ["path"] } } });
   addCandidate(ws, "c-held", "Read the log twice", { hours: 37, status: "deferred" });

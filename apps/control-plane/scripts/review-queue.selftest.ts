@@ -217,6 +217,13 @@ check("questions: the options, an own answer and Dismiss, all bound to the answe
   const byJob = (kind: "job" | "source") => { const r = question({ asked_by: { kind: "job", ref: "nightly" } }); (r.record as QuestionRecord).askedBy = { kind, ref: "nightly", label: "nightly", href: null }; return reviewItem(r).effect; };
   assert.match(byJob("job"), /goes to the job's next run\.$/);
   assert.match(byJob("source"), /no job of that name was found\.$/);
+  const lost = question();
+  (lost.record as QuestionRecord).askedBy = { kind: "task", ref: "T-0009", label: "T-0009", href: null };
+  const { note, effect, actions } = reviewItem(lost);
+  for (const text of [note, effect, ...actions.filter((a) => a.id.startsWith("answer-")).map((a) => a.effect)]) {
+    assert.match(String(text), /is kept in History, but the task that asked can't be found here/, "nothing is written into a task then");
+    assert.doesNotMatch(String(text), /written into the task/);
+  }
 });
 
 check("an asker's text can't pass for Dodd's own: labels, quotations and characters that can't be seen", () => {
