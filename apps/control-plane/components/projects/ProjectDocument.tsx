@@ -279,7 +279,6 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, o
           sandbox="allow-scripts"
           referrerPolicy="no-referrer"
           allow=""
-          inert={!ready}
           style={height === null ? undefined : { height }}
           data-tab={tab}
           onLoad={() => {

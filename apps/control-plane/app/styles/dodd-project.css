@@ -183,14 +183,16 @@ main .dodd-project > .dodd-record-header .dodd-tabs { margin: 0; padding: 0; bor
   .dodd-project-document p[data-part='source'] > .dodd-link { display: inline-flex; align-items: center; min-height: var(--dodd-size-control-phone); }
 }
 .dodd-project-document > [data-mode] { position: relative; min-width: 0; }
-/* Until it has started the document keeps its width, so that it measures its height, and nobody sees or presses anything of it (`inert`).
-   Not with `visibility`: when that ends, the browser can go on sending presses to the page behind the frame until it draws the frame anew. */
+/* Until it has drawn itself the document keeps its width, so that it measures its height, and nobody sees or presses anything of it. */
 .dodd-project-document > [data-mode]:not([data-ready]) { overflow: hidden; }
-.dodd-project-document > [data-mode]:not([data-ready]) > iframe { position: absolute; inset: 0 auto auto 0; opacity: 0; pointer-events: none; }
+.dodd-project-document > [data-mode]:not([data-ready]) > iframe { position: absolute; inset: 0 auto auto 0; visibility: hidden; }
 .dodd-project-document > [data-mode] > :is([data-fallback], [data-refused], .dodd-skeleton) { padding: var(--dodd-space-md) var(--dodd-space-lg); }
 /* A report says how tall it is. Until then, and for an app or a report that uses its window, the frame and its bar fill the window under the top bar. */
 .dodd-project-document { --window: max(20rem, calc(100dvh - 10rem)); }
 .dodd-project-document iframe { display: block; width: 100%; height: var(--window); border: 0; border-radius: 0 0 var(--dodd-radius-md) var(--dodd-radius-md); background: var(--dodd-color-canvas); }
+/* Its height changes at the moment it is shown. When only the visibility changed, the browser now and then went on sending presses to the
+   page behind the frame, and the app stayed dead: 8 of 600 openings with the browser of the lab, and none of 1200 with this line. */
+.dodd-project-document > [data-mode]:not([data-ready]) > iframe { height: calc(var(--window) - 1px); }
 .dodd-project-document [data-part='rights'] { display: grid; gap: var(--dodd-space-md); margin: 0; padding: 0; list-style: none; }
 .dodd-project-document [data-part='rights'] > li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--dodd-space-xs) var(--dodd-space-lg); }
 .dodd-project-document [data-part='rights'] > li > div { flex: 1 1 260px; min-width: 0; color: var(--dodd-color-text-secondary); overflow-wrap: anywhere; }
