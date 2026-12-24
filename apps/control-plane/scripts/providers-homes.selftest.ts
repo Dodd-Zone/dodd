@@ -228,14 +228,14 @@ async function page(root: string) {
     const part = await load();
     fs.rmdirSync(locked);
     assert.deepEqual(part.partial.map((p) => p.name), ["Claude Code, Default"]);
-    assert.match(part.partial[0]!.reason, /^1 folder in this home can't be read, so there may be more sessions/);
+    assert.match(part.partial[0]!.reason, /^1 folder in this home can't be read, so there may be more sessions, later and older ones\./);
 
     const silent = path.join(user, ".claude", "projects", "ATLAS");
     fs.chmodSync(silent, 0o444);
     const untimed = await load();
     fs.chmodSync(silent, 0o755);
     assert.deepEqual([untimed.rows[0]!.sessions, untimed.rows[0]!.last, untimed.partial], [1, null, [{
-      name: "Claude Code, Default", reason: "The time of 1 session can't be read, so the last session may be later than shown. Allow Dodd to read this home, then retry.",
+      name: "Claude Code, Default", reason: "The time of 1 session can't be read, so the last session may be later than shown, and an older one may be missing. Allow Dodd to read this home, then retry.",
     }]]);
   }
 

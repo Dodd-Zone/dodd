@@ -147,8 +147,8 @@ function viewOf({ agents, workspace, unread, revision }: Homes, reads: Reads) {
         primary: i === 0, editable: i > 0 && writable && agent !== "antigravity", revision,
       });
       const parts = [
-        ...(folders ? [`${counted(folders, "folder")} in this home can't be read, so there may be more sessions, and later ones.`] : []),
-        ...(untimed ? [`The time of ${counted(untimed, "session")} can't be read, so the last session may be later than shown.`] : []),
+        ...(folders ? [`${counted(folders, "folder")} in this home can't be read, so there may be more sessions, later and older ones.`] : []),
+        ...(untimed ? [`The time of ${counted(untimed, "session")} can't be read, so the last session may be later than shown, and an older one may be missing.`] : []),
       ];
       if (parts.length) partial.push({ name: `${SESSION_AGENTS.find((a) => a.id === agent)!.label}, ${name}`, reason: `${parts.join(" ")} Allow Dodd to read this home, then retry.` });
     }
