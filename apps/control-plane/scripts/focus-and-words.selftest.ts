@@ -23,6 +23,8 @@ for (const name of [
   "requestAnimationFrame", "cancelAnimationFrame", "innerHeight", "AbortController", "AbortSignal",
 ]) Object.defineProperty(globalThis, name, { value: page[name], configurable: true, writable: true });
 Object.assign(globalThis, { window: page, self: page, addEventListener: page.addEventListener.bind(page), removeEventListener: page.removeEventListener.bind(page), IS_REACT_ACT_ENVIRONMENT: true });
+// jsdom has no top layer: the phone's More is a <dialog>.
+Object.assign(page.HTMLDialogElement.prototype, { showModal(this: HTMLDialogElement) { this.open = true; }, close(this: HTMLDialogElement) { this.open = false; } });
 // What jsdom leaves out.
 class Unseen { observe() {} unobserve() {} disconnect() {} }
 class Silent { addEventListener() {} removeEventListener() {} close() {} }
@@ -751,7 +753,7 @@ test("the phone's More says that the page is one of its own, and what each numbe
   const at = await open("/library");
   const none = () => {};
   const draw = (current: string) => at.draw(h(PhoneTabs, {
-    nav: resolveNav().destinations, current, currentPage: "", badges: { versions: 3 }, packs: [], owner: "o", date: "", counts: null, onCapture: none, onSearch: none, onRefresh: none, onFeedback: none,
+    nav: resolveNav().destinations, current, badges: { versions: 3 }, counted: false, onCapture: none, onSearch: none, onFeedback: none,
   }));
   const more = () => at.place.querySelector('[data-action="more"]')!;
   await draw("work");
@@ -760,7 +762,7 @@ test("the phone's More says that the page is one of its own, and what each numbe
   assert.equal(more().getAttribute("aria-current"), "true");
   await press(more());
   /** What a screen reader reads of each badge. */
-  const badges = [...document.querySelectorAll(".phone-more-row .nav-badge")].map((badge) => {
+  const badges = [...document.querySelectorAll(".dodd-more .dodd-count-badge")].map((badge) => {
     const read = badge.cloneNode(true) as Element;
     for (const hidden of read.querySelectorAll('[aria-hidden="true"]')) hidden.remove();
     return read.textContent;
