@@ -81,6 +81,7 @@
 .dodd-page > .dodd-task-settings > .dodd-alert { margin-block: 0; }
 .dodd-task-settings > section { scroll-margin-top: var(--dodd-space-xxl); }
 .dodd-task-settings [data-part='id'] { flex: none; width: 60px; min-width: 0; color: var(--dodd-color-text-muted); overflow-wrap: anywhere; font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); }
+.dodd-task-settings [data-part='id']:has(input) { width: 128px; }
 .dodd-task-settings code { font: inherit; }
 .dodd-task-settings [data-part='kind'] { flex: none; width: 116px; }
 .dodd-task-settings [data-part='count'] { flex: none; color: var(--dodd-color-text-muted); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }

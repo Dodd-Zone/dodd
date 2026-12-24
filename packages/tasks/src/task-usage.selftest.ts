@@ -196,7 +196,7 @@ try {
   });
 
   check("a status or a priority that is in no list moves only when the request names it", () => {
-    const strays = [{ status: "parked" }, { status: "review" }, { status: "todo", priority: "p9" }, { status: "blocked" }];
+    const strays: Record<string, string>[] = [{ status: "parked" }, { status: "review" }, { status: "todo", priority: "p9" }, { status: "blocked" }];
     const ws = workspace(strays);
     const before = [1, 2, 3].map((n) => fs.readFileSync(taskFile(ws, n), "utf8"));
     const renamed = { ...BASE, statuses: BASE.statuses.map((s) => (s.id === "todo" ? { ...s, label: "Next" } : s)) };
