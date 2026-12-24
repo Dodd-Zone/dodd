@@ -167,10 +167,11 @@ The look is Carbon, the v0.50 design system.
 - **Loading and errors.** Page-level loading is `PageLoading`, or the skeleton that a list page names. A page that throws shows
   `app/error.tsx` inside the shell instead of Next's default page: an alert with "Dodd could not show this page.", what to do, **Retry** (it
   refreshes the route's server render, then resets; `reset()` alone re-renders the failed response) and **Go to Overview**. The fold
-  **Details** has the message, its reference in the dashboard's log, the page, the version and the time, and **Copy details** to send them
-  with Feedback. The message ends at the first thing in it that could be a file, an address or other data (`lib/error-details.ts`).
+  **Details** has the message, its reference in the dashboard's log, the page, the version and the time, and **Copy details** to add them
+  to a Feedback report. The message ends at the first thing in it that can be told as a file, an address or other data
+  (`lib/error-details.ts`). A name written like a plain word can stay, so the fold says to read them before you hand them on.
   `app/global-error.tsx` covers the layout itself with the same parts (`components/shell/ErrorFrame.tsx`). Its Retry reloads the page, and
-  it can be read and used without the dashboard's styles.
+  it can be read and used without the dashboard's styles. It says to copy the details before you restart Dodd.
 - **An unknown address** is named in one sentence with a link to Overview (`app/not-found.tsx`). `/work`, `/knowledge` and `/overview` open
   what the menu opens under these names.
 - **Printing** a page, or saving it as a PDF, gives the whole text, dark on white, without the menu, the toolbars and the buttons. An open
@@ -256,7 +257,7 @@ Each page sets its browser tab title from `apps/control-plane/lib/page-titles.ts
 then the product: "Work · Tasks · Dodd", "Review · History · Dodd". A page's view or open record is part of it
 ("Retry failed payouts · Work · Tasks · Dodd"; its id until the list has read it). The open tab of a project leads in the same way
 ("Tasks · Payments platform · Projects · Dodd"). The own page of a mission, a task or a Library item brings its title with it (`recordMeta`), and `<RecordTitle own={id} />` leaves it there until the record is read. A new page adds an entry there and exports it as its `metadata`;
-`scripts/page-titles.selftest.ts` fails for a page without one. An Inbound record is "Record" until it is read, and a session "Session", also while it can't be read. One that isn't there is "Record not found" or "Session not found": their ids are no names. The tab icon is `app/icon.svg`, and
+`scripts/page-titles.selftest.ts` fails for a page without one. An Inbound record is "Record" until it is read, and a session "Session", also while it can't be read. One that isn't there is "Record not found" or "Session not found": their ids are no names. The page of a task that isn't there is "Task not found". The tab icon is `app/icon.svg`, and
 `/favicon.ico` redirects to it. A page that opens records without a server round trip (the
 Tasks list, Missions, Sessions) renders `RecordTitle`, which rebuilds the title from the live address so
 it names a record only while that record is open. A record's name or an id taken from the address is cut at
