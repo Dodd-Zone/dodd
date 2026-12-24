@@ -135,10 +135,47 @@ async function main() {
         if (path.resolve(String(file)) === path.resolve(manifest)) throw Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" });
         access(file, mode);
       };
-      assert.deepEqual(await waiting(), [0, true, ["The folder or file of a pack or module can't be read, so its sources may be missing. Allow Dodd to read it, then retry."]]);
+      assert.deepEqual(await waiting(), [0, true, ["The folder or file of a pack or module isn't there or can't be read, so its sources may be missing. Put it back or allow Dodd to read it, then retry."]]);
       fs.accessSync = access;
       fs.renameSync(kept, manifest);
       assert.deepEqual(await waiting(false), [1, false, []], "readable again, with the date it had");
+
+      // A folder that isn't there reads as "nothing installed": the settings name it, so it is a fault.
+      const gone = ["The folder or file of a pack or module isn't there or can't be read, so its sources may be missing. Put it back or allow Dodd to read it, then retry."];
+      fs.renameSync(at("mods"), at("mods-away"));
+      try {
+        assert.deepEqual(await waiting(), [0, true, gone], "the folder that moduleRoots names is gone");
+        fs.symlinkSync(at("nowhere"), at("mods"), "junction");
+        assert.deepEqual(await waiting(), [0, true, gone], "it is a link to nowhere");
+        fs.rmSync(at("mods"));
+      } finally {
+        fs.renameSync(at("mods-away"), at("mods"));
+      }
+      assert.deepEqual(await waiting(false), [1, false, []], "back: exact with the request in it, never without");
+      fs.symlinkSync(at("nowhere"), at("mods/lost"), "junction");
+      try {
+        assert.deepEqual(await waiting(), [1, true, gone], "one module of it is a link to nowhere");
+      } finally {
+        fs.rmSync(at("mods/lost"));
+      }
+      fs.mkdirSync(at("mods/notes"));
+      put("mods/read-me.txt", "No module.");
+      assert.deepEqual(await waiting(false), [1, false, []], "a folder without a manifest and a plain file are no fault");
+      fs.rmSync(at("mods/notes"), { recursive: true });
+      fs.rmSync(at("mods/read-me.txt"));
+      // A pack that this PC never had: the shared list names it, and that is no fault.
+      put("dodd.config.yaml", settings.replace("[mods]", "[mods, packs/acme/modules]"));
+      assert.deepEqual(await waiting(), [1, true, gone], "a pack that no list knows");
+      put("dodd.packs.lock.json", { schema: "dodd.packs.lock/2", packs: { acme: { version: "1.0.0", source: "local", origin: "adopted", modules: ["acme-mail"], artifact: { algorithm: "sha256", digest: "0".repeat(64), bytes: 1 } } } });
+      try {
+        assert.deepEqual(await waiting(), [1, false, []], "a pack of another computer");
+        fs.mkdirSync(at("packs"));
+        fs.symlinkSync(at("nowhere"), at("packs/acme"), "junction");
+        assert.deepEqual(await waiting(), [1, true, gone], "the same with a link that shows that it was here");
+      } finally {
+        fs.rmSync(at("dodd.packs.lock.json"));
+        fs.rmSync(at("packs"), { recursive: true, force: true });
+      }
     } finally {
       fs.accessSync = access;
       if (fs.existsSync(kept)) fs.renameSync(kept, manifest);
@@ -147,6 +184,20 @@ async function main() {
       fs.rmdirSync(hidden);
       recheckContributions();
     }
+  });
+
+  await check("a provider whose file couldn't be read for a moment loads again, without a new date of a module", async () => {
+    const { contributions, recheckContributions } = await import("../lib/data/contributions");
+    const file = at("mods/fresh/dist/provider.cjs"), manifest = at("mods/fresh/dodd.module.yaml"), looked = () => { recheckContributions(); const { providers, problems } = contributions(); return [Boolean(providers.fresh), problems.inbound.some((p) => /provider could not load/.test(p))]; };
+    assert.deepEqual(looked(), [true, false]);
+    fs.renameSync(file, `${file}.kept`);
+    fs.utimesSync(manifest, new Date(), new Date()); // the modules are read again
+    try {
+      assert.deepEqual(looked(), [false, true]);
+    } finally {
+      fs.renameSync(`${file}.kept`, file);
+    }
+    assert.deepEqual(looked(), [true, false]);
   });
 
   await check("a source that can't be read is null and named without a path", async () => {
@@ -286,7 +337,7 @@ async function main() {
 
   await check("a pack's file that can't be read any more is named at once, also while its module is in use and the result was kept; so is its return", async () => {
     const manifest = at("mods/feed/dodd.module.yaml"), access = fs.accessSync;
-    const shut = (c: import("@dodd/tasks/counts").Counts) => c.unread.some((u) => u.reason.startsWith("The folder or file of a pack or module can't be read"));
+    const shut = (c: import("@dodd/tasks/counts").Counts) => c.unread.some((u) => u.reason.startsWith("The folder or file of a pack or module isn't there or can't be read"));
     assert.equal(shut(await kept()), false);
     fs.accessSync = (file, mode) => {
       if (path.resolve(String(file)) === path.resolve(manifest)) throw Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" });
