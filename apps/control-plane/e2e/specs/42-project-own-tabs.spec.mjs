@@ -486,6 +486,46 @@ flow("own.press", { server: "empty" }, async ({ page, phone, go }) => {
   }
 });
 
+// A frame can't be made dead on purpose. What the page gets from one, and never from one that works, is sent to it here.
+flow("own.dead-frame", desktop, async ({ page, go }) => {
+  put(REPORT, report("Payments audit, December", "<input type='checkbox' id='c'>"));
+  const signs = (type, count, buttons = 0) => frame(page).evaluate((e, [type, count, buttons]) => {
+    for (let n = 0; n < count; n++) e.dispatchEvent(new PointerEvent(type, { bubbles: true, isPrimary: true, buttons, clientX: n }));
+    return e.style.maxWidth !== "";
+  }, [type, count, buttons]);
+  const mark = () => inside(page).locator("html").evaluate((e) => { e.dataset.kept = "yes"; });
+  const kept = () => inside(page).locator("html").getAttribute("data-kept");
+  /** Longer than a frame is woken and rests. */
+  const rest = async () => { await page.waitForTimeout(400); assert.equal(await frame(page).evaluate((e) => e.style.maxWidth), "", "it is as wide as before"); };
+  const shown = async () => { await page.locator(".dodd-project-document > [data-ready]").waitFor(); await heading(page).waitFor(); await mark(); };
+  const open = async () => { await go(url("audit")); await shown(); };
+
+  await open();
+  assert.equal(await signs("pointermove", 2), false, "the pointer may come in");
+  await signs("pointerout", 1);
+  assert.equal(await signs("pointermove", 9, 1), false, "a drag that began in the page");
+  assert.equal(await signs("pointermove", 3), true, "woken");
+  await rest();
+  assert.equal(await signs("pointerdown", 1, 1), true, "woken again");
+  assert.equal(await frame(page).evaluate((e) => e.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }))), false, "such a press gives the frame no focus");
+  await rest();
+  assert.equal(await kept(), "yes");
+  await signs("pointerdown", 1, 1);
+  await eventually(async () => assert.equal(await kept(), null, "loaded anew"));
+  await shown();
+  for (let n = 0; n < 5; n++) { await signs("pointerdown", 1, 1); await rest(); }
+  assert.equal(await kept(), "yes", "once, and never again");
+
+  // What the owner typed or pressed in it stays.
+  await open();
+  await inside(page).locator("#c").click();
+  await eventually(async () => assert.equal(await page.evaluate(() => document.activeElement?.nodeName), "IFRAME"));
+  await page.waitForTimeout(100);
+  for (let n = 0; n < 4; n++) { await signs("pointerdown", 1, 1); await rest(); }
+  assert.equal(await kept(), "yes");
+  assert.equal(await inside(page).locator("#c").isChecked(), true);
+});
+
 flow("own.questions", { server: "empty" }, async ({ page, phone, go, shot }) => {
   put(REPORT, report("Payments audit, December", "<p><a href='https://example.com/two'>Another link</a></p>"));
   await go(url("audit"));
