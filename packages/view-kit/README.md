@@ -45,6 +45,9 @@ the bridge); this package is the kit half.
 - `kitAssets()` returns `{ js, css, jsHash }`; `jsHash` is `sha256-<base64>`, to be quoted in
   `script-src`.
 
+In a report it also remembers which `<details>` the reader opened or closed and tells the page, which gives that to the frame that
+takes this one's place (`docs/project-hub.md`, `folds`).
+
 | Element | Attributes |
 | --- | --- |
 | `dodd-header` | `title`, `eyebrow`, `status`, `status-label`; text is the lede |

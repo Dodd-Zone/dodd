@@ -59,7 +59,7 @@ async function main() {
   const { kitAssets } = await import("@dodd/view-kit");
   const { GET } = await import("../app/api/projects/[key]/documents/[tab]/route");
   const { POST } = await import("../app/api/projects/[key]/app/actions/route");
-  const { bridgeMessage, navigationTarget } = await import("../lib/project-bridge");
+  const { bridgeMessage, foldsGate, navigationTarget } = await import("../lib/project-bridge");
   const record = () => readProjectDocuments(workspace).canonical.find((r) => r.manifest.key === "ATLAS")!;
   const doc = (tab: string, query = "") => GET(new Request(`http://${HOST}/api/projects/ATLAS/documents/${tab}${query}`), { params: Promise.resolve({ key: "ATLAS", tab }) });
   const act = (body: unknown, headers: Record<string, string> = BROWSER) => POST(new Request(`http://${HOST}/api/projects/ATLAS/app/actions`, { method: "POST", headers, body: JSON.stringify(body) }), { params: Promise.resolve({ key: "ATLAS" }) });
@@ -190,6 +190,19 @@ async function main() {
     for (const [own, to] of [["http://localhost:38472/tasks?task=T-0001", "/tasks?task=T-0001"], ["http://127.0.0.1:38472/library?item=x#part", "/library?item=x"], ["https://dodd.example.test/missions", "/missions"]]) assert.deepEqual(navigationTarget(own, "https://dodd.example.test"), { kind: "dashboard", href: to }, own);
     for (const no of ["http://localhost:38472/review?tab=history", "http://localhost:38472/api/lessons", "http://localhost:3000/missions", `http://u:${"p"}@localhost:38472/missions`, "https://dodd.example.test/projects/ATLAS?tab=access", ""]) assert.equal(navigationTarget(no, "https://dodd.example.test"), null, no);
     assert.equal(navigationTarget("http://example.test/")?.kind, undefined);
+  });
+
+  await check("the folds of a report pass only in their one form, and not without end", () => {
+    const fold = ["0123456789abcdef", 0, 1, 1], message = (folds: unknown, all: unknown = "f".repeat(16)) => ({ dodd: "view/1", id: "1", type: "folds", all, folds, href: "/missions" });
+    assert.deepEqual(bridgeMessage(message([fold])), { id: "1", type: "folds", all: "f".repeat(16), folds: [fold] });
+    assert.equal(bridgeMessage(message(Array(200).fill(fold)))?.folds?.length, 200);
+    const [key] = fold;
+    for (const bad of ["x", null, {}, Array(201).fill(fold), [fold, null], [[key, 0, 1]], [[key, 0, 1, 1, 1]], [["March: Details", 0, 1, 1]], [[`${key}0`, 0, 1, 1]], [[key, -1, 1, 1]], [[key, 0, 0, 1]], [[key, 0.5, 1, 1]], [[key, 0, 1e9, 1]], [[key, 0, 1, true]], [[key, 0, 1, 2]], [{ 0: key, 1: 0, 2: 1, 3: 1, length: 4 }]]) {
+      assert.equal(bridgeMessage(message(bad)), null, JSON.stringify(bad).slice(0, 80));
+    }
+    for (const bad of [null, "", "F".repeat(16), ["f".repeat(16)]]) assert.equal(bridgeMessage(message([fold], bad as unknown)), null, JSON.stringify(bad));
+    const may = foldsGate(3);
+    assert.deepEqual([0, 1, 2, 3, 999, 1000, 1001, 1002, 1003].map(may), [true, true, true, false, false, true, true, true, false]);
   });
 
   await check("a link that leads nowhere says what to do; an address is shown only where the frame sent a harmless one", async () => {

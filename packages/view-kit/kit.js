@@ -15,7 +15,7 @@
  *   dodd-widget   label, value, unit, status, status-label, updated, state="ok|loading|invalid|revoked"
  * Links: [[/tasks?task=T-1|label]] in text and data-dodd-link="/missions" become `navigate`
  * messages; the host decides whether it follows them.
- * Bridge out: ready, resize, navigate (reports and apps) and, in an app document
+ * Bridge out: ready, resize, navigate (reports and apps), folds (reports) and, in an app document
  * (<html data-dodd-mode="app">), dodd.action(name, input), answered by a `reply` message.
  * Channel (D28): `ready` is the one window message; it carries the nonce the host put in this
  * document's URL fragment (#n=...). The host answers with a `port` message that transfers a
@@ -144,6 +144,7 @@
     if (channel || event.source !== window.parent || !m || m.dodd !== VERSION || m.type !== "port" || !event.ports || !event.ports[0]) return;
     channel = event.ports[0];
     channel.onmessage = function (e) { onReply(e.data); };
+    unfold(m); // before anything is said over the port, so that no height of the closed folds is the last one
     try { channel.postMessage({ dodd: VERSION, id: uid("k"), type: "hello", nonce: NONCE }); } catch (error) { /* a closed host */ }
     var waiting = queue;
     queue = [];
@@ -506,6 +507,70 @@
     if (link && event.key === "Enter" && !/^(A|BUTTON)$/.test(link.nodeName)) navigate(link.getAttribute("data-dodd-link"));
   });
 
+  /* ---- Folds: what the reader opened or closed in a report, for the frame that comes after this one ---- */
+  var MOST_FOLDS = 200;
+  var folds = []; // every fold of the report: { node, key, n, of, open: as the report has it }
+  var allFolds = ""; // stands for how many there are, and which, in their order
+  var saidFolds = "[]";
+  /** 16 hex digits that stand for the words: the host compares folds and gets none of the report's text. */
+  function hash(words) {
+    var a = 0x811c9dc5, b = 0x050c5d1f;
+    for (var i = 0; i < words.length; i++) {
+      a = Math.imul(a ^ words.charCodeAt(i), 0x01000193);
+      b = Math.imul(b ^ words.charCodeAt(i), 0x01000197);
+    }
+    return (a >>> 0).toString(16).padStart(8, "0") + (b >>> 0).toString(16).padStart(8, "0");
+  }
+  function words(node) { return node ? node.textContent.replace(/\s+/g, " ").trim() : ""; }
+  /**
+   * A fold is known by what a reader knows it by: the heading over it, its tab, its own title and those of the folds around it, and its id.
+   * `n` of `of`: which one it is among those that are known by the same.
+   */
+  function readFolds() {
+    // The last heading so far in each fold, and outside all of them (null): one in another fold is not over this one.
+    var headings = new Map(), counts = new Map();
+    function around(node) { return node.parentElement && node.parentElement.closest("details"); }
+    Array.prototype.forEach.call(document.querySelectorAll("h1, h2, h3, h4, h5, h6, details"), function (node, at) {
+      if (node.localName !== "details") return void headings.set(around(node), { at: at, node: node });
+      var over = headings.get(null), chain = [words(node.querySelector(":scope > summary"))];
+      for (var fold = around(node); fold; fold = around(fold)) {
+        var own = headings.get(fold);
+        if (own && (!over || own.at > over.at)) over = own;
+        chain.push(words(fold.querySelector(":scope > summary")));
+      }
+      var tab = node.closest("[data-tab]");
+      var key = hash(JSON.stringify([words(over && over.node), tab ? attr(tab, "data-tab") : "", node.id, chain]));
+      var n = counts.get(key) || 0;
+      counts.set(key, n + 1);
+      folds.push({ node: node, key: key, n: n, of: 0, open: node.open });
+    });
+    folds.forEach(function (fold) { fold.of = counts.get(fold.key); });
+    allFolds = hash(JSON.stringify(folds.map(function (fold) { return fold.key; })));
+  }
+  /** Those that are not as the report has them; said when that changes. */
+  function sayFolds() {
+    var changed = folds.filter(function (fold) { return fold.node.open !== fold.open; }).slice(0, MOST_FOLDS)
+      .map(function (fold) { return [fold.key, fold.n, fold.of, fold.node.open ? 1 : 0]; });
+    var now = JSON.stringify(changed);
+    if (now === saidFolds) return;
+    saidFolds = now;
+    post("folds", { all: allFolds, folds: changed });
+  }
+  /**
+   * What the reader left in the frame before. In the same words (`same`), with the same folds in them, a fold is where it was. In others
+   * only one that is alone under its key, then and now, is taken for the same one; every other fold stays as the report has it.
+   */
+  function unfold(m) {
+    if (!Array.isArray(m.folds)) return;
+    var same = m.same === true && m.all === allFolds;
+    m.folds.forEach(function (left) {
+      if (!Array.isArray(left)) return;
+      folds.forEach(function (fold) {
+        if (fold.key === left[0] && fold.n === left[1] && fold.of === left[2] && (same || fold.of === 1)) fold.node.open = left[3] === 1;
+      });
+    });
+  }
+
   /* ---- How tall it is: watchHeight, from height.js ---- */
   /** A report is as tall as what is in it up to here; on a phone a long one is several times as tall as on a wide screen. */
   var TALLEST = 100000;
@@ -520,6 +585,7 @@
     reach();
     window.addEventListener("resize", reach);
     document.addEventListener("toggle", reach, true); // a table in a fold has a width only once the fold is open
+    if (!isApp) { readFolds(); document.addEventListener("toggle", sayFolds, true); }
     Array.prototype.forEach.call(document.querySelectorAll("[data-dodd-link]"), function (node) {
       if (!/^(A|BUTTON)$/.test(node.nodeName)) { node.tabIndex = 0; node.setAttribute("role", "link"); }
     });

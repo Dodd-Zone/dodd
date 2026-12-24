@@ -665,5 +665,87 @@ await check("kitAssets: the hash is the script's SHA-256, ready for a CSP source
   assert.ok(js.length > 1000 && css.length > 1000);
 });
 
+/* ---- Folds: what the reader left, for the frame that comes after ---- */
+
+const fold = (title, inside = "x", more = "") => `<details${more}><summary>${title}</summary>${inside}</details>`;
+/** A report in a frame, its folds, and what it said of them. `left`: what the host hands over with the port. */
+async function folding(body, left) {
+  const it = await frame(body, { port: false });
+  it.win.dispatchEvent(new it.win.MessageEvent("message", { data: { dodd: "view/1", type: "port", ...left }, source: it.win.parent, ports: [it.channel.port2] }));
+  await tick();
+  const all = () => [...it.doc.querySelectorAll("details")];
+  return {
+    open: () => all().map((d) => (d.open ? 1 : 0)).join(""),
+    /** The reader presses these, by their place in the document. */
+    async press(...which) { for (const n of which) all()[n].querySelector("summary").click(); await new Promise((resolve) => setTimeout(resolve, 100)); },
+    said: () => it.messages.filter((m) => m.type === "folds"),
+    /** As the host would hand it to the next frame. */
+    left(same = false) { const last = this.said().at(-1); return last && { folds: last.folds, all: last.all, same }; },
+  };
+}
+
+const month = `<h2>March</h2>${fold("Details")}${fold("Failed payouts", `text ${fold("Bank A")}`)}<h2>April</h2>${fold("Details")}${fold("Method", "y", " open")}`;
+
+await check("folds: what is not as the report has it is said, without a word of the report, and comes back in the next frame", async () => {
+  const first = await folding(month);
+  assert.equal(first.said().length, 0, "nothing was changed yet, also by the fold that is open by itself");
+  await first.press(0, 1, 2, 4);
+  assert.equal(first.open(), "11100");
+  const last = first.said().at(-1);
+  assert.deepEqual(last.folds.map((f) => f[3]), [1, 1, 1, 0]);
+  assert.ok(!/March|Details|Bank|Failed|Method/.test(JSON.stringify(last)), "no words of the report");
+  assert.ok(/^[0-9a-f]{16}$/.test(last.all) && last.folds.every((f) => /^[0-9a-f]{16}$/.test(f[0])));
+  const next = await folding(month, first.left(true));
+  assert.equal(next.open(), "11100");
+  // It is said again, so a third frame has it, too; a fold put back as the report has it is no longer said.
+  assert.equal(next.said().at(-1).folds.length, 4);
+  await next.press(0);
+  assert.equal(next.said().at(-1).folds.length, 3);
+  await next.press(1, 2, 4);
+  assert.deepEqual(next.said().at(-1).folds, []);
+});
+
+await check("folds: in a changed report only a fold that is alone under its name is taken for the same one", async () => {
+  const first = await folding(month);
+  await first.press(0, 1, 2, 3, 4);
+  assert.equal(first.open(), "11110");
+  // New words, a new fold over all of them: every one that is still alone under its heading and title is found.
+  const added = await folding(`${fold("New")}${month.replace("text", "other words")}`, first.left());
+  assert.equal(added.open(), "011110");
+  // Renamed, and moved under another heading: left as the report has it.
+  const changed = await folding(month.replace("Failed payouts", "Failed payouts (2)").replace("<h2>April</h2>", "<h2>May</h2>"), first.left());
+  assert.equal(changed.open(), "10001", "only the first Details, which is as it was; Bank A stands in a renamed fold");
+  // Two of one name under one heading: which was which is not known.
+  const twins = await folding(`<h2>March</h2>${fold("Details")}${fold("Details")}`, first.left());
+  assert.equal(twins.open(), "00");
+  const pair = await folding(`${fold("Details")}${fold("Details")}`);
+  await pair.press(1);
+  assert.equal((await folding(`${fold("Details")}${fold("Details")}`, pair.left(true))).open(), "01", "in the same words they are told apart by their place");
+  assert.equal((await folding(`${fold("Details")}${fold("Details", "new")}`, pair.left())).open(), "00", "in others they are not");
+  assert.equal((await folding(`${fold("Details")}${fold("Details")}${fold("Other")}`, pair.left(true))).open(), "000", "said to be the same, but the folds are not");
+});
+
+await check("folds: the tab, the id and the folds around one are part of what it is known by", async () => {
+  const tabs = `<dodd-tabs><section data-tab="One">${fold("Details")}</section><section data-tab="Two">${fold("Details")}</section></dodd-tabs>${fold("Same", "x", " id=a")}${fold("Same", "x", " id=b")}${fold("Out", fold("In"))}${fold("In")}`;
+  const first = await folding(tabs);
+  await first.press(1, 3, 5);
+  assert.equal(first.said().at(-1).folds.every((f) => f[2] === 1), true, "each is alone under its name");
+  assert.equal((await folding(tabs.replace(">x<", ">y<"), first.left())).open(), "0101010");
+});
+
+await check("folds: at most 200 are said, an app says none, and what is handed over in another form changes nothing", async () => {
+  const many = Array.from({ length: 250 }, (_, i) => fold(`Fold ${i}`, "x", " open")).join("");
+  const first = await folding(many);
+  await first.press(...Array.from({ length: 250 }, (_, i) => i));
+  assert.equal(first.said().at(-1).folds.length, 200);
+  const next = await folding(many, first.left(true));
+  assert.equal(next.open(), "0".repeat(200) + "1".repeat(50));
+  const app = await frame(fold("Details"), { app: true });
+  app.doc.querySelector("summary").click();
+  await tick();
+  assert.equal(app.messages.filter((m) => m.type === "folds").length, 0);
+  for (const left of [{ folds: "all" }, { folds: [null, "x", {}, [1]] }, {}]) assert.equal((await folding(month, left)).open(), "00001", JSON.stringify(left));
+});
+
 console.log(`view-kit selftest: ${passed} checks passed`);
 for (const port of ports) port.close();
