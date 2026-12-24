@@ -378,6 +378,7 @@ flow("library.parts", { server: "empty" }, async ({ page, phone, go, shot }) => 
         assert.ok(Math.abs(button.middle - full.middle) <= 1, `${button.middle} and ${full.middle}`);
         assert.ok((await box(page.locator(".dodd-toolbar .dodd-search"))).width >= 200, "the search is not cut");
       });
+      await shot("mission-wide");
       await page.setViewportSize(size);
     }
     await sessions.getByRole("link", { name: "Look of the 21th" }).press("Enter");
