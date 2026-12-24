@@ -61,12 +61,12 @@ function write() {
   put("content/tasks/T-0001-a.md", "---\nid: T-0001\ntitle: Retry\nstatus: todo\nowner: me\ndue: 2026-01-01\n---\n");
   put("content/tasks/T-0002-b.md", "---\nid: T-0002\ntitle: [\n---\n");
   stream("alpha", [
-    '      - { step: "1.1", title: Retry, status: done, task: T-0001 }',
+    '      - { step: "1.1", title: "Retry with `--limit`", status: done, task: T-0001, note: "Proof: **3 of 3**, see `out/*.log`" }',
     '      - { step: "1.2", title: Broken, status: todo, task: T-0002 }',
     '      - { step: "1.3", title: Gone, status: todo, task: T-0999 }',
     '      - { step: "1.4", title: Shelved, status: dropped }',
     "",
-  ].join("\n"), "mission: content/missions/2026-12-01-payouts/README.md\nnext: [Ship it]\n");
+  ].join("\n"), "mission: content/missions/2026-12-01-payouts/README.md\nsummary: The `payouts` that [fail](https://example.com)\nnext: [Ship it]\n");
   stream("beta", '      - { step: "1.1", title: Other, status: todo, links: ["content/notes.md", "javascript:alert(1)", "https://example.com/a"] }\n');
   put("content/roadmaps/flat/README.md", "---\ntype: roadmap\ntitle: Flat\n---\n");
   put("content/roadmaps/flat/roadmap.yaml", "streams: [\n");
@@ -86,8 +86,10 @@ async function loading() {
   const [alpha, beta] = view.streams;
   assert.deepEqual([alpha!.done, alpha!.total, beta!.total], [1, 3, 1]);
   assert.deepEqual(alpha!.mission, { title: "Payouts reliability", href: "/missions?mission=2026-12-01-payouts" });
+  assert.equal(view.mission, undefined, "one stream names it: it stands there");
   assert.ok(alpha!.next && alpha!.next.includes("Ship it"));
   const steps = stepsOf(alpha!);
+  assert.deepEqual([alpha!.summary, steps[0]!.title, steps[0]!.note], ["The payouts that fail", "Retry with --limit", "Proof: 3 of 3, see out/*.log"], "no marks");
   assert.match(steps[0]!.drift ?? "", /T-0001/);
   assert.match(steps[1]!.task?.lost ?? "", /can't be read/);
   // Not found by its reference, while a task file can't be read: it may be that one.
@@ -98,6 +100,12 @@ async function loading() {
   const flat = await loadRoadmapPage("flat");
   assert.deepEqual([flat.damaged, flat.streams.length, flat.partial.length], [true, 0, 1]);
   assert.equal((await loadRoadmapPage("nope")).missing, true);
+
+  // Two streams of one mission: the header says it once.
+  put("content/roadmaps/twice/README.md", "---\ntype: roadmap\ntitle: Twice\n---\n");
+  for (const id of ["one", "two", "three"]) put(`content/roadmaps/twice/streams/${id}.yaml`, `stream: ${id}\ntitle: ${id}\n${id === "three" ? "" : "mission: content/missions/2026-12-01-payouts/README.md\n"}phases: []\n`);
+  const twice = await loadRoadmapPage("twice");
+  assert.deepEqual([twice.mission?.title, twice.streams.length, twice.streams.filter((s) => s.mission).length], ["Payouts reliability", 3, 0]);
 
   // A damaged stream is named, without a path of this computer, and the other one stands.
   put("content/roadmaps/pay/streams/beta.yaml", "stream: [\n");

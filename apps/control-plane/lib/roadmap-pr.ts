@@ -59,6 +59,6 @@ export function withPrStates(stateDir: string, roadmap: ResolvedRoadmap): { road
 /** The line beside the page's Refresh button. */
 export function prSummary(prs: PrFreshness, age: (iso: string) => string): string {
   if (!prs.known || !prs.checkedAt) return "Pull request states not checked yet";
-  const rest = prs.total - prs.known;
-  return `${prs.allMerged ? "Pull requests merged, checked" : "Pull request states checked"} ${age(prs.checkedAt)}${rest > 0 ? ` · ${rest} not checked yet` : ""}`;
+  if (prs.known < prs.total) return `${prs.known} of ${prs.total} pull request states checked, ${age(prs.checkedAt)}`;
+  return `${prs.allMerged ? "Pull requests merged, checked" : "Pull request states checked"} ${age(prs.checkedAt)}`;
 }

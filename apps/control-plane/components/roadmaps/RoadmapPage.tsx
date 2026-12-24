@@ -21,7 +21,8 @@ import { usePageRefresh } from "@/components/page/use-page-refresh";
 import { usePhone } from "@/components/page/use-phone";
 import { useRefresh } from "@/components/page/use-refresh";
 import { useSearchFocus } from "@/components/page/use-search-focus";
-import { TiesNote, useTies } from "@/components/page/use-ties";
+import { StepWaits, TiesNote, useTies } from "@/components/page/use-ties";
+import { useRecordName } from "@/components/shell/RecordTitle";
 import { PageTitle } from "@/components/shell/TopBar";
 import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
 import { TASK } from "@/components/tasks/task/TaskPanel";
@@ -120,8 +121,8 @@ function StepRow({ step, tie, today, clock, link }: { step: Step; tie: Tie; toda
       }
       note={notes.length ? notes.join(" · ") : null}
       meta={[
-        tie.waiting.length ? (
-          <RowFact key="decide" as={Link} tone="attention" text="Decide in Review" href={question!.href} of={step.title} />
+        question ? (
+          <StepWaits key="decide" waiting={question} of={step.title} />
         ) : tie.working.length ? (
           <WorkingNow key="working" as={Link} {...clock} startedAt={tie.working[0]!.startedAt ?? clock.now} href={tie.working[0]!.href} of={step.title} />
         ) : late ? (
@@ -166,6 +167,7 @@ export function RoadmapPage({ view }: { view: RecordView<RoadmapPageView> }) {
 }
 
 function Loaded({ view, failed }: { view: RecordView<RoadmapPageView>; failed: ReactNode }) {
+  useRecordName(view.slug, view.title);
   const timeZone = useWorkspaceZone() ?? "UTC";
   const phone = usePhone();
   const { now, changed, refresh, refreshing } = usePageRefresh(view.asOf, "/api/roadmaps/events", view);
@@ -289,6 +291,7 @@ function Loaded({ view, failed }: { view: RecordView<RoadmapPageView>; failed: R
               </Tooltip>
             ) : null,
             closedByHand ? <span key="closed">Closed by hand, {openSteps} {openSteps === 1 ? "step" : "steps"} still open</span> : null,
+            view.mission ? <span key="mission" className="rp-one-mission">Mission: <TextLink as={Link} href={view.mission.href} label={view.mission.title} /></span> : null,
             view.unproven ? <span key="proof">{view.unproven} done without proof</span> : null,
           ]}
           aside={view.prLine ? <PullRequestRefresh slug={view.slug} summary={view.prLine} /> : null}

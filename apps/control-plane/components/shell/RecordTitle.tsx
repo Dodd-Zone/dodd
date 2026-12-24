@@ -10,14 +10,15 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { fullTitle, titleQueryOf, type NamedRecord } from "@/lib/page-titles";
 
 const names = new Set<NamedRecord>();
-let named: NamedRecord | null = null;
+const NONE: readonly NamedRecord[] = [];
+let named = NONE;
 const listeners = new Set<() => void>();
 const listen = (on: () => void) => {
   listeners.add(on);
   return () => { listeners.delete(on); };
 };
 const tell = () => {
-  named = [...names].at(-1) ?? null;
+  named = [...names];
   for (const on of listeners) on();
 };
 
@@ -37,7 +38,7 @@ export function useRecordName(id: string | null | undefined, title: unknown) {
 }
 
 export function RecordTitle() {
-  const name = useSyncExternalStore(listen, () => named, () => null);
+  const name = useSyncExternalStore(listen, () => named, () => NONE);
   const path = usePathname();
   const params = useSearchParams();
   useEffect(() => {

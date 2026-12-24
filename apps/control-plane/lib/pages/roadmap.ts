@@ -6,6 +6,7 @@ import "server-only";
 
 import fs from "node:fs";
 import path from "node:path";
+import { plainWords } from "@dodd/tasks/excerpt";
 import type { ResolvedRoadmap, ResolvedRoadmapItem, ResolvedRoadmapStream, RoadmapCustomSection } from "@dodd/roadmaps/types";
 import { CONTENT_ROOT, STATE_ROOT } from "@/lib/config";
 import { readMission } from "@/lib/data/missions";
@@ -31,6 +32,8 @@ export interface RoadmapPageView {
   summary?: string;
   sections: Section[];
   streams: Stream[];
+  /** The mission of all its streams that name one, said once: then none of them says it. */
+  mission?: Stream["mission"];
   /** Steps whose status disagrees with their task. */
   drift: number;
   /** Done steps without proof, while the roadmap is not finished or put away. */
@@ -50,6 +53,9 @@ const safeHref = (raw: string) => {
   return /^https?:\/\//i.test(clean) || clean.startsWith("/") ? raw.trim() : null;
 };
 const shortLink = (u: string) => u.replace(/^https?:\/\/(www\.)?/, "").replace(/^github\.com\//, "");
+
+/** A text of the roadmap's files in one line, without its Markdown marks. A very long one stays whole: `plainWords` would cut it. */
+const wordsOf = (text: string) => (text.length > 2000 ? text : plainWords(text) || text);
 
 const reasonOf = (text: string) => withoutPath(text.split("\n")[0]!.split(STATE_ROOT).join("").split(CONTENT_ROOT).join("content"));
 
@@ -80,16 +86,16 @@ function stepOf(stream: string, it: ResolvedRoadmapItem, broken: ReadonlyMap<str
   const due = it.linkedTask?.due ?? it.due;
   return {
     tie: id ? `${stream}:${id}` : null,
-    title: it.title,
+    title: wordsOf(it.title),
     status: it.effectiveStatus,
     ...(task ? { task } : {}),
     owner: it.owner,
     ...(due ? { due } : {}),
     ready: !!it.ready,
-    note: it.note,
+    note: it.note && wordsOf(it.note),
     drift: it.drift,
     unproven: asksForProof && !!it.unproven,
-    waitsOn: (it.blockers ?? []).filter((b) => !b.resolved).map((b) => b.reason ? `${b.title ?? b.ref} (${b.reason})` : b.title ?? b.ref),
+    waitsOn: (it.blockers ?? []).filter((b) => !b.resolved).map((b) => `${b.title ? wordsOf(b.title) : b.ref}${b.reason ? ` (${b.reason})` : ""}`),
     prs,
     links,
     files,
@@ -109,7 +115,7 @@ function streamOf(s: ResolvedRoadmapStream, broken: ReadonlyMap<string, string>,
     ...(s.error ? { error: errors.get(s.id) ?? "Its file can't be read." } : {}),
     // A mission whose file can't be read is still named: the link leads to what is known of it.
     ...(slug && mission ? { mission: { title: "unread" in mission ? slug : mission.title, href: `/missions?mission=${encodeURIComponent(slug)}` } } : {}),
-    summary: s.summary,
+    summary: s.summary && wordsOf(s.summary),
     next: s.next.length ? renderMarkdown(`## Next\n\n${s.next.map((n, i) => `${i + 1}. ${n.replace(/\s+/g, " ")}`).join("\n")}`) : null,
     sections: sectionsOf(s.sections, s.id),
     phases: s.phases.map((p) => ({
@@ -166,6 +172,8 @@ function pageOf(slug: string) {
   const broken = new Map(tasks.flatMap((t) => (t.broken ? [[t.id, "Its file can't be read."] as const] : [])));
   const asksForProof = roadmap.status !== "complete" && roadmap.status !== "archived";
   const streams = roadmap.streams.map((s) => streamOf(s, broken, asksForProof, errors));
+  const missions = streams.flatMap((s) => s.mission ?? []);
+  const mission = missions.length > 1 && missions.every((m) => m.href === missions[0]!.href) ? missions[0] : undefined;
   return {
     partial,
     slug,
@@ -174,9 +182,10 @@ function pageOf(slug: string) {
     ...(roadmap.project ? { project: roadmap.project } : {}),
     status: roadmap.status,
     updated: roadmap.updated,
-    summary: roadmap.summary,
+    summary: roadmap.summary && wordsOf(roadmap.summary),
     sections: sectionsOf(roadmap.sections, "roadmap"),
-    streams,
+    streams: mission ? streams.map((s) => ({ ...s, mission: undefined })) : streams,
+    ...(mission ? { mission } : {}),
     drift: roadmap.driftCount,
     unproven: asksForProof ? roadmap.unprovenCount : 0,
     done: roadmap.counts.done,
