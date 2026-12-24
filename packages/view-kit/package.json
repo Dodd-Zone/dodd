@@ -11,7 +11,11 @@
       "default": "./src/index.mjs"
     },
     "./kit.js": "./kit.js",
-    "./kit.css": "./kit.css"
+    "./kit.css": "./kit.css",
+    "./height": {
+      "types": "./src/height.d.mts",
+      "default": "./height.js"
+    }
   },
   "scripts": {
     "selftest": "node src/kit.selftest.mjs"

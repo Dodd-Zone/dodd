@@ -3,16 +3,15 @@
    PhoneTabs.tsx). v0.53 shell, frames 0149 (desktop) and 0150 (phone):
    flat panels, fine dividers, no decorative background.
 
-   Desktop: a 208px rail (Dodd mark, six destinations, owner and date)
-   beside the canvas: the 56px top bar (title, context line, search,
-   Quick capture), the destination's tab row, then the page. At 760px
+   Desktop: the menu (dodd-rail.css) beside the canvas: the top bar and the destination's tabs
+   (dodd-topbar.css), then the page. At 760px
    and below the rail gives way to the phone tab bar and More, and the
    top bar is the page header.
    ============================================================= */
 
 .app {
   display: grid;
-  grid-template-columns: 208px minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr);
   height: 100vh;
   height: 100dvh;
   /* viewport-fit=cover: keep the layout clear of a landscape notch. */
@@ -30,211 +29,16 @@
   padding: 8px 12px;
   background: var(--surface-1);
   color: var(--fg);
-  transform: translateY(calc(-100% - 8px));
+  /* Well above the window: right at its edge, a part of a pixel would show. */
+  transform: translateY(calc(-100% - 16px));
 }
 .skip-to-content:focus { transform: none; }
-
-/* ---- Rail ---- */
-.rail-col {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-  padding: 16px 12px;
-  border-right: 1px solid var(--line);
-  height: 100vh;
-  overflow: auto;
-  background: var(--surface-rail);
-}
-.rail-brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px; color: var(--fg); text-decoration: none; border-radius: var(--radius); }
-.rail-brand:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.rail-brand .dodd-mark { flex: none; }
-.rail-brand-text { display: flex; flex-direction: column; min-width: 0; }
-.rail-wordmark { font: 600 16px/20px var(--font-display); letter-spacing: -0.01em; }
-.rail-sub { color: var(--fg-3); font: 400 12px/16px var(--font-mono); }
-.rail { display: flex; flex-direction: column; gap: 2px; }
-.ri {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 34px;
-  padding: 6px 10px;
-  border-radius: var(--radius);
-  color: var(--fg-2);
-  font: 500 14px var(--font-sans);
-  text-decoration: none;
-}
-.ri > span:not(.nav-badge):not(.sr-only) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ri .i { flex: none; color: var(--fg-3); }
-.ri:hover { background: var(--surface-3); color: var(--fg); }
-/* The current destination: a selected surface, primary text and an emerald icon (0111, 0149). */
-.ri.active { background: var(--surface-2); color: var(--fg); }
-.ri.active .i { color: var(--accent); }
-.ri:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-/* A count (Review): a square amber tag in mono, as the frames draw it. */
-.nav-badge {
-  flex: none;
-  min-width: 20px;
-  padding: 1px 5px;
-  border-radius: 3px;
-  background: var(--warn-weak);
-  color: var(--warn);
-  font: 600 12px/16px var(--font-mono);
-  text-align: center;
-}
-/* The foot: the owner and today's date (0149; erratum E2: no "Owner authenticated"). */
-.rail-foot {
-  margin-top: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 12px 8px 0;
-  border-top: 1px solid var(--line);
-  font: 400 12px/16px var(--font-mono);
-  color: var(--fg-3);
-}
-.rail-owner { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--accent); overflow-wrap: anywhere; }
-.rail-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 
 /* ---- Canvas: top bar, destination tabs, the page ---- */
 .canvas { display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100vh; height: 100dvh; }
 /* Pages scroll themselves vertically. Anything wider than its column scrolls
    sideways here rather than being cut off without a sign. */
 .page-container { flex: 1 1 auto; min-height: 0; overflow-x: auto; overflow-y: hidden; position: relative; }
-/* A sideways scroller must be the containing block of what it holds. An
-   absolutely positioned descendant (the .sr-only text in a board card or a
-   register cell) otherwise belongs to .page-container, is not clipped by the
-   scroller, and stretches the page frame (desktop) or the whole .app (phone). */
-.tk-board, .mr-wrap { position: relative; }
-
-/* The top bar: the page's title and context line (PageTitle, portalled into
-   .tb-slot), then search and Quick capture. Empty, the slot shows the
-   destination's name until the page's heading arrives. */
-.topbar {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  height: 56px;
-  padding: 0 24px;
-  border-bottom: 1px solid var(--line);
-  background: var(--surface-0);
-}
-.tb-slot { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; }
-.tb-slot:empty::before { content: attr(data-fallback); font: 600 18px/24px var(--font-display); color: var(--fg); }
-.tb-tools { flex: none; display: flex; align-items: center; gap: 10px; }
-.tb-search {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  width: 240px;
-  height: 32px;
-  padding: 0 10px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius);
-  background: var(--surface-1);
-  color: var(--fg-3);
-  font: 400 13px var(--font-sans);
-  text-align: left;
-  cursor: pointer;
-}
-.tb-search > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tb-search:hover { color: var(--fg-2); border-color: var(--fg-3); }
-.tb-search:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.tb-search kbd { flex: none; padding: 0; border: 0; background: none; font: 500 12px/1 var(--font-mono); color: var(--fg-3); }
-/* Quick capture is platinum, the shell's one filled action (Q89; the page's committing action is emerald). */
-.tb-capture { height: 32px; min-height: 32px; padding: 0 12px; gap: 6px; font-size: 13px; white-space: nowrap; }
-
-/* The destination's pages as tabs (Work, Knowledge, Activity, System). */
-.dest-tabs {
-  flex: none;
-  display: flex;
-  align-items: stretch;
-  gap: 4px;
-  min-height: 44px;
-  padding: 0 24px;
-  border-bottom: 1px solid var(--line);
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.dest-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex: none;
-  padding: 0 8px;
-  border-bottom: 2px solid transparent;
-  color: var(--fg-2);
-  font: 500 13px var(--font-sans);
-  text-decoration: none;
-  white-space: nowrap;
-}
-.dest-tab:hover { color: var(--fg); }
-.dest-tab[aria-current="page"] { color: var(--fg); font-weight: 600; border-bottom-color: var(--accent); }
-.dest-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.dest-tab-count { color: var(--fg-3); font: 500 12px var(--font-mono); }
-.dest-tab[aria-current="page"] .dest-tab-count { color: var(--fg-2); }
-
-@media (max-width: 1240px) {
-  .app { grid-template-columns: 184px minmax(0, 1fr); }
-  .tb-search { width: 200px; }
-}
-@media (max-width: 1024px) {
-  .topbar, .dest-tabs { padding: 0 16px; }
-  .tb-search { width: auto; }
-  .tb-search > span { display: none; }
-  /* Quick capture collapses to its icon (its aria-label keeps the name). */
-  .tb-capture { padding: 0 9px; }
-  .tb-capture > span { display: none; }
-}
-
-/* ---- Phone tab bar and More (components/shell/PhoneTabs.tsx): phone only ---- */
-.phone-tabs { display: none; }
-.phone-more-backdrop { align-items: flex-end; }
-.phone-more {
-  width: 100%;
-  max-height: min(88vh, 760px);
-  overflow: auto;
-  background: var(--surface-1);
-  border-top: 1px solid var(--line);
-  border-radius: var(--radius-tile) var(--radius-tile) 0 0;
-  padding: 6px 0 calc(8px + env(safe-area-inset-bottom));
-}
-/* Frame 0186: a grip, the title and close, then plain rows under mono section labels. */
-.phone-more-grip { width: 40px; height: 4px; margin: 2px auto 6px; border-radius: 2px; background: var(--line-strong); }
-.phone-more-head { display: flex; align-items: center; justify-content: space-between; padding: 0 8px 8px 16px; border-bottom: 1px solid var(--line); }
-.phone-more-head h2 { margin: 0; font: 600 18px/24px var(--font-display); }
-.phone-more-close {
-  display: inline-grid; place-items: center; width: 44px; height: 44px;
-  border: 0; border-radius: var(--radius); background: transparent; color: var(--fg-2); cursor: pointer;
-}
-.phone-more-close:focus-visible, .phone-more-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.phone-more-actions { display: flex; flex-direction: column; }
-.phone-more h3 {
-  margin: 0; padding: 14px 16px 6px; border-top: 1px solid var(--line);
-  font: 500 12px/16px var(--font-mono); color: var(--fg-3);
-}
-.phone-more ul { list-style: none; margin: 0; padding: 0; }
-.phone-more-actions > * + *, .phone-more li + li { border-top: 1px solid var(--line); }
-.phone-more-row {
-  display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 16px;
-  color: var(--fg); text-decoration: none; font: 500 14px var(--font-sans);
-}
-.phone-more-row > span:not(.nav-badge) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.phone-more-row .i { flex: none; color: var(--fg-3); }
-.phone-more-row[aria-current="page"] { background: var(--surface-2); }
-.phone-more-row[aria-current="page"] .i { color: var(--accent); }
-button.phone-more-row { width: 100%; border: 0; background: transparent; text-align: left; cursor: pointer; }
-/* A pack row: the page's name, the pack's id under it in mono. */
-.phone-more-row.phone-more-pack { min-height: 56px; }
-.phone-more-two { display: flex; flex-direction: column; min-width: 0; }
-.phone-more-two > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.phone-more-pack-id { color: var(--fg-3); font: 400 12px/16px var(--font-mono); }
-/* The foot: the workspace counts and the owner with the date. */
-.phone-more-foot {
-  display: flex; flex-direction: column; gap: 4px; margin-top: 4px; padding: 12px 16px 4px;
-  border-top: 1px solid var(--line); color: var(--fg-2); font: 400 12px/16px var(--font-mono);
-}
 
 /* Phone: no rail. The top bar is the page header (title, context line, Back
    on a detail page), scrolling with the page; the destination's pages are one
@@ -248,84 +52,28 @@ button.phone-more-row { width: 100%; border: 0; background: transparent; text-al
      (100vh stays as the fallback for a browser without dvh). */
   .app {
     display: block; height: 100vh; height: 100dvh; overflow: auto;
-    --phone-clearance: calc(68px + env(safe-area-inset-bottom));
+    --phone-clearance: calc(64px + env(safe-area-inset-bottom));
     padding-bottom: var(--phone-clearance);
     scroll-padding-block-end: var(--phone-clearance);
   }
-  .rail-col { display: none; }
   .canvas { height: auto; min-height: 0; }
   .page-container { overflow: visible; }
-  .topbar { height: auto; min-height: 56px; padding: 6px 16px; }
-  .tb-tools { display: none; }
-  /* One 44px row of 32px chips (0150 a); it fades out at the end where it scrolls. A page
-     under a tab hides it: its Back is the way out. */
-  .dest-tabs { gap: 6px; min-height: 44px; padding: 6px 16px; border-bottom: 0; }
-  :is(.dest-tabs, .pf-tabs)[data-earlier-tabs] { --fade-start: 16px; }
-  :is(.dest-tabs, .pf-tabs)[data-more-tabs] { --fade-end: 16px; }
-  :is(.dest-tabs, .pf-tabs):is([data-earlier-tabs], [data-more-tabs]) {
-    mask-image: linear-gradient(to right, transparent, black var(--fade-start, 0px),
-      black calc(100% - var(--fade-end, 0px)), transparent);
-  }
-  .dest-tabs[data-detail] { display: none; }
-  .dest-tab {
-    position: relative; height: 32px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--radius);
-    background: var(--surface-1);
-  }
-  /* The hit area is 44px tall: the chip plus the row's padding (DESIGN.md: 32px chips, 44px targets). */
-  .dest-tab::after { content: ""; position: absolute; inset: -6px -3px; }
-  .dest-tab[aria-current="page"] { background: var(--surface-2); border-color: var(--fg-3); }
-  .phone-tabs {
-    position: fixed;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    z-index: 15;
-    display: grid;
-    grid-auto-columns: 1fr;
-    grid-auto-flow: column;
-    gap: 4px;
-    padding: 6px 8px max(6px, env(safe-area-inset-bottom));
-    background: var(--surface-rail);
-    border-top: 1px solid var(--line);
-  }
-  .phone-tab {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 2px;
-    min-height: 48px;
-    border: 0;
-    border-radius: var(--radius);
-    background: transparent;
-    color: var(--fg-2);
-    font: 500 12px var(--font-sans);
-    text-decoration: none;
-    cursor: pointer;
-  }
-  .phone-tab[data-current] { background: var(--surface-2); color: var(--fg); }
-  .phone-tab[data-current] .i { color: var(--accent); }
-  .phone-tab[data-action="capture"] { color: var(--accent); }
-  .phone-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 }
 
-/* ---- Confirm and notice dialogs (components/shell/AppDialog.tsx), in place of the browser's ---- */
-.app-dialog { width: min(520px, 92vw); }
-.app-dialog .capture-body { max-height: 60vh; overflow: auto; gap: 10px; }
-.app-dialog-text { margin: 0; color: var(--fg); font-size: 14px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
-.app-dialog-text + .app-dialog-text { color: var(--fg-2); }
+/* ---- Confirm and notice dialogs (components/shell/AppDialog.tsx), over @dodd/ui's Dialog: sheet 0009, part 5 ---- */
+.app-dialog [data-part='text'] { display: grid; gap: var(--dodd-space-md); overflow-wrap: anywhere; }
+.app-dialog [data-part='text'] > * { margin: 0; white-space: pre-wrap; }
+.app-dialog [data-part='text'] > :first-child { color: var(--dodd-color-text); }
+.app-dialog [data-part='text'] > ul { padding-inline-start: var(--dodd-space-xl); list-style: disc; }
+.dodd-sheet.app-dialog > [data-part='box'] > [data-part='foot'] { border-top: 0; padding-top: var(--dodd-space-sm); }
+.app-dialog [data-part='buttons'] { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--dodd-space-sm); }
+@media (pointer: coarse), (max-width: 760px) {
+  .app-dialog [data-part='buttons'] button { min-height: var(--dodd-size-control-phone); }
+}
 
-/* ---- System (app/system/page.tsx): a heading with tabs over a scrolling body ---- */
+/* ---- The pack pages (app/packs): a body that scrolls ---- */
 .sys { display: flex; flex-direction: column; height: 100%; min-height: 0; }
-.sys-head { flex: none; padding: var(--frame-pt) var(--frame-px) 0; }
 .sys-body { flex: 1 1 auto; min-height: 0; overflow: auto; }
 .sys-body > .pulse-page { height: auto; overflow: visible; }
 .sys-body > .jv-page { padding-top: var(--space-6); }
 @media (max-width: 760px) { .sys-body { overflow: visible; } }
-
-/* ---- 404 (app/not-found.tsx) ---- */
-.not-found { display: flex; flex-direction: column; gap: var(--space-5); }
-.not-found .nf-places { display: flex; flex-wrap: wrap; gap: 8px; }
-.not-found .c-btn { text-decoration: none; }
-@media (max-width: 760px) { .not-found .nf-places .c-btn { min-height: 44px; } }

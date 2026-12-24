@@ -1,7 +1,9 @@
 // The number components of @dodd/ui in a real browser: names, tab stops, the size of the drawings, phone and forced colours.
 import assert from "node:assert/strict";
 import { describe } from "node:test";
-import { check, rgb, style } from "../lib/examples.mjs";
+import { checkOn, rgb, style } from "../lib/examples.mjs";
+
+const check = checkOn("metric", "sparkline", "value-widget", "progress-bar", "steps", "numbers");
 
 const size = async (locator) => { const { width, height } = await locator.boundingBox(); return [width, height]; };
 
@@ -15,6 +17,12 @@ describe("Numbers", { concurrency: true }, () => {
     await ex("metric", "four-in-a-row-two-on-a-phone").getByRole("link").first().focus();
     await page.keyboard.press("Enter");
     assert.deepEqual(await events(), ["Decisions waiting"]);
+  });
+
+  check("a change is emerald only when it is for the better, whatever the tone of its metric", async ({ ex }) => {
+    for (const [name, colour] of [["amber", "text-secondary"], ["coral", "text-secondary"], ["emerald-lower-is-better", "emerald"], ["blue", "emerald"], ["a-change-with-its-unit", "emerald"]]) {
+      assert.equal(await style(ex("metric", name).locator("[data-part=trend]").first(), "color"), rgb(colour), name);
+    }
   });
 
   check("in a list, only the row's own link takes keyboard focus", async ({ page, ex }) => {
@@ -40,7 +48,13 @@ describe("Numbers", { concurrency: true }, () => {
   check("a metric card and a value keep their height while loading", async ({ ex }) => {
     const height = async (component, name, css) => (await size(ex(component, name).locator(css)))[1];
     for (const name of ["loading", "unavailable", "history-loading"]) assert.equal(await height("metric", name, ".dodd-metric"), await height("metric", "stale", ".dodd-metric"), name);
-    for (const name of ["loading", "invalid", "revoked"]) assert.equal(await height("value-widget", name, ".dodd-value-widget"), await height("value-widget", "default", ".dodd-value-widget"), name);
+    // Also as narrow as a card on the Overview of a project can be.
+    for (const width of ["", "200px"]) {
+      for (const name of ["default", "unit-and-time", "loading", "none-yet", "with-a-status", "invalid", "revoked"]) {
+        await ex("value-widget", name).locator(".dodd-value-widget").evaluate((e, to) => { e.style.width = to; }, width);
+        assert.equal(await height("value-widget", name, ".dodd-value-widget"), await height("value-widget", "default", ".dodd-value-widget"), `${name} ${width}`);
+      }
+    }
   });
 
   check("a bar is 4px, drawn to scale, and one of two hundred still shows", async ({ ex }) => {
@@ -86,7 +100,7 @@ describe("Numbers", { concurrency: true }, () => {
     const variants = await numbers.evaluateAll((els) => els.map((e) => getComputedStyle(e).fontVariantNumeric));
     assert.ok(variants.length > 30, String(variants.length));
     assert.deepEqual(new Set(variants), new Set(["tabular-nums"]));
-  });
+  }, { whole: true }); // other components draw these numbers too
 
   check("steps: a list with the current one marked", async ({ ex }) => {
     const list = ex("steps", "the-third-of-five").getByRole("list", { name: "Release" });

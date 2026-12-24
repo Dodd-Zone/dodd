@@ -1,4 +1,4 @@
-// Build "extras" payloads for the reader pane (mission sessions, session
+// Build "extras" payloads for an open document (mission sessions, session
 // context, backlinks, outgoing links, supersede info).
 
 import fs from "node:fs";
@@ -6,10 +6,11 @@ import path from "node:path";
 import { parseFrontmatter } from "@/lib/frontmatter.mjs";
 
 import { CONTENT_ROOT } from "./config";
-import { extractDateFromName, normalizeDate, deriveCard, safeResolveItem } from "./fs-utils";
+import { extractDateFromName, normalizeDate, deriveCard, safeResolveItem, titleOf } from "./fs-utils";
 import { classifyItem } from "./scan";
 import { getBacklinks, getLinkIndex, resolveWikiLink, type LinkIndex, type LinkItem } from "./links";
-import { readDoc } from "./data/doc-cache";
+import { readDoc, readListing } from "./data/doc-cache";
+import { why } from "./data/read-error";
 import { parseSources, resolveSource } from "@dodd/lessons";
 import { parseSessionPath, type SessionParent } from "@dodd/lessons/session-roots";
 
@@ -146,19 +147,22 @@ function sessionsOf(parents: SessionParent[]): MissionSession[] {
       if (!main) continue;
       const rel = `${parent.sessions}/${entry.name}`;
       const mainPath = path.join(sessionsDir, entry.name, main);
-      const raw = fs.readFileSync(mainPath, "utf8");
       let data: Record<string, unknown> = {};
-      let content = raw;
+      let content = "";
       try {
-        ({ data, content } = parseFrontmatter(raw) as { data: Record<string, unknown>; content: string });
-      } catch {}
+        content = fs.readFileSync(mainPath, "utf8");
+        ({ data, content } = parseFrontmatter(content) as { data: Record<string, unknown>; content: string });
+      } catch (err) {
+        // A damaged header leaves the text; a file that can't be read is still one of the sessions.
+        if (!content && (err as NodeJS.ErrnoException).code) data = { summary: `Its file can't be read: ${why(err)}` };
+      }
       const card = deriveCard(content);
       const stat = fs.statSync(mainPath);
       out.push({
         id: `${rel}/${main}`,
         session: entry.name,
-        title: (data.title as string) || card.h1 || entry.name,
-        summary: (data.summary as string) || card.lead || "",
+        title: titleOf(data.title) || card.h1 || entry.name,
+        summary: titleOf(data.summary) || card.lead || "",
         date: normalizeDate(data.date) || extractDateFromName(entry.name),
         mtime: stat.mtimeMs,
         siblings: listSessionSiblings(rel, main),
@@ -195,7 +199,7 @@ export function sessionContext(id: string): SessionContext | null {
       id: parentReadmePath,
       slug: at.parent.slug,
       status: (data.status as string) || null,
-      title: (data.title as string) || card.h1 || at.parent.slug,
+      title: titleOf(data.title) || card.h1 || at.parent.slug,
     };
   }
   // all is sorted newest-first. "Prev" chronologically is later in the list.
@@ -268,7 +272,7 @@ interface SupersedeIndex {
 }
 
 // Keyed on the link-index object, so this is rebuilt exactly when the link index
-// is (its short TTL), never per render. readDoc is mtime-cached, so a rebuild
+// is (its short TTL), never per render. readListing is cached, so a rebuild
 // costs a stat per document rather than a re-parse.
 const supersedeCache = new WeakMap<LinkIndex, SupersedeIndex>();
 
@@ -291,7 +295,8 @@ function getSupersedeIndex(idx: LinkIndex): SupersedeIndex {
   };
   for (const it of idx.itemsById.values()) {
     const abs = safeResolveItem(it.id);
-    const doc = abs ? readDoc(abs) : null;
+    // Only the header is needed, so a kept one does.
+    const doc = abs ? readListing(abs) : null;
     if (!doc) continue;
     const fm = doc.data;
     if (fm.superseded_by == null && fm.supersedes == null) continue;

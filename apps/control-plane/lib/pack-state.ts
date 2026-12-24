@@ -18,7 +18,7 @@
 // - the running scheduler and dashboard startup hooks keep the job list and hooks they started with.
 //
 // Only the dashboard's own page may call the switch (app/api/packs/[id]/enabled, same-origin browser
-// requests only), with no MCP tool or CLI; the lessons hook's guard asks before an agent's tools call the route or
+// requests only), with no MCP tool or CLI; the lessons hook's guard blocks an agent's tools that call the route or
 // write .dodd/machine.yaml. A process that forges the browser headers can still call it (the accepted limit of the
 // lesson and knowledge routes). Only a contract pack whose id comes from its manifest and that is not held for its
 // identity is switchable; a switch that could not change whether the pack runs is disabled with the reason.
@@ -28,8 +28,12 @@ import path from "node:path";
 import { coreVersion } from "@dodd/core-lib";
 import { readPackOverrides } from "@dodd/core-lib/pack-gate";
 import { LOCK_FILE_NAME, isValidPackId, readPackManifestFile, readPacksLockFile } from "@dodd/core-lib/pack-host";
+import { settingsUnwritten } from "@/lib/data/read-error";
+import { makeLogger } from "@/lib/logger";
 import { readMachineRegistry, writeMachineRegistry } from "@dodd/core-lib/project-identity";
 import { discoverJobDefinitions, jobSources, listModules, type JobDefinition } from "@dodd/jobs";
+import { isPackOff } from "./pack-row";
+import { readableRoots } from "./readable-roots";
 
 export const RESTART_NOTE = "Scheduled jobs and dashboard startup hooks follow at the next Dodd start.";
 
@@ -66,7 +70,7 @@ export class PackSwitchError extends Error {
 
 /** Every pack the gate knows about, with its state and the private override. */
 export function packStates(coreRoot: string, workspaceRoot: string): PackStateRow[] {
-  const { moduleRoots } = jobSources(coreRoot, workspaceRoot);
+  const moduleRoots = readableRoots(jobSources(coreRoot, workspaceRoot).moduleRoots);
   const { packs } = listModules(moduleRoots, { coreVersion: coreVersion(coreRoot), workspaceRoot, coreRoot });
   const overrides = readPackOverrides(workspaceRoot);
   const rows = new Map<string, PackStateRow>();
@@ -97,10 +101,6 @@ export function turnedOffPack(coreRoot: string, workspaceRoot: string, id: strin
   } catch {
     return null;
   }
-}
-
-export function isPackOff(row: PackStateRow): boolean {
-  return row.state === "disabled" && row.reasons.every((r) => r.code === "disabled");
 }
 
 /** The lock's portable default for a pack: on unless the lock says `enabled: false`. */
@@ -140,7 +140,9 @@ export function setPackEnabled(coreRoot: string, workspaceRoot: string, id: stri
     writeMachineRegistry(workspaceRoot, registry, snapshot.revision);
   } catch (e) {
     const code = (e as { code?: string }).code;
-    throw new PackSwitchError(code === "conflict" || code === "busy" ? code : "invalid", (e as Error).message);
+    const unwritten = settingsUnwritten("computer", e);
+    if (unwritten) makeLogger("packs").error("pack switch not written", { id, error: (e as Error).message });
+    throw new PackSwitchError(code === "conflict" || code === "busy" ? code : "invalid", unwritten ?? (e as Error).message);
   }
   return { id, enabled, override };
 }

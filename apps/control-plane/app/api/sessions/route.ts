@@ -2,13 +2,20 @@ import { NextResponse } from "next/server";
 import { makeLogger } from "@/lib/logger";
 import { SESSIONS_SCRIPT } from "@/lib/config";
 import { cachedSessionList, sessionDetail, SessionNotFoundError, withRuns, withTracking } from "@/lib/data/sessions";
+import { loadSessionDetail } from "@/lib/data/session-list";
 import { DEFAULT_AGENT, sessionAgent } from "@/lib/session-agents";
+import { parseSessionAddress } from "@/lib/session-list";
+import { isSessionBy, type SessionBy } from "@/lib/session-origin";
 
 // /api/sessions — an agent's session transcripts (?agent=claude, the default,
 // or codex). Claude Code's come with what Dodd knows about each (scheduled
 // run, linked tasks, mission logs, dismissed); other agents' are not linked
 // to tasks yet. Fast list (default, cached briefly) and deep detail
 // (?detail=<id>) modes.
+// ?by=me|agents|all keeps the sessions the owner started, or those a T3 thread or
+// schedule started (startedBy on each row). Without it everything is listed.
+// ?detail=<where>:<id>, an address of the list over all agents (./list), opens the
+// session or subagent whatever `agent` says, with what it belongs to.
 // The reader and its cache live in lib/data/sessions.ts.
 
 const log = makeLogger("sessions");
@@ -21,6 +28,7 @@ interface SessionQuery {
   since?: string;
   limit?: string;
   all?: string;
+  by?: SessionBy;
 }
 
 function buildArgs(query: SessionQuery, { allowDetail = false }: { allowDetail?: boolean } = {}): string[] {
@@ -33,6 +41,7 @@ function buildArgs(query: SessionQuery, { allowDetail = false }: { allowDetail?:
   if (query.since)   args.push("--since",   String(query.since));
   if (query.limit)   args.push("--limit",   String(parseInt(query.limit, 10) || 50));
   if (query.all === "1" || query.all === "true") args.push("--all");
+  if (query.by)      args.push("--by",      query.by);
   return args;
 }
 
@@ -41,6 +50,8 @@ export async function GET(req: Request) {
   const agent = sessionAgent(sp.get("agent") ?? DEFAULT_AGENT)?.id;
   if (!agent) return NextResponse.json({ error: `unknown agent: ${sp.get("agent")}` }, { status: 400 });
   const tracked = agent === "claude";
+  const by = sp.get("by") || undefined;
+  if (by !== undefined && !isSessionBy(by)) return NextResponse.json({ error: `unknown value for by: ${by}` }, { status: 400 });
   const query: SessionQuery = {
     detail: sp.get("detail") ?? undefined,
     filter: sp.get("filter") ?? undefined,
@@ -48,12 +59,27 @@ export async function GET(req: Request) {
     since: sp.get("since") ?? undefined,
     limit: sp.get("limit") ?? undefined,
     all: sp.get("all") ?? undefined,
+    // A session asked for by its id is found whoever started it.
+    by: sp.get("id") ? undefined : by,
   };
 
   try {
     // Detail mode — no caching, always fresh.
     if (query.detail) {
       const t0 = Date.now();
+      const address = parseSessionAddress(query.detail);
+      if (address) {
+        try {
+          const data = await loadSessionDetail(address.id);
+          log.info("detail", { where: address.where, id: address.id, ms: Date.now() - t0 });
+          return NextResponse.json(data);
+        } catch (err) {
+          if (err instanceof SessionNotFoundError) throw err;
+          // A reader names folders in its errors: they go neither into the answer nor into the log.
+          log.warn("detail failed", { where: address.where, id: address.id, error: (err as Error).name });
+          return NextResponse.json({ error: "The session can't be read." }, { status: 500 });
+        }
+      }
       const raw = await sessionDetail(String(query.detail), buildArgs(query, { allowDetail: true }), agent);
       const data = tracked ? withTracking(withRuns(raw)) : raw;
       log.info("detail", { agent, id: query.detail, ms: Date.now() - t0 });

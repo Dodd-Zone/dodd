@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Self-test for where the leak scan finds the private denylist (lib/leak-rules.mjs,
-// denylistLookup) and for its "none found" warning (leak-scan.mjs). Builds temp git
+// denylistLookup), for its "none found" warning (leak-scan.mjs) and for what --push reads. Builds temp git
 // repos only (mkdtemp), with a made-up term; every child gets an env without the
 // LEAK_SCAN_* variables, so a real pack or secret on the machine running it is not seen.
 //
@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { denylistLookup, denylistSources, loadRules, mainCheckoutOf, parseDenylist } from './lib/leak-rules.mjs';
+import { allowEntry, denylistLookup, denylistSources, loadRules, mainCheckoutOf, parseAllowlist, parseDenylist } from './lib/leak-rules.mjs';
 
 let passed = 0;
 let failed = 0;
@@ -24,12 +24,12 @@ const check = (name, cond, detail = '') => {
 
 const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'leak-scan.mjs');
 const cleanEnv = (extra = {}) => {
-  const env = { ...process.env, ...extra };
+  const env = { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', ...extra };
   for (const k of ['LEAK_SCAN_DENYLIST', 'LEAK_SCAN_DENYLIST_FILE', 'LEAK_SCAN_SHOW']) if (!(k in extra)) delete env[k];
   return env;
 };
 const ENV = cleanEnv();
-const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=Self Test', '-c', 'user.email=selftest@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=Self Test', '-c', 'user.email=selftest@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd, env: ENV, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 const same = (a, b) => fs.realpathSync.native(a).toLowerCase() === fs.realpathSync.native(b).toLowerCase();
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'leak-scan-selftest-'));
@@ -159,6 +159,119 @@ try {
   const terms = (text) => parseDenylist(text).map((r) => r.re.source);
   check('parseDenylist: a trailing comma ends the term, with LF, CRLF and a blank line before the next term', JSON.stringify(terms('termfour,\ntermfive')) === JSON.stringify(['termfour', 'termfive']) && JSON.stringify(terms('termfour,\r\ntermfive\r\n')) === JSON.stringify(['termfour', 'termfive']) && JSON.stringify(terms('termfour,\n\ntermfive,')) === JSON.stringify(['termfour', 'termfive']), [terms('termfour,\ntermfive'), terms('termfour,\r\ntermfive\r\n'), terms('termfour,\n\ntermfive,')]);
   check('parseDenylist: commas inside comments and directives make no terms; real lines still split', JSON.stringify(parsed.map((r) => r.re.source)) === JSON.stringify(['termone', 'termtwo', 'termthree', 'regex[0-9]+']), parsed.map((r) => r.re.source));
+  const refusal = (() => { try { parseDenylist('fine\n/zorblaxcorp(/'); return ''; } catch (e) { return `${e.stack} ${e.cause}`; } })();
+  check('parseDenylist: a line that is no valid expression is refused without quoting it', /not a valid regular expression/.test(refusal) && !refusal.includes('zorblax'), refusal);
+
+  // parseAllowlist: the entries of .leak-scan-allow.json
+  const allow = parseAllowlist(JSON.stringify([{ path: 'a/*.md', rule: 'email', reason: 'x' }, { path: 'b/**', rule: '*', reason: 'y' }]));
+  check('parseAllowlist: a rule or * in a matching path is allowed, nothing else', Boolean(allowEntry(allow, 'a/x.md', 'email') && allowEntry(allow, 'b/c/d', 'denylist')) && !allowEntry(allow, 'a/x.md', 'denylist') && !allowEntry(allow, 'a/b/x.md', 'email'));
+  const refusedList = (text) => { try { parseAllowlist(text); return false; } catch { return true; } };
+  check('parseAllowlist: text that is no list of path, rule and reason is refused', ['{', '{}', '[{"path":"a","rule":"*"}]', '[null]'].every(refusedList));
+  fs.writeFileSync(path.join(lone, '.leak-scan-allow.json'), '[{"path":"a.txt","rule":"*"}]');
+  const r8 = run(['--root', lone]);
+  check('CLI with an allowlist entry without a reason: exit 1, said so', r8.status === 1 && /needs path, rule and reason/.test(r8.stderr), r8.stdout + r8.stderr);
+
+  // --push: the commits of the branch that origin/stage does not have, and the branch name
+  const repo = path.join(TMP, 'push', 'repo');
+  fs.mkdirSync(repo, { recursive: true });
+  const commit = (files, message = 'A change', ...more) => {
+    for (const [f, text] of Object.entries(files)) {
+      const file = path.join(repo, f);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      if (text === null) fs.rmSync(file);
+      else fs.writeFileSync(file, text);
+    }
+    git(repo, 'add', '-A');
+    git(repo, 'commit', '-q', '-m', message, ...more);
+    return git(repo, 'rev-parse', 'HEAD').slice(0, 7);
+  };
+  const TERMS = cleanEnv({ LEAK_SCAN_DENYLIST: 'zorblaxcorp\nquuxhost' });
+  const heard = [];
+  const push = (...more) => {
+    const r = run(['--root', repo, '--push', '--require-denylist', ...more], TERMS);
+    heard.push(r.stdout, r.stderr);
+    return { ...r, lines: r.stdout.split('\n').filter((l) => l.startsWith('  ')).map((l) => l.trim()) };
+  };
+  const clean = (r) => r.status === 0 && /^\[leak-scan\] clean$/m.test(r.stdout);
+  const unread = (r, why) => r.status === 2 && r.stderr.includes('NOT CHECKED') && why.test(r.stderr) && !/clean/.test(r.stdout + r.stderr);
+  const start = (branch) => git(repo, 'checkout', '-q', '-b', branch, 'stage');
+  git(repo, 'init', '-q', '-b', 'stage');
+  commit({ 'README.md': 'hello\n', 'old.md': 'zorblaxcorp\n', '.leak-scan-allow.json': '[{ "path": "fixtures/**", "rule": "denylist", "reason": "invented words" }]' });
+  let p = push();
+  check('--push without a base: not checked, exit 2', unread(p, /the base is not a fetched branch/), p);
+  git(repo, 'update-ref', 'refs/remotes/origin/stage', 'stage');
+  start('feat/fine');
+  commit({ 'a.md': 'a\n', 'fixtures/x.txt': 'quuxhost\n' });
+  p = push();
+  check('--push on a clean branch: clean, without what the base has already and with the allowlist', clean(p) && /push: 1 commit\(s\) that [0-9a-f]{7} does not have, with 2 file version\(s\)/.test(p.stdout), p);
+  git(repo, 'checkout', '-q', 'stage');
+  commit({ 'fixtures/y.txt': 'zorblaxcorp\n', 'c.md': 'c\n' });
+  git(repo, 'update-ref', 'refs/remotes/origin/stage', 'stage');
+  git(repo, 'checkout', '-q', 'feat/fine');
+  git(repo, '-c', 'user.name=GitHub', '-c', `user.email=noreply@${'github.com'}`, 'merge', '-q', '--no-edit', 'stage');
+  p = push();
+  check('--push after a merge of the base, made by GitHub: clean, and the files of the other side are not read', clean(p) && /2 commit\(s\).* 2 file version\(s\)/.test(p.stdout), p);
+  start('feat/earlier');
+  const added = commit({ 'docs/a.md': 'one\nzorblaxcorp\n' });
+  const blob = git(repo, 'rev-parse', 'HEAD:docs/a.md').trim();
+  commit({ 'docs/a.md': 'one\ntwo\n' });
+  p = push();
+  check('--push finds a listed word in an earlier commit, with file, commit and line', p.status === 1 && p.lines.join() === `docs/a.md@${added}:2  denylist  (denylisted term)`, p);
+  const object = path.join(repo, '.git', 'objects', blob.slice(0, 2), blob.slice(2));
+  fs.renameSync(object, path.join(TMP, 'object'));
+  p = push();
+  check('--push with an object that is missing: not checked', unread(p, /could not read the commits/), p);
+  fs.renameSync(path.join(TMP, 'object'), object);
+  start('feat/names');
+  const named = commit({ 'a.md': 'a\n', 'docs/zorblaxcorp-plan.md': 'x\n' });
+  commit({ 'docs/zorblaxcorp-plan.md': null, 'docs/plan.md': 'x\n' });
+  p = push();
+  check('--push finds a listed word in an earlier file name, and does not print the name', p.status === 1 && p.lines.join() === `the name of file 2 of commit ${named}  denylist  (denylisted term)` && !p.stdout.includes('-plan'), p);
+  start('feat/people');
+  const said = commit({ 'a.md': 'a\n' }, 'Title\n\nseen at quuxhost', '--author', 'Zorblaxcorp Bot <bot@example.com>');
+  p = push();
+  check('--push finds a listed word in a message and in a name', p.status === 1 && p.lines.map((l) => l.split('  ')[0]).join() === `the author of commit ${said},the message of commit ${said}:3`, p);
+  start('feat/address');
+  const sent = commit({ 'a.md': 'a\n' }, 'A change', '--author', `Bot <bot@${'zorblaxcorp'}.test>`);
+  p = push();
+  check('--push finds an address, and does not print it', p.status === 1 && p.lines.sort().join() === ['denylist  (denylisted term)', 'email  (an address)'].map((l) => `the author of commit ${sent}  ${l}`).join(), p);
+  start('feat/zorblaxcorp-login');
+  p = push();
+  check('--push finds a listed word in the branch name, and does not print the name', p.status === 1 && p.lines.join() === 'the name of the branch  denylist  (denylisted term)' && !p.stdout.includes('login'), p);
+  start('feat/merging');
+  commit({ 'e.md': 'e\n' });
+  git(repo, 'checkout', '-q', 'stage');
+  commit({ 'f.md': 'f\n', 'old.md': 'fine\n' });
+  git(repo, 'update-ref', 'refs/remotes/origin/stage', 'stage');
+  git(repo, 'checkout', '-q', 'feat/merging');
+  git(repo, 'merge', '-q', '--no-commit', '--no-ff', 'stage');
+  const merged = commit({ 'f.md': 'f\nzorblaxcorp\n' }, 'Take in stage');
+  p = push();
+  check('--push reads what somebody changed while merging', p.status === 1 && p.lines.join() === `f.md@${merged}:2  denylist  (denylisted term)`, p);
+  const kept = commit({ 'f.md': 'f\n', 'old.md': 'zorblaxcorp\n' }, 'Take in stage', '--amend');
+  p = push();
+  check('--push reads an old version that a merge kept', p.status === 1 && p.lines.join() === `old.md@${kept}:1  denylist  (denylisted term)`, p);
+  git(repo, 'update-ref', 'refs/remotes/origin/other', git(repo, 'commit-tree', '-m', 'Other', 'stage^{tree}').trim());
+  check('--push with a base that has nothing in common: not checked', unread(push('--base', 'origin/other'), /no common commit/));
+  check('--push with a local branch as the base, or a name no remote has: not checked', ['feat/merging', 'stage', 'refs/heads/stage', 'HEAD', 'origin/nowhere'].every((b) => unread(push('--base', b), /the base is not a fetched branch/)));
+  git(repo, 'update-ref', 'refs/remotes/origin/merging', 'feat/merging');
+  check('--push --base takes another branch of the remote', clean(push('--base', 'origin/merging')));
+  start('feat/large');
+  commit({ 'large.txt': 'a'.repeat((10 << 20) + 1) });
+  p = push();
+  check('--push over a limit: not checked', unread(p, /size or count limit/), p);
+  git(repo, 'checkout', '-q', '--detach');
+  p = push();
+  check('--push without a branch: not checked', unread(p, /no branch is checked out/), p);
+  check('--push takes no other mode, and --base needs --push', [['--push', '--history'], ['--push', '--only', 'a/'], ['--push', '--text', textFile], ['--push', '--base'], ['--base', 'origin/stage']].every((a) => {
+    const r = run(['--root', repo, ...a], TERMS);
+    return r.status === 2 && r.stdout === '' && /usage/.test(r.stderr);
+  }));
+  check('an argument that is not known: exit 2, nothing is read and it is not printed', [['--pusch'], ['--push', '--bse', 'origin/stage'], ['quuxhost'], ['--text', textFile, '--all']].every((a) => {
+    const r = run(['--root', repo, ...a], TERMS);
+    return r.status === 2 && r.stdout === '' && /unknown argument/.test(r.stderr) && !r.stderr.includes('quuxhost');
+  }));
+  check('--push prints no listed word, no branch and no folder', heard.length > 20 && !/zorblax|quuxhost|feat\/|leak-scan-selftest-/i.test(heard.join('')));
 } finally {
   try {
     fs.rmSync(TMP, { recursive: true, force: true });

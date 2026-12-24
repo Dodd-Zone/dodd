@@ -1,0 +1,148 @@
+/* A task (components/tasks/task): what is under its title, the form of its notes, its checklist, comments and lists of links. The panel, the
+   Save bar and the linked records are the page kit's and @dodd/ui's. Built on the @dodd/ui tokens. */
+
+.dodd-task-head { display: grid; justify-items: start; gap: var(--dodd-space-sm); min-width: 0; }
+
+/* The due date stands among the chips and looks like one. */
+.dodd-task-due { display: inline-flex; flex-wrap: wrap; gap: var(--dodd-space-sm); max-width: 100%; }
+.dodd-task-due > .dodd-typed { --input-height: calc(var(--dodd-size-control) - var(--dodd-space-xs)); --input-padding: var(--dodd-space-sm); max-width: 100%; }
+.dodd-task-due > .dodd-typed > .dodd-input { gap: var(--dodd-space-xs); width: auto; border-radius: var(--dodd-radius-sm); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
+.dodd-task-due > .dodd-typed > .dodd-input > input { flex: 0 1 auto; width: auto; min-width: 7ch; max-width: 100%; field-sizing: content; }
+
+.dodd-task-form { display: grid; gap: var(--dodd-space-md); min-width: 0; }
+.dodd-task-saved { max-height: 320px; margin: 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--dodd-color-text-secondary); font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); }
+.dodd-task-unsaved > p { display: flex; align-items: center; justify-content: space-between; gap: var(--dodd-space-sm); margin: 0; }
+
+/* The board, over @dodd/ui's: a column takes what the window leaves under the toolbar, and its cards scroll in it. */
+.dodd-page .dodd-board { --board-height: max(320px, calc(100dvh - 216px)); margin-top: var(--dodd-space-md); }
+.dodd-page .dodd-board .dodd-time,
+.dodd-page .dodd-board .dodd-time > time { font: inherit; }
+/* More columns at that side. */
+.dodd-page .dodd-board:is([data-more-before], [data-more-after]) > [data-part='columns'] { mask-image: linear-gradient(to right, transparent, var(--dodd-color-text) var(--fade-start, 0px), var(--dodd-color-text) calc(100% - var(--fade-end, 0px)), transparent); }
+.dodd-page .dodd-board[data-more-before] { --fade-start: var(--dodd-space-xl); }
+.dodd-page .dodd-board[data-more-after] { --fade-end: var(--dodd-space-xl); }
+.dodd-board-left { margin: var(--dodd-space-md) 0 0; color: var(--dodd-color-text-muted); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
+.dodd-board-left .dodd-link { text-decoration: underline; }
+
+/* Create task, over @dodd/ui's Dialog. */
+.dodd-create-task { --dialog-width: 680px; --form-section-padding: var(--dodd-space-md); }
+.dodd-create-task > [data-part='box'] > [data-part='body'] { scroll-padding-block: var(--dodd-space-lg); }
+.dodd-create-task .dodd-task-form { gap: var(--dodd-space-lg); padding-top: var(--dodd-space-sm); }
+.dodd-create-task textarea { resize: vertical; }
+.dodd-create-task [data-part='buttons'] { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--dodd-space-sm); }
+.dodd-paths-field { display: grid; gap: var(--dodd-space-sm); min-width: 0; }
+.dodd-paths-field > ul { display: grid; margin: 0; padding: 0; list-style: none; }
+.dodd-paths-field > ul > li { display: flex; align-items: center; justify-content: space-between; gap: var(--dodd-space-sm); min-width: 0; }
+.dodd-paths-field > ul code { min-width: 0; overflow-wrap: anywhere; font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); }
+
+/* As in frame 0035: what is done is out of the way. */
+.dodd-task-checklist .dodd-choice { color: var(--dodd-color-text); }
+.dodd-task-checklist .dodd-choice:has(:checked) { color: var(--dodd-color-text-muted); }
+.dodd-task-checklist .dodd-choice:has(:checked) > [data-part='label'] { text-decoration: line-through; }
+/* Under the words of its item. */
+.dodd-task-checklist > [data-part='links'] { display: flex; flex-wrap: wrap; gap: var(--dodd-space-xs) var(--dodd-space-md); min-width: 0; margin: 0; padding-inline-start: calc(var(--dodd-size-icon-sm) + var(--dodd-space-sm) + var(--dodd-space-xs) / 2); overflow-wrap: anywhere; }
+
+.dodd-task-comments { display: grid; margin: 0; padding: 0; list-style: none; }
+.dodd-task-comments > li { min-width: 0; padding-block: var(--dodd-space-md); border-top: var(--dodd-border-width) solid var(--dodd-color-separator); }
+.dodd-task-comments > li:first-child { padding-top: 0; border-top-width: 0; }
+.dodd-task-comments [data-part='who'] { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dodd-space-xs) var(--dodd-space-sm); margin: 0 0 var(--dodd-space-xs); color: var(--dodd-color-text-muted); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
+.dodd-task-comments [data-part='who'] > strong { color: var(--dodd-color-text); font-weight: var(--dodd-type-row-title-weight); }
+.dodd-task-comments > li > [data-part='text'] { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* What it is on the left, its number or its state on the right. */
+.dodd-task-links { display: grid; margin: 0; padding: 0; list-style: none; color: var(--dodd-color-text-secondary); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
+.dodd-task-links > li { display: flex; align-items: center; justify-content: space-between; gap: var(--dodd-space-md); min-width: 0; min-height: var(--dodd-size-control); }
+.dodd-task-links > li > :first-child { min-width: 0; overflow-wrap: anywhere; }
+.dodd-task-links > li > code { flex: none; color: var(--dodd-color-text-muted); font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); }
+/* The room around a path is that of its button: its words begin where those of a link do. */
+.dodd-task-links > li > .dodd-path { margin-inline-start: calc(-1 * var(--dodd-space-sm)); }
+.dodd-task-links [data-part='outside'] { flex: none; color: var(--dodd-color-text-muted); }
+
+/* A path ends where the other values of its list end: its copy button, which is only seen under the pointer, stands before it. */
+.dodd-linked dd > .dodd-path { max-width: calc(100% + var(--dodd-space-sm)); margin-inline-end: calc(-1 * var(--dodd-space-sm)); }
+.dodd-linked dd > .dodd-path > button[data-part='control'] { flex-direction: row-reverse; }
+
+/* The own page of a task (TaskPanel.tsx), as that of a mission (frame 0054): what is written on the left, what belongs to it on the right.
+   What stands at both ends of a line stays near enough to be read as one. A task that lies over another page has no columns. */
+.dodd-task-columns { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; }
+.dodd-task-columns > div { min-width: 0; }
+.dodd-task-columns .dodd-panel-section > * { max-width: 760px; }
+@media (min-width: 1241px) {
+  .dodd-task-columns { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); max-width: 1880px; }
+  .dodd-task-columns > div:first-child > .dodd-panel-section > * { max-width: 880px; }
+  .dodd-record .dodd-task-columns > div:last-child > .dodd-panel-section { margin-inline-start: 0; }
+}
+@media (max-width: 1240px) {
+  .dodd-record > .dodd-panel .dodd-task-columns > div:last-child > .dodd-panel-section:first-child { border-top-width: var(--dodd-border-width); }
+}
+
+/* Delete stands at the end of the footer. */
+.dodd-task-delete { display: grid; justify-items: end; gap: var(--dodd-space-sm); }
+.dodd-panel > [data-part='footer'] > [data-part='slot']:has(> .dodd-save-bar:not([data-state='clean'])) > .dodd-task-delete { display: none; }
+
+@media (max-width: 760px), (pointer: coarse) {
+  .dodd-task-due > .dodd-typed { --input-height: var(--dodd-size-control-phone); }
+  .dodd-properties { --property-height: var(--dodd-size-control-phone); }
+  .dodd-task-links > li, .dodd-task-links .dodd-link, .dodd-task-checklist .dodd-link { min-height: var(--dodd-size-control-phone); }
+  .dodd-task-links .dodd-link, .dodd-task-checklist .dodd-link { display: inline-flex; align-items: center; min-width: var(--dodd-size-control-phone); }
+  .dodd-task-checklist .dodd-choice { min-height: var(--dodd-size-control-phone); }
+  /* These reach over the lines around them, and the text keeps its height. */
+  .dodd-task-comments [data-part='who'] > .dodd-link, .dodd-board-left .dodd-link { display: inline-flex; align-items: center; min-width: var(--dodd-size-control-phone); min-height: var(--dodd-size-control-phone); margin-block: calc((var(--dodd-type-meta-line) - var(--dodd-size-control-phone)) / 2); }
+  .dodd-create-task button { min-height: var(--dodd-size-control-phone); }
+  .dodd-paths-field > ul button { min-width: var(--dodd-size-control-phone); }
+}
+
+/* Task settings (frame 0063): one column, and the Save bar across the page under it. */
+.dodd-task-settings { display: grid; gap: var(--dodd-space-xl); min-width: 0; }
+.dodd-task-settings > * { box-sizing: border-box; width: 100%; max-width: var(--dodd-size-reading-width); margin-inline: auto; min-width: 0; }
+.dodd-task-settings > .dodd-draft-bar { width: auto; max-width: none; margin-inline: calc(-1 * var(--frame-px)); }
+/* The bar is the last thing on the page and stands at its end. */
+.dodd-page:has(> .dodd-task-settings) { padding-block-end: 0; }
+.dodd-task-settings > section:last-child { margin-block-end: var(--dodd-space-xxl); }
+.dodd-page > .dodd-task-settings > .dodd-alert { margin-block: 0; }
+.dodd-task-settings > section { scroll-margin-top: var(--dodd-space-xxl); }
+.dodd-task-settings [data-part='id'] { flex: none; width: 60px; min-width: 0; color: var(--dodd-color-text-muted); overflow-wrap: anywhere; font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); }
+.dodd-task-settings [data-part='id']:has(input) { width: 208px; max-width: 100%; }
+.dodd-task-settings code { font: inherit; }
+.dodd-task-settings [data-part='kind'] { flex: none; width: 116px; }
+.dodd-task-settings [data-part='count'] { flex: none; color: var(--dodd-color-text-muted); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
+/* One that is removed waits for Save: the line under it says how many tasks use it (frame 0063). */
+.dodd-task-settings .dodd-collection [data-part='item']:has(> [data-part='replace']) [data-part='name'] input { color: var(--dodd-color-text-muted); text-decoration: line-through; }
+.dodd-task-settings .dodd-collection [data-part='item']:has(> [data-part='replace']) [data-part='count'] { display: none; }
+.dodd-trash { display: grid; margin: 0; padding: 0; list-style: none; color: var(--dodd-color-text-muted); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
+.dodd-trash > li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dodd-space-xs) var(--dodd-space-md); min-width: 0; min-height: var(--dodd-size-row-min); border-top: var(--dodd-border-width) solid var(--dodd-color-separator); }
+.dodd-trash > li:last-child { border-bottom: var(--dodd-border-width) solid var(--dodd-color-separator); }
+.dodd-trash [data-part='what'] { display: flex; flex: none; gap: var(--dodd-space-sm); min-width: 116px; }
+.dodd-trash [data-part='title'] { flex: 1 1 0; min-width: 0; color: var(--dodd-color-text); overflow-wrap: anywhere; font: var(--dodd-type-row-title-weight) var(--dodd-type-row-title-size) / var(--dodd-type-row-title-line) var(--dodd-type-row-title-family); }
+.dodd-trash [data-part='wrong'] { flex: 1 0 100%; padding-block-end: var(--dodd-space-sm); }
+.dodd-task-settings [data-part='project'] { display: block; max-width: 256px; }
+.dodd-task-settings [data-part='wrong'] { margin: 0; color: var(--dodd-color-coral); overflow-wrap: anywhere; font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
+.dodd-task-settings [data-part='strays'] { display: grid; gap: var(--dodd-space-sm); margin: 0; padding: 0; list-style: none; }
+.dodd-task-settings [data-part='strays'] > li { --input-height: var(--dodd-size-control); display: flex; flex-wrap: wrap; align-items: center; gap: var(--dodd-space-sm) var(--dodd-space-md); color: var(--dodd-color-amber); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
+.dodd-task-settings [data-part='strays'] > li > span:first-child { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
+.dodd-task-settings [data-part='to'] { flex: 0 1 200px; min-width: 120px; }
+.dodd-task-settings [data-part='strays'] [data-part='wrong'] { flex: 1 0 100%; }
+
+@media (max-width: 760px), (pointer: coarse) {
+  .dodd-task-settings [data-part='strays'] > li { --input-height: var(--dodd-size-control-phone); }
+  .dodd-task-settings .dodd-choice, .dodd-trash button { min-height: var(--dodd-size-control-phone); }
+  .dodd-task-settings [data-part='kind'] { width: 132px; }
+  .dodd-task-settings [data-part='id']:has(input) { width: 264px; }
+  .dodd-task-settings [data-part='count'] > .dodd-link { display: inline-flex; align-items: center; min-width: var(--dodd-size-control-phone); min-height: var(--dodd-size-control-phone); }
+}
+@media (max-width: 760px) {
+  /* Three lines for each entry: the name, the id with its kind, and the rest with Remove at its end. */
+  .dodd-task-settings .dodd-collection [data-part='fields'] { display: contents; }
+  /* The names, the ids and what follows them start at two edges, not at three. */
+  .dodd-task-settings .dodd-collection [data-part='handle'] { justify-content: start; width: 60px; }
+  .dodd-task-settings .dodd-collection [data-part='name'] { flex-basis: calc(100% - 60px - var(--dodd-space-md)); }
+  .dodd-task-settings .dodd-collection [data-part='item']:has([data-part='handle']) :is([data-part='line'] > [data-part='error'], [data-part='replace']) { padding-inline-start: calc(60px + var(--dodd-space-md)); }
+  .dodd-task-settings [data-part='line'] > [data-part='fields'] > [data-part='kind'] { flex: 1 1 calc(100% - 80px); }
+  .dodd-trash > li { row-gap: 0; padding-block: var(--dodd-space-xs) var(--dodd-space-md); }
+  .dodd-trash [data-part='what'] { flex: 0 1 auto; min-width: 0; }
+  .dodd-trash [data-part='when'] { flex: 1 1 0; }
+  /* Beside a time that is as high as a finger the word made the row a third line high. The title of the list says it. */
+  .dodd-trash [data-part='when'] > span:first-child { display: none; }
+  .dodd-trash [data-part='title'] { order: 1; flex: 1 0 100%; }
+  .dodd-trash [data-part='wrong'] { order: 2; }
+}

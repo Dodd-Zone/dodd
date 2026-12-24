@@ -1,22 +1,32 @@
 // The host side of the project document bridge (gh-contract 4.3): which frame messages count,
 // and where a `navigate` may go. Pure, so the page component and the self-tests share it.
 
+import { givesRights, isDodd } from "./frame-links";
+
 export const BRIDGE_VERSION = "view/1";
 export const MAX_MESSAGE = 64 * 1024;
 export const READ_ACTIONS = new Set(["task.get", "project.feed.read"]);
 const DASHBOARD_PATH = /^\/(projects\/[A-Z][A-Z0-9]{1,9}(\?tab=[a-z0-9_-]{1,64})?|tasks\?task=[A-Za-z0-9-]{1,40}|missions(\/[A-Za-z0-9._-]{1,120})?|roadmaps\/[A-Za-z0-9._-]{1,120}|library(\/[A-Za-z0-9._/-]{0,200})?(\?[A-Za-z0-9=&%._~-]{0,400})?|review)$/;
-// A frame never moves the owner onto an approval page in the middle of what they are doing: only the
-// Review list itself, and no knowledge-update review, lessons page or project Access tab (where grants are
-// made and taken back).
-const APPROVAL_PATH = /^\/(review\/|library\/project-context\/updates|library\/lessons|projects\/[A-Z][A-Z0-9]{1,9}\?tab=access$)/;
+const ANY = "http://dodd.invalid";
 
-/** Where a `navigate` message may go: a dashboard path, an https link to confirm, or nowhere. */
-export function navigationTarget(href: unknown): { kind: "dashboard" | "external"; href: string } | null {
+
+/**
+ * Where a `navigate` message may go: a dashboard path, also with this dashboard's own address (`origin`) before it, an https link to
+ * confirm, or nowhere. A frame never moves the owner onto an approval page in the middle of what they are doing (`givesRights`). The
+ * answer is the address as the browser and the server read it, and that one was checked.
+ */
+export function navigationTarget(href: unknown, origin?: string): { kind: "dashboard" | "external"; href: string } | null {
   if (typeof href !== "string" || href.length > 2000) return null;
-  if (DASHBOARD_PATH.test(href)) return APPROVAL_PATH.test(href) ? null : { kind: "dashboard", href };
+  if (DASHBOARD_PATH.test(href)) {
+    const { pathname, search } = new URL(href, ANY);
+    const to = pathname.replace(/\/{2,}/g, "/") + search; // the server makes one slash of several
+    return DASHBOARD_PATH.test(to) && !givesRights(new URL(to, ANY)) ? { kind: "dashboard", href: to } : null;
+  }
   try {
     const url = new URL(href);
-    if (url.protocol === "https:" && !url.username && !url.password) return { kind: "external", href: url.href };
+    if (url.username || url.password) return null;
+    if (isDodd(url, origin)) return navigationTarget(url.pathname + url.search);
+    if (url.protocol === "https:") return { kind: "external", href: url.href };
   } catch { /* not a URL */ }
   return null;
 }
@@ -34,13 +44,13 @@ export function readyWithNonce(data: unknown, nonce: string): boolean {
 }
 
 /** A frame message the host accepts, or null. Size, source and origin are checked by the caller. */
-export function bridgeMessage(data: unknown): { id: string; type: "ready" | "resize" | "navigate" | "action"; height?: number; href?: string; action?: string; input?: unknown } | null {
+export function bridgeMessage(data: unknown): { id: string; type: "ready" | "resize" | "navigate" | "action"; height?: number; fills?: boolean; href?: string; action?: string; input?: unknown } | null {
   if (!data || typeof data !== "object") return null;
   const d = data as Record<string, unknown>;
   if (d.dodd !== BRIDGE_VERSION || typeof d.id !== "string" || d.id.length > 100) return null;
   switch (d.type) {
     case "ready": return { id: d.id, type: "ready" };
-    case "resize": return typeof d.height === "number" && Number.isFinite(d.height) ? { id: d.id, type: "resize", height: d.height } : null;
+    case "resize": return typeof d.height === "number" && Number.isFinite(d.height) ? { id: d.id, type: "resize", height: d.height, fills: d.fills === true } : null;
     case "navigate": return typeof d.href === "string" ? { id: d.id, type: "navigate", href: d.href } : null;
     // Only the action name and its input pass; a confirmation, route, method or header the frame adds is dropped.
     case "action": return typeof d.action === "string" && d.action.length <= 64 ? { id: d.id, type: "action", action: d.action, input: d.input ?? null } : null;

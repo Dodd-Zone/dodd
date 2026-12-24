@@ -1,3 +1,4 @@
+// @selftest react-server
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -82,14 +83,14 @@ async function main() {
     assert.equal(existsSync(join(workspace, "README.md")), false, "no scaffold wrote outside content/");
     unchanged("scaffold");
 
-    // A lesson candidate naming "memory: .." must not resolve to the memory folder's parent.
-    const { candidateRef } = await import("../lib/data/source-paths");
+    // A lesson's source naming "memory: .." must not resolve to the memory folder's parent.
+    const { lessonSourceRefs } = await import("../lib/data/source-paths");
     const { memoryDirFor } = await import("@dodd/lessons");
     const { WORKSPACE_ROOT } = await import("../lib/config");
     mkdirSync(memoryDirFor(WORKSPACE_ROOT), { recursive: true });
     for (const name of ["..", "."]) {
-      const ref = candidateRef({ source: { kind: "memory", path: `memory: ${name}`, date: null } } as never);
-      assert.equal(ref.abs, null, `memory: ${name} resolved to ${ref.abs}`);
+      const [ref] = lessonSourceRefs([`memory: ${name}`]);
+      assert.equal(ref?.abs, null, `memory: ${name} resolved to ${ref?.abs}`);
     }
 
     console.log("Slug safety passed: '.' and '..' are refused by the mission move route, capture scaffolds and memory sources; real and dotted names still work.");

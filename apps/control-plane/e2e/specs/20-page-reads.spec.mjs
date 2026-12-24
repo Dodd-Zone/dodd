@@ -20,14 +20,16 @@ const put = (file, text) => {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, text);
 };
-/** Every file of the workspace (content and .dodd state) with its hash. */
+/** Every file of the workspace (content and .dodd state) with its hash. Not .dodd/cache/kept: the
+ *  dashboard writes that by itself after its start, not for a page (lib/data/kept.ts). */
 const snapshot = () => {
   const out = [];
   const walk = (dir) => {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
       const f = path.join(dir, e.name);
-      if (e.isDirectory()) walk(f);
-      else out.push(`${path.relative(ws, f)} ${createHash("sha256").update(fs.readFileSync(f)).digest("hex").slice(0, 12)}`);
+      if (e.isDirectory()) {
+        if (path.relative(ws, f) !== path.join(".dodd", "cache", "kept")) walk(f);
+      } else out.push(`${path.relative(ws, f)} ${createHash("sha256").update(fs.readFileSync(f)).digest("hex").slice(0, 12)}`);
     }
   };
   walk(ws);
@@ -100,7 +102,7 @@ flow("page.reads.roadmap", { server: "empty" }, async ({ page, go, kind }) => {
 
   await press(page, "Refresh pull request states");
   await shows(page, /Pull request states checked just now/);
-  await shows(page, /#2 ↗\s*merged/i);
+  await shows(page, /PR #2 merged/);
 
   const cached = snapshot();
   assert.deepEqual(await opened(page, go, url), [], "a cached roadmap is opened with GET only");
@@ -111,10 +113,23 @@ flow("page.reads.roadmap", { server: "empty" }, async ({ page, go, kind }) => {
   try {
     await press(page, "Refresh pull request states");
     await eventually(async () => assert.match(await page.getByRole("alert").filter({ hasText: "gh could not check" }).innerText(), /1 of 1 pull requests/));
-    await shows(page, /#1 ↗\s*open/i);
+    await shows(page, /PR #1 open/);
   } finally {
     fs.rmSync(offline);
   }
+  // The error above stands there before the page has read itself again. When that reading is cut off, Next leaves the page.
+  await eventually(async () => assert.equal(await page.getByRole("button", { name: "Refresh pull request states" }).isEnabled(), true));
+
+  // The dashboard goes away right after its answer: the page stays, and reads the new state once it is back.
+  await page.evaluate(() => { globalThis.same = true; });
+  await page.route("**/*", (r) => (r.request().method() === "POST" ? r.continue() : r.abort()));
+  await press(page, "Refresh pull request states");
+  await page.waitForTimeout(1000); // Next would have left the page by then
+  assert.equal(await page.evaluate(() => globalThis.same).catch(() => false), true, "the page is still there");
+  await shows(page, /Refreshing…/);
+  await page.unroute("**/*");
+  await shows(page, /Pull request states checked just now/);
+  assert.equal(await page.evaluate(() => globalThis.same), true);
 });
 
 flow("page.reads.project", { server: "empty" }, async ({ page, go, kind }) => {
@@ -125,10 +140,10 @@ flow("page.reads.project", { server: "empty" }, async ({ page, go, kind }) => {
   assert.deepEqual(await opened(page, go, url), [], "opening the project sends only GET");
   assert.deepEqual(snapshot(), files, "opening the project changes no file");
   assert.equal(feedRequests, asked, "opening the project asks no feed");
-  await shows(page, /No value yet: press Refresh[\s\S]*No feed value cached/);
+  await shows(page, /No value yet[\s\S]*Not fetched yet/);
 
   await press(page, "Refresh feed values");
-  await shows(page, /42[\s\S]*Fetched just now[\s\S]*Feed values fetched just now/);
+  await shows(page, /42[\s\S]*Feed values fetched just now/);
 
   const cached = snapshot();
   const after1 = feedRequests;
@@ -144,4 +159,9 @@ flow("page.reads.project", { server: "empty" }, async ({ page, go, kind }) => {
   } finally {
     feedStatus = 200;
   }
+  // Opened again it still says so, and not that there is no value yet.
+  const failed = snapshot();
+  assert.deepEqual(await opened(page, go, url), []);
+  assert.deepEqual(snapshot(), failed);
+  await shows(page, /Not all of it can be read[\s\S]*Value unavailable/);
 });

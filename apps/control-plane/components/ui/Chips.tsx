@@ -1,38 +1,12 @@
 // Shared chip primitives. Render the functional-contract markup verbatim:
 //   .kind-chip[data-kind] > .kind-chip-dot   (colored via globals.css)
 //   .status-badge.{active,draft,on-hold,complete}
-//   .kind-dot[data-kind]
 // These class/attribute hooks are part of the DESIGN-BRIEF Functional contract
 // and must not be renamed.
 
 import { kindLabel, kindDotKind } from "@/lib/kind-meta";
-import { Icon, type IconName } from "@/components/ui/Icon";
 import type { JobRunBrief } from "@/lib/types";
 import { formatCost, formatDuration } from "@/lib/pulse-format";
-
-// ---- Severity chip (Atlas / Coral) ----
-// Severity always shows an icon, a word and a color, so it reads with the
-// color removed. Critical is red, attention amber, notice neutral (no tint),
-// success green. The app's Needs-you ranking has three levels (critical,
-// attention, notice); success is for states that are fine.
-export type Severity = "critical" | "attention" | "notice" | "success";
-
-const SEVERITY: Record<Severity, { icon: IconName; word: string }> = {
-  critical: { icon: "error", word: "Critical" },
-  attention: { icon: "warning", word: "Attention" },
-  notice: { icon: "info", word: "Notice" },
-  success: { icon: "success", word: "OK" },
-};
-
-export function SeverityChip({ severity, label }: { severity: Severity; label?: string }) {
-  const s = SEVERITY[severity];
-  return (
-    <span className="sev-chip" data-severity={severity}>
-      <Icon name={s.icon} size={14} />
-      <span className="sev-chip-word">{label ?? s.word}</span>
-    </span>
-  );
-}
 
 // ---- Run strip ----
 // The recent runs of a job as small bars, oldest on the left, up to 20. A
@@ -51,7 +25,7 @@ function runKind(r: JobRunBrief): "ok" | "degraded" | "failed" | "running" | "sk
 }
 
 function runTitle(r: JobRunBrief): string {
-  const what = r.status === "success" && r.degraded ? "degraded" : `${r.outcome ?? r.status}${r.cleanupNotVerified ? " — process cleanup not verified, leftover processes may still run" : ""}`;
+  const what = r.status === "success" && r.degraded ? "ran, check the result" : `${r.outcome ?? r.status}${r.cleanupNotVerified ? "; some processes may still be running" : ""}`;
   const cost = r.costUsd ? `, ${formatCost(r.costUsd)}` : "";
   const blocked = r.deniedTools?.length ? `, blocked: ${r.deniedTools.join(", ")}` : "";
   return `${new Date(r.startedAt).toLocaleString()}: ${what} (${r.trigger}, ${formatDuration(r.durationMs)}${cost}${blocked})`;
@@ -78,10 +52,6 @@ export function KindChip({ kind }: { kind: string }) {
       {kindLabel(kind)}
     </span>
   );
-}
-
-export function KindDot({ kind }: { kind: string }) {
-  return <span className="kind-dot" data-kind={kindDotKind(kind)} />;
 }
 
 export function StatusBadge({ status }: { status?: string | null }) {

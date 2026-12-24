@@ -12,7 +12,7 @@ import { roadmapsBriefLine } from "@dodd/roadmaps";
 import { loadNeedsYou } from "@/lib/data/needs-you";
 import { loadRoadmaps } from "@/lib/data/roadmaps";
 import { allJobsPaused } from "@/lib/jobs";
-import { jobIsLate } from "@/lib/job-health";
+import { jobFails, jobIsLate } from "@/lib/job-health";
 import { schedulerRunning } from "@/lib/scheduler-state";
 
 export const dynamic = "force-dynamic";
@@ -21,7 +21,7 @@ export async function GET(req: Request) {
   const ny = await loadNeedsYou();
   const unread: ("tasks" | "decisions" | "missions")[] = [];
   if (ny.tasks.status === "rejected") unread.push("tasks");
-  if (ny.questions.status === "rejected") unread.push("decisions");
+  if (ny.unchecked.includes("questions")) unread.push("decisions");
   let missions: ReturnType<typeof activeMissions> = [];
   try {
     missions = activeMissions(CONTENT_ROOT);
@@ -49,14 +49,14 @@ export async function GET(req: Request) {
         ? ny.jobList.map((j) => ({
             name: j.name,
             enabled: j.managedBy === "jobs" && j.enabled,
-            failing: j.consecutiveFailures,
+            failing: jobFails(j) ? j.consecutiveFailures : 0,
             late: jobIsLate(j, schedulerRunning() && paused !== true),
             lastStatus: j.lastRun?.status ?? null,
           }))
         : null,
     paused,
     untracked:
-      ny.untracked.status === "fulfilled"
+      ny.untracked.status === "fulfilled" && !ny.unchecked.includes("sessions")
         ? { count: ny.untracked.value.length, labels: ny.untracked.value.map((u) => u.label || u.sessionId.slice(0, 8)) }
         : null,
     nextActions: presenceNextActions(STATE_ROOT),
@@ -69,6 +69,7 @@ export async function GET(req: Request) {
     })(),
     needsYou: ny.attention.map((a) => ({ title: a.title, reason: a.reason })),
     unread,
+    notChecked: ny.unchecked,
     extras: roadmapsLine ? [roadmapsLine] : [],
     maxChars: BRIEF_MAX_CHARS,
     source: `from the dashboard${ny.unchecked.length ? `; could not read: ${ny.unchecked.join(", ")}` : ""}`,

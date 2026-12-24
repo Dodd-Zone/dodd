@@ -9,6 +9,7 @@ import { parseFrontmatter } from "@/lib/frontmatter.mjs";
 import { marked } from "marked";
 import "./marked-safe"; // side effect: raw HTML as text, safe link addresses
 
+import { readDoc } from "./data/doc-cache";
 import { safeResolveItem } from "./fs-utils";
 import { itemRoots, itemsList } from "./scan";
 import { bumpContentGeneration, reuseWhileUnchanged } from "./content-watch";
@@ -95,13 +96,9 @@ function buildLinkIndex(): LinkIndex {
   for (const it of items) {
     const absPath = safeResolveItem(it.id);
     if (!absPath) continue;
-    let body = "";
-    try {
-      const raw = fs.readFileSync(absPath, "utf8");
-      body = parseFrontmatter(raw).content || raw;
-    } catch {
-      continue;
-    }
+    const doc = readDoc(absPath);
+    if (!doc || doc.headerError) continue;
+    const body = doc.content || doc.raw;
     const targets = new Set<string>();
 
     let m: RegExpExecArray | null;

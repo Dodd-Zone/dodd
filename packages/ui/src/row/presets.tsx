@@ -3,7 +3,7 @@ import type { ReactElement } from 'react';
 import { OwnerMark, type OwnerMarkProps } from '../owner-mark/OwnerMark.tsx';
 import type { ProgressOptions } from '../progress/tree.ts';
 import { Tag } from '../tag/Tag.tsx';
-import { NO_TEXT } from '../text.ts';
+import { countOf, NO_TEXT, textOf } from '../text.ts';
 import { Time } from '../time/Time.tsx';
 import type { TimeInput } from '../time/words.ts';
 import { WorkingNow, type WorkingNowProps } from '../working-now/WorkingNow.tsx';
@@ -13,9 +13,9 @@ type Moment = TimeInput['value'];
 /** What every preset passes on to Row, and the clock its times are read against. */
 type Preset = Omit<RowProps, 'meta' | 'progress' | 'note'> & Pick<TimeInput, 'now' | 'timeZone'>;
 
-/** A time in a row is text: the row is a link already, and each time with its exact date would be one more tab stop. The panel has the exact time. */
+/** A time in a row is text: the row is a link already, and a time with its own control would be one more tab stop. The row shows the exact one. */
 const time = (value: Moment, format: TimeInput['format'], { now, timeZone }: Pick<TimeInput, 'now' | 'timeZone'>) =>
-  value === null || value === undefined || value === '' ? null : <Time value={value} now={now} timeZone={timeZone} format={format} exact={false} />;
+  value === null || value === undefined || value === '' ? null : <Time value={value} now={now} timeZone={timeZone} format={format} exact="row" />;
 
 export interface TaskRowProps extends Preset {
   owner: OwnerMarkProps['owner'];
@@ -38,13 +38,15 @@ export interface AgendaRowProps extends Omit<Preset, 'lead'> {
 
 /** Agenda row: the day first, then key, title, owner and status. Also for a roadmap step, whose key is its project's. */
 export function AgendaRow({ date, owner, now, timeZone, ...row }: AgendaRowProps): ReactElement {
-  return <Row {...row} lead={<Time value={date} now={now} timeZone={timeZone} format="agenda" exact={false} />} meta={[owner ? <OwnerMark owner={owner} /> : null]} />;
+  return <Row {...row} lead={<Time value={date} now={now} timeZone={timeZone} format="agenda" exact="row" />} meta={[owner ? <OwnerMark owner={owner} /> : null]} />;
 }
 
 /** A count and the page that lists exactly what is counted. */
 export interface RowCount {
   /** Missing or unreadable: "–", never 0. */
   count: number | null | undefined;
+  /** More may be counted than `count` says: a project row's `decisions` then reads "3+". */
+  atLeast?: boolean;
   href?: string | null;
 }
 
@@ -58,19 +60,19 @@ export interface ProjectRowProps extends Preset {
   lastActivity?: Moment;
 }
 
-/** Project row: what is open, overdue, due today and to decide, each with its own link, then the last activity and the status. */
+/** Project row: what is open, overdue, due today and waiting (`decisions`), each with its own link, then the last activity and the status. */
 export function ProjectRow({ description, open, overdue, dueToday, decisions, lastActivity, now, timeZone, ...row }: ProjectRowProps): ReactElement {
-  const fact = ({ count, href }: RowCount, words: (n: number | undefined) => string, warns = false) => {
-    const n = typeof count === 'number' && Number.isSafeInteger(count) && count >= 0 ? count : undefined;
+  const fact = ({ count, atLeast, href }: RowCount, words: string, warns = false) => {
+    const n = countOf(count);
     // Nothing is behind a zero, so it is text and no tab stop.
-    return <RowFact text={`${n ?? NO_TEXT} ${words(n)}`} href={n === 0 ? null : href} tone={n === 0 ? 'quiet' : warns && n ? 'attention' : 'normal'} as={row.as} />;
+    return <RowFact text={`${n ?? NO_TEXT}${atLeast && n !== undefined ? '+' : ''} ${words}`} href={n === 0 ? null : href} tone={n === 0 ? 'quiet' : warns && n ? 'attention' : 'normal'} as={row.as} />;
   };
   return (
     <Row
       {...row}
       note={description}
       meta={[
-        fact(open, () => 'open'), fact(overdue, () => 'overdue', true), fact(dueToday, () => 'due today'), fact(decisions, (n) => (n === 1 ? 'decision' : 'decisions'), true),
+        fact(open, 'open'), fact(overdue, 'overdue', true), fact(dueToday, 'due today'), fact(decisions, 'waiting', true),
         time(lastActivity, 'ago', { now, timeZone }),
       ]}
     />
@@ -87,17 +89,39 @@ export interface MissionRowProps extends Preset {
   waiting?: RowCount;
 }
 
-/** Mission row: progress, an agent that works on it now, the last activity and what waits for the owner. */
+/** Mission row: progress, an agent that works on it now, the last activity and what waits for the owner. Without a checkpoint it has no bar: "0 of 0" reads like work that is missing. */
 export function MissionRow({ progress, session, lastActivity, waiting, now, timeZone, ...row }: MissionRowProps): ReactElement {
   return (
     <Row
       {...row}
-      progress={{ ...progress, label: 'Checkpoints', figure: 'of' }}
+      progress={progress.total === 0 ? null : { ...progress, label: 'Checkpoints', figure: 'of' }}
       meta={[
-        session ? <WorkingNow {...session} now={now} timeZone={timeZone} as={row.as} /> : null,
+        session ? <WorkingNow {...session} now={now} timeZone={timeZone} as={row.as} of={textOf(row.title)} /> : null,
         time(lastActivity, 'ago', { now, timeZone }),
-        waiting && waiting.count !== 0 ? <RowFact text={`${Number.isSafeInteger(waiting.count) ? waiting.count : NO_TEXT} waiting`} href={waiting.href} tone="attention" as={row.as} /> : null,
+        waiting && waiting.count !== 0 ? <RowFact text={`${countOf(waiting.count) ?? NO_TEXT} waiting`} href={waiting.href} tone="attention" as={row.as} of={textOf(row.title)} /> : null,
       ]}
+    />
+  );
+}
+
+export interface RoadmapRowProps extends Preset {
+  /** Its steps. */
+  progress: MissionRowProps['progress'];
+  /** Missing or unreadable: "–", never 0. */
+  streams: number | null | undefined;
+  /** The one thing that is wrong with it: "Drifting: 3 steps". A blank one is none. */
+  warning?: string | null;
+  lastActivity?: Moment;
+}
+
+/** Roadmap row: its steps under the title, how many streams, at most one warning, the last activity and the status. */
+export function RoadmapRow({ progress, streams, warning, lastActivity, now, timeZone, ...row }: RoadmapRowProps): ReactElement {
+  const n = countOf(streams);
+  return (
+    <Row
+      {...row}
+      progress={{ ...progress, label: 'Steps', figure: 'of' }}
+      meta={[`${n ?? NO_TEXT} ${n === 1 ? 'stream' : 'streams'}`, <RowFact text={warning} tone="warning" />, time(lastActivity, 'ago', { now, timeZone })]}
     />
   );
 }

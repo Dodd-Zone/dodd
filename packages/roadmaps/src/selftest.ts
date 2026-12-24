@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import fs, { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { askDecision, claimAnswer, getDecision, openTaskStore, taskResolver } from "@dodd/tasks";
 import { hasProof } from "./proof.ts";
-import { auditRoadmaps, getRoadmap, listRoadmaps, roadmapsBriefLine, syncRoadmap, tallyWaiting, updateRoadmapStep, waitingText } from "./index.ts";
+import { auditRoadmaps, countsAsWaiting, getRoadmap, listRoadmaps, roadmapsBriefLine, sumWaiting, syncRoadmap, tallyWaiting, updateRoadmapStep, waitingText } from "./index.ts";
 
 const ws = mkdtempSync(join(tmpdir(), "dodd-roadmaps-test-"));
 const contentDir = join(ws, "content");
@@ -451,7 +452,7 @@ phases:
       const t = store.create({ title: "Changes its mind", owner: "ai", project: "META" });
       const task = (status: string) => store.update(t.id, { status });
       const dropped = "but this step is dropped: mark it done with proof, or remove the task from it";
-      const reopened = ["dropped", "Stream says dropped, task T is still doing"];
+      const reopened = ["dropped", "The plan says dropped, but task T is still doing"];
       const finished = ["dropped", `Task T is done, ${dropped}`];
       const two = { ...lone("doing", t.id), step: "2", title: "Shares it" };
       const proven = lone("done", t.id, { note: "Proof: tried it" });
@@ -480,11 +481,11 @@ phases:
       }
       task("done"); put(lone("done", t.id));
       task("dropped");
-      assert.deepEqual(seen(), [["dropped", "Task T is dropped, stream says done"]], "finished, then dropped");
+      assert.deepEqual(seen(), [["dropped", "Task T is dropped, but the plan says done"]], "finished, then dropped");
       put(lone("done", t.id, { note: "Proof: tried it" }));
       assert.deepEqual(seen(), [["done", null]], "finished with its own proof, then dropped");
       task("doing");
-      assert.deepEqual(seen(), [["done", "Stream says done, task T is still doing"]], "finished, then reopened");
+      assert.deepEqual(seen(), [["done", "The plan says done, but task T is still doing"]], "finished, then reopened");
       for (const status of ["todo", "done", "dropped"]) {
         put(lone(status, "T-9999"));
         assert.deepEqual(seen(), [[status, null]], "a task that is gone leaves the step as written");
@@ -644,6 +645,221 @@ phases:
     const named = (n: number) => roadmapsBriefLine(Array.from({ length: n }, (_, i) => ({ ...write(old), slug: `r${i + 1}` })));
     assert.match(named(3), /3 stalled \(r1, r2, …\)/);
     rmSync(dir, { recursive: true, force: true });
+  }
+
+  // Which project a roadmap belongs to, and which stream files can't be read.
+  {
+    const root = join(ws, "projects-ws");
+    const content = join(root, "content");
+    const state = join(root, ".dodd");
+    const put = (path: string, text: string) => {
+      const file = join(root, path);
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, text);
+    };
+    put("content/tasks/settings.yaml", "projects:\n  - key: META\n    name: Meta\n    aliases: [Dodd]\n  - key: OPS\n    name: Operations\n");
+    put("content/projects/storefront/project.yaml", "version: 1\nkey: SHOP\nname: Storefront\n");
+    const mission = (slug: string, project?: string) => put(`content/missions/${slug}/README.md`, `---\nstatus: active\n${project ? `project: ${project}\n` : ""}---\n\n# ${slug}\n`);
+    mission("meta-a", "META");
+    mission("meta-b", "dodd");
+    mission("shop", "Storefront");
+    mission("none");
+    mission("stranger", "Nobody");
+    // Outside the content folder: by a relative path, and by a link from inside it.
+    put("outside/README.md", "---\nproject: META\n---\n");
+    symlinkSync(join(root, "outside"), join(content, "missions", "linked"), "junction");
+
+    const steps = "phases:\n  - id: \"1\"\n    title: P\n    items:\n      - title: A\n        status: todo\n";
+    const roadmap = (slug: string, yaml: string, readme = "") => {
+      put(`content/roadmaps/${slug}/roadmap.yaml`, `title: ${slug}\n${yaml}${steps}`);
+      if (readme) put(`content/roadmaps/${slug}/README.md`, `---\n${readme}\n---\n`);
+    };
+    const missions = (...refs: string[]) => `missions: [${refs.join(", ")}]\n`;
+    roadmap("yaml-first", "project: SHOP\n", "project: META");
+    roadmap("from-readme", missions("missions/shop/README.md"), "project: OPS");
+    roadmap("by-name", "project: operations\n");
+    roadmap("by-alias", "project: Dodd\n");
+    roadmap("shared", missions("missions/meta-a/README.md", "content/missions/meta-b/README.md", "meta-a", "missions/meta-b"));
+    roadmap("shared-manifest", "", "missions:\n  - missions/shop/README.md");
+    roadmap("empty-line", `project:\n${missions("meta-a")}`);
+    roadmap("two-projects", missions("meta-a", "shop"));
+    roadmap("one-without", missions("meta-a", "none"));
+    roadmap("one-unknown", missions("meta-a", "stranger"));
+    roadmap("one-missing", missions("meta-a", "missions/gone/README.md"));
+    roadmap("no-mission", "");
+    roadmap("leaves", missions("../outside/README.md"));
+    roadmap("leaves-by-content", missions("content/../outside/README.md"));
+    roadmap("leaves-by-link", missions("missions/linked/README.md"));
+    roadmap("unknown-name", `project: Nobody\n${missions("meta-a")}`);
+    roadmap("not-a-name", `project: [META, SHOP]\n${missions("meta-a")}`);
+    // The mission of a stream counts like a listed one.
+    put("content/roadmaps/stream-mission/streams/a.yaml", `stream: a\ntitle: A\nmission: content/missions/shop/README.md\n${steps}`);
+    // A roadmap file that can't be parsed may name a project of its own.
+    put("content/roadmaps/unparsed/roadmap.yaml", "title: [\n");
+    put("content/roadmaps/unparsed/streams/a.yaml", `stream: a\nmission: meta-a\n${steps}`);
+
+    // A stream, a README or a list of missions that can't be read in full may name another project or mission.
+    put("content/roadmaps/stream-unread/streams/a.yaml", `stream: a\nmission: meta-a\n${steps}`);
+    put("content/roadmaps/stream-unread/streams/b.yaml", "stream: b\ntitle: a: b\nmission: shop\n");
+    roadmap("stream-unread-named", "project: META\nstreams:\n  - file: streams/gone.yaml\n");
+    roadmap("readme-unread", missions("meta-a"), "title: a: b\nproject: SHOP");
+    roadmap("mission-not-text", "missions: [meta-a, {path: missions/shop}]\n");
+    roadmap("missions-not-a-list", "missions: missions/shop\n", "missions: [meta-a]");
+    put("content/roadmaps/readme-bom/README.md", "\uFEFF---\nproject: SHOP\n---\n");
+    put("content/roadmaps/readme-bom/roadmap.yaml", `${missions("meta-a")}${steps}`);
+
+    const expected: Record<string, string | undefined> = {
+      "stream-unread": undefined, "stream-unread-named": "META", "readme-unread": undefined, "mission-not-text": undefined,
+      "missions-not-a-list": undefined, "readme-bom": "SHOP",
+      "yaml-first": "SHOP", "from-readme": "OPS", "by-name": "OPS", "by-alias": "META", shared: "META", "shared-manifest": "SHOP",
+      "empty-line": "META", "stream-mission": "SHOP", "two-projects": undefined, "one-without": undefined, "one-unknown": undefined,
+      "one-missing": undefined, "no-mission": undefined, leaves: undefined, "leaves-by-content": undefined, "leaves-by-link": undefined,
+      "unknown-name": undefined, "not-a-name": undefined, unparsed: undefined,
+    };
+    const listed = listRoadmaps(content, state);
+    assert.deepEqual(Object.fromEntries(listed.map((r) => [r.slug, r.project])), expected);
+    for (const r of listed) assert.equal(r.projectUnread, getRoadmap(content, state, r.slug)!.projectUnread, `${r.slug}: the list says it, too`);
+    assert.deepEqual(listed.filter((r) => r.projectUnread).map((r) => r.slug).sort(), ["mission-not-text", "missions-not-a-list", "readme-unread", "stream-unread", "unparsed"], "what would say it can't be read");
+    for (const [slug, project] of Object.entries(expected)) {
+      const one = getRoadmap(content, state, slug)!;
+      assert.equal(one.project, project, slug);
+      assert.equal("project" in one, !!project, `${slug}: absent, not undefined`);
+    }
+    const unknown = getRoadmap(content, state, "unknown-name")!;
+    assert.equal(unknown.error, undefined, "an unknown project does not make the roadmap unreadable");
+    assert.equal(unknown.counts.total, 1, "the roadmap shows as before");
+    const named = auditRoadmaps(content, state).filter((p) => p.kind === "unknown-project");
+    assert.deepEqual(named.map((p) => p.slug).sort(), ["not-a-name", "unknown-name"]);
+    assert.match(named.find((p) => p.slug === "unknown-name")!.message, /"Nobody"/);
+    assert.deepEqual(listed.filter((r) => "streamErrors" in r).map((r) => r.slug).sort(), ["stream-unread", "stream-unread-named"], "a healthy roadmap gives no stream error");
+
+    // The project settings are read once for all roadmaps, each mission file at most once. (The task store reads the
+    // settings once for itself.)
+    const read = fs.readFileSync;
+    const reads: string[] = [];
+    fs.readFileSync = ((path: fs.PathOrFileDescriptor, options?: never) => {
+      reads.push(String(path).replace(/\\/g, "/"));
+      return read(path, options);
+    }) as typeof fs.readFileSync;
+    syncBuiltinESMExports();
+    try {
+      listRoadmaps(content, state);
+    } finally {
+      fs.readFileSync = read;
+      syncBuiltinESMExports();
+    }
+    const times = (end: string) => reads.filter((p) => p.endsWith(end)).length;
+    assert.equal(times("tasks/settings.yaml"), 2);
+    assert.deepEqual(["meta-a", "meta-b", "shop", "none", "stranger"].map((m) => times(`missions/${m}/README.md`)), [1, 1, 1, 1, 1]);
+    assert.equal(times("linked/README.md") + times("outside/README.md"), 0, "nothing outside the content folder is read");
+
+    put("content/roadmaps/broken/streams/healthy.yaml", `stream: healthy\n${steps}`);
+    put("content/roadmaps/broken/streams/torn.yaml", "stream: torn\ntitle: a: b\n");
+    put("content/roadmaps/broken/streams/list.json", "[]");
+    mkdirSync(join(content, "roadmaps", "broken", "streams", "folder.yaml"));
+    put("content/roadmaps/listed/roadmap.yaml", [
+      "title: listed", "streams:", "  - file: streams/gone.yaml", "  - file: ../../.env", `  - file: '${join(root, "outside", "secret.yaml")}'`,
+      "  - just text", "  - stream: inline", "    title: Inline", '  - file: "streams/a\\0b.yaml"', "",
+    ].join("\n"));
+    const errors = (slug: string) => listRoadmaps(content, state).find((r) => r.slug === slug)!.streamErrors!;
+    const broken = errors("broken");
+    assert.deepEqual(broken.map((e) => [e.stream, e.file]), [["folder", "streams/folder.yaml"], ["list", "streams/list.json"], ["torn", "streams/torn.yaml"]]);
+    assert.match(broken[0].reason, /^File can't be read \(E[A-Z]+\)$/);
+    assert.equal(broken[1].reason, "Stream file must be a mapping");
+    assert.match(broken[2].reason, /at line 2, column \d+$/);
+    assert.deepEqual(errors("listed"), [
+      { stream: "gone", file: "streams/gone.yaml", reason: "File not found" },
+      { stream: ".env", file: "../../.env", reason: "Stream path escapes roadmap folder" },
+      { stream: "secret", file: "secret.yaml", reason: "Stream path escapes roadmap folder" },
+      { stream: "stream-4", reason: "Stream file must be a mapping" },
+      { stream: "a\0b", file: "streams/a\0b.yaml", reason: "File can't be read" },
+    ]);
+    for (const e of [...broken, ...errors("listed")]) assert.ok(!e.reason.includes(basename(ws)) && !(e.file ?? "").includes(basename(ws)), e.reason);
+  }
+
+  // Closed by hand: `status: complete` with a `closed` date reads as complete, also with open steps.
+  {
+    const root = join(ws, "closed-ws");
+    const content = join(root, "content");
+    const state = join(root, ".dodd");
+    const gone = openTaskStore({ contentDir: content, stateDir: state }).create({ title: "Gone", status: "done", owner: "me" });
+    // An open step last touched long ago, an owner action, and an owner action whose task is closed.
+    const stream = `stream: a\ntitle: A\nupdated: "2026-11-01T00:00:00Z"\nowner_actions:\n  - title: Decide\n  - title: Old\n    task: ${gone.id}\nphases:\n  - id: "1"\n    title: P\n    items:\n      - title: Built\n        status: done\n      - title: Left open\n        status: doing\n`;
+    const roadmap = (slug: string, yaml: string, readme = "") => {
+      const dir = join(content, "roadmaps", slug);
+      mkdirSync(join(dir, "streams"), { recursive: true });
+      writeFileSync(join(dir, "roadmap.yaml"), `title: ${slug}\n${yaml}`);
+      if (readme) writeFileSync(join(dir, "README.md"), `---\n${readme}\n---\n`);
+      writeFileSync(join(dir, "streams", "a.yaml"), stream);
+    };
+    const day = "closed: 2026-12-19\n";
+    roadmap("in-yaml", `status: complete\n${day}`);
+    roadmap("in-readme", "", "status: complete\nclosed: 2026-12-19");
+    roadmap("one-each", "status: complete\n", "closed: 2026-12-19");
+    roadmap("no-date", "status: complete\n");
+    roadmap("not-a-date", "status: complete\nclosed: soon\n");
+    roadmap("no-such-day", "status: complete\nclosed: 2026-02-30\n");
+    roadmap("yaml-date-wins", "status: complete\nclosed: soon\n", "closed: 2026-12-19");
+    roadmap("yaml-status-wins", "status: active\n", "status: complete\nclosed: 2026-12-19");
+    roadmap("date-only", day);
+    roadmap("on-hold", `status: on-hold\n${day}`);
+    roadmap("archived", `status: archived\n${day}`);
+
+    const listed = listRoadmaps(content, state);
+    const closedByHand = ["in-readme", "in-yaml", "one-each"];
+    const expected: Record<string, string> = {
+      "in-yaml": "complete", "in-readme": "complete", "one-each": "complete", "no-date": "active", "not-a-date": "active",
+      "no-such-day": "active", "yaml-date-wins": "active", "yaml-status-wins": "active", "date-only": "active",
+      "on-hold": "on-hold", archived: "archived",
+    };
+    assert.deepEqual(Object.fromEntries(listed.map((r) => [r.slug, r.status])), expected);
+    for (const slug of closedByHand) {
+      const row = listed.find((r) => r.slug === slug)!;
+      assert.deepEqual([row.counts.done, row.counts.doing, row.counts.total], [1, 1, 2], `${slug}: the open step stays counted`);
+      assert.equal(row.stalledSince, undefined, `${slug}: a closed roadmap is never stalled`);
+      assert.equal(row.waitingCount, 1, `${slug}: its own row still shows the owner action`);
+      assert.equal(countsAsWaiting(row), false, slug);
+      assert.equal(getRoadmap(content, state, slug)!.streams[0].phases[0].items.length, 2, `${slug}: the open step stays on its page`);
+    }
+    assert.ok(listed.find((r) => r.slug === "no-date")!.stalledSince, "the same roadmap without the date is stalled");
+    assert.equal(sumWaiting(listed.filter((r) => closedByHand.includes(r.slug))).total, 0);
+    assert.equal(roadmapsBriefLine(listed.filter((r) => closedByHand.includes(r.slug))), "");
+    const problems = auditRoadmaps(content, state);
+    assert.deepEqual(problems.filter((p) => closedByHand.includes(p.slug)), [], "no stale stream or owner action to clean up");
+    assert.ok(problems.some((p) => p.slug === "no-date" && p.kind === "stale-action"));
+  }
+
+  // A sync writes a task's status into its step, so it reads the task from its file, not from what list() kept.
+  // Dates, size and file number are held still here, which makes the rare stale case happen every time.
+  {
+    const content = join(ws, "kept", "content");
+    const state = join(ws, "kept", ".dodd");
+    const tasks = openTaskStore({ contentDir: content, stateDir: state });
+    const task = tasks.create({ title: "Finished while kept", status: "doing", owner: "ai", project: "META" });
+    const roadmap = join(content, "roadmaps", "2026-kept", "roadmap.json");
+    mkdirSync(dirname(roadmap), { recursive: true });
+    writeFileSync(roadmap, JSON.stringify({ title: "Kept", phases: [{ id: "1", title: "One", items: [{ step: "1", title: "A step", status: "doing", task: task.id }] }] }));
+    const file = join(content, task.path!);
+    const realNow = Date.now;
+    const realStat = fs.statSync;
+    // The types call it read-only; syncBuiltinESMExports() hands what is set here to the store's own import.
+    const disk = fs as { statSync: typeof fs.statSync };
+    Date.now = () => realNow() + 10_000; // old enough to be kept
+    try {
+      tasks.list();
+      const held = realStat(file, { bigint: true });
+      disk.statSync = ((path: string, options?: { bigint?: boolean }) =>
+        path === file && options?.bigint ? held : (realStat as (...a: unknown[]) => unknown)(path, options)) as typeof fs.statSync;
+      syncBuiltinESMExports();
+      writeFileSync(file, readFileSync(file, "utf8").replace("status: doing", "status: done"));
+      assert.equal(tasks.list()[0].status, "doing", "the kept list is behind here");
+      assert.equal(syncRoadmap({ contentDir: content, stateDir: state, slug: "2026-kept" }).updatedCount, 1);
+      assert.equal(JSON.parse(readFileSync(roadmap, "utf8")).phases[0].items[0].status, "done");
+    } finally {
+      disk.statSync = realStat;
+      syncBuiltinESMExports();
+      Date.now = realNow;
+    }
   }
 
   const probs = auditRoadmaps(contentDir, stateDir);

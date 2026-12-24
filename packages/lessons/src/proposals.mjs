@@ -9,7 +9,7 @@
 // adds nothing: the item keeps its status and wording and intake counts a mention. The
 // same idea from another source is a separate item with a possible-duplicate hint.
 //
-// Decisions (the Proposals page, proposals.mjs): a core proposal opens an issue on the
+// Decisions (Review in the dashboard, proposals.mjs): a core proposal opens an issue on the
 // core repo (after the leak scan of its text: refused on a work install, a warning to
 // confirm elsewhere), a local one becomes a task, a knowledge one goes to the lesson
 // queue; or merge into another item, or reject. "done" records an idea that is already
@@ -27,6 +27,8 @@ import { extractImprovements, intakeProblems, listLogs, parseLog } from "./logs.
 import { beginIdentityIntake, draftDigest, readQueueState, sourceCandidate, withQueueLock } from "./queue-state.mjs";
 import { addCandidate, listReports, listSessionReports } from "./queue.mjs";
 import { listSessionFolders } from "./session-roots.mjs";
+import { NOTE_MAX, keepChangesAsked, ownerNote, putChangesAsked, takenBy } from "./owner-notes.mjs";
+import { ShownStateError, assertShown, assertTarget } from "./shown-state.mjs";
 import { writeFileAtomic } from "./store.mjs";
 
 /** owner/name from a git remote URL (https or ssh), or null. */
@@ -44,7 +46,7 @@ export function readProposals(ws) {
   return readQueueState(queueFile(ws), VERSION, () => ({ version: VERSION, seen: {}, items: [], backfilled: null }));
 }
 
-function mutate(ws, fn) {
+function mutate(ws, fn, { waitMs } = {}) {
   return withQueueLock(queueFile(ws), () => {
     const q = readProposals(ws);
     const r = fn(q);
@@ -52,7 +54,7 @@ function mutate(ws, fn) {
     q.updated = new Date().toISOString();
     writeFileAtomic(queueFile(ws), JSON.stringify(q, null, 1));
     return r;
-  });
+  }, { waitMs });
 }
 
 /** The words of a title, for spotting the same idea twice. */
@@ -238,36 +240,60 @@ export function runProposalsIntake(ws, { backfill = false, openIssues = null } =
   return counts;
 }
 
-function find(q, cid) {
+// `expected` in the decisions below: the idea's shownDigest; when the stored one differs, nothing
+// is written (shown-state.mjs).
+function find(q, cid, expected) {
   const item = q.items.find((i) => i.cid === cid);
+  assertShown("proposal", item, expected);
   if (!item) throw new Error(`no proposal ${cid}`);
   return item;
 }
 
-function decide(ws, cid, status, outcome = {}) {
+function pendingIdea(q, cid, expected) {
+  const item = find(q, cid, expected);
+  if (item.status !== "pending") throw new Error(`proposal ${cid} is already ${item.status}`);
+  return item;
+}
+
+/** `outcome`: what to record, or a function that makes it from the stored idea, in the queue's lock. */
+function decide(ws, cid, status, outcome = {}, { expected, decidedBy, waitMs } = {}) {
+  const by = takenBy(decidedBy);
   return mutate(ws, (q) => {
-    const item = find(q, cid);
-    if (item.status !== "pending") throw new Error(`proposal ${cid} is already ${item.status}`);
+    const item = pendingIdea(q, cid, expected);
+    const result = typeof outcome === "function" ? outcome(item) : outcome;
     item.status = status;
     item.decided = new Date().toISOString();
-    item.outcome = outcome;
+    item.outcome = result;
+    Object.assign(item, by);
     delete item.suggestion;
+    return item;
+  }, { waitMs });
+}
+
+/** `note`: the owner's reason, kept in the outcome. `opts.decidedBy`: "me" only from the dashboard's own route, after its check. */
+export function rejectProposal(ws, cid, note = "", opts = {}) {
+  const reason = ownerNote(note, "reason");
+  return decide(ws, cid, "rejected", reason ? { note: reason } : {}, opts);
+}
+
+/** The owner asks for changes to an idea that waits. It decides nothing: it waits as before. */
+export function askProposalChanges(ws, cid, note, { expected } = {}) {
+  return mutate(ws, (q) => {
+    const item = pendingIdea(q, cid, expected);
+    putChangesAsked("proposal", item, note);
     return item;
   });
 }
 
-export function rejectProposal(ws, cid, note = "") {
-  return decide(ws, cid, "rejected", note ? { note } : {});
-}
-
-/** Fold one item into another: its mentions (and itself) count for the target. */
-export function mergeProposal(ws, cid, into) {
+/** Fold one item into another: its mentions (and itself) count for the target (`expectedInto`: the target's "proposal-target" digest). */
+export function mergeProposal(ws, cid, into, { expected, expectedInto } = {}) {
   if (cid === into) throw new Error("cannot merge a proposal into itself");
   return mutate(ws, (q) => {
-    const item = find(q, cid);
+    const item = find(q, cid, expected);
+    assertTarget("proposal-target", q.items.find((i) => i.cid === into), expectedInto);
     const target = find(q, into);
     if (item.status !== "pending") throw new Error(`proposal ${cid} is already ${item.status}`);
-    (target.mentions ??= []).push({ cid: item.cid, path: item.source.path, date: item.source.date ?? null }, ...(item.mentions ?? []));
+    keepChangesAsked("proposal", target, () => (target.mentions ??= []).push({ cid: item.cid, path: item.source.path, date: item.source.date ?? null }, ...(item.mentions ?? [])));
     item.status = "merged";
     item.decided = new Date().toISOString();
     item.outcome = { ref: into };
@@ -276,23 +302,26 @@ export function mergeProposal(ws, cid, into) {
   });
 }
 
-/** Send a knowledge idea to the lesson queue (as a lesson candidate). */
-export function proposalToLesson(ws, cid, edits = {}) {
-  const item = find(readProposals(ws), cid);
-  if (item.status !== "pending") throw new Error(`proposal ${cid} is already ${item.status}`);
-  const title = (edits.title ?? item.draft.title).trim();
-  let summary = (edits.summary ?? item.draft.summary).trim();
-  if (summary.length > 240) summary = `${summary.slice(0, 237).trimEnd()}...`;
-  const c = addCandidate(ws, { source: { kind: "proposal", path: item.source.path, session: item.source.session ?? null, date: item.source.date ?? null }, draft: { title, summary, category: "topic" }, why: "From the Proposals page" });
-  return decide(ws, cid, "lesson", { ref: c.cid });
+/** Send a knowledge idea to the lesson queue (as a lesson candidate). Locks: this queue, then the lesson queue. */
+export function proposalToLesson(ws, cid, edits = {}, opts = {}) {
+  return decide(ws, cid, "lesson", (item) => {
+    const title = (edits.title ?? item.draft.title).trim();
+    let summary = (edits.summary ?? item.draft.summary).trim();
+    if (summary.length > 240) summary = `${summary.slice(0, 237).trimEnd()}...`;
+    const c = addCandidate(ws, { source: { kind: "proposal", path: item.source.path, session: item.source.session ?? null, date: item.source.date ?? null }, draft: { title, summary, category: "topic" }, why: "From an idea of a session" });
+    return { ref: c.cid };
+  }, opts);
 }
 
-/** Record that a task was made for it (the dashboard or the task tools make the task). */
-export function proposalToTask(ws, cid, taskId) {
-  return decide(ws, cid, "task", { ref: taskId });
+/**
+ * Record that a task was made for it. `task`: the id of a task that exists, or a function that
+ * makes one from the stored idea and returns its id; it runs in the queue's lock, so the task
+ * holds exactly the idea that was checked.
+ */
+export function proposalToTask(ws, cid, task, opts = {}) {
+  return decide(ws, cid, "task", typeof task === "function" ? (item) => ({ ref: task(item) }) : { ref: task }, opts);
 }
 
-const NOTE_MAX = 800;
 const clip = (s, n) => {
   const t = String(s ?? "").trim();
   return t.length > n ? `${t.slice(0, n - 3).trimEnd()}...` : t;
@@ -301,11 +330,13 @@ const clip = (s, n) => {
 /**
  * Record that an idea is built: from pending, or after its issue or task. `ref` is where
  * it landed (a PR, a commit, a release, a file); `note` says how. An earlier ref (the
- * issue URL, the task id) is kept as `prev`.
+ * issue URL, the task id) is kept as `prev`. `expected` is the digest of an idea that waited
+ * when it was shown, `expectedSent` ("sent-proposal") of one that had its issue or task.
  */
-export function markProposalDone(ws, cid, { note = "", ref = "" } = {}) {
+export function markProposalDone(ws, cid, { note = "", ref = "", expected, expectedSent } = {}) {
   return mutate(ws, (q) => {
-    const item = find(q, cid);
+    assertShown("sent-proposal", q.items.find((i) => i.cid === cid), expectedSent);
+    const item = find(q, cid, expected);
     if (!OPEN.has(item.status)) throw new Error(`proposal ${cid} is already ${item.status}`);
     const prev = item.outcome?.ref;
     const outcome = { ref: clip(ref, 300) || prev, note: clip(note, NOTE_MAX), was: item.status !== "pending" ? item.status : undefined, prev: ref && prev && ref !== prev ? prev : undefined };
@@ -418,32 +449,88 @@ export function proposalIssue(item, { title, summary, instance, instanceKind = n
   };
 }
 
+/** SHA-256 of an issue as it would be posted: the preview gives it, and posting with `expectedText` posts only that text. */
+export const issueDigest = ({ repo, title, body }) => crypto.createHash("sha256").update(JSON.stringify([repo, title, body])).digest("hex");
+
+// A failure that says by itself that no issue was made: gh did not start or had no account to
+// run as, or GitHub refused the request. After any other one the issue may exist.
+const NOTHING_MADE = /\bENOENT\b|has no token for it|gh auth login|could not add label|Could not resolve to a Repository|has disabled issues|\bHTTP (401|403|404|410|422)\b/i;
+const lookFor = (a) => `look at https://github.com/${a.repo}/issues for “${a.title}”`;
+
 /**
- * Open a GitHub issue for a core proposal and record it. `scan(text)` returns
+ * An earlier try to post this idea that has no recorded result: its `attempt`, the page with the issues, and what to do first in words. null: there is none. An entry
+ * that has lost its id or anything else is such a try too, under the id "unknown".
+ */
+export function unansweredPosting(item, repo) {
+  if (!item.posting) return null;
+  const a = { repo, title: item.draft.title, ...item.posting };
+  const when = a.at ? ` (${String(a.at).slice(0, 16).replace("T", " ")} UTC)` : "";
+  return { attempt: String(a.id || "unknown"), issues: `https://github.com/${a.repo}/issues`, words: `An attempt to post this idea${when} has no recorded result, so the issue may be on GitHub. Before you post it again, ${lookFor(a)}.` };
+}
+
+/** Throws while there is one, unless `again` is its id: the owner was asked about that one. */
+function assertMayPost(item, repo, again) {
+  const earlier = unansweredPosting(item, repo);
+  if (!earlier || earlier.attempt === again) return;
+  throw Object.assign(new Error(`${earlier.words} Nothing was posted now.`), { code: "POSTING_UNKNOWN", attempt: earlier.attempt });
+}
+
+/**
+ * Open a GitHub issue for a core proposal and record it. The idea is read once: what is
+ * compared with `expected` and `expectedText` is what is posted. The attempt is written to
+ * the item (`posting`) before gh runs and goes when the issue is recorded or nothing was
+ * made; while it stands, posting throws `code: "POSTING_UNKNOWN"` unless `again` is its
+ * `attempt`. The lock isn't held while gh runs. `scan(text)` returns
  * { findings: number, lines: string[] } (the leak scan's --text rules); on a `work`
  * install any finding refuses, elsewhere it refuses unless `force`. `runGh(args)`
  * returns { status, stdout, stderr }.
  */
-export function proposalToIssue(ws, cid, { repo, runGh, scan, instanceKind = null, force = false, title, summary, instance } = {}) {
+export function proposalToIssue(ws, cid, { repo, runGh, scan, instanceKind = null, force = false, title, summary, instance, expected, expectedText, again, waitMs } = {}) {
   if (!repo) throw new Error("no core repo to open the issue in (set modules.dodd-improve.config.proposalsRepo, or give the core an origin remote)");
-  const item = find(readProposals(ws), cid);
-  if (item.status !== "pending") throw new Error(`proposal ${cid} is already ${item.status}`);
-  const issue = proposalIssue(item, { title, summary, instance, instanceKind });
+  const stored = pendingIdea(readProposals(ws), cid, expected);
+  assertMayPost(stored, repo, again);
+  const issue = proposalIssue(stored, { title, summary, instance, instanceKind });
+  if (expectedText !== undefined && issueDigest({ repo, ...issue }) !== expectedText) {
+    throw new ShownStateError("changed", "The issue's text changed since the preview. Look at it again; nothing was posted.");
+  }
   const s = scan(`${issue.title}\n\n${issue.body}`);
   if (s.findings) {
     const why = `the leak scan found ${s.findings} thing(s) in the issue text: ${s.lines.join("; ")}`;
     if (instanceKind === "work") throw new Error(`not posted: ${why}. This is a work install: rewrite the text without them.`);
     if (!force) throw new Error(`not posted: ${why}. Check them, then confirm to post anyway.`);
   }
-  const r = runGh(["issue", "create", "--repo", repo, "--title", issue.title, "--label", "proposal", "--body", issue.body]);
+  // On disk before gh is called: a crash, a lost answer or a failed record leaves word of it.
+  const attempt = { id: crypto.randomUUID(), at: new Date().toISOString(), repo, title: issue.title };
+  const earlier = mutate(ws, (q) => {
+    const item = pendingIdea(q, cid, expected);
+    assertMayPost(item, repo, again);
+    const was = item.posting;
+    item.posting = attempt;
+    return was;
+  }, { waitMs });
+  let r = runGh(["issue", "create", "--repo", repo, "--title", issue.title, "--label", "proposal", "--body", issue.body]);
+  // The label may not exist in the repo yet: try once without it.
+  if (r.status !== 0 && /could not add label|label[^\n]*not found/i.test(`${r.stderr}`)) r = runGh(["issue", "create", "--repo", repo, "--title", issue.title, "--body", issue.body]);
   if (r.status !== 0) {
-    // The label may not exist in the repo yet: try once without it.
-    const again = /label/i.test(`${r.stderr}`) ? runGh(["issue", "create", "--repo", repo, "--title", issue.title, "--body", issue.body]) : r;
-    if (again.status !== 0) throw new Error(`gh issue create failed: ${String(again.stderr || again.stdout).trim().split("\n")[0]}`);
-    r.stdout = again.stdout;
+    const why = String(r.stderr || r.stdout).trim().split("\n")[0];
+    if (!NOTHING_MADE.test(`${r.stderr}`)) throw new Error(`gh issue create failed: ${why}. The issue may have been made all the same: ${lookFor(attempt)} before you post it again.`);
+    try {
+      mutate(ws, (q) => {
+        const item = q.items.find((i) => i.cid === cid);
+        if (item?.posting?.id === attempt.id) item.posting = earlier; // an earlier unknown one stays
+      }, { waitMs });
+    } catch { /* the attempt stays, and the next press asks */ }
+    throw new Error(`gh issue create failed: ${why}`);
   }
   const url = String(r.stdout).trim().split(/\s+/).find((w) => /^https?:\/\//.test(w)) ?? String(r.stdout).trim();
-  return decide(ws, cid, "issue", { ref: url });
+  try {
+    return decide(ws, cid, "issue", (item) => {
+      delete item.posting;
+      return { ref: url };
+    }, { waitMs });
+  } catch (e) {
+    throw new Error(`The issue was opened: ${url}. It could not be recorded here, so don't post it again. ${e.message}`);
+  }
 }
 
 /** Titles of open proposal issues, for marking ideas already proposed. Best effort: [] when gh fails. */

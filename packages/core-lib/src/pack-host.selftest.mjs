@@ -1,6 +1,7 @@
 // Selftest for the pack host contract: node packages/core-lib/src/pack-host.selftest.mjs
 // Synthetic manifests, locks and bytes in the OS temp folder; nothing real is read.
 
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -71,10 +72,32 @@ bad({ config: { scope: "project", fields: { n: { type: "number", default: "7" } 
 bad({ artifact: { algorithm: "md5", digest: "x", bytes: 1 } }, "invalid", "a bad artifact");
 bad({ issues: { destination: "http://example.invalid/x" } }, "invalid", "a non-https issue destination");
 bad({ surprise: 1 }, "unknown-key", "an unknown key");
+{
+  // What stands in a file is not repeated: a name ends at a colon, and a schema is not quoted.
+  const base = { schema: "dodd.pack/1", id: "p", version: "1.0.0", packApi: 1, host: { core: ">=0.50.0" } };
+  const said = (input) => parsePackManifest(input).errors.map((e) => `${e.path}: ${e.message}`).join("; ");
+  const cases = [
+    ["a missing space in a contribution", 'schema: dodd.pack/1\nid: p\nversion: 1.0.0\npackApi: 1\nhost: { core: ">=0.50.0" }\ncontributions:\n  - { token:made-up-value }\n', "$.contributions[0].token: unknown key 'token' (a space may be missing after the colon)"],
+    ["a missing space at the top", { ...base, "token:made-up-value": null }, "$.token: unknown key 'token' (a space may be missing after the colon)"],
+    ["a name with other signs", { ...base, "made-up-value!": 1 }, "$: unknown key, and its name can't be shown"],
+    ["a plain unknown name", { ...base, surprise: 1 }, "$.surprise: unknown key 'surprise'"],
+    ["a wrong schema", { ...base, schema: "made-up-value" }, "$.schema: schema must be 'dodd.pack/1'"],
+  ];
+  for (const [label, input, expected] of cases) check(`manifest error of ${label}`, said(input).includes(expected) && !said(input).includes("made-up-value"), said(input));
+  const lock = parsePacksLock({ schema: "made-up-value", packs: {} }).errors[0];
+  check("lock error of a wrong schema", lock.code === "unsupported-schema" && !lock.message.includes("made-up-value"), lock.message);
+}
 check("manifest allows x- extensions", parsePackManifest({ schema: "dodd.pack/1", id: "p", version: "1.0.0", packApi: 1, host: { core: ">=0.50.0" }, "x-note": 1 }).ok);
 check("manifest garbage text", !parsePackManifest("a: [unclosed").ok && codes(parsePackManifest("a: [unclosed")).includes("unparseable"));
 check("manifest non-mapping", codes(parsePackManifest("- 1")).includes("invalid"));
-check("manifest duplicate yaml key", !parsePackManifest("id: a\nid: b\n").ok);
+check("manifest duplicate yaml key", codes(parsePackManifest("id: a\nid: b\n")).includes("unparseable"));
+{
+  // Its own process: Node prints a YAML warning on stderr, with the manifest's line in it.
+  const hostile = `${FEED_MANIFEST_YAML}\nx-note: !unknown "\u001b[2Khidden"\nx-map: { ? [a, "\u001b[2Khidden"] : 1 }\n`;
+  const code = `import(${JSON.stringify(new URL("./pack-host.mjs", import.meta.url).href)}).then((m) => console.log(m.parsePackManifest(process.env.MANIFEST).ok))`;
+  const r = spawnSync(process.execPath, ["-e", code], { env: { ...process.env, NODE_OPTIONS: "", MANIFEST: hostile }, encoding: "utf8", windowsHide: true });
+  check("manifest with an unknown tag parses and prints nothing of itself", r.stdout.trim() === "true" && r.stderr === "", JSON.stringify([r.stdout, r.stderr]));
+}
 check("manifest oversize", codes(parsePackManifest("x".repeat(1024 * 1024 + 1))).includes("too-large"));
 
 // ---- lock

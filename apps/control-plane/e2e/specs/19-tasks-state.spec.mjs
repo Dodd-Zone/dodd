@@ -1,81 +1,68 @@
-// Case 19, tasks.state: the Tasks list keeps its state and its empty states are true. V60-81: a typed search
-// survives a view switch, and a Finished list survives a reload. V60-78: the empty Tasks page points to the add
-// field only where there is one, and an empty Today says nothing is open once.
+// Case 19, tasks.state: Tasks keeps its state and its empty states are true. V60-81: a typed search survives a view
+// switch and an opened task, and a list of finished tasks survives a reload. V60-78: a workspace without tasks says so,
+// and an empty Overview says once that nothing is due.
 import assert from "node:assert/strict";
+import { expectCount, links, rows } from "../lib/list-page.mjs";
 import { eventually } from "../lib/page.mjs";
 import { flow } from "../lib/spec.mjs";
 
 flow("tasks.state", { kinds: ["desktop", "phone"], timeout: 180_000 }, async ({ page, phone, go }) => {
-  const search = page.getByLabel("Search tasks");
-  const openFilters = async () => {
-    if (phone) await page.getByRole("button", { name: /^Add & filter/ }).click();
-    else await page.getByRole("button", { name: /^Filters/ }).click();
-  };
+  const search = page.getByRole("searchbox", { name: "Search tasks" });
+  const asked = (name) => new URL(page.url()).searchParams.get(name);
 
   // V60-81: the search typed but not yet committed (no Enter, no blur) goes with the view switch.
-  {
+  if (!phone) {
+    const view = (name) => page.getByRole("navigation", { name: "View" }).getByRole("link", { name, exact: true }).click();
     await go("/tasks");
-    if (phone) await openFilters();
     await search.fill("Orbit");
-    await page.getByRole("link", { name: "Board", exact: true }).click();
-    await eventually(() => assert.match(page.url(), /view=board/));
-    assert.match(page.url(), /q=Orbit/, "the typed search was dropped by the view switch");
-    assert.equal(await search.inputValue(), "Orbit");
-    await page.getByRole("link", { name: "List", exact: true }).click();
-    await eventually(() => assert.match(page.url(), /view=list/));
-    assert.equal(await search.inputValue(), "Orbit", "the search was cleared on the second switch");
+    await view("Board");
+    await page.locator(".dodd-board").waitFor();
+    assert.deepEqual([asked("view"), asked("q"), await search.inputValue()], ["board", "Orbit", "Orbit"], "the typed search was dropped by the view switch");
+    await view("List");
+    await rows(page).first().waitFor();
+    assert.deepEqual([asked("view"), asked("q"), await search.inputValue()], [null, "Orbit", "Orbit"], "the search was cleared on the second switch");
   }
 
   // V60-81: opening a task with the search typed (no Enter, no blur first) keeps it in the address, the box and the list.
   {
-    await go("/tasks?view=list");
-    if (phone) await openFilters();
+    await go("/tasks");
     await search.fill("Orbit");
-    const shown = await page.locator("tr.rg-row[data-register-row]").count();
-    assert.ok(shown > 0);
-    await page.locator("tr.rg-row[data-register-row] a.tk-row-id").first().click();
-    await eventually(() => assert.match(page.url(), /task=/));
-    assert.match(page.url(), /q=Orbit/, "opening a task dropped the typed search from the address");
-    if (!phone) {
-      assert.equal(await search.inputValue(), "Orbit");
-      assert.equal(await page.locator("tr.rg-row[data-register-row]").count(), shown, "the list changed when the task opened");
-    }
+    await eventually(() => assert.equal(asked("q"), "Orbit"));
+    const shown = await expectCount(page);
+    assert.ok(shown[0] > 0 && shown[0] < shown[1]);
+    await rows(page).first().click();
+    await eventually(() => assert.ok(asked("task")));
+    assert.equal(asked("q"), "Orbit", "opening a task dropped the typed search from the address");
+    if (phone) await page.goBack(); // it covers the list
+    assert.deepEqual([await search.inputValue(), await expectCount(page)], ["Orbit", shown], "the list changed when the task opened");
   }
 
-  // V60-81: a Finished list survives a reload, with a task chosen from it; Clear filters brings the open list back.
+  // V60-81: the old address of the finished tasks, with one of them open, still leads to them; Clear filters brings the open ones back.
   {
-    await go("/tasks?view=list");
-    await openFilters();
-    await page.getByRole("button", { name: /^Which tasks/ }).click();
-    await page.getByRole("option", { name: "Finished" }).click();
-    await eventually(() => assert.match(page.url(), /show=done/));
-    const rows = () => page.evaluate(() => [...document.querySelectorAll("tr.rg-row")].map((r) => r.getAttribute("data-cat")));
-    const before = await rows();
-    assert.ok(before.length > 0 && before.every((c) => c === "closed"), `the Finished list shows ${before.join(",")}`);
-    const id = await page.locator("tr.rg-row[data-register-row]").first().getAttribute("data-register-row");
-    await go(`/tasks?view=list&show=done&task=${id}`);
-    assert.deepEqual(await rows(), before, "a reload put the finished list back to open tasks");
-    if (!phone) { // on a phone the open task is a page of its own, over the filters
-      await page.getByRole("button", { name: /^Filters/ }).click();
-      await page.getByRole("button", { name: "Clear filters" }).click();
-      await eventually(() => assert.doesNotMatch(page.url(), /show=/, "Clear filters kept the finished list"));
+    await go("/tasks?status=closed");
+    const finished = await links(page).allTextContents();
+    assert.ok(finished.length > 0);
+    for (const row of await rows(page).allInnerTexts()) assert.match(row, /Done|Dropped/);
+    await rows(page).first().click();
+    await eventually(() => assert.ok(asked("task")));
+    await go(`/tasks?view=list&show=done&task=${asked("task")}`);
+    await eventually(async () => assert.deepEqual([await links(page).allTextContents(), asked("status")], [finished, "closed"], "an old link to the finished list opened something else"));
+    if (!phone) { // on a phone the open task covers the filters
+      await page.getByRole("button", { name: /^Filters/ }).click(); // beside an open task the filters are folded
+      await page.getByRole("button", { name: "Clear", exact: true }).click();
+      await eventually(() => assert.equal(asked("status"), null, "Clear kept the finished list"));
+      assert.ok(asked("task"), "the open task stays open");
     }
   }
 });
 
-flow("tasks.state.empty", { server: "empty", kinds: ["desktop", "phone"] }, async ({ page, phone, go }) => {
+flow("tasks.state.empty", { server: "empty", kinds: ["desktop", "phone"] }, async ({ page, go }) => {
   await go("/tasks");
-  const text = await page.locator(".tk-empty-big").innerText();
+  const text = await page.locator("main").innerText();
   // No tasks at all and no filter: "No tasks yet", not a sentence about filters (design review N8).
-  assert.match(text, /^No tasks yet./);
-  if (phone) {
-    assert.doesNotMatch(text, /above/, "the phone empty state points to a field that is not there");
-    assert.match(text, /Add & filter/);
-  } else {
-    assert.match(text, /Add one in the field above/);
-  }
+  assert.match(text, /No tasks yet/);
+  assert.doesNotMatch(text, /match these filters/);
   await go("/");
-  const today = await page.locator("main").innerText();
-  assert.match(today, /Nothing is late, started or waiting/);
-  assert.doesNotMatch(today, /No open tasks\./, "Today says nothing is open twice");
+  const overview = await page.locator("main").innerText();
+  for (const words of ["No project needs attention", "Nothing is due in the next 7 days"]) assert.equal(overview.split(words).length, 2, `Overview says "${words}" once`);
 });

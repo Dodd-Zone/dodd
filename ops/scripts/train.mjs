@@ -31,6 +31,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { repoFromRemoteUrl } from '../../packages/core-lib/src/repo-url.mjs';
 import { runGh } from './lib/gh.mjs';
 import { parseCiCommands } from './lib/ci-commands.mjs';
 import { STAGE, passedPushChecks, sleepSync } from './lib/release-flow.mjs';
@@ -76,10 +77,7 @@ const tryGit = (cwd, ...a) => {
 
 /** <owner>/<name> from the remote's GitHub URL. */
 function repoOf(dir, remote) {
-  const url = tryGit(dir, 'remote', 'get-url', remote) ?? '';
-  const m = /github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?\/?$/.exec(url);
-  if (!m) refuse(`cannot tell the GitHub repo from remote ${remote}; pass --repo <owner>/<name>`);
-  return m[1];
+  return repoFromRemoteUrl(tryGit(dir, 'remote', 'get-url', remote)) ?? refuse(`cannot tell the GitHub repo from remote ${remote}; pass --repo <owner>/<name>`);
 }
 
 function gh(args) {

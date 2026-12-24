@@ -14,13 +14,20 @@ const CSS = [
   'count-badge/count-badge', 'key/key', 'tag/tag', 'owner-mark/owner-mark', 'working-now/working-now', 'risk-mark/risk-mark', 'time/time',
   'sparkline/sparkline', 'metric/metric', 'value-widget/value-widget', 'progress/progress', 'steps/steps',
   'run-dots/run-dots', 'health-strip/health-strip', 'flow-chart/flow-chart',
-  'row/row', 'disclosure/disclosure',
-  'copy/copy', 'path/path', 'menu/menu', 'confirm/confirm',
+  'row/row', 'disclosure/disclosure', 'toolbar/toolbar', 'show-more/show-more', 'empty-state/empty-state', 'skeleton/skeleton', 'board/board',
+  'copy/copy', 'path/path', 'menu/menu', 'confirm/confirm', 'properties/properties', 'applied-confirmation/applied-confirmation', 'decision-bar/decision-bar',
+  'toast/toast', 'inline-alert/inline-alert', 'freshness/freshness', 'form-section/form-section', 'save-bar/save-bar',
+  'section-header/section-header', 'local-tabs/local-tabs', 'record-header/record-header', 'side-panel/side-panel',
+  'document/document', 'code-block/code-block', 'compare-files/compare-files', 'log/log', 'transcript/transcript',
   'field/field', 'text-field/text-field', 'search-field/search-field', 'choice/choice', 'choice-chips/choice-chips', 'switch/switch',
+  'sheet/sheet', 'dialog/dialog', 'select/select', 'combobox/combobox', 'date-picker/date-picker', 'time-picker/time-picker', 'path-picker/path-picker',
+  'colour-field/colour-field', 'editable-collection/editable-collection',
+  'schedule-editor/schedule-editor',
   'examples/examples',
 ];
 
-export async function examplesPage() {
+/** `strict`: with React's development build, whose strict mode runs every effect twice. */
+export async function examplesPage({ strict = false } = {}) {
   const require = createRequire(import.meta.url);
   const from = (pkg) => createRequire(require.resolve(`${pkg}/package.json`));
   const esbuild = from('tsx')('esbuild');
@@ -29,7 +36,7 @@ export async function examplesPage() {
     bundle: true, write: false, minify: true, format: 'iife', platform: 'browser', target: 'es2022', jsx: 'automatic',
     // esbuild does not follow pnpm's junctions on Windows, so react-dom's own dependency is named here.
     alias: { scheduler: from('react-dom').resolve('scheduler') },
-    define: { 'process.env.NODE_ENV': '"production"' },
+    define: { 'process.env.NODE_ENV': strict ? '"development"' : '"production"' },
     logLevel: 'error',
   });
   const css = CSS.map((name) => readFileSync(join(root, 'src', `${name}.css`), 'utf8')).join('\n');

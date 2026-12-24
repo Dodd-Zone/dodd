@@ -4,7 +4,7 @@
  * `relative` "3h ago", "in 3 days"; `ago` the same for what has happened, never "in …"; `due` "Today", "3 days overdue", "2h overdue"; `agenda` "Tomorrow", "Wed 23 Dec"; `date` "24 Dec";
  * `clock` "tomorrow 03:00", "28 Dec 08:00", and "in 18 min" for what is less than an hour ahead; `waited` "waited 2 days".
  */
-export const TIME_FORMATS = ['relative', 'ago', 'due', 'agenda', 'date', 'clock', 'waited'] as const;
+export const TIME_FORMATS = ['relative', 'ago', 'due', 'agenda', 'date', 'clock', 'time', 'waited'] as const;
 export type TimeFormat = (typeof TIME_FORMATS)[number];
 
 export interface TimeInput {
@@ -27,7 +27,7 @@ export interface TimeWords {
   tone: 'normal' | 'muted' | 'attention';
 }
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+export const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MINUTE = 60_000;
 const DAY = 1440 * MINUTE;
@@ -60,7 +60,7 @@ function zoneFormat(timeZone: string): Intl.DateTimeFormat | undefined {
 }
 
 /** The day number of "2026-12-24", or undefined when there is no such day (30 February, year 0001). */
-function dayNumber(date: string): number | undefined {
+export function dayNumber(date: string): number | undefined {
   const ms = /^[1-9]\d{3}-\d{2}-\d{2}$/.test(date) ? Date.parse(`${date}T00:00:00Z`) : NaN;
   return !Number.isNaN(ms) && new Date(ms).toISOString().slice(0, 10) === date ? ms / DAY : undefined;
 }
@@ -130,6 +130,12 @@ export function elapsed(from: TimeInput['value'], now: TimeInput['now']): string
   return minutes > 0 ? hours(minutes, 0) : undefined;
 }
 
+/** Whole minutes since a moment; 0 for one just ahead, as two clocks never quite agree. Undefined for a plain date, further ahead, or when either can't be read. */
+export function minutesSince(value: TimeInput['value'], now: TimeInput['now']): number | undefined {
+  const [then, end] = [instant(value), instant(now)];
+  return then === undefined || end === undefined || then - end > SKEW ? undefined : Math.max(0, Math.floor((end - then) / MINUTE));
+}
+
 /** The words for a time, or undefined when the value, `now` or the zone cannot be read, or when `ago` or `waited` lies ahead. */
 export function timeWords({ value, now, timeZone, format = 'relative' }: TimeInput): TimeWords | undefined {
   if (!TIME_FORMATS.includes(format)) throw new Error(`unknown time format: ${String(format)}`);
@@ -158,6 +164,8 @@ export function timeWords({ value, now, timeZone, format = 'relative' }: TimeInp
   } else if (format === 'clock') {
     const soon = minutes !== undefined && minutes > 0 && minutes < 60;
     text = soon ? `in ${minutes} min` : [nearDay(distance) ?? date(then.day, today.day), then.clock].filter(Boolean).join(' ');
+  } else if (format === 'time') {
+    text = then.clock ?? date(then.day, today.day);
   } else if (format === 'waited') {
     const passed = minutes === undefined ? undefined : hours(Math.max(1, -minutes), distance);
     [text, tone] = [`waited ${passed ?? (distance < 0 ? count(-distance, 'day') : 'less than a day')}`, 'muted'];

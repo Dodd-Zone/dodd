@@ -6,7 +6,8 @@
 // Steps, each with its code:
 //   1 not-a-checkout     dir is the top of a Git checkout (or a worktree of a bare store)
 //   2 no-origin          it has an `origin` remote
-//     untrusted-origin   whose URL is a GitHub repository of a trusted owner (TRUSTED_SOURCES)
+//     untrusted-origin   whose URL is a GitHub repository of a trusted owner (TRUSTED_SOURCES), or the one
+//                        repository a source names (a community pack's, pack-trust.mjs communitySource)
 //   3 tag-missing        refs/tags/v<version> exists and peels to a commit C
 //   4 tag-not-on-main    C is reachable from origin's main (the S-15 rule, releases.mjs mainRefs)
 //   5 head-not-at-tag    HEAD is C
@@ -28,12 +29,12 @@ import path from 'node:path';
 import { TRUSTED_SOURCES, parsePackManifest } from '../../../packages/core-lib/src/pack-host.mjs';
 
 const SEMVER = /^\d+\.\d+\.\d+$/;
-const OWNER = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
+const OWNER = /^[A-Za-z0-9](?:[A-Za-z0-9_-]{0,38})$/;
 const REPO = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 
 /** Run a program (with `input` on stdin and `env` when given); stdout as text, or a throw on a non-zero exit. Tests replace it. */
-export function defaultExec(file, args, { cwd, input, env } = {}) {
-  return execFileSync(file, args, { cwd, input, env, encoding: 'utf8', stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'], windowsHide: true, timeout: 30000, maxBuffer: 64 * 1024 * 1024 });
+export function defaultExec(file, args, { cwd, input, env, timeout = 30000 } = {}) {
+  return execFileSync(file, args, { cwd, input, env, encoding: 'utf8', stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'], windowsHide: true, timeout, maxBuffer: 64 * 1024 * 1024 });
 }
 
 /**
@@ -73,22 +74,22 @@ function sshHostname(alias, exec) {
 }
 
 /**
- * Which trusted source an origin URL belongs to: { ok: true, source, repo, where } or { ok: false, where }.
- * `where` is the URL without user info, for messages. A dotless SSH host is an alias and counts only when
- * `ssh -G <alias>` reports the source's host.
+ * Which trusted source an origin URL belongs to: { ok: true, source, repo, where } or { ok: false, where, unresolved? }.
+ * A source with a `repo` matches that repository only. `where` is the URL without user info, for messages. A
+ * dotless SSH host is an alias and counts only when `ssh -G <alias>` reports the source's host. `unresolved` says
+ * that the names are a source's and only the alias means nothing on this machine, so it may be the source all the same.
  */
 export function trustedOrigin(url, { sources = TRUSTED_SOURCES, exec = defaultExec } = {}) {
   const o = parseOriginUrl(url);
   if (!o) return { ok: false, where: 'an origin URL that is not a GitHub repository URL' };
   const where = `${o.host}/${o.owner}/${o.repo}`;
-  let host = o.host;
-  if (o.scheme !== 'https' && !host.includes('.')) host = sshHostname(o.host, exec) ?? `${o.host} (unresolved SSH alias)`;
-  for (const [id, s] of Object.entries(sources)) {
-    if (s.kind === 'github' && host === s.host.toLowerCase() && o.owner.toLowerCase() === s.owner.toLowerCase()) {
-      return { ok: true, source: id, repo: o.repo, where };
-    }
-  }
-  return { ok: false, where: host === o.host ? where : `${where} (host ${host})` };
+  const alias = o.scheme !== 'https' && !o.host.includes('.');
+  const host = alias ? sshHostname(o.host, exec) ?? `${o.host} (unresolved SSH alias)` : o.host;
+  const named = Object.entries(sources).filter(([, s]) => s.kind === 'github' && o.owner.toLowerCase() === s.owner.toLowerCase() && (s.repo === undefined || o.repo.toLowerCase() === s.repo.toLowerCase()));
+  const from = named.find(([, s]) => host === s.host.toLowerCase());
+  if (from) return { ok: true, source: from[0], repo: o.repo, where };
+  // ssh answers with the alias itself when its configuration does not know it.
+  return { ok: false, where: host === o.host ? where : `${where} (host ${host})`, ...(alias && named.length && !host.includes('.') && { unresolved: true }) };
 }
 
 const fail = (code, message) => ({ ok: false, code, message });
@@ -157,7 +158,7 @@ export function verifyRelease({ dir, id, version, sources = TRUSTED_SOURCES, exe
   const url = tryGit('config', '--get', 'remote.origin.url');
   if (!url) return fail('no-origin', 'the checkout has no origin remote');
   const origin = trustedOrigin(url, { sources, exec });
-  if (!origin.ok) return fail('untrusted-origin', `origin is ${origin.where}, which is not a trusted source (${Object.values(sources).map((s) => `${s.host}/${s.owner}`).join(', ') || 'none'})`);
+  if (!origin.ok) return fail('untrusted-origin', `origin is ${origin.where}, which is not a trusted source (${Object.values(sources).map((s) => `${s.host}/${s.owner}${s.repo ? `/${s.repo}` : ''}`).join(', ') || 'none'})`);
 
   // 3 & 4. Resolve the tag and main refs in one git call.
   const tag = `v${version}`;
@@ -271,4 +272,15 @@ export function verifyRelease({ dir, id, version, sources = TRUSTED_SOURCES, exe
   if (pkg?.version !== version) return fail('manifest-mismatch', `package.json at ${tag} says version ${JSON.stringify(pkg?.version)}, not ${version}`);
 
   return { ok: true, source: origin.source, repo: origin.repo, commit };
+}
+
+/**
+ * Where the checkout in `dir` says it is from: trustedOrigin's answer, or null when the folder is not the top of a
+ * Git checkout or has no origin. It says nothing about the files; only verifyRelease compares those.
+ */
+export function checkoutOrigin(dir, { sources = TRUSTED_SOURCES, exec = defaultExec } = {}) {
+  const git = (...args) => { try { return String(exec('git', [...READ_ONLY, '-C', dir, ...args], { env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } })).trim(); } catch { return null; } };
+  const top = git('rev-parse', '--show-toplevel');
+  const url = top && same(top, dir) ? git('config', '--get', 'remote.origin.url') : null;
+  return url ? trustedOrigin(url, { sources, exec }) : null;
 }

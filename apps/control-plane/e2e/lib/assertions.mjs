@@ -28,8 +28,8 @@ const CONTROLS = "a[href],button,input:not([type=hidden]),select,textarea,summar
 const settled = (read, isBad = (r) => r.length) => eventually(async () => { const r = await read(); if (isBad(r)) throw Object.assign(new Error("layout"), { found: r }); return r; }, { timeout: 1500, every: 250 }).catch((e) => { if (e.found) return e.found; throw e; });
 const run = (page, fnBody, arg) => page.evaluate(`(async (arg) => { ${IN_PAGE}\n${fnBody} })(${JSON.stringify(arg ?? null)})`);
 
-// Regions that scroll sideways on purpose although they are tall: the Tasks board (a kanban).
-const INTENDED_SCROLLERS = ".tk-board";
+// Regions that scroll sideways on purpose although they are tall: the Tasks board (a kanban), and code.
+const INTENDED_SCROLLERS = ".dodd-board [data-part='columns'], .dodd-code pre, .dodd-document pre";
 
 /** No clipped text or controls. `scope`: a CSS selector (default the whole page). */
 export async function expectNotClipped(page, { scope = "body", ignore = "" } = {}) {

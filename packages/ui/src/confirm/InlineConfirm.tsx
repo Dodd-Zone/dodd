@@ -1,9 +1,11 @@
 'use client';
-import { cloneElement, useEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactElement } from 'react';
+import { cloneElement, useContext, useEffect, useId, useLayoutEffect, useReducer, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactElement, type RefObject } from 'react';
 import { Button, type ButtonProps } from '../button/Button.tsx';
 import { spinnerTree } from '../button/spinner.ts';
 import { ownPresses, useMergedRef } from '../host-events.ts';
+import { OpenQuestions } from '../open-questions.ts';
 import { toReact } from '../react.ts';
+import { TYPING } from '../typing.ts';
 import { useOpen, type OpenProps } from '../use-open.ts';
 import { usePressGuard } from '../use-press-guard.ts';
 
@@ -19,7 +21,7 @@ export interface InlineConfirmProps extends OpenProps {
   /** The action is running. Set it in `onConfirm`; `busyLabel` then takes the place of the question. */
   busy?: boolean;
   busyLabel?: string;
-  /** The id of the record the action is for. An open question closes when it changes, so the answer cannot reach another record. */
+  /** The id of the record the action is for. An open question closes when it changes, so the answer cannot reach another record. A Side panel does that by itself, for its own record. */
   record?: string;
   /** The button that asks, shown while there is no question. Without one the host opens the question itself, with `open`. */
   trigger?: ReactElement<ButtonProps>;
@@ -27,9 +29,9 @@ export interface InlineConfirmProps extends OpenProps {
   className?: string;
 }
 
-/** Whether the question is still open for the record it was opened for. When that changes it is closed at once, and `close` tells the host. */
-function useSameRecord(asked: boolean, record: string | undefined, close: () => void): boolean {
-  const [seen, setSeen] = useState({ asked, record, stale: false });
+/** Whether the question is still open for the record it was opened for. When that changes it is closed at once, and `close` tells the host. `left`: it came up open, but was asked about the record before. */
+function useSameRecord(asked: boolean, record: string | undefined, left: () => boolean, close: () => void): boolean {
+  const [seen, setSeen] = useState(() => ({ asked, record, stale: left() }));
   if (seen.asked !== asked || seen.record !== record) {
     setSeen({ asked, record, stale: asked && (seen.stale || (seen.asked && seen.record !== record)) });
   }
@@ -39,14 +41,38 @@ function useSameRecord(asked: boolean, record: string | undefined, close: () => 
   return asked && !seen.stale;
 }
 
+/** True while React puts up what came with one change of the page, when an open question went away with that change and its host was only just told. */
+let justTold = false;
+
+/** A question that goes away while it is open, such as with the record it stood in, tells its host that it is closed. Otherwise the next one would come up open, and its answer would reach another record. */
+function useToldWhenGone(root: RefObject<HTMLElement | null>, asked: boolean, close: () => void): void {
+  const panel = useContext(OpenQuestions);
+  const last = useRef<{ element: HTMLElement | null; asked: boolean; close: () => void }>({ element: null, asked, close });
+  useLayoutEffect(() => {
+    last.current = { element: root.current, asked, close };
+    if (asked) panel?.asked.set(last, panel.record);
+    else panel?.asked.delete(last);
+  });
+  useEffect(() => () => {
+    const { element, asked, close } = last.current;
+    // Strict mode runs this once for a question that stays on the page.
+    if (!asked || !element || element.isConnected) return;
+    justTold = true;
+    queueMicrotask(() => { justTold = false; });
+    close();
+  }, []);
+}
+
 /**
  * One question before a costly or risky action. Focus goes to Cancel when it opens and back to where it came
- * from when it closes. Escape cancels. Style it with `confirm.css`, `button.css` and `tooltip.css`.
+ * from when it closes; to the question itself when the host opens it while somebody types, so that the next key answers nothing. Escape cancels. Style it with `confirm.css`, `button.css` and `tooltip.css`.
  */
 export function InlineConfirm(props: InlineConfirmProps): ReactElement | null {
   const { question, confirmLabel, cancelLabel = 'Cancel', tone = 'plain', layout = 'row', busy = false, busyLabel = 'Working…', record, trigger, onConfirm, className } = props;
   const [asked, setOpen] = useOpen(props);
-  const open = useSameRecord(asked, record, () => setOpen(false));
+  const panel = useContext(OpenQuestions);
+  const left = () => props.open === true && panel !== null && [...panel.asked.values()].some((of) => of !== panel.record);
+  const open = useSameRecord(asked, record, left, () => setOpen(false));
   const view = busy ? 'busy' : open ? 'confirming' : 'idle';
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
@@ -59,14 +85,18 @@ export function InlineConfirm(props: InlineConfirmProps): ReactElement | null {
   const pressed = useRef(false);
   const tooSoon = usePressGuard(view === 'confirming');
   const triggerRef = useMergedRef(button, trigger?.props.ref);
+  const [looked, lookAgain] = useReducer((n: number) => n + 1, 0);
+  useToldWhenGone(root, asked, () => setOpen(false));
 
   useEffect(() => {
     if (shown.current === view) return;
+    // It came up open in place of one that went away open. Its host has just been told, and closes it with the next drawing: no focus before that.
+    if (view === 'confirming' && justTold) return lookAgain();
     shown.current = view;
     const active = document.activeElement;
     if (view === 'confirming') {
       from.current ??= { element: active === document.body ? null : active };
-      cancel.current?.focus();
+      (active?.matches(TYPING) ? root : cancel).current?.focus();
       return;
     }
     // Focus that has since moved elsewhere on the page is left there.
@@ -75,10 +105,11 @@ export function InlineConfirm(props: InlineConfirmProps): ReactElement | null {
       if (ours) status.current?.focus();
       return;
     }
-    const back = button.current ?? from.current?.element;
+    const came = from.current?.element;
+    const back = came?.isConnected && came.matches(TYPING) ? came : button.current ?? came;
     from.current = null;
     if (ours && back instanceof HTMLElement && back.isConnected) back.focus();
-  }, [view]);
+  }, [view, looked]);
 
   const confirm = (e: MouseEvent) => {
     if (tooSoon(e)) return cancel.current?.focus(); // the press moved focus here: back to the safe choice
@@ -106,11 +137,11 @@ export function InlineConfirm(props: InlineConfirmProps): ReactElement | null {
   return (
     <div
       ref={root}
-      className={className ? `dodd-confirm ${className}` : 'dodd-confirm'}
+      className={['dodd-confirm', view === 'confirming' && 'dodd-focus', className].filter(Boolean).join(' ')}
       data-state={view}
       data-tone={tone}
       data-layout={layout}
-      {...(view === 'confirming' ? { role: 'group', 'aria-labelledby': id } : {})}
+      {...(view === 'confirming' ? { role: 'group', 'aria-labelledby': id, tabIndex: -1 } : {})}
       onFocus={() => { if (view !== 'idle') from.current ??= { element: null }; }}
       onClick={ownPresses.onClick}
       onKeyDown={onKeyDown}

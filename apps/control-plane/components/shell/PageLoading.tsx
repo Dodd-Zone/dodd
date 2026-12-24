@@ -4,7 +4,7 @@ import { usePathname } from "next/navigation";
 import { documentTitle } from "@/lib/page-titles";
 
 // Shown the moment a page is opened, while its server component reads and
-// prepares the data (Today's checks, the Inbound feed, the Library index).
+// prepares the data (Overview's numbers, the Inbound feed, the Library index).
 // Route segments that stream use this as their Suspense fallback. The shape is the design's
 // loading state: a title, then rows of the route's height, so nothing jumps
 // when the data arrives.

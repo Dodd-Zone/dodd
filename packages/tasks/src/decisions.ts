@@ -20,8 +20,8 @@ import { TaskNotFoundError, type TaskStore } from "./store.ts";
 import { recordActivity } from "./activity.ts";
 import { localDay } from "./derive.ts";
 import { StoreBusyError, withStoreWrite } from "./write-lock.ts";
-import { acknowledgeNumbered, answerPreconditionOf, earlierTarget, notePendingDelivery, TASK_ID, claimAnswerSchema, claimWithdrawalSchema, DecisionConflictError, DecisionPartialWriteError, DecisionStateError, projectNumbered, publishClaim, readNumbered, writeNumberedMirror, type ClaimState, type NumberedClaim } from "./numbered-answers.ts";
-export { answerPreconditionOf, DecisionConflictError, DecisionPartialWriteError, DecisionStateError, DecisionFilesystemError } from "./numbered-answers.ts";
+import { acknowledgeNumbered, answerPreconditionOf, earlierTarget, notePendingDelivery, shownQuestionDigest, TASK_ID, claimAnswerSchema, claimWithdrawalSchema, DecisionConflictError, DecisionPartialWriteError, DecisionStateError, projectNumbered, publishClaim, readNumbered, writeNumberedMirror, type ClaimState, type NumberedClaim } from "./numbered-answers.ts";
+export { answerPreconditionOf, shownQuestionDigest, DecisionConflictError, DecisionPartialWriteError, DecisionStateError, DecisionFilesystemError } from "./numbered-answers.ts";
 export type { ClaimAnswerInput, ClaimWithdrawalInput } from "./numbered-answers.ts";
 
 export const AskerSchema = z.object({
@@ -39,6 +39,9 @@ export const DecisionInputSchema = z
     allow_other: z.boolean().default(true),
     /** What the user needs to know to answer, in a few lines of markdown. */
     context: z.string().max(2000).optional(),
+    /** What the question rests on. `references`: paths, kept as text and never opened; `sessions`: Claude session ids. */
+    references: z.array(z.string().trim().min(1).max(300)).max(10).optional(),
+    sessions: z.array(z.string().trim().min(1).max(120)).max(10).optional(),
     asked_by: AskerSchema,
   })
   .strict();
@@ -51,14 +54,18 @@ export interface Decision {
   options: string[];
   allow_other: boolean;
   context?: string;
+  /** Paths and session ids the asker named as evidence. Absent when it named none; an older Dodd ignores them. */
+  references?: string[];
+  sessions?: string[];
   asked_by: { kind: "task" | "job" | "session"; ref: string };
   /** A task's question only: the task id its ref named when it was asked, or null
    *  if it named none then. Absent when an older Dodd asked it. */
   task_id?: string | null;
   created: string;
   /** `task_id` on a numbered task answer: the task that receives it, fixed by its
-   *  claim (null: none, and none later). */
-  answer?: { choice: string; note?: string; at: string; rev?: number; claim_digest?: string; task_id?: string | null };
+   *  claim (null: none, and none later). `decidedBy`: who answered or withdrew,
+   *  where that is known (a click in the dashboard). */
+  answer?: { choice: string; note?: string; at: string; rev?: number; claim_digest?: string; task_id?: string | null; decidedBy?: "me" };
   damaged?: { rev: number; digest: string };
   withdrawn?: { at: string; reason: string };
   /** When the answer reached the asker (a job run that read it, a task note written). */
@@ -157,7 +164,7 @@ function newId(): string {
  *  broken task file leaves the answer open: null is kept for good, an error can be retried. */
 export type TaskResolver = (ref: string, notAfter?: string) => string | null;
 
-export function taskResolver(store: Pick<TaskStore, "get" | "list" | "trashed">): TaskResolver {
+export function taskResolver(store: Pick<TaskStore, "get" | "listFromDisk" | "trashed">): TaskResolver {
   return (ref, notAfter) => {
     const r = ref.trim().toUpperCase();
     const unknown = (broken: Task | undefined) => {
@@ -167,7 +174,8 @@ export function taskResolver(store: Pick<TaskStore, "get" | "list" | "trashed">)
     const hidden = (tasks: () => Task[]) => { if (!TASK_ID.test(r)) unknown(tasks().find((x) => x.broken && !x.key)); };
     let t = store.get(r) ?? undefined;
     if (!t) {
-      hidden(() => store.list());
+      // From disk: list() can still show a task whose file another program holds right now, and null is kept for good.
+      hidden(() => store.listFromDisk());
       const trash = store.trashed();
       t = trash.find((x) => x.id === r || x.key === r);
       if (!t) hidden(() => trash);
@@ -209,6 +217,8 @@ export function askDecision(stateDir: string, input: unknown, opts: AskOptions =
     options: f.options,
     allow_other: f.allow_other,
     ...(f.context ? { context: f.context } : {}),
+    ...(f.references?.length ? { references: f.references } : {}),
+    ...(f.sessions?.length ? { sessions: f.sessions } : {}),
     asked_by: f.asked_by,
     ...bound,
     created: new Date().toISOString(),
@@ -248,18 +258,44 @@ export function decisionQueueState(stateDir: string): FolderState {
   return folderState(dir(stateDir), (name) => ID.test(name.endsWith(".json") ? name.slice(0, -5) : ""));
 }
 
+/** A question that is on disk and can't be listed. The reason holds no path. */
+export interface UnreadDecision {
+  id: string;
+  reason: string;
+  /** Who asked, where the file can still say it. */
+  asker?: Pick<Decision, "asked_by" | "task_id">;
+}
+
 /** Questions, newest first. A file that does not parse, or a question whose
  *  numbered store cannot be read (getDecision reports why), is skipped. */
 export function listDecisions(stateDir: string, filter: DecisionFilter = {}): Decision[] {
+  return readDecisions(stateDir, filter).decisions;
+}
+
+/** listDecisions, and the questions it had to skip. A skipped one may be open: nothing says it was answered. */
+export function readDecisions(stateDir: string, filter: DecisionFilter = {}): { decisions: Decision[]; unread: UnreadDecision[] } {
   const d = dir(stateDir);
-  if (!existsSync(d)) return [];
+  const unread: UnreadDecision[] = [];
+  let files: string[];
+  try {
+    files = readdirSync(d);
+  } catch (error) {
+    // Only a folder that isn't there is an empty queue: one that may not be opened throws.
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    return { decisions: [], unread };
+  }
   const out: Decision[] = [];
-  for (const f of readdirSync(d)) {
+  const skip = (id: string, reason: string, q: Partial<Decision> | null) =>
+    unread.push({ id, reason, ...(typeof q?.asked_by?.kind === "string" && typeof q.asked_by.ref === "string" ? { asker: { asked_by: q.asked_by, ...(q.task_id !== undefined ? { task_id: q.task_id } : {}) } } : {}) });
+  for (const f of files) {
     if (!f.endsWith(".json")) continue;
     const id = f.slice(0, -5);
     if (!ID.test(id)) continue;
     const stored = readStoredDecision(stateDir, id);
-    if (!stored) continue;
+    if (!stored || !isQuestion(stored, id)) {
+      skip(id, "its file can't be read", stored);
+      continue;
+    }
     let q: Decision;
     try {
       // One question's damaged store must not hide every other question.
@@ -269,6 +305,7 @@ export function listDecisions(stateDir: string, filter: DecisionFilter = {}): De
     if (filter.asked_by?.ref && stored.asked_by.ref !== filter.asked_by.ref) continue;
       q = projectNumbered(stateDir, stored, readNumbered(stateDir, id), filter.open !== true);
     } catch {
+      skip(id, "its answer record is damaged", stored);
       continue;
     }
     if (filter.open === true && q.answer) continue;
@@ -276,16 +313,24 @@ export function listDecisions(stateDir: string, filter: DecisionFilter = {}): De
     if (filter.undelivered && (!q.answer || q.delivered_at)) continue;
     out.push(q);
   }
-  return out.sort((a, b) => b.created.localeCompare(a.created));
+  return { decisions: out.sort((a, b) => (b.created ?? "").localeCompare(a.created ?? "")), unread };
 }
 
+/** JSON that parses but isn't a question must not break the list of the others. */
+function isQuestion(q: Partial<Decision>, id: string): boolean {
+  return q.id === id && typeof q.question === "string" && Array.isArray(q.options) && typeof q.asked_by?.kind === "string" && typeof q.asked_by.ref === "string";
+}
+
+/** `decidedBy`: "me" only from the dashboard's own route, after its check. */
+export interface Decider { decidedBy?: "me" }
+
 /** Record the user's answer: one of the options, or free text when allowed. */
-export function answerDecision(stateDir: string, id: string, choice: string, note?: string): Decision {
-  return withDecisionWrite(stateDir, () => saveAnswer(stateDir, id, choice, note));
+export function answerDecision(stateDir: string, id: string, choice: string, note?: string, by: Decider = {}): Decision {
+  return withDecisionWrite(stateDir, () => saveAnswer(stateDir, id, choice, note, by));
 }
 
 /** Caller owns the decision writer lock. */
-function saveAnswer(stateDir: string, id: string, choice: string, note?: string): Decision {
+function saveAnswer(stateDir: string, id: string, choice: string, note: string | undefined, { decidedBy }: Decider): Decision {
   const q = getDecision(stateDir, id);
   if (!q) throw new DecisionNotFoundError(id);
   if (q.answer?.rev !== undefined || q.damaged) throw new DecisionConflictError(q);
@@ -295,11 +340,11 @@ function saveAnswer(stateDir: string, id: string, choice: string, note?: string)
     throw new TaskValidationError([{ field: "choice", message: `pick one of: ${q.options.join(", ")}` }]);
   }
   if (c.length > 1000) throw new TaskValidationError([{ field: "choice", message: "keep the answer under 1000 characters" }]);
-  const next: Decision = { ...q, answer: { choice: c, ...(note?.trim() ? { note: note.trim().slice(0, 1000) } : {}), at: nextAnswerAt(q.answer?.at) } };
+  const next: Decision = { ...q, answer: { choice: c, ...(note?.trim() ? { note: note.trim().slice(0, 1000) } : {}), at: nextAnswerAt(q.answer?.at), ...(decidedBy ? { decidedBy } : {}) } };
   delete next.delivered_at;
   delete next.withdrawn; // answering a withdrawn question reopens it
   write(stateDir, next);
-  recordActivity(stateDir, { kind: "decision.answered", ref: next.id, title: next.question, detail: next.answer!.choice });
+  recordActivity(stateDir, { kind: "decision.answered", ref: next.id, title: next.question, detail: next.answer!.choice, outcome: "answered" });
   publishDecisionOutcome(stateDir, next, "answered", next.answer!.at, next.answer!.choice);
   return next;
 }
@@ -340,7 +385,7 @@ export function markDelivered(stateDir: string, seen: readonly Pick<Decision, "i
 }
 
 /** Withdraw a question nobody needs answered any more (the asker moved on). */
-export function withdrawDecision(stateDir: string, id: string, reason = "withdrawn"): Decision {
+export function withdrawDecision(stateDir: string, id: string, reason = "withdrawn", { decidedBy }: Decider = {}): Decision {
   return withDecisionWrite(stateDir, () => {
     const q = getDecision(stateDir, id);
     if (!q) throw new DecisionNotFoundError(id);
@@ -352,15 +397,16 @@ export function withdrawDecision(stateDir: string, id: string, reason = "withdra
     }
     const when = new Date().toISOString();
     // `withdrawn` is new on legacy rows (numbered claims already carry it); older readers ignore it.
-    const done: Decision = { ...q, answer: q.answer ?? { choice: `(${reason})`, at: when }, delivered_at: when, ...(q.answer ? {} : { withdrawn: { at: when, reason } }) };
+    const done: Decision = { ...q, answer: q.answer ?? { choice: `(${reason})`, at: when, ...(decidedBy ? { decidedBy } : {}) }, delivered_at: when, ...(q.answer ? {} : { withdrawn: { at: when, reason } }) };
     write(stateDir, done);
+    if (!q.answer) recordActivity(stateDir, { kind: "decision.withdrawn", ref: q.id, title: q.question, detail: reason });
     // Only a real withdrawal is an effect: withdrawing an answered question changes nothing.
     if (!q.answer) publishDecisionOutcome(stateDir, done, "withdrawn", done.withdrawn!.at);
     return done;
   });
 }
 
-export interface ClaimOptions {
+export interface ClaimOptions extends Decider {
   /** Required for a task's question that no earlier claim or ask bound to a task. */
   resolveTask?: TaskResolver;
 }
@@ -369,14 +415,15 @@ export interface ClaimOptions {
 export function claimAnswer(stateDir: string, id: string, input: unknown, opts: ClaimOptions = {}): Decision {
   const parsed = claimAnswerSchema.safeParse(input);
   if (!parsed.success) throw new TaskValidationError(issuesOf(parsed.error));
-  const { choice, note, expected, requestId } = parsed.data;
-  return saveClaim(stateDir, id, { kind: "answer", choice, ...(note ? { note } : {}) }, expected, requestId, opts);
+  const { choice, note, ...bound } = parsed.data;
+  return saveClaim(stateDir, id, { kind: "answer", choice, ...(note ? { note } : {}) }, bound, opts);
 }
 
 export function claimWithdrawal(stateDir: string, id: string, input: unknown, opts: ClaimOptions = {}): Decision {
   const parsed = claimWithdrawalSchema.safeParse(input);
   if (!parsed.success) throw new TaskValidationError(issuesOf(parsed.error));
-  return saveClaim(stateDir, id, { kind: "withdraw", reason: parsed.data.reason }, parsed.data.expected, parsed.data.requestId, opts);
+  const { reason, ...bound } = parsed.data;
+  return saveClaim(stateDir, id, { kind: "withdraw", reason }, bound, opts);
 }
 
 /** A task claim's target, decided once: an earlier claim's, else the ask-time
@@ -391,16 +438,19 @@ function claimTarget(stateDir: string, stored: Decision, top: ClaimState | null,
   return opts.resolveTask(stored.asked_by.ref, stored.created ?? "");
 }
 
-function saveClaim(stateDir: string, id: string, payload: { kind: "answer"; choice: string; note?: string } | { kind: "withdraw"; reason: string }, expected: string, requestId: string, opts: ClaimOptions): Decision {
+function saveClaim(stateDir: string, id: string, payload: { kind: "answer"; choice: string; note?: string } | { kind: "withdraw"; reason: string }, { expected, requestId, shown }: { expected: string; requestId: string; shown?: string }, opts: ClaimOptions): Decision {
   return withDecisionWrite(stateDir, () => {
     const stored = readStoredDecision(stateDir, id);
     if (!stored) throw new DecisionNotFoundError(id);
     const top = readNumbered(stateDir, id);
     const q = projectNumbered(stateDir, stored, top);
-    if (payload.kind === "answer" && !q.allow_other && !q.options.includes(payload.choice)) throw new TaskValidationError([{ field: "choice", message: `pick one of: ${q.options.join(", ")}` }]);
     const previous = top?.claim;
     const samePayload = previous?.kind === payload.kind && (payload.kind === "answer" ? previous.kind === "answer" && previous.choice === payload.choice && previous.note === payload.note : previous.kind === "withdraw" && previous.reason === payload.reason);
-    if (previous?.expected === expected && previous.requestId === requestId && samePayload) return q;
+    const retry = previous?.expected === expected && previous.requestId === requestId && samePayload;
+    // Before the choice is checked: an option may be missing because the question changed.
+    if (shown !== undefined && !retry && (shownQuestionDigest(q) !== shown || answerPreconditionOf(q) !== expected)) throw new DecisionConflictError(q);
+    if (payload.kind === "answer" && !q.allow_other && !q.options.includes(payload.choice)) throw new TaskValidationError([{ field: "choice", message: `pick one of: ${q.options.join(", ")}` }]);
+    if (retry) return q;
     if (answerPreconditionOf(q) !== expected || previous?.requestId === requestId) throw new DecisionConflictError(q);
     const rev = (top?.rev ?? 0) + 1;
     if (!Number.isSafeInteger(rev)) throw new DecisionStateError("answer revision space exhausted");
@@ -411,8 +461,10 @@ function saveClaim(stateDir: string, id: string, payload: { kind: "answer"; choi
       if (q.asked_by.kind === "task") notePendingDelivery(stateDir, id); // before the claim: a crash leaves only a hint
       if (!publishClaim(stateDir, claim)) throw new DecisionConflictError(getDecision(stateDir, id) ?? q);
       const saved = getDecision(stateDir, id)!;
+      // Kept in the mirror only: a claim's format is closed (an older Dodd reads one more field there as damage).
+      if (opts.decidedBy && saved.answer) saved.answer.decidedBy = opts.decidedBy;
       writeNumberedMirror(stateDir, saved); // the complete claim is authoritative
-      recordActivity(stateDir, { kind: "decision.answered", ref: id, title: q.question, detail: payload.kind === "answer" ? payload.choice : payload.reason });
+      recordActivity(stateDir, { kind: payload.kind === "answer" ? "decision.answered" : "decision.withdrawn", ref: id, title: q.question, detail: payload.kind === "answer" ? payload.choice : payload.reason, ...(payload.kind === "answer" ? { outcome: "answered" as const } : {}) });
       republishOutcome(stateDir, saved);
       return saved;
     } catch (error) {
@@ -434,7 +486,7 @@ export function answersForPrompt(qs: Decision[]): string {
  *  task's notes (so task_get shows it to the next session working on it) and
  *  the question is marked delivered. Jobs get theirs at their next run;
  *  sessions when they read it back. */
-export function answerAndDeliver(store: TaskStore, stateDir: string, id: string, choice: string, note?: string): Decision {
+export function answerAndDeliver(store: TaskStore, stateDir: string, id: string, choice: string, note?: string, by: Decider = {}): Decision {
   // Keep competing full handoffs out until the note is durable and acknowledged.
   // Lock order is always decision -> task; task writers never take this lock.
   return withDecisionWrite(stateDir, () => {
@@ -445,7 +497,7 @@ export function answerAndDeliver(store: TaskStore, stateDir: string, id: string,
     const repeat = !!prior?.answer && prior.answer.rev === undefined && !prior.withdrawn && !prior.damaged &&
       prior.answer.choice === choice.trim() && prior.answer.note === (note?.trim() ? note.trim().slice(0, 1000) : undefined);
     if (repeat && prior!.delivered_at) return prior!;
-    const q = repeat ? prior! : saveAnswer(stateDir, id, choice, note);
+    const q = repeat ? prior! : saveAnswer(stateDir, id, choice, note, by);
     if (q.asked_by.kind !== "task") return q;
     // A question bound when asked goes to that task only (none when null); the
     // ref is used only for a question an older Dodd asked.

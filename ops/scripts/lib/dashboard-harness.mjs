@@ -39,12 +39,12 @@ export async function waitForHealth(base, getLog) {
   }
 }
 
-export async function launchBrowser(playwright, explicit) {
+export async function launchBrowser(playwright, explicit, more = {}) {
   const attempts = [explicit && { executablePath: explicit }, { channel: "chrome" }, { channel: "msedge" }, {}].filter(Boolean);
   const errors = [];
   for (const a of attempts) {
     try {
-      return await playwright.chromium.launch({ headless: true, ...a });
+      return await playwright.chromium.launch({ headless: true, ...more, ...a });
     } catch (e) {
       errors.push(`${JSON.stringify(a)}: ${String(e.message).split("\n")[0]}`);
     }
@@ -72,7 +72,11 @@ export async function launchBrowserServer(playwright, explicit) {
  * reach the owner's machine turned off. `extra` wins.
  */
 export function dashboardEnv({ home, dist, extra = {} }) {
-  const env = { ...process.env, DODD_SCHEDULER: "0", DODD_MCP_HTTP: "0", DODD_NO_BROWSER: "1", NEXT_TELEMETRY_DISABLED: "1", NODE_ENV: "production", ...extra };
+  const env = { ...process.env, DODD_SCHEDULER: "0", DODD_MCP_HTTP: "0", DODD_NO_BROWSER: "1", NEXT_TELEMETRY_DISABLED: "1", NODE_ENV: "production" };
+  // System > Jobs reads the schedules that the agent tools keep in the user's folders. A test finds none there, unless it brings its own.
+  // Not on macOS: there the Claude app's folder is found through HOME, which only `extra` replaces.
+  if (home) for (const name of ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "T3CODE_HOME", "XDG_CONFIG_HOME", "APPDATA", "LOCALAPPDATA"]) env[name] = path.join(home, ".dodd", "no-agent-tools", name);
+  Object.assign(env, extra);
   // The workspace is the caller's, never the shell's: an inherited DODD_HOME could be a live one.
   if (home) env.DODD_HOME = home;
   else delete env.DODD_HOME;
@@ -90,9 +94,10 @@ export function buildDashboard({ app, env }) {
 }
 
 /** Async `next build` so callers can overlap fixture generation with compilation. */
-export function buildDashboardAsync({ app, env }) {
+export function buildDashboardAsync({ app, env, signal }) {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [nextBin(app), "build"], { cwd: app, env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+    signal?.addEventListener("abort", () => stopTree(child), { once: true });
     let out = "";
     const append = (d) => { out = (out + d).slice(-16_000); };
     child.stdout.on("data", append);
@@ -118,9 +123,9 @@ export function stopTree(child) {
   }
 }
 
-/** `next start` on a free loopback port; resolves when /api/health answers. */
-export async function startDashboard({ app, env, logFile }) {
-  const port = await freePort();
+/** `next start` on a free loopback port, or on `port`, for one that comes back where it was; resolves when /api/health answers. */
+export async function startDashboard({ app, env, logFile, port: given }) {
+  const port = given ?? await freePort();
   const server = spawn(process.execPath, [nextBin(app), "start", "-H", "127.0.0.1", "-p", String(port)], { cwd: app, env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
   let log = "";
   const sink = logFile ? fs.createWriteStream(logFile) : null;

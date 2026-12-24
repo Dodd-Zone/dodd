@@ -1,7 +1,7 @@
 // Self-test: page frame primitives (components/ui/PageFrame.tsx), rendered to
 // static markup, and the rules their stylesheet keeps (contract-responsive):
-//   - PageHeading: one h1; Back only when given, named for its target, a link;
-//     no page tools (search and Quick capture are the top bar's); outside the
+//   - PageHeading: one h1; the trail, and Back to its last page, only when given;
+//     no page tools (search and Capture are the top bar's); outside the
 //     shell (server render) the heading stays in the page, visually hidden;
 //   - PageTabs: a labelled <nav> of links, query kept, exactly the current tab
 //     marked aria-current (a link list, not role=tab: they are addresses);
@@ -19,6 +19,8 @@ void (async () => {
   (globalThis as { React?: unknown }).React = await import("react");
   const { PageHeading, PageTabs, RegisterLayout } = await import("../components/ui/PageFrame");
   const { Inspector } = await import("../components/ui/Inspector");
+  const { PageTitle } = await import("../components/shell/TopBar");
+  const { pageBefore } = await import("../lib/page-back");
 
   let passed = 0;
   const failed: string[] = [];
@@ -37,21 +39,58 @@ void (async () => {
 
   check("PageHeading: one h1, the line under it, no Back unless given", () => {
     const m = html(h(PageHeading, { title: "Review", sub: "Changes that wait for you" }));
-    assert.equal(count(m, /<h1 /g), 1);
-    assert.match(m, /<h1 class="pf-title">Review<\/h1>/);
-    assert.match(m, /<p class="pf-sub"><span>Changes that wait for you<\/span><\/p>/);
-    assert.doesNotMatch(m, /pf-back/);
+    assert.equal(count(m, /<h1/g), 1);
+    assert.match(m, /<h1>Review<\/h1>/);
+    assert.match(m, /<p><span>Changes that wait for you<\/span><\/p>/);
+    assert.doesNotMatch(m, /dodd-phone-back|dodd-trail/);
   });
 
-  check("PageHeading: Back is a link whose name says where it goes and contains its visible word", () => {
-    const m = html(h(PageHeading, { title: "T-0161", back: { href: "/tasks?view=list", label: "Tasks" } }));
-    assert.match(m, /<a class="pf-back" aria-label="Back to Tasks" href="\/tasks\?view=list"><svg[^>]*aria-hidden="true"[\s\S]*?<\/svg><span>Tasks<\/span><\/a>/);
-    assert.ok(m.indexOf("pf-back") < m.indexOf("<h1"), "Back comes first in the reading order");
+  check("Back returns to the page before when it was one of ours, else to the page above", () => {
+    const base = "http://127.0.0.1:1";
+    const nav = (...urls: (string | null)[]) => ({
+      currentEntry: { index: urls.length - 1, key: `k${urls.length - 1}` },
+      entries: () => urls.map((u, i) => ({ url: u && new URL(u, base).href, key: `k${i}` })),
+      traverseTo: () => assert.fail("only looked up"),
+    });
+    const before = (here: string, ...urls: (string | null)[]) => pageBefore(nav(...urls, here), new URL(here, base).href)?.key ?? null;
+    assert.equal(before("/projects/ATLAS", "/", "/missions?mission=m"), "k1", "the mission it was opened from, not the list of projects");
+    assert.equal(before("/projects/ATLAS?tab=context", "/projects/ATLAS"), "k0", "a tab change is a page before too");
+    assert.equal(before("/projects/ATLAS"), null, "opened from a message: the link's own page");
+    for (const prev of ["https://example.com/", "/api/files?path=a.md", "/projects/ATLAS", null]) assert.equal(before("/projects/ATLAS", prev), null, String(prev));
+    // Jump links on the page itself, and on the page before.
+    assert.equal(before("/tasks/settings#trash", "/tasks", "/tasks/settings", "/tasks/settings#ts-statuses"), "k0", "past every jump on this page");
+    assert.equal(before("/tasks/settings#trash", "/tasks/settings"), null, "only jumps before it: the page above");
+    assert.equal(before("/projects/ATLAS", "/tasks", "/tasks/settings", "/tasks/settings#ts-statuses", "/tasks/settings#trash"), "k1", "the entry that opened the page, not a jump on it");
+    assert.equal(before("/tasks/settings#trash", "/tasks/settings", "/missions", "/tasks/settings"), "k1", "an earlier visit of this page does not count");
+    assert.equal(pageBefore(undefined, `${base}/projects/ATLAS`), null, "a browser without the Navigation API");
+  });
+
+  check("PageHeading: Back is a link to the page above, named by its visible word", () => {
+    const m = html(h(PageHeading, { title: "T-0161", trail: [{ href: "/tasks?view=list", label: "Tasks" }] }));
+    assert.match(m, /<a class="dodd-phone-back dodd-focus" data-part="back" href="\/tasks\?view=list"><svg[^>]*aria-hidden="true"[\s\S]*?<\/svg><span>Back<\/span><\/a>/);
+    assert.ok(m.indexOf("dodd-phone-back") < m.indexOf("<h1"), "Back comes first in the reading order");
+  });
+
+  check("PageHeading: the trail links every page above, outermost first; the title is its last level", () => {
+    const crumbs = [["/projects", "Projects"], ["/projects/ATLAS", "ATLAS"], ["/missions/m", "Payouts"]].map(([href, label]) => ({ href: href!, label: label! }));
+    const trail = (n: number) => html(h(PageHeading, { title: "ATLAS-142", trail: crumbs.slice(0, n) })).match(/<nav class="dodd-trail"[\s\S]*?<\/nav>/)![0];
+    assert.match(trail(1), /aria-label="Location"/);
+    assert.deepEqual([...trail(3).matchAll(/href="([^"]+)"[^>]*>([^<]+)</g)].map((a) => [a[1], a[2]]), crumbs.map((c) => [c.href, c.label]));
+    assert.equal(count(trail(2), /<svg/g), 1, "an arrow between two pages, none after the last");
+    assert.doesNotMatch(trail(2), /…|data-part/, "two pages always fit");
+    assert.match(trail(3), /<li data-part="middle">[\s\S]*?Payouts[\s\S]*?<li data-part="more" aria-hidden="true">…<\/li>/, "past the second page a narrow window shows …");
+  });
+
+  check("PageTitle inPage: the page draws the title; the bar ends its trail with it and names the destination on a phone", () => {
+    const m = html(h(PageTitle, { inPage: true, title: "Payouts", trail: [{ href: "/missions", label: "Missions" }] }));
+    assert.doesNotMatch(m, /<h1/);
+    assert.match(m, /Missions<\/a><svg[\s\S]*?<li data-part="current"><span aria-current="page">Payouts<\/span><\/li>/);
+    assert.match(m, /<span data-part="place">/);
   });
 
   check("PageHeading: before the top bar mounts, the heading stays in the page for screen readers only", () => {
     const m = html(h(PageHeading, { title: "Tasks", sub: "6 open" }));
-    assert.match(m, /^<div class="sr-only"><div class="pf-head"><h1 class="pf-title">Tasks<\/h1>/);
+    assert.match(m, /^<div class="sr-only"><div data-part="heading"><h1>Tasks<\/h1>/);
     assert.doesNotMatch(m, /page-tools|ask-btn|tb-search/, "no page tools in the heading");
   });
 
@@ -61,11 +100,11 @@ void (async () => {
       { id: "history", label: "History", href: "/review?tab=history" },
     ];
     const m = html(h(PageTabs, { label: "Review lists", tabs, current: "history" }));
-    assert.match(m, /<nav aria-label="Review lists" class="pf-tabs c-tablist">/);
+    assert.match(m, /<nav aria-label="Review lists" class="dodd-tabs pf-tabs">/);
     assert.equal(count(m, /<a /g), 2);
     assert.match(m, /href="\/review\?tab=history"/);
     assert.equal(count(m, /aria-current="page"/g), 1);
-    assert.match(m, /<span class="c-tab-badge">4<\/span>/);
+    assert.match(m, /<span data-part="count">4<\/span>/);
     assert.doesNotMatch(m, /role="tab"/, "addresses are links, not in-place tabs");
   });
 
@@ -113,26 +152,27 @@ void (async () => {
     }
   });
 
-  check("page-frame.css: the title wraps on phones, the context has two lines and wide lists scroll separately", () => {
-    const phone = rules.slice(rules.lastIndexOf("@media (max-width: 760px)"));
-    assert.match(rules.match(/\.pf-title \{[^}]*\}/)![0], /text-overflow: ellipsis/);
-    assert.match(phone.match(/\.pf-title \{[^}]*\}/)![0], /overflow-wrap: anywhere/);
-    const sub = rules.match(/\.pf-sub \{[^}]*\}/)![0];
-    assert.match(sub, /overflow-wrap: anywhere/);
-    assert.match(sub, /line-clamp: 2;/);
-    assert.doesNotMatch(sub, /white-space: nowrap/);
+  // The phone's top bar and tab bar: @dodd/ui tokens, one 760px block.
+  const phone = readFileSync(new URL("../app/styles/dodd-phone.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+
+  const bar = readFileSync(new URL("../app/styles/dodd-topbar.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+
+  check("the title and the line beside it stay on one line, the title wraps on phones, and wide lists scroll separately", () => {
+    assert.match(bar, /\.topbar :is\(h1, p\) \{ overflow: hidden; text-overflow: ellipsis; white-space: nowrap; \}/);
+    assert.match(bar, /\.topbar p a \{ display: inline;/, "a link in the line does not cut it early");
+    assert.match(phone.match(/\.topbar h1 \{[^}]*\}/)![0], /white-space: normal;\s*overflow-wrap: anywhere/);
     assert.match(rules.match(/\.pf-register-list \{[^}]*\}/)![0], /overflow-x: auto/);
     assert.match(rules.match(/\.pf-register-list \{[^}]*\}/)![0], /min-width: 0/);
   });
 
   check("page-frame.css: the 1240px and 760px boundaries; 44px phone targets", () => {
     assert.match(rules, /@media \(min-width: 1241px\)[\s\S]*?pf-register\[data-inspector\]/);
-    const phone = rules.slice(rules.indexOf("@media (max-width: 760px)"));
-    assert.ok(phone.length > 0, "a phone block");
-    assert.match(phone, /\.pf-back \{[^}]*display: inline-flex/);
-    assert.match(rules.match(/\.pf-back \{[^}]*\}/)![0], /min-width: 44px; min-height: 44px/);
-    assert.match(phone, /\.pf-tabs \.c-tab \{ min-height: 44px/);
-    assert.match(rules.match(/\.pf-back \{[^}]*\}/)![0], /display: none/, "Back is phone only");
+    assert.match(bar.slice(bar.lastIndexOf("@media (max-width: 760px)")), /\.dodd-tabs > a \{ min-height: 44px/);
+    const [wide, narrow] = phone.split("@media (max-width: 760px)");
+    assert.match(wide!, /\.dodd-phone-back \{ display: none; \}/, "Back is phone only");
+    assert.match(narrow!, /\.dodd-phone-back \{[^}]*display: inline-flex;[^}]*min-width: 44px;\s*min-height: 44px/);
+    assert.match(narrow!, /\[data-part='tab'\] \{[^}]*min-height: 48px/);
+    assert.doesNotMatch(phone, /#[0-9a-fA-F]{3,8}\b|\brgba?\(/, "no literal colours");
   });
 
   // The v0.52 phone bug hunt (B04, B05, H1): content was cut without a sign because a
@@ -147,7 +187,6 @@ void (async () => {
     assert.match(shell, /\.page-container\s*\{[^}]*overflow-x:\s*auto/);
     const btn = surfaces.match(/\.s-btn\s*\{([^}]*)\}/)?.[1] ?? "";
     assert.doesNotMatch(btn, /white-space:\s*nowrap/);
-    assert.match(shell, /\.tk-board, \.mr-wrap \{ position: relative; \}/, "the sideways scrollers contain their absolutely positioned text");
     assert.match(btn, /max-width:\s*100%/);
     assert.match(globals, /dd > \.t-mono\s*\{[^}]*white-space:\s*normal/);
   });

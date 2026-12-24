@@ -33,6 +33,10 @@ or `danger`. Anything else shows as `invalid`. Other states: `missing` (no file 
 `pending` (no feed value yet), `revoked` (the feed is no longer configured for this
 project) and `error` (the last fetch failed).
 
+The Overview shows the status in words at the value: "OK", "Warning" or "Problem". `missing` and `pending`, and a value that is
+null or empty, say "No value yet"; `invalid` and `error` say "Value unavailable", and the reason stands above the parts that
+could be read.
+
 Opening a project page only reads: a feed widget shows the cached value and how long ago it
 was fetched. Its **Refresh** button (`POST /api/projects/<KEY>/feeds`, the dashboard page
 only, 403 `browser-only`) fetches every widget feed again and names the ones that failed.
@@ -65,7 +69,7 @@ A **feed** is a `GET` that must answer JSON of at most 256 KiB. Its value is cac
 `.dodd/cache/project-feeds/<KEY>/<name>.json`, tied to the exact URL; an app's feed read
 fetches it again after `refreshSec`, and the page's Refresh at once. A
 redirect, a slow, oversized, non-JSON or failing answer, or a missing credential is an
-`error` that caches nothing and drops any older value.
+`error`: only its reason is kept, in place of any older value, until the next good answer.
 
 A **trigger** is a `POST` of `{ project, trigger, input }`, at most 16 KiB. Its answer's
 status is kept; its body is not read. Every call needs the owner's confirm click in a
@@ -91,61 +95,53 @@ triggers: { deploy: { schema: { type: object, properties: {}, additionalProperti
 Keys are strict. A save or trigger schema is the closed input schema of a pack tool. The whole
 `app/` folder is one activation group, `view:<KEY>/app` ([activation.md](activation.md)), so what the
 app may ask for is approved together with its code. The first "Approve current set" never
-includes app code; each app is approved on its own on `/review/activation`.
+includes app code; each app is approved on its own in Review.
 
 **Approving the code grants nothing.** Each capability is the owner's grant, kept in
 `.dodd/project-grants.json` (private, per machine, never backed up, ignored by Git), one entry per
 project, bound to the approved app digest. A newly approved revision has no grants until the
-owner grants again; the Access tab offers the earlier selection unticked.
+owner grants again; App access offers the earlier selection unticked.
 
 A capability is on only when the core registers it, the approved `view.yaml` declares it, the
 owner granted it and, for feeds and triggers, this machine configures it for the project.
 
 | Route | What it does |
 | --- | --- |
-| `GET /api/projects/<KEY>/app/capabilities` | Each capability with `state` (`on` or `off`) and the reason it is off (`not-registered`, `not-declared`, `not-granted`, `not-configured`); the app's status and artifact; the grant store's `revision`; `earlier`, a selection made for another revision. Reads only. |
+| `GET /api/projects/<KEY>/app/capabilities` | Each capability with `state` (`on` or `off`) and the reason it is off (`not-registered`, `not-declared`, `not-granted`, `not-configured`); the app's status and artifact; the grant store's `revision`; `readAt`, the time from before it was read; `earlier`, a selection made for another revision. Reads only. |
 | `POST /api/projects/<KEY>/app/grants` | `{ actions, saves, feeds, triggers, artifact, ifRevision, confirmed: true }`. An owner click only (403 `browser-only`). 409 `stale` when the artifact or store revision is not what the page showed, or the app is not approved; 422 `invalid` for a name `view.yaml` does not declare. What is sent is the grant: revoking is a smaller set, and an empty set removes the entry. |
 
-The lessons-hook guard asks before an agent's tools write `project-grants.json`, post to the grant
-route, or drive a browser onto a project's `?tab=access`.
+The lessons-hook guard blocks an agent's tool call that writes `project-grants.json`, posts to the grant
+route, or drives a browser onto a project's `?tab=settings`, which holds App access, or one of its old names (`configuration`, `access`).
 
-### The Access tab
+### App access
 
-`/projects/<KEY>?tab=access` (frames `0121` to `0126`) is where the owner reviews and decides. It is
-listed after App on any project with an `app/view.yaml`; for a project without one the URL shows the
-Overview with a notice. It shows the approved revision (label, short digest, size) and:
+`/projects/<KEY>?tab=settings#pj-access` (frame `0053`; the old `?tab=access` leads there) is where the owner
+decides. It is a section of Settings on any project with an `app/view.yaml`: one row for each thing the approved
+`view.yaml` asks for, with what the app could do with it in plain words, **Granted** or **Not granted**, and one button,
+**Grant selected capabilities** or **Revoke**. Each press asks one question first and is then saved at once, for this approved revision only
+(its short digest stands under the rows). Nothing is granted by approving the app. A row says when what is granted does
+nothing: a feed or trigger that isn't set up on this machine, a name the approved app no longer asks for, or a saved file,
+feed or trigger without the action that carries it (`project.data.save`, `project.feed.read`, `project.trigger`), because the
+action route needs both. What was granted for an earlier revision says so and is not granted.
 
-- **Requested, not granted** (first, with the Grant button): each capability the approved `view.yaml`
-  declares and the owner has not granted, as a checkbox. **Nothing is ticked.** One that was granted
-  for an earlier revision says so and is still unticked. **Grant N selected** sends the granted set
-  plus the ticks.
-- **Granted now:** each capability in the grant with its consequence in words, `On` or `Off` (a glyph
-  and a word, never colour alone) and, when it does nothing, why: a feed or trigger this machine does
-  not configure, a name the approved app no longer asks for, or a saved file, feed or trigger whose
-  carrying action (`project.data.save`, `project.feed.read`, `project.trigger`) is not granted: the
-  action route needs both, so it is shown Off with "needs <action>". Each has its own **Revoke**.
-- **Scope limits** (fixed by Dodd) and a pointer to the landing tab, which is a presentation choice on
-  Settings and grants nothing.
-
-Both buttons POST to the grant route as the page's own click: the request carries `confirmed: true`
+The buttons POST to the grant route as the page's own click: the request carries `confirmed: true`
 and the artifact and store revision the page showed. A page that is out of date (the app was
-approved again, or another tab changed the grants) gets 409, grants nothing and offers **Reload**;
-a ticked box never survives a reload. A request from an agent, a script or the project's own frame
-is 403. With the app not approved, damaged or invalid, or the grant file unreadable, the tab says
-so and offers nothing to grant.
+approved again, or another tab changed the grants) gets 409, grants nothing, says so and shows how it stands now.
+A request from an agent, a script or the project's own frame
+is 403. With the app not approved, damaged or invalid, the section says why, with a link to its item in Review; with the grant
+file unreadable it offers nothing to grant.
 
-Above the app itself (tab App), a strip shows which capabilities are granted and whether each is
-on, with links to the Access tab and the native Overview; on a phone it is one line, "Grants (N) ·
-Review access". A frame cannot navigate the owner to an Access tab (`navigate` refuses it, like the
-Review pages), and the agent guard asks before a browser tool clicks Grant or Revoke. A refusal for scope shows the banner that
+The bar over the app itself (tab App) has its name, a link to App access, and a fold "What it may do" with the same rows,
+each **Granted** or **Not granted**. A frame cannot navigate the owner to App access (`navigate` refuses it, like the
+Review pages), and the agent guard blocks a browser tool that opens Settings or clicks Grant or Revoke. A refusal for scope shows the banner that
 links here.
 
 ## Reports, the app and isolation
 
 Project markup and code never run in the dashboard's origin. Each report or app is a document of
 its own, built by the dashboard (its head, the View Kit, then the project's markup) and served by
-`GET /api/projects/<KEY>/documents/<tab>`, or `documents/app?rev=<approved digest>` for the app
-(409 for any other revision: a working change is never served). A refusal is a plain error document under the same policy, shown in the frame. Manifests are read leniently: another project's invalid `project.yaml` does not block this one; this project's own invalid manifest is a 409 error document. The response carries the policy in
+`GET /api/projects/<KEY>/documents/<tab>?v=<version>` (409 when the report is another one by now; without `v` the one of now), or
+`documents/app?rev=<approved digest>` for the app (409 for any other revision: a working change is never served). A refusal is a plain error document under the same policy, shown in the frame. Manifests are read leniently: another project's invalid `project.yaml` does not block this one; this project's own invalid manifest is a 409 error document. The response carries the policy in
 its headers, so it holds even when the URL is opened directly in a tab:
 
 ```
@@ -160,7 +156,7 @@ The page shows it in `<iframe sandbox="allow-scripts" referrerpolicy="no-referre
 - A report runs only the kit: its own scripts, inline handlers and `javascript:` links match no
   hash, and a form cannot submit. Every `<meta>` and `<base>` in project markup is renamed to an
   inert element when the document is built, so a `<meta http-equiv=refresh>` cannot move the
-  frame. A report is at most 1 MiB and loads no relative files (embed `data:` images).
+  frame. An `<iframe srcdoc>` in the markup is shown like a picture: it can't be pressed or scrolled, so give it its full height. A report is at most 1 MiB and loads no relative files (embed `data:` images).
 - The frame may navigate itself (a plain link, or a script in an app). The page treats a second
   `load` of the frame as leaving: it closes the frame, ends its channel and the owner's focus, and
   says so. A page the frame was sent to cannot use the bridge before that either: it has neither
@@ -168,6 +164,21 @@ The page shows it in `<iframe sandbox="allow-scripts" referrerpolicy="no-referre
   out by navigating its own frame to a URL that carries it, because the policy's `connect-src`
   does not cover navigation. The frame is closed afterwards, but the request has left.
 - Whether a document is a report or the app is decided by the server, never by the markup.
+- One frame shows one document. The page knows a document by the hash of all it is made of (the file, the kit's styles,
+  the approved app), so when any of that changes the page takes a new frame, and as long as nothing changes it keeps the
+  one that is there. A report that is being read is not taken away: the page looks at its file every second, says above the
+  report that there is a newer version, and takes the new frame on **Show it** (or **Reload**). The page keeps its place. A report whose file is missing or can't be shown for a while stays open under a line that says so. The time, size and hash of a report come from the same reading as that version, and the frame asks for
+  this version only. When the server refuses it, because the file changed since or the page came back from the browser's
+  memory, the page is read again. **Reload** and **Retry** take a new frame, too. A new frame has to earn the owner's focus again, and the
+  page never gives focus to a frame by itself, because that would count as the owner's input.
+- Now and then the browser sends every press to the page after a frame was shown, and the document gets none. How often depends on how the
+  frame starts, which was counted and not explained: a report starts transparent and behind "Loading", an app hidden and with another height
+  than it gets. The page notices a dead frame by a press, or three moves in a row, that arrive at the `iframe` element, not at its very edge. It makes the frame
+  narrower for a moment, twice at most, then takes a new one, once and only if the owner's input never reached the document. After that it says
+  so and offers to reload the page. A press that arrived at the page gives the frame no focus and doesn't count as the owner's input.
+- A report with a script of its own is shown with a notice that what the script draws is missing.
+- The kit looks like the rest of the dashboard: it carries the colours, type sizes and corners of
+  `@dodd/ui`, so a report needs no styles of its own. A report that brings some keeps them.
 - `content/_kit/dodd-kit.css` (at most 64 KiB) is appended to the kit's styles. One that is larger,
   uses `@import` or names a `url()` other than `data:` is ignored with a notice.
 
@@ -185,15 +196,20 @@ over a channel that belongs to one document:
 A page the frame is sent to (a link, an app's own script, before or after its load) has neither,
 so it can post nothing the page acts on and receives no reply.
 
+**Questions** (an `https:` link, a `project.trigger`) are asked one after the other, at most five at a time; the rest is
+declined. Each starts with the focus on Cancel and takes no press in its first half second, also not on the cross or beside
+it, because the frame chooses the moment. Escape and the cross decline, and an app always gets its answer. When a new version
+of the document takes a question away, the page says so. An app takes a new version at once, an open report only after a press.
+
 | Type | What the page does |
 | --- | --- |
-| `ready`, `resize` | Marks the frame started, sets its height. An app that does not post `ready` within 5 s is replaced by a notice. |
-| `navigate` | Follows `/projects/<KEY>?tab=`, `/tasks?task=`, `/missions`, `/roadmaps/<slug>`, `/library…` (not a lessons or knowledge-update page) or `/review` (the list only); asks before opening an `https:` link in a new tab; drops anything else. |
-| `action` | Apps only. Forwards `{ action, input }` with the artifact it serves to `POST /api/projects/<KEY>/app/actions`, and nothing else the frame sent. A write or proposal goes only after the frame took focus through the owner's input in this page view; `project.trigger` first shows the page's own dialog with the effect and destination, and only its **Send** sends the confirm digest. A refusal for scope shows "This view is no longer allowed to …" with a link to the Access tab; the app keeps running. |
+| `ready`, `resize` | Marks the frame started, sets its height: that of the document (120 to 100000 pixels), with nothing to scroll inside. An app, a report with a style that uses its window (a height in `vh`, a height in percent on `html` or `body`, `position: fixed`; the README of `packages/view-kit` has the rule), a report taller than that, or one whose height never rests, sends `fills` and gets the browser's window less the bar over it; what is longer scrolls inside. Until `ready` the page shows that it loads. After 5 s without it the page says so, with Retry: an app is closed then, a report that comes later is still shown. |
+| `navigate` | Follows `/projects/<KEY>?tab=`, `/tasks?task=`, `/missions`, `/roadmaps/<slug>`, `/library…` (not a lessons or knowledge-update page) or `/review` (the list only), read as the browser resolves the address; each also with the dashboard's own address before it (`http://localhost:38472/…`, or the one the page is open at); asks before opening an `https:` link in a new tab. Another `http:` address is not opened, but shown to be copied, in the same queue as the questions. Anything else is not opened, and a notice says what to do: a file, a page of approvals, an address with a password in it. A link to a place in the document (`#…`) never gets here: the kit scrolls to it. The dashboard opens a link, not the frame: the middle button does nothing there. |
+| `action` | Apps only. Forwards `{ action, input }` with the artifact it serves to `POST /api/projects/<KEY>/app/actions`, and nothing else the frame sent. A write or proposal goes only after the frame took focus through the owner's input in this page view; `project.trigger` first shows the page's own dialog with the effect and destination, and only its **Send** sends the confirm digest. A refusal for scope shows "The app has no access to …" with a link to App access until the owner grants it more of that action; the app keeps running. |
 
 `POST /api/projects/<KEY>/app/actions` answers only a request with the dashboard page's own headers
-(403 `browser-only`). A local process can forge those headers, so the lessons-hook guard asks before
-an agent's tools post to this route or click the confirm dialog's **Send** in a browser. It builds the actor and capability set from the grant store and the approved app
+(403 `browser-only`). A local process can forge those headers, so the lessons-hook guard blocks
+an agent's tool call that posts to this route or clicks the confirm dialog's **Send** in a browser. It builds the actor and capability set from the grant store and the approved app
 on every call, so a revoke or a newly approved revision takes effect on the next call. It answers
 `{ ok: true, result, receipt }` or `{ ok: false, code }`; an outward action first answers
 `confirm-required` with the digest and the dialog's text.
@@ -216,7 +232,7 @@ Beside `task.get`, `task.update` and `knowledge.propose`
 | Action | Effect | What it does |
 | --- | --- | --- |
 | `project.data.save` | write | Checks `{ name, value, ifRevision? }` against the save's schema in the approved `app/view.yaml` and writes `_local/app/<name>.json` atomically. At most 256 KiB. `ifRevision` is the SHA-256 of the file last read, or `none`. Refused as `not-ignored` when Git would commit the file. |
-| `project.feed.read` | read | The cached value of a granted feed, as `{ state, value?, fetchedAt? }`. |
+| `project.feed.read` | read | The cached value of a granted feed, as `{ state, value?, fetchedAt?, reason? }`. `state`: `ok`; `pending`, not fetched yet; `error`, the last request failed: there is no value, and `reason` says why (up to 0.65.0 this was `pending`). A feed that is no longer granted or configured is refused as `out-of-scope`. |
 | `project.trigger` | outward | `{ name, input }`. The input is checked against the trigger's schema first; then the call answers `confirm-required` with a digest of the action, input and destination, bound also to the project, the trigger and the full URL (query included), until the owner's click confirms that digest. Changing any of them afterwards voids it. The result comes after the request finished. |
 
 Only a host gives these actions a capability set, computed from what the core

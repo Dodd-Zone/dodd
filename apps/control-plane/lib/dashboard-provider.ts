@@ -21,7 +21,7 @@ export interface TaskChipQuery {
   status: string;
 }
 
-/** The most items one attention call may return. Today lists ATTENTION_SHOWN of them. */
+/** The most items one attention call may return. ATTENTION_SHOWN of them are listed. */
 export const ATTENTION_MAX_ITEMS = 200;
 const ATTENTION_KEY = /^[A-Za-z0-9._:-]{1,80}$/;
 
@@ -33,6 +33,34 @@ export interface DashboardProvider {
   attention?(id: string, source: SourceResult | null): ProviderAttentionItem | ProviderAttentionItem[] | null;
   /** Chips for tasks, by task id: a cached, synchronous read (never a network call). */
   taskChips?(tasks: TaskChipQuery[]): Record<string, DashboardTaskChip[]>;
+}
+
+/** Optional as `worktree` on a row of a provider's source: facts, not words, about one git worktree. The core
+ *  checks each value where it uses them (lib/project-worktrees.ts). */
+export interface WorktreeFact {
+  repo: string;
+  /** The project the repository belongs to (its key, name or alias), null when the pack knows none. */
+  project: string | null;
+  branch: string | null;
+  path: string;
+  /** Uncommitted files, and commits on no remote; null when not known. */
+  changed: number | null;
+  unpushed: number | null;
+  /** Nothing is left to land. */
+  merged: boolean;
+  /** The pack's cleanup rule would remove it. */
+  removable: boolean;
+  /** Its folder is gone. */
+  missing: boolean;
+  task: string | null;
+  session: string | null;
+  /** The last commit, null when the pack's scan does not know it. */
+  changedAt: string | null;
+}
+/** Optional as `worktreeFacts` on a source result whose rows carry WorktreeFact: it tells a scan that is not there
+ *  yet (no `fetchedAt`, nothing unread) from one that could not be read. `unread` holds sentences without paths. */
+export interface WorktreeFactsNote {
+  unread: string[];
 }
 
 export interface ProviderContext {
@@ -57,7 +85,12 @@ export function loadDashboardProvider(module: ModuleInfo, context: ProviderConte
     if (parent === packageRoot) throw new Error("Dashboard provider needs a package.json root.");
     packageRoot = parent;
   }
-  const file = fs.realpathSync(path.resolve(module.dir, declaration.entry));
+  let file: string;
+  try {
+    file = fs.realpathSync(path.resolve(module.dir, declaration.entry));
+  } catch (err) {
+    throw new Error(`The file that dashboardProvider.entry names can't be opened (${(err as NodeJS.ErrnoException).code}).`);
+  }
   const root = fs.realpathSync(packageRoot);
   if (!file.startsWith(root + path.sep) || path.extname(file) !== ".cjs") {
     throw new Error("Dashboard provider must be a .cjs file inside its package.");

@@ -9,8 +9,8 @@
     "dodd-mcp": "./bin/dodd-mcp.mjs"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit",
-    "selftest": "node ../../ops/scripts/run-scripts.mjs src/pack-tools.selftest.ts src/selftest.ts src/project-context.selftest.ts src/project-boundary.selftest.ts src/loopback.selftest.ts"
+    "typecheck": "node node_modules/typescript-7/bin/tsc --noEmit",
+    "selftest": "node ../../ops/scripts/run-scripts.mjs src/pack-tools.selftest.ts src/local-day.selftest.ts src/selftest.ts src/project-context.selftest.ts src/project-boundary.selftest.ts src/loopback.selftest.ts src/activity-actor.selftest.ts src/feedback.selftest.ts"
   },
   "dependencies": {
     "@dodd/core-lib": "workspace:*",
@@ -20,11 +20,12 @@
     "@dodd/roadmaps": "workspace:*",
     "@dodd/tasks": "workspace:*",
     "@modelcontextprotocol/sdk": "1.32.1",
-    "tsx": "^4.19.2",
+    "tsx": "^4.23.16",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
-    "typescript": "^5.7.2"
+    "typescript": "^5.7.2",
+    "typescript-7": "npm:typescript@7.1.2"
   }
 }

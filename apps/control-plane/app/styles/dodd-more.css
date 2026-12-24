@@ -1,0 +1,22 @@
+/* The phone's More sheet (components/shell/PhoneTabs.tsx, frame 0069), over @dodd/ui's Dialog: one row a place, a line between them. */
+.dodd-more ul { margin: 0; padding: 0; list-style: none; }
+.dodd-more li { border-top: var(--dodd-border-width) solid var(--dodd-color-separator); }
+.dodd-more [data-part='row'] {
+  display: flex;
+  align-items: center;
+  gap: var(--dodd-space-md);
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 56px;
+  padding: var(--dodd-space-sm);
+  border: 0;
+  background: none;
+  color: var(--dodd-color-text);
+  font: var(--dodd-type-body-weight) var(--dodd-type-body-size) / var(--dodd-type-body-line) var(--dodd-type-body-family);
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+}
+.dodd-more [data-part='row'] > svg { flex: none; color: var(--dodd-color-text-muted); }
+.dodd-more [data-part='row'] > [data-part='label'] { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.dodd-more [data-part='row'][aria-current] { background: var(--dodd-color-selected); }

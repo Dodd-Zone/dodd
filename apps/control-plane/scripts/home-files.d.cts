@@ -1,0 +1,36 @@
+import type { SessionAgentId } from "@dodd/tasks/session-agents";
+
+export const TRANSCRIPT_DIR: Record<SessionAgentId, string>;
+
+/** The home holds the harness's session folder, so the Sessions page reads it. */
+export function holdsSessions(agent: SessionAgentId, home: string): boolean;
+
+export interface SessionFiles {
+  files: string[];
+  /** Why the session folder itself could not be listed: an error code. */
+  fault?: string;
+  /** How many folders inside it could not be read. */
+  unread: number;
+}
+export function sessionFiles(agent: SessionAgentId, home: string): SessionFiles;
+
+export type HomeState = "readable" | "missing" | "noSessionFolder" | "unreadable";
+export interface HomeRead {
+  state: HomeState;
+  /** holdsSessions: it takes one of the places for further homes. */
+  used: boolean;
+  /** null: not known. */
+  sessions: number | null;
+  /** The newest change of a session file, in ms. */
+  last: number | null;
+  unread: number;
+  /** How many session files did not say when they changed. */
+  untimed: number;
+  /** The newest days on which sessions were made in this home, newest first: how many, and when the last of them. */
+  made: { at: number; count: number }[];
+  /** How many session files did not say when they were made. */
+  undated: number;
+}
+export function readHome(agent: SessionAgentId, home: string): HomeRead;
+/** A home of which nothing is known but its state. */
+export function nothing(state: HomeState, used?: boolean): HomeRead;

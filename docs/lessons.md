@@ -11,7 +11,7 @@ session ──> interaction-log.md (schema v2: recurrence-of, lesson-candidate)
    ^                 │
    │           lessons-intake (daily, free) ──> .dodd/lessons/queue.json
    │                                                   │
-   │                         /library/lessons: Accept · Merge · Reject · Escalate
+   │       /review: Accept · Merge · Reject; /library/lessons: made stronger
    │                                                   │
    └── plugin hooks inject <── content/vault/lessons/<id>/README.md
 ```
@@ -21,7 +21,7 @@ session ──> interaction-log.md (schema v2: recurrence-of, lesson-candidate)
   Library (kind `lesson`) and private to it.
 - **Machinery:** the core. That is the `@dodd/lessons` package (plain ESM, so
   the hooks run it with no build step), the hooks in the `dodd` plugin, two jobs
-  in the `dodd-improve` module, the dashboard's Lessons page, and
+  in the `dodd-improve` module, the dashboard's Lessons page and Review, and
   `ops/scripts/lessons.mjs`.
 
 ## The lesson format
@@ -84,7 +84,7 @@ agent opens the file when the summary is not enough.
 | SessionStart (startup, resume, clear, compact) | Injects the `always` set, a count of active lessons, and the line naming this session for its log: `session_id: <id> with harness: <harness>` (one key for every harness; older logs used `claude_session`, `codex_session` or `antigravity_session`, which are still read). Warns when the workspace `CLAUDE.md` imports files from outside the project that Claude Code was never allowed to load. One line on lesson approval: the changes waiting, no baseline yet, or a damaged approval state ("Approving lesson changes"). | 2,500 chars |
 | UserPromptSubmit | Injects prompt matches | 1,500 chars |
 | PreToolUse, for Bash, PowerShell, Grep, WebFetch and MCP tools | Injects tool matches. Claude reads them on its next step, so a tool lesson prevents repeats, not the first hit; a prompt trigger can catch it earlier, and a `guard` stops the call itself. | 800 chars |
-| PreToolUse, for Edit, Write and MultiEdit (`tool --guards-only`) | Evaluates only `guard` lessons: a match asks or denies, with no lesson context. Plain lessons never fire on file edits, and a call no guard matches exits with no session state or log line. Both tool modes also run the built-in approval guard, which asks before a call that names the approval state or the approve route. | none |
+| PreToolUse, for Edit, Write and MultiEdit (`tool --guards-only`) | Evaluates only `guard` lessons: a match asks or denies, with no lesson context. Plain lessons never fire on file edits, and a call no guard matches exits with no session state or log line. Both tool modes also run the built-in approval guard, which blocks a call that names the approval state or the approve route and says what to do instead. | none |
 | Stop (the end of every turn) | **Log reminder.** In the workspace, when the session has made 20 or more tool calls and has no `summary.md` or `handoff.md` for its exact session ID, Claude continues once to offer `dodd:session-summary`, "now or later". Older matching logs count after a move or resume. If the event has no usable session ID, any log modified since the session started counts. The reminder re-arms only after 40 more tool calls with still no log, at most 3 times a session. **Self-check,** with `DODD_LESSONS_SELFCHECK=1`: a last message that claims done, fixed, verified or safe gets one self-check, naming the evidence for each claim, once a session. The reply to it is logged as `stop:self-check:corrected` (it softened, corrected or flagged a claim) or `stop:self-check:confirmed`, so `lessons.mjs stats` shows what the extra turn bought. | one continuation per reminder |
 | PreCompact, PostCompact, SessionStart (compact), Stop and SessionEnd (`checkpoint-hook.mjs`) | The pre-compaction checkpoint and the session facts ("The pre-compaction checkpoint", "Session facts"). Prints only the fixed PreCompact instruction and, after a compaction, one line naming the checkpoint. | — |
 
@@ -146,7 +146,7 @@ points at a worktree: `wt create`, or `git -C <base> worktree add ...` plus
 absolute `git -C` into the worktree. Antigravity (`agy-hook.mjs`) and Codex
 (`codex-hook.mjs`, its PreToolUse handler for `Bash`) run the same checks
 in-process with `lessons-hook.mjs`; in
-Codex, where a hook cannot ask, a release hold or an outward-text finding denies
+Codex, where a hook cannot ask, a merge that the release hold asks about is denied
 with its reason.
 
 - **Denied:** `switch`, `checkout` (including `checkout -- <file>`), `merge`,
@@ -202,7 +202,7 @@ with its reason.
   expand or a missing workspace allows the call, with a note on stderr. Commands
   without `git` or `gh` in them return at once.
 - **Outward text:** before a call posts text to Dodd-Zone/dodd (or a repo in
-  `DODD_OUTWARD_REPOS`), the guard leak-scans that text and **asks** (never denies)
+  `DODD_OUTWARD_REPOS`), the guard leak-scans that text and **denies** the call
   when it finds something. It reads `gh pr create|edit|comment|review|merge`,
   `gh issue create|edit|comment` and `gh release create|edit` (`--title`, `--body`,
   `--notes`, `--subject` and the `--body-file` / `--notes-file` / `-F` file),
@@ -414,7 +414,7 @@ reported and skipped, in every kind of log.
 
 Older logs (no `schema: 2` or `3`) are read tolerantly by the full validator.
 Intake reports malformed YAML and invalid candidate/recurrence fields in every
-source, including older logs, instead of silently discarding candidates. Check a log with `lessons.mjs logs --file <log>`; `/library/knowledge`
+source, including older logs, instead of silently discarding candidates. Check a log with `lessons.mjs logs --file <log>`; `/library/health`
 lists v2 and v3 logs that fail.
 
 ### Session facts
@@ -492,14 +492,13 @@ From them it puts into `<workspace>/.dodd/lessons/queue.json`:
 - **recurrences:** each `recurrence-of`, with whether the lesson had been injected
   in that session (from the log's session id, `session_id` or an older key, and the fire log).
 
-It never writes a lesson. Decisions happen on the dashboard's **Lessons** page
-(`/library/lessons`), or with the CLI:
+It never writes a lesson. Decisions happen on the dashboard's **Review** page
+(`/review`), or with the CLI:
 
 Both intake jobs retain valid entries from partially invalid sources and list
 source-specific errors in their logs and the review pages. `lessons-intake`
 treats invalid sources as a warning: it exits 0, prints a `warning: partial
-intake` line, and Today shows a notice naming how many session logs or reports could not be
-read, so one bad log does not mark the job broken. It exits nonzero only when the
+intake` line, so one bad log does not mark the job broken. It exits nonzero only when the
 run itself fails (no workspace, or the queue cannot be written).
 `proposals-intake` still exits nonzero for a partial run, since its errors also
 cover the GitHub issue lookup. Affected source portions remain retryable; missing summaries and
@@ -534,8 +533,8 @@ for the user's click ("Approving lesson changes").
 A new candidate (from a log, a report, a memory, the session facts or
 `lessons.mjs migrate`) is **collected** with its evidence first and **offered**
 for a decision after. At most **5** new candidates are offered in any rolling
-7 days. The rest are **deferred**: they wait on the Lessons page under **Held
-back (n)**, with everything the candidate carries, and are offered as places
+7 days. The rest are **deferred**: they wait in Review under **Held
+back**, with everything the candidate carries, and are offered as places
 free up. Nothing is deleted: a held-back candidate that expires (30 days after it was
 collected) comes back on new evidence.
 
@@ -544,8 +543,8 @@ collected) comes back on new evidence.
 - **Not counted.** A candidate that was pending before this change (it has no
   `admittedAt`) stays pending and does not use the budget. A revision of a
   candidate that still waits takes that candidate's status and clock.
-- **Admit now** (the button on a held-back candidate, or
-  `lessons.mjs admit <cid>`) offers one over the budget. It counts in the
+- **Accept or Merge** on a held-back candidate in Review, or
+  `lessons.mjs admit <cid>`, offers it over the budget first. It counts in the
   window like any offered candidate. `lessons.mjs queue --held` lists the held-back ones.
 - **Settings** of the `dodd-improve` module: `maxNewPerWeek` (default 5) and
   `expiryDays` (default 30). A run that is not given them (`lessons.mjs intake`,
@@ -619,17 +618,17 @@ private rejection: if it cannot be written the rejection stands and repeating th
 rejection publishes it under the same ID. Rejections made before receipts existed have no
 outcome.
 
-Each candidate shows where it came from: the session log, report or memory file,
-with buttons that copy its full path and show it in Explorer (Finder). The Lessons
-tab does the same for each lesson's file and `sources:`.
+Each candidate shows where it came from: the session log, report or memory file.
+An open lesson lists its own file and its `sources:`, each with a button that copies
+its path in the workspace.
 
 **Suggestions.** `dodd:improve` leaves a suggestion on the candidates it reviewed:
 `accept` (with the edited draft: title, summary, id, triggers including `input`
 regexes, `detail`, a `guard`), `merge` (a lesson id, which may be the one another
 candidate of the same cluster will create when accepted), `reject`, `tool-fix` (the
-right answer is a code or config change, not a reminder) or `keep`, and why. The
-page shows it; **Use the suggested draft** fills the fields, and a merge target is
-preselected. A suggestion decides nothing; a decision removes it.
+right answer is a code or config change, not a reminder) or `keep`, and why. Review
+shows it with the texts it would change; `accept --use-suggestion` takes those texts.
+A suggestion decides nothing; a decision removes it.
 
 ```bash
 node ops/scripts/lessons.mjs suggest <cid> --action merge --target <lesson-id> --note "<why>"
@@ -648,7 +647,53 @@ scan Codex memory. An eligible memory edited after its baseline becomes a new
 reviewable revision. Accepting an older revision preserves the current memory
 file if it has changed since collection and reports that it was not moved.
 
-**Needs you** shows:
+### A decision applies to what was shown
+
+A page that lists a candidate, or an idea of a session, can bind the decision to
+the item it shows. It takes `shownDigest(kind, item)` of the stored item (`@dodd/lessons`) and
+sends it back as `expected`; accept, merge, reject and admit, and every decision on an
+idea, take it. The digest covers everything the decision puts into effect, as it is
+stored: the whole draft with `always`, `guard` and the triggers, the source, why it was
+offered and whether a newer draft exists. Suggestions and evidence are left out, because no
+decision writes them.
+
+- The function that lists and the one that checks are the same one, and the check runs in the
+  lock of the write (`queue.json.lock` of the lessons or of the ideas), on the item that is
+  then written. Edits the owner makes in the form don't replace it: `expected` still stands
+  for the stored item.
+- A merge is also bound to what it goes into (`expectedInto`): the lesson's fields and text
+  without `sources` and `last_verified`, which a merge writes itself, or the other idea with
+  its status. A lesson's file has no lock of its own, so the comparison is made on the same
+  text the edit is made on.
+- When something differs, nothing is written and a `ShownStateError` says why: `changed`, or
+  `decided` with the time. The dashboard's routes answer 409 with the same `reason`
+  ([dashboard/review.md](dashboard/review.md)).
+- An idea that became an issue or a task can still be marked as done. That is bound to the
+  sent idea, with `shownDigest("sent-proposal", item)` as `expectedSent`: its text, its status
+  and where it went.
+- Without `expected` a decision takes the item as it is stored, as the command line does.
+
+### The owner's notes
+
+A note or reason is at most 800 characters (`NOTE_MAX`); a longer one is refused with a sentence
+that says so, never cut. They are private, like the queue: the tracked outcome of a rejection
+doesn't have them.
+
+- **The reason of a rejection:** `decisionNote` on a candidate (`rejectCandidate`), `outcome.note`
+  on an idea (`rejectProposal`). `decidedBy: "me"` stands beside the time when the owner clicked in
+  the dashboard. Only its own route gives that, after its check of the request; the command line
+  leaves it out. Rejecting a candidate again changes neither.
+- **"Please change this"** (`askCandidateChanges`, `askProposalChanges`) decides nothing: the item
+  waits as before, under the same digest. `changesAsked` holds the last note, its time and the
+  digest of the version it is about (`shown`); `history` holds every one. Read it with
+  `changesAskedOf(kind, item)`: it gives the note only while the item is still that version. When
+  the candidate's source is edited, the revision reads as new, with the note in its history.
+  Agents get the note from `lessons.mjs queue` and `proposals.mjs list` / `show`, which print it
+  with the item while it waits, a held-back one's too; `dodd:improve` and `dodd:maintain` read those
+  and answer it once. Merging another idea into one keeps its note when the note was about
+  the current version.
+
+**Needs you** in the brief (`dodd_brief`) shows:
 - the number of candidates waiting;
 - lessons that do not validate;
 - one row per lesson that recurred after it was injected.
@@ -664,7 +709,7 @@ approved version. Approval is recorded per machine in
 `category`, `status`, `superseded_by`, `severity`, `always`, `guard` and
 `triggers`. The approval is bound to the SHA-256 of those fields' canonical JSON,
 not to the file's bytes. So the body, `sources`, `last_verified`, `tags`,
-`created` and line endings change without approval, and **Verified**, merge, the
+`created` and line endings change without approval, and **Mark verified**, merge, the
 related-link and move rewrites never need one and never approve anything. The
 agent reads the body itself, so a body edit is live at once (an accepted
 limitation for now).
@@ -679,9 +724,8 @@ limitation for now).
 | A deleted lesson | The approved version stays active until the removal is approved. |
 | A renamed folder | The old id stays active (pending removal); the new one waits as new. |
 
-**Approving.** Review's lesson approval page (`/review/lessons`; the old address
-`/library/lessons?tab=pending` redirects there) lists each waiting change with the approved and current value of every field
-that differs, both digests, a checkbox and **Approve change** (or **Approve
+**Approving.** Review (`/review?kind=lesson`) lists each waiting change with the approved and current value of every field
+that differs, both digests and **Approve** (or **Approve
 removal**). The page posts `POST /api/lessons/<id>` with `{ action: "approve",
 expectedCurrentDigest, expectedApprovedDigest, confirmed: true }`. The route
 accepts it only from the dashboard page itself: an `Origin` whose host is the
@@ -694,21 +738,21 @@ the public `Origin`, then rewrites `Origin` and `Host` together to the loopback
 address and passes `Sec-Fetch-Site` through.
 
 There is no CLI or MCP approve. `lessons.mjs approve [id]` writes nothing: it
-opens the Pending tab in the browser (`dodd.mjs open --path`), starting the
+opens the lesson changes in Review in the browser (`dodd.mjs open --path`), starting the
 dashboard first if needed. `--print`, or `DODD_NO_BROWSER=1` in the environment,
 only prints the page. Self-tests and the CI runners set the variable; agent
-shells do not, so the tool guard asks before an agent runs `lessons.mjs approve`
+shells do not, so the tool guard blocks an agent's `lessons.mjs approve`
 without `--print` or `dodd.mjs open` without `--plan`, and session start tells
 agents to print the link and give it to the user. `lessons.mjs pending` lists
 what waits.
 
-**Who approves what at once.** **Accept** on the Lessons page approves the new
+**Who approves what at once.** **Accept** in Review approves the new
 lesson in the same request; an escalation button applies and approves the rung,
 and refuses (409) while the lesson has a change waiting. The same actions from
 the CLI, a script or an agent write the file and leave the change pending, and
 the CLI says so.
 
-**Where it shows.** The Pending tab count, a Needs you row, one session-start
+**Where it shows.** Review and its number in the menu, a line above the Lessons list, a row under Needs you in the brief, one session-start
 line naming what waits, and `doctor.mjs` (`lesson approval`).
 
 **The first approval on a machine** (owner decision 2026-12-09: one click, fail
@@ -717,17 +761,17 @@ absent: never approved here, a fresh clone, a second machine, or the state was
 lost in any way, a deleted `.dodd` or `git clean -fdx` included) **no lesson is
 injected**, guards included. Session start says lessons are paused until the
 user approves the current set, tells agents to give the user the link
-(`lessons.mjs approve --print`) and never to open it, and Needs you and `doctor`
+(`lessons.mjs approve --print`) and never to open it, and the brief and `doctor`
 say so too. Nothing approves by itself: `upgrade`, `migrate --apply --yes` and
 `doctor` only report what the first approval would do and write nothing.
 
-The Pending tab then shows **Approve current lessons**: the set it approves (each
+Review then shows a notice with **Approve current set**: the set it approves (each
 lesson's id, title and digest), as committed at git `HEAD`, or as the current
 files in a workspace that is not in git. A lesson whose working file differs
 from `HEAD` is approved as committed, and its working change then waits. A
 lesson with no committed version (never committed, or the workspace sits inside
 a larger repository that does not hold it) stays pending and is not injected; a
-lesson over 64 KB is withheld. After ticking the box, the button posts `POST
+lesson over 64 KB is withheld. The button posts `POST
 /api/lessons` with `{ action: "approve-current", expected: { <id>: <digest> },
 confirmed: true }`: a same-origin browser request only (403 otherwise), 409 when
 the set on disk is not exactly what the page showed (nothing written) or when
@@ -739,11 +783,40 @@ state was damaged: it keeps the damaged file beside the new one as
 While lessons are paused, the lessons-intake job still counts a `recurrence-of`
 for a lesson on disk.
 
-**The guard.** The tool hook asks the user before a call that reaches the
+**The guard.** The tool hook blocks an agent's call that reaches the
 approval state, posts to the lessons approve route, or opens the user's browser.
 It is a speed bump, not the boundary: with no approval state nothing is served,
-so getting past it can at worst pause lessons, or needs deliberate forging. It
-asks for:
+so getting past it can at worst pause lessons, or needs deliberate forging.
+
+**What it answers** (`plugins/dodd/hooks/guard-answers.mjs`). A block names what is
+protected and the right way to change it, quotes the words that stopped the call
+(`Stopped by: "..."`), and says that the call is not to be done in another way. When the
+name only stands in a text, the way is to write the file with Write or Edit and to read
+with Read or Grep. The user is asked only about these commands, each exactly in this form:
+
+| Command | What it does |
+| --- | --- |
+| `dodd packs lock --write --expected-plan <planId> ...` | writes the pack lock |
+| `dodd packs trust <owner>/<repo> --write --expected-plan <planId> ...` | trusts a pack source |
+| `dodd pack-grant tool\|task\|revoke-tool\|revoke-task ... --yes --confirm <planId>` | changes what a pack may do |
+| `node <core>/ops/scripts/state-backup.mjs restore <backup> --ws <workspace>` | restores a private backup with its approvals |
+| `gh pr merge <number> --repo <owner>/<name> --merge` | during a release hold: into `main`, or into `stage` by the session that prepares the release ("Merges during a release" in [tasks-and-mcp.md](tasks-and-mcp.md)) |
+
+`dodd` may also be `node <core>/ops/scripts/dodd.mjs`. Such a command stands alone in its
+call: no `cd` before it, no other command, redirect, variable, substitution or line break,
+and only options of the command itself (not `--core`). Several `pack-grant` commands may be
+joined with `&&`. Any other form is blocked, and the block says how to run it. The question
+shows the whole command, its folder and a short code of the call, so an answer that the
+harness remembers for the session does not fit another command. Codex can't ask, so there
+the command is blocked and the user runs it in a terminal.
+
+Two kinds of calls pass although they name something protected: the text of a message to
+another T3 thread (the message, task, prompt or title of T3's own tools; that thread's calls
+go through the guard themselves), and `node <core>/ops/scripts/commit-content.mjs --paths
+dodd.packs.lock.json` alone with at most a `--message`, which commits the lock as it is.
+A lesson with `guard: ask` still asks.
+
+It blocks:
 
 - a shell command (Bash, PowerShell), segment by segment (split at `;`, `&&`,
   `||`, `|` and new lines outside quotes, so `grep -E "a|b"` is one segment),
@@ -751,7 +824,7 @@ asks for:
   `-b`, `--message`, `--body`, `--title`, `--notes`, `echo`, `printf`, and
   their `"$(cat <<'EOF' ...)"` form; other here-docs stay, since they run), when a segment names a path under `.dodd/lessons` (either
   slash, or a glob such as `.dodd/*` or `.dodd/les*`; the folder may also be a
-  glob such as `.dod?` or `.d*`, or its short name `DODD~1`), `activations.json` or
+  glob that can spell it, such as `.dod?` or `.d*`, or its short name `DODD~1`), `activations.json` or
   `activations*`, the short name `ACTIVA~1`, or the approval code by name
   (`approveLesson`, `approveCurrentLessons`, `createBaseline`, the lessons
   `activation.mjs` (not `ops/scripts/activation.mjs`), `baseline-git.mjs`), unless that segment only reads (`ls`, `cat`, `grep`,
@@ -777,7 +850,7 @@ asks for:
   which `codex-hook.mjs` maps to Write or Edit) whose target is under
   `.dodd/lessons/`, resolved through `..`, symlinks
   and junctions, at any length, and case-insensitively on Windows and macOS; a
-  path that cannot be resolved asks. Only the target counts: a report or note
+  path that cannot be resolved is blocked. Only the target counts: a report or note
   that mentions the files is not stopped;
 - an MCP call with any single-line string argument, at any depth, that resolves
   there, or that names the approve route with an approve; and a browser tool
@@ -786,17 +859,19 @@ asks for:
 
 The same guard covers applying a knowledge update, which only the user does on
 the dashboard review page (docs/project-context.md, "Deliberate knowledge
-updates"). It asks for the same kinds of call against `.dodd/knowledge-updates/`
+updates"). It blocks the same kinds of call against `.dodd/knowledge-updates/`
 (short name `KNOWLE~1`), the apply code by name (`applyUpdate`,
 `applyRelatedUpdate`, `ownerClick`), `/api/knowledge-updates` together with
 `apply`, the old MCP tool `knowledge_apply_update` under any server prefix, and
-a browser tool on `/review/updates`, its old address `/library/project-context/updates`, or `/api/knowledge-updates`.
-A browser tool on `/review/lessons` asks as the Lessons pages do.
+a browser tool on `/api/knowledge-updates`. A browser tool on Review is blocked as on the
+Lessons pages: `/review` with any query, and the addresses under it, the ones it had before
+included. Other pages and
+files with "review" in their name (`/reviews`, `components/review/`) are not.
 
 It also covers protected activation ([activation.md](activation.md)): a path under
 `.dodd/activation/` (short name `ACTIVA~1`), the approve code by name (`approveGroup`,
 `approveCurrentGroups`, `approveRestore`) and the `packages/activation` path, `/api/activation`
-together with `approve`, a browser tool on `/review/activation` or `/api/activation`,
+together with `approve`, a browser tool on `/api/activation`,
 `activation.mjs approve` without `--print`, and `state-backup restore` (a restore brings back
 the approvals the backup holds). Requesting a restore (`request-restore`) and every read stay
 free. The same gaps apply as below.
@@ -805,7 +880,7 @@ A literal Bash source search can mention an approval route and the action
 together. This exception covers only chains of grep, head, ls and cd with
 literal arguments and optional stderr to the null device. Mixed commands,
 substitutions, other redirects and scripts retain the route check. Relative
-removal of the state folder after changing directories asks unless the
+removal of the state folder after changing directories is blocked unless the
 disposable-file rule below establishes a safe target. Standalone removal
 keeps the existing fail-closed behavior if approvals are lost.
 
@@ -816,22 +891,50 @@ For source edits, use the editor or a patch. For commit and PR text with
 command examples, prepare a file and use `git commit -F` or `--body-file`.
 Shell code in a here-document can run commands, so the guard still checks it.
 For a queue, a direct file read avoids executing an inline interpreter.
-The [dashboard test runner](dashboard.md#end-to-end-suite) can prepare
+The [dashboard test runner](dashboard/tests.md#end-to-end-suite) can prepare
 example data without hand-editing state.
 
-It also covers pack grants (owner decision Q58: agents don't grant themselves
-tools). It asks for the same kinds of call against the grant store
+**Commands that only read files or name something in a text** (owner decision Q82).
+In Claude Code's Bash, a protected name doesn't stop the call when the whole command has one of
+these shapes. Anything that doesn't fit exactly, or can't be read with certainty, is
+blocked, and every other check still runs. Codex and Antigravity have no such exception: their
+hooks name every shell Bash, PowerShell too.
+
+- **`dodd open` in the text** of a here-document with a quoted end word (`<<'EOF'`)
+  that is saved with `cat >` or handed to Node, when no shell, package script or
+  program given by its path stands in the same command.
+- **The grant source:** the command only reads `pack-grant-cli.ts`, its self-test or
+  `pack-grant.mjs`, and has no `yes` or `confirm`. Running one of them is another matter (below).
+- **The folder `packages/activation`** in a list of packages or as its `package.json`,
+  without an approve, a restore or its source.
+
+For the last two, the command has at most 4000 characters. A variable counts when the
+first steps of a read set it to a plain value (`S=C:/notes; ...`).
+
+The guard also covers pack grants (owner decision Q58: agents don't grant themselves
+tools). It blocks the same kinds of call against the grant store
 `.dodd/pack-grants.json` and its lock `.dodd/locks/pack-grants.lock` (globs and the
-short name `PACK-G~1` included), and before `dodd pack-grant` (or `pack-grant.mjs`,
+short name `PACK-G~1` included), and `dodd pack-grant` (or `pack-grant.mjs`,
 `pack-grant-cli.ts`) when the command has a word with `yes` or `confirm` in it, or
 is not literal in the sense below, so `--yes` could be built at run time. A
-preview and `list` don't ask. Through an MCP tool, a single-line argument that
-names `pack-grant` together with a yes or a confirm asks.
+preview and `list` pass, and the exact command of the table above asks. Through an MCP tool,
+a single-line argument that names `pack-grant` together with a yes or a confirm is blocked.
 
-**Disposable copies do not ask** (owner decision Q53). The state checks above ask
-only about the live workspace (`DODD_HOME`, else the workspace found from the
-session folder). A shell command on a temp or worktree copy runs unasked only in
-one fixed, literal shape; anything else asks as before:
+It also covers the pack lock and the pack trust record: writing, moving or deleting
+`dodd.packs.lock.json` or `dodd.packs.trust.json`, and `dodd packs lock` or
+`dodd packs trust` with `--write`, in any order of their options (through an MCP
+tool: in a single-line argument). In a shell command, the preview, reading either
+file and `dodd packs untrust` pass; an MCP argument that is the path of either
+file is blocked. A block names every reason that applies, each once, as far as they fit (after the
+first one, a file counts by its path as written). The
+guard answers in time on long commands: a call longer than 4000 characters that can't
+be checked within 5 seconds is blocked. A long call that names the trust record names it
+first, a read included.
+
+**Disposable copies are free** (owner decision Q53). The state checks above stop
+only what reaches the live workspace (`DODD_HOME`, else the workspace found from the
+session folder). A shell command on a temp or worktree copy passes only in
+one fixed, literal shape; anything else is blocked:
 
 - each segment (split at `&&`, `||`, `;` and new lines) runs one of `cd`, `rm`,
   `rmdir`, `mkdir`, `touch`, `cp`, `mv`, `ls`, `cat`, `echo`, `Remove-Item`,
@@ -848,12 +951,12 @@ one fixed, literal shape; anything else asks as before:
   workspace. A relative path needs a known folder: an absolute `cd` earlier in a
   chain joined only by `&&`, or Claude Code's session folder. Codex and
   Antigravity may run a call in another folder, so there only absolute paths
-  count. On Windows a path starting with `/` or `\` (MSYS, UNC) asks;
+  count. On Windows a path starting with `/` or `\` (MSYS, UNC) is blocked;
 - with `cp` or `mv` (which can move a link), the command has no other segment
   but `cd`. The approval and apply code by name (lessons, knowledge updates and
-  activation) always asks.
+  activation) is always blocked.
 
-`dodd pack-grant ... --yes` runs unasked only as one literal dispatcher call
+`dodd pack-grant ... --yes` passes without a question only as one literal dispatcher call
 (`dodd` or `node <core>/ops/scripts/dodd.mjs`) with exactly one `--ws <folder>`
 that passes the same path rule, no `--core` and no `--`. File edits and MCP arguments
 already resolve their target against the live workspace. Tests:
@@ -871,7 +974,7 @@ forging:
 - a script that imports the approval code, or a script written to a file and
   then run (the guard sees only the run command);
 - browser automation that reaches the Approve button by clicking through from
-  another page (only a navigation or script that names the lessons pages asks);
+  another page (only a navigation or script that names the lessons pages is blocked);
 - a Codex session whose Dodd hooks are not installed by `codex-sync` and trusted
   in `/hooks` (docs/codex.md, "The hooks piece"): it runs no tool hook, so its
   agent can edit `activations.json` or `.dodd/activation/` directly, and it reads
@@ -893,7 +996,7 @@ human-only; a stronger local owner check may follow as a separate package.
   injected, guards included; session start says so once, `validate`, `health`
   and `doctor` report one problem, approving one by one refuses, and the
   migration reports it and writes nothing. A person approves the current set
-  again on the Pending tab; the damaged file is kept for review. A read that
+  again in Review; the damaged file is kept for review. A read that
   fails with `EBUSY`, `EPERM`, `EACCES` or `EAGAIN` (Windows while another process
   replaces the file) is retried a few times before the state counts as damaged;
 - a damaged record for one lesson (its fields do not match their digest): that
@@ -945,7 +1048,7 @@ A lesson that keeps failing moves up the ladder of how it is delivered:
 | 4 | always on |
 | 5 | guard: the tool call is gated |
 
-The Lessons page's **Recurring** tab, `lessons.mjs escalations` and the monthly
+The Lessons page (**Recurring**), `lessons.mjs escalations` and the monthly
 `maintenance-review` report propose the next rung:
 
 - **It recurred after it was injected:** the reminder was not enough. Go to
@@ -953,12 +1056,12 @@ The Lessons page's **Recurring** tab, `lessons.mjs escalations` and the monthly
 - **It recurred twice without being injected:** its triggers miss. Add prompt
   keywords or a tool regex.
 
-Rungs 4 and 5 apply in one click (**Escalate**). Rungs 2 and 3 need new triggers,
+Rungs 4 and 5 apply in one click (**Give it to every session**, **Ask before matching tool calls**). Rungs 2 and 3 need new triggers,
 so you edit the file. Only recurrences recorded after the last escalation count.
 
 ## Knowledge health
 
-The Library's Knowledge tab (`/library/knowledge`) and the monthly
+The Library's Health page (`/library/health`) and the monthly
 `maintenance-review` report check whether what sessions learn from is still
 true, findable and loadable.
 
@@ -972,7 +1075,7 @@ true, findable and loadable.
   - `CLAUDE.md` and its `@` imports, with sizes and whether external imports are
     approved;
   - `MEMORY.md` against its 200-line / 25 KB load limit;
-  - the always-loaded total.
+  - the always-loaded total (the report only).
 
 ## The monthly maintenance review
 
@@ -1050,7 +1153,7 @@ sources:
 - **A `digest`** (from `lessons.mjs cite <path> [--lines a-b]`) makes a later edit
   of the source show as "changed since cited".
 
-The Reader's details panel lists an item's **Sources** (each opens its item, and
+An open document in the Library lists its **Sources** (each opens its item, and
 problems are named) and **Cited by** (the lessons and vault items that cite this
 one). Capture adds `sources: []` to new learnings, decisions and lessons.
 
@@ -1066,8 +1169,9 @@ node ops/scripts/lessons.mjs migrate gotcha "JQL queries returning"
 node ops/scripts/lessons.mjs migrate memory feedback_teamcity_rest_auth.md
 ```
 
-Each queues a candidate with a draft: edit its summary and triggers on the Lessons
-page, then accept it, or merge it into a lesson that already covers it. A known
+Each queues a candidate with a draft: accept it in Review, or merge it into a
+lesson that already covers it. `lessons.mjs accept` takes another summary
+(`--summary`) and other triggers (`--prompt`, `--draft-file`). A known
 issue keeps its row as the record of the bug; the lesson is what sessions get.
 
 `node ops/scripts/lessons.mjs migrate coverage` (`--json` for the data) says how
@@ -1087,7 +1191,7 @@ node ops/scripts/lessons.mjs match               # the session-start set
 node ops/scripts/lessons.mjs stats --days 14     # injections per lesson; which never fired
 node ops/scripts/lessons.mjs verify <id>         # last_verified = today
 node ops/scripts/lessons.mjs intake              # what lessons-intake does, once
-node ops/scripts/lessons.mjs queue [--all|--held]  # --held: candidates the weekly budget holds back
+node ops/scripts/lessons.mjs queue [--all|--held]  # pending ones, and held-back ones with a note of yours; --held: all the weekly budget holds back
 node ops/scripts/lessons.mjs admit <cid>         # offer a held-back candidate now, over the budget
 node ops/scripts/lessons.mjs accept <cid> [--id x] [--summary s] [--severity s] [--prompt "a,b"] [--portable]
 node ops/scripts/lessons.mjs accept <cid> --draft-file edits.json  # any draft field: triggers.input, detail, guard
@@ -1099,7 +1203,7 @@ node ops/scripts/lessons.mjs suggest --file <suggestions.json> [--by <who>]
 node ops/scripts/lessons.mjs escalations
 node ops/scripts/lessons.mjs escalate <id> <4|5>     # from the CLI the change waits for approval
 node ops/scripts/lessons.mjs pending             # lesson changes waiting for approval (read-only)
-node ops/scripts/lessons.mjs approve [id] [--print]   # opens the Pending tab; writes nothing
+node ops/scripts/lessons.mjs approve [id] [--print]   # opens Review; writes nothing
 node ops/scripts/lessons.mjs migrate ki|gotcha|memory <what>
 node ops/scripts/lessons.mjs logs [--all] [--file <log>]
 node ops/scripts/lessons.mjs health [--json]
@@ -1138,7 +1242,7 @@ the fire log.
   keep `always: true` for a handful.
 - **A summary that works on its own,** in one sentence: the symptom and the fix.
 - **Sources** that point at the sessions it came from, so it can be checked later.
-- **Keep it current:** press **Verified** (or `lessons.mjs verify`) when you
+- **Keep it current:** press **Mark verified** (or `lessons.mjs verify`) when you
   confirm a lesson still holds, and set `status: superseded` with `superseded_by`
   rather than deleting.
 - **Mark it `portable: true`** only when it holds no org or personal detail, so it

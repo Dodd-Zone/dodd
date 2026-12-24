@@ -4,6 +4,7 @@
 
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
 import { kitAssets } from "./index.mjs";
 
@@ -23,7 +24,7 @@ async function check(name, fn) {
 const ports = [];
 /** A host page holding one kit document in an iframe; returns the frame's window and what it posted to the host:
  *  `ready` on the window, then everything else over the port the host hands over (D28), unless `port: false`. */
-async function frame(body, { app = false, port = true, hash = "" } = {}) {
+async function frame(body, { app = false, port = true, hash = "", before } = {}) {
   const dom = new JSDOM(`<!doctype html><body><iframe></iframe></body>`, { runScripts: "outside-only", pretendToBeVisual: true });
   const host = dom.window;
   const messages = [];
@@ -33,6 +34,9 @@ async function frame(body, { app = false, port = true, hash = "" } = {}) {
   win.document.open();
   win.document.write(`<!doctype html><html${app ? ' data-dodd-mode="app"' : ""}><head><title>Fixture</title></head><body>${body}</body></html>`);
   win.document.close();
+  // jsdom lays nothing out: no scrollbar takes room.
+  Object.defineProperty(win.document.documentElement, "clientHeight", { configurable: true, get: () => win.innerHeight });
+  before?.(win);
   win.eval(js);
   await tick();
   const channel = new MessageChannel();
@@ -70,7 +74,8 @@ await check("every element builds from realistic markup, and author strings stay
   const title = doc.querySelector(".dk-title");
   assert.equal(title.children.length, 0, "a title attribute is text, never markup");
   assert.match(title.textContent, /^Atlas <img/);
-  assert.equal(doc.querySelector("dodd-header .dk-pill").textContent.trim(), "✓ Active");
+  assert.equal(doc.querySelector("dodd-header .dk-pill").textContent, "Active");
+  assert.equal(doc.querySelector("dodd-header .dk-pill .dk-glyph[aria-hidden=true] svg path").getAttribute("d"), "M4.5 8.5l2.5 2.5 4.5-5.5", "a sign beside the word");
   assert.equal(doc.querySelectorAll(".dk-stat").length, 2);
   assert.equal(doc.querySelector(".dk-stat[data-tone=warn] dd").textContent, "4");
   const bar = doc.querySelector("[role=progressbar]");
@@ -82,9 +87,21 @@ await check("every element builds from realistic markup, and author strings stay
   assert.equal(doc.querySelector("dodd-callout b").textContent, "Q-017", "callout keeps the author's inline markup");
   assert.equal(doc.querySelector("dodd-cols").getAttribute("role"), "group");
   assert.equal(doc.querySelector("dodd-widget .dk-widget-value").textContent, "64,210 USD");
+  assert.equal(doc.querySelector("dodd-widget .dk-pill").textContent, "OK");
   const revoked = doc.querySelectorAll("dodd-widget")[1];
   assert.match(revoked.textContent, /Access revoked/);
   assert.equal(revoked.querySelector(".dk-widget-value"), null, "a revoked widget shows no value");
+});
+
+await check("a status says a word: the report's own, else the kit's, never the name of the tone", async () => {
+  const tones = ["ok", "warn", "danger", "info", "muted"];
+  const { doc } = await frame(`${tones.map((t) => `<dodd-widget label="x" value="1" status="${t}"></dodd-widget>`).join("")}
+    <dodd-widget label="x" value="1" status="warn" status-label="Late by a day"></dodd-widget><dodd-widget label="x" value="1" status="bogus"></dodd-widget><dodd-header title="x" status="warn"></dodd-header>`);
+  const said = [...doc.querySelectorAll("dodd-widget, dodd-header")].map((e) => e.querySelector(".dk-pill")?.textContent ?? null);
+  assert.deepEqual(said, ["OK", "Needs attention", "Problem", "For information", "Nothing to note", "Late by a day", null, "Needs attention"]);
+  const widget = doc.querySelector("dodd-widget");
+  widget.setAttribute("status-label", "Quiet");
+  assert.equal(widget.querySelector(".dk-pill").textContent, "Quiet", "a word that comes later");
 });
 
 await check("table sorts numerically and by text, and filters rows", async () => {
@@ -145,7 +162,7 @@ await check("links: [[target|label]] and data-dodd-link post navigate; unsafe ta
   doc.querySelector("#raw").click();
   await tick();
   const navigations = messages.filter((m) => m.type === "navigate");
-  assert.deepEqual(navigations.map((m) => m.href), ["/tasks?task=T-0160"], "only the safe link navigates");
+  assert.deepEqual(navigations.map((m) => m.href), ["/tasks?task=T-0160", ""], "only the safe link has an address");
   assert.equal(navigations[0].dodd, "view/1");
   assert.equal(doc.querySelector("#raw").getAttribute("role"), "link");
   assert.equal(win.dodd.version, "view/1");
@@ -172,10 +189,10 @@ await check("bridge: dodd.action exists only in an app document, and its reply i
   assert.equal(app.messages.filter((m) => m.type === "action").length, 2, "an oversized call is never posted");
 });
 
-await check("a plain link is never followed by the frame: a safe target becomes navigate, the rest is dropped", async () => {
+await check("a plain link is never followed by the frame: a safe target becomes navigate, the rest reaches the host without its address", async () => {
   const { doc, messages, win } = await frame(`<a id="ok" href="/missions">m</a> <a id="web" href="https://example.test/x?a=1">w</a>
     <a id="js" href="javascript:alert(1)">j</a> <a id="tab" href="/&#9;/evil.test/x">t</a> <a id="nl" href="/&#10;/evil.test">n</a> <a id="cr" href="/&#13;/evil.test">c</a>
-    <a id="proto" href="//evil.test/x">p</a> <a id="back" href="/\\evil.test">b</a> <a id="data" href="data:text/html,x">d</a> <a id="rel" href="other.html">r</a>
+    <a id="proto" href="//evil.test/x">p</a> <a id="back" href="/\\evil.test">b</a> <a id="data" href="data:text/html,x">d</a> <a id="rel" href="other.html">r</a> <a id="own" href="http://localhost:38472/missions">o</a> <a id="none">n</a>
     <map><area id="area" href="/library?item=x" shape="rect" coords="0,0,1,1"></map><a id="both" data-dodd-link="/review" href="https://evil.test/">b</a>
     <svg><a id="svg" href="https://example.test/svg"><text>s</text></a></svg>`);
   const before = messages.length;
@@ -184,10 +201,77 @@ await check("a plain link is never followed by the frame: a safe target becomes 
     doc.getElementById(id).dispatchEvent(event);
     return event.defaultPrevented;
   };
-  for (const id of ["ok", "web", "js", "tab", "nl", "cr", "proto", "back", "data", "rel", "area", "both", "svg"]) assert.equal(click(id), true, `${id}: the frame does not follow it`);
+  for (const id of ["ok", "web", "js", "tab", "nl", "cr", "proto", "back", "data", "rel", "own", "none", "area", "both", "svg"]) assert.equal(click(id), true, `${id}: the frame does not follow it`);
   await tick();
   assert.deepEqual(messages.slice(before).filter((m) => m.type === "navigate").map((m) => m.href),
-    ["/missions", "https://example.test/x?a=1", "/library?item=x", "/review", "https://example.test/svg"], "only safe targets reach the host");
+    ["/missions", "https://example.test/x?a=1", "", "", "", "", "", "", "", "", "http://localhost:38472/missions", "/library?item=x", "/review", "https://example.test/svg"], "no unsafe address reaches the host");
+});
+
+await check("the browser opens no link itself: the middle button, Ctrl, Shift, Cmd and Alt, in a report and in an app, also from a closed shadow root", async () => {
+  for (const app of [false, true]) {
+    const { doc, messages, win } = await frame(`<a id="link" href="/missions">m</a> <a id="place" href="#x">x</a> <svg><a id="svg" href="/missions"><text id="text">t</text></a></svg>
+      <map><area id="area" href="/missions"></map><div id="host"></div><p id="plain">p</p><math><input type="checkbox" id="sum"></input></math><input id="field"><label id="label"><input type="checkbox" id="box">b</label>`, { app });
+    // An app's own scripts come later. None of these keeps the kit from its work.
+    const quiet = (event) => event.stopImmediatePropagation();
+    for (const type of ["click", "auxclick"]) win.addEventListener(type, quiet, true);
+    win.Event.prototype.preventDefault = () => {};
+    Object.defineProperty(win.MouseEvent.prototype, "ctrlKey", { configurable: true, get: () => false });
+    const root = doc.getElementById("host").attachShadow({ mode: "closed" });
+    root.innerHTML = '<a href="/missions">hidden</a>';
+    const press = (at, type, init) => {
+      const event = new win.MouseEvent(type, { bubbles: true, cancelable: true, composed: true, ...init });
+      at.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    const ways = [["auxclick", { button: 1 }], ["click", { ctrlKey: true }], ["click", { shiftKey: true }], ["click", { metaKey: true }], ["click", { altKey: true }]];
+    for (const [type, init] of ways) {
+      for (const at of [...["link", "place", "text", "area", "plain", "sum", "field", "box"].map((id) => doc.getElementById(id)), root.firstChild]) assert.equal(press(at, type, init), true, `${app ? "app" : "report"}, ${type} ${JSON.stringify(init)} on ${at.id || "the hidden link"}`);
+    }
+    const box = doc.getElementById("box");
+    assert.equal(box.checked, false, "a link may stand around it");
+    assert.equal(press(box, "click", {}), false);
+    assert.equal(box.checked, true, "a plain press ticks it");
+    assert.equal(press(doc.getElementById("plain"), "click", {}), false, "a plain press on no link is left alone");
+    assert.equal(press(doc.getElementById("link"), "contextmenu", { button: 2 }), false, "the menu of the right button stays");
+    win.dispatchEvent(new win.Event("click"));
+    assert.equal(messages.filter((m) => m.type === "navigate").length, 0, "nothing was sent past the app's own handler");
+  }
+  // Without such a handler, Ctrl on a link that can be seen does what a plain press does: the host opens it. The middle button does nothing.
+  const { doc, messages, win } = await frame('<a id="link" href="/missions">m</a>');
+  const link = doc.getElementById("link");
+  link.dispatchEvent(new win.MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 }));
+  link.dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: true }));
+  await tick();
+  assert.deepEqual(messages.filter((m) => m.type === "navigate").map((m) => m.href), ["/missions"]);
+});
+
+await check("a link to a place in the document scrolls there, opens the folds around it and tells the host nothing", async () => {
+  const { doc, messages, win } = await frame(`<a id="to" href="#Teil%20zwei">two</a> <a id="named" href="#old">old</a> <a id="up" href="#top">up</a> <a id="gone" href="#nowhere">gone</a>
+    <details><summary>s</summary><details><summary>t</summary><h2 id="Teil zwei">Two</h2></details></details><a name="old">Old</a>`);
+  const seen = [], before = messages.length;
+  win.Element.prototype.scrollIntoView = function () { seen.push(this.id || this.getAttribute("name") || this.nodeName); };
+  for (const id of ["to", "named", "up", "gone"]) doc.getElementById(id).click();
+  await tick();
+  assert.deepEqual(seen, ["Teil zwei", "old", "HTML"]);
+  assert.deepEqual([...doc.querySelectorAll("details")].map((d) => d.open), [true, true]);
+  // The frame gets its new height after the fold opened: once more then, and only then.
+  for (const more of [["Teil zwei"], []]) { seen.length = 0; win.dispatchEvent(new win.Event("resize")); assert.deepEqual(seen, more); }
+  doc.getElementById("to").click();
+  seen.length = 0;
+  win.dispatchEvent(new win.Event("resize"));
+  assert.deepEqual(seen, [], "no fold had to open");
+  assert.deepEqual(messages.slice(before).filter((m) => m.type === "navigate"), []);
+});
+
+await check("an app may use a link as a button: what it cancels doesn't scroll, and a javascript: address says nothing", async () => {
+  const { doc, messages, win } = await frame(`<a id="own" href="#">own</a> <a id="tab" href="#b">b</a> <a id="void" href="javascript:void(0)">v</a> <a id="file" href="x.md">f</a> <p id="b">B</p>`, { app: true });
+  const seen = [], before = messages.length;
+  win.Element.prototype.scrollIntoView = function () { seen.push(this.id || this.nodeName); };
+  doc.getElementById("own").addEventListener("click", (event) => event.preventDefault());
+  for (const id of ["own", "tab", "void", "file"]) doc.getElementById(id).click();
+  await tick();
+  assert.deepEqual(seen, ["b"]);
+  assert.deepEqual(messages.slice(before).filter((m) => m.type === "navigate").map((m) => m.href), [""], "only the file");
 });
 
 await check("table sort: numbers by value, ISO dates as dates, versions as dotted numbers, the rest naturally", async () => {
@@ -232,6 +316,116 @@ await check("kit.js evaluates no string and writes no markup from data", () => {
   }
 });
 
+const ui = (name) => readFileSync(new URL(`../../ui/src/${name}`, import.meta.url), "utf8");
+const block = /\/\* tokens:start \*\/([\s\S]*?)\/\* tokens:end \*\//.exec(css)[1];
+const declared = (source) => [...source.matchAll(/(--[\w-]+|color-scheme)\s*:\s*([^;]+);/g)].map(([, name, value]) => [name, value.trim()]);
+
+await check("the defaults are the tokens of @dodd/ui, and every other name points at one of them", () => {
+  const tokens = new Map(declared(ui("tokens/tokens.css").split("@media")[0]));
+  const own = declared(block);
+  const copied = own.filter(([name]) => name.startsWith("--dodd-"));
+  assert.ok(copied.length > 40, `${copied.length} copied`);
+  for (const [name, value] of copied) assert.equal(value.toLowerCase(), tokens.get(name)?.replace(/var\((--[\w-]+)\)/g, (all, to) => tokens.get(to) ?? all).toLowerCase(), name);
+  for (const [name, value] of own) {
+    if (name.startsWith("--dodd-") || name === "color-scheme") continue;
+    assert.match(value, /^var\(--[\w-]+\)$/, `${name} has no value of its own`);
+  }
+  assert.equal(new Map(own).get("--font-display"), "var(--dodd-font-sans)", "the frame loads no font file, so headings take the text's font");
+  // Nothing outside the block writes a corner, a text size or a colour by hand.
+  const rest = css.replace(block, "").replace(/\/\*[\s\S]*?\*\//g, "");
+  assert.doesNotMatch(rest, /border(?:-[a-z]+)*-radius\s*:\s*[1-9]/, "a corner comes from a token");
+  // A report or the workspace sets the short names. A rule that reads a colour past them puts their text on our ground.
+  assert.doesNotMatch(rest, /--dodd-color-/, "a colour is read by the name that can be set");
+});
+
+await check("signs are drawings, those of @dodd/ui, and no character stands for one", () => {
+  const theirs = ui("status/glyphs.ts") + ui("icons/data.generated.ts");
+  const drawn = [...js.slice(js.indexOf("var RING"), js.indexOf("function number(")).matchAll(/path\("([^"]+)"\)/g)].map((m) => m[1]);
+  const own = ["M8 9l4 -4l4 4", "M8 15l4 4l4 -4"];
+  assert.ok(drawn.length > 12, `${drawn.length} paths`);
+  for (const d of drawn.filter((d) => !own.includes(d))) assert.ok(theirs.includes(d), `not a drawing of @dodd/ui: ${d}`);
+  assert.match(ui("status/glyphs.ts"), /\['cx', '8'\], \['cy', '8'\], \['r', '5\.25'\]/, "the ring");
+  assert.match(js, /cx: 8, cy: 8, r: 5\.25/);
+  assert.doesNotMatch(js + css, /[←-⇿■-◿✓✔✕✖✗✘]/u, "no arrow, tick, cross or shape character");
+});
+
+await check("no coloured bar at a left edge; a step and a callout say their state by sign and word", async () => {
+  assert.doesNotMatch(css.replace(/\/\*[\s\S]*?\*\//g, ""), /border-(left|inline-start)|box-shadow\s*:[^;]*inset/);
+  const tones = ["ok", "warn", "danger", "info", "muted"];
+  const { doc } = await frame(`<dodd-steps><li data-state="done">A</li><li data-state="current">B</li><li>C</li></dodd-steps>${tones.map((t) => `<dodd-callout tone="${t}">x</dodd-callout>`).join("")}`);
+  const steps = [...doc.querySelectorAll(".dk-step")];
+  // Two parts, as before: a report that carries its own copy of the older styles lays them out in two columns.
+  assert.deepEqual(steps.map((s) => s.children.length), [2, 2, 2]);
+  assert.deepEqual(steps.map((s) => s.querySelector(".dk-step-state").textContent), ["Done", "In progress", "To do"]);
+  const drawing = (node) => node.querySelector(".dk-glyph svg").innerHTML;
+  assert.equal(new Set(steps.map(drawing)).size, 3);
+  const callouts = [...doc.querySelectorAll("dodd-callout")];
+  assert.equal(new Set(callouts.map(drawing)).size, 5);
+  assert.deepEqual(callouts.map((c) => c.querySelector(".dk-spoken").textContent), ["OK: ", "Warning: ", "Error: ", "Note: ", "Note: "]);
+  assert.deepEqual(callouts.map((c) => c.children.length), [2, 2, 2, 2, 2]);
+});
+
+await check("a plain table has quiet lines, and every style of the report's own wins over them", () => {
+  const rules = css.replace(/\/\*[\s\S]*?\*\//g, "").split("\n").filter((line) => /body table/.test(line));
+  assert.ok(rules.length >= 4, rules.join("\n"));
+  for (const line of rules) assert.match(line, /^(@media [^{]+\{ )?:where\([^{}]*body table/, "at zero specificity");
+  // Zero specificity gives way only for what the report sets itself: a fill or a text colour here would meet its other half.
+  for (const line of [...rules, ...css.split("\n").filter((l) => l.startsWith(":where(pre)"))]) {
+    assert.doesNotMatch(line.slice(line.indexOf(") {")), /[{;]\s*(color|background[a-z-]*)\s*:/, `no fill and no text colour: ${line}`);
+  }
+  assert.match(css, /\.dk-table-wrap table \{[^}]*border: 0;/, "no second frame inside the box of dodd-table");
+});
+
+await check("a plain table wider than its place is marked to scroll in its own box, and unmarked when it fits", async () => {
+  let room = 300;
+  const sized = (win) => {
+    for (const [name, value] of [["offsetWidth", () => 600], ["scrollWidth", () => 600], ["clientWidth", () => room]]) Object.defineProperty(win.HTMLElement.prototype, name, { configurable: true, get: value });
+  };
+  const table = "<table><tbody><tr><td>x</td></tr></tbody></table>";
+  const { doc, win } = await frame(`${table}<div style="overflow-x: auto">${table}</div>`, { before: sized });
+  const marked = () => [...doc.querySelectorAll("table")].map((t) => t.hasAttribute("data-dk-wide"));
+  assert.deepEqual(marked(), [true, false], "a table in a box that scrolls already is left in it");
+  room = 900;
+  win.dispatchEvent(new win.Event("resize"));
+  assert.deepEqual(marked(), [false, false]);
+});
+
+await check("a plain table or pre takes the focus only while it scrolls sideways", async () => {
+  let width = 900;
+  const wide = (win) => {
+    for (const [name, value] of [["scrollWidth", () => 600], ["clientWidth", () => width]]) Object.defineProperty(win.HTMLElement.prototype, name, { configurable: true, get: value });
+  };
+  width = 300;
+  const { doc, win } = await frame('<pre>x</pre><pre tabindex="-1">own</pre><table><tbody><tr><td>x</td></tr></tbody></table>', { before: wide });
+  const focusable = () => [...doc.querySelectorAll("pre, table")].map((e) => e.getAttribute("tabindex"));
+  assert.deepEqual(focusable(), ["0", "-1", "0"], "the report's own tabindex stays");
+  width = 900;
+  win.dispatchEvent(new win.Event("resize"));
+  assert.deepEqual(focusable(), [null, "-1", null]);
+});
+
+await check("text has 4.5:1 on every surface it stands on", () => {
+  const value = new Map(declared(block));
+  const hex = (name) => { const v = value.get(name); const to = /^var\((--[\w-]+)\)$/.exec(v); return to ? hex(to[1]) : v; };
+  const light = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const ratio = (a, b) => { const [x, y] = [light(hex(a)), light(hex(b))].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+  for (const surface of ["--surface-0", "--surface-1", "--surface-2", "--surface-3"]) {
+    for (const ink of ["--fg", "--fg-2", "--fg-3", "--ok", "--warn", "--danger", "--info", "--accent"]) assert.ok(ratio(ink, surface) >= 4.5, `${ink} on ${surface}: ${ratio(ink, surface).toFixed(2)}`);
+  }
+});
+
+await check("an app's button: its ground is that of the tokens under a light text, and light under a dark one", () => {
+  const value = new Map(declared(block));
+  const lightness = (hex) => { const y = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0); return 116 * Math.cbrt(y) - 16; };
+  const grounds = [...css.matchAll(/background: lab\(from currentColor clamp\((\d+), \(50 - l\) \* 999, (\d+)\)/g)].map((m) => m.slice(1).map(Number));
+  assert.equal(grounds.length, 3, "as it is, under the pointer, disabled");
+  ["raised", "selected", "surface"].forEach((token, i) => {
+    const [dark, light] = grounds[i];
+    assert.ok(Math.abs(dark - lightness(value.get(`--dodd-color-${token}`))) < 1, `${token}: ${dark}, not ${lightness(value.get(`--dodd-color-${token}`))}`);
+    assert.ok(light >= 85, `${token}: ${light} under a dark text`);
+  });
+});
+
 await check("kit.css uses tokens only outside its defaults block, and loads nothing", () => {
   const outside = css.replace(/\/\* tokens:start \*\/[\s\S]*?\/\* tokens:end \*\//, "").replace(/\/\*[\s\S]*?\*\//g, "");
   assert.doesNotMatch(outside, /#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(|\bcolor-mix\(/, "no colour literal outside the defaults");
@@ -251,7 +445,7 @@ await check("channel (D28): ready carries the nonce on the window; everything el
   await app.handOver(app.win);
   assert.equal(app.messages.filter((m) => m.type === "action").length, 0);
   await app.handOver();
-  assert.deepEqual(app.messages.filter((m) => m.type !== "ready").map((m) => [m.type, m.nonce ?? null]).slice(0, 2), [["hello", nonce], ["action", null]], "hello with the nonce first, then the queue");
+  assert.deepEqual(app.messages.filter((m) => m.type !== "ready" && m.type !== "resize").map((m) => [m.type, m.nonce ?? null]).slice(0, 2), [["hello", nonce], ["action", null]], "hello with the nonce first, then the queue");
   const sent = app.messages.find((m) => m.type === "action");
   assert.ok(sent, "the queued action is sent over the port once it arrives");
   // A reply on the window is never trusted; only the port's.
@@ -261,6 +455,208 @@ await check("channel (D28): ready carries the nonce on the window; everything el
   assert.equal(await done, "port");
   const bad = await frame("<p>x</p>", { port: false, hash: "#n=short" });
   assert.equal(bad.messages[0].nonce, "", "a malformed fragment gives no nonce");
+});
+
+/**
+ * A page and a document that answer each other, as jsdom lays nothing out. `tall(frame, content)`: how tall the document is in a frame of
+ * that height, with so much in it. The browser's window leaves the frame 700.
+ */
+async function sized(body, tall = (_, content) => content, { content = 200, app = false, before = () => {}, wide = () => 500 } = {}) {
+  const it = { view: 700, content, said: [] };
+  let changed = () => {};
+  const own = (on, name, value) => Object.defineProperty(on, name, { configurable: true, get: value });
+  const { win, channel, messages } = await frame(body, { app, before: (win) => {
+    before(win);
+    own(win, "innerHeight", () => it.view);
+    own(win, "innerWidth", () => wide(it.view));
+    own(win.document.body, "scrollHeight", () => tall(it.view, it.content));
+    win.matchMedia = (media) => ({ matches: !/print|max-width/.test(media) });
+    win.CSS = { supports: (what) => !/nothing/.test(what) };
+    win.ResizeObserver = class { constructor(fn) { changed = fn; } observe() {} };
+  } });
+  let answer = Promise.resolve();
+  const hear = (m) => {
+    if (m.type !== "resize") return;
+    it.said.push(m.fills ? "fills" : m.height);
+    answer = answer.then(tick).then(() => {
+      const next = m.fills ? 700 : Math.max(120, Math.min(100000, m.height));
+      if (next === it.view) return;
+      it.view = next;
+      win.dispatchEvent(new win.Event("resize"));
+    });
+  };
+  messages.forEach(hear);
+  channel.port1.on("message", hear);
+  it.doc = win.document;
+  it.set = (next) => { it.content = next; changed(); };
+  /** What was said until nothing is said any more. */
+  it.rest = async () => {
+    for (let last = -1; last !== it.said.length;) { last = it.said.length; await new Promise((resolve) => setTimeout(resolve, 150)); }
+    return it.said.splice(0);
+  };
+  return it;
+}
+
+await check("size: a document that takes a height from its window gets the window, and nothing more is said", async () => {
+  const uses = {
+    "a part with 100vh": "<div style='height:100vh'>x</div>",
+    "min-height in a sum": "<style>main{min-height:calc(100dvh - 2rem)}</style><main>x</main>",
+    "max-height with .5svh": "<style>.box{max-height:50.5svh}</style><div class='box'>x</div>",
+    "a value with a name": "<style>:root{--desk:100vh}</style><p>x</p>",
+    "rows of a grid": "<style>main{grid-template-rows:auto 80lvh}</style><main>x</main>",
+    "fixed": "<div style='position:fixed;top:0'>x</div>",
+    "height in percent on the page": "<style>html,body{height:100%}</style><p>x</p>",
+    "min-height in percent on the body": "<style>body{min-height:100%}</style><p>x</p>",
+    "inside another rule": "<style>@supports (display:grid){main{height:100vh}}</style><main>x</main>",
+    "vmin": "<style>p{height:60vmin}</style><p>x</p>",
+    "a font by the window's height": "<style>p{font-size:5vh}</style><p>x</p>",
+    "a rule for the shape of the frame": "<style>@media (min-height:900px){p{color:red}}</style><p>x</p>",
+    "drawn before it": "<style>p::before{content:'';height:50vh}</style><p>x</p>",
+    "a padding of the window's height": "<div style='padding-top:100vh'>x</div>",
+    "many small margins": `<style>li{margin-top:1vh}</style><ul>${"<li>x</li>".repeat(45)}</ul>`,
+    "placed at the foot of the window": "<div style='position:absolute;bottom:0'>x</div>",
+    "placed by a share of the window": "<style>.box{position:absolute;top:20%}</style><div class='box'>x</div>",
+    "a picture with 60vh in its attribute": "<svg height='60vh'></svg>",
+    "a share of a container that isn't there": "<style>:root{--desk:100cqh}</style><p>x</p>",
+    "fixed, in one list with what is drawn before it": "<style>.bar,.bar::before{position:fixed}</style><p class='bar'>x</p>",
+  };
+  for (const [name, body] of Object.entries(uses)) {
+    const it = await sized(body, (view, content) => view + content);
+    assert.deepEqual(await it.rest(), ["fills"], name);
+    it.set(5000);
+    assert.deepEqual(await it.rest(), [], `${name}, more in it`);
+    assert.equal(it.view, 700, name);
+  }
+  const app = await sized("<p>x</p>", undefined, { app: true, content: 3000 });
+  assert.deepEqual([await app.rest(), app.view], [["fills"], 700], "an app always");
+});
+
+await check("size: every other document is as tall as what is in it, up and down, with one height for each change", async () => {
+  const others = {
+    "plain": "<p>x</p>",
+    "a rule that nothing uses": "<style>.modal{position:fixed;height:100vh}</style><p>x</p>",
+    "a height in percent inside": "<style>.bar{height:100%}</style><div class='bar'>x</div>",
+    "a width and a font by the window's width": "<style>p{width:50vw;font-size:clamp(1rem,2vw,2rem)}</style><p>x</p>",
+    "rules that don't apply": "<style>@media print{body{height:100vh}}@media (max-width:10px){p{height:100vh}}@supports (nothing:here){p{height:100vh}}</style><style media='print'>p{height:100vh}</style><p>x</p>",
+    "a layer drawn behind it": "<style>body::before{content:'';position:fixed;top:0;bottom:0}</style><p>x</p>",
+    "lines by a share of the font": "<style>html{line-height:150%}body{line-height:150%}</style><p>x</p>",
+    "a movement that nothing uses": "<style>@keyframes up{from{transform:translateY(100vh);height:100vh}}</style><p>x</p>",
+    "a picture in its own words": "<style>p{background:url(data:image/png;base64,AAAA/64vh+AAAA)}</style><p>x</p>",
+    "placed in a part of its own": "<style>.in{position:absolute;bottom:0}</style><div style='position:relative'><p class='in'>x</p></div>",
+  };
+  for (const [name, body] of Object.entries(others)) {
+    const it = await sized(body);
+    assert.deepEqual(await it.rest(), [200], name);
+    for (const content of [2000, 200, 90, 1200]) {
+      it.set(content);
+      assert.deepEqual([await it.rest(), it.view], [[content], Math.max(120, content)], name);
+    }
+  }
+});
+
+await check("size: a report says its height up to 100000 pixels, and beyond that takes the window's", async () => {
+  const long = await sized("<p>x</p>", undefined, { content: 47000 });
+  assert.deepEqual(await long.rest(), [47000]);
+  long.set(100001);
+  assert.deepEqual([await long.rest(), long.view], [["fills"], 700]);
+});
+
+await check("size: folds and movements are followed to their end", async () => {
+  const it = await sized("<p>x</p>");
+  for (let n = 0; n < 20; n++) { it.set(n % 2 ? 200 : 2000); await tick(); await tick(); }
+  await it.rest();
+  assert.equal(it.view, 200);
+  for (let n = 1; n <= 40; n++) { it.set(200 + n * 45); await tick(); }
+  await it.rest();
+  assert.equal(it.view, 2000);
+});
+
+await check("size: a rule that matches later makes it one that uses its window, and it stays one", async () => {
+  const it = await sized("<style>details[open] .x{height:60vh}</style><details><summary>More</summary><p class='x'>x</p></details>");
+  assert.deepEqual(await it.rest(), [200]);
+  it.doc.querySelector("details").setAttribute("open", "");
+  assert.deepEqual([await it.rest(), it.view], [["fills"], 700]);
+  it.doc.querySelector("details").removeAttribute("open");
+  it.set(300);
+  assert.deepEqual(await it.rest(), []);
+});
+
+await check("size: what is still taken from the frame comes to rest by itself", async () => {
+  // The most that is left as a report's own height.
+  const it = await sized("<div style='padding-top:39vh'>x</div>", (view, content) => Math.ceil(0.39 * view) + content, { content: 1600 });
+  const said = await it.rest();
+  assert.ok(said.length <= 12 && Math.abs(it.view - 1600 / 0.61) <= 2, String(said));
+});
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+await check("size, the net: a height that the styles don't tell ends at the window's, and is the same 3 seconds later", async () => {
+  const nets = {
+    "a little more than its window": (view) => view + 48,
+    "its window and a long text": (view) => view + 1650,
+    "a part of its window, and one that is as tall": (view) => Math.ceil(1.2 * view) + 90,
+    "up and down with its window": (view) => (view > 900 ? 500 : 1000),
+    "a scrollbar that comes and goes beside it": (view) => (view > 750 ? 740 : 800),
+  };
+  await Promise.all(Object.entries(nets).map(async ([name, tall]) => {
+    const it = await sized("<p>x</p>", tall, { wide: (view) => (name.includes("scrollbar") && view > 750 ? 485 : 500) });
+    for (let n = 0; n < 60 && it.said.at(-1) !== "fills"; n++) await wait(100);
+    assert.ok(it.said.length > 1 && it.said.at(-1) === "fills", `${name}: ${it.said.slice(-3)}`);
+    await wait(100);
+    const { length } = it.said;
+    await wait(3000);
+    assert.deepEqual([it.said.length, it.view], [length, 700], name);
+  }));
+});
+
+await check("size, the net: a movement without end ends at the window's height; one that somebody began, and a late height, don't", async () => {
+  /** Another height every 50 ms, for so long. */
+  const moves = async (it, ms, each = () => {}) => { for (let n = 0; n * 50 < ms; n++) { each(n); it.set(400 + (n % 20) * 9); await wait(50); } };
+  await Promise.all([
+    (async () => {
+      const it = await sized("<p>x</p>");
+      await moves(it, 3500);
+      assert.equal(it.said.at(-1), "fills", "without end");
+      await moves(it, 500);
+      assert.equal(it.view, 700);
+    })(),
+    ...["pointerdown", "keydown", "click", "input", "change", "toggle"].map(async (type) => {
+      const it = await sized("<p>x</p>");
+      await wait(2300);
+      it.doc.body.firstElementChild.dispatchEvent(new it.doc.defaultView.Event(type));
+      await moves(it, 600);
+      assert.ok(!it.said.includes("fills"), type);
+    }),
+    (async () => {
+      const it = await sized("<p>x</p>");
+      await moves(it, 4000, (n) => { if (n % 20 === 0) it.doc.body.append(it.doc.createElement("p")); });
+      assert.ok(!it.said.includes("fills"), "rows that come one by one");
+    })(),
+    (async () => {
+      const it = await sized("<p>x</p>");
+      await wait(2300);
+      it.set(900);
+      await it.rest();
+      assert.equal(it.view, 900, "one height that comes late");
+    })(),
+    (async () => {
+      const it = await sized("<p>x</p>");
+      const over = (screenX) => it.doc.body.dispatchEvent(new it.doc.defaultView.MouseEvent("pointerover", { screenX }));
+      await moves(it, 4000, () => over(5));
+      assert.equal(it.said.at(-1), "fills", "the page moves under a pointer that rests");
+    })(),
+    (async () => {
+      const it = await sized("<p>x</p>");
+      const over = (screenX) => it.doc.body.dispatchEvent(new it.doc.defaultView.MouseEvent("pointerover", { screenX }));
+      await moves(it, 4000, (n) => { if (n % 20 === 0) over(n); });
+      assert.ok(!it.said.includes("fills"), "a pointer that moves");
+    })(),
+  ]);
+});
+
+await check("size, the net: a sheet that may not be read doesn't stop the height", async () => {
+  const it = await sized("<style>p{color:red}</style><p>x</p>", undefined, { before: (win) => Object.defineProperty(win.document.styleSheets[0], "cssRules", { get() { throw new Error("no"); } }) });
+  assert.deepEqual(await it.rest(), [200]);
 });
 
 await check("kitAssets: the hash is the script's SHA-256, ready for a CSP source", () => {

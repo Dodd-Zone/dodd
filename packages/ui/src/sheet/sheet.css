@@ -1,0 +1,87 @@
+/* Sheet: what a phone opens over the page, at its lower edge. Needs tokens.css and button.css, with a cross also tooltip.css.
+   Knobs: --sheet-max-height (of the box, as a part of what is seen of the page). Parts: scrim, box, head, title, actions, body, foot. */
+.dodd-sheet {
+  position: fixed;
+  inset: 0 0 auto;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: none;
+  color: var(--dodd-color-text-secondary);
+  font: var(--dodd-type-body-weight) var(--dodd-type-body-size) / var(--dodd-type-body-line) var(--dodd-type-body-family);
+  text-align: start;
+  /* It has the focus itself only while no control in it should have it. A ring around the whole page would say nothing. */
+  outline-style: none;
+}
+.dodd-sheet[open] { display: flex; flex-direction: column; justify-content: flex-end; }
+/* The scrim is a part of the sheet, so that a press on it is a press on something. */
+.dodd-sheet::backdrop { background: none; }
+
+.dodd-sheet > [data-part='scrim'] { position: absolute; inset: 0; background: var(--dodd-color-canvas); opacity: 0.72; touch-action: none; }
+.dodd-sheet > [data-part='box'] {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--dodd-space-sm);
+  box-sizing: border-box;
+  max-height: var(--sheet-max-height, 85%);
+  padding: var(--dodd-space-sm) var(--dodd-space-lg) 0;
+  overflow: hidden;
+  border-top: var(--dodd-border-width) solid var(--dodd-color-separator);
+  border-radius: var(--dodd-radius-md) var(--dodd-radius-md) 0 0;
+  background: var(--dodd-color-surface);
+}
+/* The buttons go under the title where a readable part of it has no room beside them. */
+.dodd-sheet > [data-part='box'] > [data-part='head'] {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dodd-space-xs) var(--dodd-space-sm);
+  padding-inline-start: var(--dodd-space-sm);
+}
+.dodd-sheet > [data-part='box'] > [data-part='head'] > [data-part='title'] {
+  flex: 1 1 7em;
+  min-width: min(7em, 100%);
+  color: var(--dodd-color-text);
+  font: var(--dodd-type-section-title-weight) var(--dodd-type-section-title-size) / var(--dodd-type-section-title-line) var(--dodd-type-section-title-family);
+  overflow-wrap: anywhere;
+}
+.dodd-sheet > [data-part='box'] > [data-part='head'] > [data-part='actions'] {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--dodd-space-xs);
+  min-width: 0;
+  max-width: 100%;
+  margin-inline-start: auto;
+}
+/* Only this part scrolls. It reaches the edges of the box, so that it does not cut the ring of what has the focus. */
+.dodd-sheet > [data-part='box'] > [data-part='body'] {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dodd-space-sm);
+  min-height: 0;
+  margin: calc(-1 * var(--dodd-space-xs)) calc(-1 * var(--dodd-space-lg)) 0;
+  padding: var(--dodd-space-xs) var(--dodd-space-lg) max(var(--dodd-space-lg), env(safe-area-inset-bottom));
+  overflow: hidden auto;
+  overscroll-behavior-y: contain;
+  scroll-padding-block: var(--dodd-space-sm);
+}
+/* With a foot the body ends above it, and the foot keeps clear of the phone's own bar. */
+.dodd-sheet > [data-part='box']:has(> [data-part='foot']) > [data-part='body'] { padding-bottom: var(--dodd-space-md); }
+.dodd-sheet > [data-part='box'] > [data-part='foot'] {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--dodd-space-sm);
+  margin: calc(-1 * var(--dodd-space-sm)) calc(-1 * var(--dodd-space-lg)) 0;
+  padding: var(--dodd-space-md) var(--dodd-space-lg) max(var(--dodd-space-lg), env(safe-area-inset-bottom));
+  border-top: var(--dodd-border-width) solid var(--dodd-color-separator);
+}

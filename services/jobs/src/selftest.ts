@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import parser from "cron-parser";
+import { CronExpressionParser } from "cron-parser";
 import { repoRootFrom, resolveWorkspace } from "@dodd/core-lib";
 import { defaultJobGroup, discoverModules, listModules, loadWorkspaceConfig, moduleContributions, resolveModuleConfig, writeJobEnabled, type JobConfig } from "@dodd/job-config";
 import { discoverJobDefinitions, jobSources } from "./discover.ts";
@@ -18,7 +18,7 @@ import { resolveCapabilities } from "./capabilities.ts";
 import { openRunStore, RUN_LOCK_BUSY } from "@dodd/run-state";
 import { acquireLock, releaseLock, clearStaleLock, processStartMs, type RunResult } from "@dodd/claude-runner";
 import { toCron } from "./derive-cron.ts";
-import { planRuns, nextFireIso, refreshHandledNextDue, seedForward, isSeedRecord } from "./catchup.ts";
+import { planRuns, plannerCron, nextFireIso, refreshHandledNextDue, seedForward, isSeedRecord } from "./catchup.ts";
 import { executeJob, localDateInTz, type JobRunner } from "./execute.ts";
 import { buildNodeInvocation, interpretNodeResult } from "./run-node.ts";
 import {
@@ -43,6 +43,7 @@ import {
   liveRunJob,
   reconcileStaleManualRuns,
   cleanupNotVerified,
+  restartReason,
   type JobsService,
 } from "./service.ts";
 import { createSerialQueue, runOne, sweepShouldFire, startScheduler, SCHEDULE_SYNC_MS } from "./scheduler.ts";
@@ -88,7 +89,7 @@ const dir = mkdtempSync(join(tmpdir(), "jobs-"));
 const store = openRunStore(join(dir, "rs.db"));
 const daily = byName("daily-briefing");
 const now = new Date("2026-06-10T12:00:00.000Z");
-const prevFire = parser.parseExpression(toCron(daily), { currentDate: now, tz: daily.timezone }).prev().toISOString();
+const prevFire = CronExpressionParser.parse(toCron(daily), { currentDate: now, tz: daily.timezone }).prev().toDate().toISOString();
 
 // planRuns takes the caller's effective-enabled check; these cases are about
 // seed/catchup/handled, so the job is on.
@@ -139,6 +140,53 @@ check("success at prevFire -> handled", plan[0].reason === "handled");
 plan = planRuns([daily], store, now, () => false);
 check("disabled (effective check false) -> disabled", plan[0].reason === "disabled");
 
+// 02:30 on the two nights the clock changes in Berlin: the spring change skips it, the autumn change repeats it.
+{
+  const night = { ...daily, name: "clock-change", cron: "30 2 * * *", timezone: "Europe/Berlin" };
+  const fires = (at: string) => { const [p] = planRuns([night], store, new Date(at), on); return `${p.prevFire} ${p.nextFire}`; };
+  const spring = [fires("2026-03-28T12:00:00.000Z"), fires("2026-03-29T12:00:00.000Z")];
+  check("spring clock change: the skipped 02:30 is planned an hour later on the clock, and the next night is back at 02:30",
+    spring.join() === "2026-03-28T01:30:00.000Z 2026-03-29T01:30:00.000Z,2026-03-28T01:30:00.000Z 2026-03-30T00:30:00.000Z", spring.join());
+  const autumn = [fires("2026-10-24T12:00:00.000Z"), fires("2026-10-25T01:45:00.000Z"), fires("2026-10-25T12:00:00.000Z")];
+  check("autumn clock change: the repeated 02:30 is one fire, the first, both before and after it",
+    autumn.join() === "2026-10-24T00:30:00.000Z 2026-10-25T00:30:00.000Z,2026-10-25T00:30:00.000Z 2026-10-26T01:30:00.000Z,2026-10-25T00:30:00.000Z 2026-10-26T01:30:00.000Z", autumn.join());
+}
+
+// A well-formed expression that can never fire (31 February) is an error with a reason; the job after it is still planned.
+{
+  const never = "0 9 31 2 *";
+  const [bad, good] = planRuns([{ ...daily, name: "never-fires", cron: never }, { ...daily, name: "beside-it" }], store, now, on);
+  check("an expression that can never fire is an error that says why, and the job beside it is still planned",
+    bad.reason === "error" && /day of month/.test(bad.detail ?? "") && good.reason === "seed", JSON.stringify([bad, good]));
+  check("cronError gives the same reason", /day of month/.test(cronError(never, "UTC") ?? ""), String(cronError(never, "UTC")));
+}
+
+// Saved schedules keep the fires cron-parser 4 gave them: a value listed twice, and a full range beside the other day field.
+{
+  const was: Record<string, [prev: string, next: string]> = {
+    "0,0 9 * * *": ["2026-06-10T09:00", "2026-06-11T09:00"],
+    "0 9 * * 0,7": ["2026-06-07T09:00", "2026-06-14T09:00"],
+    "0 9 * * 1,MON": ["2026-06-08T09:00", "2026-06-15T09:00"],
+    "*,5 * * * *": ["2026-06-10T11:59", "2026-06-10T12:01"],
+    "0 9 */1 * 1": ["2026-06-08T09:00", "2026-06-15T09:00"],
+    "0 9 1 * 1-7": ["2026-06-01T09:00", "2026-07-01T09:00"],
+  };
+  for (const [cron, [prev, next]] of Object.entries(was)) {
+    const [p] = planRuns([{ ...daily, name: "as-before", cron, timezone: "UTC" }], store, now, on);
+    check(`'${cron}' is accepted and planned as before`, cronError(cron, "UTC") === null && p.cron === cron && p.prevFire === `${prev}:00.000Z` && p.nextFire === `${next}:00.000Z`, JSON.stringify(p));
+  }
+  check("a step that passes over Sunday keeps it, as before", plannerCron("0 9 * * 2-7/2") === "0 9 * * 0,2,4,6", plannerCron("0 9 * * 2-7/2"));
+  check("days listed twice don't become every day", plannerCron("0 9 * * 1-5,1,3,5") === "0 9 * * 1,2,3,4,5", plannerCron("0 9 * * 1-5,1,3,5"));
+  // cron-parser 5 alone would plan H at a random time, a new one at every look.
+  for (const cron of ["H 9 * * *", "0H 9 * * *", "0 H(8-10) * * *", "0 9 H * *", "0 9 * * H"]) {
+    const [bad, good] = planRuns([{ ...daily, name: "random", cron }, { ...daily, name: "beside-it" }], store, now, on);
+    check(`'${cron}' is refused and never planned`, cronError(cron, "UTC") !== null && bad.reason === "error" && good.reason === "seed", JSON.stringify([cronError(cron, "UTC"), bad]));
+  }
+  const asWritten = ["0 9 * * *", "*/15 * * * *", "15 9 * * MON-FRI", "0 9 1,15 JAN,jul *", "0 */6 * * 1-5", "0 9 1 * 0-6", "0 */10 * * * *",
+    "61 9 * * *", "0 9 * * MON#1", "0 9 L * *", "0 9 * * FRI-MON", "*/00 9 * * *", "0 9 * *", "@daily"];
+  check("an ordinary expression and a wrong one reach cron-parser as written", asWritten.every((e) => plannerCron(e) === e), asWritten.filter((e) => plannerCron(e) !== e).join(" | "));
+}
+
 // A run abandoned by a hard kill is still "running" in SQLite. The first job
 // delayed b-minute's 09:00 slot until after 09:01, and never reached c-minute.
 {
@@ -181,6 +229,36 @@ check("disabled (effective check false) -> disabled", plan[0].reason === "disabl
   const failed = store.startRun({ jobName: missed.name, trigger: "cron", startedAt: pending.prevFire });
   store.finishRun(failed, { status: "failed" });
   check("a failed period stays visible for restart recovery", !refreshHandledNextDue(store, planRuns([missed], store, at, on)[0]) && store.getJobState(missed.name)?.nextDueAt === staleDue);
+}
+
+// What the scheduler's log says about a job file that is not right: the job, the file and the place.
+{
+  const fixture = join(dir, "scheduler-config-error");
+  const code = join(fixture, "code");
+  const ws = join(fixture, "workspace");
+  const at = join(code, "modules", "test", "jobs", "torn");
+  mkdirSync(at, { recursive: true });
+  mkdirSync(join(ws, "content"), { recursive: true });
+  writeFileSync(join(ws, "dodd.config.yaml"), "{}\n");
+  writeFileSync(join(code, "modules", "test", "dodd.module.yaml"), "name: test\n");
+  writeFileSync(join(at, "config.yaml"), "name: torn\nnote: made-up: [\n");
+  const oldHome = process.env.DODD_HOME;
+  const logged = async (describe?: (p: { job: string; message: string }) => { job: string; words: string }) => {
+    const file = join(ws, ".dodd", "jobs", "scheduler.log");
+    rmSync(file, { force: true });
+    process.env.DODD_HOME = ws;
+    try {
+      await (await startScheduler({ repoRoot: code, dbPath: join(ws, "run-state.db"), cronSchedule: () => ({ stop() {} }), describe })).stop();
+    } finally {
+      if (oldHome === undefined) delete process.env.DODD_HOME; else process.env.DODD_HOME = oldHome;
+    }
+    return readFileSync(file, "utf8").split("\n").filter((l) => l.includes("config error"));
+  };
+  const own = await logged();
+  const line = own[0]?.split("config error ")[1] ?? "";
+  check("the log has the job, its file and the place", own.length === 1 && line.replace(/column \d+/, "column N") === `[torn]: ${join(at, "config.yaml")}: it is not loaded, see line 2, column N. System > Jobs says why.`, JSON.stringify(own));
+  const worded = await logged(({ job }) => ({ job, words: "It is not\n  valid." }));
+  check("...in the words of the caller, on one line", worded.length === 1 && worded[0].endsWith(": It is not valid."), JSON.stringify(worded));
 }
 
 // The public startup path repairs persisted metadata without executing a job.
@@ -234,6 +312,22 @@ check("disabled (effective check false) -> disabled", plan[0].reason === "disabl
     syncSchedules?.();
     check("a running scheduler registers a job again, once, when only its zone changed", JSON.stringify(zones) === '["Asia/Yerevan","Europe/London"]', JSON.stringify(zones));
     check("...and starts no run for it", handle.svc.store.recentRuns(cfg.name, 100).filter((r) => r.status !== "skipped").length === 1);
+
+    // A page opens its own service later than the scheduler, after an edit: it has read the new definition, the scheduler hasn't.
+    const define = (extra: object) => writeFileSync(join(defDir, "config.yaml"), JSON.stringify({ ...cfg, type: "cache-writer", outputs: [".dodd/cache/handled-only.json"], ...extra }));
+    const page = () => ({ workspaceRoot: ws, jobs: discoverJobDefinitions(code, ws).jobs });
+    const why = (svc: ReturnType<typeof page>) => restartReason(svc, page().jobs[0]);
+    check("a definition that is as it was at the start needs no restart, also after a new zone in the settings", why(page()) === null, String(why(page())));
+    define({ timeoutMin: 7 });
+    check("a definition edited since the scheduler started needs one, also when the page read it afterwards", why(page()) === "changed", String(why(page())));
+    check("...the scheduler of another workspace doesn't count", restartReason({ ...page(), workspaceRoot: `${ws}-other` }, page().jobs[0]) === null);
+    check("a definition that wasn't there at the start is an added one", restartReason({ workspaceRoot: `${ws}-other`, jobs: [] }, page().jobs[0]) === "added");
+    const early = page();
+    define({});
+    check("an edit that was taken back needs none, also when the page read it in between", why(early) === null, String(why(early)));
+    define({ timeoutMin: 7 });
+    await handle.stop();
+    check("a scheduler that stopped isn't asked any more", why(page()) === null, String(why(page())));
   } finally {
     globalThis.setInterval = realInterval;
     reuser.kill("SIGKILL");
@@ -942,6 +1036,7 @@ rmSync(svcDir, { recursive: true, force: true });
   const nonSkipped = () => on.store.recentRuns(name, 1000).filter((r) => r.status !== "skipped").length;
 
   check("switching off settles nothing", setJobEnabled(on, name, false).skippedCatchup === false);
+  check("a job that is off has no on-since", on.store.onSince(name) === null);
   // It last ran long ago, then sat switched off through its recent fires.
   on.store.recordSkip({ jobName: name, trigger: "manual", at: "2000-01-01T00:00:00.000Z", reason: "selftest baseline" });
   const [pending] = planRuns([findJob(on, name)!], on.store, new Date(), () => true);
@@ -956,7 +1051,15 @@ rmSync(svcDir, { recursive: true, force: true });
   const [settled] = planRuns([findJob(on, name)!], on.store, new Date(), () => true);
   check("after switching on, boot catch-up sees nothing to run", settled.reason === "handled", settled.reason);
   check("after switching on, the sweep does not fire", !sweepShouldFire(on.store, name, pending.prevFire!));
+  const since = on.store.onSince(name);
+  check("switching on records on-since", !!since && Date.now() - Date.parse(since) < 60_000, String(since));
+  on.store.setOnSince(name, "2001-01-01T00:00:00.000Z");
   check("re-saving a job that is already on settles nothing", setJobEnabled(on, name, true).skippedCatchup === false);
+  check("a second 'on' keeps the date", on.store.onSince(name) === "2001-01-01T00:00:00.000Z");
+  setJobEnabled(on, name, false);
+  check("switching off forgets on-since", on.store.onSince(name) === null);
+  setJobEnabled(on, name, true);
+  check("off and on again: on-since is the last switch", (on.store.onSince(name) ?? "") > "2001-01-01T00:00:00.000Z");
 
   // A job never seen before: switching it on creates its state row, so it
   // must be settled too, or the planner seeds now and catches up later.

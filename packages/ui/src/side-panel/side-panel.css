@@ -1,0 +1,188 @@
+/* Side panel: one record as a column beside its list, as a sheet over the page, or as a part of the page. Needs tokens.css, focus.css, record-header.css, section-header.css,
+   button.css, tooltip.css, text-link.css, and for its states skeleton.css, row.css, key.css, empty-state.css, inline-alert.css and disclosure.css.
+   Knobs: --panel-width, --panel-height and --panel-top (of the column, and what stays in view above it), --panel-bottom (what stands below it on a phone), --panel-padding, --panel-layer.
+   Parts: reading, header, body, notice, footer, spoken. A box around it with a transform, a filter or a container-type would hold the sheet inside it. */
+
+/* A part of the page: its ground is the page's, and the app's own bar has the way back. The names with an underscore are what the other forms change. */
+.dodd-panel {
+  --_inline: var(--panel-padding, var(--dodd-space-lg));
+  --_bottom: max(var(--panel-bottom, 0px), var(--_keyboard, 0px));
+  --_ground: transparent;
+  --_solid: var(--dodd-color-canvas);
+  --_edge: var(--panel-top, 0px);
+  --_notice-edge: var(--_edge);
+  --_header-line: 0px;
+  --_first-line: var(--dodd-border-width);
+  --_stick: static;
+  --_tools: none;
+  --_outside: var(--_inline);
+  --_inside: 0px;
+  --_notice-top: 0px;
+  --_clear: calc(var(--_footer, 0px) + var(--_bottom) + var(--dodd-space-sm));
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  min-width: 0;
+  color: var(--dodd-color-text);
+  font: var(--dodd-type-body-weight) var(--dodd-type-body-size) / var(--dodd-type-body-line) var(--dodd-type-body-family);
+  overflow-wrap: break-word;
+  scroll-margin-top: var(--panel-top, 0px);
+}
+/* Around all of it a ring would be cut off by the window. */
+.dodd-panel:focus-visible { outline-offset: calc(-1 * var(--dodd-focus-width)); }
+.dodd-panel:has(> [data-part='header'] > .dodd-record-header > [data-part='frame'] > [data-part='tabs']) { --_header-line: var(--dodd-border-width); --_first-line: 0px; }
+
+.dodd-panel > [data-part='header'] {
+  --record-header-inline: var(--_inline);
+  --record-header-ground: var(--_ground);
+  --record-header-line: var(--_header-line);
+  position: var(--_stick);
+  z-index: 3;
+  top: 0;
+  min-width: 0;
+}
+.dodd-panel > [data-part='header'] > .dodd-record-header > [data-part='frame'] > [data-part='head'] > [data-part='tools'] { display: var(--_tools); }
+/* The record is there and is read again: a quiet line at the upper edge of what is seen of it. It takes no room. The motion tokens are 0 for visitors who ask for less motion, so it stands still. */
+.dodd-panel > [data-part='reading'] { position: sticky; z-index: 4; top: var(--_edge); flex: none; height: 0; pointer-events: none; }
+.dodd-panel > [data-part='reading']::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  border-top: calc(2 * var(--dodd-border-width)) solid var(--dodd-color-text-secondary);
+  animation: dodd-panel-reading calc(4 * var(--dodd-motion-slow)) var(--dodd-motion-easing) infinite alternate;
+}
+@keyframes dodd-panel-reading {
+  from { opacity: 0; }
+}
+.dodd-panel > [data-part='body'] { flex: 1 0 auto; min-width: 0; }
+.dodd-panel > [data-part='body'] > [data-part='notice'] { padding: var(--_notice-top) var(--_inline) var(--dodd-space-lg); }
+/* Over a record that is there it stays in view, however far down somebody is. */
+.dodd-panel > [data-part='body'] > [data-part='notice']:not(:last-child) {
+  --_notice: 0px; /* its own controls are not under it */
+  position: sticky;
+  z-index: 2;
+  top: var(--_notice-edge);
+  box-sizing: border-box;
+  max-height: 40dvh;
+  padding-block: var(--dodd-space-md);
+  border-bottom: var(--dodd-border-width) solid var(--dodd-color-separator);
+  background: var(--_solid);
+  overflow-y: auto;
+}
+.dodd-panel > [data-part='body'] > [data-part='notice'] + .dodd-panel-section { border-top-width: 0; }
+/* The same where the host has the sections in a box of its own. */
+.dodd-panel > [data-part='body'] > [data-part='notice'] + * { --_first-line: 0px; }
+.dodd-panel > [data-part='footer'] {
+  position: sticky;
+  z-index: 3;
+  bottom: var(--_foot, var(--_bottom));
+  box-sizing: border-box;
+  min-width: 0;
+  padding: var(--dodd-space-md) var(--_inline);
+  border-top: var(--dodd-border-width) solid var(--dodd-color-separator);
+  background: var(--dodd-color-sidebar);
+}
+/* Where they would leave too little between them, they scroll with the rest. */
+.dodd-panel[data-tall-header] > [data-part='header'],
+.dodd-panel[data-tall-footer] > [data-part='footer'] { position: static; }
+/* In a very low window the buttons take most of it: there they go with the text. */
+@media (height <= 500px) { .dodd-panel > [data-part='footer'] { position: static; } }
+.dodd-panel > [data-part='spoken'] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* What takes focus does not end up under the parts that stay in view: where the page scrolls each control says so, a panel that scrolls says it once.
+   With `:where`, a margin that the host gives its own control wins. */
+:where(.dodd-panel > [data-part='body']) :where(a, button, input, textarea, select, summary, [tabindex]) { scroll-margin-block: calc(var(--dodd-space-sm) + var(--_notice, 0px)) var(--_clear); }
+
+.dodd-panel-section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--dodd-space-md);
+  margin-inline: var(--_outside, 0px);
+  padding: calc(var(--dodd-space-lg) + var(--dodd-space-xs)) var(--_inside, 0px);
+  border-top: var(--dodd-border-width) solid var(--dodd-color-separator);
+}
+.dodd-panel-section:first-child { border-top-width: var(--_first-line, 0px); }
+
+.dodd-panel-scrim { display: none; }
+
+@media (width > 760px) {
+  .dodd-panel { --_inline: var(--panel-padding, var(--dodd-space-page)); }
+
+  /* The sheet; in a wide window `auto` turns into the column below. */
+  .dodd-panel:is([data-form='auto'], [data-form='sheet']) {
+    position: fixed;
+    z-index: var(--panel-layer, 30);
+    inset-block: 0;
+    inset-inline-end: 0;
+    width: min(var(--panel-width, 520px), 100% - var(--dodd-space-xxl));
+    overscroll-behavior-block: contain;
+  }
+  .dodd-panel-scrim { display: block; position: fixed; z-index: var(--panel-layer, 30); inset: 0; background: var(--dodd-color-canvas); opacity: 0.7; }
+
+  /* A box of its own, which scrolls by itself. */
+  .dodd-panel:is([data-form='auto'], [data-form='sheet']) {
+    --_inline: var(--panel-padding, calc(var(--dodd-space-lg) + var(--dodd-space-xs)));
+    --_bottom: var(--_keyboard, 0px);
+    --_foot: 0px; /* the padding under it is as high as the keyboard already */
+    --_ground: var(--dodd-color-sidebar);
+    --_solid: var(--dodd-color-sidebar);
+    --_edge: 0px;
+    --_notice-edge: var(--_header, 0px);
+    --_header-line: var(--dodd-border-width);
+    --_first-line: 0px;
+    --_stick: sticky;
+    --_tools: flex;
+    --_outside: 0px;
+    --_inside: var(--_inline);
+    --_notice-top: var(--_inline);
+    --_clear: var(--dodd-space-sm);
+    padding-bottom: var(--_keyboard, 0px);
+    border-inline-start: var(--dodd-border-width) solid var(--dodd-color-separator);
+    background: var(--dodd-color-sidebar);
+    overflow-y: auto;
+    scroll-padding-block: var(--_header, 0px) calc(var(--_footer, 0px) + var(--_bottom));
+  }
+}
+/* The same for `panel`, a column in every window. */
+.dodd-panel[data-form='panel'] {
+  --_inline: var(--panel-padding, calc(var(--dodd-space-lg) + var(--dodd-space-xs)));
+  --_bottom: var(--_keyboard, 0px);
+  --_foot: 0px;
+  --_ground: var(--dodd-color-sidebar);
+  --_solid: var(--dodd-color-sidebar);
+  --_edge: 0px;
+  --_notice-edge: var(--_header, 0px);
+  --_header-line: var(--dodd-border-width);
+  --_first-line: 0px;
+  --_stick: sticky;
+  --_tools: flex;
+  --_outside: 0px;
+  --_inside: var(--_inline);
+  --_notice-top: var(--_inline);
+  --_clear: var(--dodd-space-sm);
+  position: sticky;
+  top: var(--panel-top, 0px);
+  flex: none;
+  align-self: start;
+  width: min(var(--panel-width, 520px), 100%);
+  height: var(--panel-height, calc(100dvh - var(--panel-top, 0px)));
+  padding-bottom: var(--_keyboard, 0px);
+  border-inline-start: var(--dodd-border-width) solid var(--dodd-color-separator);
+  background: var(--dodd-color-sidebar);
+  overflow-y: auto;
+  scroll-padding-block: var(--_header, 0px) calc(var(--_footer, 0px) + var(--_bottom));
+}
+@media (width > 1240px) {
+  .dodd-panel[data-form='auto'] {
+    position: sticky;
+    z-index: auto;
+    inset: var(--panel-top, 0px) auto auto;
+    flex: none;
+    align-self: start;
+    width: min(var(--panel-width, 520px), 100%);
+    height: var(--panel-height, calc(100dvh - var(--panel-top, 0px)));
+    overscroll-behavior-block: auto;
+  }
+}

@@ -272,7 +272,7 @@ export function pendingApprovals(ws) {
 export function createBaseline(ws, committedOf, { now = new Date(), replaceDamaged = false, expected } = {}) {
   return withQueueLock(activationsFile(ws), () => {
     const existing = readActivationState(ws);
-    if (existing.status === "ok" || (existing.status === "corrupt" && !replaceDamaged)) throw new ActivationError("exists", "A lesson approval state already exists; approve changes one by one on the Pending tab.");
+    if (existing.status === "ok" || (existing.status === "corrupt" && !replaceDamaged)) throw new ActivationError("exists", "A lesson approval state already exists; approve changes one by one in Review.");
     const dir = path.join(ws, LESSONS_DIR);
     let names = [];
     try {

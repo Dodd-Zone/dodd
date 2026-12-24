@@ -177,7 +177,8 @@ node ops/scripts/review-tier.mjs --base <ref> --head <ref> [--cwd <repo>]
 node ops/scripts/review-tier.mjs --pr <n> --repo <owner/name>
 ```
 
-It prints `{ tier, reasons[], files: [{ path, class, tier, rule }], source, floor }`.
+It prints `{ tier, reasons[], files: [{ path, class, tier, rule }], source, floor, review, ci }`
+(`review`: "Which review a change needs" below, left out with `--level-only`; `ci`: the CI groups the map selects).
 `source` names the exact `baseSha`, `headSha` and `mergeBase` the result was
 computed on. Exit 0 means classified; exit 2 means a usage, read or data error (an
 unknown ref, a gh failure, an incomplete file list or tree, a file record with an
@@ -188,8 +189,13 @@ diff is the highest tier of its files:
 | Tier | Paths |
 |---|---|
 | T3 light | Only documentation (`docs/**` Markdown and images, `README.md`, `CHANGELOG.md`, `changelog/**`), verified test files (`*.selftest.*`, `*.test.*`, `*.spec.*`, `selftest.*`) and fixture data (`fixtures/**` JSON, text, CSV, Markdown or images), and pure visual CSS or an SVG under `docs/` |
-| T1 critical | CI workflows and actions, package manifests, lockfiles and install config, `migrations/`, plugin manifests and hooks, `services/`, the dashboard's HTTP API and trust boundary (origin, CSP, access), the task, lesson and state stores, the activation package, agent permission settings, a symlink, submodule, type change or execute-bit change on either side of the diff, and any code path whose name carries a write, permission, secret, process, upgrade, release, activation or hook word (`T1_TOKENS` in the script) |
+| T1 critical | CI workflows and actions, package manifests, lockfiles and install config, `migrations/`, plugin manifests and hooks, `services/`, the dashboard's HTTP API and trust boundary (origin, CSP, access), the files of `packages/ui` that build HTML from data or judge an address, the task, lesson and state stores, the activation package, agent permission settings, a symlink, submodule, type change or execute-bit change on either side of the diff, and any code path whose name carries a write, permission, secret, process, upgrade, release, activation or hook word (`T1_TOKENS` in the script) |
 | T2 standard | Everything else, including any path no rule names (unknown is T2), any other Markdown, test runners, helpers and configuration (`e2e/run.mjs`, `e2e/lib/`, `known-bugs.json`, fixture code, `*.acceptance.*`), and the instructions agents execute (`CLAUDE.md`, `AGENTS.md`, `SKILL.md`, prompts, `templates/`), which stay T2 even inside `fixtures/` or `docs/` |
+
+**One exception: a manifest that only gets new exports is T2.** The `package.json` of a package with `"private": true` on both sides is T2 when all it does is
+add `exports`: every old one is still there, unchanged and in the same order, and each new one names files of that package. Both texts are read. A changed,
+moved or removed export, any other key, a new pattern (`*`), a new export for a name that an old pattern already gave, the root manifest, a new, deleted or
+renamed manifest, and anything that cannot be read or is unclear stay T1.
 
 **Spelling.** A path is classified as the file system would read it, and never lighter. The classifier drops `.` segments
 (`ops/scripts/./review-tier.mjs` is `ops/scripts/review-tier.mjs`; `..`, empty segments and absolute paths are exit 2). The
@@ -234,6 +240,50 @@ least T2; to switch T3 off for good, set `DEFAULT_FLOOR` in the script to `'T2'`
 A floor can raise a tier, never lower one. Run `node ops/scripts/review-tier.selftest.mjs`
 after changing a rule.
 
+### Which review a change needs
+
+`review-tier.mjs --pr` also answers this, in `review: { needed, reasons[] }`:
+
+| `needed` | When | What a PASS needs |
+|---|---|---|
+| `full` | A T1 file, an author who is not one of our own accounts, a fork, or a rule that is missing or cannot be used | two reviewers (two scores) |
+| `one` | Everything else | one reviewer, one round |
+| `none` | A small change (below) | no review where that is switched on, else one |
+
+- **The rule comes from the base commit.** The limits and our own accounts are data in `.github/review-rule.json` (`lib/review-gate.mjs` reads them); the
+  classifier is the one of the checkout that runs. A PR that changes the rule, the map or the code is judged by the old rule and is T1.
+- **An error is never a lighter answer.** When GitHub does not answer, the command exits 2 and prints nothing; a rule that is missing at the base is `full`
+  (merge `stage` into an older branch).
+- **The whole PR counts**, against its base. A stacked PR counts with what is below it: `full` when anything between `stage` and its head is T1,
+  else `one`. A PR that was stacked before, or whose branch was rewritten (a force push), is not small either.
+- **The council's word stays:** when one commit of a PR got a FIX, a HOLD or a PASS, the PR is not small any more, whatever is pushed after it.
+- **A small change** goes into `stage`, has no T1 file, at most 150 changed lines (documentation and changelog count too), and either a new check in a test or
+  only documentation, tests and CSS. All its commits are from our own accounts. Tests may only be added to: a removed, moved or changed test line, or
+  changed test data, needs a review, also when only tests change. In an existing test, the added lines must be whole statements, set nothing that they don't
+  declare themselves, and hold no comment block and none of the words `return`, `skip`, `only`, `todo`, `exit`, `abort`, `kill`, `continue`, `break` and
+  `throw`, not even in a text. This catches ordinary mistakes, not everything: that is why one in five small changes is looked at later.
+- **Some places are never small** (`never` in the rule file): `ops/scripts/`, `packages/core-lib/` and `modules/updates/`, what steers tests and checks, folders and
+  files whose name starts with a dot, texts that agents follow, and the dashboard's `route`, `proxy` and `middleware` files. The tests there follow the rule for tests.
+- **What landed:** `node ops/scripts/council-report.mjs` (read-only) lists the last 60 merged PRs with the review each needed, and one in five of
+  the small ones to look at later. That sample is chosen by the merge commit, so nobody knows it before the change lands.
+
+### Small changes without a review
+
+Off by default. With `councilSmallChanges: true` in the `updates` module config, the reporter job (`council-queue-reporter`) gives a small change its
+`dodd/council` status after it judged the queue (`council-small.mjs`). The text is exactly `small change, no review needed pr=<n> base=stage@<sha>`; it never says
+PASS, which stands for a review. The job posts it only when
+
+- the PR is open, no draft, from this repository, and its head has no `dodd/council` status (a FIX or HOLD stays);
+- `review-tier.mjs` answers `none`;
+- no check on the head is running or red, `ci-summary`, `leak-scan` and `pr-text` succeeded, and the heavy jobs are attested as for the merge queue;
+- the content check of the machine is clean for that head and base;
+- head and base are the same when they are read again right before the post.
+
+Any doubt or error posts nothing: the PR waits for a review, as before. The reasons are under `small` in the job's `last-run.json`, and
+`small-changes.json` beside it holds the answers that need not be asked again. A PR that does not fit into the job's time waits for a later run. The queue accepts a PASS or exactly this text, and its own status names such PRs:
+`merge group: council PASS on #7, #9 (no review needed: #9)`. The approval is not carried to a new head; the job judges the new head again.
+To stop one, post a FIX. To stop all, switch the setting off; a status that is already posted keeps counting until its PR gets a FIX or a new commit.
+
 ### Evidence checker
 
 `ops/scripts/evidence.mjs` records the checks an agent PR claims (`run`), builds the
@@ -267,8 +317,8 @@ follows it.
    UNC path without a placeholder segment (`abs-path`), `/Users/<n>` and `/home/<n>`
    (`user-path`), and this machine's home folder, account name in a path and host
    name (not in CI; `LEAK_SCAN_IDENTITY=0` drops those three). On a `work` install,
-   a hit means rewrite it, not post it. The git guard asks before a `gh` call or
-   commit message to Dodd-Zone/dodd carries one ([lessons.md](lessons.md), "The git guard"). Ideas from session logs reach
+   a hit means rewrite it, not post it. The git guard blocks a `gh` call or
+   commit message to Dodd-Zone/dodd that carries one ([lessons.md](lessons.md), "The git guard"). Ideas from session logs reach
    this step through the Proposals queue ("Ideas from sessions" below).
 3. **Branch.** `feat/<slug>` or `fix/<slug>` (`chore/<slug>` for housekeeping),
    in a worktree of the dev clone made from a freshly fetched `origin/stage`
@@ -282,6 +332,8 @@ follows it.
      examples;
    - `pnpm -r typecheck` and the self-tests pass (`maintenance.md`);
    - `node ops/scripts/leak-scan.mjs --untracked` is clean;
+   - after the last commit and before every push, `node ops/scripts/leak-scan.mjs --push --require-denylist` is clean
+     ("The scan before a push" below);
    - every `docs/` page the change touches is updated;
    - the PR adds a changelog fragment, `changelog/unreleased/<YYYY-MM-DD>-<slug>.md`
      ("Changelog fragments" below); anything an existing install must do by hand
@@ -328,7 +380,7 @@ The council records its verdict on a PR's exact head as the `dodd/council` commi
 status, so a check can gate on it without reading text. The council coordinator runs
 `node ops/scripts/council-status.mjs --repo <owner>/<name> --pr <n> --sha <head>
 --state PASS|FIX|HOLD --tier T1 --scores "9/9/8" --round 1`: PASS posts success, FIX
-failure, HOLD pending. The description carries the tier, scores and round and ends with
+failure, HOLD pending. The description carries the tier, the review it stands for (`full review` or `one review`), scores and round and ends with
 the **binding** `pr=<n> base=stage@<40-hex base commit>`: the PR, the branch it targets and
 the base commit the verdict was given against. The script then prints the head's combined
 status (`gh api repos/<owner>/<name>/commits/<sha>/status` shows it too).
@@ -338,7 +390,7 @@ status (`gh api repos/<owner>/<name>/commits/<sha>/status` shows it too).
   status, which has to be reviewed again, unless it is a clean merge of `stage` (next point).
 - **A PASS survives a clean merge of `stage`** (`council-carry.mjs`, run by the reporter job after the queue).
   When an approved PR only gets `stage` merged into it, the reporter posts the PASS on the new head by itself:
-  `PASS T1 carried from <sha> pr=<n> base=stage@<sha>`. The new head must be a commit with two parents: the
+  `PASS T1 full review carried from <sha> pr=<n> base=stage@<sha>` (the review as the old PASS names it, if it does). The new head must be a commit with two parents: the
   first holds a trusted PASS for this PR, the second is a commit `refs/heads/stage` itself pointed at (on its first-parent
   chain; unfinished commits of merged branches don't count). Its tree must be exactly the one
   `git merge-tree --write-tree` gives for the two (no conflict, nothing added), and merged into the tip of `stage` it must
@@ -346,7 +398,8 @@ status (`gh api repos/<owner>/<name>/commits/<sha>/status` shows it too).
   post the FIX on the approved commit too, or push a new commit: a FIX only on the merge commit is gone
   when the same merge is made again. A PR that changes `ci.yml`, or whose tier is heavier now than the one
   reviewed, is reviewed again, and so is a rebase, a squash or a conflict solved by hand. CI runs on the new head as always;
-  the evidence pack stays the one of the reviewed commit. After a release, a merge of a `stage` commit from before it needs a review.
+  the evidence pack stays the one of the reviewed commit, and
+  so does the content check: the new head does not get one of its own yet. After a release, a merge of a `stage` commit from before it needs a review.
   When a lookup fails, nothing is posted and the next run tries again. The reasons are in the job's log and under
   `carries` in its `last-run.json`. The commits are fetched, never checked out, into
   `.dodd/cache/council-queue-reporter/repo.git`, which can be deleted at any time. It needs git 2.38 or newer.
@@ -360,14 +413,15 @@ status (`gh api repos/<owner>/<name>/commits/<sha>/status` shows it too).
   part of the history the PR merges onto (`council-gate.mjs`, `train.mjs land`).
 - **A PASS also needs the tier and the evidence** (`lib/council-pass.mjs`, both run as child processes of the
   checkout that runs `council-status`, never the PR's). The script computes the tier itself with
-  `review-tier --pr` (the base commit's map, above) and puts it in the description (`PASS T1 ...`; `PASS T1 (computed T3)`
-  when `--tier` is higher). It refuses a PASS when `--tier` is lighter than the computed tier, when
+  `review-tier --pr` (the base commit's map, above) and puts it in the description (`PASS T1 full review ...`; `PASS T1 (computed T3)`
+  when `--tier` is higher). It refuses a PASS when `--tier` is lighter than the computed tier, when a full review (also one asked for with `--tier T1`) names
+  fewer than two scores ("Which review a change needs"; write two full scores as `10, 10`, since `10/10` can be read as one), when
   `evidence check --pr <n>` does not pass, when the evidence pack's tier is lighter than the computed tier, or when the PR's
   head or base moved while it checked (the PR is read again right before the post). A tier or evidence tool that cannot
   run is a refusal too. **When the PR changes `.github/workflows/ci.yml`**, the head's file must also pass the **base's** workflow lint
   (`lib/workflow-lint.mjs` of the checkout that runs the script, the map and the lint rules of the base commit, the file read at the
   head through the API): a PR's own `ci.yml` defines the `changes` job and the gates, so only a lint that is not the PR's can check them.
-  FIX and HOLD need none of it.
+  **The content of the head must be clean too** ("Content check before a PASS" below). FIX and HOLD need none of it.
 - If the status was posted but reading it back failed, the script says so and exits 3 (a
   failed POST exits 1).
 - **Who posts it: the council GitHub App, a separate status-only app.** Anyone with write access can
@@ -408,6 +462,98 @@ status (`gh api repos/<owner>/<name>/commits/<sha>/status` shows it too).
 - Only the coordinator posts it, after the council passed that head; the author never does.
   The PR body section stays the human record.
 
+### The scan before a push
+
+```bash
+node ops/scripts/leak-scan.mjs --push --require-denylist
+```
+
+This is the scan to run before a push: it reads what the push would publish, not the files as they are now.
+
+- **What is read:** every commit of the current branch that `origin/stage` does not have, with each content it gives a file, the file
+  names, the message, the author and the committer; and the name of the branch. Uncommitted changes are not part of a push: `--untracked` reads them.
+- **The base** is the branch of the remote as it was fetched last, never a local branch: that one can hold commits nobody has pushed.
+  `--base <remote>/<branch>` names another one, `--base origin/main` in a repository without `stage`.
+- **The rules** and `.leak-scan-allow.json` are those of the file scan. A file name or a branch name with a finding is not printed, nor is
+  an address or the folder.
+- **Only output with a line `[leak-scan] push:` counts.** Dodd up to 0.65.0 ignores `--push`, scans the files and says "clean" about those.
+- **Exit:** 0 clean; 1 findings, no word list or an allowlist that is not valid; 2 not checked: an unknown argument, no base that can be
+  read, no branch checked out, a commit or file that git cannot read, or more than the limits below.
+- **After a finding** in an earlier commit a new commit does not help: rewrite the branch before the push.
+
+### Content check before a PASS
+
+`council-status.mjs` checks the commits of the PR up to its exact head and the name of its branch against the private word list of the
+machine it runs on, and records a PASS only when the result is clean. The same check as a command:
+
+```bash
+node <core>/ops/scripts/council-scan.mjs --repo <owner>/<name> --pr <n> --sha <head>
+```
+
+It reads GitHub, posts nothing, and exits 0 (clean), 1 (found), 2 (usage) or 3 (not checked). Another script calls
+`scanPullRequest({ repo, pr, head, env })` of `ops/scripts/lib/council-scan.mjs` and gets the saved result. The leak scan in
+CI stays as it is.
+
+- **Setting it up (once per machine that records a PASS).** Without these a PASS is refused, and the message names the missing one:
+  - `LEAK_SCAN_DENYLIST_FILE`: the full path of the word list, a UTF-8 text file outside every repository, in the format the leak
+    scan reads. Only this file counts here, not `LEAK_SCAN_DENYLIST` and not a list in a pack folder.
+  - `LEAK_SCAN_DENYLIST_MIN_TERMS`: the number of words the list must at least have, so that a shortened list is noticed.
+  - `DODD_HOME`: the workspace that keeps the results (a scheduled job uses its `DODD_WORKSPACE_ROOT`).
+- **What is read:** every commit of the PR, with each content it gives a file, the file names, the message, the author and the committer;
+  the files as they are at the head; the name of the head branch; title and body. For a release PR that is everything in `main..stage`. Of a merge commit only what
+  somebody changed while merging is read, not the files it takes in from the target branch. A symlink is the path it names.
+  Binary files are counted, not searched.
+- **A listed word in the name of the head branch** ends as "not checked", because the merge writes the name into the history. The PR
+  needs a branch with another name.
+- **The PR is data.** Its commits are fetched as objects into an empty bare repository in the scratch folder and read with git
+  plumbing: no checkout, hook, filter or submodule, and no git configuration but the check's own. The scanner is the checkout that runs
+  it (use the installed core: a checkout that contains the head is refused). The allowlist is the `.leak-scan-allow.json` of the PR's
+  base commit, and a PR that changes that file is reported as such.
+- **"Not checked" is no approval.** A missing or short word list, another head, an answer or a file listing that is not complete, a
+  failed fetch, and more than 20,000 file versions, 5,000 commits, 10 MB in a file, 300 MB together or two minutes all end that way. Contents
+  are read in batches, so the memory does not grow with the PR. Only
+  public repositories are supported: git gets no sign-in.
+- **A result is used again** for the same head, base commit, word list and scanner. When only the title or body changed, only they are read again.
+- **PRs from outside** (a fork, or an author who is not a member or collaborator): the outcome is only in the result file. The
+  command prints the same text for every outcome, and the refusal of `council-status` does not say which one it was.
+
+**The result file** is `<workspace>/.dodd/cache/council-scan/<owner>__<name>__<pr>.json` (lower case), one per PR, replaced by every
+run. Its format is a contract for other local tools:
+
+```json
+{
+  "schema": 1,
+  "repo": "Dodd-Zone/dodd",
+  "pr": 7,
+  "head": "<40 hex>",
+  "base": { "ref": "stage", "sha": "<40 hex>" },
+  "text_sha256": "<64 hex>",
+  "scanned_at": "2026-12-22T12:00:00.000Z",
+  "scanner": "council-scan/2 core/0.65.0",
+  "list": { "terms": 7, "modified": "2026-12-15T09:00:00.000Z" },
+  "outside": false,
+  "allowlist_changed": false,
+  "counts": { "files": 12, "binary": 0, "commits": 3 },
+  "verdict": "found",
+  "reason": null,
+  "findings": [{ "rule": "denylist", "file": "docs/a.md", "line": 12 }]
+}
+```
+
+- `verdict` is `clean` (no findings), `found` (at least one) or `not-checked` (no findings, and `reason` is a code from `REASONS` in
+  `lib/council-scan.mjs`; `base`, `text_sha256`, `list`, `allowlist_changed` and `counts` are then `null`, `outside` may be). `reason` is `null` otherwise.
+- `text_sha256` is the SHA-256 of the title, a NUL byte and the body in UTF-8 (nothing for no body). `list` is the number of words and the
+  modification time of the word list.
+- `file` is the path in the repository, or a name that starts with `/`, which no path in git does: `/pr/title`, `/pr/body`,
+  `/commit/<sha>/message`, `/commit/<sha>/people` (line 1 is the author, line 2 the committer), `/commit/<sha>/tree/<path>` (a content
+  that this commit has and the head does not), or, for a file whose path has a listed word, `/file/<n>` (at the head: the n-th line of
+  `git diff --name-only --no-renames <base sha>...<head>`) and `/commit/<sha>/file/<n>` (in this commit: the n-th line of
+  `git diff-tree -c --root -r --no-commit-id --name-only --no-renames <sha>`). Line 0 is the path itself.
+- `counts.files` counts every content of a path once, so a file that three commits change counts three times.
+- At most 100 findings of files and commits and 100 of title and body are listed. No result holds a word, a masked word or its length.
+- **A reader approves only when** the file parses, `schema` is 1, `repo` (in any letter case), `pr`, `head` and `base.ref` are the ones it is about to act on,
+  `text_sha256` matches the current title and body, `verdict` is `clean` and `findings` is empty. No file, or anything else, is not checked.
+
 ### Landing: merge queue
 
 A PR into `stage` lands by itself once two required checks are green on its exact
@@ -435,7 +581,11 @@ repository's "Allow auto-merge" setting) and needs the reporter job running ("Se
    gets it too. GitHub can report a matrix as green when a leg was cancelled before a
    runner was assigned, so the job also reads the run's jobs
    (`ops/scripts/ci-summary.mjs`) and fails when a `checks` leg the run must have (Node 26 on a PR;
-   24 and 26 otherwise) is missing or not success. Every new job of `ci.yml` goes into its `needs`.
+   24 and 26 otherwise) is missing or not success, or when a dashboard job the selected groups call for is
+   missing, skipped or not success (`checks-dashboard`, `checks-dashboard-2`, `dashboard-e2e-1` to `-6` and `dashboard-e2e` for
+   `dashboard`, `checks-dashboard-scripts` for `scripts`). Every new job of `ci.yml` goes into its `needs`.
+   When GitHub can't be reached or answers with a 5xx, it asks again twice, within two minutes;
+   a list that shows a red or missing job, and a 4xx, fail at once.
 3. **`dodd/council`** is the commit status on the PR head that the council coordinator
    posts with `council-status.mjs` after the council passed that head ("Council verdict
    as a commit status" above). A new push gives the PR a new head with no status, so it
@@ -448,7 +598,8 @@ repository's "Allow auto-merge" setting) and needs the reporter job running ("Se
    (the `merge_group` event, the full suite on Node 24 and 26 like a train). The queue then waits
    for the required `dodd/council` on that group commit, up to 60 minutes. **The reporter** posts
    it: each run lists the queue's groups (GraphQL `repository.mergeQueue`: base commit, head commit,
-   pull request) and judges each one (`council-gate.mjs`, the same code as its diagnostic CLI) over
+   pull request) and judges each one that has no status yet or for which something changed ("What the reporter remembers" below;
+   `council-gate.mjs`, the same code as its diagnostic CLI) over
    the group's **first-parent chain** from its head to its base: each queue merge ("Merge pull
    request #n", parents = previous tip + the PR head that was merged) is an entry, and commits inside
    a PR's own history are never read. For each entry the PR must be open, its **current head must
@@ -474,7 +625,7 @@ repository's "Allow auto-merge" setting) and needs the reporter job running ("Se
    group (every page of entries is read; a queue too long to read fails closed), because a merge
    commit's subject names a PR but nothing signs it. It posts `dodd/council` success on the group commit, or failure naming the PR (a
    chain that does not reach the base, a commit that is not a PR merge and a group with no PR
-   fail too); on a PR head it posts only a carried PASS. A failed lookup posts nothing and the next run retries; a
+   fail too); on a PR head it posts only a carried PASS and, where it is switched on, the approval of a small change. A failed lookup posts nothing and the next run retries; a
    permanent one (HTTP 404 or 422 on the PR or on the verdict's base commit) fails the group. A status
    it already posted is not posted again, and a failure the app has already posted on the group is never
    flipped back to success by a second run (the status is read again right before posting); the reverse is allowed on
@@ -492,7 +643,8 @@ repository's "Allow auto-merge" setting) and needs the reporter job running ("Se
    check and the post can still leave a red status on a landed commit, which nothing reads. After
    posting, the creator must be the configured bot id; if it is not (the token belongs to another
    app) the run stops, records it and refuses to post again until the configuration changes, instead
-   of looping. To clear the stop after fixing the configuration, change it (the stop is keyed to the
+   of looping. GitHub can need some seconds to show a new status, so it is looked for a few times (at most 30 seconds in a run); one that
+   stays away is an error of that run only, and the next run judges the group again. To clear the stop after fixing the configuration, change it (the stop is keyed to the
    configuration) or delete `.dodd/cache/council-queue-reporter/last-run.json` in the workspace;
    `council-queue-reporter.mjs --dry-run` ignores the stop, posts nothing and does not touch that file. A failing group leaves the queue; GitHub rebuilds
    the groups behind it without it and the others merge. Run it every minute (the job is
@@ -503,6 +655,35 @@ repository's "Allow auto-merge" setting) and needs the reporter job running ("Se
    group commit, by as long as the job ahead takes. Only a lock held by another process (a manual run,
    a second dashboard) gives a `refused: run lock busy` record, and the sweep retries that slot. Keep long
    jobs out of the way; the queue's 60-minute check timeout is the bound. Every run, failed ones too, writes `.dodd/cache/council-queue-reporter/last-run.json`.
+
+   **The time of a run.** The scheduler ends the job after two minutes (`timeoutMin`), wherever it is, so a run ends by itself after 105 seconds at most:
+   - **Order:** first the groups whose posted success no longer holds by the listing (a pull request is closed, goes into
+     another branch, has another head or has no PASS), then those where something else changed or the listing is not certain, then the groups without a status of the app, then all others. A group that an earlier run could not finish comes after the others of its kind.
+   - **Limits:** a group is started only while there is time to judge it and post its status, and judging it may take 45 seconds; the last one may use all the time that is left. Every call waits at most
+     as long as that time lasts. Approvals are carried, and small changes looked at, only when no group waits and 45 seconds are left.
+   - **`waiting`:** the outcome of a group that the run did not reach, or that its end cut off. The next run goes on there. That is no failure, unless no run
+     has finished the group for five minutes.
+   - **The record while a run goes on:** `last-run.json` is written before each group too, and after the last one. It then has the groups of this run and in `unfinished` the time it
+     began (null once a run ended), while `at`, `failed`, `error` and `fatal` are still those of the last run that ended; a failure of this run counts at once.
+     So a slow run looks like the one before it, and when every run is ended from outside, `at` gets old.
+
+   **What the reporter remembers** (`council-round.mjs`). A run asks GitHub one question for everything that can change: the queue, its
+   pull requests with their approvals and CI runs, and the open pull requests whose head is a merge. When nothing changed since the last run, that
+   is the only call, however long the queue is. The rest comes from `queue-memory.json` beside `last-run.json`:
+   - **A judged group** is not judged again while the app's status on it is still the one from then and these are the same: the group commit,
+     its base commit, the list of pull requests, and for each of them the state, head, base branch, base commit, number of base changes, the state, text and creator of
+     its `dodd/council` status, and the CI runs of its head. Anything else is judged completely, so a withdrawn approval still turns a success into a
+     failure in the next run.
+   - **The tier** of a pull request, for its head, base branch and base commit.
+   - **A refused carry**, for the head, its first parent, the approval there, the base commit and the tip of `stage`: every landing asks again.
+   - **The identity of the council app**, for one hour.
+   - **A posted status that GitHub did not show yet:** when it turns out later that another app created it, the job stops as described above.
+   - **When a group was tried, and since when it waits**, for the order and the five minutes above.
+
+   The memory only saves work that ends in "nothing to do". Before a status is posted, the approval, the head, the CI and the group's own status are read
+   from GitHub as before. A lookup that failed, an answer with something missing and a CI that failed or is not finished are never remembered. The file is ignored as a
+   whole when it is missing, damaged, or from another repository, app configuration or version of the code, and an entry is good for one day. It holds no
+   token and can be deleted at any time. `--dry-run` neither reads nor writes it.
 5. **The push to `stage`** is the group commit itself (the queue fast-forwards `stage`
    to what it tested). `ci-select.mjs` finds the passed `merge_group` run of that SHA and
    selects no self-test group; `release.mjs --prepare` reuses the same run. Any doubt
@@ -616,7 +797,7 @@ person to say where they go.
    interaction log's optional `improvement-candidates:` block. Each has a `title`,
    a `summary`, the `layer` (`core`, `pack`, `workspace`, `lesson` or `unsure`),
    `evidence` and an optional `detail` (at most 2,000 characters: the evidence, the
-   concrete change and where, how to check it), which the Proposals page and the
+   concrete change and where, how to check it), which Review and the
    issue text show. `dodd:improve` and the weekly `dodd-improve-weekly` job write the
    same block into their reports. `lessons.mjs logs` validates it.
 2. **The `proposals-intake` job** (node, daily 07:35, on by default, free) reads
@@ -636,20 +817,16 @@ person to say where they go.
      than automatically collapsing different descriptions or a decided item.
    - Ideas that match an open issue in the core repo are marked (best effort,
      through `gh`). A failed lookup preserves the last-known hints and records
-     the attempted and last-successful check times; the page marks stale hints.
+     the attempted and last-successful check times; Review says when a hint is old.
      The maintenance GitHub CLI runner bounds each call to 30 seconds. The lookup
      reads at most 200 open issues, so a hint is advice rather than proof of absence.
    - **Once per install,** `node ops/scripts/proposals.mjs intake --backfill` also
      imports the "Improvements" bullets of older session summaries.
-   - Parse and candidate errors are shown by source in the run log and Proposals
-     page. Valid entries are retained, the run exits nonzero, and failed source
+   - Parse and candidate errors are shown by source in the run log. Valid entries are retained, the run exits nonzero, and failed source
      portions remain retryable. Backfill is not marked complete after a read failure.
      Both intake queues refuse corrupt existing state and serialize cooperating
      writers; see [Lessons](lessons.md), "The queue", for locks and recovery.
-3. **On the Proposals page** (`/library/proposals`), filter waiting ideas by
-   structured logs and reports or older summary imports when useful. All sources
-   remain visible by default and filtering never changes the queue. On that page, or with
-   `ops/scripts/proposals.mjs`, each idea:
+3. **On Review** (`/review?kind=proposal`), or with `ops/scripts/proposals.mjs`, each idea:
    - **becomes a core proposal:** an issue in the core repo, in the Proposal
      template's shape. Its text is leak-scanned first. On a `work` install a
      finding refuses it; elsewhere it needs a confirmation. The repo is
@@ -658,25 +835,35 @@ person to say where they go.
      `DODD_GH_ACCOUNTS` account for the repo's
      owner. It fails closed: when gh has no token for that
      account nothing is posted and the page says which account to sign in
-     (`gh auth login`); it never falls back to gh's active account;
+     (`gh auth login`); it never falls back to gh's active account.
+     The attempt is written to the idea before `gh` runs. When its result is
+     not known (no answer from GitHub, or the issue was opened and could not be
+     recorded: that answer names its address), the next press posts nothing and
+     asks you to look on GitHub first; it posts again only when you confirm it
+     (`--again` on the command line);
    - **becomes a task** (a pack or workspace change);
    - **goes to the lesson queue** (knowledge, not machinery);
    - **is merged** into another idea, or **rejected**;
    - **is done:** it is already built (`proposals.mjs done <cid> --ref <pr|release>
      --note <how>`). An idea already sent to an issue or a task is marked done the
-     same way once it lands; until then the page lists it under "Sent to an issue or
-     a task".
+     same way once it lands; until then the History of Review lists it as "Sent as an
+     issue" or "Made a task".
 
    Nothing is posted until a person presses the button or runs the command. The
    dashboard's `POST /api/proposals` `issue` action (and its `force` past a leak-scan
-   finding) answers only the Proposals page's own same-origin request: curl, an
-   agent's fetch or a script gets 403 `browser-only`.
+   finding) answers only the dashboard page's own same-origin request: curl, an
+   agent's fetch or a script gets 403 `browser-only`. Every action takes an optional
+   `expected` (a merge also `expectedInto`), the digest the idea was shown with;
+   `preview` gives `expectedText`, and `issue` with it posts exactly that text. When
+   the stored idea differs, the answer is 409 with a `reason` and nothing is done
+   (docs/lessons.md, "A decision applies to what was shown").
 4. **Suggestions.** `dodd:improve` reviews the queue and leaves a suggestion on
    each item it looked at: the action it recommends (`done`, `merge`, `issue`,
    `task`, `lesson`, `reject` or `keep`), a target for a merge, and why
    (`proposals.mjs suggest <cid> --action <a> --note <why>`, or `suggest --file`
-   for a batch). The page shows it with an **Apply** button and filters by it
-   (`?suggested=`). A suggestion decides nothing; a decision removes it.
+   for a batch). Review shows it with its reason and makes the suggested choice the
+   main one; for an idea that was sent, its History shows it above **Mark as done**.
+   A suggestion decides nothing; a decision removes it.
 
 A core proposal then follows "The life of a core change" from its step 3.
 
@@ -728,7 +915,7 @@ tag; for a release without the file, the section's "### Upgrade notes"; or "None
 ### Pull requests
 #NN · #NN · #NN (release)
 
-**Full changelog:** vPREV...vTHIS · **Install:** Update now on Dodd status, or `node ops/scripts/upgrade.mjs`
+**Full changelog:** vPREV...vTHIS · **Install:** Update now on System > Versions and updates (on 0.65.0 and earlier: Dodd status), or `node ops/scripts/upgrade.mjs`
 ```
 
 To make that mechanical while the text stays hand-written, every entry of a
@@ -914,8 +1101,8 @@ the rule lives in our tooling:
   which pushes only the tag and `stage`, is the one path to a release.
 - **A release tag must be on `main` (S-15).** `lib/releases.mjs` offers a `v<X.Y.Z>`
   tag as a release only when its commit is reachable from origin's `main`, in one
-  place (`releaseTagState`) that `upgrade.mjs`, the release check, the Dodd status
-  page and doctor all read. `fetchTags` keeps origin's `main` in the private ref
+  place (`releaseTagState`) that `upgrade.mjs`, the release check, System > Versions
+  and updates and doctor all read. `fetchTags` keeps origin's `main` in the private ref
   `refs/dodd/release-check/main` beside the tags (a release folder gains no
   `origin/*` branch). A tag that fails is listed as ignored, with why; with an
   origin but no `main` fetched yet nothing is offered until the next fetch.
@@ -1007,8 +1194,8 @@ Then, in order:
 1. it runs the leak scan with `--untracked --require-denylist` and makes one
    attempt to find passing CI for the exact checked-out `HEAD`. Reuse requires
    a completed, successful push run of `.github/workflows/ci.yml` on `stage`
-   in which successful jobs for that commit (`checks`, `checks-scripts` and
-   `checks-dashboard` run in parallel) together ran each command in the local replay.
+   in which successful jobs for that commit (`checks`, `checks-scripts`,
+   `checks-dashboard`, `checks-dashboard-2` and `checks-dashboard-scripts` run in parallel) together ran each command in the local replay.
    When `HEAD` is a merge-train landing (`Merge train/<n>: ...` with the same tree
    as its second parent, the train head) or a train head itself, a passed push run
    of that train head on `train/<n>`, checked the same way, counts too ("Merge
@@ -1122,7 +1309,7 @@ preconditions, and omit phases the run could not reach after an error.
 Compare runs with the same mode and scope, including any wait done in a
 separate dry run.
 
-Prod then picks the release up as before: Update now on Dodd status, or
+Prod then picks the release up as before: Update now on System > Versions and updates, or
 `upgrade.mjs`. The pack's `ops/release.mjs` makes its GitHub release the same way,
 titled `dodd-acme <version>`, with the same release notes format and convention.
 
@@ -1612,7 +1799,8 @@ node ops/scripts/staging.mjs status    # branches, the copy's age, which checkou
   workspace copies under `.dodd/` (`upgrade-backups/`, a staging preview: the state
   backup leaves them out too). It also leaves out `.dodd/remote/` (this machine's
   remote access), `.dodd/run/` and `.dodd/services/` (what the running programs
-  write about themselves), and `staging-keep.txt` cannot bring them back: it keeps no
+  write about themselves) and `.dodd/cache/kept/` (titles and first paragraphs the
+  dashboard kept), and `staging-keep.txt` cannot bring them back: it keeps no
   file from those folders and none that a link leads to outside the copy. Databases go
   through SQLite's online backup, while prod keeps writing them; a destination of about 255 characters or more (which
   SQLite cannot open on Windows) goes through a short temporary path. Prod paths in
@@ -1657,16 +1845,16 @@ node ops/scripts/staging.mjs status    # branches, the copy's age, which checkou
 1. Branch and change in a worktree of the dev clone (`dev\dodd-core`,
    `dev\packages\<pack>`), as below. The dev dashboard is staging, so a change is
    tried on a fresh copy of your real content (`refresh`, `start`) before any PR.
-2. PR into `stage`, CI, merge, as "The life of a core change" above. Dodd status
-   (/status) then lists the PR under "Waiting for a release" after the next
+2. PR into `stage`, CI, merge, as "The life of a core change" above. System >
+   Versions and updates then lists the PR under "Waiting for a release" after the next
    `release-check` run (Check for releases runs it at once), for the core and each
    pack.
 3. Release through the reviewed PR `stage` -> `main`: `release.mjs <version>
    --prepare` from a `stage` checkout, then `--finish` after the merge
    ("Releasing"; a pack: its own `ops/release.mjs`).
-4. Prod picks it up: `release-check` fetches the new tags each morning, Dodd
-   status (/status) and Needs you show it, and **Update now** installs it
-   ([dashboard.md](dashboard.md), "Dodd status"). `upgrade.mjs` from a plain
+4. Prod picks it up: `release-check` fetches the new tags each morning, System >
+   Versions and updates and the brief show it, and **Update now** installs it
+   ([dashboard.md](dashboard.md), "Versions and updates"). `upgrade.mjs` from a plain
    terminal does the same.
 
 ### Where a core or pack change is made
@@ -1979,6 +2167,19 @@ The versions root's update lock protects both saved-selection and legacy rollbac
 from concurrent or unfinished updates, including updates from another workspace.
 With a saved selection, the registered links must point to the current releases
 in `versions/state.json` before rollback can prepare a switch.
+
+**No hang at the end on Linux.** Node waits for V8's background compile threads when a process
+ends, and on a busy Linux machine the two could wait for each other: the result was printed and
+the command never ended ([nodejs/node#54918](https://github.com/nodejs/node/issues/54918)).
+`versions.mjs`, `upgrade.mjs` and `update.mjs` run without those threads
+(`--no-concurrent-recompilation --no-concurrent-sparkplug`), so this can't stop them. V8 reads these options only at the
+start, so on Linux and macOS a command that was started without them starts itself again in place,
+with the same process id, before it does anything (`lib/no-background-compile.mjs`; `update.mjs`
+has its own copy). On Windows nothing changes: the fault was never seen there. The `dodd` wrapper and
+the helpers of an update (`adapter-action.mjs`, `stop-running.mjs`, `pack-services.mjs`) keep their
+threads: the wrapper never stopped in 7,229 repeats, and no stop of a helper is known. When a command of
+the update acceptance doesn't end on Linux, `logs/stall-<pid>.txt` has the states of its threads,
+and the run prints them.
 
 **The pack lock follows its pins.** With a `dodd.packs.lock.json`, prepare reads each planned
 release folder through the gate, checks it as a release (`lib/pack-provenance.mjs`: a trusted

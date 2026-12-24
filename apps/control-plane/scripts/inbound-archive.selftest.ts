@@ -1,3 +1,4 @@
+// @selftest react-server
 // Self-test: which Inbound rows are archived, and which have returned (lib/data/inbound-archive.ts).
 //   - archived and unchanged stays archived; new activity brings it back;
 //   - a row that came back is "returned" for a few days, and not before, after or without a recorded activity time;
@@ -15,7 +16,8 @@ delete process.env.DODD_WORKSPACE;
 
 void (async () => {
   try {
-    const { isArchived, isReturned, readArchive, setArchived, asArchiveEntry, RETURNED_DAYS } = await import("../lib/data/inbound-archive");
+    const { archiveUnread, isArchived, isReturned, readArchive, setArchived, asArchiveEntry, RETURNED_DAYS } = await import("../lib/data/inbound-archive");
+    assert.equal(archiveUnread(), null, "a missing archive is an empty one");
     const now = Date.parse("2026-12-14T12:00:00Z");
     const hoursAgo = (h: number) => new Date(now - h * 3600_000).toISOString();
     const store = {
@@ -47,7 +49,39 @@ void (async () => {
     setArchived("gh", "fresh", false, back, null);
     assert.equal(readArchive()["gh:fresh"], undefined, "and its Undo leaves no entry");
     assert.equal(asArchiveEntry({ archivedAt: "not a date", activityAt: null }), null, "a malformed entry is refused");
-    console.log("inbound archive: 16 passed, 0 failed");
+    // A row archived twice (a second tab, a second press): the entry stays, and either Undo takes the row out.
+    assert.equal(setArchived("gh", "twice", true, back), null);
+    const first = readArchive()["gh:twice"];
+    assert.equal(setArchived("gh", "twice", true, back), null, "the second archive answers what the first one replaced");
+    assert.deepEqual(readArchive()["gh:twice"], first, "and keeps the first entry");
+    setArchived("gh", "twice", false, back, null);
+    assert.equal(readArchive()["gh:twice"], undefined, "so its Undo restores the row");
+    // The same for a row that had returned: both answers name the earlier entry.
+    setArchived("gh", "again", false, null, earlier);
+    assert.deepEqual(setArchived("gh", "again", true, back), earlier);
+    assert.deepEqual(setArchived("gh", "again", true, back), earlier, "the second answer is the first one's");
+    setArchived("gh", "again", false, back, asArchiveEntry(earlier));
+    assert.deepEqual(readArchive()["gh:again"], earlier, "Undo of the second brings the earlier entry back");
+    // Both Undos are pressed: the second one finds the earlier entry there already and keeps what it recorded.
+    const recorded = { label: "Ship it?", title: "A row", source: "Feed" };
+    setArchived("gh", "both", true, back, null, recorded);
+    const entry = readArchive()["gh:both"]!;
+    const later = new Date(Date.now() + 60_000).toISOString();
+    setArchived("gh", "both", true, later);
+    const sent = asArchiveEntry({ archivedAt: entry.archivedAt, activityAt: entry.activityAt })!;
+    setArchived("gh", "both", false, later, sent);
+    setArchived("gh", "both", false, later, sent);
+    assert.deepEqual(readArchive()["gh:both"]?.decision, recorded, "the second Undo does not drop the recorded decision");
+    // What the row asks is still taken from the later press, unless it couldn't be read.
+    const asked = { label: "Approve?", title: "A row", source: "Feed" };
+    setArchived("gh", "asks", true, back, null, asked);
+    setArchived("gh", "asks", true, back, null, "unknown");
+    assert.deepEqual(readArchive()["gh:asks"]?.decision, asked, "what was read stays");
+    setArchived("gh", "asks", true, back, null, null);
+    assert.equal(readArchive()["gh:asks"]?.decision, null, "a later reading replaces it");
+    fs.writeFileSync(path.join(root, ".dodd", "inbound", "archive.json"), "{ half");
+    assert.match(archiveUnread()!, /archived are listed as open/, "a damaged archive is said, not read as empty without a word");
+    console.log("inbound archive: 28 passed, 0 failed");
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

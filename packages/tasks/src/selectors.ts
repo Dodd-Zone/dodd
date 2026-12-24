@@ -10,7 +10,7 @@
 // Two scopes look alike on purpose and stay apart, because the dashboard has
 // always shown both with their own label: `overdue` counts every open task past
 // its deadline, `overdue-workable` leaves out the waiting and blocked ones (the
-// work plan on Today).
+// counts of work to do).
 
 import type { Decision } from "./decisions.ts";
 import type { Task } from "./schema.ts";

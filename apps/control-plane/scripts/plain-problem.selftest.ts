@@ -4,6 +4,7 @@
 // Run: node --import tsx scripts/plain-problem.selftest.ts
 import assert from "node:assert/strict";
 import { plainProblem } from "../lib/format/plain-problem";
+import { ago } from "../lib/format/display";
 import { sourceFailure } from "../lib/format/source-failure";
 import type { SourceResult } from "../lib/data/inbound";
 
@@ -30,6 +31,7 @@ check("a prose first sentence leads; the tool's text after it goes to the fold",
 });
 
 check("a tool's own message never leads: the fallback does, with the whole text folded", () => {
+  assert.deepEqual(plainProblem("upgrade.mjs --phase prepare exited 1", "It failed."), { lead: "It failed.", detail: "upgrade.mjs --phase prepare exited 1" });
   const raw = "gh exit 4: To get started with GitHub CLI, please run: gh auth login";
   assert.deepEqual(plainProblem(raw, FALLBACK), { lead: FALLBACK, detail: raw });
 });
@@ -85,6 +87,15 @@ check("a source whose fetcher wrote a failed status says when, and folds the rea
   assert.match(f.lead, /^The last fetch failed 1h ago\. Showing data from 3h ago\.$/);
   assert.equal(f.detail, "HTTP 503 Service Unavailable");
   assert.doesNotMatch(f.lead, /Review requests/, "the label is not repeated");
+});
+
+check("an age is said as Time says it: no single letter for minutes, days or months", () => {
+  const now = Date.parse("2026-12-22T12:00:00Z"), MIN = 60_000, DAY = 24 * HOUR;
+  for (const [passed, words] of [
+    [-MIN, "just now"], [59_999, "just now"], [MIN, "1 min ago"], [4 * MIN, "4 min ago"], [HOUR - 1, "59 min ago"], [HOUR, "1h ago"], [DAY - 1, "23h ago"], [DAY, "1 day ago"],
+    [13 * DAY, "13 days ago"], [14 * DAY, "2 weeks ago"], [30 * DAY, "1 month ago"], [364 * DAY, "12 months ago"], [365 * DAY, "1 year ago"], [800 * DAY, "2 years ago"],
+  ] as const) assert.equal(ago(now - passed, now), words);
+  for (const nothing of [null, undefined, "", "soon"]) assert.equal(ago(nothing, now), "");
 });
 
 check("a source whose job is not installed names the job, not an error", () => {

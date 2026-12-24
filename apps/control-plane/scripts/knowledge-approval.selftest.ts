@@ -1,3 +1,4 @@
+// @selftest react-server
 // Applying a knowledge update is the user's click on the dashboard review page
 // (docs/project-context.md, "Deliberate knowledge updates"): only a same-origin
 // browser request from a trusted host applies a single or related proposal. A curl
@@ -95,6 +96,27 @@ async function main() {
   const setReceipt = JSON.parse(fs.readFileSync(path.join(updates, `${related.body.id}.receipt.json`), "utf8"));
   assert.equal(setReceipt.status, "applied");
   assert.equal(setReceipt.revisionSetDigest, related.body.revisionSetDigest);
+
+  // Declining is the page's click too: every other caller is refused and nothing is written.
+  const next = await post(CURL, { action: "propose", project: "AA", sourceId: "atlas", expectedDigest: hash("Revised guide.\n"), text: "Another guide.\n", reason: "Say it again." });
+  const decline = { action: "decline", project: "AA", id: next.body.id, expected: next.body.nextDigest, reason: "No." };
+  const undecided = stateFiles();
+  process.env.DODD_ALLOW_REMOTE_WRITES = "1";
+  try {
+    for (const headers of [CURL, { ...CURL, origin: `http://${HOST}` }, { ...CURL, "sec-fetch-site": "same-origin" }, { ...BROWSER, "sec-fetch-site": "cross-site" }, { ...BROWSER, origin: "http://localhost:38472" },
+      { ...BROWSER, host: "attacker.example:38472", origin: "http://attacker.example:38472" }] as Record<string, string>[]) {
+      const r = await post(headers, decline);
+      assert.deepEqual([r.status, r.body.code], [403, "browser-only"], JSON.stringify(headers));
+    }
+  } finally {
+    delete process.env.DODD_ALLOW_REMOTE_WRITES;
+  }
+  const invalid = await post(BROWSER, { ...decline, expected: "x" });
+  assert.deepEqual([invalid.status, /^Invalid decline\./.test(invalid.body.error), /apply|application/.test(invalid.body.error)], [400, true, false], "an invalid decline is told about a decline");
+  assert.equal(stateFiles(), undecided, "a refused decline writes nothing");
+  assert.equal((await post(BROWSER, decline)).status, 200);
+  assert.equal((await post(BROWSER, { action: "apply", project: "AA", proposalId: next.body.id, reviewedDigest: next.body.nextDigest, confirmed: true })).body.reason, "decided", "a declined update is never applied");
+  assert.equal(sources(), "Revised guide.\n|Revised method.\n");
 
   console.log("control-plane knowledge approval selftest: ok");
 }

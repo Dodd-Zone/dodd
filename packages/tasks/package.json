@@ -14,11 +14,15 @@
     "./derive": "./src/derive.ts",
     "./session-agents": "./src/session-agents.ts",
     "./selectors": "./src/selectors.ts",
-    "./decisions": "./src/decisions.ts"
+    "./decisions": "./src/decisions.ts",
+    "./counts": "./src/counts.ts",
+    "./feedback": "./src/feedback.ts",
+    "./feed": "./src/feed.ts",
+    "./excerpt": "./src/excerpt.ts"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit",
-    "selftest": "node ../../ops/scripts/run-scripts.mjs src/pack-grant-cli.selftest.ts src/selftest.ts src/actions.selftest.ts src/decision-write.selftest.ts src/task-handoff.selftest.ts src/installed-grants.selftest.ts src/installed-tool-grants.selftest.ts src/numbered-answers.selftest.ts src/task-claims.selftest.ts src/comments.selftest.ts src/linear-text.selftest.ts src/task-delivery.selftest.ts src/decision-outcomes.selftest.ts",
+    "typecheck": "node node_modules/typescript-7/bin/tsc --noEmit",
+    "selftest": "node ../../ops/scripts/run-scripts.mjs src/pack-grant-cli.selftest.ts src/selftest.ts src/list-memory.selftest.ts src/actions.selftest.ts src/decision-write.selftest.ts src/task-handoff.selftest.ts src/installed-grants.selftest.ts src/installed-tool-grants.selftest.ts src/numbered-answers.selftest.ts src/task-claims.selftest.ts src/comments.selftest.ts src/linear-text.selftest.ts src/task-delivery.selftest.ts src/decision-outcomes.selftest.ts src/feed.selftest.ts src/counts.selftest.ts src/task-usage.selftest.ts src/settings-text.selftest.ts",
     "brief:busy": "node --import tsx src/brief-busy.ts"
   },
   "dependencies": {
@@ -29,7 +33,8 @@
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
-    "tsx": "^4.19.2",
-    "typescript": "^5.7.2"
+    "tsx": "^4.23.16",
+    "typescript": "^5.7.2",
+    "typescript-7": "npm:typescript@7.1.2"
   }
 }

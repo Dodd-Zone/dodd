@@ -1,0 +1,4 @@
+/* Health (components/health/HealthList.tsx): the sentences of an open check. */
+/* In the list the column of the numbers has no head: a screen reader hears what they count. A card on a phone says it. */
+@container (min-width: 751px) { .health-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } }
+.health-text { margin: 0; color: var(--dodd-color-text-muted); overflow-wrap: anywhere; }

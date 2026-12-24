@@ -1,0 +1,91 @@
+/* Register toolbar: search, filters, sort and count of a list, or what to do with several chosen records. Needs tokens.css, focus.css, button.css,
+   field.css and the CSS of what it holds. Knobs: --toolbar-search-width, --toolbar-gap.
+   Parts: tools, search, filters, filter, control, chips, end, count, selection, picked, live.
+   In a place at most 750px wide, where the rows are cards too, the filters fold behind one button. Open, they are a line or two, and in at most 480px one under the other. */
+.dodd-toolbar {
+  --_gap: var(--toolbar-gap, var(--dodd-space-sm));
+  container-type: inline-size;
+  position: relative;
+  color: var(--dodd-color-text-secondary);
+}
+
+.dodd-toolbar > [data-part='tools'],
+.dodd-toolbar > [data-part='selection'] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--_gap);
+  box-sizing: border-box;
+  border: 0 solid var(--dodd-color-separator);
+}
+.dodd-toolbar > [data-part='tools'] { padding-bottom: var(--dodd-space-md); border-bottom-width: var(--dodd-border-width); }
+.dodd-toolbar > [hidden] { display: none; }
+.dodd-toolbar[data-variant='box'] > [data-part='tools'],
+.dodd-toolbar > [data-part='selection'] {
+  padding: var(--dodd-space-sm) var(--dodd-space-md);
+  border-width: var(--dodd-border-width);
+  border-radius: var(--dodd-radius-md);
+  background: var(--dodd-color-sidebar);
+}
+.dodd-toolbar > [data-part='selection'] { background: var(--dodd-color-surface); }
+
+.dodd-toolbar > [data-part='tools'] > [data-part='search'] { flex: 1 1 calc(5 * var(--dodd-space-xxl)); min-width: 0; max-width: var(--toolbar-search-width, 240px); }
+.dodd-toolbar > [data-part='tools'] > [data-part='filters'] { display: contents; }
+.dodd-toolbar [data-part='filters'] > [data-part='filter'] { min-width: 0; max-width: 100%; }
+.dodd-toolbar [data-part='filter'] > [data-part='chips'],
+.dodd-toolbar .dodd-toolbar-toggle { display: none; }
+
+.dodd-toolbar > [data-part='tools'] > [data-part='end'] { display: flex; flex-wrap: wrap; align-items: center; gap: var(--_gap); margin-inline-start: auto; }
+.dodd-toolbar [data-part='end'] > [data-part='count'] {
+  margin-inline-end: var(--dodd-space-xs);
+  font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dodd-toolbar > [data-part='selection'] > [data-part='picked'] {
+  margin-inline-end: auto;
+  color: var(--dodd-color-text);
+  font: var(--dodd-type-row-title-weight) var(--dodd-type-row-title-size) / var(--dodd-type-row-title-line) var(--dodd-type-row-title-family);
+  font-variant-numeric: tabular-nums;
+}
+
+.dodd-toolbar > [data-part='live'] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@container (max-width: 750px) {
+  .dodd-toolbar > [data-part='tools'] > [data-part='search'] { flex-basis: 80px; max-width: none; }
+  .dodd-toolbar .dodd-toolbar-toggle { display: inline-flex; }
+  .dodd-toolbar > [data-part='tools'] > [data-part='filters'] { display: none; }
+  .dodd-toolbar > [data-part='tools'] > [data-part='filters'][data-open] {
+    display: flex;
+    flex: 1 0 100%;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--dodd-space-lg);
+    order: 1;
+    box-sizing: border-box;
+    padding: var(--dodd-space-lg);
+    border: var(--dodd-border-width) solid var(--dodd-color-separator);
+    border-radius: var(--dodd-radius-md);
+    background: var(--dodd-color-sidebar);
+  }
+  .dodd-toolbar > [data-part='tools'] > [data-part='end'] { display: contents; }
+}
+/* There is room for them on one line or two, as they are above. */
+@container (min-width: 481px) and (max-width: 750px) {
+  .dodd-toolbar > [data-part='tools'] > [data-part='filters'][data-open] { flex-flow: row wrap; align-items: center; gap: var(--_gap); padding: var(--dodd-space-md); }
+}
+@container (max-width: 480px) {
+  .dodd-toolbar [data-part='filter'] > [data-part='chips'] { display: block; }
+  .dodd-toolbar [data-part='filters'] > [data-part='filter'][data-chips] > [data-part='control'] { display: none; }
+  /* One line holds the search and the buttons; the count is under the open filters, which it is about. */
+  .dodd-toolbar [data-part='end'] > [data-part='count'] { display: none; order: 2; flex: 1 0 100%; margin: 0; }
+  .dodd-toolbar > [data-part='tools']:has(> [data-part='filters'][data-open]) > [data-part='end'] > [data-part='count'] { display: inline; }
+}

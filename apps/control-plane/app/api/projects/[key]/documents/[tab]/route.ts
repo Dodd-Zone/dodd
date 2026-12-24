@@ -1,5 +1,5 @@
-// GET /api/projects/:key/documents/:tab: a report tab's document, or `app?rev=<digest>` for
-// the trusted app (the approved revision only; 409 otherwise). The policy is in the response
+// GET /api/projects/:key/documents/:tab: a report tab's document (with `?v=<stamp>` only the one
+// that the page speaks of, 409 otherwise), or `app?rev=<digest>` for the trusted app (the approved revision only; 409 otherwise). The policy is in the response
 // headers and includes `sandbox`, so the document has an opaque origin even when this URL is
 // opened directly in a tab. docs/project-hub.md, gh-contract 4.3.
 import { NextResponse } from "next/server";
@@ -20,7 +20,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ key: str
   if (read.status === "invalid") return refuse(409, `The project.yaml of ${key} cannot be read. Fix it on the Settings tab or in the file, then reload.`);
   if (read.status !== "ok") return refuse(404, `There is no project ${key}.`);
   const record = read.record;
-  const doc = tab === "app" ? appDocument(WORKSPACE_ROOT, record, new URL(req.url).searchParams.get("rev")) : reportDocument(WORKSPACE_ROOT, record, tab);
+  const asked = new URL(req.url).searchParams;
+  const doc = tab === "app" ? appDocument(WORKSPACE_ROOT, record, asked.get("rev")) : reportDocument(WORKSPACE_ROOT, record, tab, asked.get("v"));
   if (!doc.ok) return refuse(doc.status, doc.reason);
   return new NextResponse(doc.html, { status: 200, headers: documentHeaders(doc.hashes) });
 }

@@ -1,9 +1,10 @@
-// GET  /api/decisions — questions waiting for the user (?all=1 for answered too), newest first
-// POST /api/decisions — ask one: { question, options: [2..6], allow_other?, context?, asked_by: { kind: task|job|session, ref } }
+// GET  /api/decisions — questions waiting for the user (?all=1 for answered too), newest first;
+//      `not_read` ({ id, reason }) names questions whose files can't be read, and is absent when there are none
+// POST /api/decisions — ask one: { question, options: [2..6], allow_other?, context?, references?: [paths], sessions?: [ids], asked_by: { kind: task|job|session, ref } }
 // One JSON file per question under .dodd/decisions/, on disk before the response.
 
 import { NextResponse } from "next/server";
-import { TaskValidationError, askDecision, listDecisions, taskResolver } from "@dodd/tasks";
+import { TaskValidationError, askDecision, readDecisions, taskResolver } from "@dodd/tasks";
 import { STATE_ROOT } from "@/lib/config";
 import { taskStore } from "@/lib/data/tasks";
 import { makeLogger } from "@/lib/logger";
@@ -12,7 +13,9 @@ const log = makeLogger("decisions");
 
 export async function GET(req: Request) {
   const all = new URL(req.url).searchParams.get("all") === "1";
-  return NextResponse.json({ decisions: listDecisions(STATE_ROOT, all ? {} : { open: true }) });
+  const { decisions, unread } = readDecisions(STATE_ROOT, all ? {} : { open: true });
+  const not_read = unread.map(({ id, reason }) => ({ id, reason }));
+  return NextResponse.json({ decisions, ...(not_read.length ? { not_read } : {}) });
 }
 
 export async function POST(req: Request) {

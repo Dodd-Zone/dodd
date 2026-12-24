@@ -8,8 +8,8 @@
 // A dismissal is one file per session id under <stateDir>/sessions/dismissed/,
 // so the dashboard and the MCP server never overwrite each other's.
 
-import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { join, relative } from "node:path";
 import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
 import { listSessionFolders, parentLabel, sessionIdsInHead } from "@dodd/lessons/session-roots";
 import type { Task } from "./schema.ts";
@@ -74,14 +74,33 @@ const LOG_FILES = ["summary.md", "handoff.md", "interaction-log.md"];
 
 /** session id -> the session logs that record it (session_id: one id, or a list, or an
  *  older key, in the log's frontmatter), in any mission's session folder. Reads only
- *  each file's head. */
-export function missionsBySession(contentDir: string): Map<string, SessionRef[]> {
+ *  each file's head. `onUnread` hears, content-relative, of a log that can't be read and of a folder that may hold
+ *  one and can't be looked into; the other logs are still read. Without it such a log is thrown. */
+export function missionsBySession(contentDir: string, onUnread?: (path: string) => void): Map<string, SessionRef[]> {
   const out = new Map<string, SessionRef[]>();
-  for (const s of listSessionFolders(contentDir)) {
+  const folderUnread = (error: unknown) => onUnread?.(relative(contentDir, (error as NodeJS.ErrnoException).path ?? contentDir).replaceAll("\\", "/"));
+  for (const s of listSessionFolders(contentDir, { onError: folderUnread })) {
     for (const f of LOG_FILES) {
       const p = join(s.abs, f);
-      if (!existsSync(p)) continue;
-      for (const id of sessionIdsIn(readFileSync(p, "utf8").slice(0, 2000))) {
+      if (!existsSync(p)) {
+        // "Not there" is also what a refused folder answers: asking again tells the two apart.
+        try {
+          if (onUnread) statSync(p);
+        } catch (e) {
+          const code = (e as NodeJS.ErrnoException).code;
+          if (code !== "ENOENT" && code !== "ENOTDIR") onUnread?.(s.rel);
+        }
+        continue;
+      }
+      let text: string;
+      try {
+        text = readFileSync(p, "utf8");
+      } catch (error) {
+        if (!onUnread) throw error;
+        onUnread(`${s.rel}/${f}`);
+        continue;
+      }
+      for (const id of sessionIdsIn(text.slice(0, 2000))) {
         const refs = out.get(id) ?? [];
         if (!refs.some((r) => r.id === s.parent.slug && r.detail === s.name)) {
           refs.push({ id: s.parent.slug, title: parentLabel(s.parent), detail: s.name, path: s.rel });

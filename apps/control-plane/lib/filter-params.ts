@@ -11,9 +11,10 @@
 //     view: one(["list", "board"], "list"),              // a page's own parameter
 //   };
 //
-//   readFilters(SPEC, useSearchParams())   every value: defaults filled in, unknown values dropped
+//   readFilters(SPEC, useSearchParams())   every value: defaults filled in, unknown values dropped (not where `any` is set)
 //   filterHref(SPEC, here, patch)          the address with the patch applied, for a link
 //   writeFilters(SPEC, patch)              the same, written with replaceState: no history entry
+//   pushFilters(SPEC, patch)               the same with one, for Back
 //
 // Several values are comma separated (so a value cannot hold a comma), `none`
 // is the unfiled project, and a default is left out of the address. What the
@@ -24,8 +25,9 @@
 export const NONE = "none";
 
 export type TextParam = { kind: "text" };
-export type OneParam = { kind: "one"; values: readonly string[]; fallback: string };
-export type ManyParam = { kind: "many"; values: readonly string[]; fallback: readonly string[] };
+/** `any`: the values come from the data, so one that is not among them stays: it answers to nothing, which is not the same as no filter. */
+export type OneParam = { kind: "one"; values: readonly string[]; fallback: string; any?: true };
+export type ManyParam = { kind: "many"; values: readonly string[]; fallback: readonly string[]; any?: true };
 export type FilterSpec = Record<string, TextParam | OneParam | ManyParam>;
 
 /** A parameter's value is a list when it takes several, else a string ("" for none). */
@@ -50,12 +52,12 @@ function raw(source: FilterSource, name: string): string {
   return (Array.isArray(v) ? v[0] : v) ?? "";
 }
 
-/** A value as the page may use it: unknown ones dropped, the default when nothing is left. */
+/** A value as the page may use it: unknown ones dropped, except where `any` may stand, and the default when nothing is left. "all" is no value of the data. */
 function clean(param: FilterSpec[string], value: string | readonly string[]): string | string[] {
-  const parts = typeof value === "string" ? (param.kind === "text" ? [value] : value.split(",")) : value;
+  const parts = typeof value === "string" ? (param.kind === "text" || (param.kind === "one" && param.any) ? [value] : value.split(",")) : value;
   if (param.kind === "text") return (parts[0] ?? "").trim() ? parts[0]! : "";
   const trimmed = parts.map((v) => v.trim());
-  const known = [...new Set(trimmed.filter((v) => param.values.includes(v)))];
+  const known = [...new Set(trimmed.filter((v) => param.values.includes(v) || (param.any && v && v !== "all")))];
   if (param.kind === "one") return known[0] ?? param.fallback;
   return known.length ? known : [...param.fallback];
 }
@@ -83,6 +85,11 @@ export function filterHref<S extends FilterSpec>(spec: S, here: string, patch: P
   // A comma is legal in a query, and project=A,B reads better than A%2CB.
   const query = u.searchParams.toString().replace(/%2C/g, ",");
   return `${u.pathname}${query ? `?${query}` : ""}${u.hash}`;
+}
+
+/** The same with an entry of its own in the history, for a change that Back should undo, such as another view of the page. */
+export function pushFilters<S extends FilterSpec>(spec: S, patch: Partial<FilterValues<S>>): void {
+  window.history.pushState(null, "", filterHref(spec, window.location.href, patch));
 }
 
 /**

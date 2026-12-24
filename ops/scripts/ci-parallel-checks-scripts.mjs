@@ -12,9 +12,13 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const suites = [
   'pack-services.selftest.mjs',
   'council-status.selftest.mjs',
+  'council-scan.selftest.mjs',
   'council-gate.selftest.mjs',
   'council-queue-reporter.selftest.mjs',
+  'council-round.selftest.mjs',
   'council-carry.selftest.mjs',
+  'council-small.selftest.mjs',
+  'council-report.selftest.mjs',
   'ci-summary.selftest.mjs',
   'attach.selftest.mjs',
   'agent-integration-fixture.selftest.mjs',
@@ -23,6 +27,7 @@ const suites = [
   'claude-sync.selftest.mjs',
   'statusline.selftest.mjs',
   'review-tier.selftest.mjs',
+  'review-gate.selftest.mjs',
   'evidence.selftest.mjs',
 ];
 

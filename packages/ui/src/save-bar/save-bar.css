@@ -1,0 +1,53 @@
+/* Save bar: what will change and the button that saves it, at the lower edge of the form. Needs tokens.css, focus.css, button.css and tooltip.css.
+   Knobs: --save-bar-bottom (more where a bar stands at the bottom), --save-bar-width (of the content in a `page` strip).
+   Parts: text, status, glyph, change, consequence, time, actions. */
+.dodd-save-bar {
+  position: sticky;
+  z-index: 2;
+  bottom: var(--save-bar-bottom, 0px);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dodd-space-sm) var(--dodd-space-lg);
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: var(--dodd-size-row-min);
+  padding: calc(var(--dodd-space-sm) - var(--dodd-border-width)) var(--dodd-space-lg);
+  border: var(--dodd-border-width) solid var(--dodd-color-separator);
+  border-radius: var(--dodd-radius-md);
+  background: var(--dodd-color-sidebar);
+  color: var(--dodd-color-text-secondary);
+  font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family);
+}
+
+.dodd-save-bar[data-layout='page'] {
+  --dodd-focus-offset: -2px;
+  padding: var(--dodd-space-md) max(var(--dodd-space-lg), calc((100% - var(--save-bar-width, var(--dodd-size-reading-width))) / 2));
+  border-width: var(--dodd-border-width) 0 0;
+  border-radius: 0;
+}
+
+/* Nothing to save: it takes no room, but stays in the page for the announcements. */
+.dodd-save-bar[data-state='clean'] { min-height: 0; padding-block: 0; border-width: 0; background: none; }
+
+.dodd-save-bar > [data-part='text'] { display: grid; flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.dodd-save-bar > [data-part='text'] > * { justify-self: start; min-width: 0; }
+.dodd-save-bar [data-part='status'] { display: flex; align-items: flex-start; gap: var(--dodd-space-sm); }
+.dodd-save-bar [data-part='glyph'] { display: inline-flex; flex: none; }
+.dodd-save-bar[data-state='saved'] [data-part='status'] { color: var(--dodd-color-emerald); }
+.dodd-save-bar[data-state='conflict'] [data-part='status'] { color: var(--dodd-color-amber); }
+.dodd-save-bar[data-state='error'] [data-part='status'] { color: var(--dodd-color-coral); }
+/* The change stands under the words, not under their glyph. Set on the elements whose direction is the page's, not the text's. */
+.dodd-save-bar:is([data-state='conflict'], [data-state='error']) {
+  --_glyph: calc(var(--dodd-size-icon-sm) + var(--dodd-space-sm));
+}
+.dodd-save-bar:is([data-state='conflict'], [data-state='error']) > [data-part='text'] { padding-inline-start: var(--_glyph); }
+.dodd-save-bar:is([data-state='conflict'], [data-state='error']) [data-part='status'] { margin-inline-start: calc(-1 * var(--_glyph)); }
+
+/* A list of many fields must not cover the form: after three lines it is cut, and all of it is there for assistive technology. A consequence is never cut. */
+.dodd-save-bar [data-part='change']:not([data-tone]) { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.dodd-save-bar [data-part='change'][data-tone='attention'] { color: var(--dodd-color-amber); }
+
+.dodd-save-bar > [data-part='time'] { color: var(--dodd-color-text-muted); font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); }
+.dodd-save-bar > [data-part='actions'] { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--dodd-space-sm); max-width: 100%; margin-inline-start: auto; }

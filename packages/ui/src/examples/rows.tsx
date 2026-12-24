@@ -1,14 +1,17 @@
 // One example per kind and state of the rows and lists (sheets 06 Rows and 06 Lists), with made-up data.
-import { useState, type ComponentProps, type ReactElement } from 'react';
+import { useEffect, useRef, useState, type ComponentProps, type KeyboardEvent, type ReactElement } from 'react';
+import { hydrateRoot, type Root } from 'react-dom/client';
+import { renderToString } from 'react-dom/server';
 import { Checkbox } from '../choice/Choice.tsx';
 import { CopyButton } from '../copy/CopyButton.tsx';
 import { Disclosure, GroupHeader } from '../disclosure/Disclosure.tsx';
 import { disclosureHtml, groupHeaderHtml, type DisclosureOptions, type GroupHeaderOptions } from '../disclosure/tree.ts';
 import { Button } from '../button/Button.tsx';
 import { Menu } from '../menu/Menu.tsx';
-import { AgendaRow, MissionRow, ProjectRow, TaskRow, type TaskRowProps } from '../row/presets.tsx';
+import { AgendaRow, MissionRow, ProjectRow, RoadmapRow, TaskRow, type TaskRowProps } from '../row/presets.tsx';
 import { Row, RowFact, RowList, type RowProps } from '../row/Row.tsx';
 import { rowListHtml, type RowListOptions, type RowOptions } from '../row/tree.ts';
+import { SidePanel } from '../side-panel/SidePanel.tsx';
 import { Switch } from '../switch/Switch.tsx';
 import { emit, type Example } from './actions.tsx';
 import { NOW, ZONE } from './status.tsx';
@@ -50,6 +53,70 @@ function Controls(): ReactElement {
   );
 }
 
+/** A native select, a button that is words after its press, and a menu that stays open while the row changes. */
+function Changing(): ReactElement {
+  const [saved, setSaved] = useState(false);
+  const [broken, setBroken] = useState(false);
+  const pick = (name: string) => <select className="ex-select" aria-label={name}><option>P1</option><option>P2</option></select>;
+  return (
+    <RowList label="Drafts">
+      <Row as={Go} href="#draft" title="Payout retry draft" status="Waiting" meta={[pick('Priority')]}
+        actions={<>{pick('Phase')}{saved ? <span className="ex-saved">Saved</span> : <Button className="ex-saved" onClick={() => { setSaved(true); emit('saved'); }}>Save</Button>}</>} />
+      <Row as={Go} href="#changing" title="Refund flow draft" status={broken ? undefined : 'Waiting'} progress={broken ? null : { label: 'Checks', total: 3, done: 1 }} fault={broken ? "File can't be read" : null}
+        actions={<Menu label="Draft actions" items={[{ id: 'open', label: 'Open', icon: 'external-link' }]} onSelect={() => {}} onOpenChange={(open) => { if (open) setTimeout(() => setBroken(true), 50); }} />} />
+    </RowList>
+  );
+}
+
+/** A list for the browser tests, drawn when asked for as a server sends it, then taken over. Every third row has no time. */
+function Many(): ReactElement {
+  const place = useRef<HTMLDivElement>(null);
+  const root = useRef<Root>(null);
+  const draw = (count: number) => {
+    const list = (
+      <RowList label={`${count} roadmap rows`} layout="mission">
+        {Array.from({ length: count }, (_, i) => (
+          <MissionRow key={i} {...at} as={Go} recordKey={`N-${i + 1}`} title={`Stream ${i + 1}`} href={`#n-${i + 1}`} status="Active"
+            progress={{ total: 332, done: 70, running: 12, waiting: 3 }} lastActivity={i % 3 === 1 ? null : '2026-12-22T09:53:00Z'}
+            waiting={i ? undefined : { count: 2, href: '#n-waiting' }} actions={i ? undefined : <Switch label="Watch stream 1" />} />
+        ))}
+      </RowList>
+    );
+    root.current?.unmount();
+    place.current!.innerHTML = renderToString(list);
+    root.current = hydrateRoot(place.current!, list, { onRecoverableError: (e) => console.error(e) });
+  };
+  return (
+    <div>
+      <div className="ex-cluster">{[10, 500].map((count) => <Button key={count} onClick={() => draw(count)}>{`Draw ${count} rows`}</Button>)}</div>
+      <div ref={place} />
+    </div>
+  );
+}
+
+/** Rows that open a sheet, which takes the focus and gives it back. The host moves the focus down the list with the arrow key. */
+function Opens(): ReactElement {
+  const [open, setOpen] = useState<number | null>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const down = (e: KeyboardEvent) => {
+    if (e.key !== 'ArrowDown') return;
+    e.preventDefault();
+    const links = [...list.current!.querySelectorAll<HTMLElement>('[data-part=title]')];
+    links[links.indexOf(e.target as HTMLElement) + 1]?.focus();
+  };
+  return (
+    <div ref={list} onKeyDown={down}>
+      <RowList label="Missions that open" layout="mission">
+        {[1, 2, 3].map((n) => (
+          <MissionRow key={n} {...at} recordKey={`O-${n}`} title={`Opens ${n}`} href={`#o-${n}`} selected={open === n} progress={{ total: 9, done: 4 }}
+            lastActivity="2026-12-22T09:53:00Z" linkProps={{ onClick: (e) => { e.preventDefault(); setOpen(n); } }} />
+        ))}
+      </RowList>
+      {open ? <SidePanel record={`O-${open}`} title={`Opens ${open}`} form="sheet" list={list} onClose={() => setOpen(null)} /> : null}
+    </div>
+  );
+}
+
 const rows: Example[] = [
   both('states', [
     RETRY,
@@ -67,9 +134,13 @@ const rows: Example[] = [
     { title: UNBROKEN, recordKey: 'ATLAS-159', href: '#unbroken', status: 'Marinating since the last review of the payout rules', meta: ['Me', UNBROKEN] },
     { title: ' ', recordKey: undefined, href: '#blank', status: null, meta: [null, null] },
     { title: 'مراجعة الدفعات (42)', recordKey: 'ATLAS-160', href: '#rtl', status: 'Done', meta: ['Agent', ''] },
+    { title: 'Broken task file: T-0151.md', recordKey: 'T-0151', fault: 'The front matter is not valid: a mapping entry has the wrong indentation at line 7, column 12, and the title holds a colon that needs quotes' },
     { title: 'An address that is refused', recordKey: 'ATLAS-162', href: 'javascript:alert(1)', status: 'To do', meta: ['Me', 'due tomorrow'] },
   ]),
   full('Row', 'with controls', <Controls />),
+  full('Row', 'controls that change', <Changing />),
+  full('Row', 'many rows', <Many />),
+  full('Row', 'rows that open', <Opens />),
   {
     component: 'Row', name: 'controls in a clickable box',
     node: <div className="ex-line" onClick={() => emit('box pressed')}><Checkbox label="Pick this one" /><Switch label="Keep it on" defaultChecked /><span>beside them</span></div>,
@@ -120,12 +191,22 @@ const missions = (
     <MissionRow {...at} as={Go} recordKey="LUMEN" title="Search speed" href="#search" status={null} progress={{ total: null }} waiting={count(null, '#waiting')} />
   </RowList>
 );
+const roadmaps = (
+  <RowList label="Roadmaps" layout="roadmap">
+    <RoadmapRow {...at} as={Go} recordKey="ATLAS" title="Payments 2027" href="#payments" status="Active" progress={{ total: 56, done: 23, running: 8, waiting: 6 }} streams={5} warning="Drifting: 3 steps" lastActivity="2026-12-22T09:53:00Z" />
+    <RoadmapRow {...at} as={Go} recordKey="NOVA" title="E-invoicing pilot" href="#pilot" status="Draft" progress={{ total: 10 }} streams={2} lastActivity="2026-12-21" />
+    <RoadmapRow {...at} as={Go} recordKey="HELIX" title="Sign-in without passwords" href="#sign-in" status="Complete" progress={{ total: 18, done: 18 }} streams={1} lastActivity="2026-12-04" />
+    <RoadmapRow {...at} title="Broken roadmap file: kite.json" recordKey="KITE" progress={{ total: null }} streams={null} fault="File can't be read" />
+    <RoadmapRow {...at} as={Go} recordKey={null} title={LONG} href="#long" status={null} progress={{ total: null }} streams={null} />
+  </RowList>
+);
 const presets: Example[] = [
   full('Row preset', 'task', taskList('Tasks', TASKS)),
   full('Row preset', 'project', projects),
   full('Row preset', 'agenda', agenda),
   full('Row preset', 'mission', missions),
-  ...([['task', taskList('Tasks', TASKS)], ['project', projects], ['agenda', agenda], ['mission', missions]] as const).map(([name, node]) => (
+  full('Row preset', 'roadmap', roadmaps),
+  ...([['task', taskList('Tasks', TASKS)], ['project', projects], ['agenda', agenda], ['mission', missions], ['roadmap', roadmaps]] as const).map(([name, node]) => (
     { component: 'Row preset', name: `${name}, narrow`, node: <div className="ex-phone">{node}</div>, frame: 'ex-full' })),
 ];
 
@@ -152,10 +233,24 @@ function HostControlled(): ReactElement {
   );
 }
 
+/** The server's HTML, opened by the reader before React takes it over. */
+function Early(): ReactElement {
+  const place = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const fold = <Disclosure label="Opened early">{hidden}</Disclosure>;
+    place.current!.innerHTML = disclosureHtml({ label: 'Opened early', content: HIDDEN });
+    place.current!.querySelector('details')!.open = true;
+    const root = hydrateRoot(place.current!, fold);
+    return () => { setTimeout(() => root.unmount()); };
+  }, []);
+  return <div ref={place} />;
+}
+
 const folds: Example[] = [
   fold('closed', { label: 'Revision details', detail: 'r4 · 2 files' }),
   fold('open', { label: 'Revision details', detail: 'r4 · 2 files', level: 3 }, true),
   fold('long and missing text', { label: ' ', detail: UNBROKEN, count: null }),
+  { component: 'Disclosure', name: 'opened before the script', node: <Early />, frame: 'ex-wide' },
   { component: 'Disclosure', name: 'the host decides', node: <HostControlled />, frame: 'ex-full' },
 ];
 const groups: Example[] = [
@@ -164,6 +259,7 @@ const groups: Example[] = [
   group('second level', { label: 'Learning loop', count: 4, nested: true, progress: { total: 4, done: 2 } }),
   group('read time', { label: 'Support mail', count: 9, note: 'read 4 min ago' }),
   group('read in part', { label: 'Partner forms', count: null, note: 'read in part', warns: true }),
+  group('there may be more', { label: 'Invoices', count: 2, atLeast: true }),
   full('Group header', 'groups of tasks', (
     <div>
       <GroupHeader label="ATLAS" mono count={6} level={2} progress={{ total: 13, done: 4, running: 2, waiting: 1 }}>{taskList('Tasks of ATLAS', TASKS)}</GroupHeader>

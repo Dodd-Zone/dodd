@@ -200,7 +200,7 @@ internal keys removed. A crashed service (non-zero exit) is restarted with back-
 any role; one that exits cleanly (0) is recorded as stopped (`service-stopped`) and not
 restarted. Every launch, a restart included, re-checks discovery: a service whose pack is
 now held or off, or that is no longer declared, is refused and not started (turning a pack
-off does not stop a service that is already running; Dodd status says a restart applies
+off does not stop a service that is already running; Versions and updates says a restart applies
 it). The heartbeat records the service's pid, spawn time and creation time, so after a hard
 kill of the supervisor (without its tree) the next supervisor ends the service it left,
 proven by the stale record's token and the creation time (on Windows an orphan is found
@@ -229,7 +229,45 @@ reader per agent with the same flags and output: `claude-sessions.cjs` for
 Claude Code's under `~/.claude/projects/`, `codex-sessions.cjs` for Codex's
 under `~/.codex/sessions/`. What they share (search, secret masking, the
 timeline cap) is `sessions-shared.cjs`; the agents are listed in
-`lib/session-agents.ts`. They only read.
+`lib/session-agents.ts`. They only read. `read-home.cjs` is a child process, too: it reads one home for
+System > Providers; what a home holds is in `home-files.cjs`, which the counts on Sessions share. Each Claude Code and Codex row says who
+started the session (`startedBy`: `agent` when T3 Code says that its first message
+came from another thread, a schedule or T3 Code's tools and not from a person
+typing, when it continues a delegated thread, or when Codex recorded a subagent;
+otherwise `me`) and where it ran (`ranIn`: `t3`, `terminal`, `desktop`, `other`, or
+null when the file does not say). Antigravity's files say neither. `--by me|agents|all`, in
+`GET /api/sessions` `by=`, keeps one kind; without it everything is listed.
+
+**The list over all agents** (`lib/data/session-list.ts`, `GET /api/sessions/list`,
+shapes and parameters in `lib/session-list.ts`) shows the sessions of Claude Code,
+Codex, T3 and Dodd's jobs as one, newest first. The readers' `--tree` gives it
+every session with its subagents; a subagent stands only below its parent. A
+session that the run store or its prompt knows as a scheduled run is a `job` and
+counts as an agent's. The project, the task and the mission come from links that
+exist: the task that lists the session, the session log that names it. A folder
+or a file that can't be read is named in `sources`, and a folder's last known rows
+stay. Only a session in which nobody said anything is left out. A session that
+lies in two folders shows the copy written last.
+`GET /api/sessions?detail=<where>:<id>` opens a session or a subagent by its
+address. With a session log that can't be read it opens all the same and says
+`logsUnread`; the other logs still say their missions. With a task file that can't
+be read it says `tasksUnread`, and the list names the file in `sources`. Whether
+the session's folder is there (`cwdExists`) is looked at on every request.
+Both routes give a signed-in owner the same over remote access.
+
+**The session search index** (`scripts/sessions-index.cjs`, asked through
+`lib/data/session-index.ts`) holds what was said in the Claude Code and Codex
+sessions and their subagents: no tool calls, results, thinking or text a harness
+adds (`sessions-said.cjs`). It is a SQLite file (FTS5) in
+`.dodd/cache/sessions-index/`. Secrets are masked before a text is stored. One
+child process keeps it up to date and gives itself a lower priority. It starts
+when somebody asks and a session changed, never by a timer or when Dodd starts,
+and reads only the new end of a file. No question waits for it. The text of a
+session whose file is gone is overwritten in the index, not only hidden. Until the
+index's journal is empty too, the index holds a mark (`cleanup`), and the dashboard
+starts the builder again for it alone. A staging copy leaves `.dodd/cache/` out. After a
+change of the mask, of the tables or of what counts as said, raise
+`INDEX_VERSION`: the index is then built again.
 
 ## Data on disk
 
@@ -240,7 +278,7 @@ Everything lives in the workspace. The paths below are relative to it.
 | Path | What |
 | --- | --- |
 | `missions/<YYYY-MM-DD-slug>/README.md` | A mission. `status:` in its frontmatter. Sessions in `sessions/<date-slug>/`. |
-| `roadmaps/<slug>/README.md` | A high-level roadmap (`roadmap.yaml`, optional `streams/*.{yaml,json}`) spanning missions and sessions. |
+| `roadmaps/<slug>/README.md` | A high-level roadmap (`roadmap.yaml`, optional `streams/*.{yaml,json}`) spanning missions and sessions. Its project: [tasks-and-mcp.md](tasks-and-mcp.md), "The project of a roadmap". |
 | `vault/{decisions,learnings,lessons}/<slug>/README.md` | Long-term reference. |
 | `projects/{work,personal}/<slug>/` | Project pages. |
 | `inbox/<date>-<slug>.md` | The brain dump. Triaged notes move to `inbox/triaged/<YYYY-MM>/`. |
@@ -277,10 +315,12 @@ The layout map is data: `STATE_LAYOUT` in `packages/core-lib/src/state-layout.mj
 | `jobs/inbox-digest/last-sent.json` | When the digest was last sent. | Yes, but the digest may be sent again. |
 | `cache/inbound/*.json` | Rows written by independently installed Inbound packs. | Yes. Refilled on the next fetch. |
 | `cache/github-inbound.json` | Last good GitHub search results. | Yes. The next Inbound load blocks on `gh` once. |
+| `cache/sessions-index/` | The search index over what was said in your sessions: private text, never in a backup. `builder.db` is only the lock of the process that writes it. | Yes. It is built again when somebody searches. |
 | `cache/upstream/state.json` | upstream-watch cursors. | Not without reason: it re-baselines and drops unreported drift. |
 | `inbound/archive.json` | Rows you archived in Dodd on Inbound. | No. |
 | `activity/<YYYY-MM>.jsonl` | The activity log. | No. |
 | `decisions/Q-*.json` | Questions in the decisions queue. | No. |
+| `triage-unfinished.json` | The tasks made from a note that could not leave the inbox yet. An entry goes when the note is processed and has left; one of a note that left another way stays. | Yes. Processing such a note again then makes its tasks a second time. |
 | `sessions/dismissed/<id>` | Sessions you dismissed. | No, or they come back as untracked. |
 | `tasks/ids/` | Reserved task ids. | No. A deleted id could be issued again. |
 | `activation/` | Approved revisions of workspace skills, pinned checks and project app code: `state.json`, `objects/`, `requests.json`, and the delivered copies in `out/` ([activation.md](activation.md)). | No. Without `state.json` these kinds pause until the owner approves the current set again. `out/` and `staging/` are rebuilt. |
@@ -288,7 +328,7 @@ The layout map is data: `STATE_LAYOUT` in `packages/core-lib/src/state-layout.mj
 | `state-backup.json` | The last `state-backup.mjs create`: destination, temp folder and times. | Yes, but `status` then cannot report a partial backup an interrupted create left. |
 | `lessons/index.json`, `lessons/sessions/` | The lessons hook's parse cache and per-session "already injected" sets ([lessons.md](lessons.md)). | Yes. Rebuilt on the next hook run. |
 | `lessons/fired.jsonl` | One line per injected lesson, guard decision and Stop continuation. | Yes, but it is the record of which lessons fired. |
-| `lessons/queue.json` | Lesson candidates and their decisions, recurrences, escalations, the memory baseline (written by lessons-intake and the Lessons page). | No: rejected candidates would be offered again and recurrence counts lost. |
+| `lessons/queue.json` | Lesson candidates and their decisions, recurrences, escalations, the memory baseline (written by lessons-intake, Review and the Lessons page). | No: rejected candidates would be offered again and recurrence counts lost. |
 
 ## Writes are atomic
 
@@ -317,13 +357,17 @@ repeated reads cheap.
 - **`reuseWhileUnchanged`** (`lib/content-watch.ts`)
   - Watches the content folders recursively.
   - Reuses a computed result (item list, report list, link index, content
-    health, next steps, missions by session) while nothing has changed, for at
+    health, missions by session) while nothing has changed, for at
     most 30 seconds.
   - On Windows, a change event counts only if the file's modification time moved,
-    because reads also raise events there.
+    because reads also raise events there. Elsewhere new rights of a file count too.
   - A dashboard write bumps the generation at once.
-- **Parsed documents** (`lib/data/doc-cache.ts`): keyed by path and modification
-  time, at most 4000.
+- **Parsed documents** (`lib/data/doc-cache.ts`): keyed by path and the file's
+  dates, size and number, at most 12,000. The startup code and the pages share
+  them.
+- **Read ahead after a start** (`lib/data/read-ahead.ts`, not in `next dev`): the
+  documents of the lists, then what Health needs, the tasks, the notes whole and
+  their links. In short pieces while no page is waited for.
 - **GitHub Inbound**: stale-while-revalidate.
   - Fresh results are kept for 60 seconds.
   - After that the last result is served at once and refreshed in the background.
@@ -364,6 +408,8 @@ short list of attribute-free tags (`details`, `summary`, `kbd`, `b`, `i` and
 similar).
 - Links are limited to http(s), mailto, anchors and relative paths.
 - Images may also use `data:image/png|jpeg|gif|webp`.
+- A picture from another website loads only after a click ([dashboard.md](dashboard.md),
+  "Pictures from other websites").
 - Transcripts, brain-dump notes and comments are rendered as React elements,
   never as HTML.
 

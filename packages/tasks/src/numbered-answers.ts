@@ -13,8 +13,10 @@ const idSchema = z.string().regex(/^Q-[0-9a-z]{6,20}$/);
 export const preconditionSchema = z.string().regex(/^(?:unanswered|legacy:[a-f0-9]{64}|(?:r|damaged):[1-9]\d*:[a-f0-9]{64})$/)
   .refine(value => !value.includes(":") || value.startsWith("legacy:") || Number.isSafeInteger(Number(value.split(":")[1])), "a safe revision");
 const requestId = z.string().regex(/^[A-Za-z0-9_-]{8,80}$/);
-export const claimAnswerSchema = z.object({ expected: preconditionSchema, requestId, choice: z.string().trim().min(1).max(1000), note: z.string().trim().max(1000).optional() }).strict();
-export const claimWithdrawalSchema = z.object({ expected: preconditionSchema, requestId, reason: z.string().trim().min(1).max(120) }).strict();
+/** shownQuestionDigest of the question the answer was given to. Compared, never stored: the claim's format stays as it is. */
+const shown = z.string().regex(/^[a-f0-9]{64}$/).optional();
+export const claimAnswerSchema = z.object({ expected: preconditionSchema, requestId, shown, choice: z.string().trim().min(1).max(1000), note: z.string().trim().max(1000).optional() }).strict();
+export const claimWithdrawalSchema = z.object({ expected: preconditionSchema, requestId, shown, reason: z.string().trim().min(1).max(120) }).strict();
 /** A task claim names the task that receives it (a task id, or null when the asker's
  *  ref named no task); job and session claims carry no target. */
 export const TASK_ID = /^T-\d{4,}$/;
@@ -104,7 +106,9 @@ export function projectNumbered(stateDir: string, stored: Decision, current: Cla
   const c = current.claim;
   // A task claim must name its target (possibly null); any other claim must not.
   if (!c || (base.asked_by.kind === "task") !== (c.target !== undefined)) return { ...base, damaged: { rev: current.rev, digest: current.digest } };
-  const answer = { choice: c.kind === "answer" ? c.choice : `(${c.reason})`, ...(c.kind === "answer" && c.note ? { note: c.note } : {}), at: c.at, rev: c.rev, claim_digest: current.digest, ...(c.target !== undefined ? { task_id: c.target } : {}) };
+  // Who decided is not part of the claim: the mirror holds it, and it counts for the claim it was written with only.
+  const by = stored.answer?.claim_digest === current.digest ? stored.answer.decidedBy : undefined;
+  const answer = { choice: c.kind === "answer" ? c.choice : `(${c.reason})`, ...(c.kind === "answer" && c.note ? { note: c.note } : {}), at: c.at, rev: c.rev, claim_digest: current.digest, ...(c.target !== undefined ? { task_id: c.target } : {}), ...(by ? { decidedBy: by } : {}) };
   const at = c.kind === "withdraw" ? c.at : readMarker ? markerAt(readOptional(markerFile(stateDir, base.id, c.rev)), base.id, current) : undefined;
   return { ...base, answer, ...(c.kind === "withdraw" ? { withdrawn: { at: c.at, reason: c.reason } } : {}), ...(at ? { delivered_at: at } : {}) };
 }
@@ -118,6 +122,12 @@ export function answerPreconditionOf(q: Decision): string {
     return `r:${q.answer.rev}:${q.answer.claim_digest}`;
   }
   return `legacy:${digest(JSON.stringify({ choice: q.answer.choice, note: q.answer.note, at: q.answer.at }))}`;
+}
+
+/** What was asked, and who gets the answer, as stored: an answer that carries it applies to this question only
+ *  as it was shown. The answer state is answerPreconditionOf's part. */
+export function shownQuestionDigest(q: Decision): string {
+  return digest(JSON.stringify([q.id, q.question, q.options, q.allow_other, q.context ?? null, q.references ?? null, q.sessions ?? null, q.asked_by.kind, q.asked_by.ref, q.task_id ?? null, q.created ?? null]));
 }
 
 function flushDirectory(dir: string): void {

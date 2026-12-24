@@ -1,6 +1,5 @@
-// Case 8, settings: Task settings (a status rename persists; manifest-backed project fields are
-// read-only or save; on the phone the Save bar is on screen after an edit), the pack page and Dodd
-// status are not clipped, and the copy reads right.
+// Case 8, settings: Task settings (a status rename persists; on the phone the Save bar is on screen after an edit; the rest is
+// 43-task-settings.spec.mjs), the pack page and Dodd status are not clipped, and the copy reads right.
 import assert from "node:assert/strict";
 import { expectNotClipped, expectPersisted } from "../lib/assertions.mjs";
 import { eventually } from "../lib/page.mjs";
@@ -13,27 +12,13 @@ flow("settings", { server: "rw" }, async ({ page, kind, go, bug, write }) => {
   // A status rename saves, and survives a reload.
   const label = `Waiting on someone (${kind})`;
   await page.locator("input[value='Waiting']").fill(label);
-  await write(() => save.click());
+  await write(() => save.press("Enter")); // the bar refuses a click in the moment it appears
   await expectPersisted(page, async () => {}, async () => {
     assert.equal(await page.locator(`input[value='${label}']`).count(), 1, "the renamed status did not persist");
   });
   await page.locator(`input[value='${label}']`).fill("Waiting");
-  await write(() => save.click());
+  await write(() => save.press("Enter")); // the bar refuses a click in the moment it appears
   await expectPersisted(page, async () => {}, async () => assert.equal(await page.locator("input[value='Waiting']").count(), 1));
-
-  // A project that has a manifest: its name is read-only (a row without an input), or saving works.
-  await bug("B07", "a manifest-backed project field is read-only or saves", async () => {
-    await go("/tasks/settings");
-    const name = page.locator("input[value='Orbit mobile client']").first();
-    if (!(await name.count())) {
-      assert.ok(await page.getByText("Orbit mobile client").first().isVisible(), "the read-only row does not show the project");
-      return;
-    }
-    if (!(await name.isEditable())) return;
-    await name.fill(`Orbit mobile client ${kind}`);
-    const res = await write(() => save.click());
-    assert.ok(res.status() < 400, `Save refuses: ${(await res.text()).slice(0, 200)}`);
-  }, { reason: /Save refuses/ });
 
   // The Save bar is on screen once there is something to save.
   await bug("B06", "the Save bar is on screen after an edit", async () => {
@@ -50,10 +35,10 @@ flow("settings", { server: "rw" }, async ({ page, kind, go, bug, write }) => {
     assert.ok(!covered, "something covers the Save button");
   }, { on: ["phone"], reason: /Save is at y=/ });
 
-  // The pack page and Dodd status are not clipped; the pack's checkout folder is long on purpose.
-  await go("/status");
+  // Versions and a pack's record there are not clipped; the pack's checkout folder is long on purpose.
+  await go("/system?tab=versions");
   await expectNotClipped(page, { scope: "main" });
-  await go("/packs/fx-notes-pack");
+  await go("/system?tab=versions&pack=fx-notes-pack");
   await bug("B05", "the pack page's checkout folder is not clipped", () => expectNotClipped(page, { scope: "main" }), { on: ["phone", "tablet", "laptop"], reason: /clipped: / });
   await bug("B22", "the pack page reads without a doubled word", async () => {
     // The heading's context line is in the top bar, outside main.

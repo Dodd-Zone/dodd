@@ -1,0 +1,141 @@
+/* Transcript: what was said and done in a session, with a search in it. Needs tokens.css, focus.css, code-block.css, search-field.css, text-field.css, button.css, copy.css and tooltip.css.
+   Knobs: --transcript-max-height (a longer one then scrolls), --transcript-top (what stands at the top of the page, so that the search stays below it).
+   Parts: header, hits, count, query, none, title, reason, retry, messages, entry, who, name, time, text, missing, fold, words, failed, refused, calls, tool, input, state, result, more, link, fact, glyph, live. */
+.dodd-transcript {
+  --_mono: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family);
+  --_meta: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family);
+  --_body: var(--dodd-type-body-weight) var(--dodd-type-body-size) / var(--dodd-type-body-line) var(--dodd-type-body-family);
+  --_line: var(--dodd-border-width) solid var(--dodd-color-separator);
+  box-sizing: border-box;
+  min-width: 0;
+  overflow: clip; /* not hidden: the search could not stay in sight then */
+  border: var(--_line);
+  border-radius: var(--dodd-radius-md);
+  background: var(--dodd-color-sidebar);
+  color: var(--dodd-color-text-secondary);
+  font: var(--_body);
+}
+
+/* It stays in sight while the page scrolls from hit to hit. */
+.dodd-transcript > [data-part='header'] {
+  position: sticky;
+  z-index: 1;
+  top: var(--transcript-top, 0px);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--dodd-space-md);
+  min-height: calc(var(--dodd-size-control) + var(--dodd-space-md));
+  padding-inline-end: var(--dodd-space-sm);
+  border-bottom: var(--_line);
+  background: var(--dodd-color-sidebar);
+}
+/* The box around it all is the frame of the field too. */
+.dodd-transcript > [data-part='header'] > .dodd-search {
+  --dodd-focus-offset: calc(-1 * var(--dodd-focus-width));
+  flex: 1 1 200px;
+  min-height: calc(var(--dodd-size-control) + var(--dodd-space-md));
+  border-color: transparent;
+  background: none;
+}
+.dodd-transcript [data-part='hits'] { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--dodd-space-sm); min-width: 0; margin-inline-start: auto; }
+.dodd-transcript [data-part='count'] { display: inline-flex; min-width: 0; font: var(--_mono); white-space: pre; }
+.dodd-transcript [data-part='query'] { overflow: hidden; max-width: 24ch; text-overflow: ellipsis; }
+.dodd-transcript-previous svg { transform: rotate(180deg); }
+
+.dodd-transcript > [data-part='none']:not(:empty) { display: grid; place-content: center; gap: var(--dodd-space-xs); box-sizing: border-box; min-height: 96px; padding: var(--dodd-space-lg); font: var(--_meta); text-align: center; overflow-wrap: anywhere; }
+.dodd-transcript [data-part='reason'] { color: var(--dodd-color-text-muted); }
+.dodd-transcript > [data-part='retry'] { display: flex; justify-content: center; padding: 0 var(--dodd-space-lg) var(--dodd-space-lg); }
+
+/* Beside what was read it is a note above it. */
+.dodd-transcript > [data-part='none'][data-beside]:not(:empty) { place-content: start; min-height: 0; padding: var(--dodd-space-sm) var(--dodd-space-md); text-align: start; }
+.dodd-transcript > [data-beside] > [data-part='reason'] { color: var(--dodd-color-amber); }
+.dodd-transcript > [data-part='retry'][data-beside] { justify-content: start; padding: 0 var(--dodd-space-md) var(--dodd-space-sm); }
+.dodd-transcript > [data-beside]:not(:empty) + [data-part='messages'] { border-top: var(--_line); }
+
+.dodd-transcript > [data-part='messages'] {
+  --dodd-focus-offset: calc(-1 * var(--dodd-focus-width));
+  box-sizing: border-box;
+  max-height: var(--transcript-max-height, none);
+  padding: calc(var(--dodd-space-lg) + var(--dodd-space-xs));
+  overflow: auto;
+  background: var(--dodd-color-canvas);
+}
+.dodd-transcript > [data-part='messages'] > ol { display: grid; grid-template-columns: minmax(0, 1fr); gap: calc(var(--dodd-space-lg) + var(--dodd-space-xs)); margin: 0; padding: 0; list-style: none; }
+/* The browser leaves out what is out of sight, so that a session of thousands of messages stays quick. Room for the focus ring of what is in it. */
+.dodd-transcript [data-part='entry'] { box-sizing: border-box; min-width: 0; margin: calc(-1 * var(--dodd-space-xs)); padding: var(--dodd-space-xs); content-visibility: auto; contain-intrinsic-block-size: auto 80px; }
+/* The last ones have their real height from the start, or the end would move away while a reader stands at it. */
+.dodd-transcript [data-part='entry']:nth-last-child(-n + 40) { content-visibility: visible; }
+.dodd-transcript [data-kind='message'] { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--dodd-space-xs); }
+.dodd-transcript [data-kind='message'] > .dodd-code { margin-block: var(--dodd-space-sm); }
+
+.dodd-transcript [data-part='who'] { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--dodd-space-sm); font: var(--_meta); }
+.dodd-transcript [data-part='name'] { color: var(--dodd-color-text); overflow-wrap: anywhere; }
+.dodd-transcript [data-part='time'] { color: var(--dodd-color-text-muted); font: var(--_mono); }
+.dodd-transcript [data-part='text'] { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.dodd-transcript [data-part='text'] > code { color: var(--dodd-color-text); font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-body-line) var(--dodd-type-mono-family); }
+.dodd-transcript [data-part='missing'],
+.dodd-transcript [data-kind='gap'] { margin: 0; color: var(--dodd-color-text-muted); font: var(--_meta); }
+.dodd-transcript [data-kind='gap'] { text-align: center; }
+
+/* Room for the bar of the search, which has two rows on a phone. */
+.dodd-transcript mark { scroll-margin-block: calc(var(--transcript-top, 0px) + var(--dodd-size-control-phone) * 2 + var(--dodd-space-lg)) var(--dodd-space-lg); border-radius: var(--dodd-radius-sm); background: var(--dodd-color-tint-amber); color: var(--dodd-color-text); }
+.dodd-transcript mark[data-now] { background: var(--dodd-color-amber); color: var(--dodd-color-canvas); }
+
+.dodd-transcript [data-part='fold'] {
+  position: relative;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--dodd-space-sm);
+  box-sizing: border-box;
+  max-width: 100%;
+  min-height: calc(var(--dodd-size-control) + var(--dodd-space-xs));
+  margin: 0;
+  padding: var(--dodd-space-xs) calc(var(--dodd-space-md) + var(--dodd-size-icon-sm) + var(--dodd-space-sm)) var(--dodd-space-xs) var(--dodd-space-md);
+  border: var(--_line);
+  border-radius: var(--dodd-radius-md);
+  background: var(--dodd-color-sidebar);
+  color: inherit;
+  font: var(--_mono);
+  text-align: start;
+  cursor: pointer;
+}
+.dodd-transcript [data-part='words'] { min-width: 0; overflow-wrap: anywhere; }
+/* It stays at the end when the words need a second line. */
+.dodd-transcript [data-part='fold'] > svg { position: absolute; inset-block: 0; inset-inline-end: var(--dodd-space-md); margin-block: auto; }
+.dodd-transcript [data-part='fold'][aria-expanded='true'] > svg { transform: rotate(90deg); }
+.dodd-transcript [data-part='failed'],
+.dodd-transcript [data-state='failed'] > [data-part='state'] { color: var(--dodd-color-coral); }
+.dodd-transcript [data-part='refused'],
+.dodd-transcript [data-state='refused'] > [data-part='state'] { color: var(--dodd-color-amber); }
+.dodd-transcript [data-part='calls'] { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--dodd-space-sm); margin: var(--dodd-space-sm) 0 0; padding: var(--dodd-space-sm) var(--dodd-space-md); border-radius: var(--dodd-radius-md); background: var(--dodd-color-sidebar); font: var(--_mono); list-style: none; }
+.dodd-transcript [data-part='calls'] > li { display: flex; flex-wrap: wrap; gap: 0 var(--dodd-space-sm); }
+.dodd-transcript [data-part='calls'] > li > * { min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.dodd-transcript [data-part='tool'] { color: var(--dodd-color-text); }
+.dodd-transcript [data-part='result'] { flex: 1 1 100%; }
+.dodd-transcript [data-part='calls'] > [data-part='more'] { color: var(--dodd-color-text-muted); }
+
+.dodd-transcript [data-kind='event'] { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--dodd-space-sm); font: var(--_meta); }
+.dodd-transcript [data-part='link'],
+.dodd-transcript [data-part='fact'] { display: inline-flex; align-items: center; gap: var(--dodd-space-sm); min-width: 0; color: inherit; text-decoration: none; }
+.dodd-transcript [data-part='glyph'] { display: inline-flex; flex: none; color: var(--dodd-color-blue); }
+.dodd-transcript [data-status='done'] [data-part='glyph'] { color: var(--dodd-color-emerald); }
+.dodd-transcript [data-status='failed'] [data-part='glyph'] { color: var(--dodd-color-coral); }
+.dodd-transcript :is([data-status='late'], [data-status='waiting'], [data-status='blocked']) [data-part='glyph'] { color: var(--dodd-color-amber); }
+.dodd-transcript :is([data-status='todo'], [data-status='skipped']) [data-part='glyph'] { color: var(--dodd-color-text-muted); }
+.dodd-transcript [data-part='live'] { display: flex; align-items: center; gap: var(--dodd-space-sm); margin: calc(var(--dodd-space-lg) + var(--dodd-space-xs)) 0 0; color: var(--dodd-color-blue); font: var(--_meta); }
+.dodd-transcript svg { flex: none; }
+
+@media (hover: hover) {
+  .dodd-transcript [data-part='fold']:hover { background: var(--dodd-color-raised); color: var(--dodd-color-text); }
+  .dodd-transcript [data-part='link']:hover { color: var(--dodd-color-text); text-decoration: underline; }
+}
+@media (max-width: 760px), (pointer: coarse) {
+  .dodd-transcript [data-part='fold'],
+  .dodd-transcript [data-part='link'] { min-height: var(--dodd-size-control-phone); }
+  .dodd-transcript > [data-part='header'] > .dodd-search { min-height: var(--dodd-size-control-phone); }
+}
+@media (forced-colors: active) {
+  .dodd-transcript mark[data-now] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+}

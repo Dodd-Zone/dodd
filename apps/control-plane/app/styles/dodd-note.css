@@ -1,0 +1,25 @@
+/* The open note of the Inbox (components/inbox): when it was captured, its result, and its footer. The forms are a task's (dodd-tasks.css), the
+   rest is @dodd/ui's and the page kit's. Built on the @dodd/ui tokens. */
+.note-captured { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--dodd-space-xs) var(--dodd-space-md); margin: 0; color: var(--dodd-color-text-muted); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
+.note-line { margin: 0; color: var(--dodd-color-text-secondary); overflow-wrap: anywhere; }
+
+.note-buttons { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--dodd-space-sm); }
+.note-preview { display: grid; gap: var(--dodd-space-sm); padding: var(--dodd-space-md); border: var(--dodd-border-width) solid var(--dodd-color-separator); border-radius: var(--dodd-radius-sm); background: var(--dodd-color-surface); }
+
+/* What the bin does stands at the left, Delete at the right. While the question is open, it says the same. */
+.note-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--dodd-space-sm); }
+.note-footer > .dodd-alert { flex: 1 0 100%; }
+.note-footer > .dodd-confirm { margin-inline-start: auto; }
+.note-footer:has(> .dodd-confirm:not([data-state='idle'])) > .dodd-none { display: none; }
+/* Save and Discard first. */
+.dodd-panel > [data-part='footer'] > [data-part='slot']:has(> .dodd-save-bar:not([data-state='clean'])) > .note-footer { display: none; }
+
+@media (max-width: 760px) {
+  /* Frame 0043: the text in a box of its own, Create over the whole width, Archive and Delete side by side below it. */
+  .note-text > .dodd-document { padding: var(--dodd-space-md); border: var(--dodd-border-width) solid var(--dodd-color-separator); border-radius: var(--dodd-radius-sm); background: var(--dodd-color-surface); }
+  .note-footer { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .note-footer > .dodd-alert, .note-footer > .dodd-button:first-of-type, .note-footer:not([data-waits]) > .dodd-confirm, .note-footer > .dodd-confirm:not([data-state='idle']) { grid-column: 1 / -1; }
+  .note-footer > .dodd-confirm { margin: 0; }
+  .note-footer .dodd-button, .note-footer .dodd-button > button { width: 100%; }
+  .note-footer > .dodd-confirm > [data-part='actions'] { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
+}

@@ -20,6 +20,7 @@ import { registerContentTools } from "./content-tools.ts";
 import { registerPresenceTools } from "./presence-tools.ts";
 import { registerSessionLogTools } from "./session-log-tools.ts";
 import { registerRoadmapTools } from "./roadmap-tools.ts";
+import { registerFeedbackTools } from "./feedback-tools.ts";
 import { attachPackTools } from "./pack-tools.ts";
 import { listRoadmaps, roadmapsBriefLine } from "@dodd/roadmaps";
 import { capBrief } from "./brief-cap.ts";
@@ -54,7 +55,7 @@ import {
   triageNote,
   askDecision,
   getDecision,
-  listDecisions,
+  readDecisions,
   markDelivered,
   taskResolver,
   deliverTaskAnswer,
@@ -214,7 +215,7 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
   const defaultHarness = opts.harness ?? process.env.DODD_HARNESS ?? "claude-code";
   const defaultActor = opts.actor ?? process.env.DODD_ACTOR ?? "claude";
   const allowEnvSessionId = opts.allowEnvSessionId ?? true;
-  const runAct = <T>(fn: () => T): T => withActivityActor(defaultActor, fn);
+  const runAct = <T>(fn: () => T): T => withActivityActor(defaultActor, fn, "mcp");
   const codeRoot = opts.codeRoot ?? resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
   // Before any core tool registers: pack tools compose into the SDK's own list and call handlers.
   attachPackTools(server, { workspaceRoot, coreRoot: codeRoot });
@@ -228,6 +229,7 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
     allowEnvSessionId,
   });
   registerSessionLogTools(server, workspaceRoot, ws.contentDir);
+  registerFeedbackTools(server, ws.stateDir, { harness: defaultHarness, actor: defaultActor, allowEnvSessionId });
   const store = () => openTaskStore({ contentDir: ws.contentDir, stateDir: ws.stateDir });
   /** Best effort: a numbered task answer saved by a process that stopped before
    *  delivering reaches its task on the next read. It completes a write the user
@@ -486,7 +488,7 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
         runAct(() => {
           const inputs = a.tasks.map(({ body, ...fields }) => ({ fields, body }));
           const r = triageNote(store(), ws.contentDir, a.note_id.trim(), inputs, a.reason);
-          return ok({ note: r.note, archived_as: r.archivedAs, tasks: r.tasks.map(summary), ...(r.repeated ? { repeated: true } : {}) });
+          return ok({ note: r.note, archived_as: r.archivedAs, tasks: r.tasks.map(summary), ...(r.repeated ? { repeated: true } : {}), ...(r.warning ? { warning: r.warning } : {}) });
         }),
       ),
   );
@@ -542,6 +544,8 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
         options: z.array(z.string().min(1).max(120)).min(2).max(6).describe("Short answers, e.g. ['Ship Friday', 'Wait for QA']."),
         allow_other: z.boolean().optional().describe("Accept a free-text answer too (default true)."),
         context: z.string().max(2000).optional().describe("What the user needs to know to answer, a few lines."),
+        references: z.array(z.string().min(1).max(300)).max(10).optional().describe("Paths of the files the question rests on, at most 10. They are shown as text and never opened."),
+        sessions: z.array(z.string().min(1).max(120)).max(10).optional().describe("Ids of the sessions it rests on, at most 10."),
         asked_by: z.object({ kind: z.enum(["task", "job", "session"]), ref: z.string().min(1).max(120) }),
       },
     },
@@ -574,7 +578,7 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
     "decision_list",
     {
       title: "List questions in Dodd",
-      description: "Questions waiting for the user (default), or answered ones too, optionally only those a given task, job or session asked. Also completes delivery of saved task answers; delivery_problems lists any that cannot reach their task.",
+      description: "Questions waiting for the user (default), or answered ones too, optionally only those a given task, job or session asked. not_read names questions whose files can't be read. Also completes delivery of saved task answers; delivery_problems lists any that cannot reach their task.",
       inputSchema: {
         include_answered: z.boolean().optional(),
         asked_by_ref: z.string().optional().describe("Only questions this task id, job name or session id asked."),
@@ -584,11 +588,13 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
     (a) =>
       guard(() => {
         const problems = deliverPending(() => deliverPendingTaskAnswers(ws));
-        const qs = listDecisions(ws.stateDir, {
+        const { decisions: qs, unread } = readDecisions(ws.stateDir, {
           ...(a.include_answered ? {} : { open: true }),
           ...(a.asked_by_ref ? { asked_by: { ref: a.asked_by_ref } } : {}),
         });
-        return ok({ total: qs.length, decisions: qs.slice(0, 50), ...(problems.length ? { delivery_problems: problems } : {}) });
+        // Not in `total`: a question that couldn't be read may be waiting too.
+        const not_read = unread.map(({ id, reason }) => ({ id, reason }));
+        return ok({ total: qs.length, decisions: qs.slice(0, 50), ...(not_read.length ? { not_read } : {}), ...(problems.length ? { delivery_problems: problems } : {}) });
       }),
   );
 
@@ -640,7 +646,11 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
       const text = buildBrief({
         tasks: read("tasks", () => store().list()),
         projectOf: projectOrStored(() => store().settings()),
-        decisions: read("decisions", () => listDecisions(ws.stateDir, { open: true })),
+        decisions: read("decisions", () => {
+          const found = readDecisions(ws.stateDir, { open: true });
+          if (found.unread.length) unread.push("decisions");
+          return found.decisions;
+        }),
         missions: read("missions", () => activeMissions(ws.contentDir)),
         jobs: null,
         paused: null,
@@ -663,7 +673,7 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
     {
       title: "What happened in Dodd",
       description:
-        "Recent changes, newest first: tasks created, moved or edited, notes captured and triaged, questions asked and answered, sessions dismissed, schedules changed, jobs paused, mission status. Scheduled job runs are not included here (the dashboard's Activity page shows them).",
+        "Recent changes, newest first: tasks created, moved or edited, notes captured and triaged, questions asked and answered, sessions dismissed, schedules changed, jobs paused, mission status. Scheduled job runs are not included here (Activity > Feed on the dashboard shows them).",
       inputSchema: {
         days: z.number().int().min(1).max(90).optional().describe("How far back, default 7."),
         area: z.enum(["task", "inbox", "decision", "session", "job", "mission"]).optional(),

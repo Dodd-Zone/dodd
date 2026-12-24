@@ -35,13 +35,8 @@
 .dodd-status[data-kind='skipped'] { color: var(--dodd-color-text-muted); }
 
 /* Tones: another status's glyph and colour under a word of their own. */
-.dodd-status[data-kind='healthy'] { color: var(--dodd-color-emerald); }
+.dodd-status:is([data-kind='healthy'], [data-kind='active']) { color: var(--dodd-color-emerald); }
 .dodd-status[data-kind='attention'] { color: var(--dodd-color-amber); }
 .dodd-status[data-kind='protected'] { color: var(--dodd-color-violet); }
 .dodd-status[data-kind='off'],
 .dodd-status[data-kind='unknown'] { color: var(--dodd-color-text-muted); }
-
-/* The question mark is the one glyph that is a character. */
-.dodd-status[data-kind='unknown'] > [data-part='glyph'] {
-  font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family);
-}

@@ -4,10 +4,11 @@ import assert from "node:assert/strict";
 import { describe } from "node:test";
 import axe from "axe-core";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
-import { check, rgb, style } from "../lib/examples.mjs";
+import { checkOn, rgb, style } from "../lib/examples.mjs";
 import { eventually } from "../lib/page.mjs";
 
 const FAMILY = ["field", "text-field-and-textarea", "search-field", "checkbox-and-radio", "choice-chips", "switch"];
+const check = checkOn(...FAMILY);
 
 /** The computed style once its transition is over. */
 const becomes = (locator, prop, value, what) => eventually(async () => assert.equal(await style(locator, prop), value, what), { timeout: 3000 });
@@ -251,6 +252,23 @@ describe("Choice chips", { concurrency: true }, () => {
     assert.deepEqual(await events(), ["asked:agent", "asked:agent"]);
   });
 
+  check("a default option that comes late is chosen, but never in place of what somebody has picked", async ({ ex, events }) => {
+    const example = ex("choice-chips", "a-default-that-comes-late");
+    const press = (name) => example.getByRole("button", { name, exact: true }).click();
+    const chosen = async () => { await press("Post"); return (await events()).at(-1); };
+    await press("Load the default");
+    assert.equal(await chosen(), "owner=all", "nobody has picked: the default counts");
+    await press("Take it away");
+    await example.getByRole("radio", { name: "Me", exact: true }).check();
+    await press("Load the default");
+    assert.equal(await chosen(), "owner=me");
+    await press("Reset");
+    assert.equal(await chosen(), "owner=all", "a reset goes back to the default");
+    await press("Take it away");
+    await press("Load the default");
+    assert.equal(await chosen(), "owner=all", "the pick from before the reset does not come back");
+  });
+
   check("a disabled chip cannot be chosen", async ({ ex }) => {
     const example = ex("choice-chips", "disabled");
     const off = example.getByRole("radio", { name: "Overdue" });
@@ -362,7 +380,7 @@ describe("the whole family", { concurrency: true }, () => {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 360);
     const sizes = await page.locator(".dodd-input, .dodd-search > input").evaluateAll((els) => els.map((e) => parseFloat(getComputedStyle(e).fontSize)));
     assert.ok(sizes.length > 20 && sizes.every((s) => s >= 16), `smallest ${Math.min(...sizes)}px`);
-  }, { view: "phone" });
+  }, { view: "phone", whole: true });
 
   check("desktop: nothing cut", async ({ page }) => { await expectNotClipped(page); });
 

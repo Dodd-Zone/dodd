@@ -1,6 +1,6 @@
 /* =============================================================
-   Carbon base components (components/ui): Button, Field, Tabs,
-   Inspector, Toast, LineDiff. Role variables only (tokens.css);
+   Carbon base components (components/ui): Button,
+   Inspector. Role variables only (tokens.css);
    targets at least 24px, 44px for primary and phone actions
    (contract-responsive). Pages adopt these slice by slice.
    ============================================================= */
@@ -42,24 +42,6 @@
 /* A disabled button states its reason beside it, in mono (DESIGN.md). */
 .c-btn-reason { color: var(--fg-2); font: 500 12px/16px var(--font-mono); }
 
-/* ---- Field ---- */
-.c-field { display: flex; flex-direction: column; gap: 6px; }
-.c-field-label { color: var(--fg-2); font: 500 12px/16px var(--font-sans); }
-.c-field-req { color: var(--fg-3); font-weight: 400; }
-.c-field :is(input, select, textarea) {
-  min-height: var(--field-height);
-  padding: 7px 10px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-lg);
-  background: var(--field-ground);
-  color: var(--fg);
-  font: 400 13px/18px var(--font-sans);
-}
-.c-field :is(input, select, textarea):focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-line); }
-.c-field-hint { margin: 0; color: var(--fg-3); font: 400 12px/16px var(--font-sans); }
-.c-field-error { margin: 0; color: var(--danger); font: 500 12px/16px var(--font-sans); }
-.c-field--error :is(input, select, textarea) { border-color: var(--danger); }
-
 /* ---- Tabs ---- */
 .c-tablist { display: flex; gap: 2px; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
 .c-tab {
@@ -99,10 +81,13 @@
   display: inline-grid; place-items: center; flex: none; width: 32px; height: 32px;
   border: 0; border-radius: var(--radius); background: transparent; color: var(--fg-2); cursor: pointer;
 }
+.c-inspector-back { display: none; }
 .c-inspector-close:hover { background: var(--surface-3); color: var(--fg); }
 .c-inspector-close:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .c-inspector-body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 14px 16px; }
 .c-inspector-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line); }
+.c-inspector-actions .abtn { min-height: 36px; }
+@media (max-width: 760px) { .c-inspector-actions .abtn { min-height: 44px; } }
 /* overlay: the sheet from the right at every width (a page with no register column). */
 .c-inspector[data-overlay] {
   position: fixed;
@@ -126,7 +111,11 @@
 }
 @media (max-width: 760px) {
   .c-inspector[data-modal] { width: 100vw; border-left: 0; padding-bottom: env(safe-area-inset-bottom); }
-  .c-inspector-close { width: 44px; height: 44px; }
+  .c-inspector-head { flex-wrap: wrap; }
+  .c-inspector-close { order: -1; display: flex; margin: -8px auto -4px -8px; width: auto; height: 44px; padding-inline: 4px 8px; }
+  .c-inspector-titles { flex-basis: 100%; }
+  .c-inspector-x { display: none; }
+  .c-inspector-back { display: inline-flex; align-items: center; gap: 6px; font: var(--dodd-type-row-title-weight) var(--dodd-type-row-title-size) / var(--dodd-type-row-title-line) var(--dodd-type-row-title-family); }
 }
 
 /* The scrim behind a modal sheet (761-1240px, and an overlay sheet at every width above a phone): the page
@@ -150,50 +139,17 @@
 .c-toast-close:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 @media (max-width: 760px) { .c-toasts { left: 12px; right: 12px; bottom: calc(76px + env(safe-area-inset-bottom)); } }
 
-/* ---- LineDiff ---- */
-.c-diff { border: 1px solid var(--line); border-radius: var(--radius-tile); background: var(--surface-0); overflow: hidden; }
-.c-diff-head {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  padding: 8px 12px; background: var(--surface-1); border-bottom: 1px solid var(--line);
-  font: 500 12px/16px var(--font-mono);
-}
-.c-diff-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg); }
-.c-diff-counts { flex: none; }
-.c-diff-add { color: var(--ok); }
-.c-diff-del { color: var(--danger); }
-.c-diff-note { margin: 0; padding: 8px 12px; color: var(--warn); font: 400 12px/16px var(--font-sans); border-bottom: 1px solid var(--line); }
-.c-diff-body { overflow: auto; max-height: 70vh; }
-.c-diff-body:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.c-diff-table { border-collapse: collapse; width: 100%; font: 500 12px/18px var(--font-mono); }
-.c-diff-table td { padding: 1px 6px; vertical-align: top; }
-.c-diff-no { width: 1%; min-width: 3ch; text-align: right; color: var(--fg-3); user-select: none; white-space: nowrap; }
-.c-diff-no + .c-diff-no { border-right: 1px solid var(--line); }
-.c-diff-mark { width: 1%; text-align: center; user-select: none; }
-.c-diff-text { white-space: pre; color: var(--fg-2); }
-.c-diff-table tr[data-kind="add"] { background: var(--ok-weak); }
-.c-diff-table tr[data-kind="add"] :is(.c-diff-text, .c-diff-mark, .c-diff-no) { color: var(--ok); }
-.c-diff-table tr[data-kind="del"] { background: var(--danger-weak); }
-.c-diff-table tr[data-kind="del"] :is(.c-diff-text, .c-diff-mark, .c-diff-no) { color: var(--danger); }
-/* Phone: wrap, never cut off at 390px (rule D4). */
-@media (max-width: 760px) {
-  .c-diff-text { white-space: pre-wrap; overflow-wrap: anywhere; }
-  .c-diff-body { max-height: none; }
-}
-
 /* =============================================================
    Carbon kit v0.53 (frames 0002, 0019, 0021, 0022; DESIGN.md).
    Square shapes only: tags 3px, controls 5px, progress segments 1px.
    ============================================================= */
 
-/* ---- Status tag (StatusTag; also .badge, .sev-chip, .status-badge, .pill) ----
+/* ---- Tags of the pages that don't use the kit's Tag yet (.kind-chip, .status-badge, .pill) ----
    A tint fill, no border, a glyph and a mono 12px word. Todo neutral, Doing or
    Running blue, Blocked or Failed coral, Waiting or Late amber, Done or Applied
    emerald, Protected violet, Off a muted tint. Existing page tags share
    this shape and keep their own status colors. */
-.badge, .sev-chip, .kind-chip, .status-badge, .pill, .s-chip, .rv-chip, .ib-state-tag,
-.kn-tag, .jtag, .tk-chip, .tk-token, .ss-tag, .rm-pill, .rm-you,
-.rm-live-pill, .rm-pr-badge, .rm-tag, .inv-status, .inv-ticket, .tc-kind, .act-area,
-.tk-tag, .tk-pill, .sd-toolchip, .td-now-tag, .td-kind, .td-cont-state, .mr-status, .c-tag {
+.kind-chip, .status-badge, .pill, .s-chip, .tk-tag {
   --c: var(--fg-2);
   --t: var(--surface-2);
   display: inline-flex;
@@ -210,15 +166,6 @@
   white-space: nowrap;
   vertical-align: middle;
 }
-.c-tag { --c: var(--fg); flex: none; }
-.c-tag-glyph { flex: none; }
-.c-tag-word { overflow: hidden; text-overflow: ellipsis; }
-.c-tag[data-tone="doing"] { --c: var(--info); --t: var(--info-weak); }
-.c-tag[data-tone="blocked"] { --c: var(--danger); --t: var(--danger-weak); }
-.c-tag[data-tone="waiting"] { --c: var(--warn); --t: var(--warn-weak); }
-.c-tag[data-tone="done"] { --c: var(--ok); --t: var(--ok-weak); }
-.c-tag[data-tone="protected"] { --c: var(--protected); --t: var(--protected-weak); }
-.c-tag[data-tone="off"] { --c: var(--fg-3); }
 
 /* ---- Segmented control (Segmented): joined, on the canvas ----
    The views and queues of a page (List / Board / Timeline). */
@@ -256,16 +203,6 @@
 .c-seg-item[aria-pressed="true"], .c-seg-item[aria-current="page"] { background: var(--surface-2); color: var(--fg); }
 .c-seg-count { color: var(--fg-3); font: 500 12px/16px var(--font-mono); font-variant-numeric: tabular-nums; }
 .c-seg-item[aria-pressed="true"] .c-seg-count, .c-seg-item[aria-current="page"] .c-seg-count { color: var(--fg-2); }
-
-.c-btn.compact-filters-toggle { display: none; }
-.compact-filters { display: contents; }
-@media (max-width: 760px) {
-  .c-btn.compact-filters-toggle { display: inline-flex; flex: none; min-height: 44px; }
-  .compact-filters { display: none; }
-  .compact-filters[data-open] { display: flex; flex: 0 0 100%; min-width: 0; flex-wrap: wrap; gap: 8px; }
-  .compact-filters .c-seg { flex-wrap: wrap; }
-  .compact-filters .c-seg-item { flex: 1 0 auto; }
-}
 
 /* ---- Filter chips (FilterChips): square, with counts ----
    One row; on a phone it scrolls sideways with a fade at the end. */

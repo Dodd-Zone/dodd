@@ -1,10 +1,8 @@
 <div align="center">
 
 <picture>
-  <source media="(max-width: 640px) and (prefers-color-scheme: dark)" srcset="docs/assets/banner-phone-dark.svg">
-  <source media="(max-width: 640px)" srcset="docs/assets/banner-phone-light.svg">
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.svg">
-  <img src="docs/assets/banner-light.svg" width="100%" alt="Dōdd. Many projects. One starting point.">
+  <source media="(max-width: 640px)" srcset="docs/assets/banner-phone-dark.svg">
+  <img src="docs/assets/banner-dark.svg" width="100%" alt="Dōdd. Many projects. One starting point.">
 </picture>
 
 <p>
@@ -21,10 +19,8 @@ Start each coding session in one local workspace. A connected agent can look up 
 read its rules and linked tasks, and resume from a saved handoff.
 
 <picture>
-  <source media="(max-width: 640px) and (prefers-color-scheme: dark)" srcset="docs/assets/workspace-compact-dark.svg">
-  <source media="(max-width: 640px)" srcset="docs/assets/workspace-compact-light.svg">
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/workspace-dark.svg">
-  <img src="docs/assets/workspace-light.svg" width="100%" alt="Claude Code, Codex, Antigravity and an agent running in T3 Code can read project context and work records using local MCP or workspace access. They can record progress and handoffs, and suggest lessons for your review.">
+  <source media="(max-width: 640px)" srcset="docs/assets/workspace-compact-dark.svg">
+  <img src="docs/assets/workspace-dark.svg" width="100%" alt="Claude Code, Codex, Antigravity and an agent running in T3 Code can read project context and work records using local MCP or workspace access. They can record progress and handoffs, and suggest lessons for your review.">
 </picture>
 
 This repository is the MIT-licensed core. Project notes, tasks and session logs live in a separate
@@ -67,10 +63,7 @@ To start the dashboard again, run `npx @dodd-zone/dodd@latest start`.
 > Whether a job runs is decided by `dodd.config.yaml` (`jobs.<name>.enabled`) or the switch on
 > System > Jobs. Every Claude job the core ships is off by default, because they spend tokens.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/install-dark.png">
-  <img src="docs/assets/install-light.png" width="100%" alt="Install flow: npx @dodd-zone/dodd@latest setup downloads the GitHub Release for this platform, verifies the tag on main, SHA256SUMS and the attestation, installs the core in versions/, creates the workspace and opens the dashboard on localhost:38472.">
-</picture>
+<img src="docs/assets/install-dark.png" width="100%" alt="Install flow: npx @dodd-zone/dodd@latest setup downloads the GitHub Release for this platform, verifies the tag on main, SHA256SUMS and the attestation, installs the core in versions/, creates the workspace and opens the dashboard on localhost:38472.">
 
 <details>
 <summary><b>Install from source</b> (contributors)</summary>
@@ -195,13 +188,10 @@ gh attestation verify dodd-core-X.Y.Z-win32-x64.tar.gz --repo Dodd-Zone/dodd \
 ## How it works
 
 1. [Set up project context](docs/project-context.md) for a repository you already work in.
-2. Link work through [missions, roadmaps and tasks](docs/dashboard.md#roadmaps-roadmaps-roadmapsslug), and record progress as sessions and reviews move it forward.
+2. Link work through [missions, roadmaps and tasks](docs/dashboard.md#pages), and record progress as sessions and reviews move it forward.
 3. Save a [summary or handoff](docs/tasks-and-mcp.md#writing-a-session-log-from-anywhere-session_log_write) so another session can pick it up. Review [lessons](docs/lessons.md) and proposed [project knowledge changes](docs/project-context.md) as they come up.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/workflow-dark.png">
-  <img src="docs/assets/workflow-light.png" width="100%" alt="The Dōdd workflow: plan, link work, build and test, then code and process reviews in parallel, update work, owner review, and summarize or hand off. Review findings loop back to building; saved context carries into the next session.">
-</picture>
+<img src="docs/assets/workflow-dark.png" width="100%" alt="The Dōdd workflow: plan, link work, build and test, then code and process reviews in parallel, update work, owner review, and summarize or hand off. Review findings loop back to building; saved context carries into the next session.">
 
 <img src="docs/assets/screens/today.jpg" width="100%" alt="The Today dashboard shows questions awaiting an answer and the open agenda.">
 
@@ -241,10 +231,7 @@ itself. The skills and the admin agent ship as the `dodd` plugin from this repo'
 
 ## Update and roll back
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/update-dark.png">
-  <img src="docs/assets/update-light.png" width="100%" alt="dodd update fetches and verifies the newest release, installs it beside the running one, stops the dashboard only to switch and migrate, then starts it again. dodd rollback --yes, with the dashboard stopped, switches back to the previous core, packs and lock; then dodd start.">
-</picture>
+<img src="docs/assets/update-dark.png" width="100%" alt="dodd update fetches and verifies the newest release, installs it beside the running one, stops the dashboard only to switch and migrate, then starts it again. dodd rollback --yes, with the dashboard stopped, switches back to the previous core, packs and lock; then dodd start.">
 
 ```bash
 dodd update                 # the newest release; restarts the dashboard
@@ -308,7 +295,7 @@ Follow the pack’s instructions to activate it.
 
 | Pack | What it adds | |
 | --- | --- | --- |
-| [GitHub](https://github.com/Dodd-Zone/dodd-pack-github) | Review requests, your pull requests and assigned issues in Inbound and Today | `github` |
+| [GitHub](https://github.com/Dodd-Zone/dodd-pack-github) | Review requests, your pull requests and assigned issues in Inbound; what asks for your review also waits in Review | `github` |
 | [Worktrees](https://github.com/Dodd-Zone/dodd-pack-worktree-monitoring) | `dodd wt` and a register of every worktree | `worktree-monitoring` |
 | [Agent integration](https://github.com/Dodd-Zone/dodd-pack-agent-integration) | `dodd sync` for Claude Code, Codex and Antigravity, and Dōdd's Git checks | `agent-integration` |
 | [Workspace Automation](https://github.com/Dodd-Zone/dodd-pack-workspace-automation) | Scheduled commits of the workspace's content | `workspace-automation` |

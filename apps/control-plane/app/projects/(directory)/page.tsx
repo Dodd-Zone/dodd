@@ -1,24 +1,31 @@
-// Projects (/projects), in a route group so its loading state does not stream a project page: the directory of every project and the work that belongs to none.
-// Read on the server; the register and its inspector are the client component. Reading changes nothing.
+// Projects (/projects), in a route group so its loading state does not stand in for a project's page.
 
-import { ProjectsView, type ProjectGlance } from "@/components/projects/ProjectsView";
-import { loadProjects } from "@/lib/data/projects";
+import Link from "next/link";
+import { Suspense } from "react";
+import { scopeHref } from "@dodd/tasks/selectors";
+import { ProjectsList } from "@/components/projects/ProjectsList";
+import { PageHeading } from "@/components/ui/PageFrame";
+import { loadProjectsPage } from "@/lib/pages/projects";
+import { counted } from "@/lib/pages/words";
 import { pageMeta } from "@/lib/page-titles";
 
 export const dynamic = "force-dynamic";
+export const metadata = pageMeta("/projects");
 
-export default async function ProjectsPage() {
-  const read = await loadProjects();
-  if (!read.ok) return <ProjectsView model={null} error={read.error} />;
-  // The detail function stays on the server; only the plain model crosses to the browser.
-  const { detail, ...model } = read.model;
-  // What the inspector beside the register shows for each project: its first open tasks and the questions waiting on the owner.
-  const glance: ProjectGlance = {};
-  for (const p of model.projects) {
-    const d = detail(p.key);
-    if (d) glance[p.key] = { tasks: d.openTasks.slice(0, 4), questions: d.questionList.slice(0, 4) };
-  }
-  return <ProjectsView model={model} glance={glance} />;
+async function Counts() {
+  const { counts: { projects, attention, attentionAtLeast, unfiled }, error } = await loadProjectsPage();
+  if (error || projects === null) return null;
+  const n = attention ?? attentionAtLeast, more = attention === null ? "+" : "";
+  const all = `${counted(projects, "project")}${n ? ` · ${n}${more} ${n === 1 && !more ? "needs" : "need"} attention` : ""}`;
+  if (!unfiled) return all;
+  return <><span data-part="wide">{all} · </span><Link href={scopeHref("open", { unfiled: true })}>{counted(unfiled, "task")} without a project</Link></>;
 }
 
-export const metadata = pageMeta("/projects");
+export default function ProjectsPage() {
+  return (
+    <>
+      <PageHeading title="Projects" sub={<Suspense fallback={"\u00a0"}><Counts /></Suspense>} />
+      <ProjectsList view={loadProjectsPage()} />
+    </>
+  );
+}

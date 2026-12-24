@@ -28,6 +28,10 @@ test('Metric: says in words how it moved and whether that is good', () => {
   assert.equal(spoken(2, 'up'), 'up 2 since yesterday, better');
   assert.equal(spoken(-3, 'up'), 'down 3 since yesterday, worse');
   assert.equal(spoken(2, 'down'), 'up 2 since yesterday, worse');
+  for (const tone of ['neutral', 'amber', 'emerald', 'blue', 'coral'] as const) {
+    const verdict = (by: number, better?: 'up' | 'down') => /data-part="trend"(?: data-verdict="(\w+)")?/.exec(metric({ tone, better, change: { by, since: 'since yesterday' } }))![1];
+    assert.deepEqual([verdict(2, 'up'), verdict(-2, 'up'), verdict(-2, 'down'), verdict(2, 'down'), verdict(2), verdict(0, 'up')], ['better', 'worse', 'better', 'worse', undefined, undefined], tone);
+  }
   assert.equal(spoken(-3, 'down'), 'down 3 since yesterday, better');
   assert.equal(spoken(0, 'down'), 'no change since yesterday');
   assert.equal(spoken(2), 'up 2 since yesterday', 'no verdict when the host gave none');
@@ -124,9 +128,13 @@ test('Value widget: unit and time, and a value that is gone is not in the page',
   for (const when of ['soon', '', null]) assert.equal(text(value({ value: 1, asOf: at(when as never) })), '|Last backup|1|· as of an unknown time|');
   assert.equal(text(value({ value: 1, asOf: null })), '|Last backup|1|');
   for (const bad of [undefined, null, NaN, '', ' ']) assert.match(value({ value: bad }), /data-state="invalid".*Value unavailable/);
-  for (const state of ['loading', 'invalid', 'revoked'] as const) assert.ok(!value({ value: 'secret', unit: 'secret', asOf: at(NOW), state }).match(/secret|as of/), state);
+  for (const state of ['loading', 'none', 'invalid', 'revoked'] as const) assert.ok(!value({ value: 'secret', unit: 'secret', asOf: at(NOW), state }).match(/secret|as of/), state);
   assert.match(value({ value: 'secret', state: 'revoked' }), /Removed by the project/);
   assert.throws(() => value({ state: 'gone' as never }), /unknown value state/);
+  const status = { kind: 'failed', label: 'Problem' } as const;
+  assert.match(text(value({ value: 41, unit: 'h', status })), /^\|Last backup\|.*Problem\|41 h\|$/);
+  assert.match(text(value({ state: 'none', status })), /^\|Last backup\|.*Problem\|No value yet\|$/, 'what is said of a value that is not there yet stays');
+  for (const state of ['loading', 'invalid', 'revoked'] as const) assert.doesNotMatch(value({ state, status }), /Problem/, state);
 });
 
 const progress = (options: Partial<ProgressOptions>) => progressHtml({ label: 'Steps', total: 8, ...options });

@@ -1,8 +1,8 @@
 import "server-only";
 
 // Task chips from installed packages (the provider's optional `taskChips`):
-// up to TASK_CHIPS_MAX short chips per task, shown on task detail and Work
-// rows. Each provider is asked once per page render with the task fields it
+// up to TASK_CHIPS_MAX short chips per task, shown as text in the open task.
+// Each provider is asked whenever a task is read, with the task fields it
 // may match on, and must answer from its own cache. A provider that throws or
 // answers badly adds nothing; without any provider there are no chips.
 

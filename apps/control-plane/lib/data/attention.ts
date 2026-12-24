@@ -8,11 +8,12 @@ import type { JobWithState } from "@dodd/jobs";
 import type { AttentionRule } from "@/lib/overview-registry";
 import { ago, displayTitle, plainText } from "@/lib/format/display";
 import { randomUUID } from "node:crypto";
-import { jobIsLate } from "@/lib/job-health";
+import { jobFails, jobIsLate } from "@/lib/job-health";
 import type { Decision, Task } from "@dodd/tasks";
 import { answerPreconditionOf } from "@dodd/tasks/decisions";
 import { isDueToday, isOpen, isOverdue, isReadyForAgent, localDate } from "@dodd/tasks/derive";
-import type { AttentionAction } from "@/components/shell/AttentionActions";
+import type { AttentionAction } from "@/lib/attention-actions";
+import { pausedWords } from "@/lib/review-paused";
 
 export type { AttentionAction };
 
@@ -186,7 +187,8 @@ export function buildAttention(input: AttentionInput): AttentionItem[] {
       });
     }
     const streak = job.consecutiveFailures ?? 0;
-    if (streak >= ESCALATE_AFTER_FAILURES) {
+    // By the rule of the count and of System > Jobs (jobFails): once a run was skipped after them, the job no longer counts as failing.
+    if (jobFails(job) && streak >= ESCALATE_AFTER_FAILURES) {
       // One row per job: the escalation replaces "last run failed".
       items.push({
         id: `job:${job.name}:failing`,
@@ -214,7 +216,7 @@ export function buildAttention(input: AttentionInput): AttentionItem[] {
         id: `job:${job.name}:degraded`,
         severity: "attention",
         title: job.display?.name || job.name,
-        reason: "ran degraded — permission denials, output may be incomplete",
+        reason: "ran, check the result: it may be incomplete",
         href: "/pulse",
         when: run.endedAt ?? undefined,
         source: "jobs",
@@ -223,15 +225,15 @@ export function buildAttention(input: AttentionInput): AttentionItem[] {
   }
 
   // --- Releases ---------------------------------------------------------
-  // One row for everything waiting: the Update button on Dodd status (/status) takes them all.
+  // One row for everything waiting: the update on System > Versions and updates takes them all.
   if (input.releases?.length) {
     const r = input.releases;
     items.push({
       id: `releases:${r.map((x) => `${x.name}@${x.to}`).join(",")}`,
       severity: "notice",
       title: r.length === 1 ? `${r[0].name} ${r[0].to} is out` : `${r.length} releases are out`,
-      reason: `${r.map((x) => `${x.name} ${x.from} -> ${x.to}`).join(", ")}; Update now on Dodd status stops the dashboard, upgrades and starts it again`,
-      href: "/status",
+      reason: `${r.map((x) => `${x.name} from ${x.from} to ${x.to}`).join(", ")}; Update now in Versions and updates stops the dashboard, updates it and starts it again`,
+      href: "/system?tab=versions",
       source: "install",
     });
   }
@@ -247,7 +249,7 @@ export function buildAttention(input: AttentionInput): AttentionItem[] {
         severity: "attention",
         title: r.title,
         reason: `lesson ${r.id} recurred ${r.times} time${r.times === 1 ? "" : "s"} after it was injected; consider escalating it`,
-        href: "/library/lessons?tab=recurring",
+        href: "/library/lessons?status=recurring",
         source: "lessons",
       });
     }
@@ -257,7 +259,7 @@ export function buildAttention(input: AttentionInput): AttentionItem[] {
         severity: "notice",
         title: `${input.lessons.pending} lesson candidate${input.lessons.pending === 1 ? "" : "s"} to review`,
         reason: "accept, merge or reject them; nothing becomes a lesson until you do",
-        href: "/library/lessons",
+        href: "/review?kind=candidate",
         source: "lessons",
       });
     }
@@ -266,9 +268,9 @@ export function buildAttention(input: AttentionInput): AttentionItem[] {
       items.push({
         id: "lessons:paused",
         severity: "attention",
-        title: n < 0 ? "Lessons are paused: the approval state is damaged" : `Lessons are paused: approve the current ${n} lesson${n === 1 ? "" : "s"} once`,
-        reason: "no lesson is injected on this machine until you approve the current set in Review",
-        href: "/review/lessons",
+        title: pausedWords("lesson", n < 0).title,
+        reason: n < 0 ? "the record of approved lessons is damaged or can't be read; agents get none until you approve the current set" : `approve the current ${n} lesson${n === 1 ? "" : "s"} once; agents get none before that`,
+        href: "/review?kind=lesson",
         source: "lessons",
       });
     }
@@ -279,7 +281,7 @@ export function buildAttention(input: AttentionInput): AttentionItem[] {
         severity: "notice",
         title: `${n} lesson change${n === 1 ? "" : "s"} waiting for approval`,
         reason: "the last approved version stays active until you approve the change in Review",
-        href: "/review/lessons",
+        href: "/review?kind=lesson",
         source: "lessons",
       });
     }
@@ -289,7 +291,7 @@ export function buildAttention(input: AttentionInput): AttentionItem[] {
         severity: "notice",
         title: `${input.lessons.errors} lesson file${input.lessons.errors === 1 ? " does" : "s do"} not validate`,
         reason: "a lesson with an error is left out of the hooks until it is fixed",
-        href: "/library/lessons?tab=lessons",
+        href: "/library/lessons",
         source: "lessons",
       });
     }
@@ -351,7 +353,7 @@ export function buildAttention(input: AttentionInput): AttentionItem[] {
         id: "tasks:ready-for-agent",
         severity: "notice",
         title: `${ready.length} task${ready.length === 1 ? "" : "s"} ready for an agent`,
-        reason: "AI-covered tasks with a brief; copy the launch command from the task",
+        reason: "Each has a brief, and no agent has begun it",
         href: "/tasks",
         source: "tasks",
       });
@@ -392,7 +394,7 @@ export function buildAttention(input: AttentionInput): AttentionItem[] {
       severity: "notice",
       title: `${untracked.length} untracked session${untracked.length === 1 ? "" : "s"} this week`,
       reason: untracked.slice(0, 3).map((s) => s.label || s.sessionId.slice(0, 8)).join(" · ") + (untracked.length > 3 ? " …" : ""),
-      href: "/sessions?view=untracked",
+      href: "/sessions",
       source: "sessions",
     });
   }
@@ -424,7 +426,7 @@ export function buildAttention(input: AttentionInput): AttentionItem[] {
   });
 }
 
-/** Rows one provider rule may put on Today; the rest are counted in one "more" row. */
+/** Rows one provider rule may put into what needs you; the rest are counted in one "more" row. */
 export const ATTENTION_SHOWN = 20;
 
 /** Where every item of a source is listed: the pack page that shows it, else its Inbound tab. */
@@ -457,24 +459,16 @@ function applyRule(rule: AttentionRule, inbound: InboundFeed | null): AttentionI
           // "#" is outside the key alphabet, so no provider item can take this id.
           id: `${rule.key}#more`, source, severity,
           title: `${hidden.length} more from ${source}`,
-          reason: `Today lists the first ${ATTENTION_SHOWN}; the rest are on the source's page.`,
+          reason: `Only the first ${ATTENTION_SHOWN} are listed; the rest are on the source's page.`,
           href: sourceHref(source),
         }];
       } catch {
         return [{ id: rule.key, source: rule.module, severity: "notice",
           title: "Package attention check failed", reason: "See package configuration and provider logs.",
-          href: "/status" }];
+          href: "/system?tab=versions" }];
       }
     }
   }
-}
-
-/** Sources that failed to load, so the page can say "I could not check
- *  this" rather than implying an all-clear it has not verified. */
-export function failedSources(results: Record<string, PromiseSettledResult<unknown>>): string[] {
-  return Object.entries(results)
-    .filter(([, r]) => r.status === "rejected")
-    .map(([name]) => name);
 }
 
 /** An error as one paragraph, in full: the row wraps it (it used to stop at

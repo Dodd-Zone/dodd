@@ -64,6 +64,8 @@ for (const lock of lockNames) for (const dir of [...backedUp, "packs/demo/", ""]
 }
 ok(cls("jobs/inbox-digest/state.json").entry.path === "jobs/");
 ok(cls("lessons/index.json").entry.lifetime === "rebuildable");
+ok(cls("feedback/F-000000000000/report.json").entry?.path === "feedback/" && cls("feedback/F-000000000000/report.json").entry.sensitivity === "private"
+  && cls("feedback/F-000000000000/image.png").entry.backup === "required", "feedback reports are private records, carried by the backup");
 ok(cls("lessons/other.json").entry.path === "lessons/");
 ok(cls("activation/objects/" + "a".repeat(64)).entry.backup === "required" && cls("activation/out/skills/claude/x/SKILL.md").entry.backup === "never"
   && cls("activation/staging/x").entry.backup === "never" && cls("activation/state.json.lock").entry.backup === "never", "activation: the store is backed up, copies and the lock are not");

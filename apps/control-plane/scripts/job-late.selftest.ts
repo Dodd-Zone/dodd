@@ -1,3 +1,4 @@
+// @selftest react-server
 // Self-test: a job is "late" only while its scheduler is dispatching (not off, not paused). The one rule
 // (lib/job-health.ts, jobIsLate) feeds the Late chip, Needs you (lib/data/attention.ts) and the brief.
 // Run: node --conditions=react-server --import tsx scripts/job-late.selftest.ts
@@ -18,6 +19,10 @@ assert.equal(lateItems({}).length, 1, "Needs you lists a late job on a running s
 assert.equal(lateItems({ schedulerRunning: false }).length, 0, "no late item with the scheduler off");
 assert.equal(lateItems({ jobsPaused: true }).length, 0, "no late item while jobs are paused");
 
+// Failed three times: by the rule of the count and of System > Jobs, a skipped run after them ends it here, too.
+const failing = (status: string) => buildAttention({ jobs: [{ ...job, late: false, consecutiveFailures: 3, lastRun: { status } } as unknown as JobWithState], reports: [], inbound: null, rules: [] }).map((i) => i.id);
+assert.deepEqual([failing("failed"), failing("skipped")], [["job:digest:failing"], []], "Needs you and the count of failing jobs say the same");
+
 // A broken task file has no due date left to be overdue by, so it gets its own row.
 const bad = { id: "T-0099", title: "Broken task file: T-0099-x.md", status: "todo", category: "open", owner: "me", broken: "the file is empty", path: "tasks/T-0099-x.md" };
 assert.deepEqual(
@@ -25,4 +30,4 @@ assert.deepEqual(
   [["task:T-0099:broken", "task T-0099 can't be read (the file is empty); repair content/tasks/T-0099-x.md by hand"]],
   "Needs you names a broken task file and the reason",
 );
-console.log("job-late selftest: 8 checks ok");
+console.log("job-late selftest: 9 checks ok");

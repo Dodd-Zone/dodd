@@ -1,56 +1,56 @@
-// Case 3, tasks.crud: quick add with tokens, edit, status change, comment, reload; the four views
-// render; the task inspector keeps the detail pattern (URL, focus, Escape, Back).
+// Case 3, tasks.crud: create, edit, status change, comment, reload; the list and the board render. What an open task does is spec 39,
+// what Create task does spec 30.
 import assert from "node:assert/strict";
-import { expectDetailPattern, expectNotClipped, expectPersisted, expectTargets } from "../lib/assertions.mjs";
+import { expectNotClipped, expectPersisted, expectTargets } from "../lib/assertions.mjs";
+import { settled } from "../lib/record.mjs";
 import { flow } from "../lib/spec.mjs";
 
-// The task opens in the List view's register split (R4) or the v1 inspector; the first-row default is not an opened task.
-const DETAIL = ".c-inspector,.rg-split:not([data-implicit]) > .rg-inspector,[role=dialog]";
+const DETAIL = ".dodd-panel";
 
-flow("tasks.crud", { server: "rw", parallel: true }, async ({ page, kind, phone, go, bug }) => {
-  const title = `E2E quick add ${kind} ${Date.now() % 100000}`;
-  await go("/tasks?view=list");
+flow("tasks.crud", { server: "rw", parallel: true }, async ({ page, kind, phone, go }) => {
+  const title = `E2E new task ${kind} ${Date.now() % 100000}`;
+  await go("/tasks");
 
-  // Quick add with tokens creates the task and opens it.
-  // On a phone quick add sits behind "Add & filter" (one control row before the first task).
-  if (phone) await page.getByRole("button", { name: /^Add & filter/ }).click();
-  const add = page.getByPlaceholder(/Add a task/i);
-  await add.fill(`${title} #e2e @ATLAS !p1 due:fri`);
-  await add.press("Enter");
+  // Create task makes the task with what was chosen and opens it.
+  await page.getByRole("button", { name: "Create task" }).click();
+  const dialog = page.getByRole("dialog", { name: "Create task" });
+  await dialog.getByRole("textbox", { name: "Title" }).fill(title);
+  await settled(page);
+  await dialog.getByRole("combobox", { name: "Priority" }).click();
+  await page.getByRole("option", { name: /P1/ }).click();
+  await dialog.getByRole("combobox", { name: "Labels" }).fill("e2e");
+  await dialog.getByRole("combobox", { name: "Labels" }).last().press("Enter"); // a phone types it in a sheet
+  if (phone) await page.getByRole("button", { name: "Done", exact: true }).press("Enter");
+  await dialog.getByRole("textbox", { name: "Notes" }).press("Control+Enter");
   const inspector = page.locator(DETAIL).last();
-  await inspector.waitFor();
+  await inspector.getByText(title).first().waitFor();
   const text = (await inspector.innerText()).replace(/\s+/g, " ");
-  assert.ok(text.includes(title) && /P1/.test(text) && /ATLAS/.test(text) && /e2e/.test(text), `the tokens were not applied: ${text.slice(0, 200)}`);
+  assert.ok(text.includes(title) && /P1/.test(text) && /e2e/.test(text), `what was chosen is not there: ${text.slice(0, 200)}`);
 
   // Edit the title, change the status, comment: all three survive a reload.
-  await page.getByRole("button", { name: /^Edit$/ }).click();
-  // The editor's controls are 44px targets on a phone (B19, fixed for the task editor in v0.53).
   if (phone) await expectTargets(page, { scope: DETAIL });
-  await page.getByLabel("Title").fill(`${title} edited`);
-  await page.getByRole("button", { name: /^Status:/ }).click();
+  await settled(page);
+  await inspector.getByRole("button", { name: title, exact: true }).click();
+  await inspector.locator("[data-part='edit'] > textarea").fill(`${title} edited`);
+  await page.keyboard.press("Enter");
+  await inspector.getByRole("button", { name: `${title} edited`, exact: true }).waitFor();
+  await inspector.getByRole("combobox", { name: "Status" }).click();
   await page.getByRole("option", { name: /Doing/ }).click();
-  await page.getByRole("button", { name: /^Done$/ }).click();
-  await page.getByPlaceholder(/Add a comment/i).fill(`E2E comment from ${kind}`);
+  await inspector.getByRole("textbox", { name: "Add a comment" }).fill(`E2E comment from ${kind}`);
   await page.getByRole("button", { name: /^Comment$/ }).click();
   await inspector.getByText(`E2E comment from ${kind}`).waitFor();
   await expectPersisted(page, async () => {}, async () => {
     const back = (await page.locator(DETAIL).last().innerText()).replace(/\s+/g, " ");
     assert.ok(back.includes(`${title} edited`), "the edited title did not persist");
-    assert.ok(/Status Doing/.test(back), "the status change did not persist");
+    assert.match(await inspector.getByRole("combobox", { name: "Status" }).innerText(), /Doing/, "the status change did not persist");
     assert.ok(back.includes(`E2E comment from ${kind}`), "the comment did not persist");
   });
 
   // The views render, and the new task is in the list and on the board.
-  for (const view of ["today", "week", "board", "list"]) {
-    await go(`/tasks?view=${view}`);
+  for (const view of ["list", "board"]) {
+    await go(`/tasks?view=${view}&q=${encodeURIComponent(title)}`);
     await page.locator("h1").first().waitFor({ state: "visible" });
     await expectNotClipped(page, { scope: "main" });
-    if (view === "board" || view === "list") await page.getByText(`${title} edited`).first().waitFor({ timeout: 10_000 }).catch(() => assert.fail(`the ${view} view does not show the new task`));
+    await page.getByText(`${title} edited`).first().waitFor({ timeout: 10_000 }).catch(() => assert.fail(`the ${view} view does not show the new task`));
   }
-
-  // The task inspector keeps the detail pattern.
-  const open = () => page.locator(".tk-row", { hasText: "Write the runbook section" }).first().click();
-  const reset = () => go("/tasks?view=list");
-  await reset();
-  await expectDetailPattern(page, { open, reset, param: "task", detail: DETAIL, phone });
 });

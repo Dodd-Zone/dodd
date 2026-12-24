@@ -319,18 +319,22 @@ check("repoOfUrl: ssh alias, https, scp", repoOfUrl("git@github-personal:dodd-zo
     "https://github.com:x/dodd-zone/dodd", "ssh://git@github.com:22/~/dodd-zone/dodd",
     "https::https://github.com/dodd-zone/dodd", `https::https://user${"@"}GitHub.com:443/dodd-zone/dodd.git`, "https://example.org/https://github.com/dodd-zone/dodd", "https://example.org/github.com/dodd-zone/dodd.git", "https://example.org/github.com:dodd-zone/dodd", "https://example.org/?u=github.com/dodd-zone/dodd",
     `git${"@"}example.org:github.com/dodd-zone/dodd`, "work:github.com/dodd-zone/dodd", "https://github.com:dodd-zone/dodd", "work-github.com:dodd-zone/dodd", "ssh://work-github.com/dodd-zone/dodd",
+    ...["https:///GitHub.com/", "https:///github.com:443/", "https::https://GitHub.com/", "https::https://github.com:443/", "https:///github.com./"].map((host) => `${host}dodd-zone/dodd`),
+    ...["", "git@"].flatMap((user) => ["mygithub.com", "notgithub.com", "work-mygithub.com"].flatMap((host) => [`${user}${host}:dodd-zone/dodd.git`, `ssh://${user}${host}/dodd-zone/dodd`])), "ssh://mygithub.com:22/dodd-zone/dodd",
+    ...["#", "?", "\\"].map((end) => `'https://example.org${end}${"@"}GitHub.com./dodd-zone/dodd'`), "github-work:./dodd-zone/dodd", "github-work:x/../dodd-zone/dodd", "github-work:~/dodd-zone/dodd", "github-work:~git/dodd-zone/dodd",
   ];
   const other = [
     "/srv/git/dodd-zone/dodd.git", "../dodd-zone/dodd", "C:/tmp/github/dodd-zone/dodd.git", "'C:\\tmp\\github.com\\dodd-zone\\dodd'", "file:///srv/github/dodd-zone/dodd", "file://github/dodd-zone/dodd", "./github:dodd-zone/dodd",
     "https://gitlab.com/dodd-zone/dodd", "https://gitlab.com:443/github/dodd-zone/dodd", `ssh://git${"@"}github.example.org:22/dodd-zone/dodd`, "https://github.com.example.org/dodd-zone/dodd", "https://notgithub.com:443/dodd-zone/dodd", `https://github.com${"@"}example.org/dodd-zone/dodd`,
-    "https://notgithub.com/dodd-zone/dodd", "https://www.notgithub.com/dodd-zone/dodd", "https://work-github.com/dodd-zone/dodd", "notgithub.com:dodd-zone/dodd", "https://example.org/notgithub.com/dodd-zone/dodd", "https://example.org/github.com.example.org/dodd-zone/dodd", "https://example.org/github.com/someone/dodd",
+    "https://notgithub.com/dodd-zone/dodd", "https://www.notgithub.com/dodd-zone/dodd", "https://work-github.com/dodd-zone/dodd", "https://mygithub.com/dodd-zone/dodd", "https://example.org/notgithub.com/dodd-zone/dodd", "https://example.org/github.com.example.org/dodd-zone/dodd", "https://example.org/github.com/someone/dodd",
     "/srv/github.com/dodd-zone/dodd", "../github.com/dodd-zone/dodd", "file:///srv/github.com/dodd-zone/dodd",
-    "https://GitHub.com/someone/dodd", "ssh://git@github.com:22/dodd-zone/dodd-cli", "https://github.com:443/dodd-zone/dodd.wiki.git", "github-work:someone/dodd",
+    "https://GitHub.com/someone/dodd", "ssh://git@github.com:22/dodd-zone/dodd-cli", "https://github.com:443/dodd-zone/dodd.wiki.git", "github-work:someone/dodd", "mygithub.com:someone/dodd",
+    ...["github-backup:", "git@github-backup:", "github-backup:/srv/", "ssh://git@github-backup/", "ssh://github-backup:22/srv/", "mygithub.com:", "github.com-backup:"].map((place) => `${place}mirrors/dodd-zone/dodd.git`),
   ];
   const short = (list) => list.map((u) => u.slice(0, 60)).join(", ");
   const PUSHES = ["main", "HEAD:refs/heads/main", "v9.9.9", "--tags"];
   const refused = (remote, urls) => PUSHES.map((what) => pDenied(`git push ${remote} ${what}`, fakeGit({ urls })));
-  const missed = same.filter((u) => !refused(u, {}).every(Boolean) || !refused("up", { up: u }).every(Boolean));
+  const missed = same.filter((u) => !refused(u, {}).every(Boolean) || !refused("up", { up: u.replace(/'/g, "") }).every(Boolean));
   check(`push: ${same.length} forms of the protected repo's address, main and release tags`, missed.length === 0, short(missed));
   const stopped = other.filter((u) => refused(u, {}).some(Boolean) || refused("up", { up: u.replace(/'/g, "") }).some(Boolean));
   check(`push: ${other.length} local paths, other hosts and other repos stay free`, stopped.length === 0, short(stopped));
@@ -351,6 +355,10 @@ for (const [i, end] of ["", "/", ".git/", ".git//", "//.git"].entries()) {
   gitR("remote", "set-url", "origin", `https://github.com/dodd-zone/dodd${end}`);
   check(`hook: the protected repo is recognised in every spelling of its remote (${i + 1} of 5)`, denied(run("git push origin main", { cwd: realRepo })) && denied(run(`git push https://github.com/dodd-zone/dodd${end} main`, { cwd: realRepo })));
 }
+for (const [i, [address, stopped]] of [["mygithub.com:dodd-zone/dodd.git", true], ["https:///GitHub.com/dodd-zone/dodd", true], ["github-backup:mirrors/dodd-zone/dodd.git", false]].entries()) {
+  const answer = run(`git push ${address} HEAD:main`, { cwd: realRepo });
+  check(`hook: the git guard reads the address of a push (${i + 1} of 3)`, stopped ? denied(answer) : allowed(answer), answer.stdout);
+}
 gitR("remote", "set-url", "origin", "https://github.com/someone/else.git");
 check("hook: another repo's main is allowed", allowed(run("git push origin main", { cwd: realRepo })));
 
@@ -363,43 +371,44 @@ check("hook: another repo's main is allowed", allowed(run("git push origin main"
   const scan = (t) => (/[A-Za-z]:[\\/]+Users[\\/]+(?!<)\w+/.test(t) ? [{ line: 1, rule: "user-path", shown: "C:\\Users\\…(5 chars)" }] : []);
   const files = { "C:\\w\\body.md": "evidence C:\\Users\\alice\\x", "C:\\w\\clean.md": "all <org> here", "C:\\w\\repo\\msg.txt": "fix: C:\\Users\\alice path" };
   const opts = (extra = {}) => ({ scan, win: true, exists: () => true, homeDir: "C:\\Users\\alice", env: {}, readFile: (f) => { if (f in files) return files[f]; throw new Error("ENOENT"); }, repoOf: (d) => (/repo/i.test(d) ? "dodd-zone/dodd" : "someone/else"), ...extra });
-  const ask = (command, cwd = "C:\\w", extra) => outwardDecision({ tool_name: "Bash", cwd, tool_input: { command } }, opts(extra));
+  const answer = (command, cwd = "C:\\w", extra) => outwardDecision({ tool_name: "Bash", cwd, tool_input: { command } }, opts(extra));
   const P = "C:\\Users\\alice\\x";
-  const REPO_VALUES = ["dodd-zone/dodd", "github.com/dodd-zone/dodd", "GitHub.com/Dodd-Zone/dodd", "www.github.com/dodd-zone/dodd", "https://github.com/dodd-zone/dodd", "https://www.github.com/dodd-zone/dodd.git", "git@github.com:dodd-zone/dodd.git", "ssh://git@github.com/dodd-zone/dodd.git", `ssh://git${"@"}ssh.github.com:443/dodd-zone/dodd.git`, "api.github.com/dodd-zone/dodd", "https://api.github.com/dodd-zone/dodd"];
+  const REPO_VALUES = ["dodd-zone/dodd", "github.com/dodd-zone/dodd", "GitHub.com/Dodd-Zone/dodd", "www.github.com/dodd-zone/dodd", "https://github.com/dodd-zone/dodd", "https://www.github.com/dodd-zone/dodd.git", "git@github.com:dodd-zone/dodd.git", "ssh://git@github.com/dodd-zone/dodd.git", `ssh://git${"@"}ssh.github.com:443/dodd-zone/dodd.git`, "api.github.com/dodd-zone/dodd", "https://api.github.com/dodd-zone/dodd",
+    "https://github.com/dodd-zone/dodd?x=1", "https://github.com/dodd-zone/dodd#readme", "https://github.com/dodd-zone/dodd.git?x=a/b", "git@github.com:dodd-zone/dodd?x=1"];
 
   const texts = outwardTexts(`GH_TOKEN=$(gh auth token --user u) gh pr create --repo dodd-zone/dodd --title T --body-file "C:\\w\\body.md"`, { cwd: "C:\\w", win: true, exists: () => true });
   check("outward: gh pr create with GH_TOKEN prefix, --repo and --body-file is read", texts.length === 1 && texts[0].repo === "dodd-zone/dodd" && texts[0].texts.some((t) => t.file === "C:\\w\\body.md"), JSON.stringify(texts));
-  check("outward: a leaky --body-file to dodd-zone/dodd is asked about", ask(`gh pr create --repo dodd-zone/dodd --body-file C:\\w\\body.md`)?.decision === "ask");
-  check("outward: the reason names the finding, masked", /user-path/.test(ask(`gh pr create -R dodd-zone/dodd -F C:\\w\\body.md`)?.reason ?? "") && !/alice/.test(ask(`gh pr create -R dodd-zone/dodd -F C:\\w\\body.md`)?.reason ?? ""));
-  check("outward: a repo written with a trailing slash is still the protected one", ask(`gh pr create --repo dodd-zone/dodd/ --body-file C:\\w\\body.md`)?.decision === "ask");
-  check("outward: every spelling of the protected repo is recognised", ["/", "//", ".git", ".git/", ".git//", "/.git", "//.git/"].every((end) => ["", "https://github.com/"].every((host) => ask(`gh pr create --repo ${host}dodd-zone/dodd${end} --body-file C:\\w\\body.md`)?.decision === "ask")));
-  check("outward: a GitHub address as --repo or -R is the same repo", REPO_VALUES.every((v) => [`--repo ${v}`, `--repo=${v}`, `-R ${v}`].every((flag) => ask(`gh pr create ${flag} --body-file C:\\w\\body.md`)?.decision === "ask")), REPO_VALUES.join(", "));
-  check("outward: another repo's address, or another host's, is not scanned", ["github.com/dodd-zone/dodd-cli", "git@github.com:someone/dodd.git", "ghe.example.org/dodd-zone/dodd", "https://gitlab.com/dodd-zone/dodd", "notgithub.com/dodd-zone/dodd", "https://notgithub.com/dodd-zone/dodd"].every((v) => ask(`gh pr create --repo ${v} --body-file C:\\w\\body.md`) === null));
-  check("outward: a clean --body-file is allowed", ask(`gh pr create --repo dodd-zone/dodd --body-file C:\\w\\clean.md`) === null);
-  check("outward: inline --body with a path is asked about", ask(`gh pr edit 5 --repo dodd-zone/dodd --body "see ${P}"`)?.decision === "ask");
-  check("outward: --body=<text> form", ask(`gh issue comment 3 --repo=dodd-zone/dodd --body="${P}"`)?.decision === "ask");
-  check("outward: gh release create --notes-file", ask(`gh release create v1.0.0 --repo dodd-zone/dodd --notes-file C:\\w\\body.md`)?.decision === "ask");
-  check("outward: gh pr merge --body", ask(`gh pr merge 9 --repo dodd-zone/dodd --merge --body "${P}"`)?.decision === "ask");
-  check("outward: gh api PATCH with -F body=@file (how bodies are edited by hand)", ask(`gh api -X PATCH repos/dodd-zone/dodd/pulls/119 -F body=@C:\\w\\body.md`)?.decision === "ask");
-  check("outward: gh api --input file", ask(`gh api -X PATCH repos/dodd-zone/dodd/pulls/119 --input C:\\w\\body.md`)?.decision === "ask");
-  check("outward: gh api -f body=<text>", ask(`gh api repos/dodd-zone/dodd/issues/3/comments -f body="${P}"`)?.decision === "ask");
-  check("outward: another repo (--repo) is never scanned", ask(`gh pr create --repo acme/app --body "${P}"`) === null);
-  check("outward: no --repo: the repo of the directory (another repo) is not scanned", ask(`gh pr create --body "${P}"`, "C:\\w\\other") === null);
-  check("outward: no --repo, run inside a dodd-zone/dodd checkout: scanned", ask(`gh pr create --body "${P}"`, "C:\\w\\repo")?.decision === "ask");
-  check("outward: DODD_OUTWARD_REPOS adds a repo", ask(`gh pr create --repo me/pub --body "${P}"`, "C:\\w", { env: { DODD_OUTWARD_REPOS: "me/pub" } })?.decision === "ask");
-  check("outward: a body file that does not exist yet fails open", ask(`gh pr create --repo dodd-zone/dodd --body-file C:\\w\\missing.md`) === null);
-  check("outward: read-only gh calls are ignored", ask(`gh pr view 5 --repo dodd-zone/dodd --json body`) === null && ask(`gh api repos/dodd-zone/dodd/pulls/5`) === null);
-  check("outward: git commit -m in a dodd-zone/dodd checkout", ask(`git -C C:\\w\\repo commit -m "fix ${P}"`)?.decision === "ask");
-  check("outward: git commit -F <file> relative to git -C", ask(`git -C C:\\w\\repo commit -F msg.txt`)?.decision === "ask");
-  check("outward: git commit -m in another repo is not scanned", ask(`git -C C:\\w\\other commit -m "fix ${P}"`) === null);
-  check("outward: a clean commit message is allowed", ask(`git -C C:\\w\\repo commit -m "fix: placeholders"`) === null);
-  check("outward: PowerShell form", outwardDecision({ tool_name: "PowerShell", cwd: "C:\\w", tool_input: { command: `& gh pr create --repo dodd-zone/dodd --body-file 'C:\\w\\body.md'` } }, opts())?.decision === "ask");
+  check("outward: a leaky --body-file to dodd-zone/dodd is blocked", answer(`gh pr create --repo dodd-zone/dodd --body-file C:\\w\\body.md`)?.decision === "deny");
+  check("outward: the reason names the finding, masked", /user-path/.test(answer(`gh pr create -R dodd-zone/dodd -F C:\\w\\body.md`)?.reason ?? "") && !/alice/.test(answer(`gh pr create -R dodd-zone/dodd -F C:\\w\\body.md`)?.reason ?? ""));
+  check("outward: a repo written with a trailing slash is still the protected one", answer(`gh pr create --repo dodd-zone/dodd/ --body-file C:\\w\\body.md`)?.decision === "deny");
+  check("outward: every spelling of the protected repo is recognised", ["/", "//", ".git", ".git/", ".git//", "/.git", "//.git/"].every((end) => ["", "https://github.com/"].every((host) => answer(`gh pr create --repo ${host}dodd-zone/dodd${end} --body-file C:\\w\\body.md`)?.decision === "deny")));
+  check("outward: a GitHub address as --repo or -R is the same repo", REPO_VALUES.every((v) => [`--repo ${v}`, `--repo=${v}`, `-R ${v}`].every((flag) => answer(`gh pr create ${flag} --body-file C:\\w\\body.md`)?.decision === "deny")), REPO_VALUES.join(", "));
+  check("outward: another repo's address, or another host's, is not scanned", ["github.com/dodd-zone/dodd-cli", "git@github.com:someone/dodd.git", "ghe.example.org/dodd-zone/dodd", "https://gitlab.com/dodd-zone/dodd", "notgithub.com/dodd-zone/dodd", "https://notgithub.com/dodd-zone/dodd"].every((v) => answer(`gh pr create --repo ${v} --body-file C:\\w\\body.md`) === null));
+  check("outward: a clean --body-file is allowed", answer(`gh pr create --repo dodd-zone/dodd --body-file C:\\w\\clean.md`) === null);
+  check("outward: inline --body with a path is blocked", answer(`gh pr edit 5 --repo dodd-zone/dodd --body "see ${P}"`)?.decision === "deny");
+  check("outward: --body=<text> form", answer(`gh issue comment 3 --repo=dodd-zone/dodd --body="${P}"`)?.decision === "deny");
+  check("outward: gh release create --notes-file", answer(`gh release create v1.0.0 --repo dodd-zone/dodd --notes-file C:\\w\\body.md`)?.decision === "deny");
+  check("outward: gh pr merge --body", answer(`gh pr merge 9 --repo dodd-zone/dodd --merge --body "${P}"`)?.decision === "deny");
+  check("outward: gh api PATCH with -F body=@file (how bodies are edited by hand)", answer(`gh api -X PATCH repos/dodd-zone/dodd/pulls/119 -F body=@C:\\w\\body.md`)?.decision === "deny");
+  check("outward: gh api --input file", answer(`gh api -X PATCH repos/dodd-zone/dodd/pulls/119 --input C:\\w\\body.md`)?.decision === "deny");
+  check("outward: gh api -f body=<text>", answer(`gh api repos/dodd-zone/dodd/issues/3/comments -f body="${P}"`)?.decision === "deny");
+  check("outward: another repo (--repo) is never scanned", answer(`gh pr create --repo acme/app --body "${P}"`) === null);
+  check("outward: no --repo: the repo of the directory (another repo) is not scanned", answer(`gh pr create --body "${P}"`, "C:\\w\\other") === null);
+  check("outward: no --repo, run inside a dodd-zone/dodd checkout: scanned", answer(`gh pr create --body "${P}"`, "C:\\w\\repo")?.decision === "deny");
+  check("outward: DODD_OUTWARD_REPOS adds a repo", answer(`gh pr create --repo me/pub --body "${P}"`, "C:\\w", { env: { DODD_OUTWARD_REPOS: "me/pub" } })?.decision === "deny");
+  check("outward: a body file that does not exist yet fails open", answer(`gh pr create --repo dodd-zone/dodd --body-file C:\\w\\missing.md`) === null);
+  check("outward: read-only gh calls are ignored", answer(`gh pr view 5 --repo dodd-zone/dodd --json body`) === null && answer(`gh api repos/dodd-zone/dodd/pulls/5`) === null);
+  check("outward: git commit -m in a dodd-zone/dodd checkout", answer(`git -C C:\\w\\repo commit -m "fix ${P}"`)?.decision === "deny");
+  check("outward: git commit -F <file> relative to git -C", answer(`git -C C:\\w\\repo commit -F msg.txt`)?.decision === "deny");
+  check("outward: git commit -m in another repo is not scanned", answer(`git -C C:\\w\\other commit -m "fix ${P}"`) === null);
+  check("outward: a clean commit message is allowed", answer(`git -C C:\\w\\repo commit -m "fix: placeholders"`) === null);
+  check("outward: PowerShell form", outwardDecision({ tool_name: "PowerShell", cwd: "C:\\w", tool_input: { command: `& gh pr create --repo dodd-zone/dodd --body-file 'C:\\w\\body.md'` } }, opts())?.decision === "deny");
 
-  // The hook process: a real body file with a user path, to dodd-zone/dodd, is asked about.
+  // The hook process: a real body file with a user path, to dodd-zone/dodd, is blocked.
   const bodyFile = path.join(tmp, "leaky-body.md");
   fs.writeFileSync(bodyFile, "| doctor | info | it serves C:\\Users\\zqalice\\org\\dodd |\n");
   const hr = run(`gh pr create --repo dodd-zone/dodd --title x --body-file ${JSON.stringify(bodyFile)}`, { env: { LEAK_SCAN_IDENTITY: "0" } });
-  check("hook: a leaky --body-file for dodd-zone/dodd is asked about (not denied)", hr.out?.hookSpecificOutput?.permissionDecision === "ask" && /outward-text guard/.test(hr.out?.hookSpecificOutput?.permissionDecisionReason ?? ""), hr.stdout + hr.stderr);
+  check("hook: a leaky --body-file for dodd-zone/dodd is blocked", hr.out?.hookSpecificOutput?.permissionDecision === "deny" && /outward-text guard/.test(hr.out?.hookSpecificOutput?.permissionDecisionReason ?? ""), hr.stdout + hr.stderr);
   check("hook: the reason does not repeat the name", !/zqalice/.test(hr.stdout), hr.stdout);
   check("hook: DODD_OUTWARD_GUARD=0 turns it off", allowed(run(`gh pr create --repo dodd-zone/dodd --title x --body-file ${JSON.stringify(bodyFile)}`, { env: { DODD_OUTWARD_GUARD: "0" } })));
   check("hook: the same body for another repo is allowed", allowed(run(`gh pr create --repo someone/else --title x --body-file ${JSON.stringify(bodyFile)}`)));
@@ -409,11 +418,11 @@ check("hook: another repo's main is allowed", allowed(run("git push origin main"
   spawnSync("git", ["-C", commitRepo, "init", "-q", "-b", "feat/x"], { encoding: "utf8" });
   spawnSync("git", ["-C", commitRepo, "remote", "add", "origin", "git@github-someone:dodd-zone/dodd.git"], { encoding: "utf8" });
   const cr = run(`git commit -m "fix: it read C:\\Users\\zqalice\\org"`, { cwd: commitRepo, env: { LEAK_SCAN_IDENTITY: "0" } });
-  check("hook: a leaky commit message in a dodd-zone/dodd checkout (ssh-alias origin) is asked about", cr.out?.hookSpecificOutput?.permissionDecision === "ask", cr.stdout + cr.stderr);
+  check("hook: a leaky commit message in a dodd-zone/dodd checkout (ssh-alias origin) is blocked", cr.out?.hookSpecificOutput?.permissionDecision === "deny", cr.stdout + cr.stderr);
   for (const [i, url] of ["work-github.com:dodd-zone/dodd.git", "ssh://work-github.com/dodd-zone/dodd", `git+ssh://git${"@"}work-github.com/dodd-zone/dodd`].entries()) {
     spawnSync("git", ["-C", commitRepo, "remote", "set-url", "origin", url], { encoding: "utf8" });
-    const asked = [`git commit -m "fix: it read C:\\Users\\zqalice\\org"`, `gh pr create --title x --body-file ${JSON.stringify(bodyFile)}`].map((c) => run(c, { cwd: commitRepo, env: { LEAK_SCAN_IDENTITY: "0" } }));
-    check(`hook: a commit message and a pull request text are asked about with an ssh alias that has GitHub's name in it as origin (${i + 1} of 3)`, asked.every((r) => r.out?.hookSpecificOutput?.permissionDecision === "ask"), asked.map((r) => r.stdout + r.stderr).join(" | "));
+    const answers = [`git commit -m "fix: it read C:\\Users\\zqalice\\org"`, `gh pr create --title x --body-file ${JSON.stringify(bodyFile)}`].map((c) => run(c, { cwd: commitRepo, env: { LEAK_SCAN_IDENTITY: "0" } }));
+    check(`hook: a commit message and a pull request text are blocked with an ssh alias that has GitHub's name in it as origin (${i + 1} of 3)`, answers.every((r) => r.out?.hookSpecificOutput?.permissionDecision === "deny"), answers.map((r) => r.stdout + r.stderr).join(" | "));
   }
   spawnSync("git", ["-C", commitRepo, "remote", "set-url", "origin", "git@github.com:someone/else.git"], { encoding: "utf8" });
   check("hook: the same commit message in another repo is allowed", allowed(run(`git commit -m "fix: it read C:\\Users\\zqalice\\org"`, { cwd: commitRepo })));
@@ -530,26 +539,25 @@ check("hook: another repo's main is allowed", allowed(run("git push origin main"
   check("combined: DODD_LESSONS_TOOL=0 on non-git command emits nothing",
     allowed(runCombined("ls -la", { env: { DODD_LESSONS_TOOL: "0" } })));
 
-  // Precedence: deny beats ask in both directions; ask+ask keeps both reasons; ask+context keeps both
+  // Precedence: a deny of the git guard or the outward-text guard ends the check, so no lesson is read after it
   const combGitDenyLessonAsk = runCombined(`git -C ${JSON.stringify(core)} commit -m "ask-marker"`, { session: "c-gd-la" });
   check("combined: git deny beats lesson ask",
     combGitDenyLessonAsk.out?.hookSpecificOutput?.permissionDecision === "deny" &&
     /worktree|protected/i.test(combGitDenyLessonAsk.out?.hookSpecificOutput?.permissionDecisionReason ?? ""),
     combGitDenyLessonAsk.stdout);
-  const combGitAskLessonDeny = runCombined(`gh pr create --repo dodd-zone/dodd --title deny-marker --body-file ${JSON.stringify(bodyFile)}`, { session: "c-ga-ld" });
-  check("combined: lesson deny beats git outward ask",
-    combGitAskLessonDeny.out?.hookSpecificOutput?.permissionDecision === "deny" &&
-    /deny-git/.test(combGitAskLessonDeny.out?.hookSpecificOutput?.permissionDecisionReason ?? ""),
-    combGitAskLessonDeny.stdout);
-  const combBothAskRun = runCombined(`gh pr create --repo dodd-zone/dodd --title ask-marker --body-file ${JSON.stringify(bodyFile)}`, { session: "c-ga-la" });
-  check("combined: git outward ask + lesson ask + plain lesson keeps both ask reasons and context",
-    combBothAskRun.out?.hookSpecificOutput?.permissionDecision === "ask" &&
-    /outward-text guard/.test(combBothAskRun.out?.hookSpecificOutput?.permissionDecisionReason ?? "") &&
-    /ask-git/.test(combBothAskRun.out?.hookSpecificOutput?.permissionDecisionReason ?? "") &&
-    /Plain lesson for git reset/.test(combBothAskRun.out?.hookSpecificOutput?.additionalContext ?? ""),
-    combBothAskRun.stdout);
+  const combOutwardLessonDeny = runCombined(`gh pr create --repo dodd-zone/dodd --title deny-marker --body-file ${JSON.stringify(bodyFile)}`, { session: "c-ga-ld" });
+  check("combined: the outward-text deny comes before a lesson's deny",
+    combOutwardLessonDeny.out?.hookSpecificOutput?.permissionDecision === "deny" &&
+    /outward-text guard/.test(combOutwardLessonDeny.out?.hookSpecificOutput?.permissionDecisionReason ?? ""),
+    combOutwardLessonDeny.stdout);
+  const combOutwardLessonAsk = runCombined(`gh pr create --repo dodd-zone/dodd --title ask-marker --body-file ${JSON.stringify(bodyFile)}`, { session: "c-ga-la" });
+  check("combined: the outward-text deny beats a lesson's ask",
+    combOutwardLessonAsk.out?.hookSpecificOutput?.permissionDecision === "deny" &&
+    /outward-text guard/.test(combOutwardLessonAsk.out?.hookSpecificOutput?.permissionDecisionReason ?? "") &&
+    !/ask-git/.test(combOutwardLessonAsk.out?.hookSpecificOutput?.permissionDecisionReason ?? ""),
+    combOutwardLessonAsk.stdout);
   const outwardOff = runCombined(`gh pr create --repo dodd-zone/dodd --title ask-marker --body-file ${JSON.stringify(bodyFile)}`, { session: "c-og-off", env: { DODD_OUTWARD_GUARD: "0" } });
-  check("combined: DODD_OUTWARD_GUARD=0 suppresses outward ask while keeping lesson ask",
+  check("combined: DODD_OUTWARD_GUARD=0 turns the outward-text guard off and keeps the lesson's ask",
     outwardOff.out?.hookSpecificOutput?.permissionDecision === "ask" &&
     !/outward-text guard/.test(outwardOff.out.hookSpecificOutput.permissionDecisionReason));
 

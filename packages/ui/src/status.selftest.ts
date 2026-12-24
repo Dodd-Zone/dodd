@@ -30,20 +30,21 @@ test('examples: every plain form is byte for byte the React output, and no name 
 
 test('Status: every state on the component list, drawn with the eight glyphs, a Tabler lock or a question mark', () => {
   const drawing = (html: string) => /<svg.*<\/svg>/.exec(html)?.[0];
-  const states = { done: 'Done', healthy: 'Healthy', waiting: 'Waiting', attention: 'Needs attention', late: 'Late', failed: 'Failed', blocked: 'Blocked', running: 'Running', off: 'Off', protected: 'Protected', unknown: 'Unknown' } as const;
+  const states = { done: 'Done', healthy: 'Healthy', active: 'Active', waiting: 'Waiting', attention: 'Needs attention', late: 'Late', failed: 'Failed', blocked: 'Blocked', running: 'Running', off: 'Off', protected: 'Protected', unknown: 'Unknown' } as const;
   for (const [kind, word] of Object.entries(states)) assert.match(statusHtml(kind as keyof typeof states), new RegExp(`data-kind="${kind}".*<span data-part="label">${word}</span>`), kind);
   const eight = new Set(STATUS_KINDS.map((k) => drawing(statusHtml(k))));
   assert.equal(eight.size, 8);
-  for (const [tone, glyph] of [['healthy', 'done'], ['attention', 'late'], ['off', 'skipped']] as const) assert.equal(drawing(statusHtml(tone)), drawing(statusHtml(glyph)), tone);
+  for (const [tone, glyph] of [['healthy', 'done'], ['active', 'running'], ['attention', 'late'], ['off', 'skipped']] as const) assert.equal(drawing(statusHtml(tone)), drawing(statusHtml(glyph)), tone);
   assert.equal(drawing(statusHtml('protected')), iconSvg('lock'));
-  assert.match(statusHtml('unknown'), /<span data-part="glyph" aria-hidden="true">\?<\/span>/);
+  assert.match(statusHtml('unknown'), /<span data-part="glyph" aria-hidden="true"><svg /, 'a drawing, as every other state has: no character');
+  assert.ok(!eight.has(drawing(statusHtml('unknown'))), 'its own drawing');
   assert.ok(!statusHtml('attention').includes(iconSvg('alert-triangle')), 'attention is the circle, not the triangle');
 });
 
 test('statusOf: the words of the design, a map for one place, neutral for the rest, and never an error on data', () => {
   const kinds = {
     done: ['Applied', 'Approved', 'Answered', 'Kept', 'Sent as an issue', 'Done'], failed: ['Rejected', 'failed'], off: ['Withdrawn'],
-    healthy: ['On', 'Active'], todo: ['Open', 'To do'], attention: ['Returned', 'needs attention'],
+    healthy: ['On'], active: ['Active'], todo: ['Open', 'To do'], attention: ['Returned', 'needs attention'],
   };
   for (const [kind, words] of Object.entries(kinds)) for (const word of words) assert.deepEqual(statusOf(word), { kind, label: word });
   assert.deepEqual(statusOf('  SENT  as an\nissue '), { kind: 'done', label: 'SENT  as an\nissue' });
@@ -62,6 +63,9 @@ const badge = (props: Partial<CountBadgeProps>) => render(createElement(CountBad
 test('Count badge: exact, partial, unavailable, and nothing at all for zero', () => {
   assert.match(badge({}), /data-tone="amber" data-state="exact"><span data-part="value" aria-hidden="true">4<\/span><span data-part="name">4 to review</);
   assert.match(badge({ count: 12, partial: true }), /data-state="partial".*>12\+<.*>at least 12 to review</);
+  assert.match(badge({ count: 120, max: 99 }), />99\+<.*>120 to review</, 'a narrow badge is cut, its name is not');
+  assert.match(badge({ count: 120, max: 99, partial: true }), />99\+<.*>at least 120 to review</);
+  assert.match(badge({ count: 99, max: 99 }), />99<.*>99 to review</);
   assert.equal(badge({ count: 0 }), '');
   for (const props of [{ count: null }, { count: undefined }, { count: NaN }, { count: -1 }, { count: 1.5 }, { count: '4' as never }, { count: 0, partial: true }]) {
     const html = badge(props);
@@ -127,7 +131,7 @@ test('Time, relative: each step, and the edges between them', () => {
   assert.deepEqual(['2026-12-20', '2026-12-21', '2026-12-22', '2026-12-23', '2026-12-25'].map((d) => said(d)), ['2 days ago', 'yesterday', 'today', 'tomorrow', 'in 3 days']);
 });
 
-test('Time, the other formats: due, agenda, date, clock, waited', () => {
+test('Time, the other formats: due, agenda, date, clock, time, waited', () => {
   assert.deepEqual(['2026-12-19', '2026-12-21', '2026-12-22', '2026-12-23', '2026-12-25'].map((d) => said(d, 'due')), ['3 days overdue', '1 day overdue', 'Today', 'Tomorrow', 'in 3 days']);
   assert.deepEqual(['2026-12-22T10:04:59Z', '2026-12-22T07:30:00Z', '2026-12-21T10:05:00Z', '2026-12-22T10:06:00Z'].map((d) => said(d, 'due')), ['1 min overdue', '2h overdue', '1 day overdue', 'Today'], 'a clock time that has passed');
   assert.deepEqual([words('2026-12-22T07:30:00Z', 'due')?.tone, said('2026-12-22T07:30:00Z', 'agenda')], ['attention', '2h overdue']);
@@ -138,6 +142,7 @@ test('Time, the other formats: due, agenda, date, clock, waited', () => {
   const clock = ['2026-12-21T14:05:00Z', '2026-12-21T23:00:00Z', '2026-12-22T10:05:00Z', '2026-12-22T10:23:00Z', '2026-12-22T11:05:00Z', '2026-12-22T23:00:00Z', '2026-12-28T04:00:00Z', '2025-12-28T04:00:00Z'];
   assert.deepEqual(clock.map((v) => said(v, 'clock')), ['yesterday 18:05', 'today 03:00', 'today 14:05', 'in 18 min', 'today 15:05', 'tomorrow 03:00', '28 Dec 08:00', '28 Dec 2025 08:00']);
   assert.equal(said('2026-12-23', 'clock'), 'tomorrow', 'a plain date has no clock time to invent');
+  assert.deepEqual([said('2026-12-21T19:59:00Z', 'time'), said('2026-12-20T19:59:00Z', 'time'), said('2026-12-23', 'time')], ['23:59', '23:59', '23 Dec'], 'under a heading that names the day');
   const waited = ['2026-12-22T10:04:50Z', '2026-12-22T09:50:00Z', '2026-12-22T05:00:00Z', '2026-12-20T08:00:00Z', '2026-11-20', '2026-12-22', '2026-12-22T10:10:00Z'];
   assert.deepEqual(waited.map((v) => said(v, 'waited')), ['waited 1 min', 'waited 15 min', 'waited 5h', 'waited 2 days', 'waited 32 days', 'waited less than a day', 'waited 1 min']);
 });

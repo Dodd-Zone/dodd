@@ -9,15 +9,17 @@
 // never the status name, so a status added here behaves like its category.
 
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { lstatSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
+import { isDeepStrictEqual } from "node:util";
+import { Lexer, parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { z } from "zod";
 import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
 import { invalidManifestMessage, normalizeProjectName, PROJECT_KEY, projectMatches, readProjectDocuments, type InvalidProjectManifest, type ManifestRecord } from "@dodd/core-lib/project-identity";
 export { PROJECT_KEY };
 import { CATEGORIES, type TaskCategory } from "./derive.ts";
 import type { ProjectKeyOf } from "./selectors.ts";
+import { editSettingsText, saysSame } from "./settings-text.ts";
 
 export { CATEGORIES };
 export type { TaskCategory };
@@ -125,6 +127,14 @@ export class TaskSettingsConflictError extends Error {
   }
 }
 
+/** The file has a form that this save can't change in place, and written new it would lose a person's comments. Nothing is written until
+ *  the caller says `dropComments`. `mtime`: of the file that was looked at, for that second save. */
+export class TaskSettingsCommentsError extends Error {
+  constructor(public readonly mtime: number) {
+    super("Nothing was saved: this change can't be made inside content/tasks/settings.yaml, and writing the file new loses the comments in it.");
+  }
+}
+
 /** Identity of the registered projects a form was built from. A manifest that is
  *  added, retired or edited changes it without touching settings.yaml, so a form
  *  loaded earlier cannot restore a project that has since been retired. */
@@ -161,7 +171,8 @@ export function loadTaskSettings(contentDir: string, manifests?: readonly Manife
   catch (error) {
     const legacy = loadTaskSettings(contentDir, []);
     const identityError = (error as Error).message;
-    return { ...legacy, error: identityError, identityError, identityRevision: "unavailable" };
+    // The file's own fault stays visible beside the project files': `error` then differs from `identityError`.
+    return { ...legacy, error: legacy.error ?? identityError, identityError, identityRevision: "unavailable" };
   }
   const settings = readLegacySettings(contentDir, manifests, invalid);
   const keys = new Set(manifests.map(({ manifest }) => manifest.key));
@@ -260,17 +271,78 @@ function claimedBy(manifests: readonly ManifestRecord[], row: TaskProject): Mani
     && (manifest.aliases ?? []).some((alias) => [row.key, row.name].some((name) => normalizeProjectName(alias) === normalizeProjectName(name))));
 }
 
-function readLegacySettings(contentDir: string, manifests: readonly ManifestRecord[], invalid: readonly InvalidProjectManifest[] = []): LoadedSettings {
+/** The settings file's text with its byte order mark, or null when there is none: a normal new start. Throws for everything else that is not
+ *  a file to read settings from. It says what is good, not what is damaged, because the YAML reader takes much that
+ *  is neither for "no projects". */
+function settingsText(contentDir: string): string | null {
+  const file = settingsPath(contentDir);
+  const there = (entry: string) => {
+    try {
+      lstatSync(entry);
+      return true;
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      if (code === "ENOENT" || code === "ENOTDIR") return false;
+      throw e;
+    }
+  };
+  if (!there(file)) {
+    // Windows says "not there" also below a file, so the nearest thing above must be a folder.
+    const above = [dirname(file), contentDir].find(there);
+    if (above && !statSync(above).isDirectory()) throw new Error("a file stands where its folder belongs");
+    return null;
+  }
+  if (!statSync(file).isFile()) throw new Error("it is not a file");
+  const bytes = readFileSync(file);
+  if (!bytes.length) throw new Error("it is empty");
+  if (bytes.includes(0)) throw new Error("it holds zero bytes");
+  let text: string;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    throw new Error("it is not UTF-8 text");
+  }
+  // The YAML reader does not end a line at a lone CR: after a comment it would see nothing of the rest.
+  if (/\r(?!\n)/.test(text)) throw new Error("it has a line that ends in a lone carriage return");
+  return text;
+}
+
+const readLegacySettings = (contentDir: string, manifests: readonly ManifestRecord[], invalid?: readonly InvalidProjectManifest[]): LoadedSettings =>
+  readSettingsFile(contentDir, manifests, invalid).settings;
+
+/** The settings with the text they were read from, null when there is no file. */
+function readSettingsFile(contentDir: string, manifests: readonly ManifestRecord[], invalid?: readonly InvalidProjectManifest[]): { settings: LoadedSettings; text: string | null } {
   const file = settingsPath(contentDir);
   const identityToken = identityRevision(manifests);
-  if (!existsSync(file)) return { ...DEFAULT_SETTINGS, mtime: 0, identityRevision: identityToken };
-  const mtime = statSync(file).mtimeMs;
+  let mtime = 0;
+  const unusable = (error: string) => ({ settings: { ...DEFAULT_SETTINGS, mtime, identityRevision: identityToken, error }, text: null });
+  let text: string | null;
+  try {
+    // The date is taken before the text: a change between the two then makes the next save a conflict.
+    let before = 0;
+    try { before = statSync(file).mtimeMs; } catch { /* no file, or settingsText says why it can't be read */ }
+    text = settingsText(contentDir);
+    if (text !== null) mtime = before;
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    return unusable(code ? `settings.yaml can't be read (${code})` : `settings.yaml can't be used: ${(e as Error).message}`);
+  }
+  // Only a file that isn't there is the defaults without a word: every other one that can't be read is named.
+  if (text === null) return { settings: { ...DEFAULT_SETTINGS, mtime: 0, identityRevision: identityToken }, text };
+  const said = settingsIn(text, manifests, invalid);
+  return "error" in said ? unusable(said.error) : { settings: { ...said.settings, mtime, identityRevision: identityToken }, text };
+}
+
+/** What a settings file with this text says; `raw` also has the keys that this version doesn't know. */
+function settingsIn(text: string, manifests: readonly ManifestRecord[], invalid: readonly InvalidProjectManifest[] = []): { settings: TaskSettings; raw: Record<string, unknown> } | { error: string } {
+  const unusable = (error: string) => ({ error });
   let raw: unknown;
   try {
-    raw = parseYaml(readFileSync(file, "utf8")) ?? {};
+    raw = text.split("\n").every((line) => /^\s*(#|$)/.test(line)) ? {} : parseYaml(text);
   } catch (e) {
-    return { ...DEFAULT_SETTINGS, mtime, identityRevision: identityToken, error: `settings.yaml is not valid YAML: ${(e as Error).message}` };
+    return unusable(`settings.yaml is not valid YAML: ${(e as Error).message}`);
   }
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return unusable("settings.yaml can't be used: it holds no settings");
   const r = raw as Record<string, unknown>;
   // A file may set only some sections; the rest stay the defaults. A hand-edited
   // defaultProject that names no project is dropped rather than failing the file.
@@ -279,28 +351,84 @@ function readLegacySettings(contentDir: string, manifests: readonly ManifestReco
   const parsed = TaskSettingsSchema.safeParse({
     projects,
     defaultProject: keys.includes(r.defaultProject) ? r.defaultProject : undefined,
-    statuses: r.statuses ?? DEFAULT_SETTINGS.statuses,
+    // `statuses:` with nothing under it is a list that was lost, not one that was never given.
+    statuses: r.statuses === undefined ? DEFAULT_SETTINGS.statuses : r.statuses,
     priorities: r.priorities ?? DEFAULT_SETTINGS.priorities,
   });
-  if (!parsed.success) {
-    return { ...DEFAULT_SETTINGS, mtime, identityRevision: identityToken, error: parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ") };
-  }
+  if (!parsed.success) return unusable(parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; "));
   const requestedDefault = r.defaultProject;
   const defaultProject = manifests.find(({ manifest }) => manifest.key === requestedDefault)?.manifest.key ?? parsed.data.defaultProject
     ?? (typeof requestedDefault === "string" && PROJECT_KEY.test(requestedDefault)
       && invalid.some(({ keys, identityIncomplete }) => identityIncomplete || keys.includes(requestedDefault)) ? requestedDefault : undefined);
-  return { ...parsed.data, ...(defaultProject ? { defaultProject } : {}), mtime, identityRevision: identityToken };
+  return { settings: { ...parsed.data, ...(defaultProject ? { defaultProject } : {}) }, raw: r };
+}
+
+/** A save over a file that can't be used would replace it with less than it holds. */
+export function unusableSettings(error: string): TaskSettingsInvalidError {
+  return new TaskSettingsInvalidError([{ field: "content/tasks/settings.yaml", message: `${error.split("\n")[0]}. Nothing was saved; repair the file first.` }]);
+}
+
+const HEAD = "# Task settings, edited on the dashboard (Tasks, Settings). See the core's docs/tasks-and-mcp.md.";
+const FIELDS = [TaskSettingsSchema, TaskProjectSchema, StatusSchema, PrioritySchema].flatMap((schema) => Object.keys(schema.shape));
+
+/** Whether a person's comment stands in the text: Dodd's own first line is none. */
+function hasComments(text: string): boolean {
+  let scalar = false;
+  for (const token of new Lexer().lex(text)) {
+    if (!scalar && token.startsWith("#") && token.trimEnd() !== HEAD) return true;
+    scalar = token === "\u001F"; // what follows is the text of a value
+  }
+  return false;
+}
+
+/** The text of a file that says `doc`: `text` with the differences changed in place, and where that is not possible (an anchor whose
+ *  value goes while another one refers to it, a mapping between braces) all of it new, without its comments (`loses`: it had some). Either is read back first. */
+function settingsFileText(text: string | null, doc: TaskSettings, manifests: readonly ManifestRecord[]): { text: string; loses: boolean } {
+  const now = text === null ? undefined : settingsIn(text, manifests);
+  if (now && "error" in now) throw unusableSettings(now.error);
+  const others = Object.fromEntries(Object.entries(now?.raw ?? {}).filter(([key]) => !Object.hasOwn(TaskSettingsSchema.shape, key)));
+  const saysIt = (written: string) => {
+    const back = settingsIn(written, manifests);
+    if ("error" in back) return false;
+    const { projects, defaultProject, statuses, priorities, ...rest } = back.raw;
+    return saysSame(back.settings, doc) && isDeepStrictEqual(rest, others);
+  };
+  const eol = text?.includes("\r\n") ? "\r\n" : "\n";
+  if (now) {
+    const mark = text!.startsWith("\uFEFF") ? "\uFEFF" : "";
+    // A default that names no project is ignored and stays as it is, unless this save makes a project with that key.
+    const { defaultProject } = now.raw;
+    const stored = { ...now.settings, defaultProject: now.settings.defaultProject ?? (doc.projects.some(({ key }) => key === defaultProject) ? defaultProject : undefined) };
+    try {
+      const body = editSettingsText(text!.slice(mark.length), stored, doc, FIELDS);
+      let heads = 0;
+      const lines = body.split("\n").filter((line) => line.trimEnd() !== HEAD || !heads++);
+      const edited = mark + (heads ? "" : HEAD + eol) + lines.join("\n");
+      if (saysIt(edited)) return { text: edited, loses: false };
+    } catch { /* a form that can't be changed in place */ }
+    // Tasks can move without a change of the settings.
+    if (saysIt(text!)) return { text: text!, loses: false };
+  }
+  const whole = `${HEAD}\n${stringifyYaml({ ...doc, ...others })}`.replaceAll("\n", eol);
+  if (!saysIt(whole)) throw new Error("The task settings can't be written so that they read back the same. Nothing was saved.");
+  return { text: whole, loses: text !== null && hasComments(text) };
 }
 
 /** Validate and write the settings. `ifMtime` and `ifIdentity` (both from
  *  loadTaskSettings) turn a concurrent edit, or a registered project added,
- *  retired or edited since the form was read, into TaskSettingsConflictError. */
-export function saveTaskSettings(contentDir: string, input: unknown, ifMtime?: number, ifIdentity?: string): LoadedSettings {
+ *  retired or edited since the form was read, into TaskSettingsConflictError.
+ *  Comments go only with `dropComments`; without it such a save is a TaskSettingsCommentsError. */
+export function saveTaskSettings(contentDir: string, input: unknown, ifMtime?: number, ifIdentity?: string, dropComments = false): LoadedSettings {
   const manifests = readProjectDocuments(dirname(resolve(contentDir))).canonical;
   if (ifIdentity !== undefined && ifIdentity !== identityRevision(manifests)) {
     throw new TaskSettingsConflictError("registered projects changed since the settings were read; reload before saving");
   }
-  const canonical = loadTaskSettings(contentDir, manifests).projects.filter((project) => manifests.some(({ manifest }) => manifest.key === project.key));
+  const current = loadTaskSettings(contentDir, manifests);
+  if (current.error) throw unusableSettings(current.error);
+  // Read again: what is changed is this text, and this read can fail where the one above did not.
+  const file = readSettingsFile(contentDir, []);
+  if (file.settings.error) throw unusableSettings(file.settings.error);
+  const canonical = current.projects.filter((project) => manifests.some(({ manifest }) => manifest.key === project.key));
   // Loader metadata that rides along when loaded settings are sent back is not part of the file.
   if (input && typeof input === "object" && !Array.isArray(input)) {
     const { identityRevision: _revision, identityError: _identity, manifestIssues: _manifests, registered: _registered, ...rest } = input as Record<string, unknown>;
@@ -318,29 +446,36 @@ export function saveTaskSettings(contentDir: string, input: unknown, ifMtime?: n
         .some((field) => JSON.stringify(candidate.data[field] || undefined) !== JSON.stringify(project[field] || undefined));
     });
     if (changed) throw new TaskSettingsInvalidError([{ field: "projects", message: "Edit canonical project metadata in its project manifest." }]);
-    const stored = readLegacySettings(contentDir, []).projects;
-    const legacy = stored.filter((project) => canonical.some(({ key }) => key === project.key));
-    // Rows that a manifest absorbed as aliases are not on the form; keep them stored.
-    const absorbed = stored.filter((row) => !manifests.some(({ manifest }) => manifest.key === row.key) && claimedBy(manifests, row));
-    proposed = { ...draft, projects: [...draft.projects.filter((row) => !canonical.some(({ key }) => key === row?.key)), ...legacy, ...absorbed],
+    const stored = file.settings.projects;
+    const projects: unknown[] = draft.projects.filter((row) => !canonical.some(({ key }) => key === row?.key));
+    // The rows of registered projects, and those that a manifest absorbed as aliases, are not on the form: they keep their place.
+    stored.forEach((row, i) => {
+      if (!canonical.some(({ key }) => key === row.key) && !claimedBy(manifests, row)) return;
+      const places = stored.slice(0, i).map(({ key }) => projects.findIndex((p) => (p as TaskProject | null)?.key === key));
+      projects.splice((places.filter((at) => at >= 0).at(-1) ?? -1) + 1, 0, row);
+    });
+    proposed = { ...draft, projects,
       defaultProject: defaultIsCanonical ? undefined : draft.defaultProject };
   }
   const parsed = TaskSettingsSchema.safeParse(proposed);
   if (!parsed.success) {
     throw new TaskSettingsInvalidError(parsed.error.issues.map((i) => ({ field: i.path.join(".") || "(settings)", message: i.message })));
   }
-  const file = settingsPath(contentDir);
-  const cur = existsSync(file) ? statSync(file).mtimeMs : 0;
-  if (ifMtime !== undefined && ifMtime !== cur) throw new TaskSettingsConflictError();
-  const clean = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== "" && !(Array.isArray(v) && !v.length)));
-  const doc = {
+  const clean = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== "" && !(Array.isArray(v) && !v.length))) as T;
+  const defaultProject = defaultIsCanonical ? draft?.defaultProject as string : parsed.data.defaultProject;
+  const { text, loses } = settingsFileText(file.text, {
     projects: parsed.data.projects.map(clean),
-    ...(defaultIsCanonical || parsed.data.defaultProject ? { defaultProject: defaultIsCanonical ? draft?.defaultProject : parsed.data.defaultProject } : {}),
+    ...(defaultProject ? { defaultProject } : {}),
     statuses: parsed.data.statuses.map(clean),
     priorities: parsed.data.priorities.map(clean),
-  };
-  const head = "# Task settings, edited on the dashboard (Tasks, Settings). See the core's docs/tasks-and-mcp.md.\n";
-  writeFileAtomic(file, head + stringifyYaml(doc));
+  }, manifests);
+  // The same save again, after one that was cut short, is no conflict: it writes what is already there.
+  if (ifMtime !== undefined && ifMtime !== file.settings.mtime && file.text !== text) throw new TaskSettingsConflictError();
+  // The text that was changed must still be the file's.
+  const at = settingsPath(contentDir);
+  if ((statSync(at, { throwIfNoEntry: false })?.mtimeMs ?? 0) !== file.settings.mtime) throw new TaskSettingsConflictError();
+  if (loses && !dropComments) throw new TaskSettingsCommentsError(file.settings.mtime);
+  writeFileAtomic(at, text);
   return loadTaskSettings(contentDir, manifests);
 }
 

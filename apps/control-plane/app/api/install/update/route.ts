@@ -1,13 +1,19 @@
 // GET  /api/install/update — what Update now would do, and what blocks it, without
 //                            changing anything: { plan, blockers, status }.
+// GET  /api/install/update?running=1 — only the job that a restart or an update would
+//                            stop: { running: { job } | null }; job is null when it
+//                            can't be read whether one runs (lib/data/running-job.ts).
 // POST /api/install/update — start the update: ops/scripts/update.mjs, copied to
 //      the temp folder and started outside this dashboard's process tree (WMI
 //      Win32_Process.Create), because it stops this dashboard, upgrades the core
 //      and packs, and starts it again. Answers 202 at once; the result is
-//      <state>/updates/status.json, which Dodd status (/status) reads when the dashboard
+//      <state>/updates/status.json, which Versions and updates reads when the dashboard
 //      is back. Refused on the staging dashboard, and while something blocks it.
 //      { stopMcp: true } lets the updater stop Dodd MCP servers (open Claude
 //      sessions) when they are all that blocks; anything else still refuses.
+//      While a job runs that would stop with the dashboard, both an update and a
+//      restart answer 409 with { running }. { stopping: <that running> } is the
+//      owner's yes, and it holds for the job that it names, not for another one.
 
 import fs from "node:fs";
 import os from "node:os";
@@ -18,6 +24,9 @@ import { NextResponse } from "next/server";
 import { writeFileAtomic } from "@dodd/core-lib";
 import { withoutMcpBridgeCredentials } from "@dodd/core-lib/mcp-bridge-env";
 import { PORT, ROOT, STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
+import { runningJob } from "@/lib/data/running-job";
+import { recordNotStarted } from "@/lib/data/update-history";
+import { allowed, stopsJob } from "@/lib/restart-words";
 import { STAGING_REFUSED, isStaging } from "@/lib/staging";
 import { makeLogger } from "@/lib/logger";
 
@@ -39,7 +48,8 @@ function readStatus() {
   }
 }
 
-export async function GET() {
+export async function GET(req: Request) {
+  if (new URL(req.url).searchParams.has("running")) return NextResponse.json({ running: await runningJob() });
   try {
     return NextResponse.json({ ...(await preflight()), status: readStatus(), staging: isStaging() });
   } catch (e) {
@@ -48,7 +58,7 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
-  let body: { restartOnly?: unknown; stopMcp?: unknown } = {};
+  let body: { restartOnly?: unknown; stopMcp?: unknown; stopping?: unknown } = {};
   try {
     body = (await req.json()) ?? {};
   } catch {
@@ -65,10 +75,14 @@ export async function POST(req: Request) {
     if ("error" in pre) return NextResponse.json({ error: pre.error }, { status: 500 });
     if (pre.plan.error) return NextResponse.json({ error: pre.plan.error }, { status: 409 });
     if (pre.plan.upToDate) return NextResponse.json({ error: "Up to date: nothing to install." }, { status: 409 });
-    if (pre.plan.blockers?.length) return NextResponse.json({ error: "Resolve these upgrade blockers first.", blockers: pre.plan.blockers }, { status: 409 });
-    if (pre.blockers.length && !(stopMcp && pre.mcpOnly)) return NextResponse.json({ error: "Close these first: they run from the checkouts being updated.", blockers: pre.blockers, mcpOnly: pre.mcpOnly === true }, { status: 409 });
+    if (pre.plan.blockers?.length) return NextResponse.json({ error: "The update can't start yet.", blockers: pre.plan.blockers }, { status: 409 });
+    if (pre.blockers.length && !(stopMcp && pre.mcpOnly)) return NextResponse.json({ error: "Close these first: they run from the folders that the update replaces.", blockers: pre.blockers, mcpOnly: pre.mcpOnly === true }, { status: 409 });
     planId = pre.plan.planId;
   }
+
+  // Looked at last, so that as little time as possible is left for another job to start.
+  const running = await runningJob();
+  if (!allowed(running, body.stopping)) return NextResponse.json({ error: stopsJob(running!, restartOnly ? "restart" : "update"), running }, { status: 409 });
 
   // A copy outside the core: the upgrade rewrites the core while the updater runs.
   const copy = path.join(os.tmpdir(), `dodd-update-${Date.now()}.mjs`);
@@ -98,7 +112,7 @@ export async function POST(req: Request) {
       spawn(process.execPath, args, { cwd: os.tmpdir(), detached: true, stdio: "ignore", env }).unref();
     }
   } catch (e) {
-    writeFileAtomic(statusFile, JSON.stringify({ state: "failed", attempt, at: new Date().toISOString(), error: `could not start the updater: ${(e as Error).message}` }, null, 2) + "\n");
+    recordNotStarted(attempt, (e as Error).message);
     return NextResponse.json({ error: (e as Error).message }, { status: 500 });
   }
   log.info("update started", { copy });

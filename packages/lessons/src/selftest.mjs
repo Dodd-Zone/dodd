@@ -19,7 +19,7 @@ import {
   firedInSession,
   formatLessons,
   loadLessons as loadLessonsRaw,
-  matchPrompt,
+  matchPrompt, broadPrompts,
   matchTool,
   commandSkeleton,
   rememberFired,
@@ -177,6 +177,13 @@ fs.mkdirSync(path.join(ws, "content", "vault", "lessons", "_template"), { recurs
   check("retired lessons never match", !p.includes("old"));
   check("cwd-scoped lessons match only there", !p.includes("scoped") && matchPrompt(all, "kafka", path.join(tmpRoot, "x", "other-repo")).some((l) => l.id === "scoped"));
   check("a keyword matches whole words only (lag is not flag)", !matchPrompt(all, "set the feature flag", ws).some((l) => l.id === "lag-flag"));
+  {
+    const ordinary = ["Fix the failing test in the parser, please.", "What does the parser do?", "Is it ready, and can we ship it to the users?"], broad = ["the", " A ", ",", ".", "é", "и"], own = ["kafka", "port", "c", "c#", "->", "deploy the app", "部署"];
+    check("broadPrompts names common words, single marks and single letters of another script, and no real keyword", JSON.stringify(broadPrompts([...broad, ...own, ""])) === JSON.stringify(broad), broadPrompts([...broad, ...own, ""]).join("|"));
+    const fires = (kw, text) => matchPrompt([{ ...all[0], id: "x", status: "active", triggers: { ...all[0].triggers, cwd: [], prompt: [kw] } }], text, ws).length === 1;
+    check("such a letter does match inside a longer word, and a latin one doesn't", fires("и", "проверить тесты") && !fires("c", "check"));
+    check("and a common word matches ordinary messages", ordinary.every((text) => broad.some((kw) => fires(kw, text))));
+  }
   check("an empty prompt matches nothing", matchPrompt(all, "  ", ws).length === 0);
   const t = matchTool(all, "Bash", { command: "cat <<'EOF'\nhi\nEOF" }, ws).map((l) => l.id);
   check("tool + input regexes match a heredoc", t.length === 1 && t[0] === "heredoc", t.join(","));
@@ -788,6 +795,70 @@ const sig = (o) => Object.entries(o).map(([k, v], i) => `${i === 0 ? "  - " : " 
     twice = e.message;
   }
   check("a decided proposal cannot be decided again", /already issue/.test(twice));
+  {
+    // One idea, one issue: what gh may have posted is on disk, and a second press asks first.
+    const w = makeWorkspace("post-once");
+    const file = path.join(w, ".dodd", "proposals", "queue.json");
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const idea = (cid) => ({ cid, status: "pending", source: { kind: "log", path: "missions/m/sessions/s/summary.md" }, mentions: [], draft: { title: `Idea ${cid}`, summary: "Words.", layer: "core" } });
+    fs.writeFileSync(file, JSON.stringify({ version: 1, seen: {}, backfilled: null, items: ["a", "b", "c", "d"].map(idea) }));
+    const item = (cid) => readProposals(w).items.find((i) => i.cid === cid);
+    let ran = 0;
+    const answering = (result, during) => () => {
+      ran++;
+      during?.();
+      return { status: 0, stdout: "", stderr: "", ...result };
+    };
+    const posted = { stdout: "https://github.com/o/r/issues/7\n" };
+    const press = (cid, runGh, more = {}) => {
+      try {
+        return { item: proposalToIssue(w, cid, { repo: "o/r", runGh, scan: clean, waitMs: 50, ...more }) };
+      } catch (error) {
+        return { error };
+      }
+    };
+
+    let before;
+    const unrecorded = press("a", answering(posted, () => {
+      before = item("a").posting;
+      fs.writeFileSync(`${file}.lock`, "{}"); // a writer that was cut off
+    }));
+    check("the attempt is on disk before gh is called", before?.title === "Idea a" && before.repo === "o/r", JSON.stringify(before));
+    check("an issue that can't be recorded is named by its address", unrecorded.error?.message.includes(posted.stdout.trim()), unrecorded.error?.message);
+    fs.rmSync(`${file}.lock`);
+    ran = 0;
+    const again = press("a", answering(posted));
+    check("the next press posts nothing and asks to look on GitHub", ran === 0 && again.error?.code === "POSTING_UNKNOWN" && /github\.com\/o\/r\/issues/.test(again.error.message) && item("a").status === "pending", again.error?.message);
+    const confirmed = press("a", answering(posted), { again: again.error?.attempt });
+    check("confirmed, it is posted and recorded, and the attempt is over", ran === 1 && confirmed.item?.status === "issue" && !item("a").posting, confirmed.error?.message);
+
+    const lost = press("b", answering({ status: 1, stderr: "Post https://api.github.com/graphql: context deadline exceeded" }));
+    check("a failure that doesn't say whether the issue was made says so", /may have been made/.test(lost.error?.message ?? "") && !!item("b").posting, lost.error?.message);
+    const unknown = press("b", answering(posted)).error;
+    press("b", answering({ status: null, stderr: "spawnSync gh ETIMEDOUT" }), { again: unknown?.attempt });
+    ran = 0;
+    const stale = press("b", answering(posted), { again: unknown?.attempt });
+    check("a confirmation is for the attempt it was asked about", ran === 0 && stale.error?.code === "POSTING_UNKNOWN" && stale.error.attempt !== unknown?.attempt, stale.error?.message);
+
+    for (const [status, stderr] of [[1, "HTTP 401: Bad credentials (https://api.github.com/graphql)"], [1, "Proposals runs as the gh account 'x', but gh has no token for it on this machine."], [null, "spawnSync gh ENOENT"]]) {
+      const refusal = press("c", answering({ status, stderr }));
+      check(`a refusal leaves no attempt behind: ${stderr.slice(0, 24)}`, /gh issue create failed/.test(refusal.error?.message ?? "") && !item("c").posting, JSON.stringify(item("c").posting));
+    }
+
+    press("d", answering({ status: null, stderr: "spawnSync gh ETIMEDOUT" }));
+    const first = item("d").posting;
+    press("d", answering({ status: 1, stderr: "HTTP 401: Bad credentials" }), { again: first?.id });
+    check("a refused second try doesn't forget the first, unknown one", !!first && item("d").posting?.id === first.id, JSON.stringify(item("d").posting));
+
+    const damaged = JSON.parse(fs.readFileSync(file, "utf8"));
+    damaged.items.push({ ...idea("e"), posting: {} });
+    fs.writeFileSync(file, JSON.stringify(damaged));
+    ran = 0;
+    const held = press("e", answering(posted));
+    check("an attempt that has lost its id still asks first", ran === 0 && held.error?.code === "POSTING_UNKNOWN" && /github\.com\/o\/r\/issues for “Idea e”/.test(held.error.message) && !/undefined/.test(held.error.message), held.error?.message ?? "posted");
+    const released = press("e", answering(posted), { again: held.error?.attempt });
+    check("and it can be confirmed", ran === 1 && released.item?.status === "issue", released.error?.message);
+  }
   const lesson = proposalToLesson(p, cidOf("Plain bullet without bold"));
   check("a knowledge idea goes to the lesson queue as a candidate", lesson.status === "lesson" && readQueue(p).items.some((i) => i.cid === lesson.outcome.ref && i.source.kind === "proposal"));
   const merged = mergeProposal(p, cidOf("A ship skill"), cidOf("Org channel list"));

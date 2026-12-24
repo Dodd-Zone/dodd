@@ -68,7 +68,7 @@ try {
   check("the core has no exchange_* tools, and the parity catalog lists none", !tools.some(name => name.startsWith("exchange_")) && !declaredTools.some(name => name.startsWith("exchange_")));
 
   const expected = ["activity_list", "content_read", "content_search", "decision_ask", "decision_get", "decision_list", "inbox_archive", "inbox_capture", "inbox_list", "inbox_triage", "project_list", "task_comment", "task_create", "task_get", "task_link_session", "task_list", "task_update", "dodd_brief", "project_get", "knowledge_search", "knowledge_read", "project_context", "project_relationships", "knowledge_propose_update", "knowledge_propose_related_update", "knowledge_update_get", "knowledge_update_list", "knowledge_reconcile_update", "knowledge_propose_restore", "knowledge_propose_related_restore"].sort();
-  expected.push("presence_list", "presence_set", "notice_send", "session_find", "session_log_write", "roadmap_list", "roadmap_get", "roadmap_step_update", "roadmap_sync"); expected.sort();
+  expected.push("presence_list", "presence_set", "notice_send", "session_find", "session_log_write", "roadmap_list", "roadmap_get", "roadmap_step_update", "roadmap_sync", "feedback_report"); expected.sort();
   check("lists task, workspace and knowledge tools", JSON.stringify(tools) === JSON.stringify(expected), tools.join(","));
   const registeredTools = await client.listTools();
   const sessionFindRegistration = registeredTools.tools.find((tool) => tool.name === "session_find");
@@ -250,6 +250,12 @@ try {
   }
   const qa = body(await call("decision_ask", { question: "Ship on Friday?", options: ["yes", "wait"], asked_by: { kind: "session", ref: "0f0e0d0c-0b0a" } }));
   check("decision_ask stores an open question", /^Q-/.test(qa.id) && body(await call("decision_list")).total === 1);
+  const named = { references: ["docs/ports.md", "D:\\not there\\x.md"], sessions: ["0f0e0d0c-0b0a"] };
+  const withEvidence = body(await call("decision_ask", { question: "Rests on something?", options: ["yes", "no"], asked_by: { kind: "session", ref: "0f0e0d0c-0b0a" }, ...named }));
+  const kept = body(await call("decision_get", { id: withEvidence.id }));
+  check("decision_ask keeps references and sessions as text, whether they exist or not", JSON.stringify([kept.references, kept.sessions]) === JSON.stringify([named.references, named.sessions]), JSON.stringify(kept));
+  check("decision_ask takes at most 10 of each, and a question without them has no such field", (await call("decision_ask", { question: "Too many?", options: ["yes", "no"], asked_by: { kind: "job", ref: "x" }, references: Array(11).fill("a.md") }) as Result).isError === true && !("references" in qa) && !("sessions" in qa));
+  answerDecision(stateDir, withEvidence.id, "no");
   check("decision_ask with one option is a tool error", (await call("decision_ask", { question: "Ok?", options: ["yes"], asked_by: { kind: "job", ref: "x" } }) as Result).isError === true);
   check("an unanswered question has no answer yet", body(await call("decision_get", { id: qa.id })).answer === undefined);
   answerDecision(stateDir, qa.id, "wait");
@@ -339,6 +345,53 @@ try {
     rmSync(join(stateDir, "presence", nextSid + ".json"), { force: true });
     check("dodd_brief names a session's next action and its task", briefWithNext.includes("## Next actions (1)") && briefWithNext.includes("T-0001 Re-run the MCP selftest, then hand off (session aaaaaaaa,") && briefWithNext.length <= BRIEF_MAX_CHARS, briefWithNext.slice(0, 500));
     check("task_list scope names the scope it applied", body(await call("task_list", { scope: "overdue" })).scope === "overdue" && (await call("task_list", { scope: "nonsense" }) as Result).isError === true);
+  }
+  {
+    // A question that can't be read is said by both tools. Only a missing one is nothing.
+    process.env.DODD_DASHBOARD_URL = "http://127.0.0.1:9";
+    const briefNow = async () => (((await call("dodd_brief")) as Result).content[0].text ?? "") as string;
+    const listNow = async () => body(await call("decision_list")) as { total: number; not_read?: { id: string }[] };
+    const questions = join(stateDir, "decisions");
+    const waiting = body(await call("decision_ask", { question: "Still waiting?", options: ["yes", "no"], asked_by: { kind: "session", ref: "0f0e0d0c-0b0a" } }));
+    const before = await listNow();
+    renameSync(questions, `${questions}-away`);
+    const missing = await listNow();
+    check("a missing questions folder is an empty queue", missing.total === 0 && !missing.not_read && !/could not be read|could be read/.test(await briefNow()), JSON.stringify(missing));
+    renameSync(`${questions}-away`, questions);
+
+    const damaged = join(questions, "Q-damaged1.json");
+    writeFileSync(damaged, "{");
+    const short = await listNow();
+    check("decision_list names a damaged question, which is in no total", short.total === before.total && JSON.stringify(short.not_read?.map((q) => q.id)) === '["Q-damaged1"]', JSON.stringify(short.not_read));
+    const shortBrief = await briefNow();
+    check("dodd_brief from the files says not every question could be read", shortBrief.includes(`Questions waiting for an answer: at least ${before.total} (not all could be read)`), shortBrief);
+    rmSync(damaged);
+
+    /** `fn` while the path may not be opened. Where that can't be arranged (root, Windows), nothing is checked. */
+    const shut = async (path: string, fn: () => Promise<void>) => {
+      const mode = fs.statSync(path).mode;
+      fs.chmodSync(path, 0);
+      try {
+        let open = true;
+        try { if (fs.statSync(path).isDirectory()) readdirSync(path); else readFileSync(path); } catch { open = false; }
+        if (open) console.log(`--   ${path} can't be shut here`);
+        else await fn();
+      } finally {
+        fs.chmodSync(path, mode);
+      }
+    };
+    await shut(join(questions, `${waiting.id}.json`), async () => {
+      const list = await listNow();
+      check("decision_list names a question that may not be opened", list.total === before.total - 1 && !!list.not_read?.some((q) => q.id === waiting.id), JSON.stringify(list));
+      check("dodd_brief then says the same", /Questions waiting for an answer: (at least \d|unknown)/.test(await briefNow()));
+    });
+    await shut(questions, async () => {
+      check("decision_list fails on a folder that may not be opened", ((await call("decision_list")) as Result).isError === true);
+      check("dodd_brief then says the questions are unknown", (await briefNow()).includes("Questions waiting for an answer: unknown"));
+    });
+    await call("decision_get", { id: waiting.id });
+    answerDecision(stateDir, waiting.id, "yes");
+    await call("decision_get", { id: waiting.id });
   }
   delete process.env.DODD_DASHBOARD_URL;
 

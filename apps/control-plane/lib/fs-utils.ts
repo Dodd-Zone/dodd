@@ -31,6 +31,10 @@ export function normalizeDate(raw: unknown): string {
   return String(raw);
 }
 
+/** The title of a header as words: YAML reads `title: 2026` as a number and `title: 2026-12-01` as a day, `title: true` as a yes. A list or the like is none. */
+export const titleOf = (raw: unknown): string =>
+  typeof raw === "number" || typeof raw === "boolean" ? String(raw) : typeof raw === "string" || raw instanceof Date ? normalizeDate(raw) : "";
+
 // Pull H1 + lead paragraph from a markdown body for card previews.
 export function deriveCard(content: string): Card {
   // Split on CRLF too: with "\r" left on each line the H1 pattern never
@@ -57,10 +61,9 @@ export function deriveCard(content: string): Card {
 // "<job>/<YYYY-MM>/<file>.md" (content/ops-runs/<job>/...) — no "runs/" segment.
 export function safeResolve(id: string): string | null {
   const filePath = path.resolve(OPS_RUNS_DIR, id);
-  if (!filePath.startsWith(OPS_RUNS_DIR + path.sep) && filePath !== OPS_RUNS_DIR) {
-    return null;
-  }
-  return filePath;
+  // The folder itself is an answer too: the routes then say that it is no report.
+  if (filePath === OPS_RUNS_DIR) return OPS_RUNS_DIR;
+  return filePath.startsWith(OPS_RUNS_DIR + path.sep) ? filePath : null;
 }
 
 // Logical-id resolver (universal item paths). Content-tier ids (missions/, vault/,

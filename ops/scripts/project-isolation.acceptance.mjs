@@ -134,7 +134,7 @@ try {
 
   // U2: before any approval the app is paused; ?tab=overview is always native.
   await page.goto(`${base}/projects/ATLAS?tab=app`, { waitUntil: "load" });
-  check("U2", "an app that is not approved shows the native Overview with one notice", (await page.locator(".a-banner[role=status]").first().textContent())?.includes("paused") && !(await page.$("iframe")), await page.content());
+  check("U2", "an app that is not approved has a tab that says so, and no frame", (await page.locator(".dodd-project .dodd-alert").first().textContent())?.includes("paused") && !(await page.$("iframe")), await page.content());
   await page.goto(`${base}/projects/ATLAS?tab=overview`, { waitUntil: "load" });
   check("U2", "?tab=overview is native: no frame", !(await page.$("iframe")));
 
@@ -150,9 +150,12 @@ try {
 
   // Overview with widgets (U9 tier 2): a file, an invalid value, a feed and a revoked feed.
   await page.goto(`${base}/projects/ATLAS`, { waitUntil: "load" });
-  const widget = (id) => page.locator(`.pj-widget`).nth(["open-incidents", "broken", "btc", "eth"].indexOf(id)).getAttribute("data-state");
+  // Opening the page fetches nothing: the feeds come with Refresh.
+  await page.locator(".dodd-project-overview").getByRole("button", { name: "Refresh" }).click();
+  await page.waitForFunction(() => document.querySelectorAll(".dodd-project-overview .dodd-value-widget")[2]?.getAttribute("data-state") === "ok", null, { timeout: 15000 }).catch(() => {});
+  const widget = (id) => page.locator(".dodd-project-overview .dodd-value-widget").nth(["open-incidents", "broken", "btc", "eth"].indexOf(id)).getAttribute("data-state");
   check("U9", "widgets: a project file, an invalid value, a feed and a feed scoped elsewhere", [await widget("open-incidents"), await widget("broken"), await widget("btc"), await widget("eth")].join() === "ok,invalid,ok,revoked");
-  const accent = await page.evaluate(() => ({ region: getComputedStyle(document.querySelector(".projects")).getPropertyValue("--project-accent").trim(), body: getComputedStyle(document.body).getPropertyValue("--project-accent").trim() }));
+  const accent = await page.evaluate(() => ({ region: getComputedStyle(document.querySelector(".dodd-project")).getPropertyValue("--project-accent").trim(), body: getComputedStyle(document.body).getPropertyValue("--project-accent").trim() }));
   check("U9", "the project accent is set on the content region only", accent.region.toLowerCase() === "#3d8bfd" && accent.body === "", JSON.stringify(accent));
   await shot("overview"); await audit("Overview");
 
@@ -192,12 +195,12 @@ try {
   check("U9", "a report renders the kit's elements", (await report.evaluate(() => Boolean(document.querySelector("dodd-table table")))));
   await shot("report"); await audit("Report tab");
   // Switching between two report tabs from the tab row is a new frame, not a navigation of the old one.
-  await page.click('a.c-tab[href$="tab=hostile"]');
+  await page.click('.dodd-project .dodd-tabs a[href$="tab=hostile"]');
   await page.waitForURL(/tab=hostile/, { timeout: 10000 });
   await page.waitForSelector('iframe[data-tab="hostile"]', { timeout: 10000 }).catch(() => {});
   await sleep(1000);
   check("U8", "a tab-row click from one report to another shows the other report, not a closed frame", Boolean(await page.$('iframe[data-tab="hostile"]')) && !(await page.$("[data-fallback=navigated]")));
-  await page.click('a.c-tab[href$="tab=app"]');
+  await page.click('.dodd-project .dodd-tabs a[href$="tab=app"]');
   await page.waitForURL(/tab=app/, { timeout: 10000 });
   await page.waitForSelector('.pj-doc[data-ready]', { timeout: 10000 }).catch(() => {});
   check("U8", "a tab-row click from a report to the app starts the app", Boolean(await page.$('.pj-doc[data-ready] iframe[data-tab="app"]')) && !(await page.$("[data-fallback=navigated]")));
@@ -233,10 +236,12 @@ try {
   check("U5", "loading and refreshing the app changed nothing under content/ or durable state", snapshot() === beforeLoad);
   await shot("app"); await audit("App tab");
 
+  // The first press in a frame, as long as a finger's. One of 0 ms can reach the page after the app's request, which is then refused.
+  const HELD = { delay: 60 };
   // U9: a save after the owner's click, a trigger after the confirm, then a revocation.
   app = await frameOf("app");
   await page.waitForSelector('.pj-doc[data-ready]', { timeout: 10000 });
-  await app.click("#save");
+  await app.click("#save", HELD);
   await sleep(1500);
   const notes = path.join(ws, "content/projects/atlas/_local/app/notes.json");
   check("U9", "a save after the owner's click in the app is written under _local/", fs.existsSync(notes) && fs.readFileSync(notes, "utf8").includes("Saved by a click"));
@@ -270,7 +275,7 @@ try {
   await page.waitForSelector('.pj-doc[data-ready]', { timeout: 10000 });
   const caps2 = await page.evaluate(async () => (await fetch("/api/projects/ATLAS/app/capabilities")).json());
   const revoked = await grant({ actions: ["task.get"], saves: [], feeds: [], triggers: [], artifact: caps2.app.artifact, ifRevision: caps2.revision, confirmed: true });
-  await app.click("#save");
+  await app.click("#save", HELD);
   await page.waitForSelector("[data-refused]", { timeout: 5000 }).catch(() => {});
   check("U3", "after a revoke the next call is refused, the banner shows and the app keeps running", revoked.status === 200 && Boolean(await page.$("[data-refused]")) && Boolean(await page.$('iframe[data-tab="app"]')));
   await shot("refused");

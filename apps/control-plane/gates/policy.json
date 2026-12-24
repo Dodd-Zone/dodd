@@ -27,10 +27,7 @@
     "neutral": [
       "none", "transparent", "inherit", "var(--line)", "var(--line-strong)", "var(--border)", "var(--border-strong)",
       "var(--dodd-color-separator)"
-    ],
-    "allowedWidth": ["2px", "var(--dodd-border-selected-bar)"],
-    "allowedColours": ["var(--accent)", "var(--dodd-color-emerald)"],
-    "selectedSelectors": [".selected", "[data-selected]", "[data-selected=\"true\"]", "[aria-selected=\"true\"]"]
+    ]
   },
   "legacy": {
     "prefixes": [

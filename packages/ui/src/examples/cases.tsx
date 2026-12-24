@@ -8,7 +8,13 @@ import { Menu } from '../menu/Menu.tsx';
 import { Path } from '../path/Path.tsx';
 import { TextLink } from '../text-link/TextLink.tsx';
 import { Tooltip } from '../tooltip/Tooltip.tsx';
+import { asCleanHtml, documentHtml } from '../document/tree.ts';
+import { pictureHtml } from '../document/pictures.ts';
+import { Document } from '../document/Document.tsx';
 import { emit, ITEMS } from './actions.tsx';
+import { LogReadAgain, LongComparison } from './compare.tsx';
+import { LOOKALIKES } from './reading.tsx';
+import { AROUND_CODE, LongSession, SessionReadAgain, SessionWithGap } from './transcript.tsx';
 
 type HostActions = Record<string, (value?: never) => void>;
 
@@ -37,6 +43,25 @@ function Records({ name, controlled = false, deaf = false }: { name: string; con
     <Row>
       <InlineConfirm
         question="Delete it?" confirmLabel="Delete" tone="destructive" record={record} {...(controlled ? { open } : {})}
+        onOpenChange={change} onConfirm={() => emit(`delete ${record}`)} trigger={<Button variant="destructive">Remove</Button>}
+      />
+    </Row>
+  );
+}
+
+/** One confirm for several rows: a new question for each record, and the host keeps which record it asks about. */
+function KeyedRecords(): ReactElement {
+  const [askedFor, setAskedFor] = useState<string | null>(null);
+  const [record, setRecord] = useState('A');
+  useHostAction('recordKeyed', (next: string) => { setRecord(next); setAskedFor(next); });
+  const change = (next: boolean) => {
+    emit(`${record} ${next ? 'opens' : 'closes'}`);
+    setAskedFor((now) => (next ? record : now === record ? null : now));
+  };
+  return (
+    <Row>
+      <InlineConfirm
+        key={record} question="Delete it?" confirmLabel="Delete" tone="destructive" record={record} open={askedFor === record}
         onOpenChange={change} onConfirm={() => emit(`delete ${record}`)} trigger={<Button variant="destructive">Remove</Button>}
       />
     </Row>
@@ -79,6 +104,12 @@ function ChangesContent(): ReactElement {
   return icon ? <Button icon="refresh" label="Refresh" /> : <Button icon="refresh">Refresh</Button>;
 }
 
+/** An icon button that stays open: it opens no popup, so nothing takes the place of its tooltip. */
+function StaysOpen(): ReactElement {
+  const [open, setOpen] = useState(true);
+  return <Button icon="chevron-left" label="Collapse sidebar" aria-expanded={open} onClick={() => setOpen(!open)} />;
+}
+
 /** The host's own handler and ref on a trigger, and refs into the other components. */
 function Refs(): ReactElement {
   const trigger = useRef<HTMLButtonElement>(null);
@@ -113,10 +144,12 @@ export const cases: Readonly<Record<string, ReactElement>> = {
   record: <Records name="record" />,
   'record-controlled': <Records name="recordControlled" controlled />,
   'record-kept-open': <Records name="recordKeptOpen" controlled deaf />,
+  'record-keyed': <KeyedRecords />,
   menu: <HostMenu />,
   row: <ClickableRow />,
   swap: <Tooltip text="Opens the panel" className="mine"><Swaps /></Tooltip>,
   content: <ChangesContent />,
+  'stays-open': <StaysOpen />,
   panel: <div className="ex-panel" onKeyDown={(e) => { if (e.key === 'Escape') emit('panel closes'); }}><Button icon="x" label="Close" /></div>,
   refs: <Refs />,
   'path-hebrew': <Path path="/srv/atlas/ראשון/שני/report.md" />,
@@ -124,5 +157,14 @@ export const cases: Readonly<Record<string, ReactElement>> = {
   'path-disguised': <Path path={'/srv/atlas/projects/in/report\u202emd.exe'} />,
   'path-line-break': <Path path={'/srv/atlas/projects/in/two\nlines.md'} />,
   'path-blank': <Path path=" " />,
+  'compare-long': <LongComparison />,
+  'transcript-long': <LongSession />,
+  'transcript-gap': <SessionWithGap />,
+  'transcript-around-code': AROUND_CODE,
+  'transcript-read-again': <SessionReadAgain />,
+  'log-read-again': <LogReadAgain />,
+  lookalikes: <div>{LOOKALIKES.map((html) => <Document key={html} html={asCleanHtml(html)} />)}</div>,
+  'lookalikes-plain': <div dangerouslySetInnerHTML={{ __html: LOOKALIKES.map((html) => documentHtml({ html: asCleanHtml(html) })).join('') }} />,
+  'lookalikes-after-picture': <div>{LOOKALIKES.map((html) => <Document key={html} html={asCleanHtml(pictureHtml({ address: 'https://charts.example.com/first.png', state: 'failed' }) + html)} />)}</div>,
   'link-blank': <TextLink href="https://example.com/atlas" label=" " kind="external" />,
 };

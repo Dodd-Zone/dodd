@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // One-click update: stop the dashboard, upgrade the core and packs to their newest
-// releases (upgrade.mjs --yes), start the dashboard again. Update now on Dodd status (/status)
+// releases (upgrade.mjs --yes), start the dashboard again. Update now on System > Versions and updates (/system?tab=versions)
 // runs it; so can a person.
 //
 //   node ops/scripts/update.mjs --ws <workspace> [--core <core>] [--port 38472]
@@ -31,7 +31,7 @@
 //    stops here, with nothing stopped (status "failed").
 // 3. stop the dashboard (stop-running.ps1 on Windows, stop-running.mjs on macOS and Linux,
 //    -Port <port>), then --phase commit: the switch, automatic migrations only (one that
-//    needs a yes waits on Dodd status), the new core's check. A failure there has rolled
+//    needs a yes waits on System > Versions and updates), the new core's check. A failure there has rolled
 //    back (status "rolled-back", or "rollback-incomplete" when a migrated file changed since).
 // 4. let the selected adapter prepare the build, then start the dashboard via that adapter
 //    or the workspace restart script. When the new release does not build or listen in
@@ -51,6 +51,14 @@ import path from 'node:path';
 import net from 'node:net';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+
+// Self-contained twin of lib/no-background-compile.mjs, which says why: without V8's background compile threads
+// this command always ends. It starts itself again in place, before anything has run.
+const V8_OPTIONS = ['--no-concurrent-recompilation', '--no-concurrent-sparkplug'];
+if (process.platform !== 'win32' && process.execve && !V8_OPTIONS.every((o) => process.execArgv.includes(o))) {
+  try { process.execve(process.execPath, [process.execPath, ...process.execArgv, ...V8_OPTIONS, ...process.argv.slice(1)]); }
+  catch { /* refused by the system: Node 26.1 and newer go on without the options; Node 24 and 26.0 end here, before anything has run */ }
+}
 
 const argv = process.argv.slice(2);
 const flag = (n) => argv.includes(n);

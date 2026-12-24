@@ -251,7 +251,7 @@ const ALL = CI_GROUPS.join(' ');
 // One concrete path per SELF_PROTECTED pattern (a wildcard needs a sample; evidence.mjs is not in core yet).
 const SAMPLES = ['.github/path-map.json', '.github/workflows/ci.yml', '.github/ISSUE_TEMPLATE/x.yml', 'ops/scripts/ci-select.mjs', 'ops/scripts/ci-summary.mjs', 'ops/scripts/ci-local.mjs',
   'ops/scripts/review-tier.mjs', 'ops/scripts/lib/ci-paths.mjs', 'ops/scripts/lib/path-map.mjs', 'ops/scripts/lib/ci-commands.mjs', 'ops/scripts/lib/path-map-lint.mjs', 'ops/scripts/lib/workflow-lint.mjs', 'ops/scripts/path-map.selftest.mjs', 'ops/scripts/ci-select.selftest.mjs', 'ops/scripts/fixtures/path-map-history.json', 'ops/scripts/lib/release-flow.mjs', 'ops/scripts/lib/gh.mjs', 'ops/scripts/lib/pnpm.mjs', 'ops/scripts/council-gate.mjs',
-  'ops/scripts/council-new-thing.mjs', 'ops/scripts/lib/council.mjs', 'ops/scripts/lib/council-pass.mjs', 'ops/scripts/lib/ci-attest.mjs', 'ops/scripts/evidence.mjs'];
+  'ops/scripts/council-new-thing.mjs', 'ops/scripts/lib/council.mjs', 'ops/scripts/lib/council-pass.mjs', 'ops/scripts/lib/council-scan.mjs', 'ops/scripts/lib/review-gate.mjs', 'ops/scripts/lib/pr-objects.mjs', 'ops/scripts/lib/leak-rules.mjs', 'ops/scripts/lib/ci-attest.mjs', 'ops/scripts/evidence.mjs'];
 // A map that tries to exempt every protected path: a docs-style rule (no groups) ahead of everything.
 const hostile = compilePathMap({ ...raw, rules: [{ id: 'exempt', paths: ['.github/**', 'ops/scripts/**', 'ops/scripts/lib/**'], groups: [] }, ...raw.rules] });
 check('every SELF_PROTECTED pattern has a sample that it protects', SELF_PROTECTED.every((p) => SAMPLES.some((s) => globRegex(p).test(s))), SELF_PROTECTED.filter((p) => !SAMPLES.some((s) => globRegex(p).test(s))));
@@ -396,7 +396,7 @@ check('lint: an ungated job added to "always" is accepted, but is still checked 
 check('lint: a job gated on a group alone (no code output) counts as gated', wf(edit("needs.changes.outputs.code == 'true' &&\n        contains(needs.changes.outputs.groups, 'dashboard') }}\n    runs-on", "contains(needs.changes.outputs.groups, 'dashboard') }}\n    runs-on")).length === 0);
 check('lint: a heavy job that lost its needs: changes is reported', wf(edit('  checks-scripts:\n    needs: changes\n', '  checks-scripts:\n')).some((p) => /job "checks-scripts" is neither gated/.test(p)));
 check('lint: a heavy job that lost its if: is reported', wf(edit("    if: >-\n      ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.code == 'true' }}\n", '')).some((p) => /job "checks" is neither gated/.test(p)));
-check('lint: a job missing from ci-summary.needs is reported', wf(edit('checks-dashboard, dashboard-e2e, macos]', 'checks-dashboard, macos]')).some((p) => /job "dashboard-e2e" is not in ci-summary.needs/.test(p)));
+check('lint: a job missing from ci-summary.needs is reported', wf(edit('dashboard-e2e, macos]', 'macos]')).some((p) => /job "dashboard-e2e" is not in ci-summary.needs/.test(p)));
 check('lint: ci-summary.needs naming a job that does not exist is reported', wf(edit('dashboard-e2e, macos]', 'dashboard-e2e, macos, nope]')).some((p) => /names "nope"/.test(p)));
 check('lint: ci-summary without if: always() is reported', wf(edit('    if: ${{ always() }}\n    needs: [leak-scan', '    needs: [leak-scan')).some((p) => /if: always\(\)/.test(p)));
 check('lint: an always job gated on groups is reported', wf(edit('  leak-scan:\n', "  leak-scan:\n    if: ${{ needs.changes.outputs.code == 'true' }}\n")).some((p) => /"leak-scan" is in "always" but is gated/.test(p)));
@@ -416,15 +416,39 @@ for (const [name, bad] of [['always() && false', '${{ always() && false }}'], ['
 }
 check('lint: ci-summary with if: always() written without the braces is accepted', wf(edit(SUMMARY_IF, '    if: always()\n    needs: [leak-scan')).length === 0);
 check('lint: ci-summary with no if: at all is reported', wf(edit(SUMMARY_IF, '    needs: [leak-scan')).some((x) => /exactly if: always\(\)/.test(x)));
-const E2E_TAIL = " }}\n    runs-on: ubuntu-latest\n    timeout-minutes: 25";
+const E2E_TAIL = " }}\n    runs-on: ubuntu-latest\n    timeout-minutes: 25\n    steps: &e2e-steps";
 const E2E_GATE = "contains(needs.changes.outputs.groups, 'dashboard')";
 for (const [name, tail] of [['gate && false', ' && false'], ['gate && push only', " && github.event_name == 'push'"], ['gate && !x', " && !contains(github.ref, 'x')"], ['gate || always()', ' || always()']]) {
-  check(`lint: a heavy job gated as "${name}" is reported`, wf(edit(E2E_GATE + E2E_TAIL, E2E_GATE + tail + E2E_TAIL)).some((x) => /job "dashboard-e2e" is neither gated.*not a canonical term/.test(x)));
+  check(`lint: a heavy job gated as "${name}" is reported`, wf(edit(E2E_GATE + E2E_TAIL, E2E_GATE + tail + E2E_TAIL)).some((x) => /job "dashboard-e2e-1" is neither gated.*not a canonical term/.test(x)));
 }
-check('lint: a negated group gate is reported', wf(edit(E2E_GATE + E2E_TAIL, '!' + E2E_GATE + E2E_TAIL)).some((x) => /job "dashboard-e2e" is neither gated/.test(x)));
-const OR_GATE = "(contains(needs.changes.outputs.groups, 'dashboard') || contains(needs.changes.outputs.groups, 'scripts'))";
-check('lint: a gate OR-ed with something that is not a group test is reported', wf(edit(OR_GATE, "(contains(needs.changes.outputs.groups, 'dashboard') || github.event_name == 'push')")).some((x) => /job "checks-dashboard" is neither gated/.test(x)));
-check('lint: the canonical OR of group tests is accepted, in either order', wf(edit(OR_GATE, "(contains(needs.changes.outputs.groups, 'scripts') || contains(needs.changes.outputs.groups, 'dashboard'))")).length === 0);
+check('lint: a negated group gate is reported', wf(edit(E2E_GATE + E2E_TAIL, '!' + E2E_GATE + E2E_TAIL)).some((x) => /job "dashboard-e2e-1" is neither gated/.test(x)));
+const ONE_GATE = E2E_GATE + " }}\n    env:"; // the gate of checks-dashboard
+const orGate = (other) => `(${E2E_GATE} || ${other}) }}\n    env:`;
+check('lint: a gate OR-ed with something that is not a group test is reported', wf(edit(ONE_GATE, orGate("github.event_name == 'push'"))).some((x) => /job "checks-dashboard" is neither gated/.test(x)));
+check('lint: the canonical OR of group tests is accepted, in either order', wf(edit(ONE_GATE, orGate("contains(needs.changes.outputs.groups, 'scripts')"))).length === 0);
+// The browser suite in parts: together they must be the whole suite, and dashboard-e2e must answer for every one.
+const PART = '--shard "${GITHUB_JOB##*-}/6"';
+const RUN = '        run: node apps/control-plane/e2e/run.mjs ';
+const without = (n) => edit(`  dashboard-e2e-${n}:\n    needs: changes`, `  other-${n}:\n    needs: changes`);
+for (const [name, change, want] of [
+  ['one part under another id', without(4), /run by exactly the jobs/],
+  ['fewer parts than the run step names', edit(PART, '--shard "${GITHUB_JOB##*-}/7"'), /must run e2e\/run\.mjs/],
+  ['the same part in every job', edit(PART, '--shard 1/4'), /must run e2e\/run\.mjs/],
+  ['a second --shard', edit(PART, PART + ' --shard 1/9'), /must run e2e\/run\.mjs/],
+  ['only some specs', edit(PART, PART + ' --only system'), /must run e2e\/run\.mjs/],
+  ['a suite step that can be skipped', edit(RUN, "        if: github.event_name == 'push'\n" + RUN), /must run e2e\/run\.mjs/],
+  ['a part with its own GITHUB_JOB', edit('    steps: *e2e-steps', '    env:\n      GITHUB_JOB: x-1\n    steps: *e2e-steps'), /must not set GITHUB_JOB/],
+  ['dashboard-e2e not needing a part', edit('dashboard-e2e-5, dashboard-e2e-6]\n    if', 'dashboard-e2e-5]\n    if'), /must need "dashboard-e2e-6"/],
+  ['dashboard-e2e not looking at a part', edit('${{ needs.dashboard-e2e-2.result }}', 'success'), /must need "dashboard-e2e-2"/],
+]) {
+  check(`lint: ${name} is reported`, wf(change).some((p) => want.test(p)), wf(change));
+}
+check('lint: the whole suite in the one job dashboard-e2e is still accepted (the shape on stage today)', (() => {
+  const whole = ciText.replace(/  dashboard-e2e-1:[\s\S]*?(?=  # The required check)/, (parts) => parts.slice(0, parts.indexOf('  dashboard-e2e-2:'))
+    .replace('dashboard-e2e-1:', 'dashboard-e2e:').replace(PART + ' ', ''))
+    .replace(/dashboard-e2e-1, dashboard-e2e-2, dashboard-e2e-3, dashboard-e2e-4, dashboard-e2e-5, dashboard-e2e-6, dashboard-e2e, macos\]/, 'dashboard-e2e, macos]');
+  return whole !== ciText && lintWorkflow(whole, map, yaml).length === 0;
+})());
 check('lint: !cancelled() and success() alone are not a gate', wf(edit("needs.changes.result == 'success' && needs.changes.outputs.code == 'true' &&\n        contains(needs.changes.outputs.groups, 'scripts') }}", "needs.changes.result == 'success' }}")).some((x) => /job "checks-scripts" is neither gated.*neither the code output nor a group/.test(x)));
 check('lint: a gate that only a YAML comment mentions does not count', wf(edit("    if: >-\n      ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.code == 'true' }}\n", "    # if: needs.changes.outputs.code == 'true'\n")).some((x) => /job "checks" is neither gated/.test(x)));
 check('lint: a group named only in a comment is still unused', (() => {

@@ -12,8 +12,9 @@ name: ci
 # GitHub-hosted runners only (docs/maintenance.md, "CI cost and the runner"). No job
 # names a self-hosted runner or reads a runner variable, so a fork's pull request can
 # never reach a machine of ours:
-# - the three self-test jobs (`checks`, `checks-scripts`, `checks-dashboard`) and the
-#   browser job `dashboard-e2e` run in parallel on ubuntu-latest;
+# - the five self-test jobs (`checks`, `checks-scripts`, `checks-dashboard`,
+#   `checks-dashboard-2`, `checks-dashboard-scripts`) and the six browser jobs
+#   `dashboard-e2e-1` to `-6` run in parallel on ubuntu-latest;
 # - the short jobs (`leak-scan`, `changelog`, `changes`) run on ubuntu-latest too,
 #   so they never wait for a self-test job;
 # - the macOS job (about 10x the minutes) runs only while the MACOS_CI variable is 1,
@@ -140,7 +141,7 @@ jobs:
             printf 'groups=packages hooks scripts dashboard\ncode=true\n' | tee -a "$GITHUB_OUTPUT"
           fi
 
-  # The self-tests are split into three jobs that run at the same time on separate
+  # The self-tests are split into five jobs that run at the same time on separate
   # runners. Each installs on its own. Together they hold every "- run:" line, in
   # the order release.mjs and ci-local.mjs replay them (lib/ci-commands.mjs), and
   # release.mjs's reuse of a stage push looks for each command in any passed job
@@ -234,7 +235,7 @@ jobs:
     needs: changes
     if: >-
       ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.code == 'true' &&
-        (contains(needs.changes.outputs.groups, 'dashboard') || contains(needs.changes.outputs.groups, 'scripts')) }}
+        contains(needs.changes.outputs.groups, 'dashboard') }}
     env:
       CI_GROUPS: ${{ needs.changes.outputs.groups }}
     runs-on: ubuntu-latest
@@ -253,10 +254,17 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Native modules
         run: node ops/scripts/ensure-native.mjs
+      - name: Next build cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: apps/control-plane/.next/cache
+          key: next-build-${{ runner.os }}-node26-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('apps/control-plane/app/**', 'apps/control-plane/components/**', 'apps/control-plane/lib/**') }}
+          restore-keys: |
+            next-build-${{ runner.os }}-node26-${{ hashFiles('pnpm-lock.yaml') }}-
       # Build first so control-plane selftest (pack-routes) and both smoke steps reuse .next.
       - run: pnpm --filter @dodd/control-plane build
         if: contains(env.CI_GROUPS, 'dashboard')
-      - run: pnpm --filter @dodd/control-plane selftest
+      - run: pnpm --filter @dodd/control-plane selftest --shard 1/2
         if: contains(env.CI_GROUPS, 'dashboard')
       # Core-only (v0.50 4.2): production server with no pack, against old worktree residue; reuses the build just made above.
       - run: node ops/scripts/core-only-smoke.mjs --reuse-build
@@ -267,8 +275,68 @@ jobs:
       - run: node ops/scripts/relocated-build-smoke.mjs --reuse-build
         if: contains(env.CI_GROUPS, 'dashboard')
         timeout-minutes: 15
-      - run: pnpm --filter @dodd/control-plane exec tsx scripts/proposal-source-filter.selftest.ts
+
+  # The other half of the dashboard's self-tests (run-by-name.mjs --shard), beside `checks-dashboard`. It builds for itself; that
+  # step is a named one, so release.mjs and ci-local.mjs, which replay the `- run:` lines in one checkout, build only once.
+  checks-dashboard-2:
+    needs: changes
+    if: >-
+      ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.code == 'true' &&
+        contains(needs.changes.outputs.groups, 'dashboard') }}
+    env:
+      CI_GROUPS: ${{ needs.changes.outputs.groups }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # Each job keeps pnpm and temp files in its own runner temp folder (cleared per job).
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm
+      - name: Per-job temp folder
+        run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Native modules
+        run: node ops/scripts/ensure-native.mjs
+      - name: Next build cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: apps/control-plane/.next/cache
+          key: next-build-${{ runner.os }}-node26-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('apps/control-plane/app/**', 'apps/control-plane/components/**', 'apps/control-plane/lib/**') }}
+          restore-keys: |
+            next-build-${{ runner.os }}-node26-${{ hashFiles('pnpm-lock.yaml') }}-
+      - name: Build, for the self-tests of this half
+        run: pnpm --filter @dodd/control-plane build
+      - run: pnpm --filter @dodd/control-plane selftest --shard 2/2
         if: contains(env.CI_GROUPS, 'dashboard')
+
+  # The `scripts`-gated half of the dashboard's checks: no build, so it runs beside `checks-dashboard`, not after it.
+  checks-dashboard-scripts:
+    needs: changes
+    if: >-
+      ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.code == 'true' &&
+        contains(needs.changes.outputs.groups, 'scripts') }}
+    env:
+      CI_GROUPS: ${{ needs.changes.outputs.groups }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # Each job keeps pnpm and temp files in its own runner temp folder (cleared per job).
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm
+      - name: Per-job temp folder
+        run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Native modules
+        run: node ops/scripts/ensure-native.mjs
       - run: node ops/scripts/ci-parallel-dashboard-scripts.mjs
         if: contains(env.CI_GROUPS, 'scripts')
       - run: node ops/scripts/ci-local.selftest.mjs
@@ -281,18 +349,22 @@ jobs:
   # The dashboard end-to-end suite (docs/dashboard.md, "End-to-end suite"): the 15 flow cases at 390x844
   # (touch) and 1440x900 in headless Chrome, over the production build and generated workspaces. It runs
   # when the `dashboard` group is selected (apps/control-plane, packages, services, ops, plugins) and on
-  # every push and manual run, like checks-dashboard. Its steps are named steps with a `run:` key, not
+  # every push and manual run, like checks-dashboard. Six jobs side by side (run.mjs --shard, the part is the
+  # number at the end of the job's id), each with its own build and workspaces; one that fails leaves the others
+  # running, and "Re-run failed jobs" repeats only it. The job `dashboard-e2e` below is green when all six are.
+  # The workflow lint holds the six to be the whole suite. No matrix: the attestation reads one job of that
+  # name. Their steps are named steps with a `run:` key, not
   # "- run:" lines, so release.mjs and ci-local.mjs (which replay those) skip it: it needs a browser and takes minutes.
   # Bugs that exist today are listed in apps/control-plane/e2e/known-bugs.json and expected to fail; a fix
   # PR removes its id. A failing run uploads its screenshots and server logs.
-  dashboard-e2e:
+  dashboard-e2e-1:
     needs: changes
     if: >-
       ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.code == 'true' &&
         contains(needs.changes.outputs.groups, 'dashboard') }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
-    steps:
+    steps: &e2e-steps
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       # pnpm and temp files stay in the runner's temp folder, like the self-test jobs.
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
@@ -327,26 +399,87 @@ jobs:
           restore-keys: |
             next-e2e-${{ runner.os }}-node${{ env.NODE_MAJOR }}-${{ hashFiles('pnpm-lock.yaml') }}-
       - name: End-to-end suite
-        run: node apps/control-plane/e2e/run.mjs --out "$RUNNER_TEMP/e2e-out"
+        run: node apps/control-plane/e2e/run.mjs --shard "${GITHUB_JOB##*-}/6" --out "$RUNNER_TEMP/e2e-out"
       - name: Failure screenshots and server logs
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: e2e-output
+          name: e2e-output-${{ github.job }}
           path: ${{ runner.temp }}/e2e-out
           if-no-files-found: ignore
           retention-days: 7
 
+  dashboard-e2e-2:
+    needs: changes
+    if: >-
+      ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.code == 'true' &&
+        contains(needs.changes.outputs.groups, 'dashboard') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps: *e2e-steps
+
+  dashboard-e2e-3:
+    needs: changes
+    if: >-
+      ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.code == 'true' &&
+        contains(needs.changes.outputs.groups, 'dashboard') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps: *e2e-steps
+
+  dashboard-e2e-4:
+    needs: changes
+    if: >-
+      ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.code == 'true' &&
+        contains(needs.changes.outputs.groups, 'dashboard') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps: *e2e-steps
+
+  dashboard-e2e-5:
+    needs: changes
+    if: >-
+      ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.code == 'true' &&
+        contains(needs.changes.outputs.groups, 'dashboard') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps: *e2e-steps
+
+  dashboard-e2e-6:
+    needs: changes
+    if: >-
+      ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.code == 'true' &&
+        contains(needs.changes.outputs.groups, 'dashboard') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps: *e2e-steps
+
+  # The one name for the whole suite, which the council tools and the stage attestation know: green only
+  # when all six parts are success (a part that failed, was cancelled or did not run makes it red).
+  dashboard-e2e:
+    needs: [changes, dashboard-e2e-1, dashboard-e2e-2, dashboard-e2e-3, dashboard-e2e-4, dashboard-e2e-5, dashboard-e2e-6]
+    if: >-
+      ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.code == 'true' &&
+        contains(needs.changes.outputs.groups, 'dashboard') }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: All six parts passed
+        env:
+          PARTS: ${{ needs.dashboard-e2e-1.result }} ${{ needs.dashboard-e2e-2.result }} ${{ needs.dashboard-e2e-3.result }} ${{ needs.dashboard-e2e-4.result }} ${{ needs.dashboard-e2e-5.result }} ${{ needs.dashboard-e2e-6.result }}
+        run: |
+          echo "the six parts: $PARTS"
+          test "$PARTS" = "success success success success success success"
+
   # The required check: one name for the whole workflow. Red when a job failed or was cancelled
   # (a skipped job counts as passed: a group the change did not select, macOS, the changelog check
   # outside a PR), when the jobs API shows any job that is not success or skipped, and when a leg
-  # of the `checks` matrix the run must have is missing or not success: GitHub can report the
-  # matrix as success when a leg was cancelled before a runner was assigned, so the needs result is
-  # not enough (ops/scripts/ci-summary.mjs). `if: always()` so it reports even when a job failed.
+  # of the `checks` matrix, or a dashboard job the selected groups call for, is missing or not
+  # success: GitHub can report a matrix as success when a leg was cancelled before a runner was
+  # assigned, so the needs result is not enough (ops/scripts/ci-summary.mjs). `if: always()` so it reports even when a job failed.
   # Add every new job to `needs`.
   ci-summary:
     if: ${{ always() }}
-    needs: [leak-scan, changelog, changes, checks, checks-scripts, checks-dashboard, dashboard-e2e, macos]
+    needs: [leak-scan, changelog, changes, checks, checks-scripts, checks-dashboard, checks-dashboard-2, checks-dashboard-scripts, dashboard-e2e-1, dashboard-e2e-2, dashboard-e2e-3, dashboard-e2e-4, dashboard-e2e-5, dashboard-e2e-6, dashboard-e2e, macos]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -367,12 +500,13 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 26
-      - name: No job failed and every matrix leg ran
+      - name: No job failed and every expected job ran
         env:
           GH_TOKEN: ${{ github.token }}
           NEEDS: ${{ toJSON(needs) }}
           EVENT: ${{ github.event_name }}
           CODE: ${{ needs.changes.outputs.code }}
+          GROUPS: ${{ needs.changes.outputs.groups }}
           REPO: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
         run: |

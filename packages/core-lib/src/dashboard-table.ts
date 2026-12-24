@@ -8,7 +8,9 @@ export interface DashboardCell {
   text: string;
   kind?: "text" | "link" | "chip" | "age";
   href?: string;
-  tone?: "ok" | "warn" | "danger";
+  /** `running` is a chip for what still runs. A dashboard from before the redesign refuses a table with it, so a pack that
+   *  sends it asks for the release that has it (`host.core`). A chip "running" with the tone `warn` is drawn the same. */
+  tone?: "ok" | "warn" | "danger" | "running";
   quiet?: boolean;
   /** A chip's icon; without it a toned chip shows its tone's icon. */
   icon?: DashboardIcon;
@@ -18,7 +20,7 @@ export interface DashboardCell {
 }
 
 /**
- * A row's detail, drawn by the host's Inspector beside the table (register + inspector).
+ * A row's detail, drawn by the host as the open record beside the list.
  * Data only: facts are cells, blocks are plain text, commands are copied, never run.
  */
 export interface DashboardDetail {
@@ -48,7 +50,7 @@ export interface DashboardTable {
 /** A chip a provider shows on a task (task detail and Work rows). */
 export interface DashboardTaskChip {
   label: string;
-  tone?: "ok" | "warn" | "danger";
+  tone?: DashboardCell["tone"];
   icon?: DashboardIcon;
   /** The full text, shown as the chip's tooltip. */
   title?: string;

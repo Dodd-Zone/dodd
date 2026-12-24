@@ -8,7 +8,8 @@ import "server-only";
 // something last changed; a result computed after that is reused.
 //
 // "Changed" means a file was added, removed or renamed, or its modification
-// time moved. On Windows the watcher also reports a file being READ (its
+// time moved, or its rights did (its change time, which Windows doesn't keep
+// apart from reads). On Windows the watcher also reports a file being READ (its
 // last-access time), so a 'change' event counts only when the file's mtime is
 // newer than what it reports: otherwise building the link index, which reads
 // every document, would invalidate itself.
@@ -41,6 +42,11 @@ export function bumpContentGeneration(): void {
   state().lastChangeAt = Date.now();
 }
 
+/** A number that moves when something under a watched root changes. */
+export function lastContentChange(): number {
+  return state().lastChangeAt;
+}
+
 /** Close every active watcher and clear memoized scans (used before tearing down watched roots). */
 export function closeContentWatchers(): void {
   const s = state();
@@ -67,8 +73,9 @@ function onEvent(root: string, type: string, filename: string | Buffer | null) {
   }
   try {
     const st = fs.statSync(path.join(root, String(filename)));
-    // A read only moves the access time; a write moves the mtime.
-    if (st.isFile() && st.mtimeMs > s.lastChangeAt) s.lastChangeAt = st.mtimeMs;
+    // A read only moves the access time; a write moves the mtime, new rights only the ctime.
+    const at = process.platform === "win32" ? st.mtimeMs : Math.max(st.mtimeMs, st.ctimeMs);
+    if (st.isFile() && at > s.lastChangeAt) s.lastChangeAt = at;
   } catch {
     s.lastChangeAt = Date.now(); // gone: a delete reported as a change
   }
@@ -108,7 +115,7 @@ const memo = new Map<string, { startedAt: number; value: unknown }>();
 /** `compute()`, reused while nothing under `roots` changed since it started
  *  (and for at most 30 s). Arrays come back as a fresh copy so a caller
  *  sorting or filtering in place cannot change what the next request sees. */
-export function reuseWhileUnchanged<T>(key: string, roots: string[], compute: () => T): T {
+export function reuseWhileUnchanged<T>(key: string, roots: string[], compute: () => T, keep: (value: T) => boolean = () => true): T {
   const fresh = (v: T) => (Array.isArray(v) ? ([...v] as T) : v);
   if (!watching(roots)) return compute();
   const hit = memo.get(key);
@@ -118,6 +125,7 @@ export function reuseWhileUnchanged<T>(key: string, roots: string[], compute: ()
   // computes again.
   const startedAt = now;
   const value = compute();
-  memo.set(key, { startedAt, value });
+  if (keep(value)) memo.set(key, { startedAt, value });
+  else memo.delete(key);
   return fresh(value);
 }

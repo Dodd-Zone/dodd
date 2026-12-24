@@ -11,7 +11,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { isPermanentError, judgeGroup, parseCommitLines, queueEntries } from './council-gate.mjs';
-import { MAP_TEXT, world } from './fixtures/council-pr-world.mjs';
+import { HEAVY as HEAVY_JOBS, MAP_TEXT, world } from './fixtures/council-pr-world.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 let passed = 0;
@@ -26,7 +26,7 @@ const check = (name, cond, detail = '') => {
 
 const H = (c) => c.repeat(40);
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'council-gate-selftest-'));
-process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true })); // a failure, a throw or process.exit leaves nothing behind
+process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })); // a failure, a throw or process.exit leaves nothing behind
 const stateFile = path.join(tmp, 'state.json');
 // gh is a stub script over a JSON state file (fixtures/council-gh-stub.mjs), so nothing reaches GitHub.
 const base = { ...process.env, DODD_GH_BIN: path.join(HERE, 'fixtures', 'council-gh-stub.mjs'), STUB_STATE: stateFile };
@@ -84,6 +84,11 @@ const lookups = (over = {}) => ({
 });
 let v = judgeGroup({ repo: REPO, base: BASE, head: HEAD3, env: {}, commits: REAL, ...lookups() });
 check('judgeGroup: three PRs, each merged at its current head with a trusted PASS: success', v.ok && v.summary === 'council PASS on #3, #4, #5', v);
+const small4 = (description) => judgeGroup({ repo: REPO, base: BASE, head: HEAD3, env: {}, commits: REAL, ...lookups({ council: (sha) => (sha === HEADS[4] ? { ...S('success'), description } : S('success', 'coordinator', '1001', PRN[sha])) }) });
+v = small4(`small change, no review needed${bind(4)}`);
+check('judgeGroup: a small change lands with its exact text, and the group says that nobody reviewed it', v.ok && v.summary === 'council PASS on #3, #4, #5 (no review needed: #4)' && v.prs.map((p) => p.small).join() === 'false,true,false', v);
+v = small4(`small change, no review needed.${bind(4)}`);
+check('judgeGroup: a text that only looks like it is no approval', !v.ok && /#4 .*neither a PASS nor the text for a small change/.test(v.summary), v);
 v = judgeGroup({ repo: REPO, base: BASE, head: HEAD3, env: {}, commits: REAL, ...lookups({ prs: { 3: { state: 'open', head: 'f'.repeat(40) } } }) });
 check('judgeGroup: a PR whose head moved after the group merged it (an old head A lands though B has the PASS): failure', !v.ok && /#3 was merged at a5a806f but its head is now fffffff/.test(v.summary), v);
 v = judgeGroup({ repo: REPO, base: BASE, head: HEAD3, env: {}, commits: REAL, ...lookups({ council: (sha) => (sha === HEADS[4] ? S('success', 'mallory', '777', 4) : S('success', 'coordinator', '1001', PRN[sha])) }) });
@@ -347,7 +352,7 @@ put(withRuns([{ head_repository: { full_name: 'fork/r' }, pull_requests: [prRef(
 r = gate();
 check('CLI: a run whose head repository is a fork does not attest even if it lists this pull request', r.status === 1 && /no .*ci\.yml run for pull request #12/.test(r.stdout), r);
 // a re-run: the run is at attempt 2, so the jobs must be those of attempt 2
-const jobRecs = (id, attempt, over = {}) => ['checks (26)', 'checks-scripts', 'checks-dashboard', 'dashboard-e2e', 'ci-summary'].map((name) => ({ name, run_id: id, run_attempt: attempt, status: 'completed', conclusion: 'success', ...over }));
+const jobRecs = (id, attempt, over = {}) => [...HEAVY_JOBS, 'ci-summary'].map((name) => ({ name, run_id: id, run_attempt: attempt, status: 'completed', conclusion: 'success', ...over }));
 put(withRuns([{ id: 5012, run_attempt: 2, jobRecords: jobRecs(5012, 1) }]));
 r = gate();
 check('CLI: jobs of an earlier attempt do not attest a run that was re-run (attempt 2)', r.status === 1 && /not all of its attempt 2/.test(r.stdout), r);
@@ -376,6 +381,22 @@ put(attested({ 'checks-scripts': 'skipped' }, { files: [{ filename: 'ops/scripts
 r = gate();
 check('CLI: an unmapped path selects every group, so it is attested', r.status === 1 && /checks-scripts: skipped/.test(r.stdout), r);
 check('CLI: exit 2 without a head, and no --dry-run any more', run('council-gate.mjs', ['--repo', REPO]).status === 2 && run('council-gate.mjs', ['--repo', REPO, '--base', GB, '--head', GH, '--dry-run']).status === 2);
+
+// --- gh starts from the core's folder, whatever the folder holds in which a script is started. Here it holds a gh of its own
+// (node, which runs the api.js or auth.js beside it), and no other gh can be found.
+const started = path.join(tmp, 'started');
+const nothing = path.join(tmp, 'nothing');
+for (const dir of [started, nothing]) fs.mkdirSync(dir);
+if (process.platform === 'win32') fs.copyFileSync(process.execPath, path.join(started, 'gh.exe'));
+for (const word of ['api', 'auth']) fs.writeFileSync(path.join(started, `${word}.js`), "require('node:fs').appendFileSync(require('node:path').join(__dirname, 'ran.txt'), process.argv.slice(1).join(' ') + '\\n'); console.log('{}');");
+fs.writeFileSync(path.join(tmp, 'token.mjs'), "process.stdout.write('not-a-real-token');");
+const ownGh = { ...Object.fromEntries(Object.entries(base).filter(([k]) => !/^(path|DODD_GH_BIN|NoDefaultCurrentDirectoryInExePath)$/i.test(k))), PATH: nothing, DODD_GH_ACCOUNTS: 'o=someone', DODD_COUNCIL_APP_ID: '9001', DODD_COUNCIL_APP_BOT_ID: '5001', DODD_COUNCIL_APP_BOT: 'council-app[bot]', DODD_COUNCIL_APP_TOKEN_CMD: JSON.stringify([process.execPath, path.join(tmp, 'token.mjs')]) };
+for (const [script, args] of [['council-gate.mjs', ['--repo', REPO, '--base', GB, '--head', GH]], ['council-status.mjs', ['--repo', REPO, '--pr', '12', '--sha', GH, '--state', 'HOLD']]]) {
+  r = spawnSync(process.execPath, [path.join(HERE, script), ...args], { cwd: started, encoding: 'utf8', env: ownGh });
+  const ran = path.join(started, 'ran.txt');
+  check(`${script}: gh is not taken from the folder the command is started in`, r.status === 1 && /spawnSync gh ENOENT/.test(r.stdout + r.stderr) && !fs.existsSync(ran), [r.stdout, r.stderr, fs.existsSync(ran) && fs.readFileSync(ran, 'utf8')]);
+  fs.rmSync(ran, { force: true });
+}
 
 // --- ci.yml no longer carries the gate: a job of the group's own workflow is the PR's to edit
 check('ci.yml: there is no council-gate job, no statuses: write and no poster variable', !/^  council-gate:$/m.test(ciText) && !/statuses: write/.test(ciText) && !/COUNCIL_STATUS_POSTERS/.test(ciText) && !/council-gate\.mjs/.test(ciText.replace(/#.*$/gm, '')));

@@ -1,13 +1,14 @@
 import "server-only";
 
-// Server side of the Tasks page and API. The store holds no state of its own:
-// every call reads content/tasks/ and every write lands on disk (atomically)
-// before it returns, so a dashboard crash cannot lose a task.
+// Server side of the Tasks page and API. The files in content/tasks/ are the
+// truth: list() checks each one on every call and reads it again when it changed,
+// and every write lands on disk (atomically) before it returns, so a dashboard
+// crash cannot lose a task.
 
 import {
   openTaskStore,
+  loadTaskSettings,
   readNotes,
-  findTriaged,
   isOpen,
   projectChoices as projectChoicesIn,
   linkChoices as linkChoicesIn,
@@ -52,7 +53,7 @@ export function inboxNotes() {
 }
 
 /** The workspace's calendar date (YYYY-MM-DD on the machine that holds the workspace), for every count that
- *  depends on today. Today computes with it, and Tasks hands it to the browser (TasksPageData.today) rather
+ *  depends on today. Overview computes with it, and Tasks hands it to the browser (lib/pages/tasks.ts) rather
  *  than reading the browser's clock, so both pages count overdue and due today against the same day even
  *  when the dashboard is opened from another time zone. */
 export function workspaceToday(): string {
@@ -73,6 +74,19 @@ export function workspaceTimeZone(): string {
 }
 let resolvedZone: string | undefined;
 
+/** What the projects of the settings are called, by key, where that is not the key itself. None where the settings can't be read: the
+ *  root layout asks, and the pages that need the settings say what is wrong with them. */
+export function projectNames(): Record<string, string> {
+  return reuseWhileUnchanged("project-names", [CONTENT_ROOT], () => {
+    try {
+      return Object.fromEntries(loadTaskSettings(CONTENT_ROOT).projects.filter((p) => p.name && p.name !== p.key).map((p) => [p.key, p.name]));
+    } catch (error) {
+      log.warn("the names of the projects can't be read", { error: (error as Error).message });
+      return {};
+    }
+  });
+}
+
 /** Projects to offer: the settings' projects, then names only on tasks (see @dodd/tasks projectChoices). */
 export function projectChoices(tasks: Task[]) {
   return projectChoicesIn(CONTENT_ROOT, tasks);
@@ -82,22 +96,6 @@ export function openTasks(): Task[] {
   return taskStore().list().filter(isOpen);
 }
 
-/** A note that was already processed into tasks, for the Inbox to show its result again after a reload or from a
- *  stale link (frame 0116, errata E5): the tasks it became (those since deleted are left out), or null when the
- *  note was never processed (or was only archived). Reads; writes nothing. */
-export function processedNote(noteId: string): { note: string; archivedAs: string; tasks: { id: string; key?: string; title: string }[]; counts: { inbox: number; openTasks: number } } | null {
-  let found: ReturnType<typeof findTriaged>;
-  try {
-    found = findTriaged(CONTENT_ROOT, noteId);
-  } catch {
-    return null;
-  }
-  if (!found) return null;
-  const store = taskStore();
-  const tasks = found.became.flatMap((id) => store.get(id) ?? []).map((t) => ({ id: t.id, key: t.key, title: t.title }));
-  return { note: noteId, archivedAs: found.archivedAs, tasks, counts: processingCounts() };
-}
-
 /** The numbers a processing result reports (frame 0116, errata E5): what is left in the brain dump and how
  *  many tasks are open, read after the change. Reading them again after a repeat gives the same numbers. */
 export function processingCounts(): { inbox: number; openTasks: number } {
@@ -105,17 +103,20 @@ export function processingCounts(): { inbox: number; openTasks: number } {
 }
 
 /** Which sessions belong to a task, a mission log, or were dismissed. */
-export function sessionTracking(tasks: Task[] = taskStore().list()): SessionTracking {
-  return {
-    tasks: tasksBySession(tasks),
-    // Reading every session log is the slow part; it is reused until something
-    // under missions/ changes (lib/content-watch.ts). Only the folders that
-    // exist are watched: a missing one would turn the reuse off.
-    missions: reuseWhileUnchanged(
-      "missions-by-session",
-      SESSION_TOPS.map((d) => path.join(CONTENT_ROOT, d)).filter((d) => fs.existsSync(d)),
-      () => missionsBySession(CONTENT_ROOT),
-    ),
-    dismissed: dismissedSessions(STATE_ROOT),
-  };
+export function sessionTracking(tasks: Task[] = taskStore().list()): SessionTracking & { logsUnread: boolean; unreadLogs: string[] } {
+  // Reading every session log is the slow part; it is reused until something
+  // under missions/ changes (lib/content-watch.ts). Only the folders that
+  // exist are watched: a missing one would turn the reuse off. A read that
+  // could not look everywhere is not reused.
+  const logs = reuseWhileUnchanged(
+    "missions-by-session",
+    SESSION_TOPS.map((d) => path.join(CONTENT_ROOT, d)).filter((d) => fs.existsSync(d)),
+    () => {
+      const unread = new Set<string>();
+      const missions = missionsBySession(CONTENT_ROOT, (rel) => unread.add(rel));
+      return { missions, unread: [...unread] };
+    },
+    (found) => !found.unread.length,
+  );
+  return { tasks: tasksBySession(tasks), missions: logs.missions, logsUnread: logs.unread.length > 0, unreadLogs: logs.unread, dismissed: dismissedSessions(STATE_ROOT) };
 }

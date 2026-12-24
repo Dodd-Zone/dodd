@@ -164,7 +164,10 @@ async function unit() {
   // Openers with no end, and runs of what the patterns repeat: the ways a pattern can look at the same text again and again.
   const runs = ['token', 'key=', '?key', '&a.b', '--token ', '-key', 'cookie', 'a://', '"password":"', `"password":\\"`, '\\', ' ', `key: '`, 'eyJ-', 'a1'];
   for (const [shape, re, to] of SHAPES) for (const run of runs) {
-    const cost = scaling((text) => text.replace(re, to), (n) => run.repeat(Math.ceil(n / run.length)), 1000, 4);
+    const args = [(text) => text.replace(re, to), (n) => run.repeat(Math.ceil(n / run.length)), 1000];
+    // Four rounds keep the many pairs quick. On a busy machine they can all be slow, so a result over the limit is measured with the usual number, and that one decides.
+    let cost = scaling(...args, 4);
+    if (!cost.linear) cost = scaling(...args);
     assert.ok(cost.linear, `the cost of '${shape}' grows with the text for a run of ${JSON.stringify(run)}: ${cost.text}`);
   }
   check('the cost of each pattern grows with the line and not faster', true);
@@ -308,7 +311,8 @@ const adapterFixture = `import fs from 'node:fs'; import path from 'node:path'; 
   if (mode === 'fail') { console.error('the fixture build is missing'); process.exit(3); }
   const start = (...a) => spawn(process.execPath, a, { cwd: ws, env: { ...process.env, DODD_HOME: ws, FIXTURE_PORT: port }, stdio: 'inherit', windowsHide: true });
   const helper = start('-e', 'setInterval(() => {}, 1000)');
-  if (mode === 'hang') setInterval(() => {}, 1000);
+  // Said only now: the line about the mode can be in the log before the helper exists.
+  if (mode === 'hang') { console.log('helper up'); setInterval(() => {}, 1000); }
   else {
     fs.rmSync(request, { force: true });
     fs.writeFileSync(owner, String(process.pid));
@@ -474,7 +478,7 @@ async function adapter() {
   check('a start that fails returns its code and its own last lines', r.status === 3 && /the fixture build is missing/.test(r.output) && !/fixture dashboard up/.test(r.output) && !fs.existsSync(backgroundFile(ws)), r);
   write(path.join(ws, 'mode'), 'hang');
   const late = run('start', '-d', '--timeout', '15', ...at);
-  await until(() => /mode hang/.test(logText(ws)));
+  await until(() => /helper up/.test(logText(ws)));
   const hung = tree(ws);
   r = await late;
   check('a start that does not answer in time fails and leaves nothing running', r.status === 1 && /no answer on .* within 15 s/.test(r.output) && hung.rows.length >= 4 && await gone(hung.rows) && !fs.existsSync(backgroundFile(ws)), { ...r, rows: hung?.rows.length });

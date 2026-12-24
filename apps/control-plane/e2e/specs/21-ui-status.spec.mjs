@@ -1,14 +1,16 @@
 // The status and label components of @dodd/ui in a real browser: colours, names, and the exact time by pointer, keyboard and touch.
 import assert from "node:assert/strict";
 import { describe } from "node:test";
-import { check, rgb, style } from "../lib/examples.mjs";
+import { checkOn, rgb, style } from "../lib/examples.mjs";
+
+const check = checkOn("status", "count-badge", "tag", "key", "working-now", "time");
 
 const EXACT = "22 Dec 2026, 11:00";
 
 describe("Status and labels", { concurrency: true }, () => {
   check("each state has the sheet's colour, on the glyph and the word", async ({ ex }) => {
     const colours = {
-      done: "emerald", healthy: "emerald", waiting: "amber", attention: "amber", late: "amber", failed: "coral", blocked: "coral",
+      done: "emerald", healthy: "emerald", active: "emerald", waiting: "amber", attention: "amber", late: "amber", failed: "coral", blocked: "coral",
       running: "blue", off: "text-muted", protected: "violet", unknown: "text-muted", todo: "text-secondary",
     };
     for (const [kind, token] of Object.entries(colours)) {
@@ -155,7 +157,7 @@ describe("Time", { concurrency: true }, () => {
     const tip = example.locator(".dodd-tip");
     await example.getByRole("button").tap();
     assert.ok(await tip.isVisible());
-    await page.locator("h1").tap();
+    await page.locator("main > h1").tap();
     assert.ok(!(await tip.isVisible()));
   }, { view: "phone" });
 

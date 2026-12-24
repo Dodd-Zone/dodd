@@ -223,6 +223,9 @@ try {
     assert.deepEqual((feedRead.invoke({ name: "btc" }) as { value: unknown }).value, { state: "pending" });
     await refreshFeed(root, "ATLAS", "btc", { fetch: async () => new Response(JSON.stringify({ value: 1, updatedAt: "2026-12-14T08:00:00Z" }), { status: 200 }) });
     assert.equal(((feedRead.invoke({ name: "btc" }) as { value: { state: string } }).value).state, "ok");
+    await refreshFeed(root, "ATLAS", "btc", { force: true, fetch: async () => new Response("no", { status: 500 }) });
+    const failed = (feedRead.invoke({ name: "btc" }) as { value: { state: string; reason?: string } }).value;
+    assert.deepEqual([failed.state, typeof failed.reason, "value" in failed], ["error", "string", false], "a failed request: why, and no value");
     assert.throws(() => feedRead.invoke({ name: "orbitfeed" }), code("out-of-scope"));
     viewCaps = { ...viewCaps, feeds: [] };
     assert.throws(() => feedRead.invoke({ name: "btc" }), code("out-of-scope"));

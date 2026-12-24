@@ -31,13 +31,16 @@ export {
 } from "./store.ts";
 export { addDays, daysBetween, focusStep, compareFocus, isCalendarDate, dateProblem, CLOSE_DAYS } from "./derive.ts";
 export type { TaskStore, TaskStoreOptions, SettingsRemap } from "./store.ts";
+export type { MoveKind, TaskMove, TaskNotMoved } from "./settings-moves.ts";
+export { taskUsage, unknownProjectLabels, plainReason } from "./task-usage.ts";
+export type { TaskUsage, UnknownProject, UnreadSource } from "./task-usage.ts";
 export { briefOf, checklistOf, localDate, slugify, splitFrontmatter, joinFrontmatter } from "./format.ts";
-export { captureNote, captureParts, listNotes, readNotes } from "./inbox.ts";
+export { capturedIn, noteTitleIn, captureNote, captureParts, listNotes, readNotes } from "./inbox.ts";
 export type { InboxNote } from "./inbox.ts";
 export { archiveNote, archivedIdFor, InboxNoteNotFoundError, readNote, updateNote, InboxNoteConflictError, InboxNoteInvalidError } from "./inbox.ts";
 export type { InboxNoteDoc, InboxNotePatch } from "./inbox.ts";
 export type { ArchiveOptions, TrashedNote } from "./inbox.ts";
-export { trashNote, trashedNotes, restoreNote, findTriaged } from "./inbox.ts";
+export { trashNote, trashedNotes, restoreNote, unarchiveNote, findTriaged } from "./inbox.ts";
 export { triageNote } from "./triage.ts";
 export type { TriageTaskInput, TriageResult } from "./triage.ts";
 export { projectChoices, labelChoices, linkChoices } from "./projects.ts";
@@ -58,7 +61,11 @@ export {
   TaskSettingsSchema,
   TaskSettingsInvalidError,
   TaskSettingsConflictError,
+  TaskSettingsCommentsError,
 } from "./settings.ts";
+export { projectManifestError } from "./settings.ts";
+export { saveTaskProject } from "./project-entry.ts";
+export type { TaskProjectPatch } from "./project-entry.ts";
 export type { TaskSettings, LoadedSettings, TaskStatusDef, TaskPriorityDef, TaskProject, TaskCategory } from "./settings.ts";
 export {
   dismissSession,
@@ -80,6 +87,7 @@ export {
   answerAndDeliver,
   getDecision,
   listDecisions,
+  readDecisions,
   decisionQueueState,
   markDelivered,
   withdrawDecision,
@@ -89,18 +97,20 @@ export {
   claimAnswer,
   claimWithdrawal,
   answerPreconditionOf,
+  shownQuestionDigest,
   taskResolver,
   DecisionConflictError,
   DecisionPartialWriteError,
   DecisionStateError,
   DecisionFilesystemError,
 } from "./decisions.ts";
-export type { Decision, DecisionInput, DecisionFilter, TaskResolver, AskOptions, ClaimOptions } from "./decisions.ts";
+export type { Decision, DecisionInput, DecisionFilter, UnreadDecision, TaskResolver, AskOptions, ClaimOptions } from "./decisions.ts";
 export type { ClaimAnswerInput, ClaimWithdrawalInput } from "./decisions.ts";
 export { StoreBusyError } from "./write-lock.ts";
 export { deliverTaskAnswer, deliverPendingTaskAnswers, deliverTaskAnswersFor } from "./task-delivery.ts";
 export type { DeliveryResult, DeliveryStatus, DeliveryContext } from "./task-delivery.ts";
-export { recordActivity, readActivity, stateDirOf, withActivityActor } from "./activity.ts";
+export { recordActivity, readActivity, stateDirOf, withActivityActor, enterRequest } from "./activity.ts";
+export * from "./feed.ts";
 export type { ActivityEvent, ActivityQuery } from "./activity.ts";
 export { buildBrief, activeMissions, BRIEF_MAX_CHARS, BRIEF_EXTRAS_MAX, BRIEF_EXTRA_LINE_MAX } from "./brief.ts";
 export type { BriefInput, BriefJob, BriefMission, BriefNextAction } from "./brief.ts";

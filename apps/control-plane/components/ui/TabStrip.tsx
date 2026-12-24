@@ -3,11 +3,10 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 
 /** A navigation strip that follows its selected link without scrolling the page. */
-export function TabStrip({ label, current, className, detail, children }: {
+export function TabStrip({ label, current, className, children }: {
   label: string;
   current: string;
   className: string;
-  detail?: boolean;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLElement>(null);
@@ -42,14 +41,13 @@ export function TabStrip({ label, current, className, detail, children }: {
       observer.disconnect();
       strip.removeEventListener("scroll", updateCue);
     };
-  }, [current, detail]);
+  }, [current]);
 
   return (
     <nav
       ref={ref}
       aria-label={label}
       className={className}
-      data-detail={detail ? "" : undefined}
       onFocus={(event) => reveal(event.currentTarget, event.target.closest("a"))}
     >
       {children}

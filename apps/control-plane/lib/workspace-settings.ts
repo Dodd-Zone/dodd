@@ -3,7 +3,7 @@ import "server-only";
 // Per-workspace settings from <workspace>/dodd.config.yaml (identity, display),
 // with neutral defaults so a fresh workspace shows nothing org-specific. Values
 // that belong to a module (the GitHub owner) are that module's
-// config: see moduleConfig() in lib/data/contributions.ts. The file is read through the same loader the scheduler
+// config: see contributions() in lib/data/contributions.ts. The file is read through the same loader the scheduler
 // uses (mtime-cached), so edits apply on the next request.
 
 import os from "node:os";
@@ -13,6 +13,8 @@ import { configureAcronyms } from "./format/display";
 
 export interface WorkspaceSettings {
   identity: { name: string; initials: string; email: string | null };
+  /** Which install this is (instance.name), or null when the config does not say. */
+  instance: string | null;
   acronyms: string[];
   /** display.pages: nav page ids in order; null = the default nav. */
   navPages: string[] | null;
@@ -39,6 +41,7 @@ export function getWorkspaceSettings(): WorkspaceSettings {
       initials: config.identity?.initials || initialsOf(name),
       email: config.identity?.email ?? null,
     },
+    instance: config.instance?.name ?? null,
     acronyms: config.display?.acronyms ?? [],
     navPages: config.display?.pages ?? null,
   };

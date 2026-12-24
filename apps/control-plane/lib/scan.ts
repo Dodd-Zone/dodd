@@ -12,22 +12,20 @@ import {
   OPS_RUNS_DIR, ROOT, VAULT_DIRS, VIEWS_CONFIG_FILE, WORKSPACE_ROOT, itemRoot,
 } from "./config";
 import {
-  walkMarkdown, extractDateFromName, normalizeDate, deriveCard, safeResolveItem,
+  walkMarkdown, extractDateFromName, normalizeDate, deriveCard, safeResolveItem, titleOf,
 } from "./fs-utils";
 import { discoverJobDefinitions } from "@dodd/jobs";
+import { definitionProblem, withoutContent } from "./format/invalid-file";
 import { externalModuleRoots } from "./pack-roots";
 import { classifyPath, contentModel } from "./content-model";
-import { readDoc } from "./data/doc-cache";
+import type { ContentModel } from "./content-model-defaults";
+import { readDoc, readListing } from "./data/doc-cache";
 import { makeLogger } from "./logger";
 import { reuseWhileUnchanged } from "./content-watch";
 
 const log = makeLogger("scan");
 
 // ---------- Types ----------
-
-// Parsed frontmatter is untrusted YAML — keep it as a record of unknown values
-// and narrow at each access site (same defensive reads as the JS source).
-type Frontmatter = Record<string, unknown>;
 
 // A single scheduled-job config record: the validated config.yaml (same schema
 // the scheduler uses, via @dodd/jobs) plus the derived display fields. `name`
@@ -173,9 +171,9 @@ export interface TagCount {
 // ---------- Jobs ----------
 // Discover <module>/jobs/*/config.yaml with the scheduler's own
 // parser and schema; return { jobId: { name, label, color, ...config } }.
-export function loadJobsConfig(): JobsConfig {
-  // Same sources as the scheduler (core modules, workspace moduleRoots, legacy folder).
-  const { jobs, errors } = discoverJobDefinitions(ROOT, WORKSPACE_ROOT);
+// Same sources as the scheduler (core modules, workspace moduleRoots, legacy folder).
+export const jobDefinitions = () => discoverJobDefinitions(ROOT, WORKSPACE_ROOT);
+export function loadJobsConfig({ jobs, errors } = jobDefinitions()): JobsConfig {
   const out: JobsConfig = {};
   for (const cfg of jobs) {
     out[cfg.name] = {
@@ -186,12 +184,16 @@ export function loadJobsConfig(): JobsConfig {
     };
   }
   for (const err of errors) {
-    log.error(`invalid job config ${err.configPath}`, { error: err.message });
-    out[err.job] = {
-      name: err.job,
-      label: err.job.slice(0, 2).toUpperCase(),
+    const { job, file, words } = definitionProblem(err);
+    log.error(`invalid job config ${err.configPath}`, { error: words });
+    // Two whose id can't be shown have the same name, and each keeps its row.
+    let name = job;
+    for (let n = 2; job !== err.job && out[name]; n++) name = `${job} (${n})`;
+    out[name] = {
+      name,
+      label: name.slice(0, 2).toUpperCase(),
       color: "#64748b",
-      invalid: err.message,
+      invalid: file ? `${err.configPath} can't be used. ${words}` : words,
       // Where it was found, so System > Jobs can still file it under its pack.
       defDir: path.dirname(err.configPath),
     };
@@ -216,8 +218,8 @@ function scanReports(): Report[] {
   }
   const reports: Report[] = files.map((filePath): Report | null => {
     const id = path.relative(OPS_RUNS_DIR, filePath).split(path.sep).join("/");
-    // Same mtime-keyed parse cache as buildItem — see lib/data/doc-cache.ts.
-    const doc = readDoc(filePath);
+    // Same parse cache as buildItem — see lib/data/doc-cache.ts.
+    const doc = readListing(filePath);
     if (!doc) return null;
     const { data, card } = doc;
     const job = (data.job as string) || id.split("/")[0];
@@ -226,7 +228,7 @@ function scanReports(): Report[] {
       id,
       job,
       date,
-      title: (data.title as string) || card.h1 || path.basename(filePath, ".md"),
+      title: titleOf(data.title) || card.h1 || path.basename(filePath, ".md"),
       summary: (data.summary as string) || card.lead || "",
       metrics: data.metrics || null,
       reviewed: data.reviewed === true,
@@ -266,10 +268,11 @@ function scanReports(): Report[] {
 //
 // Classify a file by its path relative to the workspace root.
 // Returns { kind, ...kindFields } or null to skip.
-export function classifyItem(relPath: string): Classification | null {
+// A walk passes the model it began with: asking for it looks at content.yaml each time.
+export function classifyItem(relPath: string, model?: ContentModel): Classification | null {
   // The rules live in the content model (content.yaml, or lib/content-model-defaults.ts).
   // scripts/content-model-parity.ts checks them against the old hardcoded version.
-  return classifyPath(relPath) as Classification | null;
+  return classifyPath(relPath, model) as Classification | null;
 }
 
 export function buildItem(
@@ -277,11 +280,11 @@ export function buildItem(
   relPath: string,
   classification: Classification,
 ): Item | null {
-  // readDoc caches the read + frontmatter parse + H1/lead derivation,
-  // keyed by path AND mtime, so an unchanged document is parsed once and
-  // then reused across requests. See lib/data/doc-cache.ts — this is the
-  // bulk of what /api/items used to spend on every single call.
-  const doc = readDoc(filePath);
+  // The read + frontmatter parse + H1/lead derivation is cached by path and
+  // file stamp, and kept across starts, so an unchanged document is parsed
+  // once. See lib/data/doc-cache.ts — this is the bulk of what /api/items
+  // used to spend on every single call.
+  const doc = readListing(filePath);
   if (!doc) return null;
   const { data, card } = doc;
   const date = normalizeDate(data.date) || normalizeDate(data.started) || normalizeDate(data.captured) || extractDateFromName(relPath);
@@ -301,7 +304,7 @@ export function buildItem(
     // emitted key order is unchanged: id, kind, ...rest.
     ...classification,
     status,
-    title: (data.title as string) || card.h1 || path.basename(filePath, ".md").replace(/^README$/, classification.slug || classification.mission || "README"),
+    title: titleOf(data.title) || card.h1 || path.basename(filePath, ".md").replace(/^README$/, classification.slug || classification.mission || "README"),
     summary: (data.summary as string) || card.lead || "",
     metrics: data.metrics || null,
     reviewed: data.reviewed === true,
@@ -315,11 +318,25 @@ export function buildItem(
   };
 }
 
-function walkMarkdownToItems(dir: string, relPrefix: string, acc: Item[]): void {
+/** A document or a folder that could not be read, or a document whose header could not (`header`: it is among the items all the same). */
+export interface ScanProblem {
+  id: string;
+  reason: string;
+  header?: boolean;
+}
+export interface ItemScan {
+  items: Item[];
+  problems: ScanProblem[];
+}
+
+function walkMarkdownToItems(dir: string, relPrefix: string, acc: ItemScan, model: ContentModel): void {
   let entries: fs.Dirent[];
   try {
     entries = fs.readdirSync(dir, { withFileTypes: true });
-  } catch {
+  } catch (err) {
+    // Only the code: the message names the folder with its full path.
+    const { code } = err as NodeJS.ErrnoException;
+    if (code !== "ENOENT") acc.problems.push({ id: relPrefix, reason: `The folder can't be read (${code ?? "unknown error"})` });
     return;
   }
   for (const entry of entries) {
@@ -327,12 +344,15 @@ function walkMarkdownToItems(dir: string, relPrefix: string, acc: Item[]): void 
     const relP = (relPrefix + "/" + entry.name).replace(/\\/g, "/");
     if (entry.isDirectory()) {
       if (entry.name === "node_modules" || entry.name.startsWith(".")) continue;
-      walkMarkdownToItems(absP, relP, acc);
+      walkMarkdownToItems(absP, relP, acc, model);
     } else if (entry.isFile() && entry.name.endsWith(".md")) {
-      const classification = classifyItem(relP);
+      const classification = classifyItem(relP, model);
       if (!classification) continue;
       const item = buildItem(absP, relP, classification);
-      if (item) acc.push(item);
+      if (item) acc.items.push(item);
+      else if (fs.existsSync(absP)) acc.problems.push({ id: relP, reason: "The file can't be read" });
+      const header = item && readListing(absP)?.headerError;
+      if (header) acc.problems.push({ id: relP, reason: header, header: true });
     }
   }
 }
@@ -347,22 +367,30 @@ export function itemRoots(): { dir: string; prefix: string }[] {
 /** Every Library item. The walk (~110 ms of stat calls on Windows before any
  *  parsing) is reused until a watched folder changes (lib/content-watch.ts). */
 export function itemsList(): Item[] {
-  const roots = itemRoots();
-  return reuseWhileUnchanged("items", roots.map((r) => r.dir), () => scanItems(roots));
+  return readItems().items;
 }
 
-function scanItems(roots: { dir: string; prefix: string }[]): Item[] {
-  const out: Item[] = [];
+/** The items, and what of them could not be read. That a file can be read again is no change that is seen: Retry says it (POST /api/library/events).
+ *  `only`: those of one folder of content/, for a page that shows no other. */
+export function readItems(only?: string): ItemScan {
+  const roots = itemRoots().filter((r) => !only || r.prefix === only);
+  const { items, problems } = reuseWhileUnchanged(only ? `items of ${only}` : "items", roots.map((r) => r.dir), () => scanItems(roots));
+  return { items: [...items], problems };
+}
+
+function scanItems(roots: { dir: string; prefix: string }[]): ItemScan {
+  const scan: ItemScan = { items: [], problems: [] };
   // relPrefix stays logical (the root name); the physical base is CONTENT_ROOT
   // for content dirs. Packs checked out outside the code root come last (their
   // job prompts, as ops-job items).
-  for (const r of roots) walkMarkdownToItems(r.dir, r.prefix, out);
-  out.sort((a, b) => {
+  const model = contentModel();
+  for (const r of roots) walkMarkdownToItems(r.dir, r.prefix, scan, model);
+  scan.items.sort((a, b) => {
     const d = (b.date || "").localeCompare(a.date || "");
     if (d !== 0) return d;
     return b.mtime - a.mtime;
   });
-  return out;
+  return scan;
 }
 
 // ---------- Views ----------
@@ -374,7 +402,7 @@ export function loadViewsConfig(): View[] {
       ? (raw as View[])
       : (raw && Array.isArray((raw as { views?: unknown }).views) ? (raw as { views: View[] }).views : []);
   } catch (err) {
-    log.error("failed to parse views.yaml", { error: (err as Error).message });
+    log.error("failed to parse views.yaml", { error: err instanceof yaml.YAMLException ? `It is not valid YAML${err.mark ? ` at line ${err.mark.line + 1}, column ${err.mark.column + 1}` : ""}.` : withoutContent((err as Error).message) });
     return [];
   }
 }

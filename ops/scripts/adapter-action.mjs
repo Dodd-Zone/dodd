@@ -4,14 +4,74 @@ import { runNode } from './lib/action-runtime.mjs';
 import { withoutMcpBridgeCredentials } from '../../packages/core-lib/src/mcp-bridge-env.mjs';
 import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
 import { spawnSync } from 'node:child_process';
+import path from 'node:path';
 import { installPath } from './lib/versions.mjs';
 
-export function adapterAction({ entry, buildEntry, verb, ws, core, port, args = [], env }) {
+/** Why a start was refused, for the person at the terminal. stdout keeps the state word alone. */
+const REFUSALS = {
+  busy: 'its workspace or port is already in use. Stop the Dodd that runs (dodd stop) or free the port',
+  'receipt-missing': 'there is no verified dashboard build yet',
+  'receipt-stale': 'the recorded dashboard build does not match the installed files',
+  'config-error': 'the launch adapter could not accept this setup. Fix what it names',
+};
+/** What a shell reads as something else inside double quotes (PowerShell takes curly quotes for them too), and
+ *  control characters. */
+const SHELL_READS = /[$`"%!\u201c-\u201e\u0000-\u001f\u007f-\u009f]/;
+/** On Windows a backslash at the end meets the closing quote, and two at the start are read as one. Elsewhere
+ *  any backslash can be read as an escape. */
+const garbles = p => SHELL_READS.test(p) || (process.platform === 'win32' ? p.endsWith('\\') || p.startsWith('\\\\') : p.includes('\\'));
+/**
+ * What helps when the build is missing or old, with the command on a line of its own. A launcher that names a
+ * build script (`buildEntry`, what `prepare` runs) is built with it. For any other, only its own `check` knows,
+ * and asked at the terminal it says so with the real paths; the copy of its words below has them masked.
+ * A path that a shell would read differently gets no command, only the script's name in words.
+ */
+function buildAdvice({ entry, buildEntry, ws, core, port }) {
+  const script = buildEntry || entry;
+  const [atWs, atCore] = [path.resolve(ws), path.resolve(core)];
+  if ([script, atWs, atCore].some(garbles)) {
+    const named = script.replace(/[\u0000-\u001f\u007f-\u009f]/g, '');
+    const what = buildEntry ? `build script (${named})` : `check (${named}) for how to build`;
+    return `No command is shown, because a shell would read one of its paths differently. Run the launch adapter's ${what} for this workspace, then start again.`;
+  }
+  const context = `--ws "${atWs}" --core "${atCore}" --port ${port}`;
+  return buildEntry
+    ? `Build it with the command on the next line, then start again.\n  node "${buildEntry}" ${context}`
+    : `The launch adapter names no build script: the command on the next line says how to build it. Build it, then start again.\n  node "${entry}" check ${context}`;
+}
+/** The adapter's own words, without secrets and control codes: the updater keeps them in its log. */
+async function ownWords(stderr, ws, env) {
+  const lines = [];
+  try {
+    // Loaded only here: a refusal is rare, and without the mask nothing of it is printed.
+    const { lineMasker, secretValues } = await import('./lib/log-mask.mjs');
+    const masker = lineMasker(line => lines.push(line), { secrets: secretValues(env), roots: [[ws, '<workspace>']] });
+    masker.push(Buffer.from(String(stderr ?? '')));
+    masker.end();
+  } catch { return ''; }
+  return lines.join('\n').trim().slice(0, 4000);
+}
+async function sayRefusal(state, check, launcher, env) {
+  const failed = check.error?.code === 'ENOBUFS' ? 'printed too much (16 MB at most). Look at its setup'
+    : check.error?.code === 'ETIMEDOUT' ? 'did not finish within 15 seconds. Wait a moment'
+    : check.error ? `could not be run (${check.error.code}). Look at its setup`
+    : check.signal ? `was ended by ${check.signal}. Look at its setup`
+    : state === 'ready' ? `said ready but ended with code ${check.status}. Look at its setup` : null;
+  const why = failed ? `the launch adapter's check ${failed}, then start again.`
+    : state === 'receipt-missing' || state === 'receipt-stale' ? `${REFUSALS[state]}. ${buildAdvice(launcher)}`
+      : `${REFUSALS[state]}, then start again.`;
+  console.error(`Dodd was not started: ${why}`);
+  const own = await ownWords(check.stderr, launcher.ws, env);
+  if (own) console.error(own);
+}
+
+export async function adapterAction({ entry, buildEntry, checksOnStart, verb, ws, core, port, args = [], env }) {
   const context = ['--ws', ws, '--core', core, '--port', String(port)];
   const childEnv = withoutMcpBridgeCredentials(env);
-  if (['start', 'check', 'prepare'].includes(verb)) {
+  // Only `start` may skip it, and only on the word of pinned files (lib/launch-strategy.mjs).
+  if (['start', 'check', 'prepare'].includes(verb) && !(verb === 'start' && checksOnStart === true)) {
     const check = spawnSync(process.execPath, [entry, 'check', ...context], {
-      env: childEnv, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 15000, windowsHide: true,
+      env: childEnv, encoding: 'utf8', stdio: ['ignore', 'pipe', verb === 'start' ? 'pipe' : 'ignore'], timeout: 15000, maxBuffer: 16 * 1024 * 1024, windowsHide: true,
     });
     const state = check.stdout?.trim();
     const result = ['ready', 'receipt-missing', 'receipt-stale', 'busy', 'config-error'].includes(state) ? state : 'config-error';
@@ -20,6 +80,7 @@ export function adapterAction({ entry, buildEntry, verb, ws, core, port, args = 
     }
     if (result !== 'ready' || check.status !== 0 || verb !== 'start') {
       console.log(result);
+      if (verb === 'start') await sayRefusal(result, check, { entry, buildEntry, ws, core, port }, env);
       return check.status || (result === 'ready' && !check.error && !check.signal ? 0 : 1);
     }
   }
@@ -59,7 +120,7 @@ if (isMainModule(import.meta.url)) {
         conflictingPort, background }));
     } else {
       if (!strategy.entry || !expected || !['stop', 'start', 'check', 'prepare'].includes(verb)) throw new Error();
-      process.exitCode = adapterAction({ ...strategy, verb, ws, core, port, env: process.env });
+      process.exitCode = await adapterAction({ ...strategy, verb, ws, core, port, env: process.env });
     }
   } catch (error) {
     const held = error instanceof HeldLaunchAdapterError;
