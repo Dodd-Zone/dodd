@@ -33,7 +33,7 @@ function Decisions({ waiting: { candidates, approvals }, intake, activation, row
         <InlineAlert
           tone="warning"
           text={pausedLine("lesson", activation === "corrupt").replace(/\.$/, "")}
-          action={<TextLink as={Link} href="/review/lessons" kind="more" label="Review" />}
+          action={<TextLink as={Link} href={reviewHref("lesson")} kind="more" label="Review" />}
         />
       ) : null}
       {intake.length ? <InlineAlert tone="warning" text={`${counted(intake.length, "session log or report", "session logs or reports")} could not be read for new lessons. Correct what is named, and the next intake reads ${intake.length === 1 ? "it" : "them"} again`} sources={intake} /> : null}

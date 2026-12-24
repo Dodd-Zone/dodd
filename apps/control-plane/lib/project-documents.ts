@@ -212,7 +212,7 @@ export function appReason(status: string): string {
   return ({
     none: pausedLine("activation", false),
     corrupt: pausedLine("activation", true),
-    unapproved: "This app has not been approved. Review it on /review/activation.",
+    unapproved: "This app has not been approved. Approve it in Review.",
     damaged: "The approved copy of this app is damaged, so it does not run.",
     invalid: "The approved view.yaml is not valid, so the app does not run.",
     timeout: "The app did not start within 5 seconds.",

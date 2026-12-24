@@ -24,8 +24,6 @@ const INSTEAD: [old: RegExp, now: string][] = [
   [/^Destinations$/, "Main menu"],
   [/^exit $/, "exit code"],
 ];
-/** The old pages of Review, and dead code: they go or change with the pages of Review. */
-const LATER = new Set(["components/library/LessonApproval.tsx", "lib/activation-view.ts", "lib/review-queue.ts", "lib/decision-answer.ts"].map((name) => `${APP}/${name}`));
 
 /** Every text of a file, without comments: strings, the pieces of templates, and what stands between tags. */
 function texts(file: string, code: string): string[] {
@@ -47,5 +45,5 @@ test("a replaced word is found in a string, a template and between tags, and not
 test("no text of the pages has a replaced word", () => {
   const files = [`${APP}/app`, `${APP}/components`, `${APP}/lib`, "packages/ui/src"].flatMap((dir) => fs.readdirSync(path.join(ROOT, dir), { recursive: true, encoding: "utf8" }).map((name) => `${dir}/${name.replaceAll("\\", "/")}`)).filter((name) => /(?<!\.selftest)\.tsx?$/.test(name));
   assert.ok(files.length > 300, "the files are read");
-  assert.deepEqual(files.filter((name) => !LATER.has(name)).flatMap((name) => wrong(name, fs.readFileSync(path.join(ROOT, name), "utf8"))), []);
+  assert.deepEqual(files.flatMap((name) => wrong(name, fs.readFileSync(path.join(ROOT, name), "utf8"))), []);
 });

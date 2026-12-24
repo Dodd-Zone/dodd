@@ -2,9 +2,8 @@
 // took it: a key in any case, a name or a former key. No row of lib/redirects.mjs can do that: the table doesn't read the workspace.
 // Pinned by scripts/old-urls.selftest.ts.
 
-import { createProjectContextService, ProjectContextError } from "@dodd/project-context";
-import { WORKSPACE_ROOT } from "@/lib/config";
 import { renamedQuery } from "@/lib/old-addresses";
+import { projectKeyOf } from "@/lib/project-word";
 
 export const dynamic = "force-dynamic";
 
@@ -14,15 +13,7 @@ export function GET(req: Request) {
   const query = new URL(req.url).searchParams;
   const asked = query.get("project")?.trim();
   if (!asked) return go("/projects");
-  let key = asked;
-  try {
-    key = createProjectContextService({ workspaceRoot: WORKSPACE_ROOT }).resolve(asked).key;
-  } catch (err) {
-    const code = err instanceof ProjectContextError ? err.code : null;
-    // A word that no project, or more than one, goes by stays as it is: the project's page names it as not found.
-    // Where the lookup itself failed, the word may well be a key.
-    if (code !== "project_unknown" && code !== "project_ambiguous" && /^[a-z][a-z0-9]{1,9}$/i.test(asked)) key = asked.toUpperCase();
-  }
   query.set("tab", "context");
-  return go(`/projects/${encodeURIComponent(key)}?${renamedQuery("/projects/[key]", query) ?? query}`);
+  // A word that no project goes by stays as it is: the project's page names it as not found.
+  return go(`/projects/${encodeURIComponent(projectKeyOf(asked))}?${renamedQuery("/projects/[key]", query) ?? query}`);
 }

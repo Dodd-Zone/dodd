@@ -59,7 +59,7 @@ type Status = Pick<UpdateStatus, "state" | "at" | "what">;
 export const atWork = (last: Status | null, now: number): AtWork | null => (last && isStep(last.state) && stillRuns(last.at, now) ? { kind: kindOf(last.what), what: Array.isArray(last.what) ? last.what : [] } : null);
 
 /** A name of the updater's files as words: what the pack calls itself, else the name of its repository without "dodd-pack-". */
-const called = (name: string, names: Record<string, string>) =>
+export const called = (name: string, names: Record<string, string> = {}) =>
   names[name] ?? (name === "core" ? "Dodd core" : name.replace(/^dodd-pack-([a-z])(.*)$/, (_, first: string, rest: string) => first.toUpperCase() + rest.replaceAll("-", " ")));
 
 /** `names`: what the packs call themselves, by their name in the updater's files. */
