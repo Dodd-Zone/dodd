@@ -3,7 +3,8 @@
 /** A run of text of one look. A piece never crosses the end of a line, except in prose. */
 export interface Piece { kind: 'prose' | 'word' | 'code'; text: string; /** Of code: what stands beside its fence, such as a path. */ name?: string }
 
-const FENCE = /^ {0,3}(`{3,}|~{3,})[ \t]*([^\n`]*)$/;
+// The mark takes every "~" there is, and what follows is one part with its spaces: a long line is read once.
+const FENCE = /^ {0,3}(`{3,}|~{3,}(?!~))([^\n`]*)$/;
 
 /**
  * Cuts a message at its fences and at its `code words`. Nothing else of Markdown is read, and nothing becomes markup: what a session
@@ -13,7 +14,7 @@ export function piecesOf(message: string): Piece[] {
   const pieces: Piece[] = [];
   let prose: string[] = [];
   const endProse = () => {
-    const text = prose.join('\n').replace(/^\n+|\n+$/g, '');
+    const text = prose.join('\n').replace(/^\n+|(?<!\n)\n+$/g, '');
     prose = [];
     // An odd part between two marks is a word of code; without a second mark it stays text.
     const parts = text.split(/`([^`\n]+)`/);
@@ -24,7 +25,7 @@ export function piecesOf(message: string): Piece[] {
   for (const line of message.split(/\r\n|\n|\r/)) {
     const found = FENCE.exec(line);
     if (fence) {
-      if (found && !found[2] && found[1][0] === fence.mark[0] && found[1].length >= fence.mark.length) endFence();
+      if (found && /^[ \t]*$/.test(found[2]) && found[1][0] === fence.mark[0] && found[1].length >= fence.mark.length) endFence();
       else fence.lines.push(line);
     } else if (found) {
       endProse();

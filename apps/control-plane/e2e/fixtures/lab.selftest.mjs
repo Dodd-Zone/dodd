@@ -4,9 +4,10 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { isAt, NOW, writeState } from "../lab/open.mjs";
+import { holding, isAt, NOW, writeState } from "../lab/open.mjs";
 import { COMMON, find, LAB, pagesIn } from "../lab/rows.mjs";
 import { writeVersions } from "./versions.mjs";
 
@@ -79,6 +80,24 @@ try {
   }
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+}
+
+// ---- the one that stands before a dashboard --------------------------------------------------------------
+{
+  const got = { here: [], elsewhere: [] };
+  const servers = Object.fromEntries(Object.entries(got).map(([name, urls]) => [name, http.createServer((q, r) => { urls.push(q.url); r.end(name); })]));
+  for (const server of Object.values(servers)) await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const portOf = (server) => server.address().port;
+  const proxy = await holding(`http://127.0.0.1:${portOf(servers.here)}`, "words", false);
+  try {
+    const ask = (url) => new Promise((done, failed) => http.request(proxy.base, { path: url }, (r) => { r.setEncoding("utf8"); let text = ""; r.on("data", (t) => { text += t; }).on("end", () => done(text)); }).on("error", failed).end());
+    // The second one, written behind the dashboard's address, makes that a user's name and names another host.
+    for (const url of ["/a%20b?c=d%2Fe&f", `*@127.0.0.1:${portOf(servers.elsewhere)}/x`]) assert.equal(await ask(url), "here", url);
+    assert.deepEqual(got, { here: ["/a%20b?c=d%2Fe&f", `*@127.0.0.1:${portOf(servers.elsewhere)}/x`], elsewhere: [] }, "every request goes to the dashboard, with its address as it came");
+  } finally {
+    proxy.stop();
+    for (const server of Object.values(servers)) { server.closeAllConnections(); server.close(); }
+  }
 }
 
 // ---- the computer ----------------------------------------------------------------------------------------

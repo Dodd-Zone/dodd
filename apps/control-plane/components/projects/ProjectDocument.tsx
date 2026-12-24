@@ -18,6 +18,7 @@ import { Button, InlineAlert, LinkButton, Skeleton } from "@dodd/ui";
 import { toast } from "@/components/shell/ToastHost";
 import type { ActionRights } from "@/lib/project-access";
 import { BRIDGE_VERSION, MAX_MESSAGE, READ_ACTIONS, bridgeMessage, frameNonce, navigationTarget, readyWithNonce } from "@/lib/project-bridge";
+import { refusedLink } from "@/lib/refused-link";
 import { useProjectPage } from "./project-context";
 import { DocumentQuestion, type Question } from "./DocumentQuestion";
 import { TabLink } from "./TabLink";
@@ -143,7 +144,7 @@ export function ProjectDocument<T extends object>({ version, read, about, notice
     anew();
     root.current?.focus({ preventScroll: true }); // the button goes with the line it stands in
   };
-  /** A question of the document is open. */
+  /** A question of the document is open; an address that is only shown asks nothing. */
   const asking = useRef(false);
   useEffect(() => {
     if (!asking.current) return;
@@ -213,9 +214,13 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, o
   const asked = useRef(0);
   /** Cancel of the question that is open. */
   const cancel = useRef<HTMLButtonElement>(null);
-  const keep = useCallback((next: Question[]) => { waiting.current = next; asking.current = next.length > 0; setQuestions(next); }, [asking]);
+  const keep = useCallback((next: Question[]) => { waiting.current = next; asking.current = next.some((q) => q.kind !== "address"); setQuestions(next); }, [asking]);
   /** `n` is ours: the frame chooses its ids, and two questions with one id would be one dialog. */
   const ask = useCallback((question: Question) => keep([...waiting.current, { ...question, n: ++asked.current }]), [keep]);
+  /** An address is asked about, or shown, once at a time. */
+  const askOnce = useCallback((question: Extract<Question, { href: string }>) => {
+    if (waiting.current.length < MOST_QUESTIONS && !waiting.current.some((q) => "href" in q && q.href === question.href)) ask(question);
+  }, [ask]);
 
   const reply = useCallback((id: string, answer: Answer) => {
     const { digest: _d, prompt: _p, ...shown } = answer;
@@ -258,6 +263,8 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, o
     keep(rest);
     if (question.kind === "link") {
       if (yes) window.open(question.href, "_blank", "noopener,noreferrer");
+    } else if (question.kind === "address") {
+      // It was only shown.
     } else if (yes) void call(question.id, question.action, question.input, question.digest);
     else reply(question.id, { ok: false, code: "declined" });
   };
@@ -299,9 +306,13 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, o
         // Another tab of this project takes the place of this one, as in the tab strip (TabLink).
         if (target?.kind === "dashboard" && target.href.startsWith(`/projects/${projectKey}?`)) router.replace(target.href, { scroll: false });
         else if (target?.kind === "dashboard") router.push(target.href);
-        else if (target?.kind === "external" && waiting.current.length < MOST_QUESTIONS && !waiting.current.some((q) => q.kind === "link" && q.href === target.href)) ask({ kind: "link", href: target.href });
+        else if (target?.kind === "external") askOnce({ kind: "link", href: target.href });
         // A report sends one only for a press; an app can send as many as it likes.
-        else if (!target && (mode === "report" || focused.current)) toast(`This link can't be opened from ${mode === "report" ? "a report" : "an app"}`, { tone: "error" });
+        else if (!target && (mode === "report" || focused.current)) {
+          const no = refusedLink(m.href!, mode, window.location.origin);
+          if ("address" in no) askOnce({ kind: "address", href: no.address });
+          else toast(no.text, { tone: "error" });
+        }
       } else if (m.type === "action") {
         if (mode !== "app") return;
         // Never kept until the press is reported: then a request sent on load would go on with the owner's next press.
@@ -326,7 +337,7 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, o
     window.addEventListener("blur", onBlur);
     window.addEventListener("message", onMessage);
     return () => { window.removeEventListener("blur", onBlur); window.removeEventListener("message", onMessage); };
-  }, [call, mode, reply, router, ask, projectKey]);
+  }, [call, mode, reply, router, askOnce, projectKey]);
 
   useEffect(() => {
     if (ready || !mounted) return;

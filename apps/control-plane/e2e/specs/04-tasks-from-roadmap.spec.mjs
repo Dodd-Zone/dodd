@@ -22,6 +22,13 @@ flow("tasks.from-roadmap", { parallel: true }, async ({ page, phone, go }) => {
   await expectSingleFrame(page, { scope: PANEL });
   assert.equal(await page.locator(PANEL).getAttribute("role"), phone ? "region" : "complementary");
   assert.equal(await page.locator(".dodd-roadmap > [data-part='list']").isVisible(), !phone, phone ? "the page is still shown around the task" : "the steps beside the task are gone");
+  // The focus lands in the opened task, ten of ten (row P06).
+  for (let i = 1; phone && i <= 10; i += 1) {
+    await go(url);
+    await open();
+    await page.locator(`${PANEL}[data-state="ready"]`).waitFor();
+    await eventually(async () => assert.equal(await page.locator(PANEL).evaluate((e) => e.contains(document.activeElement)), true, `opening ${i}`));
+  }
 });
 
 // The panel is open, with the focus in it, before the task is read. When the task comes, or turns out to be gone, it is the same panel:

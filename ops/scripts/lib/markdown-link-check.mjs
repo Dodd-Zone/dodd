@@ -92,7 +92,7 @@ function withoutAddresses(text) {
 }
 
 /** A heading's anchor, as GitHub and most Markdown tools make it. */
-const slug = (heading) => decodeEntities(withoutAddresses(heading).replace(/<[^<>]*>/g, "")).trim().toLowerCase().replace(/[^\p{L}\p{M}\p{N} _-]/gu, "").replace(/ /g, "-");
+const slug = (heading) => decodeEntities(withoutAddresses(heading).split(/<[^<>]*>/).join("")).trim().toLowerCase().replace(/[^\p{L}\p{M}\p{N} _-]/gu, "").replace(/ /g, "-");
 
 /** How many lines or links are read between two pauses. */
 const STEP = 500;

@@ -450,6 +450,17 @@ flow("roadmap.big", { server: "empty" }, async ({ page, go }) => {
   await expectNotClipped(page, { scope: "main" });
 });
 
+// The reason of a failed refresh makes the header taller, but under the facts: they stay where they are, right under the title.
+flow("roadmap.refresh-fails", desktop, async ({ page, go }) => {
+  await go(url(SLUG));
+  const gap = () => page.locator(".dodd-record-header").first().evaluate((e) => e.querySelector("[data-part='facts']").getBoundingClientRect().top - e.querySelector("[data-part='title']").getBoundingClientRect().bottom);
+  const before = await gap();
+  await page.route("**/api/roadmaps/pr-status", (route) => route.fulfill({ json: { error: "gh is not signed in on this computer, so the states of the pull requests can't be read" } }));
+  await page.getByRole("button", { name: "Refresh pull request states" }).press("Enter");
+  await page.locator(".rp-refresh").getByRole("alert").waitFor();
+  assert.ok(Math.abs((await gap()) - before) < 2, `${await gap()}px under the title, ${before}px before`);
+});
+
 flow("roadmap.widths", desktop, async ({ page, go }) => {
   await go(url(SLUG, "?status=all"));
   const fits = async (what) => {

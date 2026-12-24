@@ -86,7 +86,7 @@ export function InlineAlert({ onRetry, retrying = false, takeFocus = false, focu
     };
   }, [focusAfter]);
 
-  const fold = sourcesFold(sources);
+  const fold = sourcesFold(sources, options.sourceNoun);
   const retry = onRetry ? <Button busy={retrying} busyLabel="Retrying…" onClick={(e) => { if (tooSoon(e)) return; refuseSecondPress(e.nativeEvent); onRetry(); }}>Retry</Button> : null;
   const tree = inlineAlertTree({ ...options, text, sources, action: action || retry ? slot('action') : undefined }, { words: slot('words'), fold: fold && slot('fold') });
   return toReact(tree, {

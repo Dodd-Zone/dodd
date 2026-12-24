@@ -66,6 +66,26 @@ check("a burst of edits to one task is one row, split by who, and its id stays a
   assert.equal(log([edit("09:00:00", "title"), edit("09:01:00", "notes", "mcp")]).length, 2);
 });
 
+check("a due date that moved has its dates, over a burst from the first to the last, and none where a line doesn't say them", () => {
+  const edit = (time: string, detail: string, due?: unknown) => ({ at: at(2, time), kind: "task.edited", ref: "T-0002", detail, actor: "claude", ...(due === undefined ? {} : { due }) }) as Line;
+  const change = (...lines: Line[]) => { const rows = log(lines); assert.equal(rows.length, 1); return rows[0]!.change; };
+  const first = edit("09:00:00", "due, notes", { from: "2026-12-20", to: "2026-12-22" }), second = edit("09:02:00", "due", { from: "2026-12-22", to: "2026-12-24" });
+  assert.deepEqual(change(first), { fields: ["due", "notes"], due: { from: "2026-12-20", to: "2026-12-22" } });
+  assert.deepEqual(change(first, edit("09:01:00", "title"), second), { fields: ["due", "notes", "title"], due: { from: "2026-12-20", to: "2026-12-24" } });
+  assert.deepEqual(change(edit("08:59:00", "title"), second), { fields: ["title", "due"], due: { from: "2026-12-22", to: "2026-12-24" } });
+  assert.deepEqual(change(first, edit("09:03:00", "due", { from: "2026-12-22", to: null })), { fields: ["due", "notes"], due: { from: "2026-12-20", to: null } });
+  assert.deepEqual([change(first, edit("09:03:00", "due")), change(edit("08:59:00", "due"), second)], [{ fields: ["due", "notes"] }, { fields: ["due"] }], "one of the two is a line of an older version");
+  for (const odd of ["2026-12-24", null, {}, { from: null }, { from: null, to: "soon" }, { from: 1, to: "2026-12-24" }, { from: null, to: "2026-13-41" }, { from: "soon", to: "2026-12-24" }, { from: "", to: "2026-12-24" }, { from: "2026-12-20", to: "2026-02-30" }, { from: "2026-13-41", to: null }]) assert.deepEqual(change(edit("09:00:00", "due", odd)), { fields: ["due"] }, JSON.stringify(odd));
+  assert.deepEqual(change(edit("09:00:00", "notes", { from: null, to: "2026-12-24" })), { fields: ["notes"] });
+});
+
+check("a search finds the words in which the page shows a row, too, over all rows and not only those of a page", () => {
+  const lines = log([{ at: at(1), kind: "task.edited", ref: "T-0001", title: "T-0001 Work", detail: "due" }, { at: at(2), kind: "task.created", ref: "T-0002", title: "T-0002 Else" }]);
+  const said = (row: Omit<FeedRow, "project">) => (row.change && "fields" in row.change ? "Changed: Due Date" : "created");
+  const found = (q: string, says?: typeof said) => buildFeed(lines, [], { q, limit: 1 }, none, NOW, undefined, undefined, says).rows.map((r) => r.ref);
+  assert.deepEqual([found("due date", said), found("due date"), found("created", said), found("work", said)], [["T-0001"], [], ["T-0002"], ["T-0001"]]);
+});
+
 check("a repeated rejection is one row; a repeated start of a session is the store's row", () => {
   const rows = [...feedSessionRows([{ sessionId: "s1", agent: "claude", at: at(3), label: "Plan the launch" }, { sessionId: "s2", agent: "claude", at: at(3, "10:00:00"), hidden: true }]), ...log([
     { at: at(3), kind: "review.rejected", ref: "candidate:c1", actor: "dashboard" },
@@ -120,6 +140,25 @@ check("runs that failed with the same words are one row for a span; another erro
   ]);
   // The row keeps its id while it grows, from the first failure on.
   assert.deepEqual(new Set([1, 2, 41].map((n) => feedRunRows(minutes.slice(0, n))[0]!.id)).size, 1);
+});
+
+check("a change and a folder are read from one line alone, and a very long text holds nothing up", () => {
+  const change = (detail: string) => log([{ at: at(3), kind: "task.status", ref: "T-0001", detail }])[0]!.change;
+  const where = (title: string) => log([{ at: at(3), kind: "session.started", ref: "s", title, actor: "hook" }])[0]!.where;
+  assert.deepEqual(["a -> b", "a -> b -> c", " -> a -> b"].map(change), [{ from: "a", to: "b" }, { from: "a", to: "b -> c" }, { from: " -> a", to: "b" }]);
+  assert.deepEqual(["a", "a -> ", " -> b", "a -> b\n", "a -> b\nc -> d", "a\nb -> c"].map(change), Array(6).fill(null));
+  assert.deepEqual(["Session s started (codex) in a", "S started (x) in a started (y) in b", "S started (x) in a\nS started (y) in b", "S started (x) in a\r\n", "S ", ""].map(where), ["a", "a started (y) in b", "b", undefined, undefined, undefined]);
+  const quick = (what: string, read: () => void) => {
+    let ms = Infinity; // the best of three tries: another program may hold up one of them
+    for (let i = 0; i < 3 && ms >= 200; i += 1) {
+      const start = performance.now();
+      read();
+      ms = Math.min(ms, performance.now() - start);
+    }
+    assert.ok(ms < 200, `${what}: ${Math.round(ms)} ms`);
+  };
+  quick("arrows", () => assert.equal(change(`a${" -> ".repeat(100_000)}b\n`), null));
+  quick("started", () => assert.equal(where(`${" started (x) in ".repeat(100_000)}\n`), undefined));
 });
 
 check("sessions that nothing names are one row for a span; one with a title, a search and Type: Session show each", () => {

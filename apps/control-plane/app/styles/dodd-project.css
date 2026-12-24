@@ -140,6 +140,12 @@ main .dodd-project > .dodd-record-header .dodd-tabs { margin: 0; padding: 0; bor
 @container (width > 1440px) { .dodd-project-overview section:not([data-part='missions']) .dodd-rows { container-type: normal; } }
 @container (width > 1600px) { .dodd-project-overview [data-part='missions'] .dodd-rows:not(:has(.dodd-working-now)) { container-type: normal; } }
 @container (width > 1800px) { .dodd-project-overview [data-part='missions'] .dodd-rows { container-type: normal; } }
+/* Up to there their column grows past the 960 px where @dodd/ui's Row takes the details beside the title: they stay under it here. */
+@container (960px < width <= 1040px) {
+  .dodd-project-overview [data-part='missions'] .dodd-rows:has(.dodd-working-now) > .dodd-row > [data-part='meta'] { display: flex; flex-wrap: wrap; grid-row: 2; grid-column: main / actions; min-height: 0; padding: 0; }
+  .dodd-project-overview [data-part='missions'] .dodd-rows:has(.dodd-working-now) .dodd-row [data-part='cell']:nth-child(n) { justify-content: start; min-height: 0; }
+  .dodd-project-overview [data-part='missions'] .dodd-rows:has(.dodd-working-now) .dodd-row [data-part='cell']:empty { display: none; }
+}
 
 /* ---- Settings: one column of sections in the middle, and the Save bar across the page under it ---- */
 .dodd-project-settings { min-width: 0; }

@@ -61,10 +61,9 @@ export function deriveCard(content: string): Card {
 // "<job>/<YYYY-MM>/<file>.md" (content/ops-runs/<job>/...) — no "runs/" segment.
 export function safeResolve(id: string): string | null {
   const filePath = path.resolve(OPS_RUNS_DIR, id);
-  if (!filePath.startsWith(OPS_RUNS_DIR + path.sep) && filePath !== OPS_RUNS_DIR) {
-    return null;
-  }
-  return filePath;
+  // The folder itself is an answer too: the routes then say that it is no report.
+  if (filePath === OPS_RUNS_DIR) return OPS_RUNS_DIR;
+  return filePath.startsWith(OPS_RUNS_DIR + path.sep) ? filePath : null;
 }
 
 // Logical-id resolver (universal item paths). Content-tier ids (missions/, vault/,

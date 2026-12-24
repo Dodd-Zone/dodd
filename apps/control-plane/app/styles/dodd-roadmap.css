@@ -22,7 +22,7 @@ main > .dodd-page.dodd-roadmap { padding: 0 0 var(--dodd-space-xxl); }
 /* Why a refresh failed makes the header taller under its facts, not between them and the title. */
 @container (width > 760px) {
   .dodd-roadmap .dodd-record-header > [data-part='frame'] > [data-part='head']:has(.rp-refresh > .dodd-alert) { grid-template-rows: auto 1fr; }
-  .dodd-roadmap .dodd-record-header > [data-part='frame'] > [data-part='head']:has(.rp-refresh > .dodd-alert) > [data-part='line'] > [data-part='facts'] { align-self: start; }
+  .dodd-roadmap .dodd-record-header > [data-part='frame'] > [data-part='head']:has(.rp-refresh > .dodd-alert) > [data-part='facts'] { align-self: start; }
 }
 
 /* The streams side by side, as many as fit. */
@@ -104,10 +104,10 @@ main > .dodd-page.dodd-roadmap { padding: 0 0 var(--dodd-space-xxl); }
   .dodd-roadmap[data-panel] > [data-part='list'] > .dodd-toolbar { margin-top: 0; padding-top: var(--dodd-space-sm); box-shadow: none; }
   .dodd-roadmap[data-panel] :is(.rp-streams, .rp-stream, .rp-phase) { scroll-margin-top: calc(var(--toolbar-height, 0px) + var(--dodd-space-md)); }
 }
-/* As the count of a list: in a narrow place the search field needs the room, and the total stands with the open filters. */
+/* As the count of a list: in a narrow place the search field needs the room, and the total stands under the open filters. */
 @container (max-width: 480px) {
   .rp-total { display: none; }
-  .dodd-toolbar > [data-part='tools']:has(> [data-part='filters'][data-open]) .rp-total { display: inline; }
+  .dodd-toolbar > [data-part='tools']:has(> [data-part='filters'][data-open]) .rp-total { display: block; order: 2; flex: 1 0 100%; }
 }
 /* The list of roadmaps, where none has a project: on a phone its status stands beside the title, as beside the key elsewhere,
    and no card is higher for a warning. */

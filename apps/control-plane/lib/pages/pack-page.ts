@@ -5,9 +5,8 @@
 import type { PulseHealthSource } from "@/components/pulse/HealthSources";
 import { toHealthSources } from "@/lib/data/health-sources";
 import { ROOT, WORKSPACE_ROOT } from "@/lib/config";
-import { contributions } from "@/lib/data/contributions";
+import { contributions, shutModules } from "@/lib/data/contributions";
 import { buildPackSources } from "@/lib/data/inbound";
-import { shutModules } from "@/lib/data/overview";
 import { readPackSnapshot, type PackSnapshot } from "@/lib/data/pack-snapshot";
 import { listPacks, type PackPage } from "@/lib/data/packs";
 import { bare } from "@/lib/data/version-sources";

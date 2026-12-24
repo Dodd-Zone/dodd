@@ -142,7 +142,7 @@ const forms: Example[] = [
 ];
 
 const CHANGE = '2 unsaved changes: description, default tab';
-const bar = (name: string, props: SaveBarProps): Example => ({ component: 'Save bar', name, frame: 'ex-full', node: <div className="ex-form"><SaveBar onSave={nothing} onDiscard={nothing} onReview={nothing} {...props} /></div> });
+const bar = (name: string, props: SaveBarProps): Example => ({ component: 'Save bar', name, frame: 'ex-full', node: <div className="ex-form"><SaveBar onSave={nothing} onDiscard={nothing} onKeep={nothing} {...props} /></div> });
 
 /** A form whose save ends as the test says. One field belongs to React, the other to the browser. */
 function LiveForm({ name, submits = false }: { name: string; submits?: boolean }): ReactElement {
@@ -164,19 +164,14 @@ function LiveForm({ name, submits = false }: { name: string; submits?: boolean }
           <Field label="Description"><Textarea rows={6} defaultValue="Payouts and refunds" /></Field>
         </FormSection>
       </form>
-      <SaveBar state={state} change="1 unsaved change: name" form={submits ? name : undefined} onSave={submits ? undefined : save} onDiscard={discard} onReview={() => emit('review')} savedAt={{ value: NOW, ...at }} />
+      <SaveBar state={state} change="1 unsaved change: name" form={submits ? name : undefined} onSave={submits ? undefined : save} onDiscard={discard} onKeep={() => emit('keep')} savedAt={{ value: NOW, ...at }} />
     </div>
   );
 }
 /** Saving ends as the test says. */
-const send = (name: string) => {
-  emit(`save ${name}`);
-  return new Promise<'saved' | 'conflict' | 'error'>((end, fail) => { (globalThis as { doddSend?: (how: string) => void }).doddSend = (how) => (how === 'broken' ? fail(new Error(how)) : end(how as 'saved')); });
-};
-/** So does the comparison. */
-const compare = (mine: string) => {
-  emit(`compare ${mine}`);
-  return new Promise<{ stored: string; chosen: string } | null>((end) => { Object.assign(globalThis, { doddCompare: end }); });
+const send = (name: string, over: string) => {
+  emit(`save ${name} over ${over}`);
+  return new Promise<'saved' | 'error' | { stored: string }>((end, fail) => { (globalThis as { doddSend?: (how: string | { stored: string }) => void }).doddSend = (how) => (how === 'broken' ? fail(new Error(how)) : end(how as 'saved')); });
 };
 const bars: Example[] = [
   bar('clean', { state: 'clean' }),
@@ -186,14 +181,14 @@ const bars: Example[] = [
   bar('saving', { state: 'saving', change: CHANGE }),
   bar('saved', { state: 'saved', change: CHANGE, savedAt: { value: NOW, ...at } }),
   bar('conflict', { state: 'conflict', change: CHANGE }),
-  bar('conflict, nothing to compare', { state: 'conflict', change: CHANGE, onReview: undefined }),
+  bar('conflict, only a way back', { state: 'conflict', change: CHANGE, onKeep: undefined }),
   bar('error', { state: 'error', change: CHANGE }),
   bar('long text', { state: 'error', message: `${LONG}: ${UNBROKEN}`, change: `9 unsaved changes: ${UNBROKEN}, ${LONG}, ${LONG}, ${LONG}`, saveLabel: LONG }),
   bar('right to left', { state: 'conflict', message: ARABIC, change: ARABIC }),
   { component: 'Save bar', name: 'across a page', frame: 'ex-full', node: <SaveBar layout="page" state="dirty" change={CHANGE} saveLabel="Save changes" onSave={nothing} onDiscard={nothing} /> },
   { component: 'Save bar', name: 'live', frame: 'ex-full', node: <LiveForm name="live" /> },
   { component: 'Save bar', name: 'submits its form', frame: 'ex-full', node: <LiveForm name="submits" submits /> },
-  { component: 'Save bar', name: 'the form of the README', frame: 'ex-full', node: <div className="ex-form"><ProjectName send={send} compare={compare} /></div> },
+  { component: 'Save bar', name: 'the form of the README', frame: 'ex-full', node: <div className="ex-form"><ProjectName send={send} /></div> },
 ];
 
 export const feedbackExamples: readonly Example[] = [...toasts, ...alerts, ...freshness, ...forms, ...bars];
