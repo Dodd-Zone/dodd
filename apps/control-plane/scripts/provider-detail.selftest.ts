@@ -6,7 +6,8 @@
 //   - ProviderTable draws a Details button per row with a detail, opens the
 //     Inspector with facts, blocks, commands to copy and the note, and marks the
 //     open row; mono cells keep their full value in the tooltip;
-//   - a table without details draws no Details column.
+//   - a table without details draws no Details column;
+//   - a page of several sources gives the filter of the address to the source it names, and draws a failure above the rows, as text.
 // Run: node --import tsx scripts/provider-detail.selftest.ts
 import assert from "node:assert/strict";
 import { createElement as h } from "react";
@@ -17,6 +18,7 @@ import { dashboardTableSchema, taskChipSchema, DETAIL_LIMITS } from "../lib/dash
 void (async () => {
 (globalThis as { React?: unknown }).React = await import("react");
 const { ProviderTable } = await import("../components/inbound/ProviderTable");
+const { HealthSources } = await import("../components/pulse/HealthSources");
 const { markOf } = await import("../components/inbound/InboundRecordPanel");
 const { safeExternalHref } = await import("../lib/safe-href");
 
@@ -143,11 +145,11 @@ check("table: a filter with no rows is an empty block with a way back", () => {
   assert.match(m, /Clear the filter \(2\)/);
 });
 check("record marks: a decision, a returned, an archived and an open record each say so in words", () => {
-  const word = (state: "open" | "returned" | "archived", decision = false) => markOf({ state, decision }).label;
+  const word = (state: "open" | "returned" | "archived", decision: string | null = null) => markOf({ state, decision }).label;
   assert.equal(word("open"), "Open");
-  assert.equal(word("open", true), "Owner decision");
+  assert.equal(word("open", "Review requested"), "Review requested", "the words of its item in Review");
   assert.equal(word("returned"), "Returned");
-  assert.equal(word("archived", true), "Archived");
+  assert.equal(word("archived", "Review requested"), "Archived");
 });
 check("table: chips in a detail carry a word and an icon", () => {
   const m = renderToStaticMarkup(h(ProviderTable, { rows, tab: tab(table()), filter: "", extras: {}, initialSelected: "alpha" }));
@@ -162,6 +164,28 @@ check("table: without details there is no Details column and no inspector", () =
   const m = renderToStaticMarkup(h(ProviderTable, { rows, tab: tab(table(false)), filter: "", extras: {} }));
   assert.doesNotMatch(m, /Details/);
   assert.doesNotMatch(m, /data-inspector/);
+});
+
+const filtered = { ...table(false), filters: [{ id: "", label: "All" }, { id: "mine", label: "Mine" }], items: {
+  alpha: { group: "", sort: "1", filters: ["", "mine"], cells: [[{ text: "Alpha" }], [{ text: "…/alpha", title: "C:/fixture/alpha" }]] },
+  beta: { group: "", sort: "2", filters: [""], cells: [[{ text: "Beta" }], [{ text: "…/beta" }]] },
+} } as DashboardTable;
+const sourcePage = (query: { tab?: string; filter?: string }, more: object = {}) => {
+  const m = renderToStaticMarkup(h(HealthSources, { health: [{ tab: tab(filtered), rows, freshness: null, error: null, ...more }], query }));
+  return { m, keys: [...m.matchAll(/<tr\b[^>]*\bdata-row-key="([^"]+)"/g)].map((x) => x[1]).sort(), current: /<a\b[^>]*aria-current="true"[^>]*>([^<]+)</.exec(m)?.[1] };
+};
+check("page of sources: the filter of the address, for the source it names", () => {
+  for (const [query, keys, current] of [[{}, ["alpha", "beta"], "All"], [{ tab: "fixture", filter: "mine" }, ["alpha"], "Mine"], [{ filter: "mine" }, ["alpha"], "Mine"], [{ tab: "other", filter: "mine" }, ["alpha", "beta"], "All"]] as const) {
+    const page = sourcePage(query);
+    assert.deepEqual([page.keys, page.current], [keys, current], JSON.stringify(query));
+  }
+  assert.match(sourcePage({}).m, /title="C:\/fixture\/alpha"/, "a cell's title is its tooltip");
+});
+check("page of sources: a failure and its detail, as text, above the rows that are there", () => {
+  const { m, keys } = sourcePage({}, { error: "Only some rows could be read.", detail: "exit 4: <b>sign in</b> first" });
+  assert.deepEqual(keys, ["alpha", "beta"]);
+  assert.match(m, /Only some rows could be read\..*<details class="ib-detail"><summary>Details<\/summary><pre>exit 4: &lt;b&gt;sign in&lt;\/b&gt; first<\/pre><\/details>.*data-row-key="alpha"/s);
+  assert.doesNotMatch(sourcePage({}, { rows: [], error: "Nothing could be read." }).m, /data-state="empty"/, "a failure is not an empty list");
 });
 
 console.log(`provider detail: ${passed} passed, ${failed.length} failed`);

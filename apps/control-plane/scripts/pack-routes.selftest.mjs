@@ -241,12 +241,27 @@ function writeGithubRows(dir, reviewAt) {
   fs.writeFileSync(path.join(dir, "rows.json"), JSON.stringify({ rows, table, cached: false }));
 }
 
-/** Inbound's list is drawn in the browser from what the server sends along: the page's data, in the pieces of the answer. */
-function viewOf(html) {
-  const sent = [...html.matchAll(/self\.__next_f\.push\((\[1,"(?:[^"\\]|\\.)*"\])\)<\/script>/g)].map((m) => JSON.parse(m[1])[1]).join("");
-  const line = sent.split("\n").find((l) => l.includes('"rows":[') && l.includes('"sources":['));
+/** What the server sends along with a page, in the pieces of the answer. */
+function sentWith(html) {
+  return [...html.matchAll(/self\.__next_f\.push\((\[1,"(?:[^"\\]|\\.)*"\])\)<\/script>/g)].map((m) => JSON.parse(m[1])[1]).join("");
+}
+/** A list is drawn in the browser from the page's data. Inbound's has `rows`, a pack page's `own`. */
+function viewOf(html, field = '"rows":[') {
+  const lines = sentWith(html).split("\n");
+  // A development build sends the same once more for React's tools, with "$Y" for what lies too deep.
+  const line = lines.find((l) => l.includes(field) && l.includes('"sources":[') && !l.includes('"$Y"'));
   assert.ok(line, "the page sends the list's data");
-  return JSON.parse(line.slice(line.indexOf(":") + 1));
+  // What stands in the data twice is sent once, and named by its line and the way to it: "$1f:sources:0:rows".
+  const whole = (value) => {
+    const [, id, way] = typeof value === "string" ? (/^\$([0-9a-f]+)((?::[^:]+)*)$/.exec(value) ?? []) : [];
+    if (id) {
+      const from = lines.find((l) => l.startsWith(`${id}:`));
+      assert.ok(from, value);
+      return way.split(":").slice(1).reduce((at, key) => whole(at[key === "props" && Array.isArray(at) ? 3 : key]), JSON.parse(from.slice(id.length + 1)));
+    }
+    return value && typeof value === "object" ? (Array.isArray(value) ? value.map(whole) : Object.fromEntries(Object.entries(value).map(([key, v]) => [key, whole(v)]))) : value;
+  };
+  return whole(JSON.parse(line.slice(line.indexOf(":") + 1)));
 }
 
 async function checkInbound(workspace, get, origin) {
@@ -384,7 +399,7 @@ async function checkInbound(workspace, get, origin) {
   await checkPackPage(workspace, page, get);
 }
 
-/** A source a pack page lists: the page applies the filter its links carry, a cell keeps its title,
+/** A source a pack page lists: the page gets the filter its links carry, a cell keeps its title,
  *  and the source's old Inbound address opens the page instead of the default tab. */
 async function checkPackPage(workspace, page, get) {
   const dir = installProvider(workspace, HOSTED_PACK, "hosted", `
@@ -410,41 +425,43 @@ async function checkPackPage(workspace, page, get) {
   fs.writeFileSync(path.join(dir, "rows.json"), JSON.stringify(hostedRows));
   writeConfig(workspace, [GITHUB_PACK, BROKEN_PACK, HOSTED_PACK]);
   await delay(2100);
-  const rowKeys = (html) => [...html.matchAll(/<tr\b[^>]*\bdata-row-key="([^"]+)"/g)].map(match => match[1]);
-  const current = (html) => html.match(/<a\b[^>]*aria-current="true"[^>]*>([^<]+)</)?.[1];
+  // Drawn in the browser, too (scripts/provider-detail.selftest.ts).
+  const hosted = async (at) => {
+    const html = await page(at);
+    const { sources, own, partial } = viewOf(html, '"own":');
+    assert.deepEqual([sources.map((s) => s.tab.id), own, partial], [["hosted"], false, []]);
+    const query = JSON.parse(sentWith(html).match(/"query":(\{[^}]*\})/)[1]);
+    return { ...sources[0], keys: sources[0].rows.map((r) => r.key), query };
+  };
   const route = `/packs/${HOSTED_PACK}/queue`;
 
-  const all = await page(route);
-  assert.deepEqual(rowKeys(all), ["alpha", "beta"]);
-  assert.equal(current(all), "All");
-  assert.ok(all.includes('title="/work/trees/alpha"'), "a cell's title is its tooltip");
-  assert.ok(all.includes('title="…/trees/beta"'), "a mono cell without one keeps its own text");
-  const mine = await page(`${route}?tab=hosted&filter=mine`);
-  assert.deepEqual(rowKeys(mine), ["alpha"], "the pack page applies ?filter=");
-  assert.equal(current(mine), "Mine", "and marks that filter as current");
-  assert.deepEqual(rowKeys(await page(`${route}?tab=other&filter=mine`)), ["alpha", "beta"], "a filter for another source leaves this one whole");
+  const all = await hosted(route);
+  assert.deepEqual([all.keys, all.query.filter], [["alpha", "beta"], "$undefined"]);
+  assert.equal(all.tab.table.items.alpha.cells[1][0].title, "/work/trees/alpha", "a cell keeps its title");
+  assert.deepEqual(all.tab.table.filters.map((f) => f.label), ["All", "Mine"]);
+  const mine = await hosted(`${route}?tab=hosted&filter=mine`);
+  assert.deepEqual([mine.keys, mine.query], [["alpha", "beta"], { tab: "hosted", filter: "mine" }], "every row, and the filter that the address names");
+  assert.deepEqual((await hosted(`${route}?tab=other&tab=hosted&filter=mine&filter=x`)).query, { tab: "other", filter: "mine" }, "the first of each counts");
 
   // Inbound streams behind its loading state, so the redirect may arrive in the page (a refresh meta) instead of a 307.
   const moved = await get("/inbound?tab=hosted&filter=mine", { redirect: "manual" });
   const body = await moved.text();
   const target = moved.headers.get("location") ?? body.match(/http-equiv="refresh" content="\d+;\s*url=([^"]+)"/i)?.[1]?.replaceAll("&amp;", "&");
   assert.equal(target?.replace(/^https?:\/\/[^/]+/, ""), `${route}?tab=hosted&filter=mine`, "the old Inbound address opens the pack page");
-  assert.deepEqual(rowKeys(body), [], "and draws no Inbound tab in its place");
+  assert.ok(!body.includes("/work/trees/alpha"), "and sends no Inbound list in its place");
 
-  // A failed read: the plain error, and the provider's own message folded under it as text, never markup.
+  // A failed read: the plain error, and the provider's own message beside it.
   fs.writeFileSync(path.join(dir, "rows.json"), JSON.stringify({
     cached: false, rows: [], error: "Hosted rows could not be read.", detail: "tool exit 4: <b>sign in</b> first",
   }));
-  const failed = await page(route);
-  assert.ok(failed.includes("Hosted rows could not be read."));
-  assert.match(failed, /<details class="ib-detail"><summary>Details<\/summary><pre>tool exit 4: &lt;b&gt;sign in&lt;\/b&gt; first<\/pre><\/details>/, "the detail is folded and escaped");
+  const failed = await hosted(route);
+  assert.deepEqual([failed.keys, failed.error, failed.detail], [[], "Hosted rows could not be read.", "tool exit 4: <b>sign in</b> first"]);
 
-  // A read that failed part-way: the error and its detail above the rows it returned, on the pack page and on Inbound.
+  // A read that failed part-way: the error and its detail beside the rows it returned, on the pack page and on Inbound.
   const partialRead = { error: "Only some rows could be read.", detail: "page 2: timed out" };
   fs.writeFileSync(path.join(dir, "rows.json"), JSON.stringify({ ...hostedRows, rows: hostedRows.rows.slice(0, 1), ...partialRead }));
-  const partial = await page(route);
-  assert.ok(partial.includes(partialRead.error) && partial.includes(partialRead.detail), "a partly failed source shows its error and detail on the pack page");
-  assert.ok(partial.indexOf(partialRead.detail) < partial.indexOf('data-row-key="alpha"'), "above the rows it returned");
+  const partial = await hosted(route);
+  assert.deepEqual([partial.keys, partial.error, partial.detail], [["alpha"], partialRead.error, partialRead.detail], "a partly failed source has its error, its detail and the rows it returned");
   const github = path.join(path.dirname(dir), GITHUB_PACK);
   const githubRows = JSON.parse(fs.readFileSync(path.join(github, "rows.json"), "utf8"));
   fs.writeFileSync(path.join(github, "rows.json"), JSON.stringify({ ...githubRows, ...partialRead }));

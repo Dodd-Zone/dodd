@@ -1,9 +1,11 @@
 // One search over the names of everything the dashboard holds (GET /api/names, the Ctrl K box): titles, keys, ids and
 // slugs, never texts. Pure and client-safe; the reading is lib/data/names.ts.
 //
-// The same ranking for every kind: the whole key or id; a title that starts with the text; every word of the query at
-// the start of a word; the text anywhere in the title; then in a key or id. At the same rank open before closed, then
-// the newest. Upper and lower case and accents make no difference, and a query is a text, never a pattern.
+// First a project, a mission or a roadmap whose whole name is the query. Then the same ranking for every kind: the whole
+// key or id; a title that starts with the text; every word of the query at the start of a word; the text anywhere in the
+// title; then in a key or id. At the same rank open before closed, then the newest; of the whole names the project comes
+// before a mission and a roadmap. Upper and lower case and accents make no difference, and a query is a text, never a
+// pattern.
 
 export const NAME_KINDS = ["task", "project", "mission", "roadmap", "review", "library", "lesson", "job", "session"] as const;
 export type NameKind = (typeof NAME_KINDS)[number];
@@ -83,7 +85,12 @@ function wordStart(text: string, word: string): number {
   return -1;
 }
 
+/** The rank of a project, mission or roadmap that has exactly the name asked for: before everything else. */
+const WHOLE_NAME = -1;
+const NAMED: readonly NameKind[] = ["project", "mission", "roadmap"];
+
 function rankOf(name: PreparedName, query: string, words: string[]): number | null {
+  if (name.folded === query && NAMED.includes(name.kind)) return WHOLE_NAME;
   if (name.foldedKeys.includes(query)) return 0;
   if (name.folded.startsWith(query)) return 1;
   if (words.every((w) => wordStart(name.folded, w) >= 0)) return 2;
@@ -108,7 +115,10 @@ function matchesOf(name: PreparedName, rank: number, query: string, words: strin
 }
 
 interface Ranked { name: PreparedName; rank: number }
-const byRank = (a: Ranked, b: Ranked) => a.rank - b.rank || Number(a.name.closed) - Number(b.name.closed) || b.name.at - a.name.at;
+const byState = (a: Ranked, b: Ranked) => a.rank - b.rank || Number(a.name.closed) - Number(b.name.closed);
+const byRank = (a: Ranked, b: Ranked) => byState(a, b) || b.name.at - a.name.at;
+/** The order of two kinds, by the best hit of each. */
+const byBest = (a: Ranked, b: Ranked) => byState(a, b) || (a.rank === WHOLE_NAME ? 0 : b.name.at - a.name.at);
 const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 /** The hits of a query, by kind. An empty query has none. */
@@ -127,7 +137,7 @@ export function searchNames(names: readonly PreparedName[], { q, limit = NAME_LI
   }
   return [...found.entries()]
     .map(([group, list]) => ({ group, list: list.sort((a, b) => byRank(a, b) || byText(a.name.folded, b.name.folded) || byText(a.name.id, b.name.id)) }))
-    .sort((a, b) => byRank(a.list[0], b.list[0]) || NAME_KINDS.indexOf(a.group) - NAME_KINDS.indexOf(b.group))
+    .sort((a, b) => byBest(a.list[0], b.list[0]) || NAME_KINDS.indexOf(a.group) - NAME_KINDS.indexOf(b.group))
     .map(({ group, list }) => ({
       kind: group,
       total: list.length,
