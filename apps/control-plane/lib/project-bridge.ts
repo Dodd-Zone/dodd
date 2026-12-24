@@ -54,7 +54,16 @@ const MOST_FOLDS = 200;
 const stands = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{16}$/.test(value);
 const count = (value: unknown, from: number) => Number.isInteger(value) && (value as number) >= from && (value as number) < 100_000;
 const isFold = (fold: unknown): fold is Fold => Array.isArray(fold) && fold.length === 4
-  && stands(fold[0]) && count(fold[1], 0) && count(fold[2], 1) && (fold[3] === 0 || fold[3] === 1);
+  && stands(fold[0]) && count(fold[1], 0) && count(fold[2], 1) && (fold[1] as number) < (fold[2] as number) && (fold[3] === 0 || fold[3] === 1);
+/**
+ * The list of a frame, built anew: nothing is kept of what came but its four values each. A port carries holes and named fields of a list,
+ * which no size check counts.
+ */
+function foldList(value: unknown): Fold[] | null {
+  if (!Array.isArray(value) || value.length > MOST_FOLDS) return null;
+  const list: unknown[] = Array.from(value); // a hole is a value of its own then, and no fold
+  return list.every(isFold) ? list.map(([key, n, of, open]): Fold => [key, n, of, open]) : null;
+}
 
 /** So often in a second a frame may say its folds. A reader presses one at a time; what comes beyond is dropped. */
 export function foldsGate(most = 50): (now: number) => boolean {
@@ -76,7 +85,10 @@ export function bridgeMessage(data: unknown): { id: string; type: "ready" | "res
     case "navigate": return typeof d.href === "string" ? { id: d.id, type: "navigate", href: d.href } : null;
     // Only the action name and its input pass; a confirmation, route, method or header the frame adds is dropped.
     case "action": return typeof d.action === "string" && d.action.length <= 64 ? { id: d.id, type: "action", action: d.action, input: d.input ?? null } : null;
-    case "folds": return stands(d.all) && Array.isArray(d.folds) && d.folds.length <= MOST_FOLDS && d.folds.every(isFold) ? { id: d.id, type: "folds", all: d.all, folds: d.folds } : null;
+    case "folds": {
+      const folds = foldList(d.folds);
+      return folds && stands(d.all) ? { id: d.id, type: "folds", all: d.all, folds } : null;
+    }
     default: return null;
   }
 }

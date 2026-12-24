@@ -200,6 +200,13 @@ async function main() {
     for (const bad of ["x", null, {}, Array(201).fill(fold), [fold, null], [[key, 0, 1]], [[key, 0, 1, 1, 1]], [["March: Details", 0, 1, 1]], [[`${key}0`, 0, 1, 1]], [[key, -1, 1, 1]], [[key, 0, 0, 1]], [[key, 0.5, 1, 1]], [[key, 0, 1e9, 1]], [[key, 0, 1, true]], [[key, 0, 1, 2]], [{ 0: key, 1: 0, 2: 1, 3: 1, length: 4 }]]) {
       assert.equal(bridgeMessage(message(bad)), null, JSON.stringify(bad).slice(0, 80));
     }
+    // A list with holes is none, and what a list or a fold carries beside its values doesn't go along.
+    assert.equal(bridgeMessage(message(new Array(200))), null);
+    assert.equal(bridgeMessage(message([new Array(4)])), null);
+    const carrying = Object.assign([...fold], { more: "x".repeat(100) });
+    const taken = bridgeMessage(message(Object.assign([carrying], { more: "x".repeat(100) })))!.folds!;
+    assert.deepEqual([Object.keys(taken), Object.keys(taken[0]!)], [["0"], ["0", "1", "2", "3"]]);
+    assert.equal(bridgeMessage(message([[key, 7, 1, 1]])), null, "the seventh of one");
     for (const bad of [null, "", "F".repeat(16), ["f".repeat(16)]]) assert.equal(bridgeMessage(message([fold], bad as unknown)), null, JSON.stringify(bad));
     const may = foldsGate(3);
     assert.deepEqual([0, 1, 2, 3, 999, 1000, 1001, 1002, 1003].map(may), [true, true, true, false, false, true, true, true, false]);

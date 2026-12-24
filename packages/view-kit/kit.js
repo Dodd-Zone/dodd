@@ -521,7 +521,17 @@
     }
     return (a >>> 0).toString(16).padStart(8, "0") + (b >>> 0).toString(16).padStart(8, "0");
   }
-  function words(node) { return node ? node.textContent.replace(/\s+/g, " ").trim() : ""; }
+  /**
+   * What a thing that names folds says, as a hash, read once: a heading that is never closed holds the whole report, and it names every
+   * fold under it. `text`: its own words where those aren't all that is in it.
+   */
+  var read = new Map(); // by the way of reading, then by what was read
+  function words(node, text) {
+    if (!node) return "";
+    var known = read.get(text) || read.set(text, new Map()).get(text), said = known.get(node);
+    if (said === undefined) known.set(node, said = hash(String(text ? text(node) : node.textContent).replace(/\s+/g, " ").trim()));
+    return said;
+  }
   /** A heading takes the place of those before it that are of its level or under it: what is left is the path to here. */
   function under(path, next) {
     while (path.length && path[path.length - 1].level >= next.level) path.pop();
@@ -530,15 +540,17 @@
   }
   /** What else names the thing a fold stands in, where that is no heading: a row, a table, an item of a list, a box with a title. */
   var NAMED = "tr, table, li, [title], [label], [data-label], [aria-label]";
+  function ofItsOwn(child) { return child.nodeType === 3 || (child.nodeType === 1 && !child.matches("details, ul, ol, table") && !child.querySelector("details")); }
+  function inItem(item) { return Array.prototype.filter.call(item.childNodes, ofItsOwn).map(function (child) { return child.textContent; }).join(" "); }
+  function titled(box) { return attr(box, "title") || attr(box, "label") || attr(box, "data-label") || attr(box, "aria-label"); }
+  function tabName(panel) { return attr(panel, "data-tab"); }
   function names(node) {
     var said = [];
     function outer(at) { return at.parentElement && at.parentElement.closest(NAMED); }
-    function ofItsOwn(child) { return child.nodeType === 3 || (child.nodeType === 1 && !child.matches("details, ul, ol, table") && !child.querySelector("details")); }
     for (var at = outer(node); at && at !== document.body; at = outer(at)) {
       if (at.localName === "tr") said.push(words(Array.prototype.find.call(at.cells, function (cell) { return !cell.contains(node); })));
       else if (at.localName === "table") said.push(words(at.caption));
-      else if (at.localName === "li") said.push(Array.prototype.filter.call(at.childNodes, ofItsOwn).map(words).join(" ").trim());
-      else said.push(attr(at, "title") || attr(at, "label") || attr(at, "data-label") || attr(at, "aria-label"));
+      else said.push(words(at, at.localName === "li" ? inItem : titled));
     }
     return said;
   }
@@ -559,11 +571,12 @@
       }
       var path = over.slice().sort(function (a, b) { return a.at - b.at; }).reduce(function (path, next) { return under(path, next); }, []);
       var tab = node.closest("[data-tab]");
-      var key = hash(JSON.stringify([path.map(function (heading) { return words(heading.node); }), tab ? attr(tab, "data-tab") : "", node.id, chain, names(node)]));
+      var key = hash(JSON.stringify([path.map(function (heading) { return words(heading.node); }), words(tab, tabName), node.id, chain, names(node)]));
       var n = counts.get(key) || 0;
       counts.set(key, n + 1);
       folds.push({ node: node, key: key, n: n, of: 0, open: node.open });
     });
+    read.clear();
     folds.forEach(function (fold) { fold.of = counts.get(fold.key); });
     allFolds = hash(JSON.stringify(folds.map(function (fold) { return fold.key; })));
   }
