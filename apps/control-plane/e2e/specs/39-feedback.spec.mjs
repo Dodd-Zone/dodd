@@ -161,6 +161,22 @@ flow("feedback.draft", writable, async ({ page, phone, go }) => {
   await dialog(page).waitFor({ state: "detached" });
 });
 
+// A letter typed the moment the field is there, before anything else has had its turn: the page is in the form already.
+flow("feedback.at-once", { server: "ro", kinds: ["desktop"] }, async ({ page, go }) => {
+  await go("/tasks");
+  await settled(page);
+  await page.evaluate(async () => {
+    const first = () => document.querySelector("dialog[open] textarea");
+    [...document.querySelectorAll(".dodd-rail button")].find((b) => b.textContent.trim() === "Feedback").click();
+    for (let turns = 0; !first() && turns < 200; turns++) await Promise.resolve();
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(first(), "T");
+    first().dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await eventually(async () => assert.equal(await field(page, "What happened").inputValue(), "T"));
+  assert.equal(await attached(page).count(), 1, "the page and record stay attached");
+  assert.equal(await attached(page).locator("[data-part='name']").innerText(), "Tasks");
+});
+
 // Back on a phone closes the dialog and stays on the page.
 flow("feedback.back", { server: "ro", kinds: ["phone"] }, async ({ page, go }) => {
   await go("/tasks");

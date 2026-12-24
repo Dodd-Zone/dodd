@@ -2,8 +2,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { addFeedback, feedbackId } from "../../fixtures/review.mjs";
+import { PNG } from "../picture.mjs";
 
-const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 const ME = { by: { who: "me", label: null, session: null }, state: "kept" };
 const DETAILS = '{\n  "dodd": "0.66.0",\n  "system": "Windows 11, Node 26",\n  "page": "Tasks"\n}';
 const DAMAGED = "F-d0d0dada0000";

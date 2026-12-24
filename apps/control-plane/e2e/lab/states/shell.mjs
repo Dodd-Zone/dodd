@@ -189,14 +189,14 @@ export const S09 = {
     "deleted-record": { url: `/tasks/${MINE}`, change: ({ remove: take }) => take("content/tasks/T-0004-task.md"), expect: ["This task is not there any more.", "All tasks"] },
     project: { url: "/projects/GONE", expect: ["No project called “GONE”", "All projects"] },
     roadmap: { url: "/roadmaps/gone", expect: ["No roadmap called “gone”. It may have been renamed or deleted.", "All roadmaps"] },
-    "pack-page": { url: "/packs/gone/page", expect: ["No installed pack has this page", "Open Versions and updates"] },
+    "pack-page": { url: "/packs/gone/page", expect: ["There is no page “page” in a pack “gone”. Either may have been renamed or removed.", "Look in Versions and updates"] },
   },
 };
 
 // ---- a page that breaks ----------------------------------------------------------------------------------
-/** The list of the tasks breaks when the browser draws it: whatever piece of the script brings it, it comes changed. */
-const brokenPage = (page) => page.addInitScript(() => {
-  const mistake = () => { throw new Error("A made-up mistake in this page"); };
+/** A component breaks when the browser draws it: whatever piece of the script brings it, it comes changed. */
+const broken = (name, text) => (page) => page.addInitScript(([name, text]) => {
+  const mistake = () => { throw new Error(text); };
   const changed = new WeakSet();
   const all = (self.webpackChunk_N_E = []);
   let { push } = all;
@@ -206,23 +206,22 @@ const brokenPage = (page) => page.addInitScript(() => {
     get: () => { const now = push; return (piece) => {
       if (!changed.has(piece)) for (const [id, make] of Object.entries(piece[1])) piece[1][id] = (module, ...rest) => {
         make(module, ...rest);
-        if (module.exports && Object.hasOwn(module.exports, "TasksList")) module.exports = Object.create(module.exports, { TasksList: { value: mistake } });
+        if (module.exports && Object.hasOwn(module.exports, name)) module.exports = Object.create(module.exports, { [name]: { value: mistake } });
       };
       changed.add(piece);
       return now.call(all, piece);
     }; },
   });
-});
-/** The frame writes the date at the foot of More, and can't. */
-const brokenFrame = (page) => page.addInitScript(() => { Date.prototype.toLocaleDateString = () => { throw new Error("A made-up mistake in the frame"); }; });
+}, [name, text]);
+const IN_PAGE = "A made-up mistake in this page", IN_FRAME = "A made-up mistake in the frame";
 
 export const S10 = {
   url: "/tasks",
   write,
   states: {
-    default: { before: brokenPage, breaks: "A made-up mistake in this page", expect: ["This page could not be shown", "Go to Overview"] },
+    default: { before: broken("TasksList", IN_PAGE), breaks: IN_PAGE, expect: ["This page could not be shown", "Go to Overview"] },
     "one-page": "the same as default",
-    "whole-app": { before: brokenFrame, expect: ["The dashboard could not start this page", "Reload from Overview"] },
+    "whole-app": { before: broken("Shell", IN_FRAME), breaks: IN_FRAME, expect: ["The dashboard could not start this page", "Reload from Overview"] },
     "not-reachable": "waits for a word on a dashboard that does not answer (RD-70)",
     restarting: "the same as restart of P28",
   },

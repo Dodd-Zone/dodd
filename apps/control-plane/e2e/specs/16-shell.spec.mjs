@@ -107,6 +107,8 @@ flow("shell", { parallel: true, timeout: 240_000 }, async ({ page, phone, go, t 
   }
   if (reloads.length) t.diagnostic(`loaded a second document after the first: ${reloads.join(", ")}`);
   assert.deepEqual(wrong, [], "addresses that do not reach their page");
+  const skip = page.locator("#skip-to-content");
+  assert.ok(await skip.evaluate((at) => at.getBoundingClientRect().bottom) <= -4, "the hidden link leaves no line at the top of the window");
 
   if (!phone) {
     await go("/tasks");
