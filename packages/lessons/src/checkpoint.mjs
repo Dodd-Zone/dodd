@@ -35,9 +35,9 @@ export const CHECKPOINT_INSTRUCTION = [
   "Never copy secrets, tokens or credential values into the summary.",
 ].join("\n");
 
-/** Secrets and email addresses out of a text bound for the checkpoint. */
+/** Secrets and email addresses out of a text bound for the checkpoint. The ids of commits and threads stay: the next session needs them. */
 export function redactForCheckpoint(text) {
-  return replaceEmails(redactSecrets(String(text ?? "")), (m) => (/@(example\.(com|org|net)|users\.noreply\.github\.com|anthropic\.com)$/i.test(m) ? m : "[redacted:email]"));
+  return replaceEmails(redactSecrets(String(text ?? ""), { ids: true }), (m) => (/@(example\.(com|org|net)|users\.noreply\.github\.com|anthropic\.com)$/i.test(m) ? m : "[redacted:email]"));
 }
 
 /** The last `bytes` of a file as text (from a line start), or "". */

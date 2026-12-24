@@ -1,6 +1,7 @@
 // The maskers that the pages, the lessons and the outcomes had before mask-secrets.mjs, kept as a reference, and a table
 // of made-up texts. Whatever a former masker hid is hidden by the new one, except for the reasons in LEFT_READABLE:
-// token-shapes.selftest.mjs and the lessons' linear-text.selftest.mjs check it with lostSecrets().
+// token-shapes.selftest.mjs and the lessons' linear-text.selftest.mjs check it with lostSecrets(). The copies are shorter
+// than the maskers were, and in a few places slightly weaker: they show what must stay hidden, not every detail of before.
 import { isRedactionMark, replaceTokens, TOKEN_RULES } from "../token-shapes.mjs";
 
 const HIDDEN = "•••";

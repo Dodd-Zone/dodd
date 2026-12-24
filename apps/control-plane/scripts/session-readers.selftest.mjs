@@ -37,6 +37,11 @@ function run(script, args, env) {
 // whole and the line after it stays.
 const LINES = "ibis first line\npassword: violet harbour lantern\nibis last line";
 const LINES_MASKED = "ibis first line password: ••• ibis last line";
+const TALK_MASKED = "ibis first line\npassword: •••\nibis last line";
+// A message that is longer than the timeline shows: the cut (after 6000 characters) falls into the secret.
+const CUT_WORD = ["Zq9v", "Xk27"].join("");
+const CUT_TALK = `${"ibis ".repeat(1190)}postgres://me:${CUT_WORD.repeat(12)}@db.example.org/x ${"ibis ".repeat(300)}`;
+const noneOfCut = (d) => JSON.stringify(d).includes('"truncated":true') && !JSON.stringify(d).includes(CUT_WORD.slice(0, 6));
 const jsonl = (rows) => rows.map((r) => JSON.stringify(r)).join("\n") + "\n";
 
 // ---- Codex ----
@@ -89,6 +94,9 @@ fs.writeFileSync(path.join(linesHome, "sessions", "2026", "10", "30", `rollout-2
   { timestamp: ts(3), type: "response_item", payload: { type: "function_call", name: "shell_command", arguments: JSON.stringify({ command: LINES }), call_id: "l1" } },
   { timestamp: ts(3), type: "response_item", payload: { type: "function_call_output", call_id: "l1", output: `Exit code: 1\nOutput:\n${LINES}` } },
   msg(4, "user", `<subagent_notification>${LINES}</subagent_notification>`),
+  msg(5, "user", LINES),
+  msg(6, "assistant", LINES),
+  msg(7, "user", CUT_TALK),
 ]));
 {
   const d = run("codex-sessions.cjs", ["--detail", ID_L], { CODEX_HOME: linesHome }).json || {};
@@ -96,6 +104,12 @@ fs.writeFileSync(path.join(linesHome, "sessions", "2026", "10", "30", `rollout-2
   check("codex: a failed tool's answer is masked line by line", d.toolCalls?.[0]?.result === `Exit code: 1 Output: ${LINES_MASKED}`, d.toolCalls);
   const note = JSON.stringify(d).match(/"taskType":"subagent","summary":"([^"]*)"/)?.[1];
   check("codex: a subagent's note is masked line by line", note === LINES_MASKED, note);
+  const own = d.messages?.find((m) => m.role === "user" && m.text?.startsWith("ibis"))?.text;
+  const reply = d.messages?.find((m) => m.role === "assistant" && m.parts?.[0]?.type === "text")?.parts[0].text;
+  check("codex: what the person wrote is masked, its lines stay", own === TALK_MASKED, own);
+  check("codex: what Codex wrote is masked, its lines stay", reply === TALK_MASKED, reply);
+  check("codex: the list of the person's messages is masked line by line", d.userMessages?.[1]?.content === LINES_MASKED, d.userMessages);
+  check("codex: a long message is masked before it is cut", noneOfCut(d), JSON.stringify(d.messages?.at(-1)).slice(-80));
 }
 // B: a task Claude Code handed over (the codex plugin): no thread name, the task is the label.
 fs.writeFileSync(path.join(day, `rollout-2026-10-30T10-05-00-${ID_B}.jsonl`), jsonl([
@@ -251,8 +265,26 @@ const CL = { CLAUDE_CONFIG_DIR: claudeHome };
     { type: "user", sessionId: LID, cwd: workDir, timestamp: cts(1), message: { role: "user", content: "Find out why the nightly ibis export fails on staging" } },
     { type: "assistant", sessionId: LID, cwd: workDir, timestamp: cts(2), message: { role: "assistant", model: "claude-opus-5-5", content: [{ type: "tool_use", id: "l1", name: "Bash", input: { command: LINES } }] } },
     { type: "user", sessionId: LID, cwd: workDir, timestamp: cts(3), message: { role: "user", content: [{ type: "tool_result", tool_use_id: "l1", content: LINES, is_error: true }] } },
+    { type: "user", sessionId: LID, cwd: workDir, timestamp: cts(4), message: { role: "user", content: [{ type: "text", text: LINES }, { type: "text", text: "and one more ibis" }] } },
+    { type: "assistant", sessionId: LID, cwd: workDir, timestamp: cts(5), message: { role: "assistant", content: [{ type: "text", text: LINES }] } },
+    { type: "assistant", sessionId: LID, cwd: workDir, timestamp: cts(6), message: { role: "assistant", content: [{ type: "text", text: LINES }] } },
+    { type: "user", sessionId: LID, cwd: workDir, timestamp: cts(7), message: { role: "user", content: `<task-notification><status>completed</status><summary>${LINES}</summary></task-notification>` } },
+    { type: "user", sessionId: LID, cwd: workDir, timestamp: cts(8), message: { role: "user", content: `<ci-monitor-event>${LINES}</ci-monitor-event>` } },
+    { type: "user", sessionId: LID, cwd: workDir, timestamp: cts(9), message: { role: "user", content: CUT_TALK } },
   ]));
-  const call = run("claude-sessions.cjs", ["--detail", LID], { CLAUDE_CONFIG_DIR: home }).json?.toolCalls?.[0];
+  const d = run("claude-sessions.cjs", ["--detail", LID], { CLAUDE_CONFIG_DIR: home }).json || {};
+  const call = d.toolCalls?.[0];
+  const entries = d.messages || [];
+  const own = entries.find((m) => m.role === "user" && m.text?.startsWith("ibis"))?.text;
+  const reply = entries.flatMap((m) => m.parts || []).find((p) => p.type === "text")?.text;
+  const events = entries.filter((m) => m.role === "event");
+  check("claude: what the person wrote is masked, its lines and its other parts stay", own === `${TALK_MASKED}\n\nand one more ibis`, own);
+  check("claude: what Claude wrote is masked part by part, before the parts are joined", reply === `${TALK_MASKED}\n\n${TALK_MASKED}`, reply);
+  check("claude: the summary of a task is masked", events.find((e) => e.kind === "task")?.summary === TALK_MASKED, events);
+  check("claude: a notice is masked line by line", events.find((e) => e.kind === "notice")?.summary === LINES_MASKED, events);
+  check("claude: the list of the person's messages is masked line by line, each part by itself", d.userMessages?.[1]?.content === `${LINES_MASKED} and one more ibis`, d.userMessages);
+  check("claude: a long message is masked before it is cut", noneOfCut(d), JSON.stringify(entries.at(-1)).slice(-80));
+  check("claude: no field of the answer shows the secret", !/violet|harbour|lantern/.test(JSON.stringify(d)), JSON.stringify(d).match(/.{60}(?:violet|harbour|lantern)/)?.[0]);
   check("claude: a tool's input is masked line by line", call?.input === LINES_MASKED, call);
   check("claude: a failed tool's answer is masked line by line", call?.result === LINES_MASKED, call);
 }

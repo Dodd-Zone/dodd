@@ -5,7 +5,7 @@
 import { findGithubTokens, findJwts, isRedactionMark, replaceTokens, TOKEN_RULES, tokenSpans } from "./token-shapes.mjs";
 import { APP_TOKEN, CLASSIC_TOKEN, cuts, JWT_TOKEN, leftOf, LOOSE_TOKENS, PLAIN_APP_TOKEN, TOKENS, unmasked } from "./fixtures/app-token.mjs";
 import { formerOutcomeMask, formerPageMask, LEFT_READABLE, lostSecrets } from "./fixtures/former-masks.mjs";
-import { changedTexts, EXACT_TEXTS, HOSTILE_TEXTS, LONG_TEXTS, PLAIN_TEXTS, SECRET_TEXTS, shownSecrets } from "./fixtures/secret-texts.mjs";
+import { BARE_ID_TEXTS, changedTexts, EXACT_TEXTS, HOSTILE_TEXTS, ID_TEXTS, LONG_TEXTS, PLAIN_TEXTS, SECRET_TEXTS, shownSecrets } from "./fixtures/secret-texts.mjs";
 import { maskSecrets } from "./mask-secrets.mjs";
 import { shortText } from "./outcomes.mjs";
 import { scaling } from "./scaling-cost.mjs";
@@ -220,6 +220,15 @@ for (const rule of TOKEN_RULES) {
   check("mask: a text with nothing to hide keeps its exact bytes", maskSecrets("caf\u00e9 \uff21 \u200b ok\u2026") === "caf\u00e9 \uff21 \u200b ok\u2026" && maskSecrets(null) === "");
   const inexact = EXACT_TEXTS.filter(([t, want]) => maskSecrets(t) !== want).map(([t]) => maskSecrets(t));
   check(`mask: ${EXACT_TEXTS.length} texts keep all but the secret`, !inexact.length, inexact);
+  const logged = (text) => maskSecrets(text, undefined, { ids: true });
+  check("mask: a page hides an id that only a log of work keeps", ID_TEXTS.every((t) => maskSecrets(t).includes("•••")), ID_TEXTS.map((t) => maskSecrets(t)));
+  check("mask: a log of work keeps the ids of commits and threads", ID_TEXTS.every((t) => logged(t) === t), ID_TEXTS.map(logged));
+  check("mask: a log of work hides an id that nothing names", BARE_ID_TEXTS.every((t) => logged(t).includes("•••")), BARE_ID_TEXTS.map(logged));
+  check("mask: a log of work hides all other secrets", !shownSecrets(logged).length, shownSecrets(logged));
+  // The marks are put in the place of the secrets one after another, and each pass reads the marks of the ones before.
+  const long = SECRET_TEXTS.map(([, t]) => t).join("\n½ և\n");
+  const whole = maskSecrets(long);
+  check("mask: many secrets in one text, and all between them as it was written", whole.split("½ և").length === SECRET_TEXTS.length && !/[“”‘]token|1⁄2/.test(whole), whole.length);
   // Whatever the masker of a page or of the outcomes hid before is hidden now, but for the reasons that stand in the table.
   const needed = new Set();
   for (const [name, former, mask, every] of [["a page", formerPageMask, maskSecrets, 1], ["an outcome", formerOutcomeMask, (t) => shortText(t, 1000), 11]]) {

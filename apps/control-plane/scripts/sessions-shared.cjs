@@ -179,16 +179,27 @@ const MAX_PART_CHARS = 6000;
 const TIMELINE_HEAD = 60;
 const TIMELINE_TAIL = 540;
 
-function clip(text) {
+/** A part of the conversation, as it was said. capTimeline() hides the secrets in it and cuts it, when the page shows it. */
+const spokenPart = (text) => ({ said: [text] });
+function shownPart({ said, ...part }) {
+  if (!said) return part;
+  // Each text by itself: a mask looks at whole lines, and what stands behind a name in one text is no value of the next.
+  const texts = said.map((text) => maskSecrets(text));
+  return { ...part, ...texts.slice(1).reduce((all, text) => cut(`${all.text}\n\n${text}`), cut(texts[0])) };
+}
+const shownEntry = (entry) => shownPart(entry.parts ? { ...entry, parts: entry.parts.map(shownPart) } : entry);
+
+/** A masked text as the timeline shows it. */
+function cut(text) {
   const t = text.trim();
   return t.length > MAX_PART_CHARS ? { text: t.slice(0, MAX_PART_CHARS), truncated: true } : { text: t };
 }
 
 /** First TIMELINE_HEAD and last TIMELINE_TAIL entries, with a gap marker. */
 function capTimeline(entries) {
-  if (entries.length <= TIMELINE_HEAD + TIMELINE_TAIL) return shortRuns(entries);
+  if (entries.length <= TIMELINE_HEAD + TIMELINE_TAIL) return shortRuns(entries.map(shownEntry));
   const omitted = entries.length - TIMELINE_HEAD - TIMELINE_TAIL;
-  return shortRuns([...entries.slice(0, TIMELINE_HEAD), { role: 'gap', omitted }, ...entries.slice(-TIMELINE_TAIL)]);
+  return shortRuns([...entries.slice(0, TIMELINE_HEAD).map(shownEntry), { role: 'gap', omitted }, ...entries.slice(-TIMELINE_TAIL).map(shownEntry)]);
 }
 
 /** So many calls of one run of tools say what they were, and as many later ones that failed or were refused; the run counts them all. */
@@ -397,7 +408,8 @@ module.exports = {
   searchChunk,
   searchResult,
   MAX_PART_CHARS,
-  clip,
+  spokenPart,
+  cut,
   capTimeline,
   intoRun,
   topWords,

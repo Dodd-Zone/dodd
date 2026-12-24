@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { formerLessonMask, lostSecrets } from "../../core-lib/src/fixtures/former-masks.mjs";
-import { changedTexts, shownSecrets } from "../../core-lib/src/fixtures/secret-texts.mjs";
+import { BARE_ID_TEXTS, changedTexts, ID_TEXTS, shownSecrets } from "../../core-lib/src/fixtures/secret-texts.mjs";
 import { scaling } from "../../core-lib/src/scaling-cost.mjs";
 import { redactForCheckpoint } from "./checkpoint.mjs";
 import { signature } from "./facts.mjs";
@@ -40,6 +40,9 @@ for (let n = 0; n < 20000 && !bad; n++) {
 }
 check("checkpoint: 20,000 random strings are redacted as before", !bad, JSON.stringify(bad));
 check("checkpoint: an address is masked, an allowed one and the words around them stay", redactForCheckpoint(`mail  a${"@"}b.dev  or  x@example.com  now`) === "mail  [redacted:email]  or  x@example.com  now");
+check("checkpoint: the ids of commits and threads stay", ID_TEXTS.every((t) => redactForCheckpoint(t) === t), ID_TEXTS.map(redactForCheckpoint).join(" | "));
+check("checkpoint: a long id that nothing names is masked", BARE_ID_TEXTS.every((t) => redactForCheckpoint(t).includes("[redacted")), BARE_ID_TEXTS.map(redactForCheckpoint).join(" | "));
+check("redactSecrets: hides these ids, as a page does", ID_TEXTS.every((t) => redactSecrets(t).includes("[redacted")), ID_TEXTS.map((t) => redactSecrets(t)).join(" | "));
 
 for (const [name, hostile] of [["a long run of address characters", (n) => "a".repeat(n)], ["an at sign and a long run of dashes", (n) => `a@${"-".repeat(n)}`]]) {
   const a = scaling(redactForCheckpoint, hostile, 1 << 12);

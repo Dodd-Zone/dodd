@@ -41,7 +41,7 @@ const FAST_READ_BYTES = 65536;
 // A long handover can push the first message past the fast read.
 const FAR_READ_BYTES = 262144;
 const {
-  parseArgs, maskSecrets, newSearch, searchChunk, searchResult, clip, capTimeline, intoRun, topWords, processInChunks, linesOf, readHead, linesAfter, readTail, newestOf, unreadable, treeRow, finishList,
+  parseArgs, maskSecrets, newSearch, searchChunk, searchResult, spokenPart, capTimeline, intoRun, topWords, processInChunks, linesOf, readHead, linesAfter, readTail, newestOf, unreadable, treeRow, finishList,
   startedBy, wantedBy, withoutT3Note, titleOf, ranIn,
 } = require('./sessions-shared.cjs');
 const { INJECTED_BLOCKS, isLocalEcho, isCleanContent, textBlocks, claudeTyped } = require('./sessions-said.cjs');
@@ -60,10 +60,11 @@ const BAD_LABEL_PATTERNS = [
   /^Cannot /i,
   /^Failed /i,
 ];
-function flattenContent(content) {
-  if (typeof content === 'string') return content;
+/** The parts of a message as one text. What is done to a part first: a mask looks at whole lines. */
+function flattenContent(content, first = (part) => part) {
+  if (typeof content === 'string') return first(content);
   if (Array.isArray(content)) {
-    return content.map(c => (typeof c === 'string' ? c : (c && c.text) || '')).join(' ');
+    return content.map(c => first((typeof c === 'string' ? c : c && typeof c.text === 'string' && c.text) || '')).join(' ');
   }
   return '';
 }
@@ -146,7 +147,7 @@ function toolInputSummary(name, input) {
 function userEntry(obj) {
   const typed = claudeTyped(obj);
   if (!typed) return null;
-  return { role: 'user', timestamp: obj.timestamp || null, ...(typed.command ? { command: true } : {}), ...clip(typed.text) };
+  return { role: 'user', timestamp: obj.timestamp || null, ...(typed.command ? { command: true } : {}), ...spokenPart(typed.text) };
 }
 
 function tagText(block, name) {
@@ -169,9 +170,10 @@ function userEvents(obj) {
   const out = [];
   for (const m of raw.matchAll(/<task-notification\b[^>]*>([\s\S]*?)(?:<\/task-notification>|$)/g)) {
     const b = m[1];
+    const summary = tagText(b, 'summary');
     out.push({
       role: 'event', kind: 'task', timestamp,
-      summary: tagText(b, 'summary'),
+      summary: summary && maskSecrets(summary),
       status: tagText(b, 'status'),
       taskType: tagText(b, 'task-type'),
       toolUses: tagNumber(b, 'tool_uses'),
@@ -180,7 +182,7 @@ function userEvents(obj) {
     });
   }
   for (const m of raw.matchAll(/<(ci-monitor-event|side-sessions-event)\b[^>]*>([\s\S]*?)(?:<\/\1>|$)/g)) {
-    const text = m[2].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    const text = maskSecrets(m[2].replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
     out.push({ role: 'event', kind: 'notice', timestamp, taskType: m[1], summary: text.slice(0, 400) });
   }
   if (/^\s*\[Request interrupted by user[^\]]*\]\s*$/.test(raw.replace(INJECTED_BLOCKS, ''))) {
@@ -381,11 +383,15 @@ function readTree() {
 
 /** A user line, for titles: its text without the blocks the harness injects (a linked session's first message
  *  starts with a system-reminder, which became its title). The list over all agents shows a command as it was typed, and every list one of the shell. */
-function userMessage(obj) {
+const oneLine = (text) => text.replace(/\s+/g, ' ').trim();
+/** A user line in one line. `shown`, for --detail only, is the same with its secrets hidden. */
+function userMessage(obj, detail = false) {
   const typed = claudeTyped(obj);
   const shell = !!(typed && typed.shell);
-  const content = typed && typed.command && (opts.tree || shell) ? typed.text : flattenContent(obj.message.content).replace(INJECTED_BLOCKS, '').replace(/\s+/g, ' ').trim();
-  return { timestamp: obj.timestamp || null, content, isMeta: !!obj.isMeta, shell };
+  const command = typed && typed.command && (opts.tree || shell) ? typed.text : null;
+  const content = command ?? oneLine(flattenContent(obj.message.content).replace(INJECTED_BLOCKS, ''));
+  const shown = detail && content ? (command === null ? oneLine(flattenContent(obj.message.content, (part) => maskSecrets(part.replace(INJECTED_BLOCKS, '')))) : maskSecrets(command)) : undefined;
+  return { timestamp: obj.timestamp || null, content, shown, isMeta: !!obj.isMeta, shell };
 }
 
 function readSessionFast(filePath, bytes = FAST_READ_BYTES) {
@@ -533,7 +539,7 @@ async function readSessionDeep(filePath, { timeline = false, terms = null, by = 
 
     if (obj.type === 'user' && obj.message) {
       userMessageCount++;
-      const said = userMessage(obj), c = said.content;
+      const said = userMessage(obj, timeline), c = said.content;
       if (c) userMessages.push(said);
       if (who === null && c && !obj.isMeta) {
         who = startedBy(c);
@@ -602,9 +608,9 @@ async function readSessionDeep(filePath, { timeline = false, terms = null, by = 
           const last = turn.parts[turn.parts.length - 1];
           if (isText) {
             if (last && last.type === 'text' && !last.truncated) {
-              Object.assign(last, clip(`${last.text}\n\n${c.text}`));
+              last.said.push(c.text);
             } else {
-              turn.parts.push({ type: 'text', ...(opts.tree ? { timestamp: obj.timestamp || null } : {}), ...clip(c.text) });
+              turn.parts.push({ type: 'text', ...(opts.tree ? { timestamp: obj.timestamp || null } : {}), ...spokenPart(c.text) });
             }
           } else {
             const tools = last && last.type === 'tools' ? last : turn.parts[turn.parts.push({ type: 'tools', calls: {} }) - 1];
@@ -739,8 +745,9 @@ function findSubagent(id) {
       Object.assign(detail, { sessionId: detailId, parent: sub ? sub.parent : null });
       if (sub) Object.assign(detail, { startedBy: 'agent', label: subagentTitle(subagentMeta(match), (firstMessage(detail.userMessages) || { content: '' }).content) });
     }
-    const topics = extractTopics(detail.userMessages);
-    const messages = detail.userMessages.map(m => {
+    const shown = detail.userMessages.map((m) => ({ ...m, content: m.shown }));
+    const topics = extractTopics(shown);
+    const messages = shown.map(m => {
       const isMatching = filterTerms.length
         ? filterTerms.every(t => m.content.toLowerCase().includes(t)) &&
           isCleanContent(m.content, m.isMeta)

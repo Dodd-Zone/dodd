@@ -58,5 +58,5 @@ export function findSecrets(text) {
   return out;
 }
 
-/** The text with every secret replaced: [redacted:<kind>] for a known shape, [redacted] for a value behind its name. */
-export const redactSecrets = (text) => maskSecrets(text, (id) => (id ? `[redacted:${id}]` : "[redacted]"));
+/** The text with every secret replaced: [redacted:<kind>] for a known shape, [redacted] for a value behind its name. With { ids: true } a commit id behind "at" and the id of a thread stay. */
+export const redactSecrets = (text, options) => maskSecrets(text, (id) => (id ? `[redacted:${id}]` : "[redacted]"), options);

@@ -16,7 +16,7 @@ const {
   newSearch,
   searchChunk,
   searchResult,
-  clip,
+  cut,
   capTimeline,
   topWords,
   finishList,
@@ -223,7 +223,7 @@ function parseTranscript(entry, { detail = false, filterTerms = [] } = {}) {
       if (search) searchChunk(search, "you", text);
       if (detail) {
         userMessages.push({ timestamp: ts, content: truncate(text, 2000) });
-        const clipped = clip(text);
+        const clipped = cut(text);
         timeline.push({
           role: "user",
           timestamp: ts,
@@ -246,7 +246,7 @@ function parseTranscript(entry, { detail = false, filterTerms = [] } = {}) {
 
       const parts = [];
       if (replyText && detail) {
-        const clipped = clip(replyText);
+        const clipped = cut(replyText);
         parts.push({
           type: "text",
           text: clipped.text,

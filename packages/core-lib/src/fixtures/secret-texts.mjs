@@ -115,6 +115,50 @@ export const SECRET_TEXTS = [
   ["Markdown's stars", `**Password:** ${WORDS}`, "violet", "harbour", "lantern"],
   ["words behind an equals sign", `login failed, password=${WORDS}`, "violet", "harbour", "lantern"],
   ["a PIN", "pin: 731942", "731942"],
+  // --- behind a type, or when a variable isn't set
+  ["a type and a value", `const password: string = "${V}";`, V],
+  ["a type of two parts and a value", `token: string | undefined = "${V}"`, V],
+  ["a type of Python and a value", `password: str = "${V}"`, V],
+  ["a type of a library and a value", `password: SecretStr = '${V}'`, V],
+  ["a variable or a value", `password: process.env.DB_PASSWORD || "${V}"`, V],
+  ["a variable or a value, with question marks", `const token = process.env.API_TOKEN ?? '${V}';`, V],
+  ["none or a value", `token = None or "${V}"`, V],
+  ["a variable in brackets or a value", `const x = process.env["API_TOKEN"] || "${V}"`, V],
+  ["a variable by its own name or a value", `url = API_TOKEN || "${V}"`, V],
+  ["a default behind the name of a variable", `x = os.environ.get("DB_PASSWORD", "${SHORT}")`, SHORT],
+  ["a password and its default", `password = os.getenv("DB_LOGIN", "${V}")`, V],
+  ["a word as the default of a variable", 'x = os.environ.get("DB_PASSWORD", "violet")', "violet"],
+  ["a word as the default of a token", 'x = os.environ.get("API_TOKEN", "violet")', "violet"],
+  ["a token and a word as its default", 'token = os.getenv("APP_LOGIN", "violet")', "violet"],
+  ["a password from a list of variables, or a value", `password = os.environ["DB_LOGIN"] or "${V}"`, V],
+  ["a call that isn't about variables", `password = crypt("${V}", "x")`, V],
+  // --- more commands and files
+  ["pass and a colon", `user: me, pass: ${V}`, V],
+  ["pass with a slash", `cmdkey /add:host /user:me /pass:${SHORT}`, SHORT],
+  ["pass with a slash, and a word", "cmdkey /add:host /user:me /pass:violet", "violet"],
+  ["a table of variables", `HOME          /home/me\nAPI_TOKEN${" ".repeat(24)}${V}\nSHELL         /bin/sh`, V],
+  ["a secure string", `$s = ConvertTo-SecureString "${WORDS}" -AsPlainText -Force`, "violet", "harbour", "lantern"],
+  ["a secure string behind its flag", `ConvertTo-SecureString -String '${V}' -AsPlainText`, V],
+  ["the registry", `    DB_PASSWORD    REG_SZ    ${WORDS}`, "violet", "harbour", "lantern"],
+  ["sshpass", `sshpass -p ${SHORT} ssh me@example.org`, SHORT],
+  ["sshpass in quotes", `sshpass -p '${WORDS}' ssh me@example.org`, "violet", "harbour", "lantern"],
+  ["mysql", `mysql -u root -p${SHORT} -h db.example.org shop`, SHORT],
+  ["mysqldump", `mysqldump --single-transaction -uroot -p'${V}' shop`, V],
+  ["a database user", `CREATE USER 'me'@'%' IDENTIFIED BY '${SHORT}';`, SHORT],
+  ["a database user with a method", `ALTER USER me IDENTIFIED WITH mysql_native_password BY '${V}'`, V],
+  ["a session cookie of Java", `https://example.org/a;JSESSIONID=${V}`, V],
+  ["a session cookie of PHP", `PHPSESSID=${V}; path=/`, V],
+  ["a session cookie of Django", `sessionid=${V}; path=/`, V],
+  ["an address with escaped slashes", `"url":"https:\\/\\/me:${V}@example.org\\/x"`, V],
+  ["a name behind a written-out line break", `"log":"done\\npass=${SHORT}\\nnext"`, SHORT],
+  ["a name behind a written-out tab", `first\\ttoken=${V}`, V],
+  ["a variable of PowerShell in braces", `\${env:DB_PASSWORD} = "${WORDS}"`, "violet", "harbour", "lantern"],
+  // --- ids that are no commit
+  ["a code in a link", `https://example.org/reset/${HEX}`, HEX.slice(0, 12), HEX.slice(-12)],
+  ["a code in the query of a link", `https://example.org/x?reset=${HEX}`, HEX.slice(0, 12), HEX.slice(-12)],
+  ["a code behind a word of Git in a link", `https://example.org/checkout/${HEX}/pay`, HEX.slice(0, 12), HEX.slice(-12)],
+  ["a code on the line after a command of Git", `git show 0a1b2c3\ngot ${HEX} back`, HEX.slice(0, 12), HEX.slice(-12)],
+  ["a code behind reset", `the code to reset ${HEX}`, HEX.slice(0, 12), HEX.slice(-12)],
   // --- known beginnings
   ["Invalid key sk-", `Invalid key ${join("s", "k-", V, "abcd")}`, V],
   ["sk- with a project", join("s", "k-", "proj-", run(40)), run(12)],
@@ -130,6 +174,9 @@ export const SECRET_TEXTS = [
   ["a Stripe key", join("s", "k_", "live_", V), V],
   ["a private key", `${join("-----BEGIN ", "RSA PRIVATE", " KEY-----")}\n${V}\n${V}2\n${join("-----END ", "RSA PRIVATE", " KEY-----")}`, V],
   ["the first part of a JWT", `got ${join("ey", "J", V)} back`, V],
+  ["a Vault token", `got ${join("hv", "s.", run(18))} back`, run(12)],
+  ["a Figma token", `got ${join("fig", "d_", run(18))} back`, run(12)],
+  ["a Square token", `got ${join("sq", "0atp-", run(18))} back`, run(12)],
   // The next ones are shorter than a long run, so that only their beginning tells what they are.
   ["a short npm token", `got ${join("np", "m_", run(24))} back`, run(12)],
   ["a short Google key", `got ${join("AI", "za", run(24))} back`, run(12)],
@@ -165,7 +212,27 @@ export const PLAIN_TEXTS = [
   "a secretary and an author: both write",
   "Author: Jane Example",
   "Co-authored-by: Jane Example",
+  "auth: keep the session (T-0477)",
+  "auth: keep the session of the page [Q12]",
+  "it will pass: the check is quick",
   // --- numbers, types and names in the place of a value
+  '{"tokensPerSecond": 42, "tokens_per_minute": 90}',
+  "const token = await getToken();",
+  "const token = await store.getToken(user, page);",
+  "const token: string | undefined = undefined;",
+  "function open(token: string, other: string = \"page\")",
+  "password: process.env.DB_PASSWORD, page: \"home\"",
+  'const token = process.env.API_TOKEN ?? "";',
+  "Set `GH_TOKEN` or `GITHUB_TOKEN`, GH_TOKEN or \"GITHUB_TOKEN\"; the \"token\" or \"key\" field.",
+  String.raw`/^ssh:\/\/[^@\s]+@[\w.-]+$/`,
+  "pass: true, pass=3",
+  "mysql -u root -p shop",
+  "mysql -P3306 -h db.example.org",
+  "ConvertTo-SecureString $value -AsPlainText",
+  "SECRET_COUNT   12",
+  "sessionId: 5b8c1f0e-7a3d-4c2b-9e1f-0a6d2c4b8e7f",
+  "GET /log?sessionid=5b8c1f0e-7a3d-4c2b-9e1f-0a6d2c4b8e7f",
+  "const t = token || cache2b7x.last;",
   "input tokens: 1520, output tokens: 80",
   '{"input_tokens":1520,"max_tokens":4096,"token_count":12}',
   "--max-tokens 4096 --token-file ./notes.txt",
@@ -196,12 +263,30 @@ export const PLAIN_TEXTS = [
   `git show ${COMMIT.slice(0, 12)}`,
   `{"headSha":"${COMMIT}"}`,
   `uses: actions/checkout@${COMMIT}`,
+  `git reset --hard ${COMMIT}`,
+  `git checkout -b fix/one ${COMMIT}`,
+  `git -C ../repo checkout ${COMMIT}`,
+  `https://github.com/example/repo/tree/${COMMIT}/docs`,
+  `https://github.com/example/repo/blob/${COMMIT}/README.md`,
+  `https://github.com/example/repo/compare/${COMMIT}...${COMMIT}`,
+  `uses: example/tools/.github/workflows/check.yml@${COMMIT}`,
   "session 5b8c1f0e-7a3d-4c2b-9e1f-0a6d2c4b8e7f",
   "release 0.66.0 on 2026-12-24 at 23:45",
   "test_a_user_can_log_in_with_2_different_factors_at_once",
   "highs_52_week.min.js",
   "rate(requests_total[5m]) and \u001b[32mok\u001b[0m in 12ms",
 ];
+
+/** Ids that only a log of work keeps ({ ids: true }): a page hides them. */
+export const ID_TEXTS = [
+  `the head is at ${COMMIT}, the rest is open`,
+  `Head at \`${COMMIT}\``,
+  `"threadId": "${HEX}${HEX.slice(0, 24)}"`,
+  `thread ${HEX}${HEX.slice(0, 24)} leads`,
+  `sent to mcp:launch:${HEX}${HEX.slice(0, 24)}`,
+];
+/** The same ids where nothing says what they are: hidden also there. */
+export const BARE_ID_TEXTS = [`the code ${HEX}`, `got ${HEX}${HEX.slice(0, 24)} back`, `token at ${HEX}${HEX.slice(0, 24)}`];
 
 /** What a mask leaves of the secrets: "spelling: text" for each text that still shows one, or six characters of it. */
 export function shownSecrets(mask, texts = SECRET_TEXTS) {
@@ -231,6 +316,9 @@ export const HOSTILE_TEXTS = [
   ["one long quote", (n) => `password="${"a ".repeat(n / 2)}`],
   ["one long list of names", (n) => `token: [${"A_AA_A".repeat(n / 6)}`],
   ["many lists of names", (n) => "token: [A_AA_AA_AA_AA_AA_A ".repeat(n / 29)],
+  ...["mysql ", "mysql -a ", "sshpass -p ", "IDENTIFIED BY '", "API_TOKEN  ", "API_TOKEN  a\n", "API_TOKEN REG_SZ ", "token: string | ", "token || ", "token: a or ", "x.get(", "x.get('a', ", "https:\\/\\/", "${env:TOKEN}", "git reset ", "a/", "ﬁ", "ﬁtoken=a1b2 ", "½", "e\u0301", "\u0301", "\u001b[1m", "a\u001b[1mb"]
+    .map((piece) => [JSON.stringify(piece), (n) => piece.repeat(Math.ceil(n / piece.length))]),
+  ["one table with many blanks", (n) => `API_TOKEN${" ".repeat(n)}`],
   ["many quotes that open and one line",(n) => `'cookie: a=1 `.repeat(n / 13)],
 ];
 /** Texts of half a megabyte in which each name looks for a quote or a line's end: a walk to the end of the text shows only at this size. */
@@ -240,7 +328,8 @@ export const LONG_TEXTS = [
   ["a header on each line", (n) => "Cookie: a\n".repeat(n / 10)],
   ["a quote that never closes", (n) => "password='none ".repeat(n / 15)],
 ];
-/** [text, what a mask makes of it]: where the secret ends, and what is none. */
+const FAMILY = "\u{1f468}\u200d\u{1f469}\u200d\u{1f467}";
+/** [text, what a mask makes of it]: where the secret ends, and what is none. All around it stays as it was written, also what the patterns read in another form. */
 export const EXACT_TEXTS = [
   ["<password>a b</password><user>me</user>", "<password>•••</password><user>me</user>"],
   ["token:\n  zorblat\nafter", "token:\n  •••\nafter"],
@@ -257,4 +346,11 @@ export const EXACT_TEXTS = [
   ["auth: keep the session", "auth: keep the session"],
   ["secrets.mjs: read the list once", "secrets.mjs: read the list once"],
   ["GET /x?token=a#b&page=2", "GET /x?token=•••&page=2"],
+  [`և ½ ${FAMILY} token=${V} և ½ ${FAMILY}`, `և ½ ${FAMILY} token=••• և ½ ${FAMILY}`],
+  [`“ﬁve” ‘one’ … password： “${WORDS}” ﬃ “end”`, "“ﬁve” ‘one’ … password： “•••” ﬃ “end”"],
+  [`\u001b[32mok\u001b[0m token=\u001b[33m${V}\u001b[0m \u001b[1mdone\u001b[0m`, "\u001b[32mok\u001b[0m token=\u001b[33m•••\u001b[0m \u001b[1mdone\u001b[0m"],
+  [`e\u0301 ㎏ pass\u200bword: ab\ufeff${V}\né ㎏\u200b!`, "e\u0301 ㎏ pass\u200bword: •••\né ㎏\u200b!"],
+  [`a ½ {"password":"${V}","x":"½"} then --token ${V} ½ and Bearer ${V} և`, 'a ½ {"password":"•••","x":"½"} then --token ••• ½ and Bearer ••• և'],
+  [`token=${V}ﬁ և`, "token=••• և"],
+  [`postgres://me:${V}@db.example.org/½`, "postgres://•••@db.example.org/½"],
 ];
