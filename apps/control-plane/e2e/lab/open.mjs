@@ -206,7 +206,7 @@ async function unroll(page) {
       while (top && !covers(top)) top = top.parentElement;
       top ??= document.documentElement;
       const rest = (e) => e.scrollHeight - e.clientHeight;
-      const lab = (window.labRests ??= { last: new Map(), stays: new Set() });
+      const lab = (window.labRests ??= { last: new Map(), stays: new Set(), began: [...top.querySelectorAll("*")].filter((e) => e.scrollTop).map((e) => [e, e.scrollTop]) });
       const most = Math.max(0, ...lab.last.values());
       let inVain = false;
       if (grown) for (const [e, was] of lab.last) if (was >= 1 && rest(e) >= was) { lab.stays.add(e); inVain ||= was === most; }
@@ -216,7 +216,11 @@ async function unroll(page) {
     }, height > last);
     last = height;
     if (inVain) { await page.setViewportSize(start); last = start.height; continue; } // from the beginning, without what stays
-    if (more < 1) return false;
+    if (more < 1) {
+      // A higher window moved what scrolls: what still does stands where it stood.
+      await page.evaluate(() => { for (const [e, y] of window.labRests?.began ?? []) e.scrollTop = y; });
+      return false;
+    }
     if (height >= MOST) return true;
     await page.setViewportSize({ width, height: Math.min(MOST, height + more) });
   }
