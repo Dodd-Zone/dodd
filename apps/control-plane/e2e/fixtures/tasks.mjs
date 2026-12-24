@@ -72,10 +72,10 @@ export function writeMany(ws, count) {
 export const MINE = "T-0004", AGENTS = "T-0003";
 const SESSIONS = ["Fix payout queue timeout backoff", "Read the bank timeout taxonomy", "Test the dead-letter retries"].map((title, i) => [`7a3f0b2${i}-1111-4222-8333-44445555666${i}`, title]);
 export const commentsFile = (ws, id) => path.join(ws, "content", "tasks", "comments", `${id}.jsonl`);
-export const writeComment = (ws, id, n, name, text, ago) => {
+export const writeComment = (ws, id, n, name, text, ago, session) => {
   const at = new Date(Date.now() - ago).toISOString();
   fs.mkdirSync(path.dirname(commentsFile(ws, id)), { recursive: true });
-  fs.appendFileSync(commentsFile(ws, id), `${JSON.stringify({ id: `C-0000000${n}`, at, author: { kind: name === "me" ? "me" : "agent", name }, text })}\n`);
+  fs.appendFileSync(commentsFile(ws, id), `${JSON.stringify({ id: `C-0000000${n}`, at, author: { kind: name === "me" ? "me" : "agent", name }, text, session })}\n`);
 };
 /** An agent works on it since `ago` ms. */
 export const writeWorks = (ws, id, ago, session = "agent-0001") =>

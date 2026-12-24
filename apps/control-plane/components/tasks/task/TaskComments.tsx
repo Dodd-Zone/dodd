@@ -6,7 +6,7 @@
 
 import Link from "next/link";
 import { useContext, useEffect, useRef, useState } from "react";
-import { Button, Field, InlineAlert, PanelSection, Textarea, TextLink, Time } from "@dodd/ui";
+import { Button, Field, InlineAlert, PanelSection, Textarea, TextLink, Time, timeWords } from "@dodd/ui";
 import { RecordContext, useChange } from "@/components/page/record-context";
 import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
 import { RenderedDocument } from "@/components/ui/RenderedDocument";
@@ -60,14 +60,22 @@ export function TaskComments({ record: { task, comments, asOf }, ...at }: { reco
     // By its time: an older one with the same words is another one, also where the list couldn't be read when this one was sent.
     if (comments.some((c) => c.author.kind === "me" && c.text === out.text && c.at >= out.seen)) {
       setOut(NONE);
+      setSaid("Comment saved");
       forget(); // the answer was lost, not the comment
     } else putBack(out.text);
   });
 
+  const field = useRef<HTMLTextAreaElement>(null);
+  /** Pressed with nothing written, and what is said once a comment is saved, for whoever can't see it come into the list. */
+  const [empty, setEmpty] = useState(false);
+  const [said, setSaid] = useState("");
+
   const send = async () => {
     const words = text.trim();
     if (out.text) return void (unknown && record?.read()); // the one before is decided first
-    if (!words) return;
+    setEmpty(!words);
+    setSaid("");
+    if (!words) return field.current?.focus();
     const since = Date.now();
     sending.add(task.id);
     setOut({ text: words, tab: tabId(), since, seen: asOf, lost: false });
@@ -83,7 +91,10 @@ export function TaskComments({ record: { task, comments, asOf }, ...at }: { reco
       () => (refused ? `Your comment on “${task.title}” was not saved` : `It isn’t known whether your comment was saved, so look at the comments of “${task.title}”`),
     );
     sending.delete(task.id);
-    if (sent) return setOut(NONE);
+    if (sent) {
+      setSaid("Comment saved");
+      return setOut(NONE);
+    }
     asked.current = since; // change() has read the task again, after the answer was lost
     setAnswered(since);
     // Written down, so that a task opened again meanwhile draws itself anew and reads for itself.
@@ -95,24 +106,30 @@ export function TaskComments({ record: { task, comments, asOf }, ...at }: { reco
       {comments === null ? <p className="dodd-none">They can&apos;t be read.</p> : comments.length || out.text ? null : <p className="dodd-none">None yet.</p>}
       {comments?.length || out.text ? (
         <ol className="dodd-task-comments">
-          {comments?.map((c) => (
-            <li key={c.id}>
-              <p data-part="who">
-                <strong>{c.author.kind === "me" ? "Me" : c.author.name}</strong>
-                <Time value={c.at} now={now} timeZone={timeZone} format="ago" />
-                {c.session ? <TextLink as={Link} href={`/sessions?id=${encodeURIComponent(c.session)}`} label="Session" /> : null}
-              </p>
-              <RenderedDocument html={c.html} headingLevel={4} />
-            </li>
-          ))}
+          {comments?.map((c) => {
+            const who = c.author.kind === "me" ? "Me" : c.author.name;
+            // The name of the link says whose session it is and when: in a list of links they would all be the same.
+            const session = ["Session", who, timeWords({ value: c.at, now, timeZone })?.exact].filter(Boolean).join(", ");
+            return (
+              <li key={c.id}>
+                <p data-part="who">
+                  <strong>{who}</strong>
+                  <Time value={c.at} now={now} timeZone={timeZone} format="ago" />
+                  {c.session ? <TextLink as={Link} href={`/sessions?id=${encodeURIComponent(c.session)}`} label="Session" aria-label={session} /> : null}
+                </p>
+                <RenderedDocument html={c.html} headingLevel={4} />
+              </li>
+            );
+          })}
           {out.text ? <li data-part="out"><p data-part="who"><strong>Me</strong><span role="status">{unknown ? "Not known if it was saved: the task can’t be read" : "Sending…"}</span></p><p data-part="text">{out.text}</p></li> : null}
         </ol>
       ) : null}
       <div className="dodd-task-form">
-        <Field label="Add a comment">
+        <Field label="Add a comment" error={empty && !text.trim() ? "Write a comment first." : undefined}>
           <Textarea
-            rows={Math.min(8, Math.max(2, text.split("\n").length))} value={text}
+            ref={field} rows={Math.min(8, Math.max(2, text.split("\n").length))} value={text}
             onChange={(e) => {
+              setEmpty(false);
               setText(e.target.value);
               if (!e.target.value.trim()) setBack(false);
             }}
@@ -126,6 +143,7 @@ export function TaskComments({ record: { task, comments, asOf }, ...at }: { reco
         </Field>
         {back && !busy && !out.text ? <InlineAlert tone="error" text={`Not saved${error ? `: ${error.replace(/\.$/, "")}` : ""}. Your text is in the field again.`} /> : null}
         <div><Button busy={Boolean(out.text) && !unknown} busyLabel="Sending…" onClick={() => void send()}>Comment</Button></div>
+        <span className="sr-only" role="status">{said}</span>
       </div>
     </PanelSection>
   );

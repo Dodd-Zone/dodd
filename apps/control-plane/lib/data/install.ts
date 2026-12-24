@@ -18,6 +18,7 @@ import { compareVersions, coreVersion } from "@dodd/core-lib";
 import { withoutMcpBridgeCredentials } from "@dodd/core-lib/mcp-bridge-env";
 import { jobSources, listModules, loadWorkspaceConfig } from "@dodd/jobs";
 import { ROOT, STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
+import { withShownId } from "@/lib/format/invalid-file";
 import { readTogether } from "@/lib/read-together";
 import { readableRoots } from "@/lib/readable-roots";
 import { isStaging } from "@/lib/staging";
@@ -277,10 +278,11 @@ export function installPackNotes(notes: { id: string; message: string; kind?: st
 /** Modules a core update skipped, and packs the pack host holds (damaged, incompatible, duplicate, uncertain identity), as install problems. */
 export function installPackProblems(errors: { job: string; message: string }[], packErrors: { job: string; message: string }[]): { module: string; message: string }[] {
   const name = (job: string) => job.replace(/^(module|packs?):/, "");
-  return [
-    ...errors.filter((e) => !packErrors.includes(e) && /needs core|requires\.core/.test(e.message)).map((e) => ({ module: name(e.job), message: e.message })),
-    ...packErrors.map((e) => ({ module: name(e.job), message: e.message })),
-  ].filter((p, i, all) => all.findIndex((q) => q.module === p.module && q.message === p.message) === i);
+  // The doubles go first: two parts whose ids can't be shown read the same, and are two.
+  return [...errors.filter((e) => !packErrors.includes(e) && /needs core|requires\.core/.test(e.message)), ...packErrors]
+    .filter((p, i, all) => all.findIndex((q) => name(q.job) === name(p.job) && q.message === p.message) === i)
+    .map(withShownId)
+    .map((e) => ({ module: name(e.job), message: e.message }));
 }
 
 /** This core is a release artifact (packages/core-lib/src/core-dist.mjs): a manifest at its root and no .git. */

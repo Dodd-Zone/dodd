@@ -7,7 +7,7 @@ import path from "node:path";
 import { after, before } from "node:test";
 import { fileURLToPath } from "node:url";
 import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
-import { AGENTS, commentsFile, fileOf, MINE, writeAround, writeTask, writeTasks } from "../fixtures/tasks.mjs";
+import { AGENTS, commentsFile, fileOf, MINE, writeAround, writeComment, writeTask, writeTasks } from "../fixtures/tasks.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
 import { count, expectAccessible, focused, links, rows } from "../lib/list-page.mjs";
 import { eventually, settle } from "../lib/page.mjs";
@@ -115,6 +115,25 @@ flow("task.looks", { server: "empty" }, async ({ page, phone, go }) => {
   assert.deepEqual([await button(page, "Edit").count(), await button(page, "Delete").count(), await panel(page).getByRole("combobox").count(), await panel(page).getByRole("checkbox").evaluateAll((all) => all.every((e) => e.disabled))], [0, 0, 0, true]);
   await panel(page).getByText(/Agent working now/).first().waitFor();
   assert.ok(await comment(page).isEditable());
+});
+
+// The checklist stands in one place, also with code and links in it, and a link in an item can still be followed.
+flow("task.checklist-once", { server: "empty" }, async ({ page, phone, go }) => {
+  writeTask(ws, 4, { key: "ATLAS-142", title: "Retry failed payouts after bank timeout", body: "Before the list.\n\n- [x] Run `npm test`\n- [ ] Read [the runbook](https://example.com/runbook)\n" });
+  await go(url(`?task=${MINE}`));
+  const box = panel(page).getByRole("checkbox", { name: "Read the runbook" });
+  await box.waitFor();
+  assert.deepEqual([await panel(page).getByRole("checkbox").count(), await panel(page).getByText("npm test").count(), await panel(page).getByText("Before the list.").count()], [2, 1, 1]);
+  const link = panel(page).getByRole("link", { name: "the runbook" });
+  assert.deepEqual([await link.getAttribute("href"), await link.getAttribute("target")], ["https://example.com/runbook", "_blank"]);
+  await expectAccessible(page);
+  await expectNotClipped(page);
+  if (phone) await expectTargets(page, { scope: ".dodd-panel" });
+  await settled(page);
+  await box.click();
+  await eventually(() => assert.match(fs.readFileSync(fileOf(ws, 4), "utf8"), /- \[x\] Read \[the runbook\]/));
+  writeTasks(ws);
+  writeAround(ws, homes.CLAUDE_CONFIG_DIR);
 });
 
 // What is set in the panel shows at once in its row, its group and the counts; two quick changes both arrive; a failure is never "Saved".
@@ -295,6 +314,13 @@ flow("task.due", desktop, async ({ page, go }) => {
 flow("task.comment", desktop, async ({ page, go }) => {
   await go(url());
   await open(page, "ATLAS-154");
+  // Pressed with nothing written: it says what is missing, and the next key is a letter of the comment.
+  const nothing = panel(page).getByText("Write a comment first.");
+  await press(page, "Comment");
+  await nothing.waitFor();
+  await eventually(async () => assert.equal(await comment(page).evaluate((el) => el === document.activeElement), true));
+  await page.keyboard.type("H");
+  await eventually(async () => assert.equal(await nothing.count(), 0));
   await comment(page).fill("Half a sentence");
   await open(page, "ATLAS-157");
   assert.equal(await comment(page).inputValue(), "", "another task has its own");
@@ -330,6 +356,17 @@ flow("task.comment", desktop, async ({ page, go }) => {
   await eventually(async () => assert.deepEqual([await comment(page).inputValue(), await panel(page).getByText(/Not saved/).count(), await panel(page).locator("[data-part='out']").count()], ["", 0, 0]));
   assert.equal(await panel(page).locator(".dodd-task-comments").getByText("And one more").count(), 1);
   await page.unroute(at);
+  const said = panel(page).getByRole("status").filter({ hasText: "Comment saved" });
+  await said.waitFor({ state: "attached" });
+  // An answer that comes says the same, once: the words of the comment before are gone while the next one is on its way.
+  await comment(page).fill("The last one");
+  let meanwhile;
+  await page.route(at, async (route) => { meanwhile = await said.count(); await route.continue(); });
+  await press(page, "Comment");
+  await panel(page).locator(".dodd-task-comments").getByText("The last one").waitFor();
+  await said.waitFor({ state: "attached" });
+  assert.equal(meanwhile, 0);
+  await page.unroute(at);
 
   // Comments that can't be read are not "None yet", and the words go away with the next good reading.
   const comments = commentsFile(ws, id("ATLAS-154")), kept = fs.readFileSync(comments);
@@ -342,6 +379,14 @@ flow("task.comment", desktop, async ({ page, go }) => {
   await press(page, "Retry");
   await panel(page).getByText("And one more").waitFor();
   assert.equal(await panel(page).getByText("can't be read").count(), 0);
+
+  // In a list of links each says whose session it is, and when.
+  writeComment(ws, id("ATLAS-154"), 8, "codex", "Done with the first half.", 90 * 60_000, "agent-0001");
+  writeComment(ws, id("ATLAS-154"), 9, "codex", "Done with the rest.", 30 * 60_000, "agent-0002");
+  await page.reload();
+  await panel(page).getByText("Done with the rest.").waitFor();
+  const names = await panel(page).getByRole("link", { name: /^Session, codex, \d+ \w+ \d{4}, \d\d:\d\d$/ }).evaluateAll((all) => all.map((link) => link.getAttribute("aria-label")));
+  assert.deepEqual([names.length, new Set(names).size], [2, 2]);
 });
 
 // A comment is saved and only its answer is lost. The reading that shows it can come back between a drawing and the effects of that drawing:

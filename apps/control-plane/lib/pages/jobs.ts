@@ -8,6 +8,7 @@ import { ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { recheckContributions } from "@/lib/data/contributions";
 import { runningFacts } from "@/lib/data/job-facts";
 import { listPacks } from "@/lib/data/packs";
+import { withoutContent } from "@/lib/format/invalid-file";
 import { inJobOrder, sourceForDir, type JobSource } from "@/lib/job-groups";
 import { allJobsPaused, jobRun, jobsWithState, recentRunsFor, restartReasons, workspaceConfigStatus } from "@/lib/jobs";
 import type { JobRun } from "@/lib/jobs-data-types";
@@ -65,17 +66,19 @@ export interface JobRecord extends ListedJob, Scheduling {
 const RUNS = 20;
 const BLANK: JobsView = { rows: [], unread: [], paused: null, scheduler: { running: true, state: "unknown", reason: null, message: null }, configError: null };
 
-/** The words of an error without the folders of this computer: a file is told from the workspace, the core or the folder they lie in. */
+/** A text without the folders of this computer: a file is told from the workspace, the core or the folder they lie in. */
 function plain(text: string): string {
   const dirs = [WORKSPACE_ROOT, ROOT, path.dirname(WORKSPACE_ROOT), path.dirname(ROOT), os.homedir()].sort((a, b) => b.length - a.length);
   return dirs.flatMap((dir) => [dir, dir.replaceAll("\\", "/")]).reduce((said, dir) => said.replaceAll(`${dir}\\`, "").replaceAll(`${dir}/`, ""), text);
 }
+/** The same for an error, without what a parser quotes from a file. */
+const says = (err: unknown) => plain(withoutContent((err as Error).message));
 
 function definitions() {
   try {
     return jobDefinitions();
   } catch (err) {
-    throw new Error(`The folders of the jobs can't be read: ${plain((err as Error).message)}`);
+    throw new Error(`The folders of the jobs can't be read: ${says(err)}`);
   }
 }
 
@@ -92,7 +95,7 @@ const readsInto = (partial: PageError[]) => <T,>(name: string, without: string, 
   try {
     return from();
   } catch (err) {
-    partial.push({ name, reason: `${without} The system says: ${plain((err as Error).message)}` });
+    partial.push({ name, reason: `${without} The system says: ${says(err)}` });
     return otherwise;
   }
 };

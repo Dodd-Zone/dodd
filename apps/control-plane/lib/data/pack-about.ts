@@ -10,6 +10,7 @@ import { ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { listPacks, type PackInfo } from "@/lib/data/packs";
 import { contributions } from "@/lib/data/contributions";
 import { inside, real } from "@/lib/data/version-sources";
+import { withShownId } from "@/lib/format/invalid-file";
 import { jobsWithState } from "@/lib/jobs";
 import type { JobState } from "@/lib/types";
 import type { PackFacts } from "@/lib/version-rows";
@@ -62,7 +63,7 @@ export function loadedPacks(): LoadedPacks {
     config,
     cards: Object.fromEntries(packs.map((pack) => [pack.dir, cardsOf(pack)])),
     jobsError,
-    problems: (defs?.errors ?? []).map((e) => ({ module: e.job.replace(/^(module|packs?):/, ""), message: e.message, file: e.configPath, held: /^packs?:/.test(e.job) })),
+    problems: (defs?.errors ?? []).map(withShownId).map((e) => ({ module: e.job.replace(/^(module|packs?):/, ""), message: e.message, file: e.configPath, held: /^packs?:/.test(e.job) })),
     facts: Object.fromEntries(packs.map((pack) => [pack.dir, { pages: pack.pages.length, jobs: jobsError ? null : jobs[pack.dir]!.length, jobsOn: jobs[pack.dir]!.filter((j) => j.enabled).length, jobsUnread: unread(pack.dir) }])),
   };
 }

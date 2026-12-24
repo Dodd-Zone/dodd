@@ -70,10 +70,17 @@ function collector() {
   return { errors, add };
 }
 
+/** Name an unknown key. Without the space after a colon YAML takes "key:value" for one key, so the name ends at the colon. */
+function unknownKey(k, path, add) {
+  const name = k.split(":")[0];
+  const shown = /^[\w.-]{1,64}$/.test(name);
+  add(shown ? `${path}.${name}` : path, "unknown-key", `unknown key${shown ? ` '${name}'` : ", and its name can't be shown"}${k.includes(":") ? " (a space may be missing after the colon)" : ""}`);
+}
+
 /** Reject unknown keys, except `x-` extensions. Strictness also keeps machine paths out of the lock. */
 function onlyKeys(obj, allowed, path, add, extensions = true) {
   for (const k of Object.keys(obj)) {
-    if (!allowed.includes(k) && !(extensions && k.startsWith("x-"))) add(`${path}.${k}`, "unknown-key", `unknown key '${k}'`);
+    if (!allowed.includes(k) && !(extensions && k.startsWith("x-"))) unknownKey(k, path, add);
   }
 }
 
@@ -179,7 +186,7 @@ export function parsePackManifest(input) {
   onlyKeys(m, ["schema", "id", "version", "label", "description", "packApi", "host", "platforms", "requires", "dependencies", "contributions", "config", "issues", "artifact"], "$", add);
 
   if (m.schema !== PACK_MANIFEST_SCHEMA) {
-    add("$.schema", "unsupported-schema", `schema must be '${PACK_MANIFEST_SCHEMA}'${m.schema === undefined ? "" : `, got ${JSON.stringify(m.schema)}`}`);
+    add("$.schema", "unsupported-schema", `schema must be '${PACK_MANIFEST_SCHEMA}'`);
     return { ok: false, errors };
   }
   const id = str(m, "id", "$", add, { re: PACK_ID, what: "a lower-case id of letters, digits and hyphens (64 at most)" });
@@ -383,7 +390,7 @@ export function parsePacksLock(input, { sources = TRUSTED_SOURCES } = {}) {
   if (!isObject(l)) return { ok: false, errors: [{ path: "$", code: "invalid", message: "lock must be an object" }] };
   onlyKeys(l, ["schema", "packs"], "$", add, false);
   if (!PACKS_LOCK_SCHEMAS.includes(l.schema)) {
-    add("$.schema", "unsupported-schema", `schema must be one of ${PACKS_LOCK_SCHEMAS.map((s) => `'${s}'`).join(", ")}${l.schema === undefined ? "" : `, got ${JSON.stringify(l.schema)}`}`);
+    add("$.schema", "unsupported-schema", `schema must be one of ${PACKS_LOCK_SCHEMAS.map((s) => `'${s}'`).join(", ")}`);
     return { ok: false, errors };
   }
   const v2 = l.schema === LOCK_V2;
