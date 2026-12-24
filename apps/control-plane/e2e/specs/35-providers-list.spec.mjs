@@ -117,7 +117,7 @@ flow("providers.list", { server: "empty" }, async ({ page, phone, go }) => {
     if (phone) assert.equal(await home.locator("[data-part='meta']").evaluate((e) => e.getClientRects().length), 0, name);
   }
   assert.equal(await rows(page).locator("a[href*='home=']").count(), 9, "each row opens its home");
-  await page.getByText("Saved on this computer only. Each home must hold the tool's session folder.").waitFor();
+  await page.getByText("Saved on this computer only. A home without the tool's session folder is listed, and nothing is read from it.").waitFor();
   assert.match(await page.locator(".topbar [data-part='heading']").textContent(), /^SystemHomes checked (just now|\d+ min ago)$/);
   assert.equal(await page.title(), "System · Providers · Dodd");
   assert.deepEqual(await page.locator(".canvas > .dodd-tabs a").allTextContents(), ["Jobs", "Versions and updates", "Providers", "Feedback"]);

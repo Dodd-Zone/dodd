@@ -45,7 +45,7 @@ const TODO: Partial<Record<ListedHome["state"], string>> = {
   unreadable: "Dodd can't open it. Check the folder, then load the page again",
 };
 const RECENT: RowLayout = { lead: 16, cells: [{ width: 112, end: true }] };
-const ABOUT = "Saved on this computer only. Each home must hold the tool's session folder.";
+const ABOUT = "Saved on this computer only. A home without the tool's session folder is listed, and nothing is read from it.";
 const ABOUT_SCOPED = "This dashboard reads only its workspace's own homes, so they can't be changed here.";
 const about = (words: string) => <p key="about" className="homes-about">{words}</p>;
 const SESSION_FOLDER: Record<SessionAgentId, string> = { claude: "projects/", codex: "sessions/", antigravity: "antigravity/brain/" };
