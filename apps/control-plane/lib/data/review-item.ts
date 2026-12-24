@@ -17,6 +17,7 @@ import { candidateAsked, commandLines, ideaAsked } from "@/lib/data/review-asked
 import { lessonTarget, readStores, sessionOf, sessionRef, type ReviewStores } from "@/lib/data/review-queue";
 import { workspaceTimeZone } from "@/lib/data/tasks";
 import { feedbackView } from "@/lib/feedback-view";
+import { repositoryRecord } from "@/lib/repository-record";
 import { ADAPTERS, clean, parseReviewId, reviewItem, updateWaits, type ReviewAction, type ReviewEvidence, type ReviewFile, type ReviewItemView, type ReviewKind, type ReviewQueueItem, type ReviewRecord, type ReviewTarget, type UpdateRecord } from "@/lib/review-queue";
 import { readStoredUpdate, readUpdate } from "@/lib/review-reader";
 import { visible } from "@/lib/unseen";
@@ -285,12 +286,11 @@ function panel({ kind, record: r }: ReviewRecord): Panel | null {
       };
     }
     default: {
-      const [, repository, number] = /^(.+\/.+)#(\d+)$/.exec(r.key) ?? [];
-      const about = !repository ? null : /^pr\b|pull/.test(r.type ?? "") || /\/pull\/\d+/.test(r.url ?? "") ? "Pull request" : r.type === "issue" || /\/issues\/\d+/.test(r.url ?? "") ? "Issue" : null;
+      const place = repositoryRecord(r.key, r.type, r.url);
       return {
         facts: [
-          { label: "Kind", value: about }, { label: "Repository", value: repository ?? null }, { label: "Number", value: number ? `#${number}` : null },
-          { label: "Record", value: repository || r.key === r.title ? null : r.key }, { label: "Address", value: r.url },
+          { label: "Kind", value: place?.kind ?? null }, { label: "Repository", value: place?.repository ?? null }, { label: "Number", value: place?.number ?? null },
+          { label: "Record", value: place || r.key === r.title ? null : r.key }, { label: "Address", value: r.url },
         ],
         revision: [["Source", r.sourceLabel], ["Record", r.key], ["Last activity", day(r.activityAt)]],
       };

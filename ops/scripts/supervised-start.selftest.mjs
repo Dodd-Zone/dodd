@@ -377,6 +377,10 @@ try {
   if (want("1") && loadSqlite()) {
     for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"]) {
       const ws = newWorkspace(); // scheduled jobs paused: nothing runs
+      const good = path.join(ws, "modules", "fx-synthetic", "jobs", "synthetic-ping", "config.yaml");
+      const wrong = path.join(ws, "modules", "fx-synthetic", "jobs", "fx-wrong", "config.yaml");
+      fs.mkdirSync(path.dirname(wrong));
+      fs.writeFileSync(wrong, fs.readFileSync(good, "utf8").replace("name: synthetic-ping", "name: fx-wrong").replace("timeoutMin: 1", "timeoutMin: soon"));
       const role = spawn(process.execPath, [SCHEDULER_BOOTSTRAP], {
         cwd: ws,
         env: childEnv({ DODD_HOME: ws, DODD_SERVICE_TOKEN: `sig-${sig}`, DODD_SUPERVISOR_HEARTBEAT_MS: "200", DODD_SUPERVISOR_TEST_SIGNALS: "1" }),
@@ -393,6 +397,8 @@ try {
       const code = await Promise.race([exited, sleep(30000).then(() => "timeout")]);
       check(`the scheduler role stops gracefully on ${sig} (runs on Windows too)`, !!ready && code === 0 && /stopped cleanly/.test(out) && readJson(path.join(runDirOf(ws), "scheduler.heartbeat.json"))?.stopped === true, `ready ${!!ready}, exit ${code}; ${out.slice(-200)}`);
       if (code === "timeout") role.kill();
+      const logged = fs.readFileSync(path.join(ws, ".dodd", "jobs", "scheduler.log"), "utf8").split("\n").filter((l) => l.includes("config error"));
+      check(`...and its log says why a job isn't loaded, as System > Jobs does (${sig})`, logged.length === 1 && logged[0].endsWith(`[fx-wrong]: ${wrong}: "timeoutMin" has to be a number, and it is a text.`), logged.join(" | "));
     }
   }
 

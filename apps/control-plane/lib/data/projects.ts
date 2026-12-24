@@ -9,7 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { cache } from "react";
 import { loadTaskSettings, projectResolver, readDecisions, type Decision, type ProjectKeyOf, type Task, type UnreadDecision } from "@dodd/tasks";
-import type { Counts } from "@dodd/tasks/counts";
+import { mayLack, type Counts } from "@dodd/tasks/counts";
 import { readProjectDocuments, ProjectRegistryError, type InvalidProjectManifest, type ManifestRecord } from "@dodd/core-lib/project-identity";
 import { WORKSPACE_ROOT, CONTENT_ROOT, STATE_ROOT } from "@/lib/config";
 import { loadCounts } from "@/lib/data/counts";
@@ -67,8 +67,8 @@ function lostQuestions(skipped: UnreadDecision[], questions: Decision[], tasks: 
 /**
  * What waits in each project: the number of the shared counter (GET /api/counts), which the project's page shows too.
  * It is null, not 0, where what can't be read could hold something: the counter, the tasks, the folder of the questions,
- * another store of a project's items, or a question that may wait in this project (`lost`). What belongs to no project that is
- * there (`elsewhere`) says nothing about one.
+ * another store of this project's items, or a question that may wait in it (`lost`). What belongs to no project that is there, or only
+ * to others (`mayLack`), says nothing about it.
  */
 function waitingIn(counted: Counts | null, shut: string | null | undefined, lost: LostQuestion[]) {
   const unread = counted?.unread.filter((u) => OF_PROJECTS.has(u.source) && !u.elsewhere) ?? [];
@@ -80,7 +80,7 @@ function waitingIn(counted: Counts | null, shut: string | null | undefined, lost
       if (failed) return { questions: null, waitingUnread: [failed] };
       const found = rows.get(key)?.now ?? 0;
       // The row's own `partial` also counts a question of another project.
-      const why = [...unread, ...lost.filter((q) => !q.project || q.project === key).map((q) => ({ reason: q.why }))].map((u) => u.reason);
+      const why = [...unread.filter((u) => mayLack(u, key)), ...lost.filter((q) => !q.project || q.project === key).map((q) => ({ reason: q.why }))].map((u) => u.reason);
       return { questions: found || !why.length ? found : null, ...(why.length ? { atLeast: true, waitingUnread: why } : {}) };
     },
   };

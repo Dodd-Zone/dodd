@@ -8,6 +8,12 @@ const task = ({ put }) => {
   put("content/tasks/T-9997-rounding.md", `---\nid: T-9997\nkey: ATLAS-9997\ntitle: Round the last cent\nstatus: todo\nowner: me\nproject: ATLAS\nlinks: ["[[${MISSION}]]"]\ncreated: "2026-12-01T00:00:00Z"\nupdated: "2026-12-01T00:00:00Z"\n---\n\nWhich cent goes where.\n`);
   put(".dodd/decisions/Q-0000009997.json", JSON.stringify({ id: "Q-0000009997", question: "Round up or down?", options: ["Up", "Down"], allow_other: true, asked_by: { kind: "task", ref: "T-9997" }, task_id: "T-9997", created: "2026-12-22T09:00:00Z" }));
 };
+/** The mission has checkpoints, and an agent works on a task of it. */
+const agent = (kit) => {
+  task(kit);
+  kit.put("content/roadmaps/payments-2027/streams/payout.json", JSON.stringify({ mission: MISSION, phases: [{ id: "1", title: "One", items: ["done", "done", "doing", "todo"].map((status, i) => ({ id: `p${i}`, title: `Checkpoint ${i + 1}`, status })) }] }));
+  kit.put(".dodd/presence/agent-0002.json", JSON.stringify({ session: "agent-0002", harness: "claude-code", lastSeen: new Date().toISOString(), lastEvent: "tool", branch: "fix/payout-rounding", task: "T-9997" }));
+};
 const missions = ({ put }) => { for (let i = 1; i <= 60; i++) put(`content/missions/2026-11-01-part-${i}/README.md`, `---\nstatus: active\nproject: ATLAS\n---\n\n# Part ${i} of the move\n`); };
 const LONG = `${"A title that goes on and on ".repeat(6)}${"Everything-in-one-word-".repeat(5)}`;
 
@@ -20,6 +26,7 @@ export const P18 = {
     board: { url: at("tasks", "&view=board"), expect: ["To do", "Doing", "Open in Tasks"] },
     create: { url: at("tasks"), act: ({ page }) => page.locator(".dodd-toolbar").getByRole("button", { name: "Create task" }).press("Enter"), expect: "Linked to" },
     roadmaps: { url: at("roadmaps"), expect: ["Payments 2027", "2 of 4", "Open in Roadmaps"] },
+    progress: { change: agent, expect: ["2 of 4", "Agent working now"] },
     mission: { url: at("missions", `&mission=${MISSION}`), change: task, expect: ["Round the last cent", "Round up or down?", "Your answer goes to"] },
     task: { url: at("tasks", "&task=T-9997"), change: task, expect: ["Which cent goes where.", "Linked records", "Payout rounding"] },
     "task-end": { url: at("tasks", "&task=T-9997"), change: task, act: async ({ page }) => { const last = page.locator(".dodd-panel").getByRole("button", { name: "Delete" }).first(); await last.waitFor(); await last.evaluate((e) => e.scrollIntoView({ block: "end" })); }, expect: "Delete" },
@@ -32,6 +39,7 @@ export const P18 = {
     "no-match": { url: at("tasks", "&status=done&due=overdue"), expect: ["No tasks match these filters", "Clear filters"] },
     "only-over": { change: ({ put }) => put(`content/missions/${MISSION}/README.md`, "---\nstatus: complete\nproject: ATLAS\n---\n\n# Payout rounding\n"), expect: ["No missions match these filters", "Show all missions"] },
     "source-unreadable": { change: ({ put }) => put("content/missions/2026-12-03-damaged/README.md", "---\nproject: [\n---\n"), expect: ["1 mission can't be read: 2026-12-03-damaged", "Payout rounding"] },
+    "task-unreadable": { url: at("tasks"), change: ({ put }) => put("content/tasks/T-9998-damaged.md", "---\nkey: ATLAS-9998\nid: [\n---\n"), expect: ["1 task can't be read", "Task 2 of ATLAS"] },
     unreadable: { change: ({ block }) => block("content/missions"), expect: "Missions can't be read" },
     // The mission that can't be read brings the Retry with which the list is read again.
     "old-data": { once: true, change: ({ put }) => put("content/missions/2026-12-03-damaged/README.md", "---\nproject: [\n---\n"), act: async ({ page, block }) => { const retry = page.locator(".dodd-page [data-part='list']").getByRole("button", { name: "Retry" }).first(); await retry.waitFor(); block("content/missions"); await retry.press("Enter"); }, expect: ["Missions can't be read now. These are the ones from before.", "Payout rounding"] },

@@ -21,6 +21,7 @@ main > .dodd-page.dodd-roadmap { padding: 0 0 var(--dodd-space-xxl); }
 .rp-refresh > .dodd-alert { flex-basis: 100%; }
 
 /* The streams side by side, as many as fit. */
+.rp-summary + nav { margin-top: var(--dodd-space-lg); }
 .rp-cards-title { margin: 0 0 var(--dodd-space-sm); color: var(--dodd-color-text-muted); }
 .rp-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr)); gap: var(--dodd-space-md) var(--dodd-space-xl); margin: 0; padding: 0; list-style: none; }
 .rp-card {
@@ -109,6 +110,11 @@ main > .dodd-page.dodd-roadmap { padding: 0 0 var(--dodd-space-xxl); }
 }
 
 @media (max-width: 760px) {
+  /* The words from the left edge, as all of the header, and the button beside them. */
+  .rp-refresh { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  .rp-refresh > .dodd-alert { grid-column: 1 / -1; }
+  /* The link is as high as a thumb, its line is not. */
+  .rp-one-mission > a { margin-block: calc(-1 * var(--dodd-space-sm)); }
   .rp-card { grid-template-columns: minmax(0, 1fr); gap: var(--dodd-space-xs); }
   .rp-head .dodd-progress { display: none; }
   .rp-mission-room, .rp-mission > a { max-width: 140px; }

@@ -58,6 +58,8 @@ function loadTsx() {
 }
 loadTsx().register();
 const jobs = await import(pathToFileURL(path.join(coreRoot, "services", "jobs", "src", "index.ts")).href);
+// The words in which System > Jobs says why a job isn't loaded, for the log. Without them it has the place only.
+const { definitionProblem } = await import(pathToFileURL(path.join(coreRoot, "apps", "control-plane", "lib", "format", "invalid-file.ts")).href).catch(() => ({}));
 
 const workspace = process.env.DODD_HOME;
 if (!workspace) {
@@ -86,7 +88,7 @@ const controller = startEmbeddedScheduler({
   start: async (signal) => {
     // Leave time to record cancellation and close the store before the
     // supervisor's default five-second force-stop deadline.
-    handle = await jobs.startScheduler({ signal, drainMs: 2_000, leaseOwned: true });
+    handle = await jobs.startScheduler({ signal, drainMs: 2_000, leaseOwned: true, describe: definitionProblem });
     return handle;
   },
 });

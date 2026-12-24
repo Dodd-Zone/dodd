@@ -10,6 +10,7 @@
 //   - reading it writes nothing, and reads each task file once.
 // Run: node --conditions=react-server --import tsx scripts/overview.selftest.ts
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import { registerHooks, syncBuiltinESMExports } from "node:module";
@@ -324,6 +325,25 @@ async function main() {
     assert.deepEqual([...new Set(rowsOf(v, "decisions"))], [null], "not known in any project, and never 0");
     for (const p of v.projects!.rows) assert.equal(p.state, p.overdue ? "Needs attention" : "Unknown", p.key);
   });
+  await check("an update of a project that is gone: the number says so, without an alert that Retry can't answer", async () => {
+    const { createProjectContextService } = await import("@dodd/project-context");
+    put("content/projects/gone/project.yaml", "version: 1\nkey: GONE\nname: Gone\n");
+    put("content/projects/gone/one.md", "# One\n");
+    put("project-context.yaml", "version: 1\nsources:\n  - { id: one, path: projects/gone/one.md, owner: GONE }\nprojects: {}\ndiscover: { frontmatter: false }\n");
+    createProjectContextService({ workspaceRoot: workspace }).proposeUpdate({ project: "GONE", sourceId: "one", expectedDigest: createHash("sha256").update("# One\n").digest("hex"), text: "# More\n", reason: "Says more" });
+    fs.rmSync(at("content/projects/gone"), { recursive: true });
+    fs.rmSync(at("project-context.yaml"));
+    const v = await load();
+    put(".dodd/feedback", "a file in place of the folder");
+    const both = await load();
+    fs.rmSync(at(".dodd/feedback"));
+    fs.rmSync(at(".dodd/knowledge-updates"), { recursive: true });
+    assert.equal(v.waiting.partial, true);
+    assert.match(v.waiting.note, / · 1 undecided knowledge update of a project that is gone$/);
+    assert.deepEqual([Object.values(v.missing).flat(), v.projects!.unsure], [[], false]);
+    assert.match(both.waiting.note, / · The feedback reports can't be read · 1 undecided knowledge update of a project that is gone$/, "it hides no fault");
+    assert.deepEqual(parts(await load()), well);
+  });
   await check("feedback reports that can't be read: the number says so, and nothing else of the page is unsure", async () => {
     put(".dodd/feedback", "a file in place of the folder");
     const v = await load();
@@ -331,6 +351,19 @@ async function main() {
     assert.equal(v.waiting.partial, true);
     assert.match(v.waiting.note, / · The feedback reports can't be read$/);
     assert.deepEqual([Object.values(v.missing).flat(), v.projects!.unsure], [[], false]);
+    assert.deepEqual(parts(await load()), well);
+  });
+  await check("a damaged record of approvals is named, and makes the projects unsure only when one of them has an app", async () => {
+    const record = ".dodd/activation/state.json";
+    assert.ok(!fs.existsSync(at(record)), "there is none yet");
+    put(record, "{");
+    const v = await load();
+    assert.deepEqual([v.waiting.partial, v.missing.numbers!.map((m) => m.name), v.projects!.unsure], [true, ["Activation"], false]);
+    put("content/projects/moss/app/index.html", "<p>Made up</p>\n");
+    const withApp = await load();
+    fs.rmSync(at("content/projects/moss/app"), { recursive: true });
+    fs.rmSync(at(record));
+    assert.deepEqual([withApp.missing.numbers!.map((m) => m.name), withApp.projects!.unsure], [["Activation"], true]);
     assert.deepEqual(parts(await load()), well);
   });
   await broken("a damaged update receipt", "done", ["done"], ...damage(".dodd/updates/history/one.json"));

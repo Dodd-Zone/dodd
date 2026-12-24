@@ -45,7 +45,19 @@ export const P30 = {
     "no-match": { url: "/system?tab=feedback&q=nothing-like-it", expect: ["No reports match these filters", "Clear filters"] },
     "source-unreadable": "the same as unreadable: the page has one source, the reports' folder",
     unreadable: { change: ({ block }) => block(".dodd/feedback"), expect: ["Reports can't be read", "Retry"], never: "No feedback yet" },
-    "old-data": "not on this page: it is read again only when asked, and every read says what it can't read",
+    "old-data": {
+      // The page as it was read six minutes ago, from a dashboard that no longer answers. It looks at the clock once a minute, and here once a second.
+      before: async (page) => {
+        await page.addInitScript(() => { const every = globalThis.setInterval; globalThis.setInterval = (run, ms, ...more) => every(run, ms === 60_000 ? 1000 : ms, ...more); });
+        await page.route("**/api/health*", (route) => route.abort());
+        await page.route((url) => url.pathname === "/system", async (route) => {
+          if (route.request().resourceType() !== "document") return route.abort();
+          const response = await route.fetch();
+          await route.fulfill({ response, body: (await response.text()).replace(/(asOf\\*":\\*")([^"\\]+)/g, (_, name, when) => name + new Date(Date.parse(when) - 6 * 60_000).toISOString()) });
+        });
+      },
+      expect: [/Updated 6 min ago · stale/, "The due date in the panel shows 24 Dec"],
+    },
     "unknown-record": { url: "/system?tab=feedback&report=F-ffffffffffff", expect: "No report called “F-ffffffffffff”. It may have been renamed or deleted." },
     long: {
       change: ({ ws }) => { addFeedback(ws, `A report whose first line goes on for as long as anybody could type it ${"without-a-place-to-break-".repeat(8)}`, { ...ME, hours: 0, page: "Versions and updates" }); },

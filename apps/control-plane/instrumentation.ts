@@ -123,7 +123,8 @@ export async function register(): Promise<void> {
       // every dispatch and unwinds before the controller releases the lease.
       start: async (signal) => {
         const { startScheduler } = await import("@dodd/jobs");
-        return startScheduler({ signal, drainMs: 0, leaseOwned: true });
+        const { definitionProblem } = await import("@/lib/format/invalid-file");
+        return startScheduler({ signal, drainMs: 0, leaseOwned: true, describe: definitionProblem });
       },
     });
     g.__doddSchedulerStop = () => void controller.stop();

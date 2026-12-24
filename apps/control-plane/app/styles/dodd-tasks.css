@@ -102,4 +102,11 @@
   .dodd-task-settings .dodd-choice { min-height: var(--dodd-size-control-phone); }
   .dodd-task-settings [data-part='kind'] { width: 132px; }
   .dodd-task-settings [data-part='id']:has(input) { width: 264px; }
+  .dodd-task-settings [data-part='count'] > .dodd-link { display: inline-flex; align-items: center; min-width: var(--dodd-size-control-phone); min-height: var(--dodd-size-control-phone); }
+}
+@media (max-width: 760px) {
+  /* Three lines for each entry: the name, the id with its kind, and the rest with Remove at its end. */
+  .dodd-task-settings .dodd-collection [data-part='fields'] { display: contents; }
+  .dodd-task-settings .dodd-collection [data-part='name'] { flex-basis: calc(100% - 60px); }
+  .dodd-task-settings [data-part='line'] > [data-part='fields'] > [data-part='kind'] { flex: 1 1 calc(100% - 80px); }
 }

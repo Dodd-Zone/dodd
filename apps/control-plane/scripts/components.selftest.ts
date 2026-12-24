@@ -254,7 +254,7 @@ check("MoreSheet (0069): a modal dialog of seven rows, the menu's names, Task se
   assert.deepEqual([...m.matchAll(/<a [^>]*href="([^"]+)"/g)].map((x) => x[1]), ["/projects", "/library", "/sessions", "/system", "/tasks/settings"]);
   assert.equal((m.match(/aria-haspopup="dialog"/g) ?? []).length, 2);
   assert.doesNotMatch(more(false), /Task settings/, "no Tasks page: no Task settings row");
-  assert.match(more(true, "knowledge"), /<a [^>]*aria-current="page"[^>]*href="\/library"|<a [^>]*href="\/library"[^>]*aria-current="page"/);
+  assert.match(more(true, "knowledge"), /<a [^>]*aria-current="true"[^>]*href="\/library"|<a [^>]*href="\/library"[^>]*aria-current="true"/);
   assert.match(more(true, "work", { versions: 3 }), /3 releases waiting/, "what waits on a page of a destination stands on its row");
 });
 

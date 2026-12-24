@@ -27,7 +27,7 @@ flow("Search announces settled results outside the listbox", { kinds: ["desktop"
   assert.equal(await input.getAttribute("aria-activedescendant"), null);
   assert.ok(await status.evaluate((el) => !el.closest("[role=listbox]")));
   await input.fill(">");
-  await eventually(async () => assert.match(await status.textContent(), /4 matches/));
+  await eventually(async () => assert.match(await status.textContent(), /5 matches/));
   await page.keyboard.press("ArrowDown");
   assert.equal(await input.getAttribute("aria-activedescendant"), "palette-option-1");
   assert.ok(await input.evaluate((el) => el === document.activeElement));

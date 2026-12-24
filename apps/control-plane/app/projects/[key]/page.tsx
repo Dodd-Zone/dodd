@@ -3,7 +3,7 @@
 
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
-import { Suspense } from "react";
+import { cache, Suspense } from "react";
 import { ProjectKeeper } from "@/components/projects/ProjectKeeper";
 import { ProjectPage } from "@/components/projects/ProjectPage";
 import { TabBoundary, TabContent, TabLoading } from "@/components/projects/ProjectTabFrame";
@@ -16,6 +16,8 @@ import { idOf } from "@/lib/pages/words";
 import { tabsFor } from "./tabs/table";
 
 export const dynamic = "force-dynamic";
+/** The page and its title ask for the same tabs. */
+const openTabs = cache(tabsFor);
 
 interface Props {
   params: Promise<{ key: string }>;
@@ -54,7 +56,7 @@ export default async function Page({ params, searchParams }: Props) {
   if (renamed !== null) redirect(`/projects/${encodeURIComponent(key)}${renamed && `?${renamed}`}${query.get("tab") === "access" ? "#pj-access" : ""}`);
 
   const { name, branding } = found.project;
-  const { tabs, open, notices } = tabsFor(found.project, query.get("tab"));
+  const { tabs, open, notices } = openTabs(found.project, query.get("tab"));
   const project = { key, name };
   return (
     <ProjectKeeper key={key} projectKey={key} address={address} list={Boolean(open.List)}>
@@ -69,7 +71,11 @@ export default async function Page({ params, searchParams }: Props) {
   );
 }
 
-export async function generateMetadata({ params }: Props) {
-  const key = idOf((await params).key);
-  return "none" in findProject(key) ? { title: NOT_FOUND_TITLES.project } : pageMeta(`/projects/${encodeURIComponent(key)}`);
+export async function generateMetadata({ params, searchParams }: Props) {
+  const key = idOf((await params).key), found = findProject(key);
+  if ("none" in found) return { title: NOT_FOUND_TITLES.project };
+  const at = `/projects/${encodeURIComponent(key)}`;
+  if ("unread" in found) return pageMeta(at);
+  const { open } = openTabs(found.project, [(await searchParams).tab].flat()[0] ?? null);
+  return pageMeta(at, {}, { id: key, title: found.project.name, part: open.id === "overview" ? undefined : open.name });
 }

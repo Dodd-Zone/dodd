@@ -54,6 +54,7 @@ flow("feedback.list", { server: "rw" }, async ({ page, phone, kind, base, go, sh
     for (const words of ["Two columns.", '{ "page": "Tasks" }', "This report stays in this workspace. Nothing is sent."]) await panel(page).getByText(words).first().waitFor();
     await panel(page).getByRole("link", { name: "Tasks · NOPE-1" }).waitFor();
     await eventually(async () => assert.equal(await panel(page).getByRole("img", { name: "The picture attached to the report" }).evaluate((img) => img.naturalWidth), 1));
+    await panel(page).getByText("Image", { exact: true }).waitFor();
     assert.equal(await panel(page).getByText("Waiting for approval").count(), 0);
     assert.equal(new URL(page.url()).searchParams.get("report"), mine);
     await settled(page);
@@ -73,6 +74,11 @@ flow("feedback.list", { server: "rw" }, async ({ page, phone, kind, base, go, sh
     await panel(page).getByText("No technical details.").waitFor();
     await settled(page);
     await shot("waiting");
+    if (phone) {
+      // The only action of a waiting report has a finger's height.
+      const box = await panel(page).getByRole("link", { name: "Review" }).boundingBox();
+      assert.ok(box.height >= 44 && box.width >= 44, JSON.stringify(box));
+    }
 
     // Filters, by the address as by the toolbar.
     await go("/system?tab=feedback&status=waiting");

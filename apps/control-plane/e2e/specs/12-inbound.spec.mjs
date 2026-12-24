@@ -19,7 +19,7 @@ flow("inbound.list", {}, async ({ page, go }) => {
   await eventually(async () => assert.equal((await expectCount(page))[0], await rows(page).count()));
   const groups = page.locator(".dodd-page > [data-part='list'] [data-part='rows']");
   for (const source of ["Review requests", "Release alerts"]) await groups.getByRole("heading", { name: new RegExp(source) }).waitFor();
-  assert.match(await said(page, EXPORT), /Review requests.*Owner decision/);
+  assert.match(await said(page, EXPORT), /Review requests.*Review this PR/);
   assert.match(await said(page, TOKEN), /Review requests.*4 days ago.*Open/);
   await page.getByText("At most 50 requests are read.").waitFor(); // the note of the source's own table stands in its group
   assert.equal(await panel(page).count(), 0, "no record opens by itself");
@@ -48,8 +48,19 @@ flow("inbound.record", {}, async ({ page, phone, go }) => {
   assert.equal(query(page).get("record"), "fx-reviews:pr-412");
   await panel(page).getByRole("link", { name: "Open in Review" }).waitFor(); // the heading is there before the record is read
   const words = (await panel(page).innerText()).replace(/\s+/g, " ");
-  for (const part of ["The source asked for your decision", "acme/atlas-core · mira", "Touches the export job", "Make a task", "A task gets a copy of its text.", "Archiving hides it here and in Review until it shows new activity. Nothing changes at the source."]) assert.ok(words.includes(part), `the record says: ${part}`);
+  for (const part of ["The source asked for your decision", "acme/atlas-core · mira", "Repository acme/atlas-core", "State Review requested", "Touches the export job", "Make a task", "A task gets a copy of its text.", "Archiving hides it here and in Review until it shows new activity. Nothing changes at the source."]) assert.ok(words.includes(part), `the record says: ${part}`);
   await expectAccessible(page);
+
+  // Its item in Review opens, with the same state word, and Back returns to the record.
+  await settled(page);
+  await panel(page).getByRole("link", { name: "Open in Review" }).click();
+  await eventually(async () => assert.equal(query(page).get("item"), "inbound:fx-reviews/pr-412"));
+  await heading(page).filter({ hasText: EXPORT }).waitFor();
+  await panel(page).getByText("Review this PR").first().waitFor();
+  await page.goBack();
+  await eventually(async () => assert.equal(query(page).get("record"), "fx-reviews:pr-412"));
+  await panel(page).getByRole("link", { name: "Open in Review" }).waitFor();
+  await heading(page).filter({ hasText: EXPORT }).waitFor();
 });
 
 // Make a task: a refusal says why and makes nothing; two presses make one task, which the record shows from then on.
@@ -175,6 +186,6 @@ flow("inbound.phone", { kinds: ["phone"] }, async ({ page, go }) => {
 
 flow("inbound.empty", { server: "empty", kinds: ["desktop"] }, async ({ page, go }) => {
   await go("/inbound");
-  await page.getByText("No Inbound sources are installed").waitFor();
+  await page.getByText("No sources are connected yet").waitFor();
   assert.equal(await page.getByText("Nothing arrived").count(), 0, "one sentence, not two");
 });

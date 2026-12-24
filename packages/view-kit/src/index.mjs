@@ -10,7 +10,7 @@ let cached;
 export function kitAssets() {
   if (!cached) {
     const read = (name) => readFileSync(new URL(`../${name}`, import.meta.url), "utf8");
-    const js = read("kit.js");
+    const js = read("kit.js").replace("/* @height.js */", () => read("height.js").replace(/^export /m, ""));
     const css = read("kit.css");
     cached = Object.freeze({ js, css, jsHash: `sha256-${createHash("sha256").update(js, "utf8").digest("base64")}` });
   }

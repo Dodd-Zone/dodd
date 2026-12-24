@@ -73,7 +73,8 @@ failed. The dashboard shows that state.
 ### contributes.overview
 
 A card of the former start page. The dashboard still checks the entry, but no page draws it: Overview (`/`) has no source
-cards, and the records are on the source's Inbound tab or the pack's page.
+cards, and the records are on the source's Inbound tab or the pack's page. The pack's open row in System > Versions and
+updates names such cards, and those of `today: true`, so that its author can take them out.
 
 | Key | Meaning |
 | --- | --- |
@@ -116,9 +117,11 @@ A producer in the package writes UTF-8 JSON atomically to
 
 The dashboard lists the page under **Pages** on the pack's About record (System > Versions and
 updates). Its HTML fragment supports custom layout, embedded CSS
-and data images in a sandboxed frame. Scripts and forms are disabled. `today: true` and the optional plain-text
+and data images in a sandboxed frame. Scripts, forms and requests to other addresses are disabled. The frame is as high as the
+document, and text without a colour of its own has the dashboard's. A link to a page of Dodd (`/tasks`) opens in the dashboard,
+an `https` link in a new tab. `today: true` and the optional plain-text
 `summary` are accepted but shown nowhere since Overview replaced the start page's cards. The dashboard
-reads the last published snapshot on each server render. A missing file gives a waiting state;
+reads the last published snapshot on each server render and on Reload, and says how old the file is. A missing file gives a waiting state;
 malformed or oversized files (over 1 MiB) give a read error. The package owns refresh timing
 and can include a timestamp or freshness message. Source-based pages continue to use
 `sources` and the dashboard's shared tables. Choose one mode per page.
@@ -126,12 +129,13 @@ and can include a timestamp or freshness message. Source-based pages continue to
 ### contributes.pages
 
 A page of the module's pack (core 0.12.0+), at `/packs/<pack>/<id>`, listed under
-**Pages** on the pack's About record (System > Versions and updates). It shows the module sources it lists, drawn as on System.
+**Pages** on the pack's About record (System > Versions and updates). It shows the module sources it lists, drawn as on System, or a
+snapshot. What stands there in each state is in [dashboard/pack-pages.md](dashboard/pack-pages.md).
 
 | Key | Meaning |
 | --- | --- |
 | `id` | Lower-case id, the page's URL segment (`about` is taken). |
-| `label` | The page's name where it is listed, and its heading. |
+| `label` | The page's name where it is listed, its tab beside the pack's other pages, and its heading. |
 | `order` | Sort order within the pack. |
 | `description` | A line under the heading. |
 | `sources` | `contributes.inbound` source ids to show. Each leaves the page it would otherwise render on (an Inbound tab, or System > Jobs). |
@@ -274,6 +278,8 @@ It exports `version = 1` and `createDashboardProvider(context)`. Context contain
 `workspace`, `cacheDir` and the module's effective `config`.
 
 The returned object implements async `readSource(id)` and synchronous `cachedSource(id)`.
+`cachedSource` never waits for a tool and answers `null` until something was read: Overview, Review and the menu then say that the
+source isn't loaded yet, and never count it as empty. What was read has its `fetchedAt`, also when it holds no row.
 Results have `rows` and `cached`, plus optional timestamps, errors and hints. Beside a plain
 `error` a result may carry `detail`, the raw message behind it (a tool's output, at most 4,000
 characters kept): the System and pack-page source sections show it as text in a collapsed Details

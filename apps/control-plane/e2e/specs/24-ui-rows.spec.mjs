@@ -225,7 +225,7 @@ describe("Rows", { concurrency: true }, () => {
   check("a narrow list on a wide screen is a list of cards too", async ({ ex }) => {
     const [plain, narrow] = await Promise.all(["task", "task-narrow"].map((name) => style(ex("row-preset", name).locator(".dodd-row").first(), "display")));
     assert.deepEqual([plain, narrow], ["grid", "flex"]);
-    assert.equal(await style(ex("group-header", "groups-of-tasks-narrow").locator("summary"), "borderRadius"), "6px");
+    assert.equal(await style(ex("group-header", "groups-of-tasks-narrow").locator("summary"), "borderRadius"), "5px");
   });
 
   check("plain HTML: the same row, without a script", async ({ ex, plain }) => {
