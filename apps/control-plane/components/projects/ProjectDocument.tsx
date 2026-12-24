@@ -52,17 +52,22 @@ interface DocumentProps {
   access?: ActionRights;
 }
 
-/**
- * A line that comes or goes above the report, such as the one about a newer version, moves what is under it. For a reader who is down in the
- * report the page moves along, so the text stays where it is in the window. `above`: the room of the lines over the report the last time. What
- * stands there all the time doesn't count: its fold that the reader opens, or its words in other lines after the phone is turned.
- */
-function keepPlace(root: HTMLElement, above: RefObject<number | null>) {
+/** The room of the lines over the report. What stands there all the time doesn't count, so its fold that the reader opens doesn't either. */
+function linesAbove(root: HTMLElement) {
   const report = root.querySelector(":scope > [data-mode]")!.getBoundingClientRect().top;
   const about = root.querySelector(":scope > [data-part='about']")!.getBoundingClientRect().height;
-  const now = report - root.parentElement!.getBoundingClientRect().top - about, by = above.current === null ? 0 : now - above.current;
+  return report - root.parentElement!.getBoundingClientRect().top - about;
+}
+
+/**
+ * A line that comes or goes above the report, such as the one about a newer version, moves what is under it. For a reader who is down in the
+ * report the page moves along, so the text stays where it is in the window. `above`: the room of the lines the last time.
+ */
+function keepPlace(root: HTMLElement, above: RefObject<number | null>) {
+  const now = linesAbove(root), by = above.current === null ? 0 : now - above.current;
   above.current = now;
   if (!by) return;
+  const report = root.querySelector(":scope > [data-mode]")!.getBoundingClientRect().top;
   let box = root.parentElement;
   while (box && !(box.scrollHeight > box.clientHeight && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
   if (report - by < (box?.getBoundingClientRect().top ?? 0)) (box ?? document.scrollingElement!).scrollTop += by;
@@ -111,6 +116,16 @@ export function ProjectDocument<T extends object>({ version, read, fileOf, about
     if (root.current) keepPlace(root.current, above);
     else above.current = null;
   });
+  // A turned phone or a narrower window breaks the lines into other lines. No line came or went, so the page stays where it is: what the
+  // lines take now is measured again. It runs after the effect above, which has moved the page for a line by then.
+  const bare = Boolean(lost) && !shown.drawn; // nothing but the line stands here
+  useEffect(() => {
+    const around = root.current?.parentElement;
+    if (!around) return;
+    const sizes = new ResizeObserver(() => { if (root.current) above.current = linesAbove(root.current); });
+    sizes.observe(around);
+    return () => sizes.disconnect();
+  }, [bare]);
   /** The room of the frame that is replaced stays until the next one has its height, so the page doesn't move. */
   const [room, setRoom] = useState(0);
   useEffect(() => {
@@ -119,6 +134,9 @@ export function ProjectDocument<T extends object>({ version, read, fileOf, about
     const timer = setTimeout(() => setRoom(0), shown.drawn && !shown.asked ? SETTLE_MS : START_MS);
     return () => clearTimeout(timer);
   }, [room, shown.drawn, shown.asked]);
+  /** The last reading, also for what waits until Dodd is back. */
+  const latest = useRef(read);
+  useLayoutEffect(() => { latest.current = read; });
   /** A new frame, with the newest version, at the same place in the page. */
   const anew = () => {
     setRoom(root.current?.offsetHeight ?? 0);
@@ -138,16 +156,22 @@ export function ProjectDocument<T extends object>({ version, read, fileOf, about
   };
   /** A new frame loads its document from Dodd. While nobody answers, the open report stays, and it goes on once Dodd is back. */
   const whenThere = (go: () => void) => void askDashboard().then((answer) => (answer === "away" ? untilBack().then(go) : go()));
+  /**
+   * Of a report: reads the page again, and the frame is replaced when that reading is here. A document that it can't find any more stays open
+   * under its line. An app has nothing that stays: its new frame starts at once.
+   */
+  const ask = () => {
+    refused.current = null; // the next reading must not start one more over the frame that it starts
+    second.current = renewed.current = "";
+    if (document.mode === "report") {
+      setRoom(root.current?.offsetHeight ?? 0);
+      setShown((was) => ({ ...was, asked: latest.current }));
+    } else anew();
+    refresh();
+  };
   const again = () => {
     if (lost) return refresh(); // what is open stays; once the file is back, a newer version is announced like any other
-    whenThere(() => {
-      refused.current = null; // the next reading must not start one more over the frame that it starts
-      second.current = renewed.current = "";
-      // The frame is replaced when the reading is here: a document that it can't find any more stays open under its line.
-      setRoom(root.current?.offsetHeight ?? 0);
-      setShown((was) => ({ ...was, asked: read }));
-      refresh();
-    });
+    whenThere(ask);
   };
   useEffect(() => {
     const was = refused.current;
@@ -158,10 +182,10 @@ export function ProjectDocument<T extends object>({ version, read, fileOf, about
     second.current = version;
     setShown((was) => ({ ...was, tries: was.tries + 1 }));
   }, [read, version]);
-  const show = () => whenThere(() => {
-    anew();
-    root.current?.focus({ preventScroll: true }); // the button goes with the line it stands in
-  });
+  const show = () => {
+    root.current?.focus({ preventScroll: true }); // at the press: the button goes with the line it stands in
+    whenThere(ask);
+  };
   /** A question of the document is open; an address that is only shown asks nothing. */
   const asking = useRef(false);
   useEffect(() => {
