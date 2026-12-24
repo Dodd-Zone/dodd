@@ -8,11 +8,13 @@
 import { useEffect, useRef, useState } from "react";
 import { askConfirm, showNotice } from "@/components/shell/AppDialog";
 import type { UpdateStatus } from "@/lib/data/install";
+import { RUNS_MS } from "@/lib/update-steps";
 import { atWork, type AtWork } from "@/lib/version-history";
 
 const ADDRESS = "/api/install/update";
 const ASK_EVERY = 3000;
-const GIVE_UP = 10 * 60_000;
+/** How long the dashboard may be away before the owner hears of it. The page goes on asking. */
+const QUIET = 10 * 60_000;
 
 interface Plan {
   plan?: { upToDate?: boolean; error?: string; blockers?: string[]; core?: { current: string; target: string | null }; packs?: { name: string; current: string; target: string | null }[] };
@@ -37,14 +39,17 @@ async function ask(signal?: AbortSignal): Promise<Plan & { work?: AtWork | null 
   return { ...answer, work: answer.status === undefined ? undefined : atWork(answer.status, Date.parse(r.headers.get("date") ?? "") || Date.now()) };
 }
 
-/** Waits until nothing is at work any more, then loads the page again. False: it took too long. `show` gets what the server says meanwhile. */
-async function comeBack(show: (work: AtWork) => void, stop: AbortSignal): Promise<boolean> {
-  const until = Date.now() + GIVE_UP;
-  while (Date.now() < until && !stop.aborted) {
+/** Waits until nothing is at work any more, then loads the page again. False: nobody answered for as long as an update is taken to run.
+ *  `show` gets what the server says meanwhile, `quiet` is called once when it has said nothing for a while. */
+async function comeBack(show: (work: AtWork) => void, quiet: () => void, stop: AbortSignal): Promise<boolean> {
+  let heard = Date.now();
+  let told = false;
+  while (Date.now() - heard < RUNS_MS && !stop.aborted) {
     await new Promise((r) => setTimeout(r, ASK_EVERY));
     if (stop.aborted) break;
     try {
       const { work } = await ask(stop);
+      if (work !== undefined) heard = Date.now();
       if (work) show(work);
       if (work === null) {
         location.reload();
@@ -52,6 +57,10 @@ async function comeBack(show: (work: AtWork) => void, stop: AbortSignal): Promis
       }
     } catch {
       // It is away.
+    }
+    if (!told && !stop.aborted && Date.now() - heard > QUIET) {
+      told = true;
+      quiet();
     }
   }
   return stop.aborted;
@@ -71,11 +80,11 @@ export function useUpdate(running: AtWork | null, names: Record<string, string>)
   const follow = async (now: AtWork, pressed: boolean) => {
     setStep("away");
     setWork({ ...now, pressed });
-    // The first second does not say which of the two it is: what was known before stays.
-    if (await comeBack((w) => setWork((was) => (w.kind === "either" && was ? was : { ...w, pressed })), left.current!.signal)) return;
-    setStep("idle");
     const restart = now.kind === "restart";
-    await showNotice(`The dashboard did not come back within ten minutes. ${restart ? "Check .dodd/updates." : "Look at its window, or start it with start.bat. The log of the update is in .dodd/updates."}`, { title: restart ? "Still restarting?" : "Still updating?" });
+    // The first second does not say which of the two it is: what was known before stays.
+    const show = (w: AtWork) => setWork((was) => (w.kind === "either" && was ? was : { ...w, pressed }));
+    const quiet = () => void showNotice(`The dashboard has not answered for ten minutes. This page goes on asking. ${restart ? "Check .dodd/updates." : "Look at its window, or start it with start.bat. The log of the update is in .dodd/updates."}`, { title: restart ? "Still restarting?" : "Still updating?" });
+    if (!(await comeBack(show, quiet, left.current!.signal))) setStep("idle");
   };
 
   const at = useRef(step);

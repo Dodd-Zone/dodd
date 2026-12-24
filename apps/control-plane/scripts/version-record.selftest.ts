@@ -101,7 +101,7 @@ test("a pack that runs: what it says of itself, its pages, jobs, settings and th
   assert.deepEqual(notes.pages.map((p) => p.href), [`/packs/${CONTRACT_PACK_ID}/notes`]);
   assert.deepEqual(notes.jobs?.map((j) => [j.name, j.last]), [["notes-digest", null]]);
   assert.equal(fact(notes, "Installed"), "1.0.0");
-  assert.equal(fact(notes, "Release"), "Not a release checkout");
+  assert.equal(fact(notes, "Checkout"), "Not a release checkout");
 
   const reader = await loadVersion("fx-reader");
   assert.equal(reader.row.name, "Reader");
@@ -118,7 +118,7 @@ test("a pack behind a link is one row, and its address opens what it holds", asy
   assert.deepEqual(rows.filter((r) => r.id.startsWith("fx-linked")).map((r) => [r.id, r.installed]), [["fx-linked", "1.0.0"]]);
   const linked = await loadVersion("fx-linked");
   assert.deepEqual([linked.kind, linked.jobs?.map((j) => j.name), linked.modules.map((m) => m.config)], ["pack", ["linked-digest"], [[{ name: "colour", value: "grey" }]]]);
-  assert.match(fact(linked, "Release") ?? "", /^At v1\.0\.0, no local changes$/);
+  assert.match(fact(linked, "Checkout") ?? "", /^At v1\.0\.0, no local changes$/);
   assert.deepEqual([linked.packId, linked.partial], ["fx-linked", []]);
 });
 
@@ -132,7 +132,7 @@ test("a pack that does not run says why, and keeps its folder and its version", 
   assert.match(ahead.words[0]!.reason, /outside the tested range >=9\.0\.0/, "and those of the check");
   assert.deepEqual([off.why, off.words], [null, []], "the owner turned it off, and that is all");
   const damaged = await loadVersion("fx-damaged");
-  assert.equal(damaged.why, "A file of it can't be used. Correct what Details names.");
+  assert.equal(damaged.why, "Something in it can't be used, and Details says what.");
   assert.match(JSON.stringify(damaged.words), /fx-damaged/);
   assert.equal(damaged.row.reasons[0], "What it holds is not loaded", "in its row too");
   assert.ok(!off.row.reasons.concat(ahead.row.reasons).includes("What it holds is not loaded"), "those that do not run say why instead");
@@ -149,19 +149,20 @@ test("the core, and one that is not there", async () => {
 });
 
 test("the release of the core: a release folder, a checkout and the development copy", async () => {
-  const { coreRelease } = await import("../lib/pages/version");
+  const { coreCheckout, coreRelease } = await import("../lib/pages/version");
   const { versionRows } = await import("../lib/version-rows");
   const said = (over: Partial<InstallStatus>) => {
     const s = { version: "0.65.0", instance: null, layout: "versions", branch: null, behind: null, ahead: null, newerRelease: null, uncommitted: 0, migrations: [], packProblems: [], packNotes: [], packs: [], atTag: "0.65.0", lastCheck: null, lastUpdate: null, lastCliUpgrade: null, staging: false, ...over } as unknown as InstallStatus;
-    return Object.fromEntries(coreRelease(versionRows(s, [])[0]!, s).filter((f) => f.value !== null).map((f) => [f.label, f.value]));
+    return Object.fromEntries([...coreRelease(versionRows(s, [])[0]!, s), ...coreCheckout(s)].filter((f) => f.value !== null).map((f) => [f.label, f.value]));
   };
-  assert.deepEqual(said({}), { Installed: "0.65.0", "Newest release": "Not checked yet", Release: "At v0.65.0, no local changes" }, "a release folder has no branch and no commits");
+  assert.deepEqual(said({}), { Installed: "0.65.0", "Newest release": "Not checked yet", Checkout: "At v0.65.0, no local changes" }, "a release folder has no branch and no commits");
   const checkout = said({ layout: "single", branch: "main", ahead: 2, behind: 1, uncommitted: 3, atTag: null, instance: { name: "desk", kind: "personal" } as InstallStatus["instance"] });
-  assert.deepEqual([checkout.Branch, checkout.Commits, checkout.Instance], ["main", "2 not on origin/main, 1 behind it", "desk (personal)"]);
-  assert.match(checkout.Release!, /3 local changes$/);
-  assert.equal(said({ staging: true }).Release, "The development copy");
-  assert.equal(said({ uncommitted: null }).Release, "At v0.65.0, local changes not known", "never \"no local changes\"");
-  assert.equal(said({ atTag: null, uncommitted: null }).Release, "Not at a release tag, local changes not known");
+  assert.deepEqual([checkout.Branch, checkout.Commits, checkout.Instance], ["main", "2 commits ahead of origin/main, 1 commit behind it", "desk (personal)"]);
+  assert.match(checkout.Checkout!, /3 local changes$/);
+  assert.equal(said({ staging: true }).Checkout, "The development copy");
+  assert.equal(said({ uncommitted: null }).Checkout, "At v0.65.0, local changes not known", "never \"no local changes\"");
+  assert.equal(said({ atTag: null, uncommitted: null }).Checkout, "Not at a release tag, local changes not known");
+  assert.equal(said({ atTag: null, headUnread: true }).Checkout, "Release tag not known", "tags that can't be listed are not \"no release\"");
 });
 
 test("two packs with one name: each address opens its own folder", async () => {
@@ -170,4 +171,9 @@ test("two packs with one name: each address opens its own folder", async () => {
   const state = (dir: string) => ({ id: "same", version: "1.0.0", state: "active" as const, reasons: [], modules: [], dir, override: null, switchable: false, switchBlocked: null });
   const placed = placedRows(null, [state("/packs/one"), state("/packs/two")]);
   assert.deepEqual(["same", "same-2", "core"].map((id) => placeOf(placed, id)?.dir), ["/packs/one", "/packs/two", null]);
+  const facts = Object.fromEntries([["/packs/one", 2], ["/packs/two", 5]].map(([dir, jobs]) => [dir, { pages: 0, jobs: jobs as number, jobsOn: 1, jobsUnread: 0 }]));
+  assert.deepEqual(placedRows(null, [state("/packs/one"), state("/packs/two")], [{ id: "same", dir: "/packs/one", version: "1.0.0" }, { id: "same", dir: "/packs/two", version: "1.0.0" }], facts).slice(1).map((p) => p.row.facts), ["1 of 2 jobs on", "1 of 5 jobs on"], "each with its own jobs");
+  // One whose manifest can't be read has its folder's name for an id; the name of its repository leads to it as well.
+  const row = { ...placed[1]!.row, id: "folder-name", repo: "tool-repo" };
+  assert.equal(placeOf([{ ...placed[1]!, row }], "tool-repo")?.row.id, "folder-name");
 });

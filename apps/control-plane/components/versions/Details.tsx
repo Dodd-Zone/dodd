@@ -1,10 +1,13 @@
 "use client";
 
-// The parts that the panel and the sections of Versions and updates share: a list of facts, and a command to copy.
+// The parts that the rows, the panel and the sections of Versions and updates share: a state, and a list of facts.
 
-import { CopyButton, TextLink, Time } from "@dodd/ui";
+import { CopyButton, Status, TextLink, Time } from "@dodd/ui";
 import type { RowClock } from "@/components/page/ListPage";
 import type { Detail } from "@/lib/version-history";
+import type { VersionState } from "@/lib/version-rows";
+
+export const State = ({ state: { kind, label, plain } }: { state: VersionState }) => (plain ? <span>{label}</span> : <Status kind={kind} label={label} />);
 
 const isAddress = (text: string) => /^https?:\/\//i.test(text);
 const given = (f: Detail) => Boolean(f.list || f.at || f.value);
@@ -26,14 +29,5 @@ export function Facts({ rows, clock }: { rows: Detail[]; clock?: RowClock }) {
         </div>
       ))}
     </dl>
-  );
-}
-
-export function Command({ text, label }: { text: string; label: string }) {
-  return (
-    <div className="dodd-command">
-      <code tabIndex={0} role="group" aria-label={label} className="dodd-focus">{text}</code>
-      <CopyButton value={text} label={`Copy: ${label}`} />
-    </div>
   );
 }

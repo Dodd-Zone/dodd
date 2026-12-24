@@ -339,7 +339,7 @@
   },
   "apps/control-plane/components/ui/Chips.tsx": {
     "dodd/legacy-class": {
-      "count": 5
+      "count": 3
     }
   },
   "apps/control-plane/components/ui/HowThisWorks.tsx": {

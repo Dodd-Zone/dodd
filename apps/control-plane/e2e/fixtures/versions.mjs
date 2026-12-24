@@ -47,6 +47,12 @@ export function writeUpdate(ws, status) {
   if (status) put(file, { attempt: "fixture-1", startedAt: ago(4), at: ago(3), log: "updates/fixture-1.log", what: ["core 0.63.0 -> 0.64.0", "backups 1.4.0 -> 1.4.2"], ...status });
   else fs.rmSync(file, { force: true });
 }
+/** Attempts of the past, one receipt each, the newest first; null: none. */
+export function writeHistory(ws, count) {
+  const dir = state(ws, "updates", "history");
+  fs.rmSync(dir, { recursive: true, force: true });
+  for (let i = 1; i <= (count ?? 0); i++) put(path.join(dir, `past-${i}-1.json`), { schema: 1, source: "updater", attempt: `past-${i}`, state: i % 7 ? "updated" : "failed", startedAt: ago(i * 1440 + 5), at: ago(i * 1440), what: [`core 0.1.${count - i} -> 0.1.${count - i + 1}`], ...(i % 7 ? {} : { error: "The new release did not start" }) });
+}
 /** The packs that are off on this PC, as the switch writes them. */
 export const writeOff = (ws, ...ids) => put(state(ws, "machine.yaml"), `version: 1\npackOverrides:\n${ids.map((id) => `  ${id}: { enabled: false }\n`).join("")}`);
 export { ago };
