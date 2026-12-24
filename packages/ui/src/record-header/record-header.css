@@ -1,7 +1,7 @@
 /* Record header: key, title, status and facts of one record, its metrics and its tabs. Needs tokens.css, focus.css, key.css, status.css, the CSS of what stands in it, and text-field.css where the title can be edited.
    Knobs: --record-header-block and --record-header-inline (the space around it), --record-header-line (the width of the line under it), --record-header-ground.
    Parts: frame, head, line, key, status, facts, fact, tools, title, name, edit, rename, field, error, spoken, aside, details, metrics, tabs.
-   Its own width decides how it stands: one under the other up to 760px, in a row above that. Where the title names the page (h1), the facts come after it. */
+   Its own width decides how it stands: one under the other up to 760px, in a row above that. */
 .dodd-record-header { container-type: inline-size; min-width: 0; }
 
 .dodd-record-header > [data-part='frame'] {
@@ -22,10 +22,8 @@
 .dodd-record-header > [data-part='frame'] > [data-part='head'] > [data-part='line'] { grid-area: 1 / 1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--dodd-space-xs) var(--dodd-space-md); }
 .dodd-record-header > [data-part='frame'] > [data-part='head'] > [data-part='tools'] { grid-area: 1 / 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0 var(--dodd-space-md); }
 .dodd-record-header > [data-part='frame'] > [data-part='head'] > [data-part='line'] > * { min-width: 0; }
-.dodd-record-header > [data-part='frame'] > [data-part='head'] > [data-part='line'] > [data-part='facts'],
-.dodd-record-header > [data-part='frame'] > [data-part='head'] > [data-part='facts'] { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dodd-space-xs) var(--dodd-space-md); }
-.dodd-record-header > [data-part='frame'] > [data-part='head'] > [data-part='line'] > [data-part='facts'] > [data-part='fact'],
-.dodd-record-header > [data-part='frame'] > [data-part='head'] > [data-part='facts'] > [data-part='fact'] { min-width: 0; }
+.dodd-record-header > [data-part='frame'] > [data-part='head'] > [data-part='line'] > [data-part='facts'] { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dodd-space-xs) var(--dodd-space-md); }
+.dodd-record-header > [data-part='frame'] > [data-part='head'] > [data-part='line'] > [data-part='facts'] > [data-part='fact'] { min-width: 0; }
 
 .dodd-record-header > [data-part='frame'] > [data-part='head'] > [data-part='title'] {
   margin: 0;
@@ -77,6 +75,15 @@
   .dodd-record-header > [data-part='frame'] > [data-part='head'] > [data-part='title'] > [data-part='edit'] > [data-part='field'] { min-height: var(--dodd-size-control-phone); padding-block: calc(var(--dodd-space-md) - var(--dodd-border-width)); font-size: max(16px, var(--dodd-type-section-title-size)); }
 }
 
+/* A narrow page says what it is right after its key and status; the facts are under its title. A panel keeps them on one line above it. */
+@container (width <= 760px) {
+  .dodd-record-header > [data-part='frame'] > [data-part='head']:has(> h1):not(:has(> [data-part='tools'])) { grid-template-columns: auto auto minmax(0, 1fr); justify-items: start; }
+  .dodd-record-header > [data-part='frame'] > [data-part='head']:has(> h1):not(:has(> [data-part='tools'])) > * { justify-self: stretch; }
+  .dodd-record-header > [data-part='frame'] > [data-part='head']:has(> h1):not(:has(> [data-part='tools'])) > [data-part='line'] { display: contents; }
+  .dodd-record-header > [data-part='frame'] > [data-part='head']:has(> h1):not(:has(> [data-part='tools'])) > [data-part='line'] > [data-part='facts'] { grid-column: 1 / -1; order: 1; }
+  .dodd-record-header > [data-part='frame'] > [data-part='head']:has(> h1):not(:has(> [data-part='tools'])) > [data-part='aside'] { order: 2; }
+}
+
 @container (width > 760px) {
   .dodd-record-header > [data-part='frame'] {
     --_block: var(--record-header-block, calc(var(--dodd-space-lg) + var(--dodd-space-xs)));
@@ -89,10 +96,8 @@
   .dodd-record-header > [data-part='frame'] > [data-part='head'] > [data-part='line'] > [data-part='key'] { grid-area: 1 / 1; margin-inline-end: var(--dodd-space-md); }
   .dodd-record-header > [data-part='frame'] > [data-part='head'] > [data-part='title'] { grid-area: 1 / 2; }
   .dodd-record-header > [data-part='frame'] > [data-part='head'] > [data-part='line'] > [data-part='status'] { grid-area: 1 / 3; margin-inline-start: var(--dodd-space-md); }
-  .dodd-record-header > [data-part='frame'] > [data-part='head'] > [data-part='line'] > [data-part='facts'],
-  .dodd-record-header > [data-part='frame'] > [data-part='head'] > [data-part='facts'] { grid-area: 2 / 1 / auto / 5; gap: var(--dodd-space-xs) 0; }
-  .dodd-record-header > [data-part='frame'] > [data-part='head'] > [data-part='line'] > [data-part='facts'] > [data-part='fact'] + [data-part='fact']::before,
-  .dodd-record-header > [data-part='frame'] > [data-part='head'] > [data-part='facts'] > [data-part='fact'] + [data-part='fact']::before { content: '·' / ''; margin-inline: var(--dodd-space-xs); }
+  .dodd-record-header > [data-part='frame'] > [data-part='head'] > [data-part='line'] > [data-part='facts'] { grid-area: 2 / 1 / auto / 5; gap: var(--dodd-space-xs) 0; }
+  .dodd-record-header > [data-part='frame'] > [data-part='head'] > [data-part='line'] > [data-part='facts'] > [data-part='fact'] + [data-part='fact']::before { content: '·' / ''; margin-inline: var(--dodd-space-xs); }
   .dodd-record-header > [data-part='frame'] > [data-part='head'] > [data-part='error'] { grid-area: 3 / 1 / auto / 5; }
   .dodd-record-header > [data-part='frame'] > [data-part='head'] > [data-part='aside'] { grid-area: 1 / 5 / span 2; margin-inline-start: var(--dodd-space-xl); }
   .dodd-record-header > [data-part='frame'] > [data-part='head'] > [data-part='tools'] { grid-area: 1 / 6 / span 2; align-self: start; margin-inline-start: var(--dodd-space-lg); }
