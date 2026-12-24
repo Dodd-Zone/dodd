@@ -72,15 +72,6 @@ flow("lines.newer", { server: "empty", kinds: ["phone"] }, async ({ page, go }) 
   assert.ok(button.x >= words.x + words.width - 1, "the button stands beside the words");
   const { height } = await line.boundingBox();
   assert.ok(height <= 100, `and the line is low, not ${height}`);
-  // The phone is turned, and the page is drawn again for another reading: the text stays where the turn left it.
-  const size = page.viewportSize();
-  await page.setViewportSize({ width: size.height, height: size.width });
-  await page.waitForTimeout(800);
-  const turned = await top(page);
-  put(REPORT, long("Payments audit 3"));
-  await page.waitForTimeout(2000);
-  assert.ok(Math.abs((await top(page)) - turned) <= 8, `the text is at ${await top(page)} and was at ${turned} after the turn`);
-  await page.setViewportSize(size);
   // Show it while nobody answers: what is open stays, and is replaced once Dodd is back.
   await mark(page);
   await page.route("**/api/health*", (route) => route.abort());
@@ -90,9 +81,23 @@ flow("lines.newer", { server: "empty", kinds: ["phone"] }, async ({ page, go }) 
   assert.equal(await marked(page), "yes", "Show it waits");
   await page.unroute("**/api/health*");
   await eventually(async () => assert.equal(await marked(page), null));
+  // And where the file is gone by the time Dodd is back: what is open stays.
+  await inside(page).getByRole("heading", { level: 1 }).waitFor();
+  put(REPORT, long("Payments audit 3"));
+  await line.waitFor();
+  await mark(page);
+  await page.route("**/api/health*", (route) => route.abort());
+  await line.getByRole("button", { name: "Show it" }).evaluate((e) => e.click());
+  await page.getByText("Dodd isn't answering.", { exact: false }).first().waitFor();
+  fs.rmSync(path.join(ws, REPORT));
+  await page.unroute("**/api/health*");
+  await page.getByText("Below is the report as it was last read.", { exact: false }).waitFor();
+  await page.waitForTimeout(1000);
+  assert.equal(await marked(page), "yes", "the report stays");
 });
 
-flow("lines.gone", { server: "empty" }, async ({ page, go }) => {
+flow("lines.gone", { server: "empty" }, async ({ page, phone, go }) => {
+  if (phone) await page.setViewportSize({ width: 360, height: 740 });
   await open(page, go);
   await readFar(page);
   await mark(page);
@@ -103,6 +108,15 @@ flow("lines.gone", { server: "empty" }, async ({ page, go }) => {
   const words = await said.boundingBox(), retry = await page.getByRole("button", { name: "Retry" }).boundingBox();
   assert.ok(retry.x >= words.x + words.width - 1, "the button stands beside the words");
   assert.equal(await marked(page), "yes", "the report stays");
+  if (!phone) return;
+  // The phone is turned: the line breaks into other lines. That is no line that came or went, also when the page is drawn again.
+  await page.setViewportSize({ width: 740, height: 360 });
+  await page.waitForTimeout(800);
+  const turned = await top(page);
+  await page.getByRole("button", { name: "Retry" }).evaluate((e) => e.click());
+  await page.waitForTimeout(2000);
+  const now = await top(page);
+  assert.ok(Math.abs(now - turned) <= 8, `the text is at ${now} and was at ${turned} after the turn`);
 });
 
 // The page hears of nothing here: it learns of a change only when it is asked to read.
