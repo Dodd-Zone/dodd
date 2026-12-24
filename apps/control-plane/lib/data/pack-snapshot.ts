@@ -25,7 +25,7 @@ export function readPackSnapshot(module: string, page: string): PackSnapshot | n
   try {
     const stat = fs.statSync(file);
     if (!stat.isFile() || !realPathInside(file, [CACHE_ROOT])) throw new Error("It is not a file in the dashboard's cache.");
-    if (stat.size > MOST) throw new Error("It is larger than 1 MiB.");
+    if (stat.size > MOST) throw new Error("It is larger than 1 MB.");
     at = stat.mtime.toISOString();
     text = fs.readFileSync(file, "utf8");
   } catch (err) {

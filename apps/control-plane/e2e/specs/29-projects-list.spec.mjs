@@ -297,7 +297,7 @@ flow("projects.add", { server: "empty" }, async ({ page, phone, go }) => {
       const folder = dialog(page).getByRole("combobox", { name: /^Folder/ });
       await folder.fill(path.join(ws, "not-there"));
       await folder.press("Enter");
-      await dialog(page).getByText("This path no longer exists").waitFor();
+      await dialog(page).getByText("This path is not there any more").waitFor();
       const file = path.join(ws, "a-file.txt");
       fs.writeFileSync(file, "made up\n");
       await folder.fill(file);
@@ -306,9 +306,22 @@ flow("projects.add", { server: "empty" }, async ({ page, phone, go }) => {
       fs.rmSync(file);
       await folder.fill(ws);
       await page.getByRole("option", { name: /^Use “/ }).waitFor();
-      await folder.press("Enter");
+      // Pressed as soon as the folder stands in the field: what was said about the file no longer counts.
+      await page.route("**/api/tasks/projects", (route) => route.abort());
+      assert.deepEqual(await folder.evaluate(async (input, to) => {
+        input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+        for (let n = 0; n < 1000 && (input.value !== to || input.getAttribute("aria-expanded") === "true"); n++) await null;
+        const focused = document.activeElement === input;
+        input.closest("dialog").querySelector("button[type='submit']").click();
+        return { value: input.value, focused };
+      }, ws), { value: ws, focused: true }, "the field stays, with its focus");
+      await dialog(page).getByText("The dashboard did not answer, so it is not known whether the project was added.").waitFor();
+      assert.equal(await wrong(page).count(), 0, "the folder is not called a file");
+      await page.unroute("**/api/tasks/projects");
+      await field(page, "Description").fill("Half a sentence, and the rest");
+      await dialog(page).getByText("The dashboard did not answer").waitFor({ state: "detached" });
       await eventually(async () => assert.equal(await folder.inputValue(), ws));
-      await dialog(page).getByText("This path no longer exists").waitFor({ state: "detached" });
+      await dialog(page).getByText("This path is not there any more").waitFor({ state: "detached" });
     }
 
     // No answer, and a name that is taken: the text stays.

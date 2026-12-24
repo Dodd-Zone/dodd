@@ -44,7 +44,7 @@ export interface ReviewHistoryRow {
   decidedAt: string | null;
   /** The canonical project key. */
   project: string | null;
-  /** An applied knowledge update that today's route can restore. */
+  /** An applied knowledge update whose files differ from how they were. Whether a restore can be proposed is looked at anew when it is opened (`restore` of the item). */
   canRestore: boolean;
 }
 export interface ReviewHistoryQuery {
@@ -99,8 +99,7 @@ export function questionRow(q: Decision, at: { project: string | null; task: { i
     outcome: q.withdrawn ? "withdrawn" : "answered",
     detail: q.withdrawn ? q.withdrawn.reason : `${q.answer!.choice}${note}`,
     decidedAt: q.withdrawn?.at ?? q.answer!.at,
-    // Only a numbered claim carries what the page showed when it was decided; only the answer routes make one.
-    decidedBy: q.answer?.rev !== undefined ? "me" : null,
+    decidedBy: q.answer?.decidedBy === "me" ? "me" : null, // stored for a click only
     target: at.task ? { label: at.task.label, href: taskHref(at.task.id) } : kind === "job" ? { label: ref, href: `/system?${new URLSearchParams({ job: ref })}` } : null,
   });
 }
@@ -121,10 +120,12 @@ export function lessonRow(id: string, title: string, approvedAt: string): Review
   return row("lesson", id, { title, outcome: "approved", detail: `lesson ${id}`, target: lessonTarget(id), decidedAt: approvedAt, decidedBy: "me" });
 }
 
+/** The id of `currentSetRow`. */
+export const CURRENT_SET = { lesson: "lesson:lessons-paused", activation: "activation:activation-paused" } as const;
 /** The first approval of a whole set on this computer: one row, not one for each lesson or group. */
 export function currentSetRow(kind: "lesson" | "activation", at: string): ReviewHistoryRow {
   const what = kind === "lesson" ? "lessons" : "skills, checks and apps";
-  return row(kind, `${kind === "lesson" ? "lessons" : "activation"}-paused`, {
+  return row(kind, CURRENT_SET[kind].slice(kind.length + 1), {
     title: `The current set of ${what}`, outcome: "approved", detail: "The first approval on this computer", decidedAt: at, decidedBy: "me",
     target: kind === "lesson" ? { label: "Lessons", href: "/library/lessons?tab=lessons" } : null,
   });

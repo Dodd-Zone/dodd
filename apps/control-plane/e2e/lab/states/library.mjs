@@ -17,7 +17,7 @@ export const P22 = {
   states: {
     default: { expect: [NEWEST, "Audit the ATLAS payout rounding"] },
     "unread-report": { url: at(idOf.report(14)), expect: "The quarterly zanzibar check found nothing." },
-    "item-gone": { url: at("vault/never/README.md"), expect: "This document no longer exists. It was moved, renamed or deleted." },
+    "item-gone": { url: at("vault/never/README.md"), expect: "This document is not there any more. It may have been moved, renamed or deleted." },
     image: {
       change: (kit) => { learning(kit, "a-picture", "Where the button stands", "![The new button](shot.png)\n\nIt moved to the end of the line.\n\n![The old one](gone.png)"); fs.writeFileSync(path.join(path.dirname(fileOf(kit.ws, "vault/learnings/a-picture/README.md")), "shot.png"), PNG); },
       url: opened("a-picture"), expect: ["It moved to the end of the line.", "The old one (this picture is not there, or can't be shown)"],
@@ -41,8 +41,8 @@ export const P22 = {
     long: { change: (kit) => learning(kit, "a-long-one", `${"A document whose title goes on for as long as anybody could type it ".repeat(3)}${"without-a-place-to-break-".repeat(6)}`, "Text."), url: opened("a-long-one"), expect: "A document whose title goes on" },
     one: "not on this page: the instructions of Dodd's own jobs always stand here",
     many: { change: (kit) => { for (let i = 1; i <= 400; i++) learning(kit, `more-${i}`, `Learning ${i} of many`, "Text."); }, expect: "Show 50 more" },
-    "change-fails": { url: at(idOf.report(14)), act: async ({ page }) => { await page.route((u) => u.pathname === "/api/reports/read", (r) => r.fulfill({ status: 500, json: { error: "The file is locked" } })); await markRead(page); }, expect: "Could not change the read state" },
-    offline: { url: at(idOf.report(14)), act: async ({ page, ctx }) => { await ctx.setOffline(true); await markRead(page); }, expect: "Could not change the read state" },
+    "change-fails": { url: at(idOf.report(14)), act: async ({ page }) => { await page.route((u) => u.pathname === "/api/reports/read", (r) => r.fulfill({ status: 500, json: { error: "The file is locked" } })); await markRead(page); }, expect: "Not marked read: The file is locked. Try again." },
+    offline: { url: at(idOf.report(14)), act: async ({ page, ctx }) => { await ctx.setOffline(true); await markRead(page); }, expect: "Not marked read: The dashboard did not answer. Check the connection, then try again." },
     "read-only": "waits for a read-only view in the app: there is none yet",
   },
 };

@@ -220,7 +220,7 @@ flow("lessons.address", desktop, async ({ page, go }) => {
   await page.keyboard.press("Escape");
   await eventually(() => assert.equal(page.url(), url()));
   await go(url("?tab=pending"));
-  await eventually(() => assert.equal(new URL(page.url()).pathname, "/review/lessons"));
+  await page.waitForURL((u) => u.pathname === "/review" && u.searchParams.get("kind") === "lesson");
 });
 
 // Everything the owner could do with a lesson on the page before this one.
@@ -231,7 +231,7 @@ flow("lessons.actions", desktop, async ({ page, go }) => {
     await eventually(async () => assert.match(await fact(page, "Last verified"), / ago$/));
     await page.context().setOffline(true);
     await button(page, "Mark verified").press("Enter");
-    await panel(page).getByText("The dashboard did not answer.").waitFor();
+    await panel(page).getByText("The dashboard did not answer. Check the connection, then try again.").waitFor();
     await page.context().setOffline(false);
     await afterWrite(page, dashboard.base, () => button(page, "Mark verified").press("Enter"));
     await eventually(async () => assert.equal(await fact(page, "Last verified"), "today"));
@@ -274,7 +274,7 @@ flow("lessons.actions", desktop, async ({ page, go }) => {
     await question.getByRole("button", { name: "Cancel", exact: true }).press("Enter");
     assert.match(await said(page, CUTOFF), /Recurring$/, "Cancel changes nothing");
     await panel(page).getByRole("heading", { name: "Proposed: Always" }).waitFor();
-    await panel(page).getByText("Its problem came back 1 time after a session got it, so a reminder alone is not enough.").waitFor();
+    await panel(page).getByText("Its problem came back 3 times, once after a session got it, so a reminder alone is not enough.").waitFor();
     // An answer that the change waits: the page says so.
     await page.route("**/api/lessons/*", (r) => r.fulfill({ json: { approved: false, pending: true } }), { times: 1 });
     await button(page, STRONGER).click();
@@ -343,7 +343,7 @@ flow("lessons.unreadable", desktop, async ({ page, go }) => {
       await page.getByText("1 lesson can't be read: no-summary").waitFor();
       assert.match(await said(page, PRS), /Its file has a problem .*Working$/, "sessions still get the approved version");
       await row(page, PRS).click();
-      await panel(page).getByText("Its file has a problem: the fields at its top are missing or damaged").waitFor();
+      await panel(page).getByText("Its file has a problem: the fields at its top are missing or damaged. Correct the file, the first one under Sources, or ask an agent to.").waitFor();
       assert.equal(await button(page, "Mark verified").count(), 0, "no press that can't work");
       await page.keyboard.press("Escape");
       await panel(page).waitFor({ state: "detached" });
@@ -401,7 +401,7 @@ flow("lessons.unreadable", desktop, async ({ page, go }) => {
       assert.deepEqual(await heads(page), ["Waiting for approval · 10"], "all but the one whose file is not valid now");
       await expectAccessible(page);
       await page.locator(".dodd-page .dodd-alert").getByRole("link", { name: "Review" }).click();
-      await page.waitForURL((u) => u.pathname === "/review/lessons");
+      await page.waitForURL((u) => u.pathname === "/review" && u.searchParams.get("kind") === "lesson");
     });
     fs.renameSync(folder, path.join(root, "away"));
     fs.writeFileSync(folder, "");

@@ -37,17 +37,17 @@ export const P27 = {
     running: { change: (kit) => { scheduler(kit); history(kit, (runs) => runs.run(own, 2, "running")); }, url: `/system?q=${own}`, expect: "Running" },
     late: { change: (kit) => { scheduler(kit); history(kit, (runs) => runs.due("daily-brief", -300)); }, url: "/system?q=daily-brief", expect: "Late" },
     "never-ran": { url: "/system?job=release-check", expect: ["No runs recorded yet.", "Runs by itself"] },
-    "outside-schedule": { url: "/system?job=cloud-digest", expect: ["Another scheduler (cowork) runs this job.", "Its runs are not recorded here."] },
+    "outside-schedule": { url: "/system?job=cloud-digest", expect: ["Claude Cowork runs this job.", "Its runs are not recorded here."] },
     "scheduler-off": { expect: OFF },
     "restart-needed": {
       once: true, url: "/system?job=content-review",
       act: async (kit) => { define(kit, "content-review", (text) => text.replace('cron: "0 3 * * *"', 'cron: "0 4 * * *"')); await kit.page.reload(); },
       expect: [/Restart needed\. The definition of this job was changed/],
     },
-    "other-tools": { change: (kit) => otherTools(kit), url: "/system?source=claude-code,codex,t3", expect: ["Scheduled in Claude Code · 2", "Scheduled in Codex · 2", "Scheduled in T3 · 2", "Nightly triage"], never: "content-review" },
+    "other-tools": { change: (kit) => otherTools(kit), url: "/system?source=claude-code,codex,t3", expect: ["Scheduled in Claude Code · 2", "Scheduled in Codex · 2", "Scheduled in T3 Code · 2", "Nightly triage"], never: "content-review" },
     "other-tools-unreadable": {
       change: (kit) => otherTools(kit, ["codex", "t3"]), url: "/system?source=claude-code,codex,t3",
-      expect: ["Scheduled in Codex · 2+", "Scheduled in T3 · –", /More may be scheduled in Codex than is shown here\./, /More may be scheduled in T3 than is shown here\./, "Morning brief"],
+      expect: ["Scheduled in Codex · 2+", "Scheduled in T3 Code · –", /More may be scheduled in Codex than is shown here\./, /More may be scheduled in T3 Code than is shown here\./, "Morning brief"],
     },
     "other-tools-open": { change: (kit) => otherTools(kit), url: "/system?job=codex:nightly", expect: ["Sort the new issues.", "Codex keeps this schedule and runs it. Dodd only shows it."] },
     "other-tools-gone": { change: (kit) => otherTools(kit), url: "/system?job=codex:long-gone", expect: "There is no job codex:long-gone in this workspace. It may have been renamed or deleted in Codex." },
@@ -59,9 +59,9 @@ export const P27 = {
     "source-unreadable": { once: true, act: blind, expect: ["Some of this page can't be read: Job states and runs", "State unknown"] },
     unreadable: { change: ({ block }) => block("packs/studio-tools/modules"), expect: ["Jobs can't be read", "Retry"], never: "content-review" },
     "old-data": {
-      once: true,
-      act: async (kit) => { const { page, loseRefresh } = kit; await blind(kit); await loseRefresh("support-mail-read"); await page.getByRole("button", { name: "Retry" }).first().press("Enter"); },
-      expect: ["Jobs can't be read now. These are the ones from before.", "support-mail-read"],
+      change: (kit) => otherTools(kit, ["t3"]), // a Retry to press, while the jobs themselves are read
+      act: async ({ page, loseRefresh }) => { await loseRefresh("support-mail-read"); await page.getByRole("button", { name: "Retry" }).first().press("Enter"); },
+      expect: ["Jobs can't be read now. These are the ones from before.", "support-mail-read"], never: "State unknown",
     },
     "unknown-record": { url: "/system?job=never-there", expect: "There is no job never-there in this workspace" },
     long: { change: (kit) => define(kit, "daily-brief", (text) => text.replace("display: { name: daily-brief", `display: { name: "${LONG}"`)), url: "/system?job=daily-brief", expect: LONG },

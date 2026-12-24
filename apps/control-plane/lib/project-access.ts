@@ -3,8 +3,6 @@
 // grant a click would send, and nothing else. Nothing here grants anything: only the owner's click
 // on the tab does, through POST /api/projects/<KEY>/app/grants.
 
-import { pausedLine } from "@/lib/review-paused";
-
 export type CapKind = "action" | "save" | "feed" | "trigger";
 export type CapReason = "not-registered" | "not-granted" | "not-configured" | "not-declared";
 
@@ -34,8 +32,8 @@ export interface AccessRow {
 
 /** Why nothing of an app runs, whether something is wrong with it, and where it is decided: at this app, or for all of them. */
 const CLOSED = {
-  none: { words: pausedLine("activation", false), wrong: false, all: true },
-  corrupt: { words: pausedLine("activation", true), wrong: true, all: true },
+  none: { words: "This app waits for your approval. Nothing is approved on this computer yet, so the first approval in Review is for all skills, checks and apps together.", wrong: false, all: true },
+  corrupt: { words: "This app doesn't run: the record of what you approved is damaged or can't be read. Approve the skills, checks and apps in Review again.", wrong: true, all: true },
   unapproved: { words: "Waiting for approval", wrong: false, all: false },
   damaged: { words: "The approved copy of this app is damaged, so it doesn't run.", wrong: true, all: false },
   invalid: { words: "The approved app is not valid, so it doesn't run.", wrong: true, all: false },
@@ -50,19 +48,19 @@ const ACTION: Record<string, [title: string, effect: string]> = {
   "task.get": ["Read project tasks", "See the open and finished tasks of this project."],
   "task.update": ["Change project tasks", "Change a task of this project. It can never move a task to another project or change its mission or roadmap links."],
   "knowledge.propose": ["Suggest knowledge changes", "Suggest a change for your review. Nothing changes before you apply it in Review."],
-  "project.data.save": ["Save files", "Save the files named below in this project's own folder on this PC."],
+  "project.data.save": ["Save files", "Save the files named below in this project's own folder on this computer."],
   "project.feed.read": ["Read feeds", "Read the last value of the feeds you grant below."],
-  "project.trigger": ["Send requests", "Send a request that you set up to a place outside this PC. Each one asks you first."],
+  "project.trigger": ["Send requests", "Send a request that you set up to a place outside this computer. Each one asks you first."],
 };
 
 const wordsOf = (kind: CapKind, name: string): [title: string, effect: string] =>
   kind === "action" ? ACTION[name] ?? [name, "This version of Dodd doesn't know what it does."]
-  : kind === "save" ? [`Save the file “${name}”`, "Write it for this project only, up to 256 KiB, in the form that the app declared."]
+  : kind === "save" ? [`Save the file “${name}”`, "Write it for this project only, up to 256 KB, in the form that the app declared."]
   : kind === "feed" ? [`Read the feed “${name}”`, "Read the last value of this feed, which you set up for this project."]
   : [`Send the request “${name}”`, "Send it to the place that you set up, once you confirm each one."];
 
 const NOTE: Record<string, string> = {
-  "not-configured": "It is not set up on this PC, so it does nothing.",
+  "not-configured": "It is not set up on this computer, so it does nothing.",
   "not-declared": "The approved app no longer asks for it.",
   "not-registered": "This version of Dodd has nothing of this name.",
 };

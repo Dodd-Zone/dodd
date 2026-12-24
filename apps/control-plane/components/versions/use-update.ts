@@ -8,6 +8,7 @@
 import { useEffect, useRef, useState } from "react";
 import { askConfirm, showNotice } from "@/components/shell/AppDialog";
 import type { UpdateStatus } from "@/lib/data/install";
+import { answeredWith, counted } from "@/lib/pages/words";
 import { RUNS_MS } from "@/lib/update-steps";
 import { atWork, type AtWork } from "@/lib/version-history";
 
@@ -27,9 +28,11 @@ export type UpdateStep = "idle" | "checking" | "starting" | "restarting" | "clea
 
 const lines = (all: string[]) => all.map((one) => `- ${one}`).join("\n");
 const said = (err: unknown) => (err instanceof TypeError ? "The dashboard did not answer. Check that it runs, then try again." : (err as Error).message);
-const problem = async (r: Response) => {
+/** `todo`: what to do about the names in its way, which then stand in the sentence itself. The route names none for a restart today: it does not look for running jobs. */
+const problem = async (r: Response, todo?: (one: boolean) => string) => {
   const body = (await r.json().catch(() => ({}))) as { error?: string; blockers?: string[] };
-  return `${body.error ?? `The dashboard answered with error ${r.status}.`}${body.blockers?.length ? `\n\n${lines(body.blockers)}` : ""}`;
+  if (todo && body.error && body.blockers?.length) return `${body.error.replace(/[.:]$/, "")}: ${body.blockers.join(", ")}. ${todo(body.blockers.length === 1)}`;
+  return `${body.error ?? answeredWith(r.status)}${body.blockers?.length ? `\n\n${lines(body.blockers)}` : ""}`;
 };
 
 /** What an update would do, and what is at work by the server's own clock: null for nothing, undefined where the answer does not say. */
@@ -113,11 +116,11 @@ export function useUpdate(running: AtWork | null, names: Record<string, string>)
     const wrong = pre.error || pre.plan?.error;
     if (wrong) return showNotice(wrong, { title: "Cannot check the update" });
     if (pre.plan?.upToDate) return showNotice("Everything is on its newest release.", { title: "Up to date" });
-    if (pre.plan?.blockers?.length) return showNotice(lines(pre.plan.blockers), { title: "Resolve these upgrade blockers first" });
+    if (pre.plan?.blockers?.length) return showNotice(lines(pre.plan.blockers), { title: "The update can't start yet" });
     const stopMcp = Boolean(pre.blockers?.length && pre.mcpOnly);
     if (stopMcp) {
       const ok = await askConfirm(
-        `${pre.blockers!.length} Claude session(s) run the Dodd MCP server from the core, which the update replaces:\n\n${lines(pre.blockers!)}\n\nStop those servers and update? The sessions stay open but lose the Dodd tools until you restart them. A session in the middle of a task may fail its next Dodd tool call.`,
+        `${counted(pre.blockers!.length, "Claude session runs", "Claude sessions run")} the Dodd MCP server from the core, which the update replaces:\n\n${lines(pre.blockers!)}\n\nStop those servers and update? The sessions stay open but lose the Dodd tools until you restart them. A session in the middle of a task may fail its next Dodd tool call.`,
         { title: "Stop the Dodd MCP servers?", confirmLabel: "Stop them and continue" },
       );
       if (!ok) return;
@@ -127,7 +130,7 @@ export function useUpdate(running: AtWork | null, names: Record<string, string>)
     const { core, packs = [] } = pre.plan ?? {};
     const what = [...(core?.target ? [`the core from ${core.current} to ${core.target}`] : []), ...packs.filter((p) => p.target).map((p) => `${names[p.name] ?? p.name} from ${p.current} to ${p.target}`)].join(", ");
     const ok = await askConfirm(
-      `This updates ${what}.\n\nThe dashboard stops, the upgrade runs (automatic migrations only; one that needs your yes waits here), and the dashboard starts again in its own window. Scheduled jobs pause meanwhile. If the install fails, the code goes back to where it was.`,
+      `This updates ${what}.\n\nThe dashboard stops, the update is installed, and the dashboard starts again in its own window. A migration that needs your yes waits on this page. Scheduled jobs pause meanwhile. If the install fails, the code goes back to where it was.`,
       { title: "Update now?", confirmLabel: "Update" },
     );
     if (!ok) return;
@@ -145,7 +148,7 @@ export function useUpdate(running: AtWork | null, names: Record<string, string>)
     const { work: other } = await ask();
     if (other) return follow(other, true);
     const r = await fetch(ADDRESS, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ restartOnly: true }) });
-    if (!r.ok) return showNotice(await problem(r), { title: "Could not restart" });
+    if (!r.ok) return showNotice(await problem(r, (one) => `Restart when ${one ? "it has" : "they have"} finished.`), { title: "Could not restart" });
     await follow({ kind: "restart", what: [] }, true);
   });
 

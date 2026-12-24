@@ -4,6 +4,7 @@
 
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
 import { kitAssets } from "./index.mjs";
 
@@ -73,7 +74,8 @@ await check("every element builds from realistic markup, and author strings stay
   const title = doc.querySelector(".dk-title");
   assert.equal(title.children.length, 0, "a title attribute is text, never markup");
   assert.match(title.textContent, /^Atlas <img/);
-  assert.equal(doc.querySelector("dodd-header .dk-pill").textContent.trim(), "✓ Active");
+  assert.equal(doc.querySelector("dodd-header .dk-pill").textContent, "Active");
+  assert.equal(doc.querySelector("dodd-header .dk-pill .dk-glyph[aria-hidden=true] svg path").getAttribute("d"), "M4.5 8.5l2.5 2.5 4.5-5.5", "a sign beside the word");
   assert.equal(doc.querySelectorAll(".dk-stat").length, 2);
   assert.equal(doc.querySelector(".dk-stat[data-tone=warn] dd").textContent, "4");
   const bar = doc.querySelector("[role=progressbar]");
@@ -148,7 +150,7 @@ await check("links: [[target|label]] and data-dodd-link post navigate; unsafe ta
   doc.querySelector("#raw").click();
   await tick();
   const navigations = messages.filter((m) => m.type === "navigate");
-  assert.deepEqual(navigations.map((m) => m.href), ["/tasks?task=T-0160"], "only the safe link navigates");
+  assert.deepEqual(navigations.map((m) => m.href), ["/tasks?task=T-0160", ""], "only the safe link has an address");
   assert.equal(navigations[0].dodd, "view/1");
   assert.equal(doc.querySelector("#raw").getAttribute("role"), "link");
   assert.equal(win.dodd.version, "view/1");
@@ -175,10 +177,10 @@ await check("bridge: dodd.action exists only in an app document, and its reply i
   assert.equal(app.messages.filter((m) => m.type === "action").length, 2, "an oversized call is never posted");
 });
 
-await check("a plain link is never followed by the frame: a safe target becomes navigate, the rest is dropped", async () => {
+await check("a plain link is never followed by the frame: a safe target becomes navigate, the rest reaches the host without its address", async () => {
   const { doc, messages, win } = await frame(`<a id="ok" href="/missions">m</a> <a id="web" href="https://example.test/x?a=1">w</a>
     <a id="js" href="javascript:alert(1)">j</a> <a id="tab" href="/&#9;/evil.test/x">t</a> <a id="nl" href="/&#10;/evil.test">n</a> <a id="cr" href="/&#13;/evil.test">c</a>
-    <a id="proto" href="//evil.test/x">p</a> <a id="back" href="/\\evil.test">b</a> <a id="data" href="data:text/html,x">d</a> <a id="rel" href="other.html">r</a>
+    <a id="proto" href="//evil.test/x">p</a> <a id="back" href="/\\evil.test">b</a> <a id="data" href="data:text/html,x">d</a> <a id="rel" href="other.html">r</a> <a id="own" href="http://localhost:38472/missions">o</a> <a id="none">n</a>
     <map><area id="area" href="/library?item=x" shape="rect" coords="0,0,1,1"></map><a id="both" data-dodd-link="/review" href="https://evil.test/">b</a>
     <svg><a id="svg" href="https://example.test/svg"><text>s</text></a></svg>`);
   const before = messages.length;
@@ -187,10 +189,39 @@ await check("a plain link is never followed by the frame: a safe target becomes 
     doc.getElementById(id).dispatchEvent(event);
     return event.defaultPrevented;
   };
-  for (const id of ["ok", "web", "js", "tab", "nl", "cr", "proto", "back", "data", "rel", "area", "both", "svg"]) assert.equal(click(id), true, `${id}: the frame does not follow it`);
+  for (const id of ["ok", "web", "js", "tab", "nl", "cr", "proto", "back", "data", "rel", "own", "none", "area", "both", "svg"]) assert.equal(click(id), true, `${id}: the frame does not follow it`);
   await tick();
   assert.deepEqual(messages.slice(before).filter((m) => m.type === "navigate").map((m) => m.href),
-    ["/missions", "https://example.test/x?a=1", "/library?item=x", "/review", "https://example.test/svg"], "only safe targets reach the host");
+    ["/missions", "https://example.test/x?a=1", "", "", "", "", "", "", "", "", "http://localhost:38472/missions", "/library?item=x", "/review", "https://example.test/svg"], "no unsafe address reaches the host");
+});
+
+await check("a link to a place in the document scrolls there, opens the folds around it and tells the host nothing", async () => {
+  const { doc, messages, win } = await frame(`<a id="to" href="#Teil%20zwei">two</a> <a id="named" href="#old">old</a> <a id="up" href="#top">up</a> <a id="gone" href="#nowhere">gone</a>
+    <details><summary>s</summary><details><summary>t</summary><h2 id="Teil zwei">Two</h2></details></details><a name="old">Old</a>`);
+  const seen = [], before = messages.length;
+  win.Element.prototype.scrollIntoView = function () { seen.push(this.id || this.getAttribute("name") || this.nodeName); };
+  for (const id of ["to", "named", "up", "gone"]) doc.getElementById(id).click();
+  await tick();
+  assert.deepEqual(seen, ["Teil zwei", "old", "HTML"]);
+  assert.deepEqual([...doc.querySelectorAll("details")].map((d) => d.open), [true, true]);
+  // The frame gets its new height after the fold opened: once more then, and only then.
+  for (const more of [["Teil zwei"], []]) { seen.length = 0; win.dispatchEvent(new win.Event("resize")); assert.deepEqual(seen, more); }
+  doc.getElementById("to").click();
+  seen.length = 0;
+  win.dispatchEvent(new win.Event("resize"));
+  assert.deepEqual(seen, [], "no fold had to open");
+  assert.deepEqual(messages.slice(before).filter((m) => m.type === "navigate"), []);
+});
+
+await check("an app may use a link as a button: what it cancels doesn't scroll, and a javascript: address says nothing", async () => {
+  const { doc, messages, win } = await frame(`<a id="own" href="#">own</a> <a id="tab" href="#b">b</a> <a id="void" href="javascript:void(0)">v</a> <a id="file" href="x.md">f</a> <p id="b">B</p>`, { app: true });
+  const seen = [], before = messages.length;
+  win.Element.prototype.scrollIntoView = function () { seen.push(this.id || this.nodeName); };
+  doc.getElementById("own").addEventListener("click", (event) => event.preventDefault());
+  for (const id of ["own", "tab", "void", "file"]) doc.getElementById(id).click();
+  await tick();
+  assert.deepEqual(seen, ["b"]);
+  assert.deepEqual(messages.slice(before).filter((m) => m.type === "navigate").map((m) => m.href), [""], "only the file");
 });
 
 await check("table sort: numbers by value, ISO dates as dates, versions as dotted numbers, the rest naturally", async () => {
@@ -232,6 +263,104 @@ await check("empty and broken markup builds without throwing", async () => {
 await check("kit.js evaluates no string and writes no markup from data", () => {
   for (const banned of [/\beval\s*\(/, /\bnew\s+Function\b/, /\bFunction\s*\(/, /\.innerHTML\b/, /\.outerHTML\b/, /insertAdjacentHTML/, /document\.write/, /setTimeout\s*\(\s*["'`]/, /setInterval\s*\(\s*["'`]/, /\bimport\s*\(/, /\bfetch\s*\(/, /XMLHttpRequest/, /WebSocket/, /localStorage|sessionStorage|document\.cookie/, /\.src\s*=|setAttribute\(\s*["']on/]) {
     assert.doesNotMatch(js, banned, `kit.js must not contain ${banned}`);
+  }
+});
+
+const ui = (name) => readFileSync(new URL(`../../ui/src/${name}`, import.meta.url), "utf8");
+const block = /\/\* tokens:start \*\/([\s\S]*?)\/\* tokens:end \*\//.exec(css)[1];
+const declared = (source) => [...source.matchAll(/(--[\w-]+|color-scheme)\s*:\s*([^;]+);/g)].map(([, name, value]) => [name, value.trim()]);
+
+await check("the defaults are the tokens of @dodd/ui, and every other name points at one of them", () => {
+  const tokens = new Map(declared(ui("tokens/tokens.css").split("@media")[0]));
+  const own = declared(block);
+  const copied = own.filter(([name]) => name.startsWith("--dodd-"));
+  assert.ok(copied.length > 40, `${copied.length} copied`);
+  for (const [name, value] of copied) assert.equal(value.toLowerCase(), tokens.get(name)?.replace(/var\((--[\w-]+)\)/g, (all, to) => tokens.get(to) ?? all).toLowerCase(), name);
+  for (const [name, value] of own) {
+    if (name.startsWith("--dodd-") || name === "color-scheme") continue;
+    assert.match(value, /^var\(--[\w-]+\)$/, `${name} has no value of its own`);
+  }
+  assert.equal(new Map(own).get("--font-display"), "var(--dodd-font-sans)", "the frame loads no font file, so headings take the text's font");
+  // Nothing outside the block writes a corner, a text size or a colour by hand.
+  const rest = css.replace(block, "").replace(/\/\*[\s\S]*?\*\//g, "");
+  assert.doesNotMatch(rest, /border(?:-[a-z]+)*-radius\s*:\s*[1-9]/, "a corner comes from a token");
+  // A report or the workspace sets the short names. A rule that reads a colour past them puts their text on our ground.
+  assert.doesNotMatch(rest, /--dodd-color-/, "a colour is read by the name that can be set");
+});
+
+await check("signs are drawings, those of @dodd/ui, and no character stands for one", () => {
+  const theirs = ui("status/glyphs.ts") + ui("icons/data.generated.ts");
+  const drawn = [...js.slice(js.indexOf("var RING"), js.indexOf("function number(")).matchAll(/path\("([^"]+)"\)/g)].map((m) => m[1]);
+  const own = ["M8 9l4 -4l4 4", "M8 15l4 4l4 -4"];
+  assert.ok(drawn.length > 12, `${drawn.length} paths`);
+  for (const d of drawn.filter((d) => !own.includes(d))) assert.ok(theirs.includes(d), `not a drawing of @dodd/ui: ${d}`);
+  assert.match(ui("status/glyphs.ts"), /\['cx', '8'\], \['cy', '8'\], \['r', '5\.25'\]/, "the ring");
+  assert.match(js, /cx: 8, cy: 8, r: 5\.25/);
+  assert.doesNotMatch(js + css, /[←-⇿■-◿✓✔✕✖✗✘]/u, "no arrow, tick, cross or shape character");
+});
+
+await check("no coloured bar at a left edge; a step and a callout say their state by sign and word", async () => {
+  assert.doesNotMatch(css.replace(/\/\*[\s\S]*?\*\//g, ""), /border-(left|inline-start)|box-shadow\s*:[^;]*inset/);
+  const tones = ["ok", "warn", "danger", "info", "muted"];
+  const { doc } = await frame(`<dodd-steps><li data-state="done">A</li><li data-state="current">B</li><li>C</li></dodd-steps>${tones.map((t) => `<dodd-callout tone="${t}">x</dodd-callout>`).join("")}`);
+  const steps = [...doc.querySelectorAll(".dk-step")];
+  // Two parts, as before: a report that carries its own copy of the older styles lays them out in two columns.
+  assert.deepEqual(steps.map((s) => s.children.length), [2, 2, 2]);
+  assert.deepEqual(steps.map((s) => s.querySelector(".dk-step-state").textContent), ["Done", "In progress", "To do"]);
+  const drawing = (node) => node.querySelector(".dk-glyph svg").innerHTML;
+  assert.equal(new Set(steps.map(drawing)).size, 3);
+  const callouts = [...doc.querySelectorAll("dodd-callout")];
+  assert.equal(new Set(callouts.map(drawing)).size, 5);
+  assert.deepEqual(callouts.map((c) => c.querySelector(".dk-spoken").textContent), ["OK: ", "Warning: ", "Error: ", "Note: ", "Note: "]);
+  assert.deepEqual(callouts.map((c) => c.children.length), [2, 2, 2, 2, 2]);
+});
+
+await check("a plain table has quiet lines, and every style of the report's own wins over them", () => {
+  const rules = css.replace(/\/\*[\s\S]*?\*\//g, "").split("\n").filter((line) => /body table/.test(line));
+  assert.ok(rules.length >= 4, rules.join("\n"));
+  for (const line of rules) assert.match(line, /^(@media [^{]+\{ )?:where\([^{}]*body table/, "at zero specificity");
+  // Zero specificity gives way only for what the report sets itself: a fill or a text colour here would meet its other half.
+  for (const line of [...rules, ...css.split("\n").filter((l) => l.startsWith(":where(pre)"))]) {
+    assert.doesNotMatch(line.slice(line.indexOf(") {")), /[{;]\s*(color|background[a-z-]*)\s*:/, `no fill and no text colour: ${line}`);
+  }
+  assert.match(css, /\.dk-table-wrap table \{[^}]*border: 0;/, "no second frame inside the box of dodd-table");
+});
+
+await check("a plain table wider than its place is marked to scroll in its own box, and unmarked when it fits", async () => {
+  let room = 300;
+  const sized = (win) => {
+    for (const [name, value] of [["offsetWidth", () => 600], ["scrollWidth", () => 600], ["clientWidth", () => room]]) Object.defineProperty(win.HTMLElement.prototype, name, { configurable: true, get: value });
+  };
+  const table = "<table><tbody><tr><td>x</td></tr></tbody></table>";
+  const { doc, win } = await frame(`${table}<div style="overflow-x: auto">${table}</div>`, { before: sized });
+  const marked = () => [...doc.querySelectorAll("table")].map((t) => t.hasAttribute("data-dk-wide"));
+  assert.deepEqual(marked(), [true, false], "a table in a box that scrolls already is left in it");
+  room = 900;
+  win.dispatchEvent(new win.Event("resize"));
+  assert.deepEqual(marked(), [false, false]);
+});
+
+await check("a plain table or pre takes the focus only while it scrolls sideways", async () => {
+  let width = 900;
+  const wide = (win) => {
+    for (const [name, value] of [["scrollWidth", () => 600], ["clientWidth", () => width]]) Object.defineProperty(win.HTMLElement.prototype, name, { configurable: true, get: value });
+  };
+  width = 300;
+  const { doc, win } = await frame('<pre>x</pre><pre tabindex="-1">own</pre><table><tbody><tr><td>x</td></tr></tbody></table>', { before: wide });
+  const focusable = () => [...doc.querySelectorAll("pre, table")].map((e) => e.getAttribute("tabindex"));
+  assert.deepEqual(focusable(), ["0", "-1", "0"], "the report's own tabindex stays");
+  width = 900;
+  win.dispatchEvent(new win.Event("resize"));
+  assert.deepEqual(focusable(), [null, "-1", null]);
+});
+
+await check("text has 4.5:1 on every surface it stands on", () => {
+  const value = new Map(declared(block));
+  const hex = (name) => { const v = value.get(name); const to = /^var\((--[\w-]+)\)$/.exec(v); return to ? hex(to[1]) : v; };
+  const light = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const ratio = (a, b) => { const [x, y] = [light(hex(a)), light(hex(b))].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+  for (const surface of ["--surface-0", "--surface-1", "--surface-2", "--surface-3"]) {
+    for (const ink of ["--fg", "--fg-2", "--fg-3", "--ok", "--warn", "--danger", "--info", "--accent"]) assert.ok(ratio(ink, surface) >= 4.5, `${ink} on ${surface}: ${ratio(ink, surface).toFixed(2)}`);
   }
 });
 

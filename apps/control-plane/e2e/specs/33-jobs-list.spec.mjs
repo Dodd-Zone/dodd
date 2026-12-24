@@ -511,7 +511,7 @@ flow("jobs.actions", desktop, async ({ page, go }) => {
     // A script runs at once, and two quick presses are one run, which is then shown.
     const had = runsOf("backup-nightly");
     await write(() => panel(page).getByRole("button", { name: "Run now" }).dblclick());
-    await eventually(async () => assert.match(await text(shownRun(page)), /^Run of .*Started by hand · .*exit 0.*done/), { timeout: 30_000 });
+    await eventually(async () => assert.match(await text(shownRun(page)), /^Run of .*Started by hand · .*exit code 0.*done/), { timeout: 30_000 });
     assert.equal(runsOf("backup-nightly"), had + 1);
     await told("Runs by itself").filter({ hasText: "The run has ended well." }).waitFor();
     assert.match(query(page), /^\?job=backup-nightly&run=\d+$/, "its address is the run's");
@@ -565,7 +565,7 @@ flow("jobs.actions", desktop, async ({ page, go }) => {
     }, { writes: true });
     // One that another scheduler runs.
     await openRow(page, "cloud-digest");
-    await run.getByText("Another scheduler (cowork) runs this job. Switch it and run it there.").waitFor();
+    await run.getByText("Claude Cowork runs this job. Switch it and run it there.").waitFor();
     assert.deepEqual([await panel(page).getByRole("switch").count(), await panel(page).getByRole("button", { name: "Run now" }).count()], [0, 0]);
     await panel(page).getByText("Its runs are not recorded here.").waitFor();
     // Closing reads the page again. That reading ends before the connection does, further down: one that is cut off loads the page anew.
@@ -713,7 +713,7 @@ flow("jobs.unreadable", desktop, async ({ page, go }) => {
   }
 });
 
-// "Try again" with a finger, ten times (P27): it fails, says so and is there for the next press; then it works, and the list has the focus.
+// "Retry" with a finger, ten times (P27): it fails, says so and is there for the next press; then it works, and the list has the focus.
 flow("jobs.retry", { server: "empty", kinds: ["phone"], timeout: 180_000 }, async ({ page, go }) => {
   const modules = modulesOf(ws, "studio-tools");
   const away = path.join(root, "modules");
@@ -778,7 +778,7 @@ flow("jobs.run", { server: "empty", timeout: 120_000 }, async ({ page, phone, go
   const lines = run.locator("[data-part='lines']");
   await go(atNoon(`?job=content-health&run=${old}`));
   await lines.getByText("The index is locked by another process").waitFor();
-  assert.match(await text(run), /^Run of .*Started by its schedule · 4\.2s · exit 1.*exit 1: the lesson index is locked.*Failed.*Copy whole log/);
+  assert.match(await text(run), /^Run of .*Started by its schedule · 4\.2s · exit code 1.*exit 1: the lesson index is locked.*Failed.*Copy whole log/);
   assert.equal(await panel(page).locator(`[data-run="${old}"]`).count(), 0, "the last 20 no longer have it");
   await eventually(async () => assert.deepEqual(await lines.evaluate((e) => [e.tabIndex, e.scrollHeight > e.clientHeight, e.clientHeight < innerHeight]), [0, true, true], "the keyboard can scroll it"));
   await expectNotClipped(page);
@@ -825,7 +825,7 @@ flow("jobs.run", { server: "empty", timeout: 120_000 }, async ({ page, phone, go
   for (const [job, id] of [["content-health", 999999], ["content-health", "1e1"], ["session-index", old]]) {
     await go(atNoon(`?job=${job}&run=${id}`));
     await run.getByText(`There is no run ${id} of ${job}.`).waitFor();
-    assert.equal(await run.getByRole("button", { name: /Retry|Try again/ }).count(), 0, "it will not be there the next time");
+    assert.equal(await run.getByRole("button", { name: "Retry" }).count(), 0, "it will not be there the next time");
   }
 
   // No answer: Retry stands beside the words, and the focus goes to the run once it is there, or once nothing is left to try.
@@ -855,7 +855,7 @@ flow("jobs.run", { server: "empty", timeout: 120_000 }, async ({ page, phone, go
   fs.mkdirSync(logPath);
   await go(atNoon(`?job=content-health&run=${old}`));
   await run.getByText("The file of this log can't be read.").waitFor();
-  await run.getByRole("button", { name: "Try again" }).waitFor();
+  await run.getByRole("button", { name: "Retry" }).waitFor();
   const long = logged(`${"A line of the log that says nothing much, many times.\n".repeat(170_000)}The last line\n`);
   await go(atNoon(`?job=content-health&run=${long.id}`));
   await lines.getByText("The last line", { exact: true }).waitFor();

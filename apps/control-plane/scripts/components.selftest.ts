@@ -3,20 +3,15 @@
 // promises:
 //   - Button: role classes; a disabled button with a reason shows the reason
 //     as text and points to it with aria-describedby; no reason when enabled;
-//   - Field: label for= the control's id, hint and error in aria-describedby,
-//     aria-invalid only with an error, the error announced;
 //   - Inspector: closed renders nothing; open is a labelled region with its
 //     action surface;
-//   - LineDiff: two gutters, text markers, screen-reader words, a focusable
-//     scroll region, the inexact note when the diff fell back;
 //   - PhoneTabs: Overview, Review, Capture, Work, More with aria-current on the
 //     current destination and More marked as opening a dialog;
 //   - RailNav: the mark, seven destinations without key boxes or page rows, expanded and collapsed, the
 //     owner at the foot; MoreSheet (0069): the destinations that are not tabs, Task settings, Search and Feedback,
 //     installed packs, Task settings, then the counts and owner;
 //   - DestinationTabs: a destination's pages as links, the current one marked;
-//   - kit v0.53: StatusTag (tone, glyph, word; the tone of a status word),
-//     Segmented and FilterChips (a labelled group, aria-pressed buttons or
+//   - kit v0.53: Segmented and FilterChips (a labelled group, aria-pressed buttons or
 //     aria-current links, mono counts).
 // Run: node --import tsx scripts/components.selftest.ts
 import assert from "node:assert/strict";
@@ -24,23 +19,18 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { resolveNav } from "../lib/nav";
-import { MAX_CELLS } from "../lib/line-diff";
 
 // The app compiles JSX with the classic runtime under tsx (tsconfig "jsx":
 // "preserve"), so React must be global before the components load.
 void (async () => {
 (globalThis as { React?: unknown }).React = await import("react");
 const { Button } = await import("../components/ui/Button");
-const { Field } = await import("../components/ui/Field");
 const { Inspector } = await import("../components/ui/Inspector");
-const { LineDiff } = await import("../components/ui/LineDiff");
 const { PhoneTabs, MoreSheet } = await import("../components/shell/PhoneTabs");
 const { RailNav } = await import("../components/shell/RailNav");
 const { DestinationTabs } = await import("../components/shell/TopBar");
 const { moreDestinations } = await import("../lib/nav");
-const { Select, triggerName } = await import("../components/primitives/Select");
 const { RunStrip } = await import("../components/ui/Chips");
-const { StatusTag, tagTone } = await import("../components/ui/StatusTag");
 const { Segmented, FilterChips } = await import("../components/ui/Segmented");
 
 
@@ -79,26 +69,6 @@ check("Button: no reason shown while enabled", () => {
   assert.doesNotMatch(m, /never shown/);
 });
 
-check("Field: label, hint and error are wired to the control", () => {
-  const m = html(
-    h(Field, { label: "Task title", hint: "Shown on Tasks", error: "Required", required: true, children: (p) => h("input", { ...p, defaultValue: "" }) }),
-  );
-  const id = attr(m, /<input id="([^"]+)"/);
-  assert.ok(id);
-  assert.match(m, new RegExp(`<label class="c-field-label" for="${id}">`));
-  const desc = attr(m, /<input[^>]*aria-describedby="([^"]+)"/)!.split(" ");
-  assert.equal(desc.length, 2, "hint and error");
-  for (const d of desc) assert.match(m, new RegExp(`id="${d}"`));
-  assert.match(m, /aria-invalid="true"/);
-  assert.match(m, /aria-required="true"/);
-  assert.match(m, /role="alert"[^>]*>Required</);
-});
-
-check("Field: no error means no aria-invalid and no alert", () => {
-  const m = html(h(Field, { label: "Name", children: (p) => h("input", p) }));
-  assert.doesNotMatch(m, /aria-invalid|role="alert"|aria-describedby/);
-});
-
 check("Inspector: closed renders nothing; open is a labelled region with actions", () => {
   assert.equal(html(h(Inspector, { title: "ATL-138", open: false, onClose: () => {}, children: "x" })), "");
   const m = html(h(Inspector, { title: "ATL-138", meta: "Atlas · open", open: true, onClose: () => {}, actions: h("button", null, "Save"), children: "detail" }));
@@ -108,23 +78,6 @@ check("Inspector: closed renders nothing; open is a labelled region with actions
   assert.match(m, /role="complementary"/, "beside the list on first render (no modal before the width is known)");
   assert.match(m, /aria-label="Close"/);
   assert.match(m, /class="c-inspector-actions"><button>Save<\/button>/);
-});
-
-check("LineDiff: gutters, markers, words and a focusable region", () => {
-  const m = html(h(LineDiff, { path: "instructions/deployment.md", before: "a\nold\n", after: "a\nnew\n" }));
-  assert.match(m, /aria-label="Changes to instructions\/deployment.md"/);
-  assert.match(m, /\+1<\/span> <span class="c-diff-del">−1/);
-  assert.match(m, /tabindex="0" role="region"/);
-  assert.match(m, /<tr data-kind="del"><td class="c-diff-no">2<\/td><td class="c-diff-no"><\/td><td class="c-diff-mark" aria-hidden="true">−<\/td><td class="c-diff-text"><span class="sr-only">removed: <\/span>old/);
-  assert.match(m, /<tr data-kind="add"><td class="c-diff-no"><\/td><td class="c-diff-no">2<\/td><td class="c-diff-mark" aria-hidden="true">\+<\/td><td class="c-diff-text"><span class="sr-only">added: <\/span>new/);
-  assert.doesNotMatch(m, /Too large to compare/);
-});
-
-check("LineDiff: says so when the diff fell back", () => {
-  const n = Math.ceil(Math.sqrt(MAX_CELLS)) + 1;
-  const a = Array.from({ length: n }, (_, i) => `a${i}`).join("\n");
-  const b = Array.from({ length: n }, (_, i) => `b${i}`).join("\n");
-  assert.match(html(h(LineDiff, { path: "big.txt", before: a, after: b })), /Too large to compare line by line/);
 });
 
 check("PhoneTabs: five tabs, current destination marked, More opens a dialog", () => {
@@ -163,16 +116,6 @@ check("a partial Review count is 'at least', on screen and to a screen reader; a
   assert.doesNotMatch(rail({ counts: { review: { count: 12, partial: false } } }), /at least/);
   const tabs = html(h(PhoneTabs, { nav, current: "today", currentPage: "", badges: {}, waiting: { review: { count: 6, partial: true } }, packs: [], onCapture: () => {} }));
   assert.match(tabs.slice(tabs.indexOf('href="/review"')), /6\+<\/span><span data-part="name">at least 6 waiting for a decision/);
-});
-
-check("Select: the trigger's name contains its visible value (WCAG 2.5.3)", () => {
-  assert.equal(triggerName("Project", "All projects"), "Project: All projects");
-  assert.equal(triggerName("Project", "Atlas", 4), "Project: Atlas 4");
-  assert.equal(triggerName("Project", ""), "Project");
-  const m = html(h(Select, { "aria-label": "Project", value: "atl", onChange: () => {}, options: [ { value: "all", label: "All projects" }, { value: "atl", label: "Atlas", hint: "4" } ] }));
-  assert.match(m, /aria-label="Project: Atlas 4"/);
-  // A space between value and hint, so the visible text "Atlas 4" is inside the name.
-  assert.match(m, /<span class="sel-value">Atlas<\/span> <span class="sel-hint">4<\/span>/);
 });
 
 check("RailNav: the mark, seven destinations, the collapse button and the owner; no key boxes, no page rows", () => {
@@ -287,16 +230,6 @@ check("RunStrip: a run the busy run lock refused is a skipped tick, not a failur
   assert.deepEqual([...m.matchAll(/data-run="([a-z]+)"/g)].map((x) => x[1]), ["ok", "failed", "skipped"]);
   assert.match(m, /aria-label="Recent runs, oldest first: ok, failed, skipped"/);
   assert.match(m, /refused/);
-});
-
-check("StatusTag: a tinted tag with a hidden glyph and the word; the tone of a status word", () => {
-  const m = html(h(StatusTag, { tone: "blocked" }, "Blocked"));
-  assert.equal(m, '<span class="c-tag" data-tone="blocked"><span class="c-tag-glyph" aria-hidden="true">⊘</span><span class="c-tag-word">Blocked</span></span>');
-  assert.match(html(h(StatusTag, null, "Running")), /data-tone="doing"/, "a string child picks its tone");
-  assert.match(html(h(StatusTag, { tone: "waiting", glyph: "△" }, "Needs you")), /aria-hidden="true">△</);
-  assert.doesNotMatch(html(h(StatusTag, { tone: "done", glyph: false }, "Done")), /c-tag-glyph/);
-  const want: Record<string, string> = { Failed: "blocked", "on-hold": "waiting", "In progress": "doing", Applied: "done", Protected: "protected", Skipped: "off", Draft: "todo", whatever: "todo" };
-  for (const [w, t] of Object.entries(want)) assert.equal(tagTone(w), t, w);
 });
 
 check("Segmented: a labelled group, the current option pressed, mono counts; links mark aria-current", () => {

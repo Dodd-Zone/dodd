@@ -693,7 +693,7 @@ doesn't have them.
   and answer it once. Merging another idea into one keeps its note when the note was about
   the current version.
 
-**Needs you** shows:
+**Needs you** in the brief (`dodd_brief`) shows:
 - the number of candidates waiting;
 - lessons that do not validate;
 - one row per lesson that recurred after it was injected.
@@ -724,9 +724,8 @@ limitation for now).
 | A deleted lesson | The approved version stays active until the removal is approved. |
 | A renamed folder | The old id stays active (pending removal); the new one waits as new. |
 
-**Approving.** Review's lesson approval page (`/review/lessons`; the old address
-`/library/lessons?tab=pending` redirects there) lists each waiting change with the approved and current value of every field
-that differs, both digests, a checkbox and **Approve change** (or **Approve
+**Approving.** Review (`/review?kind=lesson`) lists each waiting change with the approved and current value of every field
+that differs, both digests and **Approve** (or **Approve
 removal**). The page posts `POST /api/lessons/<id>` with `{ action: "approve",
 expectedCurrentDigest, expectedApprovedDigest, confirmed: true }`. The route
 accepts it only from the dashboard page itself: an `Origin` whose host is the
@@ -753,7 +752,7 @@ and refuses (409) while the lesson has a change waiting. The same actions from
 the CLI, a script or an agent write the file and leave the change pending, and
 the CLI says so.
 
-**Where it shows.** Review and its number in the menu, a line above the Lessons list, a Needs you row, one session-start
+**Where it shows.** Review and its number in the menu, a line above the Lessons list, a row under Needs you in the brief, one session-start
 line naming what waits, and `doctor.mjs` (`lesson approval`).
 
 **The first approval on a machine** (owner decision 2026-12-09: one click, fail
@@ -762,17 +761,17 @@ absent: never approved here, a fresh clone, a second machine, or the state was
 lost in any way, a deleted `.dodd` or `git clean -fdx` included) **no lesson is
 injected**, guards included. Session start says lessons are paused until the
 user approves the current set, tells agents to give the user the link
-(`lessons.mjs approve --print`) and never to open it, and Needs you and `doctor`
+(`lessons.mjs approve --print`) and never to open it, and the brief and `doctor`
 say so too. Nothing approves by itself: `upgrade`, `migrate --apply --yes` and
 `doctor` only report what the first approval would do and write nothing.
 
-`/review/lessons` then shows **Approve current lessons**: the set it approves (each
+Review then shows a notice with **Approve current set**: the set it approves (each
 lesson's id, title and digest), as committed at git `HEAD`, or as the current
 files in a workspace that is not in git. A lesson whose working file differs
 from `HEAD` is approved as committed, and its working change then waits. A
 lesson with no committed version (never committed, or the workspace sits inside
 a larger repository that does not hold it) stays pending and is not injected; a
-lesson over 64 KB is withheld. After ticking the box, the button posts `POST
+lesson over 64 KB is withheld. The button posts `POST
 /api/lessons` with `{ action: "approve-current", expected: { <id>: <digest> },
 confirmed: true }`: a same-origin browser request only (403 otherwise), 409 when
 the set on disk is not exactly what the page showed (nothing written) or when
@@ -864,15 +863,15 @@ updates"). It blocks the same kinds of call against `.dodd/knowledge-updates/`
 (short name `KNOWLE~1`), the apply code by name (`applyUpdate`,
 `applyRelatedUpdate`, `ownerClick`), `/api/knowledge-updates` together with
 `apply`, the old MCP tool `knowledge_apply_update` under any server prefix, and
-a browser tool on `/review/updates`, its old address `/library/project-context/updates`, or `/api/knowledge-updates`.
-A browser tool on `/review/lessons` is blocked as on the Lessons pages, and so is one on the
-Review page itself: `/review` with any query, and the addresses under it. Other pages and
+a browser tool on `/api/knowledge-updates`. A browser tool on Review is blocked as on the
+Lessons pages: `/review` with any query, and the addresses under it, the ones it had before
+included. Other pages and
 files with "review" in their name (`/reviews`, `components/review/`) are not.
 
 It also covers protected activation ([activation.md](activation.md)): a path under
 `.dodd/activation/` (short name `ACTIVA~1`), the approve code by name (`approveGroup`,
 `approveCurrentGroups`, `approveRestore`) and the `packages/activation` path, `/api/activation`
-together with `approve`, a browser tool on `/review/activation` or `/api/activation`,
+together with `approve`, a browser tool on `/api/activation`,
 `activation.mjs approve` without `--print`, and `state-backup restore` (a restore brings back
 the approvals the backup holds). Requesting a restore (`request-restore`) and every read stay
 free. The same gaps apply as below.

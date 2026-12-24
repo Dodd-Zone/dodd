@@ -5,7 +5,7 @@ summary: "Pictures from other websites in a note load only after a click — ren
 
 ## What changed
 
-- It holds wherever the dashboard renders Markdown: a document in the Library, a roadmap's notes and a project source. A picture inside a line of text becomes a small button, and one inside a link gets its button beside the link.
+- Pictures from other websites wait for a click wherever the dashboard renders Markdown: in a document in the Library, a roadmap's notes and a project source. A picture inside a line of text becomes a small button, and one inside a link gets its button beside the link.
 - One press, by pointer or keyboard, loads that one picture. Nothing is remembered, so a reload asks again. A picture that fails says so and keeps its button.
 - With `DODD_CSP=enforce` only `https:` pictures can load, as before.
 - A loaded picture stays when the page around it changes.

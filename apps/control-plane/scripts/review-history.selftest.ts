@@ -312,7 +312,7 @@ async function main() {
       "@dodd/lessons": ["activationsFile", "entryProblem", "readActivationState", "readProposals", "readQueue", "shownDigest", "lessonFromCandidate", "ProposalItem", "QueueItem"],
       "@dodd/project-context": ["createProjectContextService"], "@dodd/tasks": ["projectResolver", "readDecisions", "taskResolver", "Task", "Decision"],
       "@dodd/tasks/feedback": ["FeedbackReport", "dashboardAddress", "feedbackTitle", "getFeedback", "readFeedback"],
-      "@dodd/ui/document/html": ["CleanHtml"], "@/lib/data/inbound": ["buildInboundFeed"], "@/lib/data/tasks": ["taskStore"], "@/lib/data/review-history": ["loadReviewHistory", "loadReviewHistoryItem", "receiptKey"],
+      "@dodd/ui/document/html": ["CleanHtml"], "@/lib/data/inbound": ["buildInboundFeed"], "@/lib/data/tasks": ["taskStore"], "@/lib/data/review-history": ["loadReviewHistory", "loadReviewHistoryItem", "receiptKey", "rowWith"],
       "@/lib/data/review-asked": ["candidateAsked", "commandLines", "ideaAsked"],
     };
     for (const rel of ["lib/review-history.ts", "lib/feedback-view.ts", "lib/data/review-history.ts", "lib/data/review-asked.ts", "lib/pages/review-history.ts", "app/api/review/history/route.ts", "app/api/review/history/record/route.ts"]) {
@@ -437,8 +437,11 @@ async function main() {
     assert.equal((await item(older.id)).row.detail, "Revision 3 approved", "without a time: the latest");
     assert.equal((await item(older.id, older.decidedAt!)).row.detail, "Revision 2 approved");
     // The History of 0.65.0 named an approval by its receipt.
-    const { loadDecidedItem, receiptHref } = await import("../lib/pages/review-history");
+    const { loadDecidedItem, receiptHref, sharedHref } = await import("../lib/pages/review-history");
     const link = (id: string) => receiptHref(new URLSearchParams({ tab: "history", item: `activation-receipt:${id}` })), to = (key: string) => `/review?${new URLSearchParams({ tab: "history", item: key })}`;
+    // Accept approved its lesson too, so the lesson's own address leads to the candidate.
+    const shared = (item: string) => sharedHref(new URLSearchParams({ tab: "history", item }));
+    assert.deepEqual([shared("lesson:check-the-port-first"), shared("lesson:beta"), shared("candidate:c-take"), sharedHref(new URLSearchParams({ item: "lesson:check-the-port-first" }))], [to("candidate:c-take"), null, null, null]);
     const receipts = activation.listReceipts(workspace), of = (group: string, action: string) => receipts.filter((r) => r.group === group && r.action === action);
     const [last, first] = of("skill:claude/one", "approve"), [back1] = of("skill:claude/two", "restore");
     assert.deepEqual([link(last!.id), link(first!.id), link(back1!.id)], [to("activation:skill:claude/one"), to(`activation:skill:claude/one@${older.decidedAt}`), to("activation:skill:claude/two|restore")]);
@@ -579,6 +582,29 @@ async function main() {
       assert.equal(waits?.decidable, true, id);
     }
     assert.deepEqual(changed(before, snapshot()).filter((f) => f.startsWith("content/projects/")), [], "no file is put back by asking");
+  }));
+
+  await check("an applied update beyond the limits of a search offers no restore and says why; its file in the registry brings it back", () => alone(async () => {
+    // A search finds the README.md of a folder by its head.
+    const far = { id: "far", path: "projects/orbit/README.md", owner: "AA" }, text = "---\nproject: AA\n---\n# Notes\n";
+    const registry = (listed: typeof sources) => put("project-context.yaml", { version: 1, sources: listed, projects: {}, discover: { frontmatter: true } });
+    put(`content/${far.path}`, text); registry([...sources, far]);
+    const made = context.proposeUpdate({ project: "AA", sourceId: "far", expectedDigest: hash(text), text: `${text}Added.\n`, reason: "Far" });
+    context.applyUpdate({ project: "AA", proposalId: made.id, reviewedDigest: made.nextDigest, confirmed: true });
+    const id = `update:AA/${made.id}`, seen = async () => { const { restore: offer, gone, files, row } = (await loadReviewHistoryItem(id))!; return [offer?.action ?? null, gone, files?.length, row.canRestore]; };
+    registry(sources);
+    assert.deepEqual(await seen(), ["restore", null, 1, true], "found by its own head");
+    // Sorted before projects/, so one search takes these first. Nothing that the kept list depends on changes: it is decided as the item is opened.
+    for (let i = 0; i < 2010; i++) put(`content/missions/m-${i}/README.md`, "---\nproject: AA\n---\n# Filler\n");
+    const [offer, why, ...rest] = await seen();
+    assert.deepEqual([offer, rest], [null, [1, true]]);
+    assert.match(String(why), /^A restore can't be proposed: the workspace has more files than one search looks through.* List its files in project-context\.yaml, and it can\.$/);
+    registry([...sources, far]);
+    assert.deepEqual(await seen(), ["restore", null, 1, true], "what the sentence says helps");
+    put(`content/${far.path}`, text + "- A long line of notes.\n".repeat(1000));
+    assert.deepEqual(await seen(), [null, 'A restore can\'t be proposed: the change back of "projects/orbit/README.md" is longer than a review shows. Put its old text back by hand.', 1, true]);
+    fs.rmSync(at(`content/${far.path}`));
+    assert.deepEqual(await seen(), [null, "A restore can't be proposed: a file or a project of this update can't be read here now.", 1, false], "a deleted file is said, too");
   }));
 
   await check("the panel gives a question's whole answer, and q finds what the row cut off", () => alone(async () => {

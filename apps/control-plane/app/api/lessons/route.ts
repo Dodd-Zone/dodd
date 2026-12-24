@@ -21,7 +21,7 @@ export function GET() {
 
 // POST /api/lessons { action: "approve-current", expected: { <id>: <digest> }, confirmed: true }
 //   The first approval on this machine, and the recovery after the approval state was
-//   damaged or lost: approve exactly the set /review/lessons showed, as committed at git
+//   damaged or lost: approve exactly the set that Review showed, as committed at git
 //   HEAD (the current files in a workspace without git); uncommitted lessons stay
 //   pending. Only a same-origin request from the dashboard page (403 otherwise); 409
 //   when the set changed since the page loaded (nothing written) or lessons are

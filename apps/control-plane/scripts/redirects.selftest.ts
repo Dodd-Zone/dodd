@@ -7,34 +7,11 @@
 // Run: node --import tsx scripts/redirects.selftest.ts
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { step, type Rule } from "./lib/redirect-step";
 
-const require = createRequire(import.meta.url);
-const { getPathMatch } = require("next/dist/shared/lib/router/utils/path-match");
-const { matchHas, prepareDestination } = require("next/dist/shared/lib/router/utils/prepare-destination");
 const APP = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "app");
-
-type Rule = { source: string; destination: string; permanent: boolean; has?: { type: string; key: string; value?: string }[] };
-
-/** One step through the rules, as Next's router takes it: the new address, or null. */
-function step(rules: Rule[], address: string): string | null {
-  const url = new URL(address, "http://dodd.invalid");
-  const query = Object.fromEntries(url.searchParams);
-  for (const r of rules) {
-    let params = getPathMatch(r.source, { strict: true, removeUnnamedParams: true, sensitive: false })(url.pathname);
-    if (params && r.has) {
-      const found = matchHas({ headers: {} }, query, r.has);
-      params = found && { ...params, ...found };
-    }
-    if (!params) continue;
-    const { parsedDestination: d } = prepareDestination({ appendParamsToQuery: false, destination: r.destination, params, query });
-    const q = new URLSearchParams(d.query as Record<string, string>).toString();
-    return d.pathname + (q ? `?${q}` : "");
-  }
-  return null;
-}
 
 const routes = (function walk(dir: string): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? (e.name === "api" ? [] : walk(path.join(dir, e.name))) : e.name === "page.tsx" || e.name === "route.ts" ? [path.relative(APP, path.join(dir, e.name)).split(path.sep).join("/")] : []));
@@ -46,6 +23,9 @@ const served = (files: string[], pathname: string) =>
 /** [address, where it ends today, where it ends after the redesign]; "" stays where it is. */
 const ADDRESSES: [string, string, string][] = [
   ["/tasks", "", ""],
+  ["/overview", "/", "/"],
+  ["/knowledge", "/library", "/library"],
+  ["/work", "", ""],
   ["/tasks/settings", "", ""],
   ["/tasks/T-0008", "", ""],
   ["/missions/2026-12-03-orbit", "", ""],
@@ -66,20 +46,21 @@ const ADDRESSES: [string, string, string][] = [
   ["/system?tab=versions", "", ""],
   ["/system?tab=versions&pack=notes", "", ""],
   ["/library/lessons", "", ""],
-  ["/library/lessons?tab=pending", "/review/lessons?tab=pending", "/review?tab=pending&kind=lesson"],
+  ["/library/lessons?tab=pending", "/review?tab=pending&kind=lesson", "/review?tab=pending&kind=lesson"],
   ["/library/lessons?tab=queue", "/review?tab=queue&kind=candidate", "/review?tab=queue&kind=candidate"],
   ["/library/lessons?tab=queue&candidate=c1", "/review?tab=queue&candidate=c1&kind=candidate&item=candidate%3Ac1", "/review?tab=queue&candidate=c1&kind=candidate&item=candidate%3Ac1"],
   ["/library/lessons?candidate=c1", "/review?candidate=c1&kind=candidate&item=candidate%3Ac1", "/review?candidate=c1&kind=candidate&item=candidate%3Ac1"],
   // As the intake names them.
   ["/library/lessons?candidate=log%3Amissions%2Fa%2Fsummary.md%23draft-1f", "/review?candidate=log%3Amissions%2Fa%2Fsummary.md%23draft-1f&kind=candidate&item=candidate%3Alog%3Amissions%2Fa%2Fsummary.md%23draft-1f", "/review?candidate=log%3Amissions%2Fa%2Fsummary.md%23draft-1f&kind=candidate&item=candidate%3Alog%3Amissions%2Fa%2Fsummary.md%23draft-1f"],
-  ["/review/lessons", "", "/review?kind=lesson"],
-  ["/review/lessons?lesson=quote-paths", "", "/review?lesson=quote-paths&kind=lesson&item=lesson%3Aquote-paths"],
-  ["/review/updates", "", "/review?kind=update"],
-  ["/review/updates?project=ATLAS&proposalId=p-1", "", "/review?project=ATLAS&proposalId=p-1&kind=update&item=update%3AATLAS%2Fp-1"],
-  ["/library/project-context/updates", "/review/updates", "/review?kind=update"],
-  ["/review/activation", "", "/review?kind=activation"],
-  ["/review/activation?group=skills", "", "/review?group=skills&kind=activation&item=activation%3Askills"],
-  ["/review/activation?approved=skills", "", "/review?approved=skills&tab=history&item=activation%3Askills"],
+  ["/review/lessons", "/review?kind=lesson", "/review?kind=lesson"],
+  ["/review/lessons?lesson=quote-paths", "/review?lesson=quote-paths&kind=lesson&item=lesson%3Aquote-paths", "/review?lesson=quote-paths&kind=lesson&item=lesson%3Aquote-paths"],
+  // Their own routes answer, since only the workspace says which project is meant and what of a group waits: scripts/review-old-addresses.selftest.ts.
+  ["/review/updates", "", ""],
+  ["/review/updates?project=ATLAS&proposalId=p-1", "", ""],
+  ["/library/project-context/updates", "/review/updates", "/review/updates"],
+  ["/library/project-context/updates?project=ATLAS&proposalId=p-1", "/review/updates?project=ATLAS&proposalId=p-1", "/review/updates?project=ATLAS&proposalId=p-1"],
+  ["/review/activation", "", ""],
+  ["/review/activation?group=skill%3Aagents%2Fatlas", "", ""],
   ["/library/next", "/tasks", "/tasks"],
   ["/library/knowledge", "/library/health", "/library/health"],
   // Its own route answers, since only the workspace says which project is meant: no row may take it first.
@@ -100,7 +81,7 @@ const ADDRESSES: [string, string, string][] = [
 ];
 
 void (async () => {
-  const { ROWS, activeRedirects } = (await import("../lib/redirects.mjs")) as unknown as { ROWS: { with?: string; without?: string }[]; activeRedirects: (exists?: (f: string) => boolean) => Rule[] };
+  const { ROWS, activeRedirects } = (await import("../lib/redirects.mjs")) as unknown as { ROWS: { without?: string }[]; activeRedirects: (exists?: (f: string) => boolean) => Rule[] };
   const cfg = (await import("../next.config.mjs")).default as unknown as { redirects: () => Promise<Rule[]> };
   let failed = 0;
   const check = (name: string, fn: () => void) => {
@@ -115,7 +96,7 @@ void (async () => {
 
   const now = await cfg.redirects();
   // After the redesign: each new page is there, each page a row replaces is gone.
-  const added = ["tasks/[id]/page.tsx", "missions/[slug]/page.tsx", "(library)/library/item/[...id]/page.tsx", "review/[kind]/[...id]/page.tsx"];
+  const added = ["tasks/[id]/page.tsx", "missions/[slug]/page.tsx", "(library)/library/item/[...id]/page.tsx"];
   const gone = ROWS.flatMap((r) => (r.without && !added.includes(r.without) ? [r.without] : []));
   const later = [...routes.filter((f) => !gone.includes(f)), ...added];
 
@@ -135,7 +116,10 @@ void (async () => {
   check("the page files the rows name are today's, the new record pages, or replaced already", () => {
     const replaced = ["library/next/page.tsx", "library/knowledge/page.tsx", "sessions/[agent]/page.tsx"];
     for (const f of replaced) assert.ok(!routes.includes(f), `${f} is back`);
-    for (const f of new Set(ROWS.flatMap((r) => [r.with, r.without]).filter((x): x is string => !!x))) assert.ok(routes.includes(f) || added.includes(f) || replaced.includes(f), f);
+    for (const f of new Set(ROWS.flatMap((r) => r.without ?? []))) assert.ok(routes.includes(f) || added.includes(f) || replaced.includes(f), f);
+  });
+  check("the pages that Review replaced are gone", () => {
+    for (const old of ["lessons", "updates", "activation"]) assert.ok(!routes.includes(`review/${old}/page.tsx`), `${old} is back`);
   });
   check("the page of the ideas is gone, and its address leads nowhere", () => {
     assert.ok(!served(routes, "/library/proposals"));

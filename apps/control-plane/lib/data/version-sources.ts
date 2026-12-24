@@ -120,16 +120,16 @@ export function versionSources(s: InstallStatus | null, dirs: string[]) {
   }
 
   const overrides = readPackOverrides(WORKSPACE_ROOT);
-  if (!overrides.ok) say("packs", ".dodd/machine.yaml", "It says which packs are off on this PC, so no pack is loaded until it can be read. Correct the file, then retry.", bare(overrides.message ?? ""));
+  if (!overrides.ok) say("packs", ".dodd/machine.yaml", "It says which packs are off on this computer, so no pack is loaded until it can be read. Correct the file, then retry.", bare(overrides.message ?? ""));
   // The pack host reads such a file as "no pack is named", since it does not have the word for it.
-  else if (!mapping(path.join(WORKSPACE_ROOT, ".dodd", "machine.yaml"))) say("packs", ".dodd/machine.yaml", "It says which packs are off on this PC, and its content is damaged, so every pack counts as on. Correct the file, then retry.");
+  else if (!mapping(path.join(WORKSPACE_ROOT, ".dodd", "machine.yaml"))) say("packs", ".dodd/machine.yaml", "It says which packs are off on this computer, and its content is damaged, so every pack counts as on. Correct the file, then retry.");
   const lock = readPacksLockFile(path.join(WORKSPACE_ROOT, LOCK_FILE_NAME));
   if (!lock.ok) say("packs", LOCK_FILE_NAME, "It is the shared list of packs, and no pack is loaded until it can be read. Correct the file, then retry.", bare(lock.errors[0]?.message ?? ""));
 
   for (const p of s?.packs ?? []) if (!p.version) say({ dir: p.dir }, `the version of ${p.name}`, "Its package.json is damaged or does not say a version, so nobody can say if a newer release is out.");
   const known = new Set((s?.packs ?? []).map((p) => same(p.dir)));
   const gitUnread = [...(s ? new Map(dirs.map((d) => [same(d), d])).values() : [])].filter((dir) => fs.existsSync(path.join(dir, ".git")) && !known.has(same(dir)) && fs.existsSync(path.join(dir, "package.json")));
-  for (const dir of gitUnread) say({ dir }, `the checkout of ${path.basename(dir)}`, "Git can't read it, so its releases are not known.");
+  for (const dir of gitUnread) say({ dir }, `the folder of ${path.basename(dir)}`, "Git can't read it, so its releases are not known.");
 
   const unread = {
     check: broken("cache/updates/release-check.json", isReleaseCheck),

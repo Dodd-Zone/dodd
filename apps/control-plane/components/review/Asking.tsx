@@ -46,8 +46,10 @@ export function Asking({ name, label, busyLabel, effect, question, maxLength, ne
       {error ? <InlineAlert tone="error" text={error} /> : null}
       <div data-part="press">
         <p className="rq-line rq-by">{effect}</p>
-        {open ? <Button variant="quiet" disabledReason={busy ? "It is being sent" : undefined} onClick={() => setOpen(false)}>Cancel</Button> : null}
-        <Button busy={busy} busyLabel={busyLabel} disabledReason={!current ? "What you see is from before" : open && !text.trim() ? needs : undefined} onClick={() => (open ? void sendIt() : setOpen(true))}>{label}</Button>
+        <div data-part="buttons">
+          {open ? <Button variant="quiet" disabledReason={busy ? "It is being sent" : undefined} onClick={() => setOpen(false)}>Cancel</Button> : null}
+          <Button busy={busy} busyLabel={busyLabel} disabledReason={!current ? "What you see is from before" : open && !text.trim() ? needs : undefined} onClick={() => (open ? void sendIt() : setOpen(true))}>{label}</Button>
+        </div>
       </div>
     </div>
   );

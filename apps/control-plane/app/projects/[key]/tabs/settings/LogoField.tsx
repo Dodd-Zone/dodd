@@ -29,7 +29,7 @@ export function LogoField({ label, error, value, href, unread, onChange, onRefus
   async function take(file: File | undefined) {
     if (!file) return;
     if (!LOGO_TYPES.includes(file.type)) return onRefuse(`${file.name} is not a PNG, JPEG, WebP, GIF or SVG picture`);
-    if (file.size > LOGO_MAX_KIB * 1024) return onRefuse(`${file.name} has ${Math.ceil(file.size / 1024)} KiB, and a logo may have ${LOGO_MAX_KIB}`);
+    if (file.size > LOGO_MAX_KIB * 1024) return onRefuse(`${file.name} has ${Math.ceil(file.size / 1024)} KB, and a logo may have ${LOGO_MAX_KIB}`);
     const reader = new FileReader();
     reader.onerror = () => onRefuse(`${file.name} can't be read`);
     reader.onload = () => {
@@ -50,7 +50,7 @@ export function LogoField({ label, error, value, href, unread, onChange, onRefus
   const src = isNew ? value : value && href;
   return (
     <div data-part="logo">
-      <Field label={label} error={error ?? (value && !isNew ? unread : undefined)} help={`A picture of up to ${LOGO_MAX_KIB} KiB`}>
+      <Field label={label} error={error ?? (value && !isNew ? unread : undefined)} help={`A picture of up to ${LOGO_MAX_KIB} KB`}>
         <TextField value={isNew ? picked || "New picture" : value} placeholder="No logo" readOnly mono title={value && !isNew ? value : undefined} />
       </Field>
       <div data-part="logo-actions">

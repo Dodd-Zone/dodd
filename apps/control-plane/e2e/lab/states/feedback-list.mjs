@@ -2,8 +2,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { addFeedback, feedbackId } from "../../fixtures/review.mjs";
+import { PNG } from "../picture.mjs";
 
-const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 const ME = { by: { who: "me", label: null, session: null }, state: "kept" };
 const DETAILS = '{\n  "dodd": "0.66.0",\n  "system": "Windows 11, Node 26",\n  "page": "Tasks"\n}';
 const DAMAGED = "F-d0d0dada0000";
@@ -56,7 +56,7 @@ export const P30 = {
           await route.fulfill({ response, body: (await response.text()).replace(/(asOf\\*":\\*")([^"\\]+)/g, (_, name, when) => name + new Date(Date.parse(when) - 6 * 60_000).toISOString()) });
         });
       },
-      expect: [/Updated 6 min ago · stale/, "The due date in the panel shows 24 Dec"],
+      expect: ["Not updated for 6 min", "The due date in the panel shows 24 Dec"],
     },
     "unknown-record": { url: "/system?tab=feedback&report=F-ffffffffffff", expect: "No report called “F-ffffffffffff”. It may have been renamed or deleted." },
     long: {
@@ -69,12 +69,12 @@ export const P30 = {
       url: `/system?tab=feedback&report=${DAMAGED}`,
       change: ({ put }) => put(`.dodd/feedback/${DAMAGED}/report.json`, "{ broken"),
       act: async ({ page }) => {
-        await page.route(`**/api/feedback/${DAMAGED}`, (route) => route.fulfill({ status: 500, json: { error: "The file is locked" } }));
+        await page.route(`**/api/feedback/${DAMAGED}`, (route) => route.fulfill({ status: 500, json: { error: "The decision couldn't be saved: another program uses the file. Nothing was changed." } }));
         await page.locator(".dodd-panel").getByRole("button", { name: "Reject", exact: true }).press("Enter");
         await page.waitForTimeout(600); // a press at once is taken for the second of a double-click
         await page.locator(".dodd-panel").getByRole("button", { name: "Reject", exact: true }).press("Enter");
       },
-      expect: "The file is locked",
+      expect: "Not rejected. The decision couldn't be saved: another program uses the file. Nothing was changed. Try again in a moment.",
     },
     offline: "the same as change-fails: the only change is Reject",
     "read-only": "waits for a read-only view in the app: there is none yet",

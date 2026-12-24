@@ -72,7 +72,7 @@ export function Log({ label, text, whole, note, status, reason, onRetry, write, 
   const lines = useMemo(() => (known ? logLines(text) : []), [known, text]);
   const name = textOr(label, 'Log');
   const has = known ? text : null;
-  // "Try again" goes away while the log is fetched again: focus stays in the log.
+  // "Retry" goes away while the log is fetched again: focus stays in the log.
   const section = useRef<HTMLElement>(null);
   const keepFocus = useLostFocus(() => section.current);
   const [seen, setSeen] = useState({ name, has, run: 0, gone: 0 });
@@ -105,7 +105,7 @@ export function Log({ label, text, whole, note, status, reason, onRetry, write, 
         {words ? <span data-part="words">{words}</span> : null}
         {!known && !fetching && textOf(reason) ? <span data-part="reason" dir="auto">{textOf(reason)}</span> : null}
       </div>
-      {!known && !fetching && onRetry ? <div data-part="retry"><Button onClick={(e) => { refuseSecondPress(e.nativeEvent); onRetry(); }}>Try again</Button></div> : null}
+      {!known && !fetching && onRetry ? <div data-part="retry"><Button onClick={(e) => { refuseSecondPress(e.nativeEvent); onRetry(); }}>Retry</Button></div> : null}
       {some ? <Lines key={now.run} label={name} lines={lines} gone={now.gone} running={running} /> : null}
     </section>
   );

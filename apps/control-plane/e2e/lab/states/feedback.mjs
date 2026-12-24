@@ -1,7 +1,7 @@
 // S06, the Feedback dialog of frame 0067, opened over the tasks of frame 0035.
 import { writeTasks } from "../../fixtures/tasks.mjs";
+import { PNG } from "../picture.mjs";
 
-const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 const dialog = (page) => page.getByRole("dialog", { name: "Feedback" });
 const field = (page, name) => dialog(page).getByRole("textbox", { name, exact: true });
 const choose = (page, name, mimeType, buffer) => dialog(page).locator("input[type=file]").setInputFiles({ name, mimeType, buffer });
@@ -51,7 +51,7 @@ export const S06 = {
     "discard-asked": { act: then((page) => dialog(page).getByRole("button", { name: "Cancel", exact: true }).click()), expect: ["Discard what you typed?", "Keep editing"] },
     "save-fails": {
       act: then(async (page) => {
-        await page.route((url) => url.pathname === "/api/feedback", (route) => route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "The report couldn't be saved (EACCES). Nothing was changed." }) }));
+        await page.route((url) => url.pathname === "/api/feedback", (route) => route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "The report couldn't be saved: Dodd isn't allowed to write there. Nothing was changed." }) }));
         await dialog(page).getByRole("button", { name: "Keep in workspace" }).click();
       }),
       expect: "Your text is still here.",

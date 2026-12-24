@@ -80,9 +80,9 @@ flow("feedback.keep", writable, async ({ page, phone, kind, go, shot }) => {
   await shot("filled");
 
   // A save that fails says why and keeps everything.
-  await page.route((u) => u.pathname === "/api/feedback", (route) => (route.request().method() === "POST" ? route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "The report couldn't be saved (EACCES). Nothing was changed." }) }) : route.continue()));
+  await page.route((u) => u.pathname === "/api/feedback", (route) => (route.request().method() === "POST" ? route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "The report couldn't be saved: Dodd isn't allowed to write there. Nothing was changed." }) }) : route.continue()));
   await button(page, "Keep in workspace").click();
-  await dialog(page).getByRole("alert").filter({ hasText: "The report couldn't be saved (EACCES). Nothing was changed. Your text is still here." }).waitFor();
+  await dialog(page).getByRole("alert").filter({ hasText: "The report couldn't be saved: Dodd isn't allowed to write there. Nothing was changed. Your text is still here." }).waitFor();
   assert.equal(await field(page, "What happened").inputValue(), `${words}\n  Second line.`);
   await dialog(page).getByRole("img", { name: "Your image" }).waitFor();
   await shot("failed-save");
@@ -159,6 +159,22 @@ flow("feedback.draft", writable, async ({ page, phone, go }) => {
   assert.equal(await dialog(page).getByRole("radio", { name: "Idea" }).isChecked(), true);
   await button(page, "Cancel").click();
   await dialog(page).waitFor({ state: "detached" });
+});
+
+// A letter typed the moment the field is there, before anything else has had its turn: the page is in the form already.
+flow("feedback.at-once", { server: "ro", kinds: ["desktop"] }, async ({ page, go }) => {
+  await go("/tasks");
+  await settled(page);
+  await page.evaluate(async () => {
+    const first = () => document.querySelector("dialog[open] textarea");
+    [...document.querySelectorAll(".dodd-rail button")].find((b) => b.textContent.trim() === "Feedback").click();
+    for (let turns = 0; !first() && turns < 200; turns++) await Promise.resolve();
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(first(), "T");
+    first().dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await eventually(async () => assert.equal(await field(page, "What happened").inputValue(), "T"));
+  assert.equal(await attached(page).count(), 1, "the page and record stay attached");
+  assert.equal(await attached(page).locator("[data-part='name']").innerText(), "Tasks");
 });
 
 // Back on a phone closes the dialog and stays on the page.

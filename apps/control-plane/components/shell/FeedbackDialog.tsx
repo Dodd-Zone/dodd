@@ -15,6 +15,7 @@ import { FEEDBACK_KIND_NAMES } from "@/lib/feedback-words";
 import { aboutOf, detailsText, draftOf, emptyDraft, isTyped, type DetailsFrom, type FeedbackDraft } from "@/lib/feedback-draft";
 import type { NavDestination } from "@/lib/nav";
 import { recentErrors } from "@/lib/page-errors";
+import { answeredWith } from "@/lib/pages/words";
 import { afterSending, useTyped } from "@/lib/typed-text";
 import { lastOutsideFocus } from "@/lib/use-modal-focus";
 
@@ -87,7 +88,15 @@ export function FeedbackDialog({ from, nav, onClose }: {
   const wasOpen = useRef(false);
   const sending = useRef(false);
 
-  // Every opening: what was typed stays, else the form starts with the page it is opened from.
+  // Every opening: what was typed stays, else the form starts with the page it is opened from. It has that page from the first
+  // drawing on, so it is put there while drawing: a letter typed at once, before an effect has run, would keep a form without it.
+  const [openedFrom, setOpenedFrom] = useState<string | null>(null);
+  if (from !== openedFrom) {
+    setOpenedFrom(from);
+    // A picture that waits keeps its page; a kind chosen before any word stays chosen.
+    if (from !== null && !picture) setFresh((now) => ({ ...emptyDraft(aboutOf(from, nav)), kind: now.kind }));
+  }
+
   useEffect(() => {
     if (from === null) return;
     setErrors(recentErrors());
@@ -95,8 +104,6 @@ export function FeedbackDialog({ from, nav, onClose }: {
     setRefused(null);
     setAsked(false);
     setDiscarding(false);
-    // A picture that waits keeps its page; a kind chosen before any word stays chosen.
-    if (!picture) setFresh((now) => ({ ...emptyDraft(aboutOf(from, nav)), kind: now.kind }));
     let live = true;
     fetch("/api/feedback/context", { cache: "no-store" })
       .then((res) => (res.ok ? (res.json() as Promise<DetailsFrom>) : null))
@@ -191,8 +198,8 @@ export function FeedbackDialog({ from, nav, onClose }: {
       });
       const answer = (await res.json().catch(() => null)) as { id?: string; error?: string } | null;
       if (res.ok) made = answer?.id;
-      else why = answer?.error ?? `The dashboard answered ${res.status}.`;
-      // The store says what failed and its code; what to do about it is said here.
+      else why = answer?.error ?? answeredWith(res.status);
+      // The route says what failed; what to do about it is said here.
       if (res.status === 500) advice = " Check that the workspace folder can be written, then try again.";
     } catch {
       unknown = true;

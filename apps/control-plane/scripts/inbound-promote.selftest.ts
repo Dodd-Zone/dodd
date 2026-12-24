@@ -450,6 +450,11 @@ async function main() {
       const [refused] = inChild(fault(op, match, 1000), [["promote", "feed:one"]]);
       refusedAsUnreadable(refused, /list of Inbound sources/);
     }
+    // A folder that may not be opened: its file isn't found, and asking for it is refused.
+    await moved("mods/feed/dodd.module.yaml", null, async () => {
+      const [refused] = inChild(fault("accessSync", "mods/feed/dodd.module.yaml", 1000), [["promote", "feed:one"]]);
+      refusedAsUnreadable(refused, /list of Inbound sources/);
+    })();
   });
 
   console.log(`inbound promote: ${passed} passed`);

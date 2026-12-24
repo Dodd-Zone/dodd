@@ -18,7 +18,7 @@ export const P16 = {
     default: { expect: ["10 of 12 shown", "Payments platform", "Billing exports"] },
     "unknown-labels": { change: ({ ws }) => writeLabels(ws, ["OLD", "OLD", "MISC", "a-label-that-somebody-typed-in-full-a-long-time-ago", "2026-01-01-notes"]), expect: "5 tasks use project labels that are not projects" },
     "broken-files": { change: ({ ws }) => fs.writeFileSync(manifest(ws, "KITE"), "version: 1\nkey: KITE\nname: [\n"), act: ({ page }) => page.getByText("Details").click(), expect: ["1 project can't be read: KITE", "content/projects/kite/project.yaml is not a valid project file"] },
-    "without-project": { url: "/tasks?project=none", expect: "No project" },
+    "without-project": { url: "/tasks?project=none", expect: "6 of 60 shown" },
     add: { act: async ({ page }) => { await add(page); }, expect: "Where its files are on the computer Dodd runs on" },
     "folder-missing": {
       act: async ({ page, ws }) => {
@@ -30,7 +30,7 @@ export const P16 = {
         await typing.fill(`${ws}/not-there`);
         await typing.press("Enter");
       },
-      expect: "This path no longer exists",
+      expect: "This path is not there any more",
     },
     "key-taken": { act: async ({ page }) => { await add(page); await dialog(page).getByRole("textbox", { name: /^Key/ }).fill("ATLAS"); }, expect: "Another project has this key." },
     // Not held at a name: the layout knows the names of all projects, and its part of the answer comes before the page.
@@ -58,7 +58,7 @@ export const P16 = {
     },
     "change-fails": {
       act: async ({ page }) => {
-        await page.route("**/api/tasks/projects", (route) => route.fulfill({ status: 500, json: { error: "The task settings can't be written now (EACCES). Try again." } }));
+        await page.route("**/api/tasks/projects", (route) => route.fulfill({ status: 500, json: { error: "The list of projects (content/tasks/settings.yaml) can't be written now. Check who may write it, then try again." } }));
         await add(page);
         await dialog(page).getByRole("button", { name: "Add project" }).press("Enter");
       },

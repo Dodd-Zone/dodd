@@ -27,8 +27,6 @@ interface BlockProps {
   /** Buttons or links; the block never invents an action. */
   actions?: ReactNode;
   className?: string;
-  /** The title's element. Default `p`; the error boundaries use `h1` because the page has none. */
-  titleAs?: "p" | "h1" | "h2";
 }
 
 interface BaseProps extends BlockProps {
@@ -41,7 +39,7 @@ interface BaseProps extends BlockProps {
   extra?: ReactNode;
 }
 
-function Block({ kind, tone, icon, label, title, children, actions, className, role = "group", busy, extra, titleAs: Title = "p" }: BaseProps) {
+function Block({ kind, tone, icon, label, title, children, actions, className, role = "group", busy, extra }: BaseProps) {
   const titleId = useId();
   return (
     <div
@@ -57,9 +55,9 @@ function Block({ kind, tone, icon, label, title, children, actions, className, r
           <Icon name={icon} size={13} />
           {label}
         </span>
-        <Title id={titleId} className="st-title">
+        <p id={titleId} className="st-title">
           {title}
-        </Title>
+        </p>
       </div>
       {children ? <div className="st-text">{children}</div> : null}
       {extra}
@@ -92,9 +90,9 @@ export function EmptyBlock({ title, children, actions, className }: Omit<BlockPr
 }
 
 /** The read failed. Name the source that failed and say what is still safe. */
-export function ErrorBlock({ title, source, children, actions, className, titleAs, label = "Could not load" }: Omit<BlockProps, "label"> & { source?: string; label?: string }) {
+export function ErrorBlock({ title, source, children, actions, className, label = "Could not load" }: Omit<BlockProps, "label"> & { source?: string; label?: string }) {
   return (
-    <Block kind="error" tone="danger" icon="error" label={label} title={title} titleAs={titleAs} role="alert" actions={actions} className={className}
+    <Block kind="error" tone="danger" icon="error" label={label} title={title} role="alert" actions={actions} className={className}
       extra={source ? <p className="st-source">Source: <code>{source}</code></p> : undefined}>
       {children}
     </Block>

@@ -69,30 +69,24 @@ export function displayTitle(item: { title?: string; id?: string; slug?: string 
   return humanizeSlug(slug) || "Untitled";
 }
 
-/** Relative age, coarse on purpose. Precision beyond the day is noise
- *  for anything older than a week, and a long string crowds the row.
+/** Relative age in the words of Time in @dodd/ui: "4 min ago", "3h ago", "3 days ago", always what has passed in full. It knows no time
+ *  zone, so it never says "yesterday".
  *
  *  `now` is for client components rendered on the server too: measured
- *  separately on each side, the label can differ ("3m ago" / "2m ago") and
- *  React throws the server tree away. Pass the server's instant to both. */
+ *  separately on each side, the label can differ ("3 min ago" / "2 min ago")
+ *  and React throws the server tree away. Pass the server's instant to both. */
 export function ago(input: string | number | Date | undefined | null, now: number = Date.now()): string {
   if (input == null) return "";
   const then = input instanceof Date ? input : new Date(input);
   const ms = then.getTime();
   if (!Number.isFinite(ms)) return "";
-  const secs = Math.round((now - ms) / 1000);
-  if (secs < 45) return "just now";
-  const mins = Math.round(secs / 60);
-  if (mins < 60) return `${mins}m ago`;
-  const hours = Math.round(mins / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.round(hours / 24);
-  if (days < 7) return `${days}d ago`;
-  const weeks = Math.round(days / 7);
-  if (weeks < 5) return `${weeks}w ago`;
-  const months = Math.round(days / 30);
-  if (months < 12) return `${months}mo ago`;
-  return `${Math.round(days / 365)}y ago`;
+  const mins = Math.floor((now - ms) / 60_000);
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins} min ago`;
+  if (mins < 1440) return `${Math.floor(mins / 60)}h ago`;
+  const days = Math.floor(mins / 1440);
+  const [n, unit] = days < 14 ? [days, "day"] : days < 30 ? [Math.floor(days / 7), "week"] : days < 365 ? [Math.floor(days / 30), "month"] : [Math.floor(days / 365), "year"];
+  return `${n} ${unit}${n === 1 ? "" : "s"} ago`;
 }
 
 const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];

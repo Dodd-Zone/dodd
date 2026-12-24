@@ -16,8 +16,9 @@ summary: "Review is one list of everything that waits for your decision, and you
 - After a decision the next item opens by itself. The number in the menu is the number of items you can decide now.
 - When one kind can't be read it is named above the list, and the others stay.
 - A question file that holds JSON but no question is left out of every list of questions. Before, it could break the whole list.
-- The Activation tab is gone. While activation is paused, Review shows the set and you approve it there. The page `/review/activation` keeps its address.
-- For people who build on Dodd: `decision_ask` takes optional `references` and `sessions`, and `dodd open --path` accepts an address with two values in its query.
+- The Activation tab is gone: skills, checks and apps wait in the list with everything else.
+- The history is a tab of its own, as before.
+- For people who build on Dodd: `decision_ask` takes optional `references` and `sessions`, a question answered or withdrawn by a click in the dashboard carries `answer.decidedBy: "me"`, and `dodd open --path` accepts an address with two values in its query.
 
 ## Upgrade steps
 None.

@@ -54,7 +54,7 @@ no numbers.
 `packages/tasks` (`@dodd/tasks`) owns these formats. The dashboard, MCP
 and local CLI use the same task library:
 
-- the dashboard (Tasks page, brain-dump box, `/api/tasks`, `/api/inbox`);
+- the dashboard (Tasks, Inbox, Capture, `/api/tasks`, `/api/inbox`);
 - the Dodd MCP server (shared Streamable HTTP daemon or stdio), for Claude, Codex, and Antigravity sessions;
 - the local CLI (`dodd.mjs task-get`).
 
@@ -230,8 +230,9 @@ A question from a task key that Dodd cannot match is refused while a broken file
 - **Delete** moves the task file and its comments to `content/.trash/tasks/`.
   Its id and key stay taken, and Tasks, Settings, Trash restores it.
 
-**Projects, statuses and priorities** live in `content/tasks/settings.yaml`,
-edited on the dashboard (Tasks, Settings). Without the file a workspace has the
+**Projects, statuses and priorities** live in `content/tasks/settings.yaml`.
+The dashboard edits the statuses, the priorities and the default project in Tasks, Settings; a project
+is added on the Projects page and edited in its own Settings tab. Without the file a workspace has the
 built-in statuses and priorities and no projects. A file that does not parse is
 ignored (the defaults are used) and the Tasks page says why.
 
@@ -367,7 +368,7 @@ has `pastPartial: true`. The waiting items are read again when a file they come 
 seconds, because not every such file is watched; a result with a source that couldn't be read is not kept. A new read
 is done in short pieces, so other requests are answered meanwhile, and requests that arrive during it share it. Like the
 Review page, the first read after a lesson change can rewrite the lesson index; the request writes nothing else. It
-never fetches Inbound: a tab not loaded yet is named in `unread` and makes waiting partial. A job definition that
+never fetches Inbound: a source not loaded yet is named in `unread` and makes waiting partial. A job definition that
 doesn't load makes failing jobs partial.
 
 ## The brain dump (inbox)
@@ -425,14 +426,14 @@ For questions that can wait for you. Each is one JSON file under
 - A question can name what it rests on: `references`, at most 10 paths, and `sessions`, at
   most 10 session ids. Paths are kept and shown as text; Dodd never opens them. An older Dodd
   ignores both fields and still reads and answers the question.
-- Overview counts the open questions. The Roadmap page has a button per option for a question of its own; the
-  others are for Review, whose page doesn't list questions yet, so until it does they are answered with
-  `POST /api/decisions/<id>/answer`. A button answers with the state it showed and a request id
+- Overview counts the open questions, and Review lists them, each with its options to answer with. A step of a
+  roadmap that a question holds leads there ("Decide in Review"). The route is
+  `POST /api/decisions/<id>/answer`. An option answers with the state it showed and a request id
   (numbered answers, below): a double click is an exact retry, and a stale page
   or a second button gets 409 instead of replacing an answer.
 - Where the answer goes depends on who asked:
   - **a task**: the answer arrives as a comment on the task (numbered answers,
-    from a roadmap), or is appended to its notes (older forms and
+    from Review), or is appended to its notes (older forms and
     API clients that send only `{ choice }`);
   - **a Claude job**: the answer is added to its next run's prompt, and marked
     delivered only when that run succeeds;
@@ -531,6 +532,8 @@ preserving legacy behavior on unclaimed questions.
 **Dashboard routes.** `POST /api/decisions/:id/answer` and `/withdraw` take an
 optional `expected` (the precondition the form saw, `answerPreconditionOf`) and
 `request_id` (8–80 of `[A-Za-z0-9_-]`, one per click); send both or neither.
+An answer or withdrawal by a click in the dashboard is stored with `answer.decidedBy: "me"`,
+in the question's file, not in the numbered claim.
 With both, the route claims a numbered revision. With them it also takes `shown`
 (`shownQuestionDigest`: the question's text and context, its options, whether another
 answer is allowed and who asked), and refuses the claim when the stored question differs; the
@@ -646,7 +649,7 @@ System > Jobs) catches that:
   name a GitHub PR exactly; `/files`, `/commits`, `/checks`, query and fragment
   suffixes are accepted, owner/repository case is normalized. Body prose is not
   a source of linked PRs.
-- It groups terminal PRs into one Needs you question per task: what acceptance
+- It groups terminal PRs into one question per task, in Review: what acceptance
   work remains? The context includes other open/closed/merged linked PRs, the
   task's status and `waiting_on`. Closed without merging is labelled explicitly.
   Long PR lists are shortened in the question; the task keeps the full links.
@@ -655,7 +658,7 @@ System > Jobs) catches that:
   task yourself. **Snooze for 7 days** offers the same states again on the first
   run at least seven days after the answer. It does not schedule a new run or
   change task dates. A changed terminal-state group can prompt sooner.
-  An answer from Needs you arrives as a task comment; one sent only as
+  An answer given in Review arrives as a task comment; one sent only as
   `{ choice }` (older forms, API clients) is appended to the task's notes.
 - A fingerprint of the terminal states and full timestamps prevents repeated
   questions for an unchanged group, answered or not. A changed group is checked
@@ -693,7 +696,7 @@ A Claude Code session counts as **tracked** when any of these holds:
 - it is a scheduled job run.
 
 The sessions that you started in the last 7 days and that are none of these count as
-**untracked**, at most 200, in Needs you and `dodd_brief`. Those that agents started never do.
+**untracked**, at most 200, in the brief (`dodd_brief`). Those that agents started never do.
 
 ### Finding work from a previous session (`session_find`)
 

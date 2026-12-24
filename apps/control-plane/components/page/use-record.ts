@@ -6,6 +6,9 @@ import type { PageError } from "@/lib/pages/page-view";
 import type { RecordView } from "@/lib/pages/record-view";
 import { usePageView, type Loading } from "./use-page-view";
 
+/** Why there is nothing to show when no answer came: then nobody knows how the record is. */
+export const NO_ANSWER = "It did not answer";
+
 interface Kept<T> {
   id: string;
   view: RecordView<T>;
@@ -66,7 +69,7 @@ export function useRecord<T extends object>(from: string, id: string, { first, l
     const failed = (reason: string) => ({ partial: [], counts: {}, asOf: new Date().toISOString(), error: { name: "The dashboard", reason } }) as unknown as RecordView<T>;
     mine.done = fetch(`${from}?id=${encodeURIComponent(id)}`, { signal: mine.stop.signal })
       .then(async (res) => (res.ok ? ((await res.json()) as RecordView<T>) : failed(`It answered with an error (${res.status})`)))
-      .catch(() => failed("It could not be reached"))
+      .catch(() => failed(NO_ANSWER))
       .then((view) => {
         if (flight.current !== mine) return flight.current?.done; // a later read has the newest state
         setReading(false);

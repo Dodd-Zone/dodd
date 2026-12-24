@@ -6,6 +6,7 @@ import { NextResponse } from "next/server";
 import { captureNote } from "@dodd/tasks";
 import { CONTENT_ROOT } from "@/lib/config";
 import { inboxNotesChecked } from "@/lib/data/tasks";
+import { inWords } from "@/lib/data/read-error";
 import { invalidateLinkCache } from "@/lib/links";
 import { makeLogger } from "@/lib/logger";
 
@@ -37,6 +38,6 @@ export async function POST(req: Request) {
     if (!err.code) return NextResponse.json({ error: plain(err.message) }, { status: 400 });
     // The disk refused: the path and the system's own words are for the log. 500, so that Capture looks whether the note is there.
     log.error("capture failed", { error: err.message });
-    return NextResponse.json({ error: `The note could not be written to the Inbox folder (${err.code}). Check that the folder can be written to, then save again.` }, { status: 500 });
+    return NextResponse.json({ error: inWords(`The note could not be written to the Inbox folder (${err.code}). Check that the folder can be written to, then save again.`) }, { status: 500 });
   }
 }

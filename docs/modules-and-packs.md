@@ -51,12 +51,12 @@ contributes:
 
 ### contributes.inbound
 
-A source for an Inbound tab, or for System > Jobs (`page: pulse`).
+A source of Inbound, or of System > Jobs, below the list (`page: pulse`).
 
 | Key | Meaning |
 | --- | --- |
-| `id` | Lower-case id, also the tab's `?tab=` value. |
-| `label` | Tab label. |
+| `id` | Lower-case id, also its value in Inbound's `?source=` (and in the older `?tab=`). |
+| `label` | The source's name: its group and its choice in the filter Source on Inbound. |
 | `order` | Sort order (the core uses 10, 20, 30, 40). |
 | `reader` | How rows are read: `provider` (the module's dashboard provider, from an installed pack), `gh-search` (live GitHub searches), `rows-file` (a cache file). |
 | `cache` | For file readers: a path under `.dodd/cache/`. |
@@ -73,7 +73,7 @@ failed. The dashboard shows that state.
 ### contributes.overview
 
 A card of the former start page. The dashboard still checks the entry, but no page draws it: Overview (`/`) has no source
-cards, and the records are on the source's Inbound tab or the pack's page. The pack's open row in System > Versions and
+cards, and the records are on Inbound or the pack's page. The pack's open row in System > Versions and
 updates names such cards, and those of `today: true`, so that its author can take them out.
 
 | Key | Meaning |
@@ -91,7 +91,7 @@ error line on that page saying the name was removed, and skips only that source 
 
 ### contributes.attention
 
-A Needs you rule: `{id, rule, source}`. The rules the dashboard knows today:
+A rule of "Needs you" in the brief: `{id, rule, source}`. The rules the dashboard knows today:
 `review-requests`, which counts pull requests awaiting your review in a
 `gh-search` source.
 
@@ -138,7 +138,7 @@ snapshot. What stands there in each state is in [dashboard/pack-pages.md](dashbo
 | `label` | The page's name where it is listed, its tab beside the pack's other pages, and its heading. |
 | `order` | Sort order within the pack. |
 | `description` | A line under the heading. |
-| `sources` | `contributes.inbound` source ids to show. Each leaves the page it would otherwise render on (an Inbound tab, or System > Jobs). |
+| `sources` | `contributes.inbound` source ids to show. Each leaves the page it would otherwise be on (Inbound, or System > Jobs). |
 
 A core older than 0.12.0 reports "unknown contribution 'pages'" and keeps those
 sources where they were, so a pack can add `pages` without raising
@@ -185,7 +185,7 @@ block. A plain script can receive the flag and path in `$args`, or bind the path
 with `param([string]$Workspace)`.
 
 An inbound integration pack (an issue tracker, a chat, a calendar) runs its own
-cache job and supplies its Inbound table.
+cache job and supplies the table of its Inbound source.
 
 For a cache-based provider, use `reader: rows-file` and `renderer: provider`.
 Implement synchronous `presentRows(id, source)` in place of `readSource` and
@@ -290,7 +290,7 @@ a list of notices, or null. The host supplies the notice ID and source. Each not
 list carries its own `key` (letters, digits, `. _ : -`), which the host appends to the
 rule's ID. The brief takes the 20 most severe; the rest become one row, "N more from <source>",
 with the most severe hidden severity, linking to the pack page that shows the source (or
-its Inbound tab). A list may hold at most 200 notices; a longer list, a notice without a
+to the source on Inbound). A list may hold at most 200 notices; a longer list, a notice without a
 key or a repeated key is reported as a failed check.
 
 An optional `taskChips(tasks)` callback adds up to three chips to a task. The open task

@@ -23,6 +23,14 @@
 .feed .dodd-toolbar { position: relative; }
 .feed .feed-searching { position: absolute; z-index: 1; inset: calc(100% + var(--dodd-space-md)) var(--dodd-space-md) auto auto; white-space: nowrap; color: var(--dodd-color-text); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
 
+/* On a phone two lines hold what happened after a long title only without the title's end (`sentence` in lib/pages/feed-words.ts). It stays there for a screen reader. */
+@container (max-width: 480px) {
+  .dodd-row [data-as='rest'] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .dodd-row [data-part='name'] > :has(+ [data-as='rest'])::after { content: '…' / ''; }
+  /* A row whose record is gone is one text without parts, so it shows all of it. */
+  :is(.feed, .dodd-project-overview [data-part='activity']) .dodd-row:not([data-link]) { --row-title-lines: none; }
+}
+
 /* The place of a reader is kept by components/activity/use-feed-place.ts. */
 .feed [data-part='rows'] { overflow-anchor: none; }
 

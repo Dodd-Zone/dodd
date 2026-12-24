@@ -1,9 +1,7 @@
-// How a lesson reaches sessions, in words (frames 0059, 0099 and 0129): for the lesson as it is live now, as it would be
-// after a pending change is approved, and why it should be made stronger. Pure and client-safe; pinned by
-// scripts/lessons-workstation.selftest.ts and scripts/lessons-pending-sources.selftest.ts.
+// How a lesson reaches sessions, in words, and why it should be made stronger. Pure and client-safe; pinned by
+// scripts/lesson-delivery.selftest.ts.
 
-import type { ActivationRecord, Escalation, PendingReview } from "@dodd/lessons";
-import { counted } from "./pages/words";
+import type { ActivationRecord, Escalation } from "@dodd/lessons";
 
 /** How the lesson reaches a session, in words. */
 export function deliveryOf(r: ActivationRecord | null): { word: string; text: string } {
@@ -23,15 +21,9 @@ export function setOffBy({ status, guard, always, triggers: { prompt, tools, inp
   return { words: matched ? prompt.filter((word) => word.trim()) : [], tools: matched ? tools : [], inputs: matched && tools.length ? input : [], folders: status === "active" ? cwd : [] };
 }
 
-/** What sessions get now, and what they would get once this change is approved (the frames' "Active revision remains live"). */
-export function deliveryPair(p: Pick<PendingReview, "kind" | "approved" | "current" | "errors">): { live: { word: string; text: string }; after: { word: string; text: string } } {
-  const live = p.kind === "new" ? { word: "Not delivered", text: "No session gets it before this lesson is approved." } : p.kind === "damaged" || p.kind === "too-large" ? { word: "Withheld", text: "Its approval record is unusable, so no session gets it." } : deliveryOf(p.approved);
-  const after = p.kind === "removal" ? { word: "Removed", text: "Once approved, no session gets it." } : p.current ? deliveryOf(p.current) : { word: "Cannot be approved", text: p.errors.length ? "The lesson file does not validate; fix it first." : "There is no usable file." };
-  return { live, after };
-}
-
+const times = (n: number) => (n === 1 ? "once" : `${n} times`);
 /** Why a lesson should be made stronger. What one press does about it, its button says; the rest is said here. */
-export function whyStronger({ rung, afterFire, unfired, unknown, proposal }: Escalation): string {
-  if (afterFire) return `Its problem came back ${counted(afterFire, "time")} after a session got it, so a reminder alone is not enough.${proposal!.auto ? "" : " To make it a guard, add a tool trigger to its file first."}`;
-  return `Its problem came back ${counted(unfired + unknown, "time")}${unknown ? "" : " in sessions that did not get it"}. Add ${rung === 1 ? "words of a message" : "a tool call"} to its triggers, in its file.`;
+export function whyStronger({ rung, recurrences, afterFire, unfired, unknown, proposal }: Escalation): string {
+  if (afterFire) return `Its problem came back ${recurrences > afterFire ? `${times(recurrences)}, ` : ""}${times(afterFire)} after a session got it, so a reminder alone is not enough.${proposal!.auto ? "" : " To make it a guard, add a tool trigger to its file first."}`;
+  return `Its problem came back ${times(unfired + unknown)}${unknown ? "" : " in sessions that did not get it"}. Add ${rung === 1 ? "words of a message" : "a tool call"} to its triggers, in its file.`;
 }

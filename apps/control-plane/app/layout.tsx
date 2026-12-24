@@ -66,7 +66,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       </head>
       <body data-staging={staging ? "true" : undefined}>
         {staging ? (
-          <div className="staging-badge" role="status" title={`A copy of ${staging.from || "the workspace"}${staging.refreshedAt ? `, made ${staging.refreshedAt.slice(0, 16).replace("T", " ")} UTC` : ""}. Changes here are thrown away at the next staging.mjs refresh; issues and memory moves are refused.`}>
+          <div className="staging-badge" role="status" title={`A copy of ${staging.from || "the workspace"}${staging.refreshedAt ? `, made ${staging.refreshedAt.slice(0, 16).replace("T", " ")} UTC` : ""}. Changes here are lost when this copy is refreshed. It can't open issues or move memory files.`}>
             STAGING
           </div>
         ) : null}

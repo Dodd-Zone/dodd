@@ -144,12 +144,12 @@ test("the rows of the packs", () => {
   const twins = versionRows(null, [pack("twin", "active", { dir: "C:/x/1" }), pack("twin", "active", { dir: "C:/x/2" }), pack("core", "active", { dir: "C:/x/3" })], [], {}, NOW);
   assert.deepEqual(twins.map((r) => r.id), ["core", "twin", "twin-2", "core-2"], "an address of its own for every row");
   assert.ok(twins.every((r) => r.state.label === "Could not be read"), "versions that can't be read are never up to date");
-  assert.deepEqual([releaseTagText({ atTag: null }), releaseTagText({ atTag: null, headUnread: true }), releaseTagText(null)], ["not at a release tag", "release tag not known", "not a release checkout"]);
+  assert.deepEqual([releaseTagText({ atTag: null }), releaseTagText({ atTag: null, headUnread: true }), releaseTagText(null)], ["not at a release tag", "release tag not known", "not a release"]);
   assert.deepEqual([[5, 3, 0], [2, 1, 1], [0, 0, 2], [0, 0, 0]].map(([jobs, jobsOn, jobsUnread]) => jobsText({ jobs: jobs!, jobsOn: jobsOn!, jobsUnread: jobsUnread! })), ["3 of 5 on", "1 of 2 on, 1 can't be read", "2 jobs can't be read", ""]);
-  // A repository that holds a pack in a folder below it holds nothing of its own; one whose git can't be read is not "no release checkout".
+  // A repository that holds a pack in a folder below it holds nothing of its own; one whose git can't be read is not "not a release".
   const nested = install({ packs: [release("tools", "1.0.0", { dir: "C:/x/tools" })], lastCheck: check([repo("tools", "1.0.0")]) });
   const [, outer, inner] = versionRows(nested, [], [{ id: "inner", dir: "C:/x/tools/packs/inner", version: "1.0.0" }], {}, NOW, { contentsRead: true, gitUnread: new Set(["c:/x/tools/packs/inner"]) });
-  assert.deepEqual([outer!.reasons, inner!.state.label, inner!.reasons], [[], "Not known", ["Git can't read its checkout"]]);
+  assert.deepEqual([outer!.reasons, inner!.state.label, inner!.reasons], [[], "Not known", ["Git can't read its folder"]]);
 });
 
 const lastUpdate = (state: string, minutes: number, over: object = {}) => ({ state, at: ago(minutes), startedAt: ago(minutes + 3), attempt: "a-1", log: "C:/x/a-1.log", what: ["core 0.64.0 -> 0.65.0"], error: null, blockers: [], ...over }) as unknown as InstallStatus["lastUpdate"];
@@ -182,7 +182,7 @@ test("what the last runs left is under their own rows", () => {
   const of = (s: Partial<InstallStatus>) => attemptDetails(install(s), rowOf);
   const both = of({ lastUpdate: last, lastCliUpgrade: cli });
   const fields = Object.fromEntries(both["dashboard:a-1"]!.map((f) => [f.label, f.value ?? f.list?.join() ?? f.at]));
-  assert.deepEqual([fields.Error, fields.Log, fields.After, fields["Upgrade log"]], ["npm stopped", "C:/x/a-1.log", "core 0.65.0, commit abcdef012 (C:/x/core)", "C:/x/upgrades/u-1.log"], "its own upgrade is a part of it");
+  assert.deepEqual([fields.Error, fields.Log, fields.After, fields["Upgrade log"], fields["Command-line upgrade"]], ["npm stopped", "C:/x/a-1.log", "core 0.65.0, commit abcdef012 (C:/x/core)", "C:/x/upgrades/u-1.log", "Failed, rolled back"], "its own upgrade is a part of it");
   assert.deepEqual([Object.keys(both), Object.keys(of({})), Object.keys(of({ lastUpdate: last }))], [["dashboard:a-1", "terminal:C:/x/upgrades/u-1.log"], [], ["dashboard:a-1"]]);
 });
 
@@ -259,7 +259,7 @@ test("why a file is not valid, in a sentence", () => {
 });
 
 test("the notes on packs, in sentences", () => {
-  assert.deepEqual(noteInWords({ pack: "gone", message: "'gone' is not installed here, but packOverrides.gone (turned off) is still in .dodd/machine.yaml: delete that key", stale: true }), { text: "It is not installed on this PC, which still remembers that it was turned off.", detail: "To forget that, delete packOverrides.gone from .dodd/machine.yaml." });
+  assert.deepEqual(noteInWords({ pack: "gone", message: "'gone' is not installed here, but packOverrides.gone (turned off) is still in .dodd/machine.yaml: delete that key", stale: true }), { text: "It is not installed on this computer, which still remembers that it was turned off.", detail: "To forget that, delete packOverrides.gone from .dodd/machine.yaml." });
   assert.match(noteInWords({ pack: "away", message: "'away' (dodd.packs.lock.json) is not installed here: no folder holds its modules (a)" }).text, /not installed/);
 });
 
@@ -368,7 +368,7 @@ test("the list as it is drawn", async () => {
   assert.match(most, /20 older ones are in the state folder, under updates\/history and upgrades\./);
   assert.doesNotMatch(most, /Show \d/);
   const raw = "spawn C:/x/pnpm.exe ENOENT";
-  const folded = history([attempt(1, { outcome: "failed", reason: "The update failed. Its receipt has the details." })], 1, { "dashboard:a-1": [{ label: "Error", value: raw }] });
+  const folded = history([attempt(1, { outcome: "failed", reason: "The update failed. Its record has the details." })], 1, { "dashboard:a-1": [{ label: "Error", value: raw }] });
   assert.match(folded, /<summary[^>]*>[\s\S]*Details of this attempt from the dashboard[\s\S]*<\/summary>[\s\S]*spawn C:\/x/, "the updater's own words are under a fold");
   assert.ok(!folded.split("<details")[0]!.includes(raw));
 });

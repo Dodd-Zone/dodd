@@ -61,7 +61,7 @@ export function coreCheckout(s: InstallStatus | null): Detail[] {
   if (!s || s.layout === "versions") return [];
   return [
     { label: "Branch", value: s.branch ?? "None: a single commit is checked out" },
-    { label: "Commits", value: s.behind === null ? "No origin/main here to compare with: releases arrive as bundles" : [s.ahead ? `${commits(s.ahead)} ahead of origin/main` : "", s.behind ? `${commits(s.behind)} behind ${s.ahead ? "it" : "origin/main"}` : ""].filter(Boolean).join(", ") || "The same as origin/main" },
+    { label: "Commits", value: s.behind === null ? "Nothing here to compare with: releases come as files" : [s.ahead ? `${commits(s.ahead)} ahead of origin/main` : "", s.behind ? `${commits(s.behind)} behind ${s.ahead ? "it" : "origin/main"}` : ""].filter(Boolean).join(", ") || "The same as origin/main" },
   ];
 }
 export function coreRelease(row: VersionRow, s: InstallStatus | null): Detail[] {
@@ -69,7 +69,7 @@ export function coreRelease(row: VersionRow, s: InstallStatus | null): Detail[] 
   return [
     { label: "Installed", value: s.version ?? "Not known" },
     newest(row),
-    { label: "Checkout", value: s.staging ? "The development copy" : releaseText(s) },
+    { label: "Code", value: s.staging ? "The development copy" : releaseText(s) },
     { label: "Instance", value: s.instance?.name ? `${s.instance.name}${s.instance.kind ? ` (${s.instance.kind})` : ""}` : null },
   ];
 }
@@ -101,7 +101,7 @@ export const loadVersion = recordLoader<VersionRecord>("Versions and updates", a
     dir,
     packId: state?.id ?? pack?.id ?? identityOf(dir).id,
     description: identityOf(dir).description ?? null,
-    release: [{ label: "Installed", value: row.installed ?? "Not known" }, newest(row), { label: "Checkout", value: release ? releaseText(release) : s && !own ? sentence(releaseTagText(null)) : "Not known" }, { label: "Updates", value: "With the core and every other pack, in one update" }],
+    release: [{ label: "Installed", value: row.installed ?? "Not known" }, newest(row), { label: "Code", value: release ? releaseText(release) : s && !own ? sentence(releaseTagText(null)) : "Not known" }, { label: "Updates", value: "With the core and every other pack, in one update" }],
     partial: concerning((of) => of === "packs" || (of === "running" && !stopped) || (typeof of === "object" && sameFolder(of.dir, dir))),
   };
   if (stopped) {

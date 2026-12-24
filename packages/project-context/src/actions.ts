@@ -38,7 +38,7 @@ export const KnowledgeProposeInput = z.union([
 ]);
 
 export const reviewLink = (project: string, proposalId: string) =>
-  `/review/updates?${new URLSearchParams({ project, proposalId })}`;
+  `/review/update/${encodeURIComponent(project)}/${encodeURIComponent(proposalId)}`;
 
 /** `knowledge.propose`: one proposal (or one related set) on a source the view's project
  * owns or shares, recorded with the view as its origin. */

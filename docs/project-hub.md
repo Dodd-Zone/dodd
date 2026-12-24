@@ -95,7 +95,7 @@ triggers: { deploy: { schema: { type: object, properties: {}, additionalProperti
 Keys are strict. A save or trigger schema is the closed input schema of a pack tool. The whole
 `app/` folder is one activation group, `view:<KEY>/app` ([activation.md](activation.md)), so what the
 app may ask for is approved together with its code. The first "Approve current set" never
-includes app code; each app is approved on its own on `/review/activation`.
+includes app code; each app is approved on its own in Review.
 
 **Approving the code grants nothing.** Each capability is the owner's grant, kept in
 `.dodd/project-grants.json` (private, per machine, never backed up, ignored by Git), one entry per
@@ -176,6 +176,8 @@ The page shows it in `<iframe sandbox="allow-scripts" referrerpolicy="no-referre
   narrower for a moment, twice at most, then takes a new one, once and only if the owner's input never reached the document. After that it says
   so and offers to reload the page. A press that arrived at the page gives the frame no focus and doesn't count as the owner's input.
 - A report with a script of its own is shown with a notice that what the script draws is missing.
+- The kit looks like the rest of the dashboard: it carries the colours, type sizes and corners of
+  `@dodd/ui`, so a report needs no styles of its own. A report that brings some keeps them.
 - `content/_kit/dodd-kit.css` (at most 64 KiB) is appended to the kit's styles. One that is larger,
   uses `@import` or names a `url()` other than `data:` is ignored with a notice.
 
@@ -201,7 +203,7 @@ of the document takes a question away, the page says so.
 | Type | What the page does |
 | --- | --- |
 | `ready`, `resize` | Marks the frame started, sets its height: that of the document (120 to 20000 pixels), with nothing to scroll inside. An app, a report with a style that uses its window (a height in `vh`, a height in percent on `html` or `body`, `position: fixed`; the README of `packages/view-kit` has the rule), a report taller than that, or one whose height never rests, sends `fills` and gets the browser's window less the bar over it; what is longer scrolls inside. Until `ready` the page shows that it loads. After 5 s without it the page says so, with Retry: an app is closed then, a report that comes later is still shown. |
-| `navigate` | Follows `/projects/<KEY>?tab=`, `/tasks?task=`, `/missions`, `/roadmaps/<slug>`, `/library…` (not a lessons or knowledge-update page) or `/review` (the list only); asks before opening an `https:` link in a new tab; drops anything else. |
+| `navigate` | Follows `/projects/<KEY>?tab=`, `/tasks?task=`, `/missions`, `/roadmaps/<slug>`, `/library…` (not a lessons or knowledge-update page) or `/review` (the list only); each also with the dashboard's own address before it (`http://localhost:38472/…`, or the one the page is open at); asks before opening an `https:` link in a new tab. Anything else is not opened, and a notice says so: a file, another `http:` address, a page of approvals. A link to a place in the document (`#…`) never gets here: the kit scrolls to it. |
 | `action` | Apps only. Forwards `{ action, input }` with the artifact it serves to `POST /api/projects/<KEY>/app/actions`, and nothing else the frame sent. A write or proposal goes only after the frame took focus through the owner's input in this page view; `project.trigger` first shows the page's own dialog with the effect and destination, and only its **Send** sends the confirm digest. A refusal for scope shows "The app has no access to …" with a link to App access until the owner grants it more of that action; the app keeps running. |
 
 `POST /api/projects/<KEY>/app/actions` answers only a request with the dashboard page's own headers

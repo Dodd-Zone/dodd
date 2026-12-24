@@ -65,7 +65,7 @@ async function hold(page, key) {
 }
 
 flow("task.record", { server: "empty" }, async ({ page, phone, go }) => {
-  await expectRecord(page, go, { url: url("?owner=me"), param: "task", name: "Write the retry schedule for partners", noun: "task", from: "/api/tasks/record", phone, missing: "This task does not exist any more." });
+  await expectRecord(page, go, { url: url("?owner=me"), param: "task", name: "Write the retry schedule for partners", noun: "task", from: "/api/tasks/record", phone, missing: "This task is not there any more. It may have been deleted." });
 });
 
 // B02: the focus lands in the opened task, also when it is read late, and never leaves it on the way: ten of ten.
@@ -132,6 +132,28 @@ flow("task.checklist-once", { server: "empty" }, async ({ page, phone, go }) => 
   await settled(page);
   await box.click();
   await eventually(() => assert.match(fs.readFileSync(fileOf(ws, 4), "utf8"), /- \[x\] Read \[the runbook\]/));
+  writeTasks(ws);
+  writeAround(ws, homes.CLAUDE_CONFIG_DIR);
+});
+
+/** The trail of a page inside others: the short levels stay whole, and the long titles share what is left. */
+flow("task.trail", desktop, async ({ page, go, shot }) => {
+  const long = (title) => `${title}, ${"and it goes on for as long as anybody could type it ".repeat(4)}to its end`;
+  const put = (file, title) => fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace(/^title: .*$/m, `title: "${long(title)}"`));
+  put(fileOf(ws, 4), "Retry failed payouts");
+  put(path.join(ws, "content", "missions", "payouts-reliability", "README.md"), "Payouts reliability");
+  const levels = () => page.locator(".dodd-trail li > :is(a, span)").evaluateAll((all) => all.map((el) => ({ text: el.textContent.slice(0, 19), cut: el.scrollWidth > el.clientWidth, wide: Math.round(el.closest("li").getBoundingClientRect().width) })));
+  await go(url(`/${MINE}`));
+  for (const width of [1280, 1440, 1920]) {
+    await page.setViewportSize({ width, height: 900 });
+    await eventually(async () => {
+      const all = await levels();
+      assert.deepEqual(all.map((l) => [l.text, l.cut]), [["Projects", false], ["ATLAS", false], ["Payouts reliability", true], ["Retry failed payout", true]], `${width}`);
+      assert.ok(Math.abs(all[2].wide - all[3].wide) <= 1, `${width}: the two long titles have the same room: ${JSON.stringify(all)}`);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width, `${width}: no sideways scroll`);
+    });
+    await shot(`${width}`);
+  }
   writeTasks(ws);
   writeAround(ws, homes.CLAUDE_CONFIG_DIR);
 });
@@ -506,7 +528,7 @@ flow("task.page", { server: "empty" }, async ({ page, phone, go }) => {
   await panel(page).getByText("Verified the 15m backoff limit").first().waitFor();
   assert.equal(new URL(page.url()).searchParams.get("task"), MINE);
   await go(url("/T-9999"));
-  await page.getByText("This task does not exist any more.").waitFor();
+  await page.getByText("This task is not there any more. It may have been deleted.").waitFor();
   await page.getByRole("link", { name: "All tasks" }).waitFor();
   await go(url(`/${id("NOVA-104")}`));
   await press(page, "Delete");

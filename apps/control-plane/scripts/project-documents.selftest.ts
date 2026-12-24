@@ -69,7 +69,7 @@ async function main() {
     assert.deepEqual(mounts.map((m) => [m.id, m.state]), [["weekly", "ok"], ["linked", "unavailable"], ["gone", "unavailable"], ["big", "unavailable"], ["views-board", "ok"]]);
     assert.deepEqual(refused, [{ id: "settings", path: "reports/weekly.html", reason: "reserved tab id" }]);
     assert.match(mounts.find((m) => m.id === "linked")!.reason!, /link/);
-    assert.match(mounts.find((m) => m.id === "big")!.reason!, /1 MiB/);
+    assert.match(mounts.find((m) => m.id === "big")!.reason!, /1 MB/);
     assert.equal(mounts[0].provenance!.bytes, fs.statSync(path.join(workspace, "content/projects/atlas/reports/weekly.html")).size);
   });
 
@@ -148,7 +148,7 @@ async function main() {
     assert.match(documents.kitOverride(workspace).notice!, /load a file/);
     assert(!(await (await doc("weekly")).text()).includes("example.test/x.css"));
     put("content/_kit/dodd-kit.css", "main{}".repeat(12000));
-    assert.match(documents.kitOverride(workspace).notice!, /64 KiB/);
+    assert.match(documents.kitOverride(workspace).notice!, /64 KB/);
     put("content/_kit/dodd-kit.css", "main { background: url(https://example.test/p.png) }\n");
     assert.match(documents.kitOverride(workspace).notice!, /load a file/);
     fs.rmSync(path.join(workspace, "content/_kit"), { recursive: true });
@@ -183,6 +183,8 @@ async function main() {
     for (const bad of ["/api/lessons", "javascript:alert(1)", "//evil.test", "/projects/ATLAS?tab=access&x=1", "http://example.test/", `https://u:${"p"}@example.test/`, "/settings"]) assert.notEqual(navigationTarget(bad)?.kind, "dashboard", bad);
     for (const fills of [true, "yes"]) assert.deepEqual(bridgeMessage({ dodd: "view/1", id: "1", type: "resize", height: 9, fills }), { id: "1", type: "resize", height: 9, fills: fills === true });
     assert.equal(navigationTarget("https://example.test/a?b=1")?.kind, "external");
+    for (const [own, to] of [["http://localhost:38472/tasks?task=T-0001", "/tasks?task=T-0001"], ["http://127.0.0.1:38472/library?item=x#part", "/library?item=x"], ["https://dodd.example.test/missions", "/missions"]]) assert.deepEqual(navigationTarget(own, "https://dodd.example.test"), { kind: "dashboard", href: to }, own);
+    for (const no of ["http://localhost:38472/review?tab=history", "http://localhost:38472/api/lessons", "http://localhost:3000/missions", `http://u:${"p"}@localhost:38472/missions`, "https://dodd.example.test/projects/ATLAS?tab=access", ""]) assert.equal(navigationTarget(no, "https://dodd.example.test"), null, no);
     assert.equal(navigationTarget("http://example.test/")?.kind, undefined);
   });
 
@@ -204,9 +206,8 @@ async function main() {
     assert.equal(made.ok, true, JSON.stringify(made));
     // U4: Review shows the view as the proposal's origin.
     const id = (made.result as { id: string }).id;
-    const { toReviewModel } = await import("../lib/review-state");
     const { createProjectContextService } = await import("@dodd/project-context");
-    assert.equal(toReviewModel(createProjectContextService({ workspaceRoot: workspace }).getUpdate({ project: "ATLAS", proposalId: id })).origin, "view:ATLAS/app");
+    assert.equal(createProjectContextService({ workspaceRoot: workspace }).getUpdate({ project: "ATLAS", proposalId: id }).origin, "view:ATLAS/app");
     assert.equal(fs.readFileSync(path.join(workspace, "content/projects/atlas/README.md"), "utf8"), "# Atlas\nGuide.\n", "never applied");
     // An outward action: confirm-required with the dialog's text; a stale artifact is refused.
     const ask = await answer({ action: "project.trigger", input: { name: "deploy", input: {} }, artifact: artifact() });

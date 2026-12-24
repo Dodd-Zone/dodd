@@ -126,6 +126,9 @@ export const P15 = {
     returned: { url: "/inbound?record=mail%3Am-2", change: archived(48, 50), expect: ["Returned", "You archived it earlier. The source shows new activity, so it is back."] },
     archived: { url: "/inbound?status=archived&record=mail%3Am-2", change: archived(1, 5), expect: ["Archived", "Restore", "Restoring puts it back in the list."] },
     "no-sources": { write: ({ put }) => put("dodd.config.yaml", "moduleRoots: []\n"), expect: "No sources are connected yet", never: "Nothing arrived" },
+    // The settings say where the packs are: without them no source is known, which is not the same as none.
+    "settings-damaged": { change: ({ put }) => put("dodd.config.yaml", "moduleRoots: [\n"), expect: /can't be read: Inbound sources/, never: ["No sources are connected yet", "Nothing arrived"] },
+    "record-unknown": { url: open, change: ({ put }) => put("dodd.config.yaml", "moduleRoots: [\n"), expect: "This record can't be read", never: "No source sends this record any more" },
     "task-fails": {
       url: open,
       act: async ({ page }) => {
@@ -139,7 +142,7 @@ export const P15 = {
       url: open,
       // The damaged file names an item: it may be this record's task.
       change: ({ put }) => put("content/tasks/T-0901-damaged.md", "---\nid: T-0901\n<<<<<<< ours\nsource: \"inbound:mail:m-1\"\n=======\ntitle: b\n>>>>>>> theirs\n---\n"),
-      expect: [/This record may have a task already: A task file can.t be read/, "Make a task"],
+      expect: ["This record may have a task already: not all tasks can be read. Repair what Details names before you make another one.", "Make a task"],
     },
     loading: { hold: PAYOUT, expect: "Loading records", never: PAYOUT },
     empty: { write: (kit) => write(kit, { mail: { rows: [] }, github: { rows: [] }, forms: { rows: [] } }), expect: "Nothing arrived" },

@@ -20,13 +20,23 @@ the bridge); this package is the kit half.
   only when `event.source` is the parent window. It never evaluates a string and builds no markup
   from data.
 - Links: a click on any `a[href]`, `area[href]` or `data-dodd-link` is cancelled in the capture phase, so
-  the frame never navigates itself; a target that is a dashboard path or an `https:` URL with no
-  whitespace, control character or backslash becomes a `navigate` message, anything else is dropped.
+  the frame never navigates itself. `#place` scrolls to that place in the document and opens a fold around it; an
+  app that cancels the press keeps such a link for itself. A
+  target that is a dashboard path or an `http(s):` URL with no whitespace, control character or backslash becomes
+  a `navigate` message; anything else becomes one with an empty `href`, so that the host can say that the link leads nowhere.
   `dodd.action` rejects at once with `too-large` (the 64 KiB limit is in UTF-8 bytes), `unsendable` (the
   input has no JSON form) or `no-host`; a refusal from the host carries its own `code`.
-- `kit.css` reads the dashboard's semantic tokens (`--surface-*`, `--fg*`, `--accent`,
-  `--project-accent`, status colours). Its `:where(:root)` block only fills in tokens a document
-  does not define. Dark only.
+- **The look is that of `@dodd/ui`.** `kit.css` carries a copy of its tokens (`--dodd-*`) in a
+  `:where(:root)` block, and `src/kit.selftest.mjs` fails when one of them is not the value in
+  `packages/ui/src/tokens`, or when a sign in `kit.js` is not its drawing. The names a report or the
+  workspace stylesheet may set (`--surface-*`, `--fg*`, `--accent`, `--project-accent`, the status
+  colours, `--font-*`, `--space-*`, `--text-*`, `--radius`) point at those tokens. The block only
+  fills in what a document does not define. Dark only.
+- **A report's own plain markup** gets the same heading type and the lines of the kit's tables and code
+  blocks, without a fill or a text colour of the kit's, and a `<table>` wider than its place scrolls in
+  its own box. These rules give way to any style of the report; a table with `border="0"` keeps no lines. The frame loads no font file, so headings take the font of the text.
+- A state is a sign and a word, never a colour or a bar alone: a step, a status and a callout have
+  their own drawing, and a callout says its tone to a screen reader.
 - `kitAssets()` returns `{ js, css, jsHash }`; `jsHash` is `sha256-<base64>`, to be quoted in
   `script-src`.
 
@@ -42,6 +52,6 @@ the bridge); this package is the kit half.
 | `dodd-cols` | `count="1\|2\|3"` |
 | `dodd-widget` | `label`, `value`, `unit`, `status`, `updated`, `state="ok\|loading\|invalid\|revoked"` |
 
-Tones are `ok`, `warn`, `danger`, `info`, `muted`; each is shown as a glyph and a word. The host
+Tones are `ok`, `warn`, `danger`, `info`, `muted`; each is shown as a drawing with its word (a callout's word is for screen readers). The host
 page supplies `<main>` (axe's only finding on a kit-only document is the missing landmark).
 Test: `pnpm --filter @dodd/view-kit selftest`.
