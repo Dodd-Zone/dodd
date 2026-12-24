@@ -132,6 +132,16 @@ flow("context.source", { server: "empty" }, async ({ page, phone, go }) => {
   await page.keyboard.press("Escape");
   await panel(page).waitFor({ state: "detached" });
   assert.deepEqual([query(page).get("item"), query(page).get("view"), query(page).get("q")], [null, null, "retry"]);
+  if (phone) return; // there the source is the page, and covers the tabs
+
+  // A tab takes the entry of the open source: Back leads to the tab before it, without the source.
+  await row.click();
+  await says(panel(page), /When to retry/);
+  await page.getByRole("navigation", { name: /: tabs$/ }).getByRole("link", { name: "Tasks", exact: true }).click();
+  await page.waitForURL(/tab=tasks/);
+  await page.goBack();
+  await eventually(() => assert.deepEqual([query(page).get("tab"), query(page).get("item"), query(page).get("q")], ["context", null, "retry"]));
+  await panel(page).waitFor({ state: "detached" });
 });
 
 flow("context.trouble", desktop, async ({ page, go }) => {
