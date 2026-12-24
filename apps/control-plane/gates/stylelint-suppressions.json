@@ -75,7 +75,7 @@
   },
   "apps/control-plane/app/styles/review.css": {
     "selector-disallowed-list": {
-      "count": 306
+      "count": 297
     }
   },
   "apps/control-plane/app/styles/sessions.css": {
