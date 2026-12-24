@@ -1,5 +1,5 @@
 // GET /api/tasks/:id/sessions — each session listed on the task: its title and where it ran, and what its copy-only resume command
-// needs (errata E1, for the old panel): { sessions: { "<session id>": { agent, title?, unread?, where?, cwd?, cwdExists? } } },
+// needs (errata E1, for the old panel): { sessions: { "<session id>": { agent, title?, where?, cwd?, cwdExists? } } },
 // the agent ("claude" | "codex" | "antigravity") and the folder the Sessions page
 // would `cd` to. A session whose transcript is not on this machine is left out,
 // so the task shows no resume command for it.
@@ -13,13 +13,13 @@ import { taskStore } from "@/lib/data/tasks";
 const ID = /^T-\d{4,}$/;
 const MAX_SESSIONS = 10;
 
-/** `unread`: its transcript can't be read, which is not the same as one without a title. */
-async function titleOf(session: string): Promise<{ title?: string; unread?: true; where?: string }> {
+/** Without a title where its transcript can't be read. */
+async function titleOf(session: string): Promise<{ title?: string; where?: string }> {
   try {
     const { label, where } = (await loadSessionDetail(session)) as { label?: unknown; where: string };
     return { ...(typeof label === "string" && label ? { title: label } : {}), where };
   } catch {
-    return { unread: true };
+    return {};
   }
 }
 

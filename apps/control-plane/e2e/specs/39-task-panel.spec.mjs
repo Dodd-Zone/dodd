@@ -536,7 +536,7 @@ flow("task.page", { server: "empty" }, async ({ page, phone, go }) => {
   await page.unrouteAll();
   await page.route((u) => /^\/api\/tasks\/[^/]+\/sessions$/.test(u.pathname), async (route) => {
     const { sessions } = await (await route.fetch()).json();
-    await route.fulfill({ json: { sessions: Object.fromEntries(Object.entries(sessions).map(([key, { title: _title, ...info }]) => [key, { ...info, unread: true }])) } });
+    await route.fulfill({ json: { sessions: Object.fromEntries(Object.entries(sessions).map(([key, { title: _title, where: _where, ...info }]) => [key, info])) } });
   });
   await page.reload();
   await panel(page).getByRole("link", { name: "Session with a title that can't be read" }).first().waitFor();
