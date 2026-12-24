@@ -69,7 +69,7 @@ export const dashboardTableSchema = z.object({
 export const TASK_CHIPS_MAX = 3;
 export const taskChipSchema = z.object({
   label: z.string().min(1).max(40),
-  tone: z.enum(["ok", "warn", "danger"]).optional(),
+  tone: z.enum(["ok", "warn", "danger", "running"]).optional(),
   icon: z.enum(DASHBOARD_ICONS).optional(),
   title: z.string().max(300).optional(),
 }).strict();

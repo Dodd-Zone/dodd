@@ -233,7 +233,7 @@ export function taskOf(q: Decision, tasks: Task[], resolve: ReturnType<typeof ta
   let id = q.task_id;
   if (id === undefined) {
     try {
-      id = resolve(q.asked_by.ref, q.created);
+      id = resolve(q.asked_by.ref, q.created ?? ""); // as the answer finds it: without a time, none
     } catch {
       id = null; // a broken task file leaves it open: say nothing rather than guess
     }

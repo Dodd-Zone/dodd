@@ -329,7 +329,7 @@ export const ADVICE: Record<string, string> = {
 };
 const WAITING = { word: "Waiting", role: "info" } as const;
 
-const goesTo = ({ question: q, askedBy, jobsUnread }: QuestionRecord) => (q.asked_by.kind === "task" ? "is written into the task" : q.asked_by.kind === "session" ? "waits for the session that asked"
+const goesTo = ({ question: q, askedBy, jobsUnread }: QuestionRecord) => (q.asked_by.kind === "task" ? (askedBy.href ? "is written into the task" : "is kept in History, but the task that asked can't be found here") : q.asked_by.kind === "session" ? "waits for the session that asked"
   : askedBy.kind === "job" ? "goes to the job's next run"
   : jobsUnread ? "is kept, but not every job definition can be read, so the job that asked wasn't found" : "is kept, but no job of that name was found");
 /** How many answers the line under a question names. */

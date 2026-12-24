@@ -50,7 +50,7 @@ export interface DashboardTable {
 /** A chip a provider shows on a task (task detail and Work rows). */
 export interface DashboardTaskChip {
   label: string;
-  tone?: "ok" | "warn" | "danger";
+  tone?: DashboardCell["tone"];
   icon?: DashboardIcon;
   /** The full text, shown as the chip's tooltip. */
   title?: string;

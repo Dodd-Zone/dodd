@@ -440,6 +440,12 @@ async function main() {
       assert.deepEqual(await from(`question:${id}`), ["task", asking.key ?? asking.id, `/tasks?task=${asking.id}`], ref);
       fs.rmSync(at(`.dodd/decisions/${id}.json`));
     }
+    // Without the time it was asked, or with a task made later, its answer goes into no task, so none is named as found.
+    for (const [id, created] of [["Q-notime01", undefined], ["Q-before01", "2020-01-01T00:00:00.000Z"]] as const) {
+      put(`.dodd/decisions/${id}.json`, { id, question: "Which way?", options: ["Yes", "No"], allow_other: false, asked_by: { kind: "task", ref: asking.id }, created, answer: { choice: "Yes", at: new Date().toISOString() } });
+      assert.deepEqual(await from(`question:${id}`), ["task", asking.id, null], id);
+      fs.rmSync(at(`.dodd/decisions/${id}.json`));
+    }
     assert.deepEqual(await from(`question:${byJob.id}`), ["source", "nightly", null]);
     assert.deepEqual(await from("candidate:c-take"), ["session", "x", null]);
     assert.deepEqual((await from("proposal:p-reject"))?.[1], "dodd-improve");
