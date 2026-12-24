@@ -30,7 +30,7 @@ export const P16 = {
         await typing.fill(`${ws}/not-there`);
         await typing.press("Enter");
       },
-      expect: "This path no longer exists",
+      expect: "This path is not there any more",
     },
     "key-taken": { act: async ({ page }) => { await add(page); await dialog(page).getByRole("textbox", { name: /^Key/ }).fill("ATLAS"); }, expect: "Another project has this key." },
     // Not held at a name: the layout knows the names of all projects, and its part of the answer comes before the page.

@@ -41,7 +41,7 @@ check("readProjectLogo: usable files read; every other case says why", () => {
   assert.equal((readProjectLogo(dir, "assets/logo.svg") as { type: string }).type, "image/svg+xml");
   const why = (rel: string) => (readProjectLogo(dir, rel) as { reason: string }).reason;
   assert.match(why("assets/missing.png"), /does not exist/);
-  assert.match(why("assets/big.png"), /larger than 256 KiB/);
+  assert.match(why("assets/big.png"), /larger than 256 KB/);
   assert.match(why("assets/notes.png"), /not a PNG, JPEG, WebP, GIF or SVG/);
   assert.match(why("assets/page.png"), /not a PNG/);
   assert.match(why("assets"), /not a file/);

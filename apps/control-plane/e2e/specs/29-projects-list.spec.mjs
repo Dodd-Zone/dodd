@@ -297,7 +297,7 @@ flow("projects.add", { server: "empty" }, async ({ page, phone, go }) => {
       const folder = dialog(page).getByRole("combobox", { name: /^Folder/ });
       await folder.fill(path.join(ws, "not-there"));
       await folder.press("Enter");
-      await dialog(page).getByText("This path no longer exists").waitFor();
+      await dialog(page).getByText("This path is not there any more").waitFor();
       const file = path.join(ws, "a-file.txt");
       fs.writeFileSync(file, "made up\n");
       await folder.fill(file);
@@ -308,7 +308,7 @@ flow("projects.add", { server: "empty" }, async ({ page, phone, go }) => {
       await page.getByRole("option", { name: /^Use “/ }).waitFor();
       await folder.press("Enter");
       await eventually(async () => assert.equal(await folder.inputValue(), ws));
-      await dialog(page).getByText("This path no longer exists").waitFor({ state: "detached" });
+      await dialog(page).getByText("This path is not there any more").waitFor({ state: "detached" });
     }
 
     // No answer, and a name that is taken: the text stays.

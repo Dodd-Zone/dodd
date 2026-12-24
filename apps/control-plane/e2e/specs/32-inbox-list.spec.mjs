@@ -104,7 +104,7 @@ flow("inbox.list", { server: "empty" }, async ({ page, phone, go }) => {
 
 // What every record does: ways to close, focus, a link, gone, can't be read, and that opening writes nothing.
 flow("inbox.record", { server: "empty" }, async ({ page, phone, go }) => {
-  await expectRecord(page, go, { url: url("?status=all"), param: "note", name: "Archive old VERGE checkout experiments", noun: "note", from: "/api/inbox/record", phone, missing: "This note is no longer in the Inbox. It was filed as something else, or deleted for good." });
+  await expectRecord(page, go, { url: url("?status=all"), param: "note", name: "Archive old VERGE checkout experiments", noun: "note", from: "/api/inbox/record", phone, missing: "This note is no longer in the Inbox. It may have been filed as something else or deleted." });
 });
 
 flow("inbox.phone", { server: "empty", kinds: ["phone"] }, async ({ page, go }) => {
