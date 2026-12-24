@@ -25,7 +25,7 @@ export function InboundList({ view }: { view?: Loading<InboundPage> }) {
     <ListPage<InboundPage>
       view={view}
       noun={["record", "records"]}
-      none={(page) => (page.sources.length ? "Nothing arrived" : "No Inbound sources are installed. A module adds one by declaring it under contributes.inbound in its dodd.module.yaml.")}
+      none={(page) => (page.sources.length ? "Nothing arrived" : "No sources are connected yet")}
       fields={fieldsOf}
       layout={{ cells: [80, { width: 88, end: true }], status: 128 }}
       record={record}

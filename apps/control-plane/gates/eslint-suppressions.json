@@ -130,11 +130,6 @@
       "count": 1
     }
   },
-  "apps/control-plane/components/inbound/SrcIcon.tsx": {
-    "dodd/legacy-class": {
-      "count": 1
-    }
-  },
   "apps/control-plane/components/library/LessonApproval.tsx": {
     "dodd/legacy-class": {
       "count": 6

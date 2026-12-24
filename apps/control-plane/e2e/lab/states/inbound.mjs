@@ -31,6 +31,26 @@ const MAIL = [
 const FORMS = [row("f-1", FORM, 3), row("f-2", "Partner form: a new shop asks for a test account", 49)];
 const SOURCES = [["mail", "Support mail"], ["forms", "Partner forms"]];
 
+// The mail source says more about each record, as frame 0045 shows one: its columns, a fact and the words of the message.
+const tableOf = (rows) => ({
+  version: 1,
+  order: "source",
+  columns: [{ header: "Subject", fill: true }, { header: "From" }, { header: "Mailbox", mono: true }],
+  filters: [{ id: "", label: "All" }],
+  empty: "Nothing waiting.",
+  items: Object.fromEntries(rows.map((r) => [r.key, {
+    group: "Open", sort: r.age_iso, filters: [""],
+    cells: [[{ text: r.title }], [{ text: "A shop owner" }], [{ text: "support" }]],
+    detail: {
+      title: r.title.slice(0, 200), // the limit of a detail's title; the long state's row is longer
+      facts: [{ label: "Shop", cells: [{ text: "Ashfield Books" }] }],
+      blocks: [{ heading: "Message", text: "Two payouts of the same amount came in this morning, one minute apart.\n\nThe shop asks which of them is right before it books them." }],
+    },
+  }])),
+});
+/** The entry that hid a record: when it was archived, and the activity it had then. */
+const archived = (at, activity) => ({ put }) => put(".dodd/inbound/archive.json", JSON.stringify({ "mail:m-2": { archivedAt: before(at), activityAt: before(activity) } }));
+
 // A source that a provider reads comes with a pack: only there can one answer some rows and say that it could not read the rest.
 const write = ({ ws, put }, rows = {}, sources = SOURCES) => {
   installSiblingPack(ws, PACK, "1.0.0");
@@ -44,11 +64,10 @@ const write = ({ ws, put }, rows = {}, sources = SOURCES) => {
     dashboardProvider: { version: 1, entry: "../../provider.cjs" },
     contributes: { inbound: sources.map(([id, label]) => ({ id, label, reader: "provider", renderer: "provider" })) },
   }));
-  put(`${pack}/rows.json`, JSON.stringify({
-    mail: { rows: MAIL },
-    forms: { rows: FORMS, error: "Only the first page of forms could be read.", detail: "page 2: timed out" },
-    ...rows,
-  }));
+  const said = { mail: { rows: MAIL }, forms: { rows: FORMS, error: "Only the first page of forms could be read.", detail: "page 2: timed out" }, ...rows };
+  // Every row of a source with a table needs its item.
+  said.mail = { ...said.mail, table: tableOf(said.mail.rows) };
+  put(`${pack}/rows.json`, JSON.stringify(said));
   put("dodd.config.yaml", `moduleRoots: [${pack}/modules]\n`);
 };
 const WITH_ALERTS = [...SOURCES, ["alerts", "Release alerts"]];
@@ -66,7 +85,10 @@ export const P15 = {
       expect: ["Answer the question about the payout day", "Open T-0900", "Archive in Dodd"],
       never: "Make a task",
     },
-    record: { url: open, expect: ["Make a task", "Archive in Dodd", "A task gets a copy of its text and a link back. Archiving hides it here and in Review until it shows new activity. Nothing changes at the source.", "Open at Support mail"] },
+    record: { url: open, expect: ["Ashfield Books", "Make a task", "Archive in Dodd", "A task gets a copy of its text and a link back. Archiving hides it here and in Review until it shows new activity. Nothing changes at the source.", "Open at Support mail"] },
+    returned: { url: "/inbound?record=mail%3Am-2", change: archived(48, 50), expect: ["Returned", "You archived it earlier. The source shows new activity, so it is back."] },
+    archived: { url: "/inbound?status=archived&record=mail%3Am-2", change: archived(1, 5), expect: ["Archived", "Restore", "Restoring puts it back in the list."] },
+    "no-sources": { write: ({ put }) => put("dodd.config.yaml", "moduleRoots: []\n"), expect: "No sources are connected yet", never: "Nothing arrived" },
     "task-fails": {
       url: open,
       act: async ({ page }) => {
