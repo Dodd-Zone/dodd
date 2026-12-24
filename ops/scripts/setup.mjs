@@ -418,7 +418,9 @@ async function installPacks({ o, io, run, out, core, L, childEnv, gitAvailable, 
       root = r.stdout.match(/moduleRoots[^\n]*\n\s+- (\S+)/)?.[1] ?? null;
     }
     if (!root && fs.existsSync(path.join(dir, 'modules'))) root = `../packages/${entry.repo}/modules`;
-    if (root && addModuleRoot(core, L.ws, root)) out(`Packs: added ${root} to moduleRoots.`);
+    try {
+      if (root && addModuleRoot(core, L.ws, root)) out(`Packs: added ${root} to moduleRoots.`);
+    } catch { out(`Packs: moduleRoots was not changed; add ${root} to it yourself.`); }
     const fragment = path.join(L.org, 'packages', entry.repo, 'CLAUDE.fragment.md');
     const md = path.join(L.ws, 'CLAUDE.md');
     const line = `@../packages/${entry.repo}/CLAUDE.fragment.md`;

@@ -260,6 +260,26 @@ async function main() {
   fs.writeFileSync(path.join(crlf, 'dodd.config.yaml'), '# mine\r\nmoduleRoots:\r\n  - a\r\n');
   addModuleRoot(core, crlf, '../packages/x/modules');
   assert.equal(fs.readFileSync(path.join(crlf, 'dodd.config.yaml'), 'utf8'), '# mine\r\nmoduleRoots:\r\n  - a\r\n  - ../packages/x/modules\r\n', 'CRLF kept');
+  // Switched-off entries under an empty key stay, also in the template without its `[]`.
+  const template = fs.readFileSync(path.join(core, 'templates', 'workspace', 'dodd.config.yaml'), 'utf8').replace(/^moduleRoots: \[\]/m, 'moduleRoots:');
+  for (const [name, before] of [['switched off', 'moduleRoots:\n  # - ../packages/one/modules\n  # - ../packages/two/modules  (off until Friday)\nidentity:\n  name: Ada\n'],
+    ['off at the end', 'moduleRoots: # mine\n# - ../packages/one/modules\n'], ['template', template]]) {
+    const dir = path.join(tmp, `roots ${name}`);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'dodd.config.yaml'), before);
+    assert.equal(addModuleRoot(core, dir, '../packages/x/modules'), true, name);
+    const after = fs.readFileSync(path.join(dir, 'dodd.config.yaml'), 'utf8');
+    for (const comment of before.match(/#.*/g)) assert.ok(after.includes(comment.trim()), `${name} keeps ${comment}:\n${after}`);
+    assert.deepEqual(yaml.parse(after).moduleRoots, ['../packages/x/modules'], name);
+  }
+  // A text or a shared list is left alone.
+  for (const [name, before] of [['a text', 'moduleRoots: ../a\n'], ['an alias', 'x: &r [a]\nmoduleRoots: *r\n'], ['an anchor', 'moduleRoots: &r [a]\nx: *r\n']]) {
+    const dir = path.join(tmp, `roots ${name}`);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'dodd.config.yaml'), before);
+    assert.throws(() => addModuleRoot(core, dir, '../packages/x/modules'), (e) => e.failed === 'form', name);
+    assert.equal(fs.readFileSync(path.join(dir, 'dodd.config.yaml'), 'utf8'), before, name);
+  }
   // A link is written through, and the file keeps its rights (links need a right Windows often lacks).
   const linked = path.join(tmp, 'roots linked');
   fs.mkdirSync(linked, { recursive: true });
@@ -274,6 +294,19 @@ async function main() {
     assert.match(fs.readFileSync(target, 'utf8'), /packages\/x\/modules/);
     if (process.platform !== 'win32') assert.equal(fs.statSync(target).mode & 0o777, 0o600, 'rights kept');
   }
+  // A relative link, reached through a workspace folder that is itself a link.
+  const linkedWs = path.join(tmp, 'roots home', 'ws');
+  fs.mkdirSync(linkedWs, { recursive: true });
+  fs.writeFileSync(path.join(tmp, 'roots home', 'shared.yaml'), 'moduleRoots: []\n');
+  const via = path.join(tmp, 'roots via');
+  fs.symlinkSync(linkedWs, via, 'junction');
+  if (process.platform !== 'win32') { // Windows reads a relative link from the path it was reached by
+    fs.symlinkSync(path.join('..', 'shared.yaml'), path.join(linkedWs, 'dodd.config.yaml'), 'file');
+    addModuleRoot(core, via, '../packages/x/modules');
+    assert.match(fs.readFileSync(path.join(tmp, 'roots home', 'shared.yaml'), 'utf8'), /packages\/x\/modules/);
+    assert.ok(fs.lstatSync(path.join(linkedWs, 'dodd.config.yaml')).isSymbolicLink());
+  }
+  fs.unlinkSync(via);
   // Reading and writing fail with their own word, and the file stays.
   const stuck = path.join(tmp, 'roots stuck');
   fs.mkdirSync(stuck, { recursive: true });

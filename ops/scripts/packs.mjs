@@ -558,7 +558,8 @@ async function moveCommand(o, options, { out, err, env = process.env }) {
     try {
       if (addModuleRoot(coreRoot, options.workspaceRoot, r.moduleRoot)) out(`Added ${r.moduleRoot} to moduleRoots in the workspace's dodd.config.yaml.`);
     } catch (e) {
-      out(`dodd.config.yaml could not be ${e.failed ?? 'read'}, so it was not changed. Replace the moduleRoots you have with:\nmoduleRoots:\n  - ${r.moduleRoot}`);
+      const why = e.failed === 'form' ? "Dodd can't change this form of moduleRoots in dodd.config.yaml" : `dodd.config.yaml could not be ${e.failed ?? 'read'}`;
+      out(`${why}, so it was not changed. Add this entry to moduleRoots; if it is empty or [], replace it:\nmoduleRoots:\n  - ${r.moduleRoot}`);
     }
   }
   return 0;

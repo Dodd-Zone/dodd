@@ -406,7 +406,7 @@ try {
   put(unreadable.opts.ws, 'dodd.config.yaml', bad);
   const u = await install(unreadable);
   check('a config that cannot be read is not touched, and both lines are printed',
-    u.code === 0 && fs.readFileSync(path.join(unreadable.opts.ws, 'dodd.config.yaml'), 'utf8') === bad && u.said.includes('could not be read') && u.said.includes('Replace the moduleRoots you have with:\nmoduleRoots:\n  - ../packages/dodd-pack-workspace-automation/modules'), `code ${u.code}: ${u.said.slice(-450)}`);
+    u.code === 0 && fs.readFileSync(path.join(unreadable.opts.ws, 'dodd.config.yaml'), 'utf8') === bad && u.said.includes('could not be read') && u.said.includes('Add this entry to moduleRoots; if it is empty or [], replace it:\nmoduleRoots:\n  - ../packages/dodd-pack-workspace-automation/modules'), `code ${u.code}: ${u.said.slice(-450)}`);
 
 } finally {
   for (const link of outward) { try { if (fs.lstatSync(link).isSymbolicLink()) (process.platform === 'win32' ? fs.rmdirSync : fs.unlinkSync)(link); } catch { /* gone */ } }
