@@ -6,8 +6,9 @@ release. Until then it counts where the two differ: the list says what is **wait
 **Waiting** is the shared counter's number, the one the project's page shows as **Waiting on me**: everything that waits in
 Review for that project, not only questions. The task numbers are those of Tasks.
 
-- "3+" means that something could only be read in part, so at least 3 wait. What belongs to no project (Inbound, lessons,
-  feedback reports, an update of a project that was removed) adds no "+".
+- "3+" means that something could only be read in part, so at least 3 wait. The numbers of tasks say it too, while a task
+  file of the project can't be read. What belongs to no project (Inbound, lessons, feedback reports, an update of a project
+  that was removed) or to another one (its task, its question) adds no "+".
 - A number that can't be read is a dash, never 0: the counter or the tasks can't be read, or none was found while something
   that could hold one can't be read (a knowledge update, an approval, a roadmap, or a question that this project could have
   asked).
@@ -16,8 +17,13 @@ Review for that project, not only questions. The task numbers are those of Tasks
 
 **How a project stands.** *Needs attention*: something waits for you or a task is overdue. *On track*: a task is due today, or
 something changed today or yesterday. *Quiet*: everything else. *Unknown*: something that can't be read could change the
-answer, also a mission or a session log, which is named above the list. A paused or archived project shows that word. The
-rule is `projectState` in `lib/pages/projects.ts`.
+answer, also a mission or a session log, which is named above the list. A session log concerns the project of its mission; a
+task, a question or a mission whose own file can't say whose it is concerns every project. A paused or archived project shows
+that word.
+
+The Overview, this list and the project's page say the same state and the same numbers, because all three take them from
+`listedProject` in `lib/pages/projects.ts`; `scripts/project-one-state.selftest.ts` compares them. The Overview shows the first
+six projects in which something is overdue, due today or waiting, in the order of **Sort: Attention**.
 
 Under **Sort: Attention** each waiting item counts 3, an overdue task 2 and one due today 1; equal projects stand by their
 last change.

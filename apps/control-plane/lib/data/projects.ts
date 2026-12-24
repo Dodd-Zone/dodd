@@ -13,7 +13,7 @@ import type { Counts } from "@dodd/tasks/counts";
 import { readProjectDocuments, ProjectRegistryError, type InvalidProjectManifest, type ManifestRecord } from "@dodd/core-lib/project-identity";
 import { WORKSPACE_ROOT, CONTENT_ROOT, STATE_ROOT } from "@/lib/config";
 import { loadCounts } from "@/lib/data/counts";
-import { missionRecorded, missionSlugs } from "@/lib/data/missions";
+import { missionRecorded } from "@/lib/data/missions";
 import { getItemScan } from "@/lib/data/server";
 import { taskStore, workspaceTimeZone, workspaceToday } from "@/lib/data/tasks";
 import { displayTitle } from "@/lib/format/display";
@@ -27,10 +27,10 @@ import { missionHomes } from "@/lib/ties";
 /**
  * `unread`: why a part is missing from the model. Its numbers are then too low, so a page must not show them as they are.
  * `questions`: no question could be read; `questionFiles`: these couldn't. `items`: no mission or session could be listed;
- * `activity`: some couldn't be read. `waiting`: why a number of what waits is not known.
+ * `activity`: some couldn't be read, `lost`: these, each with its mission, or with null when whose it is can't be said. `waiting`: why a number of what waits is not known.
  */
 export type ProjectsRead =
-  | { ok: true; model: ReturnType<typeof buildProjects>; records: ManifestRecord[]; unread: { questions?: string; questionFiles?: UnreadDecision[]; items?: string; activity?: string; waiting?: string[]; settings?: string } }
+  | { ok: true; model: ReturnType<typeof buildProjects>; records: ManifestRecord[]; unread: { questions?: string; questionFiles?: UnreadDecision[]; items?: string; activity?: string; lost?: { mission: string | null; reason: string }[]; waiting?: string[]; settings?: string } }
   | { ok: false; error: string };
 
 /** One read of the shared counter for a request; null: it failed as a whole. */
@@ -63,9 +63,10 @@ function waitingIn(counted: Counts | null, shut: string | null | undefined, aske
     why: failed ? [failed] : [...new Set(unread.map((u) => u.reason))],
     of: (key: string): Pick<ProjectCard, "questions" | "atLeast"> => {
       if (failed) return { questions: null };
-      const row = rows.get(key), found = row?.now ?? 0;
+      const found = rows.get(key)?.now ?? 0;
+      // The row's own `partial` also counts a question of another project.
       const short = unread.length > 0 || asked.some((p) => p === undefined || p === key);
-      return { questions: found || !short ? found : null, ...(row?.partial || short ? { atLeast: true } : {}) };
+      return { questions: found || !short ? found : null, ...(short ? { atLeast: true } : {}) };
     },
   };
 }
@@ -94,7 +95,8 @@ function sharedKey(): string | undefined {
   return files && `${files.join(" and ")} use the same key, ${key}. Give each project a key of its own, then retry.`;
 }
 
-export async function loadProjects(): Promise<ProjectsRead> {
+/** `counted`: the shared counter's answer, where the page has asked it already. */
+export const loadProjects = cache(async (counted?: Counts): Promise<ProjectsRead> => {
   try {
     const invalid: InvalidProjectManifest[] = [];
     const { canonical } = readProjectDocuments(WORKSPACE_ROOT, (issue) => invalid.push(issue));
@@ -108,7 +110,15 @@ export async function loadProjects(): Promise<ProjectsRead> {
       return { items: [], problems: [] };
     });
     const lost = problems.filter(ofMissions);
-    if (lost.length) unread.activity = firstNames(lost.map((p) => `content/${p.id}: ${p.reason}`));
+    if (lost.length) {
+      // The mission's own file says whose it is.
+      const shut = (slug: string) => lost.some((p) => p.id === `missions/${slug}` || p.id === `missions/${slug}/README.md`);
+      unread.lost = lost.map((p) => {
+        const slug = p.id.split("/")[1];
+        return { mission: slug && !shut(slug) ? slug : null, reason: `content/${p.id}: ${p.reason}` };
+      });
+      unread.activity = firstNames(unread.lost.map((l) => l.reason));
+    }
     let skipped: UnreadDecision[] = [];
     const questions = (() => {
       try {
@@ -120,7 +130,8 @@ export async function loadProjects(): Promise<ProjectsRead> {
     if (skipped.length) unread.questionFiles = skipped;
     const projectOf = projectResolver(settings);
     // Without the folder of the questions no number is right: the project's page says so for every project.
-    const waiting = waitingIn(await counter(), unread.questions ? "The questions can't be read." : whyUnread("tasks"), skipped.map((u) => askedIn(u, tasks, projectOf)));
+    const shut = whyUnread("tasks");
+    const waiting = waitingIn(counted ?? (await counter()), unread.questions ? "The questions can't be read." : shut, skipped.map((u) => askedIn(u, tasks, projectOf)));
     if (waiting.why.length) unread.waiting = waiting.why;
     const timeZone = workspaceTimeZone();
     const sessions = items.flatMap((i) => {
@@ -134,7 +145,7 @@ export async function loadProjects(): Promise<ProjectsRead> {
         mtime: missionRecorded(slug, i.mtime),
       };
     });
-    const tasksOf = tasksByMission(tasks.filter((t) => !t.broken), missions.length ? missionSlugs() : [], missionHomes(settings.projects));
+    const tasksOf = tasksByMission(tasks.filter((t) => !t.broken), missions.map((m) => m.slug), missionHomes(settings.projects));
     return {
       ok: true,
       records: canonical,
@@ -146,6 +157,8 @@ export async function loadProjects(): Promise<ProjectsRead> {
         tasks,
         projectOf,
         waiting: waiting.of,
+        tasksShut: Boolean(shut),
+        lostIn: unread.items ? [null] : unread.lost?.map((l) => l.mission),
         statusLabels: Object.fromEntries(settings.statuses.map((s) => [s.id, s.label])),
         missions: missions.map((m) => ({ ...m, lastActivity: lastActivityOf(m.mtime, sessions.filter((s) => s.mission === m.slug).map((s) => s.mtime), tasksOf.get(m.slug) ?? []) })),
         sessions,
@@ -157,4 +170,4 @@ export async function loadProjects(): Promise<ProjectsRead> {
     if (!(error instanceof ProjectRegistryError)) return { ok: false, error: "The projects could not be read." };
     return { ok: false, error: (error.code === "conflict" && sharedKey()) || error.message };
   }
-}
+});
