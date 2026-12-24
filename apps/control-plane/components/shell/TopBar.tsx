@@ -117,7 +117,8 @@ export function usePhoneBack(href: string | null, close: () => void) {
 
 /**
  * The page's title and context line, in the top bar. Rendered by PageHeading. `inPage`: a record's page draws its title itself, however long
- * it is. The bar then ends its trail with it, and on a phone names the destination beside Back (frames 0054 and 0040).
+ * it is. The bar then ends its trail with it, and on a phone names the destination beside Back (frames 0054 and 0040). While a record lies
+ * over that page, its title is covered and the destination is the first heading.
  */
 export function PageTitle({ title, sub, trail = [], inPage = false }: { title: ReactNode; sub?: ReactNode; trail?: Crumb[]; inPage?: boolean }) {
   const ctx = useContext(TopBarCtx);
@@ -141,7 +142,7 @@ export function PageTitle({ title, sub, trail = [], inPage = false }: { title: R
           <span>Back</span>
         </Link>
       ) : null}
-      {inPage ? <span data-part="place">{dest?.label}</span> : <h1 ref={titleRef}>{shown}</h1>}
+      {!inPage ? <h1 ref={titleRef}>{shown}</h1> : over ? <h1 data-part="place">{dest?.label}</h1> : <span data-part="place">{dest?.label}</span>}
       {/* Under a record that lies over the list the line isn't seen, but goes on working: PageUpdated reads the page again every minute. */}
       {sub && over ? <div hidden>{sub}</div> : null}
       {sub && !over ? (

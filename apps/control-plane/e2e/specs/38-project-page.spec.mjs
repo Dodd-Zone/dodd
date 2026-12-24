@@ -10,7 +10,7 @@ import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashbo
 import { atlas, hoursAgo, tree, writeProjectPage } from "../fixtures/project-page.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
 import { LARGE } from "../lib/device.mjs";
-import { count, expectAccessible, focused, links } from "../lib/list-page.mjs";
+import { count, expectAccessible, expectHeadings, focused, links } from "../lib/list-page.mjs";
 import { eventually, settle } from "../lib/page.mjs";
 import { settled } from "../lib/record.mjs";
 import { flow } from "../lib/spec.mjs";
@@ -342,6 +342,12 @@ flow("project.overview", { server: "empty" }, async ({ page, phone, go }) => {
   if (phone) {
     assert.deepEqual([...places].sort((a, b) => a.y - b.y).map((p) => p.name), PARTS, "one column, in this order");
     await expectTargets(page, { scope: ".dodd-project-overview", allow: ".dodd-row" });
+    // An agent's link in a row is as tall as a finger, and the link of the row's title keeps as much beside it.
+    for (const name of ["Agents working now", "Worktrees"]) {
+      const { height } = await part(page, name).getByRole("link", { name: /Agent working now/ }).first().boundingBox();
+      assert.ok(height >= 44, `${name}: ${height} px`);
+    }
+    await expectAccessible(page, ".dodd-project-overview", ["target-size"]);
   } else {
     const now = places.filter((p) => ["Agents working now", "Worktrees", "Recent activity"].includes(p.name));
     assert.ok(now.every((p) => p.x > places[1].x + places[1].width), "what happens now stands on the right");
@@ -491,6 +497,7 @@ flow("project.panel", { server: "empty" }, async ({ page, phone, go }) => {
     await openRecord(page, "Payout rounding");
     assert.equal(searchOf(), `?tab=missions&mission=${slug}`);
     await expectAccessible(page);
+    await expectHeadings(page);
     await expectNotClipped(page, { scope: "main" });
     // Beside its tasks, which open here, a question says that it leads to Review.
     const asked = { id: "Q-0000009997", question: "Round up or down?", options: ["Up", "Down"], allow_other: true, asked_by: { kind: "task", ref: "T-9997" }, task_id: "T-9997", created: hoursAgo(1) };
@@ -640,7 +647,7 @@ flow("project.keys", desktop, async ({ page, go }) => {
   });
 });
 
-flow("project.mission-waits", { server: "empty" }, async ({ page, go }) => {
+flow("project.mission-waits", { server: "empty" }, async ({ page, phone, go }) => {
   // An idea from a session of the mission: it has no project, so Review with this project as the filter wouldn't show it.
   const slug = "2026-12-01-payout-rounding", source = `missions/${slug}/sessions/2026-12-02-rounding/interaction-log.md`;
   const idea = (n, title) => ({ cid: `p-wait-${n}`, status: "pending", source: { kind: "log", path: source, session: "2026-12-02-rounding", date: "2026-12-02" }, draft: { title, summary: `${title}.`, layer: "core", evidence: [] }, mentions: [], created: hoursAgo(n) });
@@ -661,6 +668,16 @@ flow("project.mission-waits", { server: "empty" }, async ({ page, go }) => {
     await openRecord(page, "Keep the sixth digit");
     await openRecord(page, "Round half to even");
     assert.equal(new URL(page.url()).searchParams.get("mission"), slug);
+    if (phone) return; // there the open record covers the rows
+    // It takes the place of a record that is open already, as the title of the row does: one Back leads to the tab.
+    await go(url("ATLAS", "?tab=overview"));
+    await part(page, "Recent tasks").locator(".dodd-row a").first().click();
+    await page.waitForURL((u) => u.searchParams.has("task"));
+    await settled(page);
+    await waits().click();
+    await openRecord(page, "Keep the sixth digit");
+    await page.goBack();
+    await eventually(() => assert.equal(search(page), "?tab=overview"));
   });
 });
 

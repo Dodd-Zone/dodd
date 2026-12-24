@@ -11,7 +11,7 @@ import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashbo
 import { fileOf, RETRY } from "../fixtures/project-context.mjs";
 import { writeProjects } from "../fixtures/projects.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
-import { expectAccessible } from "../lib/list-page.mjs";
+import { expectAccessible, expectHeadings } from "../lib/list-page.mjs";
 import { eventually } from "../lib/page.mjs";
 import { flow } from "../lib/spec.mjs";
 
@@ -140,6 +140,7 @@ flow("context.source", { server: "empty" }, async ({ page, phone, go }) => {
   await expectNotClipped(page, { scope: ".dodd-project-context .dodd-panel" });
   if (phone) await expectTargets(page, { scope: ".dodd-project-context .dodd-panel" });
   await expectAccessible(page);
+  await expectHeadings(page);
   await page.waitForTimeout(600); // a panel refuses presses in its first half second: the second one of a double click isn't meant for it
   await panel(page).getByRole("tab", { name: "Raw" }).click();
   await says(panel(page), /status: agreed/);
