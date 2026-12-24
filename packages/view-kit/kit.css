@@ -56,11 +56,13 @@ a, .dk-link { color: var(--accent); }
 :where(h3, h4, h5, h6) { font: var(--dodd-type-row-title-weight) var(--dodd-type-row-title-size)/1.45 var(--font-sans); }
 :where(code, kbd, samp, pre) { font-family: var(--font-mono); font-size: var(--dodd-type-mono-size); }
 :where(pre) { max-width: 100%; overflow-x: auto; padding: var(--space-6); border: var(--dodd-border-width) solid var(--line); border-radius: var(--radius); }
-/* A table without a class has the quiet lines of the other tables; border="0" says that a table has none. */
-:where(body table:not([border="0"])) { border-collapse: collapse; border: var(--dodd-border-width) solid var(--line); font-variant-numeric: tabular-nums; }
-:where(body table:not([border="0"]) th, body table:not([border="0"]) td) { padding: var(--space-4) var(--space-5); border: 0 solid var(--line); border-bottom-width: var(--dodd-border-width); }
-:where(body table:not([border="0"]) th) { font-weight: var(--dodd-type-row-title-weight); }
-:where(body table:not([border="0"]) th:not([align])) { text-align: left; }
+/* A table without a class has the quiet lines of the other tables; border="0" says that a table has none, a role that it is only
+ * for the layout. Any other border="…" asks for upright lines too. */
+:where(body table:not([border="0"], [role="presentation"], [role="none"])) { border-collapse: collapse; border: var(--dodd-border-width) solid var(--line); font-variant-numeric: tabular-nums; }
+:where(body table:not([border="0"], [role="presentation"], [role="none"]) th, body table:not([border="0"], [role="presentation"], [role="none"]) td) { padding: var(--space-4) var(--space-5); border: 0 solid var(--line); border-bottom-width: var(--dodd-border-width); }
+:where(body table:not([border="0"], [role="presentation"], [role="none"]) th) { font-weight: var(--dodd-type-row-title-weight); }
+:where(body table:not([border="0"], [role="presentation"], [role="none"]) th:not([align])) { text-align: left; }
+:where(body table[border]:not([border="0"], [role="presentation"], [role="none"]) :is(th, td)) { border-width: var(--dodd-border-width); }
 /* A wide plain table scrolls in its own box: every one on a narrow screen, and elsewhere one that kit.js found wider than its place. */
 @media (max-width: 760px) { :where(body table) { display: block; width: fit-content; max-width: 100%; overflow-x: auto; } }
 :where(body table[data-dk-wide]) { display: block; width: fit-content; max-width: 100%; overflow-x: auto; }
@@ -74,11 +76,11 @@ a, .dk-link { color: var(--accent); }
   --_control: var(--dodd-size-control);
   padding: calc((var(--_control) - 1.5em) / 2 - var(--dodd-border-width)) calc(var(--dodd-space-sm) - var(--dodd-border-width));
   border: var(--dodd-border-width) solid light-dark(GrayText, transparent); border-radius: var(--radius);
-  background: lab(from currentColor clamp(13, (50 - l) * 999, 92) -3 -3 / 1); color: light-dark(ButtonText, var(--fg));
+  background: lab(from currentColor clamp(13, (50 - l) * 999999, 92) -3 -3 / 1); color: light-dark(ButtonText, var(--fg));
   font: var(--dodd-type-row-title-weight) var(--dodd-type-row-title-size)/1.5 var(--font-sans); cursor: pointer;
 }
-@media (hover: hover) { :where(html[data-dodd-mode="app"]) :where(button:not(.dk-sort, .dk-tab), input:is([type="button"], [type="submit"], [type="reset"])):where(:hover) { background: lab(from currentColor clamp(16, (50 - l) * 999, 88) -4 -4 / 1); } }
-:where(html[data-dodd-mode="app"]) :where(button, input:is([type="button"], [type="submit"], [type="reset"])):where(:disabled) { background: lab(from currentColor clamp(9, (50 - l) * 999, 95) -3 -3 / 1); color: light-dark(lab(from GrayText 45 a b / 1), var(--fg-3)); cursor: not-allowed; }
+@media (hover: hover) { :where(html[data-dodd-mode="app"]) :where(button:not(.dk-sort, .dk-tab), input:is([type="button"], [type="submit"], [type="reset"])):where(:hover) { background: lab(from currentColor clamp(16, (50 - l) * 999999, 88) -4 -4 / 1); } }
+:where(html[data-dodd-mode="app"]) :where(button, input:is([type="button"], [type="submit"], [type="reset"])):where(:disabled) { background: lab(from currentColor clamp(9, (50 - l) * 999999, 95) -3 -3 / 1); color: light-dark(lab(from GrayText 45 a b / 1), var(--fg-3)); cursor: not-allowed; }
 
 /* A status: sign and word, in its colour, without a fill. */
 .dk-pill { display: inline-flex; align-items: center; gap: var(--space-2); max-width: 100%; vertical-align: middle; color: var(--fg-2); font: var(--dodd-type-meta-weight) var(--text-meta)/1.4 var(--font-sans); }
@@ -100,11 +102,11 @@ dodd-header { padding-bottom: var(--space-5); border-bottom: var(--dodd-border-w
 
 /* dodd-stats */
 .dk-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: var(--space-5); margin: 0; }
-.dk-stat { display: grid; align-content: start; gap: var(--space-2); min-width: 0; padding: var(--space-5) var(--space-6); background: var(--surface-1); border: var(--dodd-border-width) solid var(--line); border-radius: var(--radius-tile); font-variant-numeric: tabular-nums; }
+.dk-stat { container-type: inline-size; display: grid; align-content: start; gap: var(--space-2); min-width: 0; padding: var(--space-5) var(--space-6); background: var(--surface-1); border: var(--dodd-border-width) solid var(--line); border-radius: var(--radius-tile); font-variant-numeric: tabular-nums; }
 .dk-stat-label { color: var(--fg-2); font: var(--dodd-type-meta-weight) var(--text-meta)/1.4 var(--font-sans); }
 .dk-stat-value { margin: 0; font: var(--dodd-type-big-number-weight) var(--dodd-type-big-number-size)/1.15 var(--font-display); overflow-wrap: anywhere; }
-/* Two cards beside each other on a phone: at the big size a long number would break in the middle. */
-@media (max-width: 760px) { .dk-stat-value { font-size: var(--text-page); } }
+/* In a narrow card, as two beside each other on a phone, a long number would break in the middle at the big size. */
+@container (max-width: 11rem) { .dk-stat-value { font-size: var(--text-page); } }
 .dk-stat[data-tone="ok"] .dk-stat-value { color: var(--ok); }
 .dk-stat[data-tone="warn"] .dk-stat-value { color: var(--warn); }
 .dk-stat[data-tone="danger"] .dk-stat-value { color: var(--danger); }
@@ -181,6 +183,7 @@ dodd-widget { padding: var(--space-5) var(--space-6); background: var(--surface-
 @media (max-width: 760px), (pointer: coarse) {
   .dk-tab { min-width: var(--dodd-size-control-phone); min-height: var(--dodd-size-control-phone); }
   .dk-input, .dk-sort { min-height: var(--dodd-size-control-phone); }
+  .dk-sort { min-width: var(--dodd-size-control-phone); }
   :where(html[data-dodd-mode="app"]) :where(button, input:is([type="button"], [type="submit"], [type="reset"])) { --_control: var(--dodd-size-control-phone); }
   /* Those that wrap onto a second line don't touch. */
   :where(html[data-dodd-mode="app"]) :where(button:not(.dk-sort, .dk-tab), input:is([type="button"], [type="submit"], [type="reset"])) { margin-block: var(--dodd-space-xs); }

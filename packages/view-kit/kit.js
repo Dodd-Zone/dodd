@@ -202,15 +202,18 @@
     });
   }
 
+  var ledes = new WeakMap();
   define("dodd-header", function (el) {
-    var lede = el.textContent.trim();
+    // Built again for an attribute that a script sets later: then its text is the kit's own, unless the script has written a new one.
+    if (!el.querySelector(".dk-header-row")) ledes.set(el, el.textContent.trim());
+    var lede = ledes.get(el);
     el.textContent = "";
     if (attr(el, "eyebrow")) el.appendChild(h("p", "dk-eyebrow", attr(el, "eyebrow")));
     var row = el.appendChild(h("div", "dk-header-row"));
     row.appendChild(h("h1", "dk-title", attr(el, "title") || document.title));
     if (tone(attr(el, "status"))) row.appendChild(pill(attr(el, "status"), attr(el, "status-label")));
     if (lede) el.appendChild(h("p", "dk-lede", lede));
-  });
+  }, ["title", "eyebrow", "status", "status-label"]);
 
   define("dodd-stats", function (el) {
     var tiles = Array.prototype.slice.call(el.children);
@@ -227,19 +230,20 @@
 
   define("dodd-progress", function (el) {
     var max = Math.max(number(attr(el, "max"), 100), 1);
-    var value = Math.min(Math.max(number(attr(el, "value"), 0), 0), max);
+    var given = number(attr(el, "value"), null), known = given !== null;
+    var value = Math.min(Math.max(given || 0, 0), max);
     var label = attr(el, "label") || "Progress";
     el.textContent = "";
     if (tone(attr(el, "tone"))) el.setAttribute("data-tone", attr(el, "tone"));
     var head = el.appendChild(h("div", "dk-progress-head"));
     head.appendChild(h("span", "dk-progress-label", label));
-    head.appendChild(h("span", "dk-progress-count", value + " of " + max));
+    head.appendChild(h("span", "dk-progress-count", known ? value + " of " + max : "Not known"));
     var bar = el.appendChild(h("div", "dk-bar"));
     bar.setAttribute("role", "progressbar");
     bar.setAttribute("aria-label", label);
     bar.setAttribute("aria-valuemin", "0");
     bar.setAttribute("aria-valuemax", String(max));
-    bar.setAttribute("aria-valuenow", String(value));
+    if (known) bar.setAttribute("aria-valuenow", String(value));
     bar.appendChild(h("div", "dk-bar-fill")).style.setProperty("--dk-pct", (value / max) * 100 + "%");
   });
 
@@ -282,7 +286,7 @@
     Array.prototype.forEach.call(document.querySelectorAll("pre, table"), function (box) {
       if (box.closest(".dk-table-wrap")) return;
       if (box.nodeName === "TABLE") fit(box);
-      var scrolls = box.scrollWidth > box.clientWidth + 1;
+      var scrolls = box.scrollWidth > box.clientWidth + 1 && /auto|scroll/.test(window.getComputedStyle(box).overflowX);
       if (scrolls && !box.hasAttribute("tabindex")) { box.setAttribute("tabindex", "0"); reached.add(box); }
       else if (!scrolls && reached.delete(box)) box.removeAttribute("tabindex");
     });
