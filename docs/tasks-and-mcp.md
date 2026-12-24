@@ -239,7 +239,8 @@ You can edit the file by hand, too. A save on the dashboard changes only what
 changed: your comments, blank lines, the order of the keys and top-level keys that
 this version doesn't know stay. A comment goes with the entry it touches, first the
 one below it, so a removed entry takes it along; a block with a blank line on each
-side, or between the list's key and its first entry, belongs to the list and stays.
+side, or right below the list's key with a blank line after it, belongs to the list
+and stays. Directly under an entry and indented like its fields, a comment goes with that entry.
 Where a save can't change the file in place (an anchor whose value goes while
 an alias still refers to it, the whole file between braces), it writes the file
 new: every value is kept, the comments are not.

@@ -138,6 +138,44 @@ priorities:`), moved);
     assert.match(saved(one, () => ({ projects: [] })), /# Every project[^]*# Old ones/);
   });
 
+  check("a comment that is indented deeper goes with the entry it touches, not with the one above a blank line", () => {
+    const text = `${HEAD}projects:
+  - key: AA
+    name: Atlas
+      # directly below Atlas
+
+      # Beacon: ask Ann first
+  - key: BB
+    name: Beacon
+
+    # a block of its own
+
+  - { key: CC, name: Cairn }
+`;
+    assert.equal(saved(text, (s) => ({ projects: without(s.projects, "AA") })), text.replace(/ {2}- key: AA[^]*?below Atlas\n\n/, ""));
+    const less = saved(text, (s) => ({ projects: without(s.projects, "BB") }));
+    assert.equal(less, text.replace(/\n {6}# Beacon[^]*?name: Beacon\n/, ""));
+    assert.match(saved(text, (s) => ({ projects: [s.projects[1], s.projects[0], s.projects[2]] })), /^#.*\nprojects:\n {6}# Beacon: ask Ann first\n {2}- key: BB\n {4}name: Beacon\n\n {2}- key: AA\n {4}name: Atlas\n {6}# directly below Atlas\n\n {4}# a block of its own\n\n {2}- \{ key: CC/);
+    // A field or a folder more: the comment below is there once.
+    const more = saved(text, (s) => ({ projects: edited(s.projects, "AA", { dirs: ["/made/a"] }) }));
+    assert.equal(more.split("# directly below Atlas").length, 2, more);
+    const folders = "projects:\n  - key: AA\n    name: Atlas\n    dirs:\n      - /made/a\n      # below the folder\n\n      # about Beacon\n  - { key: BB, name: Beacon }\n";
+    assert.equal(saved(folders, (s) => ({ projects: edited(s.projects, "AA", { dirs: ["/made/a", "/made/b"] }) })), HEAD + folders.replace("# below the folder\n", "# below the folder\n\n      - /made/b\n"));
+    // Below a value of several lines the deeper comment would be a part of it.
+    assert.match(saved(text, (s) => ({ projects: edited(s.projects, "AA", { description: "Two\nlines" }) })), /description: "Two\\nlines"\n/);
+  });
+
+  check("fields that go from the line of the dash or the bracket leave the comments above the next one", () => {
+    const text = "projects:\n  - dir: /made/a   # the folder\n    # Ask Ann before a rename\n    key: AA\n    name: Atlas\n";
+    assert.equal(saved(text, (s) => ({ projects: edited(s.projects, "AA", { dir: undefined }) })), `${HEAD}projects:\n  -\n    # Ask Ann before a rename\n    key: AA\n    name: Atlas\n`);
+    const two = "projects:\n  - dir: /made/a\n    # the others\n    dirs:\n      - /made/b   # beside\n    # Ask Ann before a rename\n    key: AA\n    name: Atlas   # its name\n";
+    assert.equal(saved(two, (s) => ({ projects: edited(s.projects, "AA", { dir: undefined, dirs: undefined }) })), `${HEAD}projects:\n  -\n    # the others\n    # Ask Ann before a rename\n    key: AA\n    name: Atlas   # its name\n`);
+    const plain = "projects:\n  - dir: /made/a\n    dirs: [/made/b]\n    key: AA\n    name: Atlas\n";
+    assert.equal(saved(plain, (s) => ({ projects: edited(s.projects, "AA", { dir: undefined, dirs: undefined }) })), `${HEAD}projects:\n  - key: AA\n    name: Atlas\n`);
+    const flow = "projects:\n  - { dir: /made/a, dirs: [/made/b],\n      # Ask Ann before a rename\n      key: AA, name: Atlas }\n";
+    assert.equal(saved(flow, (s) => ({ projects: edited(s.projects, "AA", { dir: undefined, dirs: undefined }) })), `${HEAD}projects:\n  - {\n      # Ask Ann before a rename\n      key: AA, name: Atlas }\n`);
+  });
+
   check("a new entry comes at its place, and a comment of the one above does not become its own", () => {
     const more = saved(FILE, (s) => ({ projects: [...s.projects, { key: "DD", name: "Delta", dir: "/made/up" }], statuses: [s.statuses[0], { id: "qa", label: "QA", category: "active" }, ...s.statuses.slice(1)] }));
     assert.equal(more, FILE.replace("  # after Cairn\n", "  # after Cairn\n\n  - key: DD\n    name: Delta\n    dir: /made/up\n")

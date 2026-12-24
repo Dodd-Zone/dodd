@@ -2,8 +2,8 @@
 // other byte: comments, blank lines, the order of keys, unknown keys, quotes and line ends. It may give up (it throws) or be
 // wrong on a rare form, so the caller reads the text back before it writes it.
 //
-// Whose a comment is: a comment goes with the entry it touches, first the one below it, and one that is indented like an
-// entry's fields goes with the entry above it; a block that touches no entry belongs to the list and stays.
+// Whose a comment is: a comment goes with the entry it touches, first the one below it, but directly under an entry and
+// indented like its fields it goes with that one; a block that touches no entry belongs to the list and stays.
 
 import { isDeepStrictEqual } from "node:util";
 import { isAlias, isMap, isScalar, isSeq, parseDocument, stringify, type Node, type Pair, type YAMLMap, type YAMLSeq } from "yaml";
@@ -109,7 +109,17 @@ export function editSettingsText(text: string, stored: Fields, asked: Fields, or
     }
     return end;
   }
-  const endOfPair = (pair: Pair<Node, Node | null>) => afterComments(lineEnd(stopOfPair(pair)), column(keyAt(pair)));
+  /** The end of the lines of a field, with the comments directly below it that are indented deeper. */
+  function endOfPair(pair: Pair<Node, Node | null>): number {
+    let end = lineEnd(stopOfPair(pair));
+    for (let line = src.slice(end, lineEnd(end)); line.trimStart().startsWith("#") && indentOf(line) > column(keyAt(pair)); line = src.slice(end, lineEnd(end))) end = lineEnd(end);
+    return end;
+  }
+  /** Whether the next line that isn't blank is a comment indented deeper than `indent`: below a value of several lines it would be read as part of it. */
+  const wouldTake = (from: number, indent: number) => afterComments(from, indent) > from;
+  const endOfEntry = (node: Node) => (isMap(node) && !node.flow && node.items.length ? endOfPair(pairsOf(node).at(-1)!) : lineEnd(stopOf(node)));
+  /** The end of a list. In the whole file also after a blank line: what stands there is about the list. */
+  const endOfList = (pair: Pair<Node, Node | null>, depth: number) => (depth ? endOfPair(pair) : afterComments(lineEnd(stopOfPair(pair)), column(keyAt(pair))));
 
   /** The entries of a list, each on lines of its own, in their new order with their comments. `from` to `to` are the lines between the list's
    *  key (or its opening bracket) and what follows the list. */
@@ -121,9 +131,8 @@ export function editSettingsText(text: string, stored: Fields, asked: Fields, or
       const lines = linesOfText(src.slice(i ? items[i - 1].end : from, items[i]?.start ?? to));
       let head = 0, tail = lines.length;
       if (i) {
-        const other = lines.findIndex((line) => !blank(line) && indentOf(line) <= dash);
+        const other = lines.findIndex((line) => blank(line) || indentOf(line) <= dash);
         head = other < 0 ? lines.length : other;
-        while (head > 0 && blank(lines[head - 1])) head -= 1;
       }
       if (i < items.length) while (tail > head && !blank(lines[tail - 1])) tail -= 1;
       if (i) while (head < tail && !blank(lines[head])) head += 1;
@@ -192,14 +201,14 @@ export function editSettingsText(text: string, stored: Fields, asked: Fields, or
       // The dash may stand on a line above the entry's first field.
       const tokens = (list.srcToken as { items: { start: { type: string; offset: number }[] }[] }).items;
       const dashes = tokens.flatMap(({ start }) => start.find(({ type }) => type === "seq-item-ind")?.offset ?? []);
-      const items = (list.items as Node[]).map((node, i) => ({ node, start: lineStart(dashes[i]), end: lineEnd(stopOf(node)), stop: stopOf(node) }));
-      const from = lineEnd(colonOf(pair)), to = endOfPair(pair);
+      const items = (list.items as Node[]).map((node, i) => ({ node, start: lineStart(dashes[i]), end: endOfEntry(node), stop: stopOf(node) }));
+      const from = lineEnd(colonOf(pair)), to = endOfList(pair, depth);
       const none = now.length ? [] : [{ from: colonOf(pair), to: colonOf(pair), text: " []" }];
       return [...none, { from, to, text: reordered(items, from, to, was, now, depth, false) }];
     }
     // The list is empty, or its key has nothing after it.
     if (flow || !now.length) return [{ from: colonOf(pair), to: stopOfPair(pair), text: ` ${inFlow(now)}` }];
-    const at = endOfPair(pair);
+    const at = endOfList(pair, depth);
     // Comments below an empty list are about the list: the blank line keeps them apart from its first entry.
     const text = (at > lineEnd(stopOfPair(pair)) ? eol : "") + joined(now.flatMap((entry) => entryLines(entry, depth)), depth ? column(keyAt(pair)) + 2 : 2);
     return [{ from: colonOf(pair), to: stopOfPair(pair), text: "" }, { from: at, to: at, text }];
@@ -218,19 +227,32 @@ export function editSettingsText(text: string, stored: Fields, asked: Fields, or
     const names = changed(was, now), place = (pair: Pair<Node, Node | null>) => known.indexOf(String(nameIn(pair)));
     const gone = (pair: Pair<Node, Node | null>) => names.includes(String(nameIn(pair))) && now[String(nameIn(pair))] === undefined;
     const left = pairs.filter((pair) => !gone(pair));
+    const own = (pair: Pair<Node, Node | null>) => !src.slice(lineStart(keyAt(pair)), keyAt(pair)).trim() && /^\s*,?\s*(#.*)?\s*$/.test(src.slice(stopOfPair(pair), lineEnd(stopOfPair(pair))));
+    /** The fields from `a` to before `b` go, and `b` comes in the place of the first. The comments above a field stay above it. */
+    const cutHead = (a: number, b: number): Edit => {
+      const kept = pairs.slice(a, b).map((pair, n) => src.slice(flow ? lineEnd(stopOfPair(pair)) : endOfPair(pair), lineStart(keyAt(pairs[a + n + 1])))).filter((part) => part.trim()).join("");
+      const [from, to] = [keyAt(pairs[a]), keyAt(pairs[b])];
+      if (!kept) return { from, to, text: "" };
+      const line = src.slice(lineStart(from), from).trimEnd();
+      return { from: lineStart(from) + line.length, to, text: (line ? eol : "") + kept + " ".repeat(indentOf(src.slice(lineStart(to), to + 1))) };
+    };
+    // Fields that begin on the line of the dash or the bracket go together, up to the first one that stays.
+    const head = pairs.length && !own(pairs[0]) ? pairs.findIndex((pair) => !gone(pair)) : 0;
+    if (head > 0) edits.push(cutHead(0, head));
     for (const name of names) {
       const value = now[name], i = pairs.findIndex((pair) => nameIn(pair) === name), pair = pairs[i];
       if (value === undefined) {
-        const [from, to] = [lineStart(keyAt(pair)), lineEnd(stopOfPair(pair))];
-        const own = !src.slice(from, keyAt(pair)).trim() && /^\s*,?\s*(#.*)?\s*$/.test(src.slice(stopOfPair(pair), to));
-        if (own) edits.push({ from, to: flow ? to : endOfPair(pair), text: "" });
-        else if (pairs.slice(0, i).every(gone)) edits.push({ from: keyAt(pair), to: keyAt(pairs[i + 1]), text: "" });
+        if (i < head) continue;
+        if (own(pair)) edits.push({ from: lineStart(keyAt(pair)), to: flow ? lineEnd(stopOfPair(pair)) : endOfPair(pair), text: "" });
+        else if (pairs.slice(0, i).every(gone)) edits.push(cutHead(i, i + 1));
         else edits.push({ from: flow ? stopOfPair(pairs[i - 1]) : keyAt(pair), to: stopOfPair(pair), text: "" });
       } else if (!pair) {
         // After the last field that the program writes before it, so in the same place as in a file it writes itself.
         const before = left.filter((p) => place(p) >= 0 && place(p) < known.indexOf(name)).at(-1) ?? left.at(-1)!;
         const at = flow ? stopOfPair(before) : endOfPair(before);
-        edits.push({ from: at, to: at, text: flow ? `, ${name}: ${inFlow(value)}` : joined(fieldLines(name, value, depth), column(keyAt(pairs[0]))) });
+        const indent = column(keyAt(pairs[0])), lines = fieldLines(name, value, depth);
+        const one = typeof value === "string" && lines.length > 1 && wouldTake(at, indent);
+        edits.push({ from: at, to: at, text: flow ? `, ${name}: ${inFlow(value)}` : joined(one ? [`${name}: ${inFlow(value)}`] : lines, indent) });
       } else if (Array.isArray(value)) {
         edits.push(...listEdits(pair, was[name] as unknown[], value, depth, flow));
       } else {
@@ -251,7 +273,7 @@ export function editSettingsText(text: string, stored: Fields, asked: Fields, or
     if (flow) return { from, to, text: inFlow(value) };
     if (!more.length) return { from, to, text: plain + note };
     // A value of several lines needs its key's line, and has no room for a comment.
-    if (note || isAlias(node) || lineStart(from) !== lineStart(keyAt(pair)) || !blank(src.slice(to, lineEnd(to)))) return { from, to, text: inFlow(value) + note };
+    if (note || isAlias(node) || lineStart(from) !== lineStart(keyAt(pair)) || !blank(src.slice(to, lineEnd(to))) || wouldTake(lineEnd(to), column(keyAt(pair)))) return { from, to, text: inFlow(value) + note };
     return { from, to, text: [plain, ...more.map((line) => (line ? " ".repeat(column(keyAt(pair))) + line : ""))].join(eol) };
   }
 
