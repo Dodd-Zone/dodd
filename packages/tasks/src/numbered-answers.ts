@@ -106,7 +106,9 @@ export function projectNumbered(stateDir: string, stored: Decision, current: Cla
   const c = current.claim;
   // A task claim must name its target (possibly null); any other claim must not.
   if (!c || (base.asked_by.kind === "task") !== (c.target !== undefined)) return { ...base, damaged: { rev: current.rev, digest: current.digest } };
-  const answer = { choice: c.kind === "answer" ? c.choice : `(${c.reason})`, ...(c.kind === "answer" && c.note ? { note: c.note } : {}), at: c.at, rev: c.rev, claim_digest: current.digest, ...(c.target !== undefined ? { task_id: c.target } : {}) };
+  // Who decided is not part of the claim: the mirror holds it, and it counts for the claim it was written with only.
+  const by = stored.answer?.claim_digest === current.digest ? stored.answer.decidedBy : undefined;
+  const answer = { choice: c.kind === "answer" ? c.choice : `(${c.reason})`, ...(c.kind === "answer" && c.note ? { note: c.note } : {}), at: c.at, rev: c.rev, claim_digest: current.digest, ...(c.target !== undefined ? { task_id: c.target } : {}), ...(by ? { decidedBy: by } : {}) };
   const at = c.kind === "withdraw" ? c.at : readMarker ? markerAt(readOptional(markerFile(stateDir, base.id, c.rev)), base.id, current) : undefined;
   return { ...base, answer, ...(c.kind === "withdraw" ? { withdrawn: { at: c.at, reason: c.reason } } : {}), ...(at ? { delivered_at: at } : {}) };
 }

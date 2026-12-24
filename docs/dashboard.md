@@ -544,7 +544,7 @@ page after. `total` is what the filters match, `all` what there is.
 The list says only what the stores keep:
 
 - `decidedBy` is `me` for lesson and activation approvals, for a candidate whose lesson was
-  approved with the same click, for a question decided with the state its page showed, and for
+  approved with the same click, for a question answered or withdrawn by a click in the dashboard, and for
   a rejected candidate or idea and a declined update whose store says that the owner's click
   decided it, and for a kept feedback report. Otherwise it is `null`: applied updates, merged candidates and archived requests
   don't record who.
@@ -739,8 +739,8 @@ Ids are workspace-relative paths without `content/`, for example
 | --- | --- |
 | `GET /reports?filter=unread\|read&job&q` | List reports. |
 | `GET /reports/render?id=` | One report as HTML. No page asks it. |
-| `POST /reports/read` | Set `reviewed` on a report. |
-| `POST /bulk-read` | Mark reports read: `{ids}` exactly those, `{upToDate, job?}` every unread one up to a date. Answers `marked` and `failed`. |
+| `POST /reports/read` | Set `reviewed` on a report: only a Markdown report inside the reports folder. |
+| `POST /bulk-read` | Mark reports read: `{ids}` exactly those, `{upToDate, job?}` every unread one up to a date. The rule of `POST /reports/read` holds here, too. Answers `marked` and `failed`. |
 
 **Inbox (brain dump)**
 
