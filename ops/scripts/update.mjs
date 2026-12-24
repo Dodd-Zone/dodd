@@ -4,6 +4,7 @@
 // runs it; so can a person.
 //
 //   node ops/scripts/update.mjs --ws <workspace> [--core <core>] [--port 38472]
+//   --only <pack id>: update that pack alone (upgrade.mjs --only); the dashboard still restarts
 //   node ops/scripts/update.mjs --check --ws <workspace> [...]   # the plan and what blocks it, as JSON; changes nothing
 //   node ops/scripts/update.mjs --restart-only --ws <workspace> [...]   # stop and start the dashboard, nothing else
 //   --from <folder>: release artifacts downloaded by hand (offline; upgrade.mjs --from)
@@ -70,6 +71,12 @@ const opt = (n) => {
 const allowStopped = argv.flatMap((a, i) => (a === '--allow-stopped' && argv[i + 1] !== undefined ? ['--allow-stopped', argv[i + 1]] : []));
 // --from <folder> passes through to upgrade.mjs's plan and prepare: downloaded release artifacts, offline.
 const fromArgs = opt('--from') ? ['--from', path.resolve(opt('--from'))] : [];
+// --only <pack id> passes through to upgrade.mjs's plan and prepare. Without an id it must not mean "everything".
+if (flag('--only') && !/^[^-]/.test(opt('--only') ?? '')) {
+  console.error('update: --only needs a pack id');
+  process.exit(2);
+}
+const onlyArgs = flag('--only') ? ['--only', opt('--only')] : [];
 const WS = opt('--ws') ? path.resolve(opt('--ws')) : null;
 let CORE = path.resolve(opt('--core') || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..'));
 // Self-contained twin of launch-port.mjs: this coordinator is copied outside core.
@@ -174,7 +181,7 @@ function selectLaunchAdapter() {
 
 
 function plan() {
-  const r = run(process.execPath, [path.join(CORE, 'ops', 'scripts', 'upgrade.mjs'), '--check', '--json', '--ws', WS, ...allowStopped, ...fromArgs], { cwd: CORE });
+  const r = run(process.execPath, [path.join(CORE, 'ops', 'scripts', 'upgrade.mjs'), '--check', '--json', '--ws', WS, ...allowStopped, ...fromArgs, ...onlyArgs], { cwd: CORE });
   try {
     return JSON.parse(r.stdout ?? '');
   } catch {
@@ -522,7 +529,7 @@ if (!flag('--restart-only')) {
   // B3: everything that can fail without touching what runs (the installs, the smoke test, the new
   // core's check of the planned packs and lock) fails here, while the dashboard is still up.
   status('preparing', { what });
-  const prep = phase(['--phase', 'prepare', ...(p.planId ? ['--expected-plan', p.planId] : []), ...allowStopped, ...fromArgs]);
+  const prep = phase(['--phase', 'prepare', ...(p.planId ? ['--expected-plan', p.planId] : []), ...allowStopped, ...fromArgs, ...onlyArgs]);
   log(prep.output.trim());
   try { txn = JSON.parse(String(prep.stdout).trim().split('\n').at(-1)).txn ?? null; } catch { /* no transaction */ }
   if (prep.status !== 0 || !txn) {

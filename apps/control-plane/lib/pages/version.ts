@@ -101,7 +101,7 @@ export const loadVersion = recordLoader<VersionRecord>("Versions and updates", a
     dir,
     packId: state?.id ?? pack?.id ?? identityOf(dir).id,
     description: identityOf(dir).description ?? null,
-    release: [{ label: "Installed", value: row.installed ?? "Not known" }, newest(row), { label: "Code", value: release ? releaseText(release) : s && !own ? sentence(releaseTagText(null)) : "Not known" }, { label: "Updates", value: "With the core and every other pack, in one update" }],
+    release: [{ label: "Installed", value: row.installed ?? "Not known" }, newest(row), { label: "Code", value: release ? releaseText(release) : s && !own ? sentence(releaseTagText(null)) : "Not known" }, { label: "Updates", value: "Alone, or with the core and every other pack" }],
     partial: concerning((of) => of === "packs" || (of === "running" && !stopped) || (typeof of === "object" && sameFolder(of.dir, dir))),
   };
   if (stopped) {
