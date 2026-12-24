@@ -740,7 +740,7 @@ Ids are workspace-relative paths without `content/`, for example
 | `GET /reports?filter=unread\|read&job&q` | List reports. |
 | `GET /reports/render?id=` | One report as HTML. No page asks it. |
 | `POST /reports/read` | Set `reviewed` on a report: only a Markdown report inside the reports folder. |
-| `POST /bulk-read` | Mark reports read: `{ids}` exactly those, `{upToDate, job?}` every unread one up to a date. Answers `marked` and `failed`. |
+| `POST /bulk-read` | Mark reports read: `{ids}` exactly those, `{upToDate, job?}` every unread one up to a date. The rule of `POST /reports/read` holds here, too. Answers `marked` and `failed`. |
 
 **Inbox (brain dump)**
 
