@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
 import { addCandidate, addFeedback, ago, addIdea, addQuestion, editQueue, fileOf, put, writeLesson, writeSkill } from "../fixtures/review.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
-import { count, expectAccessible, focused, links, openList, rows } from "../lib/list-page.mjs";
+import { count, expectAccessible, expectWidths, focused, links, openList, rows } from "../lib/list-page.mjs";
 import { eventually } from "../lib/page.mjs";
 import { heading, openRow, panel, query, settled, watchWrites, whileFailing } from "../lib/record.mjs";
 import { flow } from "../lib/spec.mjs";
@@ -108,6 +108,16 @@ flow("review.list", both, async ({ page, phone, go }) => {
   await page.waitForURL("**/review?tab=history");
   await eventually(async () => assert.equal(await tabs.getByRole("link", { name: "History" }).getAttribute("aria-current"), "page"));
   await group(page, "Owner actions of roadmaps").waitFor({ state: "detached" }); // what it lists: 38-review-history.spec.mjs
+});
+
+flow("review.widths", desktop, async ({ page, go }) => {
+  await go(url());
+  // Each group says how many it has, and the toolbar how many of them can be decided.
+  const groups = await page.locator(".dodd-page > [data-part='list'] .dodd-disclosure").evaluateAll((all) => all.map((g) => [g.querySelector("summary").innerText.replace(/\s+/g, " ").trim(), g.querySelectorAll(".dodd-row").length]));
+  for (const [heading, drawn] of groups) assert.equal(Number(/ · (\d+)/.exec(heading)?.[1]), drawn, `${heading}: with ${drawn} rows`);
+  const decidable = groups.filter(([heading]) => /^(Waiting|Owner actions)/.test(heading)).reduce((sum, [, drawn]) => sum + drawn, 0);
+  assert.equal(await count(page), `${decidable} of ${decidable}`);
+  await expectWidths(page);
 });
 
 flow("review.address", desktop, async ({ page, go }) => {
