@@ -31,11 +31,13 @@ flow("Search announces settled results outside the listbox", { kinds: ["desktop"
   await page.keyboard.press("Control+k");
   const input = page.locator("#palette-input");
   await input.waitFor();
-  const status = page.locator("#palette").getByRole("status");
+  // The palette's own line: the field and an alert have roles of their own.
+  const status = page.locator("#palette [role=status][aria-live]");
   assert.equal(await status.count(), 1);
   assert.equal(await status.textContent(), "");
   await input.fill("zzzzzznothingmatches");
-  await eventually(async () => assert.match(await status.textContent(), /No matches/));
+  // The made-up workspace has a damaged job, so not all of it was searched.
+  await eventually(async () => assert.match(await status.textContent(), /Nothing found in what can be searched\./));
   assert.equal(await input.getAttribute("aria-activedescendant"), null);
   assert.ok(await status.evaluate((el) => !el.closest("[role=listbox]")));
   await input.fill(">");
