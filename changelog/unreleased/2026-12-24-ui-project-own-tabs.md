@@ -13,7 +13,7 @@ summary: "A project's own reports and app show what is in the file now, take the
 - The bar over an app has its name, a link to App access and a fold "What it may do". The app is as tall as the window and scrolls inside.
 - The App tab opens also before the app is approved and says "Waiting for approval", with a link to Review. It also says when another version waits.
 - An app that is approved again while it is open is loaded anew. Before, the page said that the app had tried to leave, and closed it.
-- The questions before a link opens or a request leaves this PC are real dialogs: Escape cancels, the focus starts on Cancel, and a double click no longer declines the question that it opened.
+- The questions before a link opens or a request leaves this computer are real dialogs: Escape cancels, the focus starts on Cancel, and a double click no longer declines the question that it opened.
 
 **Both**
 - A report or app that has just opened takes presses. Before, it now and then did nothing until you loaded it again.
