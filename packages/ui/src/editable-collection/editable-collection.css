@@ -73,6 +73,7 @@
 /* Under the name, past the handle. */
 .dodd-collection [data-part='item']:has([data-part='handle']) :is([data-part='line'] > [data-part='error'], [data-part='replace']) { padding-inline-start: calc(var(--dodd-space-xl) + var(--dodd-space-md)); }
 .dodd-collection [data-part='used'] { color: var(--dodd-color-amber); }
+.dodd-collection [data-part='used'] > a { border-radius: var(--dodd-radius-sm); color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 .dodd-collection [data-part='choice'] { flex: 0 1 200px; min-width: 120px; }
 .dodd-collection > [data-part='empty'] { margin: 0; color: var(--dodd-color-text-muted); }
 
