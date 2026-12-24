@@ -235,7 +235,7 @@ flow("project.addresses", desktop, async ({ page, go }) => {
 });
 
 flow("project.mission-changes", desktop, async ({ page, go }) => {
-  const follows = page.waitForResponse((r) => r.url().endsWith("/api/projects/events"));
+  const follows = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/projects/events");
   await go(url("ATLAS", "?tab=missions"));
   await follows;
   // A mission is changed elsewhere while the page is open: its tab and the header follow by themselves.

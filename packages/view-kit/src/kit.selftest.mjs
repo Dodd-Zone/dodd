@@ -441,7 +441,7 @@ async function sized(body, tall = (_, content) => content, { content = 200, app 
     if (m.type !== "resize") return;
     it.said.push(m.fills ? "fills" : m.height);
     answer = answer.then(tick).then(() => {
-      const next = m.fills ? 700 : Math.max(120, Math.min(20000, m.height));
+      const next = m.fills ? 700 : Math.max(120, Math.min(100000, m.height));
       if (next === it.view) return;
       it.view = next;
       win.dispatchEvent(new win.Event("resize"));
@@ -514,6 +514,13 @@ await check("size: every other document is as tall as what is in it, up and down
       assert.deepEqual([await it.rest(), it.view], [[content], Math.max(120, content)], name);
     }
   }
+});
+
+await check("size: a report says its height up to 100000 pixels, and beyond that takes the window's", async () => {
+  const long = await sized("<p>x</p>", undefined, { content: 47000 });
+  assert.deepEqual(await long.rest(), [47000]);
+  long.set(100001);
+  assert.deepEqual([await long.rest(), long.view], [["fills"], 700]);
 });
 
 await check("size: folds and movements are followed to their end", async () => {

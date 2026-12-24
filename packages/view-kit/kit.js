@@ -494,6 +494,8 @@
   });
 
   /* ---- How tall it is: watchHeight, from height.js ---- */
+  /** A report is as tall as what is in it up to here; on a phone a long one is several times as tall as on a wide screen. */
+  var TALLEST = 100000;
   /* @height.js */
 
   /* ---- Start ---- */
@@ -510,7 +512,7 @@
     });
     post("ready");
     if (root.getAttribute("data-dodd-mode") === "app") return void post("resize", { height: window.innerHeight, fills: true });
-    watchHeight(window, document, function (height, fills) { post("resize", fills ? { height: height, fills: true } : { height: height }); });
+    watchHeight(window, document, function (height, fills) { post("resize", fills ? { height: height, fills: true } : { height: height }); }, TALLEST);
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
   else start();
