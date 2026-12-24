@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // `dodd start --background`, `dodd logs`, `dodd status` and what `dodd stop` and a second `dodd start` do with it.
-//   node ops/scripts/background-start.selftest.mjs [--only unit|adapter|stock]
+//   node ops/scripts/background-start.selftest.mjs [--only unit|adapter|crash|stock]
 //
 // The real entry point on disposable workspaces and free ports outside 38472-38476, with no browser and no
 // scheduler. The adapter fixture behaves like a remote-access pack: it stays in the foreground, prints to the
@@ -13,12 +13,13 @@ import http from 'node:http';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { alreadyRunning, backgroundFile, backgroundRecord, endTree, liveBackground, newRecord, startBackground, takeStartFlags } from './lib/background.mjs';
+import { RESTART_WAITS_MS, afterExit, alreadyRunning, askBackgroundStop, backgroundFile, backgroundRecord, endTree, endedNote, liveBackground, lookDue, newRecord, renewTree, roleSignature, runnerGone, startBackground, stopFile, takeStartFlags } from './lib/background.mjs';
+import { adapterStatus } from './adapter-action.mjs';
 import { chainTo, processSnapshot, sameProcess } from './lib/dashboard-ownership.mjs';
 import { SHAPES, lineMasker, maskLine, secretValues } from './lib/log-mask.mjs';
 import { components, parseLogsArgs } from './lib/logs-command.mjs';
 import { createScratch } from './lib/scratch.mjs';
-import { adapterComponents, uptime } from './lib/status-command.mjs';
+import { adapterComponents, startedAtMs, uptime } from './lib/status-command.mjs';
 import { StartLog, logDirOf, printLog, startLogs, tailLines } from './lib/start-log.mjs';
 import { scaling } from '../../packages/core-lib/src/scaling-cost.mjs';
 import { readJson } from '../../packages/core-lib/src/scheduler-lease.mjs';
@@ -233,6 +234,75 @@ async function unit() {
 }
 
 // ------------------------------------------------------------- processes ----
+async function faults() {
+  const base = { code: 1, ready: true, restarts: 0 };
+  const why = (more) => { const r = afterExit({ ...base, ...more }); return r.restart ? `restart ${r.waitMs}` : `${r.gaveUp ? 'gave up: ' : ''}${r.why}`; };
+  check('a crash is restarted after growing waits', [0, 1, 2].every((n) => why({ restarts: n }) === `restart ${RESTART_WAITS_MS[n]}`) && RESTART_WAITS_MS[0] < 60_000);
+  check('after the last restart Dodd stays off and says why', /^gave up: .*after 3 restarts \(last exit 1\); Dodd stays off$/.test(why({ restarts: 3 })));
+  // The noted processes: a later dashboard is found, what ended is forgotten, nothing through an ended parent.
+  const proc = (pid, ppid, born) => [pid, { pid, ppid, born, birth: String(born), pgid: 0 }];
+  const noted = new Map(), leader = { pid: 999_999, birth: '0' };
+  renewTree(noted, 10, leader, new Map([proc(10, process.pid, 1), proc(11, 10, 2), proc(12, 11, 3)]));
+  renewTree(noted, 10, leader, new Map([proc(10, process.pid, 1), proc(11, 10, 2), proc(13, 11, 4)]));
+  const renewed = [...noted.keys()].join();
+  renewTree(noted, 10, leader, new Map([proc(10, process.pid, 1), proc(13, 11, 4), proc(14, 11, 5)]));
+  check('the noted processes follow the tree, and none is found through a parent that has ended', renewed === '10,11,13' && [...noted.keys()].join() === '10,13', { renewed, now: [...noted.keys()] });
+  const roles = path.join(tmp, 'role records'), since = Date.parse('2026-01-01T00:00:00.000Z');
+  const role = (name, pid, at) => write(path.join(roles, '.dodd/run', `role-${name}.json`), JSON.stringify({ pid, startedAt: at }));
+  role('web', 1, '2025-12-31T00:00:00.000Z');
+  const none = roleSignature(roles, since);
+  role('web', 2, '2026-01-01T00:00:01.000Z');
+  const up = roleSignature(roles, since);
+  role('web', 3, '2026-01-01T00:00:02.000Z');
+  check('the supervisor records show a restart, and an earlier run\'s records count as none', none === '' && up !== '' && roleSignature(roles, since) !== up, { none, up });
+  check('the process list is read after a restart, else after 10 minutes, or 1 where nothing tells',
+    lookDue({ signature: 'b', seen: 'a', ageMs: 0 }) && !lookDue({ signature: 'a', seen: 'a', ageMs: 599_000 }) && lookDue({ signature: 'a', seen: 'a', ageMs: 600_000 }) &&
+    !lookDue({ signature: '', seen: '', ageMs: 59_000 }) && lookDue({ signature: '', seen: '', ageMs: 60_000 }));
+
+  // A start that ends after its dashboard answered and before its runner noted it: nothing runs.
+  const gone = path.join(tmp, 'ends at once'), gonePort = await freePort(), script = path.join(tmp, 'answers-then-ends.mjs');
+  write(path.join(gone, 'dodd.config.yaml'), 'instance:\n  name: fixture\n  kind: personal\n');
+  write(script, `import http from 'node:http';
+const [port, config] = process.argv.slice(2);
+http.createServer((req, res) => res.end(JSON.stringify(req.url.startsWith('/api/health') ? { schema: 'dodd.health/1', roles: { web: { pid: process.pid } } } : { path: config }))).listen(Number(port), '127.0.0.1');
+setTimeout(() => process.exit(3), 8000);
+`);
+  const stand = () => { const child = spawn(process.execPath, [script, String(gonePort), path.join(gone, 'dodd.config.yaml')], { stdio: 'ignore', windowsHide: true }); return { child, pid: () => child.pid }; };
+  const said = [], { log: print, error } = console;
+  console.log = console.error = (line) => said.push(String(line));
+  let code;
+  try { code = await startBackground({ ws: gone, port: gonePort, strategy: 'standard', command: [], env, timeoutS: 60, stop: async () => 0, start: stand }); }
+  finally { Object.assign(console, { log: print, error }); }
+  check('a start that ends before its runner has noted it is a failed start', code === 3 && /did not start in the background: the start ended with 3/.test(said.join('\n')) && !/Dodd runs in the background/.test(said.join('\n')), { code, said });
+  check('a port that stays taken is named, not called a crash', /could not start: the port is taken by another program/.test(afterExit({ code: 2, ready: true, taken: true, restarts: 3 }).why));
+  check('no crash: a stop, a good end, a signal, a start that never came up',
+    [{ stopped: true }, { code: 0 }, { ending: true }, { ready: false }].every((m) => !afterExit({ ...base, ...m }).restart));
+
+  const self = processSnapshot().get(process.pid);
+  check('the start time of a process is read on this system', Math.abs(startedAtMs(self) - (Date.now() - process.uptime() * 1000)) < 5000, [startedAtMs(self), Date.now() - process.uptime() * 1000]);
+  const part = (fields) => adapterComponents({ schema: 'dodd.adapter-status/1', components: [{ name: 'tunnel', state: 'running', pid: process.pid, ...fields }] })[0];
+  check('fault 4: a pid that another, younger process has got does not read as running',
+    part({ uptimeMs: 1000 }).state === 'running' && part({ uptimeMs: 3 * 3_600_000 }).state === 'stopped' && part({}).state === 'unknown', [part({ uptimeMs: 1000 }), part({ uptimeMs: 3 * 3_600_000 }), part({})]);
+
+  const entry = path.join(tmp, 'status-adapter.mjs'), how = path.join(tmp, 'status-how');
+  write(entry, `import fs from 'node:fs';
+    const how = fs.readFileSync(${JSON.stringify(how)}, 'utf8'), verb = process.argv[2];
+    if (how === 'early') { const config = null; config.read(); }
+    if (how === 'released' && verb !== 'start') { console.error('Unknown adapter action.'); process.exit(1); }
+    if (verb !== 'status' || how === 'none') { console.error('Unknown adapter action: ' + verb); process.exit(1); }
+    if (how === 'hang') { process.on('SIGTERM', () => {}); setInterval(() => {}, 1000); }
+    else if (how === 'crash') { const broken = null; broken.parts(); }
+    else if (how === 'garbage') console.log('not json');
+    else console.log(JSON.stringify({ schema: 'dodd.adapter-status/1', components: [] }));`);
+  const ask = (mode, timeoutMs = 10_000) => { write(how, mode); const from = Date.now(); return { report: adapterStatus({ entry, ws: tmp, core: CORE, port: 1, env: process.env, timeoutMs }), ms: Date.now() - from }; };
+  check('an adapter without the status verb is no failure', ask('none').report === null && ask('released').report === null && ask('ok').report.schema === 'dodd.adapter-status/1');
+  check('an adapter that crashes before it looks at the verb is a failure', ask('early').report?.failed === 'failed (exit 1)', ask('early'));
+  check('fault 1: a status check that crashes or prints no JSON is a failure, not a missing verb',
+    ask('crash').report?.failed === 'failed (exit 1)' && ask('garbage').report?.failed === 'is not JSON', [ask('crash'), ask('garbage')]);
+  const hung = ask('hang', 1500);
+  check('fault 3: a hung status check that ignores SIGTERM ends at the time limit', /did not come within/.test(hung.report?.failed) && hung.ms < 6000, hung);
+}
+
 const workspaces = [];
 const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(DODD_|JARVIS_|PORT$|NODE_OPTIONS$)/i.test(k)));
 const env = { ...clean, DODD_NO_BROWSER: '1', DODD_SCHEDULER: '0', DODD_MCP_HTTP: '0', FIXTURE_API_KEY: envValue };
@@ -301,6 +371,10 @@ const adapterFixture = `import fs from 'node:fs'; import path from 'node:path'; 
     for (let i = 0; i < 100 && fs.existsSync(owner); i++) await new Promise((r) => setTimeout(r, 50));
     process.exit(fs.existsSync(owner) ? 1 : 0);
   }
+  const statusMode = fs.existsSync(path.join(ws, 'status-mode')) ? fs.readFileSync(path.join(ws, 'status-mode'), 'utf8') : '';
+  if (verb === 'status' && statusMode === 'crash') { const broken = null; broken.parts(); }
+  if (verb === 'status' && statusMode === 'hang') { process.on('SIGTERM', () => {}); await new Promise((r) => setTimeout(r, 120_000)); }
+  if (verb === 'status' && statusMode === 'port') { console.log(JSON.stringify({ schema: 'dodd.adapter-status/1', components: [{ name: 'proxy', state: 'running', detail: 'asked for ' + port }] })); process.exit(0); }
   if (verb === 'status' && fs.existsSync(path.join(ws, 'reports'))) {
     const part = (name, pid) => ({ name, state: 'running', pid, port: null, uptimeMs: 5000, detail: null });
     console.log(JSON.stringify({ schema: 'dodd.adapter-status/1', components: [part('tunnel', Number(fs.readFileSync(owner, 'utf8'))), part('proxy', 0x7ffffffe)] }));
@@ -351,6 +425,7 @@ async function adapter() {
 
   r = await run('start', '--background', ...at);
   check('adapter: a background start returns 0 once the dashboard answers', r.status === 0 && await listening(port) && r.output.includes(`http://localhost:${port}`), `${r.output}\n${logText(ws)}`);
+  await readyTimes(ws, 1); // the runner has read the process list by then: none of its own is in the tree
   const up = tree(ws), first = facts();
   check('adapter: dashboard, MCP and helper outlive the command, under the runner', up && [first.pid, first.mcp].every((pid) => up.rows.some((x) => x.pid === pid)) && up.rows.length >= 6, up?.rows.length);
   if (process.platform === 'win32') check('no process of a background start owns a visible window', visibleWindows(up.rows).length === 0, visibleWindows(up.rows));
@@ -370,6 +445,13 @@ async function adapter() {
   s = await status(...at);
   check("adapter: status adds the adapter's own report, and a dead pid in it is stopped", s.code === 0 && part(s, 'tunnel').state === 'running' && part(s, 'proxy').state === 'stopped' && part(s, 'proxy').pid === null && !s.healthy && s.note === null, s);
   fs.rmSync(path.join(ws, 'reports'));
+  write(path.join(ws, 'status-mode'), 'crash');
+  s = await status(...at);
+  check('fault 1: a crashed status check of the adapter is not "Health: ok"', s.code === 0 && !s.healthy && part(s, 'adapter')?.state === 'unknown' && /status report failed/.test(part(s, 'adapter').detail), s);
+  write(path.join(ws, 'status-mode'), 'port');
+  s = await status('--port', String(await freePort()));
+  check('fault 2: the adapter is asked about the port Dodd runs on, not the one in the question', s.port === port && part(s, 'proxy')?.detail === `asked for ${port}`, s);
+  fs.rmSync(path.join(ws, 'status-mode'));
   r = await run('status', ...at);
   check('status reads as a table with one health line', r.status === 0 && /COMPONENT +STATE +PID +PORT +UPTIME/.test(r.output) && /^Health: ok$/m.test(r.output), r);
   const otherPort = await freePort();
@@ -461,8 +543,15 @@ async function adapter() {
   await sleep(1000);
   const crashing = tree(ws);
   check('a background start survives a kill of the group it was started from', /start ended with 0/.test(told) && crashing?.rows.some((x) => x.pid === facts().pid) && await listening(port), told);
-  process.kill(facts().pid, 'SIGKILL');
-  check('adapter: a dashboard crash ends the helper and the runner', await gone(crashing.rows) && !fs.existsSync(backgroundFile(ws)) && /the start exited with [1-9]/.test(logText(ws).split('\n').slice(-3).join('\n')), logText(ws).slice(-400));
+  await until(() => logText(ws).split(' background start: ').at(-1).includes('[runner] dashboard ready'), 60_000);
+  const launcher = Number(fs.readFileSync(path.join(ws, '.dodd/fixture-owner'), 'utf8')), below = startedBy(tree(ws), launcher), crashed = facts().pid;
+  process.kill(crashed, 'SIGKILL');
+  check('adapter: a dashboard crash ends the helper, and the runner starts all of it again', await gone(below) && await until(async () => facts().pid !== crashed && await listening(port), 60_000) &&
+    liveBackground(ws)?.runner.pid === crashing.record.runner.pid && /the start exited with [1-9]\d*; restart 1 of 3 /.test(logText(ws)), logText(ws).slice(-600));
+  await until(() => logText(ws).split('; restart 1 of 3 ').at(-1).includes('[runner] dashboard ready'), 60_000);
+  const afterCrash = tree(ws);
+  r = await run('stop', ...at);
+  check('adapter: stop after a restart ends everything', r.status === 0 && await gone(afterCrash.rows) && !fs.existsSync(backgroundFile(ws)) && !await listening(port), r);
 
   // Records of dead processes: one whose pid now belongs to another process (this one), one of a supervisor.
   const me = processSnapshot().get(process.pid);
@@ -574,6 +663,218 @@ async function adapter() {
   foreign.close();
 }
 
+const count = (ws, text) => logText(ws).split(text).length - 1;
+/** Wait until the runner has seen its `n`th dashboard: before that, an end is the start command's business. */
+const readyTimes = (ws, n) => until(() => count(ws, '[runner] dashboard ready') >= n, 60_000);
+/** The start that runs the launcher `pid`, and everything below it. Not the runner's own console host (Windows). */
+function startedBy({ rows }, pid) {
+  const byPid = new Map(rows.map((r) => [r.pid, r])), start = byPid.get(pid).ppid;
+  return rows.filter((r) => chainTo(r.pid, start, byPid));
+}
+
+async function crash() {
+  const make = (name) => {
+    const ws = path.join(tmp, name);
+    for (const dir of ['content', '.dodd']) fs.mkdirSync(path.join(ws, dir), { recursive: true });
+    write(path.join(ws, 'dodd.config.yaml'), 'instance:\n  name: fixture\n  kind: personal\nlaunch:\n  strategy: fixture-launch\nmoduleRoots:\n  - modules\n');
+    write(path.join(ws, 'modules/fixture-launch/dodd.module.yaml'), 'name: fixture-launch\nlaunchAdapter:\n  version: 1\n  entry: adapter.mjs\n');
+    write(path.join(ws, 'modules/fixture-launch/dashboard.mjs'), dashboardFixture);
+    write(path.join(ws, 'modules/fixture-launch/adapter.mjs'), adapterFixture);
+    workspaces.push(ws);
+    const at = ['--port', ''];
+    return { ws, at, run: (args, more) => dodd(CORE, ws, [...args, ...at], { env: more }),
+      launcher: () => Number(fs.readFileSync(path.join(ws, '.dodd/fixture-owner'), 'utf8')), facts: () => readJson(path.join(ws, '.dodd/fixture-dashboard.json')) };
+  };
+  const a = make('crashing workspace'), b = make('neighbour workspace');
+  for (const w of [a, b]) { w.port = await freePort(); w.at[1] = String(w.port); }
+  const waits = (list) => ({ DODD_RUNNER_RESTART_WAITS_MS: list });
+  /** The runner alone, around a start that ends by itself with 1 after `ms`; its log once it has ended. */
+  const alone = async (w, ms) => {
+    const script = path.join(tmp, 'ending-start.mjs');
+    write(script, 'setTimeout(() => process.exit(1), Number(process.argv[2]));');
+    const runner = spawn(process.execPath, [path.join(CORE, 'ops/scripts/lib/background-runner.mjs')], { cwd: w.ws, detached: true, stdio: 'ignore',
+      env: { ...env, ...waits('100'), DODD_RUNNER_START: JSON.stringify([w.ws, String(w.port), 'adapter/fixture-launch', script, String(ms)]) } });
+    const over = await Promise.race([new Promise((resolve) => runner.once('exit', () => resolve(true))), sleep(30_000, false, { ref: false })]);
+    if (!over) await until(() => !liveBackground(w.ws), 30_000);
+    return logText(w.ws);
+  };
+  const c = make('lone runner workspace');
+  c.port = await freePort();
+  let log = await alone(c, 200);
+  check('a start that never came up is not restarted', /background start is over/.test(log) && !/; restart /.test(log), log);
+  const stranger = spawn(process.execPath, [path.join(c.ws, 'modules/fixture-launch/dashboard.mjs')], { cwd: c.ws, env: { ...env, DODD_HOME: c.ws, FIXTURE_PORT: String(c.port) }, stdio: 'ignore', windowsHide: true });
+  try {
+    await until(() => listening(c.port));
+    log = await alone(c, 5000);
+    check('a dashboard that is not under the runner is not taken for its start', !/dashboard ready|; restart /.test(log), log);
+  } finally { stranger.kill('SIGKILL'); }
+  let r = await b.run(['start', '-d']);
+  check('crash: the neighbour runs', r.status === 0, r);
+  await readyTimes(b.ws, 1);
+  // Its runner and what its start runs; not a process list the runner happens to be reading just then.
+  const all = tree(b.ws), neighbour = { rows: [all.record.runner, ...startedBy(all, b.launcher())] };
+  const untouched = () => { const now = processSnapshot(); return neighbour.rows.every((x) => sameProcess(x, now.get(x.pid))); };
+
+  r = await a.run(['start', '-d'], waits('2000,300'));
+  check('crash: a background start, and its runner has seen it by the time it says so', r.status === 0 && backgroundRecord(a.ws)?.ready === true && await readyTimes(a.ws, 1), `${r.output}\n${logText(a.ws)}`);
+  const runner = liveBackground(a.ws).runner.pid;
+  /** Kill the launcher by its id, after checking that it is this workspace's: its dashboard and helper are left behind. */
+  const kill = () => {
+    const up = tree(a.ws), pid = a.launcher();
+    assert.ok(up?.rows.some((x) => x.pid === pid), 'the process to kill is under the runner of this workspace');
+    process.kill(pid, 'SIGKILL');
+    return startedBy(up, pid);
+  };
+  for (const n of [1, 2]) {
+    const from = Date.now(), old = kill(), oldDashboard = a.facts().pid;
+    const back = await readyTimes(a.ws, n + 1);
+    const ms = Date.now() - from, up = await listening(a.port), cleared = await gone(old), now = processSnapshot();
+    check(`crash ${n}: back within a minute, with the same runner and nothing left of the old one`,
+      back && ms < 60_000 && up && cleared && a.facts().pid !== oldDashboard && liveBackground(a.ws).runner.pid === runner,
+      { ms, back, up, left: old.filter((x) => sameProcess(x, now.get(x.pid))), oldDashboard, killed: old, log: logText(a.ws) });
+  }
+  r = await a.run(['status']);
+  check('crash: status counts the restarts', r.status === 0 && /restarts after a crash: 2/.test(r.output), r);
+  const last = kill();
+  check('crash 3: after the limit Dodd stays off', await until(() => !liveBackground(a.ws), 30_000) && await gone(last) && !await listening(a.port), logText(a.ws));
+  r = await a.run(['status']);
+  check('crash: status says why it stays off', r.status === 3 && /crashed again after 2 restarts/.test(r.output) && /Dodd stays off/.test(r.output), r);
+  await sleep(1500);
+  check('crash: nothing starts after that, and the neighbour was never touched', !await listening(a.port) && untouched() && await listening(b.port));
+
+  r = await a.run(['start', '-d'], waits('60000'));
+  check('a new start clears the note', r.status === 0 && !endedNote(a.ws) && await readyTimes(a.ws, 4), r);
+  let left = kill();
+  await until(() => /restart 1 of 1 in 60 s/.test(logText(a.ws)));
+  r = await a.run(['status']);
+  check('status says that a restart is coming', r.status === 3 && /restart 1 of 1 is under way/.test(r.output), r);
+  r = await dodd(CORE, a.ws, ['stop', '--port', String(await freePort())]);
+  check('dodd stop for another port names the waiting start and fails', r.status === 2 && r.output.includes(`dodd stop --port ${a.port}`) && !!liveBackground(a.ws), r);
+  r = await a.run(['stop']);
+  check('dodd stop before the restart ends it, and nothing starts', r.status === 0 && !liveBackground(a.ws) && await gone(left) && !await listening(a.port) && !endedNote(a.ws), `${r.output}\n${logText(a.ws)}`);
+
+  // An update or rollback owns the dashboard: wait for it, go on when it is gone, end when it takes over.
+  const updates = path.join(a.ws, '.dodd/updates');
+  const sleeper = () => spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore', windowsHide: true });
+  const journal = (pid) => ({ schema: 'dodd.update-txn/1', id: 't1', state: 'switching', from: { lock: { present: false }, repos: [] }, to: null, pid, root: null });
+  const orphans = async (rows) => {
+    for (const row of rows) if (sameProcess(row, processSnapshot().get(row.pid))) process.kill(row.pid, 'SIGKILL');
+  };
+  let seen = 4;
+  for (const [what, file, body] of [
+    ['an updater that prepares', path.join(updates, 'status.json'), (pid) => ({ state: 'preparing', pid, at: new Date().toISOString() })],
+    ['an open transaction', path.join(updates, 'txn/t1/journal.json'), journal],
+  ]) {
+    r = await a.run(['start', '-d'], waits('300'));
+    assert.ok(r.status === 0 && await readyTimes(a.ws, ++seen), r.output);
+    const updater = sleeper(), starts = count(a.ws, 'adapter start, mode');
+    write(file, JSON.stringify(body(updater.pid)));
+    left = kill();
+    await until(() => /is at work; waiting for it/.test(logText(a.ws).split(' background start: ').at(-1)));
+    await sleep(1500);
+    check(`no restart during ${what}, and the updater still finds a background start`, !!liveBackground(a.ws) && count(a.ws, 'adapter start, mode') === starts && await selects(CORE, a.ws, a.port) === true, logText(a.ws).slice(-800));
+    updater.kill('SIGKILL');
+    check(`after ${what} is gone, Dodd comes back`, await readyTimes(a.ws, ++seen) && await listening(a.port) && await gone(left), logText(a.ws).slice(-1200));
+    fs.rmSync(updates, { recursive: true, force: true });
+    r = await a.run(['stop']);
+    assert.equal(r.status, 0, r.output);
+  }
+  r = await a.run(['start', '-d'], waits('300'));
+  assert.ok(r.status === 0 && await readyTimes(a.ws, ++seen), r.output);
+  const updater = sleeper(), starts = count(a.ws, 'adapter start, mode');
+  write(path.join(updates, 'status.json'), JSON.stringify({ state: 'upgrading', pid: updater.pid, at: new Date().toISOString() }));
+  left = kill();
+  check('an update that has taken the start over ends the runner, with a note', await until(() => !liveBackground(a.ws), 30_000) && count(a.ws, 'adapter start, mode') === starts && /an update or restart is at work/.test(endedNote(a.ws)?.why), logText(a.ws).slice(-800));
+  updater.kill('SIGKILL');
+  fs.rmSync(updates, { recursive: true, force: true });
+  await orphans(left); // Linux and macOS; on Windows they ended with their parent
+  await until(async () => !await listening(a.port));
+  write(path.join(a.ws, '.dodd/run/background-ended.json'), '{');
+  r = await a.run(['status']);
+  check('status names a note it cannot read', r.status === 3 && /note why a background start gave up, cannot be read/.test(r.output), r);
+
+  // A run that was stable starts the count again; a reason that cannot be written still ends the start.
+  r = await a.run(['start', '-d'], { ...waits('300'), DODD_RUNNER_STABLE_MS: '1' });
+  assert.ok(r.status === 0 && await readyTimes(a.ws, ++seen), r.output);
+  left = kill();
+  assert.ok(await readyTimes(a.ws, ++seen), logText(a.ws));
+  left = kill();
+  check('a stable run starts the count again: one restart allowed, two crashes survived', await readyTimes(a.ws, ++seen) && await listening(a.port), logText(a.ws).slice(-1200));
+  r = await a.run(['stop']);
+  assert.equal(r.status, 0, r.output);
+  r = await a.run(['start', '-d'], waits('300'));
+  assert.ok(r.status === 0 && await readyTimes(a.ws, ++seen), r.output);
+  left = kill();
+  assert.ok(await readyTimes(a.ws, ++seen), logText(a.ws));
+  fs.mkdirSync(path.join(a.ws, '.dodd/run/background-ended.json'));
+  left = kill();
+  check('a reason that cannot be written is logged, and the start still ends', await until(() => !liveBackground(a.ws), 30_000) && !fs.existsSync(backgroundFile(a.ws)) &&
+    /could not be written for dodd status/.test(logText(a.ws)) && /Dodd stays off; the background start is over/.test(logText(a.ws).split('\n').slice(-4).join('\n')), logText(a.ws).slice(-800));
+  fs.rmSync(path.join(a.ws, '.dodd/run/background-ended.json'), { recursive: true });
+  await orphans(left);
+  await until(async () => !await listening(a.port));
+
+  // A runner younger than the updater's state was started by that updater: it waits, then restarts.
+  const starter = sleeper();
+  write(path.join(updates, 'status.json'), JSON.stringify({ state: 'starting', pid: starter.pid, at: new Date().toISOString() }));
+  await sleep(50);
+  r = await a.run(['start', '-d'], waits('300'));
+  assert.ok(r.status === 0 && await readyTimes(a.ws, ++seen), r.output);
+  left = kill();
+  await until(() => /is at work; waiting for it/.test(logText(a.ws).split(' background start: ').at(-1)));
+  r = await a.run(['status']);
+  check('what the dead launcher left is ended while the runner waits, and status says what it waits for', await gone(left) && !!liveBackground(a.ws) && /started again after this: an update or restart is at work/.test(r.output), r);
+  starter.kill('SIGKILL');
+  check('a crash of what the updater itself started is restarted after it is done', await readyTimes(a.ws, ++seen) && await listening(a.port), logText(a.ws).slice(-1200));
+  fs.rmSync(updates, { recursive: true, force: true });
+
+  const claim = fs.readFileSync(backgroundFile(a.ws), 'utf8');
+  fs.writeFileSync(backgroundFile(a.ws), '{');
+  r = await a.run(['status']);
+  check('a claim that cannot be read is named, and how Dodd was started is not guessed', /cannot be told/.test(r.output) && r.output.includes('background.json cannot be read') && !/Health: ok/.test(r.output), r);
+  fs.writeFileSync(backgroundFile(a.ws), claim);
+
+  fs.mkdirSync(stopFile(a.ws));
+  r = await a.run(['stop']);
+  check('a stop whose note cannot be written still stops', r.status === 0 && !liveBackground(a.ws) && !await listening(a.port) && !fs.readdirSync(path.dirname(stopFile(a.ws))).some((n) => n.endsWith('.tmp')), r);
+  fs.rmSync(stopFile(a.ws), { recursive: true });
+
+  // What a stop from outside `dodd stop` does (staging.mjs): tell first, then end, then wait for the runner.
+  r = await a.run(['start', '-d'], waits('300'));
+  assert.ok(r.status === 0 && await readyTimes(a.ws, ++seen), r.output);
+  const asked = askBackgroundStop(a.ws, a.port);
+  left = kill();
+  check('a dashboard ended after telling the background start stays ended', asked?.noted === true && await runnerGone(a.ws, asked.record) && await gone(left) && !await listening(a.port), logText(a.ws).slice(-800));
+
+  // A restart that finds another program on the port.
+  r = await a.run(['start', '-d'], waits('3000'));
+  assert.ok(r.status === 0 && await readyTimes(a.ws, ++seen), r.output);
+  left = kill();
+  const squatter = net.createServer((socket) => socket.destroy());
+  await until(() => new Promise((resolve) => { squatter.once('error', () => resolve(false)); squatter.listen(a.port, '127.0.0.1', () => resolve(true)); }));
+  check('a port taken by another program is what the note says', await until(() => !liveBackground(a.ws), 30_000) && /could not start: the port is taken by another program/.test(endedNote(a.ws)?.why), logText(a.ws).slice(-800));
+  await new Promise((resolve) => squatter.close(resolve));
+  await orphans(left);
+
+  // The runner itself gone: nothing restarts, and status says so.
+  r = await a.run(['start', '-d']);
+  assert.ok(r.status === 0 && await readyTimes(a.ws, ++seen), r.output);
+  const rest = tree(a.ws).rows;
+  process.kill(liveBackground(a.ws).runner.pid, 'SIGKILL');
+  await until(() => !liveBackground(a.ws));
+  if (await listening(a.port)) {
+    r = await a.run(['status']);
+    check('status says that a background start without its runner is not restarted', /runner +stopped/.test(r.output) && /a crash is not restarted/.test(r.output), r);
+  }
+  await endTree(rest[0], { seen: rest });
+  await until(async () => !await listening(a.port));
+  r = await a.run(['status']);
+  check('status names the claim a runner left that is gone with its dashboard', r.status === 3 && /left its claim \(runner pid \d+/.test(r.output), r);
+  await gone(rest);
+  r = await b.run(['stop']);
+  check('crash: the neighbour stops by itself, not restarted', r.status === 0 && await gone(neighbour.rows) && !fs.existsSync(backgroundFile(b.ws)) && !await listening(b.port), r);
+}
+
 async function stock() {
   // The stock launcher and its supervisor from a copy of the scripts; install steps and Next are stand-ins.
   const core = path.join(tmp, 'fixture core');
@@ -593,6 +894,7 @@ async function stock() {
 
   let r = await run('start', '-d', ...at);
   check('stock: a background start returns 0 once the dashboard answers', r.status === 0 && await listening(port), `${r.output}\n${logText(ws)}`);
+  await readyTimes(ws, 1);
   const up = tree(ws), first = facts();
   check('stock: the supervised dashboard runs under the runner', up?.rows.some((x) => x.pid === first.pid));
   r = await run('start', ...at);
@@ -612,11 +914,30 @@ async function stock() {
 
   process.kill(first.pid, 'SIGKILL');
   check('stock: the supervisor restarts a crashed dashboard and the runner stays', await until(async () => facts()?.pid !== first.pid && await listening(port)) && liveBackground(ws)?.runner.pid === up.record.runner.pid);
+  // No restart by the updater in between: the runner has to have noted the supervisor's new dashboard itself.
+  // (Only Linux and macOS can fail this: on Windows the new dashboard ends with its launcher.)
+  await sleep(6000);
+  const later = tree(ws), dashboardNow = facts().pid;
+  const first_launcher = readJson(path.join(ws, '.dodd/run/dashboard-owner.json')).owner.pid;
+  assert.ok(later.rows.some((x) => x.pid === first_launcher), 'the launcher to kill is under the runner of this workspace');
+  process.kill(first_launcher, 'SIGKILL');
+  check('stock: a killed launcher after a dashboard restart is back too', await readyTimes(ws, 2) && facts().pid !== dashboardNow && await listening(port) &&
+    await gone(startedBy(later, first_launcher)) && liveBackground(ws)?.runner.pid === up.record.runner.pid, logText(ws).slice(-2500));
+
   const old = tree(ws);
   check('stock: the updater knows a background start', await selects(core, ws, port) === true);
   r = await restartOnly(core, ws, port);
   check('stock: a restart from the dashboard keeps a background start in the background', r.status === 0 && r.state === 'restarted' && await listening(port) && await gone(old.rows) &&
     tree(ws)?.rows.some((x) => x.pid === facts().pid), { ...r, log: logText(ws).slice(-1500) });
+
+  const launcher = readJson(path.join(ws, '.dodd/run/dashboard-owner.json')).owner.pid;
+  await readyTimes(ws, 3);
+  const crashed = tree(ws);
+  assert.ok(crashed.rows.some((x) => x.pid === launcher), 'the launcher to kill is under the runner of this workspace');
+  const was = facts().pid, from = Date.now();
+  process.kill(launcher, 'SIGKILL');
+  check('stock: a killed launcher is back within a minute, and its roles do not stay behind', await readyTimes(ws, 4) && Date.now() - from < 60_000 && facts().pid !== was && await listening(port) &&
+    await gone(startedBy(crashed, launcher)),`${Date.now() - from} ms\n${logText(ws).slice(-2500)}`);
 
   const before = tree(ws);
   r = await run('stop', ...at);
@@ -624,7 +945,8 @@ async function stock() {
 }
 
 try {
-  if (!only || only === 'unit') await unit();
+  if (!only || only === 'unit') { await unit(); await faults(); }
+  if (!only || only === 'crash') await crash();
   if (!only || only === 'adapter') await adapter();
   if (!only || only === 'stock') await stock();
   console.log(`background-start selftest: ${passed}/${passed} passed (${process.platform}/${process.arch})`);

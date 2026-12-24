@@ -400,8 +400,10 @@ leaves nothing running. `dodd stop` stops it like any other start.
 | `dodd status` | What runs now: each component with its state, pid, port and uptime, and one health line. `--json` for scripts. 0: the dashboard answers for this workspace. 3: it does not run, does not answer yet, or the port is in use and nothing answers there in time. 2: the status could not be read. A component that is down is listed and does not change the 0 (`healthy` is false in the JSON). |
 | `dodd stop` | Stops the dashboard, what runs beside it and the background process. |
 
-`dodd status` works for a foreground start too. It reports only what answers now, never a
-record left by a process that has ended. For a launch adapter it adds the parts the
+`dodd status` works for a foreground start too. What it lists as running answers now; a record
+left by a process that has ended never reads as running. For a background start it also says
+how often it was restarted, that a restart is under way, why it stopped trying, or that the
+process that would restart it is gone. For a launch adapter it adds the parts the
 adapter reports itself ([configuration.md](configuration.md)); one that has no `status` verb
 gets the dashboard, the MCP server and the scheduler.
 
@@ -410,9 +412,30 @@ The log is `<workspace>/.dodd/logs/dodd-YYYY-MM-DD.log`. A file ends at 5 MB (th
 passwords and the values of secret-looking environment variables are masked before a line is
 written. A dashboard started without `--background` prints in its own window instead.
 
-When the dashboard crashes, the stock launcher restarts it up to five times and then ends; a
-launch adapter ends by its own rules. The background process ends with the launcher, and the log
-says so. **Update now**, a restart from the dashboard and `dodd update` start a dashboard that ran
+#### After a crash
+
+| Who restarts | What it restarts | Where |
+| --- | --- | --- |
+| The stock launcher's supervisor | The dashboard, the scheduler or the MCP server that ended while the launcher runs, up to five times each. | Every start with the stock launcher. |
+| A launch adapter | Its own parts, by its own rules (a tunnel or a proxy, say). | A pack's launcher. |
+| The background process | The whole launcher, stock or adapter, when it ended. | `dodd start --background` only. |
+| Nobody | A foreground start (`start.bat`, `start.sh`, `dodd start`), and the background process itself. | |
+
+The same is true on Windows, Linux and macOS: Dodd installs no service, scheduled task or login
+item. Only one layer acts at a time, because the background process acts only after the
+launcher has ended. It first ends what that launcher left running, only processes this start
+brought up, then waits 2, 15 and 30 seconds before the first, second and third restart. After
+the third it stays off; the log and `dodd status` say why. A run of ten minutes starts the count
+again.
+
+These are not crashes, and nothing is restarted: `dodd stop`, a stop signal or Ctrl+C, a stop
+in good order (exit 0) and a start whose dashboard never answered. While an update, a restart or
+a rollback is at work, the background process waits: it ends once that has taken the start over,
+and goes on as above if that fails or its process is gone. Stopping a
+background start by ending its processes by hand is a crash to it: use `dodd stop`. On Windows,
+ending the background process itself also ends what it started, and nothing brings Dodd back.
+
+**Update now**, a restart from the dashboard and `dodd update` start a dashboard that ran
 in the background in the background again. A background start does not come back after a
 reboot or a sign-out.
 
