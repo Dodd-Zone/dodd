@@ -200,7 +200,7 @@ flow("roadmap.beside", desktop, async ({ page, go }) => {
   await eventually(async () => assert.equal(await focused(page), "Retry failed payouts"));
 });
 
-flow("roadmap.panel-link", { server: "empty" }, async ({ page, go }) => {
+flow("roadmap.panel-link", { server: "empty" }, async ({ page, phone, go }) => {
   // One task behind two steps, the second in a stream of its own that is finished.
   const file = `content/roadmaps/${SLUG}/streams/yearly.yaml`;
   put(ws, file, 'stream: yearly\ntitle: Yearly\nphases:\n  - id: "1"\n    title: Work\n    items:\n      - { step: "1.1", title: First attempt, task: T-0001, status: done, note: "Proof: it was run" }\n');
@@ -215,27 +215,40 @@ flow("roadmap.panel-link", { server: "empty" }, async ({ page, go }) => {
     await panel(page).waitFor({ state: "detached" });
     await eventually(async () => assert.equal(await focused(page), "First attempt"));
 
-    // With another task open, the pressed one of its two rows stays in view, and the keys go past it.
+    // Then the other row of the same task, after another task. On a phone the task is the page, and one Back leads to the steps.
     await titles(page).filter({ hasText: "Write the refund rules" }).click();
     await read();
-    await titles(page).filter({ hasText: "First attempt" }).click();
-    await eventually(async () => assert.equal(new URL(page.url()).searchParams.get("task"), "T-0001"));
-    await settled(page);
-    assert.ok(await row(page, "First attempt").evaluate((el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }));
-    await page.keyboard.press("k");
-    await eventually(async () => assert.notEqual(new URL(page.url()).searchParams.get("task"), "T-0001"));
-    await settled(page);
-    await page.keyboard.press("j");
-    await eventually(async () => assert.equal(await focused(page), "First attempt"));
-    await settled(page);
-    assert.equal(await focused(page), "First attempt");
+    if (phone) {
+      await page.goBack();
+      await panel(page).waitFor({ state: "detached" });
+      await titles(page).filter({ hasText: "First attempt" }).click();
+      await read();
+      await settled(page);
+      await page.goBack();
+      await panel(page).waitFor({ state: "detached" });
+      await eventually(async () => assert.equal(await focused(page), "First attempt"));
+      assert.ok(await row(page, "First attempt").evaluate((el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }));
+    } else {
+      // Beside the open task: the pressed row stays in view, and the keys go past it.
+      await titles(page).filter({ hasText: "First attempt" }).click();
+      await eventually(async () => assert.equal(new URL(page.url()).searchParams.get("task"), "T-0001"));
+      await settled(page);
+      assert.ok(await row(page, "First attempt").evaluate((el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }));
+      await page.keyboard.press("k");
+      await eventually(async () => assert.notEqual(new URL(page.url()).searchParams.get("task"), "T-0001"));
+      await settled(page);
+      await page.keyboard.press("j");
+      await eventually(async () => assert.equal(await focused(page), "First attempt"));
+      await settled(page);
+      assert.equal(await focused(page), "First attempt");
 
-    // There and back faster than the page draws: the task of the row with the focus is open.
-    await page.evaluate(() => { for (const key of ["k", "j"]) document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); });
-    await page.waitForTimeout(300);
-    await settled(page);
-    assert.equal(new URL(page.url()).searchParams.get("task"), "T-0001");
-    assert.equal(await focused(page), "First attempt");
+      // There and back faster than the page draws: the task of the row with the focus is open.
+      await page.evaluate(() => { for (const key of ["k", "j"]) document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); });
+      await page.waitForTimeout(300);
+      await settled(page);
+      assert.equal(new URL(page.url()).searchParams.get("task"), "T-0001");
+      assert.equal(await focused(page), "First attempt");
+    }
 
     // The panel's link to the other step opens its folded stream, also from a filter that hides it.
     await go(url());
