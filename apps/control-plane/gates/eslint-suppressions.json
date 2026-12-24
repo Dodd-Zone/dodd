@@ -9,11 +9,6 @@
       "count": 2
     }
   },
-  "apps/control-plane/app/inbound/page.tsx": {
-    "dodd/legacy-class": {
-      "count": 4
-    }
-  },
   "apps/control-plane/app/library/proposals/page.tsx": {
     "dodd/legacy-class": {
       "count": 17
@@ -135,17 +130,6 @@
       "count": 10
     }
   },
-  "apps/control-plane/components/inbound/InboundBoard.tsx": {
-    "dodd/legacy-class": {
-      "count": 26
-    },
-    "dodd/raw-button": {
-      "count": 4
-    },
-    "dodd/raw-input": {
-      "count": 1
-    }
-  },
   "apps/control-plane/components/inbound/ProviderParts.tsx": {
     "dodd/legacy-class": {
       "count": 10
@@ -162,11 +146,6 @@
   "apps/control-plane/components/inbound/SourceDetail.tsx": {
     "dodd/legacy-class": {
       "count": 1
-    }
-  },
-  "apps/control-plane/components/inbound/SourceSwitch.tsx": {
-    "dodd/legacy-class": {
-      "count": 4
     }
   },
   "apps/control-plane/components/inbound/SrcIcon.tsx": {

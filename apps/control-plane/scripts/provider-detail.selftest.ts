@@ -17,7 +17,7 @@ import { dashboardTableSchema, taskChipSchema, DETAIL_LIMITS } from "../lib/dash
 void (async () => {
 (globalThis as { React?: unknown }).React = await import("react");
 const { ProviderTable } = await import("../components/inbound/ProviderTable");
-const { RecordMarks } = await import("../components/inbound/InboundBoard");
+const { markOf } = await import("../components/inbound/InboundRecordPanel");
 const { safeExternalHref } = await import("../lib/safe-href");
 
 let passed = 0;
@@ -142,12 +142,12 @@ check("table: a filter with no rows is an empty block with a way back", () => {
   assert.match(m, /No records match “Nothing”/);
   assert.match(m, /Clear the filter \(2\)/);
 });
-check("record marks: a decision, a returned and an archived row each say so in words", () => {
-  const word = (row: object) => renderToStaticMarkup(h(RecordMarks, { row: { key: "k", source: "s", srcLabel: "S", type: "item", ...row } as never }));
-  assert.equal(word({}), "");
-  assert.match(word({ decision: { kind: "review-request", label: null } }), /Owner decision/);
-  assert.match(word({ returned: true }), /Returned/);
-  assert.match(word({ archived: true }), /Archived/);
+check("record marks: a decision, a returned, an archived and an open record each say so in words", () => {
+  const word = (state: "open" | "returned" | "archived", decision = false) => markOf({ state, decision }).label;
+  assert.equal(word("open"), "Open");
+  assert.equal(word("open", true), "Owner decision");
+  assert.equal(word("returned"), "Returned");
+  assert.equal(word("archived", true), "Archived");
 });
 check("table: chips in a detail carry a word and an icon", () => {
   const m = renderToStaticMarkup(h(ProviderTable, { rows, tab: tab(table()), filter: "", extras: {}, initialSelected: "alpha" }));

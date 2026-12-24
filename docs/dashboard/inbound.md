@@ -1,0 +1,28 @@
+# Inbound
+
+This takes the place of "Inbound `/inbound`" in [dashboard.md](../dashboard.md) until the parts of that file are put together.
+
+`/inbound` lists what the installed sources report (frames `0045`, `0047`), a list page of the page kit
+(`components/inbound/InboundList.tsx`, `lib/pages/inbound.ts`). The core ships no source: a module adds one
+([modules-and-packs.md](../modules-and-packs.md), "Inbound identity and actions"), and a source that a pack page lists is on that
+page, not here.
+
+- **Groups:** one for each source, with how it was read ("read 4 min ago", "read in part", "could not read", "out of date"). A source
+  that failed, was read only in part or was never read is named above the list with its reason and Retry, whatever rows are drawn;
+  it never reads as a source with no records, and the count is then "at least". One whose rows were all read but are old (its job is
+  switched off, say) says why in its group's header. A source's own table note stands at the top of its group.
+- **A row:** the source, the title, a project where the source gives one, the time of its last activity, and its state: **Open**,
+  **Owner decision** (the source asked for one, so it is an item of Review, too), **Returned** (it was archived and shows new
+  activity, for three days) or **Archived**.
+- **Filters:** search (title, key, source and project), Source, Status (**Active** by default, Returned, Archived) and, where a
+  source declares filters of its own, Filter. The address holds them: `?q=`, `?source=`, `?status=`, `?filter=`. An old `?tab=`
+  address is answered as `?source=`.
+- **The record** (`?record=<source>:<key>`, `components/inbound/InboundRecordPanel.tsx`) stands beside the list, on a phone in its
+  place: what the source says about it (its line under the title, columns, facts, texts and commands), **Open at** the source, **Open in Review** for a
+  decision request, and **Archive in Dodd**. Opening it writes nothing.
+- **Archive in Dodd** hides the record here, and from Review, until the source shows newer activity. Nothing changes at the source.
+  The message after it has **Undo**, and an archived record has **Restore**. Archiving what is archived already changes nothing, so
+  two tabs or two presses leave one entry, and either Undo takes it back. The archive is `.dodd/inbound/archive.json`; while that
+  file can't be read, archived records are listed as open, the page says so, and nothing is written over it.
+- **Keys:** `j` and `k` step through the records, `e` archives or restores the open one (it stays open) and `o` opens it at its
+  source. Enter on a row opens its record.
