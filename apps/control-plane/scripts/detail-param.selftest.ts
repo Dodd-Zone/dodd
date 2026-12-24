@@ -7,7 +7,7 @@
 //     own address without the record; after a filter change, a deep link, in a
 //     new tab, after another site and without the Navigation API it replaces, so
 //     a changed filter stays and closing never leaves the app;
-//   - opening from the list pushes one entry, moving between records replaces it;
+//   - opening from the list pushes one entry, moving between records replaces it, with the steps inside the record before;
 //   - filters: comma lists, `none`, defaults left out, unknown values dropped,
 //     written with replaceState, the open record kept;
 //   - every old Tasks address has its new one;
@@ -228,12 +228,13 @@ await checkAsync("a page the user has already left again is not read", async () 
 });
 
 /** The hook on a page rendered for `url`, with the address at `live`: its open() and what it did. */
-function hook(url: string, shallow = false, live = url) {
-  const b = browser([live]);
+function hook(url: string, shallow = false, live = url, { before = [], movesOn = false }: { before?: string[]; movesOn?: boolean } = {}) {
+  const b = browser([...before, live], { movesOn });
   const u = new URL(abs(url));
   let call: (id: string) => void = () => {};
+  let close = () => {};
   const Probe = () => {
-    call = useDetailParam("task", { shallow }).open;
+    ({ open: call, close } = useDetailParam("task", { shallow, parts: ["pane"] }));
     return null;
   };
   renderToStaticMarkup(
@@ -241,7 +242,7 @@ function hook(url: string, shallow = false, live = url) {
       h(PathnameContext.Provider, { value: u.pathname },
         h(SearchParamsContext.Provider, { value: u.searchParams }, h(Probe)))),
   );
-  return { open: (id: string) => call(id), calls: b.calls };
+  return { open: (id: string) => call(id), close: () => close(), calls: b.calls };
 }
 
 /** One open() on such a page. */
@@ -266,6 +267,25 @@ check("opening from the list pushes one entry; moving between records replaces i
   assert.deepEqual(open("/", "T-0001", true), ["pushState /?task=T-0001"]);
   assert.deepEqual(open("/?task=T-0001", "T-0002", true), ["replaceState /?task=T-0002"]);
   assert.deepEqual(open("/tasks?task=T-0001", "T-0001"), [], "the open record again is nothing");
+});
+
+await checkAsync("another record takes the place of the open one and of its own steps: one Back leads to the list, not into the record before", async () => {
+  const [list, first, pane] = ["/tasks?q=a", "/tasks?q=a&task=T-0001", "/tasks?q=a&task=T-0001&pane=log"];
+  const run = async (before: string[], go: (page: ReturnType<typeof hook>) => void, movesOn = false) => {
+    const page = hook(pane, true, pane, { before, movesOn });
+    go(page);
+    await settled();
+    return page.calls;
+  };
+  const next = (page: ReturnType<typeof hook>) => page.open("T-0002");
+  assert.deepEqual(await run([list, first], next), [`back to ${first}`, "replaceState /tasks?q=a&task=T-0002"]);
+  assert.deepEqual(await run([list, first, `${first}&pane=text`], next), [`back to ${first}`, "replaceState /tasks?q=a&task=T-0002"], "several steps");
+  assert.deepEqual(await run([first], next), [`back to ${first}`, "replaceState /tasks?q=a&task=T-0002"], "opened by a link");
+  for (const before of [[], [list], ["/tasks?task=T-0001"], [list, "/tasks?q=a&task=T-0009"]]) assert.deepEqual(await run(before, next), ["replaceState /tasks?q=a&task=T-0002"], `after ${before.at(-1) ?? "nothing"}`);
+  // Two keys one after the other, a close before the first has landed, and somebody who has left by then.
+  assert.deepEqual((await run([list, first], (page) => { next(page); page.open("T-0003"); })).filter((call) => call.startsWith("replaceState")), ["replaceState /tasks?q=a&task=T-0003"]);
+  assert.deepEqual((await run([list, first], (page) => { next(page); page.close(); })).filter((call) => call !== "refresh"), [`back to ${first}`, `back to ${list}`]);
+  assert.deepEqual(await run([list, first], next, true), [`back to ${first}`]);
 });
 
 check("push or replace follows the live address, not the parameters the page has rendered", () => {

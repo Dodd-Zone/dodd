@@ -170,7 +170,7 @@ describe("The sheet of a phone", { concurrency: true }, () => {
       const scrolled = await page.evaluate(() => scrollY);
       assert.ok(scrolled > 0);
       const sheet = example.getByRole("dialog");
-      for (const close of [() => keys(page, "Escape"), () => example.getByRole("button", { name: component === "multi-select" ? "Done" : "Close" }).click()]) {
+      for (const close of [() => keys(page, "Escape"), () => example.getByRole("button", { name: "Close" }).click()]) {
         await control.click();
         assert.ok(await sheet.evaluate((e) => e.matches(":modal") && e.contains(document.activeElement)), component);
         assert.equal(await page.evaluate(() => scrollY), scrolled, `${component}: opening scrolls nothing`);
@@ -276,7 +276,7 @@ describe("The sheet of a phone", { concurrency: true }, () => {
     await example.locator("[data-part=control]").click();
     await page.keyboard.type("a");
     await keys(page, "Backspace", "Backspace", "Backspace");
-    await example.getByRole("button", { name: "Done" }).click();
+    await example.getByRole("button", { name: "Close" }).click();
     assert.deepEqual([await example.locator("[data-part=chosen]").allTextContents(), await events()], [["ATLAS", "ORBIT"], []]);
   }, { view: "phone" });
 
