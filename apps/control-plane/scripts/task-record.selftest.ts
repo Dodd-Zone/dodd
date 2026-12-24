@@ -96,6 +96,20 @@ test("each source that can't be read is named, and only a missing one is empty",
   fs.appendFileSync(at("content/tasks/comments/T-0001.jsonl"), '{"id":"C-2",\n');
   const half = await load("T-0001");
   assert.deepEqual([half.comments!.length, half.partial], [1, [{ name: "Comments", reason: "One line of content/tasks/comments/T-0001.jsonl can't be read. The others are shown." }]], "a damaged line is not passed over in silence");
+  const left = "content/.trash/tasks/comments/T-0001.jsonl";
+  put(left, "torn\ntorn, too\n");
+  assert.deepEqual((await load("T-0001")).partial.map((p) => p.reason), [`2 lines of ${left} can't be read. The others are shown.`, half.partial[0]!.reason], "nor one that a restore left in the trash");
+  fs.rmSync(at("content/tasks/comments/T-0001.jsonl"));
+  const torn = await load("T-0001");
+  assert.deepEqual([torn.comments, torn.partial.map((p) => p.reason)], [null, [`2 lines of ${left} can't be read.`]], "with no other comment it is not known that there are none");
+  workspace();
+  fs.mkdirSync(at(left), { recursive: true });
+  const shut = await load("T-0001"), refused = `${left} can't be read: the system says EISDIR. Check the file, then retry.`;
+  assert.deepEqual([shut.comments!.length, shut.partial.map((p) => p.reason)], [1, [`${refused} The others are shown.`]], "the file that is meant is named, and what can be read is shown");
+  fs.rmSync(at("content/tasks/comments/T-0001.jsonl"));
+  const none = await load("T-0001");
+  assert.deepEqual([none.comments, none.partial.map((p) => p.reason)], [null, [refused]]);
+  fs.rmSync(at("content/.trash"), { recursive: true });
   // Kept back by the system is not damaged: there is nothing to repair in the file.
   workspace();
   fs.rmSync(at("content/tasks/T-0001-task.md"));
