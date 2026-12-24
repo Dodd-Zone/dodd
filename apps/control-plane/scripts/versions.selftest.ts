@@ -182,7 +182,7 @@ test("what the last runs left is under their own rows", () => {
   const of = (s: Partial<InstallStatus>) => attemptDetails(install(s), rowOf);
   const both = of({ lastUpdate: last, lastCliUpgrade: cli });
   const fields = Object.fromEntries(both["dashboard:a-1"]!.map((f) => [f.label, f.value ?? f.list?.join() ?? f.at]));
-  assert.deepEqual([fields.Error, fields.Log, fields.After, fields["Upgrade log"]], ["npm stopped", "C:/x/a-1.log", "core 0.65.0, commit abcdef012 (C:/x/core)", "C:/x/upgrades/u-1.log"], "its own upgrade is a part of it");
+  assert.deepEqual([fields.Error, fields.Log, fields.After, fields["Upgrade log"], fields["Command-line upgrade"]], ["npm stopped", "C:/x/a-1.log", "core 0.65.0, commit abcdef012 (C:/x/core)", "C:/x/upgrades/u-1.log", "Failed, rolled back"], "its own upgrade is a part of it");
   assert.deepEqual([Object.keys(both), Object.keys(of({})), Object.keys(of({ lastUpdate: last }))], [["dashboard:a-1", "terminal:C:/x/upgrades/u-1.log"], [], ["dashboard:a-1"]]);
 });
 
@@ -259,7 +259,7 @@ test("why a file is not valid, in a sentence", () => {
 });
 
 test("the notes on packs, in sentences", () => {
-  assert.deepEqual(noteInWords({ pack: "gone", message: "'gone' is not installed here, but packOverrides.gone (turned off) is still in .dodd/machine.yaml: delete that key", stale: true }), { text: "It is not installed on this PC, which still remembers that it was turned off.", detail: "To forget that, delete packOverrides.gone from .dodd/machine.yaml." });
+  assert.deepEqual(noteInWords({ pack: "gone", message: "'gone' is not installed here, but packOverrides.gone (turned off) is still in .dodd/machine.yaml: delete that key", stale: true }), { text: "It is not installed on this computer, which still remembers that it was turned off.", detail: "To forget that, delete packOverrides.gone from .dodd/machine.yaml." });
   assert.match(noteInWords({ pack: "away", message: "'away' (dodd.packs.lock.json) is not installed here: no folder holds its modules (a)" }).text, /not installed/);
 });
 

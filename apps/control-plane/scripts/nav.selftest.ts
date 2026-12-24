@@ -136,8 +136,7 @@ check("paths land on their destination and page", () => {
   assert.equal(at("/library/lessons"), "knowledge/lessons");
   assert.equal(at("/library/knowledge"), "knowledge", "the old Knowledge tab address still lands in Knowledge");
   assert.equal(at("/library/lessons/quote-paths"), "knowledge/lessons", "the longest match wins over /library");
-  assert.equal(at("/review/updates"), at("/review"), "a knowledge update is reviewed under Review (Q84)");
-  assert.equal(at("/review/lessons"), at("/review"), "lesson approval is under Review (Q84)");
+  assert.equal(at("/review/update/ATLAS/p-1"), "review/waiting");
   assert.equal(at("/library/old-tab"), "knowledge", "an old Library address with no tab still lands in Knowledge");
   assert.equal(at("/sessions"), "activity/sessions");
   assert.equal(at("/sessions/codex"), "activity/sessions");
@@ -155,7 +154,7 @@ check("tab paths are titled by their destination; pages under a tab are not", ()
   const { destinations } = resolveNav();
   const dest = (p: string) => destinations.find((d) => d.id === activeDestinationId(destinations, p));
   for (const p of ["/", "/tasks", "/projects", "/library", "/library/lessons", "/activity", "/sessions", "/system", "/review"]) assert.ok(isTabPath(dest(p), p), p);
-  for (const p of ["/projects/ATLAS", "/tasks/settings", "/roadmaps/atlas", "/sessions/codex", "/packs/worktrees/list", "/review/updates", "/review/lessons"]) assert.ok(!isTabPath(dest(p), p), p);
+  for (const p of ["/projects/ATLAS", "/tasks/settings", "/roadmaps/atlas", "/sessions/codex", "/packs/worktrees/list", "/review/lesson/x"]) assert.ok(!isTabPath(dest(p), p), p);
   assert.ok(!isTabPath(undefined, "/x"));
 });
 

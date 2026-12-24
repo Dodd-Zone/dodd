@@ -149,7 +149,7 @@ describe("Path picker", { concurrency: true }, () => {
 
   check("missing in amber with its words, an error of the host, disabled", async ({ page, ex }) => {
     const example = ex("path-picker", "missing");
-    const control = example.getByRole("combobox", { name: "Path", description: "A file or a folder. This path no longer exists" });
+    const control = example.getByRole("combobox", { name: "Path", description: "A file or a folder. This path is not there any more" });
     assert.deepEqual([await style(control, "color"), await style(example.locator("[data-part=frame]"), "borderTopColor"), await style(example.locator("[data-part=frame] > svg"), "color")], [rgb("amber"), rgb("amber"), rgb("amber")]);
     await control.focus();
     await keys(page, "ArrowDown", "PageDown", "Enter");

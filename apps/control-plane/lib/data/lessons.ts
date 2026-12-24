@@ -16,8 +16,6 @@ import {
   loadLessons,
   pendingApprovals,
   currentSetPreview,
-  currentLesson,
-  parseFrontmatter,
   CANDIDATE_EXPIRY_DAYS,
   readQueue,
   rungOf,
@@ -56,8 +54,6 @@ export interface LessonsState {
   intake?: IntakeStatus;
   /** Lesson changes waiting for approval in Review, and whether there is a baseline. */
   approvals: PendingReview[];
-  /** The `sources:` of each pending change: from the current lesson file (what the digest covers), or for a removal the last approved lesson. */
-  pendingSources: Record<string, unknown[]>;
   /** Days an untouched candidate waits before it expires (the queue's setting). */
   expiryDays: number;
   activation: ActivationStatus;
@@ -77,12 +73,6 @@ export function getLessonsState(): LessonsState {
     recurrences: queue.recurrences[l.id]?.length ?? 0,
   }));
   const approvals = pendingApprovals(WORKSPACE_ROOT);
-  const pendingSources: Record<string, unknown[]> = {};
-  for (const p of approvals) {
-    const fm = p.kind === "removal" ? null : parseFrontmatter(currentLesson(WORKSPACE_ROOT, p.id).text ?? "");
-    const listed = fm?.sources ?? (p.kind === "removal" ? rows.find((l) => l.id === p.id)?.sources : undefined);
-    pendingSources[p.id] = Array.isArray(listed) ? listed : [];
-  }
   return {
     lessons: rows.sort((a, b) => a.id.localeCompare(b.id)),
     problems,
@@ -95,7 +85,6 @@ export function getLessonsState(): LessonsState {
     queueUpdated: queue.updated ?? null,
     intake: queue.intake,
     approvals,
-    pendingSources,
     expiryDays: queue.intake?.expiryDays ?? CANDIDATE_EXPIRY_DAYS,
     activation,
     currentSet: activation.status === "ok" ? null : (({ texts: _texts, ...shown }) => shown)(currentSetPreview(WORKSPACE_ROOT)),

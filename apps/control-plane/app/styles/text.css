@@ -106,8 +106,7 @@ small { font-size: var(--text-label-sm); }
    Family only: each class keeps its own size and colour. */
 time,
 .tbl-group-count,
-.tbl-num,
-.ac-row-when {
+.tbl-num {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }

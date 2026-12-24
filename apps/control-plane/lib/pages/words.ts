@@ -39,6 +39,8 @@ export function eachOnce(unread: readonly PageError[]): PageError[] {
   return [...by].map(([name, said]) => ({ name, reason: said.map((s) => s.replace(/[\s:;,]+$/, "")).map((s, i) => (i < said.length - 1 && !/[.!?]$/.test(s) ? `${s}.` : s)).join(" ") }));
 }
 
+/** What is said when the dashboard answers with an error that has no words of its own. */
+export const answeredWith = (status: number): string => `The dashboard answered with an error (${status}).`;
 /** "1 task", "2 tasks". */
 export const counted = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
 

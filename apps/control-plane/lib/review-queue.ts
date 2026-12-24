@@ -471,7 +471,7 @@ function alsoFor(keys: string[] | undefined, files: number): string {
 const OUT_OF_REACH: Record<NonNullable<ProjectUpdateSummary["declinable"]>["file"], { word: string; why: string }> = {
   project: { word: "Its project is gone", why: "Its project was renamed or removed, so it can't be applied." },
   gone: { word: "A file isn't available", why: "A file it changes isn't available any more, so it can't be applied." },
-  large: { word: "A file is too large", why: "A file it changes is larger than 1 MiB now, so it can't be applied." },
+  large: { word: "A file is too large", why: "A file it changes is larger than 1 MB now, so it can't be applied." },
   beyond: { word: "A file isn't found here", why: "The workspace has more files than one search looks through, and a file it changes lies beyond them, so it can't be applied. To apply it, list that file in project-context.yaml." },
   other: { word: "A file can't be changed here", why: "A file it changes can't be read or changed here now, so it can't be applied." },
 };
@@ -635,6 +635,8 @@ export const KIND_NAMES: Record<ReviewKind, readonly [one: string, many: string]
 };
 /** What stands before the name of whoever it comes from. */
 export const askedWord = (kind: ReviewKind) => (kind === "feedback" ? "Reported by" : "Asked by");
+/** These are decided only after their text was read, and their bars are the tallest: with their fields they cover nearly half of a phone. */
+export const READ_FIRST: ReadonlySet<ReviewKind> = new Set(["candidate", "update"]);
 const KIND_NOUN: Record<ReviewKind, string> = { question: "question", candidate: "lesson candidate", lesson: "lesson change", update: "knowledge update", activation: "activation", proposal: "idea", inbound: "inbound request", feedback: "feedback report" };
 
 /** The items that are counted: they can be decided, and are more than what is left to close. */

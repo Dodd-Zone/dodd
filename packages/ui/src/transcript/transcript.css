@@ -109,7 +109,7 @@
 .dodd-transcript [data-state='failed'] > [data-part='state'] { color: var(--dodd-color-coral); }
 .dodd-transcript [data-part='refused'],
 .dodd-transcript [data-state='refused'] > [data-part='state'] { color: var(--dodd-color-amber); }
-.dodd-transcript [data-part='calls'] { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--dodd-space-sm); margin: var(--dodd-space-sm) 0 0; padding: 0 0 0 var(--dodd-space-md); border-inline-start: var(--dodd-border-width) solid var(--dodd-color-separator); font: var(--_mono); list-style: none; }
+.dodd-transcript [data-part='calls'] { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--dodd-space-sm); margin: var(--dodd-space-sm) 0 0; padding: var(--dodd-space-sm) var(--dodd-space-md); border-radius: var(--dodd-radius-md); background: var(--dodd-color-sidebar); font: var(--_mono); list-style: none; }
 .dodd-transcript [data-part='calls'] > li { display: flex; flex-wrap: wrap; gap: 0 var(--dodd-space-sm); }
 .dodd-transcript [data-part='calls'] > li > * { min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 .dodd-transcript [data-part='tool'] { color: var(--dodd-color-text); }

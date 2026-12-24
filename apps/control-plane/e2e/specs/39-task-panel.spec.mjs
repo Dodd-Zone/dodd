@@ -65,7 +65,7 @@ async function hold(page, key) {
 }
 
 flow("task.record", { server: "empty" }, async ({ page, phone, go }) => {
-  await expectRecord(page, go, { url: url("?owner=me"), param: "task", name: "Write the retry schedule for partners", noun: "task", from: "/api/tasks/record", phone, missing: "This task does not exist any more." });
+  await expectRecord(page, go, { url: url("?owner=me"), param: "task", name: "Write the retry schedule for partners", noun: "task", from: "/api/tasks/record", phone, missing: "This task is not there any more. It may have been deleted." });
 });
 
 // B02: the focus lands in the opened task, also when it is read late, and never leaves it on the way: ten of ten.
@@ -532,7 +532,7 @@ flow("task.page", { server: "empty" }, async ({ page, phone, go }) => {
   await panel(page).getByText("Verified the 15m backoff limit").first().waitFor();
   assert.equal(new URL(page.url()).searchParams.get("task"), MINE);
   await go(url("/T-9999"));
-  await page.getByText("This task does not exist any more.").waitFor();
+  await page.getByText("This task is not there any more. It may have been deleted.").waitFor();
   await page.getByRole("link", { name: "All tasks" }).waitFor();
   await go(url(`/${id("NOVA-104")}`));
   await press(page, "Delete");

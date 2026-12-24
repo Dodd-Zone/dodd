@@ -45,6 +45,8 @@ interface PanelProps extends RecordHeaderProps {
   list?: RefObject<HTMLElement | null>;
   /** Stays in view at the lower edge: the decision, or Delete. Not before the record has been read. */
   footer?: ReactNode;
+  /** For a tall footer that is needed only after reading: on a phone it stands under the text once it takes 40% of what is seen above the tab bar, not only from half of the panel. */
+  footerYields?: boolean;
   /** PanelSections. Not before the record has been read. Pass the same ones while it is read again. */
   children?: ReactNode;
   className?: string;
@@ -70,7 +72,7 @@ const isNothing = (node: ReactNode) => node === undefined || node === null || ty
  */
 export function SidePanel(props: SidePanelProps): ReactElement {
   const {
-    record, form: wanted = 'auto', state = 'ready', message, action, sources, onRetry, retrying, onClose, fullPage, as, takeFocus = true, list, footer, children, className,
+    record, form: wanted = 'auto', state = 'ready', message, action, sources, onRetry, retrying, onClose, fullPage, as, takeFocus = true, list, footer, footerYields = false, children, className,
     title, onRename, ...header
   } = props;
   if (!PANEL_STATES.includes(state)) throw new Error(`unknown panel state: ${String(state)}`);
@@ -105,7 +107,7 @@ export function SidePanel(props: SidePanelProps): ReactElement {
   useEffect(() => {
     if (drawn) asked.forEach((of, question) => { if (of !== record) asked.delete(question); });
   }, [drawn, record, asked]);
-  useRoom(root, top, over, bottom, drawn && state === 'error', hasFooter);
+  useRoom(root, top, over, bottom, drawn && state === 'error', hasFooter, footerYields);
   usePanelScroll(root, record, wanted, form, takeFocus); // first, because focus may scroll too
   const keepFocus = usePanelFocus({ root, target, list, record, form, alone: wanted === 'page', takeFocus, onClose });
 

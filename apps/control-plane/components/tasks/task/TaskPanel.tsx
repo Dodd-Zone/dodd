@@ -51,7 +51,7 @@ export const TASK: RecordKind<TaskRecord, Task> = {
   from: "/api/tasks/record",
   all: { href: "/tasks", label: "All tasks" },
   page: (id) => `/tasks/${encodeURIComponent(id)}`,
-  words: { missing: "This task does not exist any more.", gone: "This task is not there any more. What you see is from before." },
+  words: { missing: "This task is not there any more. It may have been deleted.", gone: "This task is not there any more. What you see is from before." },
   restore: (id) => restoreFromTrash("task", id),
   of: (row) => row.id,
   known: (row) => ({ title: titleOf(row), recordKey: row.key ?? row.id }),

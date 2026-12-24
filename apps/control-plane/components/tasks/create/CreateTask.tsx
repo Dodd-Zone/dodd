@@ -1,6 +1,6 @@
 "use client";
 
-// Create task: what a new task needs; the rest (Do it on, Estimate, Waiting on) is set in its panel. It is always the owner's (an agent makes its own tasks). What is typed stays in this
+// Create task: what a new task needs; the rest (Planned for, Estimate, Waiting on) is set in its panel. It is always the owner's (an agent makes its own tasks). What is typed stays in this
 // browser until the task is made or the form is cancelled, also after closing and a reload.
 
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";

@@ -7,53 +7,12 @@
 
 /* ---- Chip: a small pill, never the loudest thing in a row ---- */
 .s-chip { flex: none; }
-/* A tag in the Carbon shape (components.css .c-tag): a tint fill, no border. */
+/* A tag in the Carbon shape (components.css): a tint fill, no border. */
 .s-chip[data-tone="ok"] { background: var(--ok-weak); color: var(--ok); }
 .s-chip[data-tone="warn"] { background: var(--warn-weak); color: var(--warn); }
 .s-chip[data-tone="danger"] { background: var(--danger-weak); color: var(--danger); }
 .s-chip[data-tone="accent"] { background: var(--accent-weak); color: var(--accent); }
 .s-chip[data-quiet="true"] { background: var(--surface-2); color: var(--fg-3); }
-
-/* ---- Select (components/primitives/Select.tsx) ----
-   A pill trigger and a raised list portalled to <body>. Hosts that style
-   their controls (task fields, dialogs, the schedule editor) add `.sel` to
-   their own input rules for shape and ground; this is the default. */
-.sel {
-  display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; min-height: var(--field-height);
-  font: inherit; font-size: 13px; color: var(--fg); text-align: left; cursor: pointer;
-  background: var(--field-ground); border: 1px solid var(--line-strong); border-radius: var(--radius-lg);
-  padding: 0 8px 0 11px; transition: border-color 0.12s, background 0.12s;
-}
-.sel[data-size="sm"] { font-size: 13px; min-height: var(--field-height); padding: 0 8px 0 10px; }
-.sel:hover:not(:disabled) { border-color: var(--fg); }
-.sel[data-open] { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-line); }
-.sel:disabled { opacity: 0.5; cursor: default; }
-.sel-value { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sel[data-empty] .sel-value { color: var(--fg-3); }
-.sel-hint { font-family: var(--font-mono); font-size: 12px; color: var(--fg-3); }
-.sel-chevron { flex: 0 0 auto; color: var(--fg-3); transition: transform 0.15s; }
-.sel[data-open] .sel-chevron { transform: rotate(180deg); color: var(--accent); }
-
-.sel-list {
-  position: fixed; z-index: 1100; margin: 0; padding: 4px; list-style: none; overflow-y: auto; box-sizing: border-box;
-  max-width: min(440px, calc(100vw - 16px));
-  background: var(--surface-1); border: 1px solid var(--line-strong); border-radius: var(--radius-tile);
-  box-shadow: var(--shadow-pop);
-  font-size: 13px; color: var(--fg); outline: none;
-}
-@keyframes sel-in { from { opacity: 0; transform: translateY(-3px); } }
-.sel-option {
-  display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 10px 0 6px; border-radius: var(--radius);
-  cursor: pointer; white-space: nowrap; user-select: none;
-}
-.sel-list[data-size="sm"] .sel-option { font-size: 12px; padding: 5px 10px 5px 6px; }
-.sel-option[data-active] { background: var(--surface-0); box-shadow: inset 3px 0 0 var(--accent); }
-.sel-option[aria-selected="true"] { color: var(--fg); }
-.sel-option[aria-disabled] { opacity: 0.45; cursor: default; }
-.sel-check { flex: 0 0 14px; display: inline-flex; color: var(--accent); }
-.sel-option-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.sel-option-hint { margin-left: 12px; font-family: var(--font-mono); font-size: 12px; color: var(--fg-3); }
-@media (prefers-reduced-motion: reduce) { .sel-list { animation: none; } }
 
 /* ---- Navigation in flight (Shell.tsx): a bar across the top from the click. */
 .nav-progress { position: fixed; inset: 0 0 auto 0; height: 2px; z-index: 150; overflow: hidden; pointer-events: none; }
@@ -182,7 +141,7 @@
 .tbl-group .tbl-group-count { color: var(--fg-faint); margin-left: var(--space-3); }
 
 /* The register table (Carbon kit v0.53, 0113): mono 12px column headers, 1px
-   rules, rows at least 44px, the selected row on the selected surface. */
+   rules, rows at least 44px. */
 .tbl tbody td {
   height: 44px;
   padding: var(--space-4) var(--space-5);
@@ -191,7 +150,6 @@
 }
 .tbl tbody tr { transition: background var(--dur) var(--ease); }
 .tbl tbody tr:hover { background: color-mix(in srgb, var(--surface-3) 40%, transparent); }
-.tbl tbody tr[aria-selected="true"] td, .tbl tbody tr[aria-current="true"] td { background: var(--surface-2); }
 
 /* Column behaviours. `tbl-fill` is the one column allowed to absorb
    slack; everything else sizes to content and never wraps, so values
@@ -305,7 +263,12 @@
    wraps on a phone, so nothing overflows at 390px. */
 .dashboard-mono { display: inline-block; max-width: 40ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 @media (max-width: 760px) { .dashboard-mono { max-width: none; white-space: normal; overflow-wrap: anywhere; } }
-.tbl tbody tr[data-state="selected"] td { background: var(--surface-2); }
+/* The open row: the quiet green over all of it, as on the shared rows (packages/ui, row.css), and no line at its edge (D66). */
+.tbl tbody tr[data-state="selected"] { background: var(--dodd-color-tint-emerald); }
+/* Forced colours drop fills. */
+@media (forced-colors: active) {
+  .tbl tbody tr[data-state="selected"] { outline: var(--dodd-border-width) solid Highlight; outline-offset: calc(-1 * var(--dodd-border-width)); }
+}
 .pt-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 12px; margin: 0 0 var(--space-4); }
 .pt-facts dt { color: var(--fg-3); font-family: var(--font-mono); font-size: 12px; line-height: 20px; }
 .pt-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }

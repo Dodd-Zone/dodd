@@ -294,7 +294,7 @@ flow("settings.logo", desktop, async ({ page, go }) => {
     await (await chooser).setFiles({ name, mimeType, buffer });
   };
   await browse("huge.png", "image/png", Buffer.concat([PNG, Buffer.alloc(300 * 1024)]));
-  await form(page).getByText("huge.png has 301 KiB, and a logo may have 256").waitFor();
+  await form(page).getByText("huge.png has 301 KB, and a logo may have 256").waitFor();
   await browse("notes.txt", "text/plain", Buffer.from("no picture"));
   await form(page).getByText("notes.txt is not a PNG, JPEG, WebP, GIF or SVG picture").waitFor();
   assert.equal(await bar(page).getByRole("button").count(), 0, "neither is a change");

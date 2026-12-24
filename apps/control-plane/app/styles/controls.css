@@ -1,13 +1,10 @@
 /* =============================================================
-   Shared field dimensions, search fields and the date and time pickers.
-   The pickers use the dropdown's trigger (.sel) and their own popovers.
+   Shared field dimensions, search fields and popovers.
    Icons are muted unless a component sets a status color.
    ============================================================= */
 
 :root { --field-height: 36px; --field-ground: var(--surface-0); }
 @media (max-width: 760px) { :root { --field-height: 44px; } }
-
-.sel .i { color: var(--fg-3); flex: none; }
 
 .pop {
   position: fixed;

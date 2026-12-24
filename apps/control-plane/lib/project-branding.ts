@@ -52,9 +52,9 @@ export function readProjectLogo(projectDir: string, relative: string): LogoRead 
     if (!stat?.isFile()) return { ok: false, reason: "it is not a file" };
     const base = fs.realpathSync(projectDir);
     if (!fs.realpathSync(current).startsWith(base + path.sep)) return { ok: false, reason: "the path leaves the project folder" };
-    if (stat.size > LOGO_MAX_BYTES) return { ok: false, reason: `it is larger than ${LOGO_MAX_BYTES / 1024} KiB` };
+    if (stat.size > LOGO_MAX_BYTES) return { ok: false, reason: `it is larger than ${LOGO_MAX_BYTES / 1024} KB` };
     const bytes = fs.readFileSync(current);
-    if (bytes.length > LOGO_MAX_BYTES) return { ok: false, reason: `it is larger than ${LOGO_MAX_BYTES / 1024} KiB` };
+    if (bytes.length > LOGO_MAX_BYTES) return { ok: false, reason: `it is larger than ${LOGO_MAX_BYTES / 1024} KB` };
     const type = sniffImage(bytes);
     return type ? { ok: true, bytes, type } : { ok: false, reason: "it is not a PNG, JPEG, WebP, GIF or SVG image" };
   } catch (error) {
