@@ -463,6 +463,25 @@ flow("project.rows", { server: "empty" }, async ({ page, phone, go }) => {
   await page.waitForURL((u) => u.pathname === "/roadmaps/payments-2027");
 });
 
+// Its rows are narrow beside another column: a long title gives way there, not what happened.
+flow("project.long-activity", { server: "empty" }, async ({ page, phone, go }) => {
+  const now = new Date().toISOString(), log = `.dodd/activity/${now.slice(0, 7)}.jsonl`;
+  const title = "A title that goes on for as long as anybody could type it and a bit further still, until nobody reads it";
+  const kept = fs.existsSync(path.join(ws, log)) ? fs.readFileSync(path.join(ws, log), "utf8") : "";
+  const line = JSON.stringify({ at: now, kind: "task.edited", ref: "T-0191", title: "T-0191", detail: "due", due: { from: null, to: `${now.slice(0, 4)}-12-24` }, actor: "claude", via: "mcp" });
+  const task = `---\nid: T-0191\nkey: ATLAS-191\ntitle: "${title}"\nstatus: todo\nowner: me\nproject: ATLAS\ncreated: "${now}"\nupdated: "${now}"\n---\n\nMade up.\n`;
+  await changed("content/tasks/T-0191-long.md", task, () => changed(log, `${kept}${line}\n`, async () => {
+    for (const width of phone ? [390, 360] : [1920, 1680, 1440, 1280, 1000]) {
+      await page.setViewportSize({ width, height: 900 });
+      await go(url("ATLAS", "?tab=overview"));
+      const name = part(page, "Recent activity").locator(".dodd-row").filter({ hasText: "ATLAS-191" }).locator("[data-part='title']").first();
+      await name.waitFor();
+      assert.equal(await name.textContent(), `ATLAS-191 "${title}" due date set to 24 Dec`, "all of it is there");
+      assert.equal(await name.evaluate((e) => e.scrollHeight > e.clientHeight + 1), false, `${width}: what happened can be seen`);
+    }
+  }));
+});
+
 flow("project.panel", { server: "empty" }, async ({ page, phone, go }) => {
   if (!phone) await page.setViewportSize({ width: 1440, height: 900 });
   const slug = "2026-12-01-payout-rounding", panel = page.locator(".dodd-panel"), searchOf = () => new URL(page.url()).search;

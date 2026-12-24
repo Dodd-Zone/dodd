@@ -12,7 +12,7 @@ import { getRoadmap } from "@dodd/roadmaps";
 import {
   FOLD_MS, buildFeed, capturedIn, feedAsOf, feedLogRows, feedReleaseRows, feedRunRows, feedSessionRows, feedSources, feedTaskStatus, feedWindows,
   isFeedReceipt, loadTaskSettings, noteTitleIn, projectResolver, readDecisions, sessionHref, statusWord,
-  type Feed, type FeedAbout, type FeedDraft, type FeedNames, type FeedQuery, type FeedReceipt, type FeedRun, type FeedSession, type FeedUnread,
+  type Feed, type FeedAbout, type FeedDraft, type FeedNames, type FeedQuery, type FeedReceipt, type FeedRun, type FeedSays, type FeedSession, type FeedUnread,
 } from "@dodd/tasks";
 import { CONTENT_ROOT, STATE_ROOT } from "@/lib/config";
 import { parseFrontmatter } from "@/lib/frontmatter.mjs";
@@ -29,8 +29,8 @@ export type { Feed, FeedQuery, FeedRow } from "@dodd/tasks";
 
 const DAY = 86_400_000;
 
-/** One page of the feed. `limit` up to 500: "Show more" raises it, and a reload brings the same rows. */
-export async function loadFeed(query: FeedQuery = {}): Promise<Feed> {
+/** One page of the feed. `limit` up to 500: "Show more" raises it, and a reload brings the same rows. `saidOf`: the page's own words for a row, which `q` finds, too. */
+export async function loadFeed(query: FeedQuery = {}, saidOf?: FeedSays): Promise<Feed> {
   const now = new Date();
   const source = feedSources(query);
   const asOf = feedAsOf(query, now);
@@ -50,7 +50,7 @@ export async function loadFeed(query: FeedQuery = {}): Promise<Feed> {
       drafts = drafts.filter((d) => !(d.about?.kind === "session" && ofJobs.has(d.about.ref)));
     }
     const { project, name } = records(settings, unread, readOnce);
-    feed = buildFeed(drafts, unread, query, project, now, lower, name);
+    feed = buildFeed(drafts, unread, query, project, now, lower, name, saidOf);
     if (feed.next) break;
   }
   return feed;

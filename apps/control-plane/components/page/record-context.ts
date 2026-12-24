@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState, type MouseEvent, type RefObject } from "react";
 import { toast } from "@/components/shell/ToastHost";
+import { inWords } from "@/lib/pages/words";
 import { refreshWhenBack } from "./use-refresh";
 
 /** What a page tells the record on it. ListPage and RecordPage provide it. `found`: the rows that the filters leave, in the order on the page.
@@ -46,7 +47,7 @@ export function useChange() {
 }
 
 /** Why a change failed, in words. A browser's own for "no answer" are "Failed to fetch" and the like. */
-export const reasonOf = (err: unknown): string => (err instanceof TypeError ? "The dashboard did not answer. Check the connection, then try again." : (err instanceof Error && err.message) || "The change did not go through");
+export const reasonOf = (err: unknown): string => (err instanceof TypeError ? "The dashboard did not answer. Check the connection, then try again." : (err instanceof Error && inWords(err.message)) || "The change did not go through");
 
 /** For the kit, which stands around the record. */
 export function useChangeOf(record: Pick<OpenedRecord, "id" | "title" | "read"> | null) {

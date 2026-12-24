@@ -18,9 +18,9 @@
 - A status or priority that tasks have and the list doesn't gets its own line with **Move**: a save could not move them, or a file was
   written by hand. Nothing else moves these tasks, neither the Move of another line nor Save.
 - **When the task files can't be read,** no number is shown, and none is taken for 0. When `settings.yaml` or the file of a project
-  can't be read, the page says so and nothing can be saved.
+  can't be read, the page says so and nothing can be saved: the Save bar has no Save then, and what is typed stays.
 - **Default project** is where Create puts a task when no project filter is set.
-- **Trash:** deleted tasks and notes, the last one first, with the time they were deleted. Restore is done at once and is no part of the
+- **Trash:** deleted tasks and notes, the last one first, 20 at a time, with the time they were deleted. Restore is done at once and is no part of the
   Save bar. A Restore that fails says why beside the record.
 - The old anchors `#ts-statuses`, `#ts-priorities` and `#ts-default` lead to the same parts; `#ts-projects` leads to Projects.
 

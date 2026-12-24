@@ -25,7 +25,7 @@ export const P05 = {
     loading: { hold: "Audit idempotency key", expect: "Loading tasks", never: "Audit idempotency key" },
     empty: { write: config, expect: ["No tasks yet", "Create task"] },
     "no-match": { url: "/tasks?q=nothing-like-it", expect: ["No tasks match these filters", "Clear filters"] },
-    "source-unreadable": { change: ({ put }) => put("content/projects/kite/project.yaml", "version: 1\nkey: KITE\nname: [\n"), expect: ["Some project files can't be read", "Audit idempotency key TTL in webhook worker"] },
+    "source-unreadable": { change: ({ put }) => put("content/projects/kite/project.yaml", "version: 1\nkey: KITE\nname: [\n"), expect: ["Some project files can't be read, so a task may be missing from a project or stand under its former name.", "Audit idempotency key TTL in webhook worker"] },
     unreadable: { change: ({ block }) => block("content/tasks"), expect: ["Tasks can't be read", "Retry"] },
     "old-data": {
       once: true,

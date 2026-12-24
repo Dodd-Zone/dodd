@@ -10,6 +10,8 @@ const midnight = Math.floor((Date.now() + offset * 60_000) / DAY) * DAY - offset
 /** "11:48" of a day in the workspace's zone. */
 const clock = (minutes: number) => [Math.floor(minutes / 60), minutes % 60].map((n) => String(n).padStart(2, "0")).join(":");
 const at = (daysAgo: number, clock: string) => new Date(midnight - daysAgo * DAY + (Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3))) * 60_000).toISOString();
+/** The calendar day so many days from today, in the workspace's zone. */
+const day = (ahead: number) => new Date(midnight + offset * 60_000 + ahead * DAY).toISOString().slice(0, 10);
 const put = (rel: string, text: string | object) => {
   const file = path.resolve(ws, rel);
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -42,7 +44,7 @@ void (async () => {
     { at: at(1, "16:10"), kind: "inbox.captured", ref: "inbox/nova-review.md", title: "Talking points for the NOVA checkout review", detail: "capture", actor: "dashboard", via: "page" },
     { at: at(1, "15:05"), kind: "mission.status", ref: "2026-12-01-refund-flow", title: "Refund flow cleanup", detail: "draft -> active", actor: "claude", via: "mcp" },
     { at: at(1, "14:05"), kind: "review.approved", ref: "lesson:confirm-webhook-signatures", title: "Confirm webhook signatures", detail: "approved", actor: "dashboard", via: "page" },
-    { at: at(1, "11:20"), kind: "task.edited", ref: "T-0002", title: "NOVA-88 Rate table for the new year", detail: "due", actor: "dashboard", via: "page" },
+    { at: at(1, "11:20"), kind: "task.edited", ref: "T-0002", title: "NOVA-88 Rate table for the new year", detail: "due", due: { from: day(1), to: day(2) }, actor: "dashboard", via: "page" },
     { at: at(2, "09:30"), kind: "task.deleted", ref: "T-0099", title: "ORBIT-12 Old retry flag", detail: "moved to the trash", href: "/tasks/settings#trash", actor: "cli" },
   ];
   // Older ones, three a day. Until five days ago the log did not say how a line came in.
