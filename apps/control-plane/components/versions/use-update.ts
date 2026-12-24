@@ -28,7 +28,7 @@ export type UpdateStep = "idle" | "checking" | "starting" | "restarting" | "clea
 
 const lines = (all: string[]) => all.map((one) => `- ${one}`).join("\n");
 const said = (err: unknown) => (err instanceof TypeError ? "The dashboard did not answer. Check that it runs, then try again." : (err as Error).message);
-/** `todo`: what to do about the names in its way, which then stand in the sentence itself. */
+/** `todo`: what to do about the names in its way, which then stand in the sentence itself. The route names none for a restart today: it does not look for running jobs. */
 const problem = async (r: Response, todo?: (one: boolean) => string) => {
   const body = (await r.json().catch(() => ({}))) as { error?: string; blockers?: string[] };
   if (todo && body.error && body.blockers?.length) return `${body.error.replace(/[.:]$/, "")}: ${body.blockers.join(", ")}. ${todo(body.blockers.length === 1)}`;

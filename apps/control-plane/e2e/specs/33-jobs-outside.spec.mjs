@@ -85,6 +85,14 @@ flow("jobs.outside.panel", { server: "empty" }, async ({ page, phone, go }) => {
   } finally { mend.t3(tools); }
   await panel(page).getByRole("button", { name: "Retry" }).press("Enter");
   await heading(page).filter({ hasText: "Dependency check" }).waitFor();
+  if (phone) {
+    // The state is not alone on its line: what runs the job, or where it comes from, stands beside it.
+    const line = await panel(page).locator(".dodd-record-header [data-part='line']").evaluate((e) => {
+      const state = e.querySelector(".dodd-status").getBoundingClientRect();
+      return [...e.querySelectorAll("[data-part='facts'] > *")].map((f) => f.getBoundingClientRect()).filter((f) => f.width && f.top < state.bottom && f.bottom > state.top && f.left >= state.right).length;
+    });
+    assert.ok(line > 0, "something stands beside the state");
+  }
   assert.deepEqual(writes(), []);
 });
 

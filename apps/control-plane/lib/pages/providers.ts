@@ -35,9 +35,9 @@ export interface ProvidersPage {
 export const loadProvidersPage = pageLoader("Homes", { rows: [], skipped: {}, settingsUnread: false } as ProvidersPage, async () => {
   try {
     return await readProviders();
-  } catch (err) {
+  } catch {
     // The system's own words name a full path.
-    throw new Error(`The folders of the agent tools can't be read (${(err as NodeJS.ErrnoException)?.code ?? "unknown reason"}). Retry, or start Dodd again.`);
+    throw new Error("The folders of the agent tools can't be read. Retry, or start Dodd again.");
   }
 });
 

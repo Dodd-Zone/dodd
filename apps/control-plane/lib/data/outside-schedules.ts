@@ -38,11 +38,12 @@ const home = () => os.homedir();
 const PLAIN: Record<string, string> = {
   "file is not a database": "the file is damaged", "database disk image is malformed": "the file is damaged", "database is locked": "the file is in use", EBUSY: "the file is in use",
   EACCES: "Dodd isn't allowed to read it", EPERM: "Dodd isn't allowed to read it",
+  ENOTDIR: "a file stands where a folder should be", EISDIR: "a folder stands where a file should be", ENOSPC: "the disk is full", EIO: "the disk has a fault", "disk I/O error": "the disk has a fault",
 };
 const cannot = (read: Read, what: string, e: unknown) => {
   const { code, errstr } = e as { code?: unknown; errstr?: unknown };
   const why = errstr ?? code;
-  read.problems.add(`${what} can't be read${typeof why !== "string" ? "" : Object.hasOwn(PLAIN, why) ? `: ${PLAIN[why]}` : ` (${why})`}.`);
+  read.problems.add(`${what} can't be read${typeof why === "string" && Object.hasOwn(PLAIN, why) ? `: ${PLAIN[why]}` : ""}.`);
 };
 
 function isLink(target: string): boolean {

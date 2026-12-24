@@ -4,7 +4,7 @@
 // and the picture are shown as they were kept.
 
 import Link from "next/link";
-import { useContext, useState } from "react";
+import { useContext, useRef, useState } from "react";
 import { Button, CodeBlock, InlineAlert, InlineConfirm, OwnerMark, PanelSection, Tag, TextLink, Time, type StatusName } from "@dodd/ui";
 import { RecordFooter } from "@/components/page/DraftBar";
 import { ListContext, RecordContext, useChange } from "@/components/page/record-context";
@@ -92,15 +92,18 @@ function Attachments({ report: { id, page, record, link, details, image, by }, l
 function RejectUnread({ id, digest }: { id: string; digest: string }) {
   const record = useContext(RecordContext);
   const { change, busy, error } = useChange();
+  const answered = useRef(false);
   const reject = () => void change(async () => {
+    answered.current = false;
     const res = await fetch(`/api/feedback/${id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "reject", expected: digest }) });
+    answered.current = true;
     if (!res.ok) {
       const why = ((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? answeredWith(res.status);
       throw new Error(res.status === 500 ? `${why.replace(/\.?$/, ".")} Try again in a moment.` : why);
     }
     toast("Report rejected");
     record?.leave();
-  }, "The report was not rejected");
+  }, () => (answered.current ? "The report was not rejected" : "Whether the report was rejected is not known"));
   return (
     <RecordFooter>
       {/* A column with room between: the button's focus ring stays clear of the error. */}

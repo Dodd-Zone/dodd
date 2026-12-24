@@ -125,22 +125,29 @@ flow("providers.list", { server: "empty" }, async ({ page, phone, go }) => {
     assert.ok(!sent.includes(root) && !sent.includes("avery-lane") && !sent.includes(JSON.stringify(root).slice(1, -1)), "and no full path");
   }
 
+  // Of these nothing is known: no count and no last session, and no mark in their place.
+  const known = Object.values(HOMES).flat().map(([, , count]) => count !== "");
+  assert.deepEqual(await rows(page).evaluateAll((all) => all.map((r) => [2, 3].map((n) => r.querySelector(`[data-part='cell']:nth-child(${n})`).textContent !== ""))), known.map((k) => [k, k]));
+
   if (!phone) {
     const columns = await rows(page).evaluateAll((all) => all.map((r) => {
       const box = (part) => r.querySelector(part).getBoundingClientRect();
       const text = (part) => { const range = document.createRange(); range.selectNodeContents(r.querySelector(`${part} [data-part='text']`) ?? r.querySelector(part)); return range.getBoundingClientRect(); };
-      return [box("[data-part='lead']").left, box("[data-part='title']").left, box(".dodd-tag").left, text("[data-part='cell']:nth-child(2)").right, text("[data-part='cell']:nth-child(3)").right, box(".dodd-status").right].map(Math.round).join(" ");
+      return [[box("[data-part='lead']").left, box("[data-part='title']").left, box(".dodd-tag").left, box(".dodd-status").right], [text("[data-part='cell']:nth-child(2)").right, text("[data-part='cell']:nth-child(3)").right]].map((part) => part.map(Math.round).join(" "));
     }));
-    assert.equal(new Set(columns).size, 1, `the columns are in line over all groups: ${columns.join(" | ")}`);
-    const heights = await rows(page).evaluateAll((all) => all.map((r) => Math.round(r.getBoundingClientRect().height)));
-    assert.ok(heights.every((h) => h >= 51 && h <= 53), `rows of ${heights}`);
+    assert.equal(new Set(columns.map(([every]) => every)).size, 1, `the columns are in line over all groups: ${columns.join(" | ")}`);
+    assert.equal(new Set(columns.filter((_, i) => known[i]).map(([, counts]) => counts)).size, 1, `and the counts and times, where there are any: ${columns.join(" | ")}`);
+    // One line, or a second one with what to do.
+    const heights = await rows(page).evaluateAll((all) => all.map((r) => [Math.round(r.getBoundingClientRect().height), Boolean(r.querySelector("[data-part='note']"))]));
+    assert.ok(heights.every(([h, note]) => (note ? h >= 64 && h <= 70 : h >= 51 && h <= 53)), `rows of ${heights.join(" | ")}`);
     return;
   }
-  const cards = await rows(page).evaluateAll((all) => all.map((r) => {
+  const cards = await rows(page).evaluateAll((all, known) => all.map((r, i) => {
     const [name, folder, state, found, last] = ["[data-part='lead']", "[data-part='title']", ".dodd-status", "[data-part='cell']:nth-child(2)", "[data-part='cell']:nth-child(3)"].map((part) => r.querySelector(part).getBoundingClientRect());
-    return name.top < state.bottom && state.top < name.bottom && state.left > name.right && folder.top >= Math.max(name.bottom, state.bottom) && found.top >= folder.bottom && last.left > found.right && last.top < found.bottom;
-  }));
-  assert.ok(cards.every(Boolean), `name and state, then the folder, then the count and the last session: ${cards}`);
+    return name.top < state.bottom && state.top < name.bottom && state.left > name.right && folder.top >= Math.max(name.bottom, state.bottom)
+      && (known[i] ? found.top >= folder.bottom && last.left > found.right && last.top < found.bottom : found.height === 0 && last.height === 0);
+  }), known);
+  assert.ok(cards.every(Boolean), `name and state, then the folder, then the count and the last session if they are known: ${cards}`);
   await expectTargets(page, { scope: "main" });
 });
 

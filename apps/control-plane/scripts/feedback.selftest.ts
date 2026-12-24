@@ -136,7 +136,7 @@ async function main() {
         assert.equal(res.status, 500);
         assert.equal(res.body.error, "The report couldn't be saved: the disk is full. Nothing was changed.");
         const { inWords } = await import("../lib/data/read-error");
-        assert.deepEqual(["It failed (EACCES). Try.", "It failed (EBUSY).", "It failed (EWEIRD).", "It failed (no code)."].map(inWords), ["It failed: Dodd isn't allowed to write there. Try.", "It failed: another program uses the file.", "It failed.", "It failed (no code)."]);
+        assert.deepEqual(["It failed (EACCES). Try.", "It failed (EBUSY).", "It failed (EWEIRD).", "It failed (ERR_SQLITE_ERROR).", "It failed (no code)."].map(inWords), ["It failed: Dodd isn't allowed to write there. Try.", "It failed: another program uses the file.", "It failed.", "It failed.", "It failed (no code)."]);
         assert.ok(!res.body.error.includes(root));
         assert.equal((await decide(waiting.id, { action: "keep", expected: store.feedbackDigest(waiting) })).status, 500);
         assert.deepEqual(store.getFeedback(stateDir, waiting.id), waiting);

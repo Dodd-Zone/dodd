@@ -105,11 +105,20 @@ flow("feedback.list", { server: "rw" }, async ({ page, phone, kind, base, go, sh
     await panel(page).getByRole("alert").filter({ hasText: "Not rejected. The decision couldn't be saved: another program uses the file. Nothing was changed. Try again in a moment." }).waitFor();
     assert.equal(fs.existsSync(folder(damaged)), true);
     await page.unroute(at);
-    await settled(page);
-    await panel(page).getByRole("button", { name: "Reject", exact: true }).click();
-    await panel(page).getByText("Delete this report for good?", { exact: false }).waitFor();
-    await page.waitForTimeout(600);
-    await panel(page).getByRole("button", { name: "Reject", exact: true }).click();
+    const again = async () => {
+      await settled(page);
+      await panel(page).getByRole("button", { name: "Reject", exact: true }).click();
+      await panel(page).getByText("Delete this report for good?", { exact: false }).waitFor();
+      await page.waitForTimeout(600);
+      await panel(page).getByRole("button", { name: "Reject", exact: true }).click();
+    };
+    // Without an answer nobody knows whether it was rejected, so nothing is said of it.
+    await page.route(at, (route) => route.abort());
+    await again();
+    await panel(page).getByRole("alert").filter({ hasText: "The dashboard did not answer. Check the connection, then try again." }).waitFor();
+    assert.equal(await panel(page).getByText("Not rejected.").count(), 0);
+    await page.unroute(at);
+    await again();
     await page.getByText("Report rejected", { exact: true }).waitFor();
     await panel(page).waitFor({ state: "detached" });
     await eventually(async () => assert.equal(await row(page, damaged).count(), 0));
