@@ -236,6 +236,15 @@ try {
   };
   check("through run-hook.mjs: a block, a question and a pass", [launched("rm .dodd/machine.yaml"), launched(GRANT), launched("ls")].join() === "deny,ask,pass", [launched("rm .dodd/machine.yaml"), launched(GRANT), launched("ls")].join());
 
+  // ---------------------------------------------------------------- calls that take long to check
+  const steps = "cd a; rm b; ".repeat(20_000);
+  const from = performance.now();
+  const early = bash(`rm .dodd/machine.yaml; ${steps}`);
+  const took = Math.round(performance.now() - from);
+  check("a long call is answered soon after its first reason is found", early.decision === "deny" && early.reason.startsWith(TEXTS.registry) && took < 3500, `${took} ms: ${early.reason}`);
+  const busy = spawnSync(process.execPath, [path.join(HERE, "lessons-hook.mjs"), "tool"], { cwd: ws, input: JSON.stringify({ session_id: "ga", cwd: ws, tool_name: "Bash", tool_input: { command: steps.repeat(3) } }), encoding: "utf8", env: { ...ENV, DODD_HOME: ws }, timeout: 9000 });
+  check("a call that can't be checked in time is refused in time, and the hook ends although its worker is still busy", busy.status === 0 && busy.stdout.includes('"deny"') && busy.stdout.includes("too long to be checked in time"), `${busy.status} ${busy.signal} ${busy.stdout.slice(0, 200)}`);
+
   // ---------------------------------------------------------------- a harness that hands the call over as a file
   const asFile = (script, args, payload) => {
     const file = path.join(root, "call.json");

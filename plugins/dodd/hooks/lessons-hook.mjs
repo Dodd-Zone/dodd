@@ -1241,9 +1241,14 @@ function* approvalReasons(call, textOnly = false) {
     }
     const trust = (SHELL_INDIRECT_RE.test(runs) && (trustWords(unquote(runs)) || trustWords(unquote(joined(runs))))) || inStep(whole, trustWords);
     if (trust && !relieved()) yield hit("trust", trust);
-    const filled = call.given ? [] : withVariables(full);
-    yield* writtenReasons(call, full, textOnly, filled.length > 0);
-    if (!call.given) yield* givenReasons(call, full, filled, textOnly);
+    try {
+      const filled = call.given ? [] : withVariables(full);
+      yield* writtenReasons(call, full, textOnly, filled.length > 0);
+      if (!call.given) yield* givenReasons(call, full, filled, textOnly);
+    } catch (e) {
+      // A long call that can't be read to its end is not done (inWorker). A short one keeps what the checks above say.
+      if (long) throw e;
+    }
   } else if (FILE_TOOLS.test(tool)) {
     const kind = protectedKind(filePath(args), ws, cwd);
     if (kind) yield hit(kind, pathWords(filePath(args)));
@@ -1354,9 +1359,10 @@ function checkCall(input, ws, cwd, env, lessons) {
 
 /** What the two sides say to each other, as a number that goes up with a change: an update may put another version of this
  *  file in place just before the worker reads it. Then the check counts as not done. */
-const WORKER_FORM = 2;
+const WORKER_FORM = 3;
 /** Check a call in a worker thread (this file again, see workerCheck) for at most `ms` milliseconds: the ids of the lessons
- *  (null when it didn't tell them) and what it found until then, each kind once, and `more` unless it was done. A worker that can't start isn't done. */
+ *  (null when it didn't tell them) and what it found until then, each kind once, and `more` unless it was done. After the
+ *  first hit it gets MORE_MS at most, because the call is stopped anyway. A worker that can't start isn't done. */
 function inWorker(call, ms) {
   let ids = null;
   let more = true;
@@ -1367,7 +1373,10 @@ function inWorker(call, ms) {
     const { NODE_OPTIONS: _, ...env } = process.env; // what it preloads is loaded once per hook call
     const worker = new Worker(new URL(import.meta.url), { workerData: { guardCall: { ...call, form: WORKER_FORM }, port: port2, flag }, transferList: [port2], env, execArgv: [], stdout: true, stderr: true });
     worker.on("error", () => {}); // it counts as not done
+    const end = Date.now() + ms;
     Atomics.wait(flag, 0, 0, ms);
+    // 1: the first hit is told, 2: the search has ended.
+    if (Atomics.load(flag, 0) === 1) Atomics.wait(flag, 0, 1, Math.max(0, Math.min(MORE_MS, end - Date.now())));
     for (let m; (m = receiveMessageOnPort(port1)?.message); ) {
       if (m.ids) ids = m.ids;
       if (m.hit && !hits.some((h) => h.kind === m.hit.kind)) hits.push(m.hit);
@@ -1384,20 +1393,24 @@ function inWorker(call, ms) {
 /** The worker's side: tell what matches as it is found, the lessons and the first hit too when the call came with none,
  *  then that the search is done. */
 function workerCheck({ guardCall: call, port, flag }) {
+  const tell = (state) => {
+    Atomics.store(flag, 0, state);
+    Atomics.notify(flag, 0);
+  };
   try {
     if (call.form !== WORKER_FORM) throw new Error("another version of this file asks");
     if (call.lessons?.length) port.postMessage({ ids: matchTool(call.lessons, call.tool, call.lessonInput, call.cwd).map((l) => l.id) });
     const first = call.first ?? approvalReasons(call).next().value;
     if (first) {
       port.postMessage({ hit: first });
+      if (!call.first) tell(1);
       for (const h of approvalReasons(call, true)) port.postMessage({ hit: h });
     }
     port.postMessage({ done: WORKER_FORM });
   } catch {
     /* not done */
   }
-  Atomics.store(flag, 0, 1);
-  Atomics.notify(flag, 0);
+  tell(2);
 }
 
 /** The one session-start line about lesson approval, or "". */

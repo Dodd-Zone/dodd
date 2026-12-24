@@ -188,6 +188,48 @@ function parseWsArg(argv) {
   return idx >= 0 && argv[idx + 1] ? path.resolve(argv[idx + 1]) : null;
 }
 
+/** The answer to one tool call: { decision: "deny" | "ask", reason }, or null. */
+function toolAnswer(claudeInput, env) {
+  const toolName = claudeInput.tool_name;
+  const decisions = [];
+
+  if (toolName === "Bash" || toolName === "PowerShell") {
+    if (env.DODD_GIT_GUARD !== "0") {
+      try {
+        const home = findVerifyWorkspace(claudeInput.cwd, env);
+        let g = decideGitGuard(claudeInput, { home });
+        if (!g && home) {
+          const stateDir = stateDirOf(home);
+          g = holdDecision(claudeInput, {
+            holdFor: (repo) => activeHold(stateDir, repo),
+            cwdRepo: () => gitInfo(claudeInput.cwd, repoOfOrigin).repo,
+          });
+        }
+        if (g?.decision) decisions.push(g);
+      } catch {
+        // fail open
+      }
+    }
+  }
+
+  if (!decisions.some((d) => d.decision === "deny")) {
+    // Antigravity PreToolUse only supports { decision, reason } (no context injection),
+    // so run --guards-only for all tools to avoid marking plain tool lessons as fired.
+    const l = runLessonsHook(["tool", "--guards-only"], claudeInput, env);
+    const perm = l?.hookSpecificOutput?.permissionDecision;
+    const reason = l?.hookSpecificOutput?.permissionDecisionReason;
+    if (perm === "deny" || perm === "ask") {
+      decisions.push({ decision: perm, reason: reason || "Gated by Dodd lesson guard." });
+    }
+  }
+
+  const deny = decisions.find((d) => d.decision === "deny");
+  if (deny) return { decision: "deny", reason: deny.reason };
+  const asks = decisions.filter((d) => d.decision === "ask");
+  if (asks.length) return { decision: "ask", reason: asks.map((a) => a.reason).join("\n\n") };
+  return null;
+}
+
 export function runAgyHook(mode, rawInput, baseEnv = process.env) {
   const wsArg = parseWsArg(process.argv);
   const env = {
@@ -233,44 +275,16 @@ export function runAgyHook(mode, rawInput, baseEnv = process.env) {
   }
 
   if (resolvedMode === "pre-tool-use") {
-    const toolName = claudeInput.tool_name;
-    const decisions = [];
-
-    if (toolName === "Bash" || toolName === "PowerShell") {
-      if (env.DODD_GIT_GUARD !== "0") {
-        try {
-          const home = findVerifyWorkspace(claudeInput.cwd, env);
-          let g = decideGitGuard(claudeInput, { home });
-          if (!g && home) {
-            const stateDir = stateDirOf(home);
-            g = holdDecision(claudeInput, {
-              holdFor: (repo) => activeHold(stateDir, repo),
-              cwdRepo: () => gitInfo(claudeInput.cwd, repoOfOrigin).repo,
-            });
-          }
-          if (g?.decision) decisions.push(g);
-        } catch {
-          // fail open
-        }
-      }
+    // A command names its own folder (Cwd). It is checked from there and, as before, from the session's folder.
+    const own = rawInput?.toolCall?.args?.Cwd;
+    const folders = [claudeInput.cwd, ...(claudeInput.tool_name === "Bash" && typeof own === "string" && own.trim() ? [path.resolve(claudeInput.cwd, own)] : [])];
+    const answers = [];
+    for (const cwd of new Set(folders)) {
+      const answer = toolAnswer({ ...claudeInput, cwd }, env);
+      if (answer?.decision === "deny") return answer;
+      if (answer) answers.push(answer);
     }
-
-    if (!decisions.some((d) => d.decision === "deny")) {
-      // Antigravity PreToolUse only supports { decision, reason } (no context injection),
-      // so run --guards-only for all tools to avoid marking plain tool lessons as fired.
-      const l = runLessonsHook(["tool", "--guards-only"], claudeInput, env);
-      const perm = l?.hookSpecificOutput?.permissionDecision;
-      const reason = l?.hookSpecificOutput?.permissionDecisionReason;
-      if (perm === "deny" || perm === "ask") {
-        decisions.push({ decision: perm, reason: reason || "Gated by Dodd lesson guard." });
-      }
-    }
-
-    const deny = decisions.find((d) => d.decision === "deny");
-    if (deny) return { decision: "deny", reason: deny.reason };
-    const asks = decisions.filter((d) => d.decision === "ask");
-    if (asks.length) return { decision: "ask", reason: asks.map((a) => a.reason).join("\n\n") };
-    return null;
+    return answers.at(-1) ?? null;
   }
 
   if (resolvedMode === "stop") {
