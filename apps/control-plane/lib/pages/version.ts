@@ -30,6 +30,8 @@ export interface VersionRecord {
   /** The words of the check about it. */
   words: { name: string; reason: string }[];
   release: Detail[];
+  /** The branch and the commits of a core that is no release folder. */
+  checkout: Detail[];
   /** Null for the core. */
   dir: string | null;
   /** The id that the pack gives itself; that of its row can end with a number, when two have one name. */
@@ -37,6 +39,8 @@ export interface VersionRecord {
   pages: { id: string; label: string; description?: string; href: string }[];
   /** Null: they could not be read. */
   jobs: PackJob[] | null;
+  /** Jobs whose file is not right; they are not among `jobs`. */
+  jobsUnread: number;
   modules: VersionModule[];
 }
 
@@ -44,25 +48,32 @@ export interface VersionRecord {
 const counted = (n: number | null) => (n === null ? "local changes not known" : n ? `${n} local change${n === 1 ? "" : "s"}` : "no local changes");
 const sentence = (text: string) => text[0]!.toUpperCase() + text.slice(1);
 /** "At v1.4.2, no local changes". */
-const releaseText = ({ atTag, uncommitted }: { atTag: string | null; uncommitted: number | null }) => (atTag ? `At v${atTag}, ${counted(uncommitted)}` : `${sentence(releaseTagText({ atTag }))}${uncommitted === 0 ? "" : `, ${counted(uncommitted)}`}`);
+const releaseText = ({ atTag, headUnread, uncommitted }: Pick<InstallStatus, "atTag" | "headUnread" | "uncommitted">) => (atTag ? `At v${atTag}, ${counted(uncommitted)}` : `${sentence(releaseTagText({ atTag, headUnread }))}${uncommitted === 0 ? "" : `, ${counted(uncommitted)}`}`);
 const newest = (row: VersionRow): Detail => ({ label: "Newest release", value: row.newest ?? row.newestNote ?? ([NOT_CHECKED, CHECK_FAILED].includes(row.state.label) ? row.state.label : "Not known") });
 
+const commits = (n: number) => `${n} commit${n === 1 ? "" : "s"}`;
+/** Where a development checkout of the core stands; a release folder has neither. */
+export function coreCheckout(s: InstallStatus | null): Detail[] {
+  if (!s || s.layout === "versions") return [];
+  return [
+    { label: "Branch", value: s.branch ?? "None: a single commit is checked out" },
+    { label: "Commits", value: s.behind === null ? "No origin/main here to compare with: releases arrive as bundles" : [s.ahead ? `${commits(s.ahead)} ahead of origin/main` : "", s.behind ? `${commits(s.behind)} behind ${s.ahead ? "it" : "origin/main"}` : ""].filter(Boolean).join(", ") || "The same as origin/main" },
+  ];
+}
 export function coreRelease(row: VersionRow, s: InstallStatus | null): Detail[] {
   if (!s) return [];
-  const commits = [s.ahead ? `${s.ahead} not on origin/main` : "", s.behind ? `${s.behind} behind it` : ""].filter(Boolean).join(", ");
   return [
     { label: "Installed", value: s.version ?? "Not known" },
     newest(row),
-    { label: "Release", value: s.staging ? "The development copy" : releaseText({ atTag: s.atTag, uncommitted: s.uncommitted }) },
-    ...(s.layout === "versions" ? [] : [{ label: "Branch", value: `${s.branch ?? "None (detached)"}${s.behind == null ? ", no origin/main: releases arrive as bundles" : ""}` }, { label: "Commits", value: commits || null }]),
+    { label: "Checkout", value: s.staging ? "The development copy" : releaseText(s) },
     { label: "Instance", value: s.instance?.name ? `${s.instance.name}${s.instance.kind ? ` (${s.instance.kind})` : ""}` : null },
   ];
 }
 
 const shown = (value: unknown): string => (value === undefined || value === null || value === "" ? "Not set" : typeof value === "string" ? value : JSON.stringify(value));
 
-export const loadVersion = recordLoader<VersionRecord>("This version", async (id) => {
-  const { s, placed, packAt, unread, contentsRead, jobs, config, hiding } = await readVersions({ withMigrations: false });
+export const loadVersion = recordLoader<VersionRecord>("Versions and updates", async (id) => {
+  const { s, placed, packAt, unread, contentsRead, jobs, facts, config, hiding } = await readVersions({ withMigrations: false });
   const place = placeOf(placed, id);
   if (!place) {
     // A pack that is installed is not in the list either while the settings, or its folder, can't be read.
@@ -71,10 +82,10 @@ export const loadVersion = recordLoader<VersionRecord>("This version", async (id
     return null;
   }
   const { row, dir } = place;
-  const none = { description: null, why: null, words: [], dir: null, packId: null, pages: [], jobs: [], modules: [] };
+  const none = { description: null, why: null, words: [], dir: null, packId: null, checkout: [], pages: [], jobs: [], jobsUnread: 0, modules: [] };
   /** Only what concerns this one: that another pack can't be read is on the page. */
   const concerning = (its: (of: UnreadSource["of"]) => boolean) => unread.filter(({ of }) => of === "all" || its(of)).map(({ name, reason }) => ({ name, reason }));
-  if (dir === null) return { ...none, row, kind: "core", release: coreRelease(row, s), partial: concerning((of) => of === "core") };
+  if (dir === null) return { ...none, row, kind: "core", release: coreRelease(row, s), checkout: coreCheckout(s), partial: concerning((of) => of === "core") };
 
   const { state, pack, release, faults } = packAt(dir);
   const stopped = state && state.state !== "active" ? state : null;
@@ -86,16 +97,18 @@ export const loadVersion = recordLoader<VersionRecord>("This version", async (id
     dir,
     packId: state?.id ?? pack?.id ?? identityOf(dir).id,
     description: identityOf(dir).description ?? null,
-    release: [{ label: "Installed", value: row.installed ?? "Not known" }, newest(row), { label: "Release", value: release ? releaseText(release) : s && !own ? sentence(releaseTagText(null)) : "Not known" }, { label: "Updates", value: "With the core and every other pack, in one update" }],
+    release: [{ label: "Installed", value: row.installed ?? "Not known" }, newest(row), { label: "Checkout", value: release ? releaseText(release) : s && !own ? sentence(releaseTagText(null)) : "Not known" }, { label: "Updates", value: "With the core and every other pack, in one update" }],
     partial: concerning((of) => of === "packs" || (of === "running" && !stopped) || (typeof of === "object" && sameFolder(of.dir, dir))),
   };
   if (stopped) {
     if (isPackOff(stopped)) return { ...base, kind: "off" };
+    // Every pack is held for the one file, and the notice about that file says why, with a Retry.
+    if (stopped.reasons.every((r) => ["overrides-unreadable", "lock-invalid"].includes(r.code)) && base.partial.length) return { ...base, kind: "held" };
     const why = stopped.reasons.map((r) => whyStopped(r, "It can't be loaded.").replace(/[.]?$/, ".")).join(" ");
     return { ...base, kind: "held", why: why || null, words: stopped.reasons.map((r) => ({ name: "The check", reason: bare(r.message) })) };
   }
   if (!pack) {
-    const why = faults.length ? "A file of it can't be used. Correct what Details names." : `The full check says why: ${FULL_CHECK} in the folder of the core.`;
+    const why = faults.length ? "Something in it can't be used, and Details says what." : `The full check says why: ${FULL_CHECK} in the folder of the core.`;
     return { ...base, kind: "unread", why: contentsRead ? why : null, words: faults };
   }
   return {
@@ -103,7 +116,8 @@ export const loadVersion = recordLoader<VersionRecord>("This version", async (id
     kind: "pack",
     partial: [...base.partial, ...faults],
     pages: pack.pages.map(({ id: page, label, description, href }) => ({ id: page, label, description, href })),
-    jobs: jobs && (jobs[pack.id] ?? []),
+    jobs: jobs && (jobs[pack.dir] ?? []),
+    jobsUnread: facts[pack.dir]?.jobsUnread ?? 0,
     // Only this pack's: the config of another module has no place here.
     modules: pack.modules.map(({ name, secrets }) => ({ name, secrets, config: Object.entries(config[name] ?? {}).map(([key, value]) => ({ name: key, value: shown(value) })) })),
   };

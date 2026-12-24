@@ -3,7 +3,7 @@
 // version and its branch.
 import fs from "node:fs";
 import path from "node:path";
-import { ago, writeCheck, writeUpdate, writeVersions } from "../../fixtures/versions.mjs";
+import { ago, writeCheck, writeHistory, writeUpdate, writeVersions } from "../../fixtures/versions.mjs";
 
 /** Only the rows say it. The name of a pack is in the menu too, which has to stand while the page still loads. */
 const ROWS = "It is made for core";
@@ -44,6 +44,8 @@ export const P28 = {
     "rolled-back": { change: ({ ws }) => writeUpdate(ws, { state: "rolled-back", error: "The build of the dashboard failed" }), expect: "The version from before is back." },
     restart: { before: updating(STOPPING), act: restart, expect: "The dashboard is restarting." },
     "check-failed": { change: ({ ws }) => writeCheck(ws, { worktrees: { fetchError: "the network is down", latest: null } }), expect: "The last release check could not reach every release." },
+    "rollback-incomplete": { change: ({ ws }) => writeUpdate(ws, { state: "rollback-incomplete", error: "2 files changed since" }), expect: ["After you restored them", "To keep them as they are"] },
+    "never-checked": { change: ({ remove }) => remove(".dodd/cache/updates/release-check.json"), expect: ["Releases not checked yet", "No release check yet"], never: "Waiting for a release" },
     loading: { hold: ROWS, expect: "Loading versions", never: "backups" },
     empty: { change: ({ put }) => put("dodd.config.yaml", config()), expect: "No pack is installed", never: "worktrees" },
     "no-match": "not on this page: it has no search and no filter",
@@ -60,7 +62,7 @@ export const P28 = {
       url: at("disk-space"), expect: /^A pack whose name goes on/,
     },
     one: "the same as up-to-date",
-    many: "not on this page: nobody has more than a handful of packs, and it has no Show more",
+    many: { change: ({ ws }) => writeHistory(ws, 103), expect: ["Dodd core 0.1.102 to 0.1.103", "Show 20 more"] }, // the attempts to update: nobody has more than a handful of packs
     "change-fails": {
       before: updating(null, { status: 409, json: { error: "A job is running.", blockers: ["nightly-backup"] } }),
       act: restart,

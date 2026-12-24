@@ -2,7 +2,7 @@
 // (lib/version-history.ts) and the list as it is drawn (components/versions/VersionsList.tsx).
 //   - one state a row, the most serious first, with every reason; a pack that does not run is Off, Held, Not compatible or Unavailable;
 //   - "Not checked yet" and "Check failed" are never shown as the installed version or as up to date;
-//   - an update that ran in the last ten minutes is running, an older one did not finish; a failure that a later run made good is history;
+//   - an update whose last step is younger than half an hour is running, an older one did not finish; a failure that a later run made good is history;
 //   - one button updates, and it names all that it takes; the staging dashboard has none.
 // The loader is in pack-state.selftest.ts, the actions and the browser in e2e/specs/36-versions-list.spec.mjs.
 // Run: node --import tsx scripts/versions.selftest.ts
@@ -13,9 +13,12 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { InstallStatus, MigrationRow, PackRelease, ReleaseCheckRepo } from "../lib/data/install";
 import type { PackStateRow } from "../lib/pack-state";
 import type { VersionsPage } from "../lib/pages/versions";
-import { atWork, historyRows, installAlerts, inWords, noteInWords, waitingMigrations, workInWords, type WaitingMigration } from "../lib/version-history";
+import type { UpdateHistoryRow } from "../lib/update-history";
+import { fileProblemInWords, invalidInWords, withoutContent } from "../lib/format/invalid-file";
+import { atWork, attemptDetails, attemptInWords, installAlerts, inWords, lastCheckLine, noteInWords, waitingMigrations, workInWords, type WaitingMigration } from "../lib/version-history";
 import { shownState, stillSo } from "../lib/pack-row";
-import { releaseTagText, versionRows, waitingUpdates } from "../lib/version-rows";
+import { readTogether } from "../lib/read-together";
+import { jobsText, releaseTagText, versionRows, waitingUpdates } from "../lib/version-rows";
 
 const NOW = Date.parse("2026-12-15T10:00:00Z");
 const ago = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString();
@@ -34,10 +37,11 @@ test("the state of the core", () => {
     [{}, "done", "Up to date", null],
     [{ newerRelease: "0.66.0" }, "waiting", "Update ready", null],
     [{ atTag: null }, "attention", "Not a release", /release/i],
+    [{ atTag: null, headUnread: true }, "unknown", "Not known", /tag could not be read/],
+    [{ tagsUnread: true }, "unknown", "Not known", /could not list its releases/],
     [{ uncommitted: 2 }, "attention", "Changed here", /2/],
     // `git status` gave no answer: never "Up to date".
     [{ uncommitted: null }, "unknown", "Not known", /local changes could not be checked/i],
-    [{ lastCheck: null }, "unknown", "Not checked yet", null],
     [{ lastCheck: check([repo("dodd-core", "0.65.0", { fetchError: "offline" })]) }, "attention", "Check failed", /./],
     [{ lastCheck: check([repo("dodd-core", "0.65.0")], 60 * 24 * 10) }, "attention", "Check is old", /./],
     [{ lastUpdate: { state: "failed", at: ago(60), what: ["core 0.64.0 -> 0.65.0"], error: "npm stopped" } as InstallStatus["lastUpdate"] }, "failed", "Update failed", /./],
@@ -48,6 +52,9 @@ test("the state of the core", () => {
     if (reason) assert.match(row.reasons.join(" "), reason, label);
     else assert.deepEqual(row.reasons, [], label);
   }
+  // Before the first check nothing was compared: only the word, and why stands once, under the title of the page.
+  assert.deepEqual([core({ lastCheck: null }).state, core({ lastCheck: null }).reasons], [{ kind: "done", label: "On", plain: true }, []]);
+  assert.deepEqual(core({ lastCheck: null, atTag: null }).reasons, ["Not at a release tag"], "nor beside another reason");
 });
 
 test("a restart that failed marks no row, and an update only those that it named", () => {
@@ -95,10 +102,10 @@ test("the answer of a switch holds only until the page was read after it", () =>
 });
 
 test("the newest release is what a check found, never the installed version", () => {
-  assert.deepEqual([core({ lastCheck: null }).newest, core({ lastCheck: null }).newestNote], [null, null], "the state says it already");
-  const off = core({ lastCheck: null, atTag: null });
-  assert.deepEqual([off.newest, off.newestNote], [null, "Not checked yet"], "said here when the state says something else");
+  for (const never of [core({ lastCheck: null }), core({ lastCheck: null, atTag: null })]) assert.deepEqual([never.newest, never.newestNote], [null, "Not checked yet"]);
   assert.equal(core({ lastCheck: check([repo("dodd-core", "0.64.0")]) }).newest, "0.64.0", "also when the newest tag is older than package.json");
+  assert.deepEqual([core({ tagsUnread: true }).newest, core({ tagsUnread: true }).newer], [null, false], "without the tags an older check is no answer");
+  assert.equal(versionRows(install({ packs: [release("backups", "1.4.2", { tagsUnread: true })], lastCheck: check([repo("backups", "1.4.2")]) }), [pack("backups")], [], {}, NOW)[1]!.state.label, "Not known", "a pack, too");
   assert.equal(core({ newerRelease: "0.66.0" }).newest, "0.66.0", "a newer release that the tags of the checkout show wins over an older check");
   assert.equal(core({ newerRelease: "0.66.0", lastCheck: check([repo("dodd-core", "0.67.0")]) }).newest, "0.67.0");
   assert.equal(core({ newerRelease: "0.10.0", lastCheck: check([repo("dodd-core", "0.9.0")]) }).newest, "0.10.0", "by number, not by letter");
@@ -117,7 +124,7 @@ test("the rows of the packs", () => {
     pack("maps", "incompatible", { reasons: [{ code: "host", message: "core 0.65.0 is outside the tested range >=0.66.0" }] as PackStateRow["reasons"], switchBlocked: "it can't run" }),
     pack("music", "broken", { reasons: [{ code: "x", message: "dodd.pack.yaml: 'id' is missing" }] as unknown as PackStateRow["reasons"] }),
   ];
-  const rows = versionRows(s, states, [{ id: "worktrees", dir: "C:/x/b/tools", version: "0.4.0" }, { id: "notes", dir: "C:/x/packs/notes", version: "0.1.0" }], { worktrees: { pages: 1, jobs: 5, jobsOn: 3 }, notes: { pages: 0, jobs: 0, jobsOn: 0 } }, NOW);
+  const rows = versionRows(s, states, [{ id: "worktrees", dir: "C:/x/b/tools", version: "0.4.0" }, { id: "notes", dir: "C:/x/packs/notes", version: "0.1.0" }], { "C:/x/b/tools": { pages: 1, jobs: 5, jobsOn: 3, jobsUnread: 0 }, "C:/x/packs/notes": { pages: 0, jobs: 0, jobsOn: 0, jobsUnread: 0 } }, NOW);
   assert.deepEqual(rows.map((r) => [r.id, r.installed, r.newest, r.state.label]), [
     ["core", "0.65.0", "0.65.0", "Up to date"],
     ["github", "0.3.0", "0.4.0", "Up to date"],
@@ -137,47 +144,119 @@ test("the rows of the packs", () => {
   const twins = versionRows(null, [pack("twin", "active", { dir: "C:/x/1" }), pack("twin", "active", { dir: "C:/x/2" }), pack("core", "active", { dir: "C:/x/3" })], [], {}, NOW);
   assert.deepEqual(twins.map((r) => r.id), ["core", "twin", "twin-2", "core-2"], "an address of its own for every row");
   assert.ok(twins.every((r) => r.state.label === "Could not be read"), "versions that can't be read are never up to date");
-  assert.deepEqual([releaseTagText({ atTag: null }), releaseTagText(null)], ["not at a release tag", "not a release checkout"]);
+  assert.deepEqual([releaseTagText({ atTag: null }), releaseTagText({ atTag: null, headUnread: true }), releaseTagText(null)], ["not at a release tag", "release tag not known", "not a release checkout"]);
+  assert.deepEqual([[5, 3, 0], [2, 1, 1], [0, 0, 2], [0, 0, 0]].map(([jobs, jobsOn, jobsUnread]) => jobsText({ jobs: jobs!, jobsOn: jobsOn!, jobsUnread: jobsUnread! })), ["3 of 5 on", "1 of 2 on, 1 can't be read", "2 jobs can't be read", ""]);
+  // A repository that holds a pack in a folder below it holds nothing of its own; one whose git can't be read is not "no release checkout".
+  const nested = install({ packs: [release("tools", "1.0.0", { dir: "C:/x/tools" })], lastCheck: check([repo("tools", "1.0.0")]) });
+  const [, outer, inner] = versionRows(nested, [], [{ id: "inner", dir: "C:/x/tools/packs/inner", version: "1.0.0" }], {}, NOW, { contentsRead: true, gitUnread: new Set(["c:/x/tools/packs/inner"]) });
+  assert.deepEqual([outer!.reasons, inner!.state.label, inner!.reasons], [[], "Not known", ["Git can't read its checkout"]]);
 });
 
 const lastUpdate = (state: string, minutes: number, over: object = {}) => ({ state, at: ago(minutes), startedAt: ago(minutes + 3), attempt: "a-1", log: "C:/x/a-1.log", what: ["core 0.64.0 -> 0.65.0"], error: null, blockers: [], ...over }) as unknown as InstallStatus["lastUpdate"];
 
-test("the update history", () => {
-  const first = (state: string, minutes = 5) => historyRows(install({ lastUpdate: lastUpdate(state, minutes) }), NOW)[0]!.state;
-  assert.deepEqual(first("updated"), { kind: "done", label: "Done" });
-  assert.deepEqual(first("rolled-back"), { kind: "failed", label: "Failed, rolled back" });
-  assert.deepEqual(first("upgrading"), { kind: "running", label: "Running" });
-  assert.deepEqual(first("upgrading", 11), { kind: "attention", label: "Did not finish" });
-  assert.deepEqual(first("half-way"), { kind: "unknown", label: "half-way" }, "a state of a newer updater is shown, not dropped");
-  assert.deepEqual(first("rollback-incomplete").kind, "failed");
+const attempt = (n: number, over: Partial<UpdateHistoryRow> = {}): UpdateHistoryRow => ({ id: `dashboard:a-${n}`, at: ago(n), by: "dashboard", kind: "update", outcome: "updated", what: [{ name: "core", from: "0.64.0", to: "0.65.0" }], reason: null, ...over });
+
+test("a line of the update history", () => {
+  const said = (over: Partial<UpdateHistoryRow>) => { const l = attemptInWords(attempt(1, over), { "tree-repo": "Tree keeper" }); return [l.title, l.note, l.state!.label]; };
+  assert.deepEqual(said({}), ["Dodd core 0.64.0 to 0.65.0", "From the dashboard", "Done"]);
+  assert.deepEqual(said({ by: "terminal", outcome: "failed", reason: "The new release did not start.", what: [{ name: "tree-repo", from: null, to: "1.1.0" }, { name: "other", from: null, to: null }] }), ["Tree keeper 1.1.0, other", "From the terminal · The new release did not start.", "Failed"], "by the name that the list has");
+  assert.deepEqual([said({ kind: "restart", what: [], outcome: "restarted" })[0], said({ kind: "either", what: [], outcome: "failed" })[0], said({ what: [] })[0]], ["Restart of the dashboard", "Update or restart", "Update"]);
+  assert.deepEqual((["rolled-back", "rollback-incomplete", "blocked", "running", "stopped"] as const).map((outcome) => said({ outcome })[2]), ["Failed, rolled back", "Failed, partly rolled back", "Blocked", "Running", "Did not finish"]);
   assert.equal(inWords("core 0.64.0 -> 0.65.0"), "core 0.64.0 to 0.65.0");
-  const status = (over: Partial<InstallStatus>) => historyRows(install(over), NOW).at(-1)!.state.label;
-  assert.deepEqual([status({}), status({ lastCheck: null }), status({ lastCheck: check([repo("a", "1.0.0", { fetchError: "x" })]) }), status({ lastCheck: check([repo("a", "1.0.0"), repo("b", "1.0.0", { fetchError: "x" })]) })], ["Done", "Not checked yet", "Failed", "Partly failed"]);
+});
+
+test("the release check in the history", () => {
+  const said = (repos: ReleaseCheckRepo[], minutes?: number) => lastCheckLine(check(repos, minutes), NOW).state!.label;
+  const bad = repo("b", "1.0.0", { fetchError: "x" });
+  assert.deepEqual([said([repo("a", "1.0.0")]), said([bad]), said([repo("a", "1.0.0"), bad]), said([repo("a", "1.0.0")], 60 * 24 * 10)], ["Done", "Failed", "Partly failed", "Old"]);
+  assert.deepEqual([lastCheckLine(null, NOW).title, lastCheckLine(null, NOW).state], ["No release check yet", null], "there is nothing to give a mark to");
+  assert.deepEqual([lastCheckLine(null, NOW, true).title, lastCheckLine(null, NOW, true).state!.label], ["Last release check", "Could not be read"]);
+});
+
+test("what the last runs left is under their own rows", () => {
+  const last = lastUpdate("failed", 5, { error: "npm stopped", upgradeState: "rolled-back" });
+  const cli = { state: "updated", at: ago(4), startedAt: ago(6), parentAttempt: "a-1", error: null, log: "C:/x/upgrades/u-1.log", before: [{ name: "core", version: "0.64.0", revision: null, dir: "C:/x/core" }], after: [{ name: "core", version: "0.65.0", revision: "abcdef0123456", dir: "C:/x/core" }] } as unknown as InstallStatus["lastCliUpgrade"];
+  const rowOf = { dashboard: (s: { attempt?: string }) => `dashboard:${s.attempt}`, terminal: (log: string) => `terminal:${log}` };
+  const of = (s: Partial<InstallStatus>) => attemptDetails(install(s), rowOf);
+  const both = of({ lastUpdate: last, lastCliUpgrade: cli });
+  const fields = Object.fromEntries(both["dashboard:a-1"]!.map((f) => [f.label, f.value ?? f.list?.join() ?? f.at]));
+  assert.deepEqual([fields.Error, fields.Log, fields.After, fields["Upgrade log"]], ["npm stopped", "C:/x/a-1.log", "core 0.65.0, commit abcdef012 (C:/x/core)", "C:/x/upgrades/u-1.log"], "its own upgrade is a part of it");
+  assert.deepEqual([Object.keys(both), Object.keys(of({})), Object.keys(of({ lastUpdate: last }))], [["dashboard:a-1", "terminal:C:/x/upgrades/u-1.log"], [], ["dashboard:a-1"]]);
 });
 
 test("what is at work", () => {
   const what = ["core 0.64.0 -> 0.65.0", "tree-repo 1.0.0 -> 1.1.0"];
   const at = (state: string, minutes: number, over: object = {}) => atWork(lastUpdate(state, minutes, { what, ...over }), NOW);
-  assert.deepEqual(at("starting", 9), { kind: "update", what });
-  assert.deepEqual([at("starting", 11), at("updated", 1), atWork(null, NOW)], [null, null, null], "too old, over, and gone because another window cleared the message");
+  assert.deepEqual([at("starting", 9), at("starting", 29)], [{ kind: "update", what }, { kind: "update", what }], "as long as the history calls it running");
+  assert.deepEqual([at("starting", 31), at("starting", -6), at("updated", 1), atWork(null, NOW)], [null, null, null, null], "too old, ahead of the clock, over, and gone because another window cleared the message");
   assert.equal(at("stopping", 1, { what: [] })!.kind, "restart");
   assert.equal(at("preparing", 1, { what: undefined })!.kind, "either");
   assert.equal(workInWords(at("upgrading", 1)!, { "tree-repo": "Tree keeper" }), "An update is running: Dodd core 0.64.0 to 0.65.0, Tree keeper 1.0.0 to 1.1.0. The dashboard restarts, and this page loads again when it is back.");
   assert.match(workInWords({ kind: "restart", what: [] }), /^The dashboard is restarting\./);
   assert.match(workInWords({ kind: "either", what: [] }), /^An update or a restart has just started\./);
-  assert.deepEqual(historyRows(install({ lastUpdate: lastUpdate("stopping", 1, { what: [] }) }), NOW)[0]!.state, { kind: "running", label: "Restarting" });
 });
 
-test("a file of the history that can't be read keeps its line", () => {
-  const rows = historyRows(install({ lastCheck: null }), NOW, { update: "It is a folder.", cli: "No permission.", check: "It is damaged." });
-  assert.deepEqual(rows.map((r) => [r.title, r.state.label, r.fields[0]!.value]), [
-    ["Last one-click update", "Could not be read", "It is a folder."], ["Last command-line upgrade", "Could not be read", "No permission."], ["Last release check", "Could not be read", "It is damaged."],
-  ]);
+test("reads that come together share the next one, and never one that began before", async () => {
+  const gates: (() => void)[] = [];
+  let begun = 0;
+  const read = readTogether(async () => { const mine = ++begun; await new Promise<void>((go) => gates.push(go)); return mine; });
+  const turn = () => new Promise((r) => setImmediate(r));
+  const [first, second, third] = [read(), read(), read()];
+  await turn();
+  assert.equal(begun, 1, "one at work, and one that waits for it");
+  gates[0]!();
+  assert.equal(await first, 1);
+  await turn();
+  const late = read();
+  gates[1]!();
+  assert.deepEqual([await second, await third], [2, 2]);
+  await turn();
+  gates[2]!();
+  assert.deepEqual([await late, begun], [3, 3], "who came while the second was on its way gets the third");
+  let fails = true;
+  const torn = readTogether(async () => { if (!fails) return "read"; fails = false; throw new Error("not this time"); });
+  assert.deepEqual((await Promise.allSettled([torn(), torn()])).map((r) => r.status), ["rejected", "fulfilled"], "a read that failed is not the answer of the next");
+});
+
+test("why a file is not valid, in a sentence", () => {
+  const list = (...lines: string[]) => invalidInWords(`Invalid workspace config C:\\x\\dodd.config.yaml:\n${lines.map((l) => `  - ${l}`).join("\n")}`);
+  assert.equal(list("moduleRoots: Invalid input: expected array, received number"), '"moduleRoots" has to be a list, and it is a number.');
+  assert.equal(list("name: Invalid input: expected string, received undefined", 'mode: Invalid option: expected one of "a"|"b"'), '"name" is missing; "mode" has to be one of a, b.');
+  assert.match(list("a: x", "b: x", "c: x", "d: x")!, /; and 1 more\.$/);
+  assert.equal(list('(root): Unrecognized key: "a"'), '"a" is no setting that this core knows.');
+  assert.equal(list('(root): Unrecognized keys: "a", "b"'), '"a", "b" are no settings that this core knows.');
+  assert.equal(invalidInWords("Cannot read C:\\x: bad indentation at line 4, column 7"), "It is not valid YAML at line 4, column 7.", "the place, and never the line");
+  assert.equal(invalidInWords("needs core >=9"), null, "that is about something else");
+  // The parser has messages without a place, and one ends with the value of a setting.
+  assert.equal(fileProblemInWords("Unresolved alias (the anchor must be set before the alias): made-up-value"), "It is not valid YAML.");
+  assert.equal(invalidInWords("manifest is not valid YAML: Unresolved alias: made-up-value"), "It is not valid YAML.");
+  assert.equal(fileProblemInWords("Cannot read: bad indentation at line 4, column 7"), "It is not valid YAML at line 4, column 7.");
+  // A message of the parser that begins like the schema's, with the line of the file below it.
+  const escape = 'Invalid escape sequence \\q at line 3, column 11:\n\n  token: "\\qmade-up-value"\n          ^^\n';
+  for (const said of [escape, escape.replace(" at line 3, column 11", ""), escape.replace(" at line 3, column 11", "").replace("  token", "  - token")]) {
+    for (const words of [invalidInWords(said) ?? "", fileProblemInWords(said) ?? "", withoutContent(said)]) assert.doesNotMatch(words, /made-up-value/, said);
+  }
+  assert.equal(fileProblemInWords(escape), "It is not valid YAML at line 3, column 11.");
+  for (const heading of ["Invalid job config at C:/x/config.yaml", "Invalid job definition at C:/x/config.yaml", "Invalid module manifest at C:/x/dodd.module.yaml"]) assert.equal(fileProblemInWords(`${heading}:\n  - name: Invalid input: expected string, received undefined`), '"name" is missing.', heading);
+  // Any other reader: its own sentence stays, what the parser adds goes.
+  assert.equal(withoutContent("The manifest is not valid YAML: Unresolved alias (the anchor must be set before the alias): made-up-value"), "The manifest is not valid YAML.");
+  assert.equal(withoutContent("pack manifest is invalid (dodd.pack.yaml is not valid YAML: Unresolved alias: made-up-value)"), "pack manifest is invalid (dodd.pack.yaml is not valid YAML).", "a bracket that was opened is closed");
+  assert.equal(withoutContent("The manifest is not valid YAML: Missing closing quote at line 2, column 5"), "The manifest is not valid YAML at line 2, column 5.");
+  for (const text of ['{"a": made-up-value}', '{"a":"b" made-up-value}', "made-up-value", "{", '{"a":"made-up-value']) {
+    try {
+      JSON.parse(text);
+      assert.fail(text);
+    } catch (err) {
+      assert.equal(withoutContent((err as Error).message), "It is not valid JSON.", (err as Error).message);
+    }
+  }
+  for (const other of ["Command failed: git status", "EACCES: permission denied, open 'C:/x'", "It is not valid YAML at line 4, column 7.", "It is not valid JSON."]) assert.equal(withoutContent(other), other);
+  for (const own of ["module 'tools' needs core >=9.0.0, this core is 0.65.0: skipped", "job 'digest' is also defined at C:/x; the first one wins", "module folder 'a' does not match its manifest name 'b'", "EACCES: permission denied, open 'C:/x'"]) assert.equal(fileProblemInWords(own), null, own);
 });
 
 test("the notes on packs, in sentences", () => {
-  assert.deepEqual(noteInWords({ pack: "gone", message: "'gone' is not installed here, but packOverrides.gone (turned off) is still in .dodd/machine.yaml: delete that key", stale: true }), ["It is not installed on this PC, which still remembers that it was turned off. To forget that, delete packOverrides.gone from .dodd/machine.yaml."]);
-  assert.match(noteInWords({ pack: "away", message: "'away' (dodd.packs.lock.json) is not installed here: no folder holds its modules (a)" })[0]!, /not installed/);
+  assert.deepEqual(noteInWords({ pack: "gone", message: "'gone' is not installed here, but packOverrides.gone (turned off) is still in .dodd/machine.yaml: delete that key", stale: true }), { text: "It is not installed on this PC, which still remembers that it was turned off.", detail: "To forget that, delete packOverrides.gone from .dodd/machine.yaml." });
+  assert.match(noteInWords({ pack: "away", message: "'away' (dodd.packs.lock.json) is not installed here: no folder holds its modules (a)" }).text, /not installed/);
 });
 
 test("the alerts", () => {
@@ -191,12 +270,11 @@ test("the alerts", () => {
   assert.deepEqual([blocked!.sources!.map((x) => x.name), blocked!.clear, blocked!.retry], [["claude (12)"], true, undefined]);
   assert.match(installAlerts(install({ lastUpdate: lastUpdate("failed", 60, { what: [], error: "The port is taken" }) }))[0]!.text, /^The last restart failed: The port is taken/, "a restart is not called an update");
   const [half] = installAlerts(install({ lastUpdate: lastUpdate("rollback-incomplete", 60, { error: "2 files changed since" }) }));
-  assert.match(half!.text, /files that changed since the update began were left alone.*the command for each is under Details\.$/);
-  assert.doesNotMatch(half!.text, /upgrade\.mjs|--/, "the commands are in the fold");
+  assert.match(half!.text, /files that changed since the update began were left alone.*run the command for it in the folder of the core\.$/);
+  assert.doesNotMatch(half!.text, /upgrade\.mjs|--/, "the commands are blocks of their own, to copy");
   assert.equal(half!.retry, undefined);
-  assert.deepEqual(half!.sources![0], { name: "Update", reason: "2 files changed since" });
-  assert.match(half!.sources![1]!.reason!, /upgrade\.mjs --recover --ws <workspace> --yes in/);
-  assert.match(half!.sources![2]!.reason!, /upgrade\.mjs --recover --ws <workspace> --yes --keep-changes in/);
+  assert.deepEqual(half!.sources, [{ name: "Update", reason: "2 files changed since" }]);
+  assert.deepEqual(half!.commands, [{ name: "After you restored them", code: "node ops/scripts/upgrade.mjs --recover --ws <workspace> --yes" }, { name: "To keep them as they are", code: "node ops/scripts/upgrade.mjs --recover --ws <workspace> --yes --keep-changes" }]);
   const text = (state: string, error: string | null, over: object = {}) => installAlerts(install({ lastUpdate: lastUpdate(state, 60, { error, ...over }) }))[0]!;
   assert.equal(text("rolled-back", "The build failed.").text, "The last update failed: The build failed. The version from before is back. The log is under Update history.");
   // How far it got decides what helps, as ops/scripts/update.mjs writes it.
@@ -235,10 +313,11 @@ test("the list as it is drawn", async () => {
   const { AppRouterContext } = await import("next/dist/shared/lib/app-router-context.shared-runtime");
   const { PathnameContext, SearchParamsContext } = await import("next/dist/shared/lib/hooks-client-context.shared-runtime");
   const router = { refresh() {}, push() {}, replace() {}, back() {}, forward() {}, prefetch() {} };
-  const draw = (s: InstallStatus | null, states: PackStateRow[], query = "tab=versions", migrations: WaitingMigration[] = []) => {
+  type History = NonNullable<VersionsPage["install"]>["history"];
+  const draw = (s: InstallStatus | null, states: PackStateRow[], query = "tab=versions", migrations: WaitingMigration[] = [], history: Partial<History> = {}) => {
     const view = {
-      rows: versionRows(s, states, [], {}, NOW), packsRead: true, checkedAt: null, checkUnread: false, partial: [], counts: {}, asOf: new Date(NOW).toISOString(),
-      install: s && { staging: s.staging, running: null, alerts: installAlerts(s), migrations, migrated: 3, unreleased: [], noneUnreleased: "Nothing", history: historyRows(s, NOW), packNotes: [] },
+      rows: versionRows(s, states, [], {}, NOW), packsRead: true, checkedAt: s?.lastCheck?.checkedAt ?? null, checkUnread: false, partial: [], counts: {}, asOf: new Date(NOW).toISOString(),
+      install: s && { staging: s.staging, running: null, alerts: installAlerts(s), migrations, migrated: 3, unreleased: s.lastCheck && { rows: [], none: "Nothing" }, history: { check: lastCheckLine(s.lastCheck, NOW), rows: [], total: 0, details: {}, ...history }, packNotes: [] },
     } satisfies VersionsPage & object;
     return renderToStaticMarkup(h(AppRouterContext.Provider, { value: router as never }, h(PathnameContext.Provider, { value: "/system" }, h(SearchParamsContext.Provider, { value: new URLSearchParams(query) as never }, h(VersionsList, { view })))));
   };
@@ -253,7 +332,7 @@ test("the list as it is drawn", async () => {
   assert.match(html, /None\. This workspace has every change that this core expects \(3 done\)/);
 
   const waits = draw(two, [], "tab=versions", waitingMigrations([{ id: "0021-example", title: "Example", state: "consent", detail: "Moves the settings of one job." }]));
-  assert.match(waits, /0021-example.*Needs your yes.*Moves the settings of one job\..*migrate\.mjs --apply 0021-example.*Copy: the command for 0021-example/s);
+  assert.match(waits, /0021-example.*Needs your yes.*Moves the settings of one job\..*Command for 0021-example.*migrate\.mjs --apply 0021-example/s);
   assert.doesNotMatch(waits, /None\. This workspace has every change/);
 
   const staging = draw({ ...two, staging: true }, [pack("backups")]);
@@ -264,4 +343,28 @@ test("the list as it is drawn", async () => {
   assert.match(unread, /Single-key shortcuts/, "what does not hang on the versions stays");
   const [, panel = ""] = draw(two, [pack("backups")], "tab=versions&pack=backups").split('data-part="panel"');
   assert.match(panel.replace(/<[^>]+>/g, " "), /Version 1\.4\.2[\s\S]*Loading backups/, "what the row knows stands in the panel while the rest is read");
+
+  // Nothing narrows this list, so there is no "3 of 3".
+  assert.ok(!html.includes('data-part="count"') && !/\d+ of \d+ shown/.test(html));
+
+  const never = draw(install({ lastCheck: null }), []);
+  assert.equal(never.match(/newest release not known/g)?.length, 1);
+  assert.doesNotMatch(never, /title="Newest release"|Not checked yet|Waiting for a release|Up to date/, "said once, under the title of the page");
+  assert.match(never, /No release check yet/);
+
+  const history = (rows: History["rows"], total: number, details: History["details"] = {}) => /<h2[^>]*>Update history<\/h2>([\s\S]*?)<\/section>/.exec(draw(two, [], "tab=versions", [], { rows, total, details }))![1]!;
+  const many = (n: number) => Array.from({ length: n }, (_, i) => attempt(i + 1));
+  const rowsIn = (part: string) => part.match(/<li class="dodd-row/g)?.length ?? 0;
+  assert.match(history([], 0), /No update has run here yet\./);
+  assert.match(history(null, 0), /Which updates ran here is not known\./, "never \"none\"");
+  const [one, twenty, more, most] = [history(many(1), 1), history(many(20), 20), history(many(20), 21), history(many(100), 120)];
+  assert.deepEqual([one, twenty, more, most].map(rowsIn), [2, 21, 21, 101], "the check, then the attempts");
+  assert.doesNotMatch(one + twenty, /Show|state folder|No update/);
+  assert.match(more, /Show 1 more/);
+  assert.match(most, /20 older ones are in the state folder, under updates\/history and upgrades\./);
+  assert.doesNotMatch(most, /Show \d/);
+  const raw = "spawn C:/x/pnpm.exe ENOENT";
+  const folded = history([attempt(1, { outcome: "failed", reason: "The update failed. Its receipt has the details." })], 1, { "dashboard:a-1": [{ label: "Error", value: raw }] });
+  assert.match(folded, /<summary[^>]*>[\s\S]*Details of this attempt from the dashboard[\s\S]*<\/summary>[\s\S]*spawn C:\/x/, "the updater's own words are under a fold");
+  assert.ok(!folded.split("<details")[0]!.includes(raw));
 });

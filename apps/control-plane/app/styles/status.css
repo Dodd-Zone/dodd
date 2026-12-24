@@ -1,7 +1,6 @@
 /* =============================================================
-   Status components of the Atlas / Coral design: the run strip
-   (components/ui/Chips.tsx). Color is never the only signal: a failed
-   run is taller as well as red.
+   The run strip (components/ui/Chips.tsx). Color is never the only signal:
+   a failed run is taller as well as red.
    ============================================================= */
 
 /* ---- Run strip: up to 20 bars, oldest on the left ---- */

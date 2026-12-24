@@ -14,15 +14,17 @@ import { jobSources, loadWorkspaceConfig } from "@dodd/jobs";
 import yaml from "js-yaml";
 import { ROOT, STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import type { InstallStatus } from "@/lib/data/install";
+import { invalidInWords, NO_JSON, withoutContent } from "@/lib/format/invalid-file";
 import type { PageError } from "@/lib/pages/page-view";
 import { entriesOf } from "@/lib/readable-roots";
+import { isReleaseCheck, isUpdateStatus } from "@/lib/update-steps";
 
 /** The folder of the pack that a line of moduleRoots names. */
 const packOf = (root: string) => (path.basename(root) === "modules" ? path.dirname(root) : root);
 
 /**
- * An error message without the folders of this PC, which are in the text of every failed command. A pack can stand anywhere, mostly
- * beside the workspace, so its own folder is one of them. The longest comes first: the state folder is inside the workspace.
+ * An error message without what a parser quotes from a file, and without the folders of this PC, which are in the text of every failed
+ * command. A pack can stand anywhere, mostly beside the workspace, so its own folder is one of them. The longest comes first: the state folder is inside the workspace.
  */
 export function bare(text: string): string {
   const packs = jobSources(ROOT, WORKSPACE_ROOT).moduleRoots.slice(1).map(packOf); // the first is the core's own
@@ -31,25 +33,17 @@ export function bare(text: string): string {
     .sort(([a], [b]) => b.length - a.length)
     .flatMap(([dir, name]) => [[dir, name], [dir.replaceAll("\\", "/"), name]] as const)
     // Only the whole folder: "ws" is not the beginning of "ws-packs".
-    .reduce((t, [dir, name]) => t.replace(new RegExp(`${dir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-]|\\.\\w)`, "g"), () => name), text)
+    .reduce((t, [dir, name]) => t.replace(new RegExp(`${dir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-]|\\.\\w)`, "g"), () => name), withoutContent(text))
     .split("\n")[0]!;
 }
 
-/**
- * Why the settings are not valid. The YAML parser quotes the line that it can't read, and a setting of any module can stand in it: only the
- * place is said. A key of the wrong kind is named without its value.
- */
-function notValid(error: string): string {
-  if (error.startsWith("Invalid ")) return bare(error.replace(/\n\s*/g, " "));
-  const place = /at line (\d+), column (\d+)/.exec(error);
-  return place ? `It is not valid YAML at line ${place[1]}, column ${place[2]}.` : "It is not valid YAML.";
-}
-
+/** Said by Dodd, and not by the system. */
+const FOREIGN = "Its content is not what Dodd writes there.";
 /** Why a file of the state folder can't be used; null when it can, or was never written. */
 function broken(rel: string, fits: (v: Record<string, unknown>) => boolean): string | null {
   try {
     const v = JSON.parse(fs.readFileSync(path.join(STATE_ROOT, rel), "utf8")) as Record<string, unknown> | null;
-    return v && typeof v === "object" && !Array.isArray(v) && fits(v) ? null : "Its content is not what Dodd writes there.";
+    return v && typeof v === "object" && !Array.isArray(v) && fits(v) ? null : FOREIGN;
   } catch (err) {
     return (err as NodeJS.ErrnoException).code === "ENOENT" ? null : bare((err as Error).message);
   }
@@ -90,6 +84,7 @@ export const real = (dir: string): string => {
   }
 };
 const same = (dir: string) => real(dir).toLowerCase();
+export const inside = (dir: string, file: string): boolean => !path.relative(dir, file).startsWith("..") && !path.isAbsolute(path.relative(dir, file));
 /** Whether two paths lead to one folder. */
 export const sameFolder = (a: string, b: string): boolean => same(a) === same(b);
 
@@ -102,7 +97,7 @@ export interface UnreadSource extends PageError {
 /** `dirs`: the folders of the packs that the page lists. */
 export function versionSources(s: InstallStatus | null, dirs: string[]) {
   const errors: UnreadSource[] = [];
-  const say = (of: Concerns, name: string, reason: string, system?: string | null) => errors.push({ name, reason: system ? `${reason} The system says: ${system}` : reason, of });
+  const say = (of: Concerns, name: string, reason: string, system?: string | null) => errors.push({ name, reason: [reason, system && ![FOREIGN, NO_JSON].includes(system) ? `The system says: ${system}` : system].filter(Boolean).join(" "), of });
 
   // Settings that are not valid name no pack, and that must not look like "no pack is installed".
   const { path: file, error } = loadWorkspaceConfig(WORKSPACE_ROOT);
@@ -110,7 +105,7 @@ export function versionSources(s: InstallStatus | null, dirs: string[]) {
   const settings = error ?? denied;
   // What was read is kept until the file is saved again, and its rights are no part of that (packages/job-config).
   if (denied && !error) say("packs", "dodd.config.yaml", "The settings of this workspace can't be read any more. What stands here is from the last time they could. Allow this user to read the file, then retry.", denied);
-  else if (settings) say("packs", "dodd.config.yaml", "The settings of this workspace are not valid, so its packs are not loaded. Correct the file, then retry.", denied ? bare(denied) : notValid(settings));
+  else if (settings) say("packs", "dodd.config.yaml", `The settings of this workspace are not valid, so its packs are not loaded.${denied ? "" : ` ${invalidInWords(settings) ?? "It is not valid YAML."}`} Correct the file, then retry.`, denied && bare(denied));
   const roots = jobSources(ROOT, WORKSPACE_ROOT).moduleRoots.slice(1); // the first is the core's own
   const missing = roots.filter((dir) => !entriesOf(dir));
   for (const dir of missing) {
@@ -125,19 +120,20 @@ export function versionSources(s: InstallStatus | null, dirs: string[]) {
   }
 
   const overrides = readPackOverrides(WORKSPACE_ROOT);
-  if (!overrides.ok) say("packs", ".dodd/machine.yaml", "It says which packs are off on this PC, so no pack is loaded until it can be read. Correct the file, then retry.", overrides.message);
+  if (!overrides.ok) say("packs", ".dodd/machine.yaml", "It says which packs are off on this PC, so no pack is loaded until it can be read. Correct the file, then retry.", bare(overrides.message ?? ""));
   // The pack host reads such a file as "no pack is named", since it does not have the word for it.
   else if (!mapping(path.join(WORKSPACE_ROOT, ".dodd", "machine.yaml"))) say("packs", ".dodd/machine.yaml", "It says which packs are off on this PC, and its content is damaged, so every pack counts as on. Correct the file, then retry.");
   const lock = readPacksLockFile(path.join(WORKSPACE_ROOT, LOCK_FILE_NAME));
-  if (!lock.ok) say("packs", LOCK_FILE_NAME, "It is the shared list of packs, and no pack is loaded until it can be read. Correct the file, then retry.", lock.errors[0]?.message);
+  if (!lock.ok) say("packs", LOCK_FILE_NAME, "It is the shared list of packs, and no pack is loaded until it can be read. Correct the file, then retry.", bare(lock.errors[0]?.message ?? ""));
 
   for (const p of s?.packs ?? []) if (!p.version) say({ dir: p.dir }, `the version of ${p.name}`, "Its package.json is damaged or does not say a version, so nobody can say if a newer release is out.");
   const known = new Set((s?.packs ?? []).map((p) => same(p.dir)));
-  for (const dir of s ? new Map(dirs.map((d) => [same(d), d])).values() : []) if (fs.existsSync(path.join(dir, ".git")) && !known.has(same(dir)) && fs.existsSync(path.join(dir, "package.json"))) say({ dir }, `the checkout of ${path.basename(dir)}`, "Git can't read it, so its releases are not known.");
+  const gitUnread = [...(s ? new Map(dirs.map((d) => [same(d), d])).values() : [])].filter((dir) => fs.existsSync(path.join(dir, ".git")) && !known.has(same(dir)) && fs.existsSync(path.join(dir, "package.json")));
+  for (const dir of gitUnread) say({ dir }, `the checkout of ${path.basename(dir)}`, "Git can't read it, so its releases are not known.");
 
   const unread = {
-    check: broken("cache/updates/release-check.json", (v) => typeof v.checkedAt === "string" && Array.isArray(v.repos)),
-    update: broken("updates/status.json", (v) => typeof v.state === "string" && typeof v.at === "string"),
+    check: broken("cache/updates/release-check.json", isReleaseCheck),
+    update: broken("updates/status.json", isUpdateStatus),
     cli: broken("updates/cli-status.json", () => !s || Boolean(s.lastCliUpgrade)),
     migrations: broken("migrations.json", () => true),
   };
@@ -151,6 +147,8 @@ export function versionSources(s: InstallStatus | null, dirs: string[]) {
     /** Those of the errors for which a pack that is installed can be missing in the list. */
     hiding,
     roots,
+    /** The folders of the packs whose checkout git can't read, in lower case. */
+    gitUnread: gitUnread.map((dir) => dir.toLowerCase()),
     unread,
     /** The settings, or a folder that they name, could not be read: a pack that is installed can then look as if it were gone. */
     packsKnown: !settings && !missing.length,

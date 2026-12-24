@@ -18,6 +18,7 @@ import { NextResponse } from "next/server";
 import { writeFileAtomic } from "@dodd/core-lib";
 import { withoutMcpBridgeCredentials } from "@dodd/core-lib/mcp-bridge-env";
 import { PORT, ROOT, STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
+import { recordNotStarted } from "@/lib/data/update-history";
 import { STAGING_REFUSED, isStaging } from "@/lib/staging";
 import { makeLogger } from "@/lib/logger";
 
@@ -98,7 +99,7 @@ export async function POST(req: Request) {
       spawn(process.execPath, args, { cwd: os.tmpdir(), detached: true, stdio: "ignore", env }).unref();
     }
   } catch (e) {
-    writeFileAtomic(statusFile, JSON.stringify({ state: "failed", attempt, at: new Date().toISOString(), error: `could not start the updater: ${(e as Error).message}` }, null, 2) + "\n");
+    recordNotStarted(attempt, (e as Error).message);
     return NextResponse.json({ error: (e as Error).message }, { status: 500 });
   }
   log.info("update started", { copy });

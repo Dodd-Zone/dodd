@@ -7,6 +7,7 @@ import type { InstallStatus, PackRelease } from "@/lib/data/install";
 import type { PackInfo } from "@/lib/data/packs";
 import type { PackStateRow } from "@/lib/pack-state";
 import { versionFactsOf, versionHealth, type VersionFacts } from "@/lib/version-tone";
+import { withoutContent } from "./format/invalid-file";
 import { plainProblem } from "./format/plain-problem";
 import { isPackOff } from "./pack-row";
 import { counted } from "./pages/words";
@@ -19,6 +20,8 @@ const NOT_KNOWN = "Not known";
 export interface VersionState {
   kind: StatusName;
   label: string;
+  /** Only the word: nothing was compared yet, so there is no mark to give. */
+  plain?: true;
 }
 export interface VersionRow {
   /** "core", or the pack's id: the open record in the address. */
@@ -47,10 +50,17 @@ export interface PackFacts {
   /** Null: the jobs could not be read. */
   jobs: number | null;
   jobsOn: number;
+  /** Jobs whose file is not right; they are not among `jobs`. */
+  jobsUnread: number;
 }
 
 /** How a checkout stands against its release tag, in one wording in the list and in a pack's own facts. */
-export const releaseTagText = (release: { atTag: string | null } | null): string => (release ? "not at a release tag" : "not a release checkout");
+export const releaseTagText = (release: { atTag: string | null; headUnread?: boolean } | null): string => (!release ? "not a release checkout" : release.headUnread ? "release tag not known" : "not at a release tag");
+/** "3 of 5 jobs on", "0 of 1 on, 1 can't be read". `noun`: where no heading says it. */
+export function jobsText({ jobs, jobsOn, jobsUnread }: Pick<PackFacts, "jobsOn" | "jobsUnread"> & { jobs: number }, noun = false): string {
+  if (!jobs) return jobsUnread ? `${counted(jobsUnread, "job")} can't be read` : "";
+  return `${jobsOn} of ${noun ? counted(jobs, "job") : jobs} on${jobsUnread ? `, ${jobsUnread} can't be read` : ""}`;
+}
 
 const sentence = (text: string) => text[0]!.toUpperCase() + text.slice(1);
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -66,16 +76,19 @@ function laterThan(a: string, b: string): boolean {
 /** The one state of a checkout that runs, and every reason that it is not "Up to date". */
 export function versionState(f: VersionFacts, now?: number): Pick<VersionRow, "state" | "reasons"> {
   // The branch, the commits and the changes of a development checkout of the core are in its panel. What the release check says stays.
-  const copy = f.name === CORE_ID && f.layout !== "versions" && !f.staging && !f.atTag;
+  const copy = f.name === CORE_ID && f.layout !== "versions" && !f.staging && !f.atTag && !f.headUnread;
   const { tone, reasons: found } = versionHealth(copy ? { ...f, staging: true } : f, now);
-  const reasons = copy ? ["a development copy, not a release", ...found.filter((r) => f.check || r !== "releases not checked yet")] : found;
-  const is = (kind: StatusName, label: string, said?: string) => ({ state: { kind, label }, reasons: reasons.filter((r) => r !== said).map(sentence) });
+  const reasons = copy ? ["a development copy, not a release", ...found] : found;
+  // That nothing was checked yet stands once, under the title of the page.
+  const is = (kind: StatusName, label: string, said?: string) => ({ state: { kind, label }, reasons: reasons.filter((r) => r !== said && r !== "releases not checked yet").map(sentence) });
   if (tone === "danger") return is("failed", "Update failed");
   if (f.newerRelease) return is("waiting", "Update ready", `${f.newerRelease} is out`);
-  if (!f.staging && !f.atTag) return is("attention", "Not a release");
+  if (f.tagsUnread) return is("unknown", NOT_KNOWN);
+  if (!f.staging && !f.atTag) return f.headUnread ? is("unknown", NOT_KNOWN) : is("attention", "Not a release");
   if (!f.staging && (f.uncommitted || f.ahead || (f.branch !== undefined && (f.layout === "versions" ? f.branch : f.branch !== "main")))) return is("attention", "Changed here");
   if (!f.staging && f.uncommitted === null) return is("unknown", NOT_KNOWN);
-  if (!f.check?.found) return is("unknown", NOT_CHECKED, "releases not checked yet");
+  if (!f.check) return { ...is("done", "On"), state: { kind: "done", label: "On", plain: true } };
+  if (!f.check.found) return is("unknown", NOT_CHECKED);
   if (f.check.fetchError) return is("attention", CHECK_FAILED);
   return reasons.length ? is("attention", "Check is old") : is("done", "Up to date");
 }
@@ -85,7 +98,7 @@ export function whyStopped({ code, message }: PackStateRow["reasons"][number], u
   if (code === "overrides-unreadable") return "Which packs are on is not known, so none is loaded";
   if (code === "lock-invalid") return "The shared list of packs can't be read, so none is loaded";
   const core = /^core (\S+) is outside the tested range (.+)$/.exec(message);
-  return core ? `It is made for core ${core[2]}, and this is ${core[1]}` : sentence(plainProblem(message, unknown).lead);
+  return core ? `It is made for core ${core[2]}, and this is ${core[1]}` : sentence(plainProblem(withoutContent(message), unknown).lead);
 }
 
 /** The state of a pack that does not run. */
@@ -100,6 +113,8 @@ function stopped(st: PackStateRow): Pick<VersionRow, "state" | "reasons"> {
   return { state: state[st.state as keyof typeof state], reasons };
 }
 
+const above = (dir: string, file: string) => file.toLowerCase().replaceAll("\\", "/").startsWith(`${dir.toLowerCase().replaceAll("\\", "/")}/`);
+
 /** A row with the folder of its pack, null for the core. The folder stays on the server: the list doesn't send it. */
 export interface PlacedRow {
   row: VersionRow;
@@ -110,10 +125,12 @@ export interface PlacedRow {
  * `s` is null when the versions could not be read: the packs are listed all the same, with the version that they name themselves.
  * `names`: what a pack calls itself, by its folder in lower case. `checkUnread`: there was a release check, and its file can't be read.
  * `contentsRead`: `packs` are all that are loaded, so one that is on and not among them has nothing loaded.
+ * `gitUnread`: the folders, in lower case, whose checkout git can't read. `facts`: by the pack's folder.
  */
-export function placedRows(s: InstallStatus | null, states: PackStateRow[], packs: Pick<PackInfo, "id" | "dir" | "version">[] = [], facts: Record<string, PackFacts> = {}, now?: number, { names = {}, checkUnread = false, contentsRead = false }: { names?: Record<string, string>; checkUnread?: boolean; contentsRead?: boolean } = {}): PlacedRow[] {
+export function placedRows(s: InstallStatus | null, states: PackStateRow[], packs: Pick<PackInfo, "id" | "dir" | "version">[] = [], facts: Record<string, PackFacts> = {}, now?: number, { names = {}, checkUnread = false, contentsRead = false, gitUnread }: { names?: Record<string, string>; checkUnread?: boolean; contentsRead?: boolean; gitUnread?: ReadonlySet<string> } = {}): PlacedRow[] {
   /** A newer release that the checkout's own tags show wins over an older check. */
-  const newest = (name: string, newer: string | null): Pick<VersionRow, "newest" | "newestNote"> => {
+  const newest = (name: string, { newerRelease: newer, tagsUnread }: Pick<InstallStatus, "newerRelease" | "tagsUnread">): Pick<VersionRow, "newest" | "newestNote"> => {
+    if (tagsUnread) return { newest: null, newestNote: NOT_KNOWN };
     const r = s?.lastCheck?.repos.find((x) => same(x.name, name));
     if (newer && (!r?.latest || r.fetchError || laterThan(newer, r.latest))) return { newest: newer, newestNote: null };
     if (!r || r.fetchError) return { newest: null, newestNote: r ? CHECK_FAILED : NOT_CHECKED };
@@ -126,14 +143,13 @@ export function placedRows(s: InstallStatus | null, states: PackStateRow[], pack
     for (let n = 2; rows.some((r) => r.row.id === id); n++) id = `${row.id}-${n}`;
     if (checkUnread) {
       if (row.newestNote === NOT_CHECKED) row.newestNote = NOT_KNOWN;
-      if (row.state.label === NOT_CHECKED) row.state = { kind: "unknown", label: NOT_KNOWN };
-      row.reasons = row.reasons.filter((r) => r !== "Releases not checked yet");
+      if (row.state.label === NOT_CHECKED || row.state.plain) row.state = { kind: "unknown", label: NOT_KNOWN };
     }
     rows.push({ dir, row: { ...row, id, newestNote: row.newestNote === row.state.label ? null : row.newestNote } });
   };
 
   add(null, s
-    ? { id: CORE_ID, name: "Dodd core", repo: null, installed: s.version, ...newest("dodd-core", s.newerRelease), newer: Boolean(s.newerRelease), ...versionState(versionFactsOf(s, "core"), now), facts: null, switch: null }
+    ? { id: CORE_ID, name: "Dodd core", repo: null, installed: s.version, ...newest("dodd-core", s), newer: Boolean(s.newerRelease), ...versionState(versionFactsOf(s, "core"), now), facts: null, switch: null }
     : { id: CORE_ID, name: "Dodd core", repo: null, installed: null, newest: null, newestNote: null, newer: false, state: { kind: "unknown", label: "Could not be read" }, reasons: [], facts: null, switch: null });
 
   const dirs = new Map<string, string>([...(s?.packs ?? []), ...states, ...packs].map((p) => [p.dir.toLowerCase(), p.dir]));
@@ -142,11 +158,15 @@ export function placedRows(s: InstallStatus | null, states: PackStateRow[], pack
     const st = states.find((p) => same(p.dir, dir));
     const info = packs.find((p) => same(p.dir, dir));
     const id = st?.id ?? info?.id ?? release!.name;
-    const has = info && facts[info.id];
+    const has = info && facts[info.dir];
+    // A pack can lie inside a larger repository, which holds nothing of its own.
+    const empty = contentsRead && !info && !packs.some((p) => above(dir, p.dir));
     const here = release && s
       // Without its own version nobody can say that no newer one is out.
       ? release.version ? versionState(versionFactsOf(s, release), now) : { state: { kind: "unknown", label: "Not known" } as const, reasons: ["Its package.json does not say its version"] }
-      : s
+      : s && gitUnread?.has(dir.toLowerCase())
+        ? { state: { kind: "unknown", label: NOT_KNOWN } as const, reasons: ["Git can't read its checkout"] }
+        : s
         ? { state: { kind: "unknown", label: "Not checked" } as const, reasons: ["Not a release checkout, so there is no newer version to compare with"] }
         : { state: { kind: "unknown", label: "Could not be read" } as const, reasons: [] };
     add(dir, {
@@ -154,10 +174,10 @@ export function placedRows(s: InstallStatus | null, states: PackStateRow[], pack
       name: names[dir.toLowerCase()] ?? id,
       repo: release?.name ?? null,
       installed: release?.version ?? st?.version ?? info?.version ?? null,
-      ...(release ? newest(release.name, release.newerRelease) : { newest: null, newestNote: null }),
+      ...(release ? newest(release.name, release) : { newest: null, newestNote: null }),
       newer: Boolean(release?.newerRelease),
-      ...(st && st.state !== "active" ? stopped(st) : contentsRead && !info ? { ...here, reasons: ["What it holds is not loaded", ...here.reasons] } : here),
-      facts: has ? [has.pages ? counted(has.pages, "page") : "", has.jobs === null ? "jobs not known" : has.jobs ? `${has.jobsOn} of ${counted(has.jobs, "job")} on` : ""].filter(Boolean).join(" · ") || null : null,
+      ...(st && st.state !== "active" ? stopped(st) : empty ? { ...here, reasons: ["What it holds is not loaded", ...here.reasons] } : here),
+      facts: has ? [has.pages ? counted(has.pages, "page") : "", has.jobs === null ? "jobs not known" : jobsText({ ...has, jobs: has.jobs }, true)].filter(Boolean).join(" · ") || null : null,
       switch: st?.switchable ? { state: st.state, blocked: st.switchBlocked } : null,
     });
   }

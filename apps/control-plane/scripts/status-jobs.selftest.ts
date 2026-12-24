@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { CHECK_STALE_MS, versionFactsOf, versionHealth, type VersionFacts } from "../lib/version-tone.ts";
 import type { InstallStatus, ReleaseCheckRepo, UnreleasedOnBranch } from "../lib/data/install.ts";
-import { unreleasedEmptyText, unreleasedRows } from "../lib/unreleased.ts";
+import { unreleasedRows } from "../lib/unreleased.ts";
 import { POLL_IDLE_MS, POLL_RUNNING_MS, pollIntervalMs, shouldRefreshForRun } from "../lib/release-check-refresh.ts";
 
 let passed = 0;
@@ -203,11 +203,9 @@ check("unreleased: a branch that could not be read is not known, with the error"
   assert.equal(row.fields[0].value, "Could not read from remote repository.");
   assert.deepEqual(row.state, { kind: "unknown", label: "Not known" });
 });
-check("unreleased: no rows before the first check or from an older core's check, each with its own text", () => {
+check("unreleased: no rows before the first check or from an older core's check", () => {
   assert.deepEqual(unreleasedRows(null), []);
   assert.deepEqual(unreleasedRows(lastCheck([rb("dodd-core")])), []);
-  assert.match(unreleasedEmptyText(null), /^Not checked yet/);
-  assert.match(unreleasedEmptyText(lastCheck([rb("dodd-core")])), /older core/);
 });
 check("unreleased: stage work leaves the version dots alone (informational only)", () => {
   const base = {
