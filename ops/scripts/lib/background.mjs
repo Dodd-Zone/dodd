@@ -169,9 +169,12 @@ export async function alreadyRunning(ws, port, { graceMs = 20_000, say = console
   }
 }
 
+/** Never in the way of a start: a run folder that cannot be written is the runner's to name. */
 function clearLeftovers(ws) {
-  fs.rmSync(endedFile(ws), { force: true });
-  try { if (backgroundRecord(ws) && !liveBackground(ws)) fs.rmSync(backgroundFile(ws), { force: true }); } catch { /* unproven: stays */ }
+  try {
+    fs.rmSync(endedFile(ws), { force: true });
+    if (backgroundRecord(ws) && !liveBackground(ws)) fs.rmSync(backgroundFile(ws), { force: true });
+  } catch { /* unreadable or unproven: stays */ }
 }
 
 /** `--background`, `-d`, `--restart` and `--timeout <seconds>` out of start's arguments (changed in place). */
