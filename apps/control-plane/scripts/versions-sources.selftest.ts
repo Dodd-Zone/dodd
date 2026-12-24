@@ -190,6 +190,10 @@ async function main() {
       [".dodd/cache/updates/release-check.json", `{"checkedAt":"${at}","repos":[{"name":"dodd-core","latest":5}]}`], [".dodd/cache/updates/release-check.json", `{"checkedAt":"${at}","repos":[{"name":"dodd-core","unreleased":{"changes":5}}]}`], [".dodd/updates/cli-status.json", '{"state":"failed"}'], [".dodd/migrations.json", "null"]] as const) {
       await breaks({ ...sources.find((s) => s.rel === rel)!, junk }, ["damaged"], good, before);
     }
+    fs.renameSync(path.join(ws, ".dodd/updates/status.json"), path.join(ws, "status.kept"));
+    put(".dodd/updates/status.json", { state: 5 });
+    assert.match((await loadVersionsPage()).partial.map((p) => p.reason).join(), /writes it anew\. Its content is not what Dodd writes there\.$/, "Dodd found that, and not the system");
+    fs.renameSync(path.join(ws, "status.kept"), path.join(ws, ".dodd/updates/status.json"));
     // The receipts of the attempts: one that can't be read is named, and the others stay.
     put(".dodd/updates/history/older-1-1.json", { source: "updater", attempt: "older", state: "restarted", at: new Date(Date.now() - 7_200_000).toISOString(), what: [] });
     put(".dodd/upgrades/by-hand.json", { source: "cli", state: "failed", at: new Date(Date.now() - 9_000_000).toISOString(), before: [], after: [] });

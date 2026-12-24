@@ -39,6 +39,9 @@
 .dodd-facts [data-part='value'] > :first-child { min-width: 0; overflow-wrap: anywhere; }
 .dodd-facts [data-mono] > span:first-child { font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); }
 
+/* The commands of an alert stand under it, as far apart as two alerts. */
+.dodd-page > [data-part='list'] > .dodd-code { margin-block: var(--dodd-space-md); }
+
 /* It is about this browser, and not about a pack. */
 .dodd-versions > [data-part='apart'] { padding-top: var(--dodd-space-xl); border-top: var(--dodd-border-width) solid var(--dodd-color-separator); }
 .dodd-versions [data-part='setting'] { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--dodd-space-md) var(--dodd-space-xl); }
@@ -46,6 +49,7 @@
 
 /* An open row: what it is, why it does not run, and the fold with its folder and its modules. */
 .dodd-version-first:empty { display: none; }
+.dodd-stream > [data-part='content'] > .dodd-facts { padding: var(--dodd-space-md) var(--dodd-space-lg) var(--dodd-space-lg); }
 .dodd-version-text { max-width: var(--dodd-size-reading-width); margin: 0; color: var(--dodd-color-text-secondary); font: var(--dodd-type-body-weight) var(--dodd-type-body-size) / var(--dodd-type-body-line) var(--dodd-type-body-family); overflow-wrap: anywhere; }
 :is(.dodd-version-text, .dodd-version-details) code { color: var(--dodd-color-text); font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-body-line) var(--dodd-type-mono-family); overflow-wrap: anywhere; }
 .dodd-version-details dt, .dodd-version-details :is(h3, h4) { overflow-wrap: anywhere; }

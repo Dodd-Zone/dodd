@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
 import { machineFile, writeHomes } from "../fixtures/homes.mjs";
 import { expectTargets } from "../lib/assertions.mjs";
-import { expectAccessible, expectCount, expectWidths, openList, rows } from "../lib/list-page.mjs";
+import { expectAccessible, expectAll, expectWidths, openList, rows } from "../lib/list-page.mjs";
 import { eventually } from "../lib/page.mjs";
 import { flow } from "../lib/spec.mjs";
 
@@ -90,7 +90,7 @@ flow("providers.list", { server: "empty" }, async ({ page, phone, go }) => {
     new PerformanceObserver((l) => { for (const e of l.getEntries()) globalThis.shift += e.value; }).observe({ type: "layout-shift", buffered: true });
   });
   await openList(page, go, url());
-  assert.deepEqual(await expectCount(page), [9, 9]);
+  await expectAll(page, 9);
   const shift = await page.evaluate(() => globalThis.shift);
   assert.ok(shift < 0.05, `layout shift ${shift}`);
   await page.locator(".dodd-page .dodd-status", { hasText: "Checking" }).first().waitFor({ state: "detached" }); // on a slow computer a home can miss the first view
@@ -176,7 +176,7 @@ flow("providers.settings", { server: "empty" }, async ({ page, go }) => {
     const skipped = page.getByText("3 entries for further homes were skipped and are not in this list: 2 are not absolute paths, 1 repeats an earlier home.");
     await skipped.waitFor();
     assert.ok(!(await page.content()).includes("relative/ATLAS"), "they are not quoted");
-    assert.deepEqual(await expectCount(page), [9, 9]);
+    await expectAll(page, 9);
 
     settings("agentHomes: [\n");
     await go(url());
@@ -202,7 +202,7 @@ flow("providers.settings", { server: "empty" }, async ({ page, go }) => {
     await page.keyboard.press("Enter");
     await unread.waitFor({ state: "detached" });
     await failed.waitFor({ state: "detached" });
-    assert.deepEqual(await expectCount(page), [9, 9]);
+    await expectAll(page, 9);
     assert.equal(await isOpen(page, "Codex"), false, "a refresh does not open a closed group");
     await eventually(async () => assert.equal(await onFocus(page), "Claude Code · 6", "focus goes on to the list"));
   } finally {
@@ -224,7 +224,7 @@ flow("providers.first-load-fails", desktop, async ({ page, go }) => {
   assert.deepEqual([await rows(page).count(), await page.locator(".dodd-empty").count()], [0, 0]);
   await mended();
   await page.locator(".dodd-page").getByRole("button", { name: "Retry" }).press("Enter");
-  assert.deepEqual(await eventually(async () => { const c = await expectCount(page); assert.equal(c[1], 9); return c; }), [9, 9]);
+  await expectAll(page, 9);
   await eventually(async () => assert.equal(await page.evaluate(() => document.activeElement.getAttribute("aria-label")), "Homes", "focus goes on to the list"));
   await eventually(async () => assert.equal(await page.title(), "System · Providers · Dodd"));
   await page.locator(".dodd-tabs").getByRole("link", { name: "Jobs" }).click();
@@ -273,7 +273,7 @@ flow("providers.hanging-home", desktop, async ({ page }) => {
     await expectAccessible(page);
     await eventually(async () => assert.deepEqual(await states(), [...claude, "Can't be read"]));
     assert.deepEqual((await shown(page))[0].rows.at(-1).slice(0, 4), ["dead/claude", "~/dead/claude", "–", "–"]);
-    assert.deepEqual(await expectCount(page), [10, 10]);
+    await expectAll(page, 10);
     assert.equal(await page.locator(".dodd-alert").count(), 0);
   });
 });

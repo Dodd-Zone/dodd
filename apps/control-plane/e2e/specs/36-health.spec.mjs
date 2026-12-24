@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
 import { ATLAS, REPORT, WRONG, writeHealth, writeSound } from "../fixtures/health.mjs";
 import { expectTargets } from "../lib/assertions.mjs";
-import { expectAccessible, expectCount, expectWidths, focused, links, openList, rows } from "../lib/list-page.mjs";
+import { expectAccessible, expectAll, expectWidths, focused, links, openList, rows } from "../lib/list-page.mjs";
 import { eventually } from "../lib/page.mjs";
 import { expectRecord, heading, openRow, panel, settled } from "../lib/record.mjs";
 import { flow } from "../lib/spec.mjs";
@@ -47,7 +47,7 @@ flow("health.list", { server: "empty" }, async ({ page, phone, go }) => {
     new PerformanceObserver((l) => { for (const e of l.getEntries()) globalThis.shift += e.value; }).observe({ type: "layout-shift", buffered: true });
   });
   await openList(page, go, url());
-  assert.deepEqual(await expectCount(page), [WRONG.length, WRONG.length]);
+  await expectAll(page, WRONG.length);
   const shift = await page.evaluate(() => globalThis.shift);
   assert.ok(shift < 0.05, `layout shift ${shift}`);
 
@@ -111,7 +111,7 @@ flow("health.affected", { server: "empty" }, async ({ page, go }) => {
 
 flow("health.fold", desktop, async ({ page, go }) => {
   await go(url());
-  await expectCount(page);
+  await expectAll(page);
   await group(page, "Agents can fix").locator("summary").press("Enter");
   await eventually(async () => assert.deepEqual(await Promise.all(GROUPS.map((name) => isOpen(page, name))), [true, false, true]));
   await page.keyboard.press("Tab");
@@ -121,7 +121,7 @@ flow("health.fold", desktop, async ({ page, go }) => {
   assert.ok(await page.evaluate(() => document.activeElement.matches(":focus-visible")));
 
   await go(url());
-  await expectCount(page);
+  await expectAll(page);
   await eventually(async () => assert.equal(await isOpen(page, "Agents can fix"), false, "it stays closed"));
   await go(url("lessons"));
   await heading(page).filter({ hasText: "Lesson problems" }).waitFor();
@@ -144,7 +144,7 @@ flow("health.broken", desktop, async ({ page, go }) => {
   try {
     await go(url());
     await alert(page).getByText("Some of this page can't be read: missions").waitFor();
-    assert.deepEqual(await expectCount(page), [WRONG.length, WRONG.length]);
+    await expectAll(page, WRONG.length);
     assert.deepEqual(await headers(page), ["Needs you · 2", "Agents can fix · 9", "For information · 3"], "all that stand under it, as in every list");
     await group(page, "Agents can fix").locator("summary").getByText("4 could not run").waitFor();
     for (const title of stopped) assert.equal(await said(page, title), "– | Could not run");
@@ -221,7 +221,7 @@ const [UNREAD, STATUS] = ["Unread reports older than 7 days", "Missions without 
 
 flow("health.follows", desktop, async ({ page, go }) => {
   await go(url());
-  await expectCount(page);
+  await expectAll(page);
   await group(page, "For information").locator("summary").press("Enter");
   await row(page, UNREAD).getByRole("link").focus();
   // The list alone.
@@ -350,7 +350,7 @@ flow("health.first-load-fails", desktop, async ({ page, go }) => {
   assert.deepEqual([await rows(page).count(), await page.locator(".dodd-empty").count()], [0, 0], "failed is not empty");
   await page.unroute(isRead, lost);
   await page.locator(".dodd-page").getByRole("button", { name: "Retry" }).press("Enter");
-  assert.deepEqual(await eventually(async () => { const c = await expectCount(page); assert.equal(c[1], WRONG.length); return c; }), [WRONG.length, WRONG.length]);
+  await expectAll(page, WRONG.length);
 });
 
 flow("health.old-addresses", desktop, async ({ page }) => {

@@ -37,11 +37,13 @@ export function bare(text: string): string {
     .split("\n")[0]!;
 }
 
+/** Said by Dodd, and not by the system. */
+const FOREIGN = "Its content is not what Dodd writes there.";
 /** Why a file of the state folder can't be used; null when it can, or was never written. */
 function broken(rel: string, fits: (v: Record<string, unknown>) => boolean): string | null {
   try {
     const v = JSON.parse(fs.readFileSync(path.join(STATE_ROOT, rel), "utf8")) as Record<string, unknown> | null;
-    return v && typeof v === "object" && !Array.isArray(v) && fits(v) ? null : "Its content is not what Dodd writes there.";
+    return v && typeof v === "object" && !Array.isArray(v) && fits(v) ? null : FOREIGN;
   } catch (err) {
     return (err as NodeJS.ErrnoException).code === "ENOENT" ? null : bare((err as Error).message);
   }
@@ -95,7 +97,7 @@ export interface UnreadSource extends PageError {
 /** `dirs`: the folders of the packs that the page lists. */
 export function versionSources(s: InstallStatus | null, dirs: string[]) {
   const errors: UnreadSource[] = [];
-  const say = (of: Concerns, name: string, reason: string, system?: string | null) => errors.push({ name, reason: system ? `${reason} The system says: ${system}` : reason, of });
+  const say = (of: Concerns, name: string, reason: string, system?: string | null) => errors.push({ name, reason: [reason, system && system !== FOREIGN ? `The system says: ${system}` : system].filter(Boolean).join(" "), of });
 
   // Settings that are not valid name no pack, and that must not look like "no pack is installed".
   const { path: file, error } = loadWorkspaceConfig(WORKSPACE_ROOT);

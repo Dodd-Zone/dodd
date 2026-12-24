@@ -197,6 +197,7 @@ flow("versions.open", { server: "empty" }, async ({ page, phone, go }) => {
   await section(page, "Full check").getByRole("button", { name: /Copy/ }).waitFor();
   await fold(page, "Branch and commits").locator("summary").press("Enter");
   assert.match(await words(fold(page, "Branch and commits")), /Branch .*Commits /, "a development copy says its branch");
+  assert.ok(await fold(page, "Branch and commits").evaluate((el) => el.querySelector("dt").getBoundingClientRect().left - el.getBoundingClientRect().left) >= 12, "its rows keep off the frame");
   await expectNotClipped(page);
   await expectAccessible(page);
   assert.deepEqual(calls, [], "reading starts nothing");
@@ -309,6 +310,8 @@ flow("versions.states", desktop, async ({ page, go }) => {
     for (const [name, code] of [["After you restored them", "--yes"], ["To keep them as they are", "--yes --keep-changes"]]) {
       await page.locator(".dodd-code").filter({ hasText: name }).getByText(`node ops/scripts/upgrade.mjs --recover --ws <workspace> ${code}`, { exact: true }).waitFor();
     }
+    const gaps = await page.locator(".dodd-code").evaluateAll((all) => all.map((el) => el.nextElementSibling.getBoundingClientRect().top - el.getBoundingClientRect().bottom));
+    assert.ok(gaps.length === 2 && gaps.every((gap) => gap >= 8), `the commands stand apart from each other and from the rows: ${gaps}`);
     await expectAccessible(page);
     assert.match(await said(page, "backups"), /Update failed/);
     writeUpdate(ws, null);

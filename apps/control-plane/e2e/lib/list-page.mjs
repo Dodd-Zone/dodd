@@ -35,6 +35,13 @@ export async function expectCount(page) {
   });
 }
 
+/** A list that nothing narrows: all its rows are there, `n` of them where it is given, and its toolbar has no number. */
+export const expectAll = (page, n) => eventually(async () => {
+  const drawn = await rows(page).count();
+  assert.ok(n === undefined ? drawn > 0 : drawn === n, `${drawn} rows, and not ${n ?? "some"}`);
+  assert.equal(await count(page), "", "no number in the toolbar");
+});
+
 /** Nothing scrolls sideways or is cut off, and above the phone the list stands in line with the top bar. */
 export async function expectWidths(page, widths = WIDTHS) {
   for (const width of widths) {
