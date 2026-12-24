@@ -29,24 +29,6 @@
       "count": 2
     }
   },
-  "apps/control-plane/app/review/ReceiptInspector.tsx": {
-    "dodd/legacy-class": {
-      "count": 4
-    },
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/app/review/ReviewList.tsx": {
-    "dodd/legacy-class": {
-      "count": 14
-    }
-  },
-  "apps/control-plane/app/review/ReviewScreen.tsx": {
-    "dodd/legacy-class": {
-      "count": 5
-    }
-  },
   "apps/control-plane/app/review/RoleTag.tsx": {
     "dodd/legacy-class": {
       "count": 1
