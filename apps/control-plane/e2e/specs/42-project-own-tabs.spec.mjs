@@ -8,7 +8,8 @@ import os from "node:os";
 import path from "node:path";
 import { after, before } from "node:test";
 import { fileURLToPath } from "node:url";
-import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
+import playwright from "playwright-core";
+import { dashboardEnv, launchBrowser, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
 import { APP, MANIFEST, QUESTION, REPORT, VIEW, app, approveApp, manifestWith, report, writeOwnTabs } from "../fixtures/own-tabs.mjs";
 import { writeProjects } from "../fixtures/projects.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
@@ -41,6 +42,8 @@ const body = (page) => page.locator(".dodd-project > [data-part='tab']");
 const alert = (page, words) => body(page).locator(".dodd-alert").filter({ hasText: words });
 const frame = (page) => page.locator(".dodd-project-document iframe");
 const inside = (page) => page.frameLocator(".dodd-project-document iframe");
+/** The same once its document has started: while the page loads there are two for a moment. */
+const shownIn = (page) => page.frameLocator(".dodd-project-document > [data-ready] > iframe");
 const atDocument = (page) => page.evaluate(() => document.activeElement.className.includes("dodd-project-document"));
 const dialog = (page) => page.getByRole("dialog");
 /** Longer than a question refuses a press. */
@@ -542,11 +545,38 @@ flow("own.dead-frame", { server: "empty" }, async ({ page, go, shot }) => {
   await eventually(async () => assert.equal(await said.count(), 0));
 });
 
-flow("own.dead-frame-edge", desktop, async ({ page }) => {
-  put(REPORT, report("Payments audit, December", "<input type='checkbox' id='c'>"));
-  const context = await page.context().browser().newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1.25, colorScheme: "dark" });
+/**
+ * A page on a screen of another scale. It is the browser's own scale: under Playwright's deviceScaleFactor no press ever reaches a sandboxed frame
+ * that has round corners or lies under a fixed bar, also in a page of two lines, and with the browser's own scale all of them do.
+ */
+async function onScreen({ scale, width, height, touch = false }, see) {
+  const browser = await launchBrowser(playwright, process.env.E2E_BROWSER, { args: [`--force-device-scale-factor=${scale}`, `--window-size=${width},${height}`] });
   try {
-    const wide = await context.newPage();
+    const page = await (await browser.newContext({ viewport: null, hasTouch: touch, colorScheme: "dark" })).newPage();
+    page.setDefaultTimeout(15_000);
+    await see(page);
+    assert.equal(await page.evaluate(() => devicePixelRatio), scale);
+  } finally { await browser.close(); }
+}
+
+flow("own.scale", desktop, async () => {
+  put(REPORT, report("Payments audit, December", "<input type='checkbox' id='c'>"));
+  put(`${APP}/index.html`, app("Payout desk, scaled"));
+  approveApp(ws);
+  for (const screen of [{ scale: 1.25, width: 1280, height: 900 }, { scale: 2.625, width: 390, height: 844, touch: true }]) await onScreen(screen, async (page) => {
+    const press = (it) => (screen.touch ? it.tap() : it.click());
+    await page.goto(url("audit"));
+    await press(shownIn(page).locator("#c"));
+    await eventually(async () => assert.equal(await shownIn(page).locator("#c").isChecked(), true, `report, scale ${screen.scale}`));
+    await page.goto(url("app"));
+    await press(shownIn(page).getByRole("button", { name: "Read a task" }));
+    await eventually(async () => assert.notEqual(await shownIn(page).locator("#said").textContent(), "Nothing asked yet", `app, scale ${screen.scale}`));
+  });
+});
+
+flow("own.dead-frame-edge", desktop, async () => {
+  put(REPORT, report("Payments audit, December", "<input type='checkbox' id='c'>"));
+  await onScreen({ scale: 1.25, width: 1280, height: 900 }, async (wide) => {
     await wide.goto(url("audit"));
     await wide.locator(".dodd-project-document > [data-ready]").waitFor();
     await eventually(async () => assert.equal(await frame(wide).count(), 1, "the one that came with the page's own HTML is gone"));
@@ -564,7 +594,7 @@ flow("own.dead-frame-edge", desktop, async ({ page }) => {
     }
     await wide.waitForTimeout(300);
     assert.equal(await wide.evaluate(() => window.woken), 0, "a frame that works is left alone");
-  } finally { await context.close(); }
+  });
 });
 
 flow("own.questions", { server: "empty" }, async ({ page, phone, go, shot }) => {
