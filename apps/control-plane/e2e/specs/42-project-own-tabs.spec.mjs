@@ -322,9 +322,7 @@ flow("own.report-fails", desktop, async ({ page, go, shot }) => {
   await go(url("audit"));
   await body(page).getByText("Loading Payments audit").waitFor({ state: "attached" });
   await alert(page, "The report didn't start within 5 seconds.").waitFor();
-  assert.equal(await frame(page).isVisible(), false);
-  const tall = (page) => frame(page).evaluate((e) => e.getBoundingClientRect().height);
-  const hidden = await tall(page);
+  assert.equal(await frame(page).evaluate((e) => getComputedStyle(e).opacity), "0");
   await shot("not-loaded");
   held = false;
   await alert(page, "The report didn't start").getByRole("button", { name: "Retry" }).press("Enter");
@@ -332,11 +330,19 @@ flow("own.report-fails", desktop, async ({ page, go, shot }) => {
   assert.equal(await alert(page, "The report didn't start").count(), 0);
   assert.equal(await atDocument(page), true, "the focus is at the report, and never in its frame by itself");
   await alert(page, "This report has a script of its own").waitFor();
-  // Another height when it is shown, also with the window's: without that the browser can go on sending presses to the page behind it.
-  put(REPORT, report("As tall as its window", "<div style='min-height:100vh'></div>"));
+
+  // One that is there and hasn't started: nobody can press or reach what isn't seen.
+  const silent = (route) => route.fulfill({ contentType: "text/html", body: "<button style='position:fixed;inset:0;width:100%;height:100%' onclick='this.textContent=1' onfocus='this.textContent=1'>0</button>" });
+  await page.route("**/documents/audit*", silent);
   await go(url("audit"));
-  await heading(page).waitFor();
-  await eventually(async () => assert.equal(await tall(page), hidden + 1));
+  const button = inside(page).locator("button");
+  await button.waitFor({ state: "attached" });
+  const { x, y } = await frame(page).boundingBox();
+  await page.mouse.click(x + 40, y + 40);
+  await body(page).getByRole("button", { name: "Reload" }).focus();
+  for (let n = 0; n < 4; n++) { await page.keyboard.press("Tab"); assert.notEqual(await page.evaluate(() => document.activeElement?.nodeName), "IFRAME"); }
+  assert.equal(await button.textContent(), "0");
+  await page.unroute("**/documents/audit*", silent);
 
   await go(url("gone"));
   await alert(page, "This report file is missing: reports/bank-contracts.html").waitFor();

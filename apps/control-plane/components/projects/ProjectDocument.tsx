@@ -279,6 +279,8 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, o
           sandbox="allow-scripts"
           referrerPolicy="no-referrer"
           allow=""
+          tabIndex={ready ? undefined : -1}
+          aria-hidden={!ready || undefined}
           style={height === null ? undefined : { height }}
           data-tab={tab}
           onLoad={() => {
