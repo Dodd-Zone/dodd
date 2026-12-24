@@ -63,7 +63,7 @@
     if (text != null) node.textContent = String(text);
     return node;
   }
-  function attr(node, name) { return (node.getAttribute(name) || "").trim(); }
+  function attr(node, name) { return (Element.prototype.getAttribute.call(node, name) || "").trim(); }
   function drawing(name) {
     var own = Object.prototype.hasOwnProperty.call(GLYPHS, name);
     var svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -529,7 +529,7 @@
   function words(node, text) {
     if (!node) return "";
     var known = read.get(text) || read.set(text, new Map()).get(text), said = known.get(node);
-    if (said === undefined) known.set(node, said = hash(String(text ? text(node) : node.textContent).replace(/\s+/g, " ").trim()));
+    if (said === undefined) known.set(node, said = hash((text ? text(node) : textOf.call(node)).replace(/\s+/g, " ").trim()));
     return said;
   }
   /** A heading takes the place of those before it that are of its level or under it: what is left is the path to here. */
@@ -538,19 +538,30 @@
     path.push(next);
     return path;
   }
+  // A field of a form can be called like a property of its form, "parentElement" for one, and then stands for it. A fold may stand in a
+  // form: what is asked of the nodes around it is asked through the browser's own.
+  var parentOf = Object.getOwnPropertyDescriptor(Node.prototype, "parentNode").get;
+  var childrenOf = Object.getOwnPropertyDescriptor(Node.prototype, "childNodes").get;
+  var textOf = Object.getOwnPropertyDescriptor(Node.prototype, "textContent").get;
+  var fits = Element.prototype.matches, find = Element.prototype.querySelector;
+  /** The nearest element over it that fits. */
+  function above(node, selector) {
+    for (var at = parentOf.call(node); at instanceof Element; at = parentOf.call(at)) if (fits.call(at, selector)) return at;
+    return null;
+  }
   /** What else names the thing a fold stands in, where that is no heading: a row, a table, an item of a list, a box with a title. */
   var NAMED = "tr, table, li, [title], [label], [data-label], [aria-label]";
-  function ofItsOwn(child) { return child.nodeType === 3 || (child.nodeType === 1 && !child.matches("details, ul, ol, table") && !child.querySelector("details")); }
-  function inItem(item) { return Array.prototype.filter.call(item.childNodes, ofItsOwn).map(function (child) { return child.textContent; }).join(" "); }
+  function ofItsOwn(child) { return child instanceof Element ? !fits.call(child, "details, ul, ol, table") && !find.call(child, "details") : child instanceof Text; }
+  function inItem(item) { return Array.prototype.filter.call(childrenOf.call(item), ofItsOwn).map(function (child) { return textOf.call(child); }).join(" "); }
   function titled(box) { return attr(box, "title") || attr(box, "label") || attr(box, "data-label") || attr(box, "aria-label"); }
   function tabName(panel) { return attr(panel, "data-tab"); }
   function names(node) {
     var said = [];
-    function outer(at) { return at.parentElement && at.parentElement.closest(NAMED); }
-    for (var at = outer(node); at && at !== document.body; at = outer(at)) {
-      if (at.localName === "tr") said.push(words(Array.prototype.find.call(at.cells, function (cell) { return !cell.contains(node); })));
-      else if (at.localName === "table") said.push(words(at.caption));
-      else said.push(words(at, at.localName === "li" ? inItem : titled));
+    for (var at = above(node, NAMED); at; at = above(at, NAMED)) {
+      // One of HTML: a "tr" in a drawing has no cells.
+      if (at instanceof HTMLTableRowElement) said.push(words(Array.prototype.find.call(at.cells, function (cell) { return !cell.contains(node); })));
+      else if (at instanceof HTMLTableElement) said.push(words(at.caption));
+      else said.push(words(at, at instanceof HTMLLIElement ? inItem : titled));
     }
     return said;
   }
@@ -561,7 +572,7 @@
   function readFolds() {
     // The path of headings so far in each fold, and outside all of them (null): one in another fold is not over this one.
     var headings = new Map(), counts = new Map();
-    function around(node) { return node.parentElement && node.parentElement.closest("details"); }
+    function around(node) { return above(node, "details"); }
     // The one heading of the first level is the report's title: it is over no part of it, and often changes with each version.
     var tops = document.querySelectorAll("h1"), title = tops.length === 1 ? tops[0] : null;
     Array.prototype.forEach.call(document.querySelectorAll("h1, h2, h3, h4, h5, h6, details"), function (node, at) {
@@ -621,7 +632,10 @@
     reach();
     window.addEventListener("resize", reach);
     document.addEventListener("toggle", reach, true); // a table in a fold has a width only once the fold is open
-    if (!isApp) { readFolds(); document.addEventListener("toggle", sayFolds, true); }
+    if (!isApp) {
+      try { readFolds(); } catch (error) { folds = []; } // no memory of the folds is better than no report
+      document.addEventListener("toggle", sayFolds, true);
+    }
     Array.prototype.forEach.call(document.querySelectorAll("[data-dodd-link]"), function (node) {
       if (!/^(A|BUTTON)$/.test(node.nodeName)) { node.tabIndex = 0; node.setAttribute("role", "link"); }
     });

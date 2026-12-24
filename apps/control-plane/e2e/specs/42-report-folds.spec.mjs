@@ -128,6 +128,22 @@ flow("folds.kept", { server: "empty" }, async ({ page, go }) => {
   assert.equal(await state(page), "00001");
 });
 
+// In a browser a field of a form can stand for a property of its form. A report with such names opens, and keeps its folds.
+flow("folds.forms", { server: "empty", kinds: ["phone"] }, async ({ page, go }) => {
+  const field = (name) => `<input name="${name}">`;
+  const forms = `<form title="A">${field("parentElement")}${fold("One")}</form><form title="B">${field("getAttribute")}${fold("Two")}</form>`
+    + `<ul><li>Item <form>${field("matches")}</form>${fold("Three")}</li></ul><svg><tr><details><summary>Drawn</summary></details></tr></svg>`;
+  put(REPORT, report("Forms", forms));
+  await open(page, go);
+  await press(page, 0, 1, 2);
+  await eventually(async () => assert.match(await state(page), /^111/));
+  const left = await state(page);
+  await page.waitForTimeout(300);
+  await mark(page);
+  await reload(page);
+  await replaced(page, left);
+});
+
 flow("folds.large", { server: "empty", kinds: ["phone"] }, async ({ page, go }) => {
   const many = Array.from({ length: 300 }, (_, i) => fold(`Payout ${i + 1}`, "<p>Sent on the same day.</p>")).join("");
   put(REPORT, report("Every payout", many));

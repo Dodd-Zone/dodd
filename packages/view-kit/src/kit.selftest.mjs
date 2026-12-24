@@ -673,8 +673,8 @@ async function until(done, what) {
   for (const end = Date.now() + 20_000; !done(); await new Promise((resolve) => setTimeout(resolve, 5))) assert.ok(Date.now() < end, what);
 }
 /** A report in a frame, its folds, and what it said of them. `left`: what the host hands over with the port. */
-async function folding(body, left) {
-  const it = await frame(body, { port: false });
+async function folding(body, left, before) {
+  const it = await frame(body, { port: false, before });
   // As the host does: the port goes to a kit that has said `ready`, and so has read the folds.
   await until(() => it.messages.some((m) => m.type === "ready"), "the kit says ready");
   const all = () => [...it.doc.querySelectorAll("details")];
@@ -760,6 +760,21 @@ await check("folds: the tab, the id and the folds around one are part of what it
   await first.press(1, 3, 5);
   assert.equal(first.said().at(-1).folds.every((f) => f[2] === 1), true, "each is alone under its name");
   assert.equal((await folding(tabs.replace(">x<", ">y<"), first.left())).open(), "0101010");
+});
+
+await check("folds: names inside the report don't stop the kit, also a field that stands for a property of its form", async () => {
+  // As a browser does it: form.parentElement is then the field of that name. jsdom doesn't, so it is done by hand.
+  const stands = (name) => (win) => win.document.querySelectorAll("form").forEach((form) => Object.defineProperty(form, name, { value: form.querySelector("input") }));
+  for (const name of ["parentElement", "parentNode", "closest", "getAttribute", "matches", "querySelector", "localName", "nodeType", "childNodes", "textContent", "cells", "caption"]) {
+    const field = `<input name="${name}">`;
+    const report = `<form title="A">${field}<h2>H</h2>${fold("Details")}</form><ul><li>One <form>${field}</form>${fold("Other")}</li></ul>`;
+    const first = await folding(report, undefined, stands(name));
+    await first.press(0, 1);
+    assert.equal((await folding(report, first.left(true), stands(name))).open(), "11", name);
+  }
+  const drawn = await folding(`<svg><tr><details><summary>S</summary></details></tr></svg>${fold("After")}`);
+  await drawn.press(1);
+  assert.equal((await folding(`<svg><tr><details><summary>S</summary></details></tr></svg>${fold("After")}`, drawn.left(true))).open(), "01");
 });
 
 await check("folds: at most 200 are said, an app says none, and what is handed over in another form changes nothing", async () => {
