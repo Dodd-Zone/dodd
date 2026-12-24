@@ -14,14 +14,13 @@ import { readProjectDocuments, ProjectRegistryError, type InvalidProjectManifest
 import { WORKSPACE_ROOT, CONTENT_ROOT, STATE_ROOT } from "@/lib/config";
 import { loadCounts } from "@/lib/data/counts";
 import { missionRecorded } from "@/lib/data/missions";
-import { getItemScan } from "@/lib/data/server";
 import { taskStore, workspaceTimeZone, workspaceToday } from "@/lib/data/tasks";
 import { displayTitle } from "@/lib/format/display";
 import { lastActivityOf, loggedAt, tasksByMission } from "@/lib/mission-activity";
 import { whyUnread } from "@/lib/pages/unread";
 import { firstNames } from "@/lib/pages/words";
 import { buildProjects, type ProjectCard } from "@/lib/projects-model";
-import { classifyItem } from "@/lib/scan";
+import { classifyItem, readItems, type ItemScan } from "@/lib/scan";
 import { missionHomes } from "@/lib/ties";
 
 /**
@@ -105,10 +104,15 @@ export const loadProjects = cache(async (counted?: Counts): Promise<ProjectsRead
     const unread: Extract<ProjectsRead, { ok: true }>["unread"] = settings.error && settings.error !== settings.identityError ? { settings: settings.error } : {};
     const reason = (err: unknown) => (err instanceof Error ? err.message : String(err));
     const tasks = taskStore().list();
-    const { items, problems } = await getItemScan().catch((err) => {
-      unread.items = reason(err);
-      return { items: [], problems: [] };
-    });
+    // Not the whole Library: the Overview asks for this, too, and each change of a task would read all of it again.
+    const { items, problems } = ((): ItemScan => {
+      try {
+        return readItems("missions");
+      } catch (err) {
+        unread.items = reason(err);
+        return { items: [], problems: [] };
+      }
+    })();
     const lost = problems.filter(ofMissions);
     if (lost.length) {
       // The mission's own file says whose it is.
