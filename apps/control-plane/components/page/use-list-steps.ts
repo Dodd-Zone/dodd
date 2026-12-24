@@ -31,14 +31,20 @@ export function useListSteps(list: RefObject<HTMLElement | null>, record: OpenRe
   const drawn = at >= 0;
   const all = () => Array.from(list.current?.querySelectorAll<HTMLElement>(LINK) ?? []);
 
-  const place = () => (drawn || id === null ? at : all().findIndex((link) => cardOf(link) === id));
+  /** The row that was pressed or stepped to: one record can stand in several, such as a task behind two steps of a roadmap. */
+  const own = useRef<HTMLElement>(null);
+  const place = () => {
+    const mine = own.current ? all().indexOf(own.current) : -1;
+    if (mine >= 0 && id !== null && ids[mine] === id) return mine;
+    return drawn || id === null ? at : all().findIndex((link) => cardOf(link) === id);
+  };
 
   const seen = useRef({ id, done: false });
   useLayoutEffect(() => {
     if (seen.current.id !== id) seen.current = { id, done: false };
     if (!drawn || seen.current.done) return;
     seen.current.done = true;
-    all()[at]?.closest(RECORD)?.scrollIntoView({ block: "nearest" });
+    all()[place()]?.closest(RECORD)?.scrollIntoView({ block: "nearest" });
   }, [id, drawn]); // eslint-disable-line react-hooks/exhaustive-deps -- when it opens, not when the rows around it change
 
   // The panel of the record before gives the focus back a moment after it is gone (lib/use-modal-focus.ts), so the row that was stepped
@@ -78,7 +84,8 @@ export function useListSteps(list: RefObject<HTMLElement | null>, record: OpenRe
     next.focus({ preventScroll: true });
     next.closest(RECORD)?.scrollIntoView({ block: "nearest" });
     const to = cardOf(next) ?? ids[links.indexOf(next)];
-    if (record && id !== null && to !== undefined && window.matchMedia(BESIDE).matches) {
+    own.current = next;
+    if (record && id !== null && to !== undefined && to !== id && window.matchMedia(BESIDE).matches) {
       stepped.current = to;
       record.open(to);
     }
@@ -87,9 +94,17 @@ export function useListSteps(list: RefObject<HTMLElement | null>, record: OpenRe
   useEffect(() => { latest.current = press; });
   useEffect(() => {
     const on = (e: KeyboardEvent) => latest.current(e);
+    const pressed = (e: Event) => {
+      const link = (e.target as Element).closest<HTMLElement>(LINK);
+      if (link && list.current?.contains(link)) own.current = link;
+    };
     window.addEventListener("keydown", on);
-    return () => window.removeEventListener("keydown", on);
-  }, []);
+    window.addEventListener("click", pressed, true); // before the record opens
+    return () => {
+      window.removeEventListener("keydown", on);
+      window.removeEventListener("click", pressed, true);
+    };
+  }, [list]);
   return () => { seen.current.done = true; };
 }
 

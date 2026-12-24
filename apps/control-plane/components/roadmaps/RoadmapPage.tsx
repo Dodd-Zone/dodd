@@ -259,11 +259,11 @@ function Loaded({ view, failed }: { view: RecordView<RoadmapPageView>; failed: R
   };
 
   // A link in the task panel to a stream of this roadmap changes the address without a "hashchange": it is noted at the press and
-  // followed once the panel is gone.
+  // followed once the panel is gone. The page's own cards are followed at once, also beside a task.
   const asked = useRef<string | null>(null);
   const follow = (e: MouseEvent) => {
     const a = (e.target as Element).closest("a");
-    if (!panel.record.id || !a || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    if (!a?.closest("[data-part='panel']") || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     if (a.pathname === window.location.pathname && /^#(stream|phase)-/.test(a.hash)) asked.current = a.hash.slice(1);
   };
   useEffect(() => {

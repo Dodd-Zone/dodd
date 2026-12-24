@@ -151,6 +151,25 @@ flow("roadmap.beside", desktop, async ({ page, go }) => {
   await panel(page).waitFor({ state: "detached" });
   await eventually(async () => assert.equal(await focused(page), "Retry failed payouts"));
 
+  // A stream's card leads to its stream at once and only once: closing a task that is opened after it leads back to that one's step.
+  await step("Retry failed payouts").click();
+  await ready();
+  await settled(page);
+  await cards(page).getByRole("link", { name: /Refunds/ }).click();
+  await eventually(async () => assert.ok(await fold(page, "Refunds").evaluate((d) => d.querySelector("summary") === document.activeElement)));
+  assert.equal(await panel(page).count(), 1, "the task stays open");
+  await step("Retry failed payouts").scrollIntoViewIfNeeded();
+  await step("Retry failed payouts").click();
+  await settled(page);
+  await step("Choose the retry limit").click();
+  await ready();
+  await settled(page);
+  await page.keyboard.press("Escape");
+  await panel(page).waitFor({ state: "detached" });
+  await page.waitForTimeout(300);
+  assert.equal(await focused(page), "Choose the retry limit");
+  assert.ok(await row(page, "Choose the retry limit").evaluate((el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }), "and it is in view");
+
   // Opened and closed without scrolling: the page is where it was.
   await go(url());
   await step("Write the refund rules").scrollIntoViewIfNeeded();
@@ -187,6 +206,21 @@ flow("roadmap.panel-link", { server: "empty" }, async ({ page, go }) => {
     await page.keyboard.press("Escape");
     await panel(page).waitFor({ state: "detached" });
     await eventually(async () => assert.equal(await focused(page), "First attempt"));
+
+    // With another task open, the pressed one of its two rows stays in view, and the keys go past it.
+    await titles(page).filter({ hasText: "Write the refund rules" }).click();
+    await read();
+    await titles(page).filter({ hasText: "First attempt" }).click();
+    await eventually(async () => assert.equal(new URL(page.url()).searchParams.get("task"), "T-0001"));
+    await settled(page);
+    assert.ok(await row(page, "First attempt").evaluate((el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }));
+    await page.keyboard.press("k");
+    await eventually(async () => assert.notEqual(new URL(page.url()).searchParams.get("task"), "T-0001"));
+    await settled(page);
+    await page.keyboard.press("j");
+    await eventually(async () => assert.equal(await focused(page), "First attempt"));
+    await settled(page);
+    assert.equal(await focused(page), "First attempt");
 
     // The panel's link to the other step opens its folded stream, also from a filter that hides it.
     await go(url());
