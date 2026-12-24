@@ -6,7 +6,7 @@
 .dodd-page .dodd-toolbar [data-part='end']:has(> .homes-about) { flex: 1; }
 .homes-recent { padding: var(--dodd-space-lg) var(--frame-px) var(--dodd-space-xxl); }
 /* A line is no link, and the home's name is still what is read first (frame 0070). */
-.dodd-row.recent-row > [data-part='main'] > [data-part='title'] { color: var(--dodd-color-text); }
+.dodd-row.recent-row > [data-part='main'] > [data-part='title'] { color: var(--dodd-color-text); font-weight: var(--dodd-type-row-title-weight); }
 .recent-row > [data-part='lead'] { display: flex; color: var(--dodd-color-emerald); }
 .recent-row > [data-part='lead'] > [data-kind]:not([data-kind='new']) { color: var(--dodd-color-amber); }
 .recent-tool { color: var(--dodd-color-text-muted); font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-row-title-line) var(--dodd-type-mono-family); }
