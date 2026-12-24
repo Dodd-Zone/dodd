@@ -1,0 +1,199 @@
+// job_start, job_log and mission_create against a made-up workspace and a made-up dashboard that answers the
+// four routes the job tools use, in the dashboard's shapes, on a free loopback port.
+//
+//   node --import tsx src/job-mission-tools.selftest.ts
+
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { BRIEF_WORKSPACE_HEADER, localDate, workspaceFingerprint } from "@dodd/tasks";
+import { createDoddServer } from "./server.ts";
+
+let pass = 0;
+let total = 0;
+function check(name: string, cond: boolean, detail: unknown = ""): void {
+  total++;
+  if (cond) pass++;
+  console.log(`${cond ? "OK  " : "FAIL"} ${name}${detail && !cond ? `  (${typeof detail === "string" ? detail : JSON.stringify(detail)})` : ""}`);
+}
+
+const root = mkdtempSync(join(tmpdir(), "dodd-mcp-jobs-"));
+const ws = { contentDir: join(root, "content"), stateDir: join(root, ".dodd") };
+mkdirSync(ws.contentDir, { recursive: true });
+
+// --- the made-up dashboard ---
+type Run = { id: number; outcome: string; error: string | null; log: string; state: "ok" | "gone" | "unreadable" };
+const job = (id: string, runner: string, enabled: boolean, more: object = {}) => ({
+  id,
+  state: { runner, enabled, ...(runner === "claude" ? { agent: { model: "some-model" } } : {}) },
+  ...more,
+});
+const jobs = [
+  job("sweep", "node", true),
+  job("off-sweep", "node", false),
+  job("digest", "claude", true),
+  job("slow", "node", true),
+  job("busy", "node", true),
+  job("gone-log", "node", true),
+  { id: "broken", state: null, invalid: "job.yaml: runner is missing" },
+  { id: "left-over", state: null, orphan: true },
+];
+const runs = new Map<string, Run[]>([["gone-log", [{ id: 1, outcome: "failed", error: "it stopped", log: "", state: "gone" }]]]);
+const triggered: string[] = [];
+let mode: "ok" | "staging" | "other-workspace" | "not-json" = "ok";
+let nextRun = 1;
+const held: http.ServerResponse[] = [];
+
+const server = http.createServer((req, res) => {
+  const url = new URL(req.url ?? "/", "http://x");
+  const send = (status: number, value: unknown, headers: Record<string, string> = {}) => {
+    res.writeHead(status, { "content-type": "application/json", connection: "close", ...headers });
+    res.end(typeof value === "string" ? value : JSON.stringify(value));
+  };
+  if (url.pathname === "/api/brief") return send(200, "brief", { [BRIEF_WORKSPACE_HEADER]: mode === "other-workspace" ? "another" : workspaceFingerprint(ws) });
+  if (url.pathname === "/api/jobs") return mode === "not-json" ? send(500, "<html>") : send(200, jobs);
+  const [, name, what] = /^\/api\/jobs\/([^/]+)\/(log|trigger)$/.exec(url.pathname) ?? [];
+  if (what === "log") {
+    const id = url.searchParams.get("run");
+    const all = runs.get(name) ?? [];
+    const run = id === null ? all.at(-1) : all.find((r) => String(r.id) === id);
+    if (!run) return send(404, { error: "no run" });
+    const bytes = Buffer.from(run.log);
+    const from = Number(url.searchParams.get("from") ?? 0);
+    return send(200, { run: String(run.id), about: { outcome: run.outcome, startedAt: "2026-01-01T00:00:00Z", error: run.error }, size: bytes.length, next: null, text: bytes.subarray(from).toString(), state: run.state, path: "/a/machine/path.log" });
+  }
+  if (what === "trigger" && req.method === "POST") {
+    if (mode === "staging") return send(409, { error: "staging", staging: true });
+    if (name === "busy") return send(200, { job: name, ran: false, result: null, run: null });
+    triggered.push(name);
+    const run: Run = { id: nextRun++, outcome: name === "slow" ? "running" : "completed", error: null, log: `${name} began\n${name} ended\n`, state: "ok" };
+    runs.set(name, [...(runs.get(name) ?? []), run]);
+    if (name === "slow") return void held.push(res);
+    return send(200, { job: name, ran: true, result: {}, run: run.id });
+  }
+  send(404, { error: "no such route" });
+});
+await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+const dashboardUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+async function connect(url: string) {
+  const mcp = createDoddServer(ws, { jobs: { dashboardUrl: url, waitMs: 300 } });
+  const [ct, st] = InMemoryTransport.createLinkedPair();
+  await mcp.connect(st);
+  const client = new Client({ name: "selftest", version: "0" });
+  await client.connect(ct);
+  return async (name: string, args: Record<string, unknown> = {}) => {
+    const r = (await client.callTool({ name, arguments: args })) as { isError?: boolean; content: { text?: string }[] };
+    const text = r.content[0]?.text ?? "";
+    let value: any = text;
+    try {
+      value = JSON.parse(text);
+    } catch {
+      /* the SDK's own refusals are plain text */
+    }
+    return { refused: r.isError === true, value };
+  };
+}
+
+try {
+  const call = await connect(dashboardUrl);
+  const start = (name: string, more: object = {}) => call("job_start", { name, ...more });
+
+  // --- job_start ---
+  let r = await start("sweep");
+  check("job_start runs a job through the dashboard's Run now", !r.refused && r.value.run === 1 && r.value.outcome === "completed" && !r.value.note && triggered.join() === "sweep", r);
+  r = await start("off-sweep");
+  check("a switched-off job runs once and says it stays off", !r.refused && /stays off/.test(r.value.note), r);
+  r = await start("digest");
+  check("a job that costs tokens is refused without confirm_tokens, and the refusal names the field", r.refused && /costs tokens.*some-model.*confirm_tokens: true/.test(r.value.error) && !triggered.includes("digest"), r);
+  r = await start("digest", { confirm_tokens: false });
+  check("confirm_tokens: false is no yes", r.refused && !triggered.includes("digest"), r);
+  r = await start("digest", { confirm_tokens: true });
+  check("with confirm_tokens: true it starts", !r.refused && triggered.includes("digest"), r);
+  const before = triggered.length;
+  r = await start("sweeper");
+  check("a wrong name is refused and the jobs are named, without left-over report folders", r.refused && /no job sweeper/.test(r.value.error) && r.value.jobs.includes("sweep") && r.value.jobs.includes("broken") && !r.value.jobs.includes("left-over") && triggered.length === before, r);
+  r = await start("broken");
+  check("a damaged job definition is named and not started", r.refused && /runner is missing/.test(r.value.error) && triggered.length === before, r);
+  r = await start("busy");
+  check("a busy run lock reads as nothing started", r.refused && /another job is running/.test(r.value.error), r);
+  r = await start("slow");
+  check("a long job answers that it runs, with its run number", !r.refused && r.value.outcome === "running" && typeof r.value.run === "number", r);
+  mode = "staging";
+  r = await start("sweep");
+  check("the staging dashboard's question is left to the user", r.refused && /staging/.test(r.value.error) && triggered.filter((n) => n === "sweep").length === 1, r);
+  mode = "not-json";
+  r = await start("sweep");
+  check("an answer that can't be read is a refusal", r.refused && /can't be read/.test(r.value.error), r);
+  mode = "other-workspace";
+  r = await start("sweep");
+  const other = await call("job_log", { name: "sweep" });
+  check("a dashboard of another workspace is asked for nothing", r.refused && other.refused && /does not serve this workspace/.test(r.value.error) && triggered.filter((n) => n === "sweep").length === 1, r);
+  mode = "ok";
+  const closed = await (await connect("http://127.0.0.1:1"))("job_start", { name: "sweep" });
+  check("without a dashboard the refusal says what to start", closed.refused && /dodd start/.test(closed.value.error), closed);
+
+  // --- job_log ---
+  r = await call("job_log", { name: "sweep" });
+  check("job_log gives the latest run's log, and no machine path", !r.refused && r.value.log === "sweep began\nsweep ended" && r.value.outcome === "completed" && !JSON.stringify(r.value).includes("machine"), r);
+  r = await call("job_log", { name: "sweep", lines: 1 });
+  check("lines takes the end", r.value.log === "sweep ended" && r.value.earlier_lines_left_out === true, r);
+  runs.get("sweep")!.push({ id: 90, outcome: "completed", error: null, log: `${"an early line\n".repeat(20_000)}the last line\n`, state: "ok" });
+  r = await call("job_log", { name: "sweep", lines: 2 });
+  check("of a long log the end is read", r.value.log === "an early line\nthe last line" && r.value.earlier_lines_left_out === true, r);
+  r = await call("job_log", { name: "sweep", run: 1 });
+  check("an older run by its number", r.value.run === 1 && r.value.log.endsWith("sweep ended"), r);
+  r = await call("job_log", { name: "sweep", run: 4242 });
+  check("a run there is not", r.refused && /no run 4242/.test(r.value.error), r);
+  r = await call("job_log", { name: "broken" });
+  check("a job that never ran", r.refused && /has not run yet/.test(r.value.error), r);
+  for (const name of ["sweeper", ".."]) {
+    r = await call("job_log", { name });
+    check(`job_log with the wrong name ${name} names the jobs`, r.refused && r.value.jobs?.includes("sweep"), r);
+  }
+  r = await call("job_log", { name: "gone-log" });
+  check("a log file that is gone is said, with how the run ended", r.refused && /is gone/.test(r.value.error) && r.value.run_error === "it stopped", r);
+
+  // --- mission_create ---
+  const missions = join(ws.contentDir, "missions");
+  const day = localDate();
+  const folders = () => (existsSync(missions) ? readdirSync(missions).sort() : []);
+  r = await call("mission_create", { title: 'Fix the "login":\nfor good', objective: "People get in." });
+  const made = `${day}-fix-the-login-for-good`;
+  const readme = !r.refused ? readFileSync(join(missions, made, "README.md"), "utf8") : "";
+  check("mission_create makes a folder and a draft README", r.value.mission === made && /^---\ntype: mission\nschema_version: 1\nstatus: draft\n/.test(readme) && readme.includes('title: "Fix the \\"login\\": for good"') && readme.includes("People get in."), r);
+  writeFileSync(join(missions, made, "README.md"), "a person's own words\n");
+  r = await call("mission_create", { title: "Fix the login for good" });
+  check("an existing mission is never written over", r.refused && /exists already/.test(r.value.error) && readFileSync(join(missions, made, "README.md"), "utf8") === "a person's own words\n", r);
+  mkdirSync(join(missions, `${day}-empty-folder`));
+  r = await call("mission_create", { title: "Empty folder" });
+  check("not over an empty folder either", r.refused && readdirSync(join(missions, `${day}-empty-folder`)).length === 0, r);
+  const kept = folders();
+  for (const args of [{ title: "A title", slug: "../out" }, { title: "A title", slug: "Big Letters" }, { title: "Ձեռք" }, { title: "A title", project: "NOPE" }]) {
+    r = await call("mission_create", args);
+    check(`refused, nothing written: ${JSON.stringify(args)}`, r.refused && /Nothing was written/.test(r.value.error) && folders().join() === kept.join(), r);
+  }
+  mkdirSync(join(ws.contentDir, "tasks"), { recursive: true });
+  writeFileSync(join(ws.contentDir, "tasks", "settings.yaml"), "projects:\n  - key: WEB\n    name: Website\n");
+  r = await call("mission_create", { title: "New front page", project: "website" });
+  check("a project is stored by its key", !r.refused && readFileSync(join(missions, `${day}-new-front-page`, "README.md"), "utf8").includes('project: "WEB"'), r);
+  r = await call("mission_create", { title: "Another one", project: "NOPE" });
+  check("a wrong project is answered with the projects there are", r.refused && r.value.projects?.includes("WEB"), r);
+  writeFileSync(join(ws.contentDir, "tasks", "settings.yaml"), "projects: [\n");
+  const whole = folders();
+  r = await call("mission_create", { title: "With a damaged file", project: "WEB" });
+  check("with damaged settings a mission with a project is not written", r.refused && /Nothing was written/.test(r.value.error) && folders().join() === whole.join(), r);
+  check("nothing half made is left", !folders().some((f) => f.startsWith("_")), folders());
+} finally {
+  for (const res of held) res.destroy();
+  server.closeAllConnections();
+  server.close();
+  rmSync(root, { recursive: true, force: true });
+}
+
+console.log(`job and mission tools selftest: ${pass}/${total} passed`);
+if (pass !== total) process.exit(1);

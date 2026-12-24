@@ -10,7 +10,7 @@
   },
   "scripts": {
     "typecheck": "node node_modules/typescript-7/bin/tsc --noEmit",
-    "selftest": "node ../../ops/scripts/run-scripts.mjs src/pack-tools.selftest.ts src/local-day.selftest.ts src/selftest.ts src/project-context.selftest.ts src/project-boundary.selftest.ts src/loopback.selftest.ts src/activity-actor.selftest.ts src/feedback.selftest.ts"
+    "selftest": "node ../../ops/scripts/run-scripts.mjs src/pack-tools.selftest.ts src/local-day.selftest.ts src/selftest.ts src/project-context.selftest.ts src/project-boundary.selftest.ts src/loopback.selftest.ts src/activity-actor.selftest.ts src/feedback.selftest.ts src/job-mission-tools.selftest.ts"
   },
   "dependencies": {
     "@dodd/core-lib": "workspace:*",

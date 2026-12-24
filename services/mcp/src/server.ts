@@ -21,6 +21,7 @@ import { registerPresenceTools } from "./presence-tools.ts";
 import { registerSessionLogTools } from "./session-log-tools.ts";
 import { registerRoadmapTools } from "./roadmap-tools.ts";
 import { registerFeedbackTools } from "./feedback-tools.ts";
+import { registerJobTools, registerMissionTools, type JobToolOptions } from "./job-mission-tools.ts";
 import { attachPackTools } from "./pack-tools.ts";
 import { listRoadmaps, roadmapsBriefLine } from "@dodd/roadmaps";
 import { capBrief } from "./brief-cap.ts";
@@ -198,6 +199,8 @@ export interface ServerOptions {
   actor?: string;
   /** Allow fallback to process.env.CLAUDE_CODE_SESSION_ID (true in stdio, false in shared HTTP). */
   allowEnvSessionId?: boolean;
+  /** Where job_start and job_log find the dashboard, and how long they wait (tests pass a fake). */
+  jobs?: JobToolOptions;
 }
 
 export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpServer {
@@ -691,6 +694,8 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
   );
 
   registerRoadmapTools(server, ws, guard, ok);
+  registerJobTools(server, ws, opts.jobs);
+  registerMissionTools(server, ws);
 
   return server;
 }
