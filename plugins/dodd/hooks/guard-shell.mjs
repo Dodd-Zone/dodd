@@ -6,7 +6,6 @@
 
 import os from "node:os";
 import path from "node:path";
-import { emptyMessages } from "../../../packages/lessons/src/store.mjs";
 
 // ---------------------------------------------------------------------------
 // The commands inside a command
@@ -116,15 +115,16 @@ function read(text, i, closer, found, ps, quiet = false) {
 /**
  * The commands a shell runs inside this one, at any depth (100 at most): substitutions, also those in a message or an
  * echo, and texts handed to a shell as a string or a here-document. A text that is only saved or printed is none.
+ * `withoutMessages` empties the messages of a command, in which such a string is only named.
  */
-export function innerCommands(command, powershell = false) {
+export function innerCommands(command, { powershell = false, withoutMessages = (text) => text } = {}) {
   const out = [];
   const visit = (text, depth) => {
     const found = { subs: [], shells: [], cuts: [] };
     read(text, 0, "", found, powershell);
     let kept = text;
     for (const [from, to] of found.cuts.sort((a, b) => b[0] - a[0])) kept = kept.slice(0, from) + kept.slice(to);
-    const given = [...emptyMessages(kept).matchAll(SHELL_ARG_RE)].map((m) => (m[1][0] === "'" ? m[1].slice(1, -1) : m[1].slice(1, -1).replace(/\\(["$`\\])/g, "$1")));
+    const given = [...withoutMessages(kept).matchAll(SHELL_ARG_RE)].map((m) => (m[1][0] === "'" ? m[1].slice(1, -1) : m[1].slice(1, -1).replace(/\\(["$`\\])/g, "$1")));
     for (const inner of [...found.subs, ...found.shells, ...given]) {
       if (!inner.trim() || out.length >= 100) continue;
       if (!PRINTED_RE.test(inner)) out.push(inner);

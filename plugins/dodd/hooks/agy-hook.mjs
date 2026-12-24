@@ -17,7 +17,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { readStdin } from "./hook-input.mjs";
-import { decide as decideGitGuard, holdDecision, repoOfOrigin } from "./git-guard-lib.mjs";
+import { decide as decideGitGuard, holdDecision, mergesByTool, repoOfOrigin } from "./git-guard-lib.mjs";
 import { runLessons } from "./lessons-hook.mjs";
 import { decide as decideVerify, workspace as findVerifyWorkspace } from "./verify-hook.mjs";
 import { adviseForHook } from "./model-advisor.mjs";
@@ -193,7 +193,7 @@ function toolAnswer(claudeInput, env) {
   const toolName = claudeInput.tool_name;
   const decisions = [];
 
-  if (toolName === "Bash" || toolName === "PowerShell") {
+  if (toolName === "Bash" || toolName === "PowerShell" || mergesByTool(toolName)) {
     if (env.DODD_GIT_GUARD !== "0") {
       try {
         const home = findVerifyWorkspace(claudeInput.cwd, env);

@@ -61,7 +61,7 @@ import { activeHold } from "../../../packages/core-lib/src/notices.mjs";
 import { gitInfo } from "../../../packages/core-lib/src/presence.mjs";
 import { scanOutward } from "../../../ops/scripts/lib/leak-rules.mjs";
 import { readStdin } from "./hook-input.mjs";
-import { decide as decideGitGuard, holdDecision, outwardDecision, repoOfOrigin } from "./git-guard-lib.mjs";
+import { decide as decideGitGuard, holdDecision, mergesByTool, outwardDecision, repoOfOrigin } from "./git-guard-lib.mjs";
 import { decide as decideVerify } from "./verify-hook.mjs";
 import { adviseForHook } from "./model-advisor.mjs";
 
@@ -217,7 +217,9 @@ function toolVerdict(input, env, ws, deadline) {
     fileGuards(patchTargets(patchText(input.tool_input), cwd));
   } else if (name.startsWith("mcp__")) {
     const args = input.tool_input && typeof input.tool_input === "object" ? input.tool_input : {};
-    fromLessons(runLessonsHook(["tool"], { ...input, tool_input: args }, env, deadline), decisions, contexts);
+    const g = mergesByTool(name) ? gitGuardVerdict({ ...input, tool_input: args }, env, ws) : null;
+    if (g) decisions.push(g);
+    if (!denied()) fromLessons(runLessonsHook(["tool"], { ...input, tool_input: args }, env, deadline), decisions, contexts);
   }
   return { decisions, contexts };
 }

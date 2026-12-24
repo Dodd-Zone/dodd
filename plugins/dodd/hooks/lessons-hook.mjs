@@ -64,7 +64,7 @@ import { stateDirOf } from "../../../packages/lessons/src/names.mjs";
 import { isMainModule } from "../../../packages/core-lib/src/is-main.mjs";
 import { instanceValue } from "../../../packages/core-lib/src/linear-text.mjs";
 import { gitInfo, isSessionId, patchPresence, readPresence, siblingLine, touchPresence } from "../../../packages/core-lib/src/presence.mjs";
-import { findGitInvocations } from "./git-guard-lib.mjs";
+import { findGitInvocations, mergesByTool } from "./git-guard-lib.mjs";
 import { evaluateGitGuard, needsGitGuard } from "./git-guard.mjs";
 import { REASON_MAX, askText, blockText, callId, commitsLock, exactCommand, shown, withoutProse, wordsAt } from "./guard-answers.mjs";
 import { commandWords, innerCommands, programName, withVariables, writtenWords } from "./guard-shell.mjs";
@@ -238,7 +238,7 @@ export function runLessons(mode, input, { env = process.env, guardsOnly: guardsO
 }
 
 /**
- * The answer for one parsed payload: the git guard's verdict (Bash and PowerShell only) combined
+ * The answer for one parsed payload: the git guard's verdict (a shell, or a tool that merges a pull request) combined
  * with the lessons'. A guard deny is the answer by itself and lessons are skipped (the decision
  * cannot depend on how long they take); a lessons error never discards a guard verdict.
  * run and guard are injectable for the selftest.
@@ -246,7 +246,7 @@ export function runLessons(mode, input, { env = process.env, guardsOnly: guardsO
 export function preToolUse(input, { env = process.env, guardsOnly = false, gitGuardOn = false, mode = "tool", run = runLessons, guard = evaluateGitGuard, stageBudgetMs } = {}) {
   let verdict = null;
   try {
-    if (gitGuardOn && (input.tool_name === "Bash" || input.tool_name === "PowerShell")) verdict = guard(input);
+    if (gitGuardOn && (input.tool_name === "Bash" || input.tool_name === "PowerShell" || mergesByTool(input.tool_name))) verdict = guard(input);
   } catch {
     // The guard fails open on its own errors, as it does standalone.
   }
@@ -855,7 +855,7 @@ function* writtenReasons(call, command, textOnly, filled) {
 function* givenReasons(call, command, filled, textOnly) {
   const powershell = call.tool === "PowerShell";
   const seen = new Set([command]);
-  const inner = [command, ...filled].flatMap((text) => innerCommands(text, powershell));
+  const inner = [command, ...filled].flatMap((text) => innerCommands(text, { powershell, withoutMessages: emptyMessages }));
   for (const [texts, inside] of [[filled, false], [inner, true], [inner.flatMap(withVariables), true]]) {
     for (const text of texts) {
       if (seen.has(text)) continue;

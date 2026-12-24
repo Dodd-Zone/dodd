@@ -19,6 +19,7 @@ import { createRequire } from "node:module";
 import { spawnSync } from "node:child_process";
 import { remoteParts, repoFromRemoteUrl, trimRepoEnding } from "../../../packages/core-lib/src/repo-url.mjs";
 import { askText, exactCommand } from "./guard-answers.mjs";
+import { innerCommands, withVariables } from "./guard-shell.mjs";
 
 /** Subcommands denied in a protected checkout. `branch` is denied only with a
  *  mutating flag or a branch name; `restore` is here because it is `checkout -- <file>`. */
@@ -952,28 +953,75 @@ export function decide(input, opts = {}) {
 // The release hold (decision C-N3): no merge into stage while a release is being prepared
 // ---------------------------------------------------------------------------
 
+/** GitHub's API routes that merge, or that move stage or main. */
+const API_MERGE_RE = /(?:^|\/)repos\/([^/\s"'`]+)\/([^/\s"'`?]+)\/(?:pulls\/[^/\s"'`]+\/merge(?:-async)?|merges|git\/refs\/heads\/(?:stage|main|master))(?=$|[\s"'`?/)])/i;
+const GRAPHQL_MERGE_RE = /\b(?:mergePullRequest|enqueuePullRequest|enablePullRequestAutoMerge|mergeBranch)\b/;
+/** A request of another program than gh that changes something. */
+const SENDS_RE = /(?:^|\s)(?:-X|--request|-Method)[ =]*["']?(?:PUT|POST|PATCH|DELETE|\$)|(?:^|\s)(?:-d|--data(?:-\w+)?|--json|-Body|-InFile|-T)(?=$|[\s=@'"{])|\bmethod["']?\s*[:=]\s*["'`]?(?:PUT|POST|PATCH|DELETE)/i;
+
+/** What the words after `gh` say: { plain (the words that are no option), repo, method, sends }. */
+function ghWords(words) {
+  const r = { plain: [], repo: null, method: null, sends: false };
+  for (let j = 0; j < words.length; j++) {
+    const repo = flagValue(words, j, ["--repo", "-R"]);
+    const method = flagValue(words, j, ["--method", "-X"]);
+    const field = flagValue(words, j, ["--field", "-F", "--raw-field", "-f", "--input"]);
+    if (repo) r.repo = repo.value;
+    if (method) r.method = method.value;
+    if (field) r.sends = true;
+    const used = (repo ?? method ?? field)?.used;
+    if (used) j += used - 1;
+    else if (!words[j].startsWith("-")) r.plain.push(words[j]);
+  }
+  return r;
+}
+
 /**
- * The `gh pr merge` calls in a command, each with the repo it names (`--repo` /
- * `-R`, else null: the repo of the directory gh runs in). [] when there are none.
+ * The merges in a command, each with the repo it names (`--repo` / `-R`, the API's address, else null: the repo of the
+ * directory it runs in): `gh pr merge`, a request to one of GitHub's API routes that merge, and a GraphQL merge, which
+ * doesn't say its repo (`any`). Also in the commands inside the command and with its plain variables filled in. [] when
+ * there are none, each repo once.
  */
 export function prMerges(command) {
-  const out = [];
-  for (const c of splitCommands(tokenize(String(command ?? "")))) {
-    const words = (c.words ?? []).map((w) => (typeof w === "string" ? w : w?.w)).filter((w) => typeof w === "string");
-    for (let i = 0; i + 2 < words.length; i++) {
-      const b = baseName(words[i]);
-      if ((b !== "gh" && b !== "gh.exe") || words[i + 1] !== "pr" || words[i + 2] !== "merge") continue;
-      let repo = null;
-      for (let j = i + 3; j < words.length; j++) {
-        const a = words[j];
-        if (a === "--repo" || a === "-R") repo = words[j + 1] ?? null;
-        else if (a.startsWith("--repo=")) repo = a.slice(7);
-        else if (/^-R\S/.test(a)) repo = a.slice(2);
+  const out = new Map();
+  const add = (repo, any = false) => out.set(`${repo} ${any}`, any ? { repo, any } : { repo });
+  const api = (at) => add(/^[\w.-]+\/[\w.-]+$/.test(`${at[1]}/${at[2]}`) ? normRepo(`${at[1]}/${at[2]}`) : null);
+  const text = String(command ?? "");
+  const texts = [text, ...withVariables(text)];
+  for (const t of new Set([...texts, ...texts.flatMap((x) => innerCommands(x)).flatMap((x) => [x, ...withVariables(x)])])) {
+    for (const c of splitCommands(tokenize(t))) {
+      const words = (c.words ?? []).map((w) => (typeof w === "string" ? w : w?.w)).filter((w) => typeof w === "string");
+      for (let i = 0; i + 2 < words.length; i++) {
+        const b = baseName(words[i]);
+        if (b !== "gh" && b !== "gh.exe") continue;
+        const { plain, repo, method, sends } = ghWords(words.slice(i + 1));
+        if (plain[0] === "pr" && plain[1] === "merge") add(normRepo(repo));
+        if (plain[0] !== "api") continue;
+        const at = API_MERGE_RE.exec(plain[1] ?? "");
+        if (at && !/^(?:get|head)$/i.test(method ?? (sends ? "POST" : "GET"))) api(at);
+        if (words.some((w) => GRAPHQL_MERGE_RE.test(w))) add(null, true);
       }
-      out.push({ repo: normRepo(repo) });
+      const line = words.join(" ");
+      if (!/api\.github\.com/i.test(line)) continue;
+      const at = API_MERGE_RE.exec(line);
+      if (at && SENDS_RE.test(line)) api(at);
+      if (GRAPHQL_MERGE_RE.test(line)) add(null, true);
     }
   }
-  return out;
+  return [...out.values()];
+}
+
+/** Does this MCP tool merge a pull request (T3's own, GitHub's, or one with such a name)? */
+export const mergesByTool = (tool) => /^mcp__.+__(?:\w*_)?(?:merge_(?:pull_request|pr)|(?:pull_request|pr)_merge|(?:pull_request|pr)_auto_merge|enqueue_(?:pull_request|pr)|merge_branch)$/i.test(String(tool ?? ""));
+/** The merge that such a call asks for: { repo, number, later }. `later`: it merges more, or at another time. */
+function toolMerge(tool, input) {
+  const args = input && typeof input === "object" ? input : {};
+  const first = (...names) => names.map((n) => args[n]).find((v) => ["string", "number"].includes(typeof v) && String(v).trim());
+  const url = /github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/i.exec(String(first("url", "pull_request_url", "pullRequestUrl") ?? ""));
+  const name = first("repository", "repo", "repositoryName");
+  const repo = url?.[1] ?? (first("owner") && name && !String(name).includes("/") ? `${first("owner")}/${name}` : name);
+  const number = String(url?.[2] ?? first("number", "pullNumber", "pull_number", "pullRequestNumber", "prNumber", "pr") ?? "");
+  return { repo: normRepo(repo), number: /^[1-9]\d{0,8}$/.test(number) ? number : "", later: Boolean(args.auto || args.stack) || /auto_merge|enqueue|merge_branch/i.test(tool) };
 }
 
 /** The branch a pull request goes into, asked from GitHub with the `gh` that would merge it, or "" when that fails. */
@@ -987,7 +1035,8 @@ function pullRequestBase(repo, number) {
 /**
  * `gh pr merge` on a repo with a release hold in force. A merge into stage now adds unreviewed commits to the open
  * release PR, so it is denied; the session that prepares the release is asked instead. A merge into main is the release
- * itself: the user is asked. Both only for one exact command (exactCommand), because the branch is looked up for that
+ * itself: the user is asked. An MCP tool that merges is never asked about: it is denied, unless the branch is another one.
+ * Both questions only for one exact command (exactCommand), because the branch is looked up for that
  * one pull request; any other call with a merge in it is denied. A merge into another branch goes through, but not with
  * --auto (it merges later, when the branch may be another one) or --admin.
  * holdFor(repo) returns the release.hold notice or null; cwdRepo() the owner/name of the directory the hook runs in
@@ -995,9 +1044,10 @@ function pullRequestBase(repo, number) {
  */
 export function holdDecision(input, { holdFor, cwdRepo = () => null, baseOf = pullRequestBase }) {
   const tool = input?.tool_name;
-  if (tool !== "Bash" && tool !== "PowerShell") return null;
-  const merges = prMerges(input?.tool_input?.command);
-  for (const m of merges) {
+  const byTool = mergesByTool(tool) ? toolMerge(tool, input.tool_input) : null;
+  if (!byTool && tool !== "Bash" && tool !== "PowerShell") return null;
+  const merges = byTool ? [byTool] : prMerges(input?.tool_input?.command);
+  for (const m of merges.flatMap((x) => (x.any ? [x, ...RELEASE_TAG_REPOS.map((repo) => ({ repo }))] : [x]))) {
     const repo = m.repo ?? cwdRepo();
     if (!repo) continue;
     const hold = holdFor(repo);
@@ -1006,6 +1056,11 @@ export function holdDecision(input, { holdFor, cwdRepo = () => null, baseOf = pu
     const why = `Dodd release hold: release${version} of ${repo} is being prepared${hold.session ? ` (session ${String(hold.session).slice(0, 8)})` : ""} since ${String(hold.at).slice(0, 16).replace("T", " ")} UTC`;
     const answer = (decision, reason) => ({ decision, reason, repo, hold: hold.id });
     const again = "`gh pr merge <number> --repo <owner>/<name> --merge` alone in one call";
+    if (byTool) {
+      const base = m.number && !m.later ? baseOf(repo, m.number) : "";
+      if (typeof base === "string" && /^[\w./-]+$/.test(base) && !/^(?:main|master|stage)$/.test(base)) return null;
+      return answer("deny", `${why}, and this tool ${base ? `would merge into ${base}` : "doesn't say plainly which one pull request it merges now, and into which branch"}. Run ${again}: that way the user or the release session is asked.`);
+    }
     const exact = exactCommand(input.tool_input.command);
     if (exact?.kind !== "merge") return answer("deny", `${why}, and this call doesn't say plainly which pull request it merges, or does more than that. Run ${again}: for a merge into main the user is asked once.`);
     const number = exact.words[2];

@@ -24,7 +24,7 @@
 //
 // Release hold (decision C-N3): while a release.hold notice is in force for a repo
 // (<workspace>/.dodd/notices, no release.done after it), a `gh pr merge` into stage of
-// that repo is denied: it would add unreviewed commits to the open release PR. The user
+// that repo is denied, also through GitHub's API or an MCP tool: it would add unreviewed commits to the open release PR. The user
 // is asked for a merge into main and for the release session's own merge into stage;
 // a merge into another branch goes through (holdDecision).
 //
@@ -37,7 +37,7 @@
 //   DODD_OUTWARD_GUARD=0   turn only this check off
 //
 // Fail open, always: a parse error, bad input or a missing workspace allows the call
-// (and notes it on stderr). Never touches commands without "git" in them.
+// (and notes it on stderr). Never touches commands without "git", "gh" or "merge" in them.
 //   DODD_GIT_GUARD=0   turn the guard off (set it in Claude Code settings `env`)
 
 import fs from "node:fs";
@@ -70,7 +70,7 @@ function scan(text) {
 
 // The standalone hook historically filters the original stdin, before JSON decoding.
 export function needsGitGuard(raw) {
-  return process.env.DODD_GIT_GUARD !== "0" && /git|\bgh\b/i.test(raw);
+  return process.env.DODD_GIT_GUARD !== "0" && /git|\bgh\b|merge/i.test(raw);
 }
 
 /** The workspace: DODD_HOME when it has content/, else the nearest folder above cwd with dodd.config.yaml and content/. */
