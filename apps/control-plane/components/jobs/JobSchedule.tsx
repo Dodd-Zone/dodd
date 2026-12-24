@@ -49,7 +49,7 @@ export function JobSchedule({ job, ...at }: { job: RecordView<JobRecord>; level:
       {st.managedBy === "jobs" ? (
         <ScheduleEditor
           className="dodd-job-schedule" label={job.name} cron={st.cron ?? ""} timezone={st.timezone ?? ""} localTimezone={mine} timezones={zonesFor(st.timezone, mine, st.definedTimezone)} now={clock.now}
-          describe={describeCron} onSave={save} onDirtyChange={setDirty}
+          describe={describeCron} onSave={save} onDirtyChange={(is) => { setDirty(is); if (is) say(""); }}
           onReset={st.scheduleOverride || st.timezoneOverride ? () => save(null) : undefined}
         />
       ) : <p className="dodd-job-line">{scheduleWords(st, mine, clock.now) ?? "No schedule"}</p>}

@@ -69,7 +69,7 @@ const cameOf = ({ status, degraded }: NonNullable<TriggerResponse["result"]>) =>
 
 function RunNow({ job, agent, stale }: { job: RecordView<JobRecord>; agent: boolean; stale?: string }) {
   const { change, busy, error } = useChange();
-  const [said, say] = useState("");
+  const [said, say] = useState<{ text: string; run: number | null }>();
   // Until the page has changed, a second press is part of the first.
   const sent = useRef(false);
   const run = async () => {
@@ -77,8 +77,8 @@ function RunNow({ job, agent, stale }: { job: RecordView<JobRecord>; agent: bool
     sent.current = true;
     const at = () => { const q = new URL(window.location.href).searchParams; return q.get(JOB.param) === job.id ? q.get("run") ?? "" : null; };
     const before = at();
-    let ended = "";
-    say("");
+    let ended: typeof said;
+    say(undefined);
     try {
       await change(async () => {
         let done;
@@ -92,7 +92,7 @@ function RunNow({ job, agent, stale }: { job: RecordView<JobRecord>; agent: bool
         if (!done.ran) throw new Error("Another run is going, so nothing was started. Try again when it has ended.");
         // Its run is what somebody waits for, unless they have gone on to another one meanwhile.
         if (done.run !== null && at() === before) showRun(done.run, { quietly: true });
-        ended = done.result ? cameOf(done.result) : "";
+        ended = done.result ? { text: cameOf(done.result), run: done.run } : undefined;
       }, `Run now of “${job.name}”`);
       say(ended);
     } finally {
@@ -105,7 +105,8 @@ function RunNow({ job, agent, stale }: { job: RecordView<JobRecord>; agent: bool
       {agent && !stale ? (
         <InlineConfirm tone="cost" layout="stacked" question={`Run now? ${costs(job)}`} confirmLabel="Run" busy={busy} busyLabel="Running…" trigger={button()} onConfirm={() => void run()} />
       ) : button(() => void run())}
-      <p role="status" className="dodd-none dodd-job-said">{said}</p>
+      {/* It is about that run: not beside a later one. */}
+      <p role="status" className="dodd-none dodd-job-said">{said && !(said.run !== null && (job.runs?.[0]?.id ?? 0) > said.run) ? said.text : null}</p>
       {error && !busy ? <InlineAlert tone="error" text={error === NO_ANSWER ? error : `The job was not run. ${error}`} /> : null}
     </>
   );

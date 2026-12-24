@@ -14,10 +14,11 @@ const refused = (tools: readonly string[]) => [...new Set(tools)].map((tool) => 
 const firstLine = (text: string) => text.trim().split(/\r?\n/)[0]!;
 
 /** What is wrong with it, and what to do about that. */
-export function troubles(job: Pick<ListedJob, "state" | "invalid" | "restart" | "starts">, clock: { now: number; timeZone: string }): Trouble[] {
+export function troubles(job: Pick<ListedJob, "state" | "invalid" | "restart" | "starts" | "held">, clock: { now: number; timeZone: string }): Trouble[] {
   const { state: st, invalid, restart } = job;
   const found: Trouble[] = [];
-  if (invalid) found.push({ tone: "error", text: `The definition of this job can't be used. Correct its file, then start Dodd again.${st?.managedBy === "jobs" ? " Until its file is correct it does not start by itself." : ""}`, more: { name: "config.yaml", reason: invalid } });
+  const until = st?.managedBy !== "jobs" ? "" : job.held ? " Until its file is correct it does not start by itself." : " Its scheduled starts go by its other definition.";
+  if (invalid) found.push({ tone: "error", text: `${job.held ? "The" : "A"} definition of this job can't be used. Correct its file, then start Dodd again.${until}`, more: { name: "config.yaml", reason: invalid } });
   if (restart === "added") found.push({ tone: "info", text: "This job is new. It can start only after Dodd is started again." });
   if (restart === "changed") found.push({ tone: "warning", text: `${RESTART_NEEDED}. The definition of this job was changed, and that takes effect only after Dodd is started again.` });
   if (!st) return found;

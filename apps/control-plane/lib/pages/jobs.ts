@@ -29,6 +29,9 @@ export interface ListedJob extends Pick<JobSummary, "id" | "name" | "state" | "i
   /** The definition on the disk takes effect only after Dodd is started again: its config.yaml was "changed" since the start, or the
    *  job was "added" since, and then it has no `state` yet. Null: nothing waits for a restart, or it is not known. */
   restart: RestartReason | null;
+  /** No definition of this name can be used, so the scheduler leaves its starts out (jobPackHeld). One that is `invalid` and not held has a
+   *  second definition: the usable one goes on. */
+  held: boolean;
   /** This scheduler starts jobs now: it isn't off, and they aren't paused. Only then can one be late. */
   starts: boolean;
 }
@@ -107,13 +110,14 @@ function readJobs(only?: string): JobsView & { partial: PageError[] } {
   const { state: how = "unknown", reason = null, message = null } = schedulerState() ?? {};
   const scheduler = { running: schedulerRunning(), state: how, reason, message };
 
+  const usable = new Set(found.jobs.map((j) => j.name));
   const jobs = Object.entries(loadJobsConfig(found)).filter(([id]) => only === undefined || id === only).map(([id, config]): ListedJob => {
     const invalid = config.invalid ? plain(String(config.invalid)) : undefined;
     if (invalid) partial.push({ name: id, reason: invalid, item: true });
     const state = states.get(id) ?? null;
     const about = state ?? (invalid ? null : fromDefinition(id, config, loadWorkspaceConfig(WORKSPACE_ROOT)));
     return {
-      id, name: String(config.name), state, about, invalid, restart: invalid ? null : restart.get(id) ?? null, starts: scheduler.running && paused !== true,
+      id, name: String(config.name), state, about, invalid, restart: invalid ? null : restart.get(id) ?? null, starts: scheduler.running && paused !== true, held: !usable.has(id),
       source: sourceForDir(typeof config.defDir === "string" ? config.defDir : null, packs),
     };
   });

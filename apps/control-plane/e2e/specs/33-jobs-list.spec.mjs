@@ -595,7 +595,7 @@ flow("jobs.unreadable", desktop, async ({ page, go }) => {
     await go(url());
     await page.getByText("1 job can't be read: lessons-digest").waitFor();
     assert.deepEqual(await expectCount(page), [18, 18]);
-    assert.match(await said(page, "lessons-digest"), /Can't be read/);
+    assert.match(await said(page, "lessons-digest"), /Can't be read.*not scheduled/, "the scheduler leaves its starts out");
     await alerts(page).filter({ hasText: "1 job can't be read" }).getByText("Details").click();
     assert.ok(!(await page.locator("main").innerText()).includes(root), "no path of this computer");
     await expectAccessible(page);

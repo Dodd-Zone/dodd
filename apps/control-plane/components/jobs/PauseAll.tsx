@@ -55,7 +55,7 @@ export function usePauseAll(view: Loading<JobsView>, onChanged: () => void): Pau
       {paused ? "Resume all jobs" : "Pause all jobs"}
     </Button>
   );
-  return { button, asking: asking && paused === false, setAsking, busy, said, pauseAll: () => void change(true) };
+  return { button, asking: asking && paused === false && !read?.configError, setAsking, busy, said, pauseAll: () => void change(true) };
 }
 
 /** Above the rows: the question before a pause, and what came of the last change. `on`: how many jobs start here by themselves. */
