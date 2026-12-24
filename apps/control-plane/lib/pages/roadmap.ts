@@ -30,6 +30,8 @@ export interface RoadmapPageView {
   project?: string;
   status: string;
   updated?: string;
+  /** Active, and nothing of it, its streams or its tasks has moved for long: the last day something did. */
+  stalledSince?: string;
   summary?: string;
   sections: Section[];
   streams: Stream[];
@@ -185,6 +187,7 @@ function pageOf(slug: string) {
     ...(roadmap.project ? { project: roadmap.project } : {}),
     status: roadmap.status,
     updated: roadmap.updated,
+    ...(roadmap.stalledSince ? { stalledSince: roadmap.stalledSince } : {}),
     summary: roadmap.summary && wordsOf(roadmap.summary),
     sections: sectionsOf(roadmap.sections, "roadmap"),
     streams: mission ? streams.map((s) => ({ ...s, mission: undefined })) : streams,

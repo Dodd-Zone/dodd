@@ -131,6 +131,12 @@ async function loading() {
   assert.deepEqual([flat.damaged, flat.streams.length, flat.partial.length], [true, 0, 1]);
   assert.equal((await loadRoadmapPage("nope")).missing, true);
 
+  // An active roadmap with no change for long says since when; one without a date says nothing.
+  put("content/roadmaps/still/README.md", "---\ntype: roadmap\ntitle: Still\nupdated: 2026-01-05\n---\n");
+  put("content/roadmaps/still/streams/one.yaml", 'stream: one\ntitle: One\nphases:\n  - { id: "1", title: Work, items: [{ step: "1.1", title: Open, status: doing }] }\n');
+  assert.equal((await loadRoadmapPage("still")).stalledSince?.slice(0, 10), "2026-01-05");
+  assert.equal(view.stalledSince, undefined);
+
   // All streams of one mission: the header says it once. One that names none: each says its own, because the header would speak for that one, too.
   put("content/roadmaps/twice/README.md", "---\ntype: roadmap\ntitle: Twice\n---\n");
   const one = (id: string, mission: string) => put(`content/roadmaps/twice/streams/${id}.yaml`, `stream: ${id}\ntitle: "The \`${id}\`"\n${mission}phases:\n  - { id: "1", title: "**Now**", items: [] }\n`);

@@ -340,6 +340,7 @@ function Loaded({ view, failed }: { view: RecordView<RoadmapPageView>; failed: R
           status={ROADMAP_STATUS[view.status] ?? view.status}
           facts={[
             unread ? null : <span key="updated">{view.updated ? <>Updated <Time {...clock} value={view.updated} format="ago" /> · </> : null}{view.total ? `${view.pct}% done` : "No steps yet"}</span>,
+            unread || !view.stalledSince ? null : <span key="stalled">No change since <Time {...clock} value={view.stalledSince} format="date" /></span>,
             view.drift ? (
               <Tooltip key="drift" text={driftTip(view.drift)}>
                 <Button variant="quiet" className="rp-drift" icon="alert-triangle" aria-label={`${driftWords(view.drift)}. ${driftTip(view.drift)}`} onClick={seek}>
