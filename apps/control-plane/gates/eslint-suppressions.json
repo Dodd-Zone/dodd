@@ -9,94 +9,6 @@
       "count": 2
     }
   },
-  "apps/control-plane/app/review/RoleTag.tsx": {
-    "dodd/legacy-class": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/app/review/activation/ActivationInspector.tsx": {
-    "dodd/legacy-class": {
-      "count": 31
-    },
-    "dodd/raw-input": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/app/review/activation/ActivationList.tsx": {
-    "dodd/legacy-class": {
-      "count": 9
-    }
-  },
-  "apps/control-plane/app/review/activation/ActivationSplit.tsx": {
-    "dodd/legacy-class": {
-      "count": 9
-    }
-  },
-  "apps/control-plane/app/review/activation/ApproveCurrentSet.tsx": {
-    "dodd/legacy-class": {
-      "count": 10
-    },
-    "dodd/raw-input": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/app/review/activation/page.tsx": {
-    "dodd/legacy-class": {
-      "count": 13
-    }
-  },
-  "apps/control-plane/app/review/lessons/page.tsx": {
-    "dodd/legacy-class": {
-      "count": 13
-    }
-  },
-  "apps/control-plane/app/review/updates/ApplyUpdate.tsx": {
-    "dodd/legacy-class": {
-      "count": 1
-    },
-    "dodd/raw-input": {
-      "count": 2
-    }
-  },
-  "apps/control-plane/app/review/updates/FilePath.tsx": {
-    "dodd/legacy-class": {
-      "count": 7
-    },
-    "dodd/raw-button": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/app/review/updates/RelatedFileDiffs.tsx": {
-    "dodd/legacy-class": {
-      "count": 4
-    }
-  },
-  "apps/control-plane/app/review/updates/ReviewView.tsx": {
-    "dodd/legacy-class": {
-      "count": 12
-    }
-  },
-  "apps/control-plane/app/review/updates/RevisionDetails.tsx": {
-    "dodd/legacy-class": {
-      "count": 2
-    },
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/app/review/updates/Workstation.tsx": {
-    "dodd/legacy-class": {
-      "count": 25
-    },
-    "dodd/raw-button": {
-      "count": 3
-    }
-  },
-  "apps/control-plane/app/review/updates/page.tsx": {
-    "dodd/legacy-class": {
-      "count": 10
-    }
-  },
   "apps/control-plane/components/inbound/ProviderParts.tsx": {
     "dodd/legacy-class": {
       "count": 10
@@ -113,30 +25,6 @@
   "apps/control-plane/components/inbound/SourceDetail.tsx": {
     "dodd/legacy-class": {
       "count": 1
-    }
-  },
-  "apps/control-plane/components/library/LessonApproval.tsx": {
-    "dodd/legacy-class": {
-      "count": 6
-    },
-    "dodd/raw-button": {
-      "count": 1
-    },
-    "dodd/raw-input": {
-      "count": 2
-    }
-  },
-  "apps/control-plane/components/library/PendingLesson.tsx": {
-    "dodd/legacy-class": {
-      "count": 19
-    }
-  },
-  "apps/control-plane/components/library/SourcePath.tsx": {
-    "dodd/legacy-class": {
-      "count": 7
-    },
-    "dodd/raw-button": {
-      "count": 2
     }
   },
   "apps/control-plane/components/primitives/Select.tsx": {
@@ -173,19 +61,6 @@
   "apps/control-plane/components/pulse/HealthSources.tsx": {
     "dodd/legacy-class": {
       "count": 6
-    }
-  },
-  "apps/control-plane/components/register/RegisterInspector.tsx": {
-    "dodd/legacy-class": {
-      "count": 21
-    },
-    "dodd/raw-button": {
-      "count": 2
-    }
-  },
-  "apps/control-plane/components/register/RegisterSplit.tsx": {
-    "dodd/legacy-class": {
-      "count": 10
     }
   },
   "apps/control-plane/components/shell/AppDialog.tsx": {
