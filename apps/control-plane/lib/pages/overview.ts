@@ -10,7 +10,7 @@ import type { Counts, CountSeries, CountsUnread } from "@dodd/tasks/counts";
 import { daysBetween } from "@dodd/tasks/derive";
 import { WORKSPACE_ROOT } from "@/lib/config";
 import { loadCounts, tasksOpen } from "@/lib/data/counts";
-import { CONFIG, configError, readComing, readDone, readHealth, RUNS, type ComingItem, type DoneItem, type OverviewHealth, type Unread } from "@/lib/data/overview";
+import { CONFIG, configError, readComing, readDone, readHealth, RUNS, SOURCE_GAPS, type ComingItem, type DoneItem, type OverviewHealth, type Unread } from "@/lib/data/overview";
 import { loadProjects, type ProjectsRead } from "@/lib/data/projects";
 import { taskStore, workspaceTimeZone, workspaceToday } from "@/lib/data/tasks";
 import { frameSent } from "@/lib/frame-sent";
@@ -138,7 +138,9 @@ export const loadOverviewPage = pageLoader("Overview", blank, async () => {
     return (name === SOURCES.roadmap && behindRoadmaps) || name;
   };
   const byName = (unread: Unread): Unread => unread.map((u) => ({ ...u, name: called(u.name) }));
-  const waiting = numberOf(total.waiting, kindsLine(detail.waitingByKind), undefined, of(...ONE_NUMBER));
+  // The settings and the packs have their alert at Health. What keeps a single source from loading is said nowhere else.
+  const atHealth = unread.some((u) => u.name === CONFIG || u.name === "Packs"), gaps = Object.values(SOURCE_GAPS);
+  const waiting = numberOf(total.waiting, kindsLine(detail.waitingByKind), undefined, of(...ONE_NUMBER).filter((u) => !atHealth || !gaps.includes(u.reason)));
 
   return {
     timeZone,

@@ -214,6 +214,19 @@ export function shutModules(): boolean {
   });
 }
 
+/** Why sources may be missing although the feed names no problem: the settings say where the packs are, and a folder that may not be opened
+ *  reads as none. Without this Inbound with no sources looks like one that never had any, and Review as if nothing waited. */
+export function sourcesShut(): string | null {
+  return configError() ? SOURCE_GAPS.settings : shutModules() ? SOURCE_GAPS.folder : null;
+}
+
+/** Why whole sources of Inbound may be missing, so that none of them can be named. */
+export const SOURCE_GAPS = {
+  settings: `${CONFIG} can't be used, so the sources of the packs aren't known. Correct the file, then retry.`,
+  folder: "The folder or file of a pack or module can't be read, so its sources may be missing. Allow Dodd to read it, then retry.",
+  module: "A module doesn't load as it should, so requests may be missing.",
+};
+
 /** The record `state-backup` keeps of its last finished backup. */
 function readBackup(): OverviewHealth["backup"] {
   let text: string;
