@@ -9,3 +9,5 @@ Changes to "Roadmaps" and "Ties" in `docs/dashboard.md`:
 - The texts and titles of a roadmap's files stand without the marks of code, links and emphasis; a link's address stands in brackets behind its words
   (`lib/roadmap-words.ts`). Under "Next" and in its own sections they are formatted, as before.
 - When every stream names the same mission, the header says it once and the streams don't.
+- A step's task opens beside the steps from 1241 px on, and the search, the filters and the other steps stay usable. In a narrower window it lies over the
+  page, and on a phone it is the page. Opening and closing it leaves the page where it was, with the focus back on the step.

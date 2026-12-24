@@ -9,8 +9,9 @@ import { BESIDE } from "./use-list-steps";
  * to change by hand. In a list that is scrolled down its first row comes into view then, as the page has no other sign of what was found.
  */
 export function useToolbarInView(list: RefObject<HTMLElement | null>, open: string | null | undefined, values: unknown) {
-  const bar = () => list.current?.parentElement?.querySelector<HTMLElement>(":scope > .dodd-toolbar");
-  const measure = () => list.current?.parentElement?.style.setProperty("--toolbar-height", `${bar()?.offsetHeight ?? 0}px`);
+  const column = () => list.current?.closest<HTMLElement>("[data-part='list']");
+  const bar = () => column()?.querySelector<HTMLElement>(":scope > .dodd-toolbar");
+  const measure = () => column()?.style.setProperty("--toolbar-height", `${bar()?.offsetHeight ?? 0}px`);
   useLayoutEffect(() => {
     const toolbar = bar();
     if (!toolbar) return;
