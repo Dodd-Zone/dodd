@@ -137,7 +137,7 @@ const one = async (job) => {
           const page = await state.open(width);
           if (command === "check") {
             await expectNotClipped(page).catch((e) => wrong.add(`at ${width}px ${e.message}`));
-            if (!job.spec.act) await page.waitForTimeout(500); // what it writes a moment later counts too; after an `act` nothing does
+            await page.waitForTimeout(500); // what it writes a moment later counts too, and an error in the browser
           }
           if (command === "texts") said.push({ row: row.row, name: row.name, state: name, texts: await collect(page), data: dataOf(state.kit.ws) });
           await page.context().close();

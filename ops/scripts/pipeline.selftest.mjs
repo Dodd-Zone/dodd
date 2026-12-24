@@ -878,11 +878,15 @@ try {
     const index = () => fs.readFileSync(path.join(pack, '.git', 'index')).toString('hex');
     fs.utimesSync(path.join(pack, 'package.json'), 1_700_000_000, 1_700_000_000);
     const before = index();
+    // The shell says the opposite, so that the look has to say it itself; also for somebody who has the variable set.
+    const shell = process.env.GIT_OPTIONAL_LOCKS;
+    process.env.GIT_OPTIONAL_LOCKS = '1';
     const looked = repoState(pack);
     check('a look at a checkout leaves its .git/index alone', !looked.dirty.length && index() === before);
-    // Also for somebody who has the variable set in the shell.
-    execFileSync('git', ['status', '--porcelain'], { cwd: pack, stdio: 'ignore', env: { ...process.env, GIT_OPTIONAL_LOCKS: '1' } });
+    git(pack, 'status', '--porcelain');
     check('which a plain git status does not', index() !== before);
+    if (shell === undefined) delete process.env.GIT_OPTIONAL_LOCKS;
+    else process.env.GIT_OPTIONAL_LOCKS = shell;
   }
   // A newer release exists (made on another branch, as a release from the dev clone arrives by fetch).
   git(pack, 'switch', '-q', '-c', 'next');
