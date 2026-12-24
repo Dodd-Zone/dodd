@@ -157,9 +157,9 @@ void (async () => {
 
     // The settings and the modules' folders: "No sources are connected yet" stands only where there are none.
     const { recheckContributions } = await import("../lib/data/contributions");
-    const both = async () => {
+    const both = async (id = "odd:a") => {
       recheckContributions();
-      const page = await loadInboundPage(), record = await loadInboundRecord("odd:a");
+      const page = await loadInboundPage(), record = await loadInboundRecord(id);
       return { sources: page.sources.length, named: page.partial.map((p) => p.name), why: page.partial[0]?.reason ?? "", missing: Boolean(record.missing), error: record.error?.reason ?? "" };
     };
     const manifest = path.join(root, "mods/feed/dodd.module.yaml"), text = fs.readFileSync(manifest, "utf8");
@@ -170,6 +170,20 @@ void (async () => {
     const torn = await both();
     assert.deepEqual([torn.sources, torn.named, torn.missing], [0, ["Inbound sources"], false], "damaged settings");
     for (const said of [torn.why, torn.error]) assert.match(said, /^dodd\.config\.yaml can't be used, so the sources of the packs aren't known\. Correct the file, then retry\.$/);
+    assert.equal((await both("no-source-named")).missing, true, "an address that names no source is of no record");
+    put("dodd.config.yaml", "moduleRoots: [mods]\n");
+
+    // A pack whose job, page and service are refused: its module is loaded with its sources, so nothing hides a record.
+    // @ts-expect-error -- the fixture is plain JavaScript, shared with the browser tests
+    const { installContractPack } = await import("../../../packages/core-lib/src/fixtures/contract-pack-fixture.mjs");
+    const pack = installContractPack("dodd-inbound-pack-");
+    fs.cpSync(pack.packDir, path.join(root, "packs/fx-notes-pack"), { recursive: true });
+    pack.cleanup();
+    put("dodd.config.yaml", "moduleRoots: [mods, packs/fx-notes-pack/modules]\n");
+    recheckContributions();
+    const { contributions } = await import("../lib/data/contributions");
+    assert.match(contributions().problems.inbound.join("\n"), /job 'notes-stray' is not a job contribution/);
+    assert.deepEqual([contributions().sourcesUnread, (await both("nobody:x")).missing], [false, true], "a refused job hides no source");
     put("dodd.config.yaml", "moduleRoots: [mods]\n");
 
     put("mods/feed/dodd.module.yaml", "name: [");
