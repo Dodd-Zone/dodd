@@ -6,13 +6,15 @@ import fs from "node:fs";
 import path from "node:path";
 import { cache } from "react";
 import { invalidManifestMessage, readMachineRegistry, readProjectDocuments, ProjectRegistryError, type InvalidProjectManifest, type ManifestRecord } from "@dodd/core-lib/project-identity";
-import { loadTaskSettings } from "@dodd/tasks";
+import { loadTaskSettings, projectResolver } from "@dodd/tasks";
 import type { CountFlow, CountSeries, CountsUnread, ProjectCountRow } from "@dodd/tasks/counts";
+import { slugsNamedBy } from "@dodd/tasks/derive";
 import { CONTENT_ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { loadCounts } from "@/lib/data/counts";
 import { readDoc } from "@/lib/data/doc-cache";
 import { missionSlugs, readAround } from "@/lib/data/missions";
 import { loadProjects } from "@/lib/data/projects";
+import { taskStore } from "@/lib/data/tasks";
 import { loadTies } from "@/lib/data/ties";
 import { progressOf } from "@/lib/mission-checkpoints";
 import { resolveBranding, type Branding } from "@/lib/project-branding";
@@ -201,17 +203,25 @@ export const loadProjectFigures = pageLoader("The numbers", NO_NUMBERS, async (k
   };
 });
 
-/** Who works on the project and what waits in it; `missions`: the same for each of its missions that has any. */
+/** Who works on the project and what waits in it; `missions`: the same for each of its missions that has any, and for those that its tasks name. */
 export interface ProjectTies extends Tie { missions: Record<string, Tie>; unread: string[] }
 const NO_TIES: ProjectTies = { waiting: [], working: [], missions: {}, unread: [] };
+
+/** The missions that the project's tasks name, also those of no project or of another: a task leads to them on this page. */
+function namedByTasks(key: string): string[] {
+  if (whyUnread("tasks")) return []; // the page says so already
+  const store = taskStore(), projectOf = projectResolver(store.settings());
+  return store.list().flatMap((t) => (!t.broken && projectOf(t.project) === key ? [...slugsNamedBy(t)] : []));
+}
 
 /** The slow one: what it says is filled in where it belongs. Often a source of it is partial, so a page says so only where it matters. */
 export const loadProjectTies = pageLoader("Who works on this project", NO_TIES, async (key: string) => {
   const [ties, read] = await Promise.all([loadTies(), loadProjects()]);
   const own = read.ok ? read.model.detail(key)?.missions.map((m) => m.slug) ?? [] : [];
+  const here = new Set([...own, ...namedByTasks(key)]);
   return {
     ...(ties.projects[key] ?? { waiting: [], working: [] }),
-    missions: Object.fromEntries(own.flatMap((slug) => (ties.missions[slug] ? [[slug, ties.missions[slug]]] : []))),
+    missions: Object.fromEntries(Object.entries(ties.missions).filter(([slug]) => here.has(slug))),
     unread: [...new Set(ties.unread.map((u) => u.source))],
     partial: sourcesOf(ties.unread.filter((u) => Object.hasOwn(AGENTS, u.source)), (source) => AGENTS[source]!),
   };

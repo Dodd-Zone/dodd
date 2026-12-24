@@ -560,6 +560,12 @@ test("a roadmap's steps say which one an agent works on and which one waits for 
   assert.deepEqual(names('a[data-part="fact"]'), ["Decide in Review: Retry payouts"]);
 });
 
+test("a step that waits for an action of the owner doesn't send them to Review", async () => {
+  await roadmap();
+  await waiting("/api/ties").answer({ missions: {}, steps: { "year/s:Retry payouts": { waiting: [{ id: "owner:year:0", kind: "owner", title: "Sign it", href: "/tasks?task=T-0001" }], working: [] } } });
+  assert.deepEqual([names('a[data-part="fact"]'), names('.rp-stream span[data-part="fact"]')], [[], ["Waiting on you"]]);
+});
+
 test("a mission's row says which mission an agent works on", async () => {
   const { h, open } = await parts;
   const { MissionRow, RowList } = await import("@dodd/ui");
@@ -575,8 +581,10 @@ test("a mission's row says which mission an agent works on", async () => {
 test("a project's overview says which record an agent works on", async () => {
   const { h, open } = await parts;
   const { ProjectPageContext } = await import("@/components/projects/project-context");
+  const { RecordLinks } = await import("@/components/page/record-context");
   const { OverviewTab } = await import("@/app/projects/[key]/tabs/overview/OverviewTab");
   const at = await open("/projects/ATLAS?tab=overview");
+  const link = (id: string) => ({ href: `/projects/ATLAS?tab=overview&task=${id}`, selected: false, linkProps: { onClick: () => {} } });
   const asOf = "2026-12-20T10:00:00.000Z";
   const read = (more: object) => Promise.resolve({ partial: [], counts: {}, asOf, rows: [], ...more });
   const tree = (branch: string) => ({ repo: "core", branch, path: `/w/${branch}`, usedBy: { href: `/sessions?session=${branch}` }, changedAt: null, missing: false, merged: false, removable: false, changed: 0, unpushed: 0 });
@@ -589,7 +597,7 @@ test("a project's overview says which record an agent works on", async () => {
     { session: "a2", task: null, branch: "fix/b", href: "/sessions?session=a2", startedAt: asOf },
   ];
   const state = { clock: { now: Date.parse(asOf), timeZone: "UTC" }, ties: { working, missions: {}, partial: [], counts: {}, asOf }, refresh: () => {}, refreshing: false };
-  await at.draw(h(ProjectPageContext.Provider, { value: state as never }, h(OverviewTab, { project: { key: "ATLAS" } as never, view: view as never })));
+  await at.draw(h(ProjectPageContext.Provider, { value: state as never }, h(RecordLinks.Provider, { value: { task: link, mission: link } }, h(OverviewTab, { project: { key: "ATLAS" } as never, view: view as never }))));
   assert.deepEqual(names('[data-part="agents"] a.dodd-working-now'), ["Agent working now: Retry payouts", "Agent working now: Branch fix/b"]);
   assert.deepEqual(names('[data-part="worktrees"] a[href^="/sessions"]'), ["Agent working now: core, fix/a", "Agent working now: core, fix/b"]);
 });

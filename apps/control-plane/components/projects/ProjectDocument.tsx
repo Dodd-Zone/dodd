@@ -12,14 +12,15 @@
 // dialog. Loading and refreshing therefore change nothing.
 // So nothing here may ever give the frame focus: that would count as the owner's input.
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Button, InlineAlert, LinkButton, Skeleton } from "@dodd/ui";
 import { toast } from "@/components/shell/ToastHost";
+import type { ActionRights } from "@/lib/project-access";
 import { BRIDGE_VERSION, MAX_MESSAGE, READ_ACTIONS, bridgeMessage, frameNonce, navigationTarget, readyWithNonce } from "@/lib/project-bridge";
 import { useProjectPage } from "./project-context";
 import { DocumentQuestion, type Question } from "./DocumentQuestion";
+import { TabLink } from "./TabLink";
 
 type Artifact = { algorithm: "sha256"; digest: string; bytes: number };
 type Answer = { ok: boolean; result?: unknown; code?: string; digest?: string; prompt?: { action: string; destination: string; effect: string } };
@@ -40,31 +41,53 @@ interface DocumentProps {
   mode: "report" | "app";
   label: string;
   artifact?: Artifact;
-  /** What the app may do, by the name it calls it, and the state of the grants that this was read from. */
-  access?: { revision: string | null; titles: Record<string, string> };
+  /** What the app may do, by the name it calls it. */
+  access?: ActionRights;
 }
 
-/** `version`: what the document is made of. Another one gets a new frame, and so does Reload. `about` stands over the document. */
-export function ProjectDocument({ version, about, ...document }: DocumentProps & { version: string; about?: ReactNode }) {
+/**
+ * `version`: what the document is made of. Another one gets a new frame, and so does Reload. `read`: what the page has read, another object
+ * with each reading. `about` stands over the document.
+ */
+export function ProjectDocument({ version, read, about, ...document }: DocumentProps & { version: string; read: object; about?: ReactNode }) {
   const { refresh, refreshing, changed } = useProjectPage();
   const root = useRef<HTMLDivElement>(null);
   const [tries, setTries] = useState(0);
+  /** The reading whose document was refused, and the version that has had a second frame for it. */
+  const refused = useRef<{ read: object; version: string }>(null), second = useRef("");
   const again = () => {
+    second.current = "";
     setTries((n) => n + 1);
     refresh();
   };
+  useEffect(() => {
+    const was = refused.current;
+    if (!was || was.read === read) return;
+    refused.current = null;
+    // The same words as before, so the refused frame would stay. Once: what is refused again is said there.
+    if (was.version !== version || second.current === version) return;
+    second.current = version;
+    setTries((n) => n + 1);
+  }, [read, version]);
+  /** A question of the document is open. */
+  const asking = useRef(false);
+  useEffect(() => {
+    if (!asking.current) return;
+    asking.current = false;
+    toast(`${document.label} has changed, so its question is gone. Nothing was sent.`);
+  }, [version]); // eslint-disable-line react-hooks/exhaustive-deps -- only a new version takes a question away
   return (
     <div ref={root} tabIndex={-1} className="dodd-project-document dodd-focus">
       <div data-part="about">
         <div data-part="words">{about}</div>
-        <Button variant="quiet" icon="reload" busy={refreshing} busyLabel="Reloading…" onClick={again}>Reload</Button>
+        <Button variant="secondary" icon="reload" busy={refreshing} busyLabel="Reloading…" onClick={again}>Reload</Button>
       </div>
-      <Frame key={`${version}:${tries}`} {...document} onRetry={again} onRefused={changed} retrying={refreshing} focusAfter={root} />
+      <Frame key={`${version}:${tries}`} {...document} onRetry={again} onRefused={() => { refused.current = { read, version }; changed(); }} asking={asking} retrying={refreshing} focusAfter={root} />
     </div>
   );
 }
 
-function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, onRefused, retrying, focusAfter }: DocumentProps & { onRetry: () => void; onRefused: () => void; retrying: boolean; focusAfter: RefObject<HTMLDivElement | null> }) {
+function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, onRefused, asking, retrying, focusAfter }: DocumentProps & { onRetry: () => void; onRefused: () => void; asking: RefObject<boolean>; retrying: boolean; focusAfter: RefObject<HTMLDivElement | null> }) {
   const router = useRouter();
   const frame = useRef<HTMLIFrameElement>(null);
   const focused = useRef(false);
@@ -72,6 +95,8 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, o
   const refusedAt = useRef(-Infinity);
   const unseen = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [height, setHeight] = useState(480);
+  /** An open frame stays with the address it began with. */
+  const [address] = useState(src);
   const [ready, setReady] = useState(false);
   /** Why there is nothing to see, and whether the frame had the focus then. */
   const [fault, setFault] = useState<{ kind: "timeout" | "navigated"; held: boolean } | null>(null);
@@ -92,16 +117,17 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, o
     setMounted(true);
     return () => { port.current?.close(); port.current = null; live.current = false; clearTimeout(unseen.current); clearTimeout(silent.current); };
   }, []);
-  /** The action that was refused, as the grants stood then. */
-  const [refused, setRefused] = useState<{ action: string; revision?: string | null } | null>(null);
-  const revision = access?.revision;
+  /** The action that was refused, and how much works through it as far as the page knows. It is said until that is more. */
+  const [refused, setRefused] = useState<{ action: string; rights?: number } | null>(null);
+  const { title = refused?.action, rights = 0 } = (refused && access?.[refused.action]) || {};
+  if (refused && refused.rights !== rights) setRefused(rights > (refused.rights ?? rights) ? null : { ...refused, rights });
   /** One after the other: the first one is shown. */
   const [questions, setQuestions] = useState<Question[]>([]);
   const waiting = useRef<Question[]>([]);
   const asked = useRef(0);
   /** Cancel of the question that is open. */
   const cancel = useRef<HTMLButtonElement>(null);
-  const keep = useCallback((next: Question[]) => { waiting.current = next; setQuestions(next); }, []);
+  const keep = useCallback((next: Question[]) => { waiting.current = next; asking.current = next.length > 0; setQuestions(next); }, [asking]);
   /** `n` is ours: the frame chooses its ids, and two questions with one id would be one dialog. */
   const ask = useCallback((question: Question) => keep([...waiting.current, { ...question, n: ++asked.current }]), [keep]);
 
@@ -127,10 +153,10 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, o
       ask({ kind: "request", id, action, input, digest: answer.digest, prompt: answer.prompt });
       return;
     }
-    if (!answer.ok && answer.code === "out-of-scope") setRefused({ action, revision });
+    if (!answer.ok && answer.code === "out-of-scope") setRefused({ action });
     else if (answer.ok) setRefused((was) => (was?.action === action ? null : was));
     reply(id, answer);
-  }, [artifact?.digest, projectKey, reply, revision, ask]); // eslint-disable-line react-hooks/exhaustive-deps -- the digest is the artifact
+  }, [artifact?.digest, projectKey, reply, ask]); // eslint-disable-line react-hooks/exhaustive-deps -- the digest is the artifact
 
   /** The answer to the first question. */
   const answered = (yes: boolean) => {
@@ -226,16 +252,16 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, o
           />
         </div>
       ) : !ready ? <Skeleton label={`Loading ${label}`} rows={8} /> : null}
-      {refused && refused.revision === revision && !left && !late ? (
+      {refused && !left && !late ? (
         <div data-refused={refused.action}>
-          <InlineAlert tone="info" text={`The app has no access to “${access?.titles[refused.action] ?? refused.action}”.`} action={<LinkButton as={Link} href={`/projects/${encodeURIComponent(projectKey)}?tab=settings#pj-access`} label="App access" />} />
+          <InlineAlert tone="info" text={`The app has no access to “${title}”.`} action={<LinkButton as={TabLink} href={`/projects/${encodeURIComponent(projectKey)}?tab=settings#pj-access`} label="App access" />} />
         </div>
       ) : null}
       {left || (late && mode === "app") ? null : (
         <iframe
           ref={frame}
           title={label}
-          src={mounted ? `${src}#n=${nonce.current}` : undefined}
+          src={mounted ? `${address}#n=${nonce.current}` : undefined}
           sandbox="allow-scripts"
           referrerPolicy="no-referrer"
           allow=""

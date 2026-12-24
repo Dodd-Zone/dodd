@@ -20,15 +20,14 @@ import { deriveCard } from "@/lib/fs-utils";
 import { displayTitle } from "@/lib/format/display";
 import { getJobsService, runsBySessionId } from "@/lib/jobs";
 import { directChild } from "@/lib/safe-slug";
+import { everySession } from "@/lib/data/session-list";
 import { cachedSessionList, sessionAgentOf, unreadableAgents } from "@/lib/data/sessions";
 import { sessionTracking, taskStore } from "@/lib/data/tasks";
-import { SESSION_AGENTS } from "@/lib/session-agents";
+import { SESSION_AGENTS, type SessionAgentId } from "@/lib/session-agents";
 
 export type { Feed, FeedQuery, FeedRow } from "@dodd/tasks";
 
 const DAY = 86_400_000;
-/** The session lists are asked for a few fixed spans only: each is kept on its own, and a later page finds it. */
-const SINCE_DAYS = [8, 32, 400];
 
 /** One page of the feed. `limit` up to 500: "Show more" raises it, and a reload brings the same rows. */
 export async function loadFeed(query: FeedQuery = {}): Promise<Feed> {
@@ -41,10 +40,8 @@ export async function loadFeed(query: FeedQuery = {}): Promise<Feed> {
   const readOnce = oneRead();
   let feed!: Feed;
   let sessions: Awaited<ReturnType<typeof sessionRows>> | undefined;
-  for (const [step, lower] of windows.entries()) {
-    // Listing sessions starts a reader for each agent: once for the first window, and once for all of
-    // them when a page needs more (a rare filter), never once for every step.
-    if (source.sessions && step < 2) sessions = await sessionRows(step ? new Date(0).toISOString() : lower, now);
+  for (const lower of windows) {
+    if (source.sessions) sessions ??= await sessionRows();
     const unread = [...(sessions?.unread ?? [])];
     // Of two records of one event the first counts: the stores come before the log.
     let drafts = [...(sessions?.rows ?? []), ...(source.releases ? releaseRows(unread) : []), ...(source.runs ? runRows(lower, asOf, unread) : []), ...(source.log ? logRows(lower, unread).map(located(sessions?.rows)).map(taskStatuses(settings, unread)).map(outcomes(unread)).map(ofNote(unread, readOnce)) : [])];
@@ -251,38 +248,37 @@ function runRows(lower: string, asOf: string, unread: FeedUnread[]): FeedDraft[]
 
 interface ListedSession { sessionId?: string; startTime?: string | null; mtime?: string; label?: string | null; job?: unknown; isJunk?: boolean }
 
-async function sessionRows(lower: string, now: Date): Promise<{ rows: FeedDraft[]; unread: FeedUnread[] }> {
+/** Every session, whatever the page's range is: the list of them is read once and kept for a moment. */
+async function sessionRows(): Promise<{ rows: FeedDraft[]; unread: FeedUnread[] }> {
   const unread: FeedUnread[] = [];
-  const days = Math.ceil((now.getTime() - Date.parse(lower)) / DAY) + 1;
-  // The reader narrows by the transcript's last change, which is never before the session's start.
-  const since = SINCE_DAYS.find((d) => d >= days);
-  // With the short ones that the list leaves out: they still have the title of a start in the log.
-  const args = [...(since ? ["--since", `${since}d`] : []), "--limit", "100000", "--all"];
   const rows: FeedSession[] = [];
-  const failed = new Set<string>();
-  let damaged: string[] = [];
-  try {
-    damaged = unreadableAgents();
-  } catch {
-    cannot(unread, "sessions", "The sessions can't be read.");
-  }
-  await Promise.all(SESSION_AGENTS.map(async (agent) => {
-    if (damaged.includes(agent.id)) failed.add(agent.label);
-    try {
-      const list = await cachedSessionList(args, undefined, agent.id);
-      for (const s of (Array.isArray(list) ? list : []) as ListedSession[]) {
-        const at = s.startTime || s.mtime;
-        if (s.sessionId && at) rows.push({ sessionId: s.sessionId, agent: agent.id, at, label: s.label, hidden: !!s.job, unlisted: !!s.isJunk });
-      }
-    } catch {
-      failed.add(agent.label);
-    }
-  }));
-  if (failed.size) {
-    const names = SESSION_AGENTS.map((a) => a.label).filter((label) => failed.has(label));
-    const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
-    cannot(unread, "sessions", `The sessions of ${list} can't be read.`);
-  }
+  // Agents with something that can't be read, and those with sessions all the same.
+  const [short, some] = [new Set<SessionAgentId>(), new Set<SessionAgentId>()];
+  const add = (agent: SessionAgentId, s: ListedSession) => {
+    const at = s.startTime || s.mtime;
+    if (!s.sessionId || !at) return;
+    some.add(agent);
+    rows.push({ sessionId: s.sessionId, agent, at, label: s.label, hidden: !!s.job, unlisted: !!s.isJunk });
+  };
+  await Promise.all([
+    // As the Sessions page has them: the same ones, with the same titles.
+    everySession().then((found) => {
+      for (const s of found.rows) add(s.tool, s);
+      for (const tool of found.unread) short.add(tool);
+    }).catch(() => { short.add("claude").add("codex"); }),
+    // That page has none of these. With the short ones, which are left out: they still name a start in the log.
+    cachedSessionList(["--limit", "100000", "--all"], undefined, "antigravity").then((list) => {
+      for (const s of (Array.isArray(list) ? list : []) as ListedSession[]) add("antigravity", s);
+      if (unreadableAgents().includes("antigravity")) short.add("antigravity");
+    }).catch(() => { short.add("antigravity"); }),
+  ]);
+  const of = (whole: boolean) => {
+    const names = SESSION_AGENTS.filter((a) => short.has(a.id) && some.has(a.id) !== whole).map((a) => a.label);
+    return names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
+  };
+  const [all, part] = [of(true), of(false)];
+  const said = [all && `The sessions of ${all} can't be read.`, part && `Some sessions of ${part} can't be read.`].filter(Boolean).join(" ");
+  if (said) cannot(unread, "sessions", said);
   return { rows: feedSessionRows(rows), unread };
 }
 

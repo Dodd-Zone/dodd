@@ -36,7 +36,7 @@ async function main() {
   put(".dodd/machine.yaml", JSON.stringify({ version: 1, providers: { http: { btc: { kind: "feed", url: "https://example.test/btc.json", projects: ["ATLAS"] } } } }));
   const activation = await import("@dodd/activation");
   const views = await import("@dodd/project-context/project-views");
-  const { accessRows, nextGrant } = await import("../lib/project-access");
+  const { accessRows, actionRights, nextGrant } = await import("../lib/project-access");
   const { grantResponse } = await import("../lib/project-app-api");
   const approve = () => {
     const row = activation.pendingGroups(workspace).groups.find((g) => g.group === "view:ATLAS/app")!;
@@ -52,6 +52,14 @@ async function main() {
     if (c.app.status !== "ok") throw new Error("no app");
     return grantResponse(workspace, "ATLAS", { ...nextGrant(rows(), new Set(add), new Set(remove)), artifact: c.app.artifact, ifRevision: c.revision, confirmed: true }, ownerClick);
   };
+
+  await check("what works through an action: itself, and each file, feed or request that it carries; nothing without it", () => {
+    const feeds = (...on: string[]) => actionRights(accessRows([
+      ...["project.feed.read", "project.trigger"].map((name) => ({ kind: "action" as const, name })), { kind: "feed" as const, name: "btc" }, { kind: "feed" as const, name: "eth" },
+    ].map((c) => (on.includes(c.name) ? { ...c, state: "on" as const } : { ...c, state: "off" as const, reason: "not-granted" as const })), null))["project.feed.read"];
+    assert.deepEqual([feeds(), feeds("btc", "eth"), feeds("project.feed.read"), feeds("project.feed.read", "btc"), feeds("project.feed.read", "btc", "project.trigger")].map((f) => f!.rights), [0, 0, 1, 2, 2]);
+    assert.equal(feeds()!.title, "Read feeds");
+  });
 
   await check("a freshly approved app: every declared capability is a request, none granted, none ticked by default", () => {
     const r = rows();

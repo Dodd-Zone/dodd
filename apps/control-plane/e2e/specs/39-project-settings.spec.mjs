@@ -126,6 +126,35 @@ flow("settings.save", { server: "empty" }, async ({ page, phone, go }) => {
   assert.notEqual(await form(page).getByLabel("Name", { exact: true }).inputValue(), "Another name");
 });
 
+flow("settings.kept", desktop, async ({ page, go }) => {
+  // By its role: after a reload the page as the server sent it is still there, hidden, for a moment.
+  const field = form(page).getByRole("textbox", { name: /^Description/ }), before = read(NOVA);
+  const tab = (name) => page.getByRole("navigation", { name: /: tabs$/ }).getByRole("link", { name, exact: true }).click();
+  await go(url("NOVA"));
+  await field.fill("Not saved yet");
+  await says(bar(page), /1 unsaved change: description/);
+  // Another tab of the project, a reload, another project: nothing asks, and the words are still there.
+  for (const leave of [async () => { await tab("Tasks"); await page.waitForURL(/tab=tasks/); await tab("Settings"); }, () => page.reload(), async () => {
+    await go(url("PULSE"));
+    await field.waitFor();
+    assert.notEqual(await field.inputValue(), "Not saved yet", "they belong to one project");
+    assert.equal(await bar(page).getByRole("button").count(), 0);
+    await go(url("NOVA"));
+  }]) {
+    await leave();
+    await says(bar(page), /1 unsaved change: description/);
+    assert.equal(await field.inputValue(), "Not saved yet");
+    assert.equal(await page.getByRole("alertdialog").count(), 0);
+  }
+  assert.equal(read(NOVA), before);
+  await press(page, "Discard");
+  await eventually(async () => assert.equal(await bar(page).getByRole("button").count(), 0));
+  await page.reload();
+  await field.waitFor();
+  assert.notEqual(await field.inputValue(), "Not saved yet");
+  assert.equal(await bar(page).getByRole("button").count(), 0);
+});
+
 flow("settings.look", { server: "empty" }, async ({ page, phone, go }) => {
   await go(url("ATLAS"));
   await says(section(page, "Folder and repositories"), /projects\/atlas.*core example\/core.*tools example\/tools folder missing.*docs example\/docs no folder set/);

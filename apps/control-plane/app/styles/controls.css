@@ -21,20 +21,6 @@
   outline: none;
 }
 
-/* Icon and input share a single field. Paint the edge inside the wrapper so
-   the editable area keeps the full field height. */
-.ibd-search {
-  display: flex; align-items: center; gap: 8px; padding: 0 10px;
-  outline: 1px solid var(--line-strong); outline-offset: -1px; border-radius: var(--radius);
-  background: var(--field-ground); color: var(--fg-3);
-}
-.ibd-search input {
-  flex: 1; min-width: 0; min-height: var(--field-height); margin: 0; padding: 0;
-  background: var(--field-ground); border: 0; outline: none; color: var(--fg); font: 400 13px/18px var(--font-sans);
-}
-.ibd-search input::placeholder { color: var(--fg-3); }
-.ibd-search:focus-within { outline-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-line); }
-
 /* ---- Calendar ---- */
 .i.flip { transform: rotate(180deg); }
 .dp-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 6px; padding: 6px 2px 0; border-top: 1px solid var(--line); }

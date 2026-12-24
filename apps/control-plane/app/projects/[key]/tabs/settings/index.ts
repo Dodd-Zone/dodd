@@ -10,6 +10,7 @@ import { readCapabilities, type ReadCapabilities } from "@/lib/project-app-api";
 import type { ProjectSettingsForm } from "@/lib/project-settings-form";
 import { customTabs } from "../custom";
 import { hasApp } from "../custom/load";
+import { firstTabs, type FirstTab } from "./form";
 import { SettingsTab } from "./SettingsTab";
 
 /** What goes with a project that is only in the task settings. */
@@ -28,7 +29,7 @@ export interface SettingsView {
   /** The project has no file, and what that means; null: it has one. */
   hint: string | null;
   /** The tabs it can open with. */
-  first: { id: string; name: string }[];
+  first: FirstTab[];
   /** The names of the widgets on its Overview. */
   widgets: string[];
   /** What of the branding can't be used, so that the dashboard's own stands there. The logo says so in its field. */
@@ -66,7 +67,7 @@ const load = pageLoader("Settings", {} as SettingsView, (key: string) => {
   return {
     form,
     hint: record ? null : hintOf(project.oldFile),
-    first: [...OWN_TABS, ...customTabs(project).tabs.map(({ id, name }) => ({ id, name }))],
+    first: firstTabs(OWN_TABS, customTabs(project), form.values.defaultTab),
     widgets: (record?.manifest.ui?.widgets ?? []).map((w) => w.label),
     unused: project.branding.fallbacks.filter((f) => f.field !== "logo").map((f) => f.reason),
     access: record && hasApp(record) ? readCapabilities(WORKSPACE_ROOT, key) : null,

@@ -65,7 +65,7 @@ export const TASK: RecordKind<TaskRecord, Task> = {
         <LinkedRecords
           {...at}
           links={[
-            ...missions.map((m) => ({ what: "Mission", label: m.title, href: missionHref(m.slug) })),
+            ...missions.map((m) => ({ what: "Mission", label: m.title, href: missionHref(m.slug), mission: m.slug })),
             ...steps.map((s) => ({ what: "Roadmap step", label: `${s.title} · ${s.roadmapTitle}`, href: roadmapHref(s.roadmap, s.stream) })),
             { what: "Project", label: project ?? "", href: project && projectHref(project) },
           ]}

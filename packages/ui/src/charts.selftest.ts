@@ -49,7 +49,7 @@ test('Run dots: a run that never started or is not known is not ok, and no answe
 const line = (options: Partial<HealthLine>) => render(createElement(HealthStrip, { lines: [{ name: 'Jobs', state: 'healthy', ...options }] }));
 
 test('Health strip: every line says its state, and what is not known is never healthy', () => {
-  assert.deepEqual(HEALTH_STATES.map((state) => words(line({ state }))), ['healthy: Jobs', 'failed: Jobs · failed', 'stale: Jobs · stale', 'unavailable: Jobs · status unavailable', 'Jobs · Loading…']);
+  assert.deepEqual(HEALTH_STATES.map((state) => words(line({ state }))), ['healthy: Jobs', 'recovered: Jobs · ok since', 'failed: Jobs · failed', 'stale: Jobs · stale', 'unavailable: Jobs · status unavailable', 'Jobs · Loading…']);
   assert.equal(words(line({ state: 'failed', text: '46 of 47 ok', detail: 'review · 03:00' })), 'failed: Jobs · 46 of 47 okreview · 03:00');
   for (const state of [null, undefined]) assert.match(line({ state }), /data-state="unavailable"/);
   assert.equal(words(line({ state: null, text: '46 of 47 ok' })), 'unavailable: Jobs · status unavailable · 46 of 47 ok', 'an old answer does not stand alone');

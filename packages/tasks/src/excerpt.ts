@@ -12,10 +12,23 @@ export function cutAtWord(text: string, max: number): string {
 /** What must not stand before the "…": a comma, an open bracket, half of an emoji. */
 const LOOSE_END = /(?:[\s,;:([–—-]|[\uD800-\uDBFF])+$/;
 
-const OPENS = `(^|[\\s([{"'“‘*_~])`;
-const CLOSES = `(?=$|[\\s)\\]}"'”’.,;:!?*_~])`;
-// Two marks around words. A mark stands at the edge of a word: the stars of "src/**/*.ts" and of "2 * 3" stay, and so does "__init__".
-const STARS = new RegExp(`${OPENS}(\\*{1,3}|~~)(?=[\\p{L}\\p{N}"'“‘([*_~])(.*?[^\\s*~])\\2${CLOSES}`, "gmu");
+/** Stand for a piece of code while the marks around it go: what is in backticks is no markdown. */
+const [CODE, END] = ["\uE000", "\uE001"];
+const OPENS = `(^|[\\s([{"'“‘*_~${END}])`;
+const CLOSES = `(?=$|[\\s)\\]}"'”’.,;:!?…–—*_~${CODE}]|\\p{Extended_Pictographic})`;
+const WORD = "\\p{L}\\p{N}";
+const INSIDE = "(?:.|\\n(?!\\s*\\n))*?";
+// What must not follow a mark that opens: then it is a star of "src/**/*.ts", of "*.ts, *.js" or of "2 * 3".
+const NO_START = "(?!\\**[\\s.,;:/\\\\)\\]}])";
+// Two marks around words, also over a line break but not over an empty line. A mark stands at the edge of a word, so "x**2 + y**2" and "__init__"
+// stay. Bold can begin with a dot or a slash (".env", "/api") where no star is inside and a word ends it, unlike "**/a.ts, **/b.ts".
+const BOLD = [
+  new RegExp(`(^|[^${WORD}])(\\*{3})${NO_START}([^*]*[^\\s*~])\\2(?![${WORD}])`, "gmu"),
+  new RegExp(`(^|[^${WORD}])(\\*\\*|~~)${NO_START}(${INSIDE}[^\\s*~])\\2(?![${WORD}])`, "gmu"),
+  new RegExp(`(^|[^${WORD}])(\\*\\*)(?=[./]\\S)([^*\\n]*[${WORD}])\\2(?![${WORD}/])`, "gmu"),
+];
+/** Never one half of two stars, and not after a comma or a slash: "*_test.go,*_spec.rb". */
+const STAR = new RegExp(`(^|[\\s([{"'“‘_~–—→←↔⇒${END}])(\\*)(?!\\*)${NO_START}(${INSIDE}[^\\s*~,/])\\*(?!\\*)(?=$|[\\s)\\]}"'”’.,;:!?…–—→←↔⇒_~${CODE}]|\\p{Extended_Pictographic})`, "gmu");
 const LINES = new RegExp(`${OPENS}(_{1,2})(?=\\S)([^_]*\\s[^_]*[^\\s_])\\2${CLOSES}`, "gmu");
 
 const IMAGE = /!\[([^\]]*)\]\([^)]*\)/g;
@@ -27,16 +40,19 @@ const outsideCode = (text: string) => {
     .replace(/\[\[(?:[^\]|]*\|)?([^\]]+)\]\]/g, "$1")
     .replace(/^ {0,3}(?:#{1,6}|>|[-*+]) +(?:\[[ xX]\] +)?/gm, "");
   // One inside another: "**all of *it* **".
-  for (let depth = 0; depth < 3; depth++) words = words.replace(STARS, "$1$3").replace(LINES, "$1$3");
+  for (let depth = 0; depth < 3; depth++) words = [...BOLD, STAR, LINES].reduce((left, marks) => left.replace(marks, "$1$3"), words);
   return words;
 };
 
 const wordsOf = (markdown: string): string => {
-  const words = markdown
+  const code: string[] = [];
+  const text = markdown
+    .replace(/[\uE000\uE001]/g, "")
+    .replace(/\r\n?/g, "\n")
     .replace(/^ {0,3}(?:```|~~~).*$/gm, " ")
-    .split(/(`+[^`]*`+)/)
-    .map((part, i) => (i % 2 ? part.replace(/`/g, "") : outsideCode(part)))
-    .join("")
+    .replace(/`+[^`]*`+/g, (part) => `${CODE}${code.push(part.replace(/`/g, "")) - 1}${END}`);
+  const words = outsideCode(text)
+    .replace(/\uE000(\d+)\uE001/g, (_, n: string) => code[Number(n)]!)
     .replace(/\s+/g, " ")
     .trim();
   return words || (markdown.includes("![") ? "a picture" : "");

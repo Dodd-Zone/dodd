@@ -9,7 +9,8 @@
 //     (none when those are of different missions). For an agent, the task it names, else liveByTask.
 //   mission: the task names it (`[[<slug>]]`, or the older `project: <slug>`), or the item was found in the
 //     mission's own folder (each mission that holds a log of the session that asked).
-//   step: a roadmap step that uses the task.
+//   step: a roadmap step that uses the task that asked, that the owner's action names or that an agent is on. What a session asked or left
+//     behind is at no step: the session may have worked on many tasks, and nothing says which step waits for it.
 
 import type { Task } from "@dodd/tasks";
 import { slugsNamedBy } from "@dodd/tasks/derive";
@@ -98,12 +99,12 @@ export function buildTies(input: TiesInput): Ties {
   const missionsOf = (t: Task) => [...slugsNamedBy(t)].filter((s) => missions.has(s));
   const placesOf = (t: Task) => { const own = missionsOf(t); return own.length ? own : [homes.get(t.project ?? "") ?? []].flat().filter((s) => missions.has(s)); };
 
-  /** Puts one thing at each of its places, once each. */
-  function place(projects: readonly (string | null)[], of: readonly Task[], folders: readonly string[], add: (tie: Tie) => void) {
+  /** Puts one thing at each of its places, once each. `stepsOf`: the tasks whose steps are among them. */
+  function place(projects: readonly (string | null)[], of: readonly Task[], folders: readonly string[], add: (tie: Tie) => void, stepsOf = of) {
     const keys = {
       projects: projects.filter((k): k is string => !!k),
       missions: [...of.flatMap(placesOf), ...folders.filter((f) => missions.has(f))],
-      steps: of.flatMap((t) => steps.get(t.id) ?? []),
+      steps: stepsOf.flatMap((t) => steps.get(t.id) ?? []),
     };
     for (const where of ["projects", "missions", "steps"] as const) {
       for (const key of new Set(keys[where])) {
@@ -130,7 +131,8 @@ export function buildTies(input: TiesInput): Ties {
     if (!isCounted(item)) continue;
     const waiting: TieWaiting = { id: item.id, kind: item.kind, title: item.title, href: `/review?${new URLSearchParams({ item: item.id })}`, since: item.waitingSince, askedBy: item.askedBy && { label: item.askedBy.label, task: item.askedBy.kind === "task" } };
     const folders = (input.foundIn.get(item.id) ?? []).flatMap((file) => /^(?:content\/)?missions\/([^/]+)\//.exec(file)?.[1] ?? []);
-    place([item.project], tasksOf(item.askedBy), folders, (tie) => tie.waiting.push(waiting));
+    const of = tasksOf(item.askedBy);
+    place([item.project], of, folders, (tie) => tie.waiting.push(waiting), item.askedBy?.kind === "task" ? of : []);
   }
   for (const { id, title, project, roadmap, task } of input.ownerActions) {
     const waiting: TieWaiting = { id, kind: "owner", title, href: task?.href ?? roadmap.href, since: null, askedBy: { label: roadmap.title, task: false } };

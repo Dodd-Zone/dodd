@@ -96,7 +96,10 @@ void (async () => {
   const { openJobsService } = await import("@dodd/jobs");
   const { store } = openJobsService();
   const ran = (jobName: string, hours: number, status: "success" | "failed", more: object = {}) => store.finishRun(store.startRun({ jobName, trigger: "cron", startedAt: ago(hours) }), { status, endedAt: ago(hours - 0.05), ...more });
-  for (let i = 0; i < 45; i++) ran(["inbox-digest", "link-check"][i % 2]!, 23.5 - i / 2, "success");
+  for (let i = 0; i < 45; i++) {
+    if (!quiet && i === 28) ran("link-check", 9.7, "failed", { error: "exit 1" }); // the next one is well again
+    ran(["inbox-digest", "link-check"][i % 2]!, 23.5 - i / 2, "success");
+  }
   if (!quiet) {
     ran("usage-report", 5, "success", { degraded: true });
     ran("nightly-review", 3, "failed", { error: "exit 1" });

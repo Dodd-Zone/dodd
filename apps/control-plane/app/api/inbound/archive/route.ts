@@ -57,7 +57,10 @@ export async function POST(req: Request): Promise<NextResponse> {
   try {
     previous = setArchived(source, key, archived, activityAt, archived ? null : asArchiveEntry(body.previous), asked);
   } catch (error) {
-    if (!(error instanceof ArchiveUnreadableError)) throw error;
+    if (!(error instanceof ArchiveUnreadableError)) {
+      log.warn("the archive can't be written", { source, key, error: (error as Error).message });
+      return NextResponse.json({ error: "The archive file (.dodd/inbound/archive.json) can't be written. Check that nothing has it open and that the disk has room." }, { status: 500 });
+    }
     log.warn("the archive can't be read", { source, key });
     return NextResponse.json({ error: error.message }, { status: 409 });
   }

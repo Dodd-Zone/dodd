@@ -1,12 +1,13 @@
 import type { ElementType, ReactElement } from 'react';
+import { iconTree } from '../icons/svg.ts';
 import { toReact } from '../react.ts';
 import { RunDots, type RunDotsProps } from '../run-dots/RunDots.tsx';
 import { glyphTree } from '../status/glyphs.ts';
 import { textOf } from '../text.ts';
 import { isSafeHref } from '../text-link/tree.ts';
 
-/** `stale` is a source whose last answer is too old, `unavailable` one that can't be read. */
-export const HEALTH_STATES = ['healthy', 'failed', 'stale', 'unavailable', 'loading'] as const;
+/** `stale` is a source whose last answer is too old, `unavailable` one that can't be read, `recovered` one that failed and is well since. */
+export const HEALTH_STATES = ['healthy', 'recovered', 'failed', 'stale', 'unavailable', 'loading'] as const;
 export type HealthState = (typeof HEALTH_STATES)[number];
 
 export interface HealthLine {
@@ -35,12 +36,14 @@ export interface HealthStripProps {
 }
 
 /** Said for a line without a text; a healthy one then shows its name alone. */
-const WORDS: Record<HealthState, string> = { healthy: '', failed: 'failed', stale: 'stale', unavailable: 'status unavailable', loading: 'Loading…' };
+const WORDS: Record<HealthState, string> = { healthy: '', recovered: 'ok since', failed: 'failed', stale: 'stale', unavailable: 'status unavailable', loading: 'Loading…' };
 /** A circle with a dash: not one of the eight statuses, because nothing is known here. */
 const NOTHING_KNOWN = (
   <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" focusable="false"><circle cx="8" cy="8" r="5.25" /><path d="M6 8h4" /></svg>
 );
 const GLYPHS: Record<HealthState, ReactElement | null> = {
+  // No check beside the word "failed", and nothing that asks for a look: an arrow back, without a colour.
+  recovered: toReact(iconTree('restore')),
   healthy: toReact(glyphTree('done')), failed: toReact(glyphTree('failed')), stale: toReact(glyphTree('waiting')), unavailable: NOTHING_KNOWN, loading: null,
 };
 

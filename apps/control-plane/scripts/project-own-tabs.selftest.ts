@@ -34,8 +34,8 @@ const check = async (name: string, fn: () => unknown) => {
   }
 };
 /** Nothing in this folder can be opened meanwhile. Rights can't do that on every system. */
-const shut = async (rel: string, fn: () => Promise<void>) => {
-  const real = { openSync: fs.openSync, readFileSync: fs.readFileSync, readdirSync: fs.readdirSync } as Record<string, unknown>;
+const shut = async (rel: string, fn: () => Promise<void> | void, calls = ["openSync", "readFileSync", "readdirSync"]) => {
+  const real = Object.fromEntries(calls.map((name) => [name, (fs as unknown as Record<string, unknown>)[name]]));
   for (const [name, call] of Object.entries(real)) {
     Object.assign(fs, { [name]: (file: unknown, ...rest: unknown[]) => {
       if (typeof file === "string" && !path.relative(at(rel), file).startsWith("..")) throw Object.assign(new Error(`EACCES: permission denied, open '${file}'`), { code: "EACCES" });
@@ -110,12 +110,35 @@ async function main() {
     const bytes = fs.readFileSync(at(WEEKLY)), found = findProject("AA");
     assert.deepEqual([shown!.provenance.sha256, shown!.provenance.bytes], [createHash("sha256").update(bytes).digest("hex"), bytes.length]);
     assert.ok("project" in found);
-    const asked = (version: string) => reportDocument(workspace, found.project.record!, "weekly", version);
-    const document = asked(shown!.version);
+    const asked = (stamp: string) => reportDocument(workspace, found.project.record!, "weekly", stamp);
+    const document = asked(shown!.stamp);
     assert.ok(document.ok && document.html.includes("I".repeat(n)));
     put(WEEKLY, "<h1>Weekly report</h1>");
-    const refused = asked(shown!.version);
-    assert.deepEqual([refused.ok, "status" in refused && refused.status], [false, 409], "a frame never gets another version than its page speaks of");
+    const is = () => (loadReport("AA", "weekly")).then((r) => r.shown!);
+    const refuses = (stamp: string, why: string) => {
+      const answer = asked(stamp);
+      assert.deepEqual([answer.ok, "status" in answer && answer.status], [false, 409], why);
+    };
+    refuses(shown!.stamp, "a frame never gets another version than its page speaks of");
+    // What the page says beside the words belongs to it, too: when it was changed, and a notice.
+    const one = await is();
+    fs.utimesSync(at(WEEKLY), 1_700_000_000, 1_700_000_000);
+    refuses(one.stamp, "saved again");
+    const again = await is();
+    assert.equal(again.version, one.version, "the words are the same, so an open frame stays");
+    put("content/_kit/dodd-kit.css", "@import 'x.css';");
+    refuses(again.stamp, "with a notice about the kit's stylesheet");
+    assert.equal((await is()).version, one.version);
+    fs.rmSync(at("content/_kit"), { recursive: true });
+    // It goes between the two readings of one request.
+    let reads = 0;
+    Object.assign(fs, { openSync: (file: fs.PathLike, ...rest: [never, never]) => {
+      if (String(file).endsWith("weekly.html") && ++reads === 2) fs.rmSync(at(WEEKLY));
+      return real(file, ...rest);
+    } });
+    try { assert.match((asked("") as { reason: string }).reason, /does not exist|cannot be read/); } finally { Object.assign(fs, { openSync: real }); }
+    assert.equal(reads, 2);
+    put(WEEKLY, "<h1>Weekly report</h1>");
   });
 
   await check("a script of the report's own is told from its data and from one that is commented out", async () => {
@@ -125,6 +148,9 @@ async function main() {
       ["<!-- <script>draw()</script> --><p>One</p>", false], ["<p>&lt;script&gt;</p>", false],
       ["<!-- one --><script>draw()</script><!-- two -->", true], ["<!--><script>draw()</script>", true], ["<p>One</p><!-- <script>draw()</script>", false],
       ['<script type="application/json">{"a":"<!-- <script>"}</script><p>One</p>', false], ['<script type="application/json">{"a":"<!--"}</script><script>draw()</script>', true],
+      ["<style>/* <!-- */</style><script>draw()</script>", true], ["<title><script></title><p>One</p>", false], ["<textarea><!--</textarea><script>draw()</script>", true],
+      ["<title-bar><script>draw()</script></title-bar>", true], ["<script-note>One</script-note>", false], ["<script type='text/x-javascript'>draw()</script>", true],
+      ["<!-- one --!><script>draw()</script>", true], ["<!---><script>draw()</script>", true], ["<!----><script>draw()</script>", true],
     ] as const) assert.equal(bringsScript(markup), brings, markup);
   });
 
@@ -132,6 +158,7 @@ async function main() {
     const full = (text: string) => text.repeat(Math.floor((1024 * 1024) / text.length));
     for (const [start, text, brings] of [
       ["", "<!--", false], ["", "<!-- -->", false], ["", "<script type=text/plain ", false], ["", "<script type=text/plain>", false], ["", "<script type=text/plain></script>", false],
+      ["", "<style>", false], ["", "<style></style>", false], ["<!--", "--", false],
       ["<script", " type=application/a+", true], ["<script type", " ", true],
     ] as const) {
       const markup = start + full(text), started = performance.now();
@@ -213,6 +240,7 @@ async function main() {
       assert.deepEqual(await status(), [undefined, "ok", true, false]);
     });
     await shut(`${DIR}/app`, async () => assert.deepEqual(await status(), [undefined, "ok", true, null]));
+    await shut(`${DIR}/app`, () => assert.equal(own().app, true, "a folder that may not be looked into is no missing app"), ["lstatSync"]);
     const objects = at(".dodd/activation/objects");
     for (const file of fs.readdirSync(objects, { recursive: true, withFileTypes: true })) if (file.isFile()) fs.writeFileSync(path.join(file.parentPath, file.name), "damaged");
     assert.deepEqual([own().closed.has("app"), (await status()).slice(0, 2)], [true, [undefined, "damaged"]]);

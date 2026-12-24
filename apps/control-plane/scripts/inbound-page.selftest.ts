@@ -1,0 +1,136 @@
+// @selftest react-server
+// Self-test: what the Inbound page and its open record are read from (lib/pages/inbound.ts), over a made-up feed.
+//   - a row holds its identity, its title in one line, and a project and a time only where the source gives them;
+//   - a source that failed, was read in part or was never read is named with its reason above the list, whatever is drawn
+//     there; one whose rows were all read but are old says why in its group;
+//   - a record that no source sends is missing, and one whose source failed is unreadable, not missing;
+//   - a record has its address, the time that archiving remembers and what the source's columns and detail say.
+// Run: node --conditions=react-server --import tsx scripts/inbound-page.selftest.ts
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { registerHooks } from "node:module";
+import os from "node:os";
+import path from "node:path";
+import type { InboundFeed, InboundRow, SourceResult } from "../lib/data/inbound";
+
+const root = fs.mkdtempSync(path.join(os.tmpdir(), "dodd-inbound-page-"));
+process.env.DODD_HOME = root;
+delete process.env.DODD_WORKSPACE;
+
+void (async () => {
+  try {
+    // Next's bundler gives a server file this part of next/navigation; plain Node would load the browser's.
+    registerHooks({ resolve: (name, context, next) => next(name === "next/navigation" ? "next/dist/client/components/navigation.react-server.js" : name, context) });
+    const { inboundPageOf, inboundRecordOf } = await import("../lib/pages/inbound");
+
+    const row = (source: string, key: string, more: Partial<InboundRow> = {}): InboundRow => ({ source, srcLabel: source, type: "item", key, id: `${source}:${key}`, title: `Title of ${key}`, ...more });
+    const hourAgo = new Date(Date.now() - 3600_000).toISOString();
+    const feed = (sources: Record<string, SourceResult>, problems: string[] = []): InboundFeed => ({
+      sources,
+      all: [],
+      problems,
+      tabs: Object.keys(sources).map((id) => ({ id, label: id === "mail" ? "Support mail" : id, renderer: "provider", table: sources[id]!.table })),
+    });
+    const read = (rows: InboundRow[], more: Partial<SourceResult> = {}): SourceResult => ({ rows, cached: true, fetchedAt: hourAgo, ...more });
+
+    // What a row holds.
+    const one = inboundPageOf(feed({
+      mail: read([
+        row("mail", "a", { title: "Line one\nline ‮two", age_iso: hourAgo, meta: { project: "atlas" } }),
+        row("mail", "b", { title: "", age_iso: "soon", archived: true }),
+        row("mail", "c", { returned: true, decision: { kind: "review-request", label: null } }),
+        row("mail", "d", { age_iso: 5 as never, title: "x".repeat(400) }),
+      ]),
+    }));
+    const [a, b, c, d] = one.rows;
+    assert.deepEqual([a!.id, a!.title, a!.time, a!.project, a!.state], ["mail:a", "Line one line two", hourAgo, "atlas", "open"]);
+    assert.deepEqual([b!.title, b!.time, b!.project, b!.state], ["b", null, null, "archived"], "a row with no title says its key; a time that is no time is none");
+    assert.deepEqual([c!.state, c!.decision], ["returned", true]);
+    assert.equal(d!.time, null);
+    assert.equal(d!.title.length, 300);
+    assert.equal(one.sources[0]!.note, "read 1h ago");
+    assert.deepEqual([one.sources[0]!.warns, one.partial], [false, []]);
+
+    // What may be missing is above the list, with rows or without. What was read and is only old is said in the group.
+    const off = { job: "fetch-mail", enabled: false, managedBy: "jobs", lastSuccessAt: null, lastRunAt: null };
+    const wrong = inboundPageOf(feed({
+      mail: read([], { cached: false, fetchedAt: undefined, error: "The token was refused." }),
+      forms: read([row("forms", "f")], { error: "Only some could be read.", detail: "page 2: timed out" }),
+      old: read([row("old", "o", { archived: true })], { error: "Could not be read." }),
+      never: { rows: [], cached: false, hint: "Its job has not run yet." },
+      gone: { rows: [], cached: false, hint: "No cache at gone.json.", fetchStatus: { state: "ok", at: hourAgo } },
+      late: read([row("late", "l")], { fetchStatus: { state: "failed", at: hourAgo, reason: "offline" } }),
+      still: read([row("still", "s")], { producer: off }),
+      shut: read([row("shut", "s", { archived: true })], { producer: off }),
+    }, ["module \"x\": two sources share an id"]));
+    const source = (id: string) => wrong.sources.find((s) => s.id === id)!;
+    const said = (name: string) => wrong.partial.find((p) => p.name === name)?.reason ?? "";
+    assert.deepEqual(wrong.partial.map((p) => p.name), ["Inbound sources", "Support mail", "forms", "old", "never", "gone", "late", "shut"]);
+    assert.match(said("Support mail"), /The token was refused/);
+    assert.match(said("forms"), /Only some could be read\. page 2: timed out/);
+    assert.match(said("never"), /Its job has not run yet/);
+    assert.match(said("gone"), /No cache at gone\.json/, "a status that says all is well does not hide that nothing was read");
+    assert.match(said("late"), /last fetch failed/i);
+    assert.deepEqual([source("forms").note, source("late").note], ["read in part", "out of date"]);
+    assert.match(source("still").note!, /fetch-mail is switched off/, "rows that are only old say so in their group");
+    assert.equal(source("still").warns, true);
+    assert.match(said("shut"), /switched off/, "and above the list where there is no group");
+    for (const id of ["mail", "never", "gone"]) assert.throws(() => inboundRecordOf(feed({ [id]: { rows: [], cached: false, hint: "Not read." } }), `${id}:x`), /can't be read: Not read/, "a record of a source that was never read is not gone");
+
+    // The order and the filters of a source's own table.
+    const table = {
+      columns: [{ header: "Record" }, { header: "State" }],
+      filters: [{ id: "", label: "All" }, { id: "mine", label: "Mine" }],
+      items: {
+        a: { group: "g", sort: "1", filters: ["", "mine"], cells: [[{ text: "a" }], [{ text: "waits" }]], detail: { title: "About a", facts: [{ label: "From", cells: [{ text: "Sam" }] }], note: "Said by the source." } },
+        b: { group: "g", sort: "2", filters: [""], cells: [[], []] },
+      },
+    } as never;
+    const tabled = feed({ gh: read([row("gh", "a", { url: "https://example.invalid/a", age_iso: hourAgo }), row("gh", "b", { url: "javascript:alert(1)" }), row("gh", "bad", { id: undefined })], { table }) });
+    const listed = inboundPageOf(tabled);
+    assert.deepEqual(listed.rows.map((r) => r.key), ["b", "a", "bad"], "the table's order, and a row outside it last");
+    assert.deepEqual(listed.filters, { mine: "Mine" });
+    assert.equal(listed.sources[0]!.about, null);
+    const untitled = (columns: unknown) => inboundPageOf(feed({ gh: read([row("gh", "a", { title: undefined }), row("gh", "b", { title: undefined })], { table: { ...(table as object), columns } as never }) })).rows;
+    assert.deepEqual(untitled([{ header: "Record" }, { header: "State", fill: true }]).map((r) => r.title), ["b", "waits"], "a row with no title is called what the table's fill column says, else its key");
+    assert.equal(untitled([{ header: "Record" }, { header: "State" }]).find((r) => r.key === "a")!.title, "a", "without a fill column, the first cell");
+    const noted = feed({ gh: read([row("gh", "a")], { table: { ...(table as object), note: "At most 50 are read." } as never }) });
+    assert.equal(inboundPageOf(noted).sources[0]!.about, "At most 50 are read.", "the table's note goes into the source's group");
+    assert.deepEqual(listed.rows.find((r) => r.key === "a")!.filters, ["mine"]);
+
+    // One record.
+    const record = inboundRecordOf(tabled, "gh:a")!;
+    assert.deepEqual([record.url, record.activityAt, record.archivable], ["https://example.invalid/a", hourAgo, true]);
+    assert.deepEqual(record.detail.facts!.map((f) => f.label), ["Record", "State", "From"], "the source's columns stand before its own facts");
+    assert.equal(record.detail.note, "Said by the source.");
+    assert.equal(inboundRecordOf(tabled, "gh:b")!.url, null, "an address that is no web address is not one");
+    assert.equal(inboundRecordOf(tabled, "gh:bad")!.archivable, false, "a row without an identity can't be archived");
+    assert.equal(inboundRecordOf(tabled, "gh:gone"), null);
+    assert.equal(inboundRecordOf(tabled, "nobody:a"), null);
+    assert.throws(() => inboundRecordOf(feed({ mail: read([], { error: "The token was refused." }) }), "mail:a"), /Support mail can't be read: The token was refused/);
+
+    // A cache file of another shape is not a source with nothing in it.
+    const { buildInboundFeed } = await import("../lib/data/inbound");
+    const put = (rel: string, text: string) => {
+      fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+      fs.writeFileSync(path.join(root, rel), text);
+    };
+    put("dodd.config.yaml", "moduleRoots: [mods]\n");
+    put("mods/feed/dodd.module.yaml", "name: feed\ncontributes:\n  inbound:\n    - { id: odd, label: Odd feed, reader: rows-file, renderer: github, cache: odd.json }\n");
+    put(".dodd/cache/odd.json", JSON.stringify({ fetchedAt: hourAgo, items: [{ key: "a" }] }));
+    const odd = inboundPageOf(await buildInboundFeed());
+    assert.deepEqual([odd.rows, odd.partial.map((p) => p.name), odd.sources[0]!.note], [[], ["Odd feed"], "could not read"]);
+    assert.match(odd.partial[0]!.reason, /holds no list of rows/);
+    console.log("inbound page: all passed");
+  } finally {
+    // Reading the feed may leave a watcher on the workspace, and Windows does not remove a watched folder: that is no failure.
+    try {
+      fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    } catch {
+      console.warn(`left behind: ${root}`);
+    }
+  }
+})().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

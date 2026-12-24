@@ -3,7 +3,7 @@
 // Run: node --import tsx scripts/project-settings-tab.selftest.ts
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { draftOf, LOGO_MAX_KIB, refusalOf, saveOf, untouched } from "../app/projects/[key]/tabs/settings/form";
+import { draftOf, firstTabs, LOGO_MAX_KIB, refusalOf, saveOf, untouched } from "../app/projects/[key]/tabs/settings/form";
 import { LOGO_MAX_BYTES } from "../lib/project-branding";
 import type { ProjectSettingsForm } from "../lib/project-settings-form";
 
@@ -23,6 +23,14 @@ test("a save sends only what changed", () => {
   assert.deepEqual(saveOf(form, { alias: " " }).patch, {});
   assert.deepEqual(saveOf(form, { logo: "" }), { ifRevision: "r1", patch: {}, logo: null });
   assert.deepEqual(saveOf(form, { logo: "data:image/svg+xml;base64,PHN2Zz4=" }).logo, { type: "image/svg+xml", data: "PHN2Zz4=" });
+});
+
+test("an id that is one of Dodd's tabs by now still means the project's page", () => {
+  const own = [{ id: "overview", name: "Overview" }, { id: "missions", name: "Missions" }];
+  const custom = { tabs: [{ id: "weekly", name: "Weekly" }, { id: "missions-page", name: "Our plan" }], moved: new Map([["missions", "missions-page"]]) };
+  assert.deepEqual(firstTabs(own, custom, "missions").map((t) => Object.values(t).join(": ")), ["overview: Overview", "weekly: Weekly", "missions: Our plan"]);
+  assert.deepEqual(firstTabs(own, custom, "missions-page").at(-1), { id: "missions-page", name: "Our plan" });
+  assert.deepEqual(firstTabs(own, { tabs: [], moved: new Map() }, null), own);
 });
 
 test("a refusal stands at its field, and the Save bar names the field", () => {

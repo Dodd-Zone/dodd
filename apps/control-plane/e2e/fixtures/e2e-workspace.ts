@@ -124,7 +124,7 @@ exports.createDashboardProvider = () => ({
         detail: { title: r.title || r.key, meta: (m.repo || "") + " · " + (m.author || ""), facts: [{ label: "State", cells: [{ text: m.state || "open", kind: "chip", tone: m.tone }] }], blocks: [{ heading: "Summary", text: m.body || "No further detail." }] },
       };
     }
-    return { rows, cached: true, pastCount: 0, table: { version: 1, columns: [{ header: "Title", fill: true }, { header: "Repository", mono: true }, { header: "State" }, { header: "Age" }], filters: [{ id: "", label: "All" }, { id: "decision", label: "Needs decision" }], empty: "Nothing waiting.", items } };
+    return { rows, cached: true, pastCount: 0, table: { version: 1, ...(id === "fx-reviews" ? { note: "At most 50 requests are read." } : {}), columns: [{ header: "Title", fill: true }, { header: "Repository", mono: true }, { header: "State" }, { header: "Age" }], filters: [{ id: "", label: "All" }, { id: "decision", label: "Needs decision" }], empty: "Nothing waiting.", items } };
   },
 });
 `);
