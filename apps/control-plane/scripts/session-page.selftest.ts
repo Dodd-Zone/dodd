@@ -152,7 +152,8 @@ test("the open session", async (t) => {
     };
     assert.equal(line([["Read", "a.ts"], ["Read", "a.ts"], ["Edit", "a.ts"], ["Write", "b.ts"]]), "Ran 4 tools: read 1 file, changed 2 files", "a file that was read twice is one");
     assert.equal(line([["Read", "a.ts"], ["Grep", "x"]], { Read: 120, Grep: 3 }), "Ran 125 tools: read files, searched", "no number where not every call is known");
-    assert.equal(line([["Edit", "a.ts", "refused"], ["Bash", "ls", "refused"]]), "Ran 2 tools", "what was refused did nothing");
+    assert.equal(line([["Edit", "a.ts", "refused"], ["Bash", "ls", "refused"]]), "Tried 2 tools", "what was refused did nothing");
+    assert.equal(line([["Edit", "a.ts", "refused"], ["Edit", "b.ts", "refused"]], { Edit: 100 }), "Ran 102 tools: changed files", "not every call is listed");
     assert.equal(line([["Write", "a.ts", "failed"], ["Edit", "b.ts", "failed"], ["Read", "c.ts"], ["Read", "d.ts", "failed"], ["Grep", "x", "refused"]]), "Ran 5 tools: read 1 file", "nor is a change that failed one");
     assert.equal(line([["Bash", "npm test", "failed"], ["Bash", "git push", "refused"]]), "Ran 2 tools: ran 1 command", "a command that failed has run");
     assert.equal(line([["Bash", "ls", "refused"]], { Bash: 1, Read: 100 }), "Ran 102 tools: ran commands, read files");

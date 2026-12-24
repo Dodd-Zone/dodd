@@ -159,21 +159,21 @@ export const SENTENCES: Record<string, (row: FeedRow, packs?: Record<string, str
   },
 };
 
-/** So many signs surely fit into the two lines of a phone and of a list of middle width, and so many of a title stay in any case. A wide one, such as a Japanese letter or an emoji, counts as two. */
+/** So many signs surely fit into the two lines of a phone and of a list of middle width, and so many of a title stay in any case. A wide one, such as a Japanese letter or an emoji, counts as two, a capital as one and a quarter. */
 const ROOM = 72;
 const MORE_ROOM = 110;
 const LEAST = 24;
 const WIDE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Emoji_Presentation}\u3000-\u303F\u30FB\u30FC\uFF01-\uFF60\uFFE0-\uFFE6]/u;
 const signs = new Intl.Segmenter();
 const signsOf = (words: string) => Array.from(signs.segment(words), ({ segment }) => segment);
-const roomOf = (sign: string) => (WIDE.test(sign) ? 2 : 1);
-const widthOf = (words: string) => signsOf(words).reduce((n, sign) => n + roomOf(sign), 0);
+const roomOf = (sign: string) => (WIDE.test(sign) ? 2 : /^\p{Lu}/u.test(sign) ? 1.25 : 1);
+const widthOf = (words: string) => Math.floor(signsOf(words).reduce((n, sign) => n + roomOf(sign), 0));
 /** The beginning of `words` that takes this much room, in whole signs. */
 function beginning(words: string, room: number): string {
   let out = "";
   for (const sign of signsOf(words)) {
     room -= roomOf(sign);
-    if (room < 0) break;
+    if (room <= -1) break;
     out += sign;
   }
   return out.trimEnd();

@@ -294,8 +294,14 @@ function outputText(output) {
   return '';
 }
 
-/** A command that ended with a non-zero exit code. */
+/** What Codex says at the beginning of a call that it did not run, or whose patch did not fit: such an answer has no exit code. */
+const NOT_DONE = /^\s*(?:Script failed\b|apply_patch verification failed|(?:patch|exec(?:_command| command)?) rejected\b)/i;
+/** Not run because a rule or a person refused it. */
+const REFUSED = /\brejected(?:: blocked by| by user|: writing outside)|Rejected\([^)]{0,40}approval/i;
+
+/** A command that ended with a non-zero exit code, or a call that was not carried out. */
 function failed(text) {
+  if (NOT_DONE.test(text)) return true;
   const m = /Exit code:\s*(-?\d+)/.exec(text.slice(0, 600)) || /"exit_code"\s*:\s*(-?\d+)/.exec(text.slice(0, 600));
   return !!m && m[1] !== '0';
 }
@@ -421,6 +427,7 @@ async function readSessionDeep(filePath, names, { timeline = false, terms = null
       if (call && failed(text)) {
         errorCount++;
         call.error = true;
+        call.blocked = NOT_DONE.test(text) && REFUSED.test(text.slice(0, 4000));
         call.result = maskSecrets(text).replace(/\s+/g, ' ').trim().slice(0, 1200);
         const t = byName.get(call.name);
         if (t) t.errors++;

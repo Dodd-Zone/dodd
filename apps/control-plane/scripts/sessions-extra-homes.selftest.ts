@@ -200,9 +200,9 @@ async function main() {
     {
       const { loadFeed } = await import("../lib/data/feed");
       /** `kept`: the sessions of the home that fails are there from an earlier reading. */
-      const partly = async (kept: boolean) => {
+      const partly = async (kept: boolean, slow = false) => {
         const feed = await loadFeed({ type: ["session"], limit: 50 });
-        assert.deepEqual(feed.unread.map((u) => [u.source, u.reason]), [["sessions", "Some sessions of Claude Code can't be read."]]);
+        assert.deepEqual(feed.unread.map((u) => [u.source, u.reason]), [["sessions", slow ? "Reading the sessions of Claude Code takes too long, so some may be missing." : "Some sessions of Claude Code can't be read."]]);
         const refs = feed.rows.map((r) => r.ref);
         assert.deepEqual([ID.onlyA, ID.onlyB, ID.codexB].map((id) => refs.includes(id)), [true, kept, true]);
       };
@@ -211,7 +211,7 @@ async function main() {
         const { forgetSessions } = await import("../lib/data/session-list");
         assert.deepEqual(await ids("?limit=41"), [ID.onlyA, ID.onlyB, ID.dup].sort());
         await hangingReader(workspace, claudeB, async (asked, later, repair) => {
-          const ask = async () => { forgetSessions(); await partly(true); };
+          const ask = async () => { forgetSessions(); await partly(true, true); };
           await ask();
           assert.equal(asked(true), 1);
           await ask();
@@ -241,6 +241,18 @@ async function main() {
             assert.deepEqual(await ids("?limit=41"), [ID.onlyA, ID.onlyB, ID.dup].sort());
           }
           assert.deepEqual(await ids("?limit=42"), [ID.onlyA, ID.dup].sort());
+
+          // One session of that folder: waited for once, then it says so at once and is read beside the answer.
+          const { sessionDetail, SessionReaderTimeout } = await import("../lib/data/sessions");
+          const open = () => assert.rejects(sessionDetail(ID.onlyB, ["--detail", ID.onlyB, "--tree"], "claude"), SessionReaderTimeout);
+          const details = asked(true);
+          await open();
+          assert.equal(asked(true), details + 1);
+          await open();
+          assert.equal(asked(true), details + 1, "no second wait");
+          later(31_000);
+          await open();
+          await until("the session is read beside the answer", () => asked(true) === details + 2);
 
           repair();
           later(31_000);

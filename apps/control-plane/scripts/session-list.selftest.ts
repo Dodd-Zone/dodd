@@ -487,7 +487,7 @@ async function main() {
     assert.equal((await ids("?status=past&by=all")).length, 10);
     assert.deepEqual(await ids("?q=puffins&where=codex&project=BIRDS&status=past&by=me"), [`codex:${ID.codex}`]);
     const filtered = await list("?where=codex&q=puffins");
-    assert.deepEqual([filtered.total, filtered.all, filtered.search], [1, 11, { searched: 1, of: 1, building: false, reason: null }]);
+    assert.deepEqual([filtered.total, filtered.all, filtered.search], [1, 11, { searched: 1, of: 1, building: false, reason: null, retry: true }]);
     for (const wrong of ["?where=claude", "?status=done", "?by=nobody", "?limit=0", "?limit=x", "?before=x"]) assert.equal((await answer(wrong)).status, 400, wrong);
 
     // Page by page: every session once, also where the times are equal.
@@ -513,7 +513,7 @@ async function main() {
     assert.deepEqual(burrows.rows[0].children.map((c) => [c.matches, c.excerpt]), [[2, "Forty burrows."], [0, null], [1, "Listening to the burrows."]]);
     assert.equal((await list("?q=gannet")).total, 1, "the same session in two folders is one");
     const signs = await list("?q=" + encodeURIComponent('" * -'));
-    assert.deepEqual([signs.total, signs.search?.reason], [0, "Type a letter or a number to search for."]);
+    assert.deepEqual([signs.total, signs.search?.reason, signs.search?.retry], [0, "Type a letter or a number to search for.", false]);
 
     // By its address, also with the name of the tool that an old link has.
     const detail = async (address: string) => {
@@ -591,6 +591,7 @@ async function main() {
       const l = await loadSessionList({ by: "all", q: "puffins" });
       assert.deepEqual([l.rows.length, l.all], [0, 10]);
       assert.match(l.search?.reason ?? "", /no full-text search/);
+      assert.equal(l.search?.retry, false, "only another Node helps");
       const all = await loadSessionList({ by: "all" });
       assert.deepEqual([all.rows.length, all.rows[0].activeMs], [10, null]);
     } finally {

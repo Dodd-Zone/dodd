@@ -76,7 +76,7 @@ export function SessionsList({ view: given }: { view?: Loading<SessionsPage> }) 
   const [last, setLast] = useState(arrived);
   const [view, setView] = useState(arrived?.error ? null : arrived);
   const [reads, setReads] = useState(0);
-  /** The reading after which Retry was pressed: the next one ends it. */
+  /** The reading after which Retry was pressed: the next one ends it, and so does a dashboard that doesn't answer. */
   const [pressed, setPressed] = useState(-1);
   if (arrived && arrived !== last) {
     setLast(arrived);
@@ -158,8 +158,8 @@ export function SessionsList({ view: given }: { view?: Loading<SessionsPage> }) 
           {unfinished ? (
             <InlineAlert
               key="search" tone={unfinished.building ? "info" : "warning"} text={searchLine(unfinished)}
-              // One that is tried again keeps the button, busy, and with it the focus.
-              onRetry={unfinished.building && !unfinished.reason ? undefined : () => { setPressed(reads); retry(); }} retrying={unfinished.building || pressed === reads}
+              // One that is tried again keeps the button, busy, and with it the focus. There is none where a press can't help.
+              onRetry={!unfinished.retry ? undefined : async () => { setPressed(reads); if (!(await retry())) setPressed(-1); }} retrying={unfinished.building || pressed === reads}
             />
           ) : null}
         </>
