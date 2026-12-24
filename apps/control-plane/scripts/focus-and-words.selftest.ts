@@ -791,12 +791,12 @@ test("Remove at the logo leaves the focus on Browse", async () => {
   assert.match(focused()?.textContent ?? "nothing", /^Browse/);
 });
 
-// 16: Back on Android, for the sheet and the lists that are not from @dodd/ui. In a browser: 18-phone-shell.spec.mjs.
+// 16: Back on Android, for the sheet that is not from @dodd/ui, with a list of it inside. In a browser: 18-phone-shell.spec.mjs.
 
 test("Back closes the list that is open, then the sheet it is in, and a panel beside the page not at all", async () => {
   const { React, h, act, later, open } = await parts;
   const { Inspector } = await import("@/components/ui/Inspector");
-  const { Select } = await import("@/components/primitives/Select");
+  const { Select } = await import("@dodd/ui");
   type Watcher = { oncancel?: (e: Event) => void };
   const watchers: Watcher[] = [];
   class CloseWatcher implements Watcher {
@@ -809,7 +809,7 @@ test("Back closes the list that is open, then the sheet it is in, and a panel be
   const Sheet = ({ overlay }: { overlay: boolean }) => {
     const [shown, setShown] = React.useState(true);
     return h(Inspector, { title: "Details", open: shown, onClose: () => setShown(false), overlay },
-      h(Select, { "aria-label": "Kind", value: "a", options: [{ value: "a", label: "A" }, { value: "b", label: "B" }], onChange: () => {} }));
+      h(Select, { "aria-label": "Kind", value: "a", options: [{ value: "a", label: "A" }, { value: "b", label: "B" }] }));
   };
   Object.assign(globalThis, { CloseWatcher });
   try {

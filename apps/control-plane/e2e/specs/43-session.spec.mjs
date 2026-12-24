@@ -47,6 +47,8 @@ flow("session.panes", desktop, async ({ page, go }) => {
   assert.ok(list.x + list.width <= middle.x && middle.x + middle.width <= right.x, "the list, the transcript, the details");
   assert.ok(middle.width >= 700 && middle.width <= 800, `the transcript is ${middle.width}px wide`);
   assert.equal(right.width, 320);
+  const toolbar = await page.locator(".dodd-page .dodd-toolbar").boundingBox();
+  assert.ok(toolbar.y + toolbar.height <= list.y, "the toolbar covers nothing of the first row");
   assert.ok(await messages(page).evaluate((box) => box.scrollHeight > box.clientHeight), "it scrolls by itself");
   assert.equal(await fold(page).count(), 0);
   await eventually(async () => assert.match(await said(details(page)), /Where it ran Claude Code · atlas-api Model .*sonnet.* Start .+ Length 48 min Tokens \S+/i), { timeout: 20_000 });
@@ -100,13 +102,14 @@ flow("session.search", { server: "empty" }, async ({ page, go }) => {
 flow("session.transcript", { server: "empty" }, async ({ page, phone, go }) => {
   await open(page, go, `?where=claude-code&session=${RETRY}`);
   const words = await said(messages(page));
-  for (const part of ["Me ", NEWEST, "Agent ", "The worker hits a hard request timeout", "Ran 3 tools: Read 2, Grep", "1 failed", "1 refused", "Working now"]) assert.ok(words.includes(part), `${part}: ${words}`);
+  for (const part of ["Me ", NEWEST, "Agent ", "The worker hits a hard request timeout", "Ran 3 tools: read 2 files, searched", "Ran 2 tools: ran 1 command", "1 failed", "1 refused", "Working now"]) assert.ok(words.includes(part), `${part}: ${words}`);
   await panel(page).getByText("services/atlas-api/retry.ts").first().waitFor();
   await panel(page).getByRole("button", { name: /Copy/ }).first().waitFor();
   const calls = panel(page).getByRole("button", { name: /1 failed/ });
   await calls.press("Enter");
   await panel(page).getByText("the key changes on the second attempt").waitFor();
   assert.equal(await calls.getAttribute("aria-expanded"), "true");
+  assert.equal(await panel(page).locator("[data-part='calls']").first().evaluate((at) => getComputedStyle(at).borderInlineStartWidth), "0px", "a quiet surface, no line at the edge");
 
   // The details, where they are a fold.
   await unfold(page);

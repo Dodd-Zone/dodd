@@ -1,7 +1,7 @@
 // S06, the Feedback dialog of frame 0067, opened over the tasks of frame 0035.
 import { writeTasks } from "../../fixtures/tasks.mjs";
+import { PNG } from "../picture.mjs";
 
-const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 const dialog = (page) => page.getByRole("dialog", { name: "Feedback" });
 const field = (page, name) => dialog(page).getByRole("textbox", { name, exact: true });
 const choose = (page, name, mimeType, buffer) => dialog(page).locator("input[type=file]").setInputFiles({ name, mimeType, buffer });

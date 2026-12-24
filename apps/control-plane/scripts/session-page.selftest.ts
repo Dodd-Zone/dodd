@@ -71,6 +71,7 @@ test("the open session", async (t) => {
     ]);
     const [, failed] = s.entries.filter((e) => e.kind === "tools");
     assert.match(failed.calls[0].result!, /^1 of 18 tests failed/);
+    assert.deepEqual(s.entries.flatMap((e) => (e.kind === "tools" ? [e.label] : [])), ["Ran 3 tools: read 2 files, searched", "Ran 2 tools: ran 1 command", undefined], "the refused command did not run, and one call says itself what it was");
     assert.equal(new Set(s.entries.map((e) => e.id)).size, s.entries.length, "each has a name of its own");
     const again = await load(RETRY);
     assert.deepEqual(again.entries, s.entries, "and keeps it");
@@ -142,6 +143,22 @@ test("the open session", async (t) => {
     assert.deepEqual(told(entriesOf([{ role: "event", kind: "interrupted", timestamp: null } as SessionMessage, { role: "compact", timestamp: null } as SessionMessage], [], "me")), ["skipped: The agent was stopped", "todo: What was said before was summed up for the agent"]);
     const tools = entriesOf([{ role: "assistant", timestamp: null, parts: [{ type: "tools", calls: { mcp__dodd__task_get: 102 }, list: [{ name: "mcp__dodd__task_get", input: "T-0001" }] }] } as unknown as SessionMessage], [], "me");
     assert.deepEqual(tools.map((e) => e.kind === "tools" && [e.calls[0].name, e.omitted]), [["task_get", 101]]);
+    /** The line of these calls: name, input and what became of it, and how many more there were. */
+    const line = (calls: [string, string, ("failed" | "refused")?][], more: Record<string, number> = {}) => {
+      const counts: Record<string, number> = Object.assign(Object.create(null), more);
+      for (const [name] of calls) counts[name] = (counts[name] ?? 0) + 1;
+      const [e] = entriesOf([{ role: "assistant", timestamp: null, parts: [{ type: "tools", calls: counts, list: calls.map(([name, input, end]) => ({ name, input, error: Boolean(end), blocked: end === "refused" })) }] } as unknown as SessionMessage], [], "me");
+      return e!.kind === "tools" ? e!.label : null;
+    };
+    assert.equal(line([["Read", "a.ts"], ["Read", "a.ts"], ["Edit", "a.ts"], ["Write", "b.ts"]]), "Ran 4 tools: read 1 file, changed 2 files", "a file that was read twice is one");
+    assert.equal(line([["Read", "a.ts"], ["Grep", "x"]], { Read: 120, Grep: 3 }), "Ran 125 tools: read files, searched", "no number where not every call is known");
+    assert.equal(line([["Edit", "a.ts", "refused"], ["Bash", "ls", "refused"]]), "Ran 2 tools", "what was refused did nothing");
+    assert.equal(line([["Write", "a.ts", "failed"], ["Edit", "b.ts", "failed"], ["Read", "c.ts"], ["Read", "d.ts", "failed"], ["Grep", "x", "refused"]]), "Ran 5 tools: read 1 file", "nor is a change that failed one");
+    assert.equal(line([["Bash", "npm test", "failed"], ["Bash", "git push", "refused"]]), "Ran 2 tools: ran 1 command", "a command that failed has run");
+    assert.equal(line([["Bash", "ls", "refused"]], { Bash: 1, Read: 100 }), "Ran 102 tools: ran commands, read files");
+    assert.equal(line([["Read", ""], ["Read", "a.ts"]]), "Ran 2 tools: read files", "nor where one doesn't say which");
+    assert.equal(line([["exec_command", "ls"], ["apply_patch", "x"], ["apply_patch", "y"], ["constructor", ""]]), "Ran 4 tools: ran 1 command, changed files, used constructor");
+    assert.equal(line([["mcp__dodd__task_get", "T-0001"], ["mcp__dodd__task_get", "T-0002"]]), "Ran 2 tools: used task_get 2 times");
     const sub = { id: "claude-code:agent-1", title: "Scan", status: "done" as const };
     assert.deepEqual(told(entriesOf([user("One", "2026-12-22T10:00:00Z"), user("Two", "2026-12-22T11:00:00Z")], [{ ...sub, startedAt: "2026-12-22T10:30:00Z" }, { ...sub, title: "No time", startedAt: null }], "me")), ["me: One", "done: Subagent: Scan", "me: Two", "done: Subagent: No time"]);
   });

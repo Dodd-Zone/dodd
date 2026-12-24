@@ -51,6 +51,18 @@ describe("Side panel", { concurrency: true }, () => {
     assert.deepEqual(await page.evaluate(() => [location.href, history.length]), address);
   });
 
+  check("a panel that nobody pressed for or went into leaves the focus alone when it goes", async ({ page, ex }) => {
+    await page.setViewportSize(WINDOW.panel);
+    const { panel } = parts(ex);
+    await set(page, { loaded: true });
+    await panel.waitFor();
+    await set(page, { loaded: false });
+    await panel.waitFor({ state: "detached" });
+    // Giving back would be done by now: a frame has been drawn since.
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => setTimeout(done))));
+    assert.equal(await page.evaluate(() => document.activeElement === document.body), true, "the focus stays where the page has it");
+  });
+
   check("when the row is gone, focus goes to the one in its place, to the last one, and at the end to the list", async ({ page, ex, events }) => {
     await standStill(page);
     const { live, panel, row } = parts(ex);

@@ -10,12 +10,16 @@ const DASHBOARD_PATH = /^\/(projects\/[A-Z][A-Z0-9]{1,9}(\?tab=[a-z0-9_-]{1,64})
 // made and taken back; access and configuration are its old names).
 const APPROVAL_PATH = /^\/(review\/|library\/project-context\/updates|library\/lessons|projects\/[A-Z][A-Z0-9]{1,9}\?tab=(access|settings|configuration)$)/;
 
-/** Where a `navigate` message may go: a dashboard path, an https link to confirm, or nowhere. */
-export function navigationTarget(href: unknown): { kind: "dashboard" | "external"; href: string } | null {
+/** A report is written on this PC and names Dodd by the address it has there, wherever the page is open. */
+const ON_THIS_PC = /^http:\/\/(localhost|127\.0\.0\.1):38472$/;
+
+/** Where a `navigate` message may go: a dashboard path, also with this dashboard's own address (`origin`) before it, an https link to confirm, or nowhere. */
+export function navigationTarget(href: unknown, origin?: string): { kind: "dashboard" | "external"; href: string } | null {
   if (typeof href !== "string" || href.length > 2000) return null;
   if (DASHBOARD_PATH.test(href)) return APPROVAL_PATH.test(href) ? null : { kind: "dashboard", href };
   try {
     const url = new URL(href);
+    if (!url.username && !url.password && (url.origin === origin || ON_THIS_PC.test(url.origin))) return navigationTarget(url.pathname + url.search);
     if (url.protocol === "https:" && !url.username && !url.password) return { kind: "external", href: url.href };
   } catch { /* not a URL */ }
   return null;

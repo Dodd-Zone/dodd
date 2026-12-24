@@ -9,7 +9,7 @@ import { test } from "node:test";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ListedProject, ProjectsPage } from "../lib/pages/projects";
-import { firstNames } from "../lib/pages/words";
+import { firstNames, notDone } from "../lib/pages/words";
 
 const NOW = Date.parse("2026-12-15T10:00:00Z");
 const project = (key: string, name: string, weight: number, hoursAgo: number, over: Partial<ListedProject> = {}): ListedProject => ({
@@ -64,6 +64,10 @@ test("the Projects list", async () => {
   assert.deepEqual([...many.split("4 labels")[1]!.matchAll(/project=(\w)"/g)].map((m) => m[1]), ["A", "B", "C", "D"], "every label has its link in the fold");
   assert.match(draw("", { partial: [{ name: "KITE", reason: "content/projects/kite/project.yaml is not valid", item: true }] }).html, /1 project can&#x27;t be read: KITE</);
   assert.deepEqual([firstNames([]), firstNames(["A"]), firstNames(["A", "B", "C", "D", "E"])], ["", "A", "A, B, C and 2 more"]);
+  assert.deepEqual(
+    [notDone("Not marked read", "The file is locked"), notDone("Not made stronger", 'no lesson "test-first"'), notDone("Not marked verified", "The dashboard did not answer. Check the connection, then try again."), notDone("Not made stronger", "Lesson a has a change waiting for approval: approve or undo it before escalating.")],
+    ["Not marked read: The file is locked. Try again.", 'Not made stronger: no lesson "test-first". Try again.', "Not marked verified: The dashboard did not answer. Check the connection, then try again.", "Not made stronger: Lesson a has a change waiting for approval: approve or undo it before escalating."],
+  );
 
   const none = draw("", { rows: [] });
   assert.match(none.html, /No projects yet/);

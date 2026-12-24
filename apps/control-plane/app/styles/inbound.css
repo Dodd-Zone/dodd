@@ -74,7 +74,6 @@
   .ib-table .tbl tbody tr[data-row-key] {
     display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 12px 4px; border-bottom: 1px solid var(--line);
   }
-  .ib-table .tbl tbody tr[data-selected] { box-shadow: inset 3px 0 0 var(--accent); padding-left: 10px; }
   .ib-table .tbl tbody td { display: block; padding: 0; border: 0; max-width: none; width: auto; }
   .ib-table .tbl tbody td.tbl-fill { flex: 1 1 100%; order: -1; white-space: normal; }
   .ib-table .tbl tbody td.tbl-fill .dashboard-cell { display: block; }
@@ -86,7 +85,6 @@
      line, and the whole row the Details target with its chevron at the right (design review S8). */
   .ib-table[data-row-target="detail"] .tbl tbody td { height: auto; }
   .ib-table[data-row-target="detail"] .tbl tbody tr[data-row-key] { position: relative; gap: 4px 10px; padding: 10px 40px 10px 4px; }
-  .ib-table[data-row-target="detail"] .tbl tbody tr[data-selected] { padding-left: 10px; }
   .ib-table[data-row-target="detail"] .tbl tbody td.tbl-fill .dashboard-cell { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
   .ib-table[data-row-target="detail"] .tbl tbody td.pt-col-detail { position: static; width: 0; height: 0; margin: 0; flex: none; }
   .ib-table[data-row-target="detail"] .tbl tbody td.pt-col-detail .c-btn { position: absolute; inset: 0; width: 100%; min-height: 0; justify-content: flex-end; padding: 0 12px; background: transparent; }

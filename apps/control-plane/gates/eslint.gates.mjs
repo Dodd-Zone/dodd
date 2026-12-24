@@ -104,7 +104,7 @@ const rules = {
   'legacy-class': legacyClassRule,
   'raw-colour': rawColourRule,
   // no-restricted-imports does not see import(). \u002F is a slash, which a selector's regex cannot hold.
-  'old-inspector': ban('The old Inspector: use RegisterInspector.', ['ImportExpression[source.value=/(?:^|\\u002F)Inspector(?:\\.[jt]sx?)?$/]']),
+  'old-inspector': ban('The old Inspector: use SidePanel of @dodd/ui.', ['ImportExpression[source.value=/(?:^|\\u002F)Inspector(?:\\.[jt]sx?)?$/]']),
 };
 
 const files = code.roots.map((dir) => `${dir}/**/*.{${code.extensions.join(',')}}`);
@@ -120,7 +120,7 @@ export default [
     plugins: { dodd: { rules } },
     rules: {
       ...on(Object.keys(rules)),
-      'no-restricted-imports': ['error', { patterns: [{ group: code.bannedImports, message: 'The old Inspector: use RegisterInspector.' }] }],
+      'no-restricted-imports': ['error', { patterns: [{ group: code.bannedImports, message: 'The old Inspector: use SidePanel of @dodd/ui.' }] }],
     },
   },
   { files: code.uiDirs, rules: Object.fromEntries(Object.keys(controls).map((name) => [`dodd/${name}`, 'off'])) },

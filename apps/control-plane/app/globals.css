@@ -101,8 +101,6 @@
 @import "./styles/dodd-jobs.css";
 @import "./styles/dodd-lessons.css";
 @import "./styles/dodd-note.css";
-@import "./styles/register.css";
-@import "./styles/review.css";
 @import "./styles/status.css";
 @import "./styles/atlas.css";
 @import "./styles/overview.css";
@@ -115,14 +113,13 @@
 @import "./styles/reader-extras.css";
 @import "./styles/outside-pictures.css";
 @import "./styles/sessions.css";
-@import "./styles/library-lessons.css";
-@import "./styles/library-register.css";
 @import "./styles/providers.css";
 @import "./styles/health.css";
 @import "./styles/state-kit.css";
 @import "./styles/dodd-capture.css";
 @import "./styles/dodd-more.css";
 @import "./styles/dodd-shortcuts.css";
+@import "./styles/dodd-print.css";
 
 /* ---- Page shell used by rewritten pages ----
    Named .jv-page, NOT .page: the legacy stylesheet below still carries
@@ -177,7 +174,7 @@ a { color: inherit; text-decoration: none; }
 .page.active { display: block; }
 
 /* ===== Primitives ===== */
-/* Kind, status and pill tags in the Carbon shape (components.css .c-tag):
+/* Kind, status and pill tags in the Carbon shape (components.css):
    3px corners, a tint fill, no border, a mono 12px word. */
 .kind-chip { text-transform: lowercase; }
 .kind-chip-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--fg-3); flex-shrink: 0; }
@@ -263,7 +260,7 @@ a { color: inherit; text-decoration: none; }
 .capture-body { padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; }
 .capture-footer { border-top: 1px solid var(--line); display: flex; justify-content: flex-end; gap: 8px; }
 .capture-body label { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--fg-3); }
-.capture-body input, .capture-body select, .capture-body .sel, .capture-body textarea {
+.capture-body input, .capture-body select, .capture-body textarea {
   background: var(--surface-0); border: 1px solid var(--line-strong);
   color: var(--fg); padding: 8px 12px; border-radius: var(--radius);
   font-size: 14px; font-family: inherit; outline: none; color-scheme: dark;
@@ -394,30 +391,6 @@ kbd { font-family: var(--font-mono); font-size: 12px; color: var(--fg-dim); bord
 .path { font-family: var(--font-mono); font-size: 12px; color: var(--fg-soft); }
 
 /* =============================================================
-   Pulse — job-health view (item 8, Phase 3b)
-   A full-page grid of job-health cards backed by run-state. Reuses
-   the .card / .btn / .pill / .dot tokens; the rules below only add
-   the Pulse-specific layout/spacing + the enable toggle + log tail.
-   ============================================================= */
-
-/* One table plus a detail panel for the selected job. The table uses the
-   shared .tbl primitive inside a tile; the rules below are the Pulse-only
-   parts: the attention pills, the run ticks, and the detail panel. */
-
-/* flex: none — the page is a flex column that scrolls; letting the body
-   shrink would clip the table under a detail panel stacked below it. */
-
-
-
-
-/* The chosen row of a source's table (pack pages, System). */
-.tbl tbody tr[data-selected] { background: var(--surface-2); box-shadow: inset 2px 0 0 var(--accent); }
-
-
-
-
-
-/* =============================================================
    Phase 4b — Overview / Inbound / Sessions pages
    Ported from the legacy public/style.css page sections, remapped
    onto the globals.css token set (--panel/--panel-2/--elevated/
@@ -432,9 +405,6 @@ kbd { font-family: var(--font-mono); font-size: 12px; color: var(--fg-dim); bord
   0% { background-position: 200% 0; }
   100% { background-position: -200% 0; }
 }
-
-/* An open dropdown keeps the accent edge in hosts that restyle the trigger. */
-.capture-body .sel[data-open] { border-color: var(--accent); }
 
 /* The staging dashboard (ops/scripts/staging.mjs start): a small badge on the
    accent edge at the top, so it is never mistaken for prod. It ends above every page

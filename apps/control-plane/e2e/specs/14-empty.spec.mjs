@@ -5,7 +5,7 @@ import { expectNotClipped } from "../lib/assertions.mjs";
 import { flow } from "../lib/spec.mjs";
 
 const ROUTES = [
-  "/", "/tasks", "/tasks?view=board", "/tasks/settings", "/inbox", "/review", "/review/activation", "/missions", "/roadmaps", "/library", "/library/lessons", "/projects", "/inbound", "/sessions", "/system", "/system?tab=versions",
+  "/", "/tasks", "/tasks?view=board", "/tasks/settings", "/inbox", "/review", "/review?tab=history", "/missions", "/roadmaps", "/library", "/library/lessons", "/projects", "/inbound", "/sessions", "/system", "/system?tab=versions",
 ];
 
 flow("empty", { server: "empty", parallel: true }, async ({ page, phone, go, write }) => {
