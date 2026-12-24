@@ -8,7 +8,7 @@ import type { Entry, NavigationLike } from "@/lib/use-detail-param";
 export function pageBefore(nav: NavigationLike | undefined, here: string): Entry | null {
   const entries = nav?.entries() ?? [];
   const page = (url: string | null | undefined) => (url ? url.split("#")[0] : null);
-  // A jump link ("#ts-statuses") adds an entry of the page it is on: to return to one would look like a dead button.
+  // A jump link ("#statuses") adds an entry of the page it is on: to return to one would look like a dead button.
   let i = (nav?.currentEntry?.index ?? 0) - 1;
   while (i >= 0 && page(entries[i]?.url) === page(here)) i--;
   const entry = entries[i];

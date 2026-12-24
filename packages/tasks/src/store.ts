@@ -717,7 +717,8 @@ export function openTaskStore(opts: TaskStoreOptions) {
 
   /** Save the settings, then move the tasks that used a status, priority or
    *  project the new settings drop: to `remap[kind][old]`, else to the default
-   *  status, no priority, or no project. A task that can't be moved stops no
+   *  status, no priority, or no project. A value that was in no list before
+   *  moves only when `remap` names it. A task that can't be moved stops no
    *  other one. `notMoved` names every task that still holds a removed value and
    *  where it was to go; a save with the same remap finishes it. Returns the
    *  saved settings, how many tasks moved, and each kind of move with its count. */

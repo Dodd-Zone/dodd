@@ -32,6 +32,8 @@ export interface ProjectSettingsForm {
   /** `path` is inside the project's folder, as project.yaml names it; without a `href` it can't be shown, and `unread` says why. */
   logo: { href: string | null; path: string } | null;
   folder: string | null;
+  /** Of a project without a file: every folder that the task settings name, the working directory first. */
+  folders?: string[];
   repositories: ProjectRepository[];
   unread: { source: string; reason: string }[];
 }
