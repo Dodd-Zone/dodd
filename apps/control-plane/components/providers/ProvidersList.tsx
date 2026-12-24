@@ -1,22 +1,22 @@
 "use client";
 
-// Providers (System): which agent tools Dodd reads, and from which homes. It only reads, so a row is no link yet.
+// Providers (System): which agent tools Dodd reads, from which homes, and what they got lately. It only reads, so a row is no link yet.
 // Pinned by scripts/providers-homes.selftest.ts and e2e/specs/35-providers-list.spec.mjs.
 
 import Link from "next/link";
 import { useRef, useState, type RefObject } from "react";
-import { InlineAlert, Row, Tag, TextLink, Time, timeWords, type RowLayout, type StatusName } from "@dodd/ui";
+import { EmptyState, Icon, InlineAlert, Row, RowList, SectionHeader, Tag, TextLink, Time, timeWords, type RowLayout, type StatusName } from "@dodd/ui";
 import { GroupedLoading } from "@/components/page/GroupedLoading";
-import { ListPage } from "@/components/page/ListPage";
+import { ListPage, type RowClock } from "@/components/page/ListPage";
 import { usePageRefresh } from "@/components/page/use-page-refresh";
 import { useRefresh } from "@/components/page/use-refresh";
 import { usePageView, type Loading } from "@/components/page/use-page-view";
 import { PageHeading } from "@/components/ui/PageFrame";
-import type { ListedHome, ProvidersPage } from "@/lib/pages/providers";
+import type { ListedHome, ProvidersPage, RecentRead } from "@/lib/pages/providers";
 import { counted } from "@/lib/pages/words";
 import { SESSION_AGENTS, type SessionAgentId } from "@/lib/session-agents";
 
-const BLANK: ProvidersPage = { rows: [], skipped: {}, settingsUnread: false };
+const BLANK: ProvidersPage = { rows: [], recent: [], skipped: {}, settingsUnread: false };
 const NOUN = ["home", "homes"] as const;
 /** The widths hold what usually stands in them, so the columns are in line over all groups. */
 const LAYOUT: RowLayout = { lead: 120, cells: [72, { width: 120, end: true }, { width: 104, end: true }], status: 160, statusFirst: true };
@@ -34,6 +34,7 @@ const TODO: Partial<Record<ListedHome["state"], string>> = {
   noSessionFolder: "It has no folder for sessions. Use the tool with this home once, or correct its folder",
   unreadable: "Dodd can't open it. Check the folder, then load the page again",
 };
+const RECENT: RowLayout = { lead: 16, cells: [{ width: 112, end: true }] };
 const TOOLBAR = { view: <p key="about" className="homes-about">Saved on this computer only. Each home must hold the tool&apos;s session folder.</p> };
 
 /** Beside the title: when the homes were looked at. */
@@ -65,7 +66,31 @@ function SettingsAlerts({ skipped, settingsUnread, focusAfter }: Pick<ProvidersP
 }
 
 /** Nothing where it is not known: the state says why. */
-const sessionsFound = (n: number | null) => (n === null ? null : `${n.toLocaleString("en-US")} ${n === 1 ? "session" : "sessions"}`);
+const sessionsFound = (n: number | null, kind = "") => (n === null ? null : `${n.toLocaleString("en-US")} ${kind}${n === 1 ? "session" : "sessions"}`);
+
+const said = ({ kind, count }: RecentRead) =>
+  kind === "unreadable" ? "Can't be read" : kind === "undated" ? `${sessionsFound(count)} with no known start` : sessionsFound(count, "new ");
+
+/** The lower half: on which days which home got new sessions. A home that can't be read says so here, too. */
+function RecentlyRead({ page: { rows, recent }, clock: { now, timeZone } }: { page: ProvidersPage; clock: RowClock }) {
+  return (
+    <section className="homes-recent" aria-label="Recently read">
+      <SectionHeader title="Recently read" level={2} action={<TextLink as={Link} href="/sessions" kind="more" label="Open Sessions" />} />
+      {recent.length ? (
+        <RowList label="Recently read" layout={RECENT}>
+          {recent.map((read) => (
+            <Row
+              key={read.id} className="recent-row" title={read.name}
+              lead={<span data-kind={read.kind}><Icon name={read.kind === "new" ? "check" : "alert-triangle"} /></span>}
+              tags={<><span className="recent-tool">{SESSION_AGENTS.find((a) => a.id === read.agent)!.label}</span><span className="recent-said">{said(read)}</span></>}
+              meta={[read.at ? <Time key="at" value={read.at} now={Math.max(now, read.at)} timeZone={timeZone} format="ago" exact="row" /> : null]}
+            />
+          ))}
+        </RowList>
+      ) : <EmptyState text={rows.some((home) => home.state === "reading") ? "Checking the homes" : "No new sessions found"} />}
+    </section>
+  );
+}
 
 /** `expected`: how many rows each tool will have, for the first load. */
 export function ProvidersList({ view, expected = {} }: { view?: Loading<ProvidersPage>; expected?: Partial<Record<SessionAgentId, number>> }) {
@@ -101,6 +126,7 @@ export function ProvidersList({ view, expected = {} }: { view?: Loading<Provider
             head: (id, _, found) => ({ label: SESSION_AGENTS.find((a) => a.id === id)?.label, count: found.length, level: 2, ref: id === SESSION_AGENTS[0]!.id ? first : undefined }),
           }}
           notes={(read) => <SettingsAlerts skipped={read.skipped} settingsUnread={read.settingsUnread} focusAfter={first} />}
+          after={(read, clock) => <RecentlyRead page={read} clock={clock} />}
           row={(home, clock) => (
             <Row
               key={home.id} className="home-row" lead={home.name} title={home.folder} note={TODO[home.state]} status={STATE[home.state]}
@@ -115,7 +141,6 @@ export function ProvidersList({ view, expected = {} }: { view?: Loading<Provider
       ) : (
         <GroupedLoading noun={NOUN} layout={LAYOUT} toolbar={TOOLBAR} groups={SESSION_AGENTS.map(({ id, label }) => ({ id, label, rows: expected[id] ?? 1 }))} />
       )}
-      <p className="homes-end"><TextLink as={Link} href="/sessions" kind="more" label="Open Sessions" /></p>
     </>
   );
 }

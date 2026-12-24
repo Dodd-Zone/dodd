@@ -4,7 +4,11 @@
 /* The sentence stands in the toolbar, whose only other part here is the count. */
 .homes-about { flex: 1; order: -1; margin: 0; color: var(--dodd-color-text-muted); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
 .dodd-page .dodd-toolbar [data-part='end']:has(> .homes-about) { flex: 1; }
-.homes-end { margin: 0; padding: var(--dodd-space-lg) var(--frame-px) var(--dodd-space-xxl); }
+.homes-recent { padding: var(--dodd-space-lg) var(--frame-px) var(--dodd-space-xxl); }
+.recent-row > [data-part='lead'] { display: flex; color: var(--dodd-color-emerald); }
+.recent-row > [data-part='lead'] > [data-kind]:not([data-kind='new']) { color: var(--dodd-color-amber); }
+.recent-tool { color: var(--dodd-color-text-muted); font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-row-title-line) var(--dodd-type-mono-family); }
+.recent-said { color: var(--dodd-color-text-secondary); }
 
 .home-row > [data-part='lead'] { color: var(--dodd-color-text); font: var(--dodd-type-row-title-weight) var(--dodd-type-row-title-size) / var(--dodd-type-row-title-line) var(--dodd-type-row-title-family); }
 .dodd-row.home-row > [data-part='main'] > [data-part='title'],

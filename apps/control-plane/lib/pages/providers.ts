@@ -23,8 +23,22 @@ export interface ListedHome {
   /** The last change of a session, in ms. */
   last: number | null;
 }
+/** One line of "Recently read": the sessions a home got on one day, or why that isn't known. */
+export interface RecentRead {
+  id: string;
+  agent: SessionAgentId;
+  name: string;
+  /** "new": `count` sessions were made on one day, the last at `at`. "unreadable": the home can't be read. "undated": its files don't say when they were made. */
+  kind: "new" | "unreadable" | "undated";
+  count: number;
+  /** In ms; 0 where there is no time. */
+  at: number;
+}
+/** So many lines of new sessions, newest first. */
+const RECENT_ROWS = 8;
 export interface ProvidersPage {
   rows: ListedHome[];
+  recent: RecentRead[];
   /** How many entries of the owner's lists are no home, by reason. */
   skipped: Partial<Record<SkipReason, number>>;
   /** The private file with the further homes can't be read. */
@@ -33,7 +47,7 @@ export interface ProvidersPage {
   later?: Promise<PageView<ProvidersPage>>;
 }
 
-export const loadProvidersPage = pageLoader("Homes", { rows: [], skipped: {}, settingsUnread: false } as ProvidersPage, async () => {
+export const loadProvidersPage = pageLoader("Homes", { rows: [], recent: [], skipped: {}, settingsUnread: false } as ProvidersPage, async () => {
   try {
     return await readProviders();
   } catch (err) {
@@ -90,11 +104,13 @@ async function readProviders() {
   return next();
 }
 
-const READING: Omit<HomeRead, "state" | "used"> & { state: "reading" } = { state: "reading", sessions: null, last: null, unread: 0, untimed: 0 };
+const READING: Omit<HomeRead, "state" | "used"> & { state: "reading" } = { state: "reading", sessions: null, last: null, unread: 0, untimed: 0, made: [], undated: 0 };
 
 function viewOf({ agents, workspace, unread }: Homes, reads: Reads) {
   const from: ShownFrom = { home: os.homedir(), workspace };
   const rows: ListedHome[] = [];
+  const made: RecentRead[] = [];
+  const notKnown: RecentRead[] = [];
   const partial: PageError[] = [];
   const skipped: ProvidersPage["skipped"] = {};
   for (const list of agents) {
@@ -106,8 +122,12 @@ function viewOf({ agents, workspace, unread }: Homes, reads: Reads) {
     for (const [why, n] of Object.entries(here) as [SkipReason, number][]) skipped[why] = (skipped[why] ?? 0) + n;
     const names = ["Default", ...homeNames(homes.slice(1), from)];
     for (const [i, dir] of homes.entries()) {
-      const { state, sessions, last, unread: folders, untimed } = readOf(dir);
+      const { state, sessions, last, unread: folders, untimed, made: days, undated } = readOf(dir);
       const name = names[i]!;
+      const line = { agent, name };
+      if (state === "unreadable") notKnown.push({ ...line, id: `${agent}-${i}`, kind: "unreadable", count: 0, at: 0 });
+      if (undated) notKnown.push({ ...line, id: `${agent}-${i}-undated`, kind: "undated", count: undated, at: 0 });
+      for (const [day, { at, count }] of days.entries()) made.push({ ...line, id: `${agent}-${i}-${day}`, kind: "new", count, at });
       rows.push({ id: `${agent}-${i}`, agent, name, folder: shortFolder(dir, from), state: i === 0 && state === "missing" && !moved ? "unused" : state, sessions, last });
       const parts = [
         ...(folders ? [`${counted(folders, "folder")} in this home can't be read, so there may be more sessions, and later ones.`] : []),
@@ -116,7 +136,9 @@ function viewOf({ agents, workspace, unread }: Homes, reads: Reads) {
       if (parts.length) partial.push({ name: `${SESSION_AGENTS.find((a) => a.id === agent)!.label}, ${name}`, reason: `${parts.join(" ")} Allow Dodd to read this home, then retry.` });
     }
   }
-  return { rows, skipped, settingsUnread: unread, partial };
+  // What isn't known comes first: it must not fall off the end of a long list.
+  const recent = [...notKnown, ...made.sort((a, b) => b.at - a.at).slice(0, RECENT_ROWS)];
+  return { rows, recent, skipped, settingsUnread: unread, partial };
 }
 
 /** How many homes each tool will have, by the settings alone: the first load draws as many rows. */
