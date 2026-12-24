@@ -239,8 +239,8 @@ async function faults() {
   const why = (more) => { const r = afterExit({ ...base, ...more }); return r.restart ? `restart ${r.waitMs}` : `${r.gaveUp ? 'gave up: ' : ''}${r.why}`; };
   check('a crash is restarted after growing waits', [0, 1, 2].every((n) => why({ restarts: n }) === `restart ${RESTART_WAITS_MS[n]}`) && RESTART_WAITS_MS[0] < 60_000);
   check('after the last restart Dodd stays off and says why', /^gave up: .*after 3 restarts \(last exit 1\); Dodd stays off$/.test(why({ restarts: 3 })));
-  check('no crash: a stop, a good end, a signal, an update, a start that never came up',
-    [{ stopped: true }, { code: 0 }, { ending: true }, { atWork: 'an update or rollback is at work' }, { ready: false }].every((m) => !afterExit({ ...base, ...m }).restart));
+  check('no crash: a stop, a good end, a signal, a start that never came up',
+    [{ stopped: true }, { code: 0 }, { ending: true }, { ready: false }].every((m) => !afterExit({ ...base, ...m }).restart));
 
   const self = processSnapshot().get(process.pid);
   check('the start time of a process is read on this system', Math.abs(startedAtMs(self) - (Date.now() - process.uptime() * 1000)) < 5000, [startedAtMs(self), Date.now() - process.uptime() * 1000]);
@@ -251,13 +251,16 @@ async function faults() {
   const entry = path.join(tmp, 'status-adapter.mjs'), how = path.join(tmp, 'status-how');
   write(entry, `import fs from 'node:fs';
     const how = fs.readFileSync(${JSON.stringify(how)}, 'utf8'), verb = process.argv[2];
+    if (how === 'early') { const config = null; config.read(); }
+    if (how === 'released' && verb !== 'start') { console.error('Unknown adapter action.'); process.exit(1); }
     if (verb !== 'status' || how === 'none') { console.error('Unknown adapter action: ' + verb); process.exit(1); }
     if (how === 'hang') { process.on('SIGTERM', () => {}); setInterval(() => {}, 1000); }
     else if (how === 'crash') { const broken = null; broken.parts(); }
     else if (how === 'garbage') console.log('not json');
     else console.log(JSON.stringify({ schema: 'dodd.adapter-status/1', components: [] }));`);
   const ask = (mode, timeoutMs = 10_000) => { write(how, mode); const from = Date.now(); return { report: adapterStatus({ entry, ws: tmp, core: CORE, port: 1, env: process.env, timeoutMs }), ms: Date.now() - from }; };
-  check('an adapter without the status verb is no failure', ask('none').report === null && ask('ok').report.schema === 'dodd.adapter-status/1');
+  check('an adapter without the status verb is no failure', ask('none').report === null && ask('released').report === null && ask('ok').report.schema === 'dodd.adapter-status/1');
+  check('an adapter that crashes before it looks at the verb is a failure', ask('early').report?.failed === 'failed (exit 1)', ask('early'));
   check('fault 1: a status check that crashes or prints no JSON is a failure, not a missing verb',
     ask('crash').report?.failed === 'failed (exit 1)' && ask('garbage').report?.failed === 'is not JSON', [ask('crash'), ask('garbage')]);
   const hung = ask('hang', 1500);
@@ -649,6 +652,26 @@ async function crash() {
   const a = make('crashing workspace'), b = make('neighbour workspace');
   for (const w of [a, b]) { w.port = await freePort(); w.at[1] = String(w.port); }
   const waits = (list) => ({ DODD_RUNNER_RESTART_WAITS_MS: list });
+  /** The runner alone, around a start that ends by itself with 1 after `ms`; its log once it has ended. */
+  const alone = async (w, ms) => {
+    const script = path.join(tmp, 'ending-start.mjs');
+    write(script, 'setTimeout(() => process.exit(1), Number(process.argv[2]));');
+    const runner = spawn(process.execPath, [path.join(CORE, 'ops/scripts/lib/background-runner.mjs')], { cwd: w.ws, detached: true, stdio: 'ignore',
+      env: { ...env, ...waits('100'), DODD_RUNNER_START: JSON.stringify([w.ws, String(w.port), 'adapter/fixture-launch', script, String(ms)]) } });
+    const over = await Promise.race([new Promise((resolve) => runner.once('exit', () => resolve(true))), sleep(30_000, false, { ref: false })]);
+    if (!over) await until(() => !liveBackground(w.ws), 30_000);
+    return logText(w.ws);
+  };
+  const c = make('lone runner workspace');
+  c.port = await freePort();
+  let log = await alone(c, 200);
+  check('a start that never came up is not restarted', /background start is over/.test(log) && !/; restart /.test(log), log);
+  const stranger = spawn(process.execPath, [path.join(c.ws, 'modules/fixture-launch/dashboard.mjs')], { cwd: c.ws, env: { ...env, DODD_HOME: c.ws, FIXTURE_PORT: String(c.port) }, stdio: 'ignore', windowsHide: true });
+  try {
+    await until(() => listening(c.port));
+    log = await alone(c, 5000);
+    check('a dashboard that is not under the runner is not taken for its start', !/dashboard ready|; restart /.test(log), log);
+  } finally { stranger.kill('SIGKILL'); }
   let r = await b.run(['start', '-d']);
   check('crash: the neighbour runs', r.status === 0, r);
   await readyTimes(b.ws, 1);
@@ -689,34 +712,75 @@ async function crash() {
   await until(() => /restart 1 of 1 in 60 s/.test(logText(a.ws)));
   r = await a.run(['status']);
   check('status says that a restart is coming', r.status === 3 && /restart 1 of 1 is under way/.test(r.output), r);
+  r = await dodd(CORE, a.ws, ['stop', '--port', String(await freePort())]);
+  check('dodd stop for another port names the waiting start and fails', r.status === 2 && r.output.includes(`dodd stop --port ${a.port}`) && !!liveBackground(a.ws), r);
   r = await a.run(['stop']);
   check('dodd stop before the restart ends it, and nothing starts', r.status === 0 && !liveBackground(a.ws) && await gone(left) && !await listening(a.port) && !endedNote(a.ws), `${r.output}\n${logText(a.ws)}`);
 
-  // An update or rollback that owns the dashboard: what ends then is not a crash.
+  // An update or rollback owns the dashboard: wait for it, go on when it is gone, end when it takes over.
   const updates = path.join(a.ws, '.dodd/updates');
-  for (const [what, file, body, n] of [
-    ['a restart by the updater', path.join(updates, 'status.json'), () => ({ state: 'stopping', at: new Date().toISOString() }), 5],
-    ['an update or rollback with an open transaction', path.join(updates, 'txn/t1/journal.json'),
-      () => ({ schema: 'dodd.update-txn/1', id: 't1', state: 'switching', from: { lock: { present: false }, repos: [] }, to: null, pid: process.pid, root: null }), 6],
+  const sleeper = () => spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore', windowsHide: true });
+  const journal = (pid) => ({ schema: 'dodd.update-txn/1', id: 't1', state: 'switching', from: { lock: { present: false }, repos: [] }, to: null, pid, root: null });
+  const orphans = async (rows) => {
+    for (const row of rows) if (sameProcess(row, processSnapshot().get(row.pid))) process.kill(row.pid, 'SIGKILL');
+  };
+  let seen = 4;
+  for (const [what, file, body] of [
+    ['an updater that prepares', path.join(updates, 'status.json'), (pid) => ({ state: 'preparing', pid, at: new Date().toISOString() })],
+    ['an open transaction', path.join(updates, 'txn/t1/journal.json'), journal],
   ]) {
     r = await a.run(['start', '-d'], waits('300'));
-    assert.ok(r.status === 0 && await readyTimes(a.ws, n), r.output);
-    write(file, JSON.stringify(body()));
-    const restarts = count(a.ws, '; restart '), starts = count(a.ws, 'adapter start, mode');
+    assert.ok(r.status === 0 && await readyTimes(a.ws, ++seen), r.output);
+    const updater = sleeper(), starts = count(a.ws, 'adapter start, mode');
+    write(file, JSON.stringify(body(updater.pid)));
     left = kill();
-    const ended = await until(() => !liveBackground(a.ws), 30_000);
+    await until(() => /is at work; waiting for it/.test(logText(a.ws).split(' background start: ').at(-1)));
     await sleep(1500);
-    check(`no restart during ${what}`, ended && /an update or (restart|rollback) is at work\); the background start is over/.test(logText(a.ws).split('\n').slice(-6).join('\n')) &&
-      count(a.ws, '; restart ') === restarts && count(a.ws, 'adapter start, mode') === starts, logText(a.ws).slice(-1200));
+    check(`no restart during ${what}, and the updater still finds a background start`, !!liveBackground(a.ws) && count(a.ws, 'adapter start, mode') === starts && await selects(CORE, a.ws, a.port) === true, logText(a.ws).slice(-800));
+    updater.kill('SIGKILL');
+    check(`after ${what} is gone, Dodd comes back`, await readyTimes(a.ws, ++seen) && await listening(a.port) && await gone(left), logText(a.ws).slice(-1200));
     fs.rmSync(updates, { recursive: true, force: true });
-    // Left to the updater, which may be one of them (Linux and macOS; on Windows they ended with their parent).
-    for (const row of left) if (sameProcess(row, processSnapshot().get(row.pid))) process.kill(row.pid, 'SIGKILL');
-    await until(async () => !await listening(a.port));
+    r = await a.run(['stop']);
+    assert.equal(r.status, 0, r.output);
   }
+  r = await a.run(['start', '-d'], waits('300'));
+  assert.ok(r.status === 0 && await readyTimes(a.ws, ++seen), r.output);
+  const updater = sleeper(), starts = count(a.ws, 'adapter start, mode');
+  write(path.join(updates, 'status.json'), JSON.stringify({ state: 'upgrading', pid: updater.pid, at: new Date().toISOString() }));
+  left = kill();
+  check('an update that has taken the start over ends the runner, with a note', await until(() => !liveBackground(a.ws), 30_000) && count(a.ws, 'adapter start, mode') === starts && /an update or restart is at work/.test(endedNote(a.ws)?.why), logText(a.ws).slice(-800));
+  updater.kill('SIGKILL');
+  fs.rmSync(updates, { recursive: true, force: true });
+  await orphans(left); // Linux and macOS; on Windows they ended with their parent
+  await until(async () => !await listening(a.port));
+  write(path.join(a.ws, '.dodd/run/background-ended.json'), '{');
+  r = await a.run(['status']);
+  check('status names a note it cannot read', r.status === 3 && /note why a background start gave up, cannot be read/.test(r.output), r);
+
+  // A run that was stable starts the count again; a reason that cannot be written still ends the start.
+  r = await a.run(['start', '-d'], { ...waits('300'), DODD_RUNNER_STABLE_MS: '1' });
+  assert.ok(r.status === 0 && await readyTimes(a.ws, ++seen), r.output);
+  left = kill();
+  assert.ok(await readyTimes(a.ws, ++seen), logText(a.ws));
+  left = kill();
+  check('a stable run starts the count again: one restart allowed, two crashes survived', await readyTimes(a.ws, ++seen) && await listening(a.port), logText(a.ws).slice(-1200));
+  r = await a.run(['stop']);
+  assert.equal(r.status, 0, r.output);
+  r = await a.run(['start', '-d'], waits('300'));
+  assert.ok(r.status === 0 && await readyTimes(a.ws, ++seen), r.output);
+  left = kill();
+  assert.ok(await readyTimes(a.ws, ++seen), logText(a.ws));
+  fs.mkdirSync(path.join(a.ws, '.dodd/run/background-ended.json'));
+  left = kill();
+  check('a reason that cannot be written is logged, and the start still ends', await until(() => !liveBackground(a.ws), 30_000) && !fs.existsSync(backgroundFile(a.ws)) &&
+    /could not be written for dodd status/.test(logText(a.ws)) && /Dodd stays off; the background start is over/.test(logText(a.ws).split('\n').slice(-4).join('\n')), logText(a.ws).slice(-800));
+  fs.rmSync(path.join(a.ws, '.dodd/run/background-ended.json'), { recursive: true });
+  await orphans(left);
+  await until(async () => !await listening(a.port));
 
   // The runner itself gone: nothing restarts, and status says so.
   r = await a.run(['start', '-d']);
-  assert.ok(r.status === 0 && await readyTimes(a.ws, 7), r.output);
+  assert.ok(r.status === 0 && await readyTimes(a.ws, ++seen), r.output);
   const rest = tree(a.ws).rows;
   process.kill(liveBackground(a.ws).runner.pid, 'SIGKILL');
   await until(() => !liveBackground(a.ws));
@@ -725,6 +789,9 @@ async function crash() {
     check('status says that a background start without its runner is not restarted', /runner +stopped/.test(r.output) && /a crash is not restarted/.test(r.output), r);
   }
   await endTree(rest[0], { seen: rest });
+  await until(async () => !await listening(a.port));
+  r = await a.run(['status']);
+  check('status names the claim a runner left that is gone with its dashboard', r.status === 3 && /left its claim \(runner pid \d+/.test(r.output), r);
   await gone(rest);
   r = await b.run(['stop']);
   check('crash: the neighbour stops by itself, not restarted', r.status === 0 && await gone(neighbour.rows) && !fs.existsSync(backgroundFile(b.ws)) && !await listening(b.port), r);

@@ -90,7 +90,9 @@ export async function adapterAction({ entry, buildEntry, checksOnStart, verb, ws
 /**
  * The optional `status` verb: what the adapter printed as JSON on stdout; null when it has no such verb; or
  * { failed } with the words for a check that hung or crashed. An adapter without the verb must refuse it, as it
- * must any verb it does not know: a failure that reads like the refusal of a made-up verb is that refusal.
+ * must any verb it does not know. It is a refusal when a made-up verb fails the same way and is answered by
+ * naming it or as an unknown action (the released Cloudflare pack does the latter); a crash before the adapter
+ * looks at the verb does neither.
  */
 export function adapterStatus({ entry, ws, core, port, env, timeoutMs = 10_000 }) {
   const ask = (verb) => spawnSync(process.execPath, [entry, verb, '--ws', ws, '--core', core, '--port', String(port)], {
@@ -105,8 +107,10 @@ export function adapterStatus({ entry, ws, core, port, env, timeoutMs = 10_000 }
   }
   const unknown = 'no-such-verb';
   const other = ask(unknown);
-  const said = (x, verb) => String(x.stderr ?? '').split(verb).join('<verb>');
-  if (!other.error && other.status === r.status && said(other, unknown) === said(r, 'status')) return null;
+  const output = (x) => `${x.stderr ?? ''}${x.stdout ?? ''}`;
+  const said = (x, verb) => output(x).split(verb).join('<verb>');
+  const refuses = output(other).includes(unknown) || /unknown (adapter )?(action|verb|command)/i.test(output(other));
+  if (!other.error && other.status === r.status && refuses && said(other, unknown) === said(r, 'status')) return null;
   return { failed: `failed (${r.signal ?? `exit ${r.status}`})` };
 }
 

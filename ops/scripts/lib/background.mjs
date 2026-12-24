@@ -72,15 +72,13 @@ export const writeEnded = (ws, port, why) => writeReceiptAtomic(endedFile(ws), {
 /**
  * What the runner does when the start it ran has ended: { restart: true, waitMs }, or { restart: false, why }
  * with `gaveUp` where Dodd stays off although it crashed. `ready`: this background start had a dashboard that
- * answered. `atWork`: why an update or rollback owns the dashboard now, or null. `restarts`: since the last
- * stable run.
+ * answered. `restarts`: since the last stable run. An update or rollback at work is waited for before this.
  */
-export function afterExit({ code, ending = false, stopped = false, ready, atWork = null, restarts, waits = RESTART_WAITS_MS }) {
+export function afterExit({ code, ending = false, stopped = false, ready, restarts, waits = RESTART_WAITS_MS }) {
   if (ending) return { restart: false, why: 'asked to end' };
   if (stopped) return { restart: false, why: 'stopped by dodd stop' };
   if (code === 0) return { restart: false, why: 'the dashboard was stopped in good order' };
   if (!ready) return { restart: false, why: 'the dashboard never came up' };
-  if (atWork) return { restart: false, why: atWork };
   if (restarts >= waits.length) return { restart: false, gaveUp: true, why: `the dashboard crashed again after ${restarts} restarts (last exit ${code}); Dodd stays off` };
   return { restart: true, waitMs: waits[restarts] };
 }
@@ -276,6 +274,11 @@ export async function endTree(root, { ask = (rows) => rows.filter((r) => r.pid =
 export async function stopBackground({ ws, port, stop, waitMs = 10_000 }) {
   let background = null;
   try { background = liveBackground(ws); } catch { /* unproven: the strategy's own stop only */ }
+  // A runner for another port, waiting to restart say, is not reached from here: never "nothing to stop".
+  if (background && background.port !== port && !await listening(port)) {
+    console.error(`This workspace's background start runs on port ${background.port}, not ${port}. Stop it: dodd stop --port ${background.port}`);
+    return 2;
+  }
   if (background?.port !== port) background = null;
   if (background) writeReceiptAtomic(stopFile(ws), { nonce: background.nonce });
   const status = await stop(!!background);

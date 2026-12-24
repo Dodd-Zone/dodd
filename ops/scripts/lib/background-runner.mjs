@@ -57,7 +57,7 @@ const isStale = (old) => !ownRecord(old, ws) || !sameProcess(old.runner, process
 let taken;
 try { taken = takeLock(backgroundFile(ws), record, { isStale }); } catch { process.exit(EXIT_NO_CLAIM); }
 if (!taken.ok) process.exit(taken.holder ? EXIT_HELD : EXIT_NO_CLAIM);
-for (const file of [stopFile(ws), endedFile(ws)]) fs.rmSync(file, { force: true });
+for (const file of [stopFile(ws), endedFile(ws)]) { try { fs.rmSync(file, { force: true }); } catch { /* status says it cannot read it */ } }
 
 const own = (line) => log.write(`[runner] ${line}`);
 log.write(`${START_MARK}: port ${port}, strategy ${strategy}, runner pid ${process.pid}, node ${process.versions.node}`);
@@ -69,15 +69,44 @@ function tell(fields) {
   try { if (readJson(backgroundFile(ws))?.nonce === record.nonce) writeReceiptAtomic(backgroundFile(ws), record); } catch { /* status only */ }
 }
 
-/** Why an update or rollback owns the dashboard now (it stops and starts it itself), or null. */
+const running = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code !== 'ESRCH'; } };
+
+/**
+ * Whether an update or rollback owns the dashboard now: { why, takesOver }, or null. `takesOver`: it has read
+ * that Dodd ran in the background and starts it again itself, so this process has to end. Before that (it
+ * prepares, or stops) this process waits: the updater finds it, and if it fails, the crash is still ours.
+ */
 function atWork() {
+  const status = readJson(path.join(ws, '.dodd', 'updates', 'status.json')); // the updater's: a restart has no transaction
+  if (['preparing', 'stopping', 'upgrading', 'starting', 'rolling-back'].includes(status?.state)) {
+    const age = Date.now() - Date.parse(status.at);
+    // The dashboard writes its first record without a pid, a moment before the updater writes its own. The age
+    // limit beside a pid is for a number another process has got since.
+    const updater = Number.isInteger(status.pid);
+    if (updater ? running(status.pid) && age < 2 * 3_600_000 : age < 60_000) {
+      return { why: 'an update or restart is at work', takesOver: updater && !['preparing', 'stopping'].includes(status.state) };
+    }
+  }
   try {
     const txn = pendingTransaction(ws);
-    if (txn && Number.isInteger(txn.pid) && !lockHolderGone({ pid: txn.pid, birth: txn.birth ?? null })) return 'an update or rollback is at work';
+    if (txn && Number.isInteger(txn.pid) && running(txn.pid) && !lockHolderGone({ pid: txn.pid, birth: txn.birth ?? null })) return { why: 'an update or rollback is at work', takesOver: false };
   } catch { /* no transaction to read */ }
-  const status = readJson(path.join(ws, '.dodd', 'updates', 'status.json')); // the updater's: a restart has no transaction
-  const busy = ['preparing', 'stopping', 'upgrading', 'starting', 'rolling-back'].includes(status?.state) && Date.now() - Date.parse(status.at) < 30 * 60_000;
-  return busy ? 'an update or restart is at work' : null;
+  return null;
+}
+
+const ended = () => (requested ? 'asked to end' : stopAsked(ws, record.nonce) ? 'stopped by dodd stop' : null);
+
+/** After a crash, while an update owns the dashboard: wait. Why this process has to end, or null to go on. */
+async function waitForUpdate() {
+  waiting = true;
+  try {
+    for (let update, told = false; !ended() && (update = atWork()); told = true) {
+      if (update.takesOver) return update.why;
+      if (!told) own(`${update.why}; waiting for it`);
+      await delay(1000);
+    }
+    return ended();
+  } finally { waiting = false; }
 }
 
 const finish = async (code, why) => {
@@ -85,6 +114,12 @@ const finish = async (code, why) => {
   try { dropClaim(ws, (r) => r.nonce === record.nonce); } catch { /* a dead runner's claim is stale anyway */ }
   process.exit(code);
 };
+
+/** End after a crash that is not restarted here, and leave the reason for `dodd status`. */
+async function giveUp(code, why) {
+  try { writeEnded(ws, Number(port), why); } catch (e) { own(`the reason could not be written for dodd status (${e.code ?? 'error'})`); }
+  await finish(code, why);
+}
 
 /** One run of the foreground start: { code, signal, error, readyFor (ms it answered, or null), tree (its processes) }. */
 function run() {
@@ -112,7 +147,7 @@ function run() {
       tell({ restarting: null });
     };
     probe = setTimeout(look, 500);
-    const ended = (code, signal, error = null) => {
+    const settle = (code, signal, error = null) => {
       if (over) return;
       over = true;
       clearTimeout(probe);
@@ -120,10 +155,10 @@ function run() {
       for (const stream of [child.stdout, child.stderr]) stream.destroy();
       resolve({ code: code ?? 1, signal, error, readyFor: readyAt === null ? null : Date.now() - readyAt, tree });
     };
-    child.once('error', (e) => ended(1, null, e));
+    child.once('error', (e) => settle(1, null, e));
     child.once('exit', (code, signal) => {
       // 'close' waits for every holder of the pipes; a process that outlives the start must not keep the runner.
-      const done = () => ended(code, signal);
+      const done = () => settle(code, signal);
       child.once('close', done);
       setTimeout(done, 2000);
     });
@@ -134,29 +169,29 @@ let ready = false, restarts = 0;
 for (;;) {
   const result = await run();
   await ending; // what the start brought up after the request ends too, and only then this process
-  if (result.error) await finish(1, `the start could not run (${result.error.code ?? 'error'})`);
+  if (result.error) await (restarts ? giveUp : finish)(1, `the start could not run (${result.error.code ?? 'error'})`);
   const exited = `the start exited with ${result.code === 1 && result.signal ? result.signal : result.code}`;
   if (result.readyFor !== null) ready = true;
   if (result.readyFor >= stableMs) restarts = 0;
-  const next = afterExit({ code: result.code, ending: requested, stopped: stopAsked(ws, record.nonce), ready, atWork: atWork(), restarts, waits });
+  if (result.code !== 0 && ready && !ended()) {
+    const why = await waitForUpdate();
+    if (why) await (ended() ? finish : giveUp)(result.code, `${exited} (${why})`);
+  }
+  const next = afterExit({ code: result.code, ending: requested, stopped: stopAsked(ws, record.nonce), ready, restarts, waits });
   if (!next.restart && !next.gaveUp) await finish(result.code, next.why === 'the dashboard never came up' ? exited : `${exited} (${next.why})`);
   // A crash can leave the dashboard's processes running; they hold the port. Only ones this run started end here.
   const root = result.tree.get(child.pid);
   if (root && !await endTree(root, { seen: [...result.tree.values()], leader: runner }).catch(() => false)) {
-    const why = `${exited}, and what it left behind could not be ended; Dodd is not started again`;
-    writeEnded(ws, Number(port), why);
-    await finish(result.code, why);
+    await giveUp(result.code, `${exited}, and what it left behind could not be ended; Dodd is not started again`);
   }
-  if (next.gaveUp) {
-    writeEnded(ws, Number(port), next.why);
-    await finish(result.code, next.why);
-  }
+  if (next.gaveUp) await giveUp(result.code, next.why);
   restarts++;
   own(`${exited}; restart ${restarts} of ${waits.length} in ${next.waitMs / 1000} s`);
   tell({ restarts, restarting: { n: restarts, of: waits.length } });
   waiting = true;
-  for (const end = Date.now() + next.waitMs; Date.now() < end && !requested && !stopAsked(ws, record.nonce);) await delay(Math.min(200, next.waitMs));
+  // performance.now() cannot be set back, so a corrected clock does not stretch the wait.
+  for (const end = performance.now() + next.waitMs; performance.now() < end && !ended();) await delay(Math.min(200, next.waitMs));
   waiting = false;
-  const why = requested ? 'asked to end' : stopAsked(ws, record.nonce) ? 'stopped by dodd stop' : atWork();
-  if (why) await finish(0, why);
+  const why = await waitForUpdate(); // an update can have begun meanwhile
+  if (why) await (ended() ? finish : giveUp)(0, why);
 }

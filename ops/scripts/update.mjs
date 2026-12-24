@@ -126,7 +126,7 @@ const portHint = PORT === 38472 ? '' : ` --port ${PORT}`;
 
 function status(state, extra = {}) {
   if (flag('--check')) return;
-  const body = { schema: 1, source: 'updater', attempt, startedAt, state, at: new Date().toISOString(), log: logFile, port: PORT, ...extra };
+  const body = { schema: 1, source: 'updater', pid: process.pid, attempt, startedAt, state, at: new Date().toISOString(), log: logFile, port: PORT, ...extra };
   // Self-contained twin of core-lib's atomic write: this script is copied out of
   // the checkout before it rewrites that checkout and its dependencies.
   const write = (file) => {

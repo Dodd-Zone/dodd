@@ -8,10 +8,12 @@
 // Exit code: 0 the dashboard answers for this workspace, 3 it does not, 2 the status could not be read
 // (dodd.mjs: no workspace, a held launch adapter). A component that is down does not change the 0; it is
 // in the list, and `healthy` is false in the JSON.
+import fs from 'node:fs';
 import os from 'node:os';
+import { readJson } from '../../../packages/core-lib/src/scheduler-lease.mjs';
 import { plannedMcpPort } from '../../../packages/core-lib/src/mcp-ports.mjs';
 import { probeMcp } from '../../../packages/core-lib/src/service-health.mjs';
-import { backgroundRecord, dashboardState, endedNote, liveBackground } from './background.mjs';
+import { backgroundFile, backgroundRecord, dashboardState, endedFile, endedNote, liveBackground } from './background.mjs';
 import { processSnapshot } from './dashboard-ownership.mjs';
 
 export const EXIT_NOT_RUNNING = 3;
@@ -58,6 +60,19 @@ export function adapterComponents(report, prove = null) {
   });
 }
 
+/** What a background start left that says why nothing runs, or that cannot be read. */
+function leftBehind(ws) {
+  const notes = [];
+  const record = backgroundRecord(ws);
+  let live = true;
+  try { live = !!liveBackground(ws); } catch { /* unproven: not called gone */ }
+  if (record && !live) notes.push(`A background start left its claim (runner pid ${record.runner.pid}, port ${record.port}); its process is gone. See dodd logs.`);
+  if (!record && fs.existsSync(backgroundFile(ws)) && !readJson(backgroundFile(ws))) notes.push(`${backgroundFile(ws)} cannot be read.`);
+  const note = readJson(endedFile(ws));
+  if (fs.existsSync(endedFile(ws)) && (note?.schema !== 1 || typeof note.why !== 'string')) notes.push(`${endedFile(ws)}, the note why a background start gave up, cannot be read.`);
+  return notes;
+}
+
 export async function collectStatus({ ws, port, strategy, env, adapter = null }) {
   const { httpJson, readStatus } = await import('./service-supervisor.mjs');
   let found = await dashboardState(ws, port);
@@ -71,7 +86,10 @@ export async function collectStatus({ ws, port, strategy, env, adapter = null })
   if (found.state === 'silent') status.note = 'It can be a Dodd dashboard that is busy or still starting, or another program.';
   if (['stopped', 'unknown'].includes(status.state)) {
     const ended = status.state === 'stopped' ? endedNote(ws) : null;
-    if (ended?.port === at) status.note = [status.note, `Since ${ended.at}: ${ended.why}. See dodd logs, then dodd start --background.`].filter(Boolean).join(' ');
+    const notes = [status.note];
+    if (ended?.port === at) notes.push(`Since ${ended.at}: ${ended.why}. See dodd logs, then dodd start --background.`);
+    if (status.state === 'stopped') notes.push(...leftBehind(ws));
+    status.note = notes.filter(Boolean).join(' ') || null;
     return status;
   }
 

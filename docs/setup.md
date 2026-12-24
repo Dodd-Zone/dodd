@@ -429,8 +429,9 @@ the third it stays off; the log and `dodd status` say why. A run of ten minutes 
 again.
 
 These are not crashes, and nothing is restarted: `dodd stop`, a stop signal or Ctrl+C, a stop
-in good order (exit 0), a start whose dashboard never answered, and anything that ends while an
-update, a restart or a rollback is at work (it starts the dashboard itself). Stopping a
+in good order (exit 0) and a start whose dashboard never answered. While an update, a restart or
+a rollback is at work, the background process waits: it ends once that has taken the start over,
+and goes on as above if that fails or its process is gone. Stopping a
 background start by ending its processes by hand is a crash to it: use `dodd stop`. On Windows,
 ending the background process itself also ends what it started, and nothing brings Dodd back.
 
