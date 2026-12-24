@@ -9,7 +9,6 @@
 }
 
 /* The knob says on or off, and the role says it to a screen reader. */
-.dodd-versions-switch [data-part='state'] { display: none; }
 
 .dodd-versions { display: grid; gap: var(--dodd-space-xl); margin-top: var(--dodd-space-xl); }
 .dodd-versions section { min-width: 0; }
@@ -43,9 +42,6 @@
 .dodd-page > [data-part='list'] > .dodd-code { margin-block: var(--dodd-space-md); }
 
 /* It is about this browser, and not about a pack. */
-.dodd-versions > [data-part='apart'] { padding-top: var(--dodd-space-xl); border-top: var(--dodd-border-width) solid var(--dodd-color-separator); }
-.dodd-versions [data-part='setting'] { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--dodd-space-md) var(--dodd-space-xl); }
-.dodd-versions [data-part='setting'] > p { flex: 1 1 320px; }
 
 /* An open row: what it is, why it does not run, and the fold with its folder and its modules. */
 .dodd-version-first:empty { display: none; }

@@ -89,7 +89,7 @@ flow("versions.list", { server: "empty" }, async ({ page, phone, go }) => {
   assert.doesNotMatch(await said(page, "backups"), /\bOn\b/, "the knob alone says on or off");
   const on = async (name) => page.getByRole("switch", { name: `Pack ${name}` }).isChecked();
   assert.deepEqual([await on("backups"), await on("notes")], [true, false]);
-  for (const heading of ["Migrations waiting", "Waiting for a release", "Update history", "Keyboard"]) await page.getByRole("heading", { name: heading }).waitFor();
+  for (const heading of ["Migrations waiting", "Waiting for a release", "Update history"]) await page.getByRole("heading", { name: heading }).waitFor();
   await page.locator(".dodd-versions summary").filter({ hasText: "Dodd core: 1 change waits for a release" }).waitFor();
   assert.ok(!(await page.locator("main").innerText()).includes(root), "no path of this computer in the list");
   await expectAccessible(page);

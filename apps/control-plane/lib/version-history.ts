@@ -58,11 +58,15 @@ type Status = Pick<UpdateStatus, "state" | "at" | "what">;
 /** Null: nothing is at work. That is also so where the status is gone, because somebody cleared the message of the run that ended. */
 export const atWork = (last: Status | null, now: number): AtWork | null => (last && isStep(last.state) && stillRuns(last.at, now) ? { kind: kindOf(last.what), what: Array.isArray(last.what) ? last.what : [] } : null);
 
+/** A name of the updater's files as words: what the pack calls itself, else the name of its repository without "dodd-pack-". */
+const called = (name: string, names: Record<string, string>) =>
+  names[name] ?? (name === "core" ? "Dodd core" : name.replace(/^dodd-(?:pack-)?([a-z])(.*)$/, (_, first: string, rest: string) => first.toUpperCase() + rest.replaceAll("-", " ")));
+
 /** `names`: what the packs call themselves, by their name in the updater's files. */
 export function workInWords({ kind, what }: AtWork, names: Record<string, string> = {}): string {
   if (kind === "restart") return "The dashboard is restarting. This page loads again when it is back.";
   if (kind === "either") return "An update or a restart has just started. This page loads again when the dashboard is back.";
-  const list = what.map((w) => inWords(w).replace(/^\S+/, (repo) => names[repo] ?? (repo === "core" ? "Dodd core" : repo))).join(", ");
+  const list = what.map((w) => inWords(w).replace(/^\S+/, (repo) => called(repo, names))).join(", ");
   return `An update is running${list ? `: ${list}` : ""}. The dashboard restarts, and this page loads again when it is back.`;
 }
 
@@ -89,8 +93,8 @@ export interface HistoryLine {
 }
 /** An attempt: what changed, by the names that the list has. */
 export function attemptInWords({ at, by, kind, outcome, what, reason }: UpdateHistoryRow, names: Record<string, string> = {}): HistoryLine {
-  const changes = what.map(({ name, from, to }) => [names[name] ?? (name === "core" ? "Dodd core" : name), to ? (from ? `${from} to ${to}` : to) : ""].filter(Boolean).join(" ")).join(", ");
-  return { title: kind === "restart" ? "Restart of the dashboard" : kind === "either" ? "Update or restart" : changes || "Update", at, note: [BY[by], reason].filter(Boolean).join(" · "), state: OUTCOME[outcome] };
+  const changes = what.map(({ name, from, to }) => [called(name, names), to ? (from ? `${from} to ${to}` : to) : ""].filter(Boolean).join(" ")).join(", ");
+  return { title: kind === "restart" ? "Restart of the dashboard" : kind === "either" ? "Update or restart" : changes || "Update, no version recorded", at, note: [BY[by], reason].filter(Boolean).join(" · "), state: OUTCOME[outcome] };
 }
 
 /** Everything that the files of the last run of each kind hold, by the row it belongs to. A command-line upgrade that an update ran is a part of that one. */

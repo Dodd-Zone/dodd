@@ -108,6 +108,7 @@ const src = (rel: string) => fs.readFileSync(path.join(ROOT, rel), "utf8");
 check("every single-key handler goes through the switch", () => {
   const shell = src("components/shell/Shell.tsx");
   assert.match(shell, /singleKeyAllowed\(e\)[\s\S]{0,200}e\.key === "n"/, "shell: n and 1-7");
+  assert.match(shell, /singleKeyAllowed\(e\)[\s\S]{0,300}e\.key === "\?"/, "shell: ?");
   // Only a single-character key is gated: Enter (opens a row) and Escape keep working with the switch off.
   // Inbound and Library gate through pageKeyAllowed (checked above), so Enter and Escape keep working with the switch off.
   assert.match(src("components/inbound/InboundRecordPanel.tsx"), /if \(!pageKeyAllowed\(e\) \|\| e\.repeat\) return;/, "inbound: e, o");
@@ -117,8 +118,8 @@ check("every single-key handler goes through the switch", () => {
   assert.match(src("components/library/DocumentPanel.tsx"), /if \(!pageKeyAllowed\(e\)\) return;/, "library: m");
 });
 
-check("the switch is on the System status page", () => {
-  assert.match(src("components/versions/VersionSections.tsx"), /<Keyboard \/>[\s\S]*setShortcutsOn\(e\.target\.checked\)/);
+check("the switch is in the list of keyboard shortcuts", () => {
+  assert.match(src("components/shell/ShortcutsDialog.tsx"), /<Switch label="Single-key shortcuts"[^\n]*setShortcutsOn\(e\.target\.checked\)/);
 });
 
 console.log(`\nshortcuts selftest: ${passed} passed, ${failed.length} failed`);

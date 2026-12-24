@@ -57,7 +57,7 @@ export function Palette({ nav = [] }: { nav?: NavPage[] }) {
 }
 
 function Box({ nav }: { nav: NavPage[] }) {
-  const { closePalette, openCapture, openFeedback } = useShellUI();
+  const { closePalette, openCapture, openFeedback, openShortcuts } = useShellUI();
   const router = useRouter();
   const [query, setQuery] = useState("");
   // The row chosen with the arrows or the mouse. It stays chosen when an answer adds rows around it; new words forget it.
@@ -107,6 +107,7 @@ function Box({ nav }: { nav: NavPage[] }) {
     { id: "cmd:capture", title: "Capture", icon: "plus", kbd: singleKeys ? "N" : undefined, run: then(() => openCapture()) },
     { id: "cmd:task", title: "Create task", icon: "task", run: () => go("/tasks?create=1") },
     { id: "cmd:feedback", title: "Feedback", icon: "edit", run: then(openFeedback) },
+    { id: "cmd:keylist", title: "Keyboard shortcuts", icon: "info", kbd: singleKeys ? "?" : undefined, run: then(openShortcuts) },
     {
       id: "cmd:keys", title: `Turn single-key shortcuts ${singleKeys ? "off" : "on"}`, icon: "info",
       run: then(() => {

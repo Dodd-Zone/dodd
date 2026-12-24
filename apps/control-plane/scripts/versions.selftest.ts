@@ -160,7 +160,9 @@ test("a line of the update history", () => {
   const said = (over: Partial<UpdateHistoryRow>) => { const l = attemptInWords(attempt(1, over), { "tree-repo": "Tree keeper" }); return [l.title, l.note, l.state!.label]; };
   assert.deepEqual(said({}), ["Dodd core 0.64.0 to 0.65.0", "From the dashboard", "Done"]);
   assert.deepEqual(said({ by: "terminal", outcome: "failed", reason: "The new release did not start.", what: [{ name: "tree-repo", from: null, to: "1.1.0" }, { name: "other", from: null, to: null }] }), ["Tree keeper 1.1.0, other", "From the terminal · The new release did not start.", "Failed"], "by the name that the list has");
-  assert.deepEqual([said({ kind: "restart", what: [], outcome: "restarted" })[0], said({ kind: "either", what: [], outcome: "failed" })[0], said({ what: [] })[0]], ["Restart of the dashboard", "Update or restart", "Update"]);
+  assert.deepEqual([said({ kind: "restart", what: [], outcome: "restarted" })[0], said({ kind: "either", what: [], outcome: "failed" })[0], said({ what: [] })[0]], ["Restart of the dashboard", "Update or restart", "Update, no version recorded"]);
+  // A pack that the list does not have is not called by its repository's name.
+  assert.equal(said({ what: [{ name: "dodd-pack-night-watch", from: "1.0.0", to: "1.1.0" }] })[0], "Night watch 1.0.0 to 1.1.0");
   assert.deepEqual((["rolled-back", "rollback-incomplete", "blocked", "running", "stopped"] as const).map((outcome) => said({ outcome })[2]), ["Failed, rolled back", "Failed, partly rolled back", "Blocked", "Running", "Did not finish"]);
   assert.equal(inWords("core 0.64.0 -> 0.65.0"), "core 0.64.0 to 0.65.0");
 });
@@ -329,7 +331,7 @@ test("the list as it is drawn", async () => {
   assert.equal(html.match(/aria-label="Update now: Dodd core 0\.66\.0, backups 1\.5\.0"/g)?.length, 1, "with all that it takes");
   assert.equal(html.match(/aria-label="Update /g)?.length, 1, "no row has a button of its own: no pack can be updated alone");
   assert.ok(html.includes('title="Installed"') && html.includes('title="Newest release"'), "each number says what it is");
-  assert.equal(html.match(/role="switch"/g)?.length, 3, "a switch for each pack and one for the shortcuts, none for the core");
+  assert.equal((html.match(/role="switch"/g) ?? []).length, 2, "a switch for each pack, none for the core");
   assert.ok(html.includes('href="/system?tab=versions&amp;pack=backups"'), "a row is a link that keeps the tab");
   assert.match(html, /None\. This workspace has every change that this core expects \(3 done\)/);
 
@@ -342,7 +344,7 @@ test("the list as it is drawn", async () => {
   assert.doesNotMatch(staging, /Update now|>Restart</);
   const unread = draw(null, [pack("backups", "disabled")]);
   assert.doesNotMatch(unread, /Update history|Up to date|Update now/);
-  assert.match(unread, /Single-key shortcuts/, "what does not hang on the versions stays");
+  assert.doesNotMatch(unread, /Single-key shortcuts/, "the shortcuts have a dialog of their own");
   const [, panel = ""] = draw(two, [pack("backups")], "tab=versions&pack=backups").split('data-part="panel"');
   assert.match(panel.replace(/<[^>]+>/g, " "), /Version 1\.4\.2[\s\S]*Loading backups/, "what the row knows stands in the panel while the rest is read");
 

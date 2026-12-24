@@ -122,6 +122,7 @@
 @import "./styles/state-kit.css";
 @import "./styles/dodd-capture.css";
 @import "./styles/dodd-more.css";
+@import "./styles/dodd-shortcuts.css";
 
 /* ---- Page shell used by rewritten pages ----
    Named .jv-page, NOT .page: the legacy stylesheet below still carries

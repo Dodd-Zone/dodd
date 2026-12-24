@@ -1,0 +1,9 @@
+/* Keyboard shortcuts (components/shell/ShortcutsDialog.tsx), over @dodd/ui's Dialog. */
+.dodd-shortcuts dl { display: flex; flex-direction: column; margin: 0; }
+.dodd-shortcuts dl > div { display: flex; align-items: baseline; gap: var(--dodd-space-md); padding: var(--dodd-space-xs) 0; }
+.dodd-shortcuts dt { flex: none; width: 88px; color: var(--dodd-color-text-muted); }
+.dodd-shortcuts dd { min-width: 0; margin: 0; color: var(--dodd-color-text-secondary); }
+.dodd-shortcuts kbd { padding: 1px 6px; border-radius: var(--dodd-radius-sm); background: var(--dodd-color-raised); color: var(--dodd-color-text-secondary); font-family: var(--dodd-font-mono); font-size: var(--dodd-type-meta-size); }
+.dodd-shortcuts h3 { margin: var(--dodd-space-lg) 0 var(--dodd-space-sm); }
+.dodd-shortcuts p { margin: var(--dodd-space-sm) 0; color: var(--dodd-color-text-muted); }
+.dodd-shortcuts-switch [data-part='state'] { display: none; }
