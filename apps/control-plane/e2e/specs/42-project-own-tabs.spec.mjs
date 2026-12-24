@@ -231,23 +231,43 @@ flow("own.place", { server: "empty" }, async ({ page, go }) => {
   await later().evaluate((e) => e.scrollIntoView({ block: "center" }));
   const at = async () => Math.round((await later().boundingBox()).y);
   const was = await at();
+  // For the words of a red run: what stood where each time the place was looked at. `tab` moves with the header above it, `report` with what is in the tab.
+  const seen = [], from = Date.now();
+  const kept = async (when) => {
+    const within = await later().evaluate((e) => Math.round(e.getBoundingClientRect().top));
+    const parts = await page.evaluate(() => {
+      const card = document.querySelector(".dodd-project-document"), shown = card.querySelector(":scope > [data-mode]");
+      let box = card.parentElement;
+      while (box && !(box.scrollHeight > box.clientHeight && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
+      const top = (e) => Math.round(e.getBoundingClientRect().top), tall = (e) => Math.round(e?.getBoundingClientRect().height ?? 0);
+      return {
+        scroll: Math.round((box ?? document.scrollingElement).scrollTop), tab: top(card.parentElement), report: top(shown), frame: top(shown.querySelector("iframe")),
+        frameHeight: tall(shown.querySelector("iframe")), line: tall(card.querySelector("[data-part='newer']")), strip: tall(card.querySelector("[data-part='about']")),
+      };
+    });
+    const place = await at();
+    seen.push(`${when}, after ${Date.now() - from} ms: the place ${place}, inside the report ${within}, ${JSON.stringify(parts)}`);
+    assert.ok(Math.abs(place - was) <= 8, `${when}: the place is at ${place} and was at ${was}\n${seen.join("\n")}`);
+  };
+  await kept("before");
   put(REPORT, long("A long report, corrected"));
   const press = page.getByRole("button", { name: "Show it" });
   await press.waitFor();
   const { y, height } = await press.boundingBox();
   assert.ok(y >= 0 && y + height <= page.viewportSize().height, `the line is in sight: its button is at ${y}`);
-  assert.ok(Math.abs(await at() - was) <= 8, `the line came: the place is at ${await at()} and was at ${was}`);
+  await kept("the line came");
   await press.click();
   await eventually(async () => assert.equal(await heading(page).innerText(), "A long report, corrected"));
   await page.waitForTimeout(1500);
-  assert.ok(Math.abs(await at() - was) <= 8, `the newer one is there: the place is at ${await at()} and was at ${was}`);
+  await kept("the newer one is there");
   // Reload brings a newer one just the same. Its button is at the top, so it is pressed here without the page going there.
   put(REPORT, long("A long report, once more"));
   await press.waitFor();
+  await kept("another line came");
   await page.getByRole("button", { name: "Reload" }).evaluate((e) => e.click());
   await eventually(async () => assert.equal(await heading(page).innerText(), "A long report, once more"));
   await page.waitForTimeout(1500);
-  assert.ok(Math.abs(await at() - was) <= 8, `after Reload the place is at ${await at()} and was at ${was}`);
+  await kept("after Reload");
 });
 
 flow("own.window", { server: "empty" }, async ({ page, go, shot }) => {
