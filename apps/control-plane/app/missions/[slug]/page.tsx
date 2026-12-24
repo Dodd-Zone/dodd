@@ -2,7 +2,7 @@
 
 import { MissionPage } from "@/components/missions/MissionPage";
 import { RecordTitle } from "@/components/shell/RecordTitle";
-import { pageMeta } from "@/lib/page-titles";
+import { recordMeta } from "@/lib/page-titles";
 import { loadMissionPage } from "@/lib/pages/mission-page";
 import { idOf } from "@/lib/pages/words";
 
@@ -11,7 +11,8 @@ export const dynamic = "force-dynamic";
 type Props = { params: Promise<{ slug: string }> };
 
 export async function generateMetadata({ params }: Props) {
-  return pageMeta(`/missions/${(await params).slug}`);
+  const slug = idOf((await params).slug);
+  return recordMeta("/missions", slug, (await loadMissionPage(slug)).title);
 }
 
 export default async function Page({ params }: Props) {

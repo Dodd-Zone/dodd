@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { documentTitle, ERROR_TITLES, fullTitle, NOT_FOUND_TITLES, PAGE_TITLES, pageMeta, SITE_TITLE, titleQueryOf, TITLE_TEMPLATE } from "../lib/page-titles";
+import { documentTitle, ERROR_TITLES, fullTitle, NOT_FOUND_TITLES, PAGE_TITLES, pageMeta, recordMeta, SITE_TITLE, titleQueryOf, TITLE_TEMPLATE } from "../lib/page-titles";
 
 const APP = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "app");
 
@@ -98,6 +98,25 @@ check("an item's own page is called by its title once the page has read it", () 
   assert.equal(documentTitle(at, {}, { ...named, id: "inbound:github/acme/app/13" }), "github/acme/app/12 · Review", "another one's name");
 });
 
+check("a project is called by its name, and the open tab leads", () => {
+  const atlas = { id: "ATLAS", title: "Payments platform" };
+  assert.equal(documentTitle("/projects/ATLAS", {}, atlas), "Payments platform · Projects");
+  assert.equal(documentTitle("/projects/ATLAS", { tab: "tasks" }, { ...atlas, part: "Tasks" }), "Tasks · Payments platform · Projects");
+  assert.equal(documentTitle("/projects/ATLAS", {}, { ...atlas, title: "x".repeat(200), part: "y".repeat(200) }), `${"y".repeat(39)}… · ${"x".repeat(39)}… · Projects`);
+});
+
+check("a record of Inbound is not called by its raw id", () => {
+  assert.equal(documentTitle("/inbound", { record: "github:acme/app#12" }), "Record · Work · Inbound");
+  assert.equal(documentTitle("/inbound", { record: "github:acme/app#12" }, { id: "github:acme/app#12", title: "Record not found" }), "Record not found · Work · Inbound");
+});
+
+check("a record's own page brings its title, and the address stands in where there is none", () => {
+  assert.deepEqual([
+    recordMeta("/missions", "2026-12-03-orbit", "Orbit release"), recordMeta("/library/item", "vault/ledger #1/README.md", "One ledger"),
+    recordMeta("/library/item", "vault/ledger #1/README.md"), recordMeta("/tasks", "T-0008"),
+  ].map((m) => m.title), ["Orbit release · Work · Missions", "One ledger · Knowledge · Library", "ledger #1 · Knowledge · Library", "T-0008 · Work · Tasks"]);
+});
+
 check("an unknown address and a bad query get a sane title", () => {
   assert.equal(documentTitle("/no-such-page"), NOT_FOUND_TITLES.page);
   assert.equal(documentTitle("/tasks/", { view: ["week", "board"] }), "Work · Tasks · Week");
@@ -180,7 +199,7 @@ check("every page file sets its title from lib/page-titles.ts or only redirects"
     const route = routeOf(f);
     const redirectOnly = /\bredirect\(/.test(src) && !/PageHeading|<[A-Z]\w+ /.test(src.replace(/redirect\([^)]*\)/g, ""));
     if (redirectOnly) continue;
-    if (!/from "@\/lib\/page-titles"/.test(src) || !/\bpageMeta\(/.test(src) || !/export (const metadata|async function generateMetadata)/.test(src)) bad.push(`${route}: no metadata`);
+    if (!/from "@\/lib\/page-titles"/.test(src) || !/\b(page|record)Meta\(/.test(src) || !/export (const metadata|async function generateMetadata)/.test(src)) bad.push(`${route}: no metadata`);
     else if (!route.includes("[") && !src.includes(`pageMeta("${route}"`)) bad.push(`${route}: pageMeta is not called with its own address`);
     if (!route.includes("[") && !(route in PAGE_TITLES) && route !== "/") bad.push(`${route}: no PAGE_TITLES entry`);
   }
