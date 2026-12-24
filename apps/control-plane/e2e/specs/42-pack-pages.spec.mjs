@@ -182,6 +182,9 @@ flow("packs.document", desktop, async ({ page, go }) => {
     <p><a href="/.//example.invalid/x">Two slashes</a> <a href="blob:${dashboard.base}/review/activation">In a blob</a> <a href="/%72eview/activation">Written oddly</a></p>
     <svg width="200" height="20"><a xlink:href="/api/tasks"><text y="15">In a picture</text></a></svg>
     <svg width="200" height="20"><a><set attributeName="href" to="${other}/moved"/><text y="15">Set by a picture</text></a></svg>
+    <svg width="0" height="0"><symbol id="sign" viewBox="0 0 200 30"><a href="${other}/drawn"><rect width="200" height="30"/></a></symbol></svg>
+    <svg id="drawn" width="200" height="30"><use href="#sign" width="200" height="30"/></svg>
+    <a name="mark"><svg id="drawn-in-a-mark" width="200" height="30"><use href="#sign" width="200" height="30"/></svg></a>
     <div><template shadowrootmode="closed"><a href="/api/tasks">Out of sight</a></template></div>
     <img name="URL" alt=""><img name="addEventListener" alt=""><img name="documentElement" alt=""><img name="body" alt="">
     <p><a href="#">To the top</a> <a href="#named">A named place</a> <a href="/tasks">Tasks</a> <a href="#end">The end</a> <a href="${other}/site" target="_top">A website</a></p>
@@ -194,6 +197,7 @@ flow("packs.document", desktop, async ({ page, go }) => {
     const tabs = page.context().pages().length;
     for (const name of ["Run this", "Not safe", "Raw data", "Rights", "Two slashes", "In a blob", "Written oddly"]) for (const button of ["left", "middle"]) await doc.getByRole("link", { name }).click({ button });
     for (const name of ["In a picture", "Set by a picture"]) for (const button of ["left", "middle"]) await doc.getByText(name).click({ button });
+    for (const id of ["#drawn", "#drawn-in-a-mark"]) for (const button of ["left", "middle"]) await doc.locator(id).click({ button });
     assert.equal(await doc.getByText("Out of sight").count(), 0);
     await page.waitForTimeout(500);
     assert.deepEqual([wrong, sent, said, await page.evaluate(() => globalThis.taken ?? null), page.url()], [[], [], [], null, url("fx-mail/today")]);
@@ -242,15 +246,20 @@ flow("packs.height", { server: "empty" }, async ({ page, phone, go }) => {
     await page.keyboard.press("Enter");
     await settledAt(page, (at) => at.height === short.height);
     // A mark for a place is no link: a fold that has one in its heading, or stands in one that is never closed, opens by a press.
-    for (const html of [
-      `<details><summary><a name="part">More of it</a></summary><div style="height:1800px">Folded</div></details>`,
-      `<a name="part"><details><summary>More of it</summary><div style="height:1800px">Folded</div></details>`,
+    const symbol = `<svg width="0" height="0"><symbol id="sign" viewBox="0 0 20 20"><rect width="20" height="20"/></symbol></svg>`;
+    for (const [html, pressed] of [
+      [`<details><summary><a name="part">More of it</a></summary><div style="height:1800px">Folded</div></details>`, "summary a"],
+      [`<a name="part"><details><summary>More of it</summary><div style="height:1800px">Folded</div></details>`, "summary"],
+      [`${symbol}<details><summary>More of it <svg id="icon" width="20" height="20"><use href="#sign"/></svg></summary><div style="height:1800px">Folded</div></details>`, "#icon"],
     ]) {
       await show(html);
       await settledAt(page, (at) => at.height < 200);
-      await inside(page).getByText("More of it").click();
+      await inside(page).locator(pressed).click();
       await settledAt(page, (at) => at.over === 0 && at.height > 1800);
     }
+    await show(`<a name="part"><label><input type="checkbox">Tick it</label>`);
+    await inside(page).getByText("Tick it").click();
+    assert.equal(await inside(page).getByRole("checkbox").isChecked(), true);
     // The same in a part that floats, which the body's own size doesn't tell.
     await show(`<div style="float:left"><details><summary>More of it</summary><div style="height:1800px">Folded</div></details></div>`);
     await settledAt(page, (at) => at.height === short.height);
