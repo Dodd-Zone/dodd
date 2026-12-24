@@ -7,7 +7,7 @@
 // loads again when it is back. One that somebody else started is followed the same way, and never started a second time.
 
 import { useEffect, useRef, useState } from "react";
-import { setWorking, whyNot, workLeft } from "@/components/page/away";
+import { notKnown, setWorking, whyNot, workLeft } from "@/components/page/away";
 import { askConfirm, showNotice } from "@/components/shell/AppDialog";
 import type { UpdateStatus } from "@/lib/data/install";
 import { answeredWith, counted } from "@/lib/pages/words";
@@ -42,7 +42,11 @@ const askToStop = (running: RunningJob, by: "restart" | "update") =>
  *  open, and nothing was started here. `yes`: the job that the owner was asked about already. */
 async function start(by: "restart" | "update", body: object, failed: string, yes?: RunningJob): Promise<boolean | AtWork> {
   for (;;) {
-    const r = await fetch(ADDRESS, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...body, ...(yes ? { stopping: yes } : {}) }) });
+    const r = await fetch(ADDRESS, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...body, ...(yes ? { stopping: yes } : {}) }) }).catch(() => null);
+    if (!r) {
+      await showNotice(notKnown(`It isn't known whether the ${by} began.`, "Then load this page again."), { title: `No answer to the ${by}` });
+      return false;
+    }
     if (r.ok) return true;
     const no = await refusal(r);
     if (!no.running) {

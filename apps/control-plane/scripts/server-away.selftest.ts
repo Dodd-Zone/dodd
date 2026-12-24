@@ -131,6 +131,32 @@ void (async () => {
     }
   });
 
+  await test("after Back the page of before is given up, and only until the other one has come", async () => {
+    fresh();
+    const TYPED = AWAY.replace(". If", ". What you typed is still here. If");
+    const saved = write();
+    const back = () => (window.fetch(`${location.pathname}${location.search}&_rsc=a`, { headers: PAGE }) as Promise<unknown>).then(() => { came++; });
+    let came = 0;
+    page.dispatchEvent(new Event("popstate"));
+    void back();
+    await end("/missions", gone);
+    await end("/api/health", gone);
+    assert.deepEqual(messages(), [AWAY], "it promises nothing about the text");
+    await later();
+    await end("/api/health", answer(200, { buildId: "another", roles: { web: { dev: false } } }));
+    await end("/missions", answer());
+    assert.deepEqual([came, stays], [1, []], "Next gets the answer, also of another build");
+    // The page is there now: what is written on it counts again.
+    read(PAGE);
+    await end("/tasks", gone);
+    await end("/api/health", gone);
+    assert.deepEqual(messages(), [TYPED]);
+    await later();
+    await end("/api/health", HEALTH);
+    assert.deepEqual(stays, [location.href]);
+    saved();
+  });
+
   await test("a read that is answered at once is Next's, whatever is written", async () => {
     fresh();
     const saved = write();

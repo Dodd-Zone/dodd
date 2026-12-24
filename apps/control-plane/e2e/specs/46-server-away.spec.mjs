@@ -156,6 +156,78 @@ away("server-away.late", { kinds: ["desktop"] }, async ({ page, go }) => {
   assert.deepEqual([new URL(page.url()).pathname, await note.inputValue()], ["/page-kit-record", "written while the other page was on its way"]);
 });
 
+/** A refresh, as after every change: with it Next drops what it held of the other pages. */
+const refreshed = async (page) => {
+  const read = page.waitForResponse((r) => r.url().includes("_rsc=") && r.ok());
+  await page.evaluate(() => window.next.router.refresh());
+  await read;
+  await page.waitForLoadState("networkidle");
+  await settled(page);
+};
+
+// Back to a page that Next no longer holds: the address changes at once, and the page that is still there takes nothing until the other one has come.
+away("server-away.back", {}, async ({ page, go, shot }) => {
+  await go("/missions");
+  await rows(page).first().waitFor();
+  await page.waitForLoadState("networkidle");
+  // Not by the tab: that one takes the place of Missions in the history.
+  await page.evaluate(() => window.next.router.push("/tasks"));
+  await page.getByRole("searchbox", { name: "Search tasks" }).waitFor();
+  await page.reload();
+  await page.getByRole("searchbox", { name: "Search tasks" }).waitFor();
+  await page.waitForLoadState("networkidle");
+  await refreshed(page);
+  const stays = await same(page);
+  await stop();
+  await page.evaluate(() => window.history.back());
+  await says(page, AWAY);
+  await stays("Back was pressed");
+  await shot("back");
+  await press(page, retry(messages(page)));
+  await says(page, AWAY);
+  await start();
+  await page.getByRole("searchbox", { name: "Search missions" }).waitFor();
+  await rows(page).first().waitFor();
+  assert.equal(new URL(page.url()).pathname, "/missions");
+  await says(page, null);
+  assert.equal(await page.locator(".dodd-toasts").count(), 1);
+  await stays("the page of before came by itself");
+});
+
+away("server-away.back-typed", { kinds: ["desktop"] }, async ({ page, go }) => {
+  await go("/missions");
+  await rows(page).first().waitFor();
+  await page.evaluate(() => window.next.router.push("/page-kit-record"));
+  await openRow(page, "Check the backup of the ledger, part 3");
+  const note = panel(page).getByRole("textbox", { name: "Note" });
+  await note.click();
+  await refreshed(page);
+  await note.fill("written before Back");
+  const stays = await same(page);
+  await stop();
+  // It asks before anything moves, and a no keeps the text and the page.
+  const question = page.getByRole("alertdialog", { name: "Leave without saving?" });
+  const back = () => page.evaluate(() => { const nav = window.navigation; const to = nav.entries().findLast((e) => e.url.endsWith("/missions")); nav.traverseTo(to.key).finished.catch(() => {}); });
+  await back();
+  await question.waitFor();
+  await page.keyboard.press("Escape");
+  await question.waitFor({ state: "detached" });
+  assert.deepEqual([new URL(page.url()).pathname, await note.inputValue()], ["/page-kit-record", "written before Back"]);
+  // After a yes the text is given up, so the message doesn't promise it, however long it takes.
+  await settled(page);
+  await back();
+  await question.getByRole("button", { name: "Discard changes" }).click();
+  await says(page, AWAY);
+  await page.waitForTimeout(3500);
+  await press(page, retry(messages(page)));
+  await page.waitForTimeout(500);
+  await says(page, AWAY);
+  await start();
+  await page.getByRole("searchbox", { name: "Search missions" }).waitFor();
+  await says(page, null);
+  await stays("the page of before came by itself");
+});
+
 // One read is lost while the dashboard answers: nothing is said, and the second try asks the same before it opens the page.
 away("server-away.once", { kinds: ["desktop"] }, async ({ page, go }) => {
   await go("/page-kit-record");
