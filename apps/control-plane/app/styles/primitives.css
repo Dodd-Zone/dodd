@@ -1,56 +1,7 @@
-/* =============================================================
-   Layout primitives.
-
-   Every one of these is a flex or grid container whose ONLY job
-   is to space its children. They exist because the previous UI
-   spaced things by hand at each call site, and forgot: the nav
-   rendered `Invest4` and `Inbound148`, Overview rendered
-   `...500-errorLast touch 22h ago` and `Daily Briefingnext in
-   10h`. That is the same missing rule a dozen times.
-
-   The fix is structural, not cosmetic. `gap` is a REQUIRED prop
-   on <Stack> and <Row> (see components/primitives),
-   so a developer cannot place two elements next to each other
-   without stating the space between them. There is no default to
-   forget.
-
-   Consequence, and it is deliberate: components below this layer
-   do not set their own margins. If something needs space around
-   it, it is because of its position in a layout, and the layout
-   owns that.
-   ============================================================= */
-
-.p-stack { display: flex; flex-direction: column; min-width: 0; }
-.p-row { display: flex; flex-direction: row; align-items: center; min-width: 0; }
-
-.p-stack, .p-row { gap: var(--p-gap, 0); }
-
-/* Alignment is an enum, not free-form CSS, so cross-axis choices
-   stay consistent across the app. */
-.p-align-start { align-items: flex-start; }
-.p-align-center { align-items: center; }
-.p-align-end { align-items: flex-end; }
-.p-align-baseline { align-items: baseline; }
-.p-align-stretch { align-items: stretch; }
-
-.p-justify-start { justify-content: flex-start; }
-.p-justify-center { justify-content: center; }
-.p-justify-end { justify-content: flex-end; }
-.p-justify-between { justify-content: space-between; }
-.p-grow { flex: 1 1 auto; min-width: 0; }
-
-/* Truncation is opt-in and explicit. `min-width: 0` is already on
-   every primitive above, which is the half of this that people
-   forget and which is why long titles used to push timestamps off
-   the row instead of ellipsing. */
+/* One line that ends in an ellipsis: `truncate` on a Text (components/primitives/text.tsx). */
 .p-truncate {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
 }
-
-/* Pushes whatever follows it to the far edge of a row. Named for
-   what it does so a reader does not have to decode `margin-left:
-   auto` at the call site. */
-.p-spacer { flex: 1 1 auto; min-width: var(--space-4); }

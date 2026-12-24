@@ -649,7 +649,7 @@ file if it has changed since collection and reports that it was not moved.
 
 ### A decision applies to what was shown
 
-A page that lists a candidate, or an idea of the Proposals page, can bind the decision to
+A page that lists a candidate, or an idea of a session, can bind the decision to
 the item it shows. It takes `shownDigest(kind, item)` of the stored item (`@dodd/lessons`) and
 sends it back as `expected`; accept, merge, reject and admit, and every decision on an
 idea, take it. The digest covers everything the decision puts into effect, as it is
@@ -668,6 +668,9 @@ decision writes them.
 - When something differs, nothing is written and a `ShownStateError` says why: `changed`, or
   `decided` with the time. The dashboard's routes answer 409 with the same `reason`
   (docs/dashboard.md, "Review").
+- An idea that became an issue or a task can still be marked as done. That is bound to the
+  sent idea, with `shownDigest("sent-proposal", item)` as `expectedSent`: its text, its status
+  and where it went.
 - Without `expected` a decision takes the item as it is stored, as the command line does.
 
 ### The owner's notes

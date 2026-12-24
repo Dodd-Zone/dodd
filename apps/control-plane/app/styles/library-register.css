@@ -45,11 +45,7 @@
 
 /* ---- Phone: every link, filter and copy button on the Knowledge pages is a 44px target (B19, Knowledge) ---- */
 @media (max-width: 760px) {
-  .ll-page .s-link {
-    display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; padding: 0 var(--space-3);
-  }
   .ll-path .ts-icon { width: 44px; height: 44px; }
   .ll-path a.ll-source { display: inline-flex; align-items: center; min-height: 44px; }
   .ll-path { gap: 0 var(--space-3); }
-  .ll-actions .btn.tiny, .ll-actions .btn, .ll-actions select, .ll-page .btn.tiny, .ll-page .btn { min-height: 44px; }
 }

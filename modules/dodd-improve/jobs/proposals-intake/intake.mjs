@@ -3,7 +3,7 @@
 // (DODD_WORKSPACE_ROOT, DODD_MODULE_CONFIG), or by hand:
 // DODD_HOME=<workspace> node intake.mjs
 //
-// It never posts anything: ideas wait for a decision on the dashboard's Proposals
+// It never posts anything: ideas wait for a decision on the dashboard's Review
 // page. Open proposal issues on the core repo are read (best effort, through gh) only
 // to mark ideas already proposed. The one-time backfill of old summaries is
 // ops/scripts/proposals.mjs intake --backfill.

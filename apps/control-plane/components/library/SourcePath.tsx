@@ -3,7 +3,7 @@
 // Where a lesson, a lesson candidate or an idea came from: the path as the queue stores
 // it, a button that copies the full path on this machine, one that shows the file in
 // Explorer (Finder), and, for a content file, a link that opens it in the Library.
-// The Lessons and Proposals pages use it.
+// Lessons and Review use it.
 
 import { useState } from "react";
 import { Icon } from "@/components/ui/Icon";

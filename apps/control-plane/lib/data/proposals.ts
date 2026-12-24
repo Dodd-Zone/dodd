@@ -1,8 +1,7 @@
 import "server-only";
 
-// Proposals (/library/proposals): improvement ideas from sessions, waiting for a
-// decision. The queue is @dodd/lessons (proposals.mjs), filled by the
-// proposals-intake job; this module adds what the page and its API need from the
+// The improvement ideas from sessions, which wait for a decision on Review. The queue is @dodd/lessons (proposals.mjs), filled by the
+// proposals-intake job; this module adds what Review and its API need from the
 // install: which repo a core proposal goes to, which kind of install this is, a
 // GitHub runner and the leak scan of the issue text. docs/shipping.md, "Ideas from
 // sessions".

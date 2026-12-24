@@ -105,7 +105,6 @@ small { font-size: var(--text-label-sm); }
    counts, times, ids, due dates and numeric cells (DESIGN.md, "Type").
    Family only: each class keeps its own size and colour. */
 time,
-.s-count,
 .tbl-group-count,
 .tbl-num,
 .ac-row-when {

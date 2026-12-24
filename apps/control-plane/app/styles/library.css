@@ -1,11 +1,3 @@
-/* =============================================================
-   The other pages of the Library: the room they stand in. The list
-   and its open document are dodd-library.css.
-   ============================================================= */
-
-.libpage { display: flex; flex-direction: column; height: 100%; min-height: 0; }
-.libpage-body { flex: 1 1 auto; min-height: 0; overflow: auto; }
-
 /* The two buttons after a path (components/library/SourcePath.tsx). */
 .ts-icon { display: inline-grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 1px solid transparent; border-radius: var(--radius); background: transparent; color: var(--fg-3); cursor: pointer; }
 .ts-icon:hover { color: var(--fg); border-color: var(--line); }
@@ -14,10 +6,3 @@
 
 .markdown h1 { font: 600 18px/1.25 var(--font-display); letter-spacing: 0; }
 .markdown h2, .markdown h3 { font-family: var(--font-display); }
-
-/* Library sub-pages sit under the tabs. */
-.libpage-body > .jv-page { padding-top: var(--space-5); padding-bottom: var(--space-9); }
-
-@media (max-width: 760px) {
-  .libpage-body { overflow: visible; }
-}

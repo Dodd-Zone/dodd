@@ -9,7 +9,7 @@ import { flow } from "../lib/spec.mjs";
 
 const ROUTES = [
   "/", "/tasks", "/tasks?view=board", "/tasks?group=status&status=all", "/tasks/settings", "/inbox", "/review", "/review/activation", "/missions",
-  "/roadmaps", "/roadmaps/2026-q4-atlas-recovery", "/library", "/library/lessons", "/library/proposals", "/projects", "/projects/ATLAS", "/projects/ATLAS?tab=settings",
+  "/roadmaps", "/roadmaps/2026-q4-atlas-recovery", "/library", "/library/lessons", "/projects", "/projects/ATLAS", "/projects/ATLAS?tab=settings",
   "/inbound", "/sessions", "/system", "/system?tab=versions", "/packs/fx-notes-pack/notes", "/does-not-exist",
 ];
 // Clipping that exists today: bug id, route, the viewports where it shows.

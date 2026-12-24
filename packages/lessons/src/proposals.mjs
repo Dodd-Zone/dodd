@@ -9,7 +9,7 @@
 // adds nothing: the item keeps its status and wording and intake counts a mention. The
 // same idea from another source is a separate item with a possible-duplicate hint.
 //
-// Decisions (the Proposals page, proposals.mjs): a core proposal opens an issue on the
+// Decisions (Review in the dashboard, proposals.mjs): a core proposal opens an issue on the
 // core repo (after the leak scan of its text: refused on a work install, a warning to
 // confirm elsewhere), a local one becomes a task, a knowledge one goes to the lesson
 // queue; or merge into another item, or reject. "done" records an idea that is already
@@ -308,7 +308,7 @@ export function proposalToLesson(ws, cid, edits = {}, opts = {}) {
     const title = (edits.title ?? item.draft.title).trim();
     let summary = (edits.summary ?? item.draft.summary).trim();
     if (summary.length > 240) summary = `${summary.slice(0, 237).trimEnd()}...`;
-    const c = addCandidate(ws, { source: { kind: "proposal", path: item.source.path, session: item.source.session ?? null, date: item.source.date ?? null }, draft: { title, summary, category: "topic" }, why: "From the Proposals page" });
+    const c = addCandidate(ws, { source: { kind: "proposal", path: item.source.path, session: item.source.session ?? null, date: item.source.date ?? null }, draft: { title, summary, category: "topic" }, why: "From an idea of a session" });
     return { ref: c.cid };
   }, opts);
 }
