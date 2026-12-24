@@ -159,7 +159,7 @@ function Summary({ opened: { text, evidence: { references, sessions, said }, fac
         <PanelSection title="Evidence" count={references.length + sessions.length + said.length} level={level}>
           {references.length ? <Part name="Files" level={level}>{references.map((r) => <li key={r.path} className="rq-file">{r.href ? <TextLink as={Link} href={r.href} label={r.path} className="rq-way" /> : <Path path={r.path} copy={false} />}<CopyButton value={r.path} label={`Copy path: ${r.path}`} words="Copy path" /></li>)}</Part> : null}
           {sessions.length ? <Part name="Sessions" level={level}>{sessions.map((s) => <li key={s.ref}>{s.href ? <TextLink as={Link} href={s.href} label={s.label} className="rq-way" /> : s.label}</li>)}</Part> : null}
-          {said.length ? <Part name="What was said" level={level}>{said.map((s, i) => <li key={`${i} ${s}`} dir="auto">{cutAtAddresses(s).map((part, at) => (at % 2 ? <TextLink key={at} kind="external" href={part} label={part} /> : part))}</li>)}</Part> : null}
+          {said.length ? <Part name="What was said" level={level}>{said.map((s, i) => <li key={`${i} ${s}`} dir="auto">{cutAtAddresses(s).map((part, at, all) => (at % 2 ? <TextLink key={at} kind="external" href={part} label={part} className={all.join("").trim() === part ? "rq-way" : undefined} /> : part))}</li>)}</Part> : null}
         </PanelSection>
       ) : null}
       <Revision revision={revision} />

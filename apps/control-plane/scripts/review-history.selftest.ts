@@ -636,6 +636,26 @@ async function main() {
     assert.deepEqual(await seen(), [null, "A restore can't be proposed: a file or a project of this update can't be read here now.", 1, false], "a deleted file is said, too");
   }));
 
+  await check("a question leads to its job while there is one, also when only the job came or went since the list was read", () => alone(async () => {
+    const jobs = ["nightly", "folder/nightly"].map((ref, i) => {
+      put(`.dodd/decisions/Q-job000${i}.json`, { id: `Q-job000${i}`, question: "Again?", options: ["Yes", "No"], allow_other: true, asked_by: { kind: "job", ref }, created: DAY(1), answer: { choice: "Yes", at: DAY(2) } });
+      return `question:Q-job000${i}`;
+    });
+    age();
+    const seen = async () => {
+      const { rows } = await loadReviewHistory();
+      return Promise.all(jobs.map(async (id) => [rows.find((r) => r.id === id)!.target, (await loadReviewHistoryItem(id))!.askedBy!.href]));
+    };
+    const none = [null, null], there = [{ label: "nightly", href: "/system?job=nightly" }, "/system?job=nightly"];
+    assert.deepEqual(await seen(), [none, none], "no such job");
+    put("mods/night/dodd.module.yaml", "name: night\n");
+    put("mods/night/jobs/nightly/run.mjs", "");
+    put("mods/night/jobs/nightly/config.yaml", 'name: nightly\ndescription: Made up.\nfrequency: daily\ntime: "03:00"\ntimezone: UTC\ndisplay: { name: "Nightly", label: "N", color: "#22d3ee" }\nrunner: node\nexec:\n  command: node\n  args: ["run.mjs"]\n  base: job\nallowedTools: []\nmodel: none\ntimeoutMin: 5\nenabled: false\nmanagedBy: jobs\ningestsExternalContent: false\noutput: ops-runs/nightly.md\n');
+    assert.deepEqual(await seen(), [there, there], "it came");
+    fs.rmSync(at("mods/night"), { recursive: true });
+    assert.deepEqual(await seen(), [none, none], "it went");
+  }));
+
   await check("the panel gives a question's whole answer, and q finds what the row cut off", () => alone(async () => {
     const answer = `${"Long answer. ".repeat(40)}needle`;
     put(".dodd/decisions/Q-long0001.json", { id: "Q-long0001", question: "How long?", options: ["Yes", "No"], allow_other: true, context: "Some context.", asked_by: { kind: "job", ref: "nightly" }, created: DAY(1), answer: { choice: answer, note: "And a note.", at: DAY(2) } });

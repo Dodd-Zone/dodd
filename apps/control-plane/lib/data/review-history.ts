@@ -20,7 +20,7 @@ import { parseInboundItemId } from "@dodd/core-lib/inbound-contract";
 import { readOutcome, storeFolder } from "@dodd/core-lib/outcomes";
 import { activationsFile, entryProblem, readActivationState, readProposals, readQueue, shownDigest } from "@dodd/lessons";
 import { createProjectContextService } from "@dodd/project-context";
-import { projectResolver, readDecisions, taskResolver, type Task } from "@dodd/tasks";
+import { projectResolver, readDecisions, taskResolver, type Decision, type Task } from "@dodd/tasks";
 import { feedbackTitle, getFeedback, readFeedback } from "@dodd/tasks/feedback";
 import { CONTENT_ROOT, STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { withDeadline } from "@/lib/deadline";
@@ -63,6 +63,8 @@ interface Stored {
   /** An item without a row of its own, and the id of the row that holds its approval: the first approval of the whole set, or the
    *  candidate that a lesson was accepted from. */
   within: Map<string, string>;
+  /** The questions that a job asked, by the id of their row. */
+  byJob: Map<string, Decision>;
 }
 
 /** One page of everything decided. */
@@ -110,9 +112,11 @@ export function receiptKey(id: string): string | null {
   const rows = receipts().flatMap((r) => { const row = activationRow(r, null); return row ? [{ ...row, receipt: r.id }] : []; });
   return keyed(rows).find((r) => r.receipt === id)?.key ?? null;
 }
+/** The revision that an approval made; a removal counts as one, too. */
+const revisionOf = (r: ReturnType<typeof listReceipts>[number]) => r.to?.revision ?? (r.from ? r.from.revision + 1 : undefined);
 /** The key of the decision that made this revision of a group, a removal counted as one, or else of its latest; null when nothing of the group was decided. It throws where the approvals can't be read. */
 export function groupKey(group: string, revision?: number): string | null {
-  const own = receipts().filter((r) => r.group === group), found = own.find((r) => (r.to?.revision ?? (r.from ? r.from.revision + 1 : undefined)) === revision) ?? own[0];
+  const own = receipts().filter((r) => r.group === group), found = own.find((r) => revisionOf(r) === revision) ?? own[0];
   return found ? receiptKey(found.id) ?? CURRENT_SET.activation : null;
 }
 /** The row that holds the approval of an item which has no row of its own; null for every other id. */
@@ -121,7 +125,15 @@ export function rowWith(id: string): string | null {
   return rows.some((r) => r.id === id) ? null : within.get(id) ?? null;
 }
 
-const stored = () => [records.get(), updates.get()];
+/** What is kept of the stores. Whether a job is still there is asked each time: no file that the rows were read from tells when one comes or goes. */
+function stored(): Stored[] {
+  const read = records.get(), jobs = read.byJob.size ? jobNames() : null;
+  const linked = (r: ReviewHistoryRow): ReviewHistoryRow => {
+    const q = read.byJob.get(r.id), asker = q && jobs && askerOf(q, undefined, jobs);
+    return asker?.href ? { ...r, target: { label: asker.label, href: asker.href } } : r;
+  };
+  return [jobs ? { ...read, rows: read.rows.map(linked) } : read, updates.get()];
+}
 
 async function everything(): Promise<{ rows: ReviewHistoryRow[]; unread: ReviewHistoryUnread[] }> {
   const kept = stored();
@@ -230,7 +242,7 @@ const PANEL: Partial<Record<ReviewKind, (ref: string, row: ReviewHistoryRow) => 
     // The first approval of the whole set has no receipt of its own here.
     if (!entry || !receipt) return { gone: "No single change is kept for this approval." };
     const revisions = [entry, ...entry.previous], at = revisions.findIndex((r) => r.receipt === receipt.id);
-    const now = revisions[at], was = revisions[at + 1], revision = receipt.to ? [{ label: "Revision", value: String(receipt.to.revision) }] : [];
+    const now = revisions[at], was = revisions[at + 1], made = revisionOf(receipt), revision = made ? [{ label: "Revision", value: String(made) }] : [];
     if (!now || (!was && now.revision > 1)) return { revision, gone: "The revision before this one isn't kept any more." };
     return { ...approvedFiles(was, now), revision: [{ label: "Revision", value: String(now.revision) }] };
   },
@@ -328,7 +340,7 @@ const names = (dir: string) => (fs.existsSync(dir) ? fs.readdirSync(dir) : []);
 
 /** Where one read puts its rows and what it couldn't read. */
 function collector() {
-  const stored: Stored = { rows: [], unread: [], failed: false, watch: [], within: new Map() };
+  const stored: Stored = { rows: [], unread: [], failed: false, watch: [], within: new Map(), byJob: new Map() };
   const add = (row: ReviewHistoryRow | null) => { if (row) stored.rows.push(row); };
   const read = (source: ReviewKind, reason: string, run: () => void) => {
     try {
@@ -382,10 +394,11 @@ function readRecords(): Stored {
 
   read("question", "The questions can't be read.", () => {
     const { decisions, unread: skipped } = readDecisions(STATE_ROOT);
-    const resolveTask = taskResolver(store), jobs = jobNames();
+    const resolveTask = taskResolver(store);
     each("question", "question", decisions, (q) => {
-      const { kind, ref } = q.asked_by, asking = kind === "task" ? taskOf(q, tasks, resolveTask) : undefined;
-      add(questionRow(q, { project: projectKey(asking?.project), task: asking ? { id: asking.id, label: asking.key ?? asking.id } : null, job: kind === "job" && jobs.has(ref) }));
+      const asking = q.asked_by.kind === "task" ? taskOf(q, tasks, resolveTask) : undefined;
+      if (q.asked_by.kind === "job") stored.byJob.set(`question:${q.id}`, q);
+      add(questionRow(q, { project: projectKey(asking?.project), task: asking ? { id: asking.id, label: asking.key ?? asking.id } : null }));
     }, (q) => answerFiles(q.id));
     // A newest claim that can't be read leaves the question decided, and nothing says how.
     const damaged = decisions.filter((q) => q.damaged).map((q) => ({ id: q.id, reason: "its answer record is damaged" }));

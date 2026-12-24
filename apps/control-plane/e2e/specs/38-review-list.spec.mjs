@@ -129,6 +129,9 @@ flow("review.address", desktop, async ({ page, go }) => {
     assert.equal(await rows(page).count(), n, `${address}: as many rows`);
     if (/ORBIT|owner|store/.test(address)) await row(page, "Sign the store agreement").waitFor();
   }
+  assert.ok(everything > q.count, "some rows are only for information");
+  await go(url(`?kind=${[...new Set(listed.map((i) => i.kind)), "owner"].join(",")}`));
+  await eventually(async () => assert.equal(await count(page), `${everything} of ${everything}`, "a filter that finds every row"));
   // A search opens what is folded only by default, also once somebody has opened it and closed it again.
   for (const by of ["default", "hand"]) {
     await go(url("?q=read+the+log"));
@@ -338,7 +341,7 @@ flow("review.words", both, async ({ page, phone, go, shot }) => {
   const n = phone ? "hazel" : "alder", at_ = ago(1);
   const cid = `c-${n}`, lesson = addCandidate(ws, cid, `Look at the ${n} twice`, { suggestion: { action: "accept", note: "Say it shorter.", at: at_, draft: { title: `Look at the ${n}`, summary: `Look at the ${n}, always.` } } });
   const idea = addIdea(ws, `p-${n}`, `Move the ${n}`), gone = addIdea(ws, `p-${n}-2`, `Drop the ${n}`);
-  editQueue(ws, "idea", (all) => { all.find((i) => i.cid === `p-${n}`).draft.evidence = ["vault/lessons/quote-paths/README.md", "missions/gone/README.md", "Two people asked for it.", "[The report](https://example.org/report) has the numbers."]; });
+  editQueue(ws, "idea", (all) => { all.find((i) => i.cid === `p-${n}`).draft.evidence = ["vault/lessons/quote-paths/README.md", "missions/gone/README.md", "Two people asked for it.", "[The report](https://example.org/report) has the numbers.", "https://example.org/alone"]; });
 
   // Both wordings can be read before one of them is taken.
   await go(at(lesson));
@@ -362,7 +365,9 @@ flow("review.words", both, async ({ page, phone, go, shot }) => {
   assert.equal(await evidence.getByRole("link", { name: "vault/lessons/quote-paths/README.md" }).getAttribute("href"), "/library?item=vault%2Flessons%2Fquote-paths%2FREADME.md");
   await evidence.getByText("missions/gone/README.md").first().waitFor();
   assert.equal(await evidence.getByRole("link", { name: "missions/gone/README.md" }).count(), 0);
-  assert.deepEqual((await evidence.locator(".rq-part").evaluateAll((all) => all.map((p) => [p.firstElementChild.innerText, p.querySelectorAll("li").length]))).map(([name, n]) => `${name} ${n}`), ["Files 3", "What was said 2"], "each with its name");
+  assert.deepEqual((await evidence.locator(".rq-part").evaluateAll((all) => all.map((p) => [p.firstElementChild.innerText, p.querySelectorAll("li").length]))).map(([name, n]) => `${name} ${n}`), ["Files 3", "What was said 3"], "each with its name");
+  const alone = evidence.getByRole("link", { name: /^https:\/\/example\.org\/alone/ });
+  if (phone) for (const link of [alone, evidence.getByRole("link", { name: "vault/lessons/quote-paths/README.md" })]) assert.ok((await link.boundingBox()).height >= 44, "a finger can hit it");
   assert.equal(await evidence.getByRole("button", { name: "Copy path: missions/gone/README.md" }).count(), 1);
   assert.equal(await evidence.getByRole("link", { name: /^https:\/\/example\.org\/report/ }).getAttribute("href"), "https://example.org/report");
 
