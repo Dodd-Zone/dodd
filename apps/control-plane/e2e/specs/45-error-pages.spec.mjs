@@ -34,7 +34,7 @@ flow("error-pages.one-page", {}, async ({ page, go, phone, shot }) => {
   await broken("TasksList", `${IN_PAGE}, open 'C:\\made-up\\folder\\list one.md'`)(page);
   await go("/tasks?q=made-up-search");
   await alert(page).waitFor();
-  assert.match(await alert(page).textContent(), /Dodd could not show this page\. Nothing that was saved has changed\. Retry first\./);
+  assert.match(await alert(page).textContent(), /Dodd could not show this page\. Nothing that was saved has changed\. Retry first\. If that does not help, copy the details below and add them to a Feedback report\./);
   await says(page, "This page could not be shown · Dodd");
   await eventually(async () => assert.equal(await alert(page).evaluate((e) => e === document.activeElement), true, "whoever hears the page is told first"));
   assert.equal(await page.locator("h1").count(), 1);
@@ -45,6 +45,7 @@ flow("error-pages.one-page", {}, async ({ page, go, phone, shot }) => {
   assert.equal(await details(page).getAttribute("open"), null);
   await details(page).locator("summary").click();
   await eventually(async () => assert.match((await facts(page)).Version, /^\d+\.\d+\.\d+/));
+  assert.equal(await details(page).getByText("Read them before you hand them on.", { exact: true }).isVisible(), true);
   const said = await facts(page);
   assert.deepEqual(Object.keys(said), ["Message", "Page", "Version", "Time"]);
   assert.equal(said.Message, `${IN_PAGE}, open (the rest is left out)`);
@@ -92,7 +93,7 @@ flow("error-pages.whole-app", {}, async ({ page, go, phone, shot }) => {
   await says(page, "Something went wrong · Dodd");
   assert.equal(await page.locator("html").getAttribute("lang"), "en");
   assert.equal(await page.locator("h1").textContent(), "Dōdd");
-  assert.match(await alert(page).textContent(), /restart Dodd on its computer/);
+  assert.match(await alert(page).textContent(), /restart Dodd on its computer\. Copy the details below before you restart Dodd\./);
   assert.equal(await alert(page).getByRole("link", { name: "Go to Overview" }).getAttribute("href"), "/");
   await details(page).locator("summary").click();
   assert.equal((await facts(page)).Message, IN_FRAME);
@@ -144,6 +145,18 @@ flow("error-pages.unknown-address", {}, async ({ page, go, phone, shot }) => {
 
   await go("/projects/GONE");
   await main.getByText("No project called “GONE”. It may have been renamed or removed.", { exact: true }).waitFor();
+
+  // The one link of each of these pages is a target of its own on a phone.
+  if (phone) for (const [address, name] of [["/taks", "Go to Overview"], ["/projects/GONE", "All projects"], ["/roadmaps/gone", "All roadmaps"], ["/packs/gone/page", "Look in Versions and updates"], ["/tasks/T-9999", "All tasks"]]) {
+    await go(address);
+    const link = main.getByRole("link", { name, exact: true });
+    await link.waitFor();
+    const { width, height } = await link.boundingBox();
+    assert.ok(width >= 44 && height >= 44, `${address}: "${name}" is ${width} by ${height}`);
+  }
+  await go("/tasks/T-9999");
+  await main.getByRole("link", { name: "All tasks", exact: true }).waitFor();
+  await says(page, "Task not found · Dodd");
 });
 
 flow("error-pages.menu-names", { kinds: ["desktop"] }, async ({ page, go }) => {
