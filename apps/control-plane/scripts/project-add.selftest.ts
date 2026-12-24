@@ -70,6 +70,7 @@ test("what the server refuses stands at its field", async () => {
   for (const [code, words] of [
     ["ENOSPC", "The list of projects (content/tasks/settings.yaml) can't be written: the disk is full. Check that it can be written to, then try again."],
     ["EACCES", "The list of projects (content/tasks/settings.yaml) can't be written: Dodd isn't allowed to write there. Check that it can be written to, then try again."],
+    ["UNKNOWN", "The list of projects (content/tasks/settings.yaml) can't be written. Check that it can be written to, then try again."], // Windows, for what Node has no name for
     ["", "An error inside Dodd stopped it. Try again; the log of the dashboard says more."],
   ] as const) {
     const { openSync, writeFileSync } = fs;

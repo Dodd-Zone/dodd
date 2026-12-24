@@ -5,7 +5,7 @@
 
 import { NextResponse } from "next/server";
 import { TaskSettingsCommentsError, TaskSettingsConflictError, TaskSettingsInvalidError } from "@dodd/tasks";
-import { codeOf, inWords } from "@/lib/data/read-error";
+import { codeOf, inWords, ofSystem } from "@/lib/data/read-error";
 import { taskStore } from "@/lib/data/tasks";
 import { makeLogger } from "@/lib/logger";
 import { nameClashes, type ProjectValues } from "@/lib/project-settings-form";
@@ -44,7 +44,6 @@ export async function POST(req: Request) {
     if (e instanceof TaskSettingsCommentsError) return NextResponse.json({ error: e.message, code: "comments", mtime: e.mtime }, { status: 422 });
     log.error("project add failed", { error: (e as Error).message });
     // The error's own words are for the log: those of the file system name a path of this computer and a code.
-    const code = codeOf(e) ?? "";
-    return NextResponse.json({ error: /^E[A-Z]+$/.test(code) ? inWords(`The list of projects (content/tasks/settings.yaml) can't be written (${code}). Check that it can be written to, then try again.`) : "An error inside Dodd stopped it. Try again; the log of the dashboard says more." }, { status: 500 });
+    return NextResponse.json({ error: ofSystem(e) ? inWords(`The list of projects (content/tasks/settings.yaml) can't be written (${codeOf(e)}). Check that it can be written to, then try again.`) : "An error inside Dodd stopped it. Try again; the log of the dashboard says more." }, { status: 500 });
   }
 }
