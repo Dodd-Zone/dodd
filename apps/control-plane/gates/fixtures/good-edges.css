@@ -11,3 +11,9 @@
 .dodd-k::after { position: absolute; inset: auto 0 0; height: 2px; background: var(--dodd-color-emerald); content: ''; }
 .dodd-l::before { width: 4px; height: 4px; background: var(--ok); content: ''; }
 table tbody tr[data-selected] { background: var(--dodd-color-tint-emerald); border-left: 1px solid var(--line); }
+.dodd-m { border-style: solid; border-width: 3px; border-color: var(--warn); }
+.dodd-n { border-style: solid; border-width: 2px 0 0; border-color: var(--warn); }
+.dodd-o { border-inline: var(--dodd-border-width) solid var(--accent); }
+.dodd-p { box-shadow: -3px 0 8px var(--accent), 0 0 0 2px var(--accent); }
+.dodd-q { background: linear-gradient(to right, var(--ok), transparent), linear-gradient(to right, transparent 4px, var(--ok) 4px); }
+.dodd-r::after { position: absolute; inset-block: 0; left: -3px; width: 3px; background: var(--line); content: ""; }
