@@ -6,11 +6,12 @@
 // Pinned by scripts/sessions-page.selftest.ts and e2e/specs/42-sessions-list.spec.mjs.
 
 import { useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Button, Icon, InlineAlert, refuseSecondPress, Row, ShowMore, Tag, Time } from "@dodd/ui";
 import { useFeedRead } from "@/components/activity/use-feed-read";
 import { ListPage, type RowClock } from "@/components/page/ListPage";
-import { useOpenRecord } from "@/components/page/use-open-record";
+import { ListContext } from "@/components/page/record-context";
+import { useRecordPanel } from "@/components/page/RecordPanel";
 import { useRegularRead } from "@/components/page/use-regular-read";
 import { usePageView, type Loading } from "@/components/page/use-page-view";
 import { writeFilters } from "@/lib/filter-params";
@@ -22,7 +23,7 @@ import {
 } from "@/lib/pages/session-fields";
 import type { SessionsPage } from "@/lib/pages/sessions";
 import { counted } from "@/lib/pages/words";
-import { SessionPanel } from "./SessionPanel";
+import { SESSION, sessionStatus } from "./SessionRecord";
 
 type Shown = PageView<Omit<SessionsPage, "rows"> & { rows: ListedSession[] }>;
 
@@ -57,12 +58,18 @@ function Excerpt({ text, words }: { text: string; words: string }) {
   return <span className="dodd-session-excerpt">{foundIn(text, words).map((part, i) => (i % 2 ? <mark key={i}>{part}</mark> : part))}</span>;
 }
 
-const statusOf = (s: ListedSession) =>
-  s.live ? { kind: "running", label: "Working now" } as const : s.outcome ? { kind: s.outcome, label: s.outcome === "done" ? "Done" : "Failed" } as const : undefined;
+/** The open session is read again when its row says that something happened, and not with every reading of the list. One that has no row here is read once a minute. */
+function ReadWithRow({ row, children }: { row?: ListedSession; children: ReactNode }) {
+  const host = useContext(ListContext);
+  const asOf = row ? [row.lastAt, row.live, row.parent === null && row.subagents].join(" ") : host.asOf?.slice(0, 16);
+  const own = useMemo(() => ({ ...host, asOf }), [host, asOf]);
+  return <ListContext.Provider value={own}>{children}</ListContext.Provider>;
+}
 
 export function SessionsList({ view: given }: { view?: Loading<SessionsPage> }) {
   const query = useSearchParams();
-  const { id: address, open, close, link } = useOpenRecord("session");
+  const { record, panel, link } = useRecordPanel(SESSION);
+  const address = record.id;
   const arrived = usePageView<SessionsPage>(given, { rows: [], projects: [], read: "", more: false, total: 0, all: 0, search: null });
   // The rows of before stay until the new ones are read.
   const [last, setLast] = useState(arrived);
@@ -118,7 +125,7 @@ export function SessionsList({ view: given }: { view?: Loading<SessionsPage> }) 
       recordKey={s.parent === null ? [s.project, s.taskKey].filter(Boolean).join(" ") || undefined : undefined}
       note={s.excerpt && tellsMore(s.excerpt, s.title) ? <Excerpt text={s.excerpt} words={read?.q ?? ""} /> : undefined}
       meta={[<Time key="at" value={s.lastAt} {...clock} format="ago" exact="row" />, lengthWords(s.activeMs)]}
-      status={statusOf(s)}
+      status={sessionStatus(s)}
       actions={s.parent === null && s.subagents ? (
         <Button variant="quiet" aria-expanded={s.unfolded} aria-label={`${counted(s.subagents, "subagent")} of ${s.title}`} onClick={() => setFolds({ ...folds, [s.id]: !s.unfolded })}>
           {counted(s.subagents, "subagent")}<Icon name="chevron-down" />
@@ -135,7 +142,7 @@ export function SessionsList({ view: given }: { view?: Loading<SessionsPage> }) 
       layout={LAYOUT}
       fields={(v) => sessionFields(v?.projects)}
       row={row}
-      record={{ id: address, of: (s) => (s === opened ? address! : s.id), open }}
+      record={{ ...record, of: (s) => (s === opened ? address! : s.id) }}
       none={none}
       narrowed={narrowed}
       start={start}
@@ -159,7 +166,7 @@ export function SessionsList({ view: given }: { view?: Loading<SessionsPage> }) 
         if (!older && n <= PAGE) return null;
         return <ShowMore state={!older ? "end" : more && reading ? "loading" : "idle"} onMore={() => writeFilters(limitSpec, { limit: String(Math.min(MOST, (Math.floor(n / PAGE) + 1) * PAGE)) })} />;
       }}
-      panel={address ? <SessionPanel key={address} address={address} row={opened} onClose={close} /> : undefined}
+      panel={panel && <ReadWithRow row={opened}>{panel}</ReadWithRow>}
     />
   );
 }
