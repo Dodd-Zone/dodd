@@ -23,6 +23,10 @@ export function retryRoute(router: { refresh: () => void }, reset: () => void, s
   });
 }
 
+/** A script of the page did not arrive, as when the dashboard ends while the page loads. React keeps that answer for as long as the page is open,
+ *  so reading the route again shows the same error: only a whole load asks for the script once more. */
+export const scriptMissing = (error: unknown) => (error as Error | null)?.name === "ChunkLoadError";
+
 /** Goes on only when the dashboard answers: without it a load of a page ends on the browser's own error page, and the details are gone. */
 export function useAsked(): { asking: boolean; away: boolean; ask: (go: () => void) => void } {
   const [{ asking, away }, set] = useState({ asking: false, away: false });

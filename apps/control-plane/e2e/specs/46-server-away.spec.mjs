@@ -69,6 +69,8 @@ const away = (name, options, body) => flow(name, { server: "empty", ...options }
 away("server-away.link", {}, async ({ page, go, shot }) => {
   await go("/missions");
   await rows(page).first().waitFor();
+  // The scripts of the pages that the links lead to are here, too. One that is on its way when the dashboard ends: server-away.script.
+  await page.waitForLoadState("networkidle");
   const stays = await same(page);
   await stop();
   await page.locator('.dodd-tabs [data-page="tasks"]').click();
@@ -77,14 +79,31 @@ away("server-away.link", {}, async ({ page, go, shot }) => {
   await expectAccessible(page, ".dodd-toasts");
   await shot("link");
   // Still away: it says so again, once.
+  await messages(page).evaluate((first) => { first.dataset.first = ""; });
   await press(page, retry(messages(page)));
-  await says(page, null);
+  await messages(page).and(page.locator(":not([data-first])")).waitFor();
   await says(page, AWAY);
   await start();
   await page.waitForURL((at) => at.pathname === "/tasks");
   await page.getByRole("searchbox", { name: "Search tasks" }).waitFor();
   await says(page, null);
   await stays("the page that was asked for came by itself");
+});
+
+away("server-away.script", { kinds: ["desktop"] }, async ({ page, go }) => {
+  const scripts = /_next\/static\/chunks\/app\/tasks\/[^/]+\.js/;
+  let missed = 0;
+  await page.route(scripts, (r) => { missed++; return r.abort(); });
+  await go("/missions");
+  await rows(page).first().waitFor();
+  await page.locator('.dodd-tabs [data-page="tasks"]').click();
+  const alert = page.locator(".dodd-error-page .dodd-alert");
+  await alert.getByText("Dodd could not show this page.").waitFor();
+  assert.ok(missed > 0);
+  await page.unroute(scripts);
+  await press(page, retry(alert));
+  await page.getByRole("searchbox", { name: "Search tasks" }).waitFor();
+  assert.equal(new URL(page.url()).pathname, "/tasks");
 });
 
 away("server-away.typed", { kinds: ["desktop"] }, async ({ page, go }) => {

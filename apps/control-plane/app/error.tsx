@@ -8,7 +8,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useTransition } from "react";
 import { LinkButton } from "@dodd/ui";
-import { ErrorScreen, retryRoute, useAsked, WholeWay } from "@/components/shell/ErrorFrame";
+import { ErrorScreen, retryRoute, scriptMissing, useAsked, WholeWay } from "@/components/shell/ErrorFrame";
 import { PageTitle } from "@/components/shell/TopBar";
 import { recordError } from "@/lib/page-errors";
 import { ERROR_TITLES } from "@/lib/page-titles";
@@ -33,7 +33,7 @@ export default function RouteError({ error, reset }: { error: Error & { digest?:
         // leaves this page: for the router both are the same one.
         way={onOverview ? (plain ? undefined : <WholeWay ask={ask} />) : <LinkButton as={Link} href="/" label="Go to Overview" />}
         retrying={asking || retrying}
-        onRetry={() => ask(() => retryRoute(router, reset, start))}
+        onRetry={() => ask(() => (scriptMissing(error) ? window.location.reload() : retryRoute(router, reset, start)))}
       />
     </>
   );
