@@ -112,7 +112,7 @@ A producer in the package writes UTF-8 JSON atomically to
 ```
 
 The dashboard lists the page under **Pages** on the pack's About record (System > Versions and
-updates) and, on a phone, under More > **Installed packs**. Its HTML fragment supports custom layout, embedded CSS
+updates). Its HTML fragment supports custom layout, embedded CSS
 and data images in a sandboxed frame. Scripts and forms are disabled. `today: true` and the optional plain-text
 `summary` are accepted but shown nowhere since Overview replaced the start page's cards. The dashboard
 reads the last published snapshot on each server render. A missing file gives a waiting state;
@@ -123,8 +123,7 @@ and can include a timestamp or freshness message. Source-based pages continue to
 ### contributes.pages
 
 A page of the module's pack (core 0.12.0+), at `/packs/<pack>/<id>`, listed under
-**Pages** on the pack's About record (System > Versions and updates) and, on a phone,
-under More > **Installed packs**. It shows the module sources it lists, drawn as on System.
+**Pages** on the pack's About record (System > Versions and updates). It shows the module sources it lists, drawn as on System.
 
 | Key | Meaning |
 | --- | --- |
@@ -372,9 +371,7 @@ my-pack/
 Versions and updates (`/system?tab=versions&pack=<id>`: its version and release, the
 pages its modules declare in `contributes.pages`, their jobs with the last run, and,
 folded, its folder and its modules, with their config values and the secrets they name,
-by name only). On a
-phone, More > **Installed packs** links to the pack's pages, or to this record when it
-has none. The pack's folder is the nearest one above a module root with a
+by name only). The pack's folder is the nearest one above a module root with a
 `dodd.pack.yaml` or a `package.json`. `dodd.pack.yaml` may set `id` (the URL segment;
 default: the folder name, so keep it fixed once links use it), `label` (the pack's name
 in the dashboard; default: the `package.json` name) and `description`.

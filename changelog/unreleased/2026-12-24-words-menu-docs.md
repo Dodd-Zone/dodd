@@ -4,4 +4,4 @@ summary: "The documentation says where pack pages, saved views and workspace pag
 ---
 
 ## What changed
-A pack's pages are listed on its About record in System > Versions and updates and, on a phone, under More > Installed packs. `display.pages` picks the tabs under Work and the pages the search box lists; their order is fixed. The menu lists no saved views. Text only: `docs/modules-and-packs.md`, `docs/configuration.md`, one line of `docs/dashboard.md` and the comment in `templates/workspace/dodd.config.yaml`.
+A pack's pages are listed on its About record in System > Versions and updates, also on a phone. `display.pages` picks the tabs under Work and the pages the search box lists; their order is fixed. The menu lists no saved views. Text only: `docs/modules-and-packs.md`, `docs/configuration.md`, two lines of `docs/dashboard.md` and the comment in `templates/workspace/dodd.config.yaml`.

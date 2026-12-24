@@ -1227,7 +1227,7 @@ that failed, one not yet produced, and a page none of whose sources is installed
 each use the state kit's error or empty block. A pack that is off or unusable
 shows the same blocks instead of "not found".
 
-On a phone, More lists every pack page.
+On a phone, too, a pack's pages are reached from Versions and updates; More lists none.
 
 ### Activation `/review/activation`
 A page of its own under Review (frames 0166, phone 0167). What Dodd delivers (workspace skills, Stop-hook
