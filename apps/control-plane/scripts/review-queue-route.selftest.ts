@@ -1119,13 +1119,14 @@ async function main() {
     };
     for (const [act, id, reason] of [
       [damage, `update:AA/${proposed.id}`, "1 undecided knowledge update can't be shown: its record is damaged."],
-      [renameProject, `update:BB/${set.id}`, "1 undecided knowledge update can't be shown: the project was renamed or removed."],
+      [renameProject, `update:BB/${set.id}`, "1 interrupted knowledge update can't be shown: the project was renamed or removed. Add the project again, then reconcile the update."],
+      [() => { renameProject(); put(`.dodd/knowledge-updates/${set.id}.receipt.json`, "not a receipt"); }, `update:BB/${set.id}`, "1 undecided knowledge update of a renamed or removed project can't be shown: its record is damaged."],
       [() => fs.renameSync(at("content/projects/bb/b-one.md"), at("content/projects/bb/b-other.md")), `update:BB/${set.id}`, "1 interrupted knowledge update can't be shown: a file of it can't be read here now. Bring it back, then reconcile the update."],
     ] as [() => void, string, string][]) {
       act();
       const q = await loadReviewQueue();
       // A project that isn't there any more: no other project's page may count it as its own.
-      assert.deepEqual([q.unread, q.partial], [[{ source: "update", reason, ...(act === renameProject ? { elsewhere: true } : {}) }], true]);
+      assert.deepEqual([q.unread, q.partial], [[{ source: "update", reason, ...(reason.includes("removed") ? { elsewhere: true } : {}) }], true]);
       assert.deepEqual(q.items.map((i) => i.id), gone(id));
       restore(clean);
     }
@@ -1172,7 +1173,7 @@ async function main() {
     restore(before);
     put("content/projects/bb/b-two.md", "# Notes\nChanged elsewhere.\n");
     const old = await send(call);
-    assert.equal(old.status, 409, "not the files that were shown");
+    assert.deepEqual([old.status, old.body.reason], [409, "changed"], "not the files that were shown: the page reads them again");
     restore(before);
     const made = await send(call), id = `update:BB/${made.body.id}`;
     assert.equal(made.status, 200);

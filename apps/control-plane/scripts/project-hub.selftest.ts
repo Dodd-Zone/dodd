@@ -354,14 +354,18 @@ void (async () => {
     const view = await listed();
     assert.deepEqual([view.is("SOLO"), view.is("DUO")], [[1, "Needs attention"], [0, "Quiet"]]);
     await samePage("SOLO", "DUO", "ATL");
-    // Its project is gone: the update is still undecided, and says nothing about the projects that are there.
+    // Its project is gone: the update can only be declined, or isn't even that with a damaged receipt. Neither says anything about the projects that are there.
     fs.renameSync(at("content/projects/solo"), at("solo-away"));
     fs.renameSync(at("project-context.yaml"), at("context-away.yaml"));
     const left = await listed();
+    assert.deepEqual(await missing(), ["inbound"]);
+    const receipt = `.dodd/knowledge-updates/${update.id}.receipt.json`;
+    put(receipt, "not a receipt");
     assert.deepEqual(await missing(), ["inbound", "update"]);
     assert.deepEqual([left.is("DUO"), left.of("DUO").atLeast, left.of("ATL").atLeast], [[0, "Quiet"], undefined, undefined]);
     assert.ok(!left.view.partial.some((p) => p.name === "What waits for you"), JSON.stringify(left.view.partial));
     await samePage("DUO", "ATL");
+    fs.rmSync(at(receipt));
     fs.renameSync(at("solo-away"), at("content/projects/solo"));
     fs.renameSync(at("context-away.yaml"), at("project-context.yaml"));
     service.declineUpdate({ project: "SOLO", proposalId: update.id, expected: service.getStoredUpdate({ project: "SOLO", proposalId: update.id }).digest });

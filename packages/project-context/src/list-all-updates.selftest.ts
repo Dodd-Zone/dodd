@@ -187,6 +187,34 @@ test("whom an update reaches, for one file and for a set; an interrupted set nam
   }
   assert.equal(svc.reconcileUpdate({ project: "AA", proposalId: set.id }).status, "returned_to_review", "and then it waits again as it was proposed");
 });
+test("a file that several entries list: every project that reads it by any of them is named, whatever their order", () => {
+  const x = make("twice"), rel = "vault/both.md", file = x.put(`content/${rel}`, "# Notes\nOriginal.\n");
+  const own = { id: "own", path: rel, owner: "AA" }, theirs = { id: "theirs", path: rel, owner: "BB", sharedWith: ["AA"] }, wide = { id: "wide", path: rel, owner: "shared", availability: "global" };
+  for (const [entries, others] of [[[own, theirs], ["BB"]], [[theirs, own], ["BB"]], [[own, wide], ["BB", "CC"]], [[{ ...wide, exceptProjects: ["CC"] }, own], ["BB"]], [[own], undefined]] as const) {
+    x.registry.sources = entries.map((e) => ({ ...e })); x.save();
+    const p = x.service().proposeUpdate({ project: "AA", sourceId: "own", expectedDigest: hash(read(file)), text: read(file) + LINE, reason: "both" });
+    assert.deepEqual([[...p.projects].sort(), x.service().listAllUpdates({ only: p.id }).updates[0].review?.sharedWith?.sort()], [["AA", ...(others ?? [])], others], entries.map((e) => e.id).join(", "));
+  }
+});
+test("a restore of an interrupted set holds exactly the old texts, so Reconcile brings the set back: other line endings, another id; a change too long to show says what to do", () => {
+  const x = make("back"), { files, p: set } = related(x, "AA", "set"), scope = { project: "AA", proposalId: set.id };
+  const before = read(files[0].file), after = before + LINE, crlf = (text: string) => text.replaceAll("\n", "\r\n");
+  const halt = (a: string, b: string) => {
+    x.receipt(set.id, { status: "intent", revisionSetDigest: set.revisionSetDigest, files: set.files.map((f) => ({ path: f.path, nextDigest: f.nextDigest, outcome: "pending" })) });
+    fs.writeFileSync(files[0].file, a); fs.writeFileSync(files[1].file, b);
+    assert.equal(x.service().reconcileUpdate(scope).status, "needs_decision");
+    return () => x.service().proposeRelatedRestore({ ...scope, expectedDigest: x.service().listAllUpdates({ only: set.id }).updates[0].review!.unsettled!, reason: "Back" });
+  };
+  const rename = () => { x.registry.sources = x.registry.sources.map((s) => (s.id === files[0].id ? { ...s, id: "another-id" } : s)); x.save(); };
+  for (const [what, a, b, act] of [["another text", after, crlf("Third.\n")], ["the new text", before, crlf(after)], ["the old text", after, crlf(before)], ["another id", after, "Third.\n", rename], ["another id alone", after, before]] as [string, string, string, (() => void)?][]) {
+    const propose = halt(a, b); act?.();
+    const back = propose(), svc = x.service();
+    if ("files" in back) svc.applyRelatedUpdate({ project: "AA", proposalId: back.id, reviewedDigest: back.revisionSetDigest, confirmed: true });
+    else svc.applyUpdate({ project: "AA", proposalId: back.id, reviewedDigest: back.nextDigest, confirmed: true });
+    assert.deepEqual([read(files[0].file), read(files[1].file), svc.reconcileUpdate(scope).status], [before, before, "returned_to_review"], what);
+  }
+  assert.throws(halt(after, "x".repeat(17_000)), (e) => e instanceof ProjectContextError && e.message === `The change back of "${files[1].rel}" is longer than a review shows. Put its old text back by hand, then reconcile the update.`);
+});
 test("undecided records nobody can decide are counted: unavailable ones and those of a project that is gone, never applied ones", () => {
   const x = make("undecided"), svc = x.service();
   const apply = (p: ReturnType<typeof single>["p"]) => svc.applyUpdate({ project: p.project, proposalId: p.id, reviewedDigest: p.nextDigest, confirmed: true });
@@ -378,7 +406,7 @@ test("listed alone, the numbers are about that update: another one that is damag
   assert.deepEqual(only(bad), [[], { total: 0, truncated: false, skipped: 1 }]);
   assert.deepEqual(only(gone.p.id), [[gone.p.id], { total: 1, truncated: false }], "its project is gone: it can be declined");
   x.receipt(gone.p.id, "not a receipt");
-  assert.deepEqual(only(gone.p.id), [[], { total: 0, truncated: false, undecided: { unavailable: 0, unregistered: 1 } }]);
+  assert.deepEqual(only(gone.p.id), [[], { total: 0, truncated: false, undecided: { unavailable: 0, unregistered: 0, unregisteredDamaged: 1 } }]);
   for (const none of [randomUUID(), "", "../settings", `${p.id}.receipt`]) assert.deepEqual(only(none), [[], { total: 0, truncated: false }], none);
 });
 

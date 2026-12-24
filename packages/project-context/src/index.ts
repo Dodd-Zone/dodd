@@ -1014,20 +1014,20 @@ export function createProjectContextService(options: { workspaceRoot: string; no
   // A project may update a source it owns or that is shared with it. Every
   // entry declaring the same path must grant it too, so an alias under another
   // owner cannot be edited around. `projects` lists everyone the change reaches.
+  const pathKey = (value: string) => process.platform === "win32" ? value.replaceAll("\\", "/").toLowerCase() : value.replaceAll("\\", "/");
+  /** Every project a change of this source's file reaches, through any entry that lists the file. A global source reaches every registered project that can see it. */
+  const reachOf = (s: Snapshot, source: KnowledgeSource) => [...new Set([source, ...s.sources.filter((item) => pathKey(item.path) === pathKey(source.path))].flatMap((item) => isGlobal(item)
+    ? s.projects.map((x) => x.key).filter((k) => visible({ key: k, name: k, status: "registered", aliases: [] }, item)) : [item.owner, ...item.sharedWith]).filter((k) => k !== "shared"))];
   function editable(project: string, sourceId: string, snap?: Snapshot) {
     const s = snap ?? snapshot(), p = resolveIn(s, project);
     const source = s.sources.find((item) => item.id === sourceId && visible(p, item));
-    const pathKey = (value: string) => process.platform === "win32" ? value.replaceAll("\\", "/").toLowerCase() : value.replaceAll("\\", "/");
     if (!source || s.sources.some((item) => pathKey(item.path) === pathKey(source.path) && !visible(p, item))) {
       throw new ProjectContextError("update_unavailable", "Only sources this project owns or shares can be updated in this project scope.");
     }
     const loaded = load(s, source, p);
     if (loaded.descriptor.status !== "ready" || loaded.text === undefined || !loaded.descriptor.provenance) throw new ProjectContextError("update_unavailable", "The source must be readable before it can be updated.");
-    // A global source reaches every registered project that can see it.
     const global = isGlobal(source) ? { exceptProjects: source.exceptProjects ?? [] } : undefined;
-    const projects = global ? s.projects.map((x) => x.key).filter((k) => visible({ key: k, name: k, status: "registered", aliases: [] }, source))
-      : [...new Set([source.owner, ...source.sharedWith].filter((k) => k !== "shared"))];
-    return { p, source, projects, global, text: loaded.text, hash: loaded.descriptor.provenance.digest, file: checkedPath(root, `content/${source.path}`) };
+    return { p, source, projects: reachOf(s, source), global, text: loaded.text, hash: loaded.descriptor.provenance.digest, file: checkedPath(root, `content/${source.path}`) };
   }
   function proposalFor(project: string, id: string, snap?: Snapshot, write = true) {
     const p = resolveIn(snap ?? snapshot(), project);
@@ -1228,11 +1228,12 @@ export function createProjectContextService(options: { workspaceRoot: string; no
       status: (declined ? "declined" : receipt?.status === "applied" ? "applied" : receipt?.status === "intent" ? "interrupted" : currentHash !== record.baseDigest ? "conflict" : "proposed") as UpdateSummary["status"],
       appliedAt: receipt?.appliedAt, ...ownersWord(record.id, record.nextDigest, declined, receipt), diff: diffOf(record.before, record.after) };
   }
-  function proposeUpdate(args: { project: string; sourceId: string; expectedDigest: string; text: string; reason: string; origin?: string } & Omit<ProjectSignals, "project">, carried?: Evidence) {
+  /** `exact`: the text goes in as it is, with its own line endings. */
+  function proposeUpdate(args: { project: string; sourceId: string; expectedDigest: string; text: string; reason: string; origin?: string } & Omit<ProjectSignals, "project">, carried?: Evidence, exact = false) {
     if (typeof args.text !== "string" || Buffer.byteLength(args.text) > MAX_SOURCE_BYTES || args.text.includes("\0") || /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u.test(args.text) || typeof args.reason !== "string" || !args.reason.trim() || args.reason.length > 2000) throw new ProjectContextError("input_invalid", "A valid text update of at most 1 MiB and a reason of at most 2000 characters are required.");
     const current = editable(resolveForWrite(args.project, args), args.sourceId);
     if (current.hash !== args.expectedDigest) throw new ProjectContextError("update_conflict", "The source changed; read it again before proposing an update.");
-    const after = matchLineEndings(current.text, args.text);
+    const after = exact ? args.text : matchLineEndings(current.text, args.text);
     if (Buffer.byteLength(after) > MAX_SOURCE_BYTES) throw new ProjectContextError("input_invalid", "A valid text update of at most 1 MiB and a reason of at most 2000 characters are required.");
     const nextDigest = digest(Buffer.from(after));
     if (nextDigest === current.hash) throw new ProjectContextError("input_invalid", "The proposed text is unchanged.");
@@ -1249,7 +1250,7 @@ export function createProjectContextService(options: { workspaceRoot: string; no
     writeFileAtomic(stateFile(record.id, ".json", true), JSON.stringify(record), "utf8", 0o600);
     return proposal;
   }
-  function proposeRelatedUpdate(args: { project: string; files: { sourceId: string; expectedDigest: string; text: string }[]; reason: string; origin?: string } & Omit<ProjectSignals, "project">) {
+  function proposeRelatedUpdate(args: { project: string; files: { sourceId: string; expectedDigest: string; text: string }[]; reason: string; origin?: string } & Omit<ProjectSignals, "project">, exact = false) {
     if (!Array.isArray(args.files) || args.files.length < 2 || args.files.length > 20 || typeof args.reason !== "string" || !args.reason.trim() || args.reason.length > 2000) throw new ProjectContextError("input_invalid", "A related update needs two to twenty files and a reason of at most 2000 characters.");
     const project = resolveForWrite(args.project, args);
     const seen = new Set<string>();
@@ -1260,7 +1261,7 @@ export function createProjectContextService(options: { workspaceRoot: string; no
       if (current.hash !== item.expectedDigest) throw new ProjectContextError("update_conflict", "A related source changed; read all files again before proposing the set.");
       if (seen.has(current.source.path)) throw new ProjectContextError("input_invalid", "A related update cannot list the same path twice.");
       seen.add(current.source.path);
-      const after = matchLineEndings(current.text, item.text), nextDigest = digest(Buffer.from(after));
+      const after = exact ? item.text : matchLineEndings(current.text, item.text), nextDigest = digest(Buffer.from(after));
       if (nextDigest === current.hash) throw new ProjectContextError("input_invalid", "A related replacement must change every listed file.");
       if (diffOf(current.text, after).truncated) throw new ProjectContextError("input_invalid", "A related file's change exceeds the reviewable diff size; split it into smaller updates.");
       return { sourceId: current.source.id, path: current.source.path, before: current.text, after, baseDigest: current.hash, nextDigest };
@@ -1402,9 +1403,9 @@ export function createProjectContextService(options: { workspaceRoot: string; no
     skipped?: number;
     /** Records without a decision that nobody can decide now. Listed as unavailable without `declinable`: `unavailable`, whose record or
      *  receipt is damaged, and `interrupted`, sets with a file that can't be read, which Reconcile needs, or `beyond`, one that a discovery
-     *  doesn't reach (OutOfReach). Not listed: `unregistered`, of a project that isn't there any more, where the record or receipt is
-     *  damaged or applying a set was interrupted. Absent when there are none. */
-    undecided?: { unavailable: number; unregistered: number; interrupted?: number; beyond?: number };
+     *  doesn't reach (OutOfReach). Not listed, of a project that isn't there any more: `unregistered`, sets
+     *  whose apply was interrupted, and `unregisteredDamaged`, whose record or receipt is damaged. Absent when there are none. */
+    undecided?: { unavailable: number; unregistered: number; unregisteredDamaged?: number; interrupted?: number; beyond?: number };
   }> {
     const limit = bound(args.limit, 200, 1, 500);
     const empty = { updates: [] as ProjectUpdateSummary[], total: 0, truncated: false };
@@ -1422,7 +1423,7 @@ export function createProjectContextService(options: { workspaceRoot: string; no
     /** Of a project that is gone: only a decline is left, and none of its files is looked at. */
     const closable = (record: z.infer<typeof Proposal> | RelatedRecord) => { const begun = isWhole(record) ? wasBegun(record) : undefined; return begun === undefined || (begun && "files" in record) ? undefined : { digest: shownAs(record), set: "files" in record, file: "project" as const, ...(begun ? { begun: true as const } : {}) }; };
     const updates: ProjectUpdateSummary[] = [];
-    const undecided: { unavailable: number; unregistered: number; interrupted?: number; beyond?: number } = { unavailable: 0, unregistered: 0 }, isBeyond = beyondLimits(args.heads);
+    const undecided: { unavailable: number; unregistered: number; unregisteredDamaged?: number; interrupted?: number; beyond?: number } = { unavailable: 0, unregistered: 0 }, isBeyond = beyondLimits(args.heads);
     let total = 0, skipped = 0, truncated = files.length >= 1000;
     for (const { n } of files) {
       yield;
@@ -1431,7 +1432,10 @@ export function createProjectContextService(options: { workspaceRoot: string; no
       try { const raw = JSON.parse(textOf(readBounded(checkedPath(root, `.dodd/knowledge-updates/${n}`), RELATED_RECORD_BYTES, budget).bytes)); record = Proposal.safeParse(raw).success ? Proposal.parse(raw) : RelatedProposal.parse(raw); } catch { skipped++; continue; }
       if (!registeredKeys.has(record.project)) {
         if (wasDecided(record)) continue;
-        if (!closable(record)) { undecided.unregistered++; continue; }
+        if (!closable(record)) {
+          if (isWhole(record) && wasBegun(record) !== undefined) undecided.unregistered++; else undecided.unregisteredDamaged = (undecided.unregisteredDamaged ?? 0) + 1;
+          continue;
+        }
       }
       total++;
       if (listed.length >= limit) truncated = true; else listed.push(record);
@@ -1629,8 +1633,11 @@ export function createProjectContextService(options: { workspaceRoot: string; no
     // there, and a set proposal that lists an unchanged file is refused.
     const changed = related.current.filter(({ entry, current }) => current.hash !== entry.baseDigest);
     if (!changed.length) throw new ProjectContextError("input_invalid", "Every related file already matches its original; there is nothing to restore.");
-    if (changed.length === 1) return proposeUpdate({ ...args, sourceId: changed[0].entry.sourceId, expectedDigest: changed[0].current.hash, text: changed[0].entry.before }, related.record.evidence);
-    return proposeRelatedUpdate({ ...args, files: changed.map(({ entry, current }) => ({ sourceId: entry.sourceId, expectedDigest: current.hash, text: entry.before })) });
+    const long = changed.find(({ entry, current }) => diffOf(current.text, entry.before).truncated);
+    if (long) throw new ProjectContextError("input_invalid", `The change back of "${long.entry.path}" is longer than a review shows. Put its old text back by hand${relatedReceiptFor(related.record.id, related.record)?.status === "intent" ? ", then reconcile the update" : ""}.`);
+    // Exactly the old texts, or Reconcile wouldn't know them again; each by the id its path has now.
+    const files = changed.map(({ entry, current }) => ({ sourceId: current.source.id, expectedDigest: current.hash, text: entry.before }));
+    return files.length === 1 ? proposeUpdate({ ...args, ...files[0] }, related.record.evidence, true) : proposeRelatedUpdate({ ...args, files }, true);
   }
   function proposeRestore(args: { project: string; proposalId: string; expectedDigest: string; reason: string } & Omit<ProjectSignals, "project">) {
     const { record, current } = proposalFor(resolveForWrite(args.project, args), args.proposalId);

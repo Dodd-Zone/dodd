@@ -500,7 +500,7 @@ knowledge (a vault learning shared by several projects) is often what most
 needs correcting. Every entry declaring the same path must grant the project
 too, so an alias declared under another owner blocks it. A proposal belongs to
 the project that made it and is reviewed and applied there; it lists every
-project the change reaches (`projects`; for one file also `shared`), and Review
+project the change reaches, by any entry of the path (`projects`; for one file also `shared`), and Review
 names the others beside Apply: "This also changes the knowledge of A and B, which
 share it". Any
 project that can see a global profile can propose a change to it; its proposal

@@ -37,7 +37,7 @@ export interface ReviewModel {
   setDigest: string;
   currentSetDigest: string;
   receipt: { status: "intent" | "applied" | "reconciled"; appliedAt?: string } | null;
-  /** Other projects that share a single file: applying changes the source for all of them. */
+  /** The projects that share the file, or a file of the set: applying changes what they read, too. */
   sharedWith: string[];
   /** Set when a granted project view made the proposal, e.g. `view:ATLAS/app`. */
   origin?: string;
@@ -48,7 +48,7 @@ export function toReviewModel(update: ReturnType<ProjectContextService["getUpdat
     return {
       kind: "related", id: update.id, project: update.project, reason: update.reason, createdAt: update.createdAt,
       status: update.status as UpdateStatus, files: update.files, setDigest: update.revisionSetDigest, currentSetDigest: update.currentRevisionSetDigest,
-      receipt: update.receipt ? { status: update.receipt.status, appliedAt: update.receipt.appliedAt } : null, sharedWith: [],
+      receipt: update.receipt ? { status: update.receipt.status, appliedAt: update.receipt.appliedAt } : null, sharedWith: update.projects.length > 1 ? update.projects : [],
       ...(update.origin ? { origin: update.origin } : {}),
     };
   }

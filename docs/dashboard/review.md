@@ -17,8 +17,8 @@ Part of [dashboard.md](../dashboard.md), section "Review `/review`". It replaces
 ## Waiting: a knowledge update that others share, that was interrupted, or whose project is gone
 
 - **Apply** says whose knowledge changes with it: "This also changes the knowledge of BIKE and TRAIL, which share it." With more than four other projects it names three and counts the rest; the fact **Shared with** names all of them.
-- When applying a set was interrupted and only some of its files were written, **Reconcile** can't finish it. **Propose restore** beside it asks for a reason and makes an update that puts the old texts of the changed files back. It writes none of them: the new update waits like any other. Once it is applied, Reconcile brings the set back as it was proposed.
-- An undecided update whose project was renamed or removed stands under "Can't be applied", with **Decline** alone, and "Decline all" takes it, too. No page says any more that it can't be read. That is still said of an interrupted set of such a project, and of one whose record is damaged.
+- When applying a set was interrupted and only some of its files were written, **Reconcile** can't finish it. **Propose restore** beside it asks for a reason and makes an update that puts the old texts of the changed files back. It writes none of them: the new update waits like any other. Once it is applied, Reconcile brings the set back as it was proposed. A file whose change back is too long to show has to be put back by hand. While a file of the set is missing or can't be read, the page only names the set, and says that the file is needed first.
+- An undecided update whose project was renamed or removed stands under "Can't be applied", with **Decline** alone, and "Decline all" takes it, too. No page says any more that it can't be read. That is still said of an interrupted set of such a project, which needs the project back and then Reconcile, and of one whose record is damaged. In what `GET /api/review/queue` names under `unread`, this replaces "an undecided knowledge update whose project was renamed or removed" of dashboard.md.
 
 ## Routes
 
