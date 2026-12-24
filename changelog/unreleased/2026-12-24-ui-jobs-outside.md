@@ -10,7 +10,5 @@ summary: "System > Jobs also lists what Claude Code, Codex and T3 Code on this c
 - **A click opens one** beside the list: the first line of its prompt, when it runs, and where to change it. The address is `?job=<tool>:<id>`, and `GET /api/jobs/record?id=<tool>:<id>` answers the same.
 - **Search and filters** take them as the other jobs. The filter Source has Claude Code, Codex and T3.
 - A shared workspace shows none, because they would be those of the server.
-- In @dodd/ui the header of a group can say that there may be more (`atLeast`: "2+").
-
 ## Upgrade steps
 None.
