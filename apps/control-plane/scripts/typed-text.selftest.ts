@@ -261,11 +261,80 @@ test("Discard goes back to what was thrown away, also a choice, and never to a f
   }
 });
 
+test("Discard passes by a field and a button that lost nothing, and goes from a picture to what picks one", async () => {
+  const { React: { createElement: h }, act, open } = await parts;
+  const { Field, SaveBar, TextField } = await import("@dodd/ui");
+  const { useDraft } = await import("@/components/page/use-draft");
+  const { LogoField } = await import("@/app/projects/[key]/tabs/settings/LogoField");
+  let put = (_name: "name" | "logo" | "rows", _to: string) => {};
+  const Form = () => {
+    const { values, set, bar } = useDraft({ name: "Atlas", logo: "logo.svg", rows: "a,b" }, { name: "name", logo: "logo", rows: "rows" }, async () => {}, { keep: "project:BEACON" });
+    put = set;
+    const nothing = () => {};
+    return h("form", null,
+      h(Field, { label: "Key" }, h(TextField, { value: "ATLAS", readOnly: true })),
+      h(Field, { label: "Name" }, h(TextField, { value: values.name, onChange: (e: { target: { value: string } }) => set("name", e.target.value) })),
+      h(LogoField, { label: "Logo", value: values.logo, href: "/logo", onChange: (to: string) => set("logo", to), onRefuse: nothing }),
+      h("div", null, values.rows.split(",").map((row) => h(Field, { key: row, label: `Row ${row}` }, h(TextField, { value: row, onChange: nothing })))),
+      h("button", { type: "button" }, "Remove project"), h(SaveBar, bar));
+  };
+  const form = await open();
+  const focus = (at: HTMLElement) => act(() => at.focus());
+  const after = async (name: "name" | "logo" | "rows", to: string, last: () => HTMLElement | null) => {
+    await form.draw(h(Form, { key: `${name} ${to} ${String(last)}` }));
+    await act(() => put(name, to));
+    const from = last();
+    if (from) await focus(from);
+    await focus(button("Discard")!);
+    await press("Discard");
+    return document.activeElement!;
+  };
+  const isField = (at: Element, name: string) => assert.ok(at === field(name), `the focus is in ${name}, not on ${at.outerHTML.slice(0, 80)}`);
+  const remove = () => button("Remove project")!;
+  isField(await after("name", "Beacon", () => field("Key")), "Name");
+  isField(await after("name", "Beacon", remove), "Name");
+  for (const last of [() => null, remove]) assert.match((await after("logo", "data:image/png;base64,AA==", last)).textContent!, /^Browse/);
+  isField(await after("rows", "b", remove), "Row a");
+});
+
+test("Task settings: a second list that changes elsewhere doesn't hide that Save also replaces the first", async () => {
+  const { React: { createElement: h }, act, open } = await parts;
+  const { TaskSettings } = await import("@/components/tasks/settings/TaskSettings");
+  const form = await open();
+  let read = 0;
+  const show = (doing: string, normal: string) => {
+    const settings = { projects: [{ key: "ATLAS", name: "Atlas" }], defaultProject: "ATLAS", mtime: ++read, identityRevision: "r", statuses: [{ id: "todo", label: "To do", category: "open" }, { id: "doing", label: doing, category: "active" }, { id: "done", label: "Done", category: "closed" }], priorities: [{ id: "p1", label: "Urgent" }, { id: "p2", label: normal }] };
+    const asOf = new Date(Date.now() + read).toISOString();
+    return form.draw(h(TaskSettings, { view: { settings, readAt: asOf, asOf, usage: null, trash: [], partial: [], counts: {} } as never }));
+  };
+  const name = async (from: string, to: string) => {
+    const at = [...form.place.querySelectorAll("input")].find((one) => one.value === from)!;
+    await act(() => {
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(at), "value")!.set!.call(at, to);
+      at.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  };
+  const bar = () => form.place.querySelector(".dodd-save-bar")!.textContent!;
+  await show("Doing", "Normal");
+  await name("Doing", "At work");
+  await name("Normal", "Usual");
+  await show("Running", "Normal");
+  assert.match(bar(), /The statuses changed elsewhere since you began/);
+  assert.doesNotMatch(bar(), /also/);
+  await press("Keep mine");
+  await show("Running", "Medium");
+  assert.match(bar(), /The priorities changed elsewhere since you began\. Saving also puts your statuses in the place of what was changed elsewhere/);
+});
+
 test("a smaller field of a task that was changed elsewhere opens the fold it is in", async () => {
   const { React: { createElement: h }, act, open } = await parts;
   const { TaskNotes } = await import("@/components/tasks/task/TaskNotes");
   const form = await open();
-  const show = (estimate: string, updated = "2026-12-01T08:00:00.000Z") => form.draw(h(TaskNotes, { level: 3, record: { task: { id: "T-0011", title: "Mine", status: "todo", owner: "me", body: "", estimate, updated }, notes: "" } as never }));
+  const show = (estimate: string, updated = "2026-12-01T08:00:00.000Z", branch = "") => form.draw(h(TaskNotes, { level: 3, record: { task: { id: "T-0011", title: "Mine", status: "todo", owner: "me", body: "", estimate, branch, updated }, notes: "" } as never }));
+  const close = async () => {
+    await act(() => fold().querySelector("summary")!.click());
+    assert.equal(fold().open, false, "and it can be closed again");
+  };
   const fold = () => form.place.querySelector("details")!;
   await show("3h");
   await press("Edit");
@@ -273,8 +342,14 @@ test("a smaller field of a task that was changed elsewhere opens the fold it is 
   assert.equal(fold().open, false, "nobody has opened it");
   await show("8h", "2026-12-01T08:00:01.000Z");
   assert.deepEqual([fold().open, /Estimate, as saved now/.test(fold().textContent!)], [true, true]);
-  await act(() => fold().querySelector("summary")!.click());
-  assert.equal(fold().open, false, "and it can be closed again");
+  await close();
+  await show("9h", "2026-12-01T08:00:02.000Z");
+  assert.equal(fold().open, true, "the same field, changed a second time");
+  await type("Branch", "mine");
+  await show("9h", "2026-12-01T08:00:03.000Z", "theirs");
+  await close();
+  await show("9h", "2026-12-01T08:00:04.000Z", "mine");
+  assert.equal(fold().open, false, "one change less is nothing new");
 });
 
 test("typing on while a task is saved is no conflict with that save", async () => {

@@ -115,7 +115,7 @@ export function SettingsTab({ project, view }: { project: TabProject; view: Page
         {may("defaultTab") ? (
           <FormSection title="Presentation">
             <Field {...field("defaultTab", "Default tab")} help="The project opens with it">
-              <Select options={tabs.some((t) => t.value === values.defaultTab) ? tabs : [{ value: values.defaultTab, label: values.defaultTab === "settings" ? "Settings (the project opens with Overview)" : `${values.defaultTab} (not there now)` }, ...tabs]} value={values.defaultTab} onValueChange={(v) => change("defaultTab", v)} />
+              <Select options={tabs.some((t) => t.value === values.defaultTab) ? tabs : [{ value: values.defaultTab, label: shownAs("defaultTab", values.defaultTab, first) }, ...tabs]} value={values.defaultTab} onValueChange={(v) => change("defaultTab", v)} />
             </Field>
             {now("defaultTab")}
             <dl data-part="shown">

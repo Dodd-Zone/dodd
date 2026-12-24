@@ -23,8 +23,8 @@ export const STATUS = [{ value: "active", label: "Active" }, { value: "paused", 
 /** A value as its field shows it. */
 export function shownAs(name: keyof Draft, value: string, tabs: readonly FirstTab[]): string {
   if (name === "status") return STATUS.find((s) => s.value === value)?.label ?? value;
-  if (name === "defaultTab") return tabs.find(({ id }) => id === value)?.name ?? value;
-  return value || (name === "logo" || name === "color" ? "None" : "");
+  if (name === "defaultTab") return tabs.find(({ id }) => id === value)?.name ?? (value === "settings" ? "Settings (the project opens with Overview)" : `${value} (not there now)`);
+  return value || (name === "logo" ? "No logo" : name === "color" ? "None" : "");
 }
 
 /** A picture may be as large as the server reads it (lib/project-branding.ts). */

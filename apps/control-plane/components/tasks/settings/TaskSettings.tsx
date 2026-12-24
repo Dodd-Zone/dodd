@@ -193,7 +193,9 @@ function SettingsForm({ page, usage: read, locked, children }: { page: Readable;
   };
   // Then there is nothing to choose between: what is typed stays, and can only be taken back, all of it.
   const stuck = locked && dirty && bar.state !== "saving" ? { state: "blocked", message: locked, onDiscard: () => { setWrong(RIGHT); discard(); } } as const : {};
-  const shown = bar.state === "conflict" ? `The ${moved.map((name) => NAMES[name]).join(" and the ")} changed elsewhere since you began`
+  // Kept over a change from before: what another part asks about now takes nothing off that.
+  const kept = theirs.filter((name) => !moved.includes(name)).map((name) => NAMES[name]);
+  const shown = bar.state === "conflict" ? `The ${moved.map((name) => NAMES[name]).join(" and the ")} changed elsewhere since you began${kept.length ? `. Saving also puts your ${kept.join(" and your ")} in the place of what was changed elsewhere` : ""}`
     : bar.warns ? `Saving puts yours in the place of what was changed elsewhere: ${words.join(", ")}`
       : `Unsaved: ${words.join(", ") || "the order"}`;
   return (

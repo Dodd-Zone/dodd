@@ -35,7 +35,7 @@ test("an id that is one of Dodd's tabs by now still means the project's page", (
 
 test("a value from elsewhere is said as its field says it", () => {
   const tabs = [{ id: "overview", name: "Overview" }];
-  assert.deepEqual([shownAs("status", "archived", tabs), shownAs("defaultTab", "overview", tabs), shownAs("defaultTab", "gone", tabs), shownAs("logo", "", tabs), shownAs("color", "#3D8BFD", tabs), shownAs("description", "", tabs)], ["Archived", "Overview", "gone", "None", "#3D8BFD", ""]);
+  assert.deepEqual([shownAs("status", "archived", tabs), shownAs("defaultTab", "overview", tabs), shownAs("defaultTab", "gone", tabs), shownAs("defaultTab", "settings", tabs), shownAs("logo", "", tabs), shownAs("color", "#3D8BFD", tabs), shownAs("description", "", tabs)], ["Archived", "Overview", "gone (not there now)", "Settings (the project opens with Overview)", "No logo", "#3D8BFD", ""]);
 });
 
 test("a refusal stands at its field, and the Save bar names the field", () => {

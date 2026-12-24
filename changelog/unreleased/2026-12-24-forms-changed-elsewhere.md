@@ -4,8 +4,8 @@ summary: "Forms: Discard goes back to the choice it took back, a second change f
 ---
 
 ## What changed
-- **Save bar:** after a reload, Discard of a status or a default project goes back to that field, and never to one that can
-  only be read. In Safari the focus no longer stays on the empty bar.
+- **Save bar:** Discard goes to the field or the choice that it took back, also after a reload, and never to one that can
+  only be read; for a logo it goes to Browse. In Safari the focus no longer stays on the empty bar.
 - **Changed elsewhere:** when a second field changes after Keep mine, the bar still says what Save replaces in the first. A
   project's status, logo, colour and default tab show the saved value under the field. "More fields" of a task opens
   when one of them was changed elsewhere.

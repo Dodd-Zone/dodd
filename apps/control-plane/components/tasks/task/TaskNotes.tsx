@@ -87,13 +87,13 @@ function Unsaved({ task, ...at }: { task: Task } & At) {
   ) : null;
 }
 
-/** The smaller fields. `theirs`: the ones that were changed elsewhere, whose saved text stands in here. One more of them opens a closed fold. */
-function MoreFields({ typed, theirs, children }: { typed: boolean; theirs: string; children: ReactNode }) {
+/** The smaller fields. `theirs`: the changes from elsewhere, whose saved text stands in here. One more of them opens a closed fold. */
+function MoreFields({ typed, theirs, children }: { typed: boolean; theirs: readonly string[]; children: ReactNode }) {
   const [open, setOpen] = useState(typed);
   const [seen, setSeen] = useState(theirs);
-  if (theirs !== seen) {
+  if (theirs.join() !== seen.join()) {
     setSeen(theirs);
-    if (theirs) setOpen(true);
+    if (theirs.some((one) => !seen.includes(one))) setOpen(true);
   }
   return <Disclosure label="More fields" open={open} onOpenChange={setOpen}>{children}</Disclosure>;
 }
@@ -140,7 +140,7 @@ export function TaskNotes({ record, ...at }: { record: RecordView<TaskRecord> } 
               <Textarea ref={text} mono rows={14} value={values.notes} onChange={(e) => set("notes", e.target.value)} />
             </Field>
             <SavedNow show={theirs.includes("notes")} label="The notes as they are saved now" text={stored.notes} />
-            <MoreFields typed={dirty && NAMES.some((name) => values[name] !== stored[name])} theirs={NAMES.filter((name) => theirs.includes(name)).join()}>
+            <MoreFields typed={dirty && NAMES.some((name) => values[name] !== stored[name])} theirs={NAMES.filter((name) => theirs.includes(name)).map((name) => `${name}: ${stored[name]}`)}>
               <div className="dodd-task-form">
                 {NAMES.map((name) => {
                   const { label, help, lines } = FIELDS[name];

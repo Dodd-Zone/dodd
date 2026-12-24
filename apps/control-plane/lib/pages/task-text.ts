@@ -46,9 +46,14 @@ function addressIn(found: string): string {
     found = found.slice(0, -1);
   }
 }
-/** A picture, or a link that is no web address: only the notes show where it leads. `named`: they have lines "[name]: address"; without one,
- *  "[P1][API]" is no link. */
-const onlyInNotes = (text: string, named: boolean) => (named ? /\]\(|\]\[|\[\[/ : /\]\(|\[\[/).test(withoutCode(text).rest.replace(LINK, " "));
+const nameIn = (label: string) => label.trim().replace(/\s+/g, " ").toLowerCase();
+/** The names of the notes' lines "[name]: address", also in a quote. Without one, "[P1][API]" is no link. */
+const namedLinks = (notes: string) => new Set([...notes.matchAll(/^[ >]*\[([^\]\n]+)\]:\s*\S/gm)].map((found) => nameIn(found[1]!)));
+/** A picture, or a link that is no web address: only the notes show where it leads. */
+function onlyInNotes(text: string, named: ReadonlySet<string>): boolean {
+  const rest = withoutCode(text).rest.replace(LINK, " ");
+  return /\]\(|\[\[/.test(rest) || (named.size > 0 && (rest.includes("][") || [...rest.matchAll(/\[([^\]]+)\]/g)].some((found) => named.has(nameIn(found[1]!)))));
+}
 const wordsOf = (rest: string) => rest.replace(LINK, "$1").replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, "$1").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\*\*(.+?)\*\*/g, "$1");
 
 /** The words of an item without its Markdown, for the name of its box. */
@@ -82,7 +87,8 @@ export function tick(notes: string, index: number, { text, done }: ChecklistItem
 export function withoutChecklist(notes: string): string {
   const lines = notes.split("\n");
   const items = itemsIn(lines), at = items.map((item) => item.line);
-  if (!at.length || items.some((item) => onlyInNotes(item.text, /^ {0,3}\[[^\]]+\]:\s*\S/m.test(notes)))) return notes;
+  const named = namedLinks(notes);
+  if (!at.length || items.some((item) => onlyInNotes(item.text, named))) return notes;
   const first = at[0]!, last = at.at(-1)!;
   const whole = lines.slice(first, last + 1).every((text, i) => !text.trim() || at.includes(first + i)) && !/^\s+\S/.test(lines[last + 1] ?? "");
   if (!whole) return notes;
