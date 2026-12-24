@@ -49,7 +49,18 @@
     descending: [path("M4 6l9 0"), path("M4 12l7 0"), path("M4 18l7 0"), path("M15 15l3 3l3 -3"), path("M18 6l0 12")],
     unsorted: [path("M8 9l4 -4l4 4"), path("M8 15l4 4l4 -4")], // the kit's own: a column that can be ordered
   };
-  var root = document.documentElement;
+  // A name in the report can stand for a property: a field of a form for one of its form ("parentNode"), an image or a form for one of the
+  // document ("body"). What is asked of the document and of the report's nodes is asked through the browser's own functions.
+  function get(proto, name) { return Object.getOwnPropertyDescriptor(proto, name).get; }
+  var parentOf = get(Node.prototype, "parentNode"), childrenOf = get(Node.prototype, "childNodes");
+  var textOf = get(Node.prototype, "textContent"), nameOf = get(Node.prototype, "nodeName");
+  var fits = Element.prototype.matches, find = Element.prototype.querySelector, closest = Element.prototype.closest, set = Element.prototype.setAttribute;
+  var D = Document.prototype;
+  var all = D.querySelectorAll.bind(document), byId = D.getElementById.bind(document), byName = D.getElementsByName.bind(document);
+  var create = D.createElement.bind(document), createNS = D.createElementNS.bind(document), textNode = D.createTextNode.bind(document);
+  var fragment = D.createDocumentFragment.bind(document), walk = D.createTreeWalker.bind(document), on = EventTarget.prototype.addEventListener.bind(document);
+  function ofDocument(name) { return get(D, name).call(document); }
+  var root = ofDocument("documentElement");
   var isApp = root.getAttribute("data-dodd-mode") === "app";
   var counter = 0;
   var pending = new Map();
@@ -58,7 +69,7 @@
   var queue = []; // what was posted before the port arrived
 
   function h(tag, cls, text) {
-    var node = document.createElement(tag);
+    var node = create(tag);
     if (cls) node.className = cls;
     if (text != null) node.textContent = String(text);
     return node;
@@ -66,11 +77,11 @@
   function attr(node, name) { return (Element.prototype.getAttribute.call(node, name) || "").trim(); }
   function drawing(name) {
     var own = Object.prototype.hasOwnProperty.call(GLYPHS, name);
-    var svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    var svg = createNS("http://www.w3.org/2000/svg", "svg");
     var look = { width: 16, height: 16, viewBox: own ? "0 0 16 16" : "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": own ? 1.5 : 2.25, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true", focusable: "false" };
     Object.keys(look).forEach(function (key) { svg.setAttribute(key, String(look[key])); });
     (own ? GLYPHS[name] : ICONS[name]).forEach(function (shape) {
-      var node = svg.appendChild(document.createElementNS("http://www.w3.org/2000/svg", shape[0]));
+      var node = svg.appendChild(createNS("http://www.w3.org/2000/svg", shape[0]));
       Object.keys(shape[1]).forEach(function (key) { node.setAttribute(key, String(shape[1][key])); });
     });
     return svg;
@@ -94,7 +105,7 @@
     var node = h("span", "dk-pill");
     node.setAttribute("data-tone", t);
     node.appendChild(sign(TONES[t]));
-    node.appendChild(document.createTextNode(word || WORDS[t]));
+    node.appendChild(textNode(word || WORDS[t]));
     return node;
   }
 
@@ -121,14 +132,16 @@
   /** A place in this document, as the browser would go there: a fold around it opens, and the page around the frame scrolls along. */
   function place(name) {
     try { name = decodeURIComponent(name); } catch (error) { /* as it is written */ }
-    var to = document.getElementById(name) || document.getElementsByName(name)[0] || (/^(top)?$/i.test(name) ? root : null);
-    if (!to || !to.scrollIntoView) return;
+    var to = byId(name) || byName(name)[0] || (/^(top)?$/i.test(name) ? root : null);
+    var scroll = Element.prototype.scrollIntoView;
+    if (!(to instanceof Element) || !scroll) return;
+    var show = function () { scroll.call(to); };
     var opened = false;
-    for (var fold = to; fold; fold = fold.parentElement) if (fold.nodeName === "DETAILS" && !fold.open) opened = fold.open = true;
-    to.scrollIntoView();
+    for (var fold = to; fold instanceof Element; fold = parentOf.call(fold)) if (fold instanceof HTMLDetailsElement && !fold.open) opened = fold.open = true;
+    show();
     if (!opened) return;
     // The host makes the frame taller only after the fold opened: until then the place may be out of reach.
-    var again = function () { window.removeEventListener("resize", again); to.scrollIntoView(); };
+    var again = function () { window.removeEventListener("resize", again); show(); };
     window.addEventListener("resize", again);
     setTimeout(function () { window.removeEventListener("resize", again); }, 1000);
   }
@@ -197,7 +210,7 @@
     builders[name] = build;
     customElements.define(name, class extends HTMLElement {
       static get observedAttributes() { return observed || []; }
-      connectedCallback() { if (document.readyState !== "loading") ensure(this); }
+      connectedCallback() { if (ofDocument("readyState") !== "loading") ensure(this); }
       attributeChangedCallback() { if (built.has(this)) build(this); }
     });
   }
@@ -207,7 +220,7 @@
     el.textContent = "";
     if (attr(el, "eyebrow")) el.appendChild(h("p", "dk-eyebrow", attr(el, "eyebrow")));
     var row = el.appendChild(h("div", "dk-header-row"));
-    row.appendChild(h("h1", "dk-title", attr(el, "title") || document.title));
+    row.appendChild(h("h1", "dk-title", attr(el, "title") || ofDocument("title")));
     if (tone(attr(el, "status"))) row.appendChild(pill(attr(el, "status"), attr(el, "status-label")));
     if (lede) el.appendChild(h("p", "dk-lede", lede));
   });
@@ -279,7 +292,7 @@
   }
   /** A plain table or `pre` that scrolls sideways takes the focus, so that the keys can move it. */
   function reach() {
-    Array.prototype.forEach.call(document.querySelectorAll("pre, table"), function (box) {
+    Array.prototype.forEach.call(all("pre, table"), function (box) {
       if (box.closest(".dk-table-wrap")) return;
       if (box.nodeName === "TABLE") fit(box);
       var scrolls = box.scrollWidth > box.clientWidth + 1;
@@ -298,7 +311,7 @@
     wrap.setAttribute("role", "region");
     wrap.setAttribute("aria-label", attr(el, "label") || "Table");
     wrap.tabIndex = 0;
-    table.parentNode.insertBefore(wrap, table);
+    Node.prototype.insertBefore.call(parentOf.call(table), wrap, table);
     wrap.appendChild(table);
     var body = table.tBodies[0];
     if (el.hasAttribute("filter")) {
@@ -348,7 +361,7 @@
   });
 
   define("dodd-tabs", function (el) {
-    var panels = Array.prototype.slice.call(el.children).filter(function (c) { return c.hasAttribute("data-tab"); });
+    var panels = Array.prototype.slice.call(el.children).filter(function (c) { return fits.call(c, "[data-tab]"); });
     if (!panels.length) return;
     var list = h("div", "dk-tablist");
     list.setAttribute("role", "tablist");
@@ -359,10 +372,10 @@
       button.id = id;
       button.setAttribute("role", "tab");
       button.setAttribute("aria-controls", id + "-panel");
-      panel.id = id + "-panel";
-      panel.setAttribute("role", "tabpanel");
-      panel.setAttribute("aria-labelledby", id);
-      panel.tabIndex = 0;
+      set.call(panel, "id", id + "-panel");
+      set.call(panel, "role", "tabpanel");
+      set.call(panel, "aria-labelledby", id);
+      set.call(panel, "tabindex", "0");
       list.appendChild(button);
       return button;
     });
@@ -370,14 +383,14 @@
       buttons.forEach(function (button, i) {
         button.setAttribute("aria-selected", i === index ? "true" : "false");
         button.tabIndex = i === index ? 0 : -1;
-        panels[i].hidden = i !== index;
+        Element.prototype.toggleAttribute.call(panels[i], "hidden", i !== index);
       });
       if (focus) buttons[index].focus();
       reach();
     }
     buttons.forEach(function (button, i) { button.addEventListener("click", function () { select(i, false); }); });
     list.addEventListener("keydown", function (event) {
-      var at = buttons.indexOf(document.activeElement);
+      var at = buttons.indexOf(ofDocument("activeElement"));
       var key = event.key;
       var next = key === "ArrowRight" ? (at + 1) % buttons.length
         : key === "ArrowLeft" ? (at - 1 + buttons.length) % buttons.length
@@ -402,9 +415,9 @@
       item.setAttribute("data-state", state);
       var said = item.appendChild(h("span", "dk-step-state"));
       said.appendChild(sign(STEP_SIGN[state]));
-      said.appendChild(document.createTextNode(STEP_WORD[state]));
+      said.appendChild(textNode(STEP_WORD[state]));
       var text = item.appendChild(h("div", "dk-step-body"));
-      while (step.firstChild) text.appendChild(step.firstChild);
+      while (childrenOf.call(step)[0]) text.appendChild(childrenOf.call(step)[0]);
     });
     el.textContent = "";
     el.appendChild(list);
@@ -445,9 +458,9 @@
   /* ---- Links ---- */
   var SKIP = /^(A|BUTTON|CODE|PRE|SCRIPT|STYLE|TEXTAREA|INPUT|SELECT)$/;
   function linkify(scope) {
-    var walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT, {
+    var walker = walk(scope, NodeFilter.SHOW_TEXT, {
       acceptNode: function (node) {
-        for (var p = node.parentNode; p && p !== scope; p = p.parentNode) if (SKIP.test(p.nodeName)) return NodeFilter.FILTER_REJECT;
+        for (var p = parentOf.call(node); p && p !== scope; p = parentOf.call(p)) if (SKIP.test(nameOf.call(p))) return NodeFilter.FILTER_REJECT;
         return node.nodeValue.indexOf("[[") >= 0 ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
       },
     });
@@ -456,18 +469,18 @@
     found.forEach(function (node) {
       var parts = node.nodeValue.split(/\[\[([^\]\n]{1,2000})\]\]/);
       if (parts.length < 3) return;
-      var frag = document.createDocumentFragment();
+      var frag = fragment();
       parts.forEach(function (part, i) {
-        if (i % 2 === 0) return part && frag.appendChild(document.createTextNode(part));
+        if (i % 2 === 0) return part && frag.appendChild(textNode(part));
         var cut = part.indexOf("|");
         var to = target(cut < 0 ? part : part.slice(0, cut));
-        if (!to) return frag.appendChild(document.createTextNode("[[" + part + "]]"));
+        if (!to) return frag.appendChild(textNode("[[" + part + "]]"));
         var link = h("a", "dk-link", cut < 0 ? to : part.slice(cut + 1).trim() || to);
         link.setAttribute("href", "#");
         link.setAttribute("data-dodd-link", to);
         frag.appendChild(link);
       });
-      node.parentNode.replaceChild(frag, node);
+      Node.prototype.replaceChild.call(parentOf.call(node), frag, node);
     });
   }
   // A link is opened by the host, never by the browser: a press that asks it for another tab, a window or a file does nothing. Every press, because a
@@ -485,26 +498,26 @@
   }, true);
   // Capture phase, so a page handler cannot get in first. A link is never followed by the frame itself:
   // a place in the document is scrolled to, the rest becomes a navigate message for the host to decide on.
-  document.addEventListener("click", function (event) {
+  on("click", function (event) {
     var from = event.target instanceof Element ? event.target : null;
-    var link = from && from.closest("[data-dodd-link]");
-    var anchor = from && from.closest("a, area");
+    var link = from && closest.call(from, "[data-dodd-link]");
+    var anchor = from && closest.call(from, "a, area");
     if (!link && !anchor) return;
     if (isApp && !link && /^\s*#/.test(anchor.getAttribute("href") || "")) return; // below, after the app's own handlers
     event.preventDefault();
-    if (link) navigate(link.getAttribute("data-dodd-link"));
+    if (link) navigate(attr(link, "data-dodd-link"));
     else navigate(anchor.getAttribute("href") || anchor.getAttributeNS("http://www.w3.org/1999/xlink", "href"));
   }, true);
   // An app may use such a link as a button: then it cancels the press, and nothing scrolls.
   if (isApp) window.addEventListener("click", function (event) {
-    var anchor = event.target instanceof Element && event.target.closest("a, area");
+    var anchor = event.target instanceof Element && closest.call(event.target, "a, area");
     if (event.defaultPrevented || !anchor) return;
     event.preventDefault(); // also when a handler gave it another address meanwhile
     navigate(anchor.getAttribute("href"));
   });
-  document.addEventListener("keydown", function (event) {
-    var link = event.target instanceof Element ? event.target.closest("[data-dodd-link]") : null;
-    if (link && event.key === "Enter" && !/^(A|BUTTON)$/.test(link.nodeName)) navigate(link.getAttribute("data-dodd-link"));
+  on("keydown", function (event) {
+    var link = event.target instanceof Element ? closest.call(event.target, "[data-dodd-link]") : null;
+    if (link && event.key === "Enter" && !/^(A|BUTTON)$/.test(nameOf.call(link))) navigate(attr(link, "data-dodd-link"));
   });
 
   /* ---- Folds: what the reader opened or closed in a report, for the frame that comes after this one ---- */
@@ -538,12 +551,6 @@
     path.push(next);
     return path;
   }
-  // A field of a form can be called like a property of its form, "parentElement" for one, and then stands for it. A fold may stand in a
-  // form: what is asked of the nodes around it is asked through the browser's own.
-  var parentOf = Object.getOwnPropertyDescriptor(Node.prototype, "parentNode").get;
-  var childrenOf = Object.getOwnPropertyDescriptor(Node.prototype, "childNodes").get;
-  var textOf = Object.getOwnPropertyDescriptor(Node.prototype, "textContent").get;
-  var fits = Element.prototype.matches, find = Element.prototype.querySelector;
   /** The nearest element over it that fits. */
   function above(node, selector) {
     for (var at = parentOf.call(node); at instanceof Element; at = parentOf.call(at)) if (fits.call(at, selector)) return at;
@@ -574,8 +581,8 @@
     var headings = new Map(), counts = new Map();
     function around(node) { return above(node, "details"); }
     // The one heading of the first level is the report's title: it is over no part of it, and often changes with each version.
-    var tops = document.querySelectorAll("h1"), title = tops.length === 1 ? tops[0] : null;
-    Array.prototype.forEach.call(document.querySelectorAll("h1, h2, h3, h4, h5, h6, details"), function (node, at) {
+    var tops = all("h1"), title = tops.length === 1 ? tops[0] : null;
+    Array.prototype.forEach.call(all("h1, h2, h3, h4, h5, h6, details"), function (node, at) {
       if (node === title) return;
       if (node.localName !== "details") return void headings.set(around(node), under(headings.get(around(node)) || [], { at: at, level: Number(node.localName.charAt(1)), node: node }));
       var over = headings.get(null) || [], chain = [words(node.querySelector(":scope > summary"))];
@@ -626,23 +633,23 @@
   /* ---- Start ---- */
   function start() {
     Object.keys(builders).forEach(function (name) {
-      Array.prototype.forEach.call(document.querySelectorAll(name), ensure);
+      Array.prototype.forEach.call(all(name), ensure);
     });
-    linkify(document.body);
+    linkify(ofDocument("body"));
     reach();
     window.addEventListener("resize", reach);
-    document.addEventListener("toggle", reach, true); // a table in a fold has a width only once the fold is open
+    on("toggle", reach, true); // a table in a fold has a width only once the fold is open
     if (!isApp) {
       try { readFolds(); } catch (error) { folds = []; } // no memory of the folds is better than no report
-      document.addEventListener("toggle", sayFolds, true);
+      on("toggle", sayFolds, true);
     }
-    Array.prototype.forEach.call(document.querySelectorAll("[data-dodd-link]"), function (node) {
-      if (!/^(A|BUTTON)$/.test(node.nodeName)) { node.tabIndex = 0; node.setAttribute("role", "link"); }
+    Array.prototype.forEach.call(all("[data-dodd-link]"), function (node) {
+      if (!/^(A|BUTTON)$/.test(nameOf.call(node))) { set.call(node, "tabindex", "0"); set.call(node, "role", "link"); }
     });
     post("ready");
     if (root.getAttribute("data-dodd-mode") === "app") return void post("resize", { height: window.innerHeight, fills: true });
     watchHeight(window, document, function (height, fills) { post("resize", fills ? { height: height, fills: true } : { height: height }); }, TALLEST);
   }
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
+  if (ofDocument("readyState") === "loading") on("DOMContentLoaded", start);
   else start();
 })();

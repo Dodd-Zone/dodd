@@ -70,7 +70,8 @@ flow("lines.newer", { server: "empty", kinds: ["phone"] }, async ({ page, go }) 
   await inSight(page, line);
   const words = await line.getByText("This report has a newer version.").boundingBox(), button = await line.getByRole("button", { name: "Show it" }).boundingBox();
   assert.ok(button.x >= words.x + words.width - 1, "the button stands beside the words");
-  assert.ok((await line.boundingBox()).height <= 100, "and the line is low");
+  const { height } = await line.boundingBox();
+  assert.ok(height <= 100, `and the line is low, not ${height}`);
 });
 
 flow("lines.gone", { server: "empty" }, async ({ page, go }) => {
@@ -84,17 +85,28 @@ flow("lines.gone", { server: "empty" }, async ({ page, go }) => {
   assert.equal(await marked(page), "yes", "the report stays");
 });
 
-// The page hears of nothing here: it learns of a change only when it is asked to read.
+// The page hears of nothing here: it learns of a change only when it is asked to read. The file goes while Reload reads: the new frame
+// has it by then, and the reading that was asked for finds it gone.
 flow("lines.gone-at-reload", { server: "empty", kinds: ["desktop"] }, async ({ page, go }) => {
   await page.route("**/api/projects/events*", (route) => route.abort());
   await open(page, go);
+  let answer;
+  const gone = new Promise((resolve) => { answer = resolve; });
+  await page.route("**/projects/ATLAS**", async (route) => {
+    if (route.request().headers().rsc && !route.request().url().includes("/api/")) await gone;
+    await route.fallback();
+  });
+  await mark(page);
+  await reload(page);
+  await eventually(async () => assert.equal(await marked(page), null));
+  await inside(page).getByRole("heading", { level: 1 }).waitFor();
+  await page.waitForTimeout(1000);
   await mark(page);
   fs.rmSync(path.join(ws, REPORT));
-  await reload(page);
+  answer();
   await page.getByText("Below is the report as it was last read.", { exact: false }).waitFor();
   await page.waitForTimeout(1500);
   put(REPORT, long("Payments audit 2"));
-  await mark(page);
   await page.getByRole("button", { name: "Retry" }).evaluate((e) => e.click());
   await page.getByRole("button", { name: "Show it" }).waitFor();
   assert.equal(await marked(page), "yes", "the next version waits for a press");
@@ -111,4 +123,19 @@ flow("lines.away", { server: "empty" }, async ({ page, go }) => {
   await page.unroute("**/api/health*");
   await eventually(async () => assert.equal(await marked(page), null));
   await inside(page).getByRole("heading", { level: 1 }).waitFor();
+});
+
+// Names a report may give its own things, which in a browser stand for what the kit asks of the document or of a form.
+flow("lines.names", { server: "empty" }, async ({ page, go }) => {
+  const images = ["body", "title", "readyState", "createElement", "createTextNode", "createTreeWalker", "createDocumentFragment", "getElementsByName", "styleSheets", "addEventListener"];
+  const fields = ["parentNode", "replaceChild", "nodeName", "setAttribute", "hasAttribute", "getAttribute", "closest", "getBoundingClientRect"].map((name) => `<input type="hidden" name="${name}">`).join("");
+  put(REPORT, report("Names", `${images.map((name) => `<img name="${name}" alt="">`).join("")}
+<dodd-tabs><form data-tab="One">${fields}<p>[[/tasks|The tasks]]</p></form><form data-tab="Two">two</form></dodd-tabs>
+<form>${fields}<p>[[/missions|The missions]]</p></form>${tall}`));
+  await go(`${dashboard.base}/projects/ATLAS?tab=audit`);
+  await eventually(async () => assert.equal(await inside(page).locator("a.dk-link").count(), 2));
+  assert.equal(await inside(page).locator("form[data-tab]").nth(1).isVisible(), false, "the tabs are built");
+  await eventually(async () => assert.ok((await page.locator(".dodd-project-document iframe").boundingBox()).height >= 1500, "as tall as what is in it"));
+  await inside(page).locator("a.dk-link", { hasText: "The missions" }).click();
+  await page.waitForURL(/\/missions$/);
 });

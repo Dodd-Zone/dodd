@@ -789,6 +789,37 @@ await check("folds: names inside the report don't stop the kit, also a field tha
   assert.equal((await folding(`<svg><tr><details><summary>S</summary></details></tr></svg>${fold("After")}`, drawn.left(true))).open(), "01");
 });
 
+await check("names inside the report stand for no property the kit reads: not of a form, not of the document", async () => {
+  // As a browser does it: form.setAttribute is then the field of that name, document.body the image of that name. By hand, as above.
+  const field = (names) => names.map((name) => `<input name="${name}">`).join("");
+  const ofForm = ["parentNode", "parentElement", "nodeName", "nodeType", "replaceChild", "insertBefore", "firstChild", "childNodes", "getAttribute", "setAttribute", "hasAttribute", "closest", "matches", "scrollIntoView", "hidden", "tabIndex", "id", "style", "offsetParent", "getBoundingClientRect"];
+  const ofDocument = ["body", "documentElement", "title", "readyState", "activeElement", "styleSheets", "querySelectorAll", "getElementById", "getElementsByName", "createElement", "createElementNS", "createTextNode", "createDocumentFragment", "createTreeWalker", "addEventListener"];
+  const clobber = (win) => {
+    const doc = win.document;
+    for (const form of doc.querySelectorAll("form")) for (const input of form.querySelectorAll("input")) Object.defineProperty(form, input.getAttribute("name"), { value: input });
+    const image = doc.createElement("img");
+    win.Element.prototype.scrollIntoView = function () { win.seen = win.Element.prototype.getAttribute.call(this, "name"); };
+    for (const name of ofDocument) Object.defineProperty(doc, name, { configurable: true, value: image });
+    win.Element.prototype.getBoundingClientRect = () => ({ height: 120, bottom: 120 }); // jsdom lays nothing out
+  };
+  const report = `<dodd-tabs><form data-tab="One">${field(ofForm)}<p>[[/missions|in a tab]]</p></form><form data-tab="Two">two</form></dodd-tabs>
+    <dodd-steps><form data-state="done">${field(ofForm)}<b>step</b></form></dodd-steps><form name="place">${field(ofForm)}[[/tasks|in a form]]</form>
+    <form data-dodd-link="/review" id="raw">${field(ofForm)}</form><a id="to" href="#place">to the place</a>`;
+  const { win, messages } = await frame(report, { before: clobber });
+  const all = (selector) => [...win.Document.prototype.querySelectorAll.call(win.document, selector)];
+  const get = (node, name) => win.Element.prototype.getAttribute.call(node, name);
+  assert.deepEqual(all("form[data-tab]").map((panel) => [get(panel, "role"), get(panel, "hidden") !== null]), [["tabpanel", false], ["tabpanel", true]]);
+  assert.deepEqual(all(".dk-step-body b").map((b) => b.textContent), ["step"]);
+  assert.deepEqual(all("a.dk-link").map((a) => a.textContent), ["in a tab", "in a form"]);
+  assert.deepEqual([get(all("#raw")[0], "role"), get(all("#raw")[0], "tabindex")], ["link", "0"]);
+  for (const link of [...all("a.dk-link"), ...all("#raw"), ...all("#to")]) link.dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true }));
+  await tick();
+  assert.deepEqual(messages.filter((m) => m.type === "navigate").map((m) => m.href), ["/missions", "/tasks", "/review"]);
+  assert.equal(win.seen, "place");
+  assert.equal(messages.filter((m) => m.type === "ready").length, 1);
+  assert.equal(messages.some((m) => m.type === "resize"), true, "and it says how tall it is");
+});
+
 await check("folds: at most 200 are said, an app says none, and what is handed over in another form changes nothing", async () => {
   const many = Array.from({ length: 250 }, (_, i) => fold(`Fold ${i}`, "x", " open")).join("");
   const first = await folding(many);
