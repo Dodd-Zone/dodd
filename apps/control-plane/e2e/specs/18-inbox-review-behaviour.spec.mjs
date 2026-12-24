@@ -31,57 +31,39 @@ flow("capture.drafts", { server: "rw" }, async ({ page, kind, phone, base, go })
   };
   const count = async (part) => (await texts()).filter((t) => t.includes(part)).length;
 
-  // Capture (the top bar on a desktop, the Capture tab on a phone): keep typing straight after Enter, as a person
-  // does, while the first note saves. What is typed is the next note: never the first note again, never lost.
+  // Capture (the top bar on a desktop, the Capture tab on a phone): keep typing straight after Ctrl+Enter, as a person
+  // does, while the note saves. The box takes nothing until the answer, so no words are saved twice or thrown away unseen.
   await go("/inbox");
-  if (phone) await page.locator(".dodd-phone-tabs").getByRole("button", { name: /capture/i }).click();
-  else await page.getByRole("button", { name: "Capture", exact: true }).click();
+  const open = () => (phone ? page.locator(".dodd-phone-tabs").getByRole("button", { name: /capture/i }) : page.getByRole("button", { name: "Capture", exact: true })).click();
   const box = page.locator("#capture-text");
-  await box.waitFor();
+  const closed = () => page.locator("#capture").waitFor({ state: "detached" });
+  await open();
   await box.fill(`E2E first ${stamp}`);
   const first = posted();
-  await box.press("Enter");
-  await box.pressSequentially(`E2E next ${stamp}`);
+  await box.press("Control+Enter");
+  await box.pressSequentially("more");
+  assert.equal(await box.inputValue(), `E2E first ${stamp}`, "the box took words while the note was on its way");
+  await box.press("Control+Enter"); // and a second press sends nothing
   await first;
-  await page.waitForTimeout(300);
-  assert.equal(await box.inputValue(), `E2E next ${stamp}`, "the box after the first save is not just what was typed after it");
-  const second = posted();
-  await box.press("Enter");
-  await second;
-  await eventually(async () => assert.equal(await box.inputValue(), "", "a save with nothing typed after it clears the box"));
-  await eventually(async () => {
-    assert.equal(await count(`E2E first ${stamp}`), 1, "the first note is saved once, and not inside the second");
-    assert.equal(await count(`E2E next ${stamp}`), 1, "the second note is saved once");
-  });
+  await closed();
+  await eventually(async () => assert.equal(await count(`E2E first ${stamp}`), 1, "the note is saved once"));
+  await open();
+  assert.equal(await box.inputValue(), "", "a saved note leaves the box");
 
-  // A failed save puts the note back in front of what was typed since, and the notice quotes it.
-  let refuse = refuseNext();
+  // A failed save leaves the text where it was typed, and the dialog says why.
+  const refuse = refuseNext();
   await box.fill(`E2E lost ${stamp}`);
   const failed = posted();
-  await box.press("Enter");
-  await box.pressSequentially(`E2E after ${stamp}`);
+  await box.press("Control+Enter");
   refuse();
   await failed;
-  const notice = page.getByRole("dialog").filter({ hasText: "Not saved" });
-  await notice.filter({ hasText: `E2E lost ${stamp}` }).first().waitFor();
-  await notice.getByRole("button", { name: "OK" }).first().click();
-  assert.equal(await box.inputValue(), `E2E lost ${stamp}\nE2E after ${stamp}`, "the note that failed to save is gone from the box");
-
-  // The notice can come up while the reader is still typing: the next space or Enter doesn't close it unread.
-  refuse = refuseNext();
-  await box.fill(`E2E again ${stamp}`);
-  await box.press("Enter");
-  await box.pressSequentially("and then");
-  refuse();
-  await notice.filter({ hasText: `E2E again ${stamp}` }).waitFor();
-  await page.keyboard.type(" some more ");
-  await page.keyboard.press("Enter");
-  await page.waitForTimeout(300);
-  assert.equal(await notice.filter({ hasText: `E2E again ${stamp}` }).count(), 1, "typing on closed the notice that a save failed");
-  await page.keyboard.press("Tab");
-  await page.keyboard.press("Enter");
-  await notice.waitFor({ state: "detached" });
-  assert.equal(await box.inputValue(), `E2E again ${stamp}\nand then`, "the box after the second refusal");
+  await page.locator("#capture").getByText("E2E refused. It is not among the waiting notes of the Inbox. Your text is still here.").waitFor();
+  assert.equal(await box.inputValue(), `E2E lost ${stamp}`);
+  const again = posted();
+  await box.press("Control+Enter");
+  await again;
+  await closed();
+  await eventually(async () => assert.equal(await count(`E2E lost ${stamp}`), 1, "sent once more, it is saved once"));
 });
 
 flow("inbound.archive-undo", { server: "rw" }, async ({ page, base, go }) => {

@@ -121,7 +121,7 @@
 @import "./styles/providers.css";
 @import "./styles/health.css";
 @import "./styles/state-kit.css";
-@import "./styles/capture.css";
+@import "./styles/dodd-capture.css";
 
 /* ---- Page shell used by rewritten pages ----
    Named .jv-page, NOT .page: the legacy stylesheet below still carries

@@ -1,0 +1,11 @@
+# Capture
+
+One box for a note that goes to the Inbox. It opens from "Capture" in the top bar, the phone's Capture tab, the `n` key and the command
+palette; in the middle of a wide window, and as a sheet on a phone.
+
+- Ctrl+Enter (Cmd+Enter on a Mac) or "Save" sends it; Enter alone is a new line. A message "Saved to Inbox" follows, and "Open" leads to the
+  note.
+- Closing keeps the text, also over a reload, until it is saved or cleared.
+- When saving fails, the text stays and the dialog says why. When the answer is lost, the dialog looks in the Inbox whether the note arrived;
+  while the Inbox can't be read it says that this isn't known, and it looks again before it sends anything.
+- A project is chosen, and another kind of item is made, when the note is processed in the Inbox.

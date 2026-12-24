@@ -318,20 +318,6 @@
       "count": 3
     }
   },
-  "apps/control-plane/components/shell/CaptureModal.tsx": {
-    "dodd/legacy-class": {
-      "count": 24
-    },
-    "dodd/raw-button": {
-      "count": 9
-    },
-    "dodd/raw-input": {
-      "count": 2
-    },
-    "dodd/raw-textarea": {
-      "count": 1
-    }
-  },
   "apps/control-plane/components/shell/ErrorFrame.tsx": {
     "dodd/legacy-class": {
       "count": 1

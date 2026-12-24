@@ -130,17 +130,16 @@ flow("shell", { parallel: true, timeout: 240_000 }, async ({ page, phone, go, t 
     assert.equal(await titleAt(), withTabs, "the title of a page without tabs stands as high");
     await go("/tasks");
 
-    // Search opens the palette; Capture opens the capture dialog as the brain dump (Q83).
+    // Search opens the palette; Capture opens the capture dialog (Q83).
     await page.locator(".tb-search").click();
     await page.getByRole("dialog").last().waitFor();
     await page.keyboard.press("Escape");
     await page.getByRole("dialog").waitFor({ state: "detached" });
     await page.locator(".topbar").getByRole("button", { name: "Capture", exact: true }).click();
-    await page.locator('[aria-modal="true"] #capture-title').waitFor();
-    assert.equal((await page.locator("#capture-title").textContent())?.trim(), "Quick capture");
-    // Frames 0182/0183: a project picker (optional) and Save to Inbox.
-    await page.getByRole("button", { name: "Save to Inbox" }).waitFor();
-    await page.getByRole("group", { name: "Project (optional)" }).waitFor();
+    // Frame 0068: one box and "Save".
+    const capture = page.getByRole("dialog", { name: "Capture" });
+    await capture.getByRole("textbox", { name: "Note" }).waitFor();
+    await capture.getByRole("button", { name: "Save", exact: true }).waitFor();
     await page.keyboard.press("Escape");
 
     // A page inside another one: the trail in place of the tabs, each of its pages a link.

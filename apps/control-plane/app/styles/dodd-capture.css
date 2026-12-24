@@ -1,0 +1,14 @@
+/* Capture (components/shell/CaptureModal.tsx, frame 0068), over @dodd/ui's Dialog. */
+.dodd-capture textarea { margin-block-start: var(--dodd-space-sm); }
+.dodd-capture [data-part='note'] { margin: 0; color: var(--dodd-color-text-muted); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
+.dodd-capture [data-part='buttons'] { display: flex; justify-content: flex-end; }
+
+@media (max-width: 760px) {
+  .dodd-capture textarea { min-height: 220px; }
+  .dodd-capture [data-part='buttons'] > .dodd-button { display: flex; flex: 1; }
+  .dodd-capture [data-part='buttons'] button { flex: 1; justify-content: center; }
+}
+
+@media (pointer: coarse), (max-width: 760px) {
+  .dodd-capture [data-part='buttons'] button { min-height: var(--dodd-size-control-phone); }
+}

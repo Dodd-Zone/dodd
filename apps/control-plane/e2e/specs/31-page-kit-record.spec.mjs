@@ -380,12 +380,12 @@ flow("record.draft", {}, async ({ page, base, phone, go }) => {
     await links(page).nth(1).focus();
     await page.keyboard.press("ArrowDown");
     await asks(page).getByRole("button", { name: "Keep editing" }).click();
-    // A page that opens by itself once something was captured.
+    // A way out that comes with a toast: "Open" of the captured note.
     await page.route("**/api/inbox", (route) => route.fulfill({ status: 200, contentType: "application/json", body: '{"ok":true,"id":"x","title":"A thought"}' }));
     await page.getByRole("button", { name: "Capture" }).click();
-    await page.getByRole("button", { name: "More options" }).click();
-    await page.locator("#capture-title-input").fill("A thought");
-    await page.locator("#capture-submit").click();
+    await page.locator("#capture-text").fill("A thought");
+    await page.locator("#capture-text").press("Control+Enter");
+    await page.locator("[data-part=toast]").getByRole("button", { name: "Open", exact: true }).press("Enter");
     await asks(page).getByRole("button", { name: "Keep editing" }).click();
     await asks(page).waitFor({ state: "detached" });
     const [closing] = await Promise.all([page.waitForEvent("dialog"), page.close({ runBeforeUnload: true })]);

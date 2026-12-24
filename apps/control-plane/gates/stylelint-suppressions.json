@@ -12,11 +12,6 @@
       "count": 43
     }
   },
-  "apps/control-plane/app/styles/capture.css": {
-    "selector-disallowed-list": {
-      "count": 33
-    }
-  },
   "apps/control-plane/app/styles/components.css": {
     "color-no-hex": {
       "count": 2

@@ -99,7 +99,7 @@ export const S04 = {
   url: "/tasks",
   write,
   states: {
-    default: { act: ({ page }) => capture(page), expect: ["What is on your mind?", "Payments platform", (page) => page.locator("#capture-submit:disabled")] },
+    default: { act: ({ page }) => capture(page), expect: [(page) => page.getByPlaceholder("What is on your mind?"), "If you close without saving, the text stays here."] },
     "kept-text": {
       act: noted(async (page) => {
         await page.keyboard.press("Escape");
@@ -108,17 +108,15 @@ export const S04 = {
       }),
       expect: kept,
     },
-    "discard-asked": { act: noted((page) => page.locator("#capture-cancel").press("Enter")), expect: ["Discard what you typed?", "Keep editing"] },
     "save-fails": {
-      act: noted(async (page) => { await fails(page, "/api/inbox", "The note can't be written now (EACCES)."); await page.locator("#capture-submit").press("Enter"); }),
-      expect: ["Not saved", `The note can't be written now (EACCES). It is not among the waiting notes of the Inbox. The note is back in the box: “${NOTE}”`],
+      act: noted(async (page) => { await fails(page, "/api/inbox", "The note can't be written now (EACCES)."); await page.locator("#capture-text").press("Control+Enter"); }),
+      expect: ["The note can't be written now (EACCES). It is not among the waiting notes of the Inbox. Your text is still here.", kept],
     },
     "not-known": {
-      act: noted(async (page) => { await fails(page, "/api/inbox", "The Inbox can't be reached now.", { reads: true }); await page.locator("#capture-submit").press("Enter"); }),
-      expect: ["Not known if saved", /the Inbox can't be read\. The note is kept here\.$/],
+      act: noted(async (page) => { await fails(page, "/api/inbox", "The Inbox can't be reached now.", { reads: true }); await page.locator("#capture-text").press("Control+Enter"); }),
+      expect: [/It isn't known whether the note was saved, and the Inbox can't be read\./, kept],
     },
-    saved: { once: true, act: noted((page) => page.locator("#capture-submit").press("Enter")), expect: `Saved to Inbox: ${NOTE}` },
-    "full-form": { act: ({ page }) => capture(page).then(() => page.locator("#capture-more").press("Enter")), expect: ["Capture new item", "Destination"] },
+    saved: { once: true, act: noted((page) => page.locator("#capture-text").press("Control+Enter")), expect: "Saved to Inbox" },
     "keyboard-open": "not on this page: the browser of the tests has no keyboard on the screen, so it is looked at on a phone (RD-71)",
   },
 };
