@@ -9,10 +9,10 @@ import { samePath } from './versions.mjs';
 export function writeReceiptAtomic(file, body) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
-  const fd = fs.openSync(tmp, 'wx');
-  try { fs.writeFileSync(fd, typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body, null, 2) + '\n'); fs.fsyncSync(fd); }
-  finally { fs.closeSync(fd); }
   try {
+    const fd = fs.openSync(tmp, 'wx');
+    try { fs.writeFileSync(fd, typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body, null, 2) + '\n'); fs.fsyncSync(fd); }
+    finally { fs.closeSync(fd); }
     for (let retry = 0; ; retry++) {
       try { fs.renameSync(tmp, file); break; }
       catch (e) {
