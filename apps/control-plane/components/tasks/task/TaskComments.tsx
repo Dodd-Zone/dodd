@@ -17,27 +17,31 @@ import { LOST_MS, tabId, useTyped } from "@/lib/typed-text";
 
 /** The tasks with a comment on its way from this window. One that a reload has cut off is on no way any more. */
 const sending = new Set<string>();
-/** A comment on its way: from which tab and since when, how many with the same words there were before it, and whether its answer was lost. */
-const NONE = { text: "", tab: "", since: 0, before: 0, lost: false };
+/** A comment on its way: from which tab and since when, the time of the reading it was written beside, and whether its answer was lost. */
+const NONE = { text: "", tab: "", since: 0, seen: "", lost: false };
 export function TaskComments({ record: { task, comments, asOf }, ...at }: { record: RecordView<TaskRecord>; level: 2 | 3 }) {
   const { change, busy, error, forget } = useChange();
   const timeZone = useWorkspaceZone() ?? "UTC";
   const [text, setText] = useTyped(`comment:${task.id}`, "");
   const [out, setOut] = useTyped(`comment-out:${task.id}`, NONE);
-  const same = (words: string) => (comments ?? []).filter((c) => c.author.kind === "me" && c.text === words).length;
+  /** One was not saved, and its text is in the field again: kept with the text, for the task opened again and for another tab. */
+  const [back, setBack] = useTyped(`comment-back:${task.id}`, false);
   const now = Math.max(Date.parse(asOf), ...(comments ?? []).map((c) => Date.parse(c.at) || 0));
 
   /** Back into the field, before what was typed since. */
   const putBack = (sent: string) => {
     setOut(NONE);
+    setBack(true);
     setText((since) => (since.trim() ? `${sent}\n\n${since}` : sent));
   };
-  const [, lookAgain] = useState(0);
   const record = useContext(RecordContext);
   const current = record?.current ?? true;
-  /** The comment for which a reading was begun once it was open what became of it, and the one for which that reading is back. */
+  /**
+   * The comment for which a reading was begun once it was open what became of it, and the one for which that reading is back. The second is a
+   * state: an effect of a drawing before can still run once the reading is back, and it sees the comments from before.
+   */
   const asked = useRef(0);
-  const answered = useRef(0);
+  const [answered, setAnswered] = useState(0);
   /** Nobody waits for its answer here, and the task can't be read. */
   const unknown = Boolean(out.text) && !sending.has(task.id) && (!current || comments === null);
   // The answer never came: it was written if it is in the list, and is typed text again if not. Only a reading begun after the answer was
@@ -48,15 +52,13 @@ export function TaskComments({ record: { task, comments, asOf }, ...at }: { reco
       // By a timer also where there is nothing to wait for: the record can be read once its hook, around this, has begun.
       const later = setTimeout(() => {
         asked.current = out.since;
-        void record?.read().then(() => {
-          answered.current = out.since;
-          lookAgain((n) => n + 1);
-        });
+        void record?.read().then(() => setAnswered(out.since));
       }, Math.max(0, out.tab === tabId() ? 0 : out.since + LOST_MS - Date.now()));
       return () => clearTimeout(later);
     }
-    if (answered.current !== out.since || !current || !comments) return;
-    if (same(out.text) > out.before) {
+    if (answered !== out.since || !current || !comments) return;
+    // By its time: an older one with the same words is another one, also where the list couldn't be read when this one was sent.
+    if (comments.some((c) => c.author.kind === "me" && c.text === out.text && c.at >= out.seen)) {
       setOut(NONE);
       forget(); // the answer was lost, not the comment
     } else putBack(out.text);
@@ -68,8 +70,9 @@ export function TaskComments({ record: { task, comments, asOf }, ...at }: { reco
     if (!words) return;
     const since = Date.now();
     sending.add(task.id);
-    setOut({ text: words, tab: tabId(), since, before: same(words), lost: false });
+    setOut({ text: words, tab: tabId(), since, seen: asOf, lost: false });
     setText("");
+    setBack(false);
     let refused = false;
     const sent = await change(
       () => addTaskComment(task.id, words).catch((err: unknown) => {
@@ -81,7 +84,8 @@ export function TaskComments({ record: { task, comments, asOf }, ...at }: { reco
     );
     sending.delete(task.id);
     if (sent) return setOut(NONE);
-    asked.current = answered.current = since; // change() has read the task again, after the answer was lost
+    asked.current = since; // change() has read the task again, after the answer was lost
+    setAnswered(since);
     // Written down, so that a task opened again meanwhile draws itself anew and reads for itself.
     setOut((now) => (now.since === since ? { ...now, lost: true } : now));
   };
@@ -107,7 +111,11 @@ export function TaskComments({ record: { task, comments, asOf }, ...at }: { reco
       <div className="dodd-task-form">
         <Field label="Add a comment">
           <Textarea
-            rows={Math.min(8, Math.max(2, text.split("\n").length))} value={text} onChange={(e) => setText(e.target.value)}
+            rows={Math.min(8, Math.max(2, text.split("\n").length))} value={text}
+            onChange={(e) => {
+              setText(e.target.value);
+              if (!e.target.value.trim()) setBack(false);
+            }}
             onKeyDown={(e) => {
               if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
                 e.preventDefault();
@@ -116,7 +124,7 @@ export function TaskComments({ record: { task, comments, asOf }, ...at }: { reco
             }}
           />
         </Field>
-        {error && !busy && !out.text ? <InlineAlert tone="error" text={`Not saved: ${error.replace(/\.$/, "")}. Your text is in the field again.`} /> : null}
+        {back && !busy && !out.text ? <InlineAlert tone="error" text={`Not saved${error ? `: ${error.replace(/\.$/, "")}` : ""}. Your text is in the field again.`} /> : null}
         <div><Button busy={Boolean(out.text) && !unknown} busyLabel="Sending…" onClick={() => void send()}>Comment</Button></div>
       </div>
     </PanelSection>
