@@ -600,6 +600,8 @@ async function main() {
     assert.deepEqual(await seen(), ["restore", null, 1, true], "what the sentence says helps");
     put(`content/${far.path}`, text + "- A long line of notes.\n".repeat(1000));
     assert.deepEqual(await seen(), [null, 'A restore can\'t be proposed: the change back of "projects/orbit/README.md" is longer than a review shows. Put its old text back by hand.', 1, true]);
+    fs.rmSync(at(`content/${far.path}`));
+    assert.deepEqual(await seen(), [null, "A restore can't be proposed: a file or a project of this update can't be read here now.", 1, false], "a deleted file is said, too");
   }));
 
   await check("the panel gives a question's whole answer, and q finds what the row cut off", () => alone(async () => {

@@ -121,7 +121,8 @@ export function readReviewInput(workspaceRoot: string, service?: Pick<ProjectCon
 export const onlyUpdate = (workspaceRoot: string, proposalId: string): Pick<ProjectContextService, "listAllUpdates"> =>
   ({ listAllUpdates: (args) => createProjectContextService({ workspaceRoot }).listAllUpdates({ ...args, only: proposalId }) });
 /** One knowledge update whole, with its files: listAllUpdates cuts the reason and gives no text. Throws when it can't be read. */
-export const restoreRefusal = (workspaceRoot: string, project: string, proposalId: string) => createProjectContextService({ workspaceRoot }).restoreRefusal({ project, proposalId });
 export const readUpdate = (workspaceRoot: string, project: string, proposalId: string) => createProjectContextService({ workspaceRoot }).getUpdate({ project, proposalId });
+/** Why a restore of it would be refused now, asked anew each time; undefined when it wouldn't. */
+export const restoreRefusal = (workspaceRoot: string, project: string, proposalId: string) => createProjectContextService({ workspaceRoot }).restoreRefusal({ project, proposalId });
 /** The same from its stored record alone, for one whose file is gone. */
 export const readStoredUpdate = (workspaceRoot: string, project: string, proposalId: string) => createProjectContextService({ workspaceRoot }).getStoredUpdate({ project, proposalId });

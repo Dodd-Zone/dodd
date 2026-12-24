@@ -167,7 +167,7 @@ const PANEL: Partial<Record<ReviewKind, (ref: string, row: ReviewHistoryRow) => 
       const { reason } = readJson(path.join(UPDATES, `${id}.receipt.json`)) as { reason?: unknown };
       return { summary, texts: [{ label: "Reason", value: typeof reason === "string" ? reason : null }] };
     }
-    const { restore = null, gone = null } = row.canRestore ? restoreOf(ref.slice(0, -id.length - 1), id) : {};
+    const { restore = null, gone = null } = restoreOf(ref.slice(0, -id.length - 1), id);
     const parts = Array.isArray(record.files) ? record.files : [record];
     if (!parts.every((f) => typeof f?.path === "string" && typeof f.before === "string" && typeof f.after === "string")) return { summary, restore, gone: "The record of this update doesn't hold the text of its files." };
     return { summary, restore, gone, files: parts.map((f) => ({ path: f.path!, before: f.before!, after: f.after! })) };
