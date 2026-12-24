@@ -80,18 +80,30 @@ try {
     assert.equal(seen.at(-1)!.auth, SECRET, "the header reached the server");
   });
 
-  await check("F1 redirect, oversized, slow, non-JSON and failing answers are errors that cache nothing and drop an older value", async () => {
+  await check("F1 redirect, oversized, slow, non-JSON and failing answers are errors that keep only their reason, not an older value", async () => {
     for (const [url, reason] of [["/redirect", "redirect"], ["/big", "too-large"], ["/slow", "timeout"], ["/text", "not-json"], ["/fail", "http-500"]] as const) {
       machine({ btc: feed("/ok") });
       assert.equal((await refreshFeed(root, "ATLAS", "btc", { force: true })).state, "ok");
       machine({ btc: feed(url) });
       const state = await refreshFeed(root, "ATLAS", "btc", { force: true });
       assert.deepEqual(state, { state: "error", reason }, url);
-      assert(!fs.existsSync(cacheOf("ATLAS", "btc")), `${url}: nothing cached`);
-      assert.deepEqual(readFeed(root, "ATLAS", "btc"), { state: "pending" });
+      assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(cacheOf("ATLAS", "btc"), "utf8"))).sort(), ["error", "url"], `${url}: no value is kept`);
+      assert.deepEqual(readFeed(root, "ATLAS", "btc"), state, `${url}: a later reading still knows`);
     }
     machine({ btc: feed("/ok", { headers: { Authorization: { env: "DODD_FIXTURE_UNSET_VARIABLE" } } }) });
     assert.deepEqual(await refreshFeed(root, "ATLAS", "btc", { force: true }), { state: "error", reason: "credential-missing" });
+    assert.deepEqual(readFeed(root, "ATLAS", "btc"), { state: "error", reason: "credential-missing" });
+    // It belongs to the address that failed, holds nobody back from asking again, and goes with the next good answer.
+    machine({ btc: feed("/ok?v=3") });
+    assert.deepEqual(readFeed(root, "ATLAS", "btc"), { state: "pending" });
+    machine({ btc: feed("/fail") });
+    assert.equal((await refreshFeed(root, "ATLAS", "btc")).state, "error");
+    const asked = seen.length;
+    assert.equal((await refreshFeed(root, "ATLAS", "btc")).state, "error");
+    assert.equal(seen.length, asked + 1, "a failed fetch is not kept for refreshSec");
+    machine({ btc: feed("/ok") });
+    assert.equal((await refreshFeed(root, "ATLAS", "btc")).state, "ok");
+    assert.equal(readFeed(root, "ATLAS", "btc").state, "ok");
   });
 
   await check("F2 a feed scoped to ATLAS is revoked for ORBIT; removing the entry or the project revokes at once with no cached value", async () => {

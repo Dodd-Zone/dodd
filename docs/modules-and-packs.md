@@ -288,6 +288,7 @@ key or a repeated key is reported as a failed check.
 
 An optional `taskChips(tasks)` callback adds up to three chips to a task. The open task
 shows them as text, at "State" in its details: the `title`, or the `label` where it has none.
+A chip whose `label` is the task's branch is left out: the branch stands there already.
 The rows of Tasks and of roadmaps don't show them. The callback receives
 `{id, key, repo, branch, worktree, pr, status}` for each task and returns chips by task ID: `{label, tone?, icon?, title?}`, where `label` is at most
 40 characters, `tone` is `ok`, `warn` or `danger`, `icon` is one of the host's chip

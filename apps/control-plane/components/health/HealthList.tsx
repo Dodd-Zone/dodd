@@ -4,7 +4,7 @@
 // Pinned by scripts/health-page.selftest.ts and e2e/specs/36-health.spec.mjs.
 
 import Link from "next/link";
-import { useContext, useEffect, useRef, type RefObject } from "react";
+import { useContext, useEffect, useRef } from "react";
 import { PanelSection, Row, RowList, TextLink, Time, type StatusName } from "@dodd/ui";
 import { ListPage } from "@/components/page/ListPage";
 import { ListContext } from "@/components/page/record-context";
@@ -13,7 +13,7 @@ import { usePageRefresh } from "@/components/page/use-page-refresh";
 import type { Loading } from "@/components/page/use-page-view";
 import { sameDashboard } from "@/components/page/use-refresh";
 import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
-import type { CheckId, HealthGroup } from "@/lib/health-checks";
+import { placeOfKnowledge, type CheckId, type HealthGroup } from "@/lib/health-checks";
 import type { HealthPage, HealthProblem, ListedProblem } from "@/lib/pages/health";
 import type { RecordView } from "@/lib/pages/record-view";
 
@@ -103,25 +103,23 @@ const PROBLEM: RecordKind<RecordView<HealthProblem>, ListedProblem> = {
   ),
 };
 
-/** What the part "Knowledge" of the former page held, in its order. These checks stand in several groups now. */
-const KNOWLEDGE: readonly CheckId[] = ["lessons", "lessons-unverified", "known-issues", "session-logs", "vault-sources", "loaded-size"];
-const OLD_PART = "health-knowledge";
-
-/** The place that /library/health#health-knowledge leads to: the first of those checks that found something. The rows come after the page,
- *  so the browser has looked for it before it was there. */
-function OldPart({ led }: { led: RefObject<boolean> }) {
-  const place = useRef<HTMLSpanElement>(null);
+/** /library/health#health-knowledge, the address of the former page's part "Knowledge", leads to a row, once: this is drawn with the first reading.
+ *  The row has no such id: the browser would go there again whenever a closed panel leads back to the address. */
+function ToKnowledge() {
   useEffect(() => {
-    if (!led.current && window.location.hash === `#${OLD_PART}`) place.current!.scrollIntoView({ block: "center" });
-    led.current = true;
-  }, [led]);
-  return <span ref={place} id={OLD_PART} />;
+    if (window.location.hash !== "#health-knowledge") return;
+    const place = document.querySelector("[data-place='knowledge']");
+    const group = place?.closest("details");
+    if (group && !group.open) group.querySelector("summary")?.click();
+    const frame = requestAnimationFrame(() => place?.scrollIntoView({ block: "center" }));
+    return () => cancelAnimationFrame(frame);
+  }, []);
+  return null;
 }
 
 /** Without `view` it is the first load. */
 export function HealthList({ view }: { view?: Loading<HealthPage> }) {
   const problem = useRecordPanel(PROBLEM);
-  const led = useRef(false);
   return (
     <ListPage<HealthPage>
       view={view}
@@ -142,10 +140,11 @@ export function HealthList({ view }: { view?: Loading<HealthPage> }) {
       row={(check, _, { rows }) => (
         <Row
           key={check.id} {...problem.link(check.id)} title={check.title} note={check.incomplete ? "May be incomplete" : undefined}
-          meta={[<span key="count">{check.id === KNOWLEDGE.find((id) => rows.some((r) => r.id === id)) ? <OldPart led={led} /> : null}{amount(check) ?? "–"}{check.count === null ? null : <span className="sr-only"> affected</span>}</span>]}
+          meta={[<span key="count" data-place={check.id === placeOfKnowledge(rows) ? "knowledge" : undefined}>{amount(check) ?? "–"}{check.count === null ? null : <span className="sr-only"> affected</span>}</span>]}
           status={statusOf(check)}
         />
       )}
+      notes={() => <ToKnowledge />}
       events="/api/health/events"
       reread={reread}
       record={problem.record}

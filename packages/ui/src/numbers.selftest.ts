@@ -132,8 +132,8 @@ test('Value widget: unit and time, and a value that is gone is not in the page',
   assert.match(value({ value: 'secret', state: 'revoked' }), /Removed by the project/);
   assert.throws(() => value({ state: 'gone' as never }), /unknown value state/);
   const status = { kind: 'failed', label: 'Problem' } as const;
-  assert.match(text(value({ value: 41, unit: 'h', status })), /^\|Last backup\|41 h\|.*Problem\|$/);
-  assert.match(text(value({ state: 'none', status })), /^\|Last backup\|No value yet\|.*Problem\|$/, 'what is said of a value that is not there yet stays');
+  assert.match(text(value({ value: 41, unit: 'h', status })), /^\|Last backup\|.*Problem\|41 h\|$/);
+  assert.match(text(value({ state: 'none', status })), /^\|Last backup\|.*Problem\|No value yet\|$/, 'what is said of a value that is not there yet stays');
   for (const state of ['loading', 'invalid', 'revoked'] as const) assert.doesNotMatch(value({ state, status }), /Problem/, state);
 });
 

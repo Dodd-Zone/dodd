@@ -69,7 +69,7 @@ A **feed** is a `GET` that must answer JSON of at most 256 KiB. Its value is cac
 `.dodd/cache/project-feeds/<KEY>/<name>.json`, tied to the exact URL; an app's feed read
 fetches it again after `refreshSec`, and the page's Refresh at once. A
 redirect, a slow, oversized, non-JSON or failing answer, or a missing credential is an
-`error` that caches nothing and drops any older value.
+`error`: only its reason is kept, in place of any older value, until the next good answer.
 
 A **trigger** is a `POST` of `{ project, trigger, input }`, at most 16 KiB. Its answer's
 status is kept; its body is not read. Every call needs the owner's confirm click in a

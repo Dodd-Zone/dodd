@@ -46,7 +46,7 @@ const loadFacts = pageLoader("Project facts", { facts: [], feeds: null } as Fact
     // Its file is not there yet, or its feed was not asked yet: nothing went wrong.
     if (read.state === "missing" || read.state === "pending") return { id, label, state: "none" };
     if (read.state !== "ok") {
-      partial.push({ name: label, reason: `Its value can't be used (${read.reason}). Correct what writes it, then retry.` });
+      partial.push({ name: label, reason: read.state === "error" ? `Its feed gave no value (${read.reason}). "Refresh feed values" asks it again.` : `Its value can't be used (${read.reason}). Correct what writes it, then retry.` });
       return { id, label, state: "invalid" };
     }
     if (read.fetchedAt) fetched.push(read.fetchedAt);

@@ -430,8 +430,8 @@ flow("project.values", { server: "empty" }, async ({ page, go }) => {
       put(file("broken"), "{");
       await go(url("ATLAS", "?tab=overview"));
       const value = async (label) => text(part(page, "Project facts").locator(".dodd-value-widget").filter({ hasText: label }));
-      await eventually(async () => assert.match(await value("Backup"), /^Backup 41 h ?· as of .* Warning$/));
-      assert.match(await value("Queue"), /^Queue 9 h ?· as of .* Problem$/);
+      await eventually(async () => assert.match(await value("Backup"), /^Backup Warning 41 h ?· as of /));
+      assert.match(await value("Queue"), /^Queue Problem 9 h ?· as of /);
       assert.deepEqual([await value("Later"), await value("Broken")], ["Later No value yet", "Broken Value unavailable"]);
       assert.match(await text(part(page, "Project facts")), /Not all of it can be read: Broken(?!, Later)/);
       await expectNotClipped(page, ".dodd-value-widget");

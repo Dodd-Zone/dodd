@@ -364,5 +364,18 @@ flow("health.old-addresses", desktop, async ({ page }) => {
   await row(page, "Lesson problems").waitFor();
   const inView = (title) => row(page, title).evaluate((e) => { const { top, bottom } = e.getBoundingClientRect(); return top >= 0 && bottom <= window.innerHeight; });
   await eventually(async () => assert.equal(await inView("Lesson problems"), true));
-  assert.equal(await page.locator("#health-knowledge").count(), 1);
+  // Only on arrival: a panel that closes leads back to the same address, and the page stays where it is.
+  await rows(page).first().scrollIntoViewIfNeeded();
+  await openRow(page, "Unread reports older than 7 days");
+  await affected(page).first().waitFor();
+  await page.keyboard.press("Escape");
+  await eventually(async () => assert.equal(await panel(page).count(), 0));
+  assert.equal(new URL(page.url()).hash, "#health-knowledge");
+  await page.waitForTimeout(500);
+  assert.deepEqual([await inView("Unread reports older than 7 days"), await inView("Lesson problems")], [true, false], "the page has not moved");
+  // Also where its group was closed: that is kept in the browser.
+  await group(page, "Agents can fix").locator("summary").press("Enter");
+  await eventually(async () => assert.equal(await isOpen(page, "Agents can fix"), false));
+  await page.reload();
+  await eventually(async () => assert.deepEqual([await isOpen(page, "Agents can fix"), await inView("Lesson problems")], [true, true]));
 });
