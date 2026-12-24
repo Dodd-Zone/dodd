@@ -533,6 +533,18 @@ flow("own.app", desktop, async ({ page, go, shot }) => {
   await eventually(async () => assert.equal(await heading(page).innerText(), "Payout desk 3"));
 });
 
+// The app's own buttons: the kit's look, unless the app has one of its own.
+flow("own.buttons", { server: "empty" }, async ({ page, phone, go }) => {
+  put(`${APP}/index.html`, `${app(`Payout desk, buttons, ${phone ? "phone" : "desktop"}`)}<style>#own { width: 20px; height: 20px; padding: 0; background: rgb(1, 2, 3); }</style><p><button id="own">x</button> <button id="off" disabled>Not now</button></p>`);
+  approveApp(ws);
+  await go(url("app"));
+  const look = (id) => shownIn(page).locator(id).evaluate((b) => { const s = getComputedStyle(b), r = b.getBoundingClientRect(); return [Math.round(r.height), s.backgroundColor, s.color, s.borderTopLeftRadius, s.cursor]; });
+  const height = phone ? 44 : 32;
+  assert.deepEqual(await look("#read"), [height, "rgb(26, 35, 38)", "rgb(230, 236, 234)", "5px", "pointer"]);
+  assert.deepEqual(await look("#off"), [height, "rgb(18, 26, 28)", "rgb(134, 147, 145)", "5px", "not-allowed"]);
+  assert.deepEqual((await look("#own")).slice(0, 2), [20, "rgb(1, 2, 3)"], "a size and a colour of its own stay");
+});
+
 // Pressed once: only a press that the page got instead is made again, and only one of those in a test (see `presser`).
 flow("own.press", { server: "empty" }, async ({ page, phone, go }) => {
   put(REPORT, report("Payments audit, December", "<input type='checkbox' id='c'>"));

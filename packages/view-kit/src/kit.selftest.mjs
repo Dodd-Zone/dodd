@@ -87,9 +87,21 @@ await check("every element builds from realistic markup, and author strings stay
   assert.equal(doc.querySelector("dodd-callout b").textContent, "Q-017", "callout keeps the author's inline markup");
   assert.equal(doc.querySelector("dodd-cols").getAttribute("role"), "group");
   assert.equal(doc.querySelector("dodd-widget .dk-widget-value").textContent, "64,210 USD");
+  assert.equal(doc.querySelector("dodd-widget .dk-pill").textContent, "OK");
   const revoked = doc.querySelectorAll("dodd-widget")[1];
   assert.match(revoked.textContent, /Access revoked/);
   assert.equal(revoked.querySelector(".dk-widget-value"), null, "a revoked widget shows no value");
+});
+
+await check("a status says a word: the report's own, else the kit's, never the name of the tone", async () => {
+  const tones = ["ok", "warn", "danger", "info", "muted"];
+  const { doc } = await frame(`${tones.map((t) => `<dodd-widget label="x" value="1" status="${t}"></dodd-widget>`).join("")}
+    <dodd-widget label="x" value="1" status="warn" status-label="Late by a day"></dodd-widget><dodd-widget label="x" value="1" status="bogus"></dodd-widget><dodd-header title="x" status="warn"></dodd-header>`);
+  const said = [...doc.querySelectorAll("dodd-widget, dodd-header")].map((e) => e.querySelector(".dk-pill")?.textContent ?? null);
+  assert.deepEqual(said, ["OK", "Needs attention", "Problem", "For information", "Nothing to note", "Late by a day", null, "Needs attention"]);
+  const widget = doc.querySelector("dodd-widget");
+  widget.setAttribute("status-label", "Quiet");
+  assert.equal(widget.querySelector(".dk-pill").textContent, "Quiet", "a word that comes later");
 });
 
 await check("table sorts numerically and by text, and filters rows", async () => {
