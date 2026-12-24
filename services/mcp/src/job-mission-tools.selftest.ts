@@ -78,8 +78,11 @@ const server = http.createServer((req, res) => {
     const run = id === null ? all.at(-1) : all.find((r) => String(r.id) === id);
     if (!run) return send(404, { error: "no run" });
     const bytes = Buffer.from(run.log);
+    // Cut into parts as the dashboard's readLogPart cuts them: at most 1 MiB from `from`, up to a line's end.
     const from = Number(url.searchParams.get("from") ?? 0);
-    return send(200, { run: String(run.id), about: { outcome: run.outcome, lockBusy: run.lockBusy === true, startedAt: "2026-01-01T00:00:00Z", error: run.error }, size: bytes.length, next: null, text: bytes.subarray(from).toString(), state: run.state, path: "/a/machine/path.log" });
+    let end = Math.min(bytes.length, from + 1024 * 1024);
+    if (end < bytes.length && bytes.lastIndexOf(10, end - 1) >= from) end = bytes.lastIndexOf(10, end - 1) + 1;
+    return send(200, { run: String(run.id), about: { outcome: run.outcome, lockBusy: run.lockBusy === true, startedAt: "2026-01-01T00:00:00Z", error: run.error }, size: bytes.length, next: end < bytes.length ? end : null, text: bytes.subarray(from, end).toString(), state: run.state, path: "/a/machine/path.log" });
   }
   if (what === "trigger" && req.method === "POST") {
     if (mode === "staging") return send(409, { error: "staging", staging: true });
@@ -178,9 +181,12 @@ try {
   check("job_log gives the latest run's log, and no machine path", !r.refused && r.value.log === "sweep began\nsweep ended" && r.value.outcome === "completed" && !JSON.stringify(r.value).includes("machine"), r);
   r = await call("job_log", { name: "sweep", lines: 1 });
   check("lines takes the end", r.value.log === "sweep ended" && r.value.earlier_lines_left_out === true, r);
-  runs.get("sweep")!.push({ id: 90, outcome: "completed", error: null, log: `${"an early line\n".repeat(20_000)}the last line\n`, state: "ok" });
+  runs.get("sweep")!.push({ id: 90, outcome: "completed", error: null, log: `${"an early line\n".repeat(100_000)}the last line\n`, state: "ok" });
   r = await call("job_log", { name: "sweep", lines: 2 });
   check("of a long log the end is read", r.value.log === "an early line\nthe last line" && r.value.earlier_lines_left_out === true, r);
+  runs.set("one-line", [{ id: 870, outcome: "completed", error: null, log: `${"long ".repeat(6_000)}end of it\n`, state: "ok" }]);
+  r = await call("job_log", { name: "one-line" });
+  check("of one very long line the last 20,000 characters are handed over", !r.refused && r.value.log.length === 20_000 && r.value.log.endsWith("end of it") && r.value.earlier_lines_left_out === true, r.value.log?.length);
   r = await call("job_log", { name: "sweep", run: 1 });
   check("an older run by its number", r.value.run === 1 && r.value.log.endsWith("sweep ended"), r);
   r = await call("job_log", { name: "sweep", run: 4242 });
