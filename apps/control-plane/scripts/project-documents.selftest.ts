@@ -183,6 +183,8 @@ async function main() {
     for (const bad of ["/api/lessons", "javascript:alert(1)", "//evil.test", "/projects/ATLAS?tab=access&x=1", "http://example.test/", `https://u:${"p"}@example.test/`, "/settings"]) assert.notEqual(navigationTarget(bad)?.kind, "dashboard", bad);
     for (const fills of [true, "yes"]) assert.deepEqual(bridgeMessage({ dodd: "view/1", id: "1", type: "resize", height: 9, fills }), { id: "1", type: "resize", height: 9, fills: fills === true });
     assert.equal(navigationTarget("https://example.test/a?b=1")?.kind, "external");
+    for (const [own, to] of [["http://localhost:38472/tasks?task=T-0001", "/tasks?task=T-0001"], ["http://127.0.0.1:38472/library?item=x#part", "/library?item=x"], ["https://dodd.example.test/missions", "/missions"]]) assert.deepEqual(navigationTarget(own, "https://dodd.example.test"), { kind: "dashboard", href: to }, own);
+    for (const no of ["http://localhost:38472/review?tab=history", "http://localhost:38472/api/lessons", "http://localhost:3000/missions", `http://u:${"p"}@localhost:38472/missions`, "https://dodd.example.test/projects/ATLAS?tab=access", ""]) assert.equal(navigationTarget(no, "https://dodd.example.test"), null, no);
     assert.equal(navigationTarget("http://example.test/")?.kind, undefined);
   });
 
