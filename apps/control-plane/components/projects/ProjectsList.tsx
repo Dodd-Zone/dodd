@@ -14,6 +14,7 @@ import { order, pick, search, type ListFields } from "@/lib/pages/list-spec";
 import type { PageView } from "@/lib/pages/page-view";
 import type { ListedProject, ProjectsPage } from "@/lib/pages/projects";
 import { counted, firstNames, rowNumbers } from "@/lib/pages/words";
+import { NOT_COUNTED, pausedWords } from "@/lib/review-paused";
 import { AddProject } from "./AddProject";
 
 const byActivity = (a: ListedProject, b: ListedProject) => (b.lastActivity ?? 0) - (a.lastActivity ?? 0);
@@ -66,7 +67,10 @@ export function ProjectsList({ view }: { view?: Loading<ProjectsPage> }) {
         fields={FIELDS}
         toolbar={(_, __, read) => ({ action: add(keysOf(read as PageView<ProjectsPage> | undefined), "primary") })}
         start={add([])}
-        notes={(read) => <OtherLabels labels={read.labels} />}
+        notes={(read) => <>
+          {read.uncounted ? <InlineAlert tone="warning" text={`${NOT_COUNTED}. ${pausedWords("activation", true).why}`} action={<TextLink as={Link} href="/review" label="Open Review" />} /> : null}
+          <OtherLabels labels={read.labels} />
+        </>}
         skeleton={{ rows: 8, note: true }}
         row={(p, clock) => (
           <ProjectRow

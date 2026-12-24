@@ -17,8 +17,8 @@ export const P08 = {
     "many-cards": { once: true, change: ({ ws }) => writeMany(ws, 1200), expect: ["Audit idempotency key TTL in webhook worker", "Task 1 of many"] },
     "move-by-keyboard": { act: ({ page }) => lift(page, "ATLAS-142"), expect: (page) => page.locator("[data-column=blocked][data-drop]") },
     "move-fails": {
-      act: async ({ page }) => { await answer(page, 500, { error: "The task's file can't be written now (EACCES). Try again." }); await lift(page, "ATLAS-142"); await page.keyboard.press("Space"); },
-      expect: ["Not moved", "was not moved: The task's file can't be written now (EACCES). Try again."],
+      act: async ({ page }) => { await answer(page, 500, { error: "The task's file can't be written now, because Dodd isn't allowed to write there. Check that its folder can be written to, then try again." }); await lift(page, "ATLAS-142"); await page.keyboard.press("Space"); },
+      expect: ["Not moved", "was not moved: The task's file can't be written now, because Dodd isn't allowed to write there. Check that its folder can be written to, then try again."],
     },
     "changed-elsewhere": {
       once: true,

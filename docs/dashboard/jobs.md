@@ -18,7 +18,8 @@ next run and its last ten runs.
   "Would run daily at 07:00" and has no next run.
 - **Address:** `q` (every word, in the name, id, what it does, purpose, group, source or your note), `status` (failing, on,
   off), `source`, `runner` (agent, script) and `job`, the open one. Older addresses lead to the new ones: `/pulse`,
-  `?tab=jobs`, `?jq=`, `?jstate=` and `?jrunner=`. `?tab=activity` is Activity > Feed. Three of them have no filter of the same kind:
+  `?tab=jobs`, `?jq=`, `?jstate=` and `?jrunner=`. `?tab=activity` is Activity > Feed. `?filter=` belongs to a pack's list under the jobs; when that list has moved to the pack's own page, the
+  address opens Jobs without it. Three of them have no filter of the same kind:
   - `?jcat=<category>` becomes a search for that word (`q`), added to what `?jq=` searched for. The search reads the
     category, so it finds every job of that category, and also a job that has the word elsewhere, such as in its name.
   - `?jstate=elsewhere` becomes `status=elsewhere`. The page shows no job and says `Status has no "elsewhere"`, with

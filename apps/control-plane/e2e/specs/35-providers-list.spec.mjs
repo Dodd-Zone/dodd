@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
 import { machineFile, writeHomes } from "../fixtures/homes.mjs";
 import { expectTargets } from "../lib/assertions.mjs";
-import { expectAccessible, expectAll, expectWidths, openList, rows } from "../lib/list-page.mjs";
+import { expectAccessible, expectWidths, openList } from "../lib/list-page.mjs";
 import { eventually } from "../lib/page.mjs";
 import { flow } from "../lib/spec.mjs";
 
@@ -40,6 +40,12 @@ async function withHangingHome(body) {
     fs.rmSync(own, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 }
+/** The homes of the list. Under them stand the lines of "Recently read". */
+const rows = (page) => page.locator(".dodd-page .home-row");
+const expectAll = (page, n) => eventually(async () => assert.equal(await rows(page).count(), n));
+const recent = (page) => page.getByRole("region", { name: "Recently read" });
+/** Each line: the home, its tool, what is said of it, and whether it has a time. */
+const lately = (page) => recent(page).locator(".dodd-row").evaluateAll((all) => all.map((r) => [...["[data-part='title']", ".recent-tool", ".recent-said"].map((part) => r.querySelector(part).textContent), Boolean(r.querySelector("time"))]));
 const url = () => `${dashboard.base}/system?tab=providers`;
 const settings = (text) => fs.writeFileSync(machineFile(homes.ws), text);
 
@@ -115,7 +121,17 @@ flow("providers.list", { server: "empty" }, async ({ page, phone, go }) => {
   assert.match(await page.locator(".topbar [data-part='heading']").textContent(), /^SystemHomes checked (just now|\d+ min ago)$/);
   assert.equal(await page.title(), "System · Providers · Dodd");
   assert.deepEqual(await page.locator(".canvas > .dodd-tabs a").allTextContents(), ["Jobs", "Versions and updates", "Providers", "Feedback"]);
-  assert.equal(await page.getByRole("link", { name: "Open Sessions" }).getAttribute("href"), "/sessions");
+  assert.equal(await recent(page).getByRole("link", { name: "Open Sessions" }).getAttribute("href"), "/sessions");
+  // What can't be read stands first, then the homes that got sessions. These were all made just now, so each has one line.
+  const lines = await lately(page);
+  assert.deepEqual(lines[0], ["locked/claude", "Claude Code", "Can't be read", false]);
+  assert.deepEqual(lines.slice(1).sort(), [
+    ["ATLAS/claude", "Claude Code", "1 new session", true],
+    ["Default", "Claude Code", "1,284 new sessions", true],
+    ["Default", "Codex", "96 new sessions", true],
+    ["t3/claude", "Claude Code", "312 new sessions", true],
+  ]);
+  assert.equal(await recent(page).locator("a[data-part='title'], button[data-part='title']").count(), 0, "a line is no link");
   await expectAccessible(page);
 
   // No full path in what the server sends, for a load and for a refresh.
@@ -228,7 +244,7 @@ flow("providers.first-load-fails", desktop, async ({ page, go }) => {
   await go(`${dashboard.base}/system`);
   assert.equal(await page.locator(".dodd-tabs a[aria-current='page']").textContent(), "Jobs");
   assert.equal(await page.title(), "System · Jobs · Dodd");
-  assert.equal(await page.locator(".home-row, .homes-end").count(), 0, "Jobs has nothing of Providers");
+  assert.equal(await page.locator(".home-row, .homes-recent").count(), 0, "Jobs has nothing of Providers");
   await page.getByRole("searchbox").first().waitFor();
 
   const mended = await breakRefresh(page);
@@ -236,6 +252,7 @@ flow("providers.first-load-fails", desktop, async ({ page, go }) => {
   const alert = page.locator(".dodd-page").getByRole("alert").filter({ hasText: "Homes can't be read" });
   await alert.waitFor();
   assert.deepEqual([await rows(page).count(), await page.locator(".dodd-empty").count()], [0, 0]);
+  await recent(page).getByRole("link", { name: "Open Sessions" }).waitFor(); // the way on is there without the homes
   await mended();
   await page.locator(".dodd-page").getByRole("button", { name: "Retry" }).press("Enter");
   await expectAll(page, 9);

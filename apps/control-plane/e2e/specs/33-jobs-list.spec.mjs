@@ -107,6 +107,14 @@ flow("jobs.list", { server: "empty" }, async ({ page, phone, go }) => {
   assert.match(await said(page, "Release Check"), /On.*Daily at 12:05/, "at the time it is in this workspace");
   assert.match(await said(page, "Maintenance Review"), /Check result.*Monthly on the 1st at 13:30/);
   assert.match(await said(page, "Dodd Improve"), /Off.*Would run Mondays at 14:00/);
+  if (!phone) {
+    const fits = await row(page, "Dodd Improve").locator("[data-part='cell']:nth-child(2)").evaluate((cell) => {
+      const pen = document.createElement("canvas").getContext("2d");
+      pen.font = getComputedStyle(cell).font;
+      return pen.measureText("Would run monthly on the 1st at 13:30").width <= cell.clientWidth;
+    });
+    assert.ok(fits, "the longest usual schedule of a job that is off stands in one line");
+  }
   assert.match(await said(page, "cloud-digest"), /Runs elsewhere.*Runs not recorded here$/);
   assert.match(await row(page, "content-review").getByRole("img", { name: /last 10 runs/i }).getAttribute("aria-label"), /ok, failed$/);
   // No scheduler starts these jobs, and the page says what that means.
@@ -198,6 +206,8 @@ flow("jobs.address", desktop, async ({ page, go }) => {
   const old = [
     ["/pulse", ""], ["/pulse?job=content-review", "?job=content-review"], ["/system?tab=jobs", ""], ["/system?jstate=attention", "?status=failing"], ["/system?jstate=off&jrunner=claude", "?status=off&runner=agent"],
     ["/system?jq=digest&jcat=Knowledge&jgroup=source", "?q=digest+Knowledge"], ["/system?jstate=elsewhere", "?status=elsewhere"],
+    // A filter of a pack's list that is no longer under Jobs.
+    ["/system?filter=failing&status=on", "?status=on"], ["/pulse?filter=failing&jq=digest", "?q=digest"],
   ];
   for (const [from, to] of old) {
     await go(dashboard.base + from);
@@ -670,7 +680,7 @@ flow("jobs.unreadable", desktop, async ({ page, go }) => {
     await go(url());
     await page.getByText("Some of this page can't be read: Job states and runs").waitFor();
     assert.deepEqual(await expectCount(page), [18, 18], "the jobs stay");
-    assert.match(await said(page, "content-review"), /Agent · claude spends tokens Checks lessons, links and stale content \? State unknown Schedule unknown Runs unavailable/, "what its definition says stays");
+    assert.match(await said(page, "content-review"), /Agent · claude spends tokens Checks lessons, links and stale content State unknown Schedule unknown Runs unavailable/, "what its definition says stays");
     assert.equal(await page.getByRole("heading", { name: /^Knowledge/ }).count(), 1, "and so do the groups");
     await page.getByText("The scheduler is off: no job starts by itself.").waitFor();
     assert.equal(await page.getByRole("button", { name: /(Pause|Resume) all jobs/ }).count(), 0, "nobody knows which of them it would be");

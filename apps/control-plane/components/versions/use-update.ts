@@ -2,13 +2,15 @@
 
 // Update, restart and clearing the message of the last update. They are the page's only way to start one, whichever button is pressed.
 // An update asks the server what it would do and what blocks it, asks the owner, and starts ops/scripts/update.mjs, which stops this
-// dashboard, upgrades the core and every pack, and starts it again. While the dashboard is away this page keeps asking for it, and
+// dashboard, upgrades the core and every pack, and starts it again. A job that runs would stop with it, so the question names that job, and
+// the server starts nothing without a yes for it. While the dashboard is away this page keeps asking for it, and
 // loads again when it is back. One that somebody else started is followed the same way, and never started a second time.
 
 import { useEffect, useRef, useState } from "react";
 import { askConfirm, showNotice } from "@/components/shell/AppDialog";
 import type { UpdateStatus } from "@/lib/data/install";
 import { answeredWith, counted } from "@/lib/pages/words";
+import { stopsJob, type RunningJob } from "@/lib/restart-words";
 import { RUNS_MS } from "@/lib/update-steps";
 import { atWork, type AtWork } from "@/lib/version-history";
 
@@ -28,12 +30,31 @@ export type UpdateStep = "idle" | "checking" | "starting" | "restarting" | "clea
 
 const lines = (all: string[]) => all.map((one) => `- ${one}`).join("\n");
 const said = (err: unknown) => (err instanceof TypeError ? "The dashboard did not answer. Check that it runs, then try again." : (err as Error).message);
-/** `todo`: what to do about the names in its way, which then stand in the sentence itself. The route names none for a restart today: it does not look for running jobs. */
-const problem = async (r: Response, todo?: (one: boolean) => string) => {
-  const body = (await r.json().catch(() => ({}))) as { error?: string; blockers?: string[] };
-  if (todo && body.error && body.blockers?.length) return `${body.error.replace(/[.:]$/, "")}: ${body.blockers.join(", ")}. ${todo(body.blockers.length === 1)}`;
-  return `${body.error ?? answeredWith(r.status)}${body.blockers?.length ? `\n\n${lines(body.blockers)}` : ""}`;
-};
+interface Refusal { error?: string; blockers?: string[]; running?: RunningJob }
+const refusal = async (r: Response) => (await r.json().catch(() => ({}))) as Refusal;
+const problem = (r: Response, { error, blockers }: Refusal) => `${error ?? answeredWith(r.status)}${blockers?.length ? `\n\n${lines(blockers)}` : ""}`;
+
+const askToStop = (running: RunningJob, by: "restart" | "update") =>
+  askConfirm(stopsJob(running, by), by === "restart" ? { title: "Restart Dodd now?", confirmLabel: "Restart now" } : { title: "Update now?", confirmLabel: "Update now" });
+
+/** Starts it. While a job runs that nobody has said yes to, the server refuses and names it: then this asks, and again when another one has
+ *  started by then. False: it did not start, and the owner knows why. What is at work: somebody else started that while the question was
+ *  open, and nothing was started here. `yes`: the job that the owner was asked about already. */
+async function start(by: "restart" | "update", body: object, failed: string, yes?: RunningJob): Promise<boolean | AtWork> {
+  for (;;) {
+    const r = await fetch(ADDRESS, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...body, ...(yes ? { stopping: yes } : {}) }) });
+    if (r.ok) return true;
+    const no = await refusal(r);
+    if (!no.running) {
+      await showNotice(problem(r, no), { title: failed });
+      return false;
+    }
+    if (!(await askToStop(no.running, by))) return false;
+    const { work } = await ask();
+    if (work) return work;
+    yes = no.running;
+  }
+}
 
 /** What an update would do, and what is at work by the server's own clock: null for nothing, undefined where the answer does not say. */
 async function ask(signal?: AbortSignal): Promise<Plan & { work?: AtWork | null }> {
@@ -138,23 +159,25 @@ export function useUpdate(running: AtWork | null, names: Record<string, string>)
     // The question may have been open for long. It was answered with yes, so opening another page does not stop this look or the start after it.
     const { work: other } = await ask();
     if (other) return follow(other, true);
-    const r = await fetch(ADDRESS, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ stopMcp }) });
-    if (!r.ok) return showNotice(await problem(r), { title: "The update did not start" });
-    await follow({ kind: "update", what: [] }, true);
+    const started = await start("update", { stopMcp }, "The update did not start");
+    if (started) await follow(started === true ? { kind: "update", what: [] } : started, true);
   });
 
   const restart = () => only("restarting", "Could not restart", async () => {
-    if (!(await askConfirm("Restart the dashboard now? Scheduled jobs pause while it restarts.", { title: "Restart Dodd?", confirmLabel: "Restart" }))) return;
+    const looked = await fetch(`${ADDRESS}?running=1`, { cache: "no-store", signal: left.current!.signal });
+    if (!looked.ok) return showNotice(problem(looked, await refusal(looked)), { title: "Could not restart" });
+    const { running } = await refusal(looked);
+    const ok = running ? await askToStop(running, "restart") : await askConfirm("Restart the dashboard now? Scheduled jobs pause while it restarts.", { title: "Restart Dodd?", confirmLabel: "Restart" });
+    if (!ok) return;
     const { work: other } = await ask();
     if (other) return follow(other, true);
-    const r = await fetch(ADDRESS, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ restartOnly: true }) });
-    if (!r.ok) return showNotice(await problem(r, (one) => `Restart when ${one ? "it has" : "they have"} finished.`), { title: "Could not restart" });
-    await follow({ kind: "restart", what: [] }, true);
+    const started = await start("restart", { restartOnly: true }, "Could not restart", running);
+    if (started) await follow(started === true ? { kind: "restart", what: [] } : started, true);
   });
 
   const clear = () => only("clearing", "Could not clear the message", async () => {
     const r = await fetch(ADDRESS, { method: "DELETE" });
-    if (!r.ok) return showNotice(await problem(r), { title: "Could not clear the message" });
+    if (!r.ok) return showNotice(problem(r, await refusal(r)), { title: "Could not clear the message" });
     location.reload();
   });
 

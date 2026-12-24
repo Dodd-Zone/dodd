@@ -90,6 +90,17 @@ flow("versions.list", { server: "empty" }, async ({ page, phone, go }) => {
   assert.match(await said(page, "worktrees"), /2\.1\.0 .*2\.1\.0 .*Up to date.*1 page · 1 of 2 jobs on/);
   assert.match(await said(page, "notes"), /1\.0\.0 .*Off/);
   assert.match(await said(page, "maps"), /3\.0\.0 .*Not compatible/);
+  // A switch that can't be used stands beside the state on a card, with no line of its own. None is printed.
+  if (phone) {
+    const maps = rows(page).filter({ hasText: "maps" });
+    const [meta, knob] = await Promise.all([maps.locator("[data-part='meta']").boundingBox(), maps.getByRole("switch").boundingBox()]);
+    assert.ok(knob.x > meta.x && knob.y < meta.y + meta.height && knob.y + knob.height > meta.y, `the switch at ${knob.y}, the versions and the state from ${meta.y} to ${meta.y + meta.height}`);
+    // "Newest release not checked yet": a note goes on from the word before it.
+    assert.deepEqual(await page.locator(".dodd-version-note").evaluateAll((all) => [...new Set(all.map((note) => getComputedStyle(note).textTransform))]).then((found) => found.filter((how) => how !== "lowercase")), []);
+  }
+  await page.emulateMedia({ media: "print" });
+  assert.equal(await page.locator(".dodd-versions-switch").filter({ visible: true }).count(), 0, "no switch on paper");
+  await page.emulateMedia({ media: "screen" });
   await alert(page, "are ready. The dashboard restarts after the update.").waitFor();
   assert.match(await updateNow(page).getAttribute("aria-label"), /^Update now: .*backups 1\.5\.0, Disk space 0\.4\.0$/, "it says what it takes");
   assert.equal(await rows(page).getByRole("button").count(), 0, "one update, one button: none on a row");
@@ -195,7 +206,7 @@ flow("versions.open", { server: "empty" }, async ({ page, phone, go }) => {
   await panel(page).getByText("This pack is turned off. It keeps its settings, caches and history").waitFor();
   assert.equal(await panel(page).getByRole("link", { name: "Open Versions and updates" }).count(), 0, "nothing beside the list leads back to it");
   await go(url("&pack=maps"));
-  await panel(page).getByText(/This pack is installed, and it does not run\. It is made for core >=9\.0\.0, and this is /).waitFor();
+  await panel(page).getByText(/This pack is installed, and it does not run\. It is made for core 9\.0\.0 or newer, and this is /).waitFor();
   await press(panel(page).locator(".dodd-alert summary"));
   await panel(page).locator(".dodd-alert").getByText(/outside the tested range/).waitFor();
   await expectAccessible(page);
@@ -258,7 +269,7 @@ flow("versions.stopped", { server: "empty" }, async ({ page, phone, go }) => {
   await page.waitForURL((u) => u.search === "?tab=versions&pack=notes");
   await heading(page).filter({ hasText: "notes" }).waitFor();
   await go(`${dashboard.base}/packs/maps/anything`);
-  await page.getByText(/it does not run\. It is made for core >=9\.0\.0/).waitFor();
+  await page.getByText(/it does not run\. It is made for core 9\.0\.0 or newer/).waitFor();
 });
 
 flow("versions.widths", desktop, async ({ page, go }) => {
@@ -582,7 +593,7 @@ flow("versions.leave", desktop, async ({ page, go }) => {
   let asked = 0;
   let answer;
   const held = new Promise((r) => { answer = r; });
-  const calls = await stop(page, { "GET /api/install/update": async () => { if (++asked === 2) await held; return { ...PLAN, status: null }; }, "POST /api/install/update": { http: 409, json: { error: "A job is running." } } });
+  const calls = await stop(page, { "GET /api/install/update": async () => { if (++asked === 2) await held; return { ...PLAN, status: null }; }, "POST /api/install/update": { http: 409, json: { error: "Up to date: nothing to install." } } });
   await go(`${dashboard.base}/packs/worktrees/trees`);
   await mark(page);
   await search(page);
@@ -594,37 +605,88 @@ flow("versions.leave", desktop, async ({ page, go }) => {
   await page.waitForURL((u) => u.pathname === "/packs/worktrees/trees");
   assert.equal(await page.evaluate(() => globalThis.marked), true, "without a load");
   answer();
-  await dialog(page).getByText("A job is running.").waitFor();
+  await dialog(page).getByText("Up to date: nothing to install.").waitFor();
   assert.deepEqual(calls.filter((c) => c.startsWith("POST")), ['POST /api/install/update {"stopMcp":false}'], "and what came of it is said on the page that is open now");
 });
 
 flow("versions.restart", desktop, async ({ page, go }) => {
-  let answer = { http: 409, json: { error: "A job is running.", blockers: ["nightly-backup"] } };
-  const calls = await stop(page, { "GET /api/install/update": { status: { state: "restarted", at: new Date(Date.now() + 60_000).toISOString() } }, "POST /api/install/update": () => answer });
+  const done = { state: "restarted", at: new Date(Date.now() + 60_000).toISOString() };
+  let running = null;
+  let answer = { http: 500, json: {} };
+  const calls = await stop(page, { "GET /api/install/update": () => ({ status: done, running }), "POST /api/install/update": () => answer });
+  const posts = () => calls.filter((c) => c.startsWith("POST")).map((c) => JSON.parse(c.slice(c.indexOf("{"))));
+  const gone = () => dialog(page).waitFor({ state: "detached" });
+  const yes = (name) => dialog(page).getByRole("button", { name, exact: true });
   await go(url());
-  const yes = async () => {
-    await press(button(page, "Restart"));
-    await dialog(page).getByText("Restart the dashboard now?").waitFor();
-    await dialog(page).getByRole("button", { name: "Restart", exact: true }).click();
-  };
-  await yes();
-  await dialog(page).getByText("A job is running: nightly-backup. Restart when it has finished.", { exact: true }).waitFor();
+
+  // Nothing runs: the question as before, and what goes wrong is said.
+  await press(button(page, "Restart"));
+  await dialog(page).getByText("Restart the dashboard now? Scheduled jobs pause while it restarts.", { exact: true }).waitFor();
+  await yes("Restart").click();
+  await dialog(page).getByText("The dashboard answered with an error (500).", { exact: true }).waitFor();
   // The cross that every dialog has, and one button under the text. Both have a name.
   assert.equal(await dialog(page).getByRole("button", { name: "Close", exact: true }).count(), 2);
-  assert.deepEqual(await dialog(page).locator("[data-part=foot]").getByRole("button").allTextContents(), ["Close"], "nothing to say yes to");
-  await dialog(page).locator("[data-part=foot]").getByRole("button").click();
-  await dialog(page).waitFor({ state: "detached" });
-  answer = { http: 409, json: { error: "Two jobs are running.", blockers: ["nightly-backup", "weekly-review"] } };
-  await yes();
-  await dialog(page).getByText("Two jobs are running: nightly-backup, weekly-review. Restart when they have finished.", { exact: true }).waitFor();
-  await page.keyboard.press("Escape");
-  await dialog(page).waitFor({ state: "detached" });
+  const foot = dialog(page).locator("[data-part=foot]").getByRole("button");
+  assert.deepEqual(await foot.allTextContents(), ["Close"], "nothing to say yes to");
+  await foot.click();
+  await gone();
+  assert.deepEqual(posts(), [{ restartOnly: true }]);
+
+  // A job runs: the question names it, a stray Enter means no, and nothing is sent.
+  running = { job: "nightly-backup" };
+  await press(button(page, "Restart"));
+  await dialog(page).getByText("nightly-backup is still running. Restarting stops it.", { exact: true }).waitFor();
+  await dialog(page).getByText("Restart Dodd now?", { exact: true }).waitFor();
+  await eventually(async () => assert.equal(await focused(page), "Cancel"));
+  await page.keyboard.press("Enter");
+  await gone();
+  assert.equal(posts().length, 1);
+
+  // Another one has started by the time of the yes, and then nobody can tell: it asks each time, and each yes is for what the question said.
+  answer = { http: 409, json: { error: "x", running: { job: "weekly-review" } } };
+  await press(button(page, "Restart"));
+  await yes("Restart now").click();
+  await dialog(page).getByText("weekly-review is still running. Restarting stops it.", { exact: true }).waitFor();
+  answer = { http: 409, json: { error: "x", running: { job: null } } };
+  await yes("Restart now").click();
+  await dialog(page).getByText("Dodd can't read whether a job is running. Restarting stops one that is.", { exact: true }).waitFor();
   answer = { ok: true };
-  await yes();
+  await yes("Restart now").click();
   await alert(page, "The dashboard is restarting.").waitFor();
-  assert.deepEqual(calls.filter((c) => c.startsWith("POST")), Array(3).fill('POST /api/install/update {"restartOnly":true}'));
+  assert.deepEqual(posts().slice(1), [{ job: "nightly-backup" }, { job: "weekly-review" }, { job: null }].map((stopping) => ({ restartOnly: true, stopping })));
   await mark(page);
   await loadedAgain(page);
+});
+
+flow("versions.update-stops-a-job", desktop, async ({ page, go }) => {
+  let status = null;
+  let answer = { http: 409, json: { error: "x", running: { job: "nightly-backup" } } };
+  const calls = await stop(page, { "GET /api/install/update": () => ({ ...PLAN, status }), "POST /api/install/update": () => answer });
+  await go(url());
+  await press(updateNow(page));
+  await dialog(page).getByRole("button", { name: "Update", exact: true }).click();
+  await dialog(page).getByText("nightly-backup is still running. The update stops it if it has not finished by then.", { exact: true }).waitFor();
+  await page.keyboard.press("Escape");
+  await dialog(page).waitFor({ state: "detached" });
+  await press(updateNow(page));
+  await dialog(page).getByRole("button", { name: "Update", exact: true }).click();
+  await dialog(page).getByRole("button", { name: "Update now", exact: true }).waitFor();
+  answer = { ok: true };
+  await dialog(page).getByRole("button", { name: "Update now", exact: true }).click();
+  await alert(page, "An update is running").waitFor();
+  const posts = () => calls.filter((c) => c.startsWith("POST")).map((c) => c.replace("POST /api/install/update ", ""));
+  assert.deepEqual(posts(), ['{"stopMcp":false}', '{"stopMcp":false}', '{"stopMcp":false,"stopping":{"job":"nightly-backup"}}']);
+
+  // Another window started an update while the question was open: the yes follows that one and starts nothing.
+  await go(url());
+  answer = { http: 409, json: { error: "x", running: { job: "nightly-backup" } } };
+  await press(updateNow(page));
+  await dialog(page).getByRole("button", { name: "Update", exact: true }).click();
+  await dialog(page).getByRole("button", { name: "Update now", exact: true }).waitFor();
+  status = { state: "upgrading", at: new Date().toISOString(), what: ["disk-space 0.3.0 -> 0.4.0"] };
+  await dialog(page).getByRole("button", { name: "Update now", exact: true }).click();
+  await alert(page, "An update is running").waitFor();
+  assert.equal(posts().length, 4, "asked once more, and no yes was sent");
 });
 
 flow("versions.switch", desktop, async ({ page, go }) => {

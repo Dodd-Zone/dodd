@@ -5,7 +5,7 @@ summary: "A project's own reports and app show what is in the file now, and say 
 
 ## What changed
 **A project's reports**
-- An open report follows its file: when the file changes, the page shows the new text, not the old one under new facts.
+- An open report follows its file: the text and what is said about it, such as when it changed, are always of the same version.
 - A report that doesn't load says so after 5 seconds, with Retry. One that draws itself with a script says that this part is missing.
 - A missing file is named in the tab's own place.
 

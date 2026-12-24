@@ -1,4 +1,5 @@
-// What a home of an agent tool holds: its session files, and for the Providers page its state, their number and the newest change.
+// What a home of an agent tool holds: its session files, and for the Providers page its state, their number, the newest change and
+// on which days sessions were made.
 // The dashboard counts with it for the tabs of Sessions (through lib/data/session-homes.ts), and read-home.cjs runs it on its own for
 // Providers. Plain CommonJS, because that child process has no build step. Types: home-files.d.cts. It only reads.
 "use strict";
@@ -58,7 +59,10 @@ function sessionFiles(agent, home) {
 /** The home holds the harness's session folder, so the Sessions page reads it. */
 const holdsSessions = (agent, home) => fs.existsSync(path.join(home, TRANSCRIPT_DIR[agent]));
 
-const nothing = (state, used = false) => ({ state, used, sessions: null, last: null, unread: 0, untimed: 0 });
+const nothing = (state, used = false) => ({ state, used, sessions: null, last: null, unread: 0, untimed: 0, made: [], undated: 0 });
+
+/** So many days with new sessions are told of; the page shows fewer rows than that over all homes together. */
+const DAYS_TOLD = 8;
 
 /** What a home is and holds. Each folder is listed once and no file is opened. A session can be taken up again in an old file, and
  *  neither its name nor its folder's time says so: every file is asked for its time, once. */
@@ -74,14 +78,24 @@ function readHome(agent, home) {
   if (!files.length && unread) return nothing("unreadable", used);
   let last = null;
   let untimed = 0;
+  let undated = 0;
+  const days = new Map(); // a day of this computer, to how many sessions were made then and when the last of them
   for (const file of files) {
     try {
-      last = Math.max(last ?? 0, fs.statSync(file).mtimeMs);
+      const { mtimeMs, birthtimeMs } = fs.statSync(file);
+      last = Math.max(last ?? 0, mtimeMs);
+      // When the file was made in this home. A file system that doesn't keep it says 0.
+      if (!(birthtimeMs > 0)) { undated++; continue; }
+      const key = new Date(birthtimeMs).toDateString();
+      const day = days.get(key) ?? days.set(key, { at: 0, count: 0 }).get(key);
+      day.at = Math.max(day.at, birthtimeMs);
+      day.count++;
     } catch (err) {
       if (!isGone(err)) untimed++; // else it went away since it was listed
     }
   }
-  return { state: "readable", used, sessions: files.length, last, unread, untimed };
+  const made = [...days.values()].sort((a, b) => b.at - a.at).slice(0, DAYS_TOLD);
+  return { state: "readable", used, sessions: files.length, last, unread, untimed, made, undated };
 }
 
 module.exports = { TRANSCRIPT_DIR, holdsSessions, sessionFiles, readHome, nothing };
