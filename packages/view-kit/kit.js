@@ -522,24 +522,44 @@
     return (a >>> 0).toString(16).padStart(8, "0") + (b >>> 0).toString(16).padStart(8, "0");
   }
   function words(node) { return node ? node.textContent.replace(/\s+/g, " ").trim() : ""; }
+  /** A heading takes the place of those before it that are of its level or under it: what is left is the path to here. */
+  function under(path, next) {
+    while (path.length && path[path.length - 1].level >= next.level) path.pop();
+    path.push(next);
+    return path;
+  }
+  /** What else names the thing a fold stands in, where that is no heading: a row, a table, an item of a list, a box with a title. */
+  var NAMED = "tr, table, li, [title], [label], [data-label], [aria-label]";
+  function names(node) {
+    var said = [];
+    function outer(at) { return at.parentElement && at.parentElement.closest(NAMED); }
+    function ofItsOwn(child) { return child.nodeType === 3 || (child.nodeType === 1 && !child.matches("details, ul, ol, table") && !child.querySelector("details")); }
+    for (var at = outer(node); at && at !== document.body; at = outer(at)) {
+      if (at.localName === "tr") said.push(words(Array.prototype.find.call(at.cells, function (cell) { return !cell.contains(node); })));
+      else if (at.localName === "table") said.push(words(at.caption));
+      else if (at.localName === "li") said.push(Array.prototype.filter.call(at.childNodes, ofItsOwn).map(words).join(" ").trim());
+      else said.push(attr(at, "title") || attr(at, "label") || attr(at, "data-label") || attr(at, "aria-label"));
+    }
+    return said;
+  }
   /**
-   * A fold is known by what a reader knows it by: the heading over it, its tab, its own title and those of the folds around it, and its id.
-   * `n` of `of`: which one it is among those that are known by the same.
+   * A fold is known by what a reader knows it by: the headings over it, its tab, its own title and those of the folds around it, its id, and
+   * what names the row or box it stands in. `n` of `of`: which one it is among those that are known by the same.
    */
   function readFolds() {
-    // The last heading so far in each fold, and outside all of them (null): one in another fold is not over this one.
+    // The path of headings so far in each fold, and outside all of them (null): one in another fold is not over this one.
     var headings = new Map(), counts = new Map();
     function around(node) { return node.parentElement && node.parentElement.closest("details"); }
     Array.prototype.forEach.call(document.querySelectorAll("h1, h2, h3, h4, h5, h6, details"), function (node, at) {
-      if (node.localName !== "details") return void headings.set(around(node), { at: at, node: node });
-      var over = headings.get(null), chain = [words(node.querySelector(":scope > summary"))];
+      if (node.localName !== "details") return void headings.set(around(node), under(headings.get(around(node)) || [], { at: at, level: Number(node.localName.charAt(1)), node: node }));
+      var over = headings.get(null) || [], chain = [words(node.querySelector(":scope > summary"))];
       for (var fold = around(node); fold; fold = around(fold)) {
-        var own = headings.get(fold);
-        if (own && (!over || own.at > over.at)) over = own;
+        over = over.concat(headings.get(fold) || []);
         chain.push(words(fold.querySelector(":scope > summary")));
       }
+      var path = over.slice().sort(function (a, b) { return a.at - b.at; }).reduce(function (path, next) { return under(path, next); }, []);
       var tab = node.closest("[data-tab]");
-      var key = hash(JSON.stringify([words(over && over.node), tab ? attr(tab, "data-tab") : "", node.id, chain]));
+      var key = hash(JSON.stringify([path.map(function (heading) { return words(heading.node); }), tab ? attr(tab, "data-tab") : "", node.id, chain, names(node)]));
       var n = counts.get(key) || 0;
       counts.set(key, n + 1);
       folds.push({ node: node, key: key, n: n, of: 0, open: node.open });

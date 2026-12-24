@@ -8,7 +8,7 @@ import path from "node:path";
 import { after, before } from "node:test";
 import { fileURLToPath } from "node:url";
 import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
-import { REPORT, report, writeOwnTabs } from "../fixtures/own-tabs.mjs";
+import { MANIFEST, REPORT, manifestWith, report, writeOwnTabs } from "../fixtures/own-tabs.mjs";
 import { writeProjects } from "../fixtures/projects.mjs";
 import { eventually } from "../lib/page.mjs";
 import { flow } from "../lib/spec.mjs";
@@ -102,6 +102,30 @@ flow("folds.kept", { server: "empty" }, async ({ page, go }) => {
   await mark(page);
   await reload(page);
   await replaced(page, "00001");
+
+  // Another file under the same tab is another report: nothing is carried into it.
+  await press(page, 0);
+  await eventually(async () => assert.equal(await state(page), "10001"));
+  await page.waitForTimeout(300);
+  put(REPORT.replace("audit", "audit-2"), report("Payments audit 3", folds({ failed: "Payouts that failed", method: "How it is counted" })));
+  put(MANIFEST, manifestWith().replace("reports/payments-audit.html", "reports/payments-audit-2.html"));
+  await mark(page);
+  await reload(page);
+  await replaced(page, "00001");
+  put(MANIFEST, manifestWith());
+
+  // Another tab of the project and back: the page has forgotten.
+  await open(page, go);
+  await press(page, 0);
+  await eventually(async () => assert.equal(await state(page), "10001"));
+  await page.waitForTimeout(300);
+  await page.locator(`a[href$="tab=overview"]`).first().click();
+  await page.locator(".dodd-project-document").waitFor({ state: "detached" });
+  await page.locator(`a[href$="tab=audit"]`).first().click();
+  await inside(page).getByRole("heading", { level: 1 }).waitFor();
+  await reload(page);
+  await page.waitForTimeout(1500);
+  assert.equal(await state(page), "00001");
 });
 
 flow("folds.large", { server: "empty", kinds: ["phone"] }, async ({ page, go }) => {

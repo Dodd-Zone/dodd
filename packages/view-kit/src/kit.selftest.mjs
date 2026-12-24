@@ -725,6 +725,19 @@ await check("folds: in a changed report only a fold that is alone under its name
   // Renamed, and moved under another heading: left as the report has it.
   const changed = await folding(month.replace("Failed payouts", "Failed payouts (2)").replace("<h2>April</h2>", "<h2>May</h2>"), first.left());
   assert.equal(changed.open(), "10001", "only the first Details, which is as it was; Bank A stands in a renamed fold");
+  // The same words stand under another heading further up, in another row, box or item: not the same fold.
+  const elsewhere = {
+    "headings": (a, b) => `<h2>Bank A</h2><h3>Findings</h3>${a}<h2>Bank B</h2><h3>Findings</h3>${b}`,
+    "rows": (a, b) => `<table><tr><td>Bank A</td><td>${a}</td></tr><tr><td>Bank B</td><td>${b}</td></tr></table>`,
+    "boxes": (a, b) => `<dodd-callout title="Bank A">${a}</dodd-callout><dodd-callout title="Bank B">${b}</dodd-callout>`,
+    "items": (a, b) => `<ul><li>Bank A ${a}</li><li>Bank B ${b}</li></ul>`,
+  };
+  for (const [name, of] of Object.entries(elsewhere)) {
+    const before = await folding(of(fold("Details"), "None."));
+    await before.press(0);
+    assert.equal((await folding(of("None.", fold("Details")), before.left())).open(), "0", name);
+    assert.equal((await folding(of(fold("Details", "new words"), "Still none."), before.left())).open(), "1", `${name}, where it was`);
+  }
   // Two of one name under one heading: which was which is not known.
   const twins = await folding(`<h2>March</h2>${fold("Details")}${fold("Details")}`, first.left());
   assert.equal(twins.open(), "00");

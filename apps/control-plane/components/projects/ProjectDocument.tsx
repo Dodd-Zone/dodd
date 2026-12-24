@@ -66,7 +66,7 @@ function keepPlace(root: HTMLElement, above: RefObject<number | null>) {
 }
 
 /** The folds that the reader left in the frame of a report, and the version it showed. Kept while that tab of the project is shown, nowhere else. */
-type Left = Folds & { version: string };
+type Left = Folds & { version: string; file?: string };
 
 /** What stands on the page: the version of the document and the last reading of it, and which frame of it. */
 interface Shown<T> {
@@ -85,7 +85,9 @@ interface Shown<T> {
  * document and `notices` over its card, both said of the version in the frame. `lost`: the latest reading has no document; a report that is
  * being read stays under that line, and else only the line stands there.
  */
-export function ProjectDocument<T extends object>({ version, read, about, notices, lost, ...document }: DocumentProps & {
+export function ProjectDocument<T extends object>({ version, read, fileOf, about, notices, lost, ...document }: DocumentProps & {
+  /** Of a report: its file. The same tab with another file is another report. */
+  fileOf?: (read: T) => string;
   version: string; read: T; about?: (read: T) => ReactNode; notices?: (read: T) => ReactNode; lost?: ReactNode;
 }) {
   const { refresh, refreshing, changed } = useProjectPage();
@@ -166,13 +168,13 @@ export function ProjectDocument<T extends object>({ version, read, about, notice
           <Button variant="secondary" icon="refresh" busy={refreshing} busyLabel="Reloading…" onClick={again}>Reload</Button>
         </div>
         {newer && !lost ? <div data-part="newer"><InlineAlert tone="info" text="This report has a newer version." action={<Button variant="secondary" onClick={show}>Show it</Button>} /></div> : null}
-        <Frame key={`${shown.version}:${shown.tries}`} {...document} version={shown.version} folds={folds} onRetry={again} onDrawn={drawn} onRefused={() => { refused.current = { read, version }; changed(); }} onRevoked={changed} onDead={renew} asking={asking} retrying={refreshing} focusAfter={root} />
+        <Frame key={`${shown.version}:${shown.tries}`} {...document} file={fileOf?.(said)} version={shown.version} folds={folds} onRetry={again} onDrawn={drawn} onRefused={() => { refused.current = { read, version }; changed(); }} onRevoked={changed} onDead={renew} asking={asking} retrying={refreshing} focusAfter={root} />
       </div>
     </>
   );
 }
 
-function Frame({ projectKey, tab, src, mode, label, artifact, access, version, folds, onRetry, onDrawn, onRefused, onRevoked, onDead, asking, retrying, focusAfter }: DocumentProps & { version: string; folds: RefObject<Left | null>; onRetry: () => void; onDrawn: () => void; onRefused: () => void; onRevoked: () => void; onDead: () => boolean; asking: RefObject<boolean>; retrying: boolean; focusAfter: RefObject<HTMLDivElement | null> }) {
+function Frame({ projectKey, tab, src, mode, label, artifact, access, file, version, folds, onRetry, onDrawn, onRefused, onRevoked, onDead, asking, retrying, focusAfter }: DocumentProps & { file?: string; version: string; folds: RefObject<Left | null>; onRetry: () => void; onDrawn: () => void; onRefused: () => void; onRevoked: () => void; onDead: () => boolean; asking: RefObject<boolean>; retrying: boolean; focusAfter: RefObject<HTMLDivElement | null> }) {
   const router = useRouter();
   const frame = useRef<HTMLIFrameElement>(null);
   const [mayFold] = useState(() => foldsGate());
@@ -306,7 +308,7 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, version, f
       const m = bridgeMessage(event.data);
       if (!m || m.type === "ready") return;
       if (m.type === "resize") setHeight(m.fills ? null : Math.max(120, Math.min(TALLEST, Math.round(m.height!))));
-      else if (m.type === "folds") { if (mode === "report" && mayFold(performance.now())) folds.current = { version, all: m.all!, list: m.folds! }; }
+      else if (m.type === "folds") { if (mode === "report" && mayFold(performance.now())) folds.current = { version, file, all: m.all!, list: m.folds! }; }
       else if (m.type === "navigate") {
         const target = navigationTarget(m.href, window.location.origin);
         // Another tab of this project takes the place of this one, as in the tab strip (TabLink).
@@ -339,13 +341,13 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, version, f
       port.current = channel.port1;
       channel.port1.onmessage = onPortMessage;
       // A report gets the folds the reader left in the frame before this one.
-      const left = mode === "report" && folds.current ? { folds: folds.current.list, all: folds.current.all, same: folds.current.version === version } : {};
+      const left = mode === "report" && folds.current && folds.current.file === file ? { folds: folds.current.list, all: folds.current.all, same: folds.current.version === version } : {};
       win.postMessage({ dodd: BRIDGE_VERSION, type: "port", ...left }, "*", [channel.port2]);
     };
     window.addEventListener("blur", onBlur);
     window.addEventListener("message", onMessage);
     return () => { window.removeEventListener("blur", onBlur); window.removeEventListener("message", onMessage); };
-  }, [call, mode, reply, router, askOnce, projectKey, version, folds, mayFold]);
+  }, [call, mode, reply, router, askOnce, projectKey, version, file, folds, mayFold]);
 
   useEffect(() => {
     if (ready || !mounted) return;
