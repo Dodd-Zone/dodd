@@ -25,7 +25,8 @@ const sync = { 'claude-code': 'claude-sync', codex: 'codex-sync', antigravity: '
 const actions = Object.keys(scripts);
 const help = 'node <stable-core>/ops/scripts/dodd.mjs <action> [--ws <workspace>] [--core <checkout>] [--plan --json] [backend arguments]\n' +
   actions.join(' | ') + '\nstart [--background | -d [--timeout <seconds>]] [--restart]; logs [-f] [--lines <n>] [--component <name>]; status [--json]' +
-  '\nsync <claude-code|codex|antigravity>; hook <harness> <mode>. Use -- to pass remaining arguments literally.';
+  '\nsync <claude-code|codex|antigravity>; hook <harness> <mode>. Use -- to pass remaining arguments literally.' +
+  '\nsetting-names <file> prints the names in a settings file, never a value (setting-names --help).';
 
 function parse(action, argv) {
   const end = argv.indexOf('--');
@@ -81,6 +82,8 @@ export async function main(input) {
   const [action, ...tail] = input.slice(offset);
   const argv = [...prefix, ...tail];
   if (!action || action === '--help' || action === '-h') { console.log(help); return action ? 0 : 2; }
+  // Reads one file and nothing of the install, so it needs no workspace and no plan.
+  if (action === 'setting-names') return (await import('./setting-names.mjs')).main(tail);
   const report = { action: actions.includes(action) ? action : null, platform: process.platform, arch: process.arch,
     strategy: null, prerequisites: [], status: 'ready' };
   let options;
