@@ -26,7 +26,8 @@ run scripts; the two must never stand together (`lib/snapshot-document.ts`). The
 form, no request to any address. Pictures have to be part of it (`data:`), and a font of its own is not loaded.
 
 **Links in a document** are ordinary links. A page of Dodd opens in the dashboard, an `https` address in a new tab, and `#place` goes to
-that place, `#` to the top. Any other link does nothing. A shadow root in a document (`shadowrootmode`) is not drawn.
+that place, `#` to the top. Any other link does nothing. A shadow root in a document (`shadowrootmode`) is not drawn,
+and an `<iframe srcdoc>` is shown like a picture: it can't be pressed or scrolled, so give it its full height.
 
 **In place of the page:**
 

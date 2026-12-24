@@ -156,7 +156,7 @@ The page shows it in `<iframe sandbox="allow-scripts" referrerpolicy="no-referre
 - A report runs only the kit: its own scripts, inline handlers and `javascript:` links match no
   hash, and a form cannot submit. Every `<meta>` and `<base>` in project markup is renamed to an
   inert element when the document is built, so a `<meta http-equiv=refresh>` cannot move the
-  frame. An `<iframe srcdoc>` in the markup is shown and takes no presses. A report is at most 1 MiB and loads no relative files (embed `data:` images).
+  frame. An `<iframe srcdoc>` in the markup is shown like a picture: it can't be pressed or scrolled, so give it its full height. A report is at most 1 MiB and loads no relative files (embed `data:` images).
 - The frame may navigate itself (a plain link, or a script in an app). The page treats a second
   `load` of the frame as leaving: it closes the frame, ends its channel and the owner's focus, and
   says so. A page the frame was sent to cannot use the bridge before that either: it has neither

@@ -55,8 +55,9 @@ test("capitals", () => {
 test("an old address that leads to a page of Review is refused as that page, however it is written", () => {
   let tried = 0;
   for (const { from, has, to } of ROWS as { from: string; has?: { key: string; value?: string }[]; to: string }[]) {
-    if (!/^\/(review|\?)/.test(to)) continue;
-    const query = has?.map(({ key, value }) => `${key}=${value && !value.startsWith("(") ? value : "x"}`).join("&");
+    if (!/^\/(review|\?|$)/.test(to)) continue;
+    // Another name of the start page: a question named there opens in Review.
+    const query = to === "/" ? "question=Q-1" : has?.map(({ key, value }) => `${key}=${value && !value.startsWith("(") ? value : "x"}`).join("&");
     const at = from.replace(/:\w+(\([^)]*\))?/g, "x") + (query ? `?${query}` : "");
     const [path, rest] = at.split("?");
     const asked = rest ? `?${rest}` : "";
@@ -116,7 +117,7 @@ test("a very long address takes no time", () => {
 test("what works goes on working, and the answer is the address that was checked", () => {
   const same = ["/projects/ATLAS", "/projects/ATLAS?tab=weekly", "/tasks?task=T-0001", "/missions", "/missions/2026-12-03-orbit", "/roadmaps/v0.52", "/library", "/library?tab=lessons", "/library?item=notes%2FA%20day", "/library/health", "/library/item/missions/2026-12-03-orbit/README.md", "/library/item/.notes/a..b.md", "/library/project-context?project=ATLAS", "/review"];
   for (const href of same) assert.deepEqual([app(href), pack(href)], [`dashboard ${href}`, `page ${href}`], href);
-  for (const href of ["/library/item/notes/100%25", "/library/item/notes/https%253A%252F%252Fexample.test", "/system?tab=versions#x", "/", "/today"]) assert.equal(pack(href), `page ${href}`, href);
+  for (const href of ["/library/item/notes/100%25", "/library/item/notes/https%253A%252F%252Fexample.test", "/system?tab=versions#x", "/", "/today", "/overview"]) assert.equal(pack(href), `page ${href}`, href);
   for (const [href, to] of [["/library/../missions", "/missions"], ["/library/a/../b", "/library/b"], ["/library/./item/x", "/library/item/x"]]) assert.deepEqual([app(href), pack(href)], [`dashboard ${to}`, `page ${to}`], href);
   assert.equal(app("/library//item/x"), "dashboard /library/item/x");
   assert.equal(app("https://example.test/a?b=1#c"), "external https://example.test/a?b=1#c");

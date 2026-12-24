@@ -470,17 +470,16 @@
     });
   }
   // A link is opened by the host, never by the browser: a press that asks it for another tab, a window or a file does nothing. Every press, because a
-  // link in a closed shadow root can't be seen from here; only a box to tick stays itself. On the window and with the browser's own functions,
+  // link in a closed shadow root can't be seen from here, also not around a box to tick. On the window and with the browser's own functions,
   // taken before any script of an app runs.
-  var apply = Reflect.apply, hold = Event.prototype.preventDefault, pathOf = Event.prototype.composedPath, matches = Element.prototype.matches;
+  var apply = Reflect.apply, hold = Event.prototype.preventDefault;
   var own = function (name) { return Object.getOwnPropertyDescriptor(MouseEvent.prototype, name).get; };
   var ctrl = own("ctrlKey"), meta = own("metaKey"), shift = own("shiftKey"), alt = own("altKey");
   window.addEventListener("auxclick", function (event) { apply(hold, event, []); }, true); // the menu of the right button is an event of its own
   window.addEventListener("click", function (event) {
     try {
       if (!apply(ctrl, event, []) && !apply(meta, event, []) && !apply(shift, event, []) && !apply(alt, event, [])) return;
-      if (apply(matches, apply(pathOf, event, [])[0], ["input[type=checkbox], input[type=radio]"])) return;
-    } catch (error) { /* made by a script, or not on an element */ }
+    } catch (error) { /* made by a script: it has no keys */ }
     apply(hold, event, []);
   }, true);
   // Capture phase, so a page handler cannot get in first. A link is never followed by the frame itself:

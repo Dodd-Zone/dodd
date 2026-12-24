@@ -1,7 +1,7 @@
 // The document of a pack's own page, and what its frame lets it do. Pure; pinned by scripts/pack-snapshot.selftest.ts, and in a browser by
 // e2e/specs/42-pack-pages.spec.mjs.
 
-import { givesRights, originOf, pathsOf } from "./frame-links";
+import { givesRights, onlyShown, originOf, pathsOf } from "./frame-links";
 
 /**
  * The document has the dashboard's origin, so that the page around it can measure it, and it can run nothing. `allow-scripts` must never
@@ -16,7 +16,7 @@ const OWN_ROOTS = /shadowrootmode/gi;
 
 /** A pack's own styles come later and win. Without any, its text is light on the dashboard's dark ground. */
 export const snapshotDocument = (html: string): string =>
-  `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${POLICY}"><meta name="color-scheme" content="dark"><style>body{margin:16px;font:14px/1.5 system-ui,sans-serif;overflow-wrap:anywhere}</style>${html.replace(OWN_ROOTS, "data-root")}`;
+  `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${POLICY}"><meta name="color-scheme" content="dark"><style>body{margin:16px;font:14px/1.5 system-ui,sans-serif;overflow-wrap:anywhere}</style>${onlyShown(html.replace(OWN_ROOTS, "data-root"))}`;
 
 /**
  * Where a link in it leads: to a page of the dashboard, to another website, to a place in the document, or nowhere; as for a project's own

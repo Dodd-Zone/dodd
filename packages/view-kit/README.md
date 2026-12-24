@@ -22,7 +22,8 @@ the bridge); this package is the kit half.
 - Links: a click on any `a[href]`, `area[href]` or `data-dodd-link` is cancelled in the capture phase, so
   the frame never navigates itself. `#place` scrolls to that place in the document and opens a fold around it; an
   app that cancels the press keeps such a link for itself. The host opens a link, not the browser: the middle button does nothing in the frame,
-  and Ctrl, Shift, Alt or Cmd add nothing to a press. A
+  and a press with Ctrl, Shift, Alt or Cmd opens a link that the kit sees as a plain one does, and nothing else: it ticks no box, opens no fold
+  and follows no `#…` link in an app. A
   target that is a dashboard path or an `http(s):` URL with no whitespace, control character or backslash becomes
   a `navigate` message; anything else becomes one with an empty `href`, so that the host can say that the link leads nowhere.
   `dodd.action` rejects at once with `too-large` (the 64 KiB limit is in UTF-8 bytes), `unsendable` (the

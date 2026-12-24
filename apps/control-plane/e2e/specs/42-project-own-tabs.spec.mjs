@@ -889,13 +889,13 @@ flow("own.questions", { server: "empty" }, async ({ page, phone, go, shot }) => 
   assert.equal(await page.getByRole("button", { name: "Show it" }).count(), 0, "no press is waited for");
 });
 
-// The dashboard opens a link of a document, not the browser: no press asks the browser for another tab, a window or a file. Two of the links stand
-// where the kit can't see them, and the app keeps every press from its other listeners.
+// The dashboard opens a link of a document, not the browser: no press asks the browser for another tab, a window or a file. All but the first stand
+// where the kit can't see them, two of them around a box to tick (one only looks like one, the other becomes a field while it is pressed), and the app keeps every press from its other listeners.
 flow("own.links-presses", desktop, async ({ page, go }) => {
-  const links = `<p><a id="seen" href="/review/updates">Seen</a> <a id="mission" href="/missions">All missions</a></p><div id="unseen"><template shadowrootmode="closed"><a style="display:block" href="/review/updates">Unseen</a></template></div><p id="framed"><iframe style="height:60px" srcdoc="<a style='display:block;height:40px' href='/review/updates'>In a frame</a>"></iframe></p>`;
+  const links = `<p><a id="seen" href="/review/updates">Seen</a> <a id="mission" href="/missions">All missions</a></p><div id="unseen"><template shadowrootmode="closed"><a style="display:block" href="/review/updates">Unseen</a></template></div><div id="box"><input type="checkbox" style="display:block;width:180px;height:25px;margin:0"><template shadowrootmode="closed"><a style="display:block" href="/review/updates"><slot></slot></a></template></div><div id="sum"><math style="display:block"><input type="checkbox" style="display:block;width:180px;height:25px"></input></math><template shadowrootmode="closed"><a style="display:block" href="/review/updates"><slot></slot></a></template></div><p id="framed"><iframe style="height:60px" srcdoc="<a style='display:block;height:40px' href='/review/updates'>In a frame</a>"></iframe></p>`;
   put(REPORT, report("With links", links));
   put(`${APP}/index.html`, app("Payout desk") + links);
-  put(`${APP}/app.js`, `for (const type of ["click", "auxclick"]) window.addEventListener(type, function (event) { event.stopImmediatePropagation(); }, true);`);
+  put(`${APP}/app.js`, `for (const type of ["click", "auxclick"]) window.addEventListener(type, function (event) { if (event.target.type === "checkbox") event.target.type = "text"; event.stopImmediatePropagation(); }, true);`);
   approveApp(ws);
   const tabs = [];
   page.context().on("page", (it) => tabs.push(it.url()));
@@ -904,7 +904,7 @@ flow("own.links-presses", desktop, async ({ page, go }) => {
     await go(url(tab));
     await shownIn(page).getByRole("heading", { level: 1 }).waitFor();
     for (const how of [{ button: "middle" }, { modifiers: ["Control"] }, { modifiers: ["Shift"] }, { modifiers: ["Alt"] }]) {
-      for (const id of ["seen", "unseen", "framed"]) {
+      for (const id of ["seen", "unseen", "box", "sum", "framed"]) {
         await inside(page).locator(`#${id}`).click({ ...how, position: { x: 20, y: 12 }, force: true }); // the frame takes no press
         await page.waitForTimeout(400);
         assert.deepEqual([tabs, page.url(), await page.locator(".dodd-project-document [data-fallback]").count()], [[], url(tab), 0], `${tab}, ${id}, ${JSON.stringify(how)}`);

@@ -210,7 +210,7 @@ await check("a plain link is never followed by the frame: a safe target becomes 
 await check("the browser opens no link itself: the middle button, Ctrl, Shift, Cmd and Alt, in a report and in an app, also from a closed shadow root", async () => {
   for (const app of [false, true]) {
     const { doc, messages, win } = await frame(`<a id="link" href="/missions">m</a> <a id="place" href="#x">x</a> <svg><a id="svg" href="/missions"><text id="text">t</text></a></svg>
-      <map><area id="area" href="/missions"></map><div id="host"></div><p id="plain">p</p><label id="label"><input type="checkbox" id="box">b</label>`, { app });
+      <map><area id="area" href="/missions"></map><div id="host"></div><p id="plain">p</p><math><input type="checkbox" id="sum"></input></math><input id="field"><label id="label"><input type="checkbox" id="box">b</label>`, { app });
     // An app's own scripts come later. None of these keeps the kit from its work.
     const quiet = (event) => event.stopImmediatePropagation();
     for (const type of ["click", "auxclick"]) win.addEventListener(type, quiet, true);
@@ -225,14 +225,12 @@ await check("the browser opens no link itself: the middle button, Ctrl, Shift, C
     };
     const ways = [["auxclick", { button: 1 }], ["click", { ctrlKey: true }], ["click", { shiftKey: true }], ["click", { metaKey: true }], ["click", { altKey: true }]];
     for (const [type, init] of ways) {
-      for (const at of [...["link", "place", "text", "area", "plain"].map((id) => doc.getElementById(id)), root.firstChild]) assert.equal(press(at, type, init), true, `${app ? "app" : "report"}, ${type} ${JSON.stringify(init)} on ${at.id || "the hidden link"}`);
+      for (const at of [...["link", "place", "text", "area", "plain", "sum", "field", "box"].map((id) => doc.getElementById(id)), root.firstChild]) assert.equal(press(at, type, init), true, `${app ? "app" : "report"}, ${type} ${JSON.stringify(init)} on ${at.id || "the hidden link"}`);
     }
     const box = doc.getElementById("box");
-    for (const [type, init] of ways.slice(1)) {
-      const was = box.checked;
-      assert.equal(press(box, type, init), false, "a box is ticked with any key");
-      assert.equal(box.checked, !was);
-    }
+    assert.equal(box.checked, false, "a link may stand around it");
+    assert.equal(press(box, "click", {}), false);
+    assert.equal(box.checked, true, "a plain press ticks it");
     assert.equal(press(doc.getElementById("plain"), "click", {}), false, "a plain press on no link is left alone");
     assert.equal(press(doc.getElementById("link"), "contextmenu", { button: 2 }), false, "the menu of the right button stays");
     win.dispatchEvent(new win.Event("click"));

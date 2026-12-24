@@ -103,6 +103,9 @@ test("the document can run nothing, and asks no address", () => {
   assert.ok(text.indexOf("Content-Security-Policy") < text.indexOf("<p>Mine</p>"), "before anything of the pack");
   assert.doesNotMatch(snapshotDocument('<div><template ShadowRootMode="closed"><a href="/tasks">x</a></template></div>'), /shadowrootmode/i);
   assert.ok(text.indexOf("<style>") < text.indexOf("<p>Mine</p>"), "a style of the pack wins");
+  for (const [html, shown] of [["<iframe srcdoc='x'></iframe>", "<iframe inert srcdoc='x'></iframe>"], ["<IFRAME/srcdoc=x>", "<IFRAME inert/srcdoc=x>"], ["<iframe\nsrcdoc=x>", "<iframe inert\nsrcdoc=x>"], ["<iframes>", "<iframes>"]]) {
+    assert.ok(snapshotDocument(html).endsWith(shown), `a frame in it is only shown: ${html}`);
+  }
 });
 
 test("where its links lead", () => {

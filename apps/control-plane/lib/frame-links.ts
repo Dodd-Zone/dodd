@@ -2,6 +2,9 @@
 // (lib/snapshot-document.ts) brings. Both give it the address as the browser resolved it. Pure.
 // Pinned by scripts/frame-links.selftest.ts.
 
+/** A frame in such a document's markup is a document of its own, in which nobody asks this file. So it is only shown: it takes no press and no focus. */
+export const onlyShown = (markup: string): string => markup.replace(/<iframe(?=[\s/>])/gi, "$& inert");
+
 /** The origin of an address. A host with a dot at its end is the same host. */
 export const originOf = (address: string | URL): string => new URL(address).origin.replace(/\.(?=(:\d+)?$)/, "");
 
@@ -33,6 +36,6 @@ export function givesRights(url: URL): boolean {
   const tab = url.searchParams.get("tab") ?? "", paths = pathsOf(url);
   return !paths || paths.some((read) => {
     const path = read.replace(/[\\/]+/g, "/");
-    return /^\/(review\/|library\/(lessons|project-context\/updates))/.test(path) || (/^\/(review|today)?\/?$/.test(path) && url.search !== "") || (path.startsWith("/projects/") && ["access", "settings", "configuration"].includes(tab));
+    return /^\/(review\/|library\/(lessons|project-context\/updates))/.test(path) || (/^\/(review|today|overview)?\/?$/.test(path) && url.search !== "") || (path.startsWith("/projects/") && ["access", "settings", "configuration"].includes(tab));
   });
 }
