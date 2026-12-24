@@ -283,6 +283,20 @@ await check("no coloured bar at a left edge; a step and a callout say their stat
   assert.deepEqual(callouts.map((c) => c.children.length), [2, 2, 2, 2, 2]);
 });
 
+await check("a plain table or pre takes the focus only while it scrolls sideways", async () => {
+  let width = 900;
+  const wide = (win) => {
+    for (const [name, value] of [["scrollWidth", () => 600], ["clientWidth", () => width]]) Object.defineProperty(win.HTMLElement.prototype, name, { configurable: true, get: value });
+  };
+  width = 300;
+  const { doc, win } = await frame('<pre>x</pre><pre tabindex="-1">own</pre><table><tbody><tr><td>x</td></tr></tbody></table>', { before: wide });
+  const focusable = () => [...doc.querySelectorAll("pre, table")].map((e) => e.getAttribute("tabindex"));
+  assert.deepEqual(focusable(), ["0", "-1", "0"], "the report's own tabindex stays");
+  width = 900;
+  win.dispatchEvent(new win.Event("resize"));
+  assert.deepEqual(focusable(), [null, "-1", null]);
+});
+
 await check("text has 4.5:1 on every surface it stands on", () => {
   const value = new Map(declared(block));
   const hex = (name) => { const v = value.get(name); const to = /^var\((--[\w-]+)\)$/.exec(v); return to ? hex(to[1]) : v; };

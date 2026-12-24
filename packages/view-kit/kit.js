@@ -239,6 +239,16 @@
     var cell = row.cells[index];
     return cell ? cell.textContent.trim() : "";
   }
+  var reached = new WeakSet();
+  /** A plain table or `pre` that scrolls sideways takes the focus, so that the keys can move it. */
+  function reach() {
+    Array.prototype.forEach.call(document.querySelectorAll("pre, table"), function (box) {
+      if (box.closest(".dk-table-wrap")) return;
+      var scrolls = box.scrollWidth > box.clientWidth + 1;
+      if (scrolls && !box.hasAttribute("tabindex")) { box.setAttribute("tabindex", "0"); reached.add(box); }
+      else if (!scrolls && reached.delete(box)) box.removeAttribute("tabindex");
+    });
+  }
   function mark(th, name) {
     var button = th.querySelector(".dk-sort");
     if (button) button.replaceChild(drawing(name), button.lastChild);
@@ -325,6 +335,7 @@
         panels[i].hidden = i !== index;
       });
       if (focus) buttons[index].focus();
+      reach();
     }
     buttons.forEach(function (button, i) { button.addEventListener("click", function () { select(i, false); }); });
     list.addEventListener("keydown", function (event) {
@@ -446,6 +457,8 @@
       Array.prototype.forEach.call(document.querySelectorAll(name), ensure);
     });
     linkify(document.body);
+    reach();
+    window.addEventListener("resize", reach);
     Array.prototype.forEach.call(document.querySelectorAll("[data-dodd-link]"), function (node) {
       if (!/^(A|BUTTON)$/.test(node.nodeName)) { node.tabIndex = 0; node.setAttribute("role", "link"); }
     });

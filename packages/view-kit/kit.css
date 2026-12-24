@@ -86,7 +86,7 @@ dodd-header { padding-bottom: var(--space-5); border-bottom: var(--dodd-border-w
 .dk-stat-note { margin: 0; color: var(--fg-3); font: var(--dodd-type-meta-weight) var(--text-meta)/1.4 var(--font-sans); }
 
 /* dodd-progress */
-.dk-progress-head { display: flex; justify-content: space-between; gap: var(--space-5); margin-bottom: var(--space-2); }
+.dk-progress-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-5); margin-bottom: var(--space-2); }
 .dk-progress-count { color: var(--fg-2); font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size)/1.5 var(--font-mono); font-variant-numeric: tabular-nums; }
 .dk-bar { height: var(--space-2); background: var(--line); border-radius: var(--dodd-radius-sm); overflow: hidden; }
 .dk-bar-fill { width: var(--dk-pct, 0%); height: 100%; background: var(--project-accent, var(--accent)); }
