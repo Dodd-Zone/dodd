@@ -602,7 +602,6 @@ flow("versions.leave", desktop, async ({ page, go }) => {
   answer();
   await dialog(page).getByText("Up to date: nothing to install.").waitFor();
   assert.deepEqual(calls.filter((c) => c.startsWith("POST")), ['POST /api/install/update {"stopMcp":false}'], "and what came of it is said on the page that is open now");
-
 });
 
 flow("versions.restart", desktop, async ({ page, go }) => {
