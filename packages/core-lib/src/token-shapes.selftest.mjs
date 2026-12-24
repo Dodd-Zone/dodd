@@ -4,6 +4,8 @@
 
 import { findGithubTokens, findJwts, isRedactionMark, replaceTokens, TOKEN_RULES, tokenSpans } from "./token-shapes.mjs";
 import { APP_TOKEN, CLASSIC_TOKEN, cuts, JWT_TOKEN, leftOf, LOOSE_TOKENS, PLAIN_APP_TOKEN, TOKENS, unmasked } from "./fixtures/app-token.mjs";
+import { changedTexts, HOSTILE_TEXTS, PLAIN_TEXTS, SECRET_TEXTS, shownSecrets } from "./fixtures/secret-texts.mjs";
+import { maskSecrets } from "./mask-secrets.mjs";
 import { shortText } from "./outcomes.mjs";
 import { scaling } from "./scaling-cost.mjs";
 
@@ -190,6 +192,43 @@ for (const rule of TOKEN_RULES) {
 {
   const r = scaling((t) => shortText(t, 200), SHAPES[0][1], 1 << 10);
   check(`cost of the outcome mask: linear (${r.text})`, r.linear);
+}
+
+// --- the one masker (mask-secrets.mjs), here because it stands on these shapes and both are checked with made-up tokens
+{
+  const texts = [
+    ["alone", (t) => t],
+    ["after other text", (t) => `request 12 failed: ${t}`],
+    ["before other lines", (t) => `${t}\nnext line`],
+    ["among a thousand lines", (t) => `${"a line of the log\n".repeat(500)}${t}\n${"a line of the log\n".repeat(500)}`],
+    ["with Windows line ends", (t) => t.replaceAll("\n", "\r\n")],
+  ];
+  for (const [where, place] of texts) {
+    const bad = shownSecrets((t) => maskSecrets(place(t)));
+    check(`mask: ${SECRET_TEXTS.length} spellings, ${where}: no value is left`, !bad.length, bad);
+    const again = SECRET_TEXTS.map(([, t]) => maskSecrets(place(t))).filter((t) => maskSecrets(t) !== t);
+    check(`mask: a masked text ${where} is not changed again`, !again.length, again);
+  }
+  check("mask: only the value goes: other lines and the end of the text stay", maskSecrets(texts[3][1]("password: a b")) === texts[3][1]("password: •••"));
+  const changed = changedTexts(maskSecrets);
+  check(`mask: ${PLAIN_TEXTS.length} ordinary texts stay as they are`, !changed.length, changed);
+  const tokens = unmasked(maskSecrets);
+  check("mask: no piece of a token is left, in any place or at any cut", !tokens.length, tokens);
+  const marked = maskSecrets(`token: abc ${APP_TOKEN} and password="a b"`, (id) => (id ? `[${id}]` : "[value]"));
+  check("mask: a caller's own mark, with the kind of the secret", marked === 'token: [value] [token-github] and password="[value]"', marked);
+  check("mask: a text with nothing to hide keeps its exact bytes", maskSecrets("caf\u00e9 \uff21 \u200b ok\u2026") === "caf\u00e9 \uff21 \u200b ok\u2026" && maskSecrets(null) === "");
+  // What it hides without need is pinned too, so that a change here is seen.
+  const more = [
+    ["secrets: still not tracked", "secrets: •••"], ["Authorization: decided by the owner", "Authorization: •••"], ["const token = readToken();", "const token = •••;"],
+    [`${"0123456789abcdef".repeat(4)} is its hash`, "••• is its hash"], ["token: abcdef, then more", "token: •••, then more"],
+  ];
+  check("mask: what is hidden without need", more.every(([t, want]) => maskSecrets(t) === want), more.map(([t]) => maskSecrets(t)));
+}
+for (const [name, make] of HOSTILE_TEXTS) {
+  // Few rounds for the many texts. A busy machine can make one look slow: then the usual number decides.
+  let r = scaling(maskSecrets, make, 1 << 11, 4);
+  if (!r.linear) r = scaling(maskSecrets, make, 1 << 11);
+  check(`cost of the mask, ${name}: linear (${r.text})`, r.linear);
 }
 
 console.log(`\n${pass}/${total} passed`);

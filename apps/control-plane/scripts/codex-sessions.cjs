@@ -283,7 +283,8 @@ function toolInput(p) {
       pick = p.arguments;
     }
   }
-  return maskSecrets(String(pick).replace(/\s+/g, ' ').trim()).slice(0, 1200);
+  // Masked before its lines become one: a value behind some names goes on to the end of its line.
+  return maskSecrets(String(pick)).replace(/\s+/g, ' ').trim().slice(0, 1200);
 }
 
 function outputText(output) {
@@ -372,7 +373,7 @@ async function readSessionDeep(filePath, names, { timeline = false, terms = null
           const note = /^<subagent_notification>([\s\S]*?)(?:<\/subagent_notification>|$)/i.exec(text.trim());
           if (note && timeline) {
             closeTurn();
-            messages.push({ role: 'event', kind: 'task', timestamp: ts, taskType: 'subagent', summary: maskSecrets(note[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()).slice(0, 400) });
+            messages.push({ role: 'event', kind: 'task', timestamp: ts, taskType: 'subagent', summary: maskSecrets(note[1].replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim().slice(0, 400) });
           }
           continue;
         }
@@ -418,7 +419,7 @@ async function readSessionDeep(filePath, names, { timeline = false, terms = null
       if (call && failed(text)) {
         errorCount++;
         call.error = true;
-        call.result = maskSecrets(text.replace(/\s+/g, ' ').trim()).slice(0, 1200);
+        call.result = maskSecrets(text).replace(/\s+/g, ' ').trim().slice(0, 1200);
         const t = byName.get(call.name);
         if (t) t.errors++;
         if (late.has(call)) toolCalls.push(call);

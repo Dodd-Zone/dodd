@@ -4,8 +4,10 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { changedTexts, shownSecrets } from "../../core-lib/src/fixtures/secret-texts.mjs";
 import { scaling } from "../../core-lib/src/scaling-cost.mjs";
 import { redactForCheckpoint } from "./checkpoint.mjs";
+import { signature } from "./facts.mjs";
 import { YAML_BLOCK_MAX, intakeProblems, parseLog, validateLog, yamlBlocks } from "./logs.mjs";
 import { findSecrets, redactSecrets } from "./secrets.mjs";
 import { resolveSessionHome } from "./session-home.mjs";
@@ -44,6 +46,13 @@ for (const [name, hostile] of [["a long run of address characters", (n) => "a".r
   const b = scaling(formerRedact, hostile, 1 << 10, 9);
   check(`checkpoint: the same check fails on the former code (${b.text})`, !b.linear);
 }
+
+// --- the shared examples of secrets and of ordinary texts, through the functions that mask session text
+for (const [name, mask] of [["redactSecrets", redactSecrets], ["redactForCheckpoint", redactForCheckpoint], ["an error signature", signature]]) {
+  const shown = shownSecrets(mask);
+  check(`${name}: no value stays in any of the shared spellings`, shown.length === 0, shown);
+}
+check("redactSecrets: ordinary texts stay as they are", changedTexts(redactSecrets).length === 0, changedTexts(redactSecrets));
 
 // --- token shapes, through the functions that read session text
 for (const [name, fn] of [["findSecrets", findSecrets], ["redactSecrets", redactSecrets], ["redactForCheckpoint", redactForCheckpoint]]) {

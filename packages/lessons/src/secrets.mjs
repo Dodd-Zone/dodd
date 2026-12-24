@@ -1,10 +1,12 @@
-// Secret shapes for text a session writes into the workspace or its machine state (session
-// logs, checkpoints, facts files): the leak scan's secret rules (ops/scripts/lib/leak-rules.mjs,
-// GENERIC with secret: true) plus a few common key shapes. The JWT and GitHub shapes come from
-// core-lib's token-shapes.mjs, which imports nothing; the others are inline, so the plugin hooks can
-// load this with no heavy imports. The outward leak scan (paths, emails, org terms) stays in
-// leak-rules.mjs; this file is only about credentials.
-import { isRedactionMark, replaceTokens, TOKEN_RULES } from "../../core-lib/src/token-shapes.mjs";
+// Secrets in text a session writes into the workspace or its machine state (session logs, checkpoints, facts files).
+//   redactSecrets  masks them: core-lib's mask-secrets.mjs, the masker of all pages and reports, with its own mark.
+//   findSecrets    finds them, and its caller refuses the text. A sentence that only looks like one would then stop a
+//                  whole session log, so it has rules of its own, narrower than the mask: the token shapes, and a
+//                  credential's name with a value of six characters or more.
+// Both import nothing else, so the plugin hooks can load this file without an install. The outward leak scan (paths,
+// emails, org terms) stays in ops/scripts/lib/leak-rules.mjs.
+import { maskSecrets } from "../../core-lib/src/mask-secrets.mjs";
+import { isRedactionMark, TOKEN_RULES } from "../../core-lib/src/token-shapes.mjs";
 
 /** Token shapes: a match is a secret, whatever surrounds it. A rule with `find` is read by that scan, not by its pattern. */
 export const SECRET_RULES = [
@@ -56,17 +58,5 @@ export function findSecrets(text) {
   return out;
 }
 
-/** The text with every finding replaced by [redacted:<rule>]. */
-export function redactSecrets(text) {
-  const original = String(text ?? "");
-  // Text with a folded or hidden form of a secret is redacted from its normalized form; text with
-  // nothing to find keeps its exact bytes.
-  const folded = normalizeForScan(original);
-  let s = folded !== original && findSecrets(original).length ? folded : original;
-  s = replaceTokens(s, (id) => `[redacted:${id}]`);
-  for (const r of SECRET_RULES) if (!r.find) s = s.replace(r.re, r.id === "url-userinfo" ? (m) => `${m.slice(0, m.indexOf("://") + 3)}[redacted:url-userinfo]@` : `[redacted:${r.id}]`);
-  // A private key's body after its BEGIN line.
-  s = s.replace(/\[redacted:private-key\][\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g, "[redacted:private-key]");
-  s = s.replace(KEY_VALUE_RE, (all, keep, value) => (isPlaceholder(value) ? all : `${keep}[redacted]`));
-  return s.replace(IS_VALUE_RE, (all, keep, value) => (isPlaceholder(value) ? all : `${keep}[redacted]`));
-}
+/** The text with every secret replaced: [redacted:<kind>] for a known shape, [redacted] for a value behind its name. */
+export const redactSecrets = (text) => maskSecrets(text, (id) => (id ? `[redacted:${id}]` : "[redacted]"));

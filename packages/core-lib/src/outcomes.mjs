@@ -39,7 +39,8 @@ import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { redactLocal } from "./redact-local.mjs";
 import { replaceEmails } from "./linear-text.mjs";
-import { isRedactionMark, replaceTokens } from "./token-shapes.mjs";
+import { maskSecrets } from "./mask-secrets.mjs";
+import { isRedactionMark } from "./token-shapes.mjs";
 import { folderState } from "./state-layout.mjs";
 import { writeWhole } from "./write-whole.mjs";
 
@@ -62,23 +63,11 @@ const TMP_STALE_MS = 10 * 60 * 1000;
 const LOCK_STALE_MS = 30 * 1000;
 
 // ---- masks -------------------------------------------------------------------------------
-// Order matters: the specific shapes go first so the generic ones see what is left. The JWT and
-// GitHub shapes come from token-shapes.mjs. Keep the others in step with @dodd/lessons secrets.mjs
-// and ops/scripts/lib/leak-rules.mjs (core-lib cannot import either; the self-test masks one
-// example of each token shape).
+// Secrets are the shared masker's work (mask-secrets.mjs). An outcome is kept in Git and may be shared, so what
+// follows is stricter than a page: email addresses, paths, shorter runs, and a value said without a digit in it.
 const PATH_END = "[^\\s`'\"|()\\[\\],;*]*";
 const MASKS = [
-  [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g, "private-key"],
-  [(s) => replaceTokens(s, (id) => `[redacted:${id}]`), "token"],
-  [/\bxox[abprs]-[A-Za-z0-9-]{10,}/g, "token-slack"],
-  [/\bAKIA[0-9A-Z]{16}\b/g, "token-aws"],
-  [/\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{8,}|\bwhsec_[A-Za-z0-9]{8,}/g, "token-stripe"],
-  [/\bglpat-[A-Za-z0-9_-]{16,}/g, "token-gitlab"],
-  [/\bnpm_[A-Za-z0-9]{30,}/g, "token-npm"],
-  [/(?<!\d)\d{8,10}:[A-Za-z0-9_-]{30,}/g, "token-telegram"],
-  [/\bAIza[0-9A-Za-z_-]{30,}/g, "token-google"],
-  [/\bsk-(?:ant-)?[A-Za-z0-9_-]{20,}/g, "token-openai-anthropic"],
-  [/\b(?:Bearer|Basic|Token)\s+[A-Za-z0-9._~+/=-]{8,}/gi, "authorization"],
+  [/\bToken\s+[A-Za-z0-9._~+/=-]{8,}/gi, "authorization"],
   [(s, to) => replaceEmails(s, () => to), "email"],
   // A path is a leak on its own: a drive path, a UNC path, an absolute POSIX path of two or
   // more segments, or one under ~.
@@ -88,11 +77,8 @@ const MASKS = [
   [new RegExp(`(?<![\\w])~[\\\\/]${PATH_END}`, "g"), "path"],
   [new RegExp(`(?<![\\w.~:/-])\\/(?:etc|srv|var|opt|usr|tmp|home|root|mnt|media|Users|Volumes|private)(?![\\w-])${PATH_END}`, "g"), "path"],
 ];
-// scheme://user:password@host: the userinfo goes, the rest of the address stays.
-const URL_USERINFO_RE = /\b([a-z][a-z0-9+.-]{1,20}:\/\/)[^\s/@]+@/gi;
-// A credential-named word followed by ":", "=", "is" or "was" and a value.
-// The key may be quoted ("password": "x", 'token': 'x'); the value may follow a Bearer, Basic or Token word.
-const KEY_VALUE_RE = /\b([A-Za-z_]*(?:token|secret|password|passwd|pwd|passphrase|api[_-]?key|apikey|authorization|credential|cookie)s?)(["']?)(\s*(?:[:=]|\bis\b|\bwas\b|\bare\b)\s*)(["']?)(?:(?:Bearer|Basic|Token)\s+)?([^\s"',;}{&]{3,})/gi;
+// A credential-named word followed by "is" or "was" and any value, also one without a digit.
+const SAID_RE = /\b([A-Za-z_]*(?:token|secret|password|passwd|pwd|passphrase|api[_-]?key|authorization|credential|cookie)s?["']?\s+(?:is|was|are)\s+["']?)([^\s"',;}{&]{3,})/gi;
 // A long run of letters and digits (with at least one of each) is a token whatever its format.
 const BLOB_RE = /(?<![\w+/=-])(?=[A-Za-z0-9_+/=-]*\d)(?=[A-Za-z0-9_+/=-]*[A-Za-z])[A-Za-z0-9_+/=-]{24,}(?![\w+/=-])/g;
 
@@ -129,13 +115,14 @@ export function shortText(text, max) {
   let s = String(text ?? "").normalize("NFKC")
     // Invisible characters (zero-width space and joiners, BOM, bidi controls, variation selectors,
     // the combining grapheme joiner, Hangul fillers) can split a token so no mask matches it; controls and odd spaces become one space.
-    .replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, "").replace(/[\u0000-\u001f\u007f-\u009f\u00a0\u2028\u2029]+/g, " ").replace(/\s+/g, " ").trim();
-  s = s.replace(URL_USERINFO_RE, "$1[redacted:userinfo]@");
+    .replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, "").replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u00a0\u2028\u2029]+/g, " ");
+  // Before the lines become one: a value behind some names goes on to the end of its line.
+  s = maskSecrets(s, (id) => (id ? `[redacted:${id}]` : "[redacted]")).replace(/\s+/g, " ").trim();
   for (const [re, id] of MASKS) {
     const to = id === "path" ? "[path]" : `[redacted:${id}]`;
     s = typeof re === "function" ? re(s, to) : s.replace(re, to);
   }
-  s = s.replace(KEY_VALUE_RE, (all, key, keyQuote, sep, quote, value) => ((value.startsWith("[redacted") && isRedactionMark(value)) || value === "[path]" ? all : `${key}${keyQuote}${sep}${quote}[redacted]`));
+  s = s.replace(SAID_RE, (all, lead, value) => (isRedactionMark(value) || value === "[path]" ? all : `${lead}[redacted]`));
   s = s.replace(BLOB_RE, "[redacted:token]");
   for (const re of denyTerms()) s = s.replace(re, "[redacted:term]");
   s = redactLocal(s);

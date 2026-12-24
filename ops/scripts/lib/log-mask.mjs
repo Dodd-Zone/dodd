@@ -3,13 +3,13 @@
 // something fails, so a doubtful value is hidden rather than kept.
 import { StringDecoder } from 'node:string_decoder';
 import { stripVTControlCharacters } from 'node:util';
-import { redactSecrets } from '../../../packages/lessons/src/secrets.mjs';
+import { maskSecrets } from '../../../packages/core-lib/src/mask-secrets.mjs';
 import { GENERIC } from './leak-rules.mjs';
 import { redactLine } from './service-supervisor.mjs';
 
 const MASK = '<redacted>';
-// Token shapes (GitHub, JWT, npm, Google, Slack, ...) and simple pairs are the shared maskers' work: redactLine,
-// redactSecrets and the leak scan's rules. redactLine has the GitHub and JWT shapes in a form of its own.
+// Token shapes (GitHub, JWT, npm, Google, Slack, ...) and simple pairs are the shared maskers' work: maskSecrets,
+// the leak scan's rules and redactLine, which has the GitHub and JWT shapes in a form of its own.
 const RULES = GENERIC.filter((rule) => rule.secret && !['token-github', 'token-jwt'].includes(rule.id));
 
 // A name that says its value is secret, with whatever follows it (API_KEY_OLD, passwordHash).
@@ -54,7 +54,7 @@ const plain = (line) => stripVTControlCharacters(String(line)).replace(/[\u0000-
 export function maskLine(line, { secrets = [], roots = [] } = {}) {
   let out = plain(line);
   for (const s of secrets) out = out.split(s).join(MASK);
-  out = redactSecrets(out);
+  out = maskSecrets(out, () => MASK);
   for (const rule of RULES) out = out.replace(rule.re, MASK);
   out = redactLine(out, { roots });
   for (const [, re, to] of SHAPES) out = out.replace(re, to);

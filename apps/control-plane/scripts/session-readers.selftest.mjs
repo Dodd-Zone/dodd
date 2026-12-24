@@ -11,6 +11,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { unmasked } from "../../../packages/core-lib/src/fixtures/app-token.mjs";
+import { changedTexts, SECRET_TEXTS, shownSecrets } from "../../../packages/core-lib/src/fixtures/secret-texts.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "dodd-session-readers-"));
@@ -449,6 +450,11 @@ const CL = { CLAUDE_CONFIG_DIR: claudeHome };
     const bad = unmasked(mask);
     check(`${name}: no piece of a GitHub token or JWT is left, in any place or at any cut`, bad.length === 0, bad[0]);
   }
+  for (const [name, mask] of [["mask", maskSecrets], ["title", titleOf], ["search snippet", (t) => buildSnippet(`Look ${t}`, ["look"], 400)]]) {
+    const bad = shownSecrets(mask);
+    check(`${name}: ${SECRET_TEXTS.length} spellings leave no value`, bad.length === 0, bad);
+  }
+  check("mask: ordinary texts stay as they are", changedTexts(maskSecrets).length === 0, changedTexts(maskSecrets));
   for (const piece of ["aZ3_x-9Qk7", "a.b", "token"]) {
     const started = performance.now(), title = titleOf(`Look at this: ${piece.repeat(1_000_000 / piece.length)}`), ms = performance.now() - started;
     check(`title: a megabyte of "${piece}" in one piece doesn't hold the list`, ms < 3000 && title.startsWith("Look at this: "), [Math.round(ms), title.slice(0, 40)]);

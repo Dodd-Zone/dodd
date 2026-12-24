@@ -41,8 +41,10 @@ import {
   MAX_LINE,
 } from "./lib/service-supervisor.mjs";
 import { SCHEDULER_BOOTSTRAP, mcpRole, schedulerRole, standinRole, webPlan, writeFixtureWorkspace } from "./lib/service-roles.mjs";
+import { maskLine } from "./lib/log-mask.mjs";
 import { isPidAlive } from "./pack-services.mjs";
 import { APP_TOKEN, CLASSIC_TOKEN, JWT_TOKEN, leftOf, LOOSE_TOKENS, unmasked } from "../../packages/core-lib/src/fixtures/app-token.mjs";
+import { shownSecrets } from "../../packages/core-lib/src/fixtures/secret-texts.mjs";
 import { scaling } from "../../packages/core-lib/src/scaling-cost.mjs";
 import { buildRoles } from "./service-supervisor.mjs";
 
@@ -136,6 +138,10 @@ try {
     check("redactLine removes keys, bearer values, tokens, JWTs and home paths", !/SECRETVALUE123|abcdef123456|quoted-secret|sk-ant-abc|sigpart/.test(red.join("\n")) && !red[5].includes(os.homedir()), red.join(" | "));
     check("redactLine removes a known launch token and caps line length", !redactLine("x PLANTED-LAUNCH-TOKEN y", { secrets: ["PLANTED-LAUNCH-TOKEN"] }).includes("PLANTED") && redactLine("a".repeat(5000)).length <= 1001);
 
+    const inStartLog = shownSecrets((line) => maskLine(line));
+    check("the log of a background start keeps no value in any of the shared spellings", inStartLog.length === 0, inStartLog.join(", "));
+    const shown = shownSecrets((line) => redactLine(line));
+    check("redactLine leaves no value in any of the shared spellings", shown.length === 0, shown.join(" | "));
     const bad = unmasked((line) => redactLine(line), LOOSE_TOKENS);
     check("redactLine leaves no piece of a GitHub app token, in any place or at any cut", bad.length === 0, bad[0]);
     check("redactLine masks an app token that crosses the line cap", [900, 940, 960, 980, 995].every((at) => leftOf(APP_TOKEN, redactLine(`${"x".repeat(at)} ${APP_TOKEN}`)).length === 0));

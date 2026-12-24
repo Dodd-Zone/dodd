@@ -132,7 +132,8 @@ function toolInputSummary(name, input) {
   if (!input || typeof input !== 'object') return '';
   const pick = input.command || input.file_path || input.path || input.pattern || input.url || input.query ||
     input.description || input.prompt || Object.values(input).find((v) => typeof v === 'string') || '';
-  return maskSecrets(String(pick).replace(/\s+/g, ' ').trim()).slice(0, 1200);
+  // Masked before its lines become one: a value behind some names goes on to the end of its line.
+  return maskSecrets(String(pick)).replace(/\s+/g, ' ').trim().slice(0, 1200);
 }
 
 // The conversation timeline (--detail only): what you typed and what Claude
@@ -573,10 +574,10 @@ async function readSessionDeep(filePath, { timeline = false, terms = null, by = 
           if (!c || c.type !== 'tool_result') continue;
           const call = callById.get(c.tool_use_id);
           if (!call) continue;
-          const text = flattenContent(c.content).replace(/\s+/g, ' ').trim();
+          const said = flattenContent(c.content);
           call.error = c.is_error === true;
-          call.blocked = call.error && BLOCKED_RESULT.test(text);
-          if (call.error) call.result = maskSecrets(text).slice(0, 8000);
+          call.blocked = call.error && BLOCKED_RESULT.test(said.replace(/\s+/g, ' '));
+          if (call.error) call.result = maskSecrets(said).replace(/\s+/g, ' ').trim().slice(0, 8000);
         }
       }
     } else if (obj.type === 'assistant' && obj.message) {

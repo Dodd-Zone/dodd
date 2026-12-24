@@ -22,6 +22,8 @@
 // 60 characters of a code hold a 24-bit text and background colour.
 const ESCAPE = String.raw`(?<=\[[0-9;:]{0,60}[mK]|\\(?:[nrt]|u[0-9A-Fa-f]{4})|%[0-9A-Fa-f]{2})`;
 const START = String.raw`(?:\b|${ESCAPE})`;
+/** Where a token may start, for the patterns of other shapes (`also` below). */
+export const TOKEN_START = START;
 
 // The least characters in the three parts of a JWT, the first without its "eyJ".
 const JWT_STRICT = [10, 10, 5];
