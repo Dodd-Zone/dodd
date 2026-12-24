@@ -5,6 +5,7 @@
 import { many, NONE, one, projectFilter, readFilters, text, type FilterSource } from "@/lib/filter-params";
 import { LOADER_LIMIT, SESSION_LIST_LIMIT, type SessionChild, type SessionRow, type SessionWhere } from "@/lib/session-list";
 import { ALL, type ListField, type ListOption } from "./list-spec";
+import { counted } from "./words";
 
 export const WHERE: Record<SessionWhere, string> = { "claude-code": "Claude Code", codex: "Codex", t3: "T3 Code", job: "Job" };
 const STATUS = { active: "Working now", past: "Past" };
@@ -98,6 +99,10 @@ export function lengthWords(ms: number | null): string {
 
 /** The place that the search found is not just the title again. */
 export const tellsMore = (excerpt: string, title: string) => !title.includes(excerpt.replace(/^…|…$/g, "").trim());
+
+/** How far a search came that has not looked at every session, and why. */
+export const searchLine = ({ searched, of, building, reason }: { searched: number; of: number; building: boolean; reason: string | null }) =>
+  `Searched ${searched} of ${counted(of, "session")}. ${reason ?? (building ? "The others follow by themselves." : "The files of the others can't be read.")}`;
 
 /** The text in pieces, where every second one begins a word with something that was searched for. */
 export function foundIn(text: string, words: string): string[] {

@@ -29,7 +29,7 @@ export function reviewRows(queue: ReviewQueue): ReviewPage & { partial: PageErro
     ...queue.held.map((item): ReviewRow => ({ group: "held", id: item.id, item })),
     ...queue.ownerActions.map((action): ReviewRow => ({ group: "owner", id: action.id, item: null, action })),
   ];
-  const name = (source: ReviewQueue["unread"][number]["source"]) => (source === "roadmap" ? "Owner actions of roadmaps" : source === "project" ? "Projects of these items" : KIND_NAMES[source][1]);
+  const name = (source: ReviewQueue["unread"][number]["source"]) => (source === "roadmap" ? "Your roadmap steps" : source === "project" ? "Projects of these items" : KIND_NAMES[source][1]);
   return { rows, notices: queue.notices, atLeast: queue.partial, partial: queue.unread.map((u) => ({ name: name(u.source), reason: u.reason })), counts: { waiting: queue.count } };
 }
 

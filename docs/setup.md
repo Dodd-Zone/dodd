@@ -463,7 +463,7 @@ Node entry point instead.
 browser, starting it first (in its own window) when it is not running. Point a
 desktop shortcut at it. It never restarts a running dashboard; `dodd start --restart` does.
 `node <core>/ops/scripts/dodd.mjs open --path <page>` opens one page, such as
-`/review/lessons?lesson=<id>` (what `lessons.mjs approve <id>` does); the path takes
+`/review?kind=lesson` (`lessons.mjs approve <id>` opens the change of one lesson); the path takes
 only letters, digits and `/ _ . = ? # -`, and in the query also `:` and one `&` between two
 values (quote the path in your shell then). With `DODD_NO_BROWSER=1` it only prints
 the URL: it opens no browser and starts no dashboard.

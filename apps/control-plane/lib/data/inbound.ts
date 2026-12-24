@@ -37,7 +37,7 @@ import { schedulerKnownOff } from "@/lib/scheduler-state";
 import type { InboundSource } from "@/lib/inbound-registry";
 import type { SourceTab } from "@/components/inbound/sources";
 import { timed } from "@/lib/perf";
-import { inboundDecisionItems, type ReviewItem } from "@/lib/review-index";
+import { inboundDecisionItems, type InboundDecision } from "@/lib/review-index";
 import { inboundTasks } from "@/lib/data/inbound-tasks";
 import type { InboundTask } from "@/lib/inbound-task";
 
@@ -518,8 +518,8 @@ async function readSources(regs: InboundSource[]): Promise<{ tabs: SourceTab[]; 
 function decisionsOf(
   registered: InboundSource[],
   sources: Record<string, SourceResult | undefined>,
-): { items: ReviewItem[]; unchecked: string[] } {
-  const items: ReviewItem[] = [];
+): { items: InboundDecision[]; unchecked: string[] } {
+  const items: InboundDecision[] = [];
   const unchecked: string[] = [];
   for (const s of registered) {
     const res = sources[s.id];
@@ -532,7 +532,7 @@ function decisionsOf(
 
 /** What Review lists of the sources, from the on-disk and in-memory caches only: no provider is asked to fetch, so the nav badge
  *  never waits on one. Exact once anything has loaded the feed, and low until then (like inboundCachedCount). */
-export function inboundCachedDecisions(): { items: ReviewItem[]; unchecked: string[] } {
+export function inboundCachedDecisions(): { items: InboundDecision[]; unchecked: string[] } {
   const archive = readArchive();
   const onPacks = onPackPages();
   const registered = contributions().inbound.filter((s) => s.page === "inbound" && !onPacks.has(s.id));

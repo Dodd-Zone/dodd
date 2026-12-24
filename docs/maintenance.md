@@ -657,7 +657,7 @@ the Library does not read as `not in the Library`.
   `packages/`, `node_modules/` and the like, `.claude/agents/`): content belongs
   in `content/`, code in the core checkout, and agents in the plugins.
   `.claude/skills/` is not an old layout: it holds the workspace skills that
-  activation approves on `/review/activation` ([activation.md](activation.md)).
+  activation approves in Review ([activation.md](activation.md)).
 - **Old job state** (`scheduled_runs/`, `ops/schedules/`, `ops/cache/`): job
   definitions now live in modules and machine state in `.dodd/`
   ([architecture.md](architecture.md)).

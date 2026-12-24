@@ -1,7 +1,9 @@
 // P26, the Feed: one event of each kind and 120 older ones, frame 0057.
 import path from "node:path";
+import { writeTask } from "../../fixtures/tasks.mjs";
 import { NOW } from "../open.mjs";
 
+const LONG = `${"goes on for as long as anybody could type it and ".repeat(3)}${"without-a-place-to-break-".repeat(6)}`;
 const NEWEST = "Duplicate refund on retry";
 const config = ({ put }) => put("dodd.config.yaml", "moduleRoots: []\n");
 const log = ({ put }, events) => put(".dodd/activity/2026-12.jsonl", events.map((event) => `${JSON.stringify({ kind: "task.edited", ref: "T-0001", detail: "notes", actor: "claude", via: "mcp", ...event })}\n`).join(""));
@@ -30,8 +32,8 @@ export const P26 = {
       expect: ["Events can't be read now. These are the ones from before.", NEWEST],
     },
     "unknown-record": "not on this page: it opens nothing itself",
-    // An event is named by its task as long as that is there, so these have one that is gone.
-    long: { change: (kit) => log(kit, [{ at: "2026-12-22T13:00:00.000Z", ref: "T-0999", title: `ATLAS-139 ${"A title that goes on for as long as anybody could type it ".repeat(3)}${"without-a-place-to-break-".repeat(6)}` }]), expect: "A title that goes on" },
+    // An event is named by its task as long as that is there. The first has one, the second one's is gone, so it has no link.
+    long: { change: (kit) => { writeTask(kit.ws, 900, { key: "NOVA-190", title: `A name of a task that ${LONG}`, project: "NOVA" }); log(kit, [{ at: "2026-12-22T13:10:00.000Z", ref: "T-0900", title: "T-0900" }, { at: "2026-12-22T13:00:00.000Z", ref: "T-0999", title: `ATLAS-139 A title that ${LONG}` }]); }, expect: ["A title that goes on", "A name of a task that goes on"] },
     one: { write: (kit) => { config(kit); log(kit, [{ at: "2026-12-22T13:00:00.000Z", title: "The only thing that happened" }]); }, expect: "The only thing that happened", never: NEWEST },
     many: { url: "/activity?limit=100", expect: ["Event 1 of many", "Show more"], change: (kit) => log(kit, Array.from({ length: 700 }, (_, i) => ({ at: new Date(NOW - (i + 1) * 1800_000).toISOString(), ref: `T-${1000 + i}`, title: `Event ${i + 1} of many` }))) },
     "change-fails": "not on this page: nothing is changed here",
