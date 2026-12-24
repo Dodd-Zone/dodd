@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { cookies } from "next/headers";
 import "./globals.css";
 import { Shell } from "@/components/shell/Shell";
+import { phoneManifest } from "@/lib/phone-manifest";
 import { getShellSignals } from "@/lib/data/server";
 import { getWorkspaceSettings } from "@/lib/workspace-settings";
 import { loadContentModel } from "@/lib/content-model";
@@ -24,10 +25,14 @@ export const dynamic = "force-dynamic";
 // chrome (brand, page-container scaffold) is server-rendered; the interactive
 // bits (active-page highlighting, command bar, Ctrl-K palette) live inside the
 // client <Shell> wrapper. Page content renders into {children}.
+const install = phoneManifest();
+
 export const metadata: Metadata = {
   // Each page sets its own title (lib/page-titles.ts); the template adds the product name.
   title: { default: SITE_TITLE, template: TITLE_TEMPLATE },
   description: "Dodd control plane — local operations dashboard",
+  // The name under the icon on an iPhone's home screen, and a window of its own there (lib/phone-manifest.ts).
+  appleWebApp: { title: install.short_name },
 };
 
 // viewport-fit=cover: without it env(safe-area-inset-*) is always 0, so the
@@ -36,6 +41,7 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
+  themeColor: install.theme_color,
 };
 
 // The layout reads the shell's status-strip counts on the server and hands
@@ -55,6 +61,10 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const collapsed = isCollapsed((await cookies()).get(RAIL_COOKIE)?.value);
   return (
     <html lang="en">
+      <head>
+        {/* use-credentials: otherwise the manifest is asked for without cookies, and a sign-in refuses it. */}
+        <link rel="manifest" href="/manifest.webmanifest" crossOrigin="use-credentials" />
+      </head>
       <body data-staging={staging ? "true" : undefined}>
         {staging ? (
           <div className="staging-badge" role="status" title={`A copy of ${staging.from || "the workspace"}${staging.refreshedAt ? `, made ${staging.refreshedAt.slice(0, 16).replace("T", " ")} UTC` : ""}. Changes here are thrown away at the next staging.mjs refresh; issues and memory moves are refused.`}>
