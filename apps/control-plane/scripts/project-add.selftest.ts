@@ -66,6 +66,23 @@ test("what the server refuses stands at its field", async () => {
   }
   assert.equal(fs.readFileSync(path.join(root, SETTINGS), "utf8"), before, "a refusal writes nothing");
 
+  // What stopped the write is said in words, without a path of this computer or a code.
+  for (const [code, words] of [
+    ["ENOSPC", "The list of projects (content/tasks/settings.yaml) can't be written: the disk is full. Check that it can be written to, then try again."],
+    ["EACCES", "The list of projects (content/tasks/settings.yaml) can't be written: Dodd isn't allowed to write there. Check that it can be written to, then try again."],
+    ["", "An error inside Dodd stopped it. Try again; the log of the dashboard says more."],
+  ] as const) {
+    const { openSync, writeFileSync } = fs;
+    const stop = (real: (...args: never[]) => unknown) => (...args: [fs.PathLike | number, ...never[]]) => {
+      if (String(args[0]).includes("settings.yaml") && (real !== openSync || String(args[1]) !== "r")) throw Object.assign(new Error(`${code}: made up, open '${root}'`), code ? { code } : {});
+      return real(...(args as never[]));
+    };
+    Object.assign(fs, { openSync: stop(openSync), writeFileSync: stop(writeFileSync) });
+    const { status, error } = await add({ key: "NEW", name: "New one" }).finally(() => Object.assign(fs, { openSync, writeFileSync }));
+    assert.deepEqual([status, error], [500, words]);
+  }
+  assert.equal(fs.readFileSync(path.join(root, SETTINGS), "utf8"), before, "nothing was written");
+
   // Two at the same moment: the store has the last word.
   assert.deepEqual(refusedAt([{ field: "projects", message: "That project key already exists." }, { field: "project", message: "name Sample is used twice" }]), { fields: { key: "Another project has this key.", name: "Another project has this name." }, rest: [] });
 
