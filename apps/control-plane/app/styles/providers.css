@@ -5,6 +5,8 @@
 .homes-about { flex: 1; order: -1; margin: 0; color: var(--dodd-color-text-muted); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
 .dodd-page .dodd-toolbar [data-part='end']:has(> .homes-about) { flex: 1; }
 .homes-recent { padding: var(--dodd-space-lg) var(--frame-px) var(--dodd-space-xxl); }
+/* A line is no link, and the home's name is still what is read first (frame 0070). */
+.dodd-row.recent-row > [data-part='main'] > [data-part='title'] { color: var(--dodd-color-text); }
 .recent-row > [data-part='lead'] { display: flex; color: var(--dodd-color-emerald); }
 .recent-row > [data-part='lead'] > [data-kind]:not([data-kind='new']) { color: var(--dodd-color-amber); }
 .recent-tool { color: var(--dodd-color-text-muted); font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-row-title-line) var(--dodd-type-mono-family); }

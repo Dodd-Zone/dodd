@@ -252,6 +252,7 @@ flow("providers.first-load-fails", desktop, async ({ page, go }) => {
   const alert = page.locator(".dodd-page").getByRole("alert").filter({ hasText: "Homes can't be read" });
   await alert.waitFor();
   assert.deepEqual([await rows(page).count(), await page.locator(".dodd-empty").count()], [0, 0]);
+  await recent(page).getByRole("link", { name: "Open Sessions" }).waitFor(); // the way on is there without the homes
   await mended();
   await page.locator(".dodd-page").getByRole("button", { name: "Retry" }).press("Enter");
   await expectAll(page, 9);

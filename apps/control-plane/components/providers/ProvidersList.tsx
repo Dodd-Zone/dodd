@@ -4,7 +4,7 @@
 // Pinned by scripts/providers-homes.selftest.ts and e2e/specs/35-providers-list.spec.mjs.
 
 import Link from "next/link";
-import { useRef, useState, type RefObject } from "react";
+import { useRef, useState, type ReactNode, type RefObject } from "react";
 import { EmptyState, Icon, InlineAlert, Row, RowList, SectionHeader, Tag, TextLink, Time, timeWords, type RowLayout, type StatusName } from "@dodd/ui";
 import { GroupedLoading } from "@/components/page/GroupedLoading";
 import { ListPage, type RowClock } from "@/components/page/ListPage";
@@ -71,11 +71,18 @@ const sessionsFound = (n: number | null, kind = "") => (n === null ? null : `${n
 const said = ({ kind, count }: RecentRead) =>
   kind === "unreadable" ? "Can't be read" : kind === "undated" ? `${sessionsFound(count)} with no known start` : sessionsFound(count, "new ");
 
+/** The heading stands by itself while the homes are not there, so that the way to Sessions always is. */
+const RecentSection = ({ children }: { children?: ReactNode }) => (
+  <section className="homes-recent" aria-label="Recently read">
+    <SectionHeader title="Recently read" level={2} action={<TextLink as={Link} href="/sessions" kind="more" label="Open Sessions" />} />
+    {children}
+  </section>
+);
+
 /** The lower half: on which days which home got new sessions. A home that can't be read says so here, too. */
 function RecentlyRead({ page: { rows, recent }, clock: { now, timeZone } }: { page: ProvidersPage; clock: RowClock }) {
   return (
-    <section className="homes-recent" aria-label="Recently read">
-      <SectionHeader title="Recently read" level={2} action={<TextLink as={Link} href="/sessions" kind="more" label="Open Sessions" />} />
+    <RecentSection>
       {recent.length ? (
         <RowList label="Recently read" layout={RECENT}>
           {recent.map((read) => (
@@ -88,7 +95,7 @@ function RecentlyRead({ page: { rows, recent }, clock: { now, timeZone } }: { pa
           ))}
         </RowList>
       ) : <EmptyState text={rows.some((home) => home.state === "reading") ? "Checking the homes" : "No new sessions found"} />}
-    </section>
+    </RecentSection>
   );
 }
 
@@ -141,6 +148,8 @@ export function ProvidersList({ view, expected = {} }: { view?: Loading<Provider
       ) : (
         <GroupedLoading noun={NOUN} layout={LAYOUT} toolbar={TOOLBAR} groups={SESSION_AGENTS.map(({ id, label }) => ({ id, label, rows: expected[id] ?? 1 }))} />
       )}
+      {/* Once the homes were read, the list draws the section with its lines, and keeps it through a refresh that fails. */}
+      {checked ? null : <RecentSection />}
     </>
   );
 }
