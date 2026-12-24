@@ -49,6 +49,15 @@ export const S06 = {
     "details-changed": { act: then((page) => field(page, "Technical details").fill("Only what I want to keep.")), expect: (page) => page.locator("dialog textarea").filter({ hasText: "Only what I want to keep." }) },
     "details-emptied": { act: then((page) => field(page, "Technical details").fill("")), expect: (page) => page.locator("dialog textarea[data-mono]:empty") },
     "discard-asked": { act: then((page) => dialog(page).getByRole("button", { name: "Cancel", exact: true }).click()), expect: ["Discard what you typed?", "Keep editing"] },
+    "discard-image": {
+      act: async ({ page }) => {
+        await open(page);
+        await choose(page, "row.png", "image/png", PNG);
+        await dialog(page).getByText("row.png").waitFor();
+        await dialog(page).getByRole("button", { name: "Cancel", exact: true }).click();
+      },
+      expect: ["Discard the image?", "Keep editing"],
+    },
     "save-fails": {
       act: then(async (page) => {
         await page.route((url) => url.pathname === "/api/feedback", (route) => route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "The report couldn't be saved (EACCES). Nothing was changed." }) }));
