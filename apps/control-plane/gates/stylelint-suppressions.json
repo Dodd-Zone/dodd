@@ -113,7 +113,7 @@
   },
   "apps/control-plane/app/styles/tasks.css": {
     "selector-disallowed-list": {
-      "count": 143
+      "count": 136
     }
   },
   "apps/control-plane/app/styles/text.css": {

@@ -21,13 +21,6 @@
 .tk-close { width: 40px; min-height: 40px; display: grid; place-items: center; border: 0; background: transparent; color: var(--fg-3); cursor: pointer; }
 .tk-close:hover { color: var(--fg); }
 .tk-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius); }
-.tk-field { display: flex; flex-direction: column; gap: 3px; margin: 5px 0; font-size: 13px; color: var(--fg-3); min-width: 0; }
-.tk-field input, .tk-field select, .tk-field .sel {
-  font: inherit; font-size: 13px; color: var(--fg); background: var(--field-ground); min-height: var(--field-height);
-  border: 1px solid var(--line-strong); border-radius: var(--radius-lg); padding: 0 10px; min-width: 0; color-scheme: dark;
-}
-.tk-field input:focus, .tk-field select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-line); }
-.tk-field input::placeholder { color: var(--fg-3); } /* the hint goes under the field: inline it was clipped ("Fr") */
 .tk-error .abtn { flex: none; white-space: nowrap; }
 
 .tk-link {
