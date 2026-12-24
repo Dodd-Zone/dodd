@@ -105,6 +105,7 @@ const lists = `x0: &x0 [${Array(10).fill("a").join(", ")}]\n${[1, 2, 3, 4].map((
 const nearly = "n".repeat(99_960);
 for (const [name, raw] of [
   ["a YAML header above the limit", `---\ntitle: x\n${lists}---\nB\n`],
+  ["a header above the limit that only the reader of tasks and lessons can read", `---\ntitle: !own x\nnote: ${"n".repeat(100_000)}\n---\nB\n`],
   ["a JSON header above the limit", `---json\n${JSON.stringify({ title: "x", note: "n".repeat(100_000) })}\n---\nB\n`],
   ["a YAML header that the edit leads above it", `---\ntitle: x\nnote: ${nearly}\n---\nB\n`],
   ["a JSON header that the edit leads above it", `---json\n${JSON.stringify({ title: "x", note: nearly })}\n---\nB\n`],

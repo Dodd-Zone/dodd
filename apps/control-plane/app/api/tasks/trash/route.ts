@@ -1,4 +1,4 @@
-// GET  /api/tasks/trash — deleted tasks and brain-dump notes (content/.trash/)
+// GET  /api/tasks/trash — deleted tasks and brain-dump notes (content/.trash/); `unread`: the notes there that can't be read
 // POST /api/tasks/trash — { kind: "task", id } or { kind: "note", id } restore one
 
 import { NextResponse } from "next/server";
@@ -13,7 +13,8 @@ const log = makeLogger("tasks");
 
 export async function GET() {
   const tasks = taskStore().trashed().map((t) => ({ id: t.id, key: t.key, title: t.title, project: t.project, updated: t.updated }));
-  return NextResponse.json({ tasks, notes: trashedNotes() });
+  const { notes, skipped } = trashedNotes();
+  return NextResponse.json({ tasks, notes, ...(skipped.length ? { unread: skipped.map((s) => s.id) } : {}) });
 }
 
 export async function POST(req: Request) {

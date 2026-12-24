@@ -264,6 +264,12 @@ const reasonOf = (raw: string) => {
   check("the limit counts dates", reasonOf(dates(3_700)) === "" && /too large/.test(reasonOf(dates(3_704))));
   // The reader of tasks and lessons makes sets and maps of these.
   const strict = (yaml: string) => attempt(() => readData(splitFrontmatter(`---\n${yaml}\n---\nBody\n`)!)).ok;
+  // It keeps a date as text. A date counts the same for it, so a file that one reader takes the other takes, too.
+  for (const day of ["2026-01-01", "2026-01-01T10:20:30Z", "2026-01-01 10:20:30.5 +04:00", '"2026-01-01"']) {
+    const days = (n: number) => `days: [${Array(n).fill(day).join(", ")}]`;
+    const both = (n: number) => [strict(days(n)), reasonOf(`---\n${days(n)}\n---\nBody\n`) === ""].join();
+    check(`the date ${day} counts the same for both readers`, both(3_700) === "true,true" && both(3_704) === "false,false", `${both(3_700)} ${both(3_704)}`);
+  }
   const long = (n: number) => "k".repeat(n);
   check("the limit counts sets", strict(`a: !!set {${long(900)}}`) && !strict(`a: !!set {${Array.from({ length: 120 }, (_, i) => long(900) + i).join(", ")}}`));
   check("the limit counts maps in order", strict(`a: !!omap [b: ${long(900)}]`) && !strict(`a: !!omap [${Array.from({ length: 120 }, (_, i) => `b${i}: ${long(900)}`).join(", ")}]`));
@@ -305,6 +311,77 @@ void (async () => {
   const large = `---json\n${JSON.stringify({ title: "T", a: "j".repeat(LIMIT) })}\n---\nBody\n`;
   check("the reader of tasks and inbox notes refuses it as it refuses broken YAML", refuses(() => taskParts(large)) && refuses(() => taskFileData(large)) && refuses(() => taskParts("---\ntitle: [unclosed\n---\n")));
   check("no file was changed", [over, broken].every((file, i) => `${fs.statSync(file).mtimeMs} ${fs.readFileSync(file, "utf8")}` === before[i]));
+
+  // Every page and answer that names such a file gives the size as the reason, and a refused change leaves the file as it was.
+  process.env.CLAUDE_CONFIG_DIR = path.join(tmp, ".claude");
+  process.env.DODD_SCHEDULER = "0";
+  const REASON = "the header is too large (more than 100,000 characters when written out)";
+  /** A file whose header has exactly `size` characters when written out. */
+  const at = (id: string, size: number, fields: Record<string, string>) => {
+    const file = path.join(tmp, "content", ...id.split("/")), fill = "f".repeat(size - JSON.stringify({ ...fields, fill: "" }).length);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, `---\n${Object.entries({ ...fields, fill }).map(([k, v]) => `${k}: ${v}`).join("\n")}\n---\n\nText.\n`);
+    return file;
+  };
+  type Answer = { status: number; error?: string; warning?: string; tasks?: unknown[]; unread?: string[]; notes?: unknown[] };
+  const ask = async (route: { POST?: (r: Request) => Promise<Response>; PATCH?: (r: Request) => Promise<Response> }, body: unknown, method: "POST" | "PATCH" = "POST"): Promise<Answer> => {
+    const res = await route[method]!(new Request("http://localhost/", { method, body: JSON.stringify(body) }));
+    return { status: res.status, ...(await res.json()) };
+  };
+  const read = await import("../app/api/reports/read/route.ts"), move = await import("../app/api/missions/move/route.ts");
+  const report = (name: string) => `ops-runs/health/2026-12/2026-12-0${name}-health.md`;
+  const mission = (name: string) => `missions/2026-12-0${name}/README.md`;
+  // Marking a report as read adds some 60 characters, the longer status two.
+  for (const [what, name, size, written] of [["far enough under", "1", LIMIT - 100, true], ["just under", "2", LIMIT, false], ["above", "3", LIMIT + 1, false]] as const) {
+    let file = at(report(name), size, { title: `Report ${name}` }), text = fs.readFileSync(file, "utf8");
+    let said = await ask(read, { id: report(name).slice("ops-runs/".length), reviewed: true });
+    check(`marking a report ${what} the limit as read ${written ? "works" : "is refused with the reason"}`, written ? said.status === 200 && fs.readFileSync(file, "utf8") !== text : said.status === 500 && said.error === `Its file can't be written: ${REASON}` && fs.readFileSync(file, "utf8") === text, JSON.stringify(said));
+    file = at(mission(name), size, { type: "mission", title: `Mission ${name}`, status: "active" });
+    text = fs.readFileSync(file, "utf8");
+    said = await ask(move, { slug: `2026-12-0${name}`, toStatus: "complete" });
+    const words = name === "2" ? `its README can't be written: ${REASON}. Shorten it, then try again.` : `content/${mission(name)} can't be read: ${REASON}. Correct the file, then retry.`;
+    check(`a status change of a mission ${what} the limit ${written ? "works" : "is refused with the reason"}`, written ? said.status === 200 && fs.readFileSync(file, "utf8") !== text : said.status === 500 && said.error === words && fs.readFileSync(file, "utf8") === text, JSON.stringify(said));
+  }
+
+  const inbox = (name: string, size: number) => at(`inbox/2026-12-20-${name}.md`, size, { type: "inbox", title: name, captured: "2026-12-20T09:00:00.000Z" });
+  // A document takes fewer fields along than the archived note gets, so there is a size at which only the note can't be written.
+  for (const [name, size, route, body] of [
+    ["filing", LIMIT - 60, await import("../app/api/items/move-inbox/route.ts"), { toKind: "learning" }],
+    ["triage", LIMIT, await import("../app/api/inbox/triage/route.ts"), { tasks: [{ title: "Made up" }] }],
+  ] as const) {
+    const id = `inbox/2026-12-20-${name}.md`, file = inbox(name, size), text = fs.readFileSync(file, "utf8");
+    const said = await ask(route, { id, noteId: id, ...body });
+    check(`${name} a note just under the limit says why the note stays`, said.status === 200 && said.warning?.startsWith(`The note is still in the Inbox, because it could not be moved: ${REASON}. Shorten its header first. `) === true && fs.readFileSync(file, "utf8") === text, JSON.stringify(said).slice(0, 400));
+    inbox(name, LIMIT + 1);
+    const refused = await ask(route, { id, noteId: id, ...body });
+    check(`${name} a note above the limit is refused with the reason`, refused.status >= 400 && refused.error?.includes(REASON) === true, JSON.stringify(refused).slice(0, 400));
+  }
+  const edited = inbox("edited", LIMIT), editedText = fs.readFileSync(edited, "utf8");
+  const edit = await ask(await import("../app/api/inbox/note/route.ts"), { id: "inbox/2026-12-20-edited.md", fields: { extra: "x" } }, "PATCH");
+  check("an edit of an inbox note that leads above the limit is refused with the reason", edit.status === 400 && edit.error === REASON && fs.readFileSync(edited, "utf8") === editedText, JSON.stringify(edit).slice(0, 400));
+
+  at("vault/lessons/large/README.md", LIMIT + 1, { type: "lesson", id: "large", title: "Large" });
+  const { readLessonList } = await import("../lib/data/lesson-list.ts");
+  const lesson = readLessonList().unreadable.find((l) => l.name === "large")?.reason;
+  check("the lessons page names a lesson above the limit with the reason", lesson === `content/vault/lessons/large/README.md is not a valid lesson, so no session gets it: ${REASON}. Correct the file, then retry.`, lesson);
+  const { loadHealth } = await import("../lib/data/health.ts");
+  const unread = (await loadHealth()).unread.map((u) => `${u.place}: ${u.reason}`);
+  check("Health names a file above the limit with the reason, and a broken one as damaged", [`vault/learnings/over: Its text can be read, its fields can't: ${REASON}.`, "vault/learnings/broken: The front matter of this file is damaged."].every((part) => unread.includes(part)), unread.join(" | ").slice(0, 600));
+  const { registerHooks } = await import("node:module");
+  registerHooks({ resolve: (name, context, next) => next(name === "next/navigation" ? "next/dist/client/components/navigation.react-server.js" : name, context) });
+  const { loadLibraryPage } = await import("../lib/pages/library.ts");
+  const headers = (await loadLibraryPage()).headers.map((h) => h.reason);
+  check("the Library gives the size alone as the reason, and says of broken YAML that it is not valid", headers.includes(`content/${note("over")}: ${REASON}.`) && headers.some((h) => h.startsWith(`content/${note("broken")}: the lines between the two "---" at the top aren't valid YAML (`)), JSON.stringify(headers).slice(0, 600));
+
+  const trash = await import("../app/api/tasks/trash/route.ts"), { loadTaskSettingsPage } = await import("../lib/pages/task-settings.ts");
+  at(".trash/inbox/large.md", LIMIT + 1, { title: "Large" });
+  check("a trash in which nothing can be read is not shown as empty", (await loadTaskSettingsPage()).trash === null);
+  at(".trash/inbox/small.md", 1_000, { title: "Small" });
+  fs.writeFileSync(path.join(tmp, "content", ".trash", "inbox", "damaged.md"), "---\ntitle: a: b\n---\nText.\n");
+  const settings = await loadTaskSettingsPage(), named = settings.partial.filter((p) => p.name.startsWith("content/.trash/")).map((p) => `${p.name}: ${p.reason}`).sort();
+  check("the trash shows its notes and names the ones that can't be read", settings.trash?.map((r) => r.title).join() === "Small" && JSON.stringify(named) === JSON.stringify(["content/.trash/inbox/damaged.md: it is damaged", `content/.trash/inbox/large.md: ${REASON}`]), JSON.stringify([settings.trash, named]));
+  const answer = (await (await trash.GET()).json()) as Answer;
+  check("and so does its answer", answer.notes?.length === 1 && answer.unread?.sort().join() === "inbox/damaged.md,inbox/large.md", JSON.stringify(answer).slice(0, 400));
 
   fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   console.log(`\n${pass}/${total} passed`);
