@@ -129,7 +129,7 @@ export const S07 = {
       ...P30.states["report-unreadable"], write: P30.write, url: `/system?tab=feedback&report=${DAMAGED}`,
       act: ({ page }) => press(page, panel(page), "Reject"), expect: "Delete this report for good? It can't be read, so there is no copy of it.",
     },
-    shortcuts: { only: "wide", act: async ({ page }) => { await page.locator("nav a[href]").first().waitFor(); await settled(page); await page.keyboard.press("?"); }, expect: (page) => page.getByRole("dialog", { name: "Keyboard shortcuts" }) },
+    shortcuts: { only: "wide", url: "/tasks", act: async ({ page }) => { await page.locator("nav a[href]").first().waitFor(); await settled(page); await page.keyboard.press("?"); }, expect: (page) => page.getByRole("dialog", { name: "Keyboard shortcuts" }) },
 
     archive: "not on this page: to archive asks nothing and can be undone (P14 archive-undo)",
     restore: "not on this page: to restore asks nothing in the trash (P09), and asks for a reason in the history of Review (P04 ask-restore)",
