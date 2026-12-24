@@ -280,6 +280,7 @@ await check("the defaults are the tokens of @dodd/ui, and every other name point
     if (name.startsWith("--dodd-") || name === "color-scheme") continue;
     assert.match(value, /^var\(--[\w-]+\)$/, `${name} has no value of its own`);
   }
+  assert.equal(new Map(own).get("--font-display"), "var(--dodd-font-sans)", "the frame loads no font file, so headings take the text's font");
   // Nothing outside the block writes a corner, a text size or a colour by hand.
   const rest = css.replace(block, "").replace(/\/\*[\s\S]*?\*\//g, "");
   assert.doesNotMatch(rest, /border(?:-[a-z]+)*-radius\s*:\s*[1-9]/, "a corner comes from a token");
@@ -310,6 +311,13 @@ await check("no coloured bar at a left edge; a step and a callout say their stat
   assert.equal(new Set(callouts.map(drawing)).size, 5);
   assert.deepEqual(callouts.map((c) => c.querySelector(".dk-spoken").textContent), ["OK: ", "Warning: ", "Error: ", "Note: ", "Note: "]);
   assert.deepEqual(callouts.map((c) => c.children.length), [2, 2, 2, 2, 2]);
+});
+
+await check("a plain table has quiet lines, and every style of the report's own wins over them", () => {
+  const rules = css.replace(/\/\*[\s\S]*?\*\//g, "").split("\n").filter((line) => /body table/.test(line));
+  assert.ok(rules.length >= 4, rules.join("\n"));
+  for (const line of rules) assert.match(line, /^(@media [^{]+\{ )?:where\([^{}]*body table/, "at zero specificity");
+  assert.match(css, /\.dk-table-wrap table \{[^}]*border: 0;/, "no second frame inside the box of dodd-table");
 });
 
 await check("a plain table or pre takes the focus only while it scrolls sideways", async () => {

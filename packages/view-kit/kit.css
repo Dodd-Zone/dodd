@@ -3,7 +3,9 @@
  * src/kit.selftest.mjs compares them. The shorter names (--surface-*, --fg*, --accent, --project-accent, the status
  * colours) are what a report, the workspace stylesheet or the host may set; the rules read those, and no colour
  * or font is written here. The :where(:root) defaults have zero specificity, so they only fill in
- * what a document doesn't define. Dark only. */
+ * what a document doesn't define. Dark only.
+ * A report's frame loads no font file, so headings take the font of the text: the display font of @dodd/ui comes with
+ * the dashboard, and in the frame it would be another fallback than the text beside it. */
 
 /* tokens:start */
 :where(:root) {
@@ -32,7 +34,7 @@
   --accent: var(--dodd-color-emerald); --accent-fg: var(--dodd-color-on-emerald);
   --ok: var(--dodd-color-emerald); --warn: var(--dodd-color-amber); --danger: var(--dodd-color-coral); --info: var(--dodd-color-blue);
   --ok-weak: var(--dodd-color-tint-emerald); --warn-weak: var(--dodd-color-tint-amber); --danger-weak: var(--dodd-color-tint-coral); --info-weak: var(--dodd-color-tint-blue);
-  --font-sans: var(--dodd-font-sans); --font-display: var(--dodd-font-display); --font-mono: var(--dodd-font-mono);
+  --font-sans: var(--dodd-font-sans); --font-display: var(--dodd-font-sans); --font-mono: var(--dodd-font-mono);
   --radius: var(--dodd-radius-md); --radius-tile: var(--radius);
   --space-2: var(--dodd-space-xs); --space-4: var(--dodd-space-sm); --space-5: var(--dodd-space-md); --space-6: var(--dodd-space-lg); --space-7: var(--dodd-space-xl);
   --text-page: var(--dodd-type-page-title-size); --text-title: var(--dodd-type-section-title-size); --text-body: var(--dodd-type-body-size); --text-meta: var(--dodd-type-meta-size); --text-label: var(--dodd-type-meta-size);
@@ -53,8 +55,13 @@ a, .dk-link { color: var(--accent); }
 :where(h3, h4, h5, h6) { font: var(--dodd-type-row-title-weight) var(--dodd-type-row-title-size)/1.45 var(--font-sans); }
 :where(code, kbd, samp, pre) { font-family: var(--font-mono); font-size: var(--dodd-type-mono-size); }
 :where(pre) { max-width: 100%; overflow-x: auto; padding: var(--space-6); border: var(--dodd-border-width) solid var(--line); border-radius: var(--radius); background: var(--dodd-color-sidebar); }
+/* A table without a class has the quiet lines of the other tables; border="0" says that a table has none. */
+:where(body table:not([border="0"])) { border-collapse: collapse; border: var(--dodd-border-width) solid var(--line); font-variant-numeric: tabular-nums; }
+:where(body table:not([border="0"]) th, body table:not([border="0"]) td) { padding: var(--space-4) var(--space-5); border: 0 solid var(--line); border-bottom-width: var(--dodd-border-width); }
+:where(body table:not([border="0"]) th) { color: var(--fg-3); background: var(--dodd-color-sidebar); font-weight: var(--dodd-type-row-title-weight); }
+:where(body table:not([border="0"]) th:not([align])) { text-align: left; }
 /* A wide plain table scrolls in its own box on a narrow screen. */
-@media (max-width: 760px) { :where(body table) { display: block; max-width: 100%; overflow-x: auto; } }
+@media (max-width: 760px) { :where(body table) { display: block; width: fit-content; max-width: 100%; overflow-x: auto; } }
 
 /* A status: sign and word, in its colour, without a fill. */
 .dk-pill { display: inline-flex; align-items: center; gap: var(--space-2); max-width: 100%; vertical-align: middle; color: var(--fg-2); font: var(--dodd-type-meta-weight) var(--text-meta)/1.4 var(--font-sans); }
@@ -97,7 +104,7 @@ dodd-progress[data-tone="info"] .dk-bar-fill { background: var(--info); }
 
 /* dodd-table */
 .dk-table-wrap { overflow-x: auto; border: var(--dodd-border-width) solid var(--line); border-radius: var(--radius-tile); }
-.dk-table-wrap table { display: table; width: 100%; border-collapse: collapse; font: var(--dodd-type-meta-weight) var(--text-meta)/1.4 var(--font-sans); font-variant-numeric: tabular-nums; }
+.dk-table-wrap table { display: table; width: 100%; border: 0; border-collapse: collapse; font: var(--dodd-type-meta-weight) var(--text-meta)/1.4 var(--font-sans); font-variant-numeric: tabular-nums; }
 .dk-table-wrap th, .dk-table-wrap td { height: calc(var(--dodd-size-control) + var(--space-2)); padding: var(--space-4) var(--space-5); text-align: left; vertical-align: top; border-bottom: var(--dodd-border-width) solid var(--line); }
 .dk-table-wrap th { color: var(--fg-3); font-weight: var(--dodd-type-row-title-weight); background: var(--dodd-color-sidebar); white-space: nowrap; }
 .dk-table-wrap tr:last-child td { border-bottom: 0; }
