@@ -1,32 +1,25 @@
-// What the 404 page (app/not-found.tsx) shows: the page heading, the state kit's empty block, and a link to each
-// destination the rail shows. Pure markup, so scripts/not-found.selftest.ts can render it.
+"use client";
+
+// What the page for an unknown address (app/not-found.tsx) shows. The menu stands beside it, so it brings one link and no second menu.
 
 import Link from "next/link";
-import { PageHeading } from "@/components/ui/PageFrame";
-import { EmptyBlock } from "@/components/ui/StateBlocks";
-import type { NavDestination } from "@/lib/nav";
+import { usePathname } from "next/navigation";
+import { EmptyState, TextLink } from "@dodd/ui";
+import { PageTitle } from "@/components/shell/TopBar";
+import { NOT_FOUND_TITLES } from "@/lib/page-titles";
+import { idOf } from "@/lib/pages/words";
 
-export function NotFoundView({ places }: { places: NavDestination[] }) {
+const LONGEST = 60;
+
+export function NotFoundView() {
+  const address = [...idOf(usePathname() ?? "")];
+  const shown = address.length > LONGEST ? `${address.slice(0, LONGEST - 1).join("")}…` : address.join("");
   return (
-    <div className="jv-page not-found">
-      <PageHeading title="Page not found" sub="Nothing lives at this address." />
-      <EmptyBlock
-        title="This address does not match a page"
-        actions={
-          <Link href="/" className="c-btn c-btn--open">
-            <span>Go to Overview</span>
-          </Link>
-        }
-      >
-        The page may have moved or never existed. Check the address, or open one of the places below.
-      </EmptyBlock>
-      <nav aria-label="Places" className="nf-places">
-        {places.map((p) => (
-          <Link key={p.id} href={p.href} className="c-btn c-btn--secondary">
-            <span>{p.label}</span>
-          </Link>
-        ))}
-      </nav>
-    </div>
+    <>
+      <PageTitle title={NOT_FOUND_TITLES.page} />
+      <div className="dodd-page">
+        <EmptyState text={`There is no page at “${shown}”: it may have moved, or the address has a typing error.`} action={<TextLink as={Link} href="/" label="Go to Overview" />} />
+      </div>
+    </>
   );
 }
