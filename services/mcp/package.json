@@ -9,7 +9,7 @@
     "dodd-mcp": "./bin/dodd-mcp.mjs"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit",
+    "typecheck": "node node_modules/typescript-7/bin/tsc --noEmit",
     "selftest": "node ../../ops/scripts/run-scripts.mjs src/pack-tools.selftest.ts src/local-day.selftest.ts src/selftest.ts src/project-context.selftest.ts src/project-boundary.selftest.ts src/loopback.selftest.ts src/activity-actor.selftest.ts src/feedback.selftest.ts"
   },
   "dependencies": {
@@ -25,6 +25,7 @@
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
-    "typescript": "^5.7.2"
+    "typescript": "^5.7.2",
+    "typescript-7": "npm:typescript@7.1.2"
   }
 }
