@@ -185,6 +185,15 @@ flow("project.addresses", desktop, async ({ page, go }) => {
   assert.match(await text(alerts(page).first()), /This project has no tab “burndown”, so the overview is shown/);
   assert.deepEqual(await tabs(page).locator("[aria-current='page']").allInnerTexts(), ["Overview"]);
 
+  // A project whose file is in the older form can have no tabs of its own: the notice says so as Settings does.
+  await changed("content/tasks/settings.yaml", "projects:\n  - {key: SIDE, name: Side project}\n", () => changed("content/projects/side/project.yaml", "project: SIDE\nname: Side\n", async () => {
+    const older = "This project's file is in an older form: content/projects/side/project.yaml. For a logo, repositories and tabs of its own here, ask an agent to bring the file up to date.";
+    await go(url("SIDE", "?tab=weekly"));
+    await eventually(async () => assert.equal(await text(alerts(page).first()), `Warning: This project has no tab “weekly”, so the overview is shown. ${older}`));
+    await go(url("SIDE", "?tab=settings"));
+    await eventually(async () => assert.ok((await text(page.locator("main"))).includes(older)));
+  }));
+
   // While a project's file can't be used nobody can say that there is no such project.
   await changed("content/projects/broken/project.yaml", "version: 1\nkey: CRACK\nname: [\n", async () => {
     await go(url("CRACK"));
@@ -371,9 +380,35 @@ flow("project.overview-room", desktop, async ({ page, go, shot }) => {
         await eventually(async () => assert.match(await text(full), /1 of 2.*Agent working now · \d+ min.*\d waiting/));
         await expectRoom(false);
         await shot("overview-full-row");
+        for (const width of [1960, 2060]) {
+          await page.setViewportSize({ width, height: 1080 });
+          await expectRoom(false);
+        }
         await page.setViewportSize({ width: 2100, height: 1080 });
         await expectRoom(true);
         await shot("overview-full-row-2100");
+        // Also beside the longest key there is, and in one column beside an open record.
+        const roomy = () => eventually(async () => {
+          const room = await rows.evaluateAll((all) => {
+            const keys = all.map((row) => [...row.querySelectorAll("[data-part='key'] *, [data-part='key']")].findLast((e) => e.textContent === "ATLAS"));
+            for (const key of keys) key.textContent = "LONGESTKEY";
+            const rooms = all.map((row) => Math.round(row.querySelector("[data-part='main']").getBoundingClientRect().width));
+            for (const key of keys) key.textContent = "ATLAS";
+            return rooms;
+          });
+          assert.ok(room.length === 2 && room.every((px) => px >= 400), room.join());
+        });
+        for (const width of [2100, 2060, 1960, 1920]) {
+          await page.setViewportSize({ width, height: 1080 });
+          await roomy();
+        }
+        await go(url("ATLAS", "?tab=overview&mission=2026-12-01-payout-rounding"));
+        await page.locator(".dodd-panel").waitFor();
+        for (const width of [1780, 1800, 1920]) {
+          await page.setViewportSize({ width, height: 1080 });
+          await roomy();
+        }
+        await shot("overview-full-row-record");
       });
     } finally { fs.rmSync(path.join(ws, roadmap), { recursive: true }); }
   }));
@@ -426,6 +461,25 @@ flow("project.rows", { server: "empty" }, async ({ page, phone, go }) => {
   const arrow = await away.boundingBox();
   await page.mouse.click(arrow.x + arrow.width / 2, arrow.y + arrow.height / 2);
   await page.waitForURL((u) => u.pathname === "/roadmaps/payments-2027");
+});
+
+// Its rows are narrow beside another column: a long title gives way there, not what happened.
+flow("project.long-activity", { server: "empty" }, async ({ page, phone, go }) => {
+  const now = new Date().toISOString(), log = `.dodd/activity/${now.slice(0, 7)}.jsonl`;
+  const title = "A title that goes on for as long as anybody could type it and a bit further still, until nobody reads it";
+  const kept = fs.existsSync(path.join(ws, log)) ? fs.readFileSync(path.join(ws, log), "utf8") : "";
+  const line = JSON.stringify({ at: now, kind: "task.edited", ref: "T-0191", title: "T-0191", detail: "due", due: { from: null, to: `${now.slice(0, 4)}-12-24` }, actor: "claude", via: "mcp" });
+  const task = `---\nid: T-0191\nkey: ATLAS-191\ntitle: "${title}"\nstatus: todo\nowner: me\nproject: ATLAS\ncreated: "${now}"\nupdated: "${now}"\n---\n\nMade up.\n`;
+  await changed("content/tasks/T-0191-long.md", task, () => changed(log, `${kept}${line}\n`, async () => {
+    for (const width of phone ? [390, 360] : [1920, 1680, 1440, 1280, 1000]) {
+      await page.setViewportSize({ width, height: 900 });
+      await go(url("ATLAS", "?tab=overview"));
+      const name = part(page, "Recent activity").locator(".dodd-row").filter({ hasText: "ATLAS-191" }).locator("[data-part='title']").first();
+      await name.waitFor();
+      assert.equal(await name.textContent(), `ATLAS-191 "${title}" due date set to 24 Dec`, "all of it is there");
+      assert.equal(await name.evaluate((e) => e.scrollHeight > e.clientHeight + 1), false, `${width}: what happened can be seen`);
+    }
+  }));
 });
 
 flow("project.panel", { server: "empty" }, async ({ page, phone, go }) => {
