@@ -11,11 +11,12 @@ export type Question = { n?: number } & (
   | { kind: "request"; id: string; action: string; input: unknown; digest: string; prompt: { action: string; destination: string; effect: string } }
 );
 
-/** The focus starts on Cancel, and a press in the first half second counts for nothing: the frame decides when it asks, and may do that under a press or a key that was meant for the page. */
+/** The focus starts on Cancel, and a press in the first half second counts for nothing, also one on the cross or beside the dialog: the frame decides when it asks, and may do that under a press or a key that was meant for the page. */
 export function DocumentQuestion({ question, from, cancel, onAnswer }: { question: Question; from: string; cancel: RefObject<HTMLButtonElement | null>; onAnswer: (yes: boolean) => void }) {
   const tooSoon = usePressGuard(true);
   const press = (yes: boolean) => (e: MouseEvent) => { if (!tooSoon(e)) onAnswer(yes); };
-  const no = () => onAnswer(false);
+  /** Escape and Back come without a press. */
+  const no = (e?: MouseEvent) => { if (!e || !tooSoon(e)) onAnswer(false); };
   const back = <Button ref={cancel} onClick={press(false)}>Cancel</Button>;
   if (question.kind === "link") {
     return (

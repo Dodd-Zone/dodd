@@ -241,12 +241,25 @@ function writeGithubRows(dir, reviewAt) {
   fs.writeFileSync(path.join(dir, "rows.json"), JSON.stringify({ rows, table, cached: false }));
 }
 
+/** Inbound's list is drawn in the browser from what the server sends along: the page's data, in the pieces of the answer. */
+function viewOf(html) {
+  const sent = [...html.matchAll(/self\.__next_f\.push\((\[1,"(?:[^"\\]|\\.)*"\])\)<\/script>/g)].map((m) => JSON.parse(m[1])[1]).join("");
+  const line = sent.split("\n").find((l) => l.includes('"rows":[') && l.includes('"sources":['));
+  assert.ok(line, "the page sends the list's data");
+  return JSON.parse(line.slice(line.indexOf(":") + 1));
+}
+
 async function checkInbound(workspace, get, origin) {
-  const page = async (route) => {
-    const response = await get(route);
+  // Where an address ends up (one with old names goes on to the new one), and the answer there.
+  const arrive = async (route) => {
+    const response = await get(route, { redirect: "manual" });
+    const body = await response.text();
+    const to = response.headers.get("location") ?? body.match(/http-equiv="refresh" content="\d+;\s*url=([^"]+)"/i)?.[1]?.replaceAll("&amp;", "&");
+    if (to) return arrive(to.replace(/^https?:\/\/[^/]+/, ""));
     assert.equal(response.status, 200, route);
-    return response.text();
+    return { route, body };
   };
+  const page = async (route) => (await arrive(route)).body;
   const feed = async () => {
     const response = await get("/api/inbound");
     assert.equal(response.status, 200);
@@ -271,9 +284,10 @@ async function checkInbound(workspace, get, origin) {
     assert.ok(found, "the page carries the shell's counts");
     return found[1] === "null" || (found[1] === "0" && found[2] === "true") ? "unavailable" : found[1];
   };
-  const rowKeys = (html) => [...html.matchAll(/<tr\b[^>]*\bdata-row-key="([^"]+)"/g)].map(match => match[1]);
+  /** The keys of the records that are not archived, with a source's filter if one is named. */
+  const held = (html, filter) => viewOf(html).rows.filter((r) => r.state !== "archived" && (!filter || r.filters.includes(filter))).map((r) => r.key);
 
-  assert.match(await page(BOOKMARK), /No Inbound sources are installed/);
+  assert.deepEqual(viewOf(await page(BOOKMARK)).sources, []);
   assert.deepEqual((await feed()).tabs, []);
 
   const github = installProvider(workspace, GITHUB_PACK, "github", `
@@ -291,26 +305,21 @@ async function checkInbound(workspace, get, origin) {
   // The dashboard rechecks module roots after its two-second contribution cache expires.
   await delay(2100);
 
-  const bookmarked = await page(BOOKMARK);
-  assert.deepEqual(rowKeys(bookmarked), [REVIEW_KEY], "saved GitHub filter selects the review row");
-  assert.deepEqual(rowKeys(await page(`${BOOKMARK}&tab=broken&filter=unknown`)), [REVIEW_KEY], "first query values win");
-  const missing = await page("/inbound?tab=missing&filter=unknown");
-  assert.deepEqual(rowKeys(missing), [REVIEW_KEY, ROUTINE_KEY], "unknown tab and filter use the defaults");
-  assert.match(missing, /No installed source is called “missing”; showing github/, "and say the asked source is not there");
-  assert.match(missing, />broken<span class="ib-seg-count">could not read<\/span>/, "a failed source's tab says so instead of a count of 0");
-  assert.ok(bookmarked.includes("Review &lt;fixture&gt; &amp; details"));
-  assert.ok(bookmarked.includes('href="https://example.invalid/reviews/17?title=fix%20docs&amp;mode=open"'));
-  const reviewChip = bookmarked.match(/<a\b[^>]*\bhref="([^"]+)"[^>]*>Awaiting my review</);
-  assert.ok(reviewChip, "the review filter is a link");
-  assert.equal(new URL(reviewChip[1].replaceAll("&amp;", "&"), `${origin}${BOOKMARK}`).href, `${origin}${BOOKMARK}`);
-  const links = [...bookmarked.matchAll(/<a\b[^>]*\bhref="([^"]+)"/g)]
-    .map(match => new URL(match[1].replaceAll("&amp;", "&"), `${origin}${BOOKMARK}`));
-  const followUp = links.find(link => link.origin === origin && link.pathname === "/inbound" &&
-    link.searchParams.get("filter") === FOLLOW_UP_FILTER);
-  assert.ok(followUp, "filter link encodes its query value");
-  assert.equal(followUp.searchParams.get("tab"), "github");
-  assert.deepEqual(rowKeys(await page(followUp.pathname + followUp.search)), [ROUTINE_KEY], "the decoded filter selects its own row");
-  console.log("PASS Inbound bookmarks, query fallback and encoded links");
+  const bookmarked = await arrive(BOOKMARK);
+  assert.equal(bookmarked.route, "/inbound?filter=review&source=github", "the old tab is the new source");
+  assert.deepEqual(held(bookmarked.body, "review"), [REVIEW_KEY], "saved GitHub filter selects the review row");
+  const twice = new URL((await arrive(`${BOOKMARK}&tab=broken&filter=unknown`)).route, origin).searchParams;
+  assert.deepEqual([twice.get("source"), twice.get("filter")], ["github", "review"], "first query values win");
+  const missing = viewOf(await page("/inbound?tab=missing&filter=unknown"));
+  assert.ok(!missing.sources.some((s) => s.id === "missing"), "an unknown source stays unknown");
+  assert.match(JSON.stringify(missing.partial), /Synthetic sibling read failed/, "a failed source is named with its reason, not counted as 0");
+  const view = viewOf(bookmarked.body);
+  assert.equal(view.rows.find((r) => r.key === REVIEW_KEY).title, "Review <fixture> & details");
+  assert.ok(view.filters[FOLLOW_UP_FILTER], "a source's own filter is offered");
+  assert.deepEqual(held(bookmarked.body, FOLLOW_UP_FILTER), [ROUTINE_KEY], "and holds its own row");
+  const opened = await (await get(`/api/inbound/record?id=${encodeURIComponent(`github:${REVIEW_KEY}`)}`)).json();
+  assert.equal(opened.url, REVIEW_URL, "the record has its address at the source");
+  console.log("PASS Inbound bookmarks, query fallback and source filters");
 
   const before = await feed();
   assert.deepEqual(before.sources.github.rows.map(({ source, key }) => [source, key]), [
@@ -335,12 +344,13 @@ async function checkInbound(workspace, get, origin) {
   const archiveFile = path.join(workspace, ".dodd", "inbound", "archive.json");
   const archive = fs.readFileSync(archiveFile, "utf8");
   assert.equal(JSON.parse(archive)[`github:${REVIEW_KEY}`].activityAt, REVIEW_AT);
-  assert.deepEqual(rowKeys(await page(BOOKMARK)), []);
+  assert.deepEqual(held(await page(BOOKMARK), "review"), []);
   assert.deepEqual((await feed()).all.map(row => row.key), [ROUTINE_KEY]);
   assert.deepEqual(reviewIds(await review()), [], "archiving the row in Inbound clears it from Review");
   assert.equal(railCount(await page(BOOKMARK)), "unavailable", "and from the rail count, which stays open while a source is broken");
   writeGithubRows(github, "2026-01-02T00:00:00Z");
-  assert.deepEqual(rowKeys(await page(BOOKMARK)), [REVIEW_KEY], "new activity resurfaces the same row");
+  const back = await page(BOOKMARK);
+  assert.deepEqual(held(back, "review"), [REVIEW_KEY], "new activity resurfaces the same row");
   assert.deepEqual(reviewIds(await review()), [`inbound:github/${REVIEW_KEY}`], "and the same Review item");
   assert.equal(railCount(await page(BOOKMARK)), "1", "and the rail count");
   console.log("PASS Inbound source identity, archive, reappearance and independent source failure");
@@ -350,7 +360,7 @@ async function checkInbound(workspace, get, origin) {
   assert.equal((await feed()).sources.github, undefined);
   const fallback = await page(BOOKMARK);
   assert.match(fallback, /Synthetic sibling read failed/);
-  assert.deepEqual(rowKeys(fallback), []);
+  assert.deepEqual(held(fallback), []);
   assert.deepEqual(reviewIds(await review()), [], "a disabled provider leaves no decision request in Review");
   assert.equal(railCount(fallback), "unavailable", "a disabled provider is not counted in the rail");
   assert.equal(fs.readFileSync(archiveFile, "utf8"), archive);
@@ -439,9 +449,11 @@ async function checkPackPage(workspace, page, get) {
   const githubRows = JSON.parse(fs.readFileSync(path.join(github, "rows.json"), "utf8"));
   fs.writeFileSync(path.join(github, "rows.json"), JSON.stringify({ ...githubRows, ...partialRead }));
   const inbound = await page("/inbound?tab=github");
-  assert.match(inbound, /github could not be read in full: Only some rows could be read\./, "Inbound warns about a partial read");
-  assert.ok(inbound.includes(partialRead.detail) && inbound.indexOf(partialRead.detail) < inbound.indexOf(`data-row-key="${REVIEW_KEY}"`), "with its detail above the rows it returned");
-  assert.match(inbound, />github<span class="ib-seg-count">2\+<\/span>/, "and its tab says there may be more");
+  const read = viewOf(inbound);
+  assert.equal(read.sources.find((s) => s.id === "github").note, "read in part", "Inbound warns about a partial read");
+  const said = read.partial.find((p) => p.name === "github").reason;
+  assert.ok(said.includes(partialRead.error) && said.includes(partialRead.detail), "with what was wrong");
+  assert.ok(read.rows.some((r) => r.source === "github"), "beside the rows it returned");
   fs.writeFileSync(path.join(github, "rows.json"), JSON.stringify(githubRows));
   console.log("PASS pack page filters, cell titles, source detail and the old Inbound address");
 }

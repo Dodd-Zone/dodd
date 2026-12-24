@@ -4,17 +4,19 @@
 // Styles: app/styles/dodd-project.css. Pinned by scripts/project-page.selftest.ts and e2e/specs/38-project-page.spec.mjs.
 
 import Link from "next/link";
-import { useState } from "react";
-import { CopyButton, MissionRow, Progress, Row, RowFact, RowList, Status, Tag, TaskRow, Time, ValueWidget, WorkingNow } from "@dodd/ui";
+import { useContext, useMemo, useState } from "react";
+import { CopyButton, Icon, MissionRow, Progress, Row, RowFact, RowList, Status, Tag, TaskRow, Time, ValueWidget, WorkingNow } from "@dodd/ui";
 import { isOpen } from "@dodd/tasks/derive";
 import type { Task } from "@dodd/tasks";
 import { FeedRow } from "@/components/activity/FeedRow";
+import { RecordLinks, type RecordLink } from "@/components/page/record-context";
 import { useLast, useProjectPage } from "@/components/projects/project-context";
+import { useShownRows } from "@/components/projects/ProjectRecords";
 import { RefreshControl } from "@/components/ui/RefreshControl";
 import type { PageView } from "@/lib/pages/page-view";
 import type { TabProject } from "@/lib/pages/project-tab";
 import { stateOf } from "@/lib/pages/task-fields";
-import { recordHref } from "@/lib/pages/project-records";
+import { recordAt } from "@/lib/pages/project-records";
 import { counted } from "@/lib/pages/words";
 import type { WorktreeRow } from "@/lib/project-worktrees";
 import type { TieAgent } from "@/lib/ties";
@@ -38,12 +40,12 @@ function FactValue({ fact: { label, state, value, unit, asOf } }: { fact: Fact }
   return <li><ValueWidget label={label} state={state} value={value} unit={unit} asOf={asOf ? { value: asOf, ...clock } : null} /></li>;
 }
 
-function Agent({ agent: { task, branch, href, startedAt }, tasks }: { agent: TieAgent; tasks: (id: string) => string }) {
+function Agent({ agent: { task, branch, href, startedAt }, link }: { agent: TieAgent; link: (id: string) => RecordLink }) {
   const { clock } = useProjectPage();
   const title = task?.title ?? (branch ? `Branch ${branch}` : "No task");
   return (
     <Row
-      as={Link} recordKey={task ? task.key ?? task.id : null} title={title} href={task ? tasks(task.id) : null}
+      recordKey={task ? task.key ?? task.id : null} title={title} {...(task ? link(task.id) : {})}
       meta={[<WorkingNow key="mark" {...clock} as={Link} startedAt={startedAt} href={href} of={title} />]}
     />
   );
@@ -80,7 +82,15 @@ export function OverviewTab({ project: { key }, view }: { project: TabProject; v
   const [allTrees, setAllTrees] = useState(false);
   const trees = worktrees?.worktrees?.rows ?? [];
   const tab = (id: string) => `/projects/${enc(key)}?tab=${id}`;
-  const taskHref = (id: string) => recordHref(key, "tasks", id);
+  const here = useContext(RecordLinks)!;
+  /** Its link on this page, where that is a task or a mission. */
+  const opens = (href: string | null) => {
+    const record = recordAt(href);
+    return record && here[record.kind](record.id);
+  };
+  // Who works now comes last, up to a second later: nobody waits for that.
+  const read = Boolean(missions && roadmaps && tasks && activity);
+  useShownRows(useMemo(() => (read ? [...(missions?.rows ?? []).map((m) => ({ ...m, project: key })), ...(tasks?.rows ?? [])] : null), [read, missions, tasks, key]));
   const active = (rows: Awaited<Overview["missions"]>["rows"]) => rows.filter((m) => m.status === "active");
   return (
     <div className="dodd-project-overview">
@@ -103,7 +113,7 @@ export function OverviewTab({ project: { key }, view }: { project: TabProject; v
                 const tie = ties?.missions[m.slug], session = first(tie?.working);
                 return (
                   <MissionRow
-                    key={m.slug} {...clock} as={Link} href={recordHref(key, "missions", m.slug)} recordKey={key} title={m.title} progress={m.progress}
+                    key={m.slug} {...clock} as={Link} {...here.mission(m.slug)} recordKey={key} title={m.title} progress={m.progress}
                     session={session} waiting={tie?.waiting.length ? { count: tie.waiting.length, href: `/review?project=${enc(key)}` } : undefined} lastActivity={m.lastActivity}
                     status={session || clock.now - m.lastActivity < QUIET_MS ? { kind: "done", label: "On track" } : { kind: "todo", label: "Quiet" }}
                   />
@@ -119,7 +129,7 @@ export function OverviewTab({ project: { key }, view }: { project: TabProject; v
           {(v) => (
             <ul data-part="bars">
               {v.rows.map(({ slug, title, counts }) => (
-                <li key={slug}><Progress as={Link} href={`/roadmaps/${enc(slug)}`} label={title} showLabel figure="of" total={counts.total} done={counts.done} running={counts.doing} waiting={counts.waiting} blocked={counts.blocked} /></li>
+                <li key={slug}><Progress as={Link} href={`/roadmaps/${enc(slug)}`} label={title} showLabel figure="of" total={counts.total} done={counts.done} running={counts.doing} waiting={counts.waiting} blocked={counts.blocked} /><Icon name="chevron-right" /></li>
               ))}
             </ul>
           )}
@@ -128,7 +138,7 @@ export function OverviewTab({ project: { key }, view }: { project: TabProject; v
           {(v) => (
             <RowList label="Recent tasks" layout="task">
               {v.rows.map((t) => (
-                <TaskRow key={t.id} {...clock} as={Link} href={taskHref(t.id)} recordKey={t.key ?? t.id} title={t.title} owner={t.owner} due={isOpen(t as Task) ? t.due : null} status={stateOf(t as Task, v.statuses, dateInZone(clock.now, clock.timeZone))} />
+                <TaskRow key={t.id} {...clock} {...here.task(t.id)} recordKey={t.key ?? t.id} title={t.title} owner={t.owner} due={isOpen(t as Task) ? t.due : null} status={stateOf(t as Task, v.statuses, dateInZone(clock.now, clock.timeZone))} />
               ))}
             </RowList>
           )}
@@ -136,7 +146,7 @@ export function OverviewTab({ project: { key }, view }: { project: TabProject; v
       </div>
       <div data-part="now">
         <Part id="agents" title="Agents working now" view={ties} all={ties && !ties.error && !ties.partial.length ? `${ties.working.length} active` : undefined} none={(v) => (v.working.length ? null : "No agent works on it now")} rows={2}>
-          {(v) => <RowList label="Agents working now" layout={{ key: 88 }}>{v.working.map((a) => <Agent key={a.session} agent={a} tasks={taskHref} />)}</RowList>}
+          {(v) => <RowList label="Agents working now" layout={{ key: 88 }}>{v.working.map((a) => <Agent key={a.session} agent={a} link={here.task} />)}</RowList>}
         </Part>
         <Part
           id="worktrees" title="Worktrees" view={worktrees} hidden={(v) => !v.worktrees && !v.partial.length} count={(v) => (v.worktrees?.state === "ok" ? v.worktrees.total : undefined)}
@@ -146,7 +156,7 @@ export function OverviewTab({ project: { key }, view }: { project: TabProject; v
           {(v) => (v.worktrees ? <RowList label="Worktrees">{v.worktrees.rows.slice(0, allTrees ? undefined : FEW).map((w) => <Worktree key={w.path} row={w} />)}</RowList> : null)}
         </Part>
         <Part id="activity" title="Recent activity" view={activity} all={{ href: `/activity?project=${enc(key)}`, label: "All activity" }} none={(v) => (v.rows.length ? null : "Nothing happened yet")} rows={5}>
-          {(v) => <RowList label="Recent activity" layout={{ lead: 72 }}>{v.rows.map((e) => <FeedRow key={e.id} event={e} {...clock} ago />)}</RowList>}
+          {(v) => <RowList label="Recent activity" layout={{ lead: 72 }}>{v.rows.map((e) => <FeedRow key={e.id} event={e} {...clock} ago here={opens(e.href)} />)}</RowList>}
         </Part>
       </div>
     </div>

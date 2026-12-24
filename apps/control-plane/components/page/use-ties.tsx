@@ -5,10 +5,11 @@
 // A record in the panel takes them from TiesContext.
 
 import { createContext, useCallback, useEffect, useRef, useState, type RefObject } from "react";
-import { InlineAlert } from "@dodd/ui";
+import Link from "next/link";
+import { InlineAlert, RowFact } from "@dodd/ui";
 import { firstNames } from "@/lib/pages/words";
 import { KIND_NAMES } from "@/lib/review-queue";
-import type { Ties } from "@/lib/ties";
+import type { Ties, TieWaiting } from "@/lib/ties";
 
 /** What a source is called on the page. */
 const SOURCES: Record<string, string> = {
@@ -28,7 +29,11 @@ export interface TiesRead {
   reading: boolean;
   read: () => void;
 }
-export const TiesContext = createContext<Ties | null>(null);
+export const TiesContext = createContext<Pick<Ties, "missions"> | null>(null);
+
+/** What a roadmap step waits for, in its row. An action of the owner can't be decided in Review: it is done, and the row opens its task already. */
+export const StepWaits = ({ waiting, of }: { waiting: TieWaiting; of: string }) =>
+  waiting.kind === "owner" ? <RowFact tone="attention" text="Waiting on you" /> : <RowFact as={Link} tone="attention" text="Decide in Review" href={waiting.href} of={of} />;
 
 /** `query`: the part a page needs, as the route takes it: "roadmap=<slug>". */
 export function useTies(query = ""): TiesRead {

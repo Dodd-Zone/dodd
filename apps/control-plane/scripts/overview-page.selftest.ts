@@ -1,6 +1,7 @@
 // Self-test: Overview (components/overview/Overview.tsx), drawn without a browser.
 //   - a number that isn't known is a dash, one read in part has a "+" and its reason, and only a change that is known is shown;
-//   - Health says "Check result" for a run whose result needs a look, puts a failure first and folds into one line when all is well;
+//   - Health says "Check result" for a run whose result needs a look, puts a failure first, says of one that ended well since when it
+//     failed, without a check beside it, and folds into one line when all is well;
 //   - one alert above the numbers names every source that can't be read, once; the parts say what isn't known, and the others stay.
 // The numbers are in overview.selftest.ts, the rest in e2e/specs/36-overview.spec.mjs.
 // Run: node --import tsx scripts/overview-page.selftest.ts
@@ -39,6 +40,10 @@ test("Overview", async () => {
   assert.match(quiet.text("health"), /All healthy.*2 job runs ok in 24h.*1 pack current.*last backup yesterday 23:28/);
   assert.doesNotMatch(quiet.html, /dodd-alert|data-tone="(amber|coral)"|lower is better/, "zero is a plain number");
 
+  // A project's row is that of the Projects list: "3+", and a 0 from which something may be missing isn't known.
+  const row = { key: "ATLAS", name: "Payments platform", status: "active", state: "Needs attention", open: 2, overdue: 0, dueToday: 0, decisions: 3, atLeast: true, tasksUnread: true, lastActivity: NOW, weight: 9 } as const;
+  assert.match(draw({ projects: { rows: [row], more: 0, quiet: 0, unsure: true } }).text("projects"), /2\+ open .*– overdue .*– due today .*3\+ waiting/);
+
   const mixed = draw({
     waiting: number(12, { partial: true, note: "12 questions · GitHub isn't loaded yet" }), overdue: number(null), dueToday: number(0, { partial: true, note: "1 task file can't be read" }),
     failing: { ...number(1, { partial: true, note: "The last run of 1 job isn't known" }), latest: { label: "Nightly review", at: "2026-12-15T03:00:00Z" } },
@@ -53,10 +58,14 @@ test("Overview", async () => {
 
   const jobs = (list: JobTrouble[]) => draw({ health: { ...QUIET.health, jobs: { dots, ok: 45, ended: 47, trouble: list, idle: null } } });
   const bad = jobs([trouble("Nightly review", "2026-12-15T03:00:00Z"), trouble("Usage report", "2026-12-15T01:00:00Z", { is: "check" }), trouble("Sync", "2026-12-14T23:00:00Z", { since: true })]);
-  assert.match(bad.text("health"), /Jobs.*45 of 47 ok in 24h.*Nightly review · 03:00.*Usage report.*Check result.*Sync.*failed, ok since/);
+  assert.match(bad.text("health"), /Jobs.*45 of 47 ok in 24h.*Nightly review · 03:00.*Usage report.*Check result.*recovered: Sync · failed yesterday 23:00, ok since/);
+  assert.match(bad.html, /<a[^>]*href="\/system\?job=Sync"[^>]*>(<span[^>]*>recovered: <\/span>)?Sync · failed/, "its words lead to the run");
+  assert.match(bad.html, /aria-label="The last run of each job, 3 runs: 1 ok, 1 failed, 1 degraded"/);
   assert.ok(bad.html.includes('href="/system?job=Nightly-review"'), "a failure leads to its job");
   assert.doesNotMatch(bad.html.replace(/data-[a-z]+="degraded"/g, "").replace(/<span[^>]*data-part="spoken"[^>]*>[^<]*/g, ""), />[^<]*Degraded/, "the word is Check result");
-  assert.match(jobs(["A", "B", "C", "D", "E"].map((name) => trouble(name, "2026-12-15T03:00:00Z", { is: "check" }))).text("health"), /2 more jobs with a result to look at/);
+  const five = (over: Partial<JobTrouble>) => jobs(["A", "B", "C", "D", "E"].map((name) => trouble(name, "2026-12-15T03:00:00Z", over))).text("health");
+  assert.match(five({ is: "check" }), /stale: 2 more jobs · a result to look at/);
+  assert.match(five({ since: true }), /recovered: 2 more jobs · ok since/, "nothing to look at when all of them are well");
 
   // Nothing wrong, and nothing unknown: only then is one green line true.
   const { jobs: calm, packs } = QUIET.health, weekly = trouble("Weekly report", "2026-12-13T08:00:00Z", { href: "/system?job=weekly&run=7" });
@@ -91,5 +100,8 @@ test("Overview", async () => {
   assert.match(blind.text("done"), /Nothing is known to have been finished since yesterday/);
   assert.doesNotMatch(blind.html, /was finished since yesterday|No project needs attention|Nothing is due/, "what isn't known is not called empty");
   assert.match(blind.text("health"), /All healthy/, "the other parts stay");
-  assert.match(render(), /Reading…/, "before anything is read");
+  assert.match(render(), /Loading…/, "before anything is read");
+  // The list behind this link has tasks alone, so it doesn't promise all that comes up.
+  assert.match(quiet.html, /href="\/tasks\?due=week"[^>]*>(<span[^>]*>)?Tasks due this week/);
+  assert.doesNotMatch(quiet.html + bad.html + blind.html, /All upcoming|[→←▸›]/, "and no arrow is a character");
 });

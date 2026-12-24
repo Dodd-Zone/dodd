@@ -12,10 +12,13 @@ import { registerHooks } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
+// @ts-expect-error -- the fixture is plain JavaScript, shared with the browser tests
+import { outsideEnv } from "../e2e/fixtures/outside.mjs";
+import type { JobsView, ListedJob } from "../lib/pages/jobs";
 
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-jobs-read-")));
-process.env.DODD_HOME = root;
-process.env.DODD_SCHEDULER = "0";
+// The page reads the schedules of other tools too: here they have none (scripts/jobs-outside-read.selftest.ts has some).
+Object.assign(process.env, { DODD_HOME: root, DODD_SCHEDULER: "0", ...outsideEnv(path.join(root, "tools")) });
 // Next's bundler gives a server file this part of next/navigation; plain Node would load the browser's.
 registerHooks({ resolve: (name, context, next) => next(name === "next/navigation" ? "next/dist/client/components/navigation.react-server.js" : name, context) });
 /** Every file with its content, but for SQLite's own bookkeeping beside the history. */
@@ -26,7 +29,8 @@ test("the Jobs page reads what is there", async () => {
   const { configFile, definition, modulesOf, openRuns, writeJobs, writeRuns } = await import("../e2e/fixtures/jobs.mjs");
   writeJobs(root);
   writeRuns(root);
-  const { loadJobsPage } = await import("../lib/pages/jobs");
+  const pages = await import("../lib/pages/jobs");
+  const loadJobsPage = async () => (await pages.loadJobsPage()) as Omit<JobsView, "rows"> & { rows: ListedJob[] };
   const { getJobsService } = await import("../lib/jobs");
   const { jobRunner, jobStatus, jobSummary } = await import("../lib/job-health");
   const { purposeOf } = await import("../lib/job-groups");
@@ -72,6 +76,18 @@ test("the Jobs page reads what is there", async () => {
   fs.rmdirSync(configFile(root));
   assert.deepEqual([damaged, refused].map((v) => [v.rows.length, v.configError?.split(":")[1]!.slice(0, 7)]), [[7, " Flow m"], [7, " EISDIR"]]);
 
+  // Read while another program writes it, the file is empty. The reading after that knows the packs again, however soon it comes.
+  const clock = Date.now;
+  Date.now = () => clock() + 60_000; // what was read of the packs before is old by now
+  try {
+    fs.writeFileSync(configFile(root), "");
+    assert.equal((await loadJobsPage()).rows.length, 7);
+    fs.writeFileSync(configFile(root), config);
+    assert.deepEqual((await loadJobsPage()).rows.map((j) => [j.id, j.source.id]), view.rows.map((j) => [j.id, j.source.id]), "every job stands under its pack");
+  } finally {
+    Date.now = clock;
+  }
+
   // What the workspace sets for a job.
   fs.writeFileSync(configFile(root), `${config}jobs:\n  daily-brief: { category: Mornings }\n  weekly-review: { timezone: Mars/Base }\n`);
   const set = await loadJobsPage();
@@ -83,7 +99,7 @@ test("the Jobs page reads what is there", async () => {
   const runs = openRuns(root);
   runs.raw.exec("ALTER TABLE jobs_state RENAME TO jobs_away");
   const blind = await loadJobsPage();
-  assert.deepEqual([blind.rows.length, blind.paused, blind.partial.map((p) => p.name)], [18, null, ["Run state"]]);
+  assert.deepEqual([blind.rows.length, blind.paused, blind.partial.map((p) => p.name)], [18, null, ["Job states and runs"]]);
   assert.ok(blind.rows.every((j) => j.state === null && jobStatus(j, true).label === "State unknown"));
   const known = (view: typeof set) => view.rows.map((j) => [j.id, purposeOf(j), jobSummary(j.about), jobRunner(j.about!)]);
   assert.deepEqual(known(blind), known(set), "what a job is for, what it does and what runs it are known without its state");

@@ -1,10 +1,9 @@
 /* =============================================================
-   The other pages of the Library: their heading and the room under it. The list
+   The other pages of the Library: the room they stand in. The list
    and its open document are dodd-library.css.
    ============================================================= */
 
 .libpage { display: flex; flex-direction: column; height: 100%; min-height: 0; }
-.libhead { flex: none; padding: var(--frame-pt) var(--frame-px) 0; }
 .libpage-body { flex: 1 1 auto; min-height: 0; overflow: auto; }
 
 /* The two buttons after a path (components/library/SourcePath.tsx). */

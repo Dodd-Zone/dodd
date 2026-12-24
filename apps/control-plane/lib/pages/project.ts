@@ -6,20 +6,21 @@ import fs from "node:fs";
 import path from "node:path";
 import { cache } from "react";
 import { invalidManifestMessage, readMachineRegistry, readProjectDocuments, ProjectRegistryError, type InvalidProjectManifest, type ManifestRecord } from "@dodd/core-lib/project-identity";
-import { loadTaskSettings } from "@dodd/tasks";
-import type { CountFlow, CountsUnread, ProjectCountRow } from "@dodd/tasks/counts";
+import { loadTaskSettings, projectResolver } from "@dodd/tasks";
+import type { CountFlow, CountSeries, CountsUnread, ProjectCountRow } from "@dodd/tasks/counts";
+import { slugsNamedBy } from "@dodd/tasks/derive";
 import { CONTENT_ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { loadCounts } from "@/lib/data/counts";
 import { readDoc } from "@/lib/data/doc-cache";
 import { missionSlugs, readAround } from "@/lib/data/missions";
 import { loadProjects } from "@/lib/data/projects";
-import { workspaceTimeZone, workspaceToday } from "@/lib/data/tasks";
+import { taskStore } from "@/lib/data/tasks";
 import { loadTies } from "@/lib/data/ties";
 import { progressOf } from "@/lib/mission-checkpoints";
 import { resolveBranding, type Branding } from "@/lib/project-branding";
 import type { Tie } from "@/lib/ties";
 import { pageLoader, type PageError } from "./page-view";
-import { projectState, type ProjectState } from "./projects";
+import { listedProject, type ProjectState } from "./projects";
 import { whyUnread } from "./unread";
 import { counted } from "./words";
 
@@ -125,7 +126,7 @@ async function localRepos(key: string, repos: OpenProject["repos"]): Promise<{ r
 
 const NO_FACTS: ProjectFacts = { state: "Unknown", lastActivity: null, missions: null, lostMissions: 0, repos: [] };
 
-/** How the project stands, by the rule of the Projects list, and where its repositories are. */
+/** How the project stands, as in the Projects list, and where its repositories are. */
 export const loadProjectFacts = pageLoader("This project", NO_FACTS, async (key: string) => {
   const found = findProject(key);
   const { repos, partial } = await localRepos(key, "project" in found ? found.project.repos : []);
@@ -136,12 +137,10 @@ export const loadProjectFacts = pageLoader("This project", NO_FACTS, async (key:
   const tasks = whyUnread("tasks");
   const missions = read.unread.items ?? whyUnread("missions");
   const lost = missions ? [] : lostMissions();
-  const work = {
-    status: project.status, overdue: project.late, dueToday: project.dueToday, decisions: read.unread.questions ? null : project.questions, lastActivity: project.lastActivity,
-    tasksUnread: Boolean(tasks) || read.model.unreadable.some((t) => t.project === key || !t.project), activityUnread: Boolean(missions) || lost.length > 0,
-  };
+  // What a mission of this project has lost. One whose own file is lost may be another's: `lost`.
+  const sessions = missions ? [] : read.unread.lost?.filter((l) => project.missions.some((m) => m.slug === l.mission)) ?? [];
   return {
-    state: projectState(work, workspaceToday(), workspaceTimeZone()),
+    state: listedProject(project).state,
     lastActivity: project.lastActivity,
     missions: missions ? null : project.missions.filter((m) => m.status === "active").length,
     lostMissions: lost.length,
@@ -151,6 +150,7 @@ export const loadProjectFacts = pageLoader("This project", NO_FACTS, async (key:
       ...(tasks ? [{ name: "Tasks", reason: tasks }] : []),
       // One damaged mission may be another project's: it is said at the number, and by name where the missions are listed.
       ...(missions ? [{ name: "Missions", reason: missions }] : []),
+      ...sessions.map(({ reason }) => ({ name: "Sessions", reason: `This project may have changed later than its last activity says. Correct what can't be read, then retry. ${reason}` })),
       ...(read.unread.questions ? [{ name: "Questions", reason: `Which questions wait is not known. The system says: ${read.unread.questions}` }] : []),
     ],
   };
@@ -173,8 +173,8 @@ export const sourcesOf = (unread: readonly CountsUnread[], of: (source: string) 
   [...new Map(unread.map((u) => [`${u.source}\n${u.reason}`, { name: of(u.source), reason: u.reason }])).values()];
 
 /** Why a number is "at least", in a few words: the first reason up to its first stop, and how many more there are. */
-function whyShort(unread: readonly CountsUnread[]): string {
-  const reasons = [...new Set(unread.map((u) => u.reason.split(/[:.](?:\s|$)/)[0]!))];
+function whyShort(unread: readonly string[]): string {
+  const reasons = [...new Set(unread.map((reason) => reason.split(/[:.](?:\s|$)/)[0]!))];
   return reasons.length > 1 ? `${reasons[0]}, and ${reasons.length - 1} more` : reasons[0] ?? "";
 }
 
@@ -182,31 +182,46 @@ function whyShort(unread: readonly CountsUnread[]): string {
 export interface ProjectNumbers { figures: ProjectFigures | null; short: { tasks: string; waiting: string } }
 const NO_NUMBERS: ProjectNumbers = { figures: null, short: { tasks: "", waiting: "" } };
 
-/** The project's numbers from the shared counter. They are never counted here. */
+/** The project's numbers from the shared counter. They are never counted here. Which of them are "at least" is what the Projects list says:
+ *  the counter doesn't know whose a damaged file is. */
 export const loadProjectFigures = pageLoader("The numbers", NO_NUMBERS, async (key: string) => {
-  const { projects, unread } = await loadCounts();
+  const counts = await loadCounts(), { projects, unread } = counts;
+  const read = await loadProjects(counts), own = read.ok ? read.model.projects.find((p) => p.key === key) : undefined;
+  const files = read.ok ? read.model.unreadable.filter((t) => !t.project || t.project === key).length : 0;
   const row = projects.find((p) => p.key === key);
   const tasks = whyUnread("tasks");
   const waiting = unread.filter((u) => u.source !== "jobs" && u.source !== "tasks" && !u.elsewhere);
   const noWaiting = row?.waiting.now === null;
+  const inPart = (of: CountSeries): CountSeries => (own ? { ...of, partial: Boolean(own.tasksUnread) } : of);
   return {
-    figures: row && !tasks ? { open: row.open, overdue: row.overdue, waiting: row.waiting, done: doneThisWeek(row.flow) } : null,
-    short: { tasks: whyShort(unread.filter((u) => u.source === "tasks")), waiting: noWaiting ? "" : whyShort(waiting) },
+    figures: row && !tasks ? { open: inPart(row.open), overdue: inPart(row.overdue), waiting: own ? { ...row.waiting, now: own.questions, partial: Boolean(own.atLeast) } : row.waiting, done: doneThisWeek(row.flow) } : null,
+    short: {
+      tasks: files ? `${counted(files, "task file")} can't be read` : own && !own.tasksUnread ? "" : whyShort(unread.flatMap((u) => (u.source === "tasks" ? u.reason : []))),
+      waiting: noWaiting ? "" : whyShort(own ? own.waitingUnread ?? [] : waiting.map((u) => u.reason)),
+    },
     partial: [...(tasks ? [{ name: "Tasks", reason: tasks }] : []), ...(noWaiting ? sourcesOf(waiting, () => "What waits for you") : [])],
   };
 });
 
-/** Who works on the project and what waits in it; `missions`: the same for each of its missions that has any. */
+/** Who works on the project and what waits in it; `missions`: the same for each of its missions that has any, and for those that its tasks name. */
 export interface ProjectTies extends Tie { missions: Record<string, Tie>; unread: string[] }
 const NO_TIES: ProjectTies = { waiting: [], working: [], missions: {}, unread: [] };
+
+/** The missions that the project's tasks name, also those of no project or of another: a task leads to them on this page. */
+function namedByTasks(key: string): string[] {
+  if (whyUnread("tasks")) return []; // the page says so already
+  const store = taskStore(), projectOf = projectResolver(store.settings());
+  return store.list().flatMap((t) => (!t.broken && projectOf(t.project) === key ? [...slugsNamedBy(t)] : []));
+}
 
 /** The slow one: what it says is filled in where it belongs. Often a source of it is partial, so a page says so only where it matters. */
 export const loadProjectTies = pageLoader("Who works on this project", NO_TIES, async (key: string) => {
   const [ties, read] = await Promise.all([loadTies(), loadProjects()]);
   const own = read.ok ? read.model.detail(key)?.missions.map((m) => m.slug) ?? [] : [];
+  const here = new Set([...own, ...namedByTasks(key)]);
   return {
     ...(ties.projects[key] ?? { waiting: [], working: [] }),
-    missions: Object.fromEntries(own.flatMap((slug) => (ties.missions[slug] ? [[slug, ties.missions[slug]]] : []))),
+    missions: Object.fromEntries(Object.entries(ties.missions).filter(([slug]) => here.has(slug))),
     unread: [...new Set(ties.unread.map((u) => u.source))],
     partial: sourcesOf(ties.unread.filter((u) => Object.hasOwn(AGENTS, u.source)), (source) => AGENTS[source]!),
   };

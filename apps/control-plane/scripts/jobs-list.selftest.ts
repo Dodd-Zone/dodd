@@ -46,7 +46,7 @@ test("what is wrong with a job", async () => {
   (globalThis as { React?: unknown }).React = await import("react");
   const { troubles } = await import("../components/jobs/troubles");
   const clock = { now: Date.parse("2026-12-23T10:00:00Z"), timeZone: "Asia/Yerevan" };
-  const wrong = (over: Parameters<typeof state>[0] | null, more: Partial<Parameters<typeof troubles>[0]> = {}) => troubles({ state: over && state(over), restart: null, starts: true, ...more }, clock).map((t) => [t.tone, t.text, t.more?.reason]);
+  const wrong = (over: Parameters<typeof state>[0] | null, more: Partial<Parameters<typeof troubles>[0]> = {}) => troubles({ state: over && state(over), restart: null, starts: true, held: Boolean(more.invalid), ...more }, clock).map((t) => [t.tone, t.text, t.more?.reason]);
   assert.deepEqual(wrong({}), []);
   assert.deepEqual(wrong(null), [], "what can't be read is said elsewhere");
   assert.deepEqual(wrong({ lastRun: { status: "failed", error: "exit 1: the index is locked" } }), [["error", "The last run failed: exit 1: the index is locked", undefined]]);
@@ -62,7 +62,12 @@ test("what is wrong with a job", async () => {
   assert.deepEqual(wrong({}, { restart: "changed" }).map((t) => t[0]), ["warning"]);
   assert.deepEqual(wrong(null, { restart: "added" }).map((t) => t[0]), ["info"]);
   assert.deepEqual(wrong(null, { invalid: "frequency: Required" }).map((t) => t[2]), ["frequency: Required"]);
-  assert.deepEqual([wrong({}, { invalid: "x" }), wrong(null, { invalid: "x" })].map(([t]) => /version from before stays in use/.test(String(t![1]))), [true, false], "it goes on until Dodd is started again");
+  assert.deepEqual([wrong({}, { invalid: "x" }), wrong({ managedBy: "cowork" }, { invalid: "x" }), wrong(null, { invalid: "x" })].map(([t]) => /Until its file is correct it does not start by itself\.$/.test(String(t![1]))), [true, false, false], "its scheduled starts are left out, as jobPackHeld has it");
+  assert.match(wrong({}, { invalid: "x", held: false })[0]![1]!, /^A definition .* Another definition of the same name can be used, so its scheduled starts go on\.$/, "defined twice: the scheduler asks only whether one can be used");
+  const { nextRun } = await import("../components/jobs/job-words");
+  const starts = { paused: false, scheduler: { running: true, state: "running", reason: null, message: null } };
+  const next = (held: boolean) => nextRun({ state: state({ nextDueAt: "2026-12-23T12:00:00Z" }), held }, starts, clock, "row");
+  assert.deepEqual([next(true), typeof next(false)], ["not scheduled", "object"], "no next run for a job that is held back");
 });
 
 test("what came of a run, and what it took", () => {

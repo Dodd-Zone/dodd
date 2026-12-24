@@ -17,7 +17,7 @@ import { useRegularRead } from "@/components/page/use-regular-read";
 import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
 import { PageHeading } from "@/components/ui/PageFrame";
 import type { OverviewNumber, OverviewPage, OverviewPart } from "@/lib/pages/overview";
-import { counted, firstNames } from "@/lib/pages/words";
+import { counted, firstNames, rowNumbers } from "@/lib/pages/words";
 import { OverviewUpdated } from "./OverviewUpdated";
 import { useNewMarks } from "./use-new-marks";
 
@@ -29,6 +29,8 @@ const MOST_JOBS = 3;
 const BACKUP_DAYS = 7;
 /** Rows of "Coming up" in one column, where the list doesn't scroll by itself (app/styles/overview.css). */
 const MOST_COMING = 20;
+/** What the link beside "Coming up" leads to: the tasks alone, today's too. The dated steps of the roadmaps have no list of their own. */
+const ALL_COMING = "Tasks due this week";
 const DONE_LAYOUT: RowLayout = { key: 48, cells: [{ width: 56, end: true }] };
 
 const NOTHING: OverviewNumber = { value: null, partial: false, note: "", days: [] };
@@ -48,7 +50,7 @@ function healthLines({ health: { jobs, packs, backup }, failing: { value: failin
   const packWords = packs?.names.length ? (packs.behind ? (packs.behind.length ? `${packs.behind.length} of ${packs.names.length} behind` : `${packs.names.length} current`) : `${packs.names.length} installed`) : null;
   const last = backup && backup !== "none" ? backup.at : null;
   const backupOld = Boolean(last && clock.now - Date.parse(last) > BACKUP_DAYS * 86_400_000);
-  const runs = jobs?.dots.length ? { runs: jobs.dots, label: "Job runs of the last 24 hours", dense: true } : undefined;
+  const runs = jobs?.dots.length ? { runs: jobs.dots, label: "The last run of each job", dense: true } : undefined;
   if (whole && failingNow === 0 && !partial && jobs && !jobs.idle && !jobs.trouble.length && packs && !packs.partial && !packs.behind?.length && last && !backupOld) {
     const said = [jobs.ended ? `${counted(jobs.ended, "job run")} ok in 24h` : "no job runs in 24h", packWords && `${packWords.replace(" ", packs.names.length === 1 ? " pack " : " packs ")}`, `last backup ${clockOf(last, clock)}`];
     return [{ name: "All healthy", state: "healthy", text: said.filter(Boolean).join(" · "), href: "/system", runs }];
@@ -64,10 +66,11 @@ function healthLines({ health: { jobs, packs, backup }, failing: { value: failin
       name: "Jobs", state: failing || failingNow ? "failed" : !jobs || failingNow === null || partial ? "unavailable" : jobs.idle || others.some((t) => !t.since) ? "stale" : "healthy", runs,
       text: ran, href: "/system", ...unnamed, ...(failing ? { detail: `${failing.label} · ${clockOf(failing.at, clock)}`, href: failing.href } : {}),
     },
-    ...others.slice(0, MOST_JOBS).map((t): HealthLine => ({
-      name: t.label, state: t.since ? "healthy" : t.is === "failed" ? "failed" : "stale", text: `${t.is === "check" ? "Check result" : "failed"}${t.since ? ", ok since" : ""}`, detail: clockOf(t.at, clock), href: t.href,
-    })),
-    ...(more > 0 ? [{ name: `${counted(more, "more job")} with a result to look at`, state: "stale", href: "/system" } as HealthLine] : []),
+    ...others.slice(0, MOST_JOBS).map((t): HealthLine => {
+      const is = t.is === "check" ? "Check result" : "failed", at = clockOf(t.at, clock);
+      return { name: t.label, href: t.href, ...(t.since ? { state: "recovered", text: `${is} ${at}, ok since` } : { state: t.is === "failed" ? "failed" : "stale", text: is, detail: at }) };
+    }),
+    ...(more > 0 ? [{ name: counted(more, "more job"), href: "/system", ...(others.slice(MOST_JOBS).every((t) => t.since) ? { state: "recovered", text: "ok since" } : { state: "stale", text: "a result to look at" }) } as HealthLine] : []),
     ...(packs ? (packWords ? [{ name: "Packs", state: packs.partial || packs.behind?.length ? "stale" : "healthy", text: packs.partial ? `${packWords}, not all can be read` : packWords, detail: packs.behind?.length ? packs.behind : packs.names, href: "/system?tab=versions" } as HealthLine] : packs.partial ? [{ name: "Packs", state: "unavailable" } as HealthLine] : []) : [{ name: "Packs", state: "unavailable" } as HealthLine]),
     { name: "Backups", state: backup === "none" || backupOld ? "stale" : last ? "healthy" : "unavailable", text: backup === "none" ? "none yet" : last ? `last ${clockOf(last, clock)}` : null },
   ];
@@ -123,7 +126,7 @@ export function Overview({ view: given }: { view?: Loading<OverviewPage> }) {
     <>
       <PageHeading
         title="Overview"
-        sub={good ? <OverviewUpdated asOf={good.asOf} {...clock} retrying={retrying("page")} onRetry={press("page")} watch={watch} /> : view ? "Not read yet" : "Reading…"}
+        sub={good ? <OverviewUpdated asOf={good.asOf} {...clock} retrying={retrying("page")} onRetry={press("page")} watch={watch} /> : view ? "Not read yet" : "Loading…"}
       />
       <div ref={list} className="dodd-overview" role="group" aria-label="Overview" tabIndex={-1} {...watch}>
         <div data-part="top">
@@ -145,8 +148,8 @@ export function Overview({ view: given }: { view?: Loading<OverviewPage> }) {
                   <RowList label="Projects needing attention" layout="project">
                     {v.projects.rows.map((p) => (
                       <ProjectRow
-                        key={p.key} as={Link} {...clock} href={`/projects/${encodeURIComponent(p.key)}`} recordKey={p.key} title={p.name} open={{ count: p.open }} overdue={{ count: p.overdue }}
-                        dueToday={{ count: p.dueToday }} decisions={{ count: p.decisions }} lastActivity={p.lastActivity} status={p.state}
+                        key={p.key} as={Link} {...clock} href={`/projects/${encodeURIComponent(p.key)}`} recordKey={p.key} title={p.name}
+                        {...rowNumbers(p)} lastActivity={p.lastActivity} status={p.state}
                       />
                     ))}
                   </RowList>
@@ -157,7 +160,7 @@ export function Overview({ view: given }: { view?: Loading<OverviewPage> }) {
               </>
             )}
           </Section>
-          <Section name="coming" title="Coming up · 7 days" more={<TextLink as={Link} kind="more" href="/tasks?due=week" label="All upcoming" />}>
+          <Section name="coming" title="Coming up · 7 days" more={<TextLink as={Link} kind="more" href="/tasks?due=week" label={ALL_COMING} />}>
             <div data-part="scroll">
               {!v ? <Skeleton label="Loading what comes up" layout="agenda" rows={8} /> : !v.coming ? noTasks : v.coming.length ? (
                 <>
@@ -169,7 +172,7 @@ export function Overview({ view: given }: { view?: Loading<OverviewPage> }) {
                       />
                     ))}
                   </RowList>
-                  {v.coming.length > MOST_COMING ? <TextLink as={Link} kind="more" href="/tasks?due=week" label="All upcoming" /> : null}
+                  {v.coming.length > MOST_COMING ? <TextLink as={Link} kind="more" href="/tasks?due=week" label={ALL_COMING} /> : null}
                 </>
               ) : <EmptyState text={lacks("coming") ? "Nothing is known to be due in the next 7 days" : "Nothing is due in the next 7 days"} />}
             </div>

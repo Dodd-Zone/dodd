@@ -10,14 +10,15 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { fullTitle, titleQueryOf, type NamedRecord } from "@/lib/page-titles";
 
 const names = new Set<NamedRecord>();
-let named: NamedRecord | null = null;
+const NONE: readonly NamedRecord[] = [];
+let named = NONE;
 const listeners = new Set<() => void>();
 const listen = (on: () => void) => {
   listeners.add(on);
   return () => { listeners.delete(on); };
 };
 const tell = () => {
-  named = [...names].at(-1) ?? null;
+  named = [...names];
   for (const on of listeners) on();
 };
 
@@ -37,13 +38,14 @@ export function useRecordName(id: string | null | undefined, title: unknown) {
 }
 
 export function RecordTitle() {
-  const name = useSyncExternalStore(listen, () => named, () => null);
+  const name = useSyncExternalStore(listen, () => named, () => NONE);
   const path = usePathname();
   const params = useSearchParams();
   useEffect(() => {
     const title = fullTitle(path, titleQueryOf(params), name);
     // Compared with what the browser made of our own words, not with the words: it drops spaces, for one, and an answer to that would never end.
-    let wrote = "";
+    // null until our first write: a document can be without a title just now, and "" would read as ours already.
+    let wrote: string | null = null;
     const put = () => {
       if (document.title === wrote) return;
       document.title = title;
@@ -53,8 +55,13 @@ export function RecordTitle() {
     // On the way to another page the title is that page's.
     const at = () => window.location.pathname + window.location.search;
     const here = at();
-    const written = new MutationObserver(() => { if (at() === here) put(); });
-    written.observe(document.head, { childList: true, subtree: true, characterData: true });
+    // Not only <head> is watched: when the server's title comes after the page's frame, Next streams it into <body>.
+    const inTitle = (node: Node) => node.nodeName === "TITLE" || node.parentNode?.nodeName === "TITLE";
+    const holdsTitle = (node: Node) => node.nodeName === "TITLE" || (node instanceof Element && node.querySelector("title") !== null);
+    const written = new MutationObserver((records) => {
+      if (at() === here && records.some((r) => inTitle(r.target) || [...r.addedNodes, ...r.removedNodes].some(holdsTitle))) put();
+    });
+    written.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
     return () => written.disconnect();
   }, [path, params, name]);
   return null;

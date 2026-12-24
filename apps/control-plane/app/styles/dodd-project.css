@@ -22,6 +22,8 @@ main .dodd-project > .dodd-record-header .dodd-tabs { margin: 0; padding: 0; bor
 
 @media (max-width: 760px) { .dodd-project > .dodd-record-header .dodd-tabs > a { justify-content: center; min-width: var(--dodd-size-control-phone); } }
 .dodd-project .dodd-page-links { align-items: center; }
+/* The arrow of a row that leads to another page: on a phone no dot stands before it. */
+.dodd-project .dodd-row [data-part='cell']:has(> svg:only-child)::before { display: none; }
 
 /* ---- The numbers: two beside each other on a phone ---- */
 .dodd-project > .dodd-record-header [data-part='metrics'] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -56,7 +58,13 @@ main .dodd-project > .dodd-record-header .dodd-tabs { margin: 0; padding: 0; bor
   .dodd-project > [data-part='tab']:has(> .dodd-page > [data-part='panel'] > .dodd-panel) > .dodd-alert { margin: var(--dodd-space-lg) var(--dodd-space-lg) 0; }
 }
 
-/* ---- The Overview: what is planned beside what happens now; one column under 1100px ---- */
+/* Overview, Tasks and Missions stand in such a list. What an alert has above it is the tab's own room. */
+.dodd-project-records > [data-part='list'] > [data-part='rows'] > .dodd-alert:first-child { margin-top: 0; }
+
+/* The arrow of a row that leads to another page: no control, a press on it is one on the row. */
+.dodd-project .dodd-row > [data-part='actions']:has(> svg:only-child) { color: var(--dodd-color-text-muted); pointer-events: none; }
+
+/* ---- The Overview: what is planned beside what happens now; one column under 1040px, also where an open record leaves it no more ---- */
 .dodd-project-overview { display: grid; gap: var(--dodd-space-xl) var(--dodd-space-xxl); min-width: 0; }
 .dodd-project-overview > div { display: contents; }
 .dodd-project-overview section { min-width: 0; }
@@ -71,7 +79,10 @@ main .dodd-project > .dodd-record-header .dodd-tabs { margin: 0; padding: 0; bor
 .dodd-project-overview [data-part='worktrees'] .dodd-tag > [data-part='label'] { font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); text-align: start; }
 .dodd-project-overview .c-refresh { margin-top: var(--dodd-space-md); }
 .dodd-project-overview [data-part='bars'] { --progress-label-width: 200px; --progress-figure-width: 64px; border: var(--dodd-border-width) solid var(--dodd-color-separator); border-radius: var(--dodd-radius-md); background: var(--dodd-color-surface); }
-.dodd-project-overview [data-part='bars'] > li { padding: var(--dodd-space-md) var(--dodd-space-lg); }
+.dodd-project-overview [data-part='bars'] > li { display: flex; align-items: center; gap: var(--dodd-space-md); padding: var(--dodd-space-md) var(--dodd-space-lg); }
+.dodd-project-overview [data-part='bars'] > li > .dodd-progress { flex: 1; min-width: 0; }
+/* It leads to another page. */
+.dodd-project-overview [data-part='bars'] > li > svg { flex: none; color: var(--dodd-color-text-muted); }
 .dodd-project-overview [data-part='bars'] > li + li { border-top: var(--dodd-border-width) solid var(--dodd-color-separator); }
 @media (max-width: 760px) { .dodd-project-overview [data-part='bars'] { --progress-label-width: 45%; --progress-figure-width: 0; } }
 /* One column: missions, roadmaps, who works now, tasks, activity. */
@@ -82,12 +93,12 @@ main .dodd-project > .dodd-record-header .dodd-tabs { margin: 0; padding: 0; bor
 .dodd-project-overview [data-part='worktrees'] { order: 5; }
 .dodd-project-overview [data-part='tasks'] { order: 6; }
 .dodd-project-overview [data-part='activity'] { order: 7; }
-@container (width > 1100px) {
+@container (width > 1040px) {
   .dodd-project-overview { grid-template-columns: minmax(0, 1.42fr) minmax(0, 1fr); align-items: start; }
   .dodd-project-overview > div { display: grid; gap: var(--dodd-space-xl); min-width: 0; }
 }
 /* Rows stay one line here as in the frame: they answer to the width of the page, not to that of their column, as @dodd/ui's Row does by itself. */
-@container (width > 1500px) { .dodd-project-overview .dodd-rows { container-type: normal; } }
+@container (width > 1440px) { .dodd-project-overview .dodd-rows { container-type: normal; } }
 
 /* ---- Settings: one column of sections in the middle, and the Save bar across the page under it ---- */
 .dodd-project-settings { min-width: 0; }
@@ -160,19 +171,28 @@ main .dodd-project > .dodd-record-header .dodd-tabs { margin: 0; padding: 0; bor
 }
 
 /* ---- A report or app of the project in its frame (ProjectDocument.tsx, frame 0064) ---- */
-.dodd-project-document { display: grid; gap: var(--dodd-space-md); min-width: 0; }
-/* What it is, with Reload beside the first line; a fold under that takes the full width. */
-.dodd-project-document > [data-part='about'] { display: grid; grid-template-columns: minmax(0, 1fr) max-content; align-items: start; gap: var(--dodd-space-sm) var(--dodd-space-md); min-width: 0; }
+.dodd-project-document { display: grid; min-width: 0; border: var(--dodd-border-width) solid var(--dodd-color-separator); border-radius: var(--dodd-radius-md); background: var(--dodd-color-surface); }
+/* What it is, with Reload beside the first line; a fold under that is a strip from edge to edge. */
+.dodd-project-document > [data-part='about'] { display: grid; grid-template-columns: minmax(0, 1fr) max-content; align-items: start; gap: var(--dodd-space-xs) var(--dodd-space-md); min-width: 0; padding: var(--dodd-space-sm) var(--dodd-space-lg); border-bottom: var(--dodd-border-width) solid var(--dodd-color-separator); }
 .dodd-project-document > [data-part='about'] > .dodd-button { grid-row: 1; grid-column: 2; }
 .dodd-project-document > [data-part='about'] > [data-part='words'] { display: contents; }
-.dodd-project-document > [data-part='about'] > [data-part='words'] > .dodd-disclosure { grid-column: 1 / -1; }
+.dodd-project-document > [data-part='about'] > [data-part='words'] > .dodd-disclosure { grid-column: 1 / -1; margin: 0 calc(-1 * var(--dodd-space-lg)) calc(-1 * var(--dodd-space-sm)); border-width: var(--dodd-border-width) 0 0; border-radius: 0; }
 .dodd-project-document > [data-part='about'] > [data-part='words'] > p[data-part='source'] { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--dodd-space-sm); margin: 0; min-height: var(--dodd-size-control); align-content: center; color: var(--dodd-color-text-secondary); overflow-wrap: anywhere; }
 .dodd-project-document > [data-part='about'] > [data-part='words'] b { color: var(--dodd-color-text); font-weight: var(--dodd-type-row-title-weight); }
+@media (pointer: coarse), (max-width: 760px) {
+  .dodd-project-document p[data-part='source'] > .dodd-link { display: inline-flex; align-items: center; min-height: var(--dodd-size-control-phone); }
+}
 .dodd-project-document > [data-mode] { position: relative; min-width: 0; }
 /* Until it has drawn itself the document keeps its width, so that it measures its height, and nobody sees or presses anything of it. */
 .dodd-project-document > [data-mode]:not([data-ready]) { overflow: hidden; }
 .dodd-project-document > [data-mode]:not([data-ready]) > iframe { position: absolute; inset: 0 auto auto 0; visibility: hidden; }
-.dodd-project-document iframe { display: block; box-sizing: border-box; width: 100%; min-height: 120px; border: var(--dodd-border-width) solid var(--dodd-color-separator); border-radius: var(--dodd-radius-md); background: var(--dodd-color-canvas); }
+.dodd-project-document > [data-mode] > :is([data-fallback], [data-refused], .dodd-skeleton) { padding: var(--dodd-space-md) var(--dodd-space-lg); }
+.dodd-project-document iframe { display: block; width: 100%; min-height: 120px; border: 0; border-radius: 0 0 var(--dodd-radius-md) var(--dodd-radius-md); background: var(--dodd-color-canvas); }
+.dodd-project-document [data-part='rights'] { display: grid; gap: var(--dodd-space-md); margin: 0; padding: 0; list-style: none; }
+.dodd-project-document [data-part='rights'] > li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--dodd-space-xs) var(--dodd-space-lg); }
+.dodd-project-document [data-part='rights'] > li > div { flex: 1 1 260px; min-width: 0; color: var(--dodd-color-text-secondary); overflow-wrap: anywhere; }
+.dodd-project-document [data-part='rights'] b { color: var(--dodd-color-text); }
+.dodd-project-document [data-part='unread'] { margin: 0; }
 .dodd-project-document [data-part='facts'], .dodd-project-question dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--dodd-space-sm) var(--dodd-space-lg); margin: 0; }
 .dodd-project-document [data-part='facts'] > dt, .dodd-project-question dt { color: var(--dodd-color-text-muted); }
 .dodd-project-document [data-part='facts'] > dd, .dodd-project-question dd { margin: 0; overflow-wrap: anywhere; }

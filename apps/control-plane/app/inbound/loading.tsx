@@ -1,1 +1,5 @@
-export { default } from "@/components/shell/PageLoading";
+import { InboundList } from "@/components/inbound/InboundList";
+
+export default function Loading() {
+  return <InboundList />;
+}

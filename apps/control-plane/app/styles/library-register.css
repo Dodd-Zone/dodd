@@ -1,23 +1,10 @@
 /* =============================================================
    Knowledge pages (v0.53 R10, frames 0136, 0137, 0141, 0168-0170).
 
-   The switch of a page and the bands of the Health page.
+   The candidates beside their detail, and the phone targets of the Knowledge pages.
    Built locally on the current primitives: the kit (R3) and the register +
    inspector (R4) replace the pieces that overlap when they land.
    ============================================================= */
-
-/* A joined segmented switch: one frame, the chosen segment filled. */
-.kn-seg { display: inline-flex; flex: none; border: 1px solid var(--line-strong); border-radius: var(--radius-lg); overflow: hidden; background: var(--surface-1); }
-.kn-seg-btn {
-  display: inline-flex; align-items: center; gap: var(--space-3); min-height: 32px; padding: 0 12px; color: var(--fg-2);
-  font: 600 13px var(--font-sans); text-decoration: none; white-space: nowrap; border-left: 1px solid var(--line-strong);
-}
-.kn-seg-btn:first-child { border-left: 0; }
-.kn-seg-btn:hover { color: var(--fg); background: var(--surface-3); }
-.kn-seg-btn[aria-current="true"], .kn-seg-btn[aria-current="page"] { background: var(--surface-2); color: var(--fg); box-shadow: inset 0 -2px 0 var(--accent); }
-.kn-seg-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-
-@media (max-width: 760px) { .kn-seg-btn { min-height: 44px; padding: 0 16px; } }
 
 /* ---- Candidates beside their detail (frame 0168) ---- */
 
@@ -54,7 +41,6 @@
   .kn-row-main { grid-column: 1 / -1; }
   .kn-row-seen { grid-column: 1; }
   .kn-row-sug { display: none; }
-  .kn-seg { align-self: flex-start; }
 }
 
 /* ---- Phone: every link, filter and copy button on the Knowledge pages is a 44px target (B19, Knowledge) ---- */

@@ -41,7 +41,7 @@ export function JobSchedule({ job, ...at }: { job: RecordView<JobRecord>; level:
     say("");
     await change(() => setJobSchedule(job.id, cron, zone).then((r) => { skipped = r.skippedCatchup; }, (err: unknown) => { failed = err; throw err; }), `The schedule of “${job.name}” was not changed`);
     if (failed !== undefined) throw new Error(whyNot(failed));
-    say(skipped ? "Saved. A run that this change made look missed was recorded as skipped." : "");
+    say(`Saved.${skipped ? " A run that this change made look missed was recorded as skipped." : ""}`);
   };
 
   return (
@@ -49,7 +49,7 @@ export function JobSchedule({ job, ...at }: { job: RecordView<JobRecord>; level:
       {st.managedBy === "jobs" ? (
         <ScheduleEditor
           className="dodd-job-schedule" label={job.name} cron={st.cron ?? ""} timezone={st.timezone ?? ""} localTimezone={mine} timezones={zonesFor(st.timezone, mine, st.definedTimezone)} now={clock.now}
-          describe={describeCron} onSave={save} onDirtyChange={setDirty}
+          describe={describeCron} onSave={save} onDirtyChange={(is) => { setDirty(is); if (is) say(""); }}
           onReset={st.scheduleOverride || st.timezoneOverride ? () => save(null) : undefined}
         />
       ) : <p className="dodd-job-line">{scheduleWords(st, mine, clock.now) ?? "No schedule"}</p>}

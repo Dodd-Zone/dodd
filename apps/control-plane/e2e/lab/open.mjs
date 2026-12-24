@@ -78,6 +78,23 @@ function age(dir) {
   }
 }
 
+/**
+ * What may be written while a page opens: only caches, by their path and with the reason. Each can be deleted at any time and the page stays
+ * the same, which 40-lab.spec.mjs shows. Every other file that changes is a fault of the page.
+ */
+export const CACHES = {
+  ".dodd/cache/kept/": "what the lists need of each document; written by the dashboard after its start, for no page (lib/data/kept.ts)",
+  ".dodd/cache/sessions-index/": "the search index over the sessions, built when Sessions asks for it (lib/data/session-index.ts)",
+  ".dodd/lessons/index.json": "the lessons as they were parsed, kept until a lesson changes (packages/lessons/src/store.mjs)",
+};
+/** A cache that is a file is written beside its place first, as `<file>.<process>.<time>.tmp`. */
+const isCache = (rel) => Object.keys(CACHES).some((cache) => (cache.endsWith("/") ? rel.startsWith(cache) : rel === cache || (rel.startsWith(`${cache}.`) && /^\d+\.\d+\.tmp$/.test(rel.slice(cache.length + 1)))));
+/** Every other file of the workspace with its time and size. */
+const filesOf = (ws) => new Map(fs.readdirSync(ws, { withFileTypes: true, recursive: true }).filter((f) => f.isFile()).map((f) => path.join(f.parentPath, f.name))
+  .map((file) => [path.relative(ws, file).replaceAll("\\", "/"), file]).filter(([rel]) => !isCache(rel))
+  .flatMap(([rel, file]) => { const stat = fs.statSync(file, { throwIfNoEntry: false }); return stat ? [[rel, `${stat.mtimeMs} ${stat.size}`]] : []; }));
+const changedIn = (before, after) => [...new Set([...before.keys(), ...after.keys()])].filter((rel) => before.get(rel) !== after.get(rel));
+
 /** Writes the workspace of a state into `root`. The same bytes every time. */
 export function writeState(page, spec, root) {
   const kit = tools(root);
@@ -206,7 +223,7 @@ async function unroll(page) {
       while (top && !covers(top)) top = top.parentElement;
       top ??= document.documentElement;
       const rest = (e) => e.scrollHeight - e.clientHeight;
-      const lab = (window.labRests ??= { last: new Map(), stays: new Set(), began: [...top.querySelectorAll("*")].filter((e) => e.scrollTop).map((e) => [e, e.scrollTop]) });
+      const lab = (window.labRests ??= { last: new Map(), stays: new Set(), began: [top, ...top.querySelectorAll("*")].filter((e) => e.scrollTop).map((e) => [e, e.scrollTop]) });
       const most = Math.max(0, ...lab.last.values());
       let inVain = false;
       if (grown) for (const [e, was] of lab.last) if (was >= 1 && rest(e) >= was) { lab.stays.add(e); inVain ||= was === most; }
@@ -231,8 +248,9 @@ export const MOST = 9000;
 
 /**
  * Makes the workspace of a state and starts its dashboard. `open(width)` gives a page that shows the state, in a window of that size, and
- * throws when it doesn't come to that; `picture(width)` gives the PNG, `cut` names the widths whose page is higher, and `errors` what broke in the browser. Call `close` at the end. A state whose `act` changes files
- * (`once: true`) can be opened a single time.
+ * throws when it doesn't come to that; `open(width, other)` shows another state on the same files; `picture(width)` gives the PNG, `cut` names the widths whose page is higher, and
+ * `errors` what broke in the browser. `written()` names what was written while the page opened, up to the state's `act`: requests that are no
+ * GET or HEAD, and files of the workspace. Call `close` at the end. A state whose `act` changes files (`once: true`) can be opened a single time.
  */
 export async function openState({ row, page: shared }, name, spec, browser) {
   const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-lab-")));
@@ -261,8 +279,10 @@ export async function openState({ row, page: shared }, name, spec, browser) {
     const url = `${base}${spec.url ?? shared.url}`;
     const cut = [];
     const errors = [];
+    const writes = new Set();
+    let look = () => {};
 
-    const open = async (width) => {
+    const open = async (width, as = spec) => {
       const { viewport, ...size } = SIZES[width];
       const ctx = await browser.newContext({ ...size, viewport: { ...viewport, height: spec.height ?? viewport.height }, baseURL: base, colorScheme: "dark", reducedMotion: "reduce", timezoneId: "UTC", locale: "en-GB" });
       stops.push(() => ctx.close().catch(() => {}));
@@ -274,16 +294,23 @@ export async function openState({ row, page: shared }, name, spec, browser) {
       // The page hears of a changed file only from then on. The time runs from here, so it holds the opening of the page too.
       const listens = page.waitForResponse((r) => new URL(r.url()).pathname.endsWith("/events"), { timeout: 60_000 });
       listens.catch(() => {}); // most states don't ask
+      look(); // what the page before this one wrote late
+      const files = filesOf(kit.ws);
+      const asks = (r) => { if (!["GET", "HEAD"].includes(r.method())) writes.add(`${r.method()} ${new URL(r.url()).pathname}`); };
+      page.on("request", asks);
+      look = () => { for (const rel of changedIn(files, filesOf(kit.ws))) writes.add(rel); };
       try {
-        await spec.before?.(page);
-        await page.goto(url, { waitUntil: spec.hold ? "commit" : "load", timeout: 45_000 });
+        await as.before?.(page);
+        await page.goto(as === spec ? url : `${base}${as.url ?? shared.url}`, { waitUntil: spec.hold ? "commit" : "load", timeout: 45_000 });
         if (!spec.hold) await settle(page);
-        await spec.act?.({ ...kit, page, ctx, atNow, eventually, listening: () => listens, loseRefresh: (words) => loseRefresh(page, words) });
-        await expectShown(page, spec);
+        if (as.act) { look(); look = () => {}; page.off("request", asks); }
+        await as.act?.({ ...kit, page, ctx, atNow, eventually, listening: () => listens, loseRefresh: (words) => loseRefresh(page, words) });
+        await expectShown(page, as);
         await (spec.hold ? still(page) : settle(page));
+        look();
         await madeUpPlace(page, root);
       } catch (e) {
-        throw new Error(`${row} ${name} at ${width}px: ${e.message.split("\n")[0]}${problems.length ? ` (in the browser: ${problems[0]})` : ""}`);
+        throw new Error(`${row} ${as === spec ? name : as.url} at ${width}px: ${e.message.split("\n")[0]}${problems.length ? ` (in the browser: ${problems[0]})` : ""}`);
       }
       return page;
     };
@@ -297,7 +324,7 @@ export async function openState({ row, page: shared }, name, spec, browser) {
       await page.context().close();
       return png;
     };
-    return { url, kit, open, picture, cut, errors, close };
+    return { url, kit, open, picture, cut, errors, written: () => { look(); return [...writes]; }, close };
   } catch (e) {
     await close();
     throw e;
