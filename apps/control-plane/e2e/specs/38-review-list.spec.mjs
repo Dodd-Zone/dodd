@@ -1026,6 +1026,13 @@ flow("review.phone", { server: "empty", kinds: ["phone"] }, async ({ page, go, s
   await panel(page).waitFor({ state: "detached" });
   assert.equal(page.url(), list);
 
+  // The choices of a candidate and of an update would cover nearly half of the screen: they stand under the text, not over it.
+  for (const kind of ["candidate", "update"]) {
+    await go(at((await queue()).items.find((i) => i.kind === kind && i.decidable && !i.leftover).id));
+    await noteOf(page).waitFor();
+    await eventually(async () => assert.equal(await panel(page).locator("> [data-part='footer']").evaluate((e) => getComputedStyle(e).position), "static", kind));
+  }
+
   // "Review it" leads to the beginning of the new text, whatever scrolls.
   const long = (summary) => writeLesson(ws, "long-one", { summary, body: Array.from({ length: 80 }, (_, i) => `Line ${i + 1} of a long lesson.`).join("\n\n") });
   await go(at(long("The first text.")));
