@@ -6,7 +6,9 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { installedIdentity } from '../../packages/core-lib/src/pack-gate.mjs';
+import { RECEIPT_FILE, assembleArtifact, sha256File } from './lib/release-artifact.mjs';
 import { releasePackEvidence } from './lib/release-packs.mjs';
+import { INSTALL_RECEIPT_SCHEMA, writeState } from './lib/versions.mjs';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'release-packs-'));
 const ws = path.join(root, 'dodd');
@@ -130,6 +132,140 @@ try {
   log(body.split('\n').find(line => line.startsWith('| pack compatibility |')));
   put(ws, 'dodd.packs.lock.json', {});
   assert.match((await inspect()).detail, /blocked .*lock-invalid/);
+  assert.match(body, /\| prod upgrade plan \(read-only\) \| ok \|.*single checkout, on main/);
+  assert.doesNotMatch(body, /NOT CHECKED|Not everything was checked/);
+
+  // ---------- downloaded releases: no .git. Every case runs; the failures are reported together.
+  const failures = [];
+  const check = async (name, run) => {
+    try {
+      await run();
+      log(`ok   ${name}`);
+    } catch (error) {
+      failures.push(name);
+      log(`FAIL ${name}: ${error.message.split('\n').slice(0, 6).join(' | ')}`);
+    }
+  };
+  /** Turn the files in `dir` into an installed release: a manifest and the install receipt. */
+  const download = async (dir, release) => {
+    fs.rmSync(path.join(dir, '.git'), { recursive: true, force: true });
+    const built = await assembleArtifact({ root: dir, outDir: path.join(root, 'artifacts', release.name),
+      release: { repo: 'o/r', sourceDateEpoch: 0, platform: null, arch: null, node: null, ...release } });
+    put(dir, RECEIPT_FILE, { schema: INSTALL_RECEIPT_SCHEMA, manifestSha256: sha256File(built.manifestFile), repaired: {} });
+  };
+  /** Run `body` with `file` changed (null: moved away), then put it back. */
+  const changed = async (file, data, body) => {
+    const before = fs.readFileSync(file);
+    if (data === null) fs.rmSync(file);
+    else fs.writeFileSync(file, data);
+    try {
+      await body();
+    } finally {
+      fs.writeFileSync(file, before);
+    }
+  };
+  const rowIs = (row, result, detail) => {
+    assert.equal(row.result, result, row.detail);
+    assert.match(row.detail, detail);
+  };
+
+  git(dev, 'tag', 'v1.0.0', 'main');
+  fs.rmSync(path.join(ws, 'dodd.packs.lock.json'));
+  const packDir = path.join(root, 'downloaded-pack');
+  put(packDir, 'package.json', { version: '1.2.0' });
+  put(packDir, 'modules/access/module.yaml', '{}');
+  put(packDir, 'dodd.pack.yaml', manifest('gateway', '1.2.0', '>=1.1.0 <2.0.0'));
+  await download(packDir, { kind: 'pack', name: 'gateway', version: '1.2.0', commit: old });
+  put(ws, 'dodd.config.yaml', { moduleRoots: ['../downloaded-pack/modules'] });
+
+  // Core folders that are no checkout and no release, while the prod path is still a plain folder.
+  const plain = path.join(root, 'plain-core');
+  put(plain, 'package.json', { version: '1.0.0' });
+  await check('a core folder without .git or manifest is named as not checked', async () =>
+    rowIs(await inspect({ prodCore: plain }), 'unchecked', /not checked \(core: it has no \.git and no release manifest\)/));
+  const broken = path.join(root, 'broken-core');
+  put(broken, 'package.json', { version: '1.0.0' });
+  fs.mkdirSync(path.join(broken, '.git'));
+  await check('a core with a damaged .git is named as not checked', async () =>
+    rowIs(await inspect({ prodCore: broken }), 'unchecked', /core: git cannot read its \.git/));
+
+  // The prod path becomes what an install has: a link to a downloaded release in the versions layout.
+  const versions = path.join(root, 'versions');
+  const folder = path.join(versions, 'dodd-core@1.0.0');
+  git(root, 'clone', '-q', '-b', 'main', dev, folder);
+  await download(folder, { kind: 'core', name: 'dodd-core', version: '1.0.0', commit: git(dev, 'rev-parse', 'main'),
+    platform: process.platform, arch: process.arch, node: { version: process.versions.node, abi: process.versions.modules } });
+  fs.rmSync(prodCore, { recursive: true, force: true });
+  writeState(versions, { repos: { 'dodd-core': { link: prodCore, store: path.join(versions, 'dodd-core.git'), current: '1.0.0', previous: null } } });
+  fs.symlinkSync(folder, prodCore, 'junction');
+
+  await check('a linked downloaded core and a downloaded pack are checked', async () => {
+    const row = await inspect();
+    rowIs(row, 'ok', /ready .*\n.*ready, installed 1\.2\.0, selected 1\.2\.0, source downloaded release/);
+  });
+  const packFile = path.join(packDir, 'modules/access/module.yaml');
+  await check('a changed downloaded pack is blocked', () => changed(packFile, 'changed: true', async () =>
+    rowIs(await inspect(), 'failed', /blocked \(differs from its downloaded release\)/)));
+  await check('a downloaded pack without its receipt is named as not checked', () => changed(path.join(packDir, RECEIPT_FILE), null, async () => {
+    const row = await inspect();
+    rowIs(row, 'unchecked', /pack 1: not checked \(an unfinished download/);
+    assert.equal(row.unchecked, true);
+  }));
+  await check('a pack with a damaged .git is named as not checked', async () => {
+    fs.mkdirSync(path.join(packDir, '.git'));
+    try {
+      rowIs(await inspect(), 'unchecked', /pack 1: not checked \(git cannot read its \.git\)/);
+    } finally {
+      fs.rmdirSync(path.join(packDir, '.git'));
+    }
+  });
+  await check('a module root that is gone is named as not checked', async () => {
+    put(ws, 'dodd.config.yaml', { moduleRoots: ['../nowhere/modules'] });
+    try {
+      rowIs(await inspect(), 'unchecked', /not checked \(packs: invalid or missing module root\)/);
+    } finally {
+      put(ws, 'dodd.config.yaml', { moduleRoots: ['../downloaded-pack/modules'] });
+    }
+  });
+
+  // The release itself, up to the PR body (a stub gh; the push URL of origin is disabled).
+  const prepare = () => {
+    fs.rmSync(path.join(root, 'body.md'), { force: true });
+    const out = execFileSync(process.execPath, [cli, '1.1.0', '--prepare', '--no-smoke', '--dir', dev, '--repo', 'o/r'],
+      { cwd: dev, env, encoding: 'utf8', timeout: 60000 });
+    const text = fs.readFileSync(path.join(root, 'body.md'), 'utf8');
+    const row = name => text.split('\n').find(line => line.startsWith(`| ${name}`)) ?? '';
+    return { out, text, prod: row('prod upgrade plan'), packs: row('pack compatibility') };
+  };
+  await check('prepare checks a downloaded prod core', () => {
+    const r = prepare();
+    assert.match(r.prod, /\| ok \|.*versions layout, downloaded release 1\.0\.0.*blockers: none/);
+    assert.match(r.packs, /\| ok \|/);
+    assert.doesNotMatch(r.text, /Not everything was checked/);
+  });
+  await check('prepare blocks a downloaded prod core with a changed file', () => changed(path.join(folder, 'CHANGELOG.md'), 'edited', () => {
+    assert.match(prepare().prod, /\| FAILED \|.*1 difference\(s\) from its downloaded release/);
+  }));
+  await check('prepare shows a damaged prod core at the top of the PR and in its output', () => changed(path.join(folder, RECEIPT_FILE), '{}', () => {
+    const r = prepare();
+    assert.match(r.prod, /\| NOT CHECKED \|.*its install receipt cannot be read/);
+    assert.match(r.packs, /\| NOT CHECKED \|.*core: its install receipt cannot be read/);
+    assert.match(r.text, /\*\*Not everything was checked: prod upgrade plan \(read-only\), pack compatibility\.\*\*/);
+    assert.match(r.out, /NOT everything was checked: prod upgrade plan/);
+  }));
+  await check('a prod link that leads nowhere is named as not checked', () => {
+    const away = `${folder}.away`;
+    fs.renameSync(folder, away);
+    try {
+      const r = prepare();
+      assert.match(r.prod, /\| NOT CHECKED \|.*a link that leads nowhere/);
+      assert.match(r.packs, /\| NOT CHECKED \|.*a link that leads nowhere/);
+    } finally {
+      fs.renameSync(away, folder);
+    }
+  });
+  fs.unlinkSync(prodCore);
+  assert.deepEqual(failures, [], 'downloaded release cases');
   log('Release pack preflight passed');
 } finally {
   fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
