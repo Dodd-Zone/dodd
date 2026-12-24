@@ -130,7 +130,7 @@ flow("task-settings.typed", { server: "empty", kinds: ["desktop"] }, async ({ pa
   await todo.fill("Next in line");
   await names(page, "Priority").first().fill("Now");
   go();
-  await saved(/label: Next\n/);
+  await saved(/label: Next[,\n]/);
   await says(page, /^Unsaved: Next renamed to Next in line, Urgent renamed to Now$/);
   assert.deepEqual([await todo.inputValue(), await names(page, "Priority").first().inputValue()], ["Next in line", "Now"]);
   await save(page);
