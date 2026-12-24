@@ -111,7 +111,7 @@ export interface ProjectPageProps {
 
 export function ProjectPage({ project, branding, tabs, open, ownEvents, notices, children, ...read }: ProjectPageProps) {
   const [facts, figures, ties] = [useLast(read.facts), useLast(read.figures), useLast(read.ties)];
-  const { now, refresh, refreshing, changed } = usePageRefresh(facts?.asOf, ownEvents ? undefined : "/api/roadmaps/events");
+  const { now, refresh, refreshing, changed } = usePageRefresh(facts?.asOf, ownEvents ? undefined : "/api/projects/events");
   const timeZone = useWorkspaceZone() ?? "UTC";
   const page = useMemo(() => ({ clock: { now, timeZone }, ties, refresh, refreshing, changed }), [now, timeZone, ties, refreshing, changed]); // eslint-disable-line react-hooks/exhaustive-deps -- `refresh` does the same each time
   const host = useMemo(() => ({ rows: [], asOf: facts?.asOf, changed }), [facts?.asOf, changed]);

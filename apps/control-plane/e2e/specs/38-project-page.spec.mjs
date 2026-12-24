@@ -231,6 +231,21 @@ flow("project.addresses", desktop, async ({ page, go }) => {
   }
 });
 
+flow("project.mission-changes", desktop, async ({ page, go }) => {
+  const follows = page.waitForResponse((r) => r.url().endsWith("/api/projects/events"));
+  await go(url("ATLAS", "?tab=missions"));
+  await follows;
+  // A mission is changed elsewhere while the page is open: its tab and the header follow by themselves.
+  const active = async () => Number(/(\d+) active mission/.exec(await text(header(page)))?.[1]);
+  await eventually(async () => assert.ok(await active()));
+  const before = await active();
+  await changed("content/missions/2026-12-04-made-meanwhile/README.md", "---\nstatus: active\nproject: ATLAS\ncreated: \"2026-12-04\"\n---\n\n# Made meanwhile\n", async () => {
+    await body(page).getByText("Made meanwhile").waitFor();
+    await eventually(async () => assert.equal(await active(), before + 1));
+  });
+  await body(page).getByText("Made meanwhile").waitFor({ state: "detached" });
+});
+
 flow("project.failures", desktop, async ({ page, go }) => {
   // One task that can't be read: the numbers say that they miss something, and why. No alert pushes the page down for it.
   await changed("content/tasks/T-9998-broken.md", "---\nid: [\n---\n", async () => {

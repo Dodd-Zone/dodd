@@ -12,6 +12,7 @@ summary: "The Overview, the Projects list and a project's page say the same stat
 - **Numbers of tasks say "at least" too.** While a task file of a project can't be read, the Projects list shows "9+" and a dash in place of
   a 0, as the project's page does.
 - **A project's page names a session log that can't be read** when it makes the project "Unknown".
+- **An open project's page follows its missions.** A mission that is changed elsewhere shows by itself, as a task did.
 - Projects opens while the missions folder can't be read, and names the folder.
 
 ## Upgrade steps
