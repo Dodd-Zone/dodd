@@ -111,7 +111,7 @@ function OneRun({ job, id, known, clock, level, agent }: { job: RecordView<JobRe
   const time = run && when(run.startedAt, clock);
   const facts = run && [
     `Started ${STARTED_BY[run.trigger]}`, run.durationMs === null || neverRan(run) ? null : formatDuration(run.durationMs),
-    run.exitCode === null || neverRan(run) ? null : `exit ${run.exitCode}`, agent && !neverRan(run) ? costOf(run) : null,
+    run.exitCode === null || neverRan(run) ? null : `exit code ${run.exitCode}`, agent && !neverRan(run) ? costOf(run) : null,
   ].filter(Boolean).join(" · ");
   return (
     <div className="dodd-job-run" aria-busy={(!run && !log) || undefined}>

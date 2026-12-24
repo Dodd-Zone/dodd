@@ -50,19 +50,19 @@ const ACTION: Record<string, [title: string, effect: string]> = {
   "task.get": ["Read project tasks", "See the open and finished tasks of this project."],
   "task.update": ["Change project tasks", "Change a task of this project. It can never move a task to another project or change its mission or roadmap links."],
   "knowledge.propose": ["Suggest knowledge changes", "Suggest a change for your review. Nothing changes before you apply it in Review."],
-  "project.data.save": ["Save files", "Save the files named below in this project's own folder on this PC."],
+  "project.data.save": ["Save files", "Save the files named below in this project's own folder on this computer."],
   "project.feed.read": ["Read feeds", "Read the last value of the feeds you grant below."],
-  "project.trigger": ["Send requests", "Send a request that you set up to a place outside this PC. Each one asks you first."],
+  "project.trigger": ["Send requests", "Send a request that you set up to a place outside this computer. Each one asks you first."],
 };
 
 const wordsOf = (kind: CapKind, name: string): [title: string, effect: string] =>
   kind === "action" ? ACTION[name] ?? [name, "This version of Dodd doesn't know what it does."]
-  : kind === "save" ? [`Save the file “${name}”`, "Write it for this project only, up to 256 KiB, in the form that the app declared."]
+  : kind === "save" ? [`Save the file “${name}”`, "Write it for this project only, up to 256 KB, in the form that the app declared."]
   : kind === "feed" ? [`Read the feed “${name}”`, "Read the last value of this feed, which you set up for this project."]
   : [`Send the request “${name}”`, "Send it to the place that you set up, once you confirm each one."];
 
 const NOTE: Record<string, string> = {
-  "not-configured": "It is not set up on this PC, so it does nothing.",
+  "not-configured": "It is not set up on this computer, so it does nothing.",
   "not-declared": "The approved app no longer asks for it.",
   "not-registered": "This version of Dodd has nothing of this name.",
 };

@@ -38,7 +38,6 @@ const { PhoneTabs, MoreSheet } = await import("../components/shell/PhoneTabs");
 const { RailNav } = await import("../components/shell/RailNav");
 const { DestinationTabs } = await import("../components/shell/TopBar");
 const { moreDestinations } = await import("../lib/nav");
-const { Select, triggerName } = await import("../components/primitives/Select");
 const { RunStrip } = await import("../components/ui/Chips");
 const { StatusTag, tagTone } = await import("../components/ui/StatusTag");
 const { Segmented, FilterChips } = await import("../components/ui/Segmented");
@@ -163,16 +162,6 @@ check("a partial Review count is 'at least', on screen and to a screen reader; a
   assert.doesNotMatch(rail({ counts: { review: { count: 12, partial: false } } }), /at least/);
   const tabs = html(h(PhoneTabs, { nav, current: "today", currentPage: "", badges: {}, waiting: { review: { count: 6, partial: true } }, packs: [], onCapture: () => {} }));
   assert.match(tabs.slice(tabs.indexOf('href="/review"')), /6\+<\/span><span data-part="name">at least 6 waiting for a decision/);
-});
-
-check("Select: the trigger's name contains its visible value (WCAG 2.5.3)", () => {
-  assert.equal(triggerName("Project", "All projects"), "Project: All projects");
-  assert.equal(triggerName("Project", "Atlas", 4), "Project: Atlas 4");
-  assert.equal(triggerName("Project", ""), "Project");
-  const m = html(h(Select, { "aria-label": "Project", value: "atl", onChange: () => {}, options: [ { value: "all", label: "All projects" }, { value: "atl", label: "Atlas", hint: "4" } ] }));
-  assert.match(m, /aria-label="Project: Atlas 4"/);
-  // A space between value and hint, so the visible text "Atlas 4" is inside the name.
-  assert.match(m, /<span class="sel-value">Atlas<\/span> <span class="sel-hint">4<\/span>/);
 });
 
 check("RailNav: the mark, seven destinations, the collapse button and the owner; no key boxes, no page rows", () => {

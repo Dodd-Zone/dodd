@@ -1,22 +1,7 @@
 {
-  "apps/control-plane/app/globals.css": {
-    "coloured-edge": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/app/styles/inbound.css": {
-    "coloured-edge": {
-      "count": 1
-    }
-  },
   "apps/control-plane/app/styles/review.css": {
     "coloured-edge": {
       "count": 6
-    }
-  },
-  "apps/control-plane/app/styles/surfaces.css": {
-    "coloured-edge": {
-      "count": 1
     }
   }
 }

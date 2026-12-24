@@ -121,6 +121,7 @@ test("30 days of runs add up, and what never started stands apart", () => {
   assert.equal(line(6119, { completed: 6058, failed: 61, refused: 3 }), "6119 runs: 6058 completed, 61 failed. Not started: 3 refused");
   assert.equal(line(4, { completed: 2, failed: 1, interrupted: 1, missed: 1, skipped: 2 }, { degraded: 1 }, "$1.20 (+1 unknown)"),
     "4 runs: 2 completed, 1 failed, 1 interrupted, 1 to check, $1.20 (+1 unknown). Not started: 1 missed, 2 skipped");
+  assert.equal(line(2, { completed: 1, interrupted: 1 }, { cleanupNotVerified: 1 }, "$1.20"), "2 runs: 1 completed, 1 interrupted, 1 stopped (some processes may still be running), $1.20");
   assert.equal(line(0, { running: 1 }), "no runs");
   assert.equal(runsLine({ runs: 2, failed: 1, degraded: 0, costUsd: 0, costUnknown: 0 }), "2 runs: 1 failed");
   assert.equal(runsLine(undefined), "no runs");

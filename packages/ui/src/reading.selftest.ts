@@ -155,8 +155,8 @@ test('Picture from another website: its button names the picture and the website
     assert.equal(name(picture({ description: odd })), 'Load picture from example.com');
     assert.match(picture({ description: odd, place: 'box' }), /data-part="name" dir="auto">Picture</);
   }
-  assert.equal(name(picture({ state: 'failed' })), 'Try again: Chart from example.com');
-  assert.equal(name(picture({ state: 'failed', description: null, place: 'box' })), 'Try again: picture from example.com');
+  assert.equal(name(picture({ state: 'failed' })), 'Retry: Chart from example.com');
+  assert.equal(name(picture({ state: 'failed', description: null, place: 'box' })), 'Retry: picture from example.com');
   assert.match(picture({ state: 'failed' }), /role="status"><svg.*<span>Couldn&#x27;t load the picture</);
   assert.match(picture({ state: 'loading' }), /aria-busy="true".*Loading picture….*role="status">Loading picture…</);
   assert.doesNotMatch(picture({ state: 'loading' }), /aria-label/, 'the words shown are the name');

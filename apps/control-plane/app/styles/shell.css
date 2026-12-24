@@ -29,7 +29,8 @@
   padding: 8px 12px;
   background: var(--surface-1);
   color: var(--fg);
-  transform: translateY(calc(-100% - 8px));
+  /* Well above the window: right at its edge, a part of a pixel would show. */
+  transform: translateY(calc(-100% - 16px));
 }
 .skip-to-content:focus { transform: none; }
 

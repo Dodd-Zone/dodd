@@ -70,7 +70,7 @@ See [../../docs/jobs.md](../../docs/jobs.md).
 | `middleware.ts` | Local-only guard for API writes. |
 | `views.yaml` | Library views. |
 | `scripts/claude-sessions.cjs` | Reads Claude Code transcripts for the Sessions page. |
-| `scripts/codex-sessions.cjs` | Reads Codex transcripts for the Sessions page's Codex tab (same flags and output). |
+| `scripts/codex-sessions.cjs` | Reads Codex transcripts for the Sessions page (same flags and output). |
 | `scripts/sessions-shared.cjs` | What the session readers share: flags, search, secret masking, the timeline cap. |
 | `scripts/dump-content-model.ts` | Writes the built-in content model as a starting `content.yaml`. |
 
