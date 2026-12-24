@@ -36,7 +36,7 @@ export const P17 = {
     "source-unreadable": { change: ({ block }) => block("content/roadmaps"), expect: ["Roadmap progress can't be read", "Payout rounding"] },
     unreadable: { change: ({ put }) => put(MANIFEST, "version: 1\nkey: ATLAS\nname: [\n"), expect: "This project can't be read" },
     // Something that can't be read brings a Retry, and by then the missions can't be read either.
-    "old-data": { once: true, change: values, act: async ({ page, block }) => { block("content/missions"); await page.getByRole("button", { name: "Retry" }).first().press("Enter"); }, expect: ["Active missions can't be read now. This is from before.", "Payout rounding"] },
+    "old-data": { once: true, change: values, act: async ({ page, block, listening }) => { await listening(); block("content/missions"); await page.getByRole("button", { name: "Retry" }).first().press("Enter"); }, expect: ["Active missions can't be read now. This is from before.", "Payout rounding"] },
     "unknown-record": { url: "/projects/NOWHERE", expect: ["No project called “NOWHERE”", "All projects"] },
     long: { url: "/projects/WORDY", expect: (page) => page.getByRole("heading", { name: /with a word without an end/ }) },
     one: "the same as default: it has one mission and one roadmap",

@@ -1,11 +1,13 @@
 // The test workspace (e2e/lab) still opens: every page with states shows its usual one, the same state gives the same picture twice, and one
 // that the page doesn't show gives no picture. All its states and sizes are the work of e2e/lab.mjs, not of this run: they take minutes.
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { after, before, test } from "node:test";
 import playwright from "playwright-core";
 import { launchBrowser } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
 import { RETRY } from "../fixtures/sessions.mjs";
-import { openState, shows, STEADY } from "../lab/open.mjs";
+import { CACHES, openState, shows, STEADY } from "../lab/open.mjs";
 import { LAB } from "../lab/rows.mjs";
 import { resolveNav } from "../../lib/nav.ts";
 
@@ -43,6 +45,24 @@ test("lab.pages: each page shows its usual state, and that is none of its others
       await reads(await state.open(390, spec), spec.url);
     }
   }));
+});
+
+test("lab.caches: what a page may write while it opens can be deleted, and the page is the same", { timeout: 120_000 }, async () => {
+  const seen = { ".dodd/cache/sessions-index/": ["P25", "words-found"], ".dodd/lessons/index.json": ["P23", "default"] };
+  assert.deepEqual(Object.keys(CACHES).filter((cache) => cache !== ".dodd/cache/kept/"), Object.keys(seen), "each cache is looked at here");
+  for (const [cache, [id, name]] of Object.entries(seen)) {
+    const row = pages.find((r) => r.row === id);
+    await using(row, name, row.states[name].spec, async (state) => {
+      const file = path.join(state.kit.ws, cache);
+      const says = async () => { const page = await state.open(1920); const text = await page.locator("main").innerText(); await page.context().close(); return text; };
+      fs.rmSync(file, { recursive: true, force: true });
+      const without = await says();
+      assert.ok(fs.existsSync(file), `${cache} is written by this page`);
+      assert.equal(await says(), without, `${cache}: the same page with it`);
+      fs.rmSync(file, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      assert.equal(await says(), without, `${cache}: the same page once it is deleted`);
+    });
+  }
 });
 
 const projects = pages.find((r) => r.row === "P16");

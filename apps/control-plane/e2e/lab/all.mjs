@@ -1,5 +1,5 @@
 // Every state of every page, in parts for several runners. It takes minutes, so a run that doesn't ask for it by name leaves it out:
-//   gh workflow run browser-specs.yml --ref <branch> -f specs=lab-all-1        and the same with 2 and 3
+//   gh workflow run browser-specs.yml --ref <branch> -f specs=lab-all-1        and the same with 2, 3 and 4
 //   here: SPECS=lab-all-1 node apps/control-plane/e2e/run.mjs --only lab-all-1
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";

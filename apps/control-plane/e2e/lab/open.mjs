@@ -78,9 +78,19 @@ function age(dir) {
   }
 }
 
-/** Every file of the workspace with its time and size. Not .dodd/cache/kept: the dashboard writes that by itself after its start, for no page (lib/data/kept.ts). */
+/**
+ * What may be written while a page opens: only caches, by their path and with the reason. Each can be deleted at any time and the page stays
+ * the same, which 40-lab.spec.mjs shows. Every other file that changes is a fault of the page.
+ */
+export const CACHES = {
+  ".dodd/cache/kept/": "what the lists need of each document; written by the dashboard after its start, for no page (lib/data/kept.ts)",
+  ".dodd/cache/sessions-index/": "the search index over the sessions, built when Sessions asks for it (lib/data/session-index.ts)",
+  ".dodd/lessons/index.json": "the lessons as they were parsed, kept until a lesson changes (packages/lessons/src/store.mjs)",
+};
+const isCache = (rel) => Object.keys(CACHES).some((cache) => (cache.endsWith("/") ? rel.startsWith(cache) : rel === cache));
+/** Every other file of the workspace with its time and size. */
 const filesOf = (ws) => new Map(fs.readdirSync(ws, { withFileTypes: true, recursive: true }).filter((f) => f.isFile()).map((f) => path.join(f.parentPath, f.name))
-  .map((file) => [path.relative(ws, file).replaceAll("\\", "/"), file]).filter(([rel]) => !rel.startsWith(".dodd/cache/kept/"))
+  .map((file) => [path.relative(ws, file).replaceAll("\\", "/"), file]).filter(([rel]) => !isCache(rel))
   .flatMap(([rel, file]) => { const stat = fs.statSync(file, { throwIfNoEntry: false }); return stat ? [[rel, `${stat.mtimeMs} ${stat.size}`]] : []; }));
 const changedIn = (before, after) => [...new Set([...before.keys(), ...after.keys()])].filter((rel) => before.get(rel) !== after.get(rel));
 
@@ -212,7 +222,7 @@ async function unroll(page) {
       while (top && !covers(top)) top = top.parentElement;
       top ??= document.documentElement;
       const rest = (e) => e.scrollHeight - e.clientHeight;
-      const lab = (window.labRests ??= { last: new Map(), stays: new Set(), began: [...top.querySelectorAll("*")].filter((e) => e.scrollTop).map((e) => [e, e.scrollTop]) });
+      const lab = (window.labRests ??= { last: new Map(), stays: new Set(), began: [top, ...top.querySelectorAll("*")].filter((e) => e.scrollTop).map((e) => [e, e.scrollTop]) });
       const most = Math.max(0, ...lab.last.values());
       let inVain = false;
       if (grown) for (const [e, was] of lab.last) if (was >= 1 && rest(e) >= was) { lab.stays.add(e); inVain ||= was === most; }
