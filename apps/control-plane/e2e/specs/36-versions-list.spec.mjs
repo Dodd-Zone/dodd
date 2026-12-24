@@ -95,6 +95,8 @@ flow("versions.list", { server: "empty" }, async ({ page, phone, go }) => {
     const maps = rows(page).filter({ hasText: "maps" });
     const [meta, knob] = await Promise.all([maps.locator("[data-part='meta']").boundingBox(), maps.getByRole("switch").boundingBox()]);
     assert.ok(knob.x > meta.x && knob.y < meta.y + meta.height && knob.y + knob.height > meta.y, `the switch at ${knob.y}, the versions and the state from ${meta.y} to ${meta.y + meta.height}`);
+    // "Newest release not checked yet": a note goes on from the word before it.
+    assert.deepEqual(await page.locator(".dodd-version-note").evaluateAll((all) => [...new Set(all.map((note) => getComputedStyle(note).textTransform))]).then((found) => found.filter((how) => how !== "lowercase")), []);
   }
   await page.emulateMedia({ media: "print" });
   assert.equal(await page.locator(".dodd-versions-switch").filter({ visible: true }).count(), 0, "no switch on paper");

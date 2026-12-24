@@ -351,8 +351,8 @@ test("the list as it is drawn", async () => {
   // Nothing narrows this list, so there is no "3 of 3".
   assert.ok(!html.includes('data-part="count"') && !/\d+ of \d+ shown/.test(html));
 
-  // A note in place of the newest release goes on from the word before it.
-  assert.match(draw({ ...two, packs: [release("maps", "1.0.0")] }, [pack("maps", "incompatible")]), /Newest release <\/span><span class="dodd-version-note">not checked yet</);
+  // A note in place of the newest release has a mark of its own: on a card it goes on from the word before it, in lower case.
+  assert.match(draw({ ...two, packs: [release("maps", "1.0.0")] }, [pack("maps", "incompatible")]), /Newest release <\/span><span class="dodd-version-note">Not checked yet</);
 
   const never = draw(install({ lastCheck: null }), []);
   assert.equal(never.match(/newest release not known/g)?.length, 1);
