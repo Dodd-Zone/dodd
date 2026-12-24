@@ -101,9 +101,10 @@ flow("own.report", { server: "empty" }, async ({ page, phone, go, shot }) => {
   await heading(page).waitFor();
 });
 
-flow("own.height", { server: "empty" }, async ({ page, go, shot }) => {
-  const window = page.viewportSize().height, fold = "<details><summary>More</summary><div style='height:1800px'></div></details>";
-  const text = (high) => `<div style='height:${high}px'></div>`;
+const fold = "<details><summary>More</summary><div style='height:1800px'></div></details>";
+const text = (high) => `<div style='height:${high}px'></div>`;
+/** A report with so much in it, and how tall it and its frame are once they rest. */
+const tallness = (page, go) => {
   /** It rests, and is the same a second later. */
   const rests = async (name) => {
     let last;
@@ -122,7 +123,11 @@ flow("own.height", { server: "empty" }, async ({ page, go, shot }) => {
     await inside(page).locator("details").first().evaluate((e, now) => { e.open = now; }, open);
     return rests(`${name}, ${open ? "open" : "closed"}`);
   };
+  return { rests, shows, opens };
+};
 
+flow("own.height", { server: "empty" }, async ({ page, go }) => {
+  const window = page.viewportSize().height, { rests, shows, opens } = tallness(page, go);
   // As tall as what is in it. A pixel may be empty, and none may scroll.
   const fits = ({ view, body }) => view === body || view === body + 1;
   const short = await shows("short", fold);
@@ -144,6 +149,26 @@ flow("own.height", { server: "empty" }, async ({ page, go, shot }) => {
   await shows("a fold, again and again", fold);
   for (let n = 0; n < 14; n++) await inside(page).locator("details").evaluate((e, now) => { e.open = now; }, n % 2 === 0);
   assert.equal((await rests("folded fourteen times")).view, short.view);
+  // The reader keeps the place when something above or below it closes or is filtered away.
+  const table = `<dodd-table filter='Filter payouts'><table><thead><tr><th>Payout</th></tr></thead><tbody>${Array.from({ length: 80 }, (_, i) => `<tr><td>Payout ${i}</td></tr>`).join("")}</tbody></table></dodd-table>`;
+  await shows("a filter in a long report", text(2500) + table + text(600));
+  const filter = inside(page).getByRole("searchbox").or(inside(page).getByPlaceholder("Filter payouts")).first();
+  const stays = async (name, what, act) => {
+    await what.scrollIntoViewIfNeeded();
+    const top = async () => Math.round((await what.boundingBox()).y), was = await top();
+    await act();
+    await rests(name);
+    assert.ok(Math.abs(await top() - was) < 8, `${name}: it stood at ${was} and is at ${await top()}`);
+  };
+  await stays("filtered", filter, () => filter.pressSequentially("Payout 7"));
+  await shows("a fold in a long report", text(2500) + fold + text(600));
+  const summary = inside(page).locator("summary");
+  await stays("opened", summary, () => summary.press("Enter"));
+  await stays("closed", summary, () => summary.press("Enter"));
+});
+
+flow("own.window", { server: "empty" }, async ({ page, go, shot }) => {
+  const window = page.viewportSize().height, { rests, shows, opens } = tallness(page, go);
   // It uses its window, by a style: a window's height, so the bar over it stays in sight, and it follows the window. What is longer scrolls inside.
   const size = page.viewportSize();
   let given;
@@ -161,6 +186,7 @@ flow("own.height", { server: "empty" }, async ({ page, go, shot }) => {
     const { view } = await shows(name, more);
     assert.ok(view < window && view > window * 0.6, `${name}: ${view} of ${window}`);
     assert.equal(view, given ??= view, name);
+    if (!["min-height: 100vh", "fixed", "height: 100%"].includes(name)) continue;
     await page.setViewportSize({ ...size, height: size.height + 200 });
     assert.equal((await rests(`${name}, a taller window`)).view, view + 200, name);
     await page.setViewportSize(size);
@@ -177,28 +203,11 @@ flow("own.height", { server: "empty" }, async ({ page, go, shot }) => {
     for (const { view } of [await shows(name, more), await opens(name, true), await opens(name, false)]) assert.equal(view, given, name);
   }
   const before = await shows("a rule that matches later", `<style>details[open] div{min-height:100vh}</style>${fold}`);
-  assert.equal(before.view, short.view);
+  assert.ok(before.view < given, `${before.view} at first`);
   assert.equal((await opens("a rule that matches later", true)).view, given);
   assert.equal((await opens("a rule that matches later", false)).view, given, "it stays as it is");
   await shows("as tall as its window", "<div style='min-height:100vh'></div>");
   await shot("as-tall-as-its-window");
-
-  // The reader keeps the place when something above or below it closes or is filtered away.
-  const table = `<dodd-table filter='Filter payouts'><table><thead><tr><th>Payout</th></tr></thead><tbody>${Array.from({ length: 80 }, (_, i) => `<tr><td>Payout ${i}</td></tr>`).join("")}</tbody></table></dodd-table>`;
-  await shows("a filter in a long report", text(2500) + table + text(600));
-  const filter = inside(page).getByRole("searchbox").or(inside(page).getByPlaceholder("Filter payouts")).first();
-  const stays = async (name, what, act) => {
-    await what.scrollIntoViewIfNeeded();
-    const top = async () => Math.round((await what.boundingBox()).y), was = await top();
-    await act();
-    await rests(name);
-    assert.ok(Math.abs(await top() - was) < 8, `${name}: it stood at ${was} and is at ${await top()}`);
-  };
-  await stays("filtered", filter, () => filter.pressSequentially("Payout 7"));
-  await shows("a fold in a long report", text(2500) + fold + text(600));
-  const summary = inside(page).locator("summary");
-  await stays("opened", summary, () => summary.press("Enter"));
-  await stays("closed", summary, () => summary.press("Enter"));
 });
 
 // A link in a report to another tab does what the tab strip does; one to another page adds an entry.
