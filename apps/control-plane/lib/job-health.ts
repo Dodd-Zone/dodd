@@ -85,7 +85,7 @@ export function runsLine(w: JobState["last30d"] | undefined, cost?: string): str
   const ran = w.outcomes ? w.outcomes.completed + w.outcomes.failed + w.outcomes.interrupted : w.runs;
   const what = [...(w.outcomes ? some(["completed", "failed", "interrupted"]) : w.failed ? [`${w.failed} failed`] : [])];
   if (w.degraded) what.push(`${w.degraded} to check`);
-  if (w.cleanupNotVerified) what.push(`${w.cleanupNotVerified} stopped with process cleanup not verified (leftover processes may still run)`);
+  if (w.cleanupNotVerified) what.push(`${w.cleanupNotVerified} stopped; some processes may still be running`);
   if (ran && cost) what.push(cost);
   const not = some(["refused", "missed", "skipped"]);
   return `${ran ? `${ran} run${ran === 1 ? "" : "s"}` : "no runs"}${what.length ? `: ${what.join(", ")}` : ""}${not.length ? `. Not started: ${not.join(", ")}` : ""}`;

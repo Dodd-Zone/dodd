@@ -216,7 +216,7 @@ export function buildAttention(input: AttentionInput): AttentionItem[] {
         id: `job:${job.name}:degraded`,
         severity: "attention",
         title: job.display?.name || job.name,
-        reason: "ran degraded — permission denials, output may be incomplete",
+        reason: "ran, check the result: something was refused, so it may be incomplete",
         href: "/pulse",
         when: run.endedAt ?? undefined,
         source: "jobs",
@@ -232,7 +232,7 @@ export function buildAttention(input: AttentionInput): AttentionItem[] {
       id: `releases:${r.map((x) => `${x.name}@${x.to}`).join(",")}`,
       severity: "notice",
       title: r.length === 1 ? `${r[0].name} ${r[0].to} is out` : `${r.length} releases are out`,
-      reason: `${r.map((x) => `${x.name} from ${x.from} to ${x.to}`).join(", ")}; Update now in Versions and updates stops the dashboard, upgrades and starts it again`,
+      reason: `${r.map((x) => `${x.name} from ${x.from} to ${x.to}`).join(", ")}; Update now in Versions and updates stops the dashboard, updates it and starts it again`,
       href: "/system?tab=versions",
       source: "install",
     });

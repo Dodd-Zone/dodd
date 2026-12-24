@@ -54,7 +54,7 @@ flow("tasks.focus-while-loading", { parallel: true }, async ({ page, go }) => {
       }).observe(document.body, { childList: true, subtree: true });
     }, PANEL);
     answer();
-    await (gone ? sheet.getByText("This task does not exist any more.") : page.locator(`${PANEL}[data-state="ready"]`)).waitFor();
+    await (gone ? sheet.getByText("This task is not there any more.") : page.locator(`${PANEL}[data-state="ready"]`)).waitFor();
     assert.deepEqual(await page.evaluate(() => window.__outside), [], `${what}: the focus left the sheet when the answer came`);
     assert.ok(await focusIn(), `${what}: no focus in the sheet afterwards`);
     await page.unroute(isTask, late);

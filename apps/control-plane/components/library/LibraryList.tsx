@@ -15,7 +15,7 @@ import { useShellUI } from "@/components/shell/shell-context";
 import type { LibraryPage, ListedDocument } from "@/lib/pages/library";
 import { isUnread, libraryFields, typeLabel } from "@/lib/pages/library-fields";
 import type { PageView } from "@/lib/pages/page-view";
-import { counted, firstNames } from "@/lib/pages/words";
+import { answeredWith, counted, firstNames } from "@/lib/pages/words";
 import { pageKeyAllowed } from "@/lib/shortcuts";
 import { DOCUMENT, OpenDocument } from "./DocumentPanel";
 import { useTextHits } from "./use-text-hits";
@@ -69,7 +69,7 @@ function MarkAllRead({ shown, found, onChanged }: { shown: ListedDocument[]; fou
     try {
       const r = await fetch("/api/bulk-read", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids }) });
       const { marked = 0, failed = [], error } = (await r.json().catch(() => ({}))) as { marked?: number; failed?: string[]; error?: string };
-      if (!r.ok) throw new Error(error ?? `HTTP ${r.status}`);
+      if (!r.ok) throw new Error(error ?? answeredWith(r.status));
       if (failed.length) await showNotice(`${counted(marked, "report")} marked read. Not marked, because the file can't be written: ${firstNames(failed)}.`, { title: "Some reports are still unread" });
       else if (marked) setSaid(`${counted(marked, "report")} marked read`);
     } catch (e) {

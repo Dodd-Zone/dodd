@@ -28,13 +28,13 @@ export default function GlobalError({ error }: { error: Error & { digest?: strin
               title="The dashboard could not start this page"
               actions={
                 <>
-                  <Button variant="open" icon="refresh" onClick={() => window.location.reload()}>Try again</Button>
+                  <Button variant="open" icon="refresh" onClick={() => window.location.reload()}>Retry</Button>
                   {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
                   <a href="/" className="c-btn c-btn--secondary">Reload from Overview</a>
                 </>
               }
             >
-              <p>The page frame failed before any content was shown. Nothing you saved was changed.</p>
+              <p>Dodd could not show this page. Nothing you saved was changed.</p>
               {error.digest ? <p className="st-digest">Error reference: <code>{error.digest}</code></p> : null}
             </ErrorBlock>
           </FocusFrame>

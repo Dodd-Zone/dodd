@@ -427,8 +427,8 @@ flow("own.app", desktop, async ({ page, go, shot }) => {
     await settings.goto(`${url("settings")}#pj-access`);
     await settle(settings);
     const row = settings.locator("#pj-access").getByRole("listitem").filter({ hasText: title });
-    await row.getByRole("button", { name: `Grant selected capabilities: ${title}` }).press("Enter");
-    await row.getByRole("button", { name: "Grant selected capabilities", exact: true }).press("Enter");
+    await row.getByRole("button", { name: `Grant access: ${title}` }).press("Enter");
+    await row.getByRole("button", { name: "Grant access", exact: true }).press("Enter");
     await row.getByText("Granted", { exact: true }).waitFor();
     elsewhere();
     await may.getByText(`${2 - left} of 3 granted`).waitFor();
@@ -668,7 +668,7 @@ flow("own.questions", { server: "empty" }, async ({ page, phone, go, shot }) => 
   await inside(page).getByRole("button", { name: "Replay failed payouts" }).click();
   await dialog(page).getByText("Send this request?").waitFor();
   const said = (await dialog(page).innerText()).replace(/\s+/g, " ");
-  for (const words of [QUESTION.prompt.effect, QUESTION.prompt.destination, "Writes outside the workspace", "This leaves this PC"]) assert.ok(said.includes(words), said);
+  for (const words of [QUESTION.prompt.effect, QUESTION.prompt.destination, "Writes outside the workspace", "This leaves this computer"]) assert.ok(said.includes(words), said);
   assert.equal(await focused(page), "Cancel");
   await shot("question");
   await settled(page);

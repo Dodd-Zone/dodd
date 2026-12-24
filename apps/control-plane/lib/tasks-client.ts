@@ -3,6 +3,7 @@
 
 import type { Task, TaskPatch, TaskComment, TaskSettings, LoadedSettings, LinkChoice, SettingsRemap, TaskProject, ProjectChoice, TaskStatusDef, TaskPriorityDef, TaskMove, TaskNotMoved, TaskUsage } from "@dodd/tasks";
 import type { SessionAgentId } from "@/lib/session-agents";
+import { answeredWith } from "@/lib/pages/words";
 import { isCalendarDate } from "@dodd/tasks/derive";
 
 export type { TaskMove, Task, TaskPatch, TaskComment, TaskSettings, LoadedSettings, LinkChoice, SettingsRemap, TaskProject, ProjectChoice, TaskStatusDef, TaskPriorityDef };
@@ -21,7 +22,7 @@ export class ApiError extends Error {
 async function send<T>(url: string, init: RequestInit): Promise<T> {
   const res = await fetch(url, { ...init, headers: { "content-type": "application/json", ...(init.headers ?? {}) } });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError(data.error ?? `HTTP ${res.status}`, res.status, data.issues ?? [], data.current, data.code, data.mtime);
+  if (!res.ok) throw new ApiError(data.error ?? answeredWith(res.status), res.status, data.issues ?? [], data.current, data.code, data.mtime);
   return data as T;
 }
 

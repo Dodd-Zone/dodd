@@ -511,7 +511,7 @@ flow("jobs.actions", desktop, async ({ page, go }) => {
     // A script runs at once, and two quick presses are one run, which is then shown.
     const had = runsOf("backup-nightly");
     await write(() => panel(page).getByRole("button", { name: "Run now" }).dblclick());
-    await eventually(async () => assert.match(await text(shownRun(page)), /^Run of .*Started by hand · .*exit 0.*done/), { timeout: 30_000 });
+    await eventually(async () => assert.match(await text(shownRun(page)), /^Run of .*Started by hand · .*exit code 0.*done/), { timeout: 30_000 });
     assert.equal(runsOf("backup-nightly"), had + 1);
     await told("Runs by itself").filter({ hasText: "The run has ended well." }).waitFor();
     assert.match(query(page), /^\?job=backup-nightly&run=\d+$/, "its address is the run's");
@@ -778,7 +778,7 @@ flow("jobs.run", { server: "empty", timeout: 120_000 }, async ({ page, phone, go
   const lines = run.locator("[data-part='lines']");
   await go(atNoon(`?job=content-health&run=${old}`));
   await lines.getByText("The index is locked by another process").waitFor();
-  assert.match(await text(run), /^Run of .*Started by its schedule · 4\.2s · exit 1.*exit 1: the lesson index is locked.*Failed.*Copy whole log/);
+  assert.match(await text(run), /^Run of .*Started by its schedule · 4\.2s · exit code 1.*exit 1: the lesson index is locked.*Failed.*Copy whole log/);
   assert.equal(await panel(page).locator(`[data-run="${old}"]`).count(), 0, "the last 20 no longer have it");
   await eventually(async () => assert.deepEqual(await lines.evaluate((e) => [e.tabIndex, e.scrollHeight > e.clientHeight, e.clientHeight < innerHeight]), [0, true, true], "the keyboard can scroll it"));
   await expectNotClipped(page);

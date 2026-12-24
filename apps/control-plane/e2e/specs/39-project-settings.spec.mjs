@@ -294,7 +294,7 @@ flow("settings.logo", desktop, async ({ page, go }) => {
     await (await chooser).setFiles({ name, mimeType, buffer });
   };
   await browse("huge.png", "image/png", Buffer.concat([PNG, Buffer.alloc(300 * 1024)]));
-  await form(page).getByText("huge.png has 301 KiB, and a logo may have 256").waitFor();
+  await form(page).getByText("huge.png has 301 KB, and a logo may have 256").waitFor();
   await browse("notes.txt", "text/plain", Buffer.from("no picture"));
   await form(page).getByText("notes.txt is not a PNG, JPEG, WebP, GIF or SVG picture").waitFor();
   assert.equal(await bar(page).getByRole("button").count(), 0, "neither is a change");
@@ -368,7 +368,7 @@ flow("settings.access", desktop, async ({ page, go, shot }) => {
   await eventually(async () => assert.equal(await page.evaluate(() => document.activeElement?.id), "pj-access", "the address leads there"));
   const row = access.getByRole("listitem").filter({ hasText: "Read project tasks" });
   await says(access, /Atlas workspace asks for these.*Read feeds.*Not granted.*Read project tasks.*Not granted.*Read the feed “btc”.*Not granted/);
-  const grant = row.getByRole("button", { name: "Grant selected capabilities: Read project tasks" });
+  const grant = row.getByRole("button", { name: "Grant access: Read project tasks" });
   let sent = 0;
   page.on("request", (r) => { if (r.method() === "POST" && r.url().endsWith("/app/grants")) sent++; });
   // The focus of the question is on Cancel: Enter, and Enter again, grants nothing. The row also holds on a phone's width.
@@ -383,15 +383,15 @@ flow("settings.access", desktop, async ({ page, go, shot }) => {
     if (width === 390) { await expectTargets(page, { scope: "#pj-access" }); await shot("access-390-question"); }
     await page.keyboard.press("Enter");
     await eventually(async () => assert.equal(await grant.count(), 1, "the question is closed"));
-    await says(row, /Not granted Grant selected capabilities$/);
+    await says(row, /Not granted Grant$/);
   }
   await go(url("ATLAS", "#pj-access"));
-  await says(row, /Not granted Grant selected capabilities$/);
+  await says(row, /Not granted Grant$/);
   assert.equal(sent, 0, "Enter alone sends nothing");
   await grant.click();
   await says(row, /Grant “Read project tasks” to Atlas workspace\?/);
   assert.equal(fs.existsSync(path.join(ws, ".dodd/project-grants.json")), false, "a question grants nothing");
-  await row.getByRole("button", { name: "Grant selected capabilities", exact: true }).press("Enter");
+  await row.getByRole("button", { name: "Grant access", exact: true }).press("Enter");
   await says(row, /Granted Revoke/);
   assert.deepEqual(JSON.parse(read(".dodd/project-grants.json")).views.map((v) => [v.project, v.actions, v.feeds]), [["ATLAS", ["task.get"], []]]);
   await go(url("ATLAS", "#pj-access"));
@@ -407,7 +407,7 @@ flow("settings.access", desktop, async ({ page, go, shot }) => {
   assert.match(await text(row), /Not granted.*Grant “Read project tasks” to Atlas workspace\?/);
   reading.end();
   await page.keyboard.press("Escape");
-  await says(row, /Not granted Grant selected capabilities$/);
+  await says(row, /Not granted Grant$/);
 
   // Granted in another tab while the question is open: the question goes, and doesn't turn into the one of Revoke.
   await grant.press("Enter");

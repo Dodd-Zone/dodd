@@ -201,7 +201,7 @@ function Ties({ record: { sources, citedBy, linksTo, linkedFrom, replaces }, ...
 }
 
 const missionHref = (slug: string) => `/missions?mission=${encodeURIComponent(slug)}`;
-const GONE = "This document no longer exists. It was moved, renamed or deleted.";
+const GONE = "This document is not there any more. It may have been moved, renamed or deleted.";
 
 export const DOCUMENT: RecordKind<DocumentRecord, ListedDocument> = {
   noun: "document",
