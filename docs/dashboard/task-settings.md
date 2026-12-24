@@ -12,7 +12,8 @@ The Settings button of Tasks. The page edits the statuses, the priorities and th
   one counts.
 - **Each status and priority** says how many tasks have it; for a status the number is a link to them. Removing one that is used asks where its
   tasks go: to another one, a new one of the same draft, too, or, for a priority, to no priority. One status of the kind To do and one of the
-  kind Done always stay. If a removed one gets tasks before you save, it is back in the list and asks, too. After Save a message says how many
+  kind Done always stay. If a removed one gets tasks before you save, it is back in the list and asks, too: the
+  numbers are read again just before such a save. After Save a message says how many
   tasks moved, and where to.
 - A status or priority that tasks have and the list doesn't gets its own line with **Move**: a save could not move them, or a file was
   written by hand. Nothing else moves these tasks, neither the Move of another line nor Save.

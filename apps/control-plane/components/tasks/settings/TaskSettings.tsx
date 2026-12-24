@@ -7,7 +7,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { EmptyState, FormSection, InlineAlert, Select, Skeleton, TextLink } from "@dodd/ui";
 import { DraftBar } from "@/components/page/DraftBar";
 import { useDraft } from "@/components/page/use-draft";
@@ -19,7 +19,7 @@ import { toast } from "@/components/shell/ToastHost";
 import type { PageView } from "@/lib/pages/page-view";
 import { NO_SETTINGS, type TaskSettingsPage } from "@/lib/pages/task-settings-view";
 import { counted, firstNames } from "@/lib/pages/words";
-import { ApiError, getTaskSettings, saveTaskSettings, type LoadedSettings } from "@/lib/tasks-client";
+import { ApiError, getTaskSettings, getTaskUsage, saveTaskSettings, type LoadedSettings } from "@/lib/tasks-client";
 import { changesOf, draftOf, movedWords, NAMES, problemsIn, refusalOf, rowsOver, same, saveOf, textOfRows, unusable, untouched, type Draft, type ListName, type Made } from "./draft";
 import { Entries } from "./Entries";
 import { Strays } from "./Strays";
@@ -48,6 +48,7 @@ export function TaskSettings({ view }: { view?: Loading<TaskSettingsPage> }) {
   const projects = last.settings?.identityError;
   const retry = { onRetry: refresh, retrying: refreshing };
   const files = last.usage?.broken ?? 0;
+  const trash = <section id="trash" className="dodd-focus" tabIndex={-1}><Trash trash={last.trash} asOf={last.asOf} /></section>;
   return (
     <div className="dodd-task-settings">
       {last.error ? <InlineAlert key="error" tone="error" text={good ? "The task settings can't be read now. This is from before." : "The task settings can't be read"} sources={[last.error]} {...retry} /> : null}
@@ -55,8 +56,7 @@ export function TaskSettings({ view }: { view?: Loading<TaskSettingsPage> }) {
       {projects ? <InlineAlert key="projects" tone="warning" text="Nothing can be saved until each project file can be read" sources={[{ name: "content/projects", reason: projects }]} {...retry} /> : null}
       {last.partial.length ? <InlineAlert key="partial" tone="partial" text={`Some of this page can't be read: ${firstNames([...new Set(last.partial.map((p) => p.name))])}`} sources={last.partial} {...retry} /> : null}
       {files ? <InlineAlert key="files" tone="warning" text={`${counted(files, "task file")} can't be read, so ${files === 1 ? "it is" : "they are"} in none of these numbers`} action={<TextLink as={Link} href="/tasks" label="Tasks" />} /> : null}
-      {good ? <SettingsForm page={good} usage={last.usage} /> : null}
-      <section id="trash" className="dodd-focus" tabIndex={-1}><Trash trash={last.trash} asOf={last.asOf} /></section>
+      {good ? <SettingsForm page={good} usage={last.usage}>{trash}</SettingsForm> : trash}
     </div>
   );
 }
@@ -84,12 +84,18 @@ function useAnchors(there: boolean) {
   }, [router, there]);
 }
 
-function SettingsForm({ page, usage }: { page: Readable; usage: TaskSettingsPage["usage"] }) {
+/** Without the task files nobody knows what uses a status, and 0 would let it go without a question. */
+const countsOf = (usage: TaskSettingsPage["usage"]) => (usage && !usage.unread.some(({ source }) => source === "content/tasks") ? usage : null);
+
+/** `children` stand between the form and its Save bar, which is the last thing on the page. */
+function SettingsForm({ page, usage: read, children }: { page: Readable; usage: TaskSettingsPage["usage"]; children: ReactNode }) {
   const [{ settings }, setNow] = useNewest({ settings: page.settings, readAt: page.readAt });
   const [made, setMade] = useState<Made>({});
   const [wrong, setWrong] = useState<Wrong>(RIGHT);
-  // Without the task files nobody knows what uses a status, and 0 would let it go without a question.
-  const counts = usage && !usage.unread.some(({ source }) => source === "content/tasks") ? usage : null;
+  // The numbers that a save read, until the page is read again.
+  const [later, setLater] = useState<{ over: typeof read; usage: typeof read } | null>(null);
+  const usage = later && later.over === read ? later.usage : read;
+  const counts = countsOf(usage);
 
   const refuse = (at: Wrong, words: string): never => {
     setWrong(at);
@@ -97,7 +103,15 @@ function SettingsForm({ page, usage }: { page: Readable; usage: TaskSettingsPage
   };
   async function put(over: LoadedSettings, changed: Partial<Draft>) {
     const sent = saveOf(over, { ...draftOf(over), ...changed }, made);
-    const at = { statuses: problemsIn(sent.rows.statuses, "statuses", counts?.statuses), priorities: problemsIn(sent.rows.priorities, "priorities", counts?.priorities) };
+    let known = counts;
+    // One that nobody used goes without a question, and the numbers can be a minute old.
+    if (LISTS.some((list) => sent.rows[list].some((row) => row.gone))) {
+      const now = await getTaskUsage();
+      setLater({ over: read, usage: now });
+      known = countsOf(now);
+      if (!known) throw new Error("the tasks can't be read now, so nobody knows whether one uses what you removed");
+    }
+    const at = { statuses: problemsIn(sent.rows.statuses, "statuses", known?.statuses), priorities: problemsIn(sent.rows.priorities, "priorities", known?.priorities) };
     const lists = LISTS.filter((list) => Object.keys(at[list]).length);
     if (lists.length) refuse(at, `see the ${lists.map((list) => NAMES[list]).join(" and ")}`);
     try {
@@ -175,6 +189,7 @@ function SettingsForm({ page, usage }: { page: Readable; usage: TaskSettingsPage
           ) : <EmptyState text="There is no project yet" action={<TextLink as={Link} href="/projects" label="Projects" />} />}
         </FormSection>
       </section>
+      {children}
       <DraftBar bar={{ ...bar, change: shown, warns: bar.warns || (bar.state !== "conflict" && moves), saveLabel: "Save changes", onDiscard: () => { setWrong(RIGHT); bar.onDiscard?.(); } }} />
     </>
   );

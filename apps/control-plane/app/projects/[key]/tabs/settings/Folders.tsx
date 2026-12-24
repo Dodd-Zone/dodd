@@ -24,6 +24,7 @@ export function Folders({ project: { key, name }, folders, onSaved }: { project:
     try {
       const { settings } = await getTaskSettings();
       if (settings.error) throw new Error("The task settings can't be used, so nothing was saved.");
+      if (!settings.projects.some((p) => p.key === key)) throw new Error(`${name} is not in the task settings any more. Reload the page.`);
       const projects = settings.projects.map((p) => {
         if (p.key !== key) return p;
         const [dir, ...dirs] = [p.dir, ...(p.dirs ?? [])].filter((path) => path !== undefined && !gone.includes(path) && !added.includes(path)).concat(added) as string[];

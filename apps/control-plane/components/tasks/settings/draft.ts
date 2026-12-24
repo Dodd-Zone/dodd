@@ -108,6 +108,7 @@ function goesTo(row: SettingRow, rows: readonly SettingRow[]): SettingRow | unde
 }
 
 const LONGEST_NAME = 40;
+const MOST: Record<ListName, number> = { statuses: 20, priorities: 10 };
 /** What is wrong, by the key of the row; "" is wrong with the list as a whole. */
 export function problemsIn(rows: readonly SettingRow[], list: ListName, counts: Counts = null): Record<string, string> {
   const wrong: Record<string, string> = {};
@@ -126,6 +127,7 @@ export function problemsIn(rows: readonly SettingRow[], list: ListName, counts: 
     else if (label.trim().length > LONGEST_NAME) wrong[key] = `A name has up to ${LONGEST_NAME} characters`;
     else if (id && !FORM[list].test(id)) wrong[key] = `An id has up to ${LONGEST[list]} small letters, digits, - or _${list === "statuses" ? ", and starts with a letter" : ""}`;
   }
+  if (left.length > MOST[list]) wrong[""] = `Up to ${MOST[list]} ${NAMES[list]}`;
   if (list === "statuses") {
     const none = (["open", "closed"] as const).find((category) => !left.some((row) => row.category === category));
     if (none) wrong[""] = `Keep one status of the kind “${CATEGORY[none]}”: ${none === "open" ? "new tasks start there" : "finished tasks go there"}`;

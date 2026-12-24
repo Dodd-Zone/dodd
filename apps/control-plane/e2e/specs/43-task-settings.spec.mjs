@@ -82,6 +82,7 @@ flow("task-settings.save", { server: "empty", kinds: ["desktop", "phone"] }, asy
   const files = fs.readdirSync(path.join(ws, "content/tasks")).filter((name) => /^T-0?1\d\d/.test(name));
   assert.equal(files.length, 14);
   for (const file of files) assert.match(read(`content/tasks/${file}`), /status: waiting/);
+  assert.doesNotMatch(await page.evaluate(() => document.activeElement.getAttribute("aria-label") ?? ""), /^Remove/, "one more Enter removes nothing");
   await page.reload();
   await eventually(async () => assert.deepEqual(await values(names(page, "Priority")), ["Urgent", "Normal", "Later", "Some day"]));
 });
@@ -186,6 +187,34 @@ flow("task-settings.none", { server: "empty", kinds: ["desktop"] }, async ({ pag
   assert.equal(read("content/tasks/T-0301-x.md"), other, "a task that nobody chose stays as it is");
   await says(page, "1 task has the status review, which is not in this list");
   await says(page, "1 task has the priority p9, which is not in this list");
+});
+
+// A review of #369: the id can't be changed any more after Save, and only five letters of it could be read.
+flow("task-settings.new-id", { server: "empty", kinds: ["desktop", "phone"] }, async ({ page }) => {
+  fresh();
+  await page.goto(url());
+  const whole = (field) => field.evaluate((input) => [input.scrollWidth <= input.clientWidth, input.value]);
+  for (const [noun, id] of [["status", "waiting-for-customer-xyz"], ["priority", "when-there-is-ti"]]) {
+    await button(page, `Add ${noun}`).press("Enter");
+    await names(page, noun === "status" ? "Status" : "Priority").last().fill("New one");
+    const field = form(page).getByRole("textbox", { name: "Id of New one", exact: true }).last();
+    await field.fill(id);
+    assert.deepEqual(await whole(field), [true, id]);
+  }
+  await expectNotClipped(page, { scope: "main" });
+});
+
+// A review of #369: the numbers of the page can be a minute old.
+flow("task-settings.used-late", { server: "empty", kinds: ["desktop"] }, async ({ page }) => {
+  fresh();
+  await page.goto(url());
+  await button(page, "Remove Doing").press("Enter");
+  await says(page, "Unsaved: Doing removed");
+  put("content/tasks/T-0301-x.md", "---\nid: T-0301\ntitle: Began just now\nstatus: doing\nowner: ai\n---\n");
+  await save(page);
+  await says(page, "Used by 1 task now: choose what takes its place");
+  assert.equal(read(FILE), SETTINGS);
+  assert.match(read("content/tasks/T-0301-x.md"), /status: doing/);
 });
 
 // A review of #369: agents change statuses while the page is open.

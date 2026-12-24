@@ -80,6 +80,12 @@ test("what a save did with the tasks is said with the number and the goal", () =
   ], stored), "4 tasks moved to To do, 1 task has no priority now");
 });
 
+test("more entries than the file may hold are refused in words", () => {
+  const many = Array.from({ length: 11 }, (_, i) => ({ key: `+${i}`, id: `n${i}`, label: `Number ${i}` }));
+  assert.equal(problemsIn(many, "priorities")[""], "Up to 10 priorities");
+  assert.equal(problemsIn(many.slice(1), "priorities")[""], undefined);
+});
+
 // A review of #369: the connection ended after the server had saved, and the next save wrote the new entry a second time.
 test("a new entry whose save got no answer is the one that is stored by now", () => {
   const draft = typed("priorities", (rows) => [...rows, { key: "+1", id: "", label: "Some day" }]);

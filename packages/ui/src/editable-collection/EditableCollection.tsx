@@ -101,7 +101,7 @@ export function EditableCollection(props: EditableCollectionProps): ReactElement
     setSaid(`${nameOf(items[from])} is ${to + 1} of ${items.length}`);
   };
   const remove = (at: number, replacement?: string) => {
-    expect(at);
+    if (replacement === undefined) expect(at); // else it stays until the host has saved
     setAsking(null);
     onRemove?.(items[at].id, replacement);
     const other = items.find((i) => i.id === replacement);

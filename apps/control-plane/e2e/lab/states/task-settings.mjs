@@ -22,6 +22,14 @@ export const P09 = {
     "settings-ignored": { change: ({ put }) => put(FILE, "statuses: [\n"), expect: "Nothing can be saved until content/tasks/settings.yaml is repaired", never: "On the board" },
     "empty-trash": { write: ({ put }) => put(FILE, SETTINGS), expect: "Nothing in the trash", never: "ATLAS-118" },
     "status-in-use": { act: ({ page }) => removeBlocked(page), expect: ["Used by 14 tasks", "Unsaved: Blocked removed; its 14 tasks move to Waiting"] },
+    "new-entry": {
+      act: async ({ page }) => {
+        await button(page, "Add status").press("Enter");
+        await form(page).getByRole("textbox", { name: "Status name", exact: true }).last().fill("Waiting for the customer");
+        await form(page).getByRole("textbox", { name: "Id of Waiting for the customer", exact: true }).fill("waiting-for-customer-xyz");
+      },
+      expect: "Unsaved: Waiting for the customer added",
+    },
     "not-in-the-list": { change: ({ ws }) => writeTask(ws, 200, { title: "By hand", status: "parked" }), expect: "1 task has the status parked, which is not in this list" },
     leaving: {
       act: async ({ page }) => { await rename(page); await page.getByRole("link", { name: "Overview", exact: true }).first().press("Enter"); },
