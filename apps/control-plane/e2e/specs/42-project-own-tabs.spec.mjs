@@ -888,3 +888,35 @@ flow("own.questions", { server: "empty" }, async ({ page, phone, go, shot }) => 
   assert.equal(await dialog(page).count(), 0);
   assert.equal(await page.getByRole("button", { name: "Show it" }).count(), 0, "no press is waited for");
 });
+
+// The dashboard opens a link of a document, not the browser: no press asks the browser for another tab, a window or a file. All but the first stand
+// where the kit can't see them, two of them around a box to tick (one only looks like one, the other becomes a field while it is pressed), and the app keeps every press from its other listeners.
+flow("own.links-presses", desktop, async ({ page, go }) => {
+  const links = `<p><a id="seen" href="/review/updates">Seen</a> <a id="mission" href="/missions">All missions</a></p><div id="unseen"><template shadowrootmode="closed"><a style="display:block" href="/review/updates">Unseen</a></template></div><div id="box"><input type="checkbox" style="display:block;width:180px;height:25px;margin:0"><template shadowrootmode="closed"><a style="display:block" href="/review/updates"><slot></slot></a></template></div><div id="sum"><math style="display:block"><input type="checkbox" style="display:block;width:180px;height:25px"></input></math><template shadowrootmode="closed"><a style="display:block" href="/review/updates"><slot></slot></a></template></div><p id="framed"><iframe style="height:60px" srcdoc="<a style='display:block;height:40px' href='/review/updates'>In a frame</a>"></iframe></p>`;
+  put(REPORT, report("With links", links));
+  put(`${APP}/index.html`, app("Payout desk") + links);
+  put(`${APP}/app.js`, `for (const type of ["click", "auxclick"]) window.addEventListener(type, function (event) { if (event.target.type === "checkbox") event.target.type = "text"; event.stopImmediatePropagation(); }, true);`);
+  approveApp(ws);
+  const tabs = [];
+  page.context().on("page", (it) => tabs.push(it.url()));
+  page.on("download", (it) => tabs.push(it.url()));
+  for (const tab of ["audit", "app"]) {
+    await go(url(tab));
+    await shownIn(page).locator("h1").first().waitFor();
+    for (const how of [{ button: "middle" }, { modifiers: ["Control"] }, { modifiers: ["Shift"] }, { modifiers: ["Alt"] }]) {
+      for (const id of ["seen", "unseen", "box", "sum", "framed"]) {
+        await inside(page).locator(`#${id}`).click({ ...how, position: { x: 20, y: 12 }, force: true }); // the frame takes no press
+        await page.waitForTimeout(400);
+        assert.deepEqual([tabs, page.url(), await page.locator(".dodd-project-document [data-fallback]").count()], [[], url(tab), 0], `${tab}, ${id}, ${JSON.stringify(how)}`);
+      }
+    }
+    await inside(page).frameLocator("#framed iframe").getByText("In a frame").waitFor();
+    assert.equal(await inside(page).locator("#framed iframe").evaluate((e) => { e.focus(); return document.activeElement === e; }), false, "it is shown, and the keyboard doesn't get there");
+  }
+  // The same press on a link of the dashboard itself does open one, so the test would see it.
+  await page.locator('.dodd-rail a[data-page="review"]').click({ button: "middle" });
+  await eventually(() => assert.equal(tabs.length, 1));
+  await go(url("audit"));
+  await inside(page).locator("#mission").click();
+  await page.waitForURL("**/missions");
+});

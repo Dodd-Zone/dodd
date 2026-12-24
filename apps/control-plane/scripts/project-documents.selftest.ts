@@ -106,6 +106,10 @@ async function main() {
       const body = html.slice(html.indexOf("<main>"), html.indexOf("</main>"));
       assert(!/<\s*(meta|base)[\s/>]/i.test(body), markup);
     }
+    // A frame in it is a document without the kit: it is shown and takes no press.
+    for (const [markup, shown] of [["<iframe srcdoc='x'></iframe>", "<iframe inert srcdoc='x'></iframe>"], ["<IFRAME/srcdoc=x>", "<IFRAME inert/srcdoc=x>"], ["<iframe\nsrcdoc=x>", "<iframe inert\nsrcdoc=x>"], ["<iframe>", "<iframe inert>"], ["<iframes>", "<iframes>"]]) {
+      for (const mode of ["report", "app"] as const) assert(documents.buildDocument({ markup, mode, title: "t" }).html.includes(`<main>${shown}</main>`), markup);
+    }
     // The mode is the server's: a report's own <html> attribute does not change the root the host built.
     const { html } = documents.buildDocument({ markup: '<html data-dodd-mode="app"><p>x</p>', mode: "report", title: "t" });
     assert(html.startsWith('<!doctype html>\n<html lang="en" data-dodd-mode="report">'));
@@ -193,7 +197,7 @@ async function main() {
     const said = (href: string, mode: "report" | "app" = "report") => { const no = refusedLink(href, mode, "https://dodd.example.test"); return "address" in no ? no : no.text; };
     assert.deepEqual(said("http://example.test/a b?c=1"), { address: "http://example.test/a%20b?c=1" }, "as the browser writes it");
     assert.deepEqual(said("http://localhost:3000/board", "app"), { address: "http://localhost:3000/board" }, "another program on this computer");
-    for (const own of ["/review/activation?group=x", "http://localhost:38472/review?tab=history", "https://dodd.example.test/projects/ATLAS?tab=access"]) assert.equal(said(own), "This link can't be opened from a report. Open that page of Dodd from the menu.", own);
+    for (const own of ["/review/activation?group=x", "http://localhost:38472/review?tab=history", "https://dodd.example.test/projects/ATLAS?tab=access", "http://localhost.:38472/review?tab=history", "https://dodd.example.test./missions"]) assert.equal(said(own), "This link can't be opened from a report. Open that page of Dodd from the menu.", own);
     for (const none of ["", `http://u:${"p"}@example.test/`, `https://u:${"p"}@example.test/`, "javascript:alert(1)", "file:///srv/plan.md", "Call this number"]) assert.equal(said(none), "This link can't be opened from a report. To follow it, open the report's file in a browser.", none);
     assert.equal(said("", "app"), "This link can't be opened from an app. An app can only open pages of Dodd and addresses in the web.");
   });

@@ -198,6 +198,7 @@ void (async () => {
       assert.equal(to("?project=orbit&q=pay&word=1&sourceId=s1&view=raw&all=1"), "/projects/ATLAS?q=pay&word=1&view=raw&all=1&tab=context&item=s1");
       assert.equal(to(""), "/projects");
       assert.equal(to("?project="), "/projects");
+      for (const asked of [".", "..", "%2e%2E", "%20..%20"]) assert.equal(to(`?project=${asked}&question=Q-1`), "/projects", `"${asked}" is no name`);
       // The project's page says which one it did not find.
       assert.equal(to("?project=Nowhere"), "/projects/Nowhere?tab=context");
       assert.equal(to("?project=a%2Fb%3Fc"), "/projects/a%2Fb%3Fc?tab=context", "what was asked stays one part of the address");

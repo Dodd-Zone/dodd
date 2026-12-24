@@ -469,6 +469,19 @@
       node.parentNode.replaceChild(frag, node);
     });
   }
+  // A link is opened by the host, never by the browser: a press that asks it for another tab, a window or a file does nothing. Every press, because a
+  // link in a closed shadow root can't be seen from here, also not around a box to tick. On the window and with the browser's own functions,
+  // taken before any script of an app runs.
+  var apply = Reflect.apply, hold = Event.prototype.preventDefault;
+  var own = function (name) { return Object.getOwnPropertyDescriptor(MouseEvent.prototype, name).get; };
+  var ctrl = own("ctrlKey"), meta = own("metaKey"), shift = own("shiftKey"), alt = own("altKey");
+  window.addEventListener("auxclick", function (event) { apply(hold, event, []); }, true); // the menu of the right button is an event of its own
+  window.addEventListener("click", function (event) {
+    try {
+      if (!apply(ctrl, event, []) && !apply(meta, event, []) && !apply(shift, event, []) && !apply(alt, event, [])) return;
+    } catch (error) { /* made by a script: it has no keys */ }
+    apply(hold, event, []);
+  }, true);
   // Capture phase, so a page handler cannot get in first. A link is never followed by the frame itself:
   // a place in the document is scrolled to, the rest becomes a navigate message for the host to decide on.
   document.addEventListener("click", function (event) {

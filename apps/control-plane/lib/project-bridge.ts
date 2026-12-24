@@ -1,26 +1,32 @@
 // The host side of the project document bridge (gh-contract 4.3): which frame messages count,
 // and where a `navigate` may go. Pure, so the page component and the self-tests share it.
 
+import { givesRights, isDodd } from "./frame-links";
+
 export const BRIDGE_VERSION = "view/1";
 export const MAX_MESSAGE = 64 * 1024;
 export const READ_ACTIONS = new Set(["task.get", "project.feed.read"]);
 const DASHBOARD_PATH = /^\/(projects\/[A-Z][A-Z0-9]{1,9}(\?tab=[a-z0-9_-]{1,64})?|tasks\?task=[A-Za-z0-9-]{1,40}|missions(\/[A-Za-z0-9._-]{1,120})?|roadmaps\/[A-Za-z0-9._-]{1,120}|library(\/[A-Za-z0-9._/-]{0,200})?(\?[A-Za-z0-9=&%._~-]{0,400})?|review)$/;
-// A frame never moves the owner onto an approval page in the middle of what they are doing: only the
-// Review list itself, and no knowledge-update review, lessons page or project Settings (where grants are
-// made and taken back; access and configuration are its old names).
-const APPROVAL_PATH = /^\/(review\/|library\/project-context\/updates|library\/lessons|projects\/[A-Z][A-Z0-9]{1,9}\?tab=(access|settings|configuration)$)/;
+const ANY = "http://dodd.invalid";
 
-/** A report is written on this PC and names Dodd by the address it has there, wherever the page is open. */
-const ON_THIS_PC = /^http:\/\/(localhost|127\.0\.0\.1):38472$/;
 
-/** Where a `navigate` message may go: a dashboard path, also with this dashboard's own address (`origin`) before it, an https link to confirm, or nowhere. */
+/**
+ * Where a `navigate` message may go: a dashboard path, also with this dashboard's own address (`origin`) before it, an https link to
+ * confirm, or nowhere. A frame never moves the owner onto an approval page in the middle of what they are doing (`givesRights`). The
+ * answer is the address as the browser and the server read it, and that one was checked.
+ */
 export function navigationTarget(href: unknown, origin?: string): { kind: "dashboard" | "external"; href: string } | null {
   if (typeof href !== "string" || href.length > 2000) return null;
-  if (DASHBOARD_PATH.test(href)) return APPROVAL_PATH.test(href) ? null : { kind: "dashboard", href };
+  if (DASHBOARD_PATH.test(href)) {
+    const { pathname, search } = new URL(href, ANY);
+    const to = pathname.replace(/\/{2,}/g, "/") + search; // the server makes one slash of several
+    return DASHBOARD_PATH.test(to) && !givesRights(new URL(to, ANY)) ? { kind: "dashboard", href: to } : null;
+  }
   try {
     const url = new URL(href);
-    if (!url.username && !url.password && (url.origin === origin || ON_THIS_PC.test(url.origin))) return navigationTarget(url.pathname + url.search);
-    if (url.protocol === "https:" && !url.username && !url.password) return { kind: "external", href: url.href };
+    if (url.username || url.password) return null;
+    if (isDodd(url, origin)) return navigationTarget(url.pathname + url.search);
+    if (url.protocol === "https:") return { kind: "external", href: url.href };
   } catch { /* not a URL */ }
   return null;
 }

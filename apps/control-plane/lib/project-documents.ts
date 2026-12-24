@@ -14,6 +14,7 @@ import type { ManifestRecord } from "@dodd/core-lib/project-identity";
 import { approvedApp } from "@dodd/project-context/project-views";
 import { projectPath, readProjectFile, ProjectFileError } from "@dodd/project-context/project-files";
 import { kitAssets } from "@dodd/view-kit";
+import { onlyShown } from "@/lib/frame-links";
 import { pausedLine } from "@/lib/review-paused";
 
 export const REPORT_MAX_BYTES = 1024 * 1024;
@@ -129,8 +130,9 @@ export const documentHeaders = (scriptHashes: string[]) => ({
 });
 
 // A <meta> in the body could refresh the frame elsewhere and a <base> could re-point links;
-// both are renamed to inert elements. Scripts and handlers need no rewrite: no hash matches them.
-const inert = (markup: string) => markup.replace(/<(\/?)(meta|base)\b/gi, "<$1x-$2");
+// both are renamed to inert elements. A frame in it is only shown (lib/frame-links.ts).
+// Scripts and handlers need no rewrite: no hash matches them.
+const inert = (markup: string) => onlyShown(markup.replace(/<(\/?)(meta|base)\b/gi, "<$1x-$2"));
 const escapeStyle = (css: string) => css.replace(/<\/style/gi, "<\\/style");
 const escapeScript = (js: string) => js.replace(/<\/script/gi, "<\\/script");
 const scriptHash = (js: string) => `sha256-${createHash("sha256").update(js, "utf8").digest("base64")}`;

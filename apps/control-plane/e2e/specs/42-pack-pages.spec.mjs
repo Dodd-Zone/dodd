@@ -308,6 +308,7 @@ flow("packs.document", desktop, async ({ page, go }) => {
     <svg id="drawn" width="200" height="30"><use href="#sign" width="200" height="30"/></svg>
     <a name="mark"><svg id="drawn-in-a-mark" width="200" height="30"><use href="#sign" width="200" height="30"/></svg></a>
     <div><template shadowrootmode="closed"><a href="/api/tasks">Out of sight</a></template></div>
+    <p id="framed"><iframe style="height:60px" srcdoc="<a style='display:block;height:40px' href='/review/activation'>In a frame</a>"></iframe></p>
     <img name="URL" alt=""><img name="addEventListener" alt=""><img name="documentElement" alt=""><img name="body" alt="">
     <p><a href="#">To the top</a> <a href="#named">A named place</a> <a href="/tasks">Tasks</a> <a href="#end">The end</a> <a href="${other}/site" target="_top">A website</a></p>
     <div style="height:3000px"></div><p id="end">The last line</p><a name="named">Here</a>`);
@@ -321,6 +322,9 @@ flow("packs.document", desktop, async ({ page, go }) => {
     for (const name of ["In a picture", "Set by a picture"]) for (const button of ["left", "middle"]) await doc.getByText(name).click({ button });
     for (const id of ["#drawn", "#drawn-in-a-mark"]) for (const button of ["left", "middle"]) await doc.locator(id).click({ button });
     assert.equal(await doc.getByText("Out of sight").count(), 0);
+    await doc.frameLocator("#framed iframe").getByText("In a frame").waitFor();
+    for (const how of [{}, { button: "middle" }, { modifiers: ["Control"] }, { modifiers: ["Shift"] }]) await doc.locator("#framed").click({ ...how, position: { x: 20, y: 12 }, force: true }); // the frame takes no press
+    assert.equal(await doc.locator("#framed iframe").evaluate((e) => { e.focus(); return e.ownerDocument.activeElement === e; }), false, "nor the keyboard");
     await page.waitForTimeout(500);
     assert.deepEqual([wrong, sent, said, await page.evaluate(() => globalThis.taken ?? null), page.url()], [[], [], [], null, url("fx-mail/today")]);
     assert.equal(page.context().pages().length, tabs, "nor in a new tab");
