@@ -41,6 +41,7 @@ const jobs = [
   job("gone-log", "node", true),
   job("blind", "node", true), // runs, and then its record of runs can't be read
   job("garbled", "node", true), // the trigger's answer can't be read
+  job("dark", "node", true), // the trigger hangs, and then the record can't be read
   { id: "broken", state: null, invalid: "job.yaml: runner is missing" },
   { id: "left-over", state: null, orphan: true },
 ];
@@ -78,6 +79,7 @@ const server = http.createServer((req, res) => {
     runs.set(name, [...(runs.get(name) ?? []), run]);
     if (name === "slow") return void held.push(res);
     if (name === "blind") unreadable.add(name);
+    if (name === "dark") return void (unreadable.add(name), held.push(res));
     if (name === "garbled") return send(200, "<html>");
     return send(200, { job: name, ran: true, result: {}, run: run.id });
   }
@@ -133,6 +135,10 @@ try {
   check("a job that runs is answered with its run, though its log can't be read", !r.refused && r.value.job === "blind" && typeof r.value.run === "number" && /can't be read/.test(r.value.note), r);
   r = await start("garbled");
   check("an answer of the trigger that can't be read is not called a busy lock", !r.refused && r.value.job === "garbled" && typeof r.value.run === "number", r);
+  r = await start("dark");
+  check("with a record that can't be read it is not known whether the job started", r.refused && /not known whether dark started/.test(r.value.error) && !/no new run/.test(r.value.error), r);
+  r = await start("dark");
+  check("with a record that can't be read before the start nothing is started", r.refused && /Nothing was started: the record of runs can't be read/.test(r.value.error) && triggered.filter((n) => n === "dark").length === 1, r);
   mode = "staging";
   r = await start("sweep");
   check("the staging dashboard's question is left to the user", r.refused && /staging/.test(r.value.error) && triggered.filter((n) => n === "sweep").length === 1, r);

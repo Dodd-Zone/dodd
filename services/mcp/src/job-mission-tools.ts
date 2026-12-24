@@ -143,7 +143,16 @@ export function registerJobTools(server: McpServer, ws: Workspace, opts: JobTool
           throw new Refused(`Nothing was started: ${a.name} costs tokens (a ${job.state.runner} job${job.state.agent ? `, model ${job.state.agent.model}` : ""}). To start it, call job_start again with confirm_tokens: true.`);
         }
 
-        const before = (await dash.log(a.name))?.run;
+        const record = async () => {
+          try {
+            return { latest: await dash.log(a.name) };
+          } catch (e) {
+            if (!(e instanceof Refused)) throw e;
+            return null; // can't be read, which is not the same as "no run"
+          }
+        };
+        const before = await record();
+        if (!before) throw new Refused(`Nothing was started: the record of runs can't be read, so a start of ${a.name} could not be followed.`);
         const off = job.state.enabled ? {} : { note: "The job is switched off and stays off: this was one run." };
 
         // The route answers when the run has ended, so it is not waited for past `waitMs`; the run goes on in the dashboard.
@@ -176,9 +185,11 @@ export function registerJobTools(server: McpServer, ws: Workspace, opts: JobTool
           }
           return ok({ job: a.name, run, ...how, ...off });
         }
-        const latest = await dash.log(a.name).catch(() => null);
-        if (latest && latest.run !== before) return ok({ job: a.name, run: Number(latest.run), outcome: latest.about.outcome, ...off });
-        throw new Refused(`${got === "lost" ? "The connection to the dashboard was lost" : "The dashboard has not answered yet"}, and no new run of ${a.name} is recorded. Look with job_log before you start it again.`);
+        const after = await record();
+        const latest = after?.latest;
+        if (latest && latest.run !== before.latest?.run) return ok({ job: a.name, run: Number(latest.run), outcome: latest.about.outcome, ...off });
+        const why = got === "lost" ? "the connection to the dashboard was lost" : typeof got === "string" ? "the dashboard has not answered yet" : "the dashboard's answer can't be read";
+        throw new Refused(`It is not known whether ${a.name} started: ${why}, and ${after ? "the record shows no new run yet" : "the record of runs can't be read"}. Look with job_log before you start it again.`);
       }),
   );
 
