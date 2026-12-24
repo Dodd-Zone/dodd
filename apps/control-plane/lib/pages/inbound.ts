@@ -1,8 +1,8 @@
 // The loaders of Inbound: the records of every installed source as one list, grouped by source, and one of them for its panel. A source
-// that failed, was read only in part or was never read is named with its reason: it must not look like one that has nothing.
-// Pinned by scripts/inbound-page.selftest.ts.
+// that failed, was read only in part or was never read is named with its reason: it must not look like one that has nothing. The open
+// record says its source's columns as facts, without what the panel says anyway. Pinned by scripts/inbound-page.selftest.ts.
 
-import type { DashboardDetail, DashboardTable } from "@dodd/core-lib/dashboard-table";
+import type { DashboardCell, DashboardDetail, DashboardTable } from "@dodd/core-lib/dashboard-table";
 import { buildInboundFeed, type InboundFeed, type InboundRow } from "@/lib/data/inbound";
 import { archiveUnread } from "@/lib/data/inbound-archive";
 import { taskStore } from "@/lib/data/tasks";
@@ -10,6 +10,7 @@ import { ago } from "@/lib/format/display";
 import type { InboundTask } from "@/lib/inbound-task";
 import { describeFreshness } from "@/lib/format/freshness";
 import { plainProblem } from "@/lib/format/plain-problem";
+import { repositoryRecord } from "@/lib/repository-record";
 import { sourceFailure } from "@/lib/format/source-failure";
 import { safeExternalHref } from "@/lib/safe-href";
 import { pageLoader, type PageError } from "./page-view";
@@ -24,11 +25,13 @@ export interface ListedRecord {
   title: string;
   /** ISO time of its last activity, where the source gives one. */
   time: string | null;
+  /** The repository, where the key is "owner/repo#12". */
+  repository: string | null;
   /** Only where the source gives one. */
   project: string | null;
   state: "open" | "returned" | "archived";
-  /** The source asked for the owner's decision: it is an item of Review, too. */
-  decision: boolean;
+  /** What the source asks the owner to decide, in the words of its item in Review; null where it asks for nothing. */
+  decision: string | null;
   /** The ids of the source's own filters that hold it. */
   filters: string[];
 }
@@ -88,9 +91,10 @@ function listed(source: { id: string; label: string }, row: InboundRow, table: D
     key: row.key,
     title: line(row.title, 300) || line(nameIn(table, row.key), 300) || line(row.key, 300),
     time: timeOf(row.age_iso),
+    repository: repositoryRecord(row.key)?.repository ?? null,
     project: line(given.project ?? given.meta?.project, 60) || null,
     state: row.archived ? "archived" : row.returned ? "returned" : "open",
-    decision: Boolean(row.decision),
+    decision: row.decision ? line(row.decision.label, 80) || "Decision requested" : null,
     filters: table?.items[row.key]?.filters.filter(Boolean) ?? [],
   };
 }
@@ -151,6 +155,37 @@ export const loadInboundPage = pageLoader("Inbound", { rows: [], sources: [], fi
   return archive ? { ...page, partial: [...page.partial, { name: "Inbound archive", reason: archive }] } : page;
 });
 
+type Fact = NonNullable<DashboardDetail["facts"]>[number];
+const textOf = (cells: DashboardCell[]) => cells.map((c) => c.text).join(" ");
+/** A chip is one word of a state: it starts like a sentence. */
+const worded = (cells: DashboardCell[]) => cells.map((c) => (c.kind === "chip" ? { ...c, text: c.text.charAt(0).toUpperCase() + c.text.slice(1) } : c));
+
+/** The source's columns and its own facts. A record of a repository says that first, and what it is in Review's words. Left out: the
+ *  column that repeats the title, and one that the source's table hides because every row says the same. */
+function factsOf(table: DashboardTable | undefined, row: InboundRow, title: string): Fact[] {
+  const items = Object.values(table?.items ?? {});
+  const item = table?.items[row.key];
+  const place = repositoryRecord(row.key, row.type, row.url);
+  const facts: Fact[] = [];
+  const add = (label: string, cells: DashboardCell[]) => facts.push({ label, cells });
+  if (place) {
+    add("Repository", [{ text: place.repository }]);
+    add("Number", [{ text: place.number }]);
+    if (place.kind) add("Kind", [{ text: place.kind }]);
+  }
+  (table?.columns ?? []).forEach((column, i) => {
+    const cells = item?.cells[i] ?? [];
+    if (!cells.length || (column.fill && line(textOf(cells), 300) === title)) return;
+    if (column.hideWhenConstant && items.length > 1 && items.every((other) => textOf(other.cells[i] ?? []) === textOf(cells))) return;
+    // "#" is no word; with a repository the number stands above already.
+    if (place && (column.header === "#" || (column.header === "Kind" && place.kind))) return;
+    add(column.header === "#" ? "Number" : column.header, worded(cells));
+  });
+  const said = (f: Fact) => `${f.label}: ${textOf(f.cells)}`.toLowerCase();
+  const columns = new Set(facts.map(said));
+  return [...facts, ...(item?.detail?.facts ?? []).map((f) => ({ label: f.label, cells: worded(f.cells) })).filter((f) => !columns.has(said(f)))];
+}
+
 /** One record with what its source says about it, or null where no source sends it. It throws where its source can't be read.
  *  `word` gives a task status as the task settings call it. */
 export function inboundRecordOf(feed: InboundFeed, id: string, word: (status: string) => string = (status) => status): InboundRecord | null {
@@ -165,13 +200,13 @@ export function inboundRecordOf(feed: InboundFeed, id: string, word: (status: st
       return null;
     }
     const item = tab.table?.items[row.key];
-    const columns = (tab.table?.columns ?? []).flatMap((column, i) => (item?.cells[i]?.length ? [{ label: column.header, cells: item.cells[i]! }] : []));
+    const record = listed(tab, row, tab.table);
     return {
-      ...listed(tab, row, tab.table),
+      ...record,
       url: safeExternalHref(row.url),
       activityAt: typeof row.age_iso === "string" ? row.age_iso : null,
       archivable: Boolean(row.id),
-      detail: { ...item?.detail, title: item?.detail?.title ?? "", facts: [...columns, ...(item?.detail?.facts ?? [])] },
+      detail: { ...item?.detail, title: item?.detail?.title ?? "", facts: factsOf(tab.table, row, record.title) },
       task: row.task ? { ...row.task, status: word(row.task.status) } : null,
       tasksUnread: feed.tasksUnread ?? null,
     };

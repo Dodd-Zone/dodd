@@ -45,7 +45,8 @@ void (async () => {
     const [a, b, c, d] = one.rows;
     assert.deepEqual([a!.id, a!.title, a!.time, a!.project, a!.state], ["mail:a", "Line one line two", hourAgo, "atlas", "open"]);
     assert.deepEqual([b!.title, b!.time, b!.project, b!.state], ["b", null, null, "archived"], "a row with no title says its key; a time that is no time is none");
-    assert.deepEqual([c!.state, c!.decision], ["returned", true]);
+    assert.deepEqual([c!.state, c!.decision], ["returned", "Decision requested"], "a request without words of its own has Review's");
+    assert.deepEqual([a!.repository, c!.decision === a!.decision], [null, false]);
     assert.equal(d!.time, null);
     assert.equal(d!.title.length, 300);
     assert.equal(one.sources[0]!.note, "read 1h ago");
@@ -108,6 +109,24 @@ void (async () => {
     assert.equal(inboundRecordOf(tabled, "gh:gone"), null);
     assert.equal(inboundRecordOf(tabled, "nobody:a"), null);
     assert.throws(() => inboundRecordOf(feed({ mail: read([], { error: "The token was refused." }) }), "mail:a"), /Support mail can't be read: The token was refused/);
+
+    // A record of a repository, with the columns of a source for one: it says the repository and the number first, and what it is.
+    const cell = (text: string, kind?: "chip" | "age") => [kind ? { text, kind } : { text }];
+    const item = (number: string, title: string, review: { text: string; kind: "chip" }[]) => ({
+      group: "atlas", sort: "1", filters: [""], cells: [cell(number), cell(title), cell("mine", "chip"), [], review, cell("open"), cell(hourAgo, "age")],
+      detail: { title, facts: [{ label: "State", cells: [{ text: "Open" }] }, { label: "Opened by", cells: [{ text: "mira" }] }] },
+    });
+    const repo = {
+      columns: [{ header: "#" }, { header: "Title", fill: true }, { header: "Kind" }, { header: "CI" }, { header: "Review" }, { header: "State", hideWhenConstant: true }, { header: "Updated" }],
+      filters: [{ id: "", label: "All" }],
+      items: { "acme/atlas#13": item("#13", "Title of acme/atlas#13", [{ text: "draft", kind: "chip" }]), "acme/atlas#14": item("#14", "Another", []) },
+    } as never;
+    const gh = feed({ gh: read([row("gh", "acme/atlas#13", { type: "pr-mine", age_iso: hourAgo }), row("gh", "acme/atlas#14", { title: "Its own words", type: "item", url: "https://example.invalid/acme/atlas/issues/14" })], { table: repo }) });
+    assert.equal(inboundPageOf(gh).rows[0]!.repository, "acme/atlas");
+    const facts = (id: string) => inboundRecordOf(gh, id)!.detail.facts!.map((f) => `${f.label}: ${f.cells.map((c) => c.text).join(", ")}`);
+    assert.deepEqual(facts("gh:acme/atlas#13"), ["Repository: acme/atlas", "Number: #13", "Kind: Pull request", "Review: Draft", `Updated: ${hourAgo}`, "State: Open", "Opened by: mira"],
+      "no second title, no bare #, and no column that the table hides; a chip starts like a sentence");
+    assert.deepEqual(facts("gh:acme/atlas#14").slice(0, 4), ["Repository: acme/atlas", "Number: #14", "Kind: Issue", "Title: Another"], "a title that says something else stays");
 
     // The task made from a record, and why there may be one that is not seen.
     assert.deepEqual([record.task, record.tasksUnread], [null, null]);

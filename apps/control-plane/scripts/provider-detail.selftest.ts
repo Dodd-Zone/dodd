@@ -143,11 +143,11 @@ check("table: a filter with no rows is an empty block with a way back", () => {
   assert.match(m, /Clear the filter \(2\)/);
 });
 check("record marks: a decision, a returned, an archived and an open record each say so in words", () => {
-  const word = (state: "open" | "returned" | "archived", decision = false) => markOf({ state, decision }).label;
+  const word = (state: "open" | "returned" | "archived", decision: string | null = null) => markOf({ state, decision }).label;
   assert.equal(word("open"), "Open");
-  assert.equal(word("open", true), "Owner decision");
+  assert.equal(word("open", "Review requested"), "Review requested", "the words of its item in Review");
   assert.equal(word("returned"), "Returned");
-  assert.equal(word("archived", true), "Archived");
+  assert.equal(word("archived", "Review requested"), "Archived");
 });
 check("table: chips in a detail carry a word and an icon", () => {
   const m = renderToStaticMarkup(h(ProviderTable, { rows, tab: tab(table()), filter: "", extras: {}, initialSelected: "alpha" }));
