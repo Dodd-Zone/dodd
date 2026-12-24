@@ -132,6 +132,16 @@ check("the open record is called by its title once the page has read it", () => 
   assert.equal(fullTitle("/tasks", { task: "T-0008" }, { ...named, title: "🚲".repeat(50) }), `${"🚲".repeat(39)}… · Work · Tasks · Dodd`, "no half sign at the cut");
 });
 
+check("a record's own page is called by its title, and by its task's while one is open over it", () => {
+  const plan = { id: "2026-plan", title: "Payments 2027" }, task = { id: "T-0008", title: "Retry failed payouts" };
+  assert.equal(fullTitle("/roadmaps/2026-plan", {}, plan), "Payments 2027 · Work · Roadmaps · Dodd");
+  assert.equal(fullTitle("/roadmaps/2026-plan", {}, { ...plan, id: "other" }), "2026-plan · Work · Roadmaps · Dodd");
+  assert.equal(fullTitle("/missions/2026-plan", {}, [plan]), "Payments 2027 · Work · Missions · Dodd");
+  assert.equal(fullTitle("/tasks/T-0008", {}, [task]), "Retry failed payouts · Work · Tasks · Dodd");
+  for (const known of [[plan, task], [task, plan]]) assert.equal(fullTitle("/roadmaps/2026-plan", { task: "T-0008" }, known), "Retry failed payouts · Payments 2027 · Work · Roadmaps · Dodd");
+  assert.equal(fullTitle("/missions/2026-plan", { task: "T-0008" }, plan), "T-0008 · Payments 2027 · Work · Missions · Dodd", "until the task is read");
+});
+
 check("a title names a record only while it is open (Overview, Tasks, Missions, Sessions)", () => {
   // The client keeps the title from the live address (RecordTitle), so opening then closing is these two titles.
   for (const [path, param, id] of [["/", "task", "T-0008"], ["/tasks", "task", "T-0008"], ["/missions", "mission", "m1"], ["/sessions", "session", "codex:c1a0de00-0000"]] as const) {

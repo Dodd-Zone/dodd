@@ -144,8 +144,8 @@ async function main() {
     assert.deepEqual(places("activation:check:BB/main"), ["projects/BB"]);
     assert.deepEqual(places(`question:${loose.id}`), []);
   });
-  await check("a session's finding goes to the tasks that name it, and to the mission whose folder holds it", () => {
-    assert.deepEqual(places("candidate:c-mine"), [`missions/${ALPHA}`, "steps/first/main:b", "steps/third/two:s1"]);
+  await check("a session's finding goes to the mission of the tasks that name it and to the one whose folder holds it, and to no step", () => {
+    assert.deepEqual(places("candidate:c-mine"), [`missions/${ALPHA}`], "nothing says that the step of its task waits for it");
     assert.deepEqual(places("candidate:c-both"), [], "tasks of two missions name that session");
     assert.deepEqual(places("candidate:c-inside"), [`missions/${ALPHA}`]);
   });

@@ -83,6 +83,7 @@ void (async () => {
   put(".dodd/cache/roadmap-prs.json", JSON.stringify({ [PR]: { state: "merged", checkedAt: "2026-12-02T00:00:00Z" } }));
   assert.equal(link()?.state, "merged", "a later check wins over the older Inbound row");
   assert.equal(prSummary(view().prs, () => "3d ago"), "Pull requests merged, checked 3d ago");
+  assert.equal(prSummary({ ...view().prs, known: 40, total: 260 }, () => "just now"), "40 of 260 pull request states checked, just now");
   put(".dodd/cache/roadmap-prs.json", JSON.stringify({ [PR]: { state: "closed", checkedAt: "2026-11-01T00:00:00Z" } }));
   assert.equal(link()?.state, "open", "an older check does not");
   put(".dodd/cache/roadmap-prs.json", JSON.stringify({ [PR]: { state: "merged", checkedAt: "2026-11-01T00:00:00Z" } }));

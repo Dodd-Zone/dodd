@@ -259,6 +259,7 @@ const groups: Example[] = [
   group('second level', { label: 'Learning loop', count: 4, nested: true, progress: { total: 4, done: 2 } }),
   group('read time', { label: 'Support mail', count: 9, note: 'read 4 min ago' }),
   group('read in part', { label: 'Partner forms', count: null, note: 'read in part', warns: true }),
+  group('there may be more', { label: 'Invoices', count: 2, atLeast: true }),
   full('Group header', 'groups of tasks', (
     <div>
       <GroupHeader label="ATLAS" mono count={6} level={2} progress={{ total: 13, done: 4, running: 2, waiting: 1 }}>{taskList('Tasks of ATLAS', TASKS)}</GroupHeader>

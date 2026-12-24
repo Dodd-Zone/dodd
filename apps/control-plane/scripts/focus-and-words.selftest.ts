@@ -560,6 +560,12 @@ test("a roadmap's steps say which one an agent works on and which one waits for 
   assert.deepEqual(names('a[data-part="fact"]'), ["Decide in Review: Retry payouts"]);
 });
 
+test("a step that waits for an action of the owner doesn't send them to Review", async () => {
+  await roadmap();
+  await waiting("/api/ties").answer({ missions: {}, steps: { "year/s:Retry payouts": { waiting: [{ id: "owner:year:0", kind: "owner", title: "Sign it", href: "/tasks?task=T-0001" }], working: [] } } });
+  assert.deepEqual([names('a[data-part="fact"]'), names('.rp-stream span[data-part="fact"]')], [[], ["Waiting on you"]]);
+});
+
 test("a mission's row says which mission an agent works on", async () => {
   const { h, open } = await parts;
   const { MissionRow, RowList } = await import("@dodd/ui");
