@@ -441,11 +441,15 @@ const update: Adapter<UpdateRecord> = {
     const r = u.review, body = { project: u.project, proposalId: u.id }, route = "/api/knowledge-updates", shown = r?.digest ?? u.declinable?.digest;
     if (!shown) return [];
     if (u.status === "interrupted" && r?.set) {
-      return [act("reconcile", "Reconcile", "Checks which files were written. It is done when all of them were, and waits here again when none was.", post(route, { action: "reconcile", ...body }), { primary: true })];
+      return [
+        act("reconcile", "Reconcile", "Checks which files were written. It is done when all of them were, and waits here again when none was.", post(route, { action: "reconcile", ...body }), { primary: true }),
+        // The way out when Reconcile can't settle it. It is an update like any other, so nothing is written before the owner applies it.
+        ...(r.unsettled ? [act("propose-restore", "Propose restore", "Proposes an update that puts the old texts back. It then waits here, too, and once it is applied, Reconcile brings this one back as it was proposed.", post(route, { action: "propose-related-restore", ...body, expectedDigest: r.unsettled }), { needs: ["reason"] })] : []),
+      ];
     }
     const why = whyNotApplied(u), files = u.paths.length, begun = declineBegun(u);
     return [
-      ...(why ? [] : [act("apply", "Apply", `Writes ${files === 1 ? "the file" : `the ${files} files`} as shown.`, post(route, { action: "apply", ...body, reviewedDigest: shown, confirmed: true }), { primary: true, needs: ["reviewed"] })]),
+      ...(why ? [] : [act("apply", "Apply", `Writes ${files === 1 ? "the file" : `the ${files} files`} as shown.${alsoFor(r!.sharedWith, files)}`, post(route, { action: "apply", ...body, reviewedDigest: shown, confirmed: true }), { primary: true, needs: ["reviewed"] })]),
       // An interrupted one is declined only when Apply can't finish it any more.
       ...(u.status === "interrupted" && !begun ? [] : [act("decline", "Decline", begun ? `Applying it was interrupted, so part of it may be written. ${why} Closes it for good: the file stays as it is now.`
         : `${why ? `${why} ` : ""}Closes it for good without applying it${files === 1 ? "" : `, all ${files} files together`}: nothing in the project's knowledge changes.`,
@@ -455,8 +459,15 @@ const update: Adapter<UpdateRecord> = {
     ];
   },
 };
-/** A file of an update can't be used from here: what the item's state and its Decline say. */
+/** Said before Apply: whose knowledge changes with it. The panel names all of them ("Shared with"). */
+function alsoFor(keys: string[] | undefined, files: number): string {
+  if (!keys?.length) return "";
+  const names = keys.length > 4 ? [...keys.slice(0, 3), `${keys.length - 3} more projects`] : keys;
+  return ` This also changes the knowledge of ${names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`}, which share${keys.length === 1 ? "s" : ""} ${files === 1 ? "it" : "at least one of them"}.`;
+}
+/** A file of an update, or its whole project, can't be used from here: what the item's state and its Decline say. */
 const OUT_OF_REACH: Record<NonNullable<ProjectUpdateSummary["declinable"]>["file"], { word: string; why: string }> = {
+  project: { word: "Its project is gone", why: "Its project was renamed or removed, so it can't be applied." },
   gone: { word: "A file isn't available", why: "A file it changes isn't available any more, so it can't be applied." },
   large: { word: "A file is too large", why: "A file it changes is larger than 1 MiB now, so it can't be applied." },
   beyond: { word: "A file isn't found here", why: "The workspace has more files than one search looks through, and a file it changes lies beyond them, so it can't be applied. To apply it, list that file in project-context.yaml." },
@@ -473,7 +484,7 @@ function whyNotApplied(u: ProjectUpdateSummary): string | null {
 /** The same in the first words of what it asks, or null when it can be applied. A file that is there, but can't be read or shown in full here, may still be. */
 function lost(u: ProjectUpdateSummary): string | null {
   if (whyNotApplied(u) === null) return null;
-  const past = u.review ? u.status === "conflict" || u.review.changedElsewhere : (u.declinable?.file ?? "gone") === "gone";
+  const past = u.review ? u.status === "conflict" || u.review.changedElsewhere : ["gone", "project"].includes(u.declinable?.file ?? "gone");
   return past ? "Can't be applied any more" : "Can't be applied here";
 }
 /** Waits for the owner: open, or undecided with a file that can't be used here, which can still be declined. */
@@ -573,7 +584,7 @@ export const CALLS: Record<ReviewKind, [RegExp, string[] | null][]> = {
   question: [[/^\/api\/decisions\/Q-[0-9a-z]+\/(answer|withdraw)$/, null]],
   candidate: [[/^\/api\/lessons\/candidates$/, ["accept", "merge", "reject", "admit"]], ASK_ROUTE],
   lesson: [[/^\/api\/lessons\/[a-z0-9-]+$/, ["approve"]], [/^\/api\/lessons$/, ["approve-current"]]],
-  update: [[/^\/api\/knowledge-updates$/, ["apply", "reconcile", "decline"]], ASK_ROUTE],
+  update: [[/^\/api\/knowledge-updates$/, ["apply", "reconcile", "decline", "propose-related-restore"]], ASK_ROUTE],
   activation: [[/^\/api\/activation$/, ["approve", "approve-restore", "approve-current"]]],
   proposal: [[/^\/api\/proposals$/, ["preview", "task", "issue", "lesson", "merge", "done", "reject"]], ASK_ROUTE],
   inbound: [[/^\/api\/inbound\/archive$/, null]],
@@ -688,7 +699,7 @@ export function roadmapOwnerActions(roadmaps: RoadmapSummary[], load: (slug: str
 export type ReviewInputs = { reviewed?: boolean; confirm?: boolean; reason?: string; note?: string; target?: Pick<ReviewTarget, "id" | "expected">; text?: string; preview?: string };
 const FIELD: Partial<Record<ReviewNeed, string>> = { reason: "note", note: "note", text: "choice" };
 /** The routes that name the reason themselves. */
-const REASON_FIELD = ["decline"];
+const REASON_FIELD = ["decline", "propose-related-restore"];
 
 /** The body to send: the action's own with the owner's input in the field the route reads. Throws while something is missing. */
 export function reviewRequest(action: ReviewAction, inputs: ReviewInputs = {}): ReviewCall {

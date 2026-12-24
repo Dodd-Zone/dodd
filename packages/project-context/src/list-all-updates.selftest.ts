@@ -162,6 +162,31 @@ test("records that can't be read are counted, and the others are listed", () => 
   assert.deepEqual([all.updates.map((u) => u.id), all.total, all.skipped], [[p.id], 1, 1]);
 });
 
+test("whom an update reaches, for one file and for a set; an interrupted set names what a restore is bound to only while Reconcile can't settle it", () => {
+  const x = make("reach"), svc = x.service(), reviewOf = (id: string) => x.service().listAllUpdates().updates.find((u) => u.id === id)!.review!;
+  const own = single(x, "AA", "own"), one = x.addSource("AA", "one"), { files, p: set } = related(x, "AA", "set");
+  x.registry.sources = x.registry.sources.map((s) => (s.id === one.id || s.id === files[1].id ? { ...s, sharedWith: ["CC", "BB"] } : s)); x.save();
+  const shared = x.service().proposeUpdate({ project: "BB", sourceId: one.id, expectedDigest: hash(read(one.file)), text: read(one.file) + LINE, reason: "shared" });
+  assert.deepEqual([own.p.id, shared.id, set.id].map((id) => reviewOf(id).sharedWith), [undefined, ["AA", "CC"], ["CC", "BB"]], "the others, also when the source is another project's");
+  assert.deepEqual(x.service().getUpdate({ project: "AA", proposalId: set.id }).projects, ["AA", "CC", "BB"]);
+
+  const [before, after] = [read(files[0].file), read(files[0].file) + LINE], write = (a: string, b: string) => { fs.writeFileSync(files[0].file, a); fs.writeFileSync(files[1].file, b); };
+  assert.equal(reviewOf(set.id).unsettled, undefined, "nobody applied it");
+  x.receipt(set.id, { status: "intent", revisionSetDigest: set.revisionSetDigest, files: set.files.map((f) => ({ path: f.path, nextDigest: f.nextDigest, outcome: "pending" })) });
+  assert.equal(reviewOf(set.id).unsettled, undefined, "none was written: Reconcile brings it back");
+  write(after, after);
+  assert.equal(reviewOf(set.id).unsettled, undefined, "all were written: Reconcile finishes it");
+  for (const [a, b, n] of [[after, before, 1], [after, "Third text.\n", 2]] as const) {
+    write(a, b);
+    assert.equal(svc.reconcileUpdate({ project: "AA", proposalId: set.id }).status, "needs_decision");
+    const back = svc.proposeRelatedRestore({ project: "AA", proposalId: set.id, expectedDigest: reviewOf(set.id).unsettled!, reason: "Back" });
+    assert.deepEqual([[read(files[0].file), read(files[1].file)], "files" in back ? back.files.length : 1], [[a, b], n], "it proposes the files that differ, and writes none");
+    if ("files" in back) svc.applyRelatedUpdate({ project: "AA", proposalId: back.id, reviewedDigest: back.revisionSetDigest, confirmed: true });
+    else svc.applyUpdate({ project: "AA", proposalId: back.id, reviewedDigest: back.nextDigest, confirmed: true });
+    assert.deepEqual([read(files[0].file), read(files[1].file), reviewOf(set.id).unsettled], [before, before, undefined]);
+  }
+  assert.equal(svc.reconcileUpdate({ project: "AA", proposalId: set.id }).status, "returned_to_review", "and then it waits again as it was proposed");
+});
 test("undecided records nobody can decide are counted: unavailable ones and those of a project that is gone, never applied ones", () => {
   const x = make("undecided"), svc = x.service();
   const apply = (p: ReturnType<typeof single>["p"]) => svc.applyUpdate({ project: p.project, proposalId: p.id, reviewedDigest: p.nextDigest, confirmed: true });
@@ -169,8 +194,10 @@ test("undecided records nobody can decide are counted: unavailable ones and thos
   const set = related(x, "AA", "set"), appliedSet = related(x, "AA", "applied-set");
   apply(applied.p); apply(damaged.p);
   svc.applyRelatedUpdate({ project: "AA", proposalId: appliedSet.p.id, reviewedDigest: appliedSet.p.revisionSetDigest, confirmed: true });
-  const goneWaiting = single(x, "CC", "gone-waits"), goneApplied = single(x, "CC", "gone-applied");
+  const goneWaiting = single(x, "CC", "gone-waits"), goneApplied = single(x, "CC", "gone-applied"), goneBegun = single(x, "CC", "gone-begun"), goneSet = related(x, "CC", "gone-set");
   apply(goneApplied.p);
+  x.receipt(goneBegun.p.id, { status: "intent", nextDigest: goneBegun.p.nextDigest });
+  x.receipt(goneSet.p.id, { status: "intent", revisionSetDigest: goneSet.p.revisionSetDigest, files: goneSet.p.files.map((f) => ({ path: f.path, nextDigest: f.nextDigest, outcome: "pending" })) });
   assert.equal("undecided" in x.service().listAllUpdates(), false, "everything can be shown");
 
   const move = (file: string) => fs.renameSync(file, `${file}.moved`);
@@ -184,22 +211,35 @@ test("undecided records nobody can decide are counted: unavailable ones and thos
   x.put("content/tasks/settings.yaml", "projects:\n  - {key: AA, name: Atlas}\n  - {key: BB, name: Beacon}\n");
   x.registry.sources = x.registry.sources.filter((s) => s.owner !== "CC"); x.save();
   const removed = x.service().listAllUpdates();
-  assert.deepEqual(removed.undecided, { unavailable: 1, unregistered: 1 });
+  assert.deepEqual(removed.undecided, { unavailable: 1, unregistered: 1 }, "applying the set of the gone project was interrupted");
+  const left = { digest: goneWaiting.p.nextDigest, set: false, file: "project" };
+  assert.deepEqual(removed.updates.filter((u) => u.project === "CC").map((u) => [u.id, u.status, u.declinable]).sort(), [[goneWaiting.p.id, "unavailable", left], [goneBegun.p.id, "unavailable", { ...left, digest: goneBegun.p.nextDigest, begun: true }]].sort(), "what nobody decided can still be declined");
   for (const { p } of [waiting, set]) svc.declineUpdate({ project: "AA", proposalId: p.id, expected: "revisionSetDigest" in p ? p.revisionSetDigest : p.nextDigest });
+  // Of a project that is gone only a decline is left: by its own key, as it was shown, and nothing else opens.
+  const gone = { project: "CC", proposalId: goneWaiting.p.id }, digest = goneWaiting.p.nextDigest, held = read(goneWaiting.s.file);
+  for (const [what, run] of Object.entries({
+    get: () => svc.getUpdate(gone), apply: () => svc.applyUpdate({ ...gone, reviewedDigest: digest, confirmed: true }), restore: () => svc.proposeRestore({ ...gone, expectedDigest: digest, reason: "x" }), note: () => svc.askUpdateChanges({ ...gone, expected: digest, note: "x" }),
+    "another revision": () => svc.declineUpdate({ ...gone, expected: hash("x") }), "another project": () => svc.declineUpdate({ ...gone, project: "AA", expected: digest }), "a set begun": () => svc.declineUpdate({ project: "CC", proposalId: goneSet.p.id, expected: goneSet.p.revisionSetDigest }),
+  })) assert.throws(run, ProjectContextError, what);
+  assert.ok(!fs.existsSync(path.join(x.stateDir, `${goneWaiting.p.id}.receipt.json`)), "nothing was written");
+  for (const { p } of [goneWaiting, goneBegun]) assert.equal(svc.declineUpdate({ project: "CC", proposalId: p.id, expected: p.nextDigest }).status, "declined");
+  assert.equal(read(goneWaiting.s.file), held, "its file stays as it is");
   assert.deepEqual(x.service().listAllUpdates().undecided, { unavailable: 1, unregistered: 1 });
   assert.ok(x.service().listAllUpdates().updates.every((u) => !u.declinable), "declined: nothing waits any more");
-  assert.ok(![goneWaiting, goneApplied].some((g) => removed.updates.some((u) => u.id === g.p.id)), "not listed, as before");
+  assert.ok(!x.service().listAllUpdates().updates.some((u) => u.project === "CC") && !removed.updates.some((u) => u.id === goneApplied.p.id), "a decided one of it isn't listed, as before");
 });
 
-test("a record of a project that no longer exists is skipped", () => {
+test("a record of a project that doesn't exist is listed to be declined, and no project reads it", () => {
   const x = make("unknown-project");
   const { p } = single(x, "AA", "s-one");
   const original = JSON.parse(read(path.join(x.stateDir, `${p.id}.json`)));
   const stray = randomUUID();
   fs.writeFileSync(path.join(x.stateDir, `${stray}.json`), JSON.stringify({ ...original, id: stray, project: "ZZ" }));
   const all = x.service().listAllUpdates();
-  assert.deepEqual(all.updates.map((u) => u.id), [p.id]);
-  assert.equal(all.total, 1);
+  assert.deepEqual(all.updates.map((u) => [u.id, u.status, u.declinable?.file]).sort(), [[p.id, "proposed", undefined], [stray, "unavailable", "project"]].sort());
+  assert.deepEqual([all.total, all.undecided], [2, undefined]);
+  for (const project of ["AA", "ZZ"]) assert.throws(() => x.service().getUpdate({ project, proposalId: stray }), ProjectContextError, "no project reads it");
+  assert.ok(!x.service().listUpdates({ project: "AA" }).updates.some((u) => u.id === stray));
 });
 
 test("one snapshot and no frontmatter discovery when the registry places every record; listUpdates builds many", () => {
@@ -336,6 +376,8 @@ test("listed alone, the numbers are about that update: another one that is damag
   const only = (id: string) => { const { updates, ...rest } = x.service().listAllUpdates({ only: id }); return [updates.map((u) => u.id), rest]; };
   assert.deepEqual(only(p.id), [[p.id], { total: 1, truncated: false }]);
   assert.deepEqual(only(bad), [[], { total: 0, truncated: false, skipped: 1 }]);
+  assert.deepEqual(only(gone.p.id), [[gone.p.id], { total: 1, truncated: false }], "its project is gone: it can be declined");
+  x.receipt(gone.p.id, "not a receipt");
   assert.deepEqual(only(gone.p.id), [[], { total: 0, truncated: false, undecided: { unavailable: 0, unregistered: 1 } }]);
   for (const none of [randomUUID(), "", "../settings", `${p.id}.receipt`]) assert.deepEqual(only(none), [[], { total: 0, truncated: false }], none);
 });
@@ -427,13 +469,13 @@ test("orphan records and hundreds of task files cost almost nothing: no per-reco
   const started = performance.now();
   const all = x.service((d) => calls.push(d)).listAllUpdates();
   const ms = performance.now() - started;
-  assert.deepEqual(all.updates.map((u) => u.id).sort(), [...kept].sort());
-  assert.equal(all.total, 2, "the 60 orphans are not counted");
+  assert.deepEqual(all.updates.filter((u) => u.declinable?.file !== "project").map((u) => u.id).sort(), [...kept].sort());
+  assert.deepEqual([all.updates.length, all.total], [62, 62], "the 60 orphans are listed to be declined");
   assert.deepEqual(calls, [false]);
   assert.ok(ms < 3000, `60 orphan records beside 300 task files took ${Math.round(ms)} ms (a project lookup per orphan re-reads every task file)`);
 });
 
-test("a record stored under an alias is not listed, exactly as listUpdates never shows it", () => {
+test("a record stored under an alias, from before a rename, is listed only to be declined; listUpdates never shows it", () => {
   const x = make("alias");
   x.registry.projects.AA = { aliases: ["AAOLD"] }; x.save();
   const { p } = single(x, "AA", "kept");
@@ -441,8 +483,10 @@ test("a record stored under an alias is not listed, exactly as listUpdates never
   const viaAlias = randomUUID();
   fs.writeFileSync(path.join(x.stateDir, `${viaAlias}.json`), JSON.stringify({ ...original, id: viaAlias, project: "AAOLD" }));
   const all = x.service().listAllUpdates();
-  assert.deepEqual(all.updates.map((u) => u.id), [p.id]);
-  assert.equal(all.total, 1);
+  assert.deepEqual(all.updates.map((u) => [u.id, u.declinable?.file]).sort(), [[p.id, undefined], [viaAlias, "project"]].sort());
+  const stored = x.service().getStoredUpdate({ project: "AAOLD", proposalId: viaAlias });
+  assert.throws(() => x.service().declineUpdate({ project: "AA", proposalId: viaAlias, expected: stored.digest }), ProjectContextError, "only by the key it was stored with");
+  assert.equal(x.service().getStoredUpdate({ project: "AAOLD", proposalId: p.id }).id, p.id, "the alias still finds the project's own");
   assert.deepEqual(x.service().listUpdates({ project: "AA" }).updates.map((u) => u.id), [p.id], "listUpdates for the key does not show it");
   assert.deepEqual(x.service().listUpdates({ project: "AAOLD" }).updates.map((u) => u.id), [p.id], "nor for the alias");
 });

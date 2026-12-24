@@ -58,7 +58,7 @@ const EVERY: ReviewRecord[] = [
   question(), question({ allow_other: false }), question({ damaged: { rev: 1, digest: D("f") } }),
   candidate(), candidate({}, { exists: true }), candidate({}, { valid: false }), candidate({}, { held: true }), candidate({ source: { kind: "memory", path: "m.md" } }), candidate({ source: { kind: "memory", path: "m.md" } }, { staging: true, held: true }), candidate({}, { always: true, guard: "deny", target: ALPHA }),
   lesson(), lesson({ kind: "new", approvedDigest: null, approved: null }), lesson({ kind: "removal", current: null, currentDigest: null }), lesson({ kind: "damaged" }), lesson({ kind: "too-large" }), lesson({ errors: ["x"] }),
-  update("proposed", {}), update("proposed", { complete: false }), update("conflict", { changedElsewhere: true }), update("interrupted", {}), update("interrupted", { set: true }), update("interrupted", { changedElsewhere: true }), update("proposed", undefined),
+  update("proposed", {}), update("proposed", { complete: false }), update("conflict", { changedElsewhere: true }), update("interrupted", {}), update("interrupted", { set: true }), update("interrupted", { set: true, unsettled: D("8") }), update("proposed", { sharedWith: ["BB"] }), update("interrupted", { changedElsewhere: true }), update("proposed", undefined),
   group("new", { approved: null }), group("change"), group("removal", { current: null }), group("invalid", { current: { digest: null, problem: "too-large", bytes: 1 } }), group("damaged"),
   group("restore", { restore: { toRevision: 1, requestedAt: DAY(7), targetDigest: D("9"), available: true } }), group("restore", { restore: { toRevision: 1, requestedAt: DAY(7), targetDigest: null, available: false } }),
   proposal(), proposal({}, { repo: null }), proposal({ suggestion: { action: "issue", note: "", at: "" } }), proposal({ suggestion: { action: "keep", note: "", at: "" } }),
@@ -305,6 +305,7 @@ check("updates: Apply only what was shown in full and still fits; Decline also w
   for (const [r, why, word, never, begun] of [
     [update("proposed", { complete: false }), /^A change in it is longer than Review shows/, /^Too long to show here$/, "here"], [update("conflict", { changedElsewhere: true }), /^A file changed since/, /^A file changed since$/, "any more"],
     [gone, /^A file it changes isn't available any more/, /^A file isn't available$/, "any more"], [out("large"), /^A file it changes is larger than 1 MiB now/, /^A file is too large$/, "here"], [out("other"), /^A file it changes can't be read or changed here now/, /^A file can't be changed here$/, "here"],
+    [out("project"), /^Its project was renamed or removed/, /^Its project is gone$/, "any more"], [out("project", { begun: true }), /Its project was renamed or removed/, /^Its project is gone$/, "any more", true],
     ...[{}, { begun: true }].map((more) => [out("beyond", more), /The workspace has more files than one search looks through, .* list that file in project-context\.yaml\./, /^A file isn't found here$/, "here", "begun" in more]),
     [changedSince, /A file changed since/, /^Interrupted, and the file changed since$/, "any more", true], [out("gone", { begun: true }), /A file it changes isn't available any more/, /^A file isn't available$/, "any more", true],
   ] as [ReviewRecord, RegExp, RegExp, string, boolean?][]) {
@@ -316,7 +317,7 @@ check("updates: Apply only what was shown in full and still fits; Decline also w
     assert.equal(i.effect.startsWith("Applying it was interrupted, so part of it may be written. "), !!begun, i.effect);
     assert.match(i.effect, begun ? /Closes it for good: the file stays as it is now\.$/ : /Closes it for good without applying it: nothing in the project's knowledge changes\.$/);
   }
-  assert.deepEqual(closable(["gone", "beyond", "large", "other"].map((file) => reviewItem(out(file)))).map((i) => i.state.word), ["A file isn't available", "A file is too large", "A file can't be changed here"], "\"Decline all\" leaves out what an entry in project-context.yaml brings back");
+  assert.deepEqual(closable(["project", "gone", "beyond", "large", "other"].map((file) => reviewItem(out(file)))).map((i) => i.state.word), ["Its project is gone", "A file isn't available", "A file is too large", "A file can't be changed here"], "\"Decline all\" leaves out what an entry in project-context.yaml brings back");
   assert.ok(!reviewItem(changedSince).actions.some((a) => a.id === "ask-changes"), "a note on it would be refused");
   assert.match(action(update("proposed", { set: true }, { paths: ["a.md", "b.md"] }), "decline").effect, /all 2 files together/);
   assert.equal(reviewRequest(action(gone, "decline"), { reason: " Old " }).body.reason, "Old");
@@ -328,6 +329,20 @@ check("updates: Apply only what was shown in full and still fits; Decline also w
   assert.deepEqual([ids(update("proposed", undefined)), reviewItem(update("proposed", undefined)).decidable], [[], false]);
   const q = buildReviewQueue({ records: [gone, update("applied", {}, { id: "u-2" }), update("conflict", { changedElsewhere: true }, { id: "u-3", receipt: "applied" }), update("declined", undefined, { id: "u-4" }), update("unavailable", undefined, { id: "u-5" })] });
   assert.deepEqual([q.items.map((i) => i.id), q.count], [["update:AA/u-1"], 0], "it is listed and not counted; applied and declined ones and sets changed after applying aren't waiting");
+});
+
+check("updates: before Apply stands whose knowledge changes with it; an interrupted set that Reconcile can't settle has a way back to its old texts", () => {
+  const effect = (sharedWith: string[], more: object = {}) => action(update("proposed", { sharedWith }, more), "apply").effect, two = { paths: ["a.md", "b.md"] };
+  assert.equal(action(update("proposed", {}), "apply").effect, "Writes the file as shown.");
+  assert.deepEqual([effect(["BB"]), effect(["BB", "CC"]), effect(["BB"], two), effect(["BB", "CC", "DD", "EE"], two), effect(["BB", "CC", "DD", "EE", "FF"])], [
+    "Writes the file as shown. This also changes the knowledge of BB, which shares it.", "Writes the file as shown. This also changes the knowledge of BB and CC, which share it.",
+    "Writes the 2 files as shown. This also changes the knowledge of BB, which shares at least one of them.", "Writes the 2 files as shown. This also changes the knowledge of BB, CC, DD and EE, which share at least one of them.",
+    "Writes the file as shown. This also changes the knowledge of BB, CC, DD and 2 more projects, which share it.",
+  ]);
+  const stuck = update("interrupted", { set: true, unsettled: D("8") }), restore = action(stuck, "propose-restore");
+  assert.deepEqual([ids(stuck), restore.primary, isCounted(reviewItem(stuck))], [["reconcile", "propose-restore"], false, true]);
+  assert.throws(() => reviewRequest(restore, { reason: " " }), /missing/, "it needs a reason");
+  assert.deepEqual(reviewRequest(restore, { reason: "Half of it is wrong." }).body, { action: "propose-related-restore", project: "AA", proposalId: "u-1", expectedDigest: D("8"), reason: "Half of it is wrong." });
 });
 
 check("activation: a restore is bound to the recorded revision, also when that is a removal", () => {

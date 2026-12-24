@@ -183,7 +183,7 @@ function updatePanel({ update: u }: UpdateRecord): Panel | null {
     files = ("files" in whole ? whole.files : [whole]).map((f) => file(f, f.currentDigest === f.baseDigest ? "before" : f.currentDigest === f.nextDigest ? "proposed" : "other"));
     if (digest !== u.review?.digest || whole.status !== u.status || files.some((f) => f.holds === "other") !== u.review.changedElsewhere) return null;
   }
-  return { summary: [reason], files, revision: [["Update", u.id], ["Proposed", day(u.createdAt)], [u.paths.length === 1 ? "File" : "Files", list(u.paths)], ["Shown as", digest]] };
+  return { summary: [reason], files, facts: [{ label: "Shared with", value: u.review?.sharedWith?.join(", ") ?? null }], revision: [["Update", u.id], ["Proposed", day(u.createdAt)], [u.paths.length === 1 ? "File" : "Files", list(u.paths)], ["Shown as", digest]] };
 }
 
 /** Everything an approval of the group sends: the same here and there means the same texts. */

@@ -149,10 +149,11 @@ export interface ProjectUpdateSummary extends UpdateSummary {
   review?: UpdateReview;
   /** With status "unavailable": nobody decided it and its record is whole, so it can still be declined, bound to `digest`.
    *  `file`: why it can't be applied. `begun`: applying it was interrupted, so part of it may be written. */
-  declinable?: { digest: string; set: boolean; file: OutOfReach; begun?: true };
+  declinable?: { digest: string; set: boolean; file: OutOfReach | "project"; begun?: true };
 }
 /** Why a file of an update can't be used: it is gone, larger than MAX_SOURCE_BYTES, beyond what one discovery looks through (an entry of
- *  its own in project-context.yaml helps), or can't be read or changed here for another reason. */
+ *  its own in project-context.yaml helps), or can't be read or changed here for another reason. "project" in `declinable`: its files
+ *  aren't looked at, because the project was renamed or removed. */
 export type OutOfReach = "gone" | "large" | "beyond" | "other";
 export interface UpdateReview {
   /** Several files approved together (applying an interrupted set needs a reconcile first). */
@@ -165,6 +166,11 @@ export interface UpdateReview {
   changedElsewhere: boolean;
   /** The project view that proposed it: view:<project>/<app>. */
   origin?: string;
+  /** The other projects that a file of it reaches: applying it changes the source for them, too. Absent when there are none. */
+  sharedWith?: string[];
+  /** An interrupted set that Reconcile can't settle, because its files hold neither all their originals nor all the proposed texts: what
+   *  they hold now, as proposeRelatedRestore takes it (expectedDigest). */
+  unsettled?: string;
 }
 export interface KnowledgeRead {
   project: ProjectIdentity; source: SourceDescriptor; notice: string; text: string;
@@ -1102,16 +1108,19 @@ export function createProjectContextService(options: { workspaceRoot: string; no
   const DECIDED_MEANWHILE = "Another decision on this update came first. Nothing was written. Open it again.";
   const shownAs = (record: z.infer<typeof Proposal> | RelatedRecord) => ("files" in record ? record.revisionSetDigest : record.nextDigest);
   /** The proposal as it is stored and what its receipt says, whatever became of its source files: for a decline, and to
-   *  show an update whose file is gone. */
+   *  show an update whose file is gone. One of a project that was renamed or removed is found by the key it was stored with. */
   function getStoredUpdate(args: { project: string; proposalId: string }) {
-    const record = storedRecord(resolveIn(snapshot(false), args.project), args.proposalId);
+    const s = snapshot(false), record = (projectGone(s, args.project) ? storedUnder(args.project, args.proposalId) : undefined) ?? storedRecord(resolveIn(s, args.project), args.proposalId);
     const digest = shownAs(record), declined = declineOf(record.id, digest), receipt = declined ? undefined : "files" in record ? relatedReceiptFor(record.id, record) : receiptFor(record.id);
     if (receipt && "nextDigest" in receipt && receipt.nextDigest !== digest) throw new ProjectContextError("update_unavailable", "The update receipt does not match the proposal.");
     return { id: record.id, project: record.project, reason: record.reason, createdAt: record.createdAt, ...(record.origin ? { origin: record.origin } : {}), set: "files" in record, digest,
       receipt: receipt ? { status: receipt.status, appliedAt: receipt.appliedAt } : null, ...(declined ? { declined } : {}),
       files: ("files" in record ? record.files : [record]).map((f) => ({ path: f.path, sourceId: f.sourceId, diff: diffOf(f.before, f.after) })) };
   }
-  function storedRecord(p: ProjectIdentity, id: string): z.infer<typeof Proposal> | RelatedRecord {
+  /** No registered project has this key. It can still be an alias, or the label of old tasks. */
+  const projectGone = (s: Snapshot, key: string) => !s.projects.some((p) => p.key === key);
+  function storedUnder(key: string, id: string) { try { return storedRecord({ key }, id); } catch { return undefined; } }
+  function storedRecord(p: Pick<ProjectIdentity, "key">, id: string): z.infer<typeof Proposal> | RelatedRecord {
     try {
       const raw = JSON.parse(textOf(readBounded(stateFile(id, ".json"), RELATED_RECORD_BYTES).bytes)), single = Proposal.safeParse(raw);
       const record = single.success ? single.data : RelatedProposal.parse(raw);
@@ -1135,7 +1144,7 @@ export function createProjectContextService(options: { workspaceRoot: string; no
     const files = record.files.map((f) => ({ path: f.path, sourceId: f.sourceId, baseDigest: f.baseDigest, nextDigest: f.nextDigest, currentDigest: hashOf(f.path),
       outcome: hashOf(f.path) === f.nextDigest ? "applied" as const : hashOf(f.path) === f.baseDigest ? "base" as const : "conflict" as const, diff: diffOf(f.before, f.after) }));
     return { id: record.id, project: record.project, reason: record.reason, createdAt: record.createdAt, ...(record.origin ? { origin: record.origin } : {}), revisionSetDigest: record.revisionSetDigest,
-      currentRevisionSetDigest: revisionSetDigest(files.map((f) => ({ path: f.path, nextDigest: f.currentDigest }))), status: "declined", files, receipt: null, declined };
+      currentRevisionSetDigest: revisionSetDigest(files.map((f) => ({ path: f.path, nextDigest: f.currentDigest }))), status: "declined", projects: [record.project], files, receipt: null, declined };
   }
   /** Its texts are the ones its digests name. */
   function isWhole(record: z.infer<typeof Proposal> | RelatedRecord): boolean {
@@ -1197,6 +1206,7 @@ export function createProjectContextService(options: { workspaceRoot: string; no
     try { stored = notesOf(u.id); } catch { throw new ProjectContextError("update_unavailable", "The notes of this update cannot be read safely."); }
     const last = lastNote(stored, u.digest), asked = { note, at: now().toISOString() };
     if (last?.note === note) return last;
+    if (projectGone(snapshot(false), u.project)) throw new ProjectContextError("update_conflict", "The project of this update was renamed or removed, so no agent would read the note.");
     if (stored.length > NOTES_MAX_BYTES - 8192) throw new ProjectContextError("input_invalid", "This update has too many notes. Decline it and ask for a new proposal.");
     addNote(stateFile(u.id, ".changes-asked.jsonl"), { ...asked, shown: u.digest });
     return asked;
@@ -1317,7 +1327,7 @@ export function createProjectContextService(options: { workspaceRoot: string; no
       const contradicted = files.some((f) => f.currentDigest === f.baseDigest) || !files.some((f) => f.currentDigest === f.nextDigest);
       const status = declined ? "declined" : receipt?.status === "applied" || receipt?.status === "reconciled" ? (contradicted ? "conflict" : "applied") : receipt?.status === "intent" ? "interrupted" : files.some((f) => f.currentDigest !== f.baseDigest) ? "conflict" : "proposed";
       const currentRevisionSetDigest = revisionSetDigest(files.map((file) => ({ path: file.path, nextDigest: file.currentDigest })));
-      return { id: related.record.id, project: related.record.project, reason: related.record.reason, createdAt: related.record.createdAt, ...(related.record.origin ? { origin: related.record.origin } : {}), revisionSetDigest: related.record.revisionSetDigest, currentRevisionSetDigest, status, files, receipt: receipt ?? null, ...ownersWord(related.record.id, related.record.revisionSetDigest, declined, receipt) };
+      return { id: related.record.id, project: related.record.project, reason: related.record.reason, createdAt: related.record.createdAt, ...(related.record.origin ? { origin: related.record.origin } : {}), revisionSetDigest: related.record.revisionSetDigest, currentRevisionSetDigest, status, projects: [...new Set(related.current.flatMap(({ current }) => current.projects))], files, receipt: receipt ?? null, ...ownersWord(related.record.id, related.record.revisionSetDigest, declined, receipt) };
     } catch (error) {
       if (!(error instanceof ProjectContextError) || error.code !== "update_unavailable") throw error;
     }
@@ -1325,9 +1335,11 @@ export function createProjectContextService(options: { workspaceRoot: string; no
     return preview(record, current.hash, current.projects, current.global);
   }
   function reviewOf(u: ReturnType<typeof getUpdateWith>): UpdateReview {
-    const files = "files" in u ? u.files : [u];
+    const files = "files" in u ? u.files : [u], sharedWith = u.projects.filter((key) => key !== u.project);
+    const settled = (["baseDigest", "nextDigest"] as const).some((text) => files.every((f) => f.currentDigest === f[text]));
     return { set: "files" in u, digest: "files" in u ? u.revisionSetDigest : u.nextDigest, complete: files.every((f) => !f.diff.truncated),
-      changedElsewhere: files.some((f) => f.currentDigest !== f.baseDigest && f.currentDigest !== f.nextDigest), ...(u.origin ? { origin: u.origin } : {}) };
+      changedElsewhere: files.some((f) => f.currentDigest !== f.baseDigest && f.currentDigest !== f.nextDigest), ...(u.origin ? { origin: u.origin } : {}),
+      ...(sharedWith.length ? { sharedWith } : {}), ...("files" in u && u.status === "interrupted" && !settled ? { unsettled: u.currentRevisionSetDigest } : {}) };
   }
   // The project's proposals, newest first, for the review list. Read-only: no
   // lock is taken and nothing is recovered; a record that cannot be read or whose
@@ -1377,8 +1389,8 @@ export function createProjectContextService(options: { workspaceRoot: string; no
   // project's shows as unavailable. A failed snapshot (a broken registry, settings file or content
   // root) fails the whole listing, as it does in listUpdates: it is never an empty list. A record is
   // listed when its stored project is a registered project's key, which is also exactly when
-  // listUpdates lists it: a record of a project that is gone, or stored under an alias, is not listed.
-  // `undecided` counts those of them, and the unavailable ones, that nobody applied. `only` lists the
+  // listUpdates lists it. One of a project that is gone, or stored under an alias, is listed only while nobody
+  // decided it and it can be declined. `undecided` counts the others of them, and the unavailable ones, that nobody applied. `only` lists the
   // update with this id and reads no other, so every number is about this one.
   function listAllUpdates(args: { limit?: number; only?: string } = {}) { return drain(allUpdates(args)); }
   /** The same list without holding the process: the turn is given back between short pieces. `heads` is the
@@ -1390,7 +1402,8 @@ export function createProjectContextService(options: { workspaceRoot: string; no
     skipped?: number;
     /** Records without a decision that nobody can decide now. Listed as unavailable without `declinable`: `unavailable`, whose record or
      *  receipt is damaged, and `interrupted`, sets with a file that can't be read, which Reconcile needs, or `beyond`, one that a discovery
-     *  doesn't reach (OutOfReach). Not listed: `unregistered`, of a project that isn't there any more. Absent when there are none. */
+     *  doesn't reach (OutOfReach). Not listed: `unregistered`, of a project that isn't there any more, where the record or receipt is
+     *  damaged or applying a set was interrupted. Absent when there are none. */
     undecided?: { unavailable: number; unregistered: number; interrupted?: number; beyond?: number };
   }> {
     const limit = bound(args.limit, 200, 1, 500);
@@ -1404,8 +1417,10 @@ export function createProjectContextService(options: { workspaceRoot: string; no
     let registryOnly: Snapshot | undefined, discovered: Snapshot | undefined;
     const quick = () => (registryOnly ??= snapshot(false));
     const listed: (z.infer<typeof Proposal> | RelatedRecord)[] = [];
-    const complete = function* () { return (discovered ??= yield* snapshotSteps(true, args.heads, new Set(listed.flatMap(pathsOf)))); };
+    const complete = function* () { return (discovered ??= yield* snapshotSteps(true, args.heads, new Set(listed.filter((r) => registeredKeys.has(r.project)).flatMap(pathsOf)))); };
     const registeredKeys = new Set(quick().projects.map((p) => p.key));
+    /** Of a project that is gone: only a decline is left, and none of its files is looked at. */
+    const closable = (record: z.infer<typeof Proposal> | RelatedRecord) => { const begun = isWhole(record) ? wasBegun(record) : undefined; return begun === undefined || (begun && "files" in record) ? undefined : { digest: shownAs(record), set: "files" in record, file: "project" as const, ...(begun ? { begun: true as const } : {}) }; };
     const updates: ProjectUpdateSummary[] = [];
     const undecided: { unavailable: number; unregistered: number; interrupted?: number; beyond?: number } = { unavailable: 0, unregistered: 0 }, isBeyond = beyondLimits(args.heads);
     let total = 0, skipped = 0, truncated = files.length >= 1000;
@@ -1414,7 +1429,10 @@ export function createProjectContextService(options: { workspaceRoot: string; no
       if (budget.remaining <= 0) { truncated = true; break; }
       let record: z.infer<typeof Proposal> | RelatedRecord;
       try { const raw = JSON.parse(textOf(readBounded(checkedPath(root, `.dodd/knowledge-updates/${n}`), RELATED_RECORD_BYTES, budget).bytes)); record = Proposal.safeParse(raw).success ? Proposal.parse(raw) : RelatedProposal.parse(raw); } catch { skipped++; continue; }
-      if (!registeredKeys.has(record.project)) { if (!wasDecided(record)) undecided.unregistered++; continue; }
+      if (!registeredKeys.has(record.project)) {
+        if (wasDecided(record)) continue;
+        if (!closable(record)) { undecided.unregistered++; continue; }
+      }
       total++;
       if (listed.length >= limit) truncated = true; else listed.push(record);
     }
@@ -1425,10 +1443,11 @@ export function createProjectContextService(options: { workspaceRoot: string; no
       let changesAsked: ChangesAsked | undefined, declined: UpdateDecline | undefined, declinable: ProjectUpdateSummary["declinable"];
       try { declined = declineOf(record.id, shownAs(record)); } catch { /* the read says so */ }
       if (declined) status = "declined"; // whatever became of its source
+      else if (!registeredKeys.has(record.project)) declinable = closable(record);
       else try { read(quick()); } catch { try { read(yield* complete()); } catch (e) { unavailableReason = e instanceof ProjectContextError ? e.message : undefined; } }
       const outside = !!discovered && needsWholeWalk(status) && (yield* isBeyond(pathsOf(record), discovered.areas));
       if (outside) { status = "unavailable"; unavailableReason = BEYOND; appliedAt = receipt = review = changesAsked = undefined; }
-      if (status === "unavailable" && !wasDecided(record)) {
+      if (status === "unavailable" && !declinable && !wasDecided(record)) {
         const begun = isWhole(record) ? wasBegun(record) : undefined;
         if (begun === undefined) undecided.unavailable++;
         else if (begun && "files" in record) { const why = outside ? "beyond" : "interrupted"; undecided[why] = (undecided[why] ?? 0) + 1; }

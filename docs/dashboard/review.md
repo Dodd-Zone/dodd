@@ -14,6 +14,12 @@ Part of [dashboard.md](../dashboard.md), section "Review `/review`". It replaces
 - An item that was decided elsewhere leads here from Waiting (**Open in History**), also where the decision came while it was open.
 - A link from 0.65.0 to an update, an activation or an Inbound item leads to the same item, in both tabs and at an item's own address. Its id was written in another way then (`currentReviewId` in `lib/review-queue.ts`). The History tab of 0.65.0 named an approval by its receipt (`activation-receipt:<id>`): `receiptHref` in `lib/pages/review-history.ts` looks it up.
 
+## Waiting: a knowledge update that others share, that was interrupted, or whose project is gone
+
+- **Apply** says whose knowledge changes with it: "This also changes the knowledge of BIKE and TRAIL, which share it." With more than four other projects it names three and counts the rest; the fact **Shared with** names all of them.
+- When applying a set was interrupted and only some of its files were written, **Reconcile** can't finish it. **Propose restore** beside it asks for a reason and makes an update that puts the old texts of the changed files back. It writes none of them: the new update waits like any other. Once it is applied, Reconcile brings the set back as it was proposed.
+- An undecided update whose project was renamed or removed stands under "Can't be applied", with **Decline** alone, and "Decline all" takes it, too. No page says any more that it can't be read. That is still said of an interrupted set of such a project, and of one whose record is damaged.
+
 ## Routes
 
 | Route | Does |

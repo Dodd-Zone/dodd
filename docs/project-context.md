@@ -500,8 +500,9 @@ knowledge (a vault learning shared by several projects) is often what most
 needs correcting. Every entry declaring the same path must grant the project
 too, so an alias declared under another owner blocks it. A proposal belongs to
 the project that made it and is reviewed and applied there; it lists every
-project the change reaches (`projects`, `shared`), and the review page says
-"Shared with A, B: applying this changes the source for all of them". Any
+project the change reaches (`projects`; for one file also `shared`), and Review
+names the others beside Apply: "This also changes the knowledge of A and B, which
+share it". Any
 project that can see a global profile can propose a change to it; its proposal
 lists every registered project that sees the source in `projects` and adds
 `global: true` and `exceptProjects`. Removing the project from the source's
@@ -595,6 +596,11 @@ new text, is gone or can't be used here, the decline closes it, under Apply's ow
 receipt then has `applyBegun: true`, and `declined.warning` says that part of it may be written. A
 Dodd up to 0.65.0 can't read such a receipt: it shows the update as unavailable and never
 applies it.
+
+An undecided update whose project was renamed or removed can only be declined, by the project key
+it was stored with. It can't be read, applied, restored or given a note in any project, and its
+files aren't looked at. A set of it that was interrupted stays named as unread: it needs its project
+back, and then Reconcile.
 
 **Ask for changes** in Review (`POST /api/review/ask-for-changes`, the user's click too) keeps a
 note with an update that nobody decided, and decides nothing. It is one JSON line in
@@ -691,7 +697,8 @@ Reconciliation compares each file with its approved base and target:
   files' update locks, so it reports busy while an apply is still running;
 - anything else stays in Needs decision with the observed outcomes recorded.
   Finish the remaining files by hand and reconcile, or restore the changed
-  files and reconcile.
+  files and reconcile. Review offers the second as **Propose restore**: once that
+  update is applied, Reconcile returns the set to Review.
 
 Related restoration creates a new proposal for the files that differ from
 their originals: a related proposal for two or more, a single-file proposal

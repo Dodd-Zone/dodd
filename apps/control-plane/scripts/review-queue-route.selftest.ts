@@ -1142,6 +1142,51 @@ async function main() {
     const why = "the workspace has more files than one search looks through, and a file of", help = "lies beyond them. List that file in project-context.yaml, then reconcile the update.";
     assert.deepEqual([said(1), said(2), said(1, true)], [[`1 interrupted knowledge update can't be shown: ${why} it ${help}`], [`2 interrupted knowledge updates can't be shown: ${why} each ${help}`], [`This interrupted knowledge update can't be shown: ${why} it ${help}`]]);
   });
+  await check("an update whose project is gone can be declined, and no page calls it unread; nothing else is offered or taken", async () => {
+    const clean = snapshot(), label = `update:AA/${proposed.id}`;
+    put("content/tasks/settings.yaml", "projects:\n  - {key: AX, name: Atlas}\n  - {key: BB, name: Beacon}\n");
+    put("project-context.yaml", { version: 1, sources: sources.map((s) => (s.owner === "AA" ? { ...s, owner: "AX" } : s)), projects: {}, discover: { frontmatter: false } });
+    const q = await loadReviewQueue(), v = await full(label), before = snapshot();
+    assert.deepEqual([q.unread, q.items.find((i) => i.id === label)?.leftover, v.item.state.word, v.item.actions.map((a) => a.id), v.files.map((f) => f.holds)], [[], true, "Its project is gone", ["decline"], ["unknown"]]);
+    assert.match(v.item.title, /^Can't be applied any more: /);
+    for (const body of [{ action: "get", project: "AA", proposalId: proposed.id }, { action: "apply", project: "AA", proposalId: proposed.id, reviewedDigest: proposed.nextDigest, confirmed: true }, { action: "decline", project: "AX", id: proposed.id, expected: proposed.nextDigest }]) {
+      assert.ok((await send({ path: "/api/knowledge-updates", body })).status >= 400, JSON.stringify(body));
+    }
+    assert.deepEqual(changed(before, snapshot()), []);
+    const done = await send(reviewRequest(v.item.actions[0], { reason: "Its project is over." }));
+    assert.deepEqual([done.status, stores(changed(before, snapshot()))], [200, [`.dodd/knowledge-updates/${proposed.id}.receipt.json`]]);
+    assert.equal((await loadReviewQueue()).items.some((i) => i.id === label), false);
+    const kept = (await loadReviewHistoryItem(label))!;
+    assert.deepEqual([kept.row.outcome, kept.row.detail, kept.row.project], ["declined", "Its project is over.", "AA"], "it is in the history");
+    restore(clean);
+  });
+  await check("a set of which some files were written: Review proposes the old texts back, for the files as they were shown; a shared file names the others", async () => {
+    const clean = snapshot(), label = `update:BB/${set.id}`;
+    assert.deepEqual((await full(label)).item.actions.map((a) => a.id), ["reconcile"], "none was written");
+    put("content/projects/bb/b-one.md", NEXT);
+    put("project-context.yaml", { version: 1, sources: sources.map((s) => (s.owner === "BB" ? { ...s, sharedWith: ["AA"] } : s)), projects: {}, discover: { frontmatter: false } });
+    const v = await full(label), action = v.item.actions.find((a) => a.id === "propose-restore")!, call = reviewRequest(action, { reason: "Half of it." }), before = snapshot();
+    assert.deepEqual([v.item.actions.map((a) => a.id), v.facts], [["reconcile", "propose-restore"], [{ label: "Shared with", value: "AA", href: null }]]);
+    const again = await send(reviewRequest(v.item.actions[0]));
+    assert.deepEqual([again.status, again.body.status], [200, "needs_decision"]);
+    restore(before);
+    put("content/projects/bb/b-two.md", "# Notes\nChanged elsewhere.\n");
+    const old = await send(call);
+    assert.equal(old.status, 409, "not the files that were shown");
+    restore(before);
+    const made = await send(call), id = `update:BB/${made.body.id}`;
+    assert.equal(made.status, 200);
+    assert.ok(stores(changed(before, snapshot())).every((f) => f.startsWith(".dodd/")), "no file of the project is written");
+    const back = await full(id), apply = back.item.actions.find((a) => a.id === "apply")!;
+    assert.match(apply.effect, /^Writes the file as shown\. This also changes the knowledge of AA, which shares it\.$/);
+    assert.equal((await full(label)).item.state.word, "Interrupted while it was written", "the set still waits");
+    assert.equal((await send(reviewRequest(apply, { reviewed: true }))).status, 200);
+    const left = await full(label);
+    assert.deepEqual(left.item.actions.map((a) => a.id), ["reconcile"]);
+    assert.equal((await send(reviewRequest(left.item.actions[0]))).body.status, "returned_to_review");
+    assert.equal((await full(label)).item.actions[0].id, "apply", "and can be applied again");
+    restore(clean);
+  });
   await check("damaged requests for checks and restores are named; without the file nothing was requested", async () => {
     const clean = snapshot(), file = activation.requestsFile(workspace), left = queue.items.map((i) => i.id).filter((id) => id !== "activation:check:AA/main" && !id.endsWith("|restore"));
     fs.writeFileSync(file, "{");
