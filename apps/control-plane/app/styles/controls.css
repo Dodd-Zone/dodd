@@ -8,7 +8,6 @@
 @media (max-width: 760px) { :root { --field-height: 44px; } }
 
 .sel .i { color: var(--fg-3); flex: none; }
-.ll-field .sel { width: 100%; }
 
 .pop {
   position: fixed;
@@ -24,7 +23,3 @@
 /* ---- Calendar ---- */
 .i.flip { transform: rotate(180deg); }
 .dp-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 6px; padding: 6px 2px 0; border-top: 1px solid var(--line); }
-
-/* ---- Combobox suggestions (components/primitives/Combobox.tsx): the dropdown's list ---- */
-.cb-list .sel-option { padding-left: 10px; }
-.cb-list .sel-option[aria-selected="true"] { color: var(--fg); }

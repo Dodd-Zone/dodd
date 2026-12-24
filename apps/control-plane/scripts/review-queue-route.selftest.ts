@@ -842,6 +842,14 @@ async function main() {
     assert.deepEqual(p.evidence, { references: [{ path: "ops-runs/dodd-improve/2026-12/2026-12-01-dodd-improve.md", href: null }], sessions: [session], said: ["It took 4 s."] });
     assert.equal(p.summary, "Cache the brief.\n\nThe longer case.", "its evidence stands once, in the part of that name");
     assert.equal(fact(p, "Raised"), "3 times");
+    assert.deepEqual([fact(p, "Open issue with the same idea"), fact(p, "Similar ideas that wait")], [undefined, undefined]);
+    // An issue with the same idea, found by a look that worked, then kept while GitHub can't be asked; and a similar idea that still waits.
+    const issue = "https://github.com/acme/orbit/issues/7", hint = (issueLookup: object) => editItem(".dodd/proposals/queue.json", "p-1", (x) => Object.assign(x, { openIssue: issue, issueLookup, possibleDuplicates: ["p-2", "p-gone", "p-1"] }));
+    hint({ status: "ok", at: "2026-12-02T10:00:00.000Z" });
+    const hinted = await full("proposal:p-1");
+    assert.deepEqual([fact(hinted, "Open issue with the same idea"), fact(hinted, "Similar ideas that wait")], [issue, "Name the ports"]);
+    hint({ status: "error", at: "2026-12-03T10:00:00.000Z", lastSuccessAt: "2026-12-02T10:00:00.000Z" });
+    assert.equal(fact(await full("proposal:p-1"), "Open issue with the same idea"), `${issue} (as of 2026-12-02; the last look at GitHub failed)`);
     // A file of the content folder that is there gets a link, also as a line of an idea's evidence; one outside of it, or gone, stays a text.
     put("content/vault/notes/ports.md", "# Ports\n"); put("elsewhere/secret.md", "# Not for the Library\n");
     fs.symlinkSync(at("elsewhere"), at("content/vault/way-out"), "junction");

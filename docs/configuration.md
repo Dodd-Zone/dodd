@@ -202,7 +202,7 @@ more than one (a work and a personal PC, say).
   - `personal`;
   - `shared`: an install others use.
 - `release` and `upgrade` print it, so a log says which PC it came from.
-- Core proposal issues from the Proposals page: on a `work` install a flagged one is refused,
+- Core proposal issues from Review: on a `work` install a flagged one is refused,
   other installs need a confirmation, and they leave out workspace paths on a `work` install.
 - Set it only after the core is at 0.2.0 or later: on an older core, an unknown
   key makes the whole file invalid and turns every Claude job off.

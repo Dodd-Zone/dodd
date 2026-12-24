@@ -1,116 +1,9 @@
 /* =============================================================
-   Surfaces, tiles, and controls — the Mission Board kit.
-
-   A Section is a TILE: surface-1, a 1px hairline, 14px corners and
-   the tile padding. The home board is a grid of them, and dense
-   pages keep the frame and go compact inside it.
-
-   Urgency is spent, not sprayed. A calm tile has a hairline and
-   nothing else. data-attention="warn" gives it an amber edge;
-   data-attention="danger" a red edge and a soft glow, the only glow
-   in the app. A tile never changes colour to decorate.
+   Chips, dropdowns, buttons, tables and the bars that show a page is loading.
    ============================================================= */
 
-/* ---- Section (tile) ---- */
-.s-section {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  background: var(--surface-1);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-tile);
-  padding: 18px var(--tile-pad);
-  transition: border-color var(--dur-tile) var(--ease), box-shadow var(--dur-tile) var(--ease);
-}
-
-.s-section-head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  min-height: 22px;
-}
-/* A tile's title reads as a title, not as an uppercase label. */
-.s-section-head > .t-label {
-  font-family: var(--font-display);
-  font-size: var(--text-title-md);
-  font-weight: 600;
-  letter-spacing: -0.1px;
-  color: var(--fg);
-}
-
-/* Provenance under the body: where the rows came from and how old they are. */
-.s-section-foot { padding-top: var(--space-4); }
-
-.s-section[data-attention="warn"] { border-color: color-mix(in srgb, var(--warn) 35%, transparent); }
-.s-section[data-attention="danger"] {
-  border-color: color-mix(in srgb, var(--danger) 45%, transparent);
-  box-shadow: var(--glow-danger);
-}
-
-.s-section-body { padding-top: var(--space-5); min-width: 0; }
-
-/* Count badge. Rendered only when the data is ready, enforced in
-   Section.tsx rather than left to convention. */
-.s-count {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 20px;
-  height: 18px;
-  padding: 0 6px;
-  border-radius: var(--radius-sm);
-  background: var(--surface-2);
-  color: var(--fg-3);
-  font-family: var(--font-mono);
-  font-size: var(--text-meta);
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-}
-.s-count[data-tone="warn"] { background: var(--warn-weak); color: var(--warn); }
-.s-count[data-tone="danger"] { background: var(--danger-weak); color: var(--danger); }
-.s-count[data-tone="accent"] { background: var(--accent-weak); color: var(--accent); }
-
-/* ---- Row ----
-   The unit of every list. Inside a tile: no full-bleed, a rounded
-   hover, and keyboard or selection marked by a 3px accent edge. */
-.s-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  min-height: var(--row-h);
-  padding: var(--space-2) var(--space-4);
-  margin: 0 calc(-1 * var(--space-4));
-  border-radius: var(--radius);
-  color: inherit;
-  text-decoration: none;
-  min-width: 0;
-  transition: background var(--dur) var(--ease);
-}
-.s-row:hover { background: var(--surface-0); }
-.s-row:focus-visible { outline: none; background: var(--surface-0); box-shadow: inset 4px 0 0 var(--accent); }
-.s-row[data-selected="true"] { background: var(--surface-0); box-shadow: inset 4px 0 0 var(--accent); }
-.s-row[data-interactive="true"] { cursor: pointer; }
-
-/* Row list: hairlines between, none at the ends. */
-.s-rows > * + * { border-top: 1px solid var(--line); }
-
-/* ---- Status dot ---- */
-.s-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  flex: 0 0 auto;
-  background: var(--fg-4);
-}
-.s-dot[data-tone="ok"] { background: var(--ok); }
-.s-dot[data-tone="warn"] { background: var(--warn); }
-.s-dot[data-tone="danger"] { background: var(--danger); }
-.s-dot[data-tone="accent"] { background: var(--accent); }
-.s-dot[data-hollow="true"] { background: transparent; box-shadow: inset 0 0 0 1.5px var(--fg-4); }
-/* A heartbeat for "failing now", and nothing else. */
-.s-dot[data-pulse="true"] { animation: s-beat 1.6s ease-in-out infinite; }
+/* A heartbeat: a page that is loading (.page-loading-dot). */
 @keyframes s-beat { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
-@media (prefers-reduced-motion: reduce) { .s-dot[data-pulse="true"] { animation: none; } }
 
 /* ---- Chip: a small pill, never the loudest thing in a row ---- */
 .s-chip { flex: none; }
@@ -120,25 +13,6 @@
 .s-chip[data-tone="danger"] { background: var(--danger-weak); color: var(--danger); }
 .s-chip[data-tone="accent"] { background: var(--accent-weak); color: var(--accent); }
 .s-chip[data-quiet="true"] { background: var(--surface-2); color: var(--fg-3); }
-
-/* ---- Skeleton ----
-   Bounded by construction: the Async contract has no state in which a
-   skeleton survives a settled fetch, so this cannot become the
-   indefinite shimmer the old cards showed. */
-.s-skeleton {
-  height: 9px;
-  border-radius: var(--radius-full);
-  background: linear-gradient(90deg, var(--surface-2), var(--surface-3), var(--surface-2));
-  background-size: 200% 100%;
-  animation: s-shimmer 1.1s linear infinite;
-}
-@keyframes s-shimmer {
-  from { background-position: 200% 0; }
-  to { background-position: -200% 0; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .s-skeleton { animation: none; }
-}
 
 /* ---- Select (components/primitives/Select.tsx) ----
    A pill trigger and a raised list portalled to <body>. Hosts that style
@@ -206,25 +80,8 @@
   .page-loading-bar::after, .page-loading-dot { animation: none; }
 }
 
-/* ---- Empty and error ----
-   Visually distinct on purpose. Empty is quiet and unremarkable; error
-   carries the danger hue and names its source. Reading one as the
-   other was a real failure of the previous UI. */
+/* ---- Empty ---- */
 .s-empty { color: var(--fg-3); font-size: var(--text-body); padding: var(--space-4) 0; }
-.s-error {
-  color: var(--danger);
-  font-size: var(--text-meta);
-  padding: var(--space-4) 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-.s-error code {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  color: var(--fg-3);
-  word-break: break-word;
-}
 
 /* ---- Controls ---- */
 .s-btn {
@@ -264,27 +121,6 @@
 /* Small: actions inside dense rows (task rows), on --control-h. */
 .s-btn[data-size="sm"] { min-height: var(--control-h); padding: 0 10px; gap: 6px; font-size: var(--text-meta); border-radius: var(--radius); }
 @media (max-width: 760px) { .s-btn, .s-btn[data-size="sm"] { min-height: 44px; } }
-
-.s-link {
-  color: var(--fg);
-  text-decoration: underline;
-  text-decoration-color: var(--accent);
-  text-underline-offset: 3px;
-  font-size: var(--text-meta);
-  transition: color var(--dur) var(--ease);
-}
-.s-link:hover { color: var(--accent); }
-
-/* The "show N more" toggle at the end of a MoreRows list. */
-.s-more {
-  all: unset;
-  cursor: pointer;
-  padding: var(--space-3) 0;
-  color: var(--fg-3);
-  font-size: var(--text-meta);
-  transition: color var(--dur) var(--ease);
-}
-.s-more:hover, .s-more:focus-visible { color: var(--accent); }
 
 /* Focus is visible everywhere, without exception. */
 :where(a, button, input, select, textarea, [tabindex]):focus-visible {

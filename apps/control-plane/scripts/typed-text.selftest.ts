@@ -4,8 +4,7 @@
 //   - the owner's own save is no change from elsewhere, also where the file keeps a text in another form;
 //   - the answer for one note is not shown at another, and a later note with the same name gets nothing that was typed about the first;
 //   - a captured note is kept until it is saved, and one whose answer was lost is not offered as unsaved;
-//   - a comment whose fate can't be read is not said to be either saved or not;
-//   - an idea's edited words ask before they are left, and a second issue is posted only after a question.
+//   - a comment whose fate can't be read is not said to be either saved or not.
 // Run: node --import tsx scripts/typed-text.selftest.ts
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
@@ -606,58 +605,4 @@ test("a task closed while a comment is on its way says that it isn't known wheth
   await waiting("/api/tasks/T-0001/comments").drop();
   assert.match(document.body.textContent!, /isn’t known whether your comment was saved.*comments of “Pay”/);
   assert.doesNotMatch(document.body.textContent!, /was not saved/);
-});
-
-/** An idea on the Proposals page. */
-async function idea() {
-  const { React, open } = await parts;
-  const { ProposalCard } = await import("@/components/library/ProposalCard");
-  const { AppDialogHost } = await import("@/components/shell/AppDialog");
-  const props = { cid: "p1", title: "Cache the brief", summary: "It is slow.", layer: "core", evidence: [], source: { label: "a session", abs: null }, mentions: [], repo: "o/r", instanceKind: null, status: "pending" };
-  const form = await open();
-  await form.draw(React.createElement(React.Fragment, null, React.createElement(ProposalCard, props), React.createElement(AppDialogHost)));
-  return form;
-}
-/** Whether the browser is told to ask before the page is closed or loaded again. */
-const asksToClose = () => {
-  const closing = new page.Event("beforeunload", { cancelable: true });
-  page.dispatchEvent(closing);
-  return closing.defaultPrevented;
-};
-
-test("an idea's edited title and summary ask before they are left", async () => {
-  const { act } = await parts;
-  await idea();
-  assert.equal(asksToClose(), false, "nothing typed, nothing to ask");
-  await type("Title", "Cache the brief per day");
-  await type("Summary", "It is slow every time.");
-  assert.ok(asksToClose(), "a reload asks");
-  const link = document.body.appendChild(document.createElement("a"));
-  link.href = "/library";
-  await act(() => link.click());
-  assert.match(dialogText(), /Leave without saving\?.*title, summary/);
-  await press("Keep editing");
-  assert.deepEqual([field("Title")!.value, field("Summary")!.value], ["Cache the brief per day", "It is slow every time."]);
-  link.remove();
-  await press("Make a task");
-  const post = waiting("/api/proposals");
-  assert.deepEqual([post.body.title, post.body.summary], ["Cache the brief per day", "It is slow every time."]);
-  await post.answer({ outcome: { ref: "T-0100" } });
-  assert.equal(asksToClose(), false, "what was sent is not unsaved");
-  assert.equal(field("Title")!.value, "Cache the brief per day");
-});
-
-test("a second issue for an idea is posted only after a question", async () => {
-  await idea();
-  await press("Preview GitHub issue");
-  await waiting("/api/proposals").answer({ title: "Cache the brief", body: "Text.", repo: "o/r", findings: 0 });
-  await press("Create issue");
-  await waiting("/api/proposals").answer({ error: "An attempt to post this idea has no recorded result.", again: "a1" }, 409);
-  assert.match(dialogText(), /Is it on GitHub already\?.*no recorded result/);
-  assert.equal(asked.filter((one) => one.url === "/api/proposals").length, 0, "nothing more goes out by itself");
-  await press("Post again");
-  const post = waiting("/api/proposals");
-  assert.deepEqual([post.body.action, post.body.again], ["issue", "a1"]);
-  await post.answer({ outcome: { ref: "https://github.com/o/r/issues/2" } });
-  assert.match(document.body.textContent!, /Issue opened: https:\/\/github\.com\/o\/r\/issues\/2/);
 });

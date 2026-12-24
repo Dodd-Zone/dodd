@@ -84,7 +84,7 @@ async function main() {
       const r = await post({ cid: "p-clean", action: "issue", force }, hdrs);
       const body = await json(r);
       assert.deepEqual([r.status, body.code], [403, "browser-only"], `${label}, force ${force}`);
-      assert.match(String(body.error), /Proposals page/);
+      assert.match(String(body.error), /Review page \(\/review\)/);
     }
   }
   const forced = await post({ cid: "p-leak", action: "issue", force: true }, CURL);
@@ -103,7 +103,9 @@ async function main() {
   // Other actions still answer any local caller: preview and task.
   const preview = await post({ cid: "p-leak", action: "preview" }, CURL);
   assert.equal(preview.status, 200);
-  assert.ok(Number((await json(preview)).findings) > 0, "the preview shows the leak-scan finding");
+  const previewed = await json(preview);
+  assert.ok(Number(previewed.findings) > 0, "the preview shows the leak-scan finding");
+  assert.equal(previewed.earlier, null, "nothing was tried before");
   const task = await post({ cid: "p-task", action: "task" }, CURL);
   assert.equal(task.status, 200, "an agent can still make a task");
   assert.equal(statusOf("p-task"), "task");
@@ -136,11 +138,43 @@ async function main() {
   const asked = await json(asks);
   assert.deepEqual([asks.status, typeof asked.again, creates()], [409, "string", tried], JSON.stringify(asked));
   assert.match(String(asked.error), /look at https:\/\/github\.com\/o\/r\/issues/);
+  // Reading the text says so before anything is sent, and names the same attempt.
+  const { earlier } = (await json(await post({ cid: "p-lost", action: "preview" }))) as { earlier?: { attempt: string; issues: string; words: string } | null };
+  assert.deepEqual([earlier?.attempt, earlier?.issues], [asked.again, "https://github.com/o/r/issues"]);
+  assert.match(earlier!.words, /the issue may be on GitHub\. Before you post it again, look at/);
+  assert.equal((await json(await post({ cid: "p-task", action: "done", note: "x", expectedSent: "0".repeat(64) }))).reason, "changed");
+  assert.equal((await post({ cid: "p-lost", action: "issue", again: "another" })).status, 409, "another attempt than the one that stands");
+  assert.equal(creates(), tried);
   const confirmed = await post({ cid: "p-lost", action: "issue", again: asked.again });
   assert.equal(confirmed.status, 200, JSON.stringify(await json(confirmed.clone())));
   assert.deepEqual([statusOf("p-lost"), creates()], ["issue", tried + 1]);
 
-  console.log("proposals route: issue is an owner click; agents get browser-only and cannot force (passed)");
+  // One that became an issue or a task is marked done as it was shown. A changed one is refused, and so is one that is done; both stay as they are.
+  const { readProposals, shownDigest } = await import("@dodd/lessons");
+  const stored = (cid: string) => readProposals(workspace).items.find((i) => i.cid === cid)!;
+  const queue = path.join(workspace, ".dodd", "proposals", "queue.json");
+  for (const cid of ["p-task", "p-clean"]) {
+    const was = stored(cid), expectedSent = shownDigest("sent-proposal", was), text = fs.readFileSync(queue, "utf8");
+    const done = (more: object = {}) => post({ cid, action: "done", note: "Built in #12", expectedSent, ...more });
+    const refused = async (r: Response, reason: string | undefined, status = 409) => assert.deepEqual([r.status, (await json(r)).reason], [status, reason], cid);
+    fs.writeFileSync(queue, text.replace(JSON.stringify(was.draft.summary), JSON.stringify("Another text.")));
+    const edited = fs.readFileSync(queue, "utf8");
+    assert.notEqual(edited, text);
+    await refused(await done(), "changed");
+    assert.equal(fs.readFileSync(queue, "utf8"), edited, "a changed idea stays as it is");
+    fs.writeFileSync(queue, text);
+    await refused(await done({ expectedSent: "no digest" }), undefined, 400);
+    await refused(await done({ action: "reject" }), undefined, 400);
+    assert.equal(fs.readFileSync(queue, "utf8"), text);
+    const answer = await done();
+    assert.equal(answer.status, 200, JSON.stringify(await json(answer.clone())));
+    assert.deepEqual([stored(cid).status, stored(cid).outcome], ["done", { ref: was.outcome!.ref, note: "Built in #12", was: was.status }]);
+    const after = fs.readFileSync(queue, "utf8");
+    await refused(await done({ note: "Built elsewhere" }), "decided");
+    assert.equal(fs.readFileSync(queue, "utf8"), after);
+  }
+
+  console.log("proposals route: issue is an owner click; agents get browser-only and cannot force; a sent idea is marked done as it was shown (passed)");
 }
 
 main()

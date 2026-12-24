@@ -18,7 +18,7 @@ import path from "node:path";
 import { listReceipts, readActivation, readObject, stateFile } from "@dodd/activation";
 import { parseInboundItemId } from "@dodd/core-lib/inbound-contract";
 import { readOutcome, storeFolder } from "@dodd/core-lib/outcomes";
-import { activationsFile, entryProblem, readActivationState, readProposals, readQueue } from "@dodd/lessons";
+import { activationsFile, entryProblem, readActivationState, readProposals, readQueue, shownDigest } from "@dodd/lessons";
 import { createProjectContextService } from "@dodd/project-context";
 import { projectResolver, readDecisions, taskResolver, type Task } from "@dodd/tasks";
 import { feedbackTitle, getFeedback, readFeedback } from "@dodd/tasks/feedback";
@@ -30,7 +30,7 @@ import { candidateAsked, commandLines, ideaAsked } from "@/lib/data/review-asked
 import { taskStore } from "@/lib/data/tasks";
 import { feedbackView, type Fact, type Text } from "@/lib/feedback-view";
 import { createReviewCache, type ReviewStamp } from "@/lib/review-index";
-import type { ReviewKind } from "@/lib/review-queue";
+import { ADVICE, type ReviewKind } from "@/lib/review-queue";
 import { readUpdate } from "@/lib/review-reader";
 import { restoreOffer, toReviewModel } from "@/lib/review-state";
 import { visible } from "@/lib/unseen";
@@ -79,7 +79,7 @@ export async function loadReviewHistoryItem(id: string, decidedAt?: string | nul
     return null;
   }
   const ref = row.id.slice(row.id.indexOf(":") + 1);
-  const item: ReviewHistoryItem = { row, summary: null, facts: [], texts: [], restore: null, files: null, gone: null };
+  const item: ReviewHistoryItem = { row, summary: null, facts: [], texts: [], restore: null, sent: null, files: null, gone: null };
   try {
     const { facts = [], texts = [], ...panel } = PANEL[row.kind]?.(ref, row) ?? {};
     return {
@@ -130,9 +130,14 @@ const PANEL: Partial<Record<ReviewKind, (ref: string, row: ReviewHistoryRow) => 
   proposal: (ref, row) => {
     const item = readProposals(WORKSPACE_ROOT).items.find((i) => i.cid === ref);
     if (!item) return GONE;
-    const { note, ref: to } = item.outcome ?? {};
-    // Where one is built may be a text only, such as "#12", which the row has no link for.
-    return { summary: joined(ideaAsked(item)), texts: [{ label: "Reason", value: note ?? null }, { label: "Where it is built", value: row.outcome === "done" && !row.target && to ? to : null }] };
+    const { note, ref: to, was, prev } = item.outcome ?? {}, { status, suggestion } = item;
+    const advised = suggestion && Object.hasOwn(ADVICE, suggestion.action) ? { label: ADVICE[suggestion.action]!, note: visible(String(suggestion.note ?? "")).trim() || null } : null;
+    // Where one is built may be a text only, such as "#12", which the row has no link for. After an issue or a task the note says it, and `ref` is still that one.
+    const place = row.outcome === "done" && !row.target && to && (!was || prev) ? to : null;
+    return {
+      summary: joined(ideaAsked(item)), texts: [{ label: was && !prev ? "Where it was built" : "Reason", value: note ?? null }, { label: "Where it is built", value: place }],
+      sent: status === "issue" || status === "task" ? { cid: ref, as: status, expectedSent: shownDigest("sent-proposal", item), advised } : null,
+    };
   },
   feedback: (ref) => {
     const report = getFeedback(STATE_ROOT, ref);

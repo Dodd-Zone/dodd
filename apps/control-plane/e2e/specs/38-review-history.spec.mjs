@@ -8,7 +8,7 @@ import path from "node:path";
 import { after, before } from "node:test";
 import { fileURLToPath } from "node:url";
 import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
-import { addQuestion, ago, editQueue, fileOf, put } from "../fixtures/review.mjs";
+import { addIdea, addQuestion, ago, editQueue, fileOf, put } from "../fixtures/review.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
 import { count, expectAccessible, links, openList, rows } from "../lib/list-page.mjs";
 import { eventually } from "../lib/page.mjs";
@@ -155,6 +155,80 @@ flow("review.history-restore", desktop, async ({ page, go, shot }) => {
   await page.waitForURL(/\/review\?item=update/);
   await panel(page).getByRole("button", { name: "Apply", exact: true }).waitFor();
   assert.equal(writes().length, 2);
+});
+
+flow("review.history-done", desktop, async ({ page, go, shot }) => {
+  const writes = watchWrites(page), all = (await (await fetch(`${dashboard.base}/api/review/history`)).json()).all;
+  const stored = () => JSON.parse(fs.readFileSync(fileOf(ws, ".dodd/proposals/queue.json"), "utf8")).items.find((i) => i.cid === "p-names");
+  // The ideas that became an issue or a task and aren't marked as built.
+  await go(url("&outcome=issue,task"));
+  await eventually(async () => assert.equal(await count(page), `2 of ${all}`));
+  await openRow(page, "Name the ports in the runbook");
+  const press = panel(page).getByRole("button", { name: "Mark as done", exact: true }), where = panel(page).getByRole("textbox", { name: "Where was it built?" });
+  await press.waitFor();
+  await text(page, "The runbook names them since #12.").waitFor(); // what the monthly review advises
+  await settled(page);
+  await press.click();
+  assert.equal(await press.getAttribute("aria-disabled"), "true", "it needs the place");
+  assert.ok(await where.evaluate((field) => field === document.activeElement), "the place can be typed at once");
+  await where.fill("Release 0.66.0");
+  await settled(page);
+  await shot("history-done");
+  await expectNotClipped(page);
+  await expectAccessible(page);
+  assert.deepEqual(writes(), []);
+  // The idea changed since: it stays as it is, and so does what was typed. The next press is about what is there now.
+  editQueue(ws, "idea", (items) => { items.find((i) => i.cid === "p-names").draft.summary = "Name every port."; });
+  await press.click();
+  await panel(page).locator(".dodd-alert").filter({ hasText: "changed since it was shown" }).waitFor();
+  assert.deepEqual([stored().status, await where.inputValue()], ["issue", "Release 0.66.0"]);
+  await text(page, "Name every port.").waitFor();
+  await eventually(async () => assert.notEqual(await press.getAttribute("aria-disabled"), "true"));
+  await settled(page);
+  await press.click();
+  await press.waitFor({ state: "detached" });
+  await text(page, "Where it was built").waitFor();
+  assert.deepEqual([stored().status, stored().outcome], ["done", { ref: "https://github.com/acme/orbit/issues/9", note: "Release 0.66.0", was: "issue" }]);
+  assert.equal(writes().length, 2);
+  await eventually(async () => assert.equal(await count(page), `1 of ${all}`));
+  assert.ok(await heading(page).evaluate((title) => title === document.activeElement), "the focus stays in the record");
+
+  // The other one is closed elsewhere while its place is typed: that stands, and what was typed can still be read until it is thrown away.
+  await openRow(page, "Report the flaky date parser");
+  await press.waitFor();
+  await settled(page);
+  await press.click();
+  await where.fill("Release 0.67.0");
+  editQueue(ws, "idea", (items) => { const i = items.find((one) => one.cid === "p-flaky"); Object.assign(i, { status: "done", outcome: { ...i.outcome, note: "Release 0.65.0", was: "issue" } }); });
+  await press.click();
+  const left = panel(page).locator(".dodd-alert").filter({ hasText: "What you typed was not saved: “Release 0.67.0”" });
+  await left.waitFor();
+  assert.equal(await press.count(), 0);
+  await text(page, "Release 0.65.0").waitFor();
+  await expectAccessible(page);
+  await left.getByRole("button", { name: "Discard it" }).click();
+  await left.waitFor({ state: "detached" });
+  // None is left, and the filter still says its outcomes in words.
+  await go(url("&outcome=issue,task"));
+  await eventually(async () => assert.equal(await count(page), `0 of ${all}`));
+  assert.doesNotMatch(await page.locator(".dodd-page").innerText(), /Outcome has no/);
+
+  // The same without a press, when the page reads again; and a place that was saved although its answer was lost is no text that waits.
+  const late = addIdea(ws, "p-late", "Late idea", { status: "issue", decided: ago(1), decidedBy: "me", outcome: { ref: "https://github.com/acme/orbit/issues/11" } });
+  await go(at(late));
+  await press.waitFor();
+  await settled(page);
+  await press.click();
+  await where.fill("Release 0.68.0");
+  const close = (note) => editQueue(ws, "idea", (items) => { const i = items.find((one) => one.cid === "p-late"); Object.assign(i, { status: "done", outcome: { ref: i.outcome.ref, note, was: "issue" } }); });
+  close("Elsewhere");
+  await go(at(late));
+  await panel(page).getByText("What you typed was not saved: “Release 0.68.0”").waitFor();
+  close("Release 0.68.0");
+  await go(at(late));
+  await text(page, "Where it was built").waitFor();
+  assert.equal(await panel(page).getByText("What you typed was not saved").count(), 0);
+  editQueue(ws, "idea", (items) => { items.splice(items.findIndex((i) => i.cid === "p-late"), 1); });
 });
 
 flow("review.history-open", desktop, async ({ page, go }) => {

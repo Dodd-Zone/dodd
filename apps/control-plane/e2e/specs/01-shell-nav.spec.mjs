@@ -57,8 +57,8 @@ flow("shell.nav", { parallel: true }, async ({ page, phone, go, bug }) => {
     await page.locator(DETAIL).first().waitFor({ state: "visible", timeout: 10_000 }).catch(() => assert.fail(`${url} opens no detail`));
   }
 
-  // Unknown routes: 404.
-  for (const url of ["/does-not-exist", "/projects/NOPE", "/packs/nope/notes"]) assert.equal((await go(url)).status(), 404, `${url} answers 404`);
+  // Unknown routes and the address of a page that is gone: 404.
+  for (const url of ["/does-not-exist", "/library/proposals", "/library/proposals?idea=p1", "/projects/NOPE", "/packs/nope/notes"]) assert.equal((await go(url)).status(), 404, `${url} answers 404`);
   await bug("B14", "an unknown roadmap answers 404", async () => assert.equal((await go("/roadmaps/nope")).status(), 404, "/roadmaps/nope does not answer 404"), { reason: /does not answer 404/ });
 
   // Unknown ids: a message that says so, not a spinner or an empty page.

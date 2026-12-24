@@ -3,7 +3,7 @@
 //                           without a path, the places to start from
 //   { op: "stat", paths }   whether each path is a folder, a file, or missing
 //   { op: "reveal", path }  show a workspace or memory file in the file manager
-//                           (the Lessons and Proposals pages' source paths)
+//                           (the source of a lesson or an idea)
 // Names and kinds only; no file is read. list answers 403 for a folder outside the workspace,
 // the org folder, the core and the repos beside it (DODD_FS_ROOTS adds more); stat reports
 // such a path as "outside" without looking at it (S-24). POST, so the write guard in

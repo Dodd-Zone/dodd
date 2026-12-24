@@ -38,7 +38,6 @@ const ROUTES = [
   ["/review/inbound/github/acme%2Fapp/12", "/review/inbound/github/acme%2Fapp/12", null, "review", "waiting"],
   ["/library", "/library", "Knowledge", "knowledge", "library"],
   ["/library/lessons", "/library/lessons", "Knowledge", "knowledge", "lessons"],
-  ["/library/proposals", "/library/proposals", "Knowledge", "knowledge", "proposals"],
   ["/library/next", "/tasks", "Work", "work", "tasks"],
   ["/library/project-context", "/projects", "Projects", "projects", ""],
   ["/library/health", "/library/health", "Knowledge", "knowledge", "health"],

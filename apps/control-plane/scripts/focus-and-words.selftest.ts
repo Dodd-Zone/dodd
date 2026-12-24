@@ -797,7 +797,6 @@ test("Back closes the list that is open, then the sheet it is in, and a panel be
   const { React, h, act, later, open } = await parts;
   const { Inspector } = await import("@/components/ui/Inspector");
   const { Select } = await import("@/components/primitives/Select");
-  const { Combobox } = await import("@/components/primitives/Combobox");
   type Watcher = { oncancel?: (e: Event) => void };
   const watchers: Watcher[] = [];
   class CloseWatcher implements Watcher {
@@ -809,10 +808,8 @@ test("Back closes the list that is open, then the sheet it is in, and a panel be
   const back = () => act(async () => { watchers.at(-1)?.oncancel?.(new page.Event("cancel", { cancelable: true })); await later(); });
   const Sheet = ({ overlay }: { overlay: boolean }) => {
     const [shown, setShown] = React.useState(true);
-    const [text, setText] = React.useState("");
     return h(Inspector, { title: "Details", open: shown, onClose: () => setShown(false), overlay },
-      h(Select, { "aria-label": "Kind", value: "a", options: [{ value: "a", label: "A" }, { value: "b", label: "B" }], onChange: () => {} }),
-      h(Combobox, { "aria-label": "Idea", value: text, onChange: setText, options: [{ value: "payout" }] }));
+      h(Select, { "aria-label": "Kind", value: "a", options: [{ value: "a", label: "A" }, { value: "b", label: "B" }], onChange: () => {} }));
   };
   Object.assign(globalThis, { CloseWatcher });
   try {
@@ -824,10 +821,6 @@ test("Back closes the list that is open, then the sheet it is in, and a panel be
     assert.equal(lists(), 1);
     await back();
     assert.deepEqual([lists(), Boolean(sheet())], [0, true], "the options");
-    await type(at.place.querySelector<HTMLInputElement>('[role="combobox"]')!, "pay");
-    assert.equal(lists(), 1);
-    await back();
-    assert.deepEqual([lists(), Boolean(sheet()), at.place.querySelector<HTMLInputElement>('[role="combobox"]')!.value], [0, true, "pay"], "the suggestions");
     await back();
     assert.deepEqual([sheet(), watchers.length], [null, 0], "the sheet");
     const beside = await open();

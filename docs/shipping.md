@@ -797,7 +797,7 @@ person to say where they go.
    interaction log's optional `improvement-candidates:` block. Each has a `title`,
    a `summary`, the `layer` (`core`, `pack`, `workspace`, `lesson` or `unsure`),
    `evidence` and an optional `detail` (at most 2,000 characters: the evidence, the
-   concrete change and where, how to check it), which the Proposals page and the
+   concrete change and where, how to check it), which Review and the
    issue text show. `dodd:improve` and the weekly `dodd-improve-weekly` job write the
    same block into their reports. `lessons.mjs logs` validates it.
 2. **The `proposals-intake` job** (node, daily 07:35, on by default, free) reads
@@ -817,20 +817,16 @@ person to say where they go.
      than automatically collapsing different descriptions or a decided item.
    - Ideas that match an open issue in the core repo are marked (best effort,
      through `gh`). A failed lookup preserves the last-known hints and records
-     the attempted and last-successful check times; the page marks stale hints.
+     the attempted and last-successful check times; Review says when a hint is old.
      The maintenance GitHub CLI runner bounds each call to 30 seconds. The lookup
      reads at most 200 open issues, so a hint is advice rather than proof of absence.
    - **Once per install,** `node ops/scripts/proposals.mjs intake --backfill` also
      imports the "Improvements" bullets of older session summaries.
-   - Parse and candidate errors are shown by source in the run log and Proposals
-     page. Valid entries are retained, the run exits nonzero, and failed source
+   - Parse and candidate errors are shown by source in the run log. Valid entries are retained, the run exits nonzero, and failed source
      portions remain retryable. Backfill is not marked complete after a read failure.
      Both intake queues refuse corrupt existing state and serialize cooperating
      writers; see [Lessons](lessons.md), "The queue", for locks and recovery.
-3. **On the Proposals page** (`/library/proposals`), filter waiting ideas by
-   structured logs and reports or older summary imports when useful. All sources
-   remain visible by default and filtering never changes the queue. On that page, or with
-   `ops/scripts/proposals.mjs`, each idea:
+3. **On Review** (`/review?kind=proposal`), or with `ops/scripts/proposals.mjs`, each idea:
    - **becomes a core proposal:** an issue in the core repo, in the Proposal
      template's shape. Its text is leak-scanned first. On a `work` install a
      finding refuses it; elsewhere it needs a confirmation. The repo is
@@ -850,12 +846,12 @@ person to say where they go.
    - **is merged** into another idea, or **rejected**;
    - **is done:** it is already built (`proposals.mjs done <cid> --ref <pr|release>
      --note <how>`). An idea already sent to an issue or a task is marked done the
-     same way once it lands; until then the page lists it under "Sent to an issue or
-     a task".
+     same way once it lands; until then the History of Review lists it as "Sent as an
+     issue" or "Made a task".
 
    Nothing is posted until a person presses the button or runs the command. The
    dashboard's `POST /api/proposals` `issue` action (and its `force` past a leak-scan
-   finding) answers only the Proposals page's own same-origin request: curl, an
+   finding) answers only the dashboard page's own same-origin request: curl, an
    agent's fetch or a script gets 403 `browser-only`. Every action takes an optional
    `expected` (a merge also `expectedInto`), the digest the idea was shown with;
    `preview` gives `expectedText`, and `issue` with it posts exactly that text. When
@@ -865,8 +861,9 @@ person to say where they go.
    each item it looked at: the action it recommends (`done`, `merge`, `issue`,
    `task`, `lesson`, `reject` or `keep`), a target for a merge, and why
    (`proposals.mjs suggest <cid> --action <a> --note <why>`, or `suggest --file`
-   for a batch). The page shows it with an **Apply** button and filters by it
-   (`?suggested=`). A suggestion decides nothing; a decision removes it.
+   for a batch). Review shows it with its reason and makes the suggested choice the
+   main one; for an idea that was sent, its History shows it above **Mark as done**.
+   A suggestion decides nothing; a decision removes it.
 
 A core proposal then follows "The life of a core change" from its step 3.
 

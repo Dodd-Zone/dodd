@@ -125,7 +125,7 @@ test("a project: three tabs and a number card, and one Back leads to the page be
 test("the tabs under the top bar: three tabs, one Back, the page before", async () => {
   for (const [start, ...presses] of [
     ["/tasks?status=done", "Missions", "Roadmaps", "Inbox"], ["/review", "History", "Waiting", "History"],
-    ["/library", "Lessons", "Proposals", "Health"], ["/system", "Versions and updates", "Providers", "Jobs"], ["/sessions", "Feed", "Sessions", "Feed"],
+    ["/library", "Lessons", "Library", "Health"], ["/system", "Versions and updates", "Providers", "Jobs"], ["/sessions", "Feed", "Sessions", "Feed"],
   ]) {
     const app = await browser(["/projects", start!], await strip());
     for (const name of presses) {

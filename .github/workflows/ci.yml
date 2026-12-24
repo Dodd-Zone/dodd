@@ -275,8 +275,6 @@ jobs:
       - run: node ops/scripts/relocated-build-smoke.mjs --reuse-build
         if: contains(env.CI_GROUPS, 'dashboard')
         timeout-minutes: 15
-      - run: pnpm --filter @dodd/control-plane exec tsx scripts/proposal-source-filter.selftest.ts
-        if: contains(env.CI_GROUPS, 'dashboard')
 
   # The `scripts`-gated half of the dashboard's checks: no build, so it runs beside `checks-dashboard`, not after it.
   checks-dashboard-scripts:
