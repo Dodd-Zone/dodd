@@ -65,7 +65,7 @@ function keepPlace(root: HTMLElement, above: RefObject<number | null>) {
   if (report - by < (box?.getBoundingClientRect().top ?? 0)) (box ?? document.scrollingElement!).scrollTop += by;
 }
 
-/** The folds that the reader left in the frame of a report, and the version it showed. Kept while the tab is open, nowhere else. */
+/** The folds that the reader left in the frame of a report, and the version it showed. Kept while that tab of the project is shown, nowhere else. */
 type Left = Folds & { version: string };
 
 /** What stands on the page: the version of the document and the last reading of it, and which frame of it. */
