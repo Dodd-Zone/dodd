@@ -607,11 +607,9 @@ async function readSessionDeep(filePath, { timeline = false, terms = null, by = 
           }
           const last = turn.parts[turn.parts.length - 1];
           if (isText) {
-            if (last && last.type === 'text' && !last.truncated) {
-              last.said.push(c.text);
-            } else {
-              turn.parts.push({ type: 'text', ...(opts.tree ? { timestamp: obj.timestamp || null } : {}), ...spokenPart(c.text) });
-            }
+            const part = spokenPart(c.text, opts.tree ? { timestamp: obj.timestamp || null } : {});
+            if (last && last.type === 'text') last.said.push(...part.said);
+            else turn.parts.push({ type: 'text', ...part });
           } else {
             const tools = last && last.type === 'tools' ? last : turn.parts[turn.parts.push({ type: 'tools', calls: {} }) - 1];
             const name = c.name || '?';

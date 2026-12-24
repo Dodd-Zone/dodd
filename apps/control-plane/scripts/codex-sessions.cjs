@@ -29,7 +29,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const {
-  parseArgs, maskSecrets, newSearch, searchChunk, searchResult, spokenPart, capTimeline, intoRun, topWords, processInChunks, linesOf, readHead, linesAfter, readTail, newestOf, unreadable, treeRow, finishList,
+  parseArgs, maskSecrets, newSearch, searchChunk, searchResult, spokenPart, cut, capTimeline, intoRun, topWords, processInChunks, linesOf, readHead, linesAfter, readTail, newestOf, unreadable, treeRow, finishList,
   startedBy, wantedBy, withoutT3Note, titleOf, ranIn,
 } = require('./sessions-shared.cjs');
 const { messageText, codexTyped } = require('./sessions-said.cjs');
@@ -380,8 +380,9 @@ async function readSessionDeep(filePath, names, { timeline = false, terms = null
         userMessageCount++;
         typed.push(t);
         // Masked before its lines become one. Only --detail shows it.
-        userMessages.push({ timestamp: ts, content: (timeline ? maskSecrets(t) : t).replace(/\s+/g, ' ').trim(), isMeta: false });
-        if (timeline) { closeTurn(); messages.push({ role: 'user', timestamp: ts, ...spokenPart(t) }); }
+        const shown = timeline ? maskSecrets(t) : t;
+        userMessages.push({ timestamp: ts, content: shown.replace(/\s+/g, ' ').trim(), isMeta: false });
+        if (timeline) { closeTurn(); messages.push({ role: 'user', timestamp: ts, ...cut(shown) }); }
       } else if (p.role === 'assistant') {
         assistantMessageCount++;
         if (search) searchChunk(search, 'codex', text);

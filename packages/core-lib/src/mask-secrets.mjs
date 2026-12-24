@@ -69,6 +69,8 @@ const NOT_A_VALUE = new RegExp(`^${STATE}(?:\\s{0,9}\\|\\s{0,9}${STATE}){0,6}${E
 const TYPED = new RegExp(`^(?:${STATE}|[A-Z][\\w.]{0,40}|str|bytes|text)(?:<[^\\n"'\`=]{0,40}>|\\[\\]|[?!]|\\s{0,3}[|&]\\s{0,3}[\\w.]{1,40}(?:\\[\\])?){0,6}\\s{0,9}=\\s{0,9}(?=\\\\{0,8}["'\`])`);
 /** What stands between a variable and the value that counts when it isn't set. */
 const OTHERWISE = /^[\])}!\s]{0,6}(?:\|\||\?\?|or(?=\s))\s{0,9}(?=\\{0,8}["'`])/i;
+/** config.token || "…": what counts when the variable in front has no value. */
+const FALLBACK = /^[ \t]{0,3}(?:\|\||\?\?)[ \t]{0,3}(?=\\{0,8}["'`])/;
 /** env("API_TOKEN", "…"), environ["API_TOKEN"] or "…": the last one is the value. */
 const DEFAULT_OF = /^(?:await\s{1,3})?[\w$.?!]{0,60}(?:env\w{0,10}!?|\.get|config|default)\s?[([]\s{0,3}(["'`])([\w.:-]{1,80})\1\s{0,3}(?:,|[)\]]!?\s{0,3}(?:\|\||\?\?|or(?=\s)))\s{0,3}(?=["'`])/i;
 const ENV_CALL = /(?:env|environ|get|config|default)\w{0,10}\s?\(\s?\\*["'`]$/i;
@@ -98,7 +100,7 @@ const B = "\\s{0,200}";
  * for a value that is made like a secret.
  */
 const NAMED = new RegExp(
-  `(?<![\\w.-])([\\w.-]+)(?:(${Q})[\\])]{0,2}|\\}(?<=\\$\\{env:[\\w.]{1,80}\\}))?((?:\\?|\\*{1,3}|\\\\{1,8}|${B})(?:[-=]>|→|:=|[!=]?={1,2}|:|\\|\\||\\?\\?|or(?=\\s)|\\|)(?:\\*{1,3}(?=\\s))?${B}(?:[|>][+-]?[ \\t]{0,9}\\r?\\n${B})?|%3[AD]|>|[\\s,]{1,40}(?:${Q})?value(?:${Q})?${B}[:=]${B}|${B},${B}(?=${Q}))`,
+  `(?<![\\w.-])([\\w.-]+)(?:(${Q})[\\])]{0,2}|\\}(?<=\\$\\{env:[\\w.]{1,80}\\}))?((?:\\?|\\*{1,3}|\\\\{1,8}|${B})(?:[-=]>|→|:=|[!=]?={1,2}|:|\\|\\||\\?\\?|(?<!\\w)or(?=\\s)|\\|)(?:\\*{1,3}(?=\\s))?${B}(?:[|>][+-]?[ \\t]{0,9}\\r?\\n${B})?|%3[AD]|>|[\\s,]{1,40}(?:${Q})?value(?:${Q})?${B}[:=]${B}|${B},${B}(?=${Q}))`,
   "iy",
 );
 const IN_NAME = signs(/[\w.-]/);
@@ -281,7 +283,7 @@ function valueAt(text, { name, start, quoteAfter, sign, at, file = false }) {
   else if (none) past = none + (OTHERWISE.exec(ahead.slice(none))?.[0].length ?? 0);
   else if (fallback && !isOpaque(fallback[2])) past = fallback[0].length;
   if (past > none) return valueAt(text, { name, start, quoteAfter: undefined, sign: "=", at: at + past });
-  if (none || AWAITED.test(ahead) || /^\{\s|^\{["'`]|^\{$|^(?:\(\)|=>?|[<(])(?=\s|$)/.test(ahead)) return null;
+  if (none || AWAITED.test(ahead) || SECURE_STRING.test(ahead) || /^\{\s|^\{["'`]|^\{$|^(?:\(\)|=>?|[<(])(?=\s|$)/.test(ahead)) return null;
   if (COUNT_NAME.test(name) ? COUNT.test(ahead) : COOKIE_NAME.test(name) && COUNT.exec(ahead)?.[0].length <= 5) return null;
   if (/^(?:OLD)?PWD$/.test(name) && FOLDER.test(ahead) && !hasOpaque(FOLDER.exec(ahead)[0])) return null;
   // A function: tokenWords = (n) => …
@@ -364,6 +366,12 @@ function* named(text) {
     if (!span || span[1] <= span[0]) continue;
     yield [span[0], span[1], null];
     after = Math.max(span[1], m.index + all.length);
+    const other = span[0] === at && FALLBACK.exec(text.slice(after, after + 20))?.[0];
+    const next = other && valueAt(text, { name, start: m.index, quoteAfter: undefined, sign: "=", at: after + other.length });
+    if (next && next[1] > next[0]) {
+      yield [next[0], next[1], null];
+      after = next[1];
+    }
     PIECE.lastIndex = after;
   }
 }
@@ -398,7 +406,9 @@ function* flags(text) {
 }
 
 /** Commands and statements in which the password has no name of its own. */
-const COMMAND = /\bConvertTo-SecureString\s{1,9}(?:-String\s{1,9})?(?=["'])|\bsshpass\s{1,9}-p\s{0,9}(?=\S)|\b(?:mysql|mariadb)[\w-]{0,10}(?:\.exe)?\s(?:[^\n|;&]{0,200}?\s)??-p(?=[^\s-])|\bIDENTIFIED\s{1,9}(?:WITH\s{1,9}\S{1,40}\s{1,9})?(?:BY|AS)\s{1,9}(?:PASSWORD\s{1,9})?(?=["'])/gi;
+const COMMAND = /\bConvertTo-SecureString\s{1,9}(?:-(?:String|AsPlainText|Force)\s{1,9}){0,3}(?=["'])|\bsshpass\s{1,9}-p\s{0,9}(?=\S)|\b(?:mysql|mariadb)[\w-]{0,10}(?:\.exe)?\s(?:[^\n|;&]{0,200}?\s)??-p(?=[^\s-])|\bIDENTIFIED\s{1,9}(?:WITH\s{1,9}\S{1,40}\s{1,9})?(?:BY|AS)\s{1,9}(?:PASSWORD\s{1,9})?(?=["'])/gi;
+/** The value of $pw or -Password is what this command makes, and commands() hides the text in quotes. */
+const SECURE_STRING = /^\(?\s?ConvertTo-SecureString\s{1,9}(?:-(?:String|AsPlainText|Force)\s{1,9}){0,3}["']/i;
 /** The Windows registry, and a table of environment variables. */
 const REGISTRY = /(?<![\w.-])([\w.-]{1,80})[ \t]{1,40}REG_(?:EXPAND_|MULTI_)?SZ[ \t]{1,40}(?=\S)/g;
 const TABLE_ROW = /^([ \t]{0,20}([A-Z][A-Z0-9_]{2,60})[ \t]{2,200})(\S+)[ \t\r]*$/gm;
@@ -423,7 +433,8 @@ const registry = (text) => (text.includes("REG_") ? found(text, REGISTRY, (m) =>
   return isSecretName(m[1]) && [from, lineEnd(text, from), null];
 }) : []);
 const rows = (text) => found(text, TABLE_ROW, ([, lead, name, value], at) => (
-  isSecretName(name) && !placeholder(value) && !state(value) && !/^(?:-+|\d{1,4})$/.test(value) && !(COUNT_NAME.test(name) && COUNT.test(value)) && [at + lead.length, at + lead.length + value.length, null]));
+  // One word in capitals can be a heading or a result, as in "PASS  name-of-a-test".
+  isSecretName(name) && (name.includes("_") || isOpaque(value)) && !placeholder(value) && !state(value) && !/^(?:-+|\d{1,4})$/.test(value) && !(COUNT_NAME.test(name) && COUNT.test(value)) && [at + lead.length, at + lead.length + value.length, null]));
 
 /** What a pattern finds: [from, to, kind] for each match that is a secret. */
 function* found(text, re, spanOf) {

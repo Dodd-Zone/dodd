@@ -289,6 +289,26 @@ const CL = { CLAUDE_CONFIG_DIR: claudeHome };
   check("claude: a failed tool's answer is masked line by line", call?.result === LINES_MASKED, call);
 }
 {
+  // A long answer is cut, and what is said behind it still stands on the page: a part of its own each time the one before is cut.
+  const home = path.join(tmp, "claude-behind");
+  const BID = "c1aude00-0000-4000-8000-000000000102";
+  fs.mkdirSync(path.join(home, "projects", "C--work"), { recursive: true });
+  const answer = (m, text) => ({ type: "assistant", sessionId: BID, cwd: workDir, timestamp: cts(m), message: { role: "assistant", model: "claude-opus-5-5", content: [{ type: "text", text }] } });
+  const long = "ibis ".repeat(1400).trim();
+  fs.writeFileSync(path.join(home, "projects", "C--work", `${BID}.jsonl`), jsonl([
+    { type: "user", sessionId: BID, cwd: workDir, timestamp: cts(1), message: { role: "user", content: "Find out why the nightly ibis export fails on staging" } },
+    answer(2, long),
+    { type: "user", isMeta: true, sessionId: BID, cwd: workDir, timestamp: cts(3), message: { role: "user", content: "Stop hook feedback: look once more" } },
+    answer(4, "The second answer"), answer(5, "The third answer"), answer(6, long), answer(7, "The last answer"),
+  ]));
+  for (const args of [["--detail", BID], ["--tree", "--detail", BID]]) {
+    const parts = (run("claude-sessions.cjs", args, { CLAUDE_CONFIG_DIR: home }).json?.messages || []).flatMap((m) => m.parts || []);
+    const [first, second, last] = parts;
+    check(`claude ${args[0]}: the answers behind a long one stay`, parts.length === 3 && first.truncated && first.text === long.slice(0, 6000) && second.truncated && second.text.startsWith("The second answer\n\nThe third answer\n\nibis ") && last.text === "The last answer" && !last.truncated, parts.map((p) => [p.truncated, p.text.slice(0, 50)]));
+    if (args[0] === "--tree") check("claude --tree: each of these parts has the time of its first answer", [first, second, last].map((p) => p?.timestamp).join() === [cts(2), cts(4), cts(7)].join(), parts.map((p) => p.timestamp));
+  }
+}
+{
   // A genuine conversation of two lines: the list read and the transcript search must both keep it.
   const SHORT = "c1aude00-0000-4000-8000-000000000002";
   fs.writeFileSync(path.join(proj, `${SHORT}.jsonl`), jsonl([

@@ -180,14 +180,20 @@ const TIMELINE_HEAD = 60;
 const TIMELINE_TAIL = 540;
 
 /** A part of the conversation, as it was said. capTimeline() hides the secrets in it and cuts it, when the page shows it. */
-const spokenPart = (text) => ({ said: [text] });
-function shownPart({ said, ...part }) {
-  if (!said) return part;
-  // Each text by itself: a mask looks at whole lines, and what stands behind a name in one text is no value of the next.
-  const texts = said.map((text) => maskSecrets(text));
-  return { ...part, ...texts.slice(1).reduce((all, text) => cut(`${all.text}\n\n${text}`), cut(texts[0])) };
+const spokenPart = (text, own) => ({ said: [{ ...own, text }] });
+/** A part as the page shows it. Texts that follow each other are one part, until it is cut: the next one begins a new part. */
+function shownParts({ said, ...part }) {
+  if (!said) return [part];
+  const parts = [];
+  for (const { text, ...own } of said) {
+    // Each text by itself: a mask looks at whole lines, and what stands behind a name in one text is no value of the next.
+    const shown = maskSecrets(text), last = parts.at(-1);
+    if (last && !last.truncated) Object.assign(last, cut(`${last.text}\n\n${shown}`));
+    else parts.push({ ...part, ...own, ...cut(shown) });
+  }
+  return parts;
 }
-const shownEntry = (entry) => shownPart(entry.parts ? { ...entry, parts: entry.parts.map(shownPart) } : entry);
+const shownEntry = (entry) => (entry.parts ? { ...entry, parts: entry.parts.flatMap(shownParts) } : shownParts(entry)[0]);
 
 /** A masked text as the timeline shows it. */
 function cut(text) {
