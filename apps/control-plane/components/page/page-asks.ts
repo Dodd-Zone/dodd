@@ -86,7 +86,7 @@ const never = () => new Promise<Response>(() => {});
 /** One read of a page: `send` again and again until the dashboard answers. `ahead`: before anybody has asked for the page. */
 async function readPage(send: () => Promise<Response>, to: URL, ahead: boolean, stopped: () => boolean): Promise<Response> {
   const wanted = () => !ahead || isPressed(to);
-  /** Which build has answered, once this read had to wait. */
+  /** Which build has answered, once this read has failed: from then on it takes longer than the press that asked for it. */
   let waited: "same" | "other" | null = null;
   for (let twice = false; ; ) {
     let answer: Response | null = null;
@@ -108,6 +108,7 @@ async function readPage(send: () => Promise<Response>, to: URL, ahead: boolean, 
       // It answers, and only this read has failed: once more, and then it is Next's.
       if (twice || stopped()) { if (answer) return answer; throw failed; }
       twice = true;
+      waited = now;
       continue;
     }
     waited = await untilBack(wanted());

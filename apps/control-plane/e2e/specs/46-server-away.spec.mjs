@@ -156,6 +156,24 @@ away("server-away.late", { kinds: ["desktop"] }, async ({ page, go }) => {
   assert.deepEqual([new URL(page.url()).pathname, await note.inputValue()], ["/page-kit-record", "written while the other page was on its way"]);
 });
 
+// One read is lost while the dashboard answers: nothing is said, and the second try asks the same before it opens the page.
+away("server-away.once", { kinds: ["desktop"] }, async ({ page, go }) => {
+  await go("/page-kit-record");
+  await openRow(page, "Check the backup of the ledger, part 3");
+  const note = panel(page).getByRole("textbox", { name: "Note" });
+  const stays = await same(page);
+  let send, tries = 0;
+  const sent = new Promise((done) => { send = done; });
+  await page.route(/payouts-reliability\?_rsc=/, async (r) => { if (++tries === 1) return r.abort(); await sent; await r.continue(); });
+  await page.evaluate(() => window.next.router.push("/missions/payouts-reliability"));
+  await eventually(async () => assert.equal(tries, 2));
+  await note.fill("written during the second try");
+  send();
+  await stays("it is not left with a text that is not saved");
+  assert.deepEqual([new URL(page.url()).pathname, await note.inputValue()], ["/page-kit-record", "written during the second try"]);
+  assert.equal(await messages(page).count(), 0);
+});
+
 away("server-away.retry", {}, async ({ page, go, shot }) => {
   const file = readme(ws, "Payouts reliability");
   const good = fs.readFileSync(file, "utf8");

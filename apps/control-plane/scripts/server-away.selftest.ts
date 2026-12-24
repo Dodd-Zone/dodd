@@ -111,17 +111,20 @@ void (async () => {
   });
 
   await test("who begins to write stays, whenever that is", async () => {
-    for (const headers of [PAGE, AHEAD]) for (const when of ["while it waits", "while the answer is on its way"]) {
+    for (const headers of [PAGE, AHEAD]) for (const when of ["while it waits", "while the answer is on its way", "after one read that failed"]) {
       fresh();
       const seen = read(headers);
       pagePressed(TASKS);
       await end("/tasks", gone);
-      await end("/api/health", gone);
-      let saved = when === "while it waits" ? write() : null;
-      await later();
+      let saved: (() => void) | null = null;
+      if (when !== "after one read that failed") {
+        await end("/api/health", gone);
+        if (when === "while it waits") saved = write();
+        await later();
+      }
       await end("/api/health", HEALTH);
       saved ??= write();
-      if (headers === AHEAD || when === "while the answer is on its way") await end("/tasks", answer());
+      if (headers === AHEAD || when !== "while it waits") await end("/tasks", answer());
       assert.deepEqual(stays, [location.href], `${when}: Next gives up the move, once`);
       assert.equal(Boolean(seen.answer), headers === AHEAD, "a read ahead is kept for the next press");
       saved();
