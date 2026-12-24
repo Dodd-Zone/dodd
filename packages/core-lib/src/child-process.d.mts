@@ -51,5 +51,5 @@ export function childEnv(options?: ChildEnvOptions): { env: NodeJS.ProcessEnv; r
 export function wholeEnv(env?: NodeJS.ProcessEnv): NodeJS.ProcessEnv;
 export function moduleNeeds(moduleDir: string, options?: { env?: NodeJS.ProcessEnv; names?: string[]; files?: string[]; texts?: string[] }): string[];
 export function installedNeeds(moduleRoots: string[], workspace: string, options?: { env?: NodeJS.ProcessEnv }): string[];
-export function updaterEnv(moduleRoots: string[], workspace: string, env?: NodeJS.ProcessEnv): NodeJS.ProcessEnv;
+export function restartEnv(moduleRoots: string[], workspace: string, env?: NodeJS.ProcessEnv): NodeJS.ProcessEnv;
 export function packToolNeeds(moduleRoots: string[], options?: { env?: NodeJS.ProcessEnv }): string[];

@@ -8,7 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync as nodeExecFileSync } from 'node:child_process';
 import {
-  childEnv, execFile, execFileSync, holdsSecret, installedNeeds, moduleNeeds, packToolNeeds, programOf, spawn, spawnSync, updaterEnv, wholeEnv, WITHHELD,
+  childEnv, execFile, execFileSync, holdsSecret, installedNeeds, moduleNeeds, packToolNeeds, programOf, restartEnv, spawn, spawnSync, wholeEnv, WITHHELD,
 } from '../../packages/core-lib/src/child-process.mjs';
 import { runGh } from './lib/gh.mjs';
 import { createSupervisor } from './lib/service-supervisor.mjs';
@@ -113,10 +113,10 @@ try {
   delete process.env.DODD_GH_BIN;
   check('gh: its sign-in, no made-up secret', inGh.has('GH_TOKEN') && !inGh.has('STRAY_API_TOKEN') && !inGh.has('ALPHA_LOGIN_SECRET'));
 
-  const inUpdater = seenBy({ env: updaterEnv(roots, ws) });
+  const inUpdater = seenBy({ env: restartEnv(roots, ws) });
   check('the updater gets what the modules need, because it starts Dodd again', inUpdater.has('ALPHA_LOGIN_SECRET') && inUpdater.has('BETA_KEY') && inUpdater.has('GH_TOKEN'));
   check('and nothing that nobody names', !inUpdater.has('STRAY_API_TOKEN') && !inUpdater.has('DODD_MCP_BRIDGE_TOKEN'));
-  check('the dashboard starts the updater with that environment', /const env = updaterEnv\(/.test(fs.readFileSync(path.join(ROOT, 'apps/control-plane/app/api/install/update/route.ts'), 'utf8')));
+  check('the dashboard starts the updater with that environment', /const env = restartEnv\(/.test(fs.readFileSync(path.join(ROOT, 'apps/control-plane/app/api/install/update/route.ts'), 'utf8')));
 
   // ---- the supervisor's three programs ----
   write('ws/dodd.config.yaml', `moduleRoots:\n${roots.map((r) => `  - ${JSON.stringify(r.replace(/\\/g, '/'))}\n`).join('')}`);
@@ -153,17 +153,18 @@ try {
     'packages/core-lib/src/child-process.mjs': 'the shared file',
     'plugins/dodd/hooks/git-guard-lib.mjs': "a hook: it runs in the person's own agent session",
     'plugins/dodd/hooks/verify-hook.mjs': 'the same',
+    'ops/scripts/update.mjs': 'runs as a copy outside the core, so it can load nothing at its start; restartEnv made its environment',
     'ops/scripts/lib/versions.mjs': 'the text of a probe whose own process was started by the shared file',
   };
   const LOADS = /(?:\bfrom|\bimport|\brequire|getBuiltinModule)\s*\(?\s*['"`](?:node:)?child_process['"`]/;
   const files = nodeExecFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 }).split('\n')
-    .filter((f) => /\.(?:[cm]?js|tsx?|mts|cts)$/.test(f) && !/(?:selftest|\.spec)\.|\/e2e\/|(?:^|\/)dist\//.test(f) && fs.existsSync(path.join(ROOT, f)));
+    .filter((f) => /\.(?:[cm]?js|tsx?|mts|cts)$/.test(f) && !/selftest[^/]*$|\.spec\.|\/e2e\/|(?:^|\/)dist\//.test(f) && fs.existsSync(path.join(ROOT, f)));
   const loads = files.filter((f) => fs.readFileSync(path.join(ROOT, f), 'utf8').split('\n').some((l) => LOADS.test(l) && !/^\s*(?:import type|\/\/|\*)/.test(l)));
   const stray = loads.filter((f) => !TOOLS.test(f) && !(f in SPECIAL));
   check('no other file starts programs by itself (import from core-lib child-process instead)', stray.length === 0, stray.join(', '));
   check('the special cases still exist', Object.keys(SPECIAL).every((f) => loads.includes(f)), Object.keys(SPECIAL).filter((f) => !loads.includes(f)).join());
   const whole = files.filter((f) => /\bwholeEnv\(/.test(fs.readFileSync(path.join(ROOT, f), 'utf8'))).sort();
-  const MAY = ['ops/scripts/activation.mjs', 'ops/scripts/lessons.mjs', 'ops/scripts/lib/action-runtime.mjs', 'ops/scripts/lib/supervisor-roles/pack-service.mjs', 'ops/scripts/setup.mjs', 'ops/scripts/statusline.mjs', 'packages/core-lib/src/child-process.d.mts', 'packages/core-lib/src/child-process.mjs', 'packages/core-lib/src/pack-commands.mjs'];
+  const MAY = ['ops/scripts/activation.mjs', 'ops/scripts/lessons.mjs', 'ops/scripts/lib/action-runtime.mjs', 'ops/scripts/lib/background-runner.mjs', 'ops/scripts/lib/background.mjs', 'ops/scripts/lib/supervisor-roles/pack-service.mjs', 'ops/scripts/setup.mjs', 'ops/scripts/statusline.mjs', 'packages/core-lib/src/child-process.d.mts', 'packages/core-lib/src/child-process.mjs', 'packages/core-lib/src/pack-commands.mjs'];
   check('a whole environment is handed on only where Dodd starts itself or a person typed the command', whole.join() === MAY.sort().join(), whole.filter((f) => !MAY.includes(f)).join(', ') || MAY.filter((f) => !whole.includes(f)).join(', '));
 } catch (e) {
   check('selftest threw', false, e.stack ?? String(e));

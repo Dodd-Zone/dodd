@@ -27,10 +27,10 @@ display: { name: ${name}, label: J, color: "#22d3ee" }
 frequency: hourly
 timezone: UTC
 timeoutMin: 1
+output: content/ops-runs/${name}.md
 managedBy: jobs
 ${extra}`);
 
-// "Claude" is node with a preload that writes down the names it got, and ends before node reads the arguments.
 const seen = path.join(tmp, "seen.json");
 const probe = `require("node:fs").writeFileSync(${JSON.stringify(seen)}, JSON.stringify(Object.keys(process.env)));\n`;
 const script = "runner: node\nmodel: none\nexec: { command: node, args: [run.cjs], base: job }\n";
@@ -44,21 +44,28 @@ write("ws/modules/two/dodd.module.yaml", "name: two\n");
 job("two", "silent", script);
 write("ws/modules/two/jobs/silent/run.cjs", `${probe}process.env.TWO_KEY;\n`);
 write("ws/modules/three/dodd.module.yaml", "name: three\n");
-job("three", "agent", "runner: claude\nmodel: default\n");
+job("three", "agent", "runner: claude\nmodel: default\nallowedTools: [Read]\n");
 write("ws/modules/three/jobs/agent/prompt.md", "Write a line.\n");
+
+// "Claude" is a script that writes down the names it got, as the two jobs above do. Windows can start no script with
+// these arguments, so there node stands in, ends at the first of them, and the run's log says what was kept back.
+const claudeScript = write("claude.cjs", `#!/usr/bin/env node\n${probe}`);
+fs.chmodSync(claudeScript, 0o755);
+const windows = process.platform === "win32";
 
 const env = process.env;
 const MADE_UP = ["ONE_SECRET", "ONE_ACCOUNT", "TWO_KEY", "LISTED_TOKEN", "STRAY_API_TOKEN", "SERVER_TOKEN", "ANTHROPIC_API_KEY"];
 const before = { ...env };
 Object.assign(env, {
   DODD_HOME: ws, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: home, DODD_WITHHELD_NAMES: "EARLIER_TOKEN",
-  DODD_CLAUDE_BIN: process.execPath, ...Object.fromEntries(MADE_UP.map((name) => [name, "made-up-value"])),
+  DODD_CLAUDE_BIN: windows ? process.execPath : claudeScript, ...Object.fromEntries(MADE_UP.map((name) => [name, "made-up-value"])),
 });
 let close = () => {};
 try {
   const { openJobsService, triggerJob } = await import("./service.ts");
   const svc = openJobsService({ repoRoot: repoRootFrom(import.meta.url) });
   close = () => svc.close();
+  check("the made-up modules load", svc.errors.length === 0, JSON.stringify(svc.errors));
   const run = async (name: string) => {
     fs.rmSync(seen, { force: true });
     const { result } = await triggerJob(svc, name);
@@ -74,9 +81,9 @@ try {
   const silent = await run("silent");
   check("script job that declares nothing: the name in its script, and the one in dodd.config.yaml", silent.got === "TWO_KEY,LISTED_TOKEN" && silent.status === "success", silent.got || silent.log);
 
-  env.NODE_OPTIONS = `--require ${JSON.stringify(write("claude.cjs", `${probe}process.exit(0);\n`).replace(/\\/g, "/"))}`;
   const agent = await run("agent");
-  check("Claude job: its own names and those its configuration names", agent.got === "SERVER_TOKEN,ANTHROPIC_API_KEY", agent.got || agent.log);
+  const kept = /Not handed to this job[^:]*: ([^.]*)\./.exec(agent.log)?.[1].split(", ") ?? MADE_UP;
+  check("Claude job: its own names and those its configuration names", (windows ? MADE_UP.filter((n) => !kept.includes(n)).join() : agent.got) === "SERVER_TOKEN,ANTHROPIC_API_KEY", agent.got || agent.log);
 } catch (e) {
   check("selftest threw", false, (e as Error).stack ?? String(e));
 } finally {

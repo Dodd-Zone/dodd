@@ -31,7 +31,7 @@ export const WITHHELD = "DODD_WITHHELD_NAMES";
 /** An address that usually holds its own password, or is the secret itself. */
 const SECRET_ADDRESS = /webhook|(?:^|_)dsn$|connection_?string|(?:^|_)(?:database|db|postgres(?:ql)?|mysql|mariadb|mongo(?:db)?|redis|amqp|rabbitmq)_ur[il]$/i;
 /** The name of a file, a number, a switch or a login beside a secret. */
-const BESIDE_SECRET = /^(?:old)?pwd$|[_-](?:file|path|dir|cmd|command|sock|name|type|mode|method|ttl|expiry|ur[il]|host|port|id|user|enabled|count|limit|max|budget)$|(?:max|min|limit|budget|thinking|output|input|context)\w*tokens$|^google_application_credentials$/i;
+const BESIDE_SECRET = /^(?:old)?pwd$|^corepack_enable_|[_-](?:file|path|dir|cmd|command|sock|name|type|mode|method|ttl|expiry|ur[il]|host|port|id|user|enabled|count|limit|max|budget)$|(?:max|min|limit|budget|thinking|output|input|context)\w*tokens$|^google_application_credentials$/i;
 const SECRET = /token(?!i[sz])|secret(?!ar)|passw(?!ordless)|passphrase|passcode|pwd|cookie|credential|bearer|authorization|(?:api|access|private|signing|encryption|master)_?key|[_-]keys?$|(?:^|_)auth(?:$|_)|(?:^|_)(?:pass|pw|pin|otp|pat|sas)$/i;
 /** user:password@ in an address. A proxy's stays: without it nothing reaches the network. */
 const WITH_LOGIN = /^[a-z][a-z0-9+.-]*:\/\/[^\s/@:]*:[^\s/@]+@/i;
@@ -254,8 +254,13 @@ export function installedNeeds(moduleRoots, workspace, { env = process.env } = {
     ...agents.filter((n) => wanted.includes(n)).map((n) => n.toUpperCase())])];
 }
 
-/** The updater's environment: what it calls itself, and what the Dodd it starts again needs. */
-export const updaterEnv = (moduleRoots, workspace, env = process.env) => childEnv({ env, program: "dodd", needs: installedNeeds(moduleRoots, workspace, { env }) }).env;
+/** For a program that starts Dodd (the updater, a pack's launcher): its own calls, and what that Dodd needs. It learns the names of the rest, for the runs' logs. */
+export function restartEnv(moduleRoots, workspace, env = process.env) {
+  const { env: out, removed } = childEnv({ env, program: "dodd", needs: installedNeeds(moduleRoots, workspace, { env }) });
+  const names = new Set([...(out[WITHHELD] ?? "").split(",").filter(Boolean), ...removed]);
+  if (names.size) out[WITHHELD] = [...names].join(",");
+  return out;
+}
 
 /** The names the packs with tools for agents declare: for the MCP server, which hands each tool its own. */
 export function packToolNeeds(moduleRoots, { env = process.env } = {}) {

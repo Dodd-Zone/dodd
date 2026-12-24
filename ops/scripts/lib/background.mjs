@@ -14,7 +14,7 @@
 // (dashboard-ownership.mjs) it holds the OS identity of a process: a pid alone proves nothing.
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, wholeEnv } from '../../../packages/core-lib/src/child-process.mjs';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { readJson } from '../../../packages/core-lib/src/scheduler-lease.mjs';
@@ -385,13 +385,14 @@ if ($runner.HasExited) { exit $runner.ExitCode }`;
 
 /** Start the runner: { child, pid() }. `child` ends with the runner's exit code; on Windows it is the helper above it. */
 function startRunner({ ws, args, env }) {
+  // The runner is Dodd starting itself, and on Windows the helper hands its own environment on.
   const own = { ...env, DODD_RUNNER_START: JSON.stringify(args) };
   if (process.platform !== 'win32') {
-    const child = spawn(process.execPath, [RUNNER], { cwd: ws, env: own, detached: true, stdio: 'ignore' });
+    const child = spawn(process.execPath, [RUNNER], { cwd: ws, env: wholeEnv(own), detached: true, stdio: 'ignore' });
     return { child, pid: () => child.pid };
   }
   const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', HELPER], { cwd: ws, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'],
-    env: { ...own, DODD_STARTER_PID: String(process.pid), DODD_RUNNER_NODE: process.execPath, DODD_RUNNER_LINE: `"${RUNNER}"` } });
+    env: wholeEnv({ ...own, DODD_STARTER_PID: String(process.pid), DODD_RUNNER_NODE: process.execPath, DODD_RUNNER_LINE: `"${RUNNER}"` }) });
   let told = '';
   child.stdout?.on('data', (d) => { told += d; });
   return { child, pid: () => Number(/^(\d+)\r?\n/.exec(told)?.[1]) || null };

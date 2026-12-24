@@ -21,7 +21,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { execFile, spawn, updaterEnv } from "@dodd/core-lib/child-process";
+import { execFile, restartEnv, spawn } from "@dodd/core-lib/child-process";
 import { promisify } from "node:util";
 import { NextResponse } from "next/server";
 import { writeFileAtomic } from "@dodd/core-lib";
@@ -111,7 +111,7 @@ export async function POST(req: Request) {
     ...(planId ? ["--expected-plan", planId] : []), ...(restartOnly ? ["--restart-only"] : []), ...(stopMcp ? ["--stop-mcp"] : []), ...(only ? ["--only", only] : []),
   ];
   // The updater starts Dodd again, so it gets what the installed modules need, as this dashboard did.
-  const env = updaterEnv(moduleRootsOf(WORKSPACE_ROOT, ROOT), WORKSPACE_ROOT);
+  const env = restartEnv(moduleRootsOf(WORKSPACE_ROOT, ROOT), WORKSPACE_ROOT);
   try {
     if (process.platform === "win32") {
       // WMI starts it as a child of WmiPrvSE, not of this dashboard, so stopping the dashboard's tree leaves it running.

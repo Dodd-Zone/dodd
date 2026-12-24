@@ -125,7 +125,7 @@ function withheldNote(removed: string[], needs: string[]): string {
   const all = [...new Set([...removed, ...atStart])].filter((n) => !restart.includes(n)).sort();
   return [
     all.length ? `Not handed to this job, because it does not name them: ${all.join(", ")}. If it needs one, add the name to requires.secrets in the module's dodd.module.yaml, or to jobs.<job>.secrets in dodd.config.yaml.` : "",
-    restart.length ? `Named by this job only after Dodd started: ${restart.join(", ")}. Restart Dodd to hand it over.` : "",
+    restart.length ? `This job names it, but Dodd started without it: ${restart.join(", ")}. Close Dodd and start it again to hand it over.` : "",
   ].filter(Boolean).join("\n");
 }
 

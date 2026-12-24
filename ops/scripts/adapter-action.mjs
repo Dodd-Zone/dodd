@@ -1,9 +1,9 @@
 // Internal updater callback. Re-resolve the selected module after a release switch.
 import { HeldLaunchAdapterError, launchStrategy } from './lib/launch-strategy.mjs';
 import { runNode } from './lib/action-runtime.mjs';
-import { withoutMcpBridgeCredentials } from '../../packages/core-lib/src/mcp-bridge-env.mjs';
 import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
-import { spawnSync } from 'node:child_process';
+import { restartEnv, spawnSync } from '../../packages/core-lib/src/child-process.mjs';
+import { moduleRootsOf } from '../../packages/core-lib/src/pack-commands.mjs';
 import path from 'node:path';
 import { installPath } from './lib/versions.mjs';
 
@@ -67,7 +67,8 @@ async function sayRefusal(state, check, launcher, env) {
 
 export async function adapterAction({ entry, buildEntry, checksOnStart, verb, ws, core, port, args = [], env }) {
   const context = ['--ws', ws, '--core', core, '--port', String(port)];
-  const childEnv = withoutMcpBridgeCredentials(env);
+  // The launcher starts Dodd, so it gets what the installed modules need.
+  const childEnv = restartEnv(moduleRootsOf(ws, core), ws, env);
   // Only `start` may skip it, and only on the word of pinned files (lib/launch-strategy.mjs).
   if (['start', 'check', 'prepare'].includes(verb) && !(verb === 'start' && checksOnStart === true)) {
     const check = spawnSync(process.execPath, [entry, 'check', ...context], {
@@ -96,7 +97,7 @@ export async function adapterAction({ entry, buildEntry, checksOnStart, verb, ws
  */
 export function adapterStatus({ entry, ws, core, port, env, timeoutMs = 10_000 }) {
   const ask = (verb) => spawnSync(process.execPath, [entry, verb, '--ws', ws, '--core', core, '--port', String(port)], {
-    env: withoutMcpBridgeCredentials(env), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: timeoutMs, maxBuffer: 256 * 1024, windowsHide: true,
+    env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: timeoutMs, maxBuffer: 256 * 1024, windowsHide: true,
     killSignal: 'SIGKILL', // only this child; the default SIGTERM can be ignored on macOS and Linux
   });
   const r = ask('status');
