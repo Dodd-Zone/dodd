@@ -201,6 +201,16 @@ try {
   r = await call("job_log", { name: "only-refused" });
   check("a job with only refused starts is said to have run nothing", r.refused && /700.*refused.*nothing ran/.test(r.value.error), r);
 
+  // Put together here, so that no credential-shaped text stands in this file.
+  const token = ["gh", "p_", "a1".repeat(18)].join("");
+  const secret = "zq7".repeat(5);
+  runs.set("leaky", [{ id: 850, outcome: "failed", error: `refused ${token}`, log: `pushing with ${token}\n${["pass", "word"].join("")}=${secret}\ndone\n`, state: "ok" }]);
+  r = await call("job_log", { name: "leaky" });
+  check("credentials in a log and in a run's error are not handed to the agent", !r.refused && !JSON.stringify(r.value).includes(token) && !JSON.stringify(r.value).includes(secret) && /pushing with \[redacted:token-github\]/.test(r.value.log) && r.value.log.endsWith("done"), r);
+  runs.get("leaky")![0].state = "gone";
+  r = await call("job_log", { name: "leaky" });
+  check("nor in the error of a run whose log is gone", r.refused && !JSON.stringify(r.value).includes(token) && /refused \[redacted:token-github\]/.test(r.value.run_error), r);
+
   // --- mission_create ---
   const missions = join(ws.contentDir, "missions");
   const day = localDate();

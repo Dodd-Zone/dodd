@@ -11,6 +11,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
 import { trimTrailingSlashes } from "@dodd/core-lib/trim-text";
+import { redactSecrets } from "@dodd/lessons";
 import { BRIEF_WORKSPACE_HEADER, localDate, openTaskStore, projectResolver, workspaceFingerprint } from "@dodd/tasks";
 import type { Workspace } from "./server.ts";
 
@@ -111,7 +112,10 @@ function dashboard(ws: Workspace, url: string | undefined) {
       const { status, body } = await get(`/api/jobs/${encodeURIComponent(name)}/log?${query}`);
       if (status === 404) return null;
       if (status !== 200) throw new Refused((body as { error?: string }).error ?? `The dashboard could not read the log (${status}).`);
-      return body as LogPart;
+      // A log is whatever the job's programs printed: credentials in it are masked before an agent sees it.
+      const part = body as LogPart;
+      const error = part.about.error ? redactSecrets(part.about.error) : part.about.error;
+      return { ...part, text: redactSecrets(part.text), about: { ...part.about, error } };
     },
     /** The newest run that ran, and the newest start when that one did not run. */
     async newest(name: string): Promise<{ part: LogPart | null; refused?: string }> {
@@ -187,7 +191,7 @@ export function registerJobTools(server: McpServer, ws: Workspace, opts: JobTool
         // A 200 that says neither `ran: true` nor `ran: false` can't be read, so the record is looked at below.
         if (typeof got !== "string" && (got.status !== 200 || typeof got.body.ran === "boolean")) {
           if (got.body.staging) throw new Refused("Nothing was started: this is the staging dashboard, where the user starts a job on the page.");
-          if (got.status !== 200) throw new Refused(`The job was not started: ${got.body.error ?? `the dashboard answered ${got.status}`}`);
+          if (got.status !== 200) throw new Refused(`The job was not started: ${got.body.error ? redactSecrets(got.body.error) : `the dashboard answered ${got.status}`}`);
           if (!got.body.ran) throw new Refused("Nothing was started: another job is running. Try again when it has ended.");
           // The job runs from here on, so nothing below may turn the answer into an error.
           const run = got.body.run ?? null;
