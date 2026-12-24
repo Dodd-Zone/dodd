@@ -25,6 +25,7 @@ import {
   lockBusy,
 } from "@dodd/jobs";
 import type { JobsService, JobDefinition, JobWithState, JobDetail, RestartReason, TriggerResult, EnabledResult, ScheduleResult, PauseResult } from "@dodd/jobs";
+import { settingsProblem } from "@/lib/format/invalid-file";
 import type { JobRun } from "@/lib/jobs-data-types";
 
 let cached: JobsService | undefined;
@@ -134,8 +135,9 @@ export function setAllJobsPaused(paused: boolean): PauseResult {
   return setSchedulerPaused(runningService(), paused);
 }
 
-/** Where enabled lives, and its error when the file is broken (Claude jobs are then off). */
+/** Where enabled lives, and why the file can't be used when it is broken (Claude jobs are then off). */
 export function workspaceConfigStatus(): { path: string; error: string | null } {
   const svc = getJobsService();
-  return { path: svc.workspaceConfigPath, error: workspaceConfigError(svc) };
+  const error = workspaceConfigError(svc);
+  return { path: svc.workspaceConfigPath, error: error && settingsProblem(error) };
 }

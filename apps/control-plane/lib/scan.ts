@@ -15,6 +15,7 @@ import {
   walkMarkdown, extractDateFromName, normalizeDate, deriveCard, safeResolveItem, titleOf,
 } from "./fs-utils";
 import { discoverJobDefinitions } from "@dodd/jobs";
+import { definitionProblem, withoutContent } from "./format/invalid-file";
 import { externalModuleRoots } from "./pack-roots";
 import { classifyPath, contentModel } from "./content-model";
 import { readDoc, readListing } from "./data/doc-cache";
@@ -186,12 +187,13 @@ export function loadJobsConfig({ jobs, errors } = jobDefinitions()): JobsConfig 
     };
   }
   for (const err of errors) {
-    log.error(`invalid job config ${err.configPath}`, { error: err.message });
+    const { file, words } = definitionProblem(err);
+    log.error(`invalid job config ${err.configPath}`, { error: words });
     out[err.job] = {
       name: err.job,
       label: err.job.slice(0, 2).toUpperCase(),
       color: "#64748b",
-      invalid: err.message,
+      invalid: file ? `${err.configPath} can't be used. ${words}` : words,
       // Where it was found, so System > Jobs can still file it under its pack.
       defDir: path.dirname(err.configPath),
     };
@@ -398,7 +400,7 @@ export function loadViewsConfig(): View[] {
       ? (raw as View[])
       : (raw && Array.isArray((raw as { views?: unknown }).views) ? (raw as { views: View[] }).views : []);
   } catch (err) {
-    log.error("failed to parse views.yaml", { error: (err as Error).message });
+    log.error("failed to parse views.yaml", { error: withoutContent((err as Error).message) });
     return [];
   }
 }

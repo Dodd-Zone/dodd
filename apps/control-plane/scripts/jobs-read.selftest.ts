@@ -11,7 +11,7 @@ import fs from "node:fs";
 import { registerHooks } from "node:module";
 import os from "node:os";
 import path from "node:path";
-import { after, test } from "node:test";
+import { after, mock, test } from "node:test";
 // @ts-expect-error -- the fixture is plain JavaScript, shared with the browser tests
 import { outsideEnv } from "../e2e/fixtures/outside.mjs";
 import type { JobsView, ListedJob } from "../lib/pages/jobs";
@@ -60,6 +60,31 @@ test("the Jobs page reads what is there", async () => {
   assert.deepEqual(broken.partial.map((p) => [p.name, p.item]), [["lessons-digest", true]]);
   assert.match(broken.partial[0]!.reason, /packs.studio-tools.modules.studio-tools.jobs.lessons-digest.config\.yaml/);
   assert.ok(!JSON.stringify([broken.partial, broken.rows.map((j) => j.invalid)]).includes(path.basename(root)), "no path of this PC");
+  // The reason names the file and the place, and nothing that stands in the file: not in the list, the panel, the answer of the API or the log.
+  const { GET } = await import("../app/api/jobs/route");
+  const settings = fs.readFileSync(configFile(root), "utf8");
+  const logged: string[] = [];
+  const outputs = (["log", "warn", "error"] as const).map((name) => mock.method(console, name, (...said: unknown[]) => void logged.push(said.map(String).join(" "))));
+  const written = mock.method(process.stderr, "write", (said: unknown) => { logged.push(String(said)); return true; });
+  try {
+    for (const [to, junk, says] of [
+      [file, "name: lessons-digest\nexec:\n  token: *made-up-value\n", /can't be used\. It is not valid YAML\.$/],
+      [file, 'name: lessons-digest\nexec:\n  token: "\\qmade-up-value"\n', /can't be used\. It is not valid YAML at line 3, column \d+\.$/],
+      [file, good.replace(/^exec:/m, "exec:\n  token:made-up-value: 1"), /can't be used\. /],
+      [configFile(root), 'modules:\n  a:\n    token: "\\qmade-up-value"\n', /^It is not valid YAML at line 3, column \d+\.$/],
+      [configFile(root), "modules:\n  a:\n    token: *made-up-value\n", /^It is not valid YAML\.$/],
+      [configFile(root), "identity: { token:made-up-value }\n", /^"token" is no setting that this core knows\. A space may be missing after the colon\.$/],
+    ] as const) {
+      fs.writeFileSync(to, junk);
+      const page = await loadJobsPage();
+      const said = [page, await pages.loadJob("lessons-digest"), await (await GET()).json(), logged];
+      assert.ok(!JSON.stringify(said).includes("made-up-value"), `${junk}: ${JSON.stringify(said)}`);
+      assert.match(to === file ? page.rows.find((j) => j.id === "lessons-digest")!.invalid! : page.configError!, says);
+      fs.writeFileSync(to, to === file ? good : settings);
+    }
+  } finally {
+    for (const m of [...outputs, written]) m.mock.restore();
+  }
   fs.rmSync(file);
   fs.mkdirSync(file);
   assert.deepEqual((await loadJobsPage()).partial.map((p) => [p.name, p.reason.slice(0, 6)]), [["lessons-digest", "EISDIR"]], "not allowed to read it");
@@ -74,7 +99,7 @@ test("the Jobs page reads what is there", async () => {
   fs.mkdirSync(configFile(root));
   const refused = await loadJobsPage();
   fs.rmdirSync(configFile(root));
-  assert.deepEqual([damaged, refused].map((v) => [v.rows.length, v.configError?.split(":")[1]!.slice(0, 7)]), [[7, " Flow m"], [7, " EISDIR"]]);
+  assert.deepEqual([damaged, refused].map((v) => [v.rows.length, v.configError?.split(/ at line |:/)[0]]), [[7, "It is not valid YAML"], [7, "EISDIR"]]);
 
   // Read while another program writes it, the file is empty. The reading after that knows the packs again, however soon it comes.
   const clock = Date.now;
