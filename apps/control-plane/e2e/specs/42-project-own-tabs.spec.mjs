@@ -549,6 +549,7 @@ flow("own.dead-frame-edge", desktop, async ({ page }) => {
     const wide = await context.newPage();
     await wide.goto(url("audit"));
     await wide.locator(".dodd-project-document > [data-ready]").waitFor();
+    await eventually(async () => assert.equal(await frame(wide).count(), 1, "the one that came with the page's own HTML is gone"));
     await wide.addStyleTag({ content: ".dodd-project-document { margin: 0.4px 0 0 0.3px !important; } .dodd-project-document iframe { height: 200.3px !important; }" });
     await frame(wide).scrollIntoViewIfNeeded();
     await wide.waitForTimeout(500);
