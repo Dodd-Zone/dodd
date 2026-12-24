@@ -126,6 +126,7 @@ away("server-away.typed", { kinds: ["desktop"] }, async ({ page, go }) => {
   await go("/page-kit-record");
   await openRow(page, "Check the backup of the ledger, part 3");
   const note = panel(page).getByRole("textbox", { name: "Note" });
+  await note.waitFor(); // the title is there before the record is read
   const stays = await same(page);
   await stop();
   // A page without a loading screen of its own: this one stands until the other is there, and somebody writes meanwhile.
@@ -261,6 +262,7 @@ away("server-away.late", { kinds: ["desktop"] }, async ({ page, go }) => {
   await go("/page-kit-record");
   await openRow(page, "Check the backup of the ledger, part 3");
   const note = panel(page).getByRole("textbox", { name: "Note" });
+  await note.waitFor(); // the title is there before the record is read
   const stays = await same(page);
   await stop();
   await page.evaluate(() => window.next.router.push("/missions/payouts-reliability"));
@@ -394,6 +396,7 @@ away("server-away.back-typed", { kinds: ["desktop"] }, async ({ page, go }) => {
   await page.evaluate(() => window.next.router.push("/page-kit-record"));
   await openRow(page, "Check the backup of the ledger, part 3");
   const note = panel(page).getByRole("textbox", { name: "Note" });
+  await note.waitFor(); // the title is there before the record is read
   await note.click();
   await refreshed(page);
   await note.fill("written before Back");
@@ -427,6 +430,7 @@ away("server-away.once", { kinds: ["desktop"] }, async ({ page, go }) => {
   await go("/page-kit-record");
   await openRow(page, "Check the backup of the ledger, part 3");
   const note = panel(page).getByRole("textbox", { name: "Note" });
+  await note.waitFor(); // the title is there before the record is read
   const stays = await same(page);
   let send, tries = 0;
   const sent = new Promise((done) => { send = done; });
