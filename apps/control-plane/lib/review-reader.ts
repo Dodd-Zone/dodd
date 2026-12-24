@@ -124,8 +124,11 @@ export function readReviewInput(workspaceRoot: string, service?: Pick<ProjectCon
   return { updates, lessons, activation, unchecked, failed, unread };
 }
 
+/** For readReviewInput: the list with this knowledge update alone. The others aren't read, and nothing is said about them. */
+export const onlyUpdate = (workspaceRoot: string, proposalId: string): Pick<ProjectContextService, "listAllUpdates"> =>
+  ({ listAllUpdates: (args) => createProjectContextService({ workspaceRoot }).listAllUpdates({ ...args, only: proposalId }) });
 /** One knowledge update whole, with its files: listAllUpdates cuts the reason and gives no text. Throws when it can't be read. */
-export const readUpdate = (workspaceRoot: string, project: string, proposalId: string) => createProjectContextService({ workspaceRoot }).getUpdate({ project, proposalId });
+export const readUpdate = (workspaceRoot: string, project: string, proposalId: string) => createProjectContextService({ workspaceRoot }).getUpdate({ project, proposalId, narrow: true });
 /** The same from its stored record alone, for one whose file is gone. */
 export const readStoredUpdate = (workspaceRoot: string, project: string, proposalId: string) => createProjectContextService({ workspaceRoot }).getStoredUpdate({ project, proposalId });
 
