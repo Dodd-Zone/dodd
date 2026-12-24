@@ -1,11 +1,11 @@
 // Client side of Tasks: API calls and date helpers.
 // No server imports; @dodd/tasks is used for types and its client-safe date helpers (derive).
 
-import type { Task, TaskPatch, TaskComment, TaskSettings, LoadedSettings, LinkChoice, SettingsRemap, TaskProject, ProjectChoice, TaskStatusDef, TaskPriorityDef, TaskNotMoved } from "@dodd/tasks";
+import type { Task, TaskPatch, TaskComment, TaskSettings, LoadedSettings, LinkChoice, SettingsRemap, TaskProject, ProjectChoice, TaskStatusDef, TaskPriorityDef, TaskMove, TaskNotMoved, TaskUsage } from "@dodd/tasks";
 import type { SessionAgentId } from "@/lib/session-agents";
 import { isCalendarDate } from "@dodd/tasks/derive";
 
-export type { Task, TaskPatch, TaskComment, TaskSettings, LoadedSettings, LinkChoice, SettingsRemap, TaskProject, ProjectChoice, TaskStatusDef, TaskPriorityDef };
+export type { TaskMove, Task, TaskPatch, TaskComment, TaskSettings, LoadedSettings, LinkChoice, SettingsRemap, TaskProject, ProjectChoice, TaskStatusDef, TaskPriorityDef };
 
 export interface ApiIssue {
   field: string;
@@ -58,11 +58,16 @@ export function deleteTask(id: string): Promise<{ deleted: string }> {
   return send(`/api/tasks/${encodeURIComponent(id)}`, { method: "DELETE" });
 }
 
-export function getTaskSettings(): Promise<{ settings: LoadedSettings; links: LinkChoice[] }> {
+/** `readAt`: when the settings stood so, by the clock of the dashboard. */
+export function getTaskSettings(): Promise<{ settings: LoadedSettings; links: LinkChoice[]; readAt: string }> {
   return send("/api/tasks/settings", { method: "GET" });
 }
 
-export function saveTaskSettings(settings: TaskSettings, ifMtime: number, remap: SettingsRemap = {}, ifIdentity?: string): Promise<{ settings: LoadedSettings; moved: number; notMoved: TaskNotMoved[] }> {
+export function getTaskUsage(): Promise<TaskUsage> {
+  return send("/api/tasks/usage", { method: "GET" });
+}
+
+export function saveTaskSettings(settings: TaskSettings, ifMtime: number, remap: SettingsRemap = {}, ifIdentity?: string): Promise<{ settings: LoadedSettings; moved: number; movedBy: TaskMove[]; notMoved: TaskNotMoved[]; readAt: string }> {
   return send("/api/tasks/settings", { method: "PUT", body: JSON.stringify({ settings, ifMtime, ifIdentity, remap }) });
 }
 

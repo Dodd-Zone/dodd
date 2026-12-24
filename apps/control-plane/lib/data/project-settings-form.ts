@@ -112,7 +112,7 @@ function formOf(key: string, found: Found): Omit<ProjectSettingsForm, "readAt"> 
     ? [blocked]
     : found.unreadable.map((source) => ({ source, reason: "It can't be read, so the name and the other names can't change." }));
   const base = { key, kind: found.kind, revision: revisionOf(found), values: valuesOf(found), editable };
-  if (found.kind === "settings") return { ...base, logo: null, folder: found.row.dir ?? null, repositories: [], unread };
+  if (found.kind === "settings") return { ...base, logo: null, folder: found.row.dir ?? null, folders: [found.row.dir, ...(found.row.dirs ?? [])].filter((dir) => dir !== undefined), repositories: [], unread };
   const { manifest, directory } = found.record;
   const folder = path.join(WORKSPACE_ROOT, directory);
   let bindings: Record<string, { base?: string }> | undefined;

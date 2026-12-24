@@ -33,6 +33,7 @@
 @import "@dodd/ui/field.css";
 @import "@dodd/ui/form-section.css";
 @import "@dodd/ui/colour-field.css";
+@import "@dodd/ui/editable-collection.css";
 @import "@dodd/ui/text-field.css";
 @import "@dodd/ui/search-field.css";
 @import "@dodd/ui/choice-chips.css";
@@ -113,7 +114,6 @@
 @import "./styles/controls.css";
 @import "./styles/reader-extras.css";
 @import "./styles/outside-pictures.css";
-@import "./styles/tasks.css";
 @import "./styles/sessions.css";
 @import "./styles/library-lessons.css";
 @import "./styles/library-register.css";
@@ -488,7 +488,7 @@ kbd { font-family: var(--font-mono); font-size: 12px; color: var(--fg-dim); bord
 .page-empty .hint { font-size: 13px; color: var(--fg-soft); margin: 4px 0; }
 
 /* An open dropdown keeps the accent edge in hosts that restyle the trigger. */
-:is(.capture-body, .tk-filters, .list-toolbar) .sel[data-open] { border-color: var(--accent); }
+:is(.capture-body, .list-toolbar) .sel[data-open] { border-color: var(--accent); }
 
 /* The staging dashboard (ops/scripts/staging.mjs start): a small badge on the
    accent edge at the top, so it is never mistaken for prod. It ends above every page
