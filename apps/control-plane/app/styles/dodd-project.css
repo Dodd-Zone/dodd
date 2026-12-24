@@ -17,7 +17,9 @@ main > .dodd-project { padding: 0 0 var(--dodd-space-xxl); }
 /* The title and the line under it stay together beside any number of repositories. */
 @container (width > 760px) { .dodd-project > .dodd-record-header > [data-part='frame'] > [data-part='head'] { grid-template-rows: auto 1fr; } .dodd-project > .dodd-record-header [data-part='facts'] { align-self: start; } }
 /* A time is as tall as a finger there, and the line around it needn't be. */
-@media (max-width: 760px) { .dodd-project > .dodd-record-header [data-part='facts'] { margin-block: calc(-1 * var(--dodd-space-md)); } }
+@media (max-width: 760px) { .dodd-project > .dodd-record-header [data-part='facts']:has(time) { margin-block: calc(-1 * var(--dodd-space-md)); } }
+/* "Open in Tasks" stands alone above a list: its link is as tall as a finger, and takes no room of its own around it. */
+@media (max-width: 760px) { .dodd-project .dodd-page-links { margin-block: 0; } }
 
 /* The project's logo stands before its key. */
 .dodd-project[data-logo] > .dodd-record-header .dodd-key::before { content: ''; display: inline-block; width: var(--dodd-type-page-title-line); height: var(--dodd-type-page-title-line); margin-inline-end: var(--dodd-space-sm); background: var(--project-logo) center / contain no-repeat; vertical-align: middle; }

@@ -3,6 +3,7 @@
 
 import { NextResponse } from "next/server";
 import { InboxNoteNotFoundError, TaskNotFoundError, restoreNote } from "@dodd/tasks";
+import { writeError } from "@/lib/data/read-error";
 import { taskStore, trashedNotes } from "@/lib/data/tasks";
 import { CONTENT_ROOT } from "@/lib/config";
 import { invalidateLinkCache } from "@/lib/links";
@@ -40,6 +41,6 @@ export async function POST(req: Request) {
   } catch (e) {
     if (e instanceof TaskNotFoundError || e instanceof InboxNoteNotFoundError) return NextResponse.json({ error: e.message }, { status: 404 });
     log.error("restore failed", { error: (e as Error).message });
-    return NextResponse.json({ error: (e as Error).message }, { status: 409 });
+    return NextResponse.json({ error: writeError(body.kind === "note" ? "The note's file" : "The task's file", e, "moved out of the trash") }, { status: 409 });
   }
 }
