@@ -18,7 +18,7 @@ import { loadFeed, type Feed, type FeedQuery, type FeedRow } from "@/lib/data/fe
 import { packReleases } from "@/lib/data/install";
 import { listPacks } from "@/lib/data/packs";
 import { codeOf } from "@/lib/data/read-error";
-import { allJobsPaused, getJobsService } from "@/lib/jobs";
+import { allJobsPaused, runningService } from "@/lib/jobs";
 import type { PageError } from "@/lib/pages/page-view";
 import { schedulerRunning } from "@/lib/scheduler-state";
 import { streamAnchor } from "@/lib/roadmap-view";
@@ -106,7 +106,8 @@ export type RunDot = "ok" | "failed" | "degraded" | "running" | "skipped";
 /** A job that needs a look: its last bad run of the day, or its latest run, however old, when that was a bad one. `check`: it ended well, but its result needs a look. */
 export interface JobTrouble { job: string; label: string; at: string; href: string; is: "failed" | "check"; /** A later run ended well. */ since: boolean }
 export interface OverviewHealth {
-  /** The runs of the last 24 hours, oldest first; null: they can't be read. */
+  /** `dots`: one for each job, its last run, or the bad one that nothing has followed. `ok` and `ended` count the runs of the last 24
+   *  hours. Null: they can't be read. */
   jobs: { dots: RunDot[]; ok: number; ended: number; trouble: JobTrouble[]; /** Why no job that is on starts by itself now. */ idle: "off" | "paused" | null } | null;
   packs: { names: string[]; /** Names with the newer release. Null: the releases of a pack aren't known. */ behind: string[] | null; /** A pack or module may be missing. */ partial: boolean } | null;
   /** When the last backup finished; `none`: there is no record of one. */
@@ -141,8 +142,8 @@ export async function readHealth(now: Date): Promise<{ health: OverviewHealth; u
 
 const DAY_MS = 86_400_000;
 function readRuns(now: Date): OverviewHealth["jobs"] {
-  const service = getJobsService(), { store, jobs } = service, since = new Date(now.getTime() - DAY_MS).toISOString();
-  const trouble: JobTrouble[] = [];
+  const service = runningService(), { store, jobs } = service, since = new Date(now.getTime() - DAY_MS).toISOString();
+  const trouble: JobTrouble[] = [], dots: RunDot[] = [];
   let on = false;
   const runs = jobs.flatMap((job) => {
     const known = effectiveJob(service, job), isOn = known.managedBy === "jobs" && isJobEnabled(service, known);
@@ -150,22 +151,25 @@ function readRuns(now: Date): OverviewHealth["jobs"] {
     // Newest first. A refused run ran nothing, and a seed only marks where a new job begins.
     const real = (rows: ReturnType<typeof store.runsSince>) => rows.filter((r) => !lockBusy(r) && !isSeedRecord(r)).map((r) => {
       const dot: RunDot = r.status === "success" ? (r.degraded ? "degraded" : "ok") : r.status;
-      return { dot, id: r.id, at: r.endedAt ?? r.startedAt, startedAt: r.startedAt };
+      return { dot, id: r.id, at: r.endedAt ?? r.startedAt };
     });
     const own = real(store.runsSince(job.name, since));
     // A weekly job that failed stays failed until it runs again.
     const before = isOn && own.every((r) => r.dot === "running") ? real(store.recentRuns(job.name, 20)).find((r) => r.dot !== "running") : undefined;
     const looked = before ? [before] : own;
     const bad = looked.findIndex((r) => r.dot === "failed" || r.dot === "degraded");
+    let last = (own[0] ?? before)?.dot;
     if (bad >= 0) {
-      const { id, at, dot } = looked[bad]!;
-      trouble.push({ job: job.name, label: job.display?.name ?? job.name, at, is: dot === "failed" ? "failed" : "check", since: looked.slice(0, bad).some((r) => r.dot === "ok"), href: `/system?job=${encodeURIComponent(job.name)}&run=${id}` });
+      const { id, at, dot } = looked[bad]!, well = looked.slice(0, bad).some((r) => r.dot === "ok");
+      if (!well) last = dot;
+      trouble.push({ job: job.name, label: job.display?.name ?? job.name, at, is: dot === "failed" ? "failed" : "check", since: well, href: `/system?job=${encodeURIComponent(job.name)}&run=${id}` });
     }
+    if (last) dots.push(last);
     return own;
-  }).sort((a, b) => a.startedAt.localeCompare(b.startedAt));
-  const count = (...dots: RunDot[]) => runs.filter((r) => dots.includes(r.dot)).length;
+  });
+  const count = (...is: RunDot[]) => runs.filter((r) => is.includes(r.dot)).length;
   trouble.sort((a, b) => Number(a.since) - Number(b.since) || Number(a.is === "check") - Number(b.is === "check") || b.at.localeCompare(a.at));
-  return { dots: runs.map((r) => r.dot), ok: count("ok"), ended: count("ok", "degraded", "failed"), trouble, idle: !on ? null : !schedulerRunning() ? "off" : allJobsPaused() ? "paused" : null };
+  return { dots, ok: count("ok"), ended: count("ok", "degraded", "failed"), trouble, idle: !on ? null : !schedulerRunning() ? "off" : allJobsPaused() ? "paused" : null };
 }
 
 /** Which release a pack is on is asked of git, so it is asked at most once a minute. */

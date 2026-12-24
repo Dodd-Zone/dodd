@@ -16,11 +16,13 @@ import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
 import { TabStrip } from "@/components/ui/TabStrip";
 import type { PageError, PageView } from "@/lib/pages/page-view";
 import type { LocalRepo, ProjectFacts, ProjectNumbers, ProjectTies } from "@/lib/pages/project";
+import { RECORD_TABS } from "@/lib/pages/project-records";
 import type { TabProject } from "@/lib/pages/project-tab";
 import { counted, firstNames, numberIn, waitingWords } from "@/lib/pages/words";
 import type { Branding } from "@/lib/project-branding";
 import { ProjectPageContext, useLast } from "./project-context";
 import { useLost } from "./ProjectKeeper";
+import { ProjectRecords } from "./ProjectRecords";
 import { TabLink } from "./TabLink";
 
 // ---- The numbers
@@ -143,7 +145,7 @@ export function ProjectPage({ project, branding, tabs, open, ownEvents, notices,
           {lost ? <InlineAlert tone="error" text={`${project.name} can't be read now. This is from before.`} sources={[lost]} onRetry={refresh} retrying={refreshing} /> : null}
           {notices.map((text) => <InlineAlert key={text} tone="warning" text={text} />)}
           {unread.length ? <InlineAlert tone="partial" text={`Some of this page can't be read: ${firstNames([...new Set(unread.map((u) => u.name))])}`} sources={unread} onRetry={refresh} retrying={refreshing} /> : null}
-          <ProjectPageContext.Provider value={page}><ListContext.Provider value={host}>{children}</ListContext.Provider></ProjectPageContext.Provider>
+          <ProjectPageContext.Provider value={page}><ListContext.Provider value={host}>{RECORD_TABS.has(open) ? <ProjectRecords key={open} name={tabs.find((t) => t.id === open)?.name ?? open}>{children}</ProjectRecords> : children}</ListContext.Provider></ProjectPageContext.Provider>
         </div>
       </div>
     </>

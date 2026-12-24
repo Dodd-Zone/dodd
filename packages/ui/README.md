@@ -165,6 +165,7 @@ Only links in them are tab stops. Everything drawn has its text: run dots are na
 - A health line without a `state` or with one the component does not know, an empty line and a strip without lines are unavailable, never healthy. Such a line
   says "status unavailable" before its `text`, which may be the last good answer. `loading` is a state of a line, so each keeps its place.
   With an `href` but no `detail`, the words of the line are the link.
+  `recovered` is for what failed and is well since ("failed yesterday 06:06, ok since"): it has no colour, and no check beside the word "failed".
   When all is quiet, pass one line: `{ name: 'All healthy', state: 'healthy' }`.
 - The flow chart is drawn for 14 days, up to 680px wide. The host gives the days, zeros included; a day with `null`, one left out between two others and one
   given twice are marked with a dash and counted in the heading ("1 without a number"); a row whose `date` can't be read is only counted there. The chart runs from the

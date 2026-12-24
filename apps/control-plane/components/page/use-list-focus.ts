@@ -22,7 +22,7 @@ interface Place {
 }
 const linkOf = (a: Element): Pick<Place, "href" | "title"> => ({ href: a.getAttribute("href") ?? "", title: a.textContent ?? undefined });
 /** The row that was opened; one with its address when its title is gone. */
-const openedRow = (rows: Element[], { href, title }: Place) => {
+const openedRow = (rows: Element[], { href, title }: Pick<Place, "href" | "title">) => {
   const same = rows.map((row) => row.querySelector<HTMLElement>(LINK)).filter((a) => a?.getAttribute("href") === href);
   return same.find((a) => a!.textContent === title) ?? same[0];
 };
@@ -115,7 +115,11 @@ export function useListFocus(pageSize: number, ready: boolean, open?: string | n
 
   // Beside a record the list is narrower and its rows are higher; on a phone the record lies over it. The open row stays where it stood,
   // and once the record is closed, whoever has not scrolled meanwhile has the old place again, to the pixel.
-  const marked = () => list.current?.querySelector(`${RECORD}[data-selected]`) ?? null;
+  // One record can stand in several lists of a page: then it is the row that was pressed.
+  const marked = () => {
+    const open = [...(list.current?.querySelectorAll(`${RECORD}[data-selected]`) ?? [])];
+    return (last.current.href && openedRow(open, last.current)?.closest(RECORD)) || (open[0] ?? null);
+  };
   const shown = useRef(open);
   const before = useRef<{ covered: boolean; tops: number[]; rows: Map<Element, number>; marked: Element | null } | null>(null);
   const opened = useRef<{ id: string; was: number[]; now?: number[] } | null>(null);

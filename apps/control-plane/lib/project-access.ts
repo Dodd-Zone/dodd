@@ -97,6 +97,11 @@ export function accessRows(capabilities: readonly CapabilityInput[], earlier: Ea
   return rows.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || a.name.localeCompare(b.name));
 }
 
+/** What each action of the app is called, and how much works through it now: itself, and the files, feeds or requests that it carries. */
+export type ActionRights = Record<string, { title: string; rights: number }>;
+export const actionRights = (rows: readonly AccessRow[]): ActionRights =>
+  Object.fromEntries(rows.filter((r) => r.kind === "action").map(({ name, title }) => [name, { title, rights: rows.filter((r) => r.on && (r.kind === "action" ? r.name : CARRIER[r.kind]) === name).length }]));
+
 export interface GrantBody { actions: string[]; saves: string[]; feeds: string[]; triggers: string[] }
 
 /**

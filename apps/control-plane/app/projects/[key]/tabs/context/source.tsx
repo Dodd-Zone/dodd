@@ -6,7 +6,7 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import type { ReactNode } from "react";
-import { CodeBlock, CopyButton, Disclosure, InlineAlert, LocalTabs, PanelSection, Path, Row, RowList, TabList, TabPanel, Tag, TextLink, Time, type RecordHeaderProps } from "@dodd/ui";
+import { CodeBlock, CopyButton, Disclosure, Icon, InlineAlert, LocalTabs, PanelSection, Path, Row, RowList, TabList, TabPanel, Tag, TextLink, Time, type RecordHeaderProps } from "@dodd/ui";
 import type { RecordKind } from "@/components/page/RecordPanel";
 import { useProjectPage } from "@/components/projects/project-context";
 import { RenderedDocument } from "@/components/ui/RenderedDocument";
@@ -24,7 +24,7 @@ export function WaitingRow({ update: { id, title, effect, waitingSince, state } 
   return (
     <Row
       as={Link} href={`/review?item=${encodeURIComponent(id)}`} title={title} note={effect}
-      meta={[waitingSince ? <Time key="since" value={waitingSince} {...clock} format="ago" exact="row" /> : null]} status={state.role === "info" ? undefined : { kind: "attention", label: state.word }}
+      meta={[waitingSince ? <Time key="since" value={waitingSince} {...clock} format="ago" exact="row" /> : null, <Icon key="away" name="chevron-right" />]} status={state.role === "info" ? undefined : { kind: "attention", label: state.word }}
     />
   );
 }

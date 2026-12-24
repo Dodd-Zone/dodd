@@ -11,7 +11,7 @@ import { renamedQuery } from "@/lib/old-addresses";
 import { NOT_FOUND_TITLES, pageMeta } from "@/lib/page-titles";
 import { findProject, loadProjectFacts, loadProjectFigures, loadProjectTies } from "@/lib/pages/project";
 import type { ProjectTab, TabProject } from "@/lib/pages/project-tab";
-import { namedRecord } from "@/lib/pages/project-records";
+import { PROJECT_RECORDS } from "@/lib/pages/project-records";
 import { idOf } from "@/lib/pages/words";
 import { tabsFor } from "./tabs/table";
 
@@ -40,22 +40,24 @@ export default async function Page({ params, searchParams }: Props) {
   // Before anything is sent: only now can the answer still be "there is none", or another address.
   const found = findProject(key);
   const query = new URLSearchParams(Object.entries(asked).flatMap(([name, value]) => [value ?? []].flat().map((v) => [name, v])));
+  // An open record is no other page: what stands there from before stays with it.
+  const at = new URLSearchParams(query);
+  for (const name of PROJECT_RECORDS) at.delete(name);
+  const address = at.toString();
   if ("none" in found) {
     // A page that is open reads again: its file may be gone for a moment only, and what was typed in the page must stay.
     if ((await headers()).get("sec-fetch-dest") !== "empty") notFound();
-    return <ProjectKeeper key={key} projectKey={key} address={query.toString()} gone unread={{ name: "content/projects", reason: `No project file and no task setting names ${key} now.` }} />;
+    return <ProjectKeeper key={key} projectKey={key} address={address} gone unread={{ name: "content/projects", reason: `No project file and no task setting names ${key} now.` }} />;
   }
-  if ("unread" in found) return <ProjectKeeper key={key} projectKey={key} address={query.toString()} unread={found.unread} />;
+  if ("unread" in found) return <ProjectKeeper key={key} projectKey={key} address={address} unread={found.unread} />;
   const renamed = renamedQuery("/projects/[key]", query);
   if (renamed !== null) redirect(`/projects/${encodeURIComponent(key)}${renamed && `?${renamed}`}${query.get("tab") === "access" ? "#pj-access" : ""}`);
-  const record = namedRecord(key, query);
-  if (record) redirect(record);
 
   const { name, branding } = found.project;
   const { tabs, open, notices } = tabsFor(found.project, query.get("tab"));
   const project = { key, name };
   return (
-    <ProjectKeeper key={key} projectKey={key} address={query.toString()}>
+    <ProjectKeeper key={key} projectKey={key} address={address}>
       <ProjectPage
         project={project} branding={branding} tabs={tabs.map(({ id, name, mark }) => ({ id, name: mark ? `${name} (${mark})` : name }))} open={open.id} ownEvents={Boolean(open.List)}
         notices={notices}

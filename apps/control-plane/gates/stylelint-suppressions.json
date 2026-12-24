@@ -4,7 +4,7 @@
       "count": 1
     },
     "selector-disallowed-list": {
-      "count": 73
+      "count": 59
     }
   },
   "apps/control-plane/app/styles/atlas.css": {
@@ -30,12 +30,12 @@
   },
   "apps/control-plane/app/styles/controls.css": {
     "selector-disallowed-list": {
-      "count": 18
+      "count": 14
     }
   },
   "apps/control-plane/app/styles/inbound.css": {
     "selector-disallowed-list": {
-      "count": 115
+      "count": 42
     }
   },
   "apps/control-plane/app/styles/library-lessons.css": {
@@ -66,11 +66,6 @@
   "apps/control-plane/app/styles/primitives.css": {
     "selector-disallowed-list": {
       "count": 23
-    }
-  },
-  "apps/control-plane/app/styles/projects.css": {
-    "selector-disallowed-list": {
-      "count": 15
     }
   },
   "apps/control-plane/app/styles/register.css": {
