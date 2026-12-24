@@ -4,7 +4,7 @@
       "count": 1
     },
     "selector-disallowed-list": {
-      "count": 59
+      "count": 49
     }
   },
   "apps/control-plane/app/styles/atlas.css": {
@@ -30,7 +30,7 @@
   },
   "apps/control-plane/app/styles/controls.css": {
     "selector-disallowed-list": {
-      "count": 14
+      "count": 4
     }
   },
   "apps/control-plane/app/styles/inbound.css": {
@@ -65,7 +65,7 @@
   },
   "apps/control-plane/app/styles/primitives.css": {
     "selector-disallowed-list": {
-      "count": 23
+      "count": 16
     }
   },
   "apps/control-plane/app/styles/register.css": {
@@ -83,7 +83,7 @@
       "count": 2
     },
     "selector-disallowed-list": {
-      "count": 32
+      "count": 21
     }
   },
   "apps/control-plane/app/styles/shell.css": {
@@ -93,7 +93,7 @@
   },
   "apps/control-plane/app/styles/state-kit.css": {
     "selector-disallowed-list": {
-      "count": 35
+      "count": 34
     }
   },
   "apps/control-plane/app/styles/surfaces.css": {

@@ -6,7 +6,6 @@ import React from "react";
 import { LineDiff } from "@/components/ui/LineDiff";
 import { NO_ROWS_NOTE, blockDiff, fileOutcomeWord, fullyShown, hasNoRows, type ReviewFile, type ReviewModel } from "@/lib/review-state";
 
-export type RelatedFileReview = ReviewFile;
 export { fullyShown };
 
 export function RelatedFileDiffs({ files, receipt }: { files: ReviewFile[]; receipt: ReviewModel["receipt"] }) {

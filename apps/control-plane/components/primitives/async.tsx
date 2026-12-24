@@ -27,7 +27,6 @@ export type AsyncState<T> =
   | { status: "error"; source: string; message: string }
   | { status: "ready"; data: T };
 
-export const loading = <T,>(): AsyncState<T> => ({ status: "loading" });
 export const empty = <T,>(): AsyncState<T> => ({ status: "empty" });
 export const failed = <T,>(source: string, message: string): AsyncState<T> => ({
   status: "error",
@@ -35,30 +34,6 @@ export const failed = <T,>(source: string, message: string): AsyncState<T> => ({
   message,
 });
 export const ready = <T,>(data: T): AsyncState<T> => ({ status: "ready", data });
-
-/** Build a state from a resolved fetch. `isEmpty` decides emptiness for
- *  the shape in hand — a list is empty when it has no rows, an object
- *  when its interesting field is missing. Passing it is mandatory so
- *  "empty" is never silently conflated with "falsy". */
-export function settle<T>(
-  source: string,
-  result: { data: T | null; error: unknown; pending: boolean },
-  isEmpty: (data: T) => boolean,
-): AsyncState<T> {
-  if (result.pending) return loading();
-  if (result.error) {
-    const message = result.error instanceof Error ? result.error.message : String(result.error);
-    return failed(source, message);
-  }
-  if (result.data == null) return failed(source, "no response");
-  return isEmpty(result.data) ? empty() : ready(result.data);
-}
-
-/** True only in `ready`. Use this to gate counts, badges, and summary
- *  numbers — the count-above-a-skeleton bug is exactly what it prevents. */
-export function isReady<T>(state: AsyncState<T>): state is { status: "ready"; data: T } {
-  return state.status === "ready";
-}
 
 /** Exhaustive renderer. Every branch is required; there is no fallback
  *  and no default, so adding a state later breaks compilation at each

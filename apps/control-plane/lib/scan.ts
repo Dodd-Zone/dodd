@@ -25,10 +25,6 @@ const log = makeLogger("scan");
 
 // ---------- Types ----------
 
-// Parsed frontmatter is untrusted YAML — keep it as a record of unknown values
-// and narrow at each access site (same defensive reads as the JS source).
-type Frontmatter = Record<string, unknown>;
-
 // A single scheduled-job config record: the validated config.yaml (same schema
 // the scheduler uses, via @dodd/jobs) plus the derived display fields. `name`
 // is the DISPLAY name here; the job id is the record key. A definition that

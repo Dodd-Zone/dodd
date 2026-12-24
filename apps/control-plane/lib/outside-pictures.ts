@@ -7,7 +7,7 @@
 //            attribute, where no browser (its preloader included) looks for something to fetch.
 //   browser  watchPictures() on the element that holds the HTML: one listener, because the HTML arrives
 //            through innerHTML and an inline handler is refused by the page's policy (lib/csp.ts).
-//            components/ui/RenderedMarkdown.tsx calls it.
+//            components/ui/RenderedDocument.tsx calls it.
 //
 // The dashboard's own host counts as the owner's: only the browser knows that name (a tunnel gives the
 // server another one), so watchPictures() puts those pictures back by itself.

@@ -24,24 +24,6 @@
       "count": 2
     }
   },
-  "apps/control-plane/app/review/ReceiptInspector.tsx": {
-    "dodd/legacy-class": {
-      "count": 4
-    },
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/app/review/ReviewList.tsx": {
-    "dodd/legacy-class": {
-      "count": 14
-    }
-  },
-  "apps/control-plane/app/review/ReviewScreen.tsx": {
-    "dodd/legacy-class": {
-      "count": 5
-    }
-  },
   "apps/control-plane/app/review/RoleTag.tsx": {
     "dodd/legacy-class": {
       "count": 1
@@ -217,17 +199,9 @@
       "count": 1
     }
   },
-  "apps/control-plane/components/primitives/TimePicker.tsx": {
-    "dodd/legacy-class": {
-      "count": 10
-    },
-    "dodd/raw-button": {
-      "count": 4
-    }
-  },
   "apps/control-plane/components/primitives/layout.tsx": {
     "dodd/legacy-class": {
-      "count": 9
+      "count": 4
     }
   },
   "apps/control-plane/components/primitives/more.tsx": {
@@ -240,7 +214,7 @@
   },
   "apps/control-plane/components/primitives/section.tsx": {
     "dodd/legacy-class": {
-      "count": 13
+      "count": 12
     }
   },
   "apps/control-plane/components/primitives/table.tsx": {
@@ -277,14 +251,6 @@
   "apps/control-plane/components/register/RegisterSplit.tsx": {
     "dodd/legacy-class": {
       "count": 10
-    }
-  },
-  "apps/control-plane/components/sessions/CopyResume.tsx": {
-    "dodd/legacy-class": {
-      "count": 2
-    },
-    "dodd/raw-button": {
-      "count": 1
     }
   },
   "apps/control-plane/components/shell/AppDialog.tsx": {
@@ -339,12 +305,7 @@
   },
   "apps/control-plane/components/ui/Chips.tsx": {
     "dodd/legacy-class": {
-      "count": 3
-    }
-  },
-  "apps/control-plane/components/ui/HowThisWorks.tsx": {
-    "dodd/legacy-class": {
-      "count": 1
+      "count": 2
     }
   },
   "apps/control-plane/components/ui/PageFrame.tsx": {

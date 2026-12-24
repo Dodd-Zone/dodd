@@ -69,7 +69,7 @@ loaded" and keeps the button. Pictures from the workspace, built-in `data:` pict
 the dashboard's own host (as the browser knows it, so also through a tunnel) load as usual. With
 `DODD_CSP=enforce` only `https:` pictures can load, as `img-src` says; an `http:` one reports that it
 could not be loaded. The code is `lib/outside-pictures.ts`, used through
-`components/ui/RenderedMarkdown.tsx`, the only component that puts rendered Markdown into a page.
+`components/ui/RenderedDocument.tsx`, the only component that puts rendered Markdown into a page.
 
 ## Layout
 
@@ -187,17 +187,16 @@ The look is Carbon, the v0.50 design system.
   `StatusTag` (a 20px tinted tag with 3px corners, a glyph and a mono word), `tagTone()` (maps a
   status word to todo, doing, blocked, waiting, done, protected or off), `Segmented`
   (a joined control for a page's views or queues) and `FilterChips` (square chips
-  with counts), both buttons or links, 44px on a phone; `SegmentedProgress` (1px
-  segments in state order with an optional mono legend). The due, priority and
-  state badges, severity chips, mission status and `.pill`/`.s-chip` tags share the
+  with counts), both buttons or links, 44px on a phone. The due, priority and
+  state badges, mission status and `.pill`/`.s-chip` tags share the
   tag look; the register table (`.tbl`) has mono headers, 1px rules and 44px rows.
   There are no pills: `--radius-full` resolves to the 5px control radius. `Field`
-  (label, hint and error wired to the control), `Tabs`, `Inspector` (beside the
-  list, a sheet under 1240px, a full page on a phone), `Toast` and `LineDiff`
+  (label, hint and error wired to the control), `Inspector` (beside the
+  list, a sheet under 1240px, a full page on a phone) and `LineDiff`
   (`lib/line-diff.ts`).
 - **Page frame.** `PageHeading` (title row; on a phone the top bar, with Back on a
-  detail page), `PageTabs` (links for a page's own addresses such as `?tab=`; use
-  `Tabs` for in-place sections) and `RegisterLayout` (list beside an `Inspector`)
+  detail page), `PageTabs` (links for a page's own addresses such as `?tab=`)
+  and `RegisterLayout` (list beside an `Inspector`)
   are in `components/ui/PageFrame.tsx`. No page uses them yet; the redesign moves
   pages onto them one at a time.
 - **State kit.** `components/ui/StateBlocks.tsx` holds the four blocks a page uses
@@ -215,9 +214,9 @@ The look is Carbon, the v0.50 design system.
   unless a component gives them a status color.
 - **Controls.** Single-line fields are 36px high (44px at 760px and below). They
   share the `--surface-0` background with multiline fields. Links
-  use the text color with an accent underline. Dropdowns, dates and times use the
-  dashboard's own controls (`components/primitives/Select.tsx`, `DatePicker.tsx`,
-  `TimePicker.tsx`), never the browser's. Text fields that suggest (a task's
+  use the text color with an accent underline. Dropdowns use the dashboard's own
+  control (`components/primitives/Select.tsx`), dates and times the pickers of
+  `@dodd/ui`; never the browser's. Text fields that suggest (a task's
   project and labels) use `Combobox.tsx`, not a `<datalist>`.
 - **Dialogs.** A confirmation or a notice opens the dashboard's own dialog
   (`components/shell/AppDialog.tsx`, `askConfirm` / `showNotice`), never the

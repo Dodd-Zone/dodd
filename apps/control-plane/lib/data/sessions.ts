@@ -580,7 +580,7 @@ export function sessionAgentOf(sessionId: string): SessionAgentId | null {
 }
 
 /** What a task's session needs for a resume command: its agent, and the folder the reader found for it
- *  (the same `cwd` and `cwdExists` the Sessions page gives CopyResume, because it is the same reader's
+ *  (the same `cwd` and `cwdExists` the Sessions page has, because it is the same reader's
  *  --detail answer, reused until the transcript changes). Null when no agent has the transcript. A reader
  *  that fails leaves the folder out: the command is then copied without a `cd`. */
 export async function sessionResumeInfo(sessionId: string): Promise<{ agent: SessionAgentId; cwd?: string; cwdExists?: boolean } | null> {

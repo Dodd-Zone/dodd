@@ -198,17 +198,6 @@ a { color: inherit; text-decoration: none; }
 .dot.danger { background: var(--danger); }
 .dot.unread { background: var(--unread); }
 
-.kind-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
-.kind-dot[data-kind="report"]     { background: var(--kind-report); }
-.kind-dot[data-kind="mission"]    { background: var(--kind-mission); }
-.kind-dot[data-kind="session"]    { background: var(--kind-session); }
-.kind-dot[data-kind="decision"]   { background: var(--kind-decision); }
-.kind-dot[data-kind="learning"]   { background: var(--kind-learning); }
-.kind-dot[data-kind="project"]    { background: var(--kind-project); }
-.kind-dot[data-kind="inbox-item"] { background: var(--kind-inbox-item); }
-.kind-dot[data-kind="ops-job"]    { background: var(--kind-ops-job); }
-.kind-dot[data-kind="claude"]     { background: var(--kind-claude); }
-
 .mono { font-family: var(--font-mono); }
 .dim { color: var(--fg-dim); }
 .soft { color: var(--fg-soft); }

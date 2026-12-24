@@ -3,28 +3,14 @@
 // exposed (see apps/control-plane/src/routes/*). Server-only data access stays
 // in lib/scan.ts etc.; this module is the thin fetch wrapper the client uses.
 //
-// Mirrors public/js/api.js (fetchJSON / postJSON) so behaviour is identical.
+// Mirrors public/js/api.js (postJSON) so behaviour is identical.
 
 import type {
-  ItemsResponse,
-  SearchResponse,
-  View,
-  TagCount,
-  JobSummary,
   TriggerResponse,
   EnabledResponse,
   CreateResult,
   MoveMissionResult,
-  ReportsResponse,
-  InboundResponse,
-  PulseResponse,
 } from "@/lib/types";
-
-async function fetchJSON<T>(url: string): Promise<T> {
-  const r = await fetch(url);
-  if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);
-  return (await r.json()) as T;
-}
 
 async function postJSON<T>(url: string, body: unknown): Promise<T> {
   const r = await fetch(url, {
@@ -35,73 +21,6 @@ async function postJSON<T>(url: string, body: unknown): Promise<T> {
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error((data as { error?: string }).error || `HTTP ${r.status}`);
   return data as T;
-}
-
-// ----- reads -----
-export interface ItemsQuery {
-  view?: string;
-  job?: string;
-  tag?: string;
-  status?: string;
-  kind?: string;
-  q?: string;
-}
-
-export function getItems(query: ItemsQuery = {}): Promise<ItemsResponse> {
-  const params = new URLSearchParams();
-  for (const [k, v] of Object.entries(query)) {
-    if (v) params.set(k, String(v));
-  }
-  const qs = params.toString();
-  return fetchJSON<ItemsResponse>(`/api/items${qs ? `?${qs}` : ""}`);
-}
-
-export function searchItems(q: string, limit = 50): Promise<SearchResponse> {
-  const params = new URLSearchParams({ q, limit: String(limit) });
-  return fetchJSON<SearchResponse>(`/api/search?${params}`);
-}
-
-export function getViews(): Promise<View[]> {
-  return fetchJSON<View[]>("/api/views");
-}
-
-export function getTags(): Promise<TagCount[]> {
-  return fetchJSON<TagCount[]>("/api/tags");
-}
-
-export function getWorkspaceConfigStatus(): Promise<{ path: string; error: string | null }> {
-  return fetchJSON("/api/workspace-config");
-}
-
-export function getJobs(): Promise<JobSummary[]> {
-  return fetchJSON<JobSummary[]>("/api/jobs");
-}
-
-// ----- Phase-4b page reads (Overview / Inbound / Sessions) -----
-
-export interface ReportsQuery {
-  filter?: "unread" | "read";
-  job?: string;
-  q?: string;
-}
-
-export function getReports(query: ReportsQuery = {}): Promise<ReportsResponse> {
-  const params = new URLSearchParams();
-  for (const [k, v] of Object.entries(query)) {
-    if (v) params.set(k, String(v));
-  }
-  const qs = params.toString();
-  return fetchJSON<ReportsResponse>(`/api/reports${qs ? `?${qs}` : ""}`);
-}
-
-// Unified inbound feed (GitHub live + Jira/Slack/Cal cache-backed).
-export function getInbound(): Promise<InboundResponse> {
-  return fetchJSON<InboundResponse>("/api/inbound");
-}
-
-// Aggregate health/usage metrics (scheduler timeline, Claude usage, self stats).
-export function getPulse(): Promise<PulseResponse> {
-  return fetchJSON<PulseResponse>("/api/pulse");
 }
 
 // ----- Pulse: per-job health detail + controls -----
@@ -144,30 +63,8 @@ export function setJobSchedule(name: string, cron: string | null, timezone?: str
 }
 
 // GET/POST /api/jobs/pause — pause or resume every scheduled job.
-export interface SchedulerLeaseState {
-  state: string;
-  reason: string | null;
-  message: string | null;
-  ownerPid: number | null;
-  nextRetryAt: string | null;
-}
-export function getJobsPaused(): Promise<{ paused: boolean; schedulerRunning?: boolean; scheduler?: SchedulerLeaseState | null }> {
-  return fetchJSON<{ paused: boolean; schedulerRunning?: boolean; scheduler?: SchedulerLeaseState | null }>("/api/jobs/pause");
-}
-
 export function setJobsPaused(paused: boolean): Promise<{ paused: boolean; skipped: string[] }> {
   return postJSON("/api/jobs/pause", { paused });
-}
-
-// View counts: the vanilla UI fans out one /api/items?view=<id> per view to read
-// counts. Preserved here so the sidebar badges match exactly.
-export async function getViewCount(viewId: string): Promise<{ id: string; total: number; unread: number }> {
-  try {
-    const r = await getItems({ view: viewId });
-    return { id: viewId, total: r.counts.total, unread: r.counts.unread };
-  } catch {
-    return { id: viewId, total: 0, unread: 0 };
-  }
 }
 
 // ----- writes -----
@@ -216,10 +113,6 @@ export function markReportRead(id: string, reviewed: boolean): Promise<{ ok: tru
     id: id.replace(/^ops-runs\//, ""),
     reviewed,
   });
-}
-
-export function bulkRead(upToDate: string, job?: string): Promise<{ marked: number }> {
-  return postJSON<{ marked: number }>("/api/bulk-read", { upToDate, job: job || undefined });
 }
 
 /** Change a mission's status. */
