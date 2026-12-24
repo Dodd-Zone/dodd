@@ -43,6 +43,7 @@ function launch(argv, env = {}) {
   const clean = { ...process.env }; delete clean.DODD_HOME; delete clean.JARVIS_HOME;
   const child = spawn(process.execPath, argv, { env: { ...clean, ...env }, windowsHide: true, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'] });
   child.output = '';
+  child.once('close', () => { child.closed = true; });
   child.stdout.on('data', (data) => { child.output += data; }); child.stderr.on('data', (data) => { child.output += data; });
   children.push(child);
   return child;
@@ -120,10 +121,15 @@ async function fixture(name) {
 function start(fx, mode = 'direct', metadata = 'available', gate = '') {
   return launch([fx.entry, ...(!baseline ? ['--port', String(fx.port)] : [])], { DODD_HOME: fx.ws, DODD_SUPERVISOR: mode === 'direct' ? '0' : '1', DODD_FIXTURE_METADATA: metadata, DODD_FIXTURE_GATE: gate });
 }
-async function ready(fx, child) {
-  const ok = await until(async () => !alive(child) || await listening(fx.port));
+// Under the supervisor an answer on the port is not yet the web role: the supervisor binds the port itself for a
+// moment to see that it is free, and a connection made then finds nothing there on the next look. Its status file
+// says when the role is up.
+async function ready(fx, child, mode = 'direct') {
+  const up = async () => (mode !== 'supervised' || readJson(path.join(fx.ws, '.dodd/run/status.json'))?.roles?.web?.state === 'ready') && listening(fx.port);
+  const ok = await until(async () => !alive(child) || await up());
   if (alive(child)) capture(child);
-  check('actual launcher entry starts a listener', ok && alive(child) && await listening(fx.port), child.output);
+  else await new Promise((done) => (child.closed ? done() : child.once('close', done))); // 'exit' can come before the last output
+  check('actual launcher entry starts a listener', ok && alive(child) && await up(), `exit ${child.exitCode ?? child.signalCode ?? 'none'}\n${child.output}`);
 }
 
 try {
@@ -188,7 +194,7 @@ try {
     for (const metadata of ['available', 'missing', 'failed']) for (const mode of ['direct', 'supervised']) cases.push([metadata, mode]);
     await Promise.all(cases.map(async ([metadata, mode]) => {
       const fx = await fixture(`${metadata}-${mode}`), child = start(fx, mode, metadata);
-      await ready(fx, child);
+      await ready(fx, child, mode);
       if (mode === 'supervised') check('actual entry uses the cooperative supervisor', await until(() => readJson(path.join(fx.ws, '.dodd/run/status.json'))?.roles?.web?.state === 'ready'), child.output);
       check(`${metadata} metadata claims only when available (${mode})`, !!readJson(ownerFile(fx.ws)) === (metadata === 'available'));
       if (metadata !== 'available') {
