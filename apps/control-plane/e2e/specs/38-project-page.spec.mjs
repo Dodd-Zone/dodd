@@ -501,6 +501,53 @@ flow("project.lists", { server: "empty" }, async ({ page, phone, go }) => {
   await eventually(async () => assert.deepEqual(await titles(page), before));
 });
 
+/** Where the focus is among the rows of the tab. */
+const focusedRow = (page) => body(page).locator("[data-part='rows'] .dodd-row").evaluateAll((all) => all.findIndex((row) => row.contains(document.activeElement)));
+flow("project.keys", desktop, async ({ page, go }) => {
+  await changed("content/missions/2026-12-05-second/README.md", "---\nstatus: active\nproject: ATLAS\n---\n\n# Second mission\n", async () => {
+    for (const [id, param] of [["tasks", "task"], ["missions", "mission"]]) {
+      await go(url("ATLAS", `?tab=${id}`));
+      await body(page).locator(".dodd-row").nth(1).waitFor();
+      for (const [key, row] of [["j", 0], ["j", 1], ["k", 0]]) {
+        await page.keyboard.press(key);
+        await eventually(async () => assert.equal(await focusedRow(page), row, `${id}: ${key}`));
+      }
+      // With a record open they open the next one, beside the same tab.
+      await page.keyboard.press("Enter");
+      await page.locator(".dodd-panel").waitFor();
+      await settled(page);
+      const open = () => new URL(page.url()).searchParams.get(param), first = open();
+      await page.keyboard.press("j");
+      await eventually(async () => assert.ok(open() && open() !== first, `${id}: the next one is open`));
+      assert.equal(new URL(page.url()).searchParams.get("tab"), id);
+    }
+  });
+});
+
+flow("project.mission-waits", { server: "empty" }, async ({ page, go }) => {
+  // An idea from a session of the mission: it has no project, so Review with this project as the filter wouldn't show it.
+  const slug = "2026-12-01-payout-rounding", source = `missions/${slug}/sessions/2026-12-02-rounding/interaction-log.md`;
+  const idea = (n, title) => ({ cid: `p-wait-${n}`, status: "pending", source: { kind: "log", path: source, session: "2026-12-02-rounding", date: "2026-12-02" }, draft: { title, summary: `${title}.`, layer: "core", evidence: [] }, mentions: [], created: hoursAgo(n) });
+  const waits = () => part(page, "Active missions").getByRole("link", { name: /^\d waiting: Payout rounding$/ });
+  const queue = (...items) => JSON.stringify({ version: 1, seen: {}, items });
+  await changed(".dodd/proposals/queue.json", queue(idea(1, "Round half to even")), async () => {
+    await go(url("ATLAS", "?tab=overview"));
+    await eventually(async () => assert.equal(await waits().textContent(), "1 waiting"));
+    await waits().click();
+    await page.waitForURL((u) => u.pathname === "/review" && u.searchParams.get("item") === "proposal:p-wait-1");
+    await openRecord(page, "Round half to even");
+  });
+  // Several: the mission opens, which names each of them.
+  await changed(".dodd/proposals/queue.json", queue(idea(1, "Round half to even"), idea(2, "Keep the sixth digit")), async () => {
+    await go(url("ATLAS", "?tab=overview"));
+    await eventually(async () => assert.equal(await waits().textContent(), "2 waiting"));
+    await waits().click();
+    await openRecord(page, "Keep the sixth digit");
+    await openRecord(page, "Round half to even");
+    assert.equal(new URL(page.url()).searchParams.get("mission"), slug);
+  });
+});
+
 flow("project.create", desktop, async ({ page, go }) => {
   const dialog = page.getByRole("dialog", { name: "Create task" }), title = dialog.getByRole("textbox", { name: /^Title/ }), project = dialog.getByRole("combobox", { name: "Project", exact: true });
   const open = async () => {

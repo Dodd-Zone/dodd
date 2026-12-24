@@ -348,7 +348,8 @@ can't be read counts as open, as on the Tasks page, and makes the numbers partia
 are loaded, with older ones missing, makes failing jobs partial. Past days that runs not loaded would decide are
 `null`. An entry of `unread` with `elsewhere: true` misses only what belongs to no project that is there (Inbound,
 lessons, ideas, feedback, an update of a project that was renamed or removed): it makes the total partial, but no
-project's own number.
+project's own number. One with `projects: [<key>, …]` can miss only something of these projects (a damaged record of
+approvals), so only their numbers are partial.
 
 **Projects** come ranked by 3 × waiting + 2 × overdue + 1 × due today, then by latest activity; a number that isn't
 known adds nothing to the score, and `unread` names its source. `decided` counts the decisions the owner made that
