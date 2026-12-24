@@ -16,9 +16,8 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { coreVersion, isVolumeFolder, manifestFileOf, satisfiesRange } from "@dodd/core-lib";
 import { folderKey } from "@dodd/core-lib/pack-gate";
-import { parse as parseYaml } from "yaml";
 import { z } from "zod";
-import { discoverJobs, formatZodError, type JobConfigError } from "./load.ts";
+import { discoverJobs, formatZodError, parseYaml, type JobConfigError } from "./load.ts";
 import { applyContributionGate, gateCandidates, moduleNamesOfFolder, type GateCandidate, type PackNote, type PackStatus } from "./pack-gate.ts";
 import type { JobConfig } from "./schema.ts";
 
