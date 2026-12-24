@@ -70,7 +70,7 @@ async function main() {
     const gone = await loadReport("AA", "gone"), big = await loadReport("AA", "big");
     assert.deepEqual([gone.missing, gone.path, gone.shown, gone.error], [true, "reports/gone.html", undefined, undefined]);
     assert.deepEqual([big.missing, big.shown], [false, undefined]);
-    assert.match(big.reason!, /over 1 MiB/);
+    assert.match(big.reason!, /over 1 MB/);
     fs.mkdirSync(at(`${DIR}/reports/gone.html`));
     const folder = await loadReport("AA", "gone");
     assert.deepEqual([folder.missing, folder.shown], [false, undefined], "something is there, so it isn't missing");

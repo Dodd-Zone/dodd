@@ -45,7 +45,7 @@ export function pictureTree({ address, description, title, place = 'line', named
   const words = textOf(description);
   const failed = state === 'failed';
   const about = `${named || !words ? (failed ? ': picture' : '') : `: ${words}`} from ${host}`;
-  const name = `${failed ? 'Try again' : 'Load picture'}${about}`;
+  const name = `${failed ? 'Retry' : 'Load picture'}${about}`;
   const box = place === 'box';
   const said = el('span', [['data-part', 'state'], ['role', 'status']], state === 'loading' ? 'Loading picture…' : failed ? [glyphTree('failed'), el('span', [], "Couldn't load the picture")] : '');
   const data: Attrs = [
@@ -62,7 +62,7 @@ export function pictureTree({ address, description, title, place = 'line', named
       ]),
     ] : []),
     // In a line the button says everything; in a box its name does.
-    buttonTree(box ? (failed ? 'Try again' : 'Load picture') : name, { busy: state === 'loading', busyLabel: 'Loading picture…', name }),
+    buttonTree(box ? (failed ? 'Retry' : 'Load picture') : name, { busy: state === 'loading', busyLabel: 'Loading picture…', name }),
     ...(box ? [] : [said]),
   ]);
 }

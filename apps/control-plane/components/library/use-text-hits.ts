@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { TextHits } from "@/lib/pages/library-fields";
+import { answeredWith } from "@/lib/pages/words";
 
 const TYPING_MS = 180;
 
@@ -19,11 +20,11 @@ export function useTextHits(typed: string, read: unknown): { hits?: TextHits; fa
     const soon = setTimeout(async () => {
       try {
         const r = await fetch(`/api/search?only=ids&q=${encodeURIComponent(term)}`, { signal: stop.signal });
-        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        if (!r.ok) throw new Error(answeredWith(r.status));
         const { ids } = (await r.json()) as { ids: string[] };
         setAnswer({ term, hits: { term, ids: new Set(ids) } });
       } catch (e) {
-        if (!stop.signal.aborted) setAnswer((before) => ({ ...before, term, failed: e instanceof TypeError ? "The dashboard did not answer" : (e as Error).message }));
+        if (!stop.signal.aborted) setAnswer((before) => ({ ...before, term, failed: e instanceof TypeError ? "The dashboard did not answer." : (e as Error).message }));
       }
     }, TYPING_MS);
     return () => {

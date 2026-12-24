@@ -120,9 +120,9 @@ export function versionSources(s: InstallStatus | null, dirs: string[]) {
   }
 
   const overrides = readPackOverrides(WORKSPACE_ROOT);
-  if (!overrides.ok) say("packs", ".dodd/machine.yaml", "It says which packs are off on this PC, so no pack is loaded until it can be read. Correct the file, then retry.", bare(overrides.message ?? ""));
+  if (!overrides.ok) say("packs", ".dodd/machine.yaml", "It says which packs are off on this computer, so no pack is loaded until it can be read. Correct the file, then retry.", bare(overrides.message ?? ""));
   // The pack host reads such a file as "no pack is named", since it does not have the word for it.
-  else if (!mapping(path.join(WORKSPACE_ROOT, ".dodd", "machine.yaml"))) say("packs", ".dodd/machine.yaml", "It says which packs are off on this PC, and its content is damaged, so every pack counts as on. Correct the file, then retry.");
+  else if (!mapping(path.join(WORKSPACE_ROOT, ".dodd", "machine.yaml"))) say("packs", ".dodd/machine.yaml", "It says which packs are off on this computer, and its content is damaged, so every pack counts as on. Correct the file, then retry.");
   const lock = readPacksLockFile(path.join(WORKSPACE_ROOT, LOCK_FILE_NAME));
   if (!lock.ok) say("packs", LOCK_FILE_NAME, "It is the shared list of packs, and no pack is loaded until it can be read. Correct the file, then retry.", bare(lock.errors[0]?.message ?? ""));
 

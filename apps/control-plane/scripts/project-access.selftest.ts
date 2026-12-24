@@ -92,7 +92,7 @@ async function main() {
     assert.deepEqual(r.filter((x) => x.granted).map((x) => x.id).sort(), ["action:project.data.save", "action:project.feed.read", "action:task.get", "feed:btc", "feed:eth", "save:notes"]);
     const eth = r.find((x) => x.id === "feed:eth")!;
     assert.deepEqual([eth.granted, eth.on], [true, false]);
-    assert.match(eth.note!, /not set up on this PC/);
+    assert.match(eth.note!, /not set up on this computer/);
   });
 
   await check("a revoke removes only what was named, and the last one removes the entry", () => {
