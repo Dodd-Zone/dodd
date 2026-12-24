@@ -272,6 +272,26 @@ export function noteTree(seen, pid, leader, rows = processSnapshot()) {
 }
 
 /**
+ * What the supervisor has written since `since` (ms) about the processes it runs (pid and start time): it
+ * changes when one is started again. '' for a start without a supervisor.
+ */
+export function roleSignature(ws, since) {
+  const dir = path.join(ws, '.dodd', 'run');
+  let names;
+  try { names = fs.readdirSync(dir).filter((name) => /^role-[a-z][a-z0-9-]*\.json$/.test(name)).sort(); } catch { return ''; }
+  return names.flatMap((name) => {
+    const role = readJson(path.join(dir, name));
+    return Date.parse(role?.startedAt) >= since ? [`${name} ${role.pid} ${role.startedAt}`] : [];
+  }).join();
+}
+
+/**
+ * Whether the process list is worth reading again: on Windows that starts a PowerShell and takes processor
+ * time, so only when the supervisor started something, or after long; more often where nothing tells.
+ */
+export const lookDue = ({ signature, seen, ageMs }) => signature !== seen || ageMs >= (signature ? 10 * 60_000 : 60_000);
+
+/**
  * noteTree again, for a tree that changes while it lives: what has ended is forgotten first, so nothing is
  * ever found through a parent that has ended.
  */
@@ -415,13 +435,13 @@ async function endSpawned({ ws, child, tree: { look, seen, root }, ended, stop }
 }
 
 /** Start the runner and wait. 0 once this workspace's dashboard answers from the runner's own processes. */
-export async function startBackground({ ws, port, strategy, command, env, timeoutS, stop }) {
+export async function startBackground({ ws, port, strategy, command, env, timeoutS, stop, start = startRunner }) {
   let interrupted = false;
   const interrupt = () => { interrupted = true; };
   process.on('SIGINT', interrupt); // before the spawn: from here on, an end is an end of the runner too
   try {
     const since = Date.now() - 1000;
-    const { child, pid } = startRunner({ ws, args: [ws, String(port), strategy, ...command], env });
+    const { child, pid } = start({ ws, args: [ws, String(port), strategy, ...command], env });
     await new Promise((resolve, reject) => { child.once('spawn', resolve); child.once('error', reject); });
     child.unref();
     const dir = logDirOf(ws);
@@ -441,6 +461,7 @@ export async function startBackground({ ws, port, strategy, command, env, timeou
       if (await listening(port) && await answers() && !ended()) {
         // Only said once the runner has seen it too: from then on a crash is a crash of a running Dodd.
         for (let i = 0; i < 50 && !ended() && !backgroundRecord(ws)?.ready; i++) await delay(300);
+        if (ended()) break; // gone meanwhile: nothing runs, so this is a failed start
         if (pid() !== child.pid) { // the helper: gone before this command is, so nothing holds the caller's output
           const over = new Promise((resolve) => child.once('exit', resolve));
           child.ref();

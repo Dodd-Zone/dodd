@@ -8,7 +8,7 @@
 // (Not in argv: on Windows it is started through ShellExecute, which cuts a long command line.)
 // A console process started by a process without a console opens a window on Windows. So the child gets a
 // hidden console (windowsHide), and everything below it shares that one.
-// DODD_RUNNER_RESTART_WAITS_MS ("200,200"), DODD_RUNNER_STABLE_MS and DODD_RUNNER_NOTE_MS are for tests only.
+// DODD_RUNNER_RESTART_WAITS_MS ("200,200") and DODD_RUNNER_STABLE_MS are for tests only.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -17,7 +17,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { takeLock } from '../../../packages/core-lib/src/locks.mjs';
 import { readJson } from '../../../packages/core-lib/src/scheduler-lease.mjs';
 import { EXIT_HELD, EXIT_NO_CLAIM, EXIT_NO_IDENTITY, EXIT_NO_LOG, RESTART_WAITS_MS, STABLE_MS, START_MARK, afterExit, askDashboard, backgroundFile,
-  dropClaim, endTree, endedFile, newRecord, noteTree, ownRecord, renewTree, stopAsked, stopFile, writeEnded } from './background.mjs';
+  dropClaim, endTree, endedFile, lookDue, newRecord, noteTree, ownRecord, renewTree, roleSignature, stopAsked, stopFile, writeEnded } from './background.mjs';
 import { listening } from './action-runtime.mjs';
 import { chainTo, processSnapshot, sameProcess } from './dashboard-ownership.mjs';
 import { lineMasker, secretValues } from './log-mask.mjs';
@@ -29,8 +29,8 @@ const [ws, port, strategy, ...command] = JSON.parse(process.env.DODD_RUNNER_STAR
 delete process.env.DODD_RUNNER_START; // not for what it starts
 const waits = /^\d+(,\d+)*$/.test(process.env.DODD_RUNNER_RESTART_WAITS_MS ?? '') ? process.env.DODD_RUNNER_RESTART_WAITS_MS.split(',').map(Number) : RESTART_WAITS_MS;
 const stableMs = Number(process.env.DODD_RUNNER_STABLE_MS) > 0 ? Number(process.env.DODD_RUNNER_STABLE_MS) : STABLE_MS;
-// How often the processes are noted again. On Windows the list takes about a second to read, and blocks.
-const noteMs = Number(process.env.DODD_RUNNER_NOTE_MS) > 0 ? Number(process.env.DODD_RUNNER_NOTE_MS) : process.platform === 'win32' ? 10_000 : 3000;
+// How often the supervisor's records are looked at, which is cheap; lookDue says when the processes are.
+const CHECK_MS = 3000;
 let runner;
 try { runner = processSnapshot().get(process.pid); } catch { /* refused below */ }
 if (!sameProcess(runner, runner)) process.exit(EXIT_NO_IDENTITY);
@@ -156,9 +156,15 @@ function run() {
     });
     const tree = new Map();
     let readyAt = null, over = false, probe = null, noting = null, wait = 500;
+    const since = Date.now();
+    let seen = '', lookedAt = 0;
+    const note = (read) => {
+      const signature = roleSignature(ws, since);
+      try { read(); seen = signature; lookedAt = performance.now(); } catch { /* processes cannot be read */ }
+    };
     const noteAgain = () => {
-      try { renewTree(tree, child.pid, runner); } catch { /* processes cannot be read */ }
-      noting = setTimeout(noteAgain, noteMs);
+      if (lookDue({ signature: roleSignature(ws, since), seen, ageMs: performance.now() - lookedAt })) note(() => renewTree(tree, child.pid, runner));
+      noting = setTimeout(noteAgain, CHECK_MS);
     };
     // Restarting needs a proof that the dashboard was up, and its processes: a crash can leave some behind.
     const look = async () => {
@@ -170,11 +176,11 @@ function run() {
       if (!mine) { probe = setTimeout(look, wait = Math.min(wait * 1.2, 2000)); return; }
       readyAt = Date.now();
       // What comes up later hangs under these, and is found from them.
-      try { noteTree(tree, child.pid, runner); } catch { /* processes cannot be read */ }
+      note(() => noteTree(tree, child.pid, runner));
       own('dashboard ready');
       tell({ restarting: null, ready: true });
       // The supervisor can start a new dashboard at any time, and a crash leaves it behind.
-      noting = setTimeout(noteAgain, noteMs);
+      noting = setTimeout(noteAgain, CHECK_MS);
     };
     probe = setTimeout(look, 500);
     const settle = (code, signal, error = null) => {

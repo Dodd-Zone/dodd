@@ -13,7 +13,7 @@ import http from 'node:http';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { RESTART_WAITS_MS, afterExit, alreadyRunning, askBackgroundStop, backgroundFile, backgroundRecord, endTree, endedNote, liveBackground, newRecord, renewTree, runnerGone, startBackground, stopFile, takeStartFlags } from './lib/background.mjs';
+import { RESTART_WAITS_MS, afterExit, alreadyRunning, askBackgroundStop, backgroundFile, backgroundRecord, endTree, endedNote, liveBackground, lookDue, newRecord, renewTree, roleSignature, runnerGone, startBackground, stopFile, takeStartFlags } from './lib/background.mjs';
 import { adapterStatus } from './adapter-action.mjs';
 import { chainTo, processSnapshot, sameProcess } from './lib/dashboard-ownership.mjs';
 import { SHAPES, lineMasker, maskLine, secretValues } from './lib/log-mask.mjs';
@@ -247,6 +247,33 @@ async function faults() {
   const renewed = [...noted.keys()].join();
   renewTree(noted, 10, leader, new Map([proc(10, process.pid, 1), proc(13, 11, 4), proc(14, 11, 5)]));
   check('the noted processes follow the tree, and none is found through a parent that has ended', renewed === '10,11,13' && [...noted.keys()].join() === '10,13', { renewed, now: [...noted.keys()] });
+  const roles = path.join(tmp, 'role records'), since = Date.parse('2026-01-01T00:00:00.000Z');
+  const role = (name, pid, at) => write(path.join(roles, '.dodd/run', `role-${name}.json`), JSON.stringify({ pid, startedAt: at }));
+  role('web', 1, '2025-12-31T00:00:00.000Z');
+  const none = roleSignature(roles, since);
+  role('web', 2, '2026-01-01T00:00:01.000Z');
+  const up = roleSignature(roles, since);
+  role('web', 3, '2026-01-01T00:00:02.000Z');
+  check('the supervisor records show a restart, and an earlier run\'s records count as none', none === '' && up !== '' && roleSignature(roles, since) !== up, { none, up });
+  check('the process list is read after a restart, else after 10 minutes, or 1 where nothing tells',
+    lookDue({ signature: 'b', seen: 'a', ageMs: 0 }) && !lookDue({ signature: 'a', seen: 'a', ageMs: 599_000 }) && lookDue({ signature: 'a', seen: 'a', ageMs: 600_000 }) &&
+    !lookDue({ signature: '', seen: '', ageMs: 59_000 }) && lookDue({ signature: '', seen: '', ageMs: 60_000 }));
+
+  // A start that ends after its dashboard answered and before its runner noted it: nothing runs.
+  const gone = path.join(tmp, 'ends at once'), gonePort = await freePort(), script = path.join(tmp, 'answers-then-ends.mjs');
+  write(path.join(gone, 'dodd.config.yaml'), 'instance:\n  name: fixture\n  kind: personal\n');
+  write(script, `import http from 'node:http';
+const [port, config] = process.argv.slice(2);
+http.createServer((req, res) => res.end(JSON.stringify(req.url.startsWith('/api/health') ? { schema: 'dodd.health/1', roles: { web: { pid: process.pid } } } : { path: config }))).listen(Number(port), '127.0.0.1');
+setTimeout(() => process.exit(3), 8000);
+`);
+  const stand = () => { const child = spawn(process.execPath, [script, String(gonePort), path.join(gone, 'dodd.config.yaml')], { stdio: 'ignore', windowsHide: true }); return { child, pid: () => child.pid }; };
+  const said = [], { log: print, error } = console;
+  console.log = console.error = (line) => said.push(String(line));
+  let code;
+  try { code = await startBackground({ ws: gone, port: gonePort, strategy: 'standard', command: [], env, timeoutS: 60, stop: async () => 0, start: stand }); }
+  finally { Object.assign(console, { log: print, error }); }
+  check('a start that ends before its runner has noted it is a failed start', code === 3 && /did not start in the background: the start ended with 3/.test(said.join('\n')) && !/Dodd runs in the background/.test(said.join('\n')), { code, said });
   check('a port that stays taken is named, not called a crash', /could not start: the port is taken by another program/.test(afterExit({ code: 2, ready: true, taken: true, restarts: 3 }).why));
   check('no crash: a stop, a good end, a signal, a start that never came up',
     [{ stopped: true }, { code: 0 }, { ending: true }, { ready: false }].every((m) => !afterExit({ ...base, ...m }).restart));
@@ -865,7 +892,7 @@ async function stock() {
   const facts = () => readJson(path.join(ws, '.dodd/fixture-dashboard.json'));
   const run = (...args) => dodd(core, ws, args);
 
-  let r = await dodd(core, ws, ['start', '-d', ...at], { env: { DODD_RUNNER_NOTE_MS: '2000' } });
+  let r = await run('start', '-d', ...at);
   check('stock: a background start returns 0 once the dashboard answers', r.status === 0 && await listening(port), `${r.output}\n${logText(ws)}`);
   await readyTimes(ws, 1);
   const up = tree(ws), first = facts();
@@ -889,7 +916,7 @@ async function stock() {
   check('stock: the supervisor restarts a crashed dashboard and the runner stays', await until(async () => facts()?.pid !== first.pid && await listening(port)) && liveBackground(ws)?.runner.pid === up.record.runner.pid);
   // No restart by the updater in between: the runner has to have noted the supervisor's new dashboard itself.
   // (Only Linux and macOS can fail this: on Windows the new dashboard ends with its launcher.)
-  await sleep(8000);
+  await sleep(6000);
   const later = tree(ws), dashboardNow = facts().pid;
   const first_launcher = readJson(path.join(ws, '.dodd/run/dashboard-owner.json')).owner.pid;
   assert.ok(later.rows.some((x) => x.pid === first_launcher), 'the launcher to kill is under the runner of this workspace');
