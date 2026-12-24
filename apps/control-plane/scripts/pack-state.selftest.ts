@@ -39,10 +39,10 @@ async function main() {
     const { packStates, supervisorPost, turnedOffPack } = await import("../lib/pack-state");
     const { shownState } = await import("../lib/pack-row");
     const { POST } = await import("../app/api/packs/[id]/enabled/route");
-    const { packNav } = await import("../lib/data/packs");
+    const { listPacks } = await import("../lib/data/packs");
     const { ROOT } = await import("../lib/config");
     const state = () => packStates(ROOT, ws).find((p) => p.id === CONTRACT_PACK_ID);
-    const notesPage = () => packNav().some((p) => p.pages.some((page) => page.href.endsWith("/notes")));
+    const notesPage = () => listPacks().some((p) => p.pages.some((page) => page.href.endsWith("/notes")));
     const host = "127.0.0.1:38611";
     const post = (id: string, body: unknown, browser = true) => POST(new Request(`http://${host}/api/packs/${id}/enabled`, {
       method: "POST",

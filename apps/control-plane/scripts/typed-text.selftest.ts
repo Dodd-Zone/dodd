@@ -481,11 +481,41 @@ test("what is typed about a note stays with it, and so does the answer", async (
   await press("Archive");
   await waiting("/api/inbox/archive").answer({ archivedAs: "inbox/triaged/2026-12/c.md" });
   assert.equal(left, 1, "the panel closes");
+  await show("b");
   await press("Undo");
   const back = waiting("/api/inbox/restore");
   assert.deepEqual(back.body, { id: "inbox/triaged/2026-12/c.md" });
-  await back.answer({ restored: "inbox/c.md" });
+  await back.answer({ error: "The file is locked" }, 500);
+  assert.match(document.body.textContent!, /The file is locked/);
+  await press("Retry");
+  const once = waiting("/api/inbox/restore");
+  assert.deepEqual(once.body, back.body, "Retry asks for the same");
+  await once.answer({ restored: "inbox/c.md" });
   assert.match(document.body.textContent!, /“Note c” is back in the Inbox/);
+});
+
+test("an Inbound record that Undo could not bring back is asked for once more by Retry", async () => {
+  const { React, open, ToastHost } = await parts;
+  const { RECORD } = await import("@/components/inbound/InboundRecordPanel");
+  const { RecordContext } = await import("@/components/page/record-context");
+  const row = { id: "github:o/r#1", source: "github", sourceLabel: "GitHub", key: "o/r#1", title: "Repair the gate", time: null, repository: null, project: null, state: "open", decision: null, url: null, activityAt: "2026-12-12T09:12:00Z", archivable: true, detail: {}, task: null, tasksUnread: null };
+  const form = await open(), footer = document.body.appendChild(document.createElement("div"));
+  const record = { id: row.id, title: row.title, param: "record", read: async () => {}, current: true, gone: false, trashed: false, leave: () => {}, footer };
+  await form.draw(React.createElement(React.Fragment, null, React.createElement(ToastHost), React.createElement(RecordContext.Provider, { value: record }, RECORD.sections(row as never, { level: 3 }))));
+  const previous = { archivedAt: "2026-12-01T00:00:00Z", activityAt: null };
+  await press("Archive in Dodd");
+  await waiting("/api/inbound/archive").answer({ previous });
+  await press("Undo");
+  const back = waiting("/api/inbound/archive");
+  assert.deepEqual([back.body.archived, back.body.previous], [false, previous]);
+  await back.answer({ error: "The file is locked" }, 500);
+  assert.match(document.body.textContent!, /“Repair the gate” is still archived: The file is locked/);
+  await press("Retry");
+  const again = waiting("/api/inbound/archive");
+  assert.deepEqual(again.body, back.body, "for the same");
+  await again.answer({ previous: null });
+  assert.ok(!button("Retry"));
+  footer.remove();
 });
 
 /** Everything this browser keeps of what was typed. */

@@ -43,10 +43,9 @@ after(() => {
 });
 
 test("a pack's page is found, and one that is declared wrongly is not", async () => {
-  const { listPacks, packNav } = await import("../lib/data/packs");
+  const { listPacks } = await import("../lib/data/packs");
   const pack = listPacks().find((p) => p.id === "sample-pack");
-  assert.deepEqual(pack?.pages.map((p) => [p.id, p.today, p.sources]), [["reviews", true, []]]);
-  assert.ok(packNav().some((p) => p.pages.some((page) => page.href === "/packs/sample-pack/reviews")));
+  assert.deepEqual(pack?.pages.map((p) => [p.href, p.today, p.sources]), [["/packs/sample-pack/reviews", true, []]]);
 });
 
 test("not written yet is empty; everything else that can't be used says so, and reads again after the repair", (t) => {
