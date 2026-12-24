@@ -6,7 +6,7 @@
 //   - a saved due date, status and title are said, and so are reports marked read and the end of a release check;
 //   - a retry that works and "Remove" leave the focus somewhere;
 //   - while a record's page is read again, its due dates stay;
-//   - no single key acts while a dialog is open, and j, k and / work in every list, also where the open row has left it;
+//   - no single key acts while a dialog is open, and j, k and / work in the lists of the page kit;
 //   - names that stood many times in one place say which one, and the phone's "More" says where it is.
 // Run: node --import tsx scripts/focus-and-words.selftest.ts
 import assert from "node:assert/strict";
@@ -490,21 +490,6 @@ async function onWide(go: () => Promise<void>) {
     Object.assign(page, { matchMedia: before[1] });
   }
 }
-
-test("where the open row has left the list by itself, j and k go on from where it stood", () => onWide(async () => {
-  const { open, act } = await parts;
-  const all = ["a", "b", "c", "d"];
-  for (const [id, pressed, to] of [["b", "j", "c"], ["b", "k", "a"], ["a", "j", "b"], ["a", "k", null], ["d", "k", "c"], ["d", "j", null]] as const) {
-    const opened: string[] = [];
-    const record = { id, open: (next: string) => { opened.push(next); } };
-    const at = await open();
-    await at.draw(await listOf(all, record));
-    await at.draw(await listOf(all.filter((one) => one !== id), record));
-    await key(document.body, pressed);
-    assert.deepEqual(opened, to ? [to] : [], `${pressed} where ${id} stood`);
-    await act(() => forms.pop()!.unmount());
-  }
-}));
 
 test("where a search has taken the open row away, j begins at the first one that is found", () => onWide(async () => {
   const { open, act } = await parts;

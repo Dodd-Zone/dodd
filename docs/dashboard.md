@@ -574,8 +574,7 @@ some of them. Which groups are closed is kept in the browser; a link to a task i
 drawn at first, then Show more.
 
 With a task open, ↑ and ↓ (from a row) and j and k (from anywhere but a field, while single-key shortcuts are on) go to
-the next or previous task and replace the address. Without one, they move the focus only. When the open task leaves the
-list, for example because it was set to Done under "Open", they go on from where it stood.
+the next or previous task and replace the address. Without one, they move the focus only.
 
 **Create task** (`components/tasks/create/`, also in the palette and at `/tasks?create=1`) is a dialog, on a phone at the lower edge, with what a new
 task needs; Do it on, Estimate, Waiting on, Jira and the links of the work are set in its panel. The owner is always you: agents make their own
@@ -2018,7 +2017,7 @@ choice is kept in the browser's storage, key `dodd.shortcuts`); Ctrl K and Esc a
 | `1`-`7` | global | Go to the nth rail destination (Overview 1, Review 2, Projects 3, Work 4, Knowledge 5, Activity 6, System 7) |
 | `j` / `k` | the lists of the page kit (`components/page/ListPage.tsx`: Tasks, Roadmaps, Projects, Feed, Library and the others, but not Providers, whose rows are no links), a roadmap's steps, Inbound | Next / previous row. A record that is open beside the list moves along |
 | ↑ / ↓ | the same without Inbound, from a row or the title of the open record | The same |
-| `/` | the lists of the page kit, a roadmap's steps | Focus search |
+| `/` | the lists of the page kit that have a search, a roadmap's steps | Focus search |
 | `r` | Library | Refresh |
 | `m` | Library | Mark the open report read or unread |
 | Esc | Library | Close the document |

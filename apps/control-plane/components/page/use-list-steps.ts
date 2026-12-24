@@ -21,11 +21,9 @@ export interface OpenRecord<R> {
 /**
  * The open record in its list. It is scrolled into view once, when it opens, and ↑/↓ (from a row, or from the title of its record, where Enter
  * leads) and j/k (from anywhere but a field, where the owner has them on) go to the row before or after. Beside the list the record moves
- * along; without one, and in a list whose rows lead to pages of their own (no `record`), only the focus moves. Where the open row has left the list,
- * such as a task that was set to Done under "Open", the steps go on from where it stood.
+ * along; without one, and in a list whose rows lead to pages of their own (no `record`), only the focus moves.
  * `ids`: the records of the drawn rows, in their order; none for a board. Returns `stay()`: a filter or the search changes by hand, and from then on the
- * place in the list is the reader's, also when the open record's row goes and comes back. Where it stood says nothing about the rows that are found then:
- * the steps begin at the first one.
+ * place in the list is the reader's, also when the open record's row goes and comes back.
  */
 export function useListSteps(list: RefObject<HTMLElement | null>, record: OpenRecord<never> | undefined, ids: readonly string[]) {
   const id = record?.id ?? null;
@@ -34,13 +32,6 @@ export function useListSteps(list: RefObject<HTMLElement | null>, record: OpenRe
   const all = () => Array.from(list.current?.querySelectorAll<HTMLElement>(LINK) ?? []);
 
   const place = () => (drawn || id === null ? at : all().findIndex((link) => cardOf(link) === id));
-  /** Where the open record stood last. `other`: the reader has changed what the list shows since it opened, and then that says nothing. */
-  const stood = useRef<{ id: string | null; at: number | null; other: boolean }>({ id, at: null, other: false });
-  useLayoutEffect(() => {
-    if (stood.current.id !== id) stood.current = { id, at: null, other: false };
-    const now = place();
-    if (now >= 0 && !stood.current.other) stood.current.at = now;
-  });
 
   const seen = useRef({ id, done: false });
   useLayoutEffect(() => {
@@ -80,10 +71,8 @@ export function useListSteps(list: RefObject<HTMLElement | null>, record: OpenRe
     const from = inList && here !== list.current ? here : links[place()];
     const down = e.key === "ArrowDown" || e.key === "j";
     const side = down ? Node.DOCUMENT_POSITION_FOLLOWING : Node.DOCUMENT_POSITION_PRECEDING;
-    const gone = !from && stood.current.id === id ? stood.current.at : null;
-    const ahead = from ? shown.filter((a) => a !== from && from.compareDocumentPosition(a) & side)
-      : gone !== null ? shown.filter((a) => down === links.indexOf(a) >= gone) : down ? shown : [];
-    const next = ahead.at(down ? 0 : -1);
+    const ahead = from ? shown.filter((a) => a !== from && from.compareDocumentPosition(a) & side) : shown;
+    const next = down ? ahead[0] : from ? ahead.at(-1) : undefined;
     if (!next) return; // past the last row, or no rows at all: the page scrolls as it does without this
     e.preventDefault();
     next.focus({ preventScroll: true });
@@ -101,10 +90,7 @@ export function useListSteps(list: RefObject<HTMLElement | null>, record: OpenRe
     window.addEventListener("keydown", on);
     return () => window.removeEventListener("keydown", on);
   }, []);
-  return () => {
-    seen.current.done = true;
-    stood.current = { id, at: null, other: true };
-  };
+  return () => { seen.current.done = true; };
 }
 
 function dialogOpen() {
