@@ -446,7 +446,7 @@ A panel that is no dialog calls the hook instead: `useCloseRequest(open, () => s
 | Component | Props | Knobs | Parts |
 | --- | --- | --- | --- |
 | **ColourField** (`colour-field.css`) | `value` or `defaultValue` ("#3DDC97", `''` for none), `onValueChange`, `name`, and every other prop of the `<input>` | `--input-height` | `frame`, `sample`, `control`, `error` |
-| **EditableCollection** (`editable-collection.css`) | `label`, `noun`, `items` (`id`, `name`, `fields`, `usedBy`, `replacement`, `error`), `removed`, `onAdd`, `onRename`, `onMove`, `onRemove`, `onRestore`, `headingLevel`, `hideLabel` | `--collection-name-width` | `head`, `title`, `items`, `item`, `line`, `handle`, `name`, `fields`, `error`, `replace`, `used`, `choice`, `empty`, `removed`, `spoken` |
+| **EditableCollection** (`editable-collection.css`) | `label`, `noun`, `items` (`id`, `name`, `fields`, `usedBy`, `usedHref`, `replacement`, `error`), `removed`, `onAdd`, `onRename`, `onMove`, `onRemove`, `onRestore`, `noReplacement`, `as`, `headingLevel`, `hideLabel` | `--collection-name-width` | `head`, `title`, `items`, `item`, `line`, `handle`, `name`, `fields`, `error`, `replace`, `used`, `choice`, `empty`, `removed`, `spoken` |
 
 - **ColourField** works like the date and the time: it reads "3ddc97" and "#3d9" too and writes them in one way.
 - **EditableCollection** keeps nothing. Each change goes to the host, which gives back the new `items`; leave a handler out and its control is gone.

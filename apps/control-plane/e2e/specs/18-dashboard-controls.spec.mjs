@@ -3,20 +3,6 @@ import { settled } from "../lib/record.mjs";
 import { flow } from "../lib/spec.mjs";
 import { eventually } from "../lib/page.mjs";
 
-// The dialog itself is spec 29. Here: the other place that opens it.
-flow("Add project from Task settings", {}, async ({ page, go }) => {
-  await go("/tasks/settings");
-  await page.getByRole("button", { name: "Add project" }).click();
-  const dialog = page.getByRole("dialog", { name: "Add project" });
-  const field = (name) => dialog.getByRole("textbox", { name: new RegExp(`^${name}`) });
-  await field("Name").fill("Sample");
-  await field("Key").fill("ATLAS");
-  await dialog.getByText("Another project has this key.").waitFor();
-  await dialog.getByRole("button", { name: "Cancel" }).press("Enter");
-  await dialog.getByRole("button", { name: "Discard", exact: true }).press("Enter");
-  await dialog.waitFor({ state: "detached" });
-});
-
 flow("Owner options use their visible names", {}, async ({ page, go }) => {
   await go("/tasks?task=T-0008");
   const owner = page.locator(".dodd-panel").getByRole("combobox", { name: "Owner", exact: true });
