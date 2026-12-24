@@ -118,7 +118,7 @@ function Actions({ record }: { record: InboundRecord }) {
       <div className="inbound-foot">
         {task.error && !record.task ? <InlineAlert tone="error" text={task.error} /> : null}
         {error ? <InlineAlert tone="error" text={`Not ${archived ? "restored" : "archived"}: ${error}`} /> : null}
-        {free && record.tasksUnread ? <InlineAlert tone="warning" text={`This record may have a task already: ${record.tasksUnread}`} /> : null}
+        {free && record.tasksUnread ? <InlineAlert tone="warning" text="This record may have a task already: not all tasks can be read. Repair what Details names before you make another one." sources={[{ name: "Tasks", reason: record.tasksUnread }]} /> : null}
         {free ? <Button variant="primary" busy={task.busy} busyLabel="Making the task…" onClick={() => void task.make()}>Make a task</Button> : null}
         {record.archivable ? <Button variant={free ? "secondary" : "primary"} busy={busy} onClick={() => void toggle()}>{archived ? "Restore" : "Archive in Dodd"}</Button> : null}
         <p className="dodd-none">
