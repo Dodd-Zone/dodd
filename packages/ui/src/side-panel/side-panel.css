@@ -72,6 +72,8 @@
   overflow-y: auto;
 }
 .dodd-panel > [data-part='body'] > [data-part='notice'] + .dodd-panel-section { border-top-width: 0; }
+/* The same where the host has the sections in a box of its own. */
+.dodd-panel > [data-part='body'] > [data-part='notice'] + * { --_first-line: 0px; }
 .dodd-panel > [data-part='footer'] {
   position: sticky;
   z-index: 3;

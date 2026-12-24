@@ -60,7 +60,7 @@ export function barOf(item: Pick<ReviewQueueItem, "actions">, files: readonly Re
   return {
     choices: posting ? [...choices, { id: NOT_POSTED, label: "Back", effect: choices.length ? "Posts nothing." : "What the leak scan found can't be posted from here. Nothing is posted.", tone: "quiet" }] : choices,
     checks: offered.some((a) => a.needs.includes("reviewed")) ? [REVIEWED] : [],
-    note: noted.length ? { label: "Your note", placeholder: `Your note, for “${joined(noted.map((a) => a.label))}”` } : undefined,
+    note: noted.length ? { label: "Your note", placeholder: `Your note, for ${joined(noted.map((a) => `“${a.label}”`))}` } : undefined,
     picks: open.some((a) => a.needs.includes("target")),
   };
 }
@@ -81,8 +81,8 @@ export type Outcome =
   /** `heed`: something about it didn't go as asked, so the page doesn't go on by itself. `link`: what came of it. */
   | { state: "applied"; message: string; heed?: boolean; link?: string }
   | { state: "already"; at: string | null }
-  /** `changed`: the item isn't what was shown any more, so it has to be read again. `still`: it was done, and the item waits all the same. */
-  | { state: "failed"; message: string; changed?: boolean; still?: boolean }
+  /** `changed`: the item isn't what was shown any more, so it has to be read again. `still`: it was done, and the item waits all the same. `details`: the exact words of a fault that `message` says plainly. */
+  | { state: "failed"; message: string; changed?: boolean; still?: boolean; details?: string }
   | { state: "uncertain" };
 
 const sentence = (s: string) => (/[.!?…]$/.test(s) ? s : `${s}.`);
@@ -111,6 +111,11 @@ function cameOf(effect: string, body: Record<string, unknown>): { words: string[
   }
   return { words: [effect, ...warning].filter(Boolean), heed: warning.length > 0 };
 }
+/** What the lists of lesson candidates and ideas say when their file is damaged (packages/lessons/src/queue-state.mjs). */
+const DAMAGED_LIST = /^(Invalid queue JSON|Unsupported or invalid queue state): /;
+/** The same said plainly, without the path that is in it. Null for any other fault. */
+export const damagedList = (error: unknown): { message: string; details: string } | null =>
+  typeof error === "string" && DAMAGED_LIST.test(error) ? { message: "Nothing was decided: the file with this list is damaged. It has to be repaired first.", details: error } : null;
 /** What the answer of a route means. `body`: null for one that isn't JSON, such as the page of a server in between. */
 export function outcomeOf(action: Pick<ReviewAction, "label" | "effect">, status: number, body: Record<string, unknown> | null): Outcome {
   if (status >= 200 && status < 300 && body) {
@@ -123,6 +128,8 @@ export function outcomeOf(action: Pick<ReviewAction, "label" | "effect">, status
   // Without words of the dashboard itself nobody knows how far it came.
   if (!body) return status >= 500 || status < 300 ? { state: "uncertain" } : { state: "failed", message: `The dashboard answered with an error (${status}).` };
   if (status === 409 && body.reason === "decided") return { state: "already", at: typeof body.at === "string" ? body.at : null };
+  const damaged = damagedList(body.error);
+  if (damaged) return { state: "failed", ...damaged };
   const message = typeof body.error === "string" && body.error ? sentence(body.error) : `The dashboard answered with an error (${status}).`;
   return { state: "failed", message, ...(status === 409 && body.reason === "changed" ? { changed: true } : {}) };
 }

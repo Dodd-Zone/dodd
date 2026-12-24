@@ -240,7 +240,8 @@ check("the count is wired from the server signals to the rail badge, partial or 
   assert.ok(railNav.includes("counts={waiting}"), "the rail gets both");
   const phoneTabs = shell.match(/<PhoneTabs\b[\s\S]*?\/>/)?.[0] ?? "";
   assert.ok(phoneTabs.includes("waiting={waiting}"), "and so do the phone tabs");
-  assert.match(read("app/review/page.tsx"), /<ReviewHistory view=\{loadHistoryPage\(\)\} \/> : <ReviewQueue view=\{loadReviewPage\(\)\} \/>/, "each tab has its own reader");
+  assert.match(read("app/review/page.tsx"), /waiting = history \? undefined : loadReviewPage\(\);/, "History reads nothing of what waits");
+  assert.match(read("app/review/page.tsx"), /<ReviewHistory view=\{loadHistoryPage\(\)\} \/> : <ReviewQueue view=\{waiting\} recent=\{waiting\?\.then\(\(\) => loadRecentDecisions\(\)\)\} \/>/, "each tab has its own reader, and the last decisions wait for the list");
   assert.match(read("app/review/page.tsx"), /renamedItem\(query\);\s+if \(moved\) redirect\(moved\);/, "a link from 0.65.0 goes on to the item");
   assert.match(read("app/review/[kind]/[...id]/page.tsx"), /currentReviewId\(/, "also on the item's own page");
   // The read is one listAllUpdates call: listUpdates per project took about 18 s on a real workspace and blocks the process.
