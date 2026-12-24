@@ -866,20 +866,12 @@ function* writtenReasons(call, command, textOnly, filled) {
   /** What the steps of this pipe have listed so far, for a program that deletes what it is handed. */
   let piped = [];
   let fewer = false;
-  let moved = null;
   for (const [i, step] of steps.entries()) {
     if (i > 0 && !/^(?:&&|\|)$/.test(ends[i - 1] ?? "")) folders = all;
     if (ends[i - 1] !== "|") {
       piped = [];
       fewer = false;
     }
-    // After `cd x || exit` it is only x.
-    if (moved && ends[i - 1] === "||" && /^\s*(?:exit|return)\b/.test(step)) {
-      all = moved;
-      folders = all;
-      continue;
-    }
-    moved = null;
     for (const name of step.includes("=") ? namesSet(step) : []) own.add(name);
     // The same step in the same folders was judged before; in a pipe it also hands something on, and a `cd` moves.
     const before = judged.get(folders) ?? judged.set(folders, new Set()).get(folders);
@@ -892,7 +884,6 @@ function* writtenReasons(call, command, textOnly, filled) {
         const to = shellPath(words.slice(1).find((w) => !/^[-/]\w?$/.test(w) && !/^-/.test(w)) ?? "~", ws, own);
         const next = /[$`*?]/.test(to) ? [] : [...new Set((folders.length ? folders : [cwd]).map((f) => path.resolve(f, to)).filter((f) => f.length < FOLDER_MAX))];
         folders = next;
-        moved = next;
         if (next.some((f) => !all.includes(f))) all = [...new Set([...all, ...next])].slice(-20);
         continue;
       }

@@ -176,7 +176,13 @@ try {
   rows("programs that only read or run something", "pass", [
     ...["shasum -a 256", "sha512sum", "b2sum", "shellcheck", "yamllint", "actionlint", "npx jsonlint", "npx markdownlint", "npx prettier --check", "tokei", "cloc", "gitleaks dir", "lsof", "fd x", "eza -la", "ncdu", "yq '.a'", "npx eslint", "sort", "gzip -c", "gawk '{print}'"].map((p) => `${p} ../dodd-core/plugins/dodd/hooks/lessons-hook.mjs`),
     "shasum .claude/settings.json", "yamllint ../packages/p1/dodd.pack.yaml", "yq -i '.a = 1' content/a.yaml", "sort -o out.txt ../dodd-core/x.mjs", "uv run x.py --core ../dodd-core", "make -C ../dodd-core test", "npx playwright test --config ../dodd-core/x.ts",
-    'echo x > ".dodd/notes-$(date +%F).md"', "echo x >> .dodd/notes-$(date +%F).md", "rm linked_modules", "rm -f linked_modules", 'D=$(mktemp -d); cd "$D" || exit 1; mkdir -p .claude; echo "{}" > .claude/settings.json', 'cd "$D" || exit 1\nmkdir -p .claude\necho "{}" > .claude/settings.json', "cmd //c rmdir //s //q node_modules", "cmd //c del out.txt", `cmd //c rmdir //s //q "${T}"`,
+    'echo x > ".dodd/notes-$(date +%F).md"', "echo x >> .dodd/notes-$(date +%F).md", "rm linked_modules", "rm -f linked_modules", "cmd //c rmdir //s //q node_modules", "cmd //c del out.txt", `cmd //c rmdir //s //q "${T}"`,
+  ]);
+  rows("the folder a later step runs in", "deny", [
+    "(cd web || exit 1; npm run build)\nrm -rf ../dodd-core/x", '(cd "$D" || exit 1; npm run build)\ncp a.mjs ../dodd-core/plugins/dodd/hooks/', '(cd "$D" || exit 1; npm run build)\nsed -i s/a/b/ .claude/settings.json', '(cd "$D" || exit 1; npm run build)\nrm .dodd/decisions/d-1.json', '(cd "$D" || exit 1; npm run build)\necho "{}" > .claude/settings.json',
+    'f() { cd "$1" || return; npm test; }\nf web\necho "{}" > .claude/settings.json', "(cd sub || exit 1; npm i); rm -rf ../dodd-core", "(cd sub || exit 1; npm run build) && cp -r sub/dist/* ../dodd-core/plugins/", "(cd sub || exit 1; npm i); sed -i s/a/b/ .claude/settings.json", "(cd sub || exit 1; npm i); echo '{}' > .dodd/decisions/d-1.json", "(cd sub || exit 1; npm i); rm -rf .dodd",
+    "for d in a b; do (cd $d || exit; git pull); done\nrm -rf ../packages/p1", "f() { cd sub || return 1; npm i; }; rm -rf ../dodd-core", "if [ -d sub ]; then cd sub || exit 1; fi\nrm -rf ../dodd-core", "pushd sub || exit 1; npm i; popd; rm -rf ../dodd-core", 'cd "$D" || exit 1\nmkdir -p .claude\necho "{}" > .claude/settings.json',
+    '(cd "$D" && npm test); rm -rf ../dodd-core', "cd sub || exit 1; cd ..; rm -rf ../dodd-core",
   ]);
   rows("what stays protected beside it", "deny", ["rm -rf linked_modules/", "rm linked_modules/dodd/hooks/lessons-hook.mjs", 'echo x > ".dodd/less$X"', 'rm -rf ".dodd/$X"', 'cd "$D" || true; echo "{}" > .claude/settings.json', "cd src || exit 1; rm -rf ../.dodd"]);
   rows("code for an interpreter that touches nothing protected", "pass", [
