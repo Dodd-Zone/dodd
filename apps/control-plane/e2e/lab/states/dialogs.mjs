@@ -1,6 +1,5 @@
 // S07, every question that is asked before something happens, over the pages that ask it. Nothing here deletes, runs, updates or restarts
 // anything: a state ends at the question, or answers the request itself. Dialogs with a form have rows of their own (P07, P16, S04, S06).
-import { approvedApp, grantView } from "@dodd/project-context/project-views";
 import { settled } from "../../lib/record.mjs";
 import { MINE } from "../../fixtures/tasks.mjs";
 import { approveApp } from "../../fixtures/own-tabs.mjs";
@@ -132,7 +131,7 @@ export const S07 = {
     },
     "app-access-revoke": {
       url: "/projects/ATLAS?tab=settings", write: P21.write,
-      change: ({ ws }) => { approveApp(ws); grantView(ws, "ATLAS", { actions: ["task.get"], saves: [], feeds: [], triggers: [], artifact: approvedApp(ws, "ATLAS").artifact, ifRevision: null }); },
+      change: ({ ws, run }) => { approveApp(ws); run("app-grant.mjs"); },
       act: ({ page }) => press(page, page, "Revoke access: Read project tasks"),
       expect: inPage(/^Revoke “Read project tasks”\? .* can't do it any more\./, "Revoke access"),
     },
