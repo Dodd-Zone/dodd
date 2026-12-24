@@ -332,9 +332,12 @@ flow("own.report-fails", desktop, async ({ page, go, shot }) => {
   await alert(page, "This report has a script of its own").waitFor();
 
   // One that is there and hasn't started: nobody can press or reach what isn't seen.
-  const silent = (route) => route.fulfill({ contentType: "text/html", body: "<button style='position:fixed;inset:0;width:100%;height:100%' onclick='this.textContent=1' onfocus='this.textContent=1'>0</button>" });
+  let asked = 0;
+  const silent = (route) => ++asked && route.fulfill({ contentType: "text/html", body: "<button style='position:fixed;inset:0;width:100%;height:100%' onclick='this.textContent=1' onfocus='this.textContent=1'>0</button>" });
   await page.route("**/documents/audit*", silent);
   await go(url("audit"));
+  // The page takes a document that sends nothing for a refused one, reads itself again and gives it a second frame, once.
+  await eventually(async () => assert.equal(asked, 2));
   const button = inside(page).locator("button");
   await button.waitFor({ state: "attached" });
   // With one of these the browser now and then keeps sending presses to the page after the frame is shown, too rarely for own.press to find it.
@@ -345,6 +348,7 @@ flow("own.report-fails", desktop, async ({ page, go, shot }) => {
   await body(page).getByRole("button", { name: "Reload" }).focus();
   for (let n = 0; n < 4; n++) { await page.keyboard.press("Tab"); assert.notEqual(await page.evaluate(() => document.activeElement?.nodeName), "IFRAME"); }
   assert.equal(await button.textContent(), "0");
+  assert.equal(asked, 2, "no press here brings a new frame");
   await page.unroute("**/documents/audit*", silent);
 
   await go(url("gone"));
