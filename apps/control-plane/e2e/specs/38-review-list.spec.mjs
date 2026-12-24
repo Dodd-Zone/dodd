@@ -191,6 +191,17 @@ flow("review.read", both, async ({ page, phone, go, shot }) => {
   assert.deepEqual(touched, [], "and changes no file");
 });
 
+flow("review.tab-name", both, async ({ page, go }) => {
+  const item = (await queue()).items.find((i) => i.decidable);
+  await go(url());
+  const row = links(page).filter({ hasText: item.title }).first();
+  await row.waitFor();
+  // No title in the very task that opens the record: the address has moved on before anyone can answer the change.
+  await row.evaluate((link) => { document.title = ""; link.click(); });
+  await eventually(() => assert.equal(query(page).get("item"), item.id));
+  await eventually(async () => assert.ok((await page.title()).startsWith(item.title.slice(0, 30)), `the tab says “${await page.title()}”`));
+});
+
 flow("review.next", both, async ({ page, phone, go }) => {
   const n = phone ? "one" : "two", ids = [3, 2, 1].map((i) => addQuestion(ws, `fig${n}${i}`, `Fig ${n}, part ${4 - i}?`, { hours: i }));
   await go(url(`?q=fig+${n}`));
