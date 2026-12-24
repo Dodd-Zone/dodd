@@ -16,7 +16,7 @@ const PLAIN = `
 .dodd-error-whole > div { max-width: 720px; margin-inline: auto; }
 .dodd-error-whole h1 { margin-block: 0 24px; font-size: 24px; }
 :where(body) { font-family: system-ui, sans-serif; }
-:where(.dodd-error-whole [data-part='action']) { display: flex; align-items: center; gap: 12px; margin-block: 12px; }
+:where(.dodd-error-whole [data-part='action']) { display: flex; align-items: center; gap: 12px; }
 :where(.dodd-error-whole :is(button, summary)) { min-height: 32px; }
 :where(.dodd-button:not([data-state='busy']) [data-part='busy']) { visibility: hidden; }
 `;
