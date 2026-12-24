@@ -221,5 +221,4 @@ try {
 }
 
 console.log('setting-names selftest: env, JSON, YAML and TOML, damaged files and the command gave no value');
-assert.fail('proof run: a failure in setting-names.selftest.mjs turns the job red (reverted in the next commit)');
 
