@@ -63,13 +63,31 @@ function fitsWrittenOut(data) {
   return true;
 }
 
-// Dashboard dates are Date objects. Tasks and lessons use YAML 1.2 strings.
-// A header above the limit throws, as one that can't be parsed does: every reader already names such a file.
-export function readData(parts, timestamps = false) {
-  const data = parts.language === "json" ? (parts.yaml.trim() ? JSON.parse(parts.yaml) : {})
-    : timestamps ? require("js-yaml").safeLoad(parts.yaml) : require("yaml").parse(parts.yaml);
+function measured(data) {
   if (!fitsWrittenOut(data)) throw new Error(`the header is too large: written out it has more than ${MAX_HEADER_CHARS.toLocaleString("en-US")} characters`);
   return data;
+}
+
+function parse(parts, timestamps) {
+  if (parts.language === "json") return parts.yaml.trim() ? JSON.parse(parts.yaml) : {};
+  return timestamps ? require("js-yaml").safeLoad(parts.yaml) : require("yaml").parse(parts.yaml);
+}
+
+// Dashboard dates are Date objects. Tasks and lessons use YAML 1.2 strings.
+// A header above the limit throws, as one that can't be parsed does: every reader already names such a file.
+export const readData = (parts, timestamps = false) => measured(parse(parts, timestamps));
+
+/** Throws for a text whose header is above the limit. One that can't be parsed has no size: it passes. */
+function refuseTooLarge(raw) {
+  const parts = splitFrontmatter(raw);
+  if (!parts) return;
+  let data;
+  try {
+    data = parse(parts, true);
+  } catch {
+    return;
+  }
+  measured(data);
 }
 
 export function parseFrontmatter(raw) {
@@ -82,7 +100,7 @@ export function joinFrontmatter(header, body) {
 }
 
 export function stringifyFrontmatter(content, data) {
-  const header = require("js-yaml").safeDump(data).trimEnd();
+  const header = require("js-yaml").safeDump(measured(data)).trimEnd();
   const body = content.endsWith("\n") ? content : content + "\n";
   return header === "{}" ? body : joinFrontmatter(header, body);
 }
@@ -110,7 +128,15 @@ function jsonProperties(header) {
   return properties;
 }
 
+/** The text with these fields changed and the rest as it was. Throws when its header is above the limit, before or after. */
 export function patchFrontmatter(raw, updates, quoteStrings = false) {
+  refuseTooLarge(raw);
+  const out = patched(raw, updates, quoteStrings);
+  refuseTooLarge(out);
+  return out;
+}
+
+function patched(raw, updates, quoteStrings) {
   const parts = splitFrontmatter(raw);
   if (!parts && opener.test(raw)) return raw;
   const eol = parts?.open.match(/\r?\n$/)?.[0] ?? (raw.includes("\r\n") ? "\r\n" : "\n");

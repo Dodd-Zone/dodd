@@ -4,7 +4,7 @@
 
 import { patchFrontmatter } from "../lib/frontmatter-patch";
 
-import { patchFrontmatter as patchKeys } from "@dodd/core-lib/frontmatter";
+import { patchFrontmatter as patchKeys, stringifyFrontmatter } from "@dodd/core-lib/frontmatter";
 
 let pass = 0;
 let total = 0;
@@ -91,6 +91,27 @@ check("empty JSON header can be patched", emptyJson.includes('"reviewed": true')
 eq("JSON duplicate key edits change the effective last value only",
   patchKeys('---json\n{"reviewed":false,"reviewed":null}\n---\nB', { reviewed: true }),
   '---json\n{"reviewed":false,"reviewed":true}\n---\nB');
+
+// A header has a limit of 100,000 characters when written out: one above it is not edited, and no edit leads above it.
+const saysOf = (write: () => unknown) => {
+  try {
+    write();
+    return "written";
+  } catch (e) {
+    return (e as Error).message;
+  }
+};
+const lists = `x0: &x0 [${Array(10).fill("a").join(", ")}]\n${[1, 2, 3, 4].map((i) => `x${i}: &x${i} [${Array(10).fill(`*x${i - 1}`).join(", ")}]\n`).join("")}`;
+const nearly = "n".repeat(99_960);
+for (const [name, raw] of [
+  ["a YAML header above the limit", `---\ntitle: x\n${lists}---\nB\n`],
+  ["a JSON header above the limit", `---json\n${JSON.stringify({ title: "x", note: "n".repeat(100_000) })}\n---\nB\n`],
+  ["a YAML header that the edit leads above it", `---\ntitle: x\nnote: ${nearly}\n---\nB\n`],
+  ["a JSON header that the edit leads above it", `---json\n${JSON.stringify({ title: "x", note: nearly })}\n---\nB\n`],
+] as const) check(`${name} is refused`, /too large/.test(saysOf(() => patchFrontmatter(raw, upd))), saysOf(() => patchFrontmatter(raw, upd)));
+check("a new header above the limit is not written", /too large/.test(saysOf(() => stringifyFrontmatter("B\n", { note: "n".repeat(100_000) }))));
+eq("an edit just below the limit is written", patchFrontmatter(`---\nnote: ${nearly}\n---\nB\n`, { a: "b" }), `---\nnote: ${nearly}\na: 'b'\n---\nB\n`);
+eq("a header that is broken YAML is still edited by its lines", patchFrontmatter(`---\ntitle: a: b\nreviewed: false\n---\nB\n`, { reviewed: true }), `---\ntitle: a: b\nreviewed: true\n---\nB\n`);
 
 console.log(`\n${pass}/${total} passed`);
 if (pass !== total) process.exit(1);
