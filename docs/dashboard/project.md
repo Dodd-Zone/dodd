@@ -83,12 +83,12 @@ arrow at its end. An app's own link to a task leaves the project.
 
 What the table says of an app are the words of App access on the Settings tab (`closedApp` in `lib/project-access.ts`).
 
-An app may write only after a press in its frame. The browser reports a very quick first press a few milliseconds after the
-app's request; the request is refused then, and a message asks to press again.
-
 Now and then a browser sends the presses to the page and not into the frame of a report or an app. The page starts such a frame anew by
 itself, unless you have used it already. When that doesn't help, or can't be done, it says "The report doesn't get your presses. Reload the page to use it.", with **Reload the page**
 ([project-hub.md](../project-hub.md)).
+
+An app may write only after a press in its frame. The browser reports a very quick first press a few milliseconds after the
+app's request; the request is refused then, and a message asks to press again.
 
 **The tab a project opens with** (`ui.defaultTab`): when it can't be shown now, or there is none of that name, the Overview
 opens and says so. Settings is never that tab.
