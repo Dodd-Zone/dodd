@@ -333,7 +333,7 @@ flow("inbox.actions", desktop, async ({ page, go }) => {
     assert.deepEqual([fileIn("inbox", "to-archive"), archivedNow("to-archive")], [true, false]);
     await openNote("to-delete");
     await button(page, "Delete").click();
-    await panel(page).getByText("Move to trash? You can restore it in Task settings.").waitFor();
+    await panel(page).getByText("Move “Note to-delete” to trash? You can restore it in Task settings.").waitFor();
     await settled(page);
     await afterWrite(page, dashboard.base, () => button(page, "Move to trash").click());
     await panel(page).waitFor({ state: "detached" });

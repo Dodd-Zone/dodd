@@ -16,10 +16,9 @@ import { StoreBusyError, TaskValidationError } from "@dodd/tasks";
 
 import { CACHE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { sameOriginBrowserRequest } from "@/lib/dashboard-request";
-import { contributions } from "@/lib/data/contributions";
+import { contributions, shutModules } from "@/lib/data/contributions";
 import { buildPackSources, collapseDuplicateRows, listedOnPage, type InboundRow } from "@/lib/data/inbound";
 import { InboundUnreadableError, isMissing, promoteItem } from "@/lib/data/inbound-tasks";
-import { shutModules } from "@/lib/data/overview";
 import { withDeadline } from "@/lib/deadline";
 import { invalidateLinkCache } from "@/lib/links";
 import { makeLogger } from "@/lib/logger";

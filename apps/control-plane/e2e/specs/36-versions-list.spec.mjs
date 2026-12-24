@@ -618,8 +618,10 @@ flow("versions.restart", desktop, async ({ page, go }) => {
   };
   await yes();
   await dialog(page).getByText("A job is running: nightly-backup. Restart when it has finished.", { exact: true }).waitFor();
-  assert.deepEqual(await dialog(page).getByRole("button").allTextContents(), ["Close"]);
-  await dialog(page).getByRole("button", { name: "Close" }).click();
+  // The cross that every dialog has, and one button under the text. Both have a name.
+  assert.equal(await dialog(page).getByRole("button", { name: "Close", exact: true }).count(), 2);
+  assert.deepEqual(await dialog(page).locator("[data-part=foot]").getByRole("button").allTextContents(), ["Close"], "nothing to say yes to");
+  await dialog(page).locator("[data-part=foot]").getByRole("button").click();
   await dialog(page).waitFor({ state: "detached" });
   answer = { http: 409, json: { error: "Two jobs are running.", blockers: ["nightly-backup", "weekly-review"] } };
   await yes();
