@@ -8,17 +8,16 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useContext, useEffect, useRef } from "react";
-import { Button, InlineAlert, PanelSection, TextLink, Time, type StatusName } from "@dodd/ui";
+import { Button, InlineAlert, PanelSection, TextLink, type StatusName } from "@dodd/ui";
 import { notKnown } from "@/components/page/away";
 import { RecordFooter } from "@/components/page/DraftBar";
 import { ListContext, reasonOf, useChange } from "@/components/page/record-context";
 import type { RecordKind } from "@/components/page/RecordPanel";
 import { toast } from "@/components/shell/ToastHost";
-import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
 import type { InboundRecord, ListedRecord } from "@/lib/pages/inbound";
 import { historyHref } from "@/lib/pages/review-links";
 import { pageKeyAllowed } from "@/lib/shortcuts";
-import { Cell, ProviderDetail } from "./ProviderParts";
+import { Said } from "./ProviderParts";
 
 /** The mark of a record: what it asks for comes first, in the words of its item in Review. */
 export const markOf = ({ state, decision }: Pick<ListedRecord, "state" | "decision">): { kind: StatusName; label: string } => {
@@ -128,35 +127,6 @@ function Actions({ record }: { record: InboundRecord }) {
         </p>
       </div>
     </RecordFooter>
-  );
-}
-
-/** A day, or a time with its offset: what Time can read. Another text of an age cell stands as the source wrote it. */
-const INSTANT = /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)? ?(Z|[+-]\d{2}:?\d{2}))?$/;
-
-/** What the source says, as one card: its facts two to a line, then its words. A time is said as its row says it. */
-function Said({ detail }: { detail: InboundRecord["detail"] }) {
-  const { asOf } = useContext(ListContext);
-  const clock = { now: asOf ?? new Date().toISOString(), timeZone: useWorkspaceZone() ?? "UTC" };
-  const { facts, ...rest } = detail;
-  const words = rest.blocks?.length || rest.commands?.length || rest.note;
-  // A record with only its line under the title has no card.
-  if (!facts?.length && !words) return null;
-  return (
-    <div className="dodd-inbound-card">
-      {facts?.length ? (
-        <dl className="dodd-inbound-facts">
-          {facts.map((fact, i) => (
-            <div key={i}>
-              <dt>{fact.label}</dt>
-              <dd>{fact.cells.map((cell, j) => (cell.kind !== "age" ? <Cell key={j} cell={cell} />
-                : INSTANT.test(cell.text) ? <Time key={j} value={cell.text} {...clock} format="relative" /> : <span key={j}>{cell.text}</span>))}</dd>
-            </div>
-          ))}
-        </dl>
-      ) : null}
-      {words ? <div className="dodd-inbound-words"><ProviderDetail detail={rest} /></div> : null}
-    </div>
   );
 }
 

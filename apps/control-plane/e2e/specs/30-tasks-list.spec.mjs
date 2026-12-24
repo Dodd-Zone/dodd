@@ -247,9 +247,9 @@ const titled = async (page, title) => {
 flow("tasks.tab", desktop, async ({ page, go }) => {
   await go(url(`?task=${id("ATLAS-143")}`));
   await titled(page, "Audit idempotency key TTL in webhook wo…");
-  // The browser makes several spaces one. The page must not answer that for ever.
+  // One that isn't there is called that, not by what the address says. The page puts that back over the server's title, and not for ever.
   await go(url("?task=a%20%20b"));
-  await titled(page, "a b");
+  await titled(page, "Task not found");
   // A finished task is not among the open ones, and its panel is there all the same.
   const dir = path.join(ws, "content", "tasks");
   const done = fs.readdirSync(dir).find((f) => fs.readFileSync(path.join(dir, f), "utf8").includes("Finished step 2 of ATLAS"));

@@ -97,6 +97,8 @@ export async function expectRecord(page, go, { url, param, name, noun, from, pho
   link.searchParams.set(param, "gone-for-good");
   await go(link.href);
   await panel(page).getByText(missing).waitFor();
+  // The browser's tab says it too, not the address. The page kit's example page keeps no titles.
+  if (!url.includes("/page-kit-")) await eventually(async () => assert.match(await page.title(), new RegExp(`^${noun[0].toUpperCase()}${noun.slice(1)} not found · `)));
   assert.equal(await panel(page).getByRole("link", { name: "Open full page" }).count(), 0, "there is no page of it either");
 
   link.searchParams.set(param, id);

@@ -88,109 +88,6 @@
   border-radius: var(--radius-sm);
 }
 
-/* =============================================================
-   Data table.
-
-   The Inbound page previously rendered every source through one
-   generic row: title on the left, and whatever `meta` keys the
-   source happened to carry crammed into a small right-aligned
-   strip. A Jira ticket, a calendar invite and a pull request all
-   looked identical, and the fields that actually distinguish them
-   (repo, channel, ticket key, RSVP) were the least visible thing
-   on the row.
-
-   These sources are tabular data and want a table: named columns,
-   aligned values, and grouping. Not a card, and not a list of
-   title-plus-afterthought.
-   ============================================================= */
-
-.tbl { width: 100%; border-collapse: collapse; font-size: var(--text-body); }
-
-.tbl thead th {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  background: var(--surface-0);
-  text-align: left;
-  font-family: var(--font-mono);
-  font-size: var(--text-label);
-  font-weight: 500;
-  line-height: 16px;
-  color: var(--fg-3);
-  padding: var(--space-4) var(--space-5);
-  border-bottom: 1px solid var(--line);
-  white-space: nowrap;
-}
-
-/* Group header spans the table. Sticky beneath the column header so
-   you can always see which group you are scrolling through — with
-   82 GitHub rows across a dozen repos that is the whole point. */
-.tbl-group th {
-  position: sticky;
-  top: 33px; /* the column header: 8 + 16 + 8 + its 1px rule */
-  z-index: 1;
-  background: var(--surface-1);
-  padding: var(--space-3) var(--space-4);
-  border-top: 1px solid var(--line);
-  border-bottom: 1px solid var(--line);
-  font-size: var(--text-label);
-  font-weight: 500;
-  color: var(--fg-2);
-  font-family: var(--font-mono);
-}
-.tbl-group .tbl-group-count { color: var(--fg-faint); margin-left: var(--space-3); }
-
-/* The register table (Carbon kit v0.53, 0113): mono 12px column headers, 1px
-   rules, rows at least 44px. */
-.tbl tbody td {
-  height: 44px;
-  padding: var(--space-4) var(--space-5);
-  border-bottom: 1px solid var(--line);
-  vertical-align: middle;
-}
-.tbl tbody tr { transition: background var(--dur) var(--ease); }
-.tbl tbody tr:hover { background: color-mix(in srgb, var(--surface-3) 40%, transparent); }
-
-/* Column behaviours. `tbl-fill` is the one column allowed to absorb
-   slack; everything else sizes to content and never wraps, so values
-   stay in line down the page. `max-width: 0` bounds the fill cell, which an
-   auto-layout table needs before a nowrap title can truncate; without it the
-   longest title sets the table's width and pushes the last columns off. */
-.tbl-fill { width: 100%; max-width: 0; }
-/* A provider's title cell is wrapped in .dashboard-cell (inline-flex): let it shrink to the column so a long title
-   truncates instead of running under the next column. */
-.tbl-fill .dashboard-cell { display: flex; min-width: 0; }
-.tbl-fill .dashboard-cell > .tbl-link { min-width: 0; }
-.tbl-nowrap { white-space: nowrap; }
-.tbl-num { font-variant-numeric: tabular-nums; text-align: right; }
-.tbl-mono {
-  font-family: var(--font-mono);
-  font-size: var(--text-mono);
-  white-space: nowrap;
-  color: var(--fg-2);
-}
-.tbl-dim { color: var(--fg-3); }
-
-/* The title cell: a link that fills its column and truncates. */
-.tbl-link {
-  display: block;
-  color: var(--fg);
-  text-decoration: none;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.tbl-link:hover { color: var(--accent); }
-
-/* A phone: secondary columns go (Column.optional), titles wrap instead of
-   truncating, so the key, the title, the status and the row action fit. */
-@media (max-width: 760px) {
-  .tbl .tbl-opt { display: none; }
-  .tbl-link { white-space: normal; overflow-wrap: anywhere; }
-  .tbl-mono .tbl-link { white-space: nowrap; overflow-wrap: normal; } /* keys stay whole */
-  .tbl thead th, .tbl tbody td { padding-left: 8px; padding-right: 8px; }
-}
-
 /* ---- Tabs ---- */
 .tabs {
   display: flex;
@@ -250,25 +147,10 @@
 .filter-chip[data-active="true"] { background: var(--accent-weak); border-color: var(--accent-line); color: var(--accent); }
 @media (max-width: 760px) { .filter-chip { min-height: 44px; } }
 
-/* ---- Inbound page ---- */
-.ib-table { display: flex; flex-direction: column; gap: var(--space-5); }
+/* ---- The cells of a fact ---- */
 .dashboard-cell { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
-/* Stated limitations sit under their table, quiet but present. A capability
-   the feed does not have should be visible as a fact, not as an absence the
-   reader has to notice. */
-.ib-note { max-width: 68ch; padding-top: var(--space-3); }
 
-/* ---- Package tables: technical text, register + inspector (layout L1) ---- */
-/* A mono cell (path, branch) truncates with its full value in the tooltip, and
-   wraps on a phone, so nothing overflows at 390px. */
-.dashboard-mono { display: inline-block; max-width: 40ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
-@media (max-width: 760px) { .dashboard-mono { max-width: none; white-space: normal; overflow-wrap: anywhere; } }
-/* The open row: the quiet green over all of it, as on the shared rows (packages/ui, row.css), and no line at its edge (D66). */
-.tbl tbody tr[data-state="selected"] { background: var(--dodd-color-tint-emerald); }
-/* Forced colours drop fills. */
-@media (forced-colors: active) {
-  .tbl tbody tr[data-state="selected"] { outline: var(--dodd-border-width) solid Highlight; outline-offset: calc(-1 * var(--dodd-border-width)); }
-}
+/* ---- What a pack says about one of its records (components/inbound/ProviderParts.tsx) ---- */
 .pt-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 12px; margin: 0 0 var(--space-4); }
 .pt-facts dt { color: var(--fg-3); font-family: var(--font-mono); font-size: 12px; line-height: 20px; }
 .pt-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
@@ -283,28 +165,3 @@
 .pt-command-foot { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
 .pt-command-status { color: var(--fg-3); font-size: 12px; }
 .pt-note { margin: 0; color: var(--fg-3); }
-
-/* Group header is a disclosure control. */
-.tbl-group-toggle {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  width: 100%;
-  background: none;
-  border: 0;
-  padding: 0;
-  margin: 0;
-  font: inherit;
-  color: inherit;
-  letter-spacing: inherit;
-  text-transform: inherit;
-  cursor: pointer;
-  text-align: left;
-}
-.tbl-group-toggle:hover { color: var(--fg); }
-.tbl-caret {
-  flex: 0 0 auto;
-  color: var(--fg-faint);
-  transition: transform var(--dur) var(--ease);
-}
-.tbl-caret[data-open="true"] { transform: rotate(90deg); }

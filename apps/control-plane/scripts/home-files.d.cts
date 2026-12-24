@@ -26,6 +26,10 @@ export interface HomeRead {
   unread: number;
   /** How many session files did not say when they changed. */
   untimed: number;
+  /** The newest days on which sessions were made in this home, newest first: how many, and when the last of them. */
+  made: { at: number; count: number }[];
+  /** How many session files did not say when they were made. */
+  undated: number;
 }
 export function readHome(agent: SessionAgentId, home: string): HomeRead;
 /** A home of which nothing is known but its state. */

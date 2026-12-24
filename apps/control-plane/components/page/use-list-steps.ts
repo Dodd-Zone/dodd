@@ -6,6 +6,7 @@ import { isTypingTarget, singleKeyAllowed } from "@/lib/shortcuts";
 const LINK = "a[data-part='title']";
 /** Where the record stands beside its list, and not over it. As in app/styles/dodd-page.css. */
 export const BESIDE = "(min-width: 1241px)";
+const PANEL = ".dodd-page > [data-part='panel']";
 /** One record in the list: a row, or a card of a board. */
 export const RECORD = ":is(.dodd-row, .dodd-board [data-part='card'])";
 /** The id of a board's card: where the cards stand is the board's own, so `ids` doesn't know them. */
@@ -80,6 +81,9 @@ export function useListSteps(list: RefObject<HTMLElement | null>, record: OpenRe
     const here = document.activeElement;
     const inList = Boolean(here && list.current?.contains(here));
     if (!inList && here?.closest("[data-part='rows']")) return; // another list on this page
+    // The record of another list, which has the focus, or is open while nothing has it and no record of this list is.
+    const panel = here?.closest(PANEL) ?? (id === null && here === document.body ? document.querySelector(`${PANEL}:has(> .dodd-panel)`) : null);
+    if (!inList && panel && !panel.parentElement!.contains(list.current)) return;
     const onTitle = Boolean(here?.matches("h2[tabindex='-1']") && here.closest(".dodd-page > [data-part='panel']"));
     if (arrow ? e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || isTypingTarget(e.target) || !(inList || ((onTitle || here === document.body) && place() >= 0)) : !singleKeyAllowed(e)) return;
     const links = all();

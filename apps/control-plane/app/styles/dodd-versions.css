@@ -10,11 +10,20 @@
 
 /* On a card the switch stands beside the versions and the state, and not on a line of its own. */
 @container (max-width: 750px) {
+  /* A note in place of a number goes on from the word before it. In line that word is not drawn, and the note begins the cell. */
+  .dodd-version-note { text-transform: lowercase; }
   .dodd-row:has(.dodd-versions-switch) > [data-part='meta'] { flex: 1 1 0; min-width: 160px; }
+  /* Why it can't be switched stands under the knob: beside it, it would push the switch onto a line of its own. */
+  .dodd-versions-switch[data-state='disabled'] { flex-direction: column; align-items: flex-end; }
+  .dodd-versions-switch > [data-part='reason'] { margin-inline-start: 0; white-space: nowrap; }
 }
 
 /* The knob says on or off, and the role says it to a screen reader. */
 .dodd-versions-switch [data-part='state'] { display: none; }
+/* On paper a switch is an empty outline, on or off alike. The state stands in the row. */
+@media print {
+  .dodd-versions-switch { display: none; }
+}
 
 .dodd-versions { display: grid; gap: var(--dodd-space-xl); margin-top: var(--dodd-space-xl); }
 .dodd-versions section { min-width: 0; }

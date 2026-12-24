@@ -102,11 +102,9 @@ small { font-size: var(--text-label-sm); }
 }
 
 /* The mono role on machine values that pages style by their own class:
-   counts, times, ids, due dates and numeric cells (DESIGN.md, "Type").
+   counts, times, ids and due dates (DESIGN.md, "Type").
    Family only: each class keeps its own size and colour. */
-time,
-.tbl-group-count,
-.tbl-num {
+time {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }

@@ -1,7 +1,7 @@
 import fs from "node:fs";
 
-/** An event stream (Server-Sent Events) with one message a moment after a data file in `folders` changed, until the page goes away. A folder that isn't there is not watched. `files`: which ones count. `wait`: for folders where something changes all the time, one message at most in so many ms. `moved`: a number that is another one after a real change, for a reader whose own reading would send the next message. */
-export function folderEvents(req: Request, folders: readonly string[], { files = /\.(yaml|yml|json|jsonl|md)$/i, wait, moved }: { files?: RegExp; wait?: number; moved?: () => number } = {}): Response {
+/** An event stream (Server-Sent Events) with one message a moment after a data file in `folders` changed, until the page goes away. A folder that isn't there is not watched. `files`: which ones count. `wait`: for folders where something changes all the time, one message at most in so many ms. `moved`: a number that is another one after a real change, for a reader whose own reading would send the next message. `file`: one file outside those folders, looked at every second. */
+export function folderEvents(req: Request, folders: readonly string[], { files = /\.(yaml|yml|json|jsonl|md)$/i, wait, moved, file }: { files?: RegExp; wait?: number; moved?: () => number; file?: string } = {}): Response {
   const encoder = new TextEncoder();
   const dirs = folders.filter((d) => fs.existsSync(d));
 
@@ -11,6 +11,7 @@ export function folderEvents(req: Request, folders: readonly string[], { files =
   let ping: ReturnType<typeof setInterval> | null = null;
   const watchers: fs.FSWatcher[] = [];
   let onAbort: (() => void) | null = null;
+  let onFile: ((now: fs.Stats, before: fs.Stats) => void) | null = null;
 
   const cleanup = () => {
     if (closed) return;
@@ -18,6 +19,7 @@ export function folderEvents(req: Request, folders: readonly string[], { files =
     if (onAbort) req.signal.removeEventListener("abort", onAbort);
     if (timer) clearTimeout(timer);
     if (ping) clearInterval(ping);
+    if (file && onFile) fs.unwatchFile(file, onFile);
     for (const w of watchers) {
       try {
         w.close();
@@ -71,6 +73,11 @@ export function folderEvents(req: Request, folders: readonly string[], { files =
         } catch {
           /* ignore unwatched dirs */
         }
+      }
+
+      if (file) {
+        onFile = (now, before) => { if (now.mtimeMs !== before.mtimeMs || now.size !== before.size) schedule(); };
+        fs.watchFile(file, { persistent: false, interval: 1000 }, onFile);
       }
 
       send(": connected\n\n");
