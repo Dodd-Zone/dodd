@@ -12,7 +12,7 @@
 // Run: node --conditions=react-server --import tsx scripts/old-urls.selftest.ts
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { registerHooks } from "node:module";
+import { registerHooks, syncBuiltinESMExports } from "node:module";
 import os from "node:os";
 import path from "node:path";
 
@@ -80,7 +80,7 @@ void (async () => {
       for (const [from, sources, to] of rows) assert.equal(withoutUnreadFilter(from, sources), to, `${from} with ${sources}`);
       // The lists that the packs declare: one under Jobs, then on a page of its pack, then a pack that can't be read. The page itself is
       // opened with a filter in e2e/specs/33-jobs-list.spec.mjs.
-      const { pulseSourceIds } = await import("../lib/data/inbound");
+      const { listsUnderJobs } = await import("../lib/data/lists-under-jobs");
       const { recheckContributions } = await import("../lib/data/contributions");
       const pack = (pages: string) => {
         const file = path.join(root, "packs/fx/modules/fx-builds/dodd.module.yaml");
@@ -90,13 +90,32 @@ void (async () => {
         recheckContributions();
       };
       try {
-        assert.deepEqual(pulseSourceIds(), [], "no pack at all");
+        assert.deepEqual(listsUnderJobs(), [], "no pack at all");
         pack("");
-        assert.deepEqual(pulseSourceIds(), ["builds"]);
+        assert.deepEqual(listsUnderJobs(), ["builds"]);
         pack("  pages:\n    - { id: builds, label: Builds, sources: [builds], order: 1 }\n");
-        assert.deepEqual(pulseSourceIds(), [], "the list is on the pack's page");
+        assert.deepEqual(listsUnderJobs(), [], "the list is on the pack's page");
+        // Nobody knows, so the filter stays: a declaration, the workspace's settings and a module's folder that can't be read.
         pack("  pages: [\n");
-        assert.equal(pulseSourceIds(), null, "nobody knows, so the filter stays");
+        assert.equal(listsUnderJobs(), null);
+        pack("");
+        fs.writeFileSync(path.join(root, "dodd.config.yaml"), "moduleRoots: [\n");
+        recheckContributions();
+        assert.equal(listsUnderJobs(), null, "damaged settings");
+        pack("");
+        const { accessSync } = fs;
+        fs.accessSync = (file, mode) => {
+          if (String(file).includes("fx-builds")) throw Object.assign(new Error("EACCES"), { code: "EACCES" });
+          accessSync(file, mode);
+        };
+        syncBuiltinESMExports();
+        try {
+          assert.equal(listsUnderJobs(), null, "a shut module");
+        } finally {
+          fs.accessSync = accessSync;
+          syncBuiltinESMExports();
+        }
+        assert.deepEqual(listsUnderJobs(), ["builds"]);
       } finally {
         for (const made of ["packs", "dodd.config.yaml"]) fs.rmSync(path.join(root, made), { recursive: true, force: true });
       }

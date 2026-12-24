@@ -61,11 +61,18 @@ const TO_DO: Record<string, string> = { EACCES: CHECK_FOLDER, EPERM: CHECK_FOLDE
 /** Why a file could not be written, and what to do, for the page. The whole message goes into the log. `done`: "moved to the trash". */
 export function cantWrite(what: string, err: unknown, done = "written"): string {
   const code = ofSystem(err) ? codeOf(err)! : "";
-  return `${what} can't be ${done} now${Object.hasOwn(STOPPED, code) ? `: ${STOPPED[code]}` : ""}. ${TO_DO[code] ?? "Try again."}`;
+  const why = Object.hasOwn(STOPPED, code) ? `, because ${STOPPED[code]}` : "";
+  const todo = TO_DO[code] ?? "Try again.";
+  return `${what} can't be ${done} now${why}. ${ofLock(err) || (todo === CHECK_FOLDER && inState(err)) ? "Check that the folder .dodd and what is in it can be written to, then try again." : todo}`;
 }
 
-/** The same where a store has words of its own: only what the system refused is said anew, because its message names a path. */
-export const writeError = (what: string, err: unknown, done?: string): string => (ofSystem(err) ? cantWrite(what, err, done) : (err as Error).message);
+/** SQLite's own words, "unable to open database file": the stores take turns by a small database in .dodd/run. */
+const ofLock = (err: unknown) => codeOf(err) === "ERR_SQLITE_ERROR";
+/** Not the file itself was refused: the number of a new task or the turn to write is kept in .dodd. */
+const inState = (err: unknown) => /[\\/]\.dodd[\\/](?!.*[\\/]content[\\/])/.test(String((err as NodeJS.ErrnoException).path ?? ""));
+
+/** The same where a store has words of its own: only what the system or SQLite refused is said anew, because the one names a path and the other its database. */
+export const writeError = (what: string, err: unknown, done?: string): string => (ofSystem(err) || ofLock(err) ? cantWrite(what, err, done) : (err as Error).message);
 
 /** `file`: its place in content/. */
 export const cantRead = (file: string, err: unknown): string => `content/${file} can't be read: ${why(err)}. ${ofSystem(err) ? "Check" : "Correct"} the file, then retry.`;

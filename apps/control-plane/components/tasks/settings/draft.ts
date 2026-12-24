@@ -63,6 +63,9 @@ export function madeOf(text: string): Made {
 }
 const storedRows = (settings: TaskSettings, list: ListName): SettingRow[] => settings[list].map((entry) => ({ ...entry, key: entry.id }));
 
+/** Why a task kept what was removed, from the store's reason: without the system's code, and with what to do unless the reason says it. */
+export const whyLeft = (reason: string, todo: string): string => `${reason.replace(/ \(E[A-Z]+\)/, "").replace(/\.$/, "")}.${/by hand/.test(reason) ? "" : ` ${todo}`}`;
+
 export const draftOf = (settings: TaskSettings): Draft => ({
   statuses: textOfRows(storedRows(settings, "statuses")),
   priorities: textOfRows(storedRows(settings, "priorities")),

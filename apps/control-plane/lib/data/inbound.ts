@@ -482,18 +482,10 @@ export async function buildPulseSources(): Promise<{ tabs: SourceTab[]; sources:
   return readSources(pulseSources());
 }
 
-function pulseSources(): InboundSource[] {
+/** The sources under System > Jobs: `page: pulse`, and on no page of a pack. */
+export function pulseSources(): InboundSource[] {
   const onPacks = onPackPages();
   return contributions().inbound.filter((s) => s.page === "pulse" && !onPacks.has(s.id));
-}
-
-/** The ids of the sources under System > Jobs, from their declarations alone. Null: a pack or a declaration can't be read, so there may be more. */
-export function pulseSourceIds(): string[] | null {
-  try {
-    return contributions().sourcesUnread ? null : pulseSources().map((s) => s.id);
-  } catch {
-    return null;
-  }
 }
 
 /** Source ids that a pack page lists (contributes.pages): they render there,
