@@ -242,9 +242,11 @@ flow("settings.elsewhere", desktop, async ({ page, go }) => {
   await press(page, "Save changes");
   await says(bar(page), /The description is now “Words of an agent”/);
   assert.match(read(ORBIT), /Words of an agent/);
-  await press(page, "Review");
+  const theirs = form(page).locator("pre").getByText("Words of an agent");
+  assert.deepEqual([await theirs.isVisible(), await button(page, "Discard mine").isVisible()], [true, true]);
+  await press(page, "Keep mine");
   await says(bar(page), /Saving replaces the description “Words of an agent”/);
-  assert.equal(await about.inputValue(), "My next words");
+  assert.deepEqual([await about.inputValue(), await theirs.isVisible()], ["My next words", true], "both stay until one is saved");
   await press(page, "Save changes");
   await eventually(async () => assert.match(read(ORBIT), /purpose: My next words/));
   await answered(page);
@@ -279,9 +281,32 @@ flow("settings.elsewhere", desktop, async ({ page, go }) => {
   put(ORBIT, read(ORBIT).replace("My next words", "Newer words of an agent"));
   answer();
   await eventually(async () => assert.match(read(ORBIT), /Newer words of an agent[\s\S]*Third name/));
-  await eventually(async () => assert.equal(await button(page, "Review").count(), 1, "the save is done, and the bar asks"));
+  await eventually(async () => assert.equal(await button(page, "Keep mine").count(), 1, "the save is done, and the bar asks"));
   await says(bar(page), /The description is now “Newer words of an agent”/);
   assert.equal(await about.inputValue(), "Typed meanwhile");
+
+  // Discard mine takes back what is asked about, and leaves what is typed in the other fields.
+  await other.fill("Fourth name");
+  await press(page, "Discard mine");
+  await says(bar(page), /1 unsaved change: other name/);
+  assert.deepEqual([await about.inputValue(), await other.inputValue()], ["Newer words of an agent", "Fourth name"]);
+  // The button is "Discard" by now, and a second Enter on it would take the other name as well.
+  await eventually(async () => assert.equal(await other.evaluate((e) => e === document.activeElement), true, "the focus is back in the field it came from"));
+});
+
+// The project's own file is damaged while somebody types, and an entry of the task settings has its key: that entry never looks like a text of somebody else.
+flow("settings.damaged", desktop, async ({ page, go }) => {
+  const settings = "content/tasks/settings.yaml", about = form(page).getByLabel("Description");
+  await go(url("ORBIT"));
+  await about.fill("Typed before it broke");
+  await changed(settings, read(settings).replace("projects:\n", "projects:\n  - {key: ORBIT, name: Orbit}\n"), () => changed(ORBIT, "version: 1\nkey: ORBIT\nname: [broken\n", async () => {
+    await press(page, "Save changes");
+    await says(bar(page), /Could not save/);
+    assert.deepEqual([await about.inputValue(), await form(page).locator("pre").count(), await button(page, "Keep mine").count()], ["Typed before it broke", 0, 0]);
+    assert.match(read(ORBIT), /broken/, "nothing is written over it");
+  }));
+  await press(page, "Retry");
+  await eventually(async () => assert.match(read(ORBIT), /purpose: Typed before it broke/));
 });
 
 flow("settings.late-reading", desktop, async ({ page, go }) => {

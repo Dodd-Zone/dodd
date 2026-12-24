@@ -1,5 +1,5 @@
 'use client';
-import { useId, useRef, type MouseEvent, type ReactElement } from 'react';
+import { useId, useLayoutEffect, useRef, type FocusEvent, type MouseEvent, type ReactElement } from 'react';
 import { Button } from '../button/Button.tsx';
 import { Icon } from '../icons/Icon.tsx';
 import { toReact } from '../react.ts';
@@ -30,10 +30,10 @@ export interface SaveBarProps {
   onSave?: () => void;
   /** The id of the form to submit, where the bar stands outside it. */
   form?: string;
-  /** Puts the fields back. The bar itself never touches them. */
+  /** Puts the fields back; in a conflict ("Discard mine") to what was changed elsewhere. The bar itself never touches them. */
   onDiscard?: () => void;
-  /** Shows what was changed elsewhere, beside what was typed here. Without it a conflict offers Discard. */
-  onReview?: () => void;
+  /** "Keep mine" in a conflict: what was typed here stays, and the next save goes over what was changed elsewhere. The form shows that text until then. */
+  onKeep?: () => void;
   /** `page` is a strip across the page with its content in the middle; `box` stands in a panel. */
   layout?: (typeof LAYOUTS)[number];
   className?: string;
@@ -41,17 +41,74 @@ export interface SaveBarProps {
 
 const WORDS: Partial<Record<SaveState, string>> = { saving: 'Saving…', saved: 'Saved', conflict: 'Changed elsewhere', error: 'Could not save changes' };
 
+/** Safari before 17.4 can't say it. */
+const seen = (e: HTMLElement): boolean => e.tabIndex >= 0 && (typeof e.checkVisibility !== 'function' || e.checkVisibility());
+const CONTROLS = 'a[href], button:enabled, input:enabled, select:enabled, textarea:enabled, [tabindex]';
+/** Where to go on in a place that `gone` was taken out of: the last field, if it was one, else the first control. */
+const beside = (gone: HTMLElement, place: HTMLElement): HTMLElement | undefined => {
+  const all = [...place.querySelectorAll<HTMLElement>(CONTROLS)].filter(seen);
+  return (gone.matches('input, textarea') ? all.filter((e) => e.matches(gone.tagName)).at(-1) : undefined) ?? all[0];
+};
+
+/** The fields of what the bar stands in, never those outside its panel. */
+const fieldsAround = (bar: HTMLElement): (HTMLInputElement | HTMLTextAreaElement)[] => {
+  const end = bar.closest('.dodd-panel, dialog, main') ?? document.body;
+  for (let at = bar.parentElement; at && end.contains(at); at = at.parentElement) {
+    const fields = [...at.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input:enabled, textarea:enabled')].filter(seen);
+    if (fields.length) return fields;
+  }
+  return [];
+};
+
 /**
  * Save bar: the one place of a form that saves it, at the lower edge of what it stands in. It holds no values, so nothing typed is
  * lost when saving fails. Style it with `save-bar.css`, `button.css`, `tooltip.css` and `focus.css`.
  */
 export function SaveBar(props: SaveBarProps): ReactElement {
-  const { state, change, warns = false, message, savedAt, saveLabel, onSave, form, onDiscard, onReview, layout = 'box', className } = props;
+  const { state, change, warns = false, message, savedAt, saveLabel, onSave, form, onDiscard, onKeep, layout = 'box', className } = props;
   if (!SAVE_STATES.includes(state)) throw new Error(`SaveBar: unknown state ${String(state)}`);
   if (!LAYOUTS.includes(layout)) throw new Error(`SaveBar: unknown layout ${String(layout)}`);
   const bar = useRef<HTMLDivElement>(null);
   const id = useId();
-  const keepFocus = useLostFocus(() => bar.current);
+  /** Where the focus was before it came into the bar, and what that stood in, from the inside out. */
+  const before = useRef<HTMLElement[]>([]);
+  const discarded = useRef(false);
+  /** What stood in the fields when Discard was pressed. */
+  const typed = useRef<{ field: HTMLInputElement | HTMLTextAreaElement; text: string; way: HTMLElement[] }[]>([]);
+  const wayTo = (from: HTMLElement) => {
+    const way: HTMLElement[] = [];
+    for (let at: HTMLElement | null = from; at && !at.contains(bar.current); at = at.parentElement) way.push(at);
+    return way;
+  };
+  /** Back to what was typed in, or to the place where that was. */
+  const wayBack = () => {
+    // Nothing had the focus before, as after a reload: to the field that lost its text, or to the first one.
+    if (!before.current.some((e) => e.isConnected)) before.current = (typed.current.find((e) => !e.field.isConnected || e.field.value !== e.text) ?? typed.current[0])?.way ?? [];
+    const [from, ...around] = before.current;
+    const place = from?.isConnected ? undefined : around.find((e) => e.isConnected);
+    const back = from && place ? beside(from, place) : from?.isConnected ? from : undefined;
+    back?.scrollIntoView({ block: 'nearest' });
+    return back ?? bar.current;
+  };
+  // Discard is the bar's last word: nothing is left of it to be focused.
+  const keepFocus = useLostFocus(() => (discarded.current && state === 'clean' ? wayBack() : bar.current));
+  useLayoutEffect(() => {
+    // Something else is still typed: "Discard mine" is now "Discard", and a second press on it would take that, too.
+    if (discarded.current && state === 'dirty' && bar.current?.contains(document.activeElement)) wayBack()?.focus({ preventScroll: true });
+    discarded.current = false;
+  }, [state]);
+  const comes = (e: FocusEvent) => {
+    keepFocus.onFocus(e);
+    const from = e.relatedTarget;
+    if (!(from instanceof HTMLElement) || bar.current?.contains(from)) return;
+    before.current = wayTo(from);
+  };
+  const discard = () => {
+    // Now, because the form may close with what was typed.
+    typed.current = fieldsAround(bar.current!).map((field) => ({ field, text: field.value, way: wayTo(field) }));
+    discarded.current = true;
+    onDiscard?.();
+  };
   const tooSoon = usePressGuard(state);
   const press = (then?: () => void) => (e: MouseEvent) => {
     if (tooSoon(e)) return e.preventDefault(); // nor submit the form
@@ -65,13 +122,13 @@ export function SaveBar(props: SaveBarProps): ReactElement {
   const line = state === 'clean' || state === 'saved' ? '' : textOr(change, state === 'dirty' ? 'Unsaved changes' : '');
   const time = state === 'saved' && savedAt ? timeWords({ ...savedAt, format: 'ago' }) : undefined;
   const saves = state === 'dirty' || state === 'saving' || state === 'error';
-  const reviews = state === 'conflict' && onReview;
-  const discards = onDiscard && (state === 'dirty' || state === 'error' || (state === 'conflict' && !onReview));
+  const keeps = state === 'conflict' && onKeep;
+  const discards = onDiscard && (state === 'dirty' || failed);
   const about = line ? <span id={id} data-part="change" data-tone={warns ? 'attention' : undefined} dir="auto">{line}</span> : null;
   return (
     <div
       ref={bar} role="group" aria-label="Save changes" tabIndex={-1} data-state={state} data-layout={layout}
-      className={className ? `dodd-save-bar dodd-focus ${className}` : 'dodd-save-bar dodd-focus'} {...keepFocus}
+      className={className ? `dodd-save-bar dodd-focus ${className}` : 'dodd-save-bar dodd-focus'} onFocus={comes} onBlur={keepFocus.onBlur}
     >
       <div data-part="text">
         {/* Always there, so that it is announced when it fills. The line of changes stands outside it: it changes with every field. */}
@@ -84,15 +141,15 @@ export function SaveBar(props: SaveBarProps): ReactElement {
         <span data-part="consequence" role="status">{warns ? about : null}</span>
       </div>
       {time ? <time data-part="time" dateTime={time.dateTime}>{time.text[0].toUpperCase() + time.text.slice(1)}</time> : null}
-      {saves || reviews || discards ? (
+      {saves || keeps || discards ? (
         <div data-part="actions">
-          {discards ? <Button key="discard" variant="quiet" onClick={press(onDiscard)}>Discard</Button> : null}
-          {/* One button through every state, so that it keeps focus. */}
-          {saves || reviews ? <Button
+          {discards ? <Button key="discard" variant="quiet" onClick={press(discard)}>{state === 'conflict' ? 'Discard mine' : 'Discard'}</Button> : null}
+          {/* One button through every state, so that it keeps focus. "Keep mine" turns into the button that submits while its press is still on the way: that must not save. */}
+          {saves || keeps ? <Button
             key="main" aria-describedby={saves && line ? id : undefined} variant={failed ? 'secondary' : 'primary'} busy={state === 'saving'}
-            {...(saves ? { type: onSave ? 'button' : 'submit', form, onClick: press(onSave) } : { onClick: press(onReview) })}
+            {...(saves ? { type: onSave ? 'button' : 'submit', form, onClick: press(onSave) } : { onClick: (e: MouseEvent) => { e.preventDefault(); press(onKeep)(e); } })}
           >
-            {state === 'conflict' ? 'Review' : state === 'error' ? 'Retry' : textOr(saveLabel, 'Save')}
+            {state === 'conflict' ? 'Keep mine' : state === 'error' ? 'Retry' : textOr(saveLabel, 'Save')}
           </Button> : null}
         </div>
       ) : null}

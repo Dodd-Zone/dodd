@@ -3,9 +3,11 @@
 
 import { createHash } from "node:crypto";
 import type { CleanHtml } from "@dodd/ui/document/html";
+import { loadReviewHistoryItem } from "@/lib/data/review-history";
 import { loadReviewItem } from "@/lib/data/review-item";
 import { loadReviewQueue } from "@/lib/data/review-queue";
 import { renderMarkdown } from "@/lib/markdown";
+import type { ReviewHistoryRow } from "@/lib/review-history";
 import { isCounted, KIND_NAMES, type ReviewEvidence, type ReviewFile, type ReviewGroup, type ReviewItemView, type ReviewNotice, type ReviewOwnerAction, type ReviewQueue, type ReviewQueueItem, type ReviewTarget } from "@/lib/review-queue";
 import { pageLoader, type PageError } from "./page-view";
 import { recordLoader } from "./record-view";
@@ -41,6 +43,8 @@ export interface OpenedItem {
   item: ReviewQueueItem | null;
   /** `at`: null when the store keeps no time. */
   decided: { at: string | null } | null;
+  /** What the History has of that decision, where it knows it. */
+  past: ReviewHistoryRow | null;
   /** The whole text in its store's words. */
   text: CleanHtml | null;
   evidence: ReviewEvidence;
@@ -55,7 +59,7 @@ export interface OpenedItem {
   shown: string;
 }
 
-const NOTHING: Omit<OpenedItem, "item" | "decided"> = { text: null, evidence: { references: [], sessions: [], said: [] }, facts: [], texts: [], changes: [], remark: null, revision: [], files: [], targets: [], shown: "" };
+const NOTHING: Omit<OpenedItem, "item" | "decided"> = { past: null, text: null, evidence: { references: [], sessions: [], said: [] }, facts: [], texts: [], changes: [], remark: null, revision: [], files: [], targets: [], shown: "" };
 
 /** The revision on the page. Not in it: the id of one click, which is new with every reading; who asked and since when; the note of the
  *  owner, which changes nothing in the item; and the targets, of which each carries a digest of its own. */
@@ -69,9 +73,9 @@ export const loadOpenedItem = recordLoader<OpenedItem>("This item", async (id) =
   const view = await loadReviewItem(id);
   if (view.status === "unknown") return null;
   if (view.status === "unread") throw new Error(view.reason);
-  if (view.status === "decided") return { ...NOTHING, item: null, decided: { at: view.decidedAt } };
+  if (view.status === "decided") return { ...NOTHING, item: null, decided: { at: view.decidedAt }, past: await loadReviewHistoryItem(id).then((found) => found?.row ?? null, () => null) };
   return {
-    item: view.item, decided: null, text: view.summary === null ? null : renderMarkdown(view.summary),
+    item: view.item, decided: null, past: null, text: view.summary === null ? null : renderMarkdown(view.summary),
     evidence: view.evidence, facts: view.facts, texts: view.texts, changes: view.changes, remark: view.remark, revision: view.revision, files: view.files, targets: view.mergeTargets, shown: revisionOf(view),
   };
 });

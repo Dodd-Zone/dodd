@@ -6,8 +6,7 @@ import type { DashboardCell, DashboardDetail, DashboardTable } from "@dodd/core-
 import { parseInboundItemId } from "@dodd/core-lib/inbound-contract";
 import { buildInboundFeed, type InboundFeed, type InboundRow } from "@/lib/data/inbound";
 import { archiveUnread } from "@/lib/data/inbound-archive";
-import { contributions } from "@/lib/data/contributions";
-import { CONFIG, configError, shutModules } from "@/lib/data/overview";
+import { contributions, sourcesShut } from "@/lib/data/contributions";
 import { taskStore } from "@/lib/data/tasks";
 import { ago } from "@/lib/format/display";
 import type { InboundTask } from "@/lib/inbound-task";
@@ -145,13 +144,6 @@ export function inboundPageOf(feed: InboundFeed): InboundPage & { partial: PageE
     rows.push(...inOrder(source.rows, tab.table).map((r) => listed(tab, r, tab.table)));
   }
   return { rows: named(rows), sources, filters, partial };
-}
-
-/** Why sources may be missing although the feed names no problem: the settings say where the packs are, and a folder that may not be opened
- *  reads as none. Without this a page with no sources looks like one that never had any. */
-function sourcesShut(): string | null {
-  if (configError()) return `${CONFIG} can't be used, so the sources of the packs aren't known. Correct the file, then retry.`;
-  return shutModules() ? "The folder or file of a pack or module can't be read, so its sources may be missing. Allow Dodd to read it, then retry." : null;
 }
 
 export const loadInboundPage = pageLoader("Inbound", { rows: [], sources: [], filters: {} } as InboundPage, async () => {

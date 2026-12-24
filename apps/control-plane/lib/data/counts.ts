@@ -19,7 +19,7 @@ import { createProjectContextService, type ProjectContextService } from "@dodd/p
 import { CONTENT_ROOT, STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { contextHeads } from "@/lib/data/context-heads";
 import { inboundCachedDecisions } from "@/lib/data/inbound";
-import { loadReviewQueue } from "@/lib/data/review-queue";
+import { loadReviewQueue, missingSources } from "@/lib/data/review-queue";
 import { taskStore, workspaceTimeZone } from "@/lib/data/tasks";
 import { runningService } from "@/lib/jobs";
 import { isOpen, type ReviewInput } from "@/lib/review-index";
@@ -137,7 +137,8 @@ function waitingStamp() {
   const times = [tasks, ...entries(tasks), join(WORKSPACE_ROOT, "dodd.config.yaml"), ...folders, ...stored].map(mtime);
   let inbound = "";
   try {
-    inbound = JSON.stringify(inboundCachedDecisions());
+    // With why sources may be missing: a right to read goes and comes back without a new date.
+    inbound = JSON.stringify([inboundCachedDecisions(), missingSources()]);
   } catch { /* the read names it */ }
   return { key: `${review.key}|${times.join(",")}|${inbound}`, newest: Math.max(review.newest, ...times) };
 }

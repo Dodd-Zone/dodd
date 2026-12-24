@@ -3,12 +3,13 @@
 // What can still be asked for at a decision in Review's History: one line that says what the press does, and a question that has to be
 // answered first. What was typed is kept in this browser until it is sent. Pinned by e2e/specs/38-review-history.spec.mjs.
 
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { Button, Field, InlineAlert, Textarea } from "@dodd/ui";
 import { RecordContext, useChange } from "@/components/page/record-context";
 import { RecordFooter } from "@/components/page/DraftBar";
 import { useKeptText } from "@/components/shell/leave-guard";
 import { toast } from "@/components/shell/ToastHost";
+import { damagedList } from "@/lib/review-decision";
 import type { ReviewSent } from "@/lib/review-history";
 import { afterSending, forgetTyped, useTyped } from "@/lib/typed-text";
 import { visible } from "@/lib/unseen";
@@ -26,14 +27,17 @@ interface AskingProps {
   needs: string;
   busy: boolean;
   error: string | null;
+  /** The exact words of a fault that `error` says plainly, and what they are about. */
+  details?: { name: string; reason: string } | null;
   /** True when it is done: then the text goes. */
   onSend: (text: string) => Promise<boolean>;
 }
 
-export function Asking({ name, label, busyLabel, effect, question, maxLength, needs, busy, error, onSend }: AskingProps) {
+export function Asking({ name, label, busyLabel, effect, question, maxLength, needs, busy, error, details, onSend }: AskingProps) {
   const { current } = useContext(RecordContext)!;
   const [text, setText] = useTyped(name, "");
   const [open, setOpen] = useState(Boolean(text));
+  const button = useRef<HTMLButtonElement>(null);
   useKeptText(Boolean(text.trim()));
   const sendIt = async () => {
     if (!text.trim() || !(await onSend(text.trim()))) return;
@@ -43,12 +47,12 @@ export function Asking({ name, label, busyLabel, effect, question, maxLength, ne
   return (
     <div className="rq-asking">
       {open ? <Field label={question}><Textarea rows={2} maxLength={maxLength} autoFocus={!text} value={text} readOnly={busy} onChange={(e) => setText(e.target.value)} /></Field> : null}
-      {error ? <InlineAlert tone="error" text={error} /> : null}
+      {error ? <InlineAlert tone="error" text={error} sources={details ? [details] : undefined} /> : null}
       <div data-part="press">
         <p className="rq-line rq-by">{effect}</p>
         <div data-part="buttons">
-          {open ? <Button variant="quiet" disabledReason={busy ? "It is being sent" : undefined} onClick={() => setOpen(false)}>Cancel</Button> : null}
-          <Button busy={busy} busyLabel={busyLabel} disabledReason={!current ? "What you see is from before" : open && !text.trim() ? needs : undefined} onClick={() => (open ? void sendIt() : setOpen(true))}>{label}</Button>
+          {open ? <Button variant="quiet" disabledReason={busy ? "It is being sent" : undefined} onClick={() => { setOpen(false); button.current?.focus(); }}>Cancel</Button> : null}
+          <Button ref={button} busy={busy} busyLabel={busyLabel} disabledReason={!current ? "What you see is from before" : open && !text.trim() ? needs : undefined} onClick={() => (open ? void sendIt() : setOpen(true))}>{label}</Button>
         </div>
       </div>
     </div>
@@ -62,11 +66,14 @@ const placeOf = (cid: string) => `done:${cid}`;
 export function MarkDone({ sent: { cid, as, expectedSent } }: { sent: ReviewSent }) {
   const { footer } = useContext(RecordContext)!;
   const { change, busy, error } = useChange();
+  const [details, setDetails] = useState<AskingProps["details"]>(null);
   const mark = async (note: string) => {
     const title = footer?.closest(".dodd-panel")?.querySelector<HTMLElement>("h2[tabindex='-1']");
     const marked = await change(async () => {
       const res = await fetch("/api/proposals", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cid, action: "done", note, expectedSent }) });
-      if (!res.ok) throw new Error(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? `The dashboard answered with an error (${res.status}).`);
+      const said = res.ok ? undefined : ((await res.json().catch(() => null)) as { error?: string } | null)?.error, damaged = damagedList(said);
+      setDetails(damaged && { name: "Ideas", reason: damaged.details });
+      if (!res.ok) throw new Error(damaged?.message ?? said ?? `The dashboard answered with an error (${res.status}).`);
       forgetTyped(placeOf(cid)); // before the record is read again: what is still typed by then was not saved
       toast("Idea marked as done");
     }, "The idea was not marked as done");
@@ -77,7 +84,7 @@ export function MarkDone({ sent: { cid, as, expectedSent } }: { sent: ReviewSent
   return (
     <Asking
       name={placeOf(cid)} label="Mark as done" busyLabel="Marking…" question="Where was it built?" maxLength={800} needs="It needs the place"
-      effect={`Closes the idea as built. Its ${as} stays as it is.`} busy={busy} error={error} onSend={mark}
+      effect={`Closes the idea as built. Its ${as} stays as it is.`} busy={busy} error={error} details={details} onSend={mark}
     />
   );
 }

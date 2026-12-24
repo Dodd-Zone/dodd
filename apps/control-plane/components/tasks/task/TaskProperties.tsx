@@ -66,7 +66,7 @@ function Due({ task, today, words }: { task: Task; today: string; words: (day: s
 
 export function TaskProperties({ record: { task, statuses, priorities, projects, project, today, asOf }, fixed }: { record: Record; fixed: boolean }) {
   const timeZone = useWorkspaceZone() ?? "UTC";
-  const { dirty } = useTaskDraft(task);
+  const { dirty, moved } = useTaskDraft(task);
   const words = (day: string) => (day ? timeWords({ value: day, format: "date", now: asOf, timeZone })?.text ?? day : "none");
   const priority = task.priority?.toUpperCase();
   if (fixed) {
@@ -86,7 +86,7 @@ export function TaskProperties({ record: { task, statuses, priorities, projects,
       <Property task={task} name="status" label="Status" options={statuses.map((s) => ({ value: s.id, label: s.label, status: s.id === "dropped" ? "skipped" : MARK[s.category] }))} />
       <Property
         task={task} name="owner" label="Owner"
-        options={[{ value: "me", label: "Me" }, { value: "ai", label: "Agent", ...(dirty ? { disabled: true, hint: "Save your changes first" } : {}), confirm: { question: "Give this task to an agent? Only agents can change it then.", confirmLabel: "Give it to an agent" } }]}
+        options={[{ value: "me", label: "Me" }, { value: "ai", label: "Agent", ...(dirty ? { disabled: true, hint: moved.length ? "Choose a text first" : "Save your changes first" } : {}), confirm: { question: "Give this task to an agent? Only agents can change it then.", confirmLabel: "Give it to an agent" } }]}
       />
       <Property task={task} name="priority" label="Priority" text={priority} options={[...priorities.map((p) => ({ value: p.id, label: priorityWords(p) })), { value: "", label: "No priority" }]} />
       <Due task={task} today={today} words={words} />

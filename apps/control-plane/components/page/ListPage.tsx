@@ -74,8 +74,8 @@ export interface ListPageProps<V extends { rows: unknown[] }, R = RowOf<V>> {
   view: Loading<V>;
   /** One record and several: ["roadmap", "roadmaps"]. */
   noun: readonly [one: string, many: string];
-  /** A function where a column depends on the data, as `fields`. */
-  layout: RowListProps["layout"] | ((view: V | undefined) => RowListProps["layout"]);
+  /** A function where a column depends on the data, as `fields`. `found`: the rows that the filters leave, for a column as wide as its longest text. */
+  layout: RowListProps["layout"] | ((view: V | undefined, found: readonly V["rows"][number][]) => RowListProps["layout"]);
   /** A function where the choices come from the data, such as the projects of the rows. It gets nothing until that is read. */
   fields: ListFields<R> | ((view: V | undefined) => ListFields<R>);
   /** A Row with a `key`. */
@@ -135,7 +135,6 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
   if (arrived && !arrived.error && arrived !== good) setGood(arrived);
 
   const fields = typeof of === "function" ? of(good ?? undefined) : of;
-  const layout = typeof columns === "function" ? columns(good ?? undefined) : columns;
   const groups = typeof grouping === "function" ? good && grouping(good) : grouping;
   const nothing = typeof none === "function" ? (good ? none(good) : undefined) : none;
   const { values, set: write } = useListAddress(fields, fixed, Boolean(good));
@@ -179,6 +178,7 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
   const enter = usePanelEntry(list, record?.id);
   const chosen = useToolbarInView(list, record?.id, values); // before the open row comes into view
   const inRow = inOrder.flatMap(([, all]) => all);
+  const layout = typeof columns === "function" ? columns(good ?? undefined, inRow) : columns;
   const foundIds = record ? inRow.map((r) => record.of(r)).join("\n") : "";
   const stay = useListSteps(list, record, record ? drawn.flatMap(({ rows }) => rows.map((r) => record.of(r))) : [], JSON.stringify([values, answers]), movedTo);
   const set = (patch: ListValues) => {

@@ -2,7 +2,7 @@
 
 // The Review page (frame 0037, phone 0039): everything that waits for a decision, the one that waits longest on top. A row opens the item
 // beside the list, where it is decided (ReviewPanel.tsx), and the owner's action of a roadmap its task or the roadmap. The groups under
-// these two are for information and aren't counted. Several can be rejected or closed at once (several.tsx), and what is paused is approved at its
+// these two are for information and aren't counted, and the last decisions stand under them all (RecentlyDecided.tsx). Several can be rejected or closed at once (several.tsx), and what is paused is approved at its
 // notice (PausedNotice.tsx).
 // Pinned by scripts/review-page.selftest.ts and e2e/specs/38-review-list.spec.mjs.
 
@@ -16,11 +16,13 @@ import type { Loading } from "@/components/page/use-page-view";
 import { NONE } from "@/lib/filter-params";
 import { choose, search, several, type ListFields } from "@/lib/pages/list-spec";
 import type { ReviewPage, ReviewRow } from "@/lib/pages/review";
+import type { RecentDecisions } from "@/lib/pages/review-history";
 import { isGone } from "@/lib/review-decision";
 import { COUNTED, KIND_NAMES, REVIEW_KINDS, type ReviewGroup, type ReviewQueueItem, type WaitingKind } from "@/lib/review-queue";
 import { forgetTyped, typedNames } from "@/lib/typed-text";
 import { AtLeast, DecisionsContext, useDecisions, useFollow, type Decisions } from "./decisions";
 import { PausedNotice } from "./PausedNotice";
+import { RecentlyDecided } from "./RecentlyDecided";
 import { REVIEW_ITEM, statusOf } from "./ReviewPanel";
 import { useDeclineAll, useSeveral } from "./several";
 
@@ -78,7 +80,7 @@ function ForgetTyped({ rows }: { rows: readonly ReviewRow[] }) {
   return null;
 }
 
-export function ReviewQueue({ view }: { view?: Loading<ReviewPage> }) {
+export function ReviewQueue({ view, recent }: { view?: Loading<ReviewPage>; recent?: Loading<RecentDecisions> }) {
   // The latest one: work that began before the last drawing ends with it.
   const latest = useRef<{ go: (id: string) => void; close: () => void } | null>(null);
   const go = useMemo<Decisions["go"]>(() => (id) => (id === null ? latest.current?.close() : latest.current?.go(id)), []);
@@ -98,7 +100,7 @@ export function ReviewQueue({ view }: { view?: Loading<ReviewPage> }) {
         skeleton={{ rows: 8, note: true }}
         counts={counted}
         groups={({ rows }) => (rows.every((r) => r.group === "waiting") ? undefined : { of: (r) => r.group, order: ORDER, keep: "review", folded: ["held"], head: (id, all) => ({ ...GROUPS[id as ReviewGroup], count: all.length }), top: (id, found) => (id === "leftover" ? decline.all(found) : null) })}
-        toolbar={(_, found) => several.toolbar(found)}
+        toolbar={(_, found, read) => ({ ...several.toolbar(found), atLeast: Boolean(read?.atLeast) })}
         notes={({ rows, notices, atLeast }, { focusAfter, found }) => (
           <>
             {notices.map((n) => <PausedNotice key={n.id} notice={n} focusAfter={focusAfter} />)}
@@ -109,6 +111,7 @@ export function ReviewQueue({ view }: { view?: Loading<ReviewPage> }) {
           </>
         )}
         row={(r, clock) => (r.group === "owner" ? <OwnerRow key={r.id} action={r.action} /> : <ItemRow key={r.id} item={r.item} clock={clock} link={opened.link(r.id)} pick={several.pick(r.item)} />)}
+        after={(_, clock) => <RecentlyDecided view={recent} clock={clock} />}
         // What stands there for information has no panel; the keys go past it.
         record={{ ...opened.record, open: (id) => { if (!id.startsWith("owner:")) opened.record.open(id); } }}
         widePanel
