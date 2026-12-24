@@ -2,21 +2,7 @@
    tools row of Activity. The jobs themselves are app/styles/dodd-jobs.css. Tokens from tokens.css. */
 .pulse-page { height: 100%; overflow: auto; display: flex; flex-direction: column; gap: 12px; padding: var(--space-5) var(--frame-px) var(--space-9); container-type: inline-size; }
 
-.i.rot { transform: rotate(90deg); }
-
 .grp { margin: 18px 0 6px; font: 500 12px var(--font-mono); color: var(--fg-3); }
-
-/* The tools row of Activity > Feed: its search and its selects. */
-.jtools { min-width: 0; max-width: 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
-.jfilters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; flex: 1 1 640px; min-width: 0; max-width: 100%; }
-.jfilters .sel, .jfilters input { font: inherit; font-size: 13px; color: var(--fg); background: var(--field-ground); min-height: var(--field-height); border: 1px solid var(--line-strong); border-radius: var(--radius); padding: 0 10px; }
-.jfilters input { flex: 0 1 220px; min-width: 150px; color-scheme: dark; }
-.jfilters input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-line); }
-/* A strip above a table that names what needs attention. */
-.jattn { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0; padding: 8px 14px; border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent); border-radius: var(--radius); background: color-mix(in srgb, var(--warn) 8%, transparent); color: var(--warn); font: 400 13px/18px var(--font-mono); }
-.jattn[data-severity="critical"] { border-color: color-mix(in srgb, var(--danger) 45%, transparent); background: color-mix(in srgb, var(--danger) 8%, transparent); color: var(--danger); }
-.jattn b { font-weight: 600; }
-.jattn .a-link { flex: none; color: var(--fg); }
 
 .lead { margin: 10px 0 4px; font-size: 16px; }
 .streak { display: flex; align-items: baseline; gap: 10px; margin: 12px 0; }
@@ -37,7 +23,6 @@
   max-height: 280px;
   color: var(--fg-2);
 }
-.pulse-log { margin-top: 2px; padding-top: 10px; border-top: 1px solid var(--line); }
 .pulse-dim { color: var(--fg-3); }
 .pulse-late { color: var(--danger); }
 .pulse-warn { color: var(--warn); }
@@ -53,9 +38,4 @@
 /* ---- Phone ---- */
 @media (max-width: 760px) {
   .pulse-page { padding: var(--space-4) 16px var(--space-9); }
-  .jtools { flex-direction: column; align-items: stretch; }
-  .jfilters { flex: none; width: 100%; }
-  .jfilters input { flex: 1 1 100%; min-height: 44px; }
-  .jfilters .sel { flex: 1 1 0; min-width: 0; min-height: 44px; }
-  .jfilters .sel .sel-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
