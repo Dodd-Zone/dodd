@@ -3,10 +3,10 @@
 
 /* The header's ground and the toolbar's line go from edge to edge; what is in them stands in line with the top bar. */
 main > .dodd-page.dodd-roadmap { padding: 0 0 var(--dodd-space-xxl); }
-.dodd-roadmap > .dodd-record-header { --record-header-inline: var(--frame-px); --record-header-ground: var(--dodd-color-sidebar); }
-.dodd-roadmap > .dodd-toolbar { padding: var(--dodd-space-sm) var(--frame-px); border-bottom: var(--dodd-border-width) solid var(--dodd-color-separator); }
-.dodd-roadmap > .dodd-toolbar > [data-part='tools'] { padding-bottom: 0; border-bottom: 0; }
-.dodd-roadmap > .dodd-toolbar + .rp-body, .dodd-roadmap > .rp-body:only-child { padding: var(--dodd-space-lg) var(--frame-px) 0; }
+.dodd-roadmap > [data-part='list'] > .dodd-record-header { --record-header-inline: var(--frame-px); --record-header-ground: var(--dodd-color-sidebar); }
+.dodd-roadmap > [data-part='list'] > .dodd-toolbar { padding: var(--dodd-space-sm) var(--frame-px); border-bottom: var(--dodd-border-width) solid var(--dodd-color-separator); }
+.dodd-roadmap > [data-part='list'] > .dodd-toolbar > [data-part='tools'] { padding-bottom: 0; border-bottom: 0; }
+.dodd-roadmap > [data-part='list'] > .dodd-toolbar + .rp-body, .dodd-roadmap > .rp-body:only-child { padding: var(--dodd-space-lg) var(--frame-px) 0; }
 .dodd-roadmap > .dodd-empty { margin: var(--frame-pt) var(--frame-px); }
 .rp-total { color: var(--dodd-color-text-muted); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); font-variant-numeric: tabular-nums; }
 
@@ -79,7 +79,8 @@ main > .dodd-page.dodd-roadmap { padding: 0 0 var(--dodd-space-xxl); }
 /* Where a step's row is a card (row.css): a line between steps as in the frame, not a box inside the stream's box, and no
    chevron on a line of its own. */
 @container (max-width: 750px) {
-  .rp-phase .dodd-rows > .dodd-row { margin-top: 0; border-block-start-width: 0; border-inline-width: 0; border-radius: 0; background: transparent; }
+  .rp-phase .dodd-rows > .dodd-row { margin-top: 0; border-block-start-width: 0; border-inline-width: 0; border-radius: 0; }
+  .rp-phase .dodd-rows > .dodd-row:not([data-selected]) { background: transparent; }
   .rp-phase .dodd-row [data-part='cell']:has(> .rp-open) { display: none; }
   /* What waits or works is said late: it stands on the mark's line and adds none, so that no row moves under a thumb. */
   .rp-phase .dodd-row > [data-part='lead'] { order: -2; }
@@ -88,7 +89,14 @@ main > .dodd-page.dodd-roadmap { padding: 0 0 var(--dodd-space-xxl); }
 }
 /* A task that is the page takes the page's own padding with it (dodd-record.css). */
 @media (max-width: 760px) {
-  main > .dodd-page.dodd-roadmap:has(> .dodd-over > .dodd-panel) { padding: 0; }
+  main > .dodd-page.dodd-roadmap:has(> [data-part='panel'] > .dodd-panel) { padding: 0; }
+}
+/* Beside a task (dodd-page.css). This page has no room above it to take back, and its toolbar goes from edge to edge. */
+@media (min-width: 1241px) {
+  .dodd-roadmap[data-panel] { column-gap: 0; }
+  .dodd-roadmap > [data-part='panel'] { margin-block-start: 0; }
+  .dodd-roadmap[data-panel] > [data-part='list'] > .dodd-toolbar { margin-top: 0; padding-top: var(--dodd-space-sm); box-shadow: none; }
+  .dodd-roadmap[data-panel] :is(.rp-streams, .rp-stream, .rp-phase) { scroll-margin-top: calc(var(--toolbar-height, 0px) + var(--dodd-space-md)); }
 }
 /* As the count of a list: in a narrow place the search field needs the room, and the total stands with the open filters. */
 @container (max-width: 480px) {

@@ -25,10 +25,6 @@
   .dodd-feedback [data-part='item'] button { min-width: var(--dodd-size-control-phone); }
 }
 
-/* The row "Feedback" in the phone's More, shaped as the rows above it. */
-.dodd-more-feedback { display: flex; }
-.dodd-more-feedback > button { flex: 1; justify-content: flex-start; min-height: 48px; padding-inline: var(--dodd-space-lg); border-radius: 0; }
-
 /* System > Feedback (components/feedback/, frame 0062): the kind's colour, and what a report holds. */
 .dodd-tag.feedback-looks-wrong > [data-part='label'] { background: var(--dodd-color-tint-amber); color: var(--dodd-color-amber); }
 .dodd-tag.feedback-doesnt-work > [data-part='label'] { background: var(--dodd-color-tint-coral); color: var(--dodd-color-coral); }

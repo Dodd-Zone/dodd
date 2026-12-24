@@ -31,6 +31,9 @@ export function usePauseAll(view: Loading<JobsView>, onChanged: () => void): Pau
   // What the answer to the last change was, until the page has been read again.
   const [now, setNow] = useState<{ since: JobsView | null; paused: boolean } | null>(null);
   const paused = now && now.since === read ? now.paused : read?.paused;
+  const canPause = paused === false && !read?.configError;
+  // A question that has lost its button is over. Only hidden, it would ask again by itself once the file is repaired or the jobs are resumed.
+  if (asking && read && !canPause) setAsking(false);
 
   async function change(to: boolean) {
     setBusy(true);
@@ -55,7 +58,7 @@ export function usePauseAll(view: Loading<JobsView>, onChanged: () => void): Pau
       {paused ? "Resume all jobs" : "Pause all jobs"}
     </Button>
   );
-  return { button, asking: asking && paused === false && !read?.configError, setAsking, busy, said, pauseAll: () => void change(true) };
+  return { button, asking: asking && canPause, setAsking, busy, said, pauseAll: () => void change(true) };
 }
 
 /** Above the rows: the question before a pause, and what came of the last change. `on`: how many jobs start here by themselves. */

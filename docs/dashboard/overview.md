@@ -12,4 +12,10 @@ of their own. Where the page is one column the list ends after 20 rows with the 
 **Health.** One dot for each job, for its last run: also a weekly job's, however old it is. A bad run that nothing has followed keeps the
 dot until the job ends well. The words beside it count the runs of the last 24 hours. The first failing job is named there, and the name leads to that run. A run that
 ended but needs a look says "Check result". A job that ended well after a failure says "failed yesterday 06:06, ok since", without a colour
-and without a check, and leads to the failed run.
+and without a check, and leads to the failed run. Three jobs beside the first failing one have a line of their own, or four when there are just four; the
+rest is one line: "2 more jobs · failed earlier, ok since".
+
+**A source that can't be read** has one name and one line in the alert, however many parts of the page miss something for it: first the
+fault, then what is missing ("1 task file can't be read. What is due may be missing."). A roadmap is put together with the tasks and
+questions it names: while its own files are well, the fault is named "Questions" or "Tasks" and not "Roadmaps". A project's file is "Project
+MOSS". While the whole page can't be read, the details of its alert also keep what was missing in the view that is still shown.

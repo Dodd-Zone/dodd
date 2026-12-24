@@ -17,13 +17,13 @@ import { useRegularRead } from "@/components/page/use-regular-read";
 import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
 import { PageHeading } from "@/components/ui/PageFrame";
 import type { OverviewNumber, OverviewPage, OverviewPart } from "@/lib/pages/overview";
-import { counted, firstNames, rowNumbers } from "@/lib/pages/words";
+import { counted, eachOnce, firstNames, rowNumbers } from "@/lib/pages/words";
 import { OverviewUpdated } from "./OverviewUpdated";
 import { useNewMarks } from "./use-new-marks";
 
 /** The event stream tells of tasks, roadmaps, questions and the activity log; job runs, packs and backups only show in a read. */
 const READ_AGAIN_MS = 2 * 60_000;
-/** Lines of jobs in Health; what is left has one line. */
+/** Lines of jobs in Health; what is left has one line, and a single job that is left has that line for itself. */
 const MOST_JOBS = 3;
 /** A backup older than this is shown as stale. */
 const BACKUP_DAYS = 7;
@@ -57,7 +57,7 @@ function healthLines({ health: { jobs, packs, backup }, failing: { value: failin
   }
   const failing = jobs?.trouble.find((t) => t.is === "failed" && !t.since);
   const others = jobs?.trouble.filter((t) => t !== failing) ?? [];
-  const more = others.length - MOST_JOBS;
+  const named = others.length === MOST_JOBS + 1 ? others : others.slice(0, MOST_JOBS), rest = others.slice(named.length);
   // A failure always has its run in `trouble`; should it not, the counts still know of it.
   const unnamed = !failing && failingNow ? { detail: latest ? `${latest.label} · ${clockOf(latest.at, clock)}` : `${failingNow} failing`, href: "/system?status=failing" } : {};
   const ran = jobs && [jobs.ended ? `${jobs.ok} of ${jobs.ended} ok in 24h` : "no runs in 24h", jobs.idle && IDLE[jobs.idle]].filter(Boolean).join(" · ");
@@ -66,11 +66,11 @@ function healthLines({ health: { jobs, packs, backup }, failing: { value: failin
       name: "Jobs", state: failing || failingNow ? "failed" : !jobs || failingNow === null || partial ? "unavailable" : jobs.idle || others.some((t) => !t.since) ? "stale" : "healthy", runs,
       text: ran, href: "/system", ...unnamed, ...(failing ? { detail: `${failing.label} · ${clockOf(failing.at, clock)}`, href: failing.href } : {}),
     },
-    ...others.slice(0, MOST_JOBS).map((t): HealthLine => {
+    ...named.map((t): HealthLine => {
       const is = t.is === "check" ? "Check result" : "failed", at = clockOf(t.at, clock);
       return { name: t.label, href: t.href, ...(t.since ? { state: "recovered", text: `${is} ${at}, ok since` } : { state: t.is === "failed" ? "failed" : "stale", text: is, detail: at }) };
     }),
-    ...(more > 0 ? [{ name: counted(more, "more job"), href: "/system", ...(others.slice(MOST_JOBS).every((t) => t.since) ? { state: "recovered", text: "ok since" } : { state: "stale", text: "a result to look at" }) } as HealthLine] : []),
+    ...(rest.length ? [{ name: `${rest.length} more jobs`, href: "/system", ...(rest.every((t) => t.since) ? { state: "recovered", text: `${rest.every((t) => t.is === "failed") ? "failed" : "a bad result"} earlier, ok since` } : { state: "stale", text: "a result to look at" }) } as HealthLine] : []),
     ...(packs ? (packWords ? [{ name: "Packs", state: packs.partial || packs.behind?.length ? "stale" : "healthy", text: packs.partial ? `${packWords}, not all can be read` : packWords, detail: packs.behind?.length ? packs.behind : packs.names, href: "/system?tab=versions" } as HealthLine] : packs.partial ? [{ name: "Packs", state: "unavailable" } as HealthLine] : []) : [{ name: "Packs", state: "unavailable" } as HealthLine]),
     { name: "Backups", state: backup === "none" || backupOld ? "stale" : last ? "healthy" : "unavailable", text: backup === "none" ? "none yet" : last ? `last ${clockOf(last, clock)}` : null },
   ];
@@ -109,10 +109,11 @@ export function Overview({ view: given }: { view?: Loading<OverviewPage> }) {
   // Back gives the focus to the row that was opened, which may lie further down in a list that scrolls by itself.
   useEffect(() => { if (v && list.current?.contains(document.activeElement)) document.activeElement!.scrollIntoView({ block: "nearest" }); }, [Boolean(v)]); // eslint-disable-line react-hooks/exhaustive-deps -- once, when the rows are there
 
-  /** What can't be read, each source with each of its reasons once, however many parts need it. The parts only say what isn't known. */
-  const unread = [...new Map(Object.values(v?.missing ?? {}).flat().map((s) => [`${s.name}\n${s.reason}`, s])).values()];
+  /** What can't be read, each source once, however many parts need it. The parts only say what isn't known. */
+  const unread = eachOnce(Object.values(v?.missing ?? {}).flat());
   const lacks = (part: OverviewPart) => Boolean(v?.missing[part]?.length);
-  const noTasks = <EmptyState text="Not known: the tasks can't be read." />;
+  // Without any good read it isn't known what failed: the alert has all that is known.
+  const noTasks = <EmptyState text={good ? "Not known: the tasks can't be read." : "Not known: Overview can't be read."} />;
 
   /** `better` colours the change and says "lower is better", so it is only there beside a change. Due today has no better way. */
   const metric = (n: OverviewNumber | undefined, better?: "down") => ({
@@ -130,8 +131,8 @@ export function Overview({ view: given }: { view?: Loading<OverviewPage> }) {
       />
       <div ref={list} className="dodd-overview" role="group" aria-label="Overview" tabIndex={-1} {...watch}>
         <div data-part="top">
-          {view?.error ? <InlineAlert tone="error" text={good ? "Overview can't be read now. This is what was read before." : "Overview can't be read"} sources={[view.error]} onRetry={press("page")} retrying={retrying("page")} focusAfter={list} />
-            : unread.length ? <InlineAlert tone="partial" text={`Some of this page can't be read: ${firstNames([...new Set(unread.map((s) => s.name))])}`} sources={unread} onRetry={press("sources")} retrying={retrying("sources")} focusAfter={list} /> : null}
+          {view?.error ? <InlineAlert tone="error" text={good ? "Overview can't be read now. This is what was read before." : "Overview can't be read"} sources={[view.error, ...unread]} onRetry={press("page")} retrying={retrying("page")} focusAfter={list} />
+            : unread.length ? <InlineAlert tone="partial" text={`Some of this page can't be read: ${firstNames(unread.map((s) => s.name))}`} sources={unread} onRetry={press("sources")} retrying={retrying("sources")} focusAfter={list} /> : null}
           <div data-part="numbers">
             <Metric {...metric(v?.waiting, "down")} label="Decisions waiting" href="/review" tone={v?.waiting.value ? "amber" : "neutral"} />
             <Metric {...metric(v?.overdue, "down")} label="Overdue tasks" href="/tasks?due=overdue" />

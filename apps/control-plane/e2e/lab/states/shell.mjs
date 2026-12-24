@@ -48,7 +48,8 @@ export const S01 = {
     default: { expect: [badge("exact"), (page) => (wide(page) ? page.getByText("Instance: made-up") : page.locator(".dodd-phone-tabs"))] },
     folded: { only: "wide", act: ({ page }) => button(page.locator(".dodd-rail"), "Collapse sidebar").click(), expect: [(page) => page.locator('.dodd-rail[data-state="collapsed"]'), badge("exact")] },
     "count-partial": { change: ({ put }) => put(".dodd/feedback", ""), expect: badge("partial") },
-    "long-names": { change: named(NAME, INSTANCE), act: ({ page }) => (wide(page) ? undefined : more(page)), expect: [new RegExp(`^${NAME}`), (page) => page.getByText(wide(page) ? `Instance: ${INSTANCE}` : "Refresh this page")] },
+    // The owner's and the instance's name stand in the menu, which a phone has not.
+    "long-names": { only: "wide", change: named(NAME, INSTANCE), expect: [new RegExp(`^${NAME}`), `Instance: ${INSTANCE}`] },
     "short-window": {
       only: "wide", height: 360,
       // The menu is higher than the window, and its foot can still be reached.
@@ -122,19 +123,13 @@ export const S04 = {
 };
 
 // ---- More ------------------------------------------------------------------------------------------------
-const last = (page) => page.getByRole("dialog", { name: "More" }).getByRole("link", { name: "Task settings" });
-
 export const S05 = {
   url: "/tasks",
   only: "phone",
   write,
   states: {
-    default: { act: ({ page }) => more(page), expect: ["Refresh this page", "Versions and updates", /^Avery Lane · Owner/] },
-    end: {
-      act: async ({ page }) => { await more(page); await last(page).focus(); await page.locator(".phone-more").evaluate((sheet) => { sheet.scrollTop = sheet.scrollHeight; }); },
-      expect: (page) => last(page).and(page.locator(":focus")),
-    },
-    "signed-out": "waits for the new More sheet (RD-69): today's does not know that somebody is signed out",
+    default: { act: ({ page }) => more(page), expect: ["Projects", "Task settings", "Search", "Feedback"] },
+    "signed-out": "not on this page: not built, since nothing in the dashboard knows that somebody is signed out, and the sheet asks it for nothing (its rows are links and buttons)",
   },
 };
 

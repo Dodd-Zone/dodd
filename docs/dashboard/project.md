@@ -4,7 +4,7 @@ This text belongs to [A project](../dashboard.md#projects-projects-projectskey) 
 release. Until then it counts where the two differ.
 
 **The tabs and Back.** A change of tab replaces the entry in the browser's history: Back leads from any tab to where the project was
-opened. The number cards that lead to a tab and the "All …" links do the same; **Waiting on me** leads to Review and adds an entry.
+opened. The number cards that lead to a tab and the "All …" links do the same, and so does a link in a report or app to another tab; **Waiting on me** leads to Review and adds an entry.
 
 **A task or a mission opens beside the tab** it is pressed in, on Overview, Tasks and Missions (`components/projects/ProjectRecords.tsx`),
 and on a phone in its place. The address names it: `?tab=missions&mission=<slug>`, `?tab=tasks&task=<id>`. In an open mission its
@@ -45,7 +45,8 @@ project.yaml has another id, and Settings offers it as the tab to open with, und
 `overview`, `tasks`, `settings`, `access` and `app` were never free.
 
 **A report** has a line over it with its name and path, when it changed, and in a fold its size and hash; **Reload** loads it
-anew. The line and the report are always from the same version of the file; a change shows when the page is read again. How reports and apps are isolated: [project-hub.md](../project-hub.md).
+anew. The line and the report are always from the same version of the file; a change shows when the page is read again. A report
+is as tall as what is in it; an app, and a report with styles that use its window (`100vh`), has the height of the browser's window and scrolls inside. How reports and apps are isolated: [project-hub.md](../project-hub.md).
 
 **Settings** keeps what is typed and not saved in this browser until it is saved or discarded, also on another page and after
 a reload. Nothing asks before leaving.

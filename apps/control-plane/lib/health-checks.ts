@@ -68,6 +68,15 @@ export function olderThanDays(since: string | null, days: number, now: number, t
   return now - Date.parse(since) > days * DAY;
 }
 
+/** What the part "Knowledge" of the former Health page held, in its order. These checks stand in several groups now. */
+const KNOWLEDGE: readonly CheckId[] = ["lessons", "lessons-unverified", "known-issues", "session-logs", "vault-sources", "loaded-size"];
+
+/** Where the old address of that part leads: its first check that found something, or else the first that could not run. `rows`: without those that find nothing. */
+export function placeOfKnowledge(rows: readonly Pick<HealthCheck, "id" | "count">[]): CheckId | null {
+  const listed = KNOWLEDGE.flatMap((id) => rows.find((r) => r.id === id) ?? []);
+  return (listed.find((r) => r.count !== null) ?? listed[0])?.id ?? null;
+}
+
 /** By date, the ones without a date last. */
 const oldestFirst = (a: HealthItem, b: HealthItem) =>
   a.since === b.since ? 0 : a.since === null ? 1 : b.since === null ? -1 : a.since < b.since ? -1 : 1;
