@@ -25,7 +25,7 @@ export function InboundList({ view }: { view?: Loading<InboundPage> }) {
     <ListPage<InboundPage>
       view={view}
       noun={["record", "records"]}
-      none="Nothing arrived"
+      none={(page) => (page.sources.length ? "Nothing arrived" : "No Inbound sources are installed. A module adds one by declaring it under contributes.inbound in its dodd.module.yaml.")}
       fields={fieldsOf}
       layout={{ cells: [80, { width: 88, end: true }], status: 128 }}
       record={record}
@@ -39,7 +39,6 @@ export function InboundList({ view }: { view?: Loading<InboundPage> }) {
           top: (id) => (sources.get(id)?.about ? <p className="dodd-none">{sources.get(id)!.about}</p> : null),
         };
       }}
-      notes={(page) => (page.sources.length || page.error ? null : <p className="dodd-none">No Inbound sources are installed. A module adds one by declaring it under contributes.inbound in its dodd.module.yaml.</p>)}
       // A source that wasn't read may have more: the number is then a least number.
       toolbar={(_, __, page) => (page?.partial.length ? { atLeast: true } : {})}
       row={(r, clock) => (

@@ -129,4 +129,5 @@ flow("inbound.phone", { kinds: ["phone"] }, async ({ page, go }) => {
 flow("inbound.empty", { server: "empty", kinds: ["desktop"] }, async ({ page, go }) => {
   await go("/inbound");
   await page.getByText("No Inbound sources are installed").waitFor();
+  assert.equal(await page.getByText("Nothing arrived").count(), 0, "one sentence, not two");
 });

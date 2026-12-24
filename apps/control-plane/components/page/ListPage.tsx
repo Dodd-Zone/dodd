@@ -84,8 +84,8 @@ export interface ListPageProps<V extends { rows: unknown[] }, R = RowOf<V>> {
   searching?: string;
   /** The rows that "4 of 9" counts, where a group stands under the list for information only. All of them, if left out. */
   counts?: (row: R) => boolean;
-  /** What stands in place of the rows when there is no record at all, and where the filters' first values leave none. Default: "No roadmaps yet". */
-  none?: string;
+  /** What stands in place of the rows when there is no record at all, and where the filters' first values leave none. Default: "No roadmaps yet". A function where it depends on what the page read. */
+  none?: string | ((view: PageView<V>) => string);
   /** The button under it that makes the first record. */
   start?: ReactNode;
   /** The rows are only those that match, and the filters are not at their first values: none found is no empty page, also where something can't be read. */
@@ -123,6 +123,7 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
   const fields = typeof of === "function" ? of(good ?? undefined) : of;
   const layout = typeof columns === "function" ? columns(good ?? undefined) : columns;
   const groups = typeof grouping === "function" ? good && grouping(good) : grouping;
+  const nothing = typeof none === "function" ? (good ? none(good) : undefined) : none;
   const { values, set: write } = useListAddress(fields, fixed, Boolean(good));
   const { now, refreshing, refresh, changed: again } = usePageRefresh(view?.asOf, view ? events : undefined, given);
   const search = useRef<HTMLInputElement>(null);
@@ -269,11 +270,11 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
             return <GroupHeader key={id} {...headOf(within, id, all)} {...folds}>{drawn.filter((g) => outerOf(g.id) === id).map(group)}</GroupHeader>;
           })}
           {draw && good && found.length ? draw(found, good, { now, timeZone }) : null}
-          {good && !scope.length && (narrowed || !partial.length) && !view?.error ? <EmptyState text={none ?? `No ${many} yet`} action={start} /> : null}
+          {good && !scope.length && (narrowed || !partial.length) && !view?.error ? <EmptyState text={nothing ?? `No ${many} yet`} action={start} /> : null}
           {scope.length && !found.length && searching ? <EmptyState text={searching} /> : null}
           {scope.length && !found.length && !searching ? (
             <EmptyState
-              text={none && !changed.length && !partial.length ? none : `No ${many} match these filters${wrong.length ? `. ${wrong.join(". ")}.` : ""}`}
+              text={nothing && !changed.length && !partial.length ? nothing : `No ${many} match these filters${wrong.length ? `. ${wrong.join(". ")}.` : ""}`}
               action={
                 <Button onClick={(e) => {
                   refuseSecondPress(e.nativeEvent);
