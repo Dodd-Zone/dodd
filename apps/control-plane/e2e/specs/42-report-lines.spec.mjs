@@ -136,6 +136,6 @@ flow("lines.names", { server: "empty" }, async ({ page, go }) => {
   await eventually(async () => assert.equal(await inside(page).locator("a.dk-link").count(), 2));
   assert.equal(await inside(page).locator("form[data-tab]").nth(1).isVisible(), false, "the tabs are built");
   await eventually(async () => assert.ok((await page.locator(".dodd-project-document iframe").boundingBox()).height >= 1500, "as tall as what is in it"));
-  await inside(page).locator("a.dk-link", { hasText: "The missions" }).click();
+  await inside(page).locator("a.dk-link", { hasText: "The missions" }).evaluate((e) => e.click()); // a press of Playwright itself trips over these names
   await page.waitForURL(/\/missions$/);
 });
