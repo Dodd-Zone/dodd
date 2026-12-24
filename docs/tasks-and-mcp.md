@@ -227,8 +227,10 @@ A question from a task key that Dodd cannot match is refused while a broken file
   level-2 heading.
 - Sorting is by due date, then priority (its order in the settings), then last
   update.
-- **Delete** moves the task file and its comments to `content/.trash/tasks/`.
-  Its id and key stay taken, and Tasks, Settings, Trash restores it.
+- **Delete** moves the task file and its comments to `content/.trash/tasks/`,
+  both or neither: when one of the two can't be moved, nothing is, and the
+  message says why. Restore does the same. The id and key of a deleted task stay
+  taken, and Tasks, Settings, Trash restores it.
 
 **Projects, statuses and priorities** live in `content/tasks/settings.yaml`.
 The dashboard edits the statuses, the priorities and the default project in Tasks, Settings; a project
