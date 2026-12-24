@@ -12,7 +12,7 @@ import { formatOf, isName, settingNames } from './setting-names.mjs';
 const LEAK = /hush/i;
 const lines = (...all) => all.join('\n') + '\n';
 const check = (format, text, names, left, damagedFrom) => {
-  const { damagedFrom: from, unsureFrom, ...got } = settingNames(text, format);
+  const { damagedFrom: from, reason, ...got } = settingNames(text, format);
   assert.doesNotMatch(JSON.stringify(got), LEAK);
   assert.deepEqual(got, { names, left });
   if (damagedFrom !== undefined) assert.equal(from, damagedFrom);
@@ -33,11 +33,11 @@ const env = lines(
   'HUSH_AFTER_BREAK=hush',
   'hush"',
   'LONG=hush7 \\',
-  '  hush8=',
-  fake('PEM=-----BEGIN ', 'PRIVATE KEY-----'),
+  '  hush8',
+  fake('PEM="-----BEGIN ', 'PRIVATE KEY-----'),
   'hushBASE64line',
   'hushpadded=',
-  fake('-----END ', 'PRIVATE KEY-----'),
+  fake('-----END ', 'PRIVATE KEY-----"'),
   'camelCase=hush9',
   'dotted.name=hush',
   '',
@@ -45,27 +45,28 @@ const env = lines(
   'DatabaseUrl=hush',
   'baseURL=hush',
 );
-// Left out and counted: the line after the backslash and the three lines of the key block.
+// Left out and counted: the line after the backslash.
 check('env', env, ['PLAIN', 'EXPORTED', 'SINGLE', 'MULTI', 'SECOND', 'LONG', 'PEM', 'camelCase', 'dotted.name', 'EMPTY',
-  'DatabaseUrl', 'baseURL'], 4);
+  'DatabaseUrl', 'baseURL'], 1);
 // Windows line ends and a byte order mark change nothing.
-check('env', '\uFEFF' + env.replaceAll('\n', '\r\n'), settingNames(env, 'env').names, 4);
+check('env', '\uFEFF' + env.replaceAll('\n', '\r\n'), settingNames(env, 'env').names, 1);
 // A line that is no assignment means a value ran over its line: the file is damaged.
 check('env', lines('A=1', 'KEY=hush', 'hushContinued', 'hushmore=hush', 'B=2'), [], 5, 3);
 // Every way an env file stops being readable says from which line.
 check('env', lines('A=1', '# c', 'B="hush', 'C=hush'), [], 3, 3);
-check('env', lines('A={hush', '# c', 'hush=1'), ['A'], 1);
-assert.equal(settingNames(lines('A={hush', '# c', 'hush=1'), 'env').unsureFrom, 3);
+check('env', lines('A={hush', '# c', 'hush=1'), [], 2, 1);
+// An unquoted key block is doubt: its lines could be anything.
+check('env', lines(fake('A=-----BEGIN ', 'KEY-----'), 'hushbody', fake('-----END ', 'KEY-----')), [], 3, 1);
 check('env', lines(fake('A=-----BEGIN ', 'KEY-----'), 'hush'), [], 2, 1);
 assert.equal(settingNames(env, 'env').damagedFrom, undefined);
 check('env', lines('A="hush', 'hush=hush', '# x'), [], 2);
 check('env', lines('A="hush"hush', 'B=1'), [], 2);
-check('env', lines('A={"k": "hush",', 'hush=1', '}'), ['A'], 2);
+check('env', lines('A={"k": "hush",', 'hush=1', '}'), [], 3, 1);
 check('env', lines(fake('A=-----BEGIN ', 'KEY-----'), 'hush=hush'), [], 2, 1);
 check('env', lines('hushDg3kQ9=', 'B=1'), [], 2);
 check('env', lines('aGVsbG8gHushQ==', 'B=1'), [], 2);
 check('env', lines(fake('sk_', 'made_up_hush_000000=owner'), 'B=1'), [], 2);
-check('env', lines('hushpadding=', 'B=1'), ['B'], 1);
+check('env', lines(`KEY=${'a'.repeat(40)}`, 'hushpadding=', 'B=1'), ['KEY', 'B'], 1);
 
 check('json', `{
   // hush comment
@@ -176,11 +177,11 @@ check('env', 'A=1\nB=�hush\n', [], 2);
 const REVIEW = [
   ['env', ['A="hush', 'B="', 'hush_password=two', '"', 'C=1'], [], 5, 1],
   ['env', ["A='hush", "B='", 'hush_password=two', "'", 'C=1'], [], 5, 1],
-  ['env', ['export A=--opt="hush', 'hush_two=hush"', 'B=1'], ['A'], 2],
-  ['env', ["A=$'hush", "hush_two=hush'", 'B=1'], ['A'], 2],
-  ['env', ['A=$(cat <<EOF', 'hush_two=hush', 'EOF', ')', 'B=1'], ['A'], 4],
-  ['env', ['A=x`hush', 'hush_two=hush`', 'B=1'], ['A'], 2],
-  ['env', ["A='hush\\'", "hush_two=hush'", 'B=1'], ['A'], 2],
+  ['env', ['export A=--opt="hush', 'hush_two=hush"', 'B=1'], [], 3, 1],
+  ['env', ["A=$'hush", "hush_two=hush'", 'B=1'], [], 3, 1],
+  ['env', ['A=$(cat <<EOF', 'hush_two=hush', 'EOF', ')', 'B=1'], [], 5, 1],
+  ['env', ['A=x`hush', 'hush_two=hush`', 'B=1'], [], 3, 1],
+  ['env', ["A='hush\\'", "hush_two=hush'", 'B=1'], [], 3, 1],
   ['env', ['A=C:\\hush\\', 'B=x', 'C=y'], ['A', 'C'], 1],
   ['env', ['A=C:\\hush\\\\', 'B=x', 'C=y'], ['A', 'C'], 1],
   ['env', ['A=-----BEGIN MADE UP-----', 'hush', 'B=x', 'C=-----BEGIN MADE UP-----', 'hush', '-----END MADE UP-----'], [], 6, 1],
@@ -188,12 +189,12 @@ const REVIEW = [
   ['yaml', ['top:', '  <<:', '    x: hush', '  y: hush'], ['top', 'top.y'], 1],
   ['env', ['DATA_DIR=hush\\', 'API_TOKEN=x', 'B=2'], ['DATA_DIR', 'B'], 1],
   ['env', ['A=1 # hush\\', 'B=x', 'C=2'], ['A', 'B', 'C'], 0],
-  ['env', ['OPTS=-Dx="hush', 'hush_user=hush"', 'B=2'], ['OPTS'], 2],
-  ['env', ["CONFIG=$'hush", "hush_user=hush'", 'B=2'], ['CONFIG'], 2],
-  ['env', ['CONFIG=$(cat <<EOF', 'hush_user=hush', 'EOF', ')', 'B=2'], ['CONFIG'], 4],
+  ['env', ['OPTS=-Dx="hush', 'hush_user=hush"', 'B=2'], [], 3, 1],
+  ['env', ["CONFIG=$'hush", "hush_user=hush'", 'B=2'], [], 3, 1],
+  ['env', ['CONFIG=$(cat <<EOF', 'hush_user=hush', 'EOF', ')', 'B=2'], [], 5, 1],
   ['env', ['CONFIG=hush', 'hush_user=hush', 'hush_pass=hush', 'hush"', 'B=2'], [], 5, 4],
-  ['env', ['KEY=abcdefghijklmnop', 'HUSH=', 'B=2'], ['KEY', 'B'], 1],
-  ['env', ['KEY=abcdefghijklmnop', 'hu_sh=', 'B=2'], ['KEY', 'B'], 1],
+  ['env', [`KEY=${'abcdefghij'.repeat(4)}`, 'HUSH=', 'B=2'], ['KEY', 'B'], 1],
+  ['env', [`KEY=${'abcdefghij'.repeat(4)}`, 'hu_sh=', 'B=2'], ['KEY', 'B'], 1],
   ['yaml', ['a: !!set', '  ? hush'], ['a'], 1],
   ['yaml', ['environment:', '  - hushQ='], ['environment'], 1],
   ['yaml', ['build:', '  args:', '    - HUSH_ARG=hush'], ['build', 'build.args'], 1],
@@ -201,13 +202,37 @@ const REVIEW = [
   ['json', ['{"environment": [', '"HUSH_A=hush",', '"HUSH_B=hush"', ']}'], ['environment'], 2],
   ['json', ['{"build": {"args": [', '"HUSH_A=hush"', ']}}'], ['build', 'build.args'], 1],
   ['json', ['{"env": [{', '"name": "HUSH_NAME",', '"value": "hush"}]}'], ['env', 'env[].name', 'env[].value'], 1],
+  // Second look: A4, A5, A6 and what both reviews left over.
+  ['env', ['A=1', 'CONFIG=', 'hush_user=x', "hush_motto=it's y", '"', 'B=1'], [], 6, 4],
+  ['env', ['OPTS=(${BASE}', '  hush_password=x)', 'B=1'], [], 3, 1],
+  ['env', ['OPTS=(--x $(cmd)', '  hush_password=x)', 'B=1'], [], 3, 1],
+  ['env', ['OPTS=(--x # note (y)', '  hush_password=x)', 'B=1'], [], 3, 1],
+  ['env', ['A="$(printf "', 'hush_two=x")"', 'B=1'], [], 3, 1],
+  ['env', ['A="$(hush "', 'B=1'], [], 2, 1],
+  ['env', ["A=it's hush", 'B=1'], [], 2, 1],
+  ['yaml', ['services:', '  2fauth:', '    environment:', '      - HUSH_A=hush', '      - HUSH_B=hush', '      - HUSH_C=hush'], ['services'], 5],
+  ['yaml', ['x-common: &common', '  - HUSH_A=hush', '  - HUSH_B=hush', 'services:', '  a:', '    environment: *common'],
+    ['x-common', 'services', 'services.a', 'services.a.environment'], 3],
+  ['yaml', ['a: &a', '  - *a', '  - HUSH_A=hush'], ['a'], 2],
+  ['yaml', ['other:', '  - name: HUSH_NAME', '    value: hush'], ['other', 'other[].name', 'other[].value'], 1],
+  ['toml', ['environment = [', '  "HUSH_A=hush",', '  "HUSH_B=hush",', ']'], ['environment'], 2],
+  ['toml', ['[[env]]', 'name = "HUSH_NAME"', 'value = "hush"'], ['env[]', 'env[].name', 'env[].value'], 1],
+  ['toml', ['env = [{ name = "HUSH_NAME", value = "hush" }]'], ['env', 'env[].name', 'env[].value'], 1],
 ];
 // </review fixtures>
 for (const [format, all, names, left, damagedFrom] of REVIEW) check(format, lines(...all), names, left, damagedFrom);
 
+// The other way round: an ordinary example file gives every name, also the empty ones.
+const example = lines('# App', 'APP_NAME=hush', 'APP_URL=http://hush.invalid', '', '# Secrets', 'API_KEY=', 'DB_PASSWORD=', 'PORT=',
+  'HOST=hush', 'DEBUG=false', 'TITLE="hush and hush"', 'LOG_LEVEL=info # hush', 'SMTP_HOST=');
+check('env', example, ['APP_NAME', 'APP_URL', 'API_KEY', 'DB_PASSWORD', 'PORT', 'HOST', 'DEBUG', 'TITLE', 'LOG_LEVEL', 'SMTP_HOST'], 0);
+const broken = lines('A=hush', 'CONFIG="', 'hush_user=hush', "hush_motto=it's hush", '"', 'B=hush');
+// Many lines taken by backslashes end in time: each is read once.
+check('env', 'A=x\\\n'.repeat(100000), ['A'], 99999);
+
 // Damage everywhere: cut the file off, or drop one character, at every position.
 const json = '{"a": "hush", "b": {"c": ["hush", {"d": "hush"}]}, "e": "hush\\"hush"}';
-for (const [format, text] of Object.entries({ env, json, yaml, toml })) {
+for (const [format, text] of [...Object.entries({ env, json, yaml, toml }), ['env', broken], ['env', example]]) {
   for (let i = 0; i < text.length; i++) {
     for (const damaged of [text.slice(0, i), text.slice(0, i) + text.slice(i + 1)]) {
       // "hushtable" is the one name of a fixture that holds the marker: a TOML table.
@@ -244,12 +269,12 @@ try {
     return result.stdout + result.stderr;
   };
   assert.equal(run(0, file('.env', 'A=hush\n')).trim().replaceAll('\r', ''), 'A\n# 1 names; 0 lines left out');
-  assert.match(run(0, file('.env.damaged', 'hush\n')), /0 names; the file is damaged from line 1 on, so no name is given; 1 line left out/);
+  assert.match(run(0, file('.env.damaged', 'hush\n')), /0 names; no name is given, line 1 is in doubt: it is no NAME=value; 1 line left out/);
   const half = run(0, file('half.env', 'A=hush\nB=hush\nhush\nC=hush\n'));
-  assert.equal(half.trim(), '# 0 names; the file is damaged from line 3 on, so no name is given; 4 lines left out');
-  // Not damaged but not certain: the names up to there, and the line from which nothing was read.
+  assert.equal(half.trim(), '# 0 names; no name is given, line 3 is in doubt: it is no NAME=value; 4 lines left out');
+  // A value whose end is not certain: no name either.
   const open = run(0, file('open.env', "A=$'hush\nb=hush'\n"));
-  assert.equal(open.trim().replaceAll('\r', ''), 'A\n# 1 names; not sure from line 2 on; 1 line left out');
+  assert.equal(open.trim().replaceAll('\r', ''), '# 0 names; no name is given, line 1 is in doubt: a quote, a bracket, a backtick or "<<" is not closed on its line; 2 lines left out');
   assert.match(run(0, file('notes.txt', 'a: hush\n'), '--format', 'yaml'), /^a\r?\n/);
   assert.match(run(0, file('utf16.env', Buffer.from('﻿A=hush\n', 'utf16le'))), /^A\r?\n/);
   assert.match(run(0, file('deep.json', '['.repeat(100000) + '"hush"')), /left out/);
