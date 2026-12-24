@@ -7,6 +7,7 @@ import type { InstallStatus, PackRelease } from "@/lib/data/install";
 import type { PackInfo } from "@/lib/data/packs";
 import type { PackStateRow } from "@/lib/pack-state";
 import { versionFactsOf, versionHealth, type VersionFacts } from "@/lib/version-tone";
+import { withoutContent } from "./format/invalid-file";
 import { plainProblem } from "./format/plain-problem";
 import { isPackOff } from "./pack-row";
 import { counted } from "./pages/words";
@@ -97,7 +98,7 @@ export function whyStopped({ code, message }: PackStateRow["reasons"][number], u
   if (code === "overrides-unreadable") return "Which packs are on is not known, so none is loaded";
   if (code === "lock-invalid") return "The shared list of packs can't be read, so none is loaded";
   const core = /^core (\S+) is outside the tested range (.+)$/.exec(message);
-  return core ? `It is made for core ${core[2]}, and this is ${core[1]}` : sentence(plainProblem(message, unknown).lead);
+  return core ? `It is made for core ${core[2]}, and this is ${core[1]}` : sentence(plainProblem(withoutContent(message), unknown).lead);
 }
 
 /** The state of a pack that does not run. */

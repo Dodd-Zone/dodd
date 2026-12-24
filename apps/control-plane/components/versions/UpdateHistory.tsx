@@ -53,7 +53,7 @@ export function UpdateHistory({ history: { check, rows, total, details }, names,
       <RowList label="Updates, newest first" layout={{ cells: [{ width: 72, end: true }], status: 176 }}>
         {line("check", check, <TextLink as={Link} href="/system?job=release-check" kind="more" label="View job" />)}
         {fold("check", "What the check found", check.fields)}
-        {all.flatMap((r) => [line(r.id, attemptInWords(r, names)), fold(r.id, `Details of the last attempt from the ${r.by}`)])}
+        {all.flatMap((r) => [line(r.id, attemptInWords(r, names)), fold(r.id, `Details of this attempt from the ${r.by}`)])}
       </RowList>
       {!rows ? <p>Which updates ran here is not known.</p> : total ? null : <p>No update has run here yet.</p>}
       {asking === "failed" ? <InlineAlert tone="error" text="Older updates can't be read now." onRetry={() => void more()} /> : null}

@@ -289,7 +289,7 @@ flow("versions.states", desktop, async ({ page, go }) => {
     assert.match(await said(page, "Dodd core"), /Update failed/);
     await expectAccessible(page);
     assert.match(await attempt(page, "Dodd core 0.63.0 to 0.64.0, backups 1.4.0 to 1.4.2").innerText(), /From the dashboard[\s\S]*Failed, rolled back/);
-    const last = page.locator(".dodd-versions details").filter({ hasText: "Details of the last attempt from the dashboard" });
+    const last = page.locator(".dodd-versions details").filter({ hasText: "Details of this attempt from the dashboard" });
     await last.locator("summary").press("Enter");
     assert.match(await last.innerText(), /The build of the dashboard failed[\s\S]*updates\/fixture-1\.log/, "the updater's own words, and its log");
 
