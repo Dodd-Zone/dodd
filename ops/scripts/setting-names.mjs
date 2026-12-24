@@ -18,14 +18,16 @@ The format follows the file name (.env, *.env, .env.*, .json, .jsonc, .yaml, .ym
 list as a[].b. In a compose file the names of "environment: [ NAME=value ]" are printed too.
 
 What it is not sure about is left out, and the last line says how many lines that were:
-a name that looks like a key, token or password, an "environment" entry without "=",
-a line it cannot read.
-A JSON, YAML or TOML file that does not parse gives no names at all. In an env file
-everything from the first line it cannot read is left out. The last line then says from which
-line on the file is damaged: the names above it are not the whole file.
+a name that looks like a key, token or password, an entry of a settings list without
+"NAME=value", a line swallowed after a backslash or inside a key block.
 
-A secret that stands where a name belongs and looks like an ordinary word is printed:
-the tool cannot tell those apart.
+A damaged file gives no name at all, in all four formats; the last line says that it is
+damaged and, for an env file, from which line. In an env file, a value that opens a quote,
+a bracket, $( or << and does not close it on its line ends the reading: the names up to
+there are printed, and the rest is left out.
+
+A secret that stands where a name belongs is printed when it reads like a word, also a
+short random one: "qzvkrtmw" passes as a name. The tool cannot tell those apart.
 
 Exit: 0 printed, 1 the file cannot be read, 2 wrong call.`;
 
@@ -64,23 +66,37 @@ export function isName(text) {
 function collector() {
   const names = new Set();
   const left = new Set();
-  let damagedFrom; // the first line of the part that could not be read
+  let damagedFrom; // damaged: no name is given
+  let unsureFrom; // the names above this line stand, the rest is left out
+  /** Counts every line from `from` on that holds something; the number of the first one. */
+  const leaveRest = (lines, from) => {
+    let first;
+    for (let i = from; i < lines.length; i++) {
+      if (!/\S/.test(lines[i]) || /^\s*#/.test(lines[i])) continue;
+      first ??= i + 1;
+      left.add(i + 1);
+    }
+    return first;
+  };
   return {
     add: (parts) => names.add(parts.join('.').replaceAll('.[]', '[]')),
     leave: (line) => left.add(line),
-    leaveRest(lines, from) {
-      for (let i = from; i < lines.length; i++) {
-        if (!/\S/.test(lines[i]) || /^\s*#/.test(lines[i])) continue;
-        damagedFrom ??= i + 1;
-        left.add(i + 1);
-      }
+    /** The names up to here stand; from line index `from` on nothing is certain. */
+    unsure(lines, from) {
+      unsureFrom ??= leaveRest(lines, from);
     },
-    /** A file that does not parse: no name from it can be trusted. */
-    nothing(lines) {
+    /** The file is damaged at line index `at`: no name from it can be trusted. */
+    damaged(lines, at = 0) {
       names.clear();
-      this.leaveRest(lines, 0);
+      leaveRest(lines, 0);
+      damagedFrom ??= at + 1;
     },
-    result: () => ({ names: [...names], left: left.size, ...(damagedFrom && { damagedFrom }) }),
+    result: () => ({
+      names: [...names],
+      left: left.size,
+      ...(damagedFrom && { damagedFrom }),
+      ...(!damagedFrom && unsureFrom && { unsureFrom }),
+    }),
   };
 }
 
@@ -90,52 +106,90 @@ function collector() {
 function closing(line, from, quote) {
   for (let i = from; i < line.length; i++) {
     if (line[i] === '\\' && quote !== "'") i++;
-    else if (line[i] === quote) return i;
+    else if (line[i] === (quote === '"$' ? "'" : quote)) return i;
   }
   return -1;
 }
 
+/** What an unquoted value leaves open at its end: 'open', 'stray' (a lone closing quote), or
+ *  nothing, and then 'comment' when it ends in one. */
+function leftOpen(value) {
+  const closers = [];
+  for (let i = 0; i < value.length; i++) {
+    const c = value[i];
+    if (c === '\\') i++;
+    else if (c === '#' && /\s/.test(value[i - 1] ?? '')) return closers.length ? 'open' : 'comment';
+    else if (c === '"' || c === "'" || c === '`') {
+      // $'...' knows escapes, '...' does not.
+      const at = closing(value, i + 1, c === "'" && value[i - 1] === '$' ? '"$' : c);
+      if (at < 0) return i === value.length - 1 && i > 0 && !/[=$(]/.test(value[i - 1]) ? 'stray' : 'open';
+      i = at;
+    } else if (c === '$' && (value[i + 1] === '(' || value[i + 1] === '{')) {
+      closers.push(value[++i] === '(' ? ')' : '}');
+    } else if (c === closers.at(-1)) closers.pop();
+    else if (c === '<' && value[i + 1] === '<') return 'open';
+  }
+  return closers.length ? 'open' : '';
+}
+
 function readEnv(lines, out) {
+  let goesOn = false; // the line above holds an unquoted value that this one could belong to
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    if (/^\s*(#.*)?$/.test(line)) continue;
-    const m = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_.-]*)[ \t]*=(.*)$/.exec(line);
-    // Mixed case without a separator is how a line of base64 looks, padding and all.
-    if (!m || m[2].startsWith('=')) return out.leaveRest(lines, i);
-    const [, name, raw] = m;
-    const value = raw.trim();
-    const known = isName(name) && (/^[A-Z0-9_.-]+$|^[a-z0-9_.-]+$|[_.-]/.test(name) || (value !== '' && /^[a-z]+(?:[A-Z][a-z]+)+$/.test(name)));
-    if (!known) return out.leaveRest(lines, i);
-    // Nothing behind '=' is also how a padded line of base64 ends.
-    if (value === '' && !/^[A-Z0-9_.-]+$|[_.-]/.test(name)) {
-      out.leave(i + 1);
+    if (/^\s*(#.*)?$/.test(line)) {
+      goesOn = false;
       continue;
     }
+    const m = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_.-]*)[ \t]*=(.*)$/.exec(line);
+    // No assignment, or the padding of a line of base64: a value has run over its line.
+    if (!m || m[2].startsWith('=')) return out.damaged(lines, i);
+    const [, name, raw] = m;
+    let value = raw.trim();
+    if (!isName(name)) return out.unsure(lines, i);
+    if (value === '') {
+      // Nothing behind '=' is also how the last line of a broken value looks.
+      if (goesOn || !/^[A-Z0-9_.-]+$|[_.-]/.test(name)) out.leave(i + 1);
+      else out.add([name]);
+      continue;
+    }
+    goesOn = false;
     const quote = /^["'`]/.test(value) ? value[0] : '';
     if (quote) {
       let at = closing(value, 1, quote);
+      let closingLine = value;
       let j = i;
-      let tail = at < 0 ? '' : value.slice(at + 1);
       while (at < 0 && ++j < lines.length) {
-        at = closing(lines[j], 0, quote);
-        if (at >= 0) tail = lines[j].slice(at + 1);
+        closingLine = lines[j];
+        at = closing(closingLine, 0, quote);
       }
-      // An open quote, or text behind the closing one: where the value ends is a guess.
-      if (at < 0 || !/^(\s+#.*|\s*)$/.test(tail)) return out.leaveRest(lines, i);
+      // An open quote, or text behind the closing one: the file is damaged.
+      if (at < 0 || !/^(\s+#.*|\s*)$/.test(closingLine.slice(at + 1))) return out.damaged(lines, i);
+      // A value that ends where the next one opens ('NAME="') has lost its own closing quote.
+      if (j > i && /^\s*(?:export\s+)?[A-Za-z_][A-Za-z0-9_.-]*\s*=\s*$/.test(closingLine.slice(0, at))) return out.damaged(lines, i);
       out.add([name]);
       i = j;
+      // A shell reads \' inside single quotes otherwise than a dotenv reader.
+      if (quote === "'" && closingLine[at - 1] === '\\') return out.unsure(lines, i + 1);
     } else if (value.includes('-----BEGIN')) {
       out.add([name]);
-      let end = i;
-      while (end < lines.length && !lines[end].includes('-----END')) end++;
-      if (end === lines.length) return out.leaveRest(lines, i + 1);
-      i = end;
-    } else if (/^[[{(<]/.test(value) && !/[\]})>](\s+#.*)?$/.test(value)) {
-      out.add([name]);
-      return out.leaveRest(lines, i + 1);
+      if (value.includes('-----END')) continue;
+      let end = i + 1;
+      while (end < lines.length && !/-----(BEGIN|END)/.test(lines[end])) end++;
+      if (!lines[end]?.includes('-----END') || lines[end].includes('-----BEGIN')) return out.damaged(lines, i);
+      while (i < end) if (/\S/.test(lines[++i])) out.leave(i + 1);
     } else {
       out.add([name]);
-      while (i < lines.length - 1 && /\\\s*$/.test(lines[i])) i++;
+      // A backslash at the end takes the next line into the value; it is counted as left out.
+      // A comment takes nothing with it.
+      while (leftOpen(value) !== 'comment' && i < lines.length - 1 && /\\\s*$/.test(lines[i])) {
+        i++;
+        if (/\S/.test(lines[i])) out.leave(i + 1);
+        value = value.replace(/\\$/, '') + lines[i].trimEnd();
+      }
+      const open = leftOpen(value);
+      if (open === 'stray') return out.damaged(lines, i);
+      if ((open && open !== 'comment') || (/^[[{(<]/.test(value) && !/[\]})>](\s+#.*)?$/.test(value))) return out.unsure(lines, i + 1);
+      goesOn = true;
     }
   }
 }
@@ -157,17 +211,24 @@ function readJson(text, lines, out) {
   try {
     JSON.parse(bare.map((tok) => tok.t).join('\n'));
   } catch {
-    return out.leaveRest(lines, 0);
+    return out.damaged(lines);
   }
   // The file is valid JSON from here on: a string followed by ':' is a key and nothing else.
   const stack = []; // one entry per open { or [ : the path part it adds, or null for "left out"
   let key;
   const open = () => stack.filter((s) => s.key !== undefined).map((s) => s.key);
+  // A list of settings ("environment", a Kubernetes "env", "build": { "args" }) holds names
+  // inside values: not printed, so counted.
+  const settingsList = (at) => {
+    const list = stack[at];
+    return list?.array && (list.name === 'environment' || list.name === 'env' || (list.name === 'args' && stack[at - 1]?.name === 'build'));
+  };
   for (let i = 0; i < bare.length; i++) {
     const { t, line: at } = bare[i];
     if (t === '{' || t === '[') {
       const inArray = stack.at(-1)?.array;
-      stack.push({ array: t === '[', key: inArray ? '[]' : key });
+      const name = bare[i - 1]?.t === ':' ? JSON.parse(bare[i - 2].t) : undefined;
+      stack.push({ array: t === '[', key: inArray ? '[]' : key, name });
       key = undefined;
     } else if (t === '}' || t === ']') {
       stack.pop();
@@ -177,23 +238,20 @@ function readJson(text, lines, out) {
       key = isName(name) && !parents.includes(null) ? name : null;
       if (key === null) out.leave(at);
       else out.add([...parents, name]);
+      if (name === 'name' && settingsList(stack.length - 2)) out.leave(at);
+    } else if (t.startsWith('"') && settingsList(stack.length - 1)) {
+      out.leave(at);
     }
   }
 }
 
 // ---------------------------------------------------------------- YAML
 
-function yamlParser() {
-  const root = fileURLToPath(new URL('../../', import.meta.url));
-  return createRequire(path.join(root, 'packages', 'job-config', 'package.json'))('yaml');
-}
-
-function readYaml(text, lines, out) {
-  const YAML = yamlParser();
+/** The line (from 1) of an offset in the text, without reading the text again each time. */
+function lineFinder(text) {
   const starts = [0];
   for (let i = text.indexOf('\n'); i >= 0; i = text.indexOf('\n', i + 1)) starts.push(i + 1);
-  const lineOf = (node) => {
-    const offset = node?.range?.[0] ?? 0;
+  return (offset) => {
     let lo = 0;
     let hi = starts.length - 1;
     while (lo < hi) {
@@ -203,37 +261,64 @@ function readYaml(text, lines, out) {
     }
     return lo + 1;
   };
+}
+
+class NoYamlReader extends Error {}
+
+function yamlParser() {
+  const root = fileURLToPath(new URL('../../', import.meta.url));
+  try {
+    return createRequire(path.join(root, 'packages', 'job-config', 'package.json'))('yaml');
+  } catch {
+    throw new NoYamlReader();
+  }
+}
+
+function readYaml(text, lines, out) {
+  const YAML = yamlParser();
+  const line = lineFinder(text);
+  const lineOf = (node) => line(node?.range?.[0] ?? 0);
   let docs;
   try {
     docs = [YAML.parseAllDocuments(text, { uniqueKeys: false, logLevel: 'silent' })].flat();
   } catch {
-    return out.leaveRest(lines, 0);
+    return out.damaged(lines);
   }
   // A tag this reader does not know (!secret, !reset) says nothing about where a name ends.
   const damaged = (d) => d.errors?.length || d.warnings?.some((w) => w.code !== 'TAG_RESOLVE_FAILED');
-  if (docs.some(damaged)) return out.leaveRest(lines, 0);
-  const walk = (node, parts, parent) => {
+  if (docs.some(damaged)) return out.damaged(lines);
+  // parts is null below a key that was left out: every name there is counted, none printed.
+  const walk = (node, parts, parent, grandparent) => {
     if (YAML.isMap(node)) {
       for (const pair of node.items) {
         const { key, value } = pair;
-        if (key?.value === '<<') continue;
+        if (key?.value === '<<') {
+          walk(value, null);
+          continue;
+        }
         const oneLine = YAML.isScalar(key) && key.range && !text.slice(key.range[0], key.range[1]).includes('\n');
-        // {abc} in braces is a name without a value, or just as well a value without a name.
-        if (!oneLine || !isName(key.value) || (node.flow && value == null)) {
+        // '? abc' and {abc} are a name without a value, or just as well a value without a name.
+        if (parts === null || !oneLine || !isName(key.value) || value == null) {
           out.leave(lineOf(key));
+          walk(value, null);
           continue;
         }
         out.add([...parts, key.value]);
-        walk(value, [...parts, key.value], key.value);
+        walk(value, [...parts, key.value], key.value, parent);
       }
     } else if (YAML.isSeq(node)) {
+      const list = parent === 'environment' || parent === 'env' || (parent === 'args' && grandparent === 'build');
       for (const item of node.items) {
-        if (YAML.isMap(item) || YAML.isSeq(item)) walk(item, [...parts, '[]']);
-        else {
+        if (YAML.isMap(item) || YAML.isSeq(item)) {
+          // Kubernetes: the name of a setting is the value of "name".
+          const named = list && YAML.isMap(item) && item.items.find((p) => p.key?.value === 'name');
+          if (named) out.leave(lineOf(named.key));
+          walk(item, parts && [...parts, '[]']);
+        } else if (list) {
           // A list item is a value. In a compose "environment" list it starts with the name.
-          if (parent !== 'environment') continue;
-          const entry = typeof item?.value === 'string' ? /^([A-Za-z_][A-Za-z0-9_.-]*)=(?!=)/.exec(item.value) : null;
-          if (entry && isName(entry[1])) out.add([...parts, entry[1]]);
+          const entry = parent === 'environment' && typeof item?.value === 'string'
+            ? /^([A-Za-z_][A-Za-z0-9_.-]*)=(?!=)[\s\S]/.exec(item.value) : null;
+          if (parts && entry && isName(entry[1])) out.add([...parts, entry[1]]);
           else out.leave(lineOf(item));
         }
       }
@@ -242,7 +327,7 @@ function readYaml(text, lines, out) {
   for (const doc of docs) {
     if (doc.contents == null) continue;
     if (YAML.isMap(doc.contents) || YAML.isSeq(doc.contents)) walk(doc.contents, []);
-    else out.leaveRest(lines, 0);
+    else out.unsure(lines, 0);
   }
 }
 
@@ -272,7 +357,7 @@ function readToml(text, lines, out) {
     } while (take(/\./y));
     return parts;
   };
-  const lineAt = (at) => text.slice(0, at).split('\n').length;
+  const lineAt = lineFinder(text);
   const record = (parts, at) => {
     const ok = parts !== null && parts.every((p) => p === '[]' || isName(p));
     if (ok) out.add(parts);
@@ -327,7 +412,7 @@ function readToml(text, lines, out) {
       if (i < text.length) take(/\n/y) ?? fail();
     }
   } catch {
-    out.nothing(lines);
+    out.damaged(lines);
   }
 }
 
@@ -341,14 +426,14 @@ export function formatOf(file) {
   return base === '.env' || base.startsWith('.env.') || base.endsWith('.env') ? 'env' : null;
 }
 
-/** { names, left, damagedFrom? }: the names found, how many lines were left out, and from which
- *  line on the file could not be read. */
+/** { names, left, damagedFrom?, unsureFrom? }: the names found, how many lines were left out,
+ *  where the file is damaged (then there are no names), or from which line on it was not read. */
 export function settingNames(source, format) {
   const out = collector();
   const text = source.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
   const lines = text.split('\n');
   // A null byte or a broken character: not the text this tool can judge.
-  if (/[\u0000\uFFFD]/.test(text)) out.leaveRest(lines, 0);
+  if (/[\u0000\uFFFD]/.test(text)) out.damaged(lines);
   else if (format === 'env') readEnv(lines, out);
   else if (format === 'json') readJson(text, lines, out);
   else if (format === 'yaml') readYaml(text, lines, out);
@@ -388,14 +473,15 @@ export function main(argv, { log = console.log, error = console.error } = {}) {
       error('cannot read the file: not a plain file, or larger than 2 MB');
       return 1;
     }
-    const { names, left, damagedFrom } = settingNames(decode(fs.readFileSync(args[0])), format);
+    const { names, left, damagedFrom, unsureFrom } = settingNames(decode(fs.readFileSync(args[0])), format);
     for (const name of names) log(name);
-    const damage = damagedFrom ? `the file is damaged from line ${damagedFrom} on; ` : '';
+    const damage = damagedFrom ? `the file is damaged from line ${damagedFrom} on, so no name is given; `
+      : unsureFrom ? `not sure from line ${unsureFrom} on; ` : '';
     log(`# ${names.length} names; ${damage}${left} ${left === 1 ? 'line' : 'lines'} left out`);
     return 0;
-  } catch {
+  } catch (e) {
     // Never the error itself: parser and file errors quote what they read.
-    error('cannot read the file');
+    error(e instanceof NoYamlReader ? 'the YAML reader is not installed; install the packages of the core' : 'cannot read the file');
     return 1;
   }
 }
