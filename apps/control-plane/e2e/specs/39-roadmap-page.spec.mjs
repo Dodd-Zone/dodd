@@ -95,19 +95,21 @@ flow("roadmap.page", { server: "empty" }, async ({ page, phone, go }) => {
     await drift.hover();
     await page.locator(".dodd-roadmap .dodd-tip").filter({ hasText: "says something else" }).waitFor();
   }
+  const found = () => eventually(async () => assert.equal(await focused(page), "Send the refund notice"));
   await (phone ? drift.tap() : drift.click());
-  await focused(page, row(page, "Send the refund notice").locator("a[data-part='title']"));
+  await found();
   assert.match(page.url(), /status=all/);
   assert.equal(await row(page, "Send the refund notice").isVisible(), true);
   await shows(row(page, "Send the refund notice"), /but task T-0006 is still/);
   // Also into a stream that was folded, and past a search that hides it.
   await toggle(page, "Refunds");
+  await eventually(async () => assert.equal(await isOpen(page, "Refunds"), false));
   await (phone ? drift.tap() : drift.click());
-  await focused(page, row(page, "Send the refund notice").locator("a[data-part='title']"));
+  await found();
   assert.equal(await isOpen(page, "Refunds"), true);
   await search(page).fill("payouts");
   await (phone ? drift.tap() : drift.click());
-  await focused(page, row(page, "Send the refund notice").locator("a[data-part='title']"));
+  await found();
   assert.equal(await search(page).inputValue(), "");
 
   // The browser's tab says the title, and the one of a task while it is open.
