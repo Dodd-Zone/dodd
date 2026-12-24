@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { writeFileAtomic, yamlLib } from "./store.mjs";
 
-import { joinFrontmatter, splitFrontmatter as split, readData, patchFrontmatter } from "../../core-lib/src/frontmatter.mjs";
+import { HeaderTooLargeError, isHeaderTooLarge, joinFrontmatter, splitFrontmatter as split, readData, patchFrontmatter } from "../../core-lib/src/frontmatter.mjs";
 
 export function splitFrontmatter(text) {
   const parts = split(text);
@@ -47,7 +47,8 @@ export function editFrontmatter(file, mutate) {
     try {
       return readData({ ...parts, yaml });
     } catch (e) {
-      throw new Error(`${name}: ${e.message}`);
+      e.message = `${name}: ${e.message}`; // still the same kind of error
+      throw e;
     }
   };
   read(parts.yaml);
@@ -59,11 +60,13 @@ export function editFrontmatter(file, mutate) {
   return doc.toJS();
 }
 
-/** A new Markdown file from a frontmatter object and a body. */
+/** A new Markdown file from a frontmatter object and a body. Throws when its header is above the limit for its size. */
 export function renderDoc(frontmatter, body = "") {
   const yaml = yamlLib();
   if (!yaml) throw new Error("the yaml parser is not available");
   const fm = yaml.stringify(frontmatter, { lineWidth: 0, flowCollectionPadding: false }).replace(/\n$/, "");
   const b = body.startsWith("\n") ? body : `\n${body}`;
-  return joinFrontmatter(fm, b.endsWith("\n") ? b : b + "\n");
+  const text = joinFrontmatter(fm, b.endsWith("\n") ? b : b + "\n");
+  if (isHeaderTooLarge(text)) throw new HeaderTooLargeError();
+  return text;
 }

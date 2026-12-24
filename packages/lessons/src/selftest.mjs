@@ -27,7 +27,7 @@ import {
   validateLesson,
 } from "./store.mjs";
 import { editFrontmatter, renderDoc } from "./edit.mjs";
-import { activationsFile, createBaseline } from "./activation.mjs";
+import { activationsFile, createBaseline, currentLesson } from "./activation.mjs";
 import { extractFromLog, extractImprovements, isSchema3Summary, listLogs, parseLog, validateCandidate, validateLog } from "./logs.mjs";
 import { scaling } from "../../core-lib/src/scaling-cost.mjs";
 import { findSessionFolder, parseHome, resolveSessionHome } from "./session-home.mjs";
@@ -1220,6 +1220,19 @@ const sig = (o) => Object.entries(o).map(([k, v], i) => `${i === 0 ? "  - " : " 
     }
   }
   check("the candidate still waits after the refusals", readQueue(w).items.find((i) => i.cid === cid)?.status === "pending");
+  // A new lesson has the same limit: just under it the candidate is accepted, above it nothing is written and it still waits.
+  for (const [name, words, accepted] of [["just under", 10_900, true], ["above", 11_500, false]]) {
+    const id = `accept-${accepted}`;
+    const one = addCandidate(w, { source: { kind: "migration", path: id }, draft: { title: `Accept ${accepted}`, summary: "s", triggers: { prompt: Array.from({ length: words }, (_, i) => `w${10_000 + i}`) } } });
+    let said = "";
+    try {
+      acceptCandidate(w, one.cid, { id });
+    } catch (e) {
+      said = e.message;
+    }
+    const written = fs.existsSync(path.join(w, "content", "vault", "lessons", id)), status = readQueue(w).items.find((i) => i.cid === one.cid)?.status;
+    check(`a candidate whose lesson has a header ${name} the limit is ${accepted ? "accepted" : "refused with the reason, and still waits"}`, accepted ? written && status === "accepted" : /too large.*100,000/.test(said) && !written && status === "pending", `${said || "no error"} ${written} ${status}`);
+  }
 }
 
 // ---- the kept index of an earlier version is not used: it can hold a header that is refused now
@@ -1235,6 +1248,11 @@ const sig = (o) => Object.entries(o).map(([k, v], i) => `${i === 0 ? "  - " : " 
   fs.writeFileSync(indexFile, JSON.stringify({ ...kept, version: 5, stamps: { large: `${mtimeMs}:${size}` } }));
   const { lessons, problems } = loadLessons(w);
   check("an index kept by an earlier version is read anew", lessons.length === 0 && problems.some((p) => p.id === "large" && p.errors.length), JSON.stringify({ lessons: lessons.map((l) => l.id), problems }));
+  const reasons = (from) => from.map((p) => p.errors.join()).join();
+  check("the lesson is named with the size as the reason, from the index, too", [problems, loadLessons(w).problems].every((from) => /^the header is too large.*100,000/.test(reasons(from))), reasons(problems));
+  check("and so is the lesson on its own", /^the header is too large.*100,000/.test(currentLesson(w, "large").errors.join()), currentLesson(w, "large").errors.join());
+  fs.writeFileSync(file, "---\ntype: lesson\nid: [unclosed\n---\n");
+  check("one that can't be parsed keeps its own reason", reasons(loadLessons(w).problems) === "no frontmatter, or it does not parse", reasons(loadLessons(w).problems));
 }
 
 // --- migration coverage: which known-issues rows and gotchas no lesson covers ---
