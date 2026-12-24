@@ -303,7 +303,10 @@ export function installedFolder(dir) {
       return unreadable('its release manifest cannot be read');
     }
     if (validateManifest(manifest).length) return unreadable('its release manifest is not valid');
-    if (!readReceipt(dir)) return unreadable('its install receipt cannot be read');
+    const receipt = readReceipt(dir);
+    if (!receipt) return unreadable('its install receipt cannot be read');
+    // Without the digest an edited manifest would pass.
+    if (!/^[0-9a-f]{64}$/.test(receipt.manifestSha256 ?? '')) return unreadable('its install receipt has no manifest digest');
     return { kind: 'downloaded', commit: manifest.commit, version: manifest.version, changed: inspectArtifactFolder(dir).problems };
   } catch (e) {
     return unreadable(`it cannot be inspected (${e.code ?? e.name})`);

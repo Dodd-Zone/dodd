@@ -6,7 +6,7 @@ import { coreVersion } from '../../../packages/core-lib/src/version.mjs';
 import { parseVersion } from './changelog.mjs';
 import { configFileOf } from './legacy-names.mjs';
 import { yamlLib } from './migrations.mjs';
-import { evidence, installedFolder } from './release-flow.mjs';
+import { evidence, gitIn, installedFolder } from './release-flow.mjs';
 import { packRepos, releaseTagState } from './releases.mjs';
 import { checkTargetPackRanges, selectPackReleases, upgradeRevisions } from './upgrade-launch.mjs';
 import { readState, samePath, versionInfo } from './versions.mjs';
@@ -37,6 +37,37 @@ function notMade(entry, why) {
   entry.unchecked = true;
   if (entry.status === blocked || entry.status === missing) entry.why = [entry.why, `${notChecked}: ${why}`].filter(Boolean).join('; ');
   else Object.assign(entry, { status: notChecked, why });
+}
+
+/** A pack's folder for the check: one inside a checkout is git's, though it has no .git of its own. */
+function packFolder(dir) {
+  const own = installedFolder(dir);
+  if (own.kind !== 'plain') return own;
+  const g = gitIn(dir);
+  if (g.try('rev-parse', '--show-toplevel') === null) return own;
+  const tracked = g.try('ls-files', '--', '.');
+  if (tracked === null || g.try('status', '--porcelain', '--', '.') === null) return { kind: 'unreadable', why: 'git cannot read its .git' };
+  return tracked ? { kind: 'git' } : own;
+}
+
+/**
+ * Is this difference only a job's own output? As the pack gate has it: *.log files and
+ * __pycache__ folders, except in a folder a tool lists (there they can be loaded as code).
+ */
+function jobOutput(problem, manifest) {
+  const rel = /^(.*?)\/? not in the release$/.exec(problem)?.[1];
+  if (!manifest || !rel || !(rel.endsWith('.log') || rel.split('/').includes('__pycache__'))) return false;
+  return !manifest.contributions.some(c => c.type === 'tool' && (c.files ?? []).some(f => {
+    const listed = path.posix.normalize(f).replace(/\/$/, '');
+    return listed === '.' || rel === listed || rel.startsWith(`${listed}/`);
+  }));
+}
+
+/** Why a downloaded pack is not the release it says it is, or null. */
+function packDiffers(installed, folder) {
+  if (installed?.kind !== 'downloaded') return null;
+  if (installed.changed.some(p => !jobOutput(p, folder.manifest))) return 'differs from its downloaded release';
+  return installed.version === coreVersion(folder.dir) ? null : 'its manifest and package.json name different versions';
 }
 
 /** The configured module folders (the core's own aside) that cannot be listed or hold no module. */
@@ -133,7 +164,7 @@ export async function releasePackEvidence({ ws, prodCore, target, ref, log = () 
       const rejected = failure?.code === 'pack-incompatible';
       const pin = pins.get(row.id);
       // A downloaded pack has no tags to select from: what is installed is checked against its manifest.
-      const installed = folder ? installedFolder(folder.dir) : null;
+      const installed = folder ? packFolder(folder.dir) : null;
       const source = row.adopted ? 'adopted pin' : row.target ? `local tag v${row.target}`
         : installed?.kind === 'downloaded' ? 'downloaded release' : 'installed';
       const selected = rejected && !row.adopted ? null : row.target ?? row.current;
@@ -143,14 +174,15 @@ export async function releasePackEvidence({ ws, prodCore, target, ref, log = () 
       if (rejected && !row.adopted && !conflict && reasons.includes('core-out-of-range')) status = missing;
       else if (why) status = blocked;
       else if (!row.range || !folder || !parseVersion(selected)) status = 'unverified';
-      if (status !== blocked && installed?.changed?.length) {
+      const differs = packDiffers(installed, folder);
+      if (differs && status !== blocked) {
         status = blocked;
-        why = 'differs from its downloaded release';
-      } else if (status !== blocked && installed?.kind === 'unreadable') {
-        status = notChecked;
-        why = installed.why;
+        why = differs;
       }
-      details.push({ id: row.id, dir: folder?.dir ?? row.dir, status, version: row.current, selected, source, range: row.range, why });
+      const entry = { id: row.id, dir: folder?.dir ?? row.dir, status, version: row.current, selected, source, range: row.range, why };
+      // Plain or unreadable: nothing says which release it is.
+      if (installed?.why) notMade(entry, installed.why);
+      details.push(entry);
     }
     await addHollow(details, rows, ws, hollowRoots(ws, prodCore, roots));
 

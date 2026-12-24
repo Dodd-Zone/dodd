@@ -77,7 +77,7 @@ import { runGh } from './lib/gh.mjs';
 import { publishGithubRelease, releaseGhAccount, releaseGhEnv } from './lib/gh-release.mjs';
 import { previousTag, releaseNotes, releasePrs } from './lib/release-notes.mjs';
 import { releasePackEvidence } from './lib/release-packs.mjs';
-import { MAIN, STAGE, blockingReleasePr, describeReleaseLock, doctorReleaseEvidence, evidence, gitIn, notCheckedRows, prodBlockers,reusablePushRun, releaseLockName, releaseLockVerdict, releaseMerge, releasePrBody, waitForCi } from './lib/release-flow.mjs';
+import { MAIN, STAGE, blockingReleasePr, describeReleaseLock, doctorReleaseEvidence, evidence, gitIn, notCheckedRows, prodBlockers, reusablePushRun, releaseLockName, releaseLockVerdict, releaseMerge, releasePrBody, waitForCi } from './lib/release-flow.mjs';
 import { MARKER, SERVING_FILE, STAGING_PORT, layoutOf, pidAlive, resolveOrg, samePath } from './lib/staging.mjs';
 import { stateDirOf } from './lib/legacy-names.mjs';
 import { scanOutward } from './lib/leak-rules.mjs';
@@ -432,7 +432,8 @@ async function prepare() {
 
   if (DRY) {
     step('Pack compatibility preview (read-only)');
-    await packPlan(head, L?.prodCore);
+    const preview = notCheckedRows([await packPlan(head, L?.prodCore)]);
+    if (preview.length) console.log(`\n  note: NOT everything was checked: ${preview.join(', ')}. The row above says why.`);
     step('Dry run: stopping before any change');
     if (!resumed) {
       if (fragments.length) {
