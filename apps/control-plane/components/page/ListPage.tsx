@@ -94,6 +94,8 @@ export interface ListPageProps<V extends { rows: unknown[] }, R = RowOf<V>> {
   reread?: () => Promise<unknown>;
   /** Rows may still come, such as from a search on the server: what stands there as long as none was found. */
   searching?: string;
+  /** Where the server searches or filters: what the rows that are here answer to. The address asks for the next ones before they come. */
+  answers?: string;
   /** The rows that "4 of 9" counts, where a group stands under the list for information only. All of them, if left out. */
   counts?: (row: R) => boolean;
   /** What stands in place of the rows when there is no record at all, and where the filters' first values leave none. Default: "No roadmaps yet". A function where it depends on what the page read. */
@@ -119,7 +121,7 @@ export interface ListPageProps<V extends { rows: unknown[] }, R = RowOf<V>> {
   record?: OpenRecord<R>;
 }
 
-export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [one, many], layout: columns, fields: of, row, fixed = {}, groups: grouping, events, ready, notes, counts = () => true, reread, searching, none, start, narrowed = false, pageSize = 50, skeleton: { group: headed, ...empty } = { rows: 12 }, toolbar, draw, panel, widePanel, after, record }: ListPageProps<V>) {
+export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [one, many], layout: columns, fields: of, row, fixed = {}, groups: grouping, events, ready, notes, counts = () => true, reread, searching, answers, none, start, narrowed = false, pageSize = 50, skeleton: { group: headed, ...empty } = { rows: 12 }, toolbar, draw, panel, widePanel, after, record }: ListPageProps<V>) {
   type R = RowOf<V>;
   const timeZone = useWorkspaceZone() ?? "UTC";
   const phone = usePhone();
@@ -140,7 +142,7 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
   const { now, refreshing, refresh, changed: again } = usePageRefresh(view?.asOf, view ? events : undefined, given);
   const search = useRef<HTMLInputElement>(null);
   useSearchFocus(search); // before the list looks where the focus is
-  const { list, limit, setLimit, watch } = useListFocus(pageSize, Boolean(good), record?.id);
+  const { list, limit, setLimit, movedTo, watch } = useListFocus(pageSize, Boolean(good), record?.id);
 
   const free = Object.entries(fields).filter(([name]) => !(name in fixed));
   const open = Object.fromEntries(free);
@@ -178,8 +180,8 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
   const chosen = useToolbarInView(list, record?.id, values); // before the open row comes into view
   const inRow = inOrder.flatMap(([, all]) => all);
   const foundIds = record ? inRow.map((r) => record.of(r)).join("\n") : "";
-  const stay = useListSteps(list, record, record ? drawn.flatMap(({ rows }) => rows.map((r) => record.of(r))) : [], JSON.stringify(values));
-  const set = (patch: ListValues) => {
+  const stay = useListSteps(list, record, record ? drawn.flatMap(({ rows }) => rows.map((r) => record.of(r))) : [], JSON.stringify([values, answers]), movedTo);
+  const set =(patch: ListValues) => {
     chosen();
     stay();
     write(patch);
