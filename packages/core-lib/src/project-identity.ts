@@ -298,7 +298,7 @@ function patched(file: string, proposed: MachineRegistryWithExtras, patches: rea
   try {
     const bytes = fs.readFileSync(file);
     const bom = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf;
-    const text = patches.reduce(patchYamlText, new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+    const text = patches.reduce((of, patch) => patchYamlText(of, patch, { keepItems: true }), new TextDecoder("utf-8", { fatal: true }).decode(bytes));
     if (Buffer.byteLength(text) > LIMIT) return null;
     const written = parseDocument(text);
     if (written.errors.length) return null;

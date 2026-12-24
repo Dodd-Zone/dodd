@@ -499,7 +499,26 @@ async function changes(root: string) {
   assert.equal(res.status, 200, res.error);
   assert.deepEqual((await claude()).map((r) => r[0]), ["Default", "No sessions yet"]);
   assert.deepEqual(filesOf(), before, "the home's files are as they were");
-  assert.ok(file().includes("stays: true # this too") && !file().includes("Proxy") && !file().includes("second"), file());
+  assert.ok(file().includes("stays: true # this too") && !file().includes("Proxy") && !file().includes(second), file());
+  assert.ok(file().includes("# the second computer's copy"), "a comment in the list stays, also when the entry under it goes");
+
+  // Removing one home of several keeps every other entry and comment, in the list and among the names.
+  const [a, b, c] = ["a", "b", "c"].map((n) => path.join(user, "list", n, "claude"));
+  for (const dir of [a!, b!, c!]) fs.mkdirSync(dir, { recursive: true });
+  const [A, B, C] = [a!, b!, c!].map((dir) => JSON.stringify(dir));
+  const listed = (lines: string[]) => `version: 1\nagentHomes:\n  claude:\n    extraHomes:\n${lines.map((l) => `      ${l}\n`).join("")}`;
+  const idOf = async (name: string) => (await load()).rows.find((r) => r.name === name)!.id;
+  const names = `    names:\n      # the names\n      ${A}: Aaa\n      ${B}: Bbb # b\n      ${C}: Ccc\n`;
+  fs.writeFileSync(machine, listed(["# about A", `- ${A} # A inline`, "# about B", `- ${B} # B inline`, "# about C", `- ${C}`]) + names);
+  for (const [name, left] of [
+    ["Aaa", ["# about A", "# about B", `- ${B} # B inline`, "# about C", `- ${C}`]],
+    ["Ccc", ["# about A", "# about B", `- ${B} # B inline`, "# about C"]],
+  ] as const) {
+    res = await send({ action: "remove", tool: "claude", id: await idOf(name), revision: await revision() });
+    assert.equal(res.status, 200, res.error);
+    assert.ok(file().startsWith(listed([...left])), file());
+    assert.ok(file().includes("# the names") && file().includes(`${B}: Bbb # b`) && !file().includes(`: ${name}`), file());
+  }
 
   // Damaged and not allowed: named, never written over. Missing alone is an empty list.
   for (const broken of ["agentHomes: [\n", "version: 1\nagentHomes:\n  claude:\n    extraHomes: not-a-list\n"]) {

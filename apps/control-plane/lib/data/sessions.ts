@@ -270,10 +270,12 @@ export async function changeAgentHome(change: HomeChange): Promise<{ id: string;
   const registry: Record<string, unknown> = { ...snapshot.registry, agentHomes: homes };
   if (!Object.keys(homes).length) delete registry.agentHomes;
   const gone = Object.keys((named ?? {}) as object).filter((folder) => !(folder in names));
+  // Only the names that differ: a key that is not patched keeps its own bytes.
+  const changed = Object.entries(names).filter(([folder, name]) => (named as Record<string, unknown> | null)?.[folder] !== name);
   // One key at a time: a list that grows and a new key under it would land in each other's place.
   const patches = [
     { extraHomes: next.length ? next : null },
-    { names: Object.fromEntries([...gone.map((folder) => [folder, null]), ...Object.entries(names)]) },
+    { names: Object.fromEntries([...gone.map((folder) => [folder, null]), ...changed]) },
   ].map((of) => ({ agentHomes: { [agent]: of } }));
   try {
     return { id, revision: writeMachineRegistry(WORKSPACE_ROOT, registry, snapshot.revision, patches).revision };

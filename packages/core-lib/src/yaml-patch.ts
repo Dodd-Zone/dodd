@@ -13,6 +13,13 @@ interface Edit { start: number; end: number; text: string }
 
 /** `next` is `old` with items added at the end (strings only). */
 const grows = (old: unknown, next: unknown[]) => Array.isArray(old) && old.length <= next.length && old.every((v, i) => typeof v === "string" && v === next[i]);
+/** `next` is `old` with some items taken out, in the same order, and not all of them. */
+const shrinks = (old: unknown, next: unknown[]) => {
+  if (!Array.isArray(old) || !next.length || next.length >= old.length) return false;
+  let kept = 0;
+  for (const item of old) if (item === next[kept]) kept += 1;
+  return kept === next.length;
+};
 const plain = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** The JS value with the patch applied (the same rules), for a value that cannot be edited in place. */
@@ -29,7 +36,9 @@ function mergeJs(current: unknown, patch: YamlPatch): Record<string, unknown> {
   return out;
 }
 
-export function patchYamlText(text: string, patch: YamlPatch): string {
+/** `keepItems`: a block list of single values that only loses items has their lines cut out; every other item and every comment line
+ *  stays. Without it such a list is written again. */
+export function patchYamlText(text: string, patch: YamlPatch, options: { keepItems?: boolean } = {}): string {
   const doc = parseDocument(text);
   if (doc.errors.length || !isMap(doc.contents)) throw new Error("A YAML mapping is required.");
   const eol = text.includes("\r\n") ? "\r\n" : "\n";
@@ -100,6 +109,21 @@ export function patchYamlText(text: string, patch: YamlPatch): string {
         if (extra.length) {
           const pad = text[insertAt - 1] === "\n" ? "" : eol;
           list.push({ start: insertAt, end: insertAt, text: pad + join(extra.map((item) => dash + stringify([item], { lineWidth: 0 }).trimEnd())) });
+        }
+      } else if (options.keepItems && Array.isArray(value) && isSeq(valueNode) && !valueNode.flow && valueNode.items.every(isScalar) && shrinks(valueNode.toJSON(), value)) {
+        let kept = 0;
+        for (const item of valueNode.items) {
+          if (!isScalar(item) || !item.range) continue;
+          if (kept < value.length && item.toJSON() === value[kept]) {
+            kept += 1;
+            continue;
+          }
+          // From the line with the item's dash to its last line: a comment behind it goes with it.
+          let start = lineStart(item.range[0]);
+          while (start > 0 && !/^\s*-/.test(text.slice(start, item.range[0]))) start = lineStart(start - 1);
+          let end = item.range[1];
+          while (end > item.range[0] && /\s/.test(text[end - 1])) end -= 1;
+          list.push({ start, end: lineEnd(end), text: "" });
         }
       } else {
         const next = plain(value) ? mergeJs(pair.value && isNode(pair.value) ? pair.value.toJSON() : undefined, value) : value;
