@@ -11,9 +11,11 @@ import { listPacks } from "@/lib/data/packs";
 import { inJobOrder, sourceForDir, type JobSource } from "@/lib/job-groups";
 import { allJobsPaused, jobRun, jobsWithState, recentRunsFor, restartReasons, workspaceConfigStatus } from "@/lib/jobs";
 import type { JobRun } from "@/lib/jobs-data-types";
+import type { OutsideRow, UnreadTool } from "@/lib/outside-rows";
 import { jobDefinitions, loadJobsConfig } from "@/lib/scan";
 import { schedulerRunning, schedulerState } from "@/lib/scheduler-state";
 import type { JobState, JobSummary } from "@/lib/types";
+import { readOutside } from "./outside";
 import { pageLoader, type PageError } from "./page-view";
 import { recordLoader } from "./record-view";
 
@@ -41,7 +43,10 @@ export interface Scheduling {
   scheduler: { running: boolean; state: string; reason: string | null; message: string | null };
 }
 export interface JobsView extends Scheduling {
-  rows: ListedJob[];
+  /** Dodd's own jobs, then the schedules that other tools keep. */
+  rows: (ListedJob | OutsideRow)[];
+  /** The tools whose schedules could not be read, or not all of them. */
+  unread: UnreadTool[];
   /** Why dodd.config.yaml can't be used. */
   configError: string | null;
 }
@@ -58,7 +63,7 @@ export interface JobRecord extends ListedJob, Scheduling {
 }
 
 const RUNS = 20;
-const BLANK: JobsView = { rows: [], paused: null, scheduler: { running: true, state: "unknown", reason: null, message: null }, configError: null };
+const BLANK: JobsView = { rows: [], unread: [], paused: null, scheduler: { running: true, state: "unknown", reason: null, message: null }, configError: null };
 
 /** The words of an error without the folders of this computer: a file is told from the workspace, the core or the folder they lie in. */
 function plain(text: string): string {
@@ -93,7 +98,7 @@ const readsInto = (partial: PageError[]) => <T,>(name: string, without: string, 
 };
 
 /** All jobs, or only the one with this name. */
-function readJobs(only?: string): JobsView & { partial: PageError[] } {
+function readJobs(only?: string): Omit<JobsView, "rows" | "unread"> & { rows: ListedJob[]; partial: PageError[] } {
   const partial: PageError[] = [];
   const read = readsInto(partial);
   const packs = read("Packs", "All jobs stand under Core.", () => {
@@ -124,7 +129,11 @@ function readJobs(only?: string): JobsView & { partial: PageError[] } {
   return { rows: inJobOrder(jobs), paused, scheduler, configError: configError && plain(configError), partial };
 }
 
-export const loadJobsPage = pageLoader("Jobs", BLANK, () => readJobs());
+export const loadJobsPage = pageLoader("Jobs", BLANK, async () => {
+  const { rows, ...own } = readJobs();
+  const { outside, unread } = await readOutside();
+  return { ...own, rows: [...rows, ...outside], unread };
+});
 
 /** One job with its last runs. */
 export const loadJob = recordLoader<JobRecord>("This job", async (id) => {

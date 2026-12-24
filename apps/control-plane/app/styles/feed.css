@@ -25,8 +25,6 @@
 
 /* The place of a reader is kept by components/activity/use-feed-place.ts. */
 .feed [data-part='rows'] { overflow-anchor: none; }
-/* A number without "of" is only for the screen reader. */
-.feed:not([data-whole]) .dodd-toolbar > [data-part='tools'] > [data-part='end'] > [data-part='count'][data-part] { display: none; }
 
 /* Where rows are cards: time, type and who, then the sentence. */
 @container (max-width: 750px) {

@@ -167,6 +167,7 @@ test('Group header: open while work is left, and what stands at its end', () => 
   assert.match(group({ nested: true }), /data-variant="section"/);
   assert.match(group({ urgent: true, count: 2 }), /^<details [^>]*data-urgent="".*<span class="dodd-count-badge">2<\/span>/);
   assert.deepEqual([0, null].map((count) => words(group({ urgent: true, count }))), ['ATLAS', 'ATLAS| · –'], 'nothing that needs the owner is no badge, and an unknown number stays one');
+  assert.deepEqual([{ count: 2 }, { count: null }, { count: 2, urgent: true }, {}].map((options) => words(group({ ...options, atLeast: true }))), ['ATLAS| · 2+', 'ATLAS| · –', 'ATLAS| |2+', 'ATLAS'], 'more may be there; a number that is not known stays unknown');
   assert.match(progressHtml({ label: 'x', total: 8, done: 5, figure: 'of' }), /data-part="figure" aria-hidden="true">5 of 8</);
 });
 
