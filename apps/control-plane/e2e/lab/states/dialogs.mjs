@@ -47,8 +47,8 @@ const choose = async (page, list, option) => {
 };
 /** In the app's own dialog: the title and the two buttons of the question. */
 const asks = (title, yes, no = "Cancel") => [(page) => dialog(page).getByText(title, { exact: true }), (page) => button(dialog(page), yes), (page) => button(dialog(page), no)];
-/** A notice of the app's own dialog, which has one button: its title and what it says. */
-const tells = (title, ...said) => [(page) => page.getByRole("dialog", { name: title, exact: true }), ...said, (page) => button(page.getByRole("dialog", { name: title, exact: true }), "OK")];
+/** A notice in the app's own dialog: its title, and what it says. */
+const tells = (title, ...said) => [title, ...said].map((what, i) => (page) => { const at = page.getByRole("dialog", { name: title, exact: true }); return i ? at.getByText(what) : at; });
 /** The question in the page, with its button. */
 const inPage = (question, yes, at = (page) => page) => [question, (page) => button(at(page), yes)];
 
