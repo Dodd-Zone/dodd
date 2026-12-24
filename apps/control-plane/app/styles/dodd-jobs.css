@@ -54,7 +54,10 @@ main > .dodd-jobs-health { padding: 0 var(--frame-px) var(--dodd-space-xxl); }
   .dodd-disclosure[data-variant='section']:has(.dodd-job) + .dodd-disclosure[data-variant='section'] { margin-top: var(--dodd-space-sm); }
 }
 
-/* The open job (job-kind.tsx). */
+/* The open job (job-kind.tsx). In a narrow head its state, its source and what runs it fill the lines one after the other, so that the state is not alone on one. */
+@container (width <= 760px) {
+  .dodd-record-header [data-part='line']:has(> [data-part='facts'] .dodd-tag[data-kind='runner']) > [data-part='facts'] { display: contents; }
+}
 .dodd-job-about { margin: 0; overflow-wrap: anywhere; }
 .dodd-job-more { margin: 0; color: var(--dodd-color-text-secondary); overflow-wrap: anywhere; white-space: pre-line; }
 .dodd-job-switch { justify-items: start; }

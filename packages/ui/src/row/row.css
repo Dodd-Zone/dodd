@@ -149,6 +149,8 @@
 
 /* The bar under the title and its number under the bar; what stands beside them is centred on all of it. */
 @container (width > 750px) {
+  /* A tag is higher than the title's line. It takes that room outside, so the title stays at the height of the other columns. */
+  .dodd-row > [data-part='main'] > [data-part='tags'] { margin-block: calc((var(--dodd-type-row-title-line) - var(--dodd-type-meta-line)) / 2 - var(--dodd-space-xs)); }
   .dodd-rows[data-progress-under] > .dodd-row > [data-part='status'] { justify-content: end; }
   .dodd-rows[data-progress-under] > .dodd-row { --progress-figure-width: 100%; --progress-figure-align: start; }
   .dodd-rows[data-progress-under] > .dodd-row > [data-part='progress'] { grid-row: 2; grid-column: main; max-width: 720px; min-height: calc(var(--dodd-space-xs) + var(--dodd-space-sm) + var(--dodd-type-mono-line)); }

@@ -21,7 +21,8 @@ const settingsOf = (key: string) => `/projects/${encodeURIComponent(key)}?tab=se
 function useFolders(dir: string) {
   const [listing, setListing] = useState<FsListing | null>(null);
   const [failed, setFailed] = useState<string>();
-  const [kind, setKind] = useState<string>();
+  /** What the path is that was looked at last. For another one it says nothing: a press may come before that one is looked at. */
+  const [looked, setLooked] = useState<{ dir: string; kind?: string }>();
   const asked = useRef(0);
   const browse = async (folder?: string) => {
     const mine = ++asked.current;
@@ -35,12 +36,13 @@ function useFolders(dir: string) {
     }
   };
   useEffect(() => {
-    setKind(undefined);
+    setLooked(undefined);
     if (!dir) return;
     let live = true;
-    statPaths([dir]).then(({ kinds }) => { if (live) setKind(kinds[dir]); }, () => {});
+    statPaths([dir]).then(({ kinds }) => { if (live) setLooked({ dir, kind: kinds[dir] }); }, () => {});
     return () => { live = false; };
   }, [dir]);
+  const kind = looked?.dir === dir ? looked.kind : undefined;
   return { isFile: kind === "file", picker: { listing, browseError: failed, onBrowse: (folder?: string) => void browse(folder), missing: kind === "missing" } };
 }
 

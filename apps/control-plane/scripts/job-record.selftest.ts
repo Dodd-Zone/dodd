@@ -8,7 +8,7 @@
 // Run: node --conditions=react-server --import tsx scripts/job-record.selftest.ts
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { registerHooks } from "node:module";
+import { registerHooks, syncBuiltinESMExports } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
@@ -124,6 +124,23 @@ test("one job", async () => {
   setJobNoteByName("content-review", "Second", "First");
   assert.equal((await loadJob("content-review")).state!.note, "Second");
   setJobNoteByName("content-review", null);
+
+  // The system refuses the write: a sentence, without its code and without a path.
+  const open = fs.openSync;
+  fs.openSync = ((file: fs.PathLike, ...rest: [fs.OpenMode]) => {
+    if (String(file).includes("dodd.config.yaml.")) throw Object.assign(new Error(`EACCES: permission denied, open '${file}'`), { code: "EACCES" });
+    return open(file, ...rest);
+  }) as typeof fs.openSync;
+  syncBuiltinESMExports();
+  try {
+    for (const change of [() => setJobEnabledByName("content-review", true), () => setJobNoteByName("content-review", "Why")]) {
+      assert.throws(change, { message: "The settings of this workspace can't be written: Dodd isn't allowed to write there. Check that their folder can be written to, then try again." });
+    }
+  } finally {
+    fs.openSync = open;
+    syncBuiltinESMExports();
+  }
+  assert.equal((await loadJob("content-review")).state!.note, null);
 
   // dodd.config.yaml names the packs. While it can't be used, a job of a pack is not gone, and what is set for the others is not known.
   const config = fs.readFileSync(configFile(root), "utf8");

@@ -20,6 +20,8 @@
   .home-row > [data-part='status'] { justify-content: end; }
 }
 @container (max-width: 750px) {
+  /* A home of which nothing is known has no line for it. */
+  .home-row > [data-part='meta']:not(:has(> [data-part='cell']:nth-child(n + 2):not(:empty))) { display: none; }
   /* The count says it already. */
   .home-row [data-part='cell']:nth-child(1),
   .dodd-page:has(.homes-about) .dodd-skeleton [data-part='cell']:nth-child(1) { display: none; }

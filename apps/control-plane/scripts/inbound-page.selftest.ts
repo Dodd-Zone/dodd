@@ -4,6 +4,7 @@
 //   - a source that failed, was read in part or was never read is named with its reason above the list, whatever is drawn
 //     there; one whose rows were all read but are old says why in its group;
 //   - a record that no source sends is missing, and one whose source failed is unreadable, not missing;
+//   - settings or a module's folder that can't be read are named, and a record is then unreadable, not gone; only "not there" is empty;
 //   - a record has its address, the time that archiving remembers and what the source's columns and detail say.
 // Run: node --conditions=react-server --import tsx scripts/inbound-page.selftest.ts
 import assert from "node:assert/strict";
@@ -21,7 +22,7 @@ void (async () => {
   try {
     // Next's bundler gives a server file this part of next/navigation; plain Node would load the browser's.
     registerHooks({ resolve: (name, context, next) => next(name === "next/navigation" ? "next/dist/client/components/navigation.react-server.js" : name, context) });
-    const { inboundPageOf, inboundRecordOf } = await import("../lib/pages/inbound");
+    const { inboundPageOf, inboundRecordOf, loadInboundPage, loadInboundRecord } = await import("../lib/pages/inbound");
 
     const row = (source: string, key: string, more: Partial<InboundRow> = {}): InboundRow => ({ source, srcLabel: source, type: "item", key, id: `${source}:${key}`, title: `Title of ${key}`, ...more });
     const hourAgo = new Date(Date.now() - 3600_000).toISOString();
@@ -153,6 +154,61 @@ void (async () => {
     const odd = inboundPageOf(await buildInboundFeed());
     assert.deepEqual([odd.rows, odd.partial.map((p) => p.name), odd.sources[0]!.note], [[], ["Odd feed"], "could not read"]);
     assert.match(odd.partial[0]!.reason, /holds no list of rows/);
+
+    // The settings and the modules' folders: "No sources are connected yet" stands only where there are none.
+    const { recheckContributions } = await import("../lib/data/contributions");
+    const both = async (id = "odd:a") => {
+      recheckContributions();
+      const page = await loadInboundPage(), record = await loadInboundRecord(id);
+      return { sources: page.sources.length, named: page.partial.map((p) => p.name), why: page.partial[0]?.reason ?? "", missing: Boolean(record.missing), error: record.error?.reason ?? "" };
+    };
+    const manifest = path.join(root, "mods/feed/dodd.module.yaml"), text = fs.readFileSync(manifest, "utf8");
+    const well = await both();
+    assert.deepEqual([well.sources, well.named, well.missing], [1, ["Odd feed"], false]);
+
+    put("dodd.config.yaml", "moduleRoots: [mods\n");
+    const torn = await both();
+    assert.deepEqual([torn.sources, torn.named, torn.missing], [0, ["Inbound sources"], false], "damaged settings");
+    for (const said of [torn.why, torn.error]) assert.match(said, /^dodd\.config\.yaml can't be used, so the sources of the packs aren't known\. Correct the file, then retry\.$/);
+    assert.equal((await both("no-source-named")).missing, true, "an address that names no source is of no record");
+    put("dodd.config.yaml", "moduleRoots: [mods]\n");
+
+    // A pack whose job, page and service are refused: its module is loaded with its sources, so nothing hides a record.
+    // @ts-expect-error -- the fixture is plain JavaScript, shared with the browser tests
+    const { installContractPack } = await import("../../../packages/core-lib/src/fixtures/contract-pack-fixture.mjs");
+    const pack = installContractPack("dodd-inbound-pack-");
+    fs.cpSync(pack.packDir, path.join(root, "packs/fx-notes-pack"), { recursive: true });
+    pack.cleanup();
+    put("dodd.config.yaml", "moduleRoots: [mods, packs/fx-notes-pack/modules]\n");
+    recheckContributions();
+    const { contributions } = await import("../lib/data/contributions");
+    assert.match(contributions().problems.inbound.join("\n"), /job 'notes-stray' is not a job contribution/);
+    assert.deepEqual([contributions().sourcesUnread, (await both("nobody:x")).missing], [false, true], "a refused job hides no source");
+    put("dodd.config.yaml", "moduleRoots: [mods]\n");
+
+    put("mods/feed/dodd.module.yaml", "name: [");
+    const damaged = await both();
+    assert.deepEqual([damaged.sources, damaged.named, damaged.missing], [0, ["Inbound sources"], false], "a damaged module");
+    assert.match(damaged.error, /doesn't load, so the source of this record may be missing/);
+
+    // A folder that may not be opened: its file isn't found, and asking for it is refused. Windows has no chmod, so the refusal is made up.
+    fs.rmSync(manifest);
+    const none = await both();
+    assert.deepEqual([none.sources, none.named, none.missing, none.error], [0, [], true, ""], "not there is empty, and its record is gone");
+    const access = fs.accessSync;
+    fs.accessSync = (file, mode) => {
+      if (path.resolve(String(file)) === path.resolve(manifest)) throw Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" });
+      access(file, mode);
+    };
+    try {
+      const shut = await both();
+      assert.deepEqual([shut.sources, shut.named, shut.missing], [0, ["Inbound sources"], false], "a closed folder");
+      for (const said of [shut.why, shut.error]) assert.match(said, /^The folder or file of a pack or module can't be read, so its sources may be missing\./);
+    } finally {
+      fs.accessSync = access;
+    }
+    put("mods/feed/dodd.module.yaml", text);
+    assert.deepEqual(await both(), well, "readable again: as before");
     console.log("inbound page: all passed");
   } finally {
     // Reading the feed may leave a watcher on the workspace, and Windows does not remove a watched folder: that is no failure.

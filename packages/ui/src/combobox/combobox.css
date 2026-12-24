@@ -50,7 +50,8 @@
 }
 .dodd-combobox > [data-part='frame'] > [data-part='chip'] ~ [data-part='control'] { align-self: center; height: var(--dodd-space-xl); }
 .dodd-combobox > [data-part='frame'] > [data-part='control']::placeholder { color: var(--dodd-color-text-muted); opacity: 1; }
-.dodd-combobox > [data-part='frame']:has(> [data-part='control'][aria-expanded='false']:focus-visible) {
+/* Not while a list is open, which has the frame's edge for a sign. A field without a list has no `aria-expanded` at all. */
+.dodd-combobox > [data-part='frame']:has(> [data-part='control']:not([aria-expanded='true']):focus-visible) {
   outline: var(--dodd-focus-width) solid var(--dodd-focus-color);
   outline-offset: var(--dodd-focus-offset);
 }

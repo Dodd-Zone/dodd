@@ -64,7 +64,7 @@ async function main() {
   /** The row of an attempt with one receipt. */
   const one = (error: unknown, state = "failed", extra: object = {}) =>
     updateHistoryRows({ updater: [{ file: "a-1-1.json", receipt: { source: "updater", attempt: "a", state, at: time(1), what: ["core 0.1.0 -> 0.2.0"], error, ...extra } }], cli: [] } as unknown as UpdateReceipts).rows[0]!;
-  const OTHER = "The update failed. Its receipt has the details.";
+  const OTHER = "The update failed. Its record has the details.";
 
   await check("a fresh workspace: nothing, no check yet, nothing unread; a bad limit is refused", async () => {
     const r = await get();
@@ -117,7 +117,7 @@ async function main() {
     });
     for (const [error, says] of [
       ["the new release did not start: no listener; the rollback left files a migration changed (x)", "The rollback left files that a migration had changed. They have to be restored or kept."],
-      ["the new release did not start (no listener), and its rollback did not finish (x)", "The update failed, and the way back did not finish. Its receipt says how to recover."],
+      ["the new release did not start (no listener), and its rollback did not finish (x)", "The update failed, and the way back did not finish. Its record says how to recover."],
       ["the new release did not start: dashboard did not listen on port 38472 within 30 seconds", "The new release did not start, so the previous one runs again."],
       ["doctor exited 1 (failed: comm folder); restart failed: dashboard did not listen on port 38472", "The dashboard did not start again."],
       ["workspace migrations exited 1. Rolled back: the previous release set is back in place.", "The workspace's migrations failed."],
@@ -127,15 +127,15 @@ async function main() {
 
   await check("what the table doesn't know is named by its outcome only", () => {
     for (const [state, says] of [
-      ["failed", OTHER], ["rolled-back", "The update was rolled back. Its receipt has the details."],
-      ["rollback-incomplete", "The rollback did not finish. Its receipt has the details."], ["blocked", "The update could not start. Its receipt has the details."],
-      ["upgrading", "The update reported a problem. Its receipt has the details."], ["updated", "The update reported a problem. Its receipt has the details."],
+      ["failed", OTHER], ["rolled-back", "The update was rolled back. Its record has the details."],
+      ["rollback-incomplete", "The rollback did not finish. Its record has the details."], ["blocked", "The update could not start. Its record has the details."],
+      ["upgrading", "The update reported a problem. Its record has the details."], ["updated", "The update reported a problem. Its record has the details."],
     ]) assert.equal(one("something new", state).reason, says, state);
     assert.deepEqual([one(undefined).reason, one("").reason, one({ toString: "x" }).reason], [null, null, OTHER]);
     // A restart installs nothing, and an updater that stopped before it had a plan never wrote which of the two it was.
-    assert.deepEqual([[], undefined].map((what) => { const r = one("something new", "failed", { what }); return [r.kind, r.reason]; }), [["restart", "The restart failed. Its receipt has the details."], ["either", "The update or restart failed. Its receipt has the details."]]);
+    assert.deepEqual([[], undefined].map((what) => { const r = one("something new", "failed", { what }); return [r.kind, r.reason]; }), [["restart", "The restart failed. Its record has the details."], ["either", "The update or restart failed. Its record has the details."]]);
     assert.deepEqual([one(undefined, "updated", { what: undefined }).kind, one(undefined, "restarted", { what: undefined }).kind], ["update", "restart"], "an older receipt without a list");
-    assert.equal(one(undefined, "updated", { unfinalized: "x" }).reason, "The new release runs, but the update was not finalized. Its receipt has the details.");
+    assert.equal(one(undefined, "updated", { unfinalized: "x" }).reason, "The new release runs, but the update was not finalized. Its record has the details.");
   });
 
   await check("every part of the table still stands in a writer's source", () => {
@@ -249,13 +249,13 @@ async function main() {
     // Other JSON in the folder is not a receipt and is no fault.
     put(".dodd/upgrades/notes.json", { note: "checked by hand" });
     assert.deepEqual([all().total, all().unread], [before, [
-      { source: "updates", reason: "A dashboard update receipt can't be read." },
-      { source: "upgrades", reason: "A terminal update receipt can't be read." },
+      { source: "updates", reason: "The record of an update from the dashboard can't be read." },
+      { source: "upgrades", reason: "The record of an update from the terminal can't be read." },
     ]]);
     for (const f of ["updates/history/torn-1-1", "upgrades/torn", "upgrades/list", "upgrades/notes"]) drop(`.dodd/${f}.json`);
     put(".dodd/updates/history/new-1-1.json", { source: "updater", attempt: "new", state: "paused", at: time(300) });
     put(".dodd/upgrades/when.json", { source: "cli", state: "updated", at: "soon" });
-    assert.deepEqual([all().total, all().unread.map((u) => u.reason)], [before, ["A dashboard update receipt has a state this version doesn't know.", "A terminal update receipt can't be read."]]);
+    assert.deepEqual([all().total, all().unread.map((u) => u.reason)], [before, ["The record of an update from the dashboard has a state this version doesn't know.", "The record of an update from the terminal can't be read."]]);
     drop(".dodd/updates/history/new-1-1.json");
     drop(".dodd/upgrades/when.json");
     assert.deepEqual([all().total, all().unread], [before, []]);
@@ -346,10 +346,10 @@ async function main() {
       return JSON.parse(r.stdout) as UpdateHistory;
     };
     for (const [op, match, reason] of [
-      ["readdirSync", "updates/history", "The dashboard update receipts can't be read."],
-      ["readdirSync", ".dodd/upgrades", "The terminal update receipts can't be read."],
-      ["readFileSync", "history/done-1-5.json", "A dashboard update receipt can't be read."],
-      ["readFileSync", "upgrades/t-done.json", "A terminal update receipt can't be read."],
+      ["readdirSync", "updates/history", "The records of the updates from the dashboard can't be read."],
+      ["readdirSync", ".dodd/upgrades", "The records of the updates from the terminal can't be read."],
+      ["readFileSync", "history/done-1-5.json", "The record of an update from the dashboard can't be read."],
+      ["readFileSync", "upgrades/t-done.json", "The record of an update from the terminal can't be read."],
       ["readFileSync", "release-check.json", "The record of the last release check can't be read."],
     ] as const) {
       const got = faults([{ op, match }]);

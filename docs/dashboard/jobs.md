@@ -82,7 +82,7 @@ Claude Code, Codex and T3 Code can run work on a schedule of their own. The list
 one page says what runs by itself. Dodd doesn't own them: it switches none, starts none and writes nothing. Where they are read is in
 [jobs.md](../jobs.md) (`GET /api/jobs/outside`); the rows and their words are `apps/control-plane/lib/outside-rows.ts`.
 
-- **Three groups** at the end: "Scheduled in Claude Code", "Scheduled in Codex", "Scheduled in T3". A row has the tool, the name, On or
+- **Three groups** at the end: "Scheduled in Claude Code", "Scheduled in Codex", "Scheduled in T3 Code". A row has the tool, the name, On or
   Off, when it runs in words, the next run ("none known" where the tool doesn't say it) and where it is edited, as plain text. The time is
   that of the schedule's own zone, which is named where the clock of the workspace says another time; for "Every hour at :05" only where
   the two are not whole hours apart.

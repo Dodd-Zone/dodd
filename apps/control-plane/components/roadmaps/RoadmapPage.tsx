@@ -8,7 +8,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import {
   Button, ChoiceChips, Disclosure, EmptyState, Icon, InlineAlert, Key, Progress, RecordHeader, RegisterToolbar, Row, RowFact,
-  RowList, SearchField, Status, Tag, TextLink, Time, Tooltip, WorkingNow, timeWords, type RowLayout, type StatusName,
+  RowList, SearchField, Status, Tag, TextLink, Time, Tooltip, WorkingNow, timeWords, type RowLayout,
 } from "@dodd/ui";
 import type { CleanHtml } from "@dodd/ui/document/html";
 import { FilterSelect } from "@/components/page/FilterSelect";
@@ -34,16 +34,12 @@ import type { ListFields } from "@/lib/pages/list-spec";
 import type { RecordView } from "@/lib/pages/record-view";
 import type { RoadmapPageView } from "@/lib/pages/roadmap";
 import {
-  barOf, driftTip, driftWords, isOpenStep, lateDays, markOf, matches, prWords, stepsOf, STEP_FILTERS, totalWords,
+  barOf, driftTip, driftWords, isOpenStep, lateDays, markOf, matches, prWords, ROADMAP_STATUS, stepsOf, STEP_FILTERS, totalWords,
   type Phase, type Section, type Step, STEP_MARK, type StepStatusFilter, type Stream,
 } from "@/lib/roadmap-view";
 import type { Tie } from "@/lib/ties";
 import { PullRequestRefresh } from "./PullRequestRefresh";
 
-const STATUS: Record<string, { kind: StatusName; label: string }> = {
-  active: { kind: "active", label: "Active" }, draft: { kind: "todo", label: "Draft" }, complete: { kind: "done", label: "Complete" },
-  "on-hold": { kind: "waiting", label: "On hold" }, archived: { kind: "off", label: "Archived" },
-};
 const COLUMNS: RowLayout = { cells: [{ width: 0, end: true }, 16] };
 const FIELDS: ListFields<Step> = {
   q: { kind: "search", label: "Search steps", param: text(), options: [] },
@@ -314,7 +310,7 @@ function Loaded({ view, failed }: { view: RecordView<RoadmapPageView>; failed: R
           record={view.slug}
           title={view.title}
           recordKey={view.project}
-          status={STATUS[view.status] ?? view.status}
+          status={ROADMAP_STATUS[view.status] ?? view.status}
           facts={[
             unread ? null : <span key="updated">{view.updated ? <>Updated <Time {...clock} value={view.updated} format="ago" /> · </> : null}{view.total ? `${view.pct}% done` : "No steps yet"}</span>,
             view.drift ? (

@@ -101,7 +101,7 @@ test("a pack that runs: what it says of itself, its pages, jobs, settings and th
   assert.deepEqual(notes.pages.map((p) => p.href), [`/packs/${CONTRACT_PACK_ID}/notes`]);
   assert.deepEqual(notes.jobs?.map((j) => [j.name, j.last]), [["notes-digest", null]]);
   assert.equal(fact(notes, "Installed"), "1.0.0");
-  assert.equal(fact(notes, "Checkout"), "Not a release checkout");
+  assert.equal(fact(notes, "Code"), "Not a release");
 
   const reader = await loadVersion("fx-reader");
   assert.equal(reader.row.name, "Reader");
@@ -142,7 +142,7 @@ test("a pack behind a link is one row, and its address opens what it holds", asy
   assert.deepEqual(rows.filter((r) => r.id.startsWith("fx-linked")).map((r) => [r.id, r.installed]), [["fx-linked", "1.0.0"]]);
   const linked = await loadVersion("fx-linked");
   assert.deepEqual([linked.kind, linked.jobs?.map((j) => j.name), linked.modules.map((m) => m.config)], ["pack", ["linked-digest"], [[{ name: "colour", value: "grey" }]]]);
-  assert.match(fact(linked, "Checkout") ?? "", /^At v1\.0\.0, no local changes$/);
+  assert.match(fact(linked, "Code") ?? "", /^At v1\.0\.0, no local changes$/);
   assert.deepEqual([linked.packId, linked.partial], ["fx-linked", []]);
 });
 
@@ -179,14 +179,14 @@ test("the release of the core: a release folder, a checkout and the development 
     const s = { version: "0.65.0", instance: null, layout: "versions", branch: null, behind: null, ahead: null, newerRelease: null, uncommitted: 0, migrations: [], packProblems: [], packNotes: [], packs: [], atTag: "0.65.0", lastCheck: null, lastUpdate: null, lastCliUpgrade: null, staging: false, ...over } as unknown as InstallStatus;
     return Object.fromEntries([...coreRelease(versionRows(s, [])[0]!, s), ...coreCheckout(s)].filter((f) => f.value !== null).map((f) => [f.label, f.value]));
   };
-  assert.deepEqual(said({}), { Installed: "0.65.0", "Newest release": "Not checked yet", Checkout: "At v0.65.0, no local changes" }, "a release folder has no branch and no commits");
+  assert.deepEqual(said({}), { Installed: "0.65.0", "Newest release": "Not checked yet", Code: "At v0.65.0, no local changes" }, "a release folder has no branch and no commits");
   const checkout = said({ layout: "single", branch: "main", ahead: 2, behind: 1, uncommitted: 3, atTag: null, instance: { name: "desk", kind: "personal" } as InstallStatus["instance"] });
   assert.deepEqual([checkout.Branch, checkout.Commits, checkout.Instance], ["main", "2 commits ahead of origin/main, 1 commit behind it", "desk (personal)"]);
-  assert.match(checkout.Checkout!, /3 local changes$/);
-  assert.equal(said({ staging: true }).Checkout, "The development copy");
-  assert.equal(said({ uncommitted: null }).Checkout, "At v0.65.0, local changes not known", "never \"no local changes\"");
-  assert.equal(said({ atTag: null, uncommitted: null }).Checkout, "Not at a release tag, local changes not known");
-  assert.equal(said({ atTag: null, headUnread: true }).Checkout, "Release tag not known", "tags that can't be listed are not \"no release\"");
+  assert.match(checkout.Code!, /3 local changes$/);
+  assert.equal(said({ staging: true }).Code, "The development copy");
+  assert.equal(said({ uncommitted: null }).Code, "At v0.65.0, local changes not known", "never \"no local changes\"");
+  assert.equal(said({ atTag: null, uncommitted: null }).Code, "Not at a release tag, local changes not known");
+  assert.equal(said({ atTag: null, headUnread: true }).Code, "Release tag not known", "tags that can't be listed are not \"no release\"");
 });
 
 test("two packs with one name: each address opens its own folder", async () => {

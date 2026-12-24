@@ -33,7 +33,9 @@ const ROUTES = [
   ["/inbound", "/inbound", "Work", "work", "inbound"],
   ["/review", "/review", "Review", "review", "waiting"],
   ["/review?tab=history", "/review?tab=history", "Review", "review", "history"],
-  ["/review/activation", "/review/activation", null, "review", "waiting"],
+  ["/review/activation", "/review?kind=activation", "Review", "review", "waiting"],
+  ["/review/lessons", "/review?kind=lesson", "Review", "review", "waiting"],
+  ["/review/updates", "/review?kind=update", "Review", "review", "waiting"],
   ["/review/question/Q-1", "/review/question/Q-1", null, "review", "waiting"],
   ["/review/inbound/github/acme%2Fapp/12", "/review/inbound/github/acme%2Fapp/12", null, "review", "waiting"],
   ["/library", "/library", "Knowledge", "knowledge", "library"],
@@ -146,7 +148,7 @@ flow("shell", { parallel: true, timeout: 240_000 }, async ({ page, phone, go, t 
     await page.keyboard.press("Escape");
 
     // A page inside another one: the trail in place of the tabs, each of its pages a link.
-    for (const [url, above] of [["/tasks/settings", ["/tasks"]], ["/projects/ATLAS", ["/projects"]], ["/tasks/T-0016", ["/tasks"]], ["/review/lessons?lesson=brand-new-lesson", ["/review", "/review/lessons"]]]) {
+    for (const [url, above] of [["/tasks/settings", ["/tasks"]], ["/projects/ATLAS", ["/projects"]], ["/tasks/T-0016", ["/tasks"]], ["/review/lesson/brand-new-lesson", ["/review"]]]) {
       await go(url);
       const trail = page.locator(".topbar").getByRole("navigation", { name: "Location" });
       await trail.waitFor();
@@ -155,7 +157,6 @@ flow("shell", { parallel: true, timeout: 240_000 }, async ({ page, phone, go, t 
       await trail.getByRole("link").last().click();
       await page.waitForURL((u) => u.pathname === above.at(-1));
     }
-    assert.equal(await page.getByRole("navigation", { name: "Location" }).count(), 1, "Lesson changes lies in Review");
 
     // No sideways scroll and one line of title at every width of the design.
     for (const width of [1024, 1440, 1920, 2560]) {
@@ -285,6 +286,17 @@ flow("shell.collapse", { kinds: ["desktop"] }, async ({ page, go }) => {
   await eventually(async () => assert.equal(await width(), 208));
   await page.reload();
   assert.equal(await width(), 208);
+});
+
+flow("shell.line", {}, async ({ page, go }) => {
+  // The line beside the title is one text: a time in it has the font and the colour of its words.
+  for (const url of ["/system", "/system?tab=feedback"]) {
+    await go(url);
+    const time = page.locator(".topbar p time").first();
+    await time.waitFor();
+    const [mine, line] = await time.evaluate((el) => [el, el.closest(".dodd-freshness, p")].map((x) => { const s = getComputedStyle(x); return [s.fontFamily, s.fontSize, s.color].join(" | "); }));
+    assert.equal(mine, line, url);
+  }
 });
 
 flow("shell.bar", { kinds: ["tablet"] }, async ({ page, go }) => {

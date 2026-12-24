@@ -6,6 +6,12 @@ import type { RoadmapItemStatus } from "@dodd/roadmaps/types";
 import type { StatusName } from "@dodd/ui";
 import type { CleanHtml } from "@dodd/ui/document/html";
 
+/** The status of a roadmap, as its page and the Library say it. A word that is not among them stands as it is. */
+export const ROADMAP_STATUS: Record<string, { kind: StatusName; label: string }> = {
+  active: { kind: "active", label: "Active" }, draft: { kind: "todo", label: "Draft" }, complete: { kind: "done", label: "Complete" },
+  "on-hold": { kind: "waiting", label: "On hold" }, archived: { kind: "off", label: "Archived" },
+};
+
 export type StepStatusFilter = "open" | "done" | "all";
 export const STEP_FILTERS: { value: StepStatusFilter; label: string }[] = [{ value: "open", label: "Open" }, { value: "done", label: "Done" }, { value: "all", label: "All" }];
 

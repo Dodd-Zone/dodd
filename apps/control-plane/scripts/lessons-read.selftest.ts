@@ -40,7 +40,7 @@ test("the lessons are read once and as they are", async () => {
   const all11 = readLessonList(ws);
   const lesson = (id: string, rows = all11.lessons) => rows.find((l) => l.id === id)!;
   assert.deepEqual([lesson("check-eu-vat-rounding").waits, lesson("check-eu-vat-rounding").rung], ["change", 2], "sessions get the approved version, so that is shown");
-  assert.deepEqual(lesson("check-bank-cutoff-times").proposal, { next: 4, why: "Its problem came back 1 time after a session got it, so a reminder alone is not enough.", auto: true });
+  assert.deepEqual(lesson("check-bank-cutoff-times").proposal, { next: 4, why: "Its problem came back 3 times, once after a session got it, so a reminder alone is not enough.", auto: true });
   assert.deepEqual(lesson("check-bank-cutoff-times").cases.map((c) => c.date), ["2026-12-20", "2026-12-19", "2026-12-18"], "the newest first");
   assert.equal(lesson("check-bank-cutoff-times").cases[0]!.href, "/library?item=missions%2F2026-12-01-payouts%2Fsessions%2Fcase-0%2Fsummary.md");
   assert.deepEqual(new Set(all11.lessons.map((l) => l.verified)), new Set(["2026-12-01"]), "each has the date of its file, also the one that waits");

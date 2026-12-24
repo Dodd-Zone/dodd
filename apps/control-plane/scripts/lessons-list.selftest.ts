@@ -96,7 +96,7 @@ test("the Lessons list and its panel", async () => {
   const waits = opened("new-one");
   assert.ok(waits.text.startsWith("Warning: No session gets it before you approve it. Review The lesson") && waits.text.includes("Delivery once approved"), waits.text);
   assert.ok(waits.html.includes('href="/review?kind=lesson&amp;item=lesson%3Anew-one"'));
-  assert.ok(opened("new-one", { paused: true }).html.includes('href="/review/lessons"'), "the whole set is approved at once");
+  assert.ok(opened("new-one", { paused: true }).html.includes('href="/review?kind=lesson"'), "the whole set is approved at once");
   assert.deepEqual([waits.buttons, waits.head.status], [[], { kind: "waiting", label: "Waiting" }]);
   assert.ok(opened("changed").text.startsWith("Warning: A change of this lesson waits for your approval."));
   assert.deepEqual(opened("changed").buttons, ["Mark verified"], "a lesson with a change that waits can be verified, but not made stronger");
@@ -106,7 +106,10 @@ test("the Lessons list and its panel", async () => {
     const { buttons, text } = opened(what, over);
     assert.deepEqual([buttons, text.includes("Review")], [[], review], text);
   }
-  assert.ok(opened("broken").text.startsWith("Warning: Its file has a problem: title: missing"));
+  const advice = "Correct the file, the first one under Sources, or ask an agent to.";
+  assert.ok(opened("broken").text.startsWith(`Warning: Its file has a problem: title: missing. ${advice}`));
+  const gone = opened("broken", { problem: "Its file has a problem: README.md is missing", waits: "removal", sources: [{ label: "missions/a/README.md", href: "/library?item=a", copy: "content/missions/a/README.md" }] }).text;
+  assert.ok(gone.startsWith("Warning: Its file has a problem: README.md is missing") && !gone.includes(advice), "a file that is gone can't be corrected, and the first source is another one");
   const unknown = opened("not-known").text;
   for (const said of ["Deliveries in 14 days Not known", "Last delivered Not known", "Recurrences Not known"]) assert.ok(unknown.includes(said), unknown);
   assert.ok(waits.text.includes("Category Topic "), "a value of the file begins with a capital, as in the filter");

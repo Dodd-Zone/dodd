@@ -5,7 +5,7 @@
 
 import Link from "next/link";
 import { useContext, useEffect, useRef } from "react";
-import { PanelSection, Row, RowList, TextLink, Time, type StatusName } from "@dodd/ui";
+import { PanelSection, Row, RowList, Tag, TextLink, Time, type StatusName } from "@dodd/ui";
 import { ListPage } from "@/components/page/ListPage";
 import { ListContext } from "@/components/page/record-context";
 import { useRecordPanel, type RecordKind } from "@/components/page/RecordPanel";
@@ -65,17 +65,20 @@ function Affected(check: RecordView<HealthProblem>) {
   const { asOf } = useContext(ListContext);
   const { now } = usePageRefresh(asOf);
   const timeZone = useWorkspaceZone() ?? "UTC";
-  const dated = items.some((item) => item.since);
+  const dated = items.some((item) => item.since), typed = items.some((item) => item.type);
   const all = ALL[id];
   if (count === null) return <p className="health-text">This check could not run, so what is affected is not known.</p>;
   if (!items.length) return <p className="health-text">Nothing is wrong here.</p>;
   return (
     <>
-      <RowList label="Affected" layout={dated ? { cells: [{ width: 88, end: true }] } : {}}>
+      <RowList label="Affected" layout={dated ? { cells: [...(typed ? [80] : []), { width: 88, end: true as const }] } : {}}>
         {items.map((item, i) => (
           <Row
             key={i} as={Link} href={item.href} title={item.title} note={item.detail ?? undefined}
-            meta={dated ? [item.since && <Time key="since" value={item.since} now={now} timeZone={timeZone} format="ago" exact="row" />] : undefined}
+            meta={[
+              ...(typed ? [item.type ? <Tag key="type" label={item.type} kind="kind" /> : null] : []),
+              ...(dated ? [item.since ? <Time key="since" value={item.since} now={now} timeZone={timeZone} format="ago" exact="row" /> : null] : []),
+            ]}
           />
         ))}
       </RowList>
@@ -140,7 +143,7 @@ export function HealthList({ view }: { view?: Loading<HealthPage> }) {
       row={(check, _, { rows }) => (
         <Row
           key={check.id} {...problem.link(check.id)} title={check.title} note={check.incomplete ? "May be incomplete" : undefined}
-          meta={[<span key="count" data-place={check.id === placeOfKnowledge(rows) ? "knowledge" : undefined}>{amount(check) ?? "–"}{check.count === null ? null : <span className="sr-only"> affected</span>}</span>]}
+          meta={[<span key="count" data-place={check.id === placeOfKnowledge(rows) ? "knowledge" : undefined}>{amount(check) ?? "–"}{check.count === null ? null : <span className="health-word"> affected</span>}</span>]}
           status={statusOf(check)}
         />
       )}
