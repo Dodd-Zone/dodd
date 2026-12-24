@@ -68,6 +68,8 @@ function counting() {
   const after = (href: string) => sectionAfterClose(`http://here${href}`, "/roadmaps/pay");
   assert.deepEqual([after("/roadmaps/pay#stream-alpha"), after("/roadmaps/pay?status=all#phase-alpha-1")], ["stream-alpha", "phase-alpha-1"]);
   assert.deepEqual([after("/roadmaps/pay?task=T-0001#stream-alpha"), after("/roadmaps/other#stream-alpha"), after("/roadmaps/pay#top")], [null, null, null]);
+  // A link without an address, or with one that is none, is followed by nobody.
+  assert.deepEqual([sectionAfterClose("", "/roadmaps/pay"), sectionAfterClose("http://[bad", "/roadmaps/pay")], [null, null]);
 }
 
 // The marks go; words, addresses and signs that only look like marks stay.
@@ -173,12 +175,20 @@ async function loading() {
   assert.deepEqual(unreadWords("File can't be read (UNKNOWN)"), { advice: "Check", reason: "The file can't be read (UNKNOWN)." });
   assert.equal(toRepair("roadmap.yml must be a mapping"), "Correct the file, then retry. roadmap.yml must be a mapping.");
   assert.equal(toRepair("Stream path escapes roadmap folder: ../other/x.yaml"), "Correct the file, then retry. Stream path escapes roadmap folder.");
-  assert.equal(toRepair(`Could not parse roadmap.json: Expected property name or '}' in JSON at position 2 (line 3 column 5)`), "Correct the file, then retry. roadmap.json is not valid JSON at line 3, column 5.");
+  // The store reads a .json file with its one parser, so the place is written as that parser writes it.
+  put("content/roadmaps/cut/README.md", "---\ntype: roadmap\ntitle: Cut\n---\n");
+  put("content/roadmaps/cut/roadmap.json", '{\n  "title": "x"\n');
+  const { loadRoadmapPage: cut } = await import("../lib/pages/roadmap");
+  assert.match((await cut("cut")).partial[0]!.reason, /^Correct the file, then retry\. roadmap\.json is not valid JSON at line \d+, column \d+\.$/);
   // A section says what to do about it, too.
   put("content/roadmaps/parts/README.md", "---\ntype: roadmap\ntitle: Parts\n---\n");
   put("content/roadmaps/parts/roadmap.yaml", "sections:\n  - { title: Gone, file: gone.md }\n  - { title: Out, file: ../../out.md }\n");
   const { loadRoadmapPage: parts } = await import("../lib/pages/roadmap");
-  assert.deepEqual((await parts("parts")).sections.map((s) => s.error), ["the system says ENOENT. Check the file, then retry.", "its path leads out of the roadmap's folder. Correct the path, then retry."]);
+  // No "then retry": the alert of a section has no button, and the page reads again by itself.
+  assert.deepEqual((await parts("parts")).sections.map((s) => s.error), ["the system says ENOENT. Check the file.", "its path leads out of the roadmap's folder. Correct the path."]);
+  // A code that does not begin with E names no path either.
+  const { withoutPath } = await import("../lib/data/read-error");
+  assert.equal(withoutPath("UNKNOWN: unknown error, open 'C:\\x\\plan.md'"), "the system says UNKNOWN");
   // A damaged file is said in plain words, with the line: the roadmap's own file, and a stream in the list's rows.
   const { loadRoadmapsPage } = await import("../lib/pages/roadmaps");
   const rows = (await loadRoadmapsPage()).rows.flatMap((r) => r.streamErrors ?? []);

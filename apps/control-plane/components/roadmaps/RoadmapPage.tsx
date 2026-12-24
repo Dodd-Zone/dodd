@@ -34,7 +34,7 @@ import type { ListFields } from "@/lib/pages/list-spec";
 import type { RecordView } from "@/lib/pages/record-view";
 import type { RoadmapPageView } from "@/lib/pages/roadmap";
 import {
-  barOf, driftingSteps, driftTip, driftWords, isOpenStep, lateDays, markOf, matches, prWords, ROADMAP_STATUS, sectionAfterClose, stepsOf,STEP_FILTERS, totalWords,
+  barOf, driftingSteps, driftTip, driftWords, isOpenStep, lateDays, markOf, matches, prWords, ROADMAP_STATUS, sectionAfterClose, stepsOf, STEP_FILTERS, totalWords,
   type Phase, type Section, type Step, STEP_MARK, type StepStatusFilter, type Stream,
 } from "@/lib/roadmap-view";
 import type { Tie } from "@/lib/ties";

@@ -650,6 +650,39 @@ phases:
     rmSync(dir, { recursive: true, force: true });
   }
 
+  // Where a file or a task can't be read, it may be the one that moved: then it isn't said that the roadmap stands still.
+  {
+    const dir = join(contentDir, "roadmaps", "2026-unsure");
+    const put = (file: string, text: string) => {
+      mkdirSync(dirname(join(dir, file)), { recursive: true });
+      writeFileSync(join(dir, file), text);
+    };
+    const step = (task?: string) => `stream: a\ntitle: A\nupdated: 2020-01-05\nphases:\n  - { id: "1", title: One, items: [{ id: a, title: A, status: doing${task ? `, task: ${task}` : ""} }] }\n`;
+    const since = () => getRoadmap(contentDir, stateDir, "2026-unsure")!.stalledSince;
+    put("roadmap.yaml", "title: Unsure\nupdated: 2020-01-05\n");
+    put("streams/a.yaml", step());
+    assert.equal(since(), "2020-01-05", "the day as it was written");
+    put("streams/b.yaml", "stream: [\n");
+    assert.equal(since(), undefined, "a stream can't be read");
+    rmSync(join(dir, "streams", "b.yaml"));
+    put("roadmap.yaml", "title: [\n");
+    assert.equal(since(), undefined, "the roadmap's file can't be read");
+    put("roadmap.yaml", "title: Unsure\nupdated: 2020-01-05\n");
+    put("README.md", "---\ntitle: [\n---\n");
+    assert.equal(since(), undefined, "the README can't be read");
+    rmSync(join(dir, "README.md"));
+    const damaged = join(contentDir, "tasks", "T-9001-damaged.md");
+    writeFileSync(damaged, "---\nid: T-9001\ntitle: [\n---\n");
+    assert.equal(since(), "2020-01-05", "a damaged task that no step names says nothing about it");
+    for (const task of ["T-9001", "T-9002"]) {
+      put("streams/a.yaml", step(task));
+      assert.equal(since(), undefined, `${task}: a step's task can't be read, or may be the one that can't`);
+    }
+    rmSync(damaged);
+    assert.equal(since(), "2020-01-05", "a task that is just not there");
+    rmSync(dir, { recursive: true, force: true });
+  }
+
   // Which project a roadmap belongs to, and which stream files can't be read.
   {
     const root = join(ws, "projects-ws");

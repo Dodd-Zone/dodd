@@ -140,6 +140,7 @@ export function prWords(pr: PrLink, now: number, ago: (iso: string) => string): 
 /** The section a link of the task panel leads to on this page, to be followed once the task is closed. Not for a link that keeps the task open
  *  (`?task=`, as a plain `#…` link written into its text does): that one is followed at once, and again would leave the step that was opened. */
 export function sectionAfterClose(href: string, pathname: string): string | null {
+  if (!URL.canParse(href)) return null;
   const a = new URL(href);
   return a.pathname === pathname && !a.searchParams.has("task") && /^#(stream|phase)-/.test(a.hash) ? a.hash.slice(1) : null;
 }

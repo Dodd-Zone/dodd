@@ -61,7 +61,7 @@ const reasonOf = (text: string) => withoutPath(text.split("\n")[0]!.split(STATE_
 
 /** Why a section's file can't be read, and what to do about it. */
 const sectionError = (raw: string) =>
-  raw.startsWith("Section path escapes roadmap folder") ? "its path leads out of the roadmap's folder. Correct the path, then retry." : `${reasonOf(raw)}. Check the file, then retry.`;
+  raw.startsWith("Section path escapes roadmap folder") ? "its path leads out of the roadmap's folder. Correct the path." : `${reasonOf(raw)}. Check the file.`;
 
 const sectionsOf = (sections: readonly RoadmapCustomSection[], owner: string): Section[] => sections.map((s) => ({
   id: `${owner}-${s.id}`, title: s.title, file: s.file, open: s.open,

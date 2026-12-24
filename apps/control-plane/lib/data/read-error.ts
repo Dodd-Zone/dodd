@@ -20,7 +20,7 @@ export function why(err: unknown): string {
 }
 
 /** The same for a reason that a package gives as text: "EACCES: permission denied, open 'C:\\…'". */
-export const withoutPath = (reason: string) => reason.replace(/\b(E[A-Z]+): .*/s, "the system says $1");
+export const withoutPath = (reason: string) => reason.replace(/\b(E[A-Z]+|UNKNOWN): .*/s, "the system says $1");
 
 /** What the roadmap store words itself (packages/roadmaps/src/store.ts). Every other reason is a parser's. */
 const STORE = /^(?:File not found|File can't be read|Its file can't be read|Stream file must be a mapping|Stream path escapes roadmap folder|roadmap\.(?:ya?ml|json) must be a mapping)$/;
@@ -34,8 +34,8 @@ export function unreadWords(raw: string): { advice: "Check" | "Correct"; reason:
   if (code) return { advice: "Check", reason: `${file ?? "The file"} can't be read (${code}).` };
   if (STORE.test(said)) return { advice: said === "File not found" ? "Check" : "Correct", reason: `${said}.` };
   // A parser's reason is said as the kind of the file and the place.
-  const place = /\(line (\d+) column (\d+)\)/.exec(said);
-  const json = place ? `${NO_JSON.slice(0, -1)} at line ${place[1]}, column ${place[2]}.` : NO_JSON;
+  // The store reads a .json file with its YAML parser, which says the place.
+  const json = `${NO_JSON.slice(0, -1)}${/ at line \d+, column \d+/.exec(said)?.[0] ?? ""}.`;
   const wrong = /\bJSON\b/.test(said) || file?.endsWith(".json") ? json : invalidInWords(said) ?? "It is not valid YAML.";
   return { advice: "Correct", reason: file ? wrong.replace(/^It\b/, file) : wrong };
 }
