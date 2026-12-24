@@ -160,12 +160,8 @@ const boxes = (page) => page.evaluate(() => Object.fromEntries(
   ]),
 ));
 
-const footOf = async (page) => {
-  await page.locator('.dodd-phone-tabs [data-action="more"]').click();
-  const foot = page.locator(".phone-more-foot > span").first();
-  await foot.waitFor();
-  return foot;
-};
+/** The Inbox tab's count on a page of Work: what a Capture note adds to. */
+const inboxCount = (page) => page.evaluate(() => document.querySelector('.canvas > .dodd-tabs a[data-page="inbox"] [data-part="count"]')?.textContent.trim() ?? "");
 
 // Routes with a loading boundary. A route without one (/packs, a project, a roadmap, Sessions) sends its
 // frame together with its page, so there the frame also waits for the page's own work.
@@ -208,20 +204,8 @@ for (const kind of ["desktop", "phone"]) {
       await shot(page, `${kind}-waiting`);
       assert.deepEqual(await counters(page), { rail: "", phoneTab: "", inbound: "" }, `nothing before the values arrive: no dash, no ?, no 0\n${logOf("main").slice(-25).join("\n")}`);
       const early = await boxes(page);
-      if (kind === "phone") {
-        const foot = await footOf(page);
-        assert.equal((await foot.textContent()).trim(), "", "More names no count before it has one");
-        const height = (await foot.boundingBox()).height;
-        source.inTime("the page was taken over and showed no count");
-        source.release();
-        await eventually(async () => assert.match(await foot.textContent(), /2 unread reports · \d+ active mission/), { timeout: 60_000 });
-        assert.equal((await foot.boundingBox()).height, height, "More does not jump");
-        await shot(page, "phone-more");
-        await page.locator(".phone-more-close").click();
-      } else {
-        source.inTime("the page was taken over and showed no count");
-        source.release();
-      }
+      source.inTime("the page was taken over and showed no count");
+      source.release();
       const values = await arrived(page);
       await shot(page, `${kind}-arrived`);
       assert.deepEqual(values, first, "the same numbers as at the first load");
@@ -242,33 +226,34 @@ test("phone: a refresh keeps the old numbers until the new ones arrive", async (
     await page.goto(url("/inbound"));
     const old = await arrived(page);
     await page.waitForLoadState("networkidle");
-    let foot = await footOf(page);
-    assert.match(await foot.textContent(), /^2 unread reports/);
-    await page.locator(".phone-more-close").click();
-    // Every state the two counters in view pass through.
+    const notesBefore = await inboxCount(page);
+    assert.match(notesBefore, /^\d+$/);
+    // Every state the two counters in view and the Inbox count pass through.
     await page.evaluate(() => {
       window.__seen = [];
       const note = () => {
-        const text = `${document.querySelector('.dodd-phone-tabs a[href="/review"] .dodd-count-badge [data-part="value"]')?.textContent ?? ""}/${document.querySelector('.canvas > .dodd-tabs a[data-page="inbound"] [data-part="count"]')?.textContent ?? ""}`;
+        const text = [
+          '.dodd-phone-tabs a[href="/review"] .dodd-count-badge [data-part="value"]',
+          '.canvas > .dodd-tabs a[data-page="inbound"] [data-part="count"]',
+          '.canvas > .dodd-tabs a[data-page="inbox"] [data-part="count"]',
+        ].map((selector) => document.querySelector(selector)?.textContent.trim() ?? "").join("/");
         if (window.__seen.at(-1) !== text) window.__seen.push(text);
       };
       note();
       new MutationObserver(note).observe(document.body, { subtree: true, childList: true, characterData: true });
     });
-    report(3);
-    await sleep(500);
     const source = hold("main");
-    foot = await footOf(page);
-    const answered = page.waitForResponse((r) => r.url().includes("/inbound") && r.request().headers().rsc === "1");
-    await page.getByRole("dialog").getByRole("button", { name: "Refresh this page" }).click();
-    await answered;
+    // A saved Capture note has the shell read its page and its counts again.
+    await page.locator('.dodd-phone-tabs [data-action="capture"]').click();
+    await page.locator("#capture-text").fill("A note that is counted");
+    await page.locator("#capture-text").press("Control+Enter");
     await source.asked();
-    foot = await footOf(page);
-    assert.match(await foot.textContent(), /^2 unread reports/, "the old number while the new one is worked out");
+    assert.equal(await inboxCount(page), notesBefore, "the old number while the new one is worked out");
     source.inTime("the refreshed page was on its way");
     source.release();
-    await eventually(async () => assert.match(await foot.textContent(), /^3 unread reports/), { timeout: 60_000 });
-    assert.deepEqual(await page.evaluate(() => window.__seen), [`${old.phoneTab}/${old.inbound}`], "the badges never emptied");
+    const notesAfter = String(Number(notesBefore) + 1);
+    await eventually(async () => assert.equal(await inboxCount(page), notesAfter), { timeout: 60_000 });
+    assert.deepEqual(await page.evaluate(() => window.__seen), [notesBefore, notesAfter].map((n) => `${old.phoneTab}/${old.inbound}/${n}`), "no count ever emptied");
     assert.deepEqual(problems, []);
   } finally {
     await close();
@@ -282,8 +267,6 @@ test("a failed source leaves the frame and the page whole", async () => {
   const { page, problems, url, close } = await open(main, "phone");
   try {
     await page.goto(url("/system?tab=versions"));
-    const foot = await footOf(page);
-    await eventually(async () => assert.match(await foot.textContent(), /^\? unread reports · \d+ active mission/), { timeout: 60_000 });
     await eventually(async () => assert.match((await counters(page)).phoneTab, /^\d/), { timeout: 30_000 });
     await page.locator("main").getByRole("link", { name: "Notes fixture pack" }).waitFor({ timeout: 60_000 }); // the page is there
     assert.equal(await page.locator(".dodd-phone-tabs").isVisible(), true);

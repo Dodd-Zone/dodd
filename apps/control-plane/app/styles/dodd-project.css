@@ -190,7 +190,9 @@ main .dodd-project > .dodd-record-header .dodd-tabs { margin: 0; padding: 0; bor
 .dodd-project-document > [data-mode]:not([data-ready]) { overflow: hidden; }
 .dodd-project-document > [data-mode]:not([data-ready]) > iframe { position: absolute; inset: 0 auto auto 0; visibility: hidden; }
 .dodd-project-document > [data-mode] > :is([data-fallback], [data-refused], .dodd-skeleton) { padding: var(--dodd-space-md) var(--dodd-space-lg); }
-.dodd-project-document iframe { display: block; width: 100%; min-height: 120px; border: 0; border-radius: 0 0 var(--dodd-radius-md) var(--dodd-radius-md); background: var(--dodd-color-canvas); }
+/* A report says how tall it is. Until then, and for an app or a report that uses its window, the frame and its bar fill the window under the top bar. */
+.dodd-project-document { --window: max(20rem, calc(100dvh - 10rem)); }
+.dodd-project-document iframe { display: block; width: 100%; height: var(--window); border: 0; border-radius: 0 0 var(--dodd-radius-md) var(--dodd-radius-md); background: var(--dodd-color-canvas); }
 .dodd-project-document [data-part='rights'] { display: grid; gap: var(--dodd-space-md); margin: 0; padding: 0; list-style: none; }
 .dodd-project-document [data-part='rights'] > li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--dodd-space-xs) var(--dodd-space-lg); }
 .dodd-project-document [data-part='rights'] > li > div { flex: 1 1 260px; min-width: 0; color: var(--dodd-color-text-secondary); overflow-wrap: anywhere; }

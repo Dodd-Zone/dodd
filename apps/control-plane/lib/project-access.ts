@@ -98,9 +98,9 @@ export function accessRows(capabilities: readonly CapabilityInput[], earlier: Ea
 }
 
 /** What each action of the app is called, and how much works through it now: itself, and the files, feeds or requests that it carries. */
-export type ActionRights = Record<string, { title: string; rights: number }>;
+export type ActionRights = Record<string, { title: string; rights: string[] }>;
 export const actionRights = (rows: readonly AccessRow[]): ActionRights =>
-  Object.fromEntries(rows.filter((r) => r.kind === "action").map(({ name, title }) => [name, { title, rights: rows.filter((r) => r.on && (r.kind === "action" ? r.name : CARRIER[r.kind]) === name).length }]));
+  Object.fromEntries(rows.filter((r) => r.kind === "action").map(({ name, title }) => [name, { title, rights: rows.filter((r) => r.on && (r.kind === "action" ? r.name : CARRIER[r.kind]) === name).map((r) => r.id) }]));
 
 export interface GrantBody { actions: string[]; saves: string[]; feeds: string[]; triggers: string[] }
 

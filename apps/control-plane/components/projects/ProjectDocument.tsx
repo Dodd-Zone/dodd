@@ -41,7 +41,7 @@ interface DocumentProps {
   mode: "report" | "app";
   label: string;
   artifact?: Artifact;
-  /** What the app may do, by the name it calls it. */
+  /** What the app may do, by the name it calls it. Not there while the grants can't be read. */
   access?: ActionRights;
 }
 
@@ -56,6 +56,7 @@ export function ProjectDocument({ version, read, about, ...document }: DocumentP
   /** The reading whose document was refused, and the version that has had a second frame for it. */
   const refused = useRef<{ read: object; version: string }>(null), second = useRef("");
   const again = () => {
+    refused.current = null; // the next reading must not start one more over the frame that starts now
     second.current = "";
     setTries((n) => n + 1);
     refresh();
@@ -74,7 +75,7 @@ export function ProjectDocument({ version, read, about, ...document }: DocumentP
   useEffect(() => {
     if (!asking.current) return;
     asking.current = false;
-    toast(`${document.label} has changed, so its question is gone. Nothing was sent.`);
+    toast(`${document.label} has changed, so its question is gone. What it asked for was not done.`);
   }, [version]); // eslint-disable-line react-hooks/exhaustive-deps -- only a new version takes a question away
   return (
     <div ref={root} tabIndex={-1} className="dodd-project-document dodd-focus">
@@ -82,19 +83,20 @@ export function ProjectDocument({ version, read, about, ...document }: DocumentP
         <div data-part="words">{about}</div>
         <Button variant="secondary" icon="reload" busy={refreshing} busyLabel="Reloading…" onClick={again}>Reload</Button>
       </div>
-      <Frame key={`${version}:${tries}`} {...document} onRetry={again} onRefused={() => { refused.current = { read, version }; changed(); }} asking={asking} retrying={refreshing} focusAfter={root} />
+      <Frame key={`${version}:${tries}`} {...document} onRetry={again} onRefused={() => { refused.current = { read, version }; changed(); }} onRevoked={changed} asking={asking} retrying={refreshing} focusAfter={root} />
     </div>
   );
 }
 
-function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, onRefused, asking, retrying, focusAfter }: DocumentProps & { onRetry: () => void; onRefused: () => void; asking: RefObject<boolean>; retrying: boolean; focusAfter: RefObject<HTMLDivElement | null> }) {
+function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, onRefused, onRevoked, asking, retrying, focusAfter }: DocumentProps & { onRetry: () => void; onRefused: () => void; onRevoked: () => void; asking: RefObject<boolean>; retrying: boolean; focusAfter: RefObject<HTMLDivElement | null> }) {
   const router = useRouter();
   const frame = useRef<HTMLIFrameElement>(null);
   const focused = useRef(false);
   /** When a request was refused, because the owner had pressed nothing in the frame yet. */
   const refusedAt = useRef(-Infinity);
   const unseen = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const [height, setHeight] = useState(480);
+  /** Of the document. null: an app, or a report that uses its window. The frame has the window's height then, less what stands over it. */
+  const [height, setHeight] = useState<number | null>(null);
   /** An open frame stays with the address it began with. */
   const [address] = useState(src);
   const [ready, setReady] = useState(false);
@@ -117,10 +119,13 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, o
     setMounted(true);
     return () => { port.current?.close(); port.current = null; live.current = false; clearTimeout(unseen.current); clearTimeout(silent.current); };
   }, []);
-  /** The action that was refused, and how much works through it as far as the page knows. It is said until that is more. */
-  const [refused, setRefused] = useState<{ action: string; rights?: number } | null>(null);
-  const { title = refused?.action, rights = 0 } = (refused && access?.[refused.action]) || {};
-  if (refused && refused.rights !== rights) setRefused(rights > (refused.rights ?? rights) ? null : { ...refused, rights });
+  /** The action that was refused, and what works through it as far as the page knows. It is said until something more does. */
+  const [refused, setRefused] = useState<{ action: string; title?: string; rights?: string[] } | null>(null);
+  const { title = refused?.title ?? refused?.action, rights = [] } = (refused && access?.[refused.action]) || {};
+  if (refused && access && refused.rights?.join() !== rights.join()) setRefused(refused.rights && rights.some((id) => !refused.rights!.includes(id)) ? null : { ...refused, title, rights });
+  /** What the page says the app may do, the same as last read, and the actions whose refusal had it read again. */
+  const granted = useRef(access), known = useRef(access), reread = useRef(new Set<string>());
+  useEffect(() => { granted.current = access; if (access) known.current = access; }, [access]);
   /** One after the other: the first one is shown. */
   const [questions, setQuestions] = useState<Question[]>([]);
   const waiting = useRef<Question[]>([]);
@@ -153,10 +158,17 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, o
       ask({ kind: "request", id, action, input, digest: answer.digest, prompt: answer.prompt });
       return;
     }
-    if (!answer.ok && answer.code === "out-of-scope") setRefused({ action });
-    else if (answer.ok) setRefused((was) => (was?.action === action ? null : was));
+    if (!answer.ok && answer.code === "out-of-scope") {
+      // While the grants can't be read, any right that is there afterwards is news.
+      setRefused(granted.current ? { action } : { action, title: known.current?.[action]?.title, rights: [] });
+      // The page may still say that it is granted. Once: an app that asks again and again must not have the page read each time.
+      if (granted.current?.[action]?.rights.length && !reread.current.has(action)) { reread.current.add(action); onRevoked(); }
+    } else if (answer.ok) {
+      setRefused((was) => (was?.action === action ? null : was));
+      reread.current.delete(action);
+    }
     reply(id, answer);
-  }, [artifact?.digest, projectKey, reply, ask]); // eslint-disable-line react-hooks/exhaustive-deps -- the digest is the artifact
+  }, [artifact?.digest, projectKey, reply, ask, onRevoked]); // eslint-disable-line react-hooks/exhaustive-deps -- the digest is the artifact
 
   /** The answer to the first question. */
   const answered = (yes: boolean) => {
@@ -200,10 +212,12 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, o
       }
       const m = bridgeMessage(event.data);
       if (!m || m.type === "ready") return;
-      if (m.type === "resize") setHeight(Math.max(120, Math.min(20000, Math.round(m.height!))));
+      if (m.type === "resize") setHeight(m.fills ? null : Math.max(120, Math.min(20000, Math.round(m.height!))));
       else if (m.type === "navigate") {
         const target = navigationTarget(m.href);
-        if (target?.kind === "dashboard") router.push(target.href);
+        // Another tab of this project takes the place of this one, as in the tab strip (TabLink).
+        if (target?.kind === "dashboard" && target.href.startsWith(`/projects/${projectKey}?`)) router.replace(target.href, { scroll: false });
+        else if (target?.kind === "dashboard") router.push(target.href);
         else if (target?.kind === "external" && waiting.current.length < MOST_QUESTIONS && !waiting.current.some((q) => q.kind === "link" && q.href === target.href)) ask({ kind: "link", href: target.href });
       } else if (m.type === "action") {
         if (mode !== "app") return;
@@ -229,7 +243,7 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, o
     window.addEventListener("blur", onBlur);
     window.addEventListener("message", onMessage);
     return () => { window.removeEventListener("blur", onBlur); window.removeEventListener("message", onMessage); };
-  }, [call, mode, reply, router, ask]);
+  }, [call, mode, reply, router, ask, projectKey]);
 
   useEffect(() => {
     if (ready || !mounted) return;
@@ -265,7 +279,7 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, o
           sandbox="allow-scripts"
           referrerPolicy="no-referrer"
           allow=""
-          style={{ height }}
+          style={height === null ? undefined : { height }}
           data-tab={tab}
           onLoad={() => {
             if (!mounted) return;
@@ -273,7 +287,8 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, o
             // The page names the version it speaks of, and another one is refused: after Back, or when the file changed on the way. So the page is read again, once.
             if (loads.current === 1) silent.current = setTimeout(() => { if (!port.current) onRefused(); }, REFUSED_MS);
             if (loads.current > 1) {
-              // Left its document: the channel and the owner's focus end with it.
+              // Left its document: the channel and the owner's focus end with it, and it isn't started again by itself.
+              clearTimeout(silent.current);
               port.current?.close(); port.current = null; live.current = false; focused.current = false;
               keep([]);
               failed("navigated");

@@ -113,7 +113,94 @@ flow("roadmap.task", { server: "empty" }, async ({ page, phone, go }) => {
   });
 });
 
-flow("roadmap.panel-link", { server: "empty" }, async ({ page, go }) => {
+// Beside the steps from 1241 px on, as in every list; over them in a narrower window.
+flow("roadmap.beside", desktop, async ({ page, go }) => {
+  await go(url());
+  const ready = () => page.locator('.dodd-panel[data-state="ready"]').waitFor();
+  const step = (name) => titles(page).filter({ hasText: name });
+  await step("Write the refund rules").scrollIntoViewIfNeeded();
+  const at = await scrolled(page);
+  await step("Write the refund rules").click();
+  await ready();
+  await settled(page);
+  const box = (locator) => locator.evaluate((el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; });
+  const [task, open, bar] = [await box(panel(page)), await box(row(page, "Write the refund rules")), await box(page.locator(".dodd-roadmap .dodd-toolbar").first())];
+  assert.ok(open.right <= task.left + 1 && bar.right <= task.left + 1, "the steps and the filters end where the task begins");
+  assert.ok(open.top >= bar.bottom - 1 && open.bottom <= 901, "its step is in view, and not under the filters");
+  assert.equal(await panel(page).getAttribute("aria-modal"), null);
+  const ground = (name) => row(page, name).evaluate((el) => getComputedStyle(el).backgroundColor);
+  assert.notEqual(await ground("Write the refund rules"), await ground("Choose the retry limit"), "the open step is marked");
+  await expectNotClipped(page, { scope: "main" });
+  await expectAccessible(page);
+
+  // The page stays usable: another step takes the task's place, and the search finds.
+  await step("Retry failed payouts").click();
+  await eventually(async () => assert.equal(new URL(page.url()).searchParams.get("task"), "T-0001"));
+  await search(page).fill("refund rules");
+  await eventually(async () => assert.equal(await rows(page).count(), 1));
+  assert.equal(new URL(page.url()).searchParams.get("task"), "T-0001", "the task stays open");
+  await search(page).fill("");
+  await eventually(async () => assert.equal(await rows(page).count(), 6));
+
+  // From the page around it, as after a press beside a step, Escape closes it and the focus is on its step.
+  await step("Retry failed payouts").click();
+  await ready();
+  await settled(page);
+  await page.evaluate(() => document.activeElement.blur());
+  await page.keyboard.press("Escape");
+  await panel(page).waitFor({ state: "detached" });
+  await eventually(async () => assert.equal(await focused(page), "Retry failed payouts"));
+
+  // A stream's card leads to its stream at once and only once: closing a task that is opened after it leads back to that one's step.
+  await step("Retry failed payouts").click();
+  await ready();
+  await settled(page);
+  await cards(page).getByRole("link", { name: /Refunds/ }).click();
+  await eventually(async () => assert.ok(await fold(page, "Refunds").evaluate((d) => d.querySelector("summary") === document.activeElement)));
+  assert.equal(await panel(page).count(), 1, "the task stays open");
+  await step("Retry failed payouts").scrollIntoViewIfNeeded();
+  await step("Retry failed payouts").click();
+  await settled(page);
+  await step("Choose the retry limit").click();
+  await ready();
+  await settled(page);
+  await page.keyboard.press("Escape");
+  await panel(page).waitFor({ state: "detached" });
+  await page.waitForTimeout(300);
+  assert.equal(await focused(page), "Choose the retry limit");
+  assert.ok(await row(page, "Choose the retry limit").evaluate((el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }), "and it is in view");
+
+  // A link in the roadmap's own text, which the browser follows by itself, leads to its stream, too.
+  await step("Retry failed payouts").click();
+  await ready();
+  await settled(page);
+  await page.evaluate(() => { location.hash = "stream-refunds"; });
+  await eventually(async () => assert.ok(await fold(page, "Refunds").evaluate((d) => d.querySelector("summary") === document.activeElement)));
+  assert.equal(new URL(page.url()).searchParams.get("task"), "T-0001", "the task stays open");
+
+  // Opened and closed without scrolling: the page is where it was.
+  await go(url());
+  await step("Write the refund rules").scrollIntoViewIfNeeded();
+  await step("Write the refund rules").click();
+  await ready();
+  await settled(page);
+  await page.keyboard.press("Escape");
+  await panel(page).waitFor({ state: "detached" });
+  await eventually(async () => assert.equal(await focused(page), "Write the refund rules"));
+  assert.deepEqual(await scrolled(page), at);
+
+  // With room for one only, it lies over the page as before.
+  await page.setViewportSize({ width: 1100, height: 900 });
+  await step("Retry failed payouts").click();
+  await ready();
+  await settled(page);
+  assert.equal(await panel(page).getAttribute("aria-modal"), "true");
+  await page.keyboard.press("Escape");
+  await panel(page).waitFor({ state: "detached" });
+  await eventually(async () => assert.equal(await focused(page), "Retry failed payouts"));
+});
+
+flow("roadmap.panel-link", { server: "empty" }, async ({ page, phone, go }) => {
   // One task behind two steps, the second in a stream of its own that is finished.
   const file = `content/roadmaps/${SLUG}/streams/yearly.yaml`;
   put(ws, file, 'stream: yearly\ntitle: Yearly\nphases:\n  - id: "1"\n    title: Work\n    items:\n      - { step: "1.1", title: First attempt, task: T-0001, status: done, note: "Proof: it was run" }\n');
@@ -127,6 +214,41 @@ flow("roadmap.panel-link", { server: "empty" }, async ({ page, go }) => {
     await page.keyboard.press("Escape");
     await panel(page).waitFor({ state: "detached" });
     await eventually(async () => assert.equal(await focused(page), "First attempt"));
+
+    // Then the other row of the same task, after another task. On a phone the task is the page, and one Back leads to the steps.
+    await titles(page).filter({ hasText: "Write the refund rules" }).click();
+    await read();
+    if (phone) {
+      await page.goBack();
+      await panel(page).waitFor({ state: "detached" });
+      await titles(page).filter({ hasText: "First attempt" }).click();
+      await read();
+      await settled(page);
+      await page.goBack();
+      await panel(page).waitFor({ state: "detached" });
+      await eventually(async () => assert.equal(await focused(page), "First attempt"));
+      assert.ok(await row(page, "First attempt").evaluate((el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }));
+    } else {
+      // Beside the open task: the pressed row stays in view, and the keys go past it.
+      await titles(page).filter({ hasText: "First attempt" }).click();
+      await eventually(async () => assert.equal(new URL(page.url()).searchParams.get("task"), "T-0001"));
+      await settled(page);
+      assert.ok(await row(page, "First attempt").evaluate((el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }));
+      await page.keyboard.press("k");
+      await eventually(async () => assert.notEqual(new URL(page.url()).searchParams.get("task"), "T-0001"));
+      await settled(page);
+      await page.keyboard.press("j");
+      await eventually(async () => assert.equal(await focused(page), "First attempt"));
+      await settled(page);
+      assert.equal(await focused(page), "First attempt");
+
+      // There and back faster than the page draws: the task of the row with the focus is open.
+      await page.evaluate(() => { for (const key of ["k", "j"]) document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); });
+      await page.waitForTimeout(300);
+      await settled(page);
+      assert.equal(new URL(page.url()).searchParams.get("task"), "T-0001");
+      assert.equal(await focused(page), "First attempt");
+    }
 
     // The panel's link to the other step opens its folded stream, also from a filter that hides it.
     await go(url());

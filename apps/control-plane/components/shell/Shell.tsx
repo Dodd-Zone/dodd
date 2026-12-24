@@ -11,7 +11,7 @@
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { RefreshHost, refreshWhenBack } from "@/components/page/use-refresh";
+import { RefreshHost } from "@/components/page/use-refresh";
 import { ShellUIProvider, useShellUI } from "@/components/shell/shell-context";
 import { configureAcronyms } from "@/lib/format/display";
 import { configureContentView, type ContentView } from "@/lib/content-model-client";
@@ -43,7 +43,7 @@ const PENDING_GIVE_UP_MS = 15_000;
 // The Inbound nav badge and the status-strip counts come from the server too —
 // see ShellSignals below.
 
-// Shell signals (the Review and Inbound counts, and the workspace counts at the foot of the phone More).
+// Shell signals: the Review and Inbound counts and the other numbers of the menu and its tabs.
 //
 // These used to be fetched here, by a client hook that called
 // /api/reports, /api/items and /api/inbound on every
@@ -70,13 +70,6 @@ export interface ShellSignals {
   reviewItems: number | null;
   /** The Review count is "at least": some of what it counts could not be read in full. */
   reviewPartial: boolean;
-}
-
-/** An installed pack (lib/data/packs.ts packNav): About first, then its pages. Listed on System > Packs and in More. */
-export interface PackNavGroup {
-  id: string;
-  label: string;
-  pages: { id: string; label: string; href: string }[];
 }
 
 /** Every count unknown: what a failed read shows, and what draws no badge before the first answer. */
@@ -112,14 +105,12 @@ function ShellInner({
   children,
   signals: incoming,
   nav,
-  packs,
   owner,
   collapsed: startCollapsed,
 }: {
   children: React.ReactNode;
   signals: Promise<ShellSignals | null>;
   nav: NavDestination[];
-  packs: PackNavGroup[];
   owner: RailOwner;
   collapsed: boolean;
 }) {
@@ -130,7 +121,7 @@ function ShellInner({
   useRememberMoves(pathname);
   const query = useSearchParams().toString();
   const router = useRouter();
-  const { openPalette, openCapture, closePalette, paletteOpen, fireRefresh, feedbackFrom, openFeedback, closeFeedback } = useShellUI();
+  const { openPalette, openCapture, closePalette, paletteOpen, feedbackFrom, openFeedback, closeFeedback } = useShellUI();
   // The page a click is taking you to, until it arrives. The nav pill moves
   // and a bar runs at the top at once: in dev mode even the loading screen
   // (components/shell/PageLoading.tsx) takes a server round trip, and a click looked ignored.
@@ -149,12 +140,6 @@ function ShellInner({
   useEffect(() => {
     setPending(null);
   }, [pathname]);
-
-  // The date at the foot of the phone More, from the browser's clock (the server's zone may differ).
-  const [date, setDate] = useState("");
-  useEffect(() => {
-    setDate(new Date().toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }));
-  }, []);
 
   useEffect(() => {
     if (!pending) return;
@@ -237,12 +222,6 @@ function ShellInner({
     return () => window.removeEventListener("keydown", onKey);
   }, [openPalette, openCapture, closePalette, paletteOpen, router, nav]);
 
-  // Server-rendered data: re-running the server render is the refresh.
-  function refresh() {
-    void refreshWhenBack(router, true);
-    fireRefresh();
-  }
-
   return (
     <div className="app">
       <a id="skip-to-content" className="skip-to-content" href="#main-content">Skip to main content</a>
@@ -270,7 +249,7 @@ function ShellInner({
       </div>
 
       {/* ============== PHONE TAB BAR (760px and below) ============== */}
-      <PhoneTabs nav={nav} current={current} currentPage={currentPage} badges={badges} owner={owner.name} date={date} counts={arrived} waiting={waiting} packs={packs} onCapture={openCapture} onSearch={openPalette} onRefresh={refresh} onFeedback={openFeedback} />
+      <PhoneTabs nav={nav} current={current} badges={badges} counted={arrived !== null} waiting={waiting} onCapture={openCapture} onSearch={openPalette} onFeedback={openFeedback} />
 
       {/* ============== MODALS (contract hooks) ============== */}
       <Palette nav={pages} />
@@ -291,7 +270,6 @@ export function Shell({
   contentError,
   nav,
   navError,
-  packs = [],
   owner,
   collapsed,
 }: {
@@ -302,8 +280,7 @@ export function Shell({
   contentError: string | null;
   nav: NavDestination[];
   navError: string | null;
-  packs?: PackNavGroup[];
-  /** The workspace owner, for the menu's footer and More. */
+  /** The workspace owner, for the menu's footer. */
   owner: RailOwner;
   /** The menu starts collapsed (lib/rail-cookie.ts). */
   collapsed: boolean;
@@ -315,7 +292,7 @@ export function Shell({
   return (
     <ShellUIProvider>
       <TopBarProvider nav={nav}>
-        <ShellInner signals={signals} nav={nav} packs={packs} owner={owner} collapsed={collapsed}>
+        <ShellInner signals={signals} nav={nav} owner={owner} collapsed={collapsed}>
           {contentError && (
             <div className="card-empty" role="alert" style={{ color: "var(--danger)", whiteSpace: "pre-wrap" }}>
               {contentError}

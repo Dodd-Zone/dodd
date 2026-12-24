@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // One-click update: stop the dashboard, upgrade the core and packs to their newest
-// releases (upgrade.mjs --yes), start the dashboard again. Update now on Dodd status (/status)
+// releases (upgrade.mjs --yes), start the dashboard again. Update now on System > Versions and updates (/system?tab=versions)
 // runs it; so can a person.
 //
 //   node ops/scripts/update.mjs --ws <workspace> [--core <core>] [--port 38472]
@@ -31,7 +31,7 @@
 //    stops here, with nothing stopped (status "failed").
 // 3. stop the dashboard (stop-running.ps1 on Windows, stop-running.mjs on macOS and Linux,
 //    -Port <port>), then --phase commit: the switch, automatic migrations only (one that
-//    needs a yes waits on Dodd status), the new core's check. A failure there has rolled
+//    needs a yes waits on System > Versions and updates), the new core's check. A failure there has rolled
 //    back (status "rolled-back", or "rollback-incomplete" when a migrated file changed since).
 // 4. let the selected adapter prepare the build, then start the dashboard via that adapter
 //    or the workspace restart script. When the new release does not build or listen in

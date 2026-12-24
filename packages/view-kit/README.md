@@ -9,8 +9,12 @@ the bridge); this package is the kit half.
   `hello` with the nonce on it, then everything else (and every reply) uses the port. Messages
   posted before the port arrives wait in a queue.
 - `kit.js` builds the elements below once the document has parsed, turns `[[target|label]]` and
-  `data-dodd-link` into `navigate` messages, and posts `ready` and `resize` to its parent. In an
-  app document (`<html data-dodd-mode="app">`) it also exposes `dodd.action(name, input)`; the
+  `data-dodd-link` into `navigate` messages, and posts `ready` and `resize` to its parent: how
+  tall the document is, or `fills: true` for a document that uses its window. **A report with no window
+  units (`vh`, `vmin`, `cqh`), no height in percent on `html` or `body` and nothing placed against the window
+  (`position: fixed`) is as tall as its content. A report that uses them for more than small gaps, and every
+  app, has the height of the browser's window and scrolls inside.** So does a report that is taller than 20000 pixels, or whose
+  height still changes 2 seconds after the reader or its content did something. In an app document (`<html data-dodd-mode="app">`) it also exposes `dodd.action(name, input)`; the
   host answers with `{ dodd: "view/1", type: "reply", id, ok, result | error, code }`, accepted
   only when `event.source` is the parent window. It never evaluates a string and builds no markup
   from data.

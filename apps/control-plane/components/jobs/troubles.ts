@@ -13,12 +13,20 @@ export interface Trouble {
 const refused = (tools: readonly string[]) => [...new Set(tools)].map((tool) => { const n = tools.filter((t) => t === tool).length; return n > 1 ? `${tool} ×${n}` : tool; }).join(", ");
 const firstLine = (text: string) => text.trim().split(/\r?\n/)[0]!;
 
+/** Whether one whose definition can't be used still starts by itself. */
+function goesOn({ state: st, held, starts }: Pick<ListedJob, "state" | "held" | "starts">): string {
+  if (st?.managedBy !== "jobs") return "";
+  if (!st.enabled) return " It is off, so it does not start by itself.";
+  if (held) return " Until its file is correct it does not start by itself.";
+  // Nothing starts now where the scheduler is off, all jobs are paused or its schedule can't be used; each is said in its own place.
+  return starts && !st.scheduleError ? " Another definition of the same name can be used, so its scheduled starts go on." : "";
+}
+
 /** What is wrong with it, and what to do about that. */
 export function troubles(job: Pick<ListedJob, "state" | "invalid" | "restart" | "starts" | "held">, clock: { now: number; timeZone: string }): Trouble[] {
   const { state: st, invalid, restart } = job;
   const found: Trouble[] = [];
-  const until = st?.managedBy !== "jobs" ? "" : job.held ? " Until its file is correct it does not start by itself." : " Another definition of the same name can be used, so its scheduled starts go on.";
-  if (invalid) found.push({ tone: "error", text: `${job.held ? "The" : "A"} definition of this job can't be used. Correct its file, then start Dodd again.${until}`, more: { name: "config.yaml", reason: invalid } });
+  if (invalid) found.push({ tone: "error", text: `${job.held ? "The" : "A"} definition of this job can't be used. Correct its file, then start Dodd again.${goesOn(job)}`, more: { name: "config.yaml", reason: invalid } });
   if (restart === "added") found.push({ tone: "info", text: "This job is new. It can start only after Dodd is started again." });
   if (restart === "changed") found.push({ tone: "warning", text: `${RESTART_NEEDED}. The definition of this job was changed, and that takes effect only after Dodd is started again.` });
   if (!st) return found;
