@@ -218,6 +218,32 @@ test("typed text: a press on a tab asks first, and only a yes changes the tab", 
   assert.deepEqual([dialog(), app.urls()], [null, ["/projects", "/projects/ATLAS?tab=tasks"]]);
 });
 
+test("typed text of one record: a row of another list beside it asks nothing, one of its own list does", async () => {
+  const { React: { createElement: h, Fragment } } = await parts;
+  const { useLeaveGuard } = await import("@/components/shell/leave-guard");
+  const { useRecordPanel } = await import("@/components/page/RecordPanel");
+  const kind = (param: string) => ({ param, of: String }) as unknown as Parameters<typeof useRecordPanel>[0];
+  const [JOB, SOURCE] = [kind("job"), kind("row")];
+  const Lists = () => {
+    const job = useRecordPanel(JOB), source = useRecordPanel(SOURCE);
+    useLeaveGuard("schedule", "job");
+    return h(Fragment, null, h("button", { onClick: () => source.go("feed") }, "Source"), h("button", { onClick: source.close }, "Close source"), h("button", { onClick: () => job.go("backup") }, "Job"), h("button", { onClick: job.close }, "Close job"));
+  };
+  const app = await browser(["/system?job=review"], () => h(Lists));
+  const press = (name: string) => app.act(() => [...app.place.querySelectorAll("button")].find((b) => b.textContent === name)!.click());
+  const asks = () => Boolean(document.querySelector('[role="alertdialog"]'));
+  await press("Source");
+  assert.deepEqual([asks(), page.location.search], [false, "?job=review&row=feed"]);
+  await press("Close source");
+  assert.deepEqual([asks(), page.location.search], [false, "?job=review"]);
+  for (const name of ["Job", "Close job"]) {
+    await press(name);
+    assert.deepEqual([asks(), page.location.search], [true, "?job=review"], name);
+    await new Promise((r) => setTimeout(r, 600)); // a press right after the question appears is not one that was meant
+    await app.act(() => [...document.querySelectorAll<HTMLElement>('[role="alertdialog"] button')].find((b) => b.textContent!.includes("Keep editing"))!.click());
+  }
+});
+
 /** Two lists behind the tabs of Work or of a project, and a record at an address of its own. Each list says how many rows it draws. */
 async function lists() {
   const { React: { createElement: h } } = await parts;

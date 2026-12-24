@@ -74,10 +74,12 @@ export function useRecordPanel<T extends object, R>(kind: RecordKind<T, R>, { fo
       setStepped(byKey);
       if (step) window.history.pushState(null, "", hrefWith(next));
       else open(next);
-    });
+    }, leadsTo(next));
   };
-  const hrefWith = (next?: string) => {
-    const q = new URLSearchParams(query);
+  /** Where that leads. A form of another record that stands there, too, loses nothing by it, and nobody is asked. */
+  const leadsTo = (next?: string) => new URL(hrefWith(next, window.location.search), window.location.href);
+  const hrefWith = (next?: string, from: URLSearchParams | string = query) => {
+    const q = new URLSearchParams(from);
     for (const part of kind.parts ?? []) q.delete(part);
     if (next) q.set(kind.param, next);
     else q.delete(kind.param);
@@ -90,7 +92,7 @@ export function useRecordPanel<T extends object, R>(kind: RecordKind<T, R>, { fo
     const at = document.activeElement;
     if (at instanceof HTMLElement && !at.closest(".dodd-panel, .dodd-page [data-part='rows']")) at.blur();
     close();
-  });
+  }, leadsTo());
   return {
     record: { id, of: kind.of, open: (next: string) => show(next, true) },
     /** Opens another record, or none, in place of the one that is open: after a decision, for example. The panel takes the focus. */

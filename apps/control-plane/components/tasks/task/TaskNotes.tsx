@@ -3,7 +3,7 @@
 // Notes and brief, and the checklist that stands in them. Edit opens a form with the notes and the smaller fields; what is typed there
 // stays in this browser until it is saved or discarded, and a task with such a draft opens with the form.
 
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { Button, Checkbox, CheckboxGroup, CopyButton, Disclosure, Field, InlineAlert, InlineConfirm, PanelSection, Textarea, TextField, TextLink } from "@dodd/ui";
 import { DraftBar, SavedNow } from "@/components/page/DraftBar";
 import { useChange } from "@/components/page/record-context";
@@ -11,6 +11,7 @@ import { RenderedDocument } from "@/components/ui/RenderedDocument";
 import type { RecordView } from "@/lib/pages/record-view";
 import type { TaskRecord } from "@/lib/pages/task";
 import { checklistOf, linksIn, notesOf, plainOf, tick, type ChecklistItem, type Detail } from "@/lib/pages/task-text";
+import { isRefused } from "@/lib/pages/words";
 import type { Task } from "@/lib/tasks-client";
 import { ChangedElsewhere, changeTask } from "./change-task";
 import { useTaskDraft } from "./use-task-draft";
@@ -71,7 +72,7 @@ function Unsaved({ task, ...at }: { task: Task } & At) {
   const { values, changed, discard } = useTaskDraft(task);
   return changed.length ? (
     <PanelSection title="Typed and not saved" {...at}>
-      <p className="dodd-none">{task.broken ? "The file of this task is damaged, so this can't be saved now." : "Only agents can change this task now. Copy this text, for example into a comment."}</p>
+      <p className="dodd-none">{task.broken ? `The file of this task ${isRefused(task.broken) ? "can't be read" : "is damaged"}, so this can't be saved now.` : "Only agents can change this task now. Copy this text, for example into a comment."}</p>
       {changed.map((name) => {
         const { label } = name === "notes" ? { label: "Notes" } : FIELDS[name];
         return (
@@ -84,6 +85,17 @@ function Unsaved({ task, ...at }: { task: Task } & At) {
       <InlineConfirm question="Discard what you typed?" confirmLabel="Discard" tone="destructive" trigger={<Button variant="quiet">Discard</Button>} onConfirm={discard} />
     </PanelSection>
   ) : null;
+}
+
+/** The smaller fields. `theirs`: the changes from elsewhere, whose saved text stands in here. One more of them opens a closed fold. */
+function MoreFields({ typed, theirs, children }: { typed: boolean; theirs: readonly string[]; children: ReactNode }) {
+  const [open, setOpen] = useState(typed);
+  const [seen, setSeen] = useState(theirs);
+  if (theirs.join() !== seen.join()) {
+    setSeen(theirs);
+    if (theirs.some((one) => !seen.includes(one))) setOpen(true);
+  }
+  return <Disclosure label="More fields" open={open} onOpenChange={setOpen}>{children}</Disclosure>;
 }
 
 /** For a task that can only be read here: an agent's, or one whose file is damaged. */
@@ -128,7 +140,7 @@ export function TaskNotes({ record, ...at }: { record: RecordView<TaskRecord> } 
               <Textarea ref={text} mono rows={14} value={values.notes} onChange={(e) => set("notes", e.target.value)} />
             </Field>
             <SavedNow show={theirs.includes("notes")} label="The notes as they are saved now" text={stored.notes} />
-            <Disclosure label="More fields" defaultOpen={dirty && NAMES.some((name) => values[name] !== stored[name])}>
+            <MoreFields typed={dirty && NAMES.some((name) => values[name] !== stored[name])} theirs={NAMES.filter((name) => theirs.includes(name)).map((name) => `${name}: ${stored[name]}`)}>
               <div className="dodd-task-form">
                 {NAMES.map((name) => {
                   const { label, help, lines } = FIELDS[name];
@@ -141,7 +153,7 @@ export function TaskNotes({ record, ...at }: { record: RecordView<TaskRecord> } 
                   );
                 })}
               </div>
-            </Disclosure>
+            </MoreFields>
           </div>
         ) : <Notes html={record.notes} />}
       </PanelSection>

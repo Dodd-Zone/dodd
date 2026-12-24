@@ -3,7 +3,7 @@
 // Run: node --import tsx scripts/project-settings-tab.selftest.ts
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { draftOf, firstTabs, LOGO_MAX_KIB, refusalOf, saveOf, untouched } from "../app/projects/[key]/tabs/settings/form";
+import { draftOf, firstTabs, LOGO_MAX_KIB, refusalOf, saveOf, shownAs, untouched } from "../app/projects/[key]/tabs/settings/form";
 import { LOGO_MAX_BYTES } from "../lib/project-branding";
 import type { ProjectSettingsForm } from "../lib/project-settings-form";
 
@@ -31,6 +31,11 @@ test("an id that is one of Dodd's tabs by now still means the project's page", (
   assert.deepEqual(firstTabs(own, custom, "missions").map((t) => Object.values(t).join(": ")), ["overview: Overview", "weekly: Weekly", "missions: Our plan"]);
   assert.deepEqual(firstTabs(own, custom, "missions-page").at(-1), { id: "missions-page", name: "Our plan" });
   assert.deepEqual(firstTabs(own, { tabs: [], moved: new Map() }, null), own);
+});
+
+test("a value from elsewhere is said as its field says it", () => {
+  const tabs = [{ id: "overview", name: "Overview" }];
+  assert.deepEqual([shownAs("status", "archived", tabs), shownAs("defaultTab", "overview", tabs), shownAs("defaultTab", "gone", tabs), shownAs("defaultTab", "settings", tabs), shownAs("logo", "", tabs), shownAs("color", "#3D8BFD", tabs), shownAs("description", "", tabs)], ["Archived", "Overview", "gone (not there now)", "Settings (the project opens with Overview)", "No logo", "#3D8BFD", ""]);
 });
 
 test("a refusal stands at its field, and the Save bar names the field", () => {

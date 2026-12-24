@@ -58,13 +58,14 @@
 .mp-readme .dodd-document { padding: var(--dodd-space-lg); border: var(--dodd-border-width) solid var(--dodd-color-separator); border-radius: var(--dodd-radius-md); background: var(--dodd-color-surface); }
 
 /* A stream's fold: its name and count, then its bar and the way to its roadmap, which lies over the header: no control may stand inside it. */
-.mp-stream { position: relative; min-width: 0; }
+.mp-stream { position: relative; min-width: 0; container-type: inline-size; }
 .mp-stream > .dodd-disclosure > [data-part='header'] > [data-part='label'] { flex: 0 1 auto; }
 .mp-stream > .dodd-disclosure > [data-part='header'] > [data-part='detail'] { flex: 1 1 0; }
 .mp-head { display: flex; align-items: center; justify-content: flex-end; gap: var(--dodd-space-lg); }
 .mp-head > .dodd-progress { flex: 0 1 144px; min-width: 40px; }
 .mp-head .dodd-progress > [data-part='figure'] { display: none; }
-.mp-road-room, .mp-road > a { box-sizing: border-box; display: inline-block; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A long title of a roadmap takes no more than its share, so that the stream's name keeps a column it can be read in. */
+.mp-road-room, .mp-road > a { box-sizing: border-box; display: inline-block; max-width: min(240px, 30cqi); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The font stands on the wrapper: an inline link takes it from there, and it is as wide as its room. */
 .mp-road-room, .mp-road { font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
 .mp-road-room { visibility: hidden; }

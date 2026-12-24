@@ -16,6 +16,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import { pathToFileURL } from "node:url";
+import { countsTied, progressOf } from "../lib/mission-checkpoints";
 
 const CHILD = process.env.MISSIONS_ASK === "1";
 const root = CHILD ? process.env.DODD_HOME! : fs.mkdtempSync(path.join(os.tmpdir(), "dodd-missions-"));
@@ -58,14 +59,14 @@ function workspace() {
   task("T-0004", "key: ATLAS-3\nproject: ATLAS\ntitle: Done\nstatus: done\nupdated: 2026-12-06T08:00:00Z");
   put("roadmaps/payments/README.md", "---\ntype: roadmap\ntitle: Payments 2027\n---\n");
   put("roadmaps/payments/streams/retries.yaml", `stream: retries
-title: Retries and backoff
+title: Retries and **backoff**
 mission: missions/payouts
 phases:
   - id: "1"
     title: Work
     items:
       - { id: a, title: Classify timeouts, status: done }
-      - { id: b, title: Retry payouts, task: ATLAS-1 }
+      - { id: b, title: "Retry **payouts**", task: ATLAS-1 }
       - { id: c, title: Limits per bank, status: todo, blocked_by: [b] }
       - { id: d, title: Left out, status: dropped }
 `);
@@ -109,7 +110,15 @@ check("the list and a mission, with what belongs to them", async () => {
   assert.deepEqual([list.error, list.partial, one.error, one.partial], [undefined, [], undefined, []]);
   const row = Object.fromEntries(list.rows.map((m) => [m.slug, m]));
   assert.deepEqual(Object.keys(row).sort(), ["archive", "exports", "payouts", "webhooks"], "no folder without a README, no template");
-  assert.deepEqual(row.payouts, { slug: "payouts", title: "Payouts reliability", status: "active", project: "ATLAS", progress: { total: 3, done: 1, running: 0, waiting: 0, blocked: 0 }, lastActivity: "2026-12-06T08:00:00.000Z" }, "a dropped step counts nowhere");
+  const { steps, ...payouts } = row.payouts!;
+  assert.deepEqual(payouts, { slug: "payouts", title: "Payouts reliability", status: "active", project: "ATLAS", progress: { total: 3, done: 1, running: 0, waiting: 0, blocked: 0 }, lastActivity: "2026-12-06T08:00:00.000Z" }, "a dropped step counts nowhere");
+  // The row's bar counts a step that a question holds as waiting, as the panel beside it does; a closed one stays as it is.
+  assert.deepEqual(progressOf(steps), row.payouts!.progress);
+  const open = steps.filter((s) => s.status !== "done" && s.status !== "dropped");
+  const held = (ties: string[]) => countsTied(steps, Object.fromEntries(ties.map((tie) => [tie, { waiting: [1] }])));
+  assert.ok(open.every((s) => s.tie) && open.length > 0);
+  assert.equal(held([open[0]!.tie!]).waiting, 1);
+  assert.deepEqual(held(steps.filter((s) => s.status === "done").map((s) => s.tie!)), row.payouts!.progress);
   assert.deepEqual([row.webhooks!.lastActivity, row.webhooks!.project], ["2026-12-08T08:00:00.000Z", undefined], "the task that names it is newer than its README");
   assert.equal(row.exports!.project, "NOVA", "its file names the project as it was called before");
   assert.deepEqual([row.exports!.title, row.exports!.progress.total, row.archive!.progress.total], ["A heading", 1, 0], "a stream without a mission is of the roadmap's only one");

@@ -224,6 +224,9 @@ export interface QuestionRecord {
   askedBy: ReviewAskedBy;
   /** Not every job definition could be read, so a job that isn't found may still be there. */
   jobsUnread: boolean;
+  /** The task that asked is there, but can't be opened. `trash`, `unread`: its answer is kept for it. `unsaved`: a damaged task file refuses every decision. */
+  lost?: "trash" | "unread" | "unsaved" | null;
+  taskTitle?: string;
   project: string | null;
 }
 export interface CandidateRecord {
@@ -329,7 +332,9 @@ export const ADVICE: Record<string, string> = {
 };
 const WAITING = { word: "Waiting", role: "info" } as const;
 
-const goesTo = ({ question: q, askedBy, jobsUnread }: QuestionRecord) => (q.asked_by.kind === "task" ? (askedBy.href ? "is written into the task" : "is kept in History, but the task that asked can't be found here") : q.asked_by.kind === "session" ? "waits for the session that asked"
+const UNSAVED = "can't be saved until every task file can be read";
+const LOST = { trash: "is kept for the task that asked, which is in the trash", unread: "is kept for the task that asked, which can't be read now", unsaved: UNSAVED } as const;
+const goesTo = ({ question: q, askedBy, lost, jobsUnread }: QuestionRecord) => (q.asked_by.kind === "task" ? (askedBy.href ? "is written into the task" : lost ? LOST[lost] : "is kept in History, but the task that asked can't be found here") : q.asked_by.kind === "session" ? "waits for the session that asked"
   : askedBy.kind === "job" ? "goes to the job's next run"
   : jobsUnread ? "is kept, but not every job definition can be read, so the job that asked wasn't found" : "is kept, but no job of that name was found");
 /** How many answers the line under a question names. */
@@ -360,7 +365,7 @@ const question: Adapter<QuestionRecord> = {
     return [
       ...options,
       ...(q.allow_other ? [act("answer-other", OTHER, `Answers in your own words. The answer ${to}.`, post(answer, bound), { needs: ["text"] })] : []),
-      act("withdraw", DISMISS, "Closes the question without an answer.", post(`/api/decisions/${q.id}/withdraw`, { reason: "dismissed in Review", ...bound })),
+      act("withdraw", DISMISS, r.lost === "unsaved" ? `Closes the question without an answer. That, too, ${UNSAVED}.` : "Closes the question without an answer.", post(`/api/decisions/${q.id}/withdraw`, { reason: "dismissed in Review", ...bound })),
     ].map((a, i) => (i === 0 ? { ...a, primary: true } : a));
   },
 };
@@ -641,6 +646,8 @@ export const KIND_NAMES: Record<ReviewKind, readonly [one: string, many: string]
   activation: ["Activation", "Activation"], proposal: ["Idea", "Ideas"], inbound: ["Inbound", "Inbound"], feedback: ["Feedback", "Feedback"],
 };
 /** What stands before the name of whoever it comes from. */
+/** The text of a question is what the agent wrote beside it, not what is asked: that is the title. */
+export const textTitle = (kind: ReviewKind, asked: string) => (kind === "question" ? "Context from the agent" : asked);
 export const askedWord = (kind: ReviewKind) => (kind === "feedback" ? "Reported by" : "Asked by");
 /** These are decided only after their text was read, and their bars are the tallest: with their fields they cover nearly half of a phone. */
 export const READ_FIRST: ReadonlySet<ReviewKind> = new Set(["candidate", "update"]);

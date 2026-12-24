@@ -196,7 +196,7 @@ flow("board.fails", desktop, async ({ page, go }) => {
   const text = fs.readFileSync(file("NOVA-104"), "utf8");
   fs.writeFileSync(file("NOVA-104"), text.replace(/^status: .*$/m, 'status: "blocked"').replace(/^updated: .*$/m, `updated: ${JSON.stringify(new Date().toISOString())}`));
   held.go();
-  await page.getByText("“Validate SEPA batch settlement totals” was not moved: it was changed elsewhere").waitFor();
+  await page.getByText("“Validate SEPA batch settlement totals” was not moved: it was changed elsewhere. See where it stands now, then move it again if it should go").waitFor();
   await eventually(async () => assert.equal(await columnOf(page, "NOVA-104"), "blocked"));
   assert.deepEqual([statusOf("NOVA-104"), await card(page, "NOVA-104").getByText("Changed elsewhere").count()], ["blocked", 1]);
 });

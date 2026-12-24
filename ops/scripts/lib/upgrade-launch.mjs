@@ -180,6 +180,40 @@ export async function checkTargetLaunch(ws, { core, packs }, { followLock = fals
   }
 }
 
+/**
+ * An update of one pack (`only`) may change that pack's pin and no other. The prepare phase builds the new lock from
+ * every pack's folder (candidateLock), so a pack that stays would be re-pinned to whatever lies in its folder by now,
+ * and so allowed to load without anybody's yes. This builds the same lock from the planned files, and throws when a
+ * pin of another pack differs from the one in the installed lock, or when the lock cannot be built.
+ */
+export async function checkPinsStay(ws, { core, packs }, only) {
+  const lockFile = path.join(ws, 'dodd.packs.lock.json');
+  const { parsePacksLock } = (await packLibs()).host;
+  const pinsOf = (text) => {
+    const lock = parsePacksLock(text);
+    if (!lock.ok) throw new Error('dodd.packs.lock.json is invalid: the pack lock cannot be compared');
+    return lock.lock.packs;
+  };
+  let before;
+  try { before = fs.readFileSync(lockFile, 'utf8'); } catch (error) { if (error.code === 'ENOENT') return; throw error; }
+  const view = targetView({ core, packs });
+  try {
+    const roots = (yamlLib(runtime).parse(fs.readFileSync(configFileOf(ws), 'utf8'))?.moduleRoots ?? [])
+      .filter((r) => typeof r === 'string').map((r) => view.targetRoot(path.resolve(ws, r)));
+    const coreDir = view.checkout(core);
+    const after = await candidateLock({ ws, toCore: { dir: coreDir, version: core.target ?? core.current }, moduleRoots: [path.join(coreDir, 'modules'), ...roots], planned: view.release });
+    const was = pinsOf(before);
+    const will = pinsOf(after.toString('utf8'));
+    const changed = [...new Set([...was.keys(), ...will.keys()])].filter((id) => id !== only && JSON.stringify(was.get(id)) !== JSON.stringify(will.get(id))).sort();
+    if (changed.length) {
+      throw new Error(`updating '${only}' alone would also change the lock pin of ${changed.map((id) => `'${id}'`).join(', ')}: what is installed there differs from the lock. ` +
+        `Look at it with node ops/scripts/packs.mjs lock --ws <workspace>, and settle it first.`);
+    }
+  } finally {
+    view.dispose();
+  }
+}
+
 // The running core's pack libraries, loaded the way launch-strategy.mjs loads them.
 async function packLibs() {
   const gateFile = createRequire(path.join(runtime, 'packages/job-config/package.json')).resolve('@dodd/core-lib/pack-gate');
@@ -209,16 +243,21 @@ const byVersion = (a, b) => {
  * Returns { rows, problems, pins } with rows { id, name, dir, current, target, choice, reason,
  * enabled, adopted, range } (the selected range, or the installed one if refused) and
  * choice update | keep | stopped | unprotected; problems [{ code, pack, message }].
+ * `only` (an update of one pack, with coreMoves false): every other pack stays. When that pack has a newer release
+ * and none of them can be installed, that is a problem with the reason; `newestCore` says whether updating
+ * everything would help.
  */
-export async function selectPackReleases(ws, packs, { target, coreMoves = true, allowStopped = [] }) {
+export async function selectPackReleases(ws, packs, { target, coreMoves = true, allowStopped = [], only = null, newestCore = null }) {
   const yaml = yamlLib(runtime);
   const { gate, host, version } = await packLibs();
   const overrides = gate.readPackOverrides(ws).overrides;
   let lockOff = new Set();
   const pins = new Map(); // pack id -> pinned version
   const adoptedIds = new Set();
+  let damaged = false;
   try {
     const lock = host.parsePacksLock(fs.readFileSync(path.join(ws, 'dodd.packs.lock.json'), 'utf8'));
+    damaged = !lock.ok;
     if (lock.ok) {
       lockOff = new Set([...lock.lock.packs].filter(([, e]) => e.enabled === false).map(([id]) => id));
       for (const [id, e] of lock.lock.packs) {
@@ -226,7 +265,7 @@ export async function selectPackReleases(ws, packs, { target, coreMoves = true, 
         if (e.origin === 'adopted') adoptedIds.add(id);
       }
     }
-  } catch { /* no lock: nothing is off through it */ }
+  } catch (error) { damaged = error.code !== 'ENOENT'; /* no lock: nothing is off through it */ }
   const off = (id) => overrides[id]?.enabled === false || lockOff.has(id);
 
   // The tolerant read: null for no contract manifest (none, or a naming file).
@@ -249,28 +288,45 @@ export async function selectPackReleases(ws, packs, { target, coreMoves = true, 
     } catch { return { ok: false, why: `has a host.core range that cannot be read (${JSON.stringify(m.range)})` }; }
   };
 
+  // With `only`, a pack is named as System > Versions and updates names it (identityOf in the dashboard's lib/data/packs.ts):
+  // its manifest's or naming file's id, else its folder's name, in lower case with other characters as "-".
+  const askedAs = (dir) => {
+    let id;
+    try { id = yaml.parse(fs.readFileSync(path.join(dir, 'dodd.pack.yaml'), 'utf8'))?.id; } catch { /* no file, or not YAML */ }
+    return (typeof id === 'string' && id.trim() ? id.trim() : path.basename(dir)).toLowerCase().replace(/[^a-z0-9-]+/g, '-');
+  };
+
   const stopped = new Set(allowStopped);
   const rows = [];
   const problems = [];
+  // One pack alone leans on the lock for every other pack, so a damaged one is not read as none.
+  if (only !== null && damaged) problems.push({ code: 'lock-invalid', message: `pack '${only}' was not updated: dodd.packs.lock.json is damaged. Look at it with node ops/scripts/packs.mjs lock --ws <workspace>, and repair it first.` });
   const chosen = new Map(); // id -> { version, manifest }
   for (const p of packs) {
     const installed = manifestAt(p.dir, null);
     const above = p.current ? p.tags.filter((t) => byVersion(t, p.current) > 0).sort(byVersion).reverse() : [];
     // An adopted pin names these bytes, not a release line: the updater never moves it (dodd packs lock does).
-    const adopted = adoptedIds.has(installed?.id ?? p.name);
-    const newer = adopted ? [] : above;
+    const asked = only === null ? null : askedAs(p.dir);
+    const adopted = adoptedIds.has(asked ?? installed?.id ?? p.name);
+    const left = only !== null && asked !== only;
+    const newer = adopted || left ? [] : above;
     const keptAdopted = adopted && above.length
       ? `adopted pin: the updater never moves it; to take v${above[0]}, install it and adopt its bytes with dodd packs lock` : null;
     const skipped = [];
     let pick = null;
+    // Whether the newest core would take one of the releases that this one leaves out.
+    let coreHelps = false;
     for (const v of newer) {
       const m = manifestAt(p.dir, v);
       const f = fit(m);
       if (f.ok) { pick = { version: v, m, f }; break; }
       skipped.push(`v${v} ${f.why}`);
+      if (newestCore && byVersion(newestCore, target) > 0 && m && !m.invalid && m.range && host.HOST_PACK_APIS.includes(m.packApi)) {
+        try { coreHelps ||= version.satisfiesRange(newestCore, m.range); } catch { /* unreadable range: no core helps */ }
+      }
     }
     const here = fit(installed);
-    const id = installed?.id ?? pick?.m?.id ?? p.name;
+    const id = asked ?? installed?.id ?? pick?.m?.id ?? p.name;
     const row = { id, name: p.name, dir: p.dir, current: p.current, target: null,
       enabled: !off(id), adopted, range: (pick ? pick.m : installed)?.range ?? null };
     if (pick) {
@@ -292,7 +348,16 @@ export async function selectPackReleases(ws, packs, { target, coreMoves = true, 
         : `Pack version selection: no release of pack '${id}' supports core v${target} (${[`${p.current} ${here.why}`, ...skipped].join('; ')}). Turn the pack off`) +
         ` (System > Versions and updates, the pack's switch, or packOverrides.${id}.enabled: false in .dodd/machine.yaml), or run the update from a terminal with --allow-stopped ${id} to keep it installed and held, with its settings kept.` });
     }
+    // One pack was asked for, it has a newer release, and none goes in: say why, and what would help.
+    if (only === id && !pick && (skipped.length || keptAdopted)) {
+      problems.push({ code: 'pack-incompatible', pack: id, message: keptAdopted
+        ? `pack '${id}' was not updated: ${keptAdopted}.`
+        : `pack '${id}' was not updated: ${skipped.join('; ')}.${coreHelps ? ` Core v${newestCore} is out: Update now takes the core and the packs together.` : ''}` });
+    }
     rows.push(row);
+  }
+  if (only !== null && rows.filter((r) => r.id === only).length > 1) {
+    problems.push({ code: 'pack-ambiguous', pack: only, message: `pack '${only}' was not updated: two installed folders claim that id. Remove one of them first.` });
   }
   // 4.2 check 5.6: required dependencies among the planned set must be in range.
   for (const [id, { manifest }] of chosen) {

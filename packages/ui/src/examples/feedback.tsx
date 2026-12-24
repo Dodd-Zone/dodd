@@ -182,6 +182,7 @@ const bars: Example[] = [
   bar('saved', { state: 'saved', change: CHANGE, savedAt: { value: NOW, ...at } }),
   bar('conflict', { state: 'conflict', change: CHANGE }),
   bar('conflict, only a way back', { state: 'conflict', change: CHANGE, onKeep: undefined }),
+  bar('blocked', { state: 'blocked', change: CHANGE, message: "This can't be saved until the settings file is repaired" }),
   bar('error', { state: 'error', change: CHANGE }),
   bar('long text', { state: 'error', message: `${LONG}: ${UNBROKEN}`, change: `9 unsaved changes: ${UNBROKEN}, ${LONG}, ${LONG}, ${LONG}`, saveLabel: LONG }),
   bar('right to left', { state: 'conflict', message: ARABIC, change: ARABIC }),

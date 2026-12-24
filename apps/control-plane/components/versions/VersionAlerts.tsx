@@ -24,7 +24,7 @@ export function VersionAlerts({ install, waiting, update, check }: { install: No
   const job = <TextLink as={Link} href={CHECK_JOB} kind="filter" label="Open the job" />;
   // The only button that updates: one press takes the core and every pack. Its name says all of it.
   const now = (
-    <Button variant="primary" aria-label={`Update now: ${waiting.join(", ")}`} busy={update.step !== "idle"} busyLabel={update.step === "checking" ? "Checking…" : update.step === "starting" ? "Updating…" : "Update now"} onClick={() => void update.update()}>Update now</Button>
+    <Button variant="primary" aria-label={`Update now: ${waiting.join(", ")}`} busy={update.step !== "idle"} busyLabel={update.one ? "Update now" : update.step === "checking" ? "Checking…" : update.step === "starting" ? "Updating…" : "Update now"} onClick={() => void update.update()}>Update now</Button>
   );
   return (
     <>
