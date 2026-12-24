@@ -101,7 +101,7 @@ void (async () => {
     ran(["inbox-digest", "link-check"][i % 2]!, 23.5 - i / 2, "success");
   }
   if (!quiet) {
-    ran("usage-report", 5, "success", { degraded: true });
+    ran("usage-report", 5, "success", { degraded: true, deniedTools: ["WebFetch"] });
     ran("nightly-review", 3, "failed", { error: "exit 1" });
   }
   store.close();

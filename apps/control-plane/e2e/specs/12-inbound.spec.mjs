@@ -184,8 +184,28 @@ flow("inbound.phone", { kinds: ["phone"] }, async ({ page, go }) => {
   }
 });
 
+flow("inbound.heights", {}, async ({ page, go }) => {
+  await go("/inbound");
+  await page.locator(".dodd-row").first().waitFor();
+  if (page.viewportSize().width > 1000) {
+    const off = await page.locator(".dodd-row:has([data-part='tags'])").evaluateAll((rows) => rows.map((row) => {
+      const middle = (part) => { const { top, bottom } = row.querySelector(part).getBoundingClientRect(); return (top + bottom) / 2; };
+      const title = middle("[data-part='title']");
+      return Math.max(...[".dodd-time [data-part='text']", "[data-part='status'] .dodd-status"].filter((part) => row.querySelector(part)).map((part) => Math.abs(middle(part) - title)));
+    }));
+    assert.ok(off.length && Math.max(...off) <= 1, `time and state stand at the height of the title: ${off}`);
+    return;
+  }
+  // On a phone the time of a fact is as large as a finger, and its fact no higher than the others.
+  await page.locator(".dodd-row a[data-part='title']").first().click();
+  const facts = page.locator(".dodd-inbound-facts");
+  await facts.first().waitFor();
+  const gaps = await facts.locator("> div:has(.dodd-time)").evaluateAll((all) => all.map((fact) => fact.querySelector(".dodd-time [data-part='text']").getBoundingClientRect().top - fact.querySelector("dt").getBoundingClientRect().bottom));
+  assert.ok(gaps.length && gaps.every((gap) => gap <= 8), `a time stands under its name as other values do: ${gaps}`);
+});
+
 flow("inbound.empty", { server: "empty", kinds: ["desktop"] }, async ({ page, go }) => {
   await go("/inbound");
-  await page.getByText("No sources are connected yet").waitFor();
+  await page.getByText("No sources are connected yet. A pack adds one").waitFor();
   assert.equal(await page.getByText("Nothing arrived").count(), 0, "one sentence, not two");
 });

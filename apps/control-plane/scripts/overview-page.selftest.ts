@@ -14,7 +14,7 @@ import type { OverviewNumber, OverviewPage } from "../lib/pages/overview";
 
 const NOW = Date.parse("2026-12-15T10:00:00Z");
 const number = (value: number | null, over: Partial<OverviewNumber> = {}): OverviewNumber => ({ value, partial: false, note: "", days: Array(14).fill(value), ...over });
-const trouble = (label: string, at: string, over: Partial<JobTrouble> = {}): JobTrouble => ({ job: label, label, at, href: `/system?job=${label.replace(" ", "-")}`, is: "failed", since: false, ...over });
+const trouble = (label: string, at: string, over: Partial<JobTrouble> = {}): JobTrouble => ({ job: label, label, at, href: `/system?job=${label.replace(" ", "-")}`, is: "failed", refused: false, since: false, ...over });
 const dots: RunDot[] = ["ok", "failed", "degraded"];
 const QUIET: OverviewPage = {
   timeZone: "UTC", waiting: number(0), overdue: number(0, { change: 0 }), dueToday: number(0), failing: { ...number(0), latest: null },
@@ -36,7 +36,7 @@ test("Overview", async () => {
   };
 
   const quiet = draw();
-  for (const words of ["No project needs attention", "and 3 quieter projects", "Nothing is due in the next 7 days", "No release, mission, roadmap step or agent task was finished since yesterday"]) assert.ok(quiet.html.includes(words), words);
+  for (const words of ["No project needs attention", "All 3 projects", "Nothing is due in the next 7 days", "No release, mission, roadmap step or agent task was finished since yesterday"]) assert.ok(quiet.html.includes(words), words);
   assert.match(quiet.text("health"), /All healthy.*2 job runs ok in 24h.*1 pack current.*last backup yesterday 23:28/);
   assert.doesNotMatch(quiet.html, /dodd-alert|data-tone="(amber|coral)"|lower is better/, "zero is a plain number");
 
@@ -58,11 +58,13 @@ test("Overview", async () => {
 
   const jobs = (list: JobTrouble[]) => draw({ health: { ...QUIET.health, jobs: { dots, ok: 45, ended: 47, trouble: list, idle: null } } });
   const bad = jobs([trouble("Nightly review", "2026-12-15T03:00:00Z"), trouble("Usage report", "2026-12-15T01:00:00Z", { is: "check" }), trouble("Sync", "2026-12-14T23:00:00Z", { since: true })]);
-  assert.match(bad.text("health"), /Jobs.*45 of 47 ok in 24h.*Nightly review · 03:00.*Usage report.*Check result.*recovered: Sync · failed yesterday 23:00, ok since/);
+  assert.match(bad.text("health"), /Jobs.*45 of 47 ok in 24h.*Nightly review · 03:00.*Usage report · its report can(?:'|&#x27;)t be read, check the result.*recovered: Sync · failed yesterday 23:00, ok since/);
+  const results = jobs([trouble("Digest", "2026-12-15T03:00:00Z", { is: "check", refused: true }), trouble("Mail", "2026-12-15T02:00:00Z", { is: "check", refused: true, since: true }), trouble("Sync", "2026-12-15T01:00:00Z", { is: "check", since: true })]).text("health").replaceAll("&#x27;", "'");
+  assert.match(results, /stale: Digest · a tool was refused, check the result.*recovered: Mail · a tool was refused 02:00, ok since.*recovered: Sync · its report couldn't be read 01:00, ok since/, "what was wrong, and what to do");
   assert.match(bad.html, /<a[^>]*href="\/system\?job=Sync"[^>]*>(<span[^>]*>recovered: <\/span>)?Sync · failed/, "its words lead to the run");
   assert.match(bad.html, /aria-label="The last run of each job, 3 runs: 1 ok, 1 failed, 1 degraded"/);
   assert.ok(bad.html.includes('href="/system?job=Nightly-review"'), "a failure leads to its job");
-  assert.doesNotMatch(bad.html.replace(/data-[a-z]+="degraded"/g, "").replace(/<span[^>]*data-part="spoken"[^>]*>[^<]*/g, ""), />[^<]*Degraded/, "the word is Check result");
+  assert.doesNotMatch(bad.html.replace(/data-[a-z]+="degraded"/g, "").replace(/<span[^>]*data-part="spoken"[^>]*>[^<]*/g, ""), />[^<]*Degraded/, "no word of the code");
   const some = (names: string, over: Partial<JobTrouble>, last = over) => jobs([...names].map((name, i) => trouble(name, "2026-12-15T03:00:00Z", i < names.length - 1 ? over : last))).text("health");
   assert.match(some("ABCDE", { is: "check" }), /stale: 2 more jobs · a result to look at/);
   assert.match(some("ABCDE", { since: true }), /recovered: 2 more jobs · failed earlier, ok since/, "nothing to look at when all of them are well");
@@ -93,7 +95,9 @@ test("Overview", async () => {
     assert.doesNotMatch(text, /All healthy/, state);
     assert.match(text, words, state);
   }
-  assert.match(draw({ projects: { rows: [], more: 0, quiet: 3, unsure: true } }).text("projects"), /No project is known to need attention.*3 other projects/);
+  assert.match(draw({ projects: { rows: [], more: 0, quiet: 3, unsure: true } }).text("projects"), /No project is known to need attention(?!.*(?:All|other)).* 3 projects/, "not all of them, where some may be missing");
+  assert.match(draw({ projects: { rows: [], more: 0, quiet: 1, unsure: false } }).text("projects"), /No project needs attention.* 1 project\b/);
+  assert.match(draw({ projects: { rows: [row], more: 2, quiet: 3, unsure: false } }).text("projects"), /and 2 more with work waiting, and 3 quieter projects/);
   assert.match(draw({ missing: { coming: [{ name: "Tasks", reason: "Damaged" }] } }).text("coming"), /Nothing is known to be due in the next 7 days/);
 
   const TASKS = { name: "Tasks", reason: "Not allowed" };
@@ -111,8 +115,8 @@ test("Overview", async () => {
   ], "a fault once, and nothing that has to be corrected is left out");
   assert.deepEqual(eachOnce([{ name: "Missions", reason: "bad indentation at line 2, column 1:\n" }, { name: "Missions", reason: "Some rows have no title:" }]), [{ name: "Missions", reason: "bad indentation at line 2, column 1. Some rows have no title" }]);
 
-  const failed = render({ ...QUIET, projects: null, coming: null, asOf: new Date(NOW).toISOString(), error: { name: "Overview", reason: "It broke" } }).replaceAll("&#x27;", "'");
-  assert.equal(failed.split("Not known: Overview can't be read.").length, 3, "it isn't known that the tasks are at fault");
+  const failed = render({ ...QUIET, projects: null, coming: null, done: null, asOf: new Date(NOW).toISOString(), error: { name: "Overview", reason: "It broke" } }).replaceAll("&#x27;", "'");
+  assert.equal(failed.split("Not known: Overview can't be read.").length, 4, "one sentence in each part, and it isn't known that the tasks are at fault");
   assert.doesNotMatch(failed, /the tasks can't be read/);
   assert.match(blind.html.replaceAll("&#x27;", "'"), /Not known: the tasks can't be read\./);
   assert.match(render(), /Loading…/, "before anything is read");

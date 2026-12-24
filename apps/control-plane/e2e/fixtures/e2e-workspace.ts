@@ -119,7 +119,7 @@ exports.createDashboardProvider = () => ({
           [{ text: r.title || r.key, kind: m.url ? "link" : "text", href: m.url }],
           [{ text: m.repo || "", kind: "text" }],
           [{ text: m.state || "open", kind: "chip", tone: m.tone }],
-          [{ text: r.age || "", kind: "age" }],
+          [{ text: r.age_iso || "", kind: "age" }],
         ],
         detail: { title: r.title || r.key, meta: (m.repo || "") + " · " + (m.author || ""), facts: [{ label: "State", cells: [{ text: m.state || "open", kind: "chip", tone: m.tone }] }], blocks: [{ heading: "Summary", text: m.body || "No further detail." }] },
       };

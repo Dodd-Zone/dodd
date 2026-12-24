@@ -1,9 +1,15 @@
 // The loader of the Library: every document of the workspace, from one scan. Pinned by scripts/library-read.selftest.ts.
 
+import fs from "node:fs";
+import path from "node:path";
+import { CONTENT_ROOT } from "@/lib/config";
+import { reuseWhileUnchanged } from "@/lib/content-watch";
+import { taskStore, workspaceToday } from "@/lib/data/tasks";
 import { displayTitle } from "@/lib/format/display";
 import { loadViewsConfig, readItems, type Item } from "@/lib/scan";
-import { placeOf, shortName } from "./library-fields";
+import { placeOf, shortName, type DocumentState } from "./library-fields";
 import { pageLoader, type PageError } from "./page-view";
+import { stateOf } from "./task-fields";
 
 /** One row. There are thousands of them, so it holds only what the list and the head of the open document need. */
 export interface ListedDocument {
@@ -15,7 +21,10 @@ export interface ListedDocument {
   at: number;
   /** Its own project, else that of the mission it belongs to. */
   project?: string;
+  /** The word in its file. What people read is `stateOfDocument` in library-fields.ts. */
   status?: string;
+  /** Of a task: how the page Tasks says it. Only the server has the settings that name a status. */
+  state?: DocumentState;
   reviewed?: boolean;
   job?: string;
   tags?: string[];
@@ -30,11 +39,29 @@ export interface LibraryPage {
   active?: string;
 }
 
-/** The row of an item. `missionProject`: the project of the mission it belongs to, where it names none itself. */
-export const listed = (i: Item, missionProject: () => string | undefined): ListedDocument => ({
+/** What the page Tasks says about each task, by its place. Without the task settings nothing is known, and the word of its file is read. */
+export function taskStates(): ReadonlyMap<string, DocumentState> {
+  const folder = path.join(CONTENT_ROOT, "tasks");
+  if (!fs.existsSync(folder)) return new Map();
+  return reuseWhileUnchanged("task-states", [folder], () => {
+    try {
+      const store = taskStore(), { statuses } = store.settings(), today = workspaceToday();
+      return new Map<string, DocumentState>(store.list().filter((t) => !t.broken).map((t) => {
+        const state = stateOf(t, statuses, today);
+        return [t.path, state.kind === "late" ? { ...state, word: stateOf({ ...t, due: undefined }, statuses, today).label } : state];
+      }));
+    } catch {
+      return null;
+    }
+  }, (states) => states !== null) ?? new Map();
+}
+
+/** The row of an item. `missionProject`: the project of the mission it belongs to, where it names none itself. `states`: taskStates(). */
+export const listed = (i: Item, missionProject: () => string | undefined, states: ReadonlyMap<string, DocumentState>): ListedDocument => ({
   id: i.id, kind: i.kind, title: displayTitle(i), at: i.mtime,
   project: (i.project as string | undefined) ?? missionProject(),
   status: i.status && i.kind !== "report" ? String(i.status) : undefined,
+  state: states.get(i.id),
   reviewed: i.kind === "report" ? i.reviewed : undefined,
   job: i.job, tags: i.tags.length ? i.tags.map((t) => String(t).trim().toLowerCase()) : undefined,
   slug: i.kind === "mission" ? (i.slug ?? i.mission) : undefined,
@@ -52,7 +79,8 @@ export const loadLibraryPage = pageLoader("The library", { rows: [], headers: []
 
   const project = (item: Item) => item.project as string | undefined;
   const ofMission = new Map(items.filter((i) => i.kind === "mission" && project(i)).map((i) => [i.mission ?? i.slug, project(i)]));
-  const rows = items.map((i) => listed(i, () => (i.mission ? ofMission.get(i.mission) : undefined)));
+  const states = taskStates();
+  const rows = items.map((i) => listed(i, () => (i.mission ? ofMission.get(i.mission) : undefined), states));
   const active = loadViewsConfig().find((v) => v.id === "missions-active")?.filter?.status;
   return {
     rows, headers, active, partial,

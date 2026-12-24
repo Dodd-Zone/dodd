@@ -9,7 +9,7 @@ import { test } from "node:test";
 import { contentView } from "../lib/content-model-client";
 import { displayTitle } from "../lib/format/display";
 import type { ListedDocument } from "../lib/pages/library";
-import { libraryFields, libraryQuery } from "../lib/pages/library-fields";
+import { libraryFields, libraryQuery, stateOfDocument } from "../lib/pages/library-fields";
 import { everything, matching } from "../lib/pages/list-spec";
 import { libraryAt } from "./lib/library-at";
 
@@ -27,6 +27,27 @@ const draw = (query = "", over: object = {}) => {
   const [before, panel = ""] = html.split('data-part="panel"');
   return { html, panel, rows: before!.split('class="dodd-row"').slice(1), found: [...before!.matchAll(/data-part="name" dir="auto">([^<]*)/g)].map((m) => m[1]) };
 };
+
+test("the state of a document is said in the words of the status set, never as its file has it", () => {
+  const said = (kind: string, status: string, state?: ListedDocument["state"]) => { const is = stateOfDocument({ kind, status, state }); return is && `${is.kind} ${is.label}`; };
+  assert.deepEqual([
+    said("mission", "on-hold"), said("mission", "my own word"), said("roadmap", "on-hold"), said("roadmap", "archived"), said("roadmap", "complete"),
+    said("session", "complete"), said("session", "completed"), said("session", "partial"), said("session", "in-progress"), said("lesson", "retired"), said("decision", "active"), said("report", ""),
+    said("task", "doing", { kind: "running", label: "In my hands" }), said("task", "doing"), said("roadmap", "constructor"),
+  ], [
+    "off On hold", "todo my own word", "waiting On hold", "off Archived", "done Complete",
+    "done Complete", "done Complete", "todo Partial", "running In progress", "skipped Retired", "active Active", undefined,
+    "running In my hands", "running Doing", "todo Constructor",
+  ]);
+  const rows = [
+    doc("tasks/T-0001-a.md", "task", "Pay the invoice", 1, { status: "doing", state: { kind: "running", label: "In my hands" } }),
+    doc("tasks/T-0002-b.md", "task", "Call the bank", 2, { status: "todo", state: { kind: "late", label: "Overdue", word: "To do" } }),
+    doc("missions/a/sessions/b/summary.md", "session", "A look", 3, { status: "in-progress" }),
+  ];
+  const header = (id: string) => /class="dodd-status[^>]*data-kind="([^"]*)".*?data-part="label">([^<]*)</s.exec(draw(`item=${id}`, { rows }).panel)?.slice(1).join(" ");
+  assert.deepEqual(rows.map((d) => header(d.id)), ["running In my hands", "late Overdue", "running In progress"], "the open one");
+  for (const [status, word] of [["doing", "In my hands"], ["todo", "To do"], ["in-progress", "In progress"]]) assert.match(draw(`status=${status}`, { rows }).html, new RegExp(`aria-label="Status: ${word}, remove this filter"`), "and the filter of an address");
+});
 
 test("the rows and the ready-made filters", () => {
   const { rows, html, panel, found } = draw();
@@ -53,7 +74,7 @@ test("the rows and the ready-made filters", () => {
   assert.deepEqual([/Searching the text of the documents…/.test(looking), /No documents match/.test(looking)], [true, false], "the texts are not searched yet");
   const none = draw("type=mission&status=active", { rows: ROWS.filter((d) => d.status !== "active"), counts: { unread: 1, active: 0 } });
   assert.deepEqual([links(none.html)[1]![1], none.found], ["0", []], "Active missions 0 shows none");
-  assert.match(none.html, /aria-label="Status: active, remove this filter"/);
+  assert.match(none.html, /aria-label="Status: Active, remove this filter"/);
   for (const gone of ["project=GONE", "tag=gone", "job=gone", "status=gone", "type=gone"]) assert.deepEqual(draw(gone).found, [], gone);
   // Mark all read is only there where it can mark something.
   const learnings = Array.from({ length: 50 }, (_, i) => doc(`vault/learnings/${i}/README.md`, "learning", `Learning ${i}`, 1));

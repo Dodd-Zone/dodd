@@ -68,8 +68,8 @@ function healthLines({ health: { jobs, packs, backup }, failing: { value: failin
       text: ran, href: "/system", ...unnamed, ...(failing ? { detail: `${failing.label} · ${clockOf(failing.at, clock)}`, href: failing.href } : {}),
     },
     ...named.map((t): HealthLine => {
-      const is = t.is === "check" ? "Check result" : "failed", at = clockOf(t.at, clock);
-      return { name: t.label, href: t.href, ...(t.since ? { state: "recovered", text: `${is} ${at}, ok since` } : { state: t.is === "failed" ? "failed" : "stale", text: is, detail: at }) };
+      const is = t.is === "failed" ? "failed" : t.refused ? "a tool was refused" : "its report can't be read", at = clockOf(t.at, clock);
+      return { name: t.label, href: t.href, ...(t.since ? { state: "recovered", text: `${is.replace("can't", "couldn't")} ${at}, ok since` } : t.is === "failed" ? { state: "failed", text: is, detail: at } : { state: "stale", text: `${is}, check the result`, detail: at }) };
     }),
     ...(rest.length ? [{ name: `${rest.length} more jobs`, href: "/system", ...(rest.every((t) => t.since) ? { state: "recovered", text: `${rest.every((t) => t.is === "failed") ? "failed" : "a bad result"} earlier, ok since` } : { state: "stale", text: "a result to look at" }) } as HealthLine] : []),
     ...(packs ? (packWords ? [{ name: "Packs", state: packs.partial || packs.behind?.length ? "stale" : "healthy", text: packs.partial ? `${packWords}, not all can be read` : packWords, detail: packs.behind?.length ? packs.behind : packs.names, href: "/system?tab=versions" } as HealthLine] : packs.partial ? [{ name: "Packs", state: "unavailable" } as HealthLine] : []) : [{ name: "Packs", state: "unavailable" } as HealthLine]),
@@ -115,7 +115,7 @@ export function Overview({ view: given }: { view?: Loading<OverviewPage> }) {
   const unread = eachOnce(Object.values(v?.missing ?? {}).flat());
   const lacks = (part: OverviewPart) => Boolean(v?.missing[part]?.length);
   // Without any good read it isn't known what failed: the alert has all that is known.
-  const noTasks = <EmptyState text={good ? "Not known: the tasks can't be read." : "Not known: Overview can't be read."} />;
+  const unknown = <EmptyState text={good ? "Not known: the tasks can't be read." : "Not known: Overview can't be read."} />;
 
   /** `better` colours the change and says "lower is better", so it is only there beside a change. Due today has no better way. */
   const metric = (n: OverviewNumber | undefined, better?: "down") => ({
@@ -124,6 +124,10 @@ export function Overview({ view: given }: { view?: Loading<OverviewPage> }) {
     value: n?.partial ? (n.value ? `${n.value}+` : null) : n?.value, change: n?.change === undefined ? undefined : { by: n.change, since: "since yesterday" }, better: n?.change ? better : undefined,
   });
   const failing = v?.failing;
+  /** The link under the projects. Without a row above it there is nothing the others are quieter than. */
+  const otherProjects = ({ rows, more, quiet, unsure }: NonNullable<OverviewPage["projects"]>) =>
+    !rows.length ? (unsure || quiet === 1 ? counted(quiet, "project") : `All ${quiet} projects`)
+      : [more ? `and ${more} more with work waiting` : "", quiet ? `and ${quiet} ${unsure ? "other" : "quieter"} ${quiet === 1 ? "project" : "projects"}` : ""].filter(Boolean).join(", ");
 
   return (
     <>
@@ -145,7 +149,7 @@ export function Overview({ view: given }: { view?: Loading<OverviewPage> }) {
 
         <div data-part="wide">
           <Section name="projects" title="Projects needing attention">
-            {!v ? <Skeleton label="Loading projects" layout="project" rows={6} /> : !v.projects ? noTasks : (
+            {!v ? <Skeleton label="Loading projects" layout="project" rows={6} /> : !v.projects ? unknown : (
               <>
                 {v.projects.rows.length ? (
                   <RowList label="Projects needing attention" layout="project">
@@ -158,14 +162,14 @@ export function Overview({ view: given }: { view?: Loading<OverviewPage> }) {
                   </RowList>
                 ) : <EmptyState text={v.projects.unsure ? "No project is known to need attention" : "No project needs attention"} />}
                 {v.projects.more + v.projects.quiet ? (
-                  <TextLink as={Link} kind="more" href="/projects" label={[v.projects.more ? `and ${v.projects.more} more with work waiting` : "", v.projects.quiet ? `and ${v.projects.quiet} ${v.projects.unsure ? "other" : "quieter"} ${v.projects.quiet === 1 ? "project" : "projects"}` : ""].filter(Boolean).join(", ")} />
+                  <TextLink as={Link} kind="more" href="/projects" label={otherProjects(v.projects)} />
                 ) : null}
               </>
             )}
           </Section>
           <Section name="coming" title="Coming up · 7 days" more={<TextLink as={Link} kind="more" href="/tasks?due=week" label={ALL_COMING} />}>
             <div data-part="scroll">
-              {!v ? <Skeleton label="Loading what comes up" layout="agenda" rows={8} /> : !v.coming ? noTasks : v.coming.length ? (
+              {!v ? <Skeleton label="Loading what comes up" layout="agenda" rows={8} /> : !v.coming ? unknown : v.coming.length ? (
                 <>
                   <RowList label="Coming up in the next 7 days" layout="agenda">
                     {v.coming.map((c) => (
@@ -200,7 +204,7 @@ export function Overview({ view: given }: { view?: Loading<OverviewPage> }) {
                     />
                   ))}
                 </RowList>
-              ) : <EmptyState text={lacks("done") || !v.done ? "Nothing is known to have been finished since yesterday" : "No release, mission, roadmap step or agent task was finished since yesterday"} />}
+              ) : !good ? unknown : <EmptyState text={lacks("done") || !v.done ? "Nothing is known to have been finished since yesterday" : "No release, mission, roadmap step or agent task was finished since yesterday"} />}
             </div>
           </Section>
         </div>

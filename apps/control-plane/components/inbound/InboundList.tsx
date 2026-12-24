@@ -25,7 +25,7 @@ export function InboundList({ view }: { view?: Loading<InboundPage> }) {
     <ListPage<InboundPage>
       view={view}
       noun={["record", "records"]}
-      none={(page) => (page.sources.length ? "Nothing arrived" : "No sources are connected yet")}
+      none={(page) => (page.sources.length ? "Nothing arrived" : "No sources are connected yet. A pack adds one: its own instructions say how to install it.")}
       fields={fieldsOf}
       layout={{ cells: [80, { width: 88, end: true }], status: 128 }}
       record={record}
