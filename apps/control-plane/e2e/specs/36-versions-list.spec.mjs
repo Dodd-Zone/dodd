@@ -582,7 +582,7 @@ flow("versions.leave", desktop, async ({ page, go }) => {
   let asked = 0;
   let answer;
   const held = new Promise((r) => { answer = r; });
-  const calls = await stop(page, { "GET /api/install/update": async () => { if (++asked === 2) await held; return { ...PLAN, status: null }; }, "POST /api/install/update": { http: 409, json: { error: "A job is running." } } });
+  const calls = await stop(page, { "GET /api/install/update": async () => { if (++asked === 2) await held; return { ...PLAN, status: null }; }, "POST /api/install/update": { http: 409, json: { error: "Up to date: nothing to install." } } });
   await go(`${dashboard.base}/packs/worktrees/trees`);
   await mark(page);
   await search(page);
@@ -594,35 +594,72 @@ flow("versions.leave", desktop, async ({ page, go }) => {
   await page.waitForURL((u) => u.pathname === "/packs/worktrees/trees");
   assert.equal(await page.evaluate(() => globalThis.marked), true, "without a load");
   answer();
-  await dialog(page).getByText("A job is running.").waitFor();
+  await dialog(page).getByText("Up to date: nothing to install.").waitFor();
   assert.deepEqual(calls.filter((c) => c.startsWith("POST")), ['POST /api/install/update {"stopMcp":false}'], "and what came of it is said on the page that is open now");
 });
 
 flow("versions.restart", desktop, async ({ page, go }) => {
-  let answer = { http: 409, json: { error: "A job is running.", blockers: ["nightly-backup"] } };
-  const calls = await stop(page, { "GET /api/install/update": { status: { state: "restarted", at: new Date(Date.now() + 60_000).toISOString() } }, "POST /api/install/update": () => answer });
+  const done = { state: "restarted", at: new Date(Date.now() + 60_000).toISOString() };
+  let running = null;
+  let answer = { http: 500, json: {} };
+  const calls = await stop(page, { "GET /api/install/update": () => ({ status: done, running }), "POST /api/install/update": () => answer });
+  const posts = () => calls.filter((c) => c.startsWith("POST")).map((c) => JSON.parse(c.slice(c.indexOf("{"))));
+  const gone = () => dialog(page).waitFor({ state: "detached" });
+  const yes = (name) => dialog(page).getByRole("button", { name, exact: true });
   await go(url());
-  const yes = async () => {
-    await press(button(page, "Restart"));
-    await dialog(page).getByText("Restart the dashboard now?").waitFor();
-    await dialog(page).getByRole("button", { name: "Restart", exact: true }).click();
-  };
-  await yes();
-  await dialog(page).getByText("A job is running: nightly-backup. Restart when it has finished.", { exact: true }).waitFor();
-  assert.deepEqual(await dialog(page).getByRole("button").allTextContents(), ["Close"]);
-  await dialog(page).getByRole("button", { name: "Close" }).click();
-  await dialog(page).waitFor({ state: "detached" });
-  answer = { http: 409, json: { error: "Two jobs are running.", blockers: ["nightly-backup", "weekly-review"] } };
-  await yes();
-  await dialog(page).getByText("Two jobs are running: nightly-backup, weekly-review. Restart when they have finished.", { exact: true }).waitFor();
-  await page.keyboard.press("Escape");
-  await dialog(page).waitFor({ state: "detached" });
+
+  // Nothing runs: the question as before, and what goes wrong is said.
+  await press(button(page, "Restart"));
+  await dialog(page).getByText("Restart the dashboard now? Scheduled jobs pause while it restarts.", { exact: true }).waitFor();
+  await yes("Restart").click();
+  await dialog(page).getByText("The dashboard answered with an error (500).", { exact: true }).waitFor();
+  await dialog(page).getByRole("button", { name: "Close" }).last().click();
+  await gone();
+  assert.deepEqual(posts(), [{ restartOnly: true }]);
+
+  // A job runs: the question names it, a stray Enter means no, and nothing is sent.
+  running = { job: "nightly-backup" };
+  await press(button(page, "Restart"));
+  await dialog(page).getByText("nightly-backup is still running. Restarting stops it.", { exact: true }).waitFor();
+  await dialog(page).getByText("Restart Dodd now?", { exact: true }).waitFor();
+  await eventually(async () => assert.equal(await focused(page), "Cancel"));
+  await page.keyboard.press("Enter");
+  await gone();
+  assert.equal(posts().length, 1);
+
+  // Another one has started by the time of the yes, and then nobody can tell: it asks each time, and each yes is for what the question said.
+  answer = { http: 409, json: { error: "x", running: { job: "weekly-review" } } };
+  await press(button(page, "Restart"));
+  await yes("Restart now").click();
+  await dialog(page).getByText("weekly-review is still running. Restarting stops it.", { exact: true }).waitFor();
+  answer = { http: 409, json: { error: "x", running: { job: null } } };
+  await yes("Restart now").click();
+  await dialog(page).getByText("Dodd can't read whether a job is running. Restarting stops one that is.", { exact: true }).waitFor();
   answer = { ok: true };
-  await yes();
+  await yes("Restart now").click();
   await alert(page, "The dashboard is restarting.").waitFor();
-  assert.deepEqual(calls.filter((c) => c.startsWith("POST")), Array(3).fill('POST /api/install/update {"restartOnly":true}'));
+  assert.deepEqual(posts().slice(1), [{ job: "nightly-backup" }, { job: "weekly-review" }, { job: null }].map((stopping) => ({ restartOnly: true, stopping })));
   await mark(page);
   await loadedAgain(page);
+});
+
+flow("versions.update-stops-a-job", desktop, async ({ page, go }) => {
+  let status = null;
+  let answer = { http: 409, json: { error: "x", running: { job: "nightly-backup" } } };
+  const calls = await stop(page, { "GET /api/install/update": () => ({ ...PLAN, status }), "POST /api/install/update": () => answer });
+  await go(url());
+  await press(updateNow(page));
+  await dialog(page).getByRole("button", { name: "Update", exact: true }).click();
+  await dialog(page).getByText("nightly-backup is still running. The update stops it if it has not finished by then.", { exact: true }).waitFor();
+  await page.keyboard.press("Escape");
+  await dialog(page).waitFor({ state: "detached" });
+  await press(updateNow(page));
+  await dialog(page).getByRole("button", { name: "Update", exact: true }).click();
+  answer = { ok: true };
+  status = { state: "upgrading", at: new Date().toISOString() };
+  await dialog(page).getByRole("button", { name: "Update now", exact: true }).click();
+  await alert(page, "An update is running").waitFor();
+  assert.deepEqual(calls.filter((c) => c.startsWith("POST")), ['{"stopMcp":false}', '{"stopMcp":false}', '{"stopMcp":false,"stopping":{"job":"nightly-backup"}}'].map((sent) => `POST /api/install/update ${sent}`));
 });
 
 flow("versions.switch", desktop, async ({ page, go }) => {
