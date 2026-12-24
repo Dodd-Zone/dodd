@@ -52,10 +52,7 @@ import { inboxNotes } from "@/lib/data/tasks";
 // handled underneath by the mtime-keyed parse cache in doc-cache.ts, which
 // invalidates itself correctly no matter who wrote the file.
 
-/** The items, and what of them could not be read: the scan goes on and returns normally. */
-export const getItemScan = cache(async () => timed("items scan", () => readItems()));
-
-export const getItems = cache(async (): Promise<Item[]> => (await getItemScan()).items);
+export const getItems = cache(async (): Promise<Item[]> => timed("items scan", () => readItems().items));
 
 export const getReports = cache(async (): Promise<Report[]> => timed("reports scan", () => reportsList()));
 
