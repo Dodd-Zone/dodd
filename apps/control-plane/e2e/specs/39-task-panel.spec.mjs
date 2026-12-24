@@ -501,7 +501,33 @@ flow("task.page", { server: "empty" }, async ({ page, phone, go }) => {
   await panel(page).getByText("Verified the 15m backoff limit").first().waitFor();
   await expectAccessible(page);
   await expectNotClipped(page);
+  // What is written on the left, what belongs to it on the right; under each other in a narrow window (frame 0054).
+  const box = (title) => panel(page).locator(".dodd-panel-section").filter({ has: page.getByRole("heading", { name: title, exact: true }) }).boundingBox();
+  const places = async () => { const [written, said, linked, details] = [await box("Notes and brief"), await box("Comments"), await box("Linked records"), await box("Details")]; return { written, said, linked, details }; };
+  if (!phone) {
+    for (const width of [1280, 1920, 2560]) {
+      await page.setViewportSize({ width, height: 1080 });
+      const { written, said, linked, details } = await places();
+      const seen = JSON.stringify({ width, written, said, linked, details });
+      assert.ok(Math.abs(written.y - linked.y) < 2 && said.y >= written.y + written.height - 1 && said.x === written.x, seen);
+      assert.ok(linked.x >= written.x + written.width - 1 && details.x === linked.x && linked.x + linked.width > Math.min(width, 1880) * 0.9, seen);
+      await expectNotClipped(page);
+    }
+    await page.setViewportSize({ width: 1200, height: 1080 });
+  }
+  const { written, said, linked, details } = await places();
+  assert.ok(written.x === linked.x && said.y > written.y && linked.y >= said.y + said.height - 1 && details.y > linked.y, JSON.stringify({ written, said, linked, details }));
   if (phone) return;
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  // A path ends where the other values end.
+  const ends = await panel(page).locator(".dodd-linked dd").evaluateAll((all) => all.map((e) => { const path = e.querySelector(".dodd-path [data-part=text]"), range = document.createRange(); range.selectNodeContents(e); return Math.round((path ?? range).getBoundingClientRect().right); }));
+  assert.ok(ends.length > 3 && Math.max(...ends) - Math.min(...ends) <= 2, `the values end at one edge: ${ends}`);
+  // The titles of its sessions can't be read: the short id stands there once.
+  await page.route((u) => u.pathname.endsWith("/sessions"), (route) => route.abort());
+  await page.reload();
+  await panel(page).getByText("Their titles can't be read now.").waitFor();
+  const ids = await panel(page).locator(".dodd-task-links > li").filter({ hasText: /Session [0-9a-f]{8}/ }).allInnerTexts();
+  assert.ok(ids.length && ids.every((text) => !/([0-9a-f]{8})[\s\S]*\1/.test(text)), ids.join(" | "));
   await page.goBack();
   await panel(page).getByText("Verified the 15m backoff limit").first().waitFor();
   assert.equal(new URL(page.url()).searchParams.get("task"), MINE);

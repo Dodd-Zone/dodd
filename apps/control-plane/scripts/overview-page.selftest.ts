@@ -109,6 +109,10 @@ test("Overview", async () => {
   assert.deepEqual(eachOnce([{ name: "Roadmaps", reason: plan }, { name: "Packs", reason: "Not allowed" }, { name: "Roadmaps", reason: `${plan}, so ${steps}` }, { name: "Roadmaps", reason: `The roadmap other can't be read, so ${steps}` }]), [
     { name: "Roadmaps", reason: `${plan}. A dated step may be missing. The roadmap other can't be read, so ${steps}` }, { name: "Packs", reason: "Not allowed" },
   ], "a fault once, and nothing that has to be corrected is left out");
+  const { inWords, projectFileFault } = await import("../lib/pages/words");
+  assert.deepEqual(["ENOTDIR: not a directory, scandir 'C:\\w\\content'", "ENOSPC: no space left on device, write", "ELOOP: too many symbolic links", "The file is locked", "EACH: of them"].map(inWords),
+    ["a file stands where a folder should be (ENOTDIR)", "the disk is full (ENOSPC)", "the system says ELOOP", "The file is locked", "the system says EACH"], "a message of the file system says what it means, without a path");
+  assert.equal(projectFileFault("Project manifest content/projects/kite/project.yaml is invalid."), "content/projects/kite/project.yaml has a mistake in it. Correct the file, then retry.");
   assert.deepEqual(eachOnce([{ name: "Missions", reason: "bad indentation at line 2, column 1:\n" }, { name: "Missions", reason: "Some rows have no title:" }]), [{ name: "Missions", reason: "bad indentation at line 2, column 1. Some rows have no title" }]);
 
   const failed = render({ ...QUIET, projects: null, coming: null, asOf: new Date(NOW).toISOString(), error: { name: "Overview", reason: "It broke" } }).replaceAll("&#x27;", "'");

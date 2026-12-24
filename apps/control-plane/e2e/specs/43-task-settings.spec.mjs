@@ -7,7 +7,7 @@ import path from "node:path";
 import { after, before } from "node:test";
 import { fileURLToPath } from "node:url";
 import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
-import { FILE, SETTINGS, writeSettings } from "../fixtures/task-settings.mjs";
+import { FILE, SETTINGS, trashed, writeSettings } from "../fixtures/task-settings.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
 import { expectAccessible } from "../lib/list-page.mjs";
 import { eventually } from "../lib/page.mjs";
@@ -76,6 +76,9 @@ flow("task-settings.save", { server: "empty", kinds: ["desktop", "phone"] }, asy
     }));
     assert.deepEqual(rows.map((row) => row.lines), [...Array(6).fill("handle name, id kind, board count remove"), ...Array(3).fill("handle name, id kind, count remove")]);
     assert.ok(rows.every((row) => row.height <= 172), JSON.stringify(rows));
+    // The name and what stands under it start at one edge.
+    const starts = await form(page).locator("[data-part=items] > [data-part=item]").evaluateAll((all) => all.map((row) => ["[data-part=name]", "[data-part=kind]"].map((part) => Math.round(row.querySelector(part).getBoundingClientRect().x))));
+    assert.ok(starts.every(([name, under]) => Math.abs(name - under) <= 1), JSON.stringify(starts));
   }
 
   // The number of tasks stands in each row, also when it is 0.
@@ -88,6 +91,7 @@ flow("task-settings.save", { server: "empty", kinds: ["desktop", "phone"] }, asy
   await button(page, "Remove Blocked").press("Enter");
   await says(page, "Used by 14 tasks");
   assert.equal(await form(page).getByRole("link", { name: "Used by 14 tasks" }).getAttribute("href"), "/tasks?status=blocked");
+  assert.deepEqual([await names(page, "Status").nth(4).evaluate((e) => getComputedStyle(e).textDecorationLine), await form(page).getByText("14 tasks", { exact: true }).isVisible()], ["line-through", false], "it looks removed, and its number stands there once");
   await form(page).getByRole("combobox", { name: "Replacement for Blocked" }).click();
   await page.getByRole("option", { name: "Waiting", exact: true }).click();
   await button(page, "Add priority").click();
@@ -324,6 +328,42 @@ flow("task-settings.trash-emptied", { server: "empty", kinds: ["desktop"] }, asy
   await button(page, "Restore NOVA-71").press("Enter");
   await says(page, "Nothing in the trash");
   assert.match(await focused(page), /^no name: section trash /, "the focus stays at the trash");
+});
+
+// The settings file breaks while something is typed: no Save that can't work, nothing typed is lost, and it can be saved after the repair.
+flow("task-settings.locked", { server: "empty", kinds: ["desktop", "phone"] }, async ({ page }) => {
+  fresh();
+  await page.goto(url());
+  await names(page, "Status").nth(1).fill("Next");
+  await button(page, "Save changes").waitFor();
+  put(FILE, "statuses: [\n");
+  await button(page, "Restore An idea for the rate page").press("Enter"); // the page is read again after it
+  await says(page, "This can't be saved until content/tasks/settings.yaml is repaired");
+  assert.deepEqual([await button(page, "Save changes").count(), await names(page, "Status").nth(1).inputValue()], [0, "Next"]);
+  await expectAccessible(page);
+  put(FILE, SETTINGS);
+  await form(page).getByRole("button", { name: "Retry" }).first().press("Enter");
+  await button(page, "Save changes").waitFor();
+  assert.equal(await names(page, "Status").nth(1).inputValue(), "Next");
+  await save(page);
+  await saved(/label: Next/);
+});
+
+// A long trash: one line for each record in a wide window, two on a phone, and 20 at a time.
+flow("task-settings.trash-many", { server: "empty", kinds: ["desktop", "phone"] }, async ({ page, kind }) => {
+  fresh();
+  for (let n = 1; n <= 42; n++) put(...trashed(`T-0${200 + n}`, `ATLAS-${200 + n}`, `Deleted task ${n}`));
+  await page.goto(url("#trash"));
+  const list = form(page).getByRole("list", { name: "Trash" }).getByRole("listitem");
+  await eventually(async () => assert.equal(await list.count(), 20));
+  const heights = await list.evaluateAll((all) => all.map((e) => Math.round(e.getBoundingClientRect().height)));
+  assert.ok(heights.every((h) => h <= (kind === "phone" ? 92 : 48)), String(heights));
+  await expectNotClipped(page, { scope: ".dodd-task-settings" });
+  if (kind === "phone") await expectTargets(page, { scope: ".dodd-trash" });
+  await page.getByRole("button", { name: "Show 20 more" }).press("Enter");
+  await eventually(async () => assert.equal(await list.count(), 40));
+  await page.getByRole("button", { name: "Show 5 more" }).press("Enter");
+  await eventually(async () => assert.equal(await list.count(), 45));
 });
 
 // A review of #369: any save also moved the tasks whose status or priority is in no list.

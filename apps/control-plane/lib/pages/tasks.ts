@@ -8,6 +8,7 @@ import { tasksRedirect } from "@/lib/old-addresses";
 import { pageLoader } from "./page-view";
 import { matching } from "./list-spec";
 import { taskFields, type TasksView } from "./task-fields";
+import { projectFileFault } from "./words";
 
 const { statuses, priorities } = DEFAULT_SETTINGS;
 const blank: TasksView = { rows: [], today: "", timeZone: "UTC", statuses, priorities, projects: [], labels: [], problems: [] };
@@ -30,7 +31,7 @@ export const loadTasksPage = pageLoader("Tasks", blank, () => {
     labels: labelChoices(rows),
     defaultProject: settings.defaultProject,
     problems: [
-      ...(identityError ? [{ text: "Some project files can't be read", name: "content/projects", reason: identityError }] : []),
+      ...(identityError ? [{ text: "Some project files can't be read, so the Project filter may miss a project. The tasks are all here.", name: "content/projects", reason: projectFileFault(identityError) }] : []),
       ...(error && error !== identityError ? [{ text: "The task settings can't be read. The built-in statuses are used, so a status of your own for finished tasks counts as open, and numbers can be too high. Correct content/tasks/settings.yaml.", name: "content/tasks/settings.yaml", reason: error }] : []),
     ],
   };
