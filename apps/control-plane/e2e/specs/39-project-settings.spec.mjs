@@ -184,6 +184,14 @@ flow("settings.look", { server: "empty" }, async ({ page, phone, go }) => {
   });
 });
 
+// A typed field without a list draws its ring as any other field does.
+flow("settings.ring", desktop, async ({ page, go }) => {
+  await go(url("ATLAS"));
+  const colour = form(page).getByRole("textbox", { name: "Colour" });
+  await colour.focus();
+  assert.equal(await colour.evaluate((e) => getComputedStyle(e.parentElement).outlineStyle), "solid");
+});
+
 flow("settings.refused", desktop, async ({ page, go }) => {
   await go(url("NOVA"));
   const name = form(page).getByLabel(/^Name/); // its label goes on with "Changed"

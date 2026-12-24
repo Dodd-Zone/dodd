@@ -108,6 +108,8 @@ const RENAMES = {
     // The list has no filter for a job's category, but its search reads it.
     jcat: { to: "q", add: true },
     jgroup: null,
+    // The filter of a pack's list under Jobs (0.65.0). The page of that pack has the list now: the address says nothing it does not do.
+    filter: null,
   },
   // project= and sourceId= come from /library/project-context (app/library/project-context/route.ts).
   "/projects/[key]": { tab: { to: "tab", values: { configuration: "settings", access: "settings" } }, project: null, sourceId: { to: "item" } },

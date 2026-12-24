@@ -85,6 +85,8 @@
 /* Where they would leave too little between them, they scroll with the rest. */
 .dodd-panel[data-tall-header] > [data-part='header'],
 .dodd-panel[data-tall-footer] > [data-part='footer'] { position: static; }
+/* In a very low window the buttons take most of it: there they go with the text. */
+@media (height <= 500px) { .dodd-panel > [data-part='footer'] { position: static; } }
 .dodd-panel > [data-part='spoken'] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* What takes focus does not end up under the parts that stay in view: where the page scrolls each control says so, a panel that scrolls says it once.

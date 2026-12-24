@@ -97,6 +97,8 @@ test('Document: code and tables can be reached with the keyboard, and tables scr
 test('Document: headings count from the level the page gives, and lists take the direction of their text', () => {
   const at = (headingLevel: DocumentOptions['headingLevel'], html: string) => doc(html, { headingLevel }).split('<div data-part="text">')[1].slice(0, -'</div></article>'.length);
   assert.equal(at(2, '<h1>a</h1><H2 id="b">c</H2><h6>d</h6><hr><header>x</header>'), '<h1 aria-level=2 >a</h1><H2 aria-level=3  id="b">c</H2><h6 aria-level=6 >d</h6><hr><header>x</header>');
+  // A text that begins with "##" leaves no level out: its highest heading is the first one. One in a comment does not count.
+  assert.equal(at(3, '<!--<h1>--><h2>a</h2><h3>b</h3>'), '<!--<h1>--><h2 aria-level=3 >a</h2><h3 aria-level=4 >b</h3>');
   assert.equal(at(undefined, '<h1>a</h1>'), '<h1>a</h1>');
   for (const odd of [1, 7, 'x', null] as never[]) assert.throws(() => doc('<p>x</p>', { headingLevel: odd }), /unknown heading level/);
   assert.equal(render(createElement(Document, { html: asCleanHtml('<h1>a</h1>'), headingLevel: 3 })), doc('<h1>a</h1>', { headingLevel: 3 }));

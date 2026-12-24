@@ -62,7 +62,7 @@ void (async () => {
       // The page itself is opened with these in e2e/specs/33-jobs-list.spec.mjs.
       const rows: [string, string | null][] = [
         ["", null], ["job=x&status=on&q=notes&source=core&runner=agent", null], ["tab=jobs", ""], ["tab=jobs&job=a+b", "job=a+b"], ["jstate=attention", "status=failing"], ["status=failed&q=notes", "q=notes&status=failing"], ["jstate=on", "status=on"], ["jstate=off&job=x", "job=x&status=off"],
-        ["jstate=elsewhere", "status=elsewhere"], ["jrunner=claude", "runner=agent"], ["jrunner=node", "runner=script"], ["jq=notes", "q=notes"], ["jcat=Reports&jgroup=state", "q=Reports"],
+        ["jstate=elsewhere", "status=elsewhere"], ["jrunner=claude", "runner=agent"], ["jrunner=node", "runner=script"], ["jq=notes", "q=notes"], ["jcat=Reports&jgroup=state", "q=Reports"], ["filter=failed", ""],
         ["jcat=Reports&jq=mail", "q=mail+Reports"], // every word of the search has to stand, as both filters had to
       ];
       for (const [from, to] of rows) assert.equal(renamedQuery("/system", from), to, from);

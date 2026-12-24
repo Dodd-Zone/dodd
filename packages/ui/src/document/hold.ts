@@ -54,9 +54,14 @@ const OWN_DRAWINGS = [...new Set(PICTURE_STATES.flatMap((state) => pictureHtml({
 
 /**
  * Cleaned HTML, made ready for a page: addresses of other websites are renamed, code and tables get what they need to scroll inside
- * themselves, lists take the direction of their text, and headings count from `headingLevel`. It reads tags and comments the way a browser does. Only constant text without a quote is added, so it can't end a value.
+ * themselves, lists take the direction of their text, and headings count from `headingLevel`: the highest one in the text stands there, whatever its number. It reads tags and comments the way a browser does. Only constant text without a quote is added, so it can't end a value.
  */
 export function holdPictures(html: string, headingLevel = 1): string {
+  // A text may begin with "##": counted from its own highest heading, so that no level is left out under the one above it.
+  let top = 6;
+  if (headingLevel > 1) {
+    for (const [, end, name] of html.matchAll(MARKUP)) if (!end && name && /^h[1-6]$/i.test(name)) top = Math.min(top, Number(name[1]));
+  }
   let out = '';
   let from = 0;
   let tables = 0;
@@ -73,7 +78,7 @@ export function holdPictures(html: string, headingLevel = 1): string {
     // With a space after it, or an unquoted value would go on into what follows.
     if (kind === 'pre' && !end) add(MARKUP.lastIndex, ' role=group aria-label=Code tabindex=0 ');
     // They keep their look: only what a screen reader is told changes.
-    if (headingLevel > 1 && !end && /^h[1-6]$/.test(kind)) add(MARKUP.lastIndex, ` aria-level=${Math.min(6, headingLevel - 1 + Number(kind[1]))} `);
+    if (headingLevel > 1 && !end && /^h[1-6]$/.test(kind)) add(MARKUP.lastIndex, ` aria-level=${Math.min(6, headingLevel + Number(kind[1]) - top)} `);
     let last = ATTRIBUTE.lastIndex = MARKUP.lastIndex;
     for (let a = ATTRIBUTE.exec(html); a; a = ATTRIBUTE.exec(html)) {
       last = ATTRIBUTE.lastIndex;
