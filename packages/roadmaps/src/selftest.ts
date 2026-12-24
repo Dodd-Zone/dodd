@@ -865,6 +865,20 @@ phases:
     }
   }
 
+  // Roadmaps changed at the same time stand by name, and a number in a name by its value.
+  {
+    const at = new Date("2030-01-01T00:00:00Z");
+    for (const n of [10, 2, 1]) {
+      const file = join(contentDir, "roadmaps", `wave-${n}`, "roadmap.yaml");
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, `title: Wave ${n}\n`);
+      fs.utimesSync(file, at, at);
+    }
+    const waves = listRoadmaps(contentDir, stateDir).filter((r) => r.slug.startsWith("wave-"));
+    assert.deepEqual(waves.map((r) => r.title), ["Wave 1", "Wave 2", "Wave 10"]);
+    for (const { slug } of waves) rmSync(join(contentDir, "roadmaps", slug), { recursive: true, force: true });
+  }
+
   // What a write keeps, and writes by several processes at once.
   await (await import("./selftest-writes.ts")).checkWrites(join(ws, "writes"));
 

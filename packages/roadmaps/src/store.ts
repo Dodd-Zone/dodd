@@ -1006,7 +1006,7 @@ export function listRoadmaps(contentDir: string, stateDir: string): RoadmapSumma
         ...(notes.streamErrors ? { streamErrors: notes.streamErrors } : {}),
       };
     })
-    .sort((a, b) => b.mtime - a.mtime || a.title.localeCompare(b.title));
+    .sort((a, b) => b.mtime - a.mtime || a.title.localeCompare(b.title, undefined, { numeric: true }));
 }
 
 /** The folder of a roadmap, there or not; null for what is no slug. */
