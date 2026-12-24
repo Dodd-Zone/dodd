@@ -88,15 +88,30 @@ export async function adapterAction({ entry, buildEntry, checksOnStart, verb, ws
 }
 
 /**
- * The optional `status` verb: what the adapter printed as JSON on stdout, or null. An adapter without the verb
- * must refuse it, as it must any verb it does not know; a non-zero exit or other output is "no report".
+ * The optional `status` verb: what the adapter printed as JSON on stdout; null when it has no such verb; or
+ * { failed } with the words for a check that hung or crashed. An adapter without the verb must refuse it, as it
+ * must any verb it does not know. It is a refusal when a made-up verb fails the same way and is answered by
+ * naming it or as an unknown action (the released Cloudflare pack does the latter); a crash before the adapter
+ * looks at the verb does neither.
  */
-export function adapterStatus({ entry, ws, core, port, env }) {
-  const r = spawnSync(process.execPath, [entry, 'status', '--ws', ws, '--core', core, '--port', String(port)], {
-    env: withoutMcpBridgeCredentials(env), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 10000, maxBuffer: 256 * 1024, windowsHide: true,
+export function adapterStatus({ entry, ws, core, port, env, timeoutMs = 10_000 }) {
+  const ask = (verb) => spawnSync(process.execPath, [entry, verb, '--ws', ws, '--core', core, '--port', String(port)], {
+    env: withoutMcpBridgeCredentials(env), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: timeoutMs, maxBuffer: 256 * 1024, windowsHide: true,
+    killSignal: 'SIGKILL', // only this child; the default SIGTERM can be ignored on macOS and Linux
   });
-  if (r.error || r.status !== 0) return null;
-  try { return JSON.parse(r.stdout); } catch { return null; }
+  const r = ask('status');
+  if (r.error?.code === 'ETIMEDOUT') return { failed: `did not come within ${Math.round(timeoutMs / 1000)} seconds` };
+  if (r.error) return { failed: `could not be read (${r.error.code})` };
+  if (r.status === 0) {
+    try { return JSON.parse(r.stdout); } catch { return { failed: 'is not JSON' }; }
+  }
+  const unknown = 'no-such-verb';
+  const other = ask(unknown);
+  const output = (x) => `${x.stderr ?? ''}${x.stdout ?? ''}`;
+  const said = (x, verb) => output(x).split(verb).join('<verb>');
+  const refuses = output(other).includes(unknown) || /unknown (adapter )?(action|verb|command)/i.test(output(other));
+  if (!other.error && other.status === r.status && refuses && said(other, unknown) === said(r, 'status')) return null;
+  return { failed: `failed (${r.signal ?? `exit ${r.status}`})` };
 }
 
 if (isMainModule(import.meta.url)) {
@@ -114,10 +129,14 @@ if (isMainModule(import.meta.url)) {
         ? (await import('./lib/dashboard-ownership.mjs')).conflictingDashboardPort(ws, Number(port))
         : null;
       // Started with `dodd start --background`? The updater then restarts it the same way. Not provable: no.
-      let background = false;
-      try { background = (await import('./lib/background.mjs')).liveBackground(ws)?.port === Number(port); } catch { /* as above */ }
+      let background = false, claimUnread = null;
+      try {
+        const own = await import('./lib/background.mjs');
+        claimUnread = own.claimUnread(ws);
+        background = own.liveBackground(ws)?.port === Number(port);
+      } catch { /* as above */ }
       console.log(JSON.stringify({ core, adapter: strategy.entry ? strategy.name : null, strategy: strategy.name,
-        conflictingPort, background }));
+        conflictingPort, background, claimUnread }));
     } else {
       if (!strategy.entry || !expected || !['stop', 'start', 'check', 'prepare'].includes(verb)) throw new Error();
       process.exitCode = await adapterAction({ ...strategy, verb, ws, core, port, env: process.env });
