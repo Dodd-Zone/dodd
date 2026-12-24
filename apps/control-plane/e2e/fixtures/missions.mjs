@@ -65,6 +65,31 @@ export function writeMissions(ws) {
   // The first one, with everything a mission can have.
   const [project, title, , , age] = ACTIVE[0];
   writeMission(ws, title, { project, age });
+  put(readme(ws, title), `---
+type: mission
+title: ${title}
+status: active
+project: ${project}
+started: ${day(-21)}
+---
+
+# ${title}
+
+## Goal
+
+Keep payouts moving when a bank connector times out or answers with an error, without a transfer that is sent twice.
+
+## Scope
+
+- Keep the idempotency key across every retry
+- Cap the backoff of each bank connector
+- Retire the manual recovery script
+
+| Connector | Cut-off | Longest backoff |
+| --- | --- | --- |
+| Bank A | None | 900 s |
+| Bank B | 17:00 | Next day |
+`, age);
   for (const [n, name, owner, due, status] of TASKS) {
     const fields = { id: taskId(n), key: `ATLAS-${n}`, title: name, status, owner, project: "ATLAS", links: ["[[payouts-reliability]]"], ...(due === null ? {} : { due: day(due) }), created: new Date(Date.now() - 9 * DAY).toISOString(), updated: new Date(Date.now() - age).toISOString() };
     put(taskFile(ws, n), `---\n${Object.entries(fields).map(([k, v]) => `${k}: ${JSON.stringify(v)}`).join("\n")}\n---\n`);

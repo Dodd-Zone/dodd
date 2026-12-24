@@ -3,7 +3,8 @@
 // Every task is validated before any is written (400 with issues otherwise);
 // the note moves to inbox/triaged/<month>/ naming the tasks it became. The
 // same operation as the MCP server's inbox_triage (@dodd/tasks triageNote).
-// Answers { note, archivedAs, tasks, repeated?, counts: { inbox, openTasks } }:
+// Answers { note, archivedAs, tasks, repeated?, warning?, counts: { inbox, openTasks } }
+// (`warning`: the tasks are made, but the note is still in the inbox, and why):
 // the counts are read after the change. Posting the same note again changes
 // nothing and answers with the tasks it became, `repeated: true` (errata E5).
 

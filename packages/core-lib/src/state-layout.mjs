@@ -82,6 +82,7 @@ export const STATE_LAYOUT = Object.freeze([
   E("activation/out/", "core", "rebuildable", "private", "never", false, "Approved skill copies for delivery; rebuilt from objects/ by every sync and doctor run."),
   E("activation/staging/", "core", "transient", "private", "never", false, "Copies being built; removed by collection."),
   E("tasks/", "core", "durable", "private", "required", true, "Task id and key allocation; losing it risks reused ids.", { expected: true }),
+  E("triage-unfinished.json", "core", "durable", "private", "required", true, "Tasks made from a note that could not leave the inbox yet; without it, processing that note again makes them a second time."),
   E("commit-content.jsonl", "core", "log", "private", "optional", false, "Workspace auto-commit outcomes."),
   E("migrations.json", "core", "durable", "local", "required", true, "Applied-migration markers.", { expected: true }),
   E("migrations/", "core", "durable", "private", "optional", false, "Migration before-images and backups."),

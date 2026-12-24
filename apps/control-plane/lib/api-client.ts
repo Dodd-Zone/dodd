@@ -201,19 +201,24 @@ export interface ProcessPayload {
   toDomain?: string;
 }
 
-/** What a processing result reports, read after the change (errata E5). */
-export interface ProcessingCounts {
-  inbox: number;
-  openTasks: number;
+/** One note into an item of another kind. `warning`: the item is there, but the note is still in the Inbox, and why. */
+export function moveInbox(payload: ProcessPayload): Promise<{ id: string; warning?: string }> {
+  return postJSON("/api/items/move-inbox", payload);
 }
 
-export function moveInbox(payload: ProcessPayload): Promise<CreateResult & { counts: ProcessingCounts }> {
-  return postJSON<CreateResult & { counts: ProcessingCounts }>("/api/items/move-inbox", payload);
+/** One brain-dump note into one task. The same note again returns the task it became (`repeated`), creating nothing. `warning` as in moveInbox. */
+export function triageInboxNote(noteId: string, task: { title: string; project?: string }): Promise<{ archivedAs: string; tasks: { id: string; key?: string; title: string }[]; repeated?: boolean; warning?: string }> {
+  return postJSON("/api/inbox/triage", { noteId, tasks: [task] });
 }
 
-/** One brain-dump note into one task. The same note again returns the task it became (`repeated`), creating nothing. */
-export function triageInboxNote(noteId: string, title: string): Promise<{ note: string; archivedAs: string; tasks: { id: string; key?: string; title: string }[]; repeated?: boolean; counts: ProcessingCounts }> {
-  return postJSON("/api/inbox/triage", { noteId, tasks: [{ title }] });
+/** Out of the Inbox without a task. `archivedAs`: where it is then, for unarchiveInboxNote. */
+export function archiveInboxNote(noteId: string, reason: string): Promise<{ archivedAs: string }> {
+  return postJSON("/api/inbox/archive", { noteId, reason });
+}
+
+/** An archived note back into the Inbox. `restored`: its address there. */
+export function unarchiveInboxNote(id: string): Promise<{ restored: string }> {
+  return postJSON("/api/inbox/restore", { id });
 }
 
 // Report read/unread. Logical ids carry the "ops-runs/" prefix; the reports API
@@ -253,15 +258,19 @@ export interface InboxNoteSave {
   fields?: Record<string, string | null>;
 }
 
-export function getInboxNote(id: string): Promise<InboxNoteDoc> {
-  return fetchJSON<InboxNoteDoc>(`/api/inbox/note?id=${encodeURIComponent(id)}`);
-}
-
-export async function saveInboxNote(save: InboxNoteSave): Promise<InboxNoteDoc> {
-  const r = await fetch("/api/inbox/note", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(save) });
+export async function getInboxNote(id: string): Promise<InboxNoteDoc> {
+  const r = await fetch(`/api/inbox/note?id=${encodeURIComponent(id)}`);
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error((data as { error?: string }).error || `HTTP ${r.status}`);
   return data as InboxNoteDoc;
+}
+
+/** `notRelinked`: the note is saved, but in these documents a link to it could not be changed. */
+export async function saveInboxNote(save: InboxNoteSave): Promise<InboxNoteDoc & { notRelinked?: string[] }> {
+  const r = await fetch("/api/inbox/note", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(save) });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error((data as { error?: string }).error || `HTTP ${r.status}`);
+  return data as InboxNoteDoc & { notRelinked?: string[] };
 }
 
 /** Add "- [[to|title]]" under "## Related" in the document `from`. */

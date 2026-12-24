@@ -21,7 +21,7 @@
   },
   "apps/control-plane/app/packs/[pack]/[page]/page.tsx": {
     "dodd/legacy-class": {
-      "count": 8
+      "count": 5
     }
   },
   "apps/control-plane/app/packs/[pack]/not-found.tsx": {
@@ -174,24 +174,6 @@
       "count": 1
     }
   },
-  "apps/control-plane/components/inbox/NotePanel.tsx": {
-    "dodd/legacy-class": {
-      "count": 10
-    }
-  },
-  "apps/control-plane/components/inbox/NoteProcess.tsx": {
-    "dodd/legacy-class": {
-      "count": 15
-    },
-    "dodd/raw-input": {
-      "count": 2
-    }
-  },
-  "apps/control-plane/components/inbox/SkippedNotes.tsx": {
-    "dodd/legacy-class": {
-      "count": 2
-    }
-  },
   "apps/control-plane/components/library/DeleteNoteButton.tsx": {
     "dodd/raw-button": {
       "count": 1
@@ -286,6 +268,11 @@
       "count": 2
     }
   },
+  "apps/control-plane/components/packs/PackHostBar.tsx": {
+    "dodd/legacy-class": {
+      "count": 2
+    }
+  },
   "apps/control-plane/components/page/OldPanel.tsx": {
     "no-restricted-imports": {
       "count": 1
@@ -296,11 +283,6 @@
       "count": 4
     },
     "dodd/raw-input": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/components/primitives/CopyValue.tsx": {
-    "dodd/raw-button": {
       "count": 1
     }
   },
@@ -432,17 +414,6 @@
       "count": 4
     }
   },
-  "apps/control-plane/components/shell/ProcessModal.tsx": {
-    "dodd/legacy-class": {
-      "count": 26
-    },
-    "dodd/raw-button": {
-      "count": 4
-    },
-    "dodd/raw-input": {
-      "count": 2
-    }
-  },
   "apps/control-plane/components/shell/Shell.tsx": {
     "dodd/legacy-class": {
       "count": 3
@@ -454,11 +425,6 @@
     },
     "dodd/raw-button": {
       "count": 1
-    }
-  },
-  "apps/control-plane/components/system/PackAbout.tsx": {
-    "dodd/legacy-class": {
-      "count": 32
     }
   },
   "apps/control-plane/components/tasks/PathList.tsx": {
