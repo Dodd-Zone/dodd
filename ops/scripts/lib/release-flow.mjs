@@ -266,7 +266,7 @@ export function reusablePushRun({ g, repo, sha, commands, env, stage = true }) {
  * What an installed core or pack folder is, for the release checks (read-only). A downloaded
  * release has no .git, so it is judged by its manifest and install receipt, never by git.
  * The kind is one of:
- *   - git: a checkout or worktree git can read;
+ *   - git: { dirty }, a checkout or worktree git can read, with its uncommitted changes;
  *   - downloaded: { commit, version, changed }, `changed` being how it differs from its manifest;
  *   - absent: nothing is there;
  *   - plain: a folder with neither .git nor a release manifest;
@@ -284,7 +284,9 @@ export function installedFolder(dir) {
       // With a broken .git, git answers for a repository around the folder.
       const top = g.try('rev-parse', '--show-toplevel');
       const ok = top && samePath(top, dir) && g.try('rev-parse', '--verify', '--quiet', 'HEAD');
-      return ok ? { kind: 'git' } : unreadable('git cannot read its .git');
+      // A cut or forbidden index fails only here: that is no list of changes, not an empty one.
+      const status = ok ? g.try('status', '--porcelain') : null;
+      return status === null ? unreadable('git cannot read its .git') : { kind: 'git', dirty: status.split('\n').filter(Boolean) };
     }
     let kind;
     try {
@@ -344,8 +346,7 @@ export function prodBlockers(dir, { release, releaseCommit, prodVersion }) {
     }
   } else {
     const pg = gitIn(dir);
-    const dirty = (pg.try('status', '--porcelain') ?? '').split('\n').filter(Boolean);
-    if (dirty.length) blockers.push(`${dirty.length} uncommitted change(s)`);
+    if (installed.dirty.length) blockers.push(`${installed.dirty.length} uncommitted change(s)`);
     const branch = pg.try('branch', '--show-current');
     head = pg.try('rev-parse', 'HEAD');
     state = branch ? `on ${branch}` : 'detached';
