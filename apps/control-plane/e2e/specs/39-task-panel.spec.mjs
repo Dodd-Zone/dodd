@@ -196,9 +196,12 @@ flow("task.change", desktop, async ({ page, go }) => {
   fs.writeFileSync(fileOf(ws, numbers["ATLAS-148"]), "---\ntitle: [half\n");
   await button(page, "Edit").waitFor({ state: "detached" }); // the panel has read the half file: its notes can't be edited
   assert.equal(await focusedField(), true, "the field is there with the focus while the file can't be read");
+  const held = panel(page).getByText("The title can't be changed now. What you typed stays here.");
+  await held.waitFor();
   fs.writeFileSync(fileOf(ws, numbers["ATLAS-148"]), whole);
   await button(page, "Edit").waitFor();
   assert.equal(await focusedField(), true, "the field still has the focus");
+  await held.waitFor({ state: "detached" });
   writeTask(ws, numbers["ATLAS-148"], { key: "ATLAS-148", title: "Theirs", project: "ATLAS", priority: "p2", due: 0, status: "todo", body: "Notes of ATLAS-148.\n" });
   await row(page, "Theirs").waitFor();
   assert.equal(await focusedField(), true, "what is typed goes into the title, not to the page's keys");

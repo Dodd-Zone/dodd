@@ -95,6 +95,7 @@ export function useRename({ title, record, blank, onRename, renaming = false, re
   const error = (
     <>
       {failed ? <p data-part="error" id={`${id}-error`} role="alert" dir="auto">{failed}</p> : null}
+      {edit && !onRename ? <p data-part="held" id={`${id}-held`} role="status">The title can't be changed now. What you typed stays here.</p> : null}
       <span data-part="spoken" role="status">{said}</span>
     </>
   );
@@ -118,7 +119,7 @@ export function useRename({ title, record, blank, onRename, renaming = false, re
         <textarea
           // A wide header makes room for as many letters as `cols` says, and without it for 20.
           ref={field} rows={1} cols={Math.max(20, text.length)} dir="auto" className="dodd-input dodd-focus" data-part="field" aria-label="Title" value={text} readOnly={renaming}
-          aria-busy={renaming || undefined} aria-invalid={failed ? true : undefined} aria-describedby={failed ? `${id}-error` : undefined}
+          aria-busy={renaming || undefined} aria-invalid={failed ? true : undefined} aria-describedby={failed ? `${id}-error` : onRename ? undefined : `${id}-held`}
           onChange={(e) => setEdit({ ...edit, text: e.target.value })} onKeyDown={onKeyDown}
           // Not when the whole window loses focus: the field still has it then.
           onBlur={(e) => { if (document.activeElement !== e.target) save(false); }}
