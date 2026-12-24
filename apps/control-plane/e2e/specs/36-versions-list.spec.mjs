@@ -10,7 +10,7 @@ import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashbo
 import { ago, writeCheck, writeHistory, writeOff, writeUpdate, writeVersions } from "../fixtures/versions.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
 import { escapeIsBack } from "../lib/device.mjs";
-import { expectAccessible, expectCount, expectWidths, focused, links, openList, rows } from "../lib/list-page.mjs";
+import { count, expectAccessible, expectWidths, focused, links, openList, rows } from "../lib/list-page.mjs";
 import { eventually } from "../lib/page.mjs";
 import { expectRecord, heading, panel, settled } from "../lib/record.mjs";
 import { flow } from "../lib/spec.mjs";
@@ -76,7 +76,7 @@ flow("versions.list", { server: "empty" }, async ({ page, phone, go }) => {
   const shift = await page.evaluate(() => globalThis.shift);
   assert.ok(shift < 0.05, `layout shift ${shift}`);
   assert.deepEqual(await links(page).allTextContents(), ["Dodd core", "backups", "Disk space", "maps", "notes", "worktrees"], "the core, then every pack");
-  assert.deepEqual(await expectCount(page), [6, 6]);
+  assert.equal(await count(page), "", "no number in the toolbar");
   assert.match(await page.title(), /^System · Versions and updates/);
 
   assert.match(await said(page, "backups"), /1\.4\.2 .*1\.5\.0 .*Update ready/);

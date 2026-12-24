@@ -47,7 +47,7 @@ export const NO_JSON = "It is not valid JSON.";
 /** Any message, without what a parser quotes from a file. A sentence that this core began ("The manifest is not valid YAML: …") keeps its beginning. */
 export function withoutContent(message: string): string {
   const [, begun] = /^([^\n:]*\bis not valid (?:YAML|JSON)): /.exec(message) ?? [];
-  if (begun) return `${begun}${placeIn(message)}.`;
+  if (begun) return `${begun}${placeIn(message)}${begun.split("(").length > begun.split(")").length ? ")" : ""}.`;
   return JSON_PARSER.test(message) ? NO_JSON : invalidInWords(message) ?? message.split("\n")[0]!;
 }
 

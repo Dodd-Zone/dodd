@@ -240,6 +240,7 @@ test("why a file is not valid, in a sentence", () => {
   for (const heading of ["Invalid job config at C:/x/config.yaml", "Invalid job definition at C:/x/config.yaml", "Invalid module manifest at C:/x/dodd.module.yaml"]) assert.equal(fileProblemInWords(`${heading}:\n  - name: Invalid input: expected string, received undefined`), '"name" is missing.', heading);
   // Any other reader: its own sentence stays, what the parser adds goes.
   assert.equal(withoutContent("The manifest is not valid YAML: Unresolved alias (the anchor must be set before the alias): made-up-value"), "The manifest is not valid YAML.");
+  assert.equal(withoutContent("pack manifest is invalid (dodd.pack.yaml is not valid YAML: Unresolved alias: made-up-value)"), "pack manifest is invalid (dodd.pack.yaml is not valid YAML).", "a bracket that was opened is closed");
   assert.equal(withoutContent("The manifest is not valid YAML: Missing closing quote at line 2, column 5"), "The manifest is not valid YAML at line 2, column 5.");
   for (const text of ['{"a": made-up-value}', '{"a":"b" made-up-value}', "made-up-value", "{", '{"a":"made-up-value']) {
     try {
