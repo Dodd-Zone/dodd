@@ -163,7 +163,8 @@ function searchChunk(search, source, text) {
   search.score += score;
   if (score > search.bestScore) {
     search.bestScore = score;
-    search.best = { source, snippet: buildSnippet(text.replace(/\s+/g, ' '), search.terms) };
+    // Masked before its lines become one: a value behind some names goes on to the end of its line.
+    search.best = { source, snippet: buildSnippet(maskSecrets(text).replace(/\s+/g, ' '), search.terms) };
   }
 }
 

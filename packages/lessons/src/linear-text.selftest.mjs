@@ -4,6 +4,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { formerLessonMask, lostSecrets } from "../../core-lib/src/fixtures/former-masks.mjs";
 import { changedTexts, shownSecrets } from "../../core-lib/src/fixtures/secret-texts.mjs";
 import { scaling } from "../../core-lib/src/scaling-cost.mjs";
 import { redactForCheckpoint } from "./checkpoint.mjs";
@@ -51,6 +52,10 @@ for (const [name, hostile] of [["a long run of address characters", (n) => "a".r
 for (const [name, mask] of [["redactSecrets", redactSecrets], ["redactForCheckpoint", redactForCheckpoint], ["an error signature", signature]]) {
   const shown = shownSecrets(mask);
   check(`${name}: no value stays in any of the shared spellings`, shown.length === 0, shown);
+}
+{
+  const { checked, lost } = lostSecrets(formerLessonMask, redactSecrets, 2);
+  check(`redactSecrets: hides what it hid before (${checked} texts)`, checked > 20_000 && !lost.length, [lost.length, ...lost.slice(0, 5)]);
 }
 check("redactSecrets: ordinary texts stay as they are", changedTexts(redactSecrets).length === 0, changedTexts(redactSecrets));
 

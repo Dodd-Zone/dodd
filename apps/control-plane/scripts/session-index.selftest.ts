@@ -349,7 +349,7 @@ const CASES: [string, () => Promise<void>][] = [
     // An index built with another mask is not used, and built again although no session changed.
     assert.equal(
       createHash("sha256").update(["../lib/mask-secrets.mjs", "../../../packages/core-lib/src/mask-secrets.mjs", "../../../packages/core-lib/src/token-shapes.mjs"].map((f) => fs.readFileSync(path.join(path.dirname(SCRIPT), f), "utf8").replaceAll("\r\n", "\n")).join("")).digest("hex").slice(0, 16),
-      "3439b6e9defa3d7a",
+      "f6d7ee844e56245a",
       "the mask changed: raise INDEX_VERSION (lib/data/session-index.ts) when it masks anything else than before, then write the new value here",
     );
     const db = new DatabaseSync(path.join(dir, "index.db"));

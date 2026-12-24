@@ -97,23 +97,26 @@ function extractUserRequest(content) {
     .trim();
 }
 
-/** Summarise one Antigravity tool call's arguments for the Tool calls tab. */
+/** A tool call's text in one short line. Masked first: what a cut or a joined line leaves of a secret, no mask knows. */
+const inputLine = (text) => truncate(cleanText(maskSecrets(text)), 220);
+
+/** Summarise one Antigravity tool call's arguments for the Tool calls tab, with its secrets masked. */
 function summariseToolInput(name, args) {
-  if (name === "run_command") return truncate(cleanText(args.CommandLine || args.command || ""), 220);
+  if (name === "run_command") return inputLine(args.CommandLine || args.command || "");
   if (name === "read_file" || name === "edit_file" || name === "write_file" || name === "multi_edit_file") {
-    return truncate(cleanText(args.Path || args.file_path || ""), 220);
+    return inputLine(args.Path || args.file_path || "");
   }
   if (name === "grep_search" || name === "find_by_name") {
-    return truncate(cleanText(`${args.Query || args.Pattern || ""} ${args.SearchPath || args.SearchDirectory || ""}`.trim()), 220);
+    return inputLine(`${args.Query || args.Pattern || ""} ${args.SearchPath || args.SearchDirectory || ""}`.trim());
   }
   if (name === "call_mcp_tool") {
-    return truncate(cleanText(`${args.ServerName || ""}:${args.ToolName || ""} ${JSON.stringify(args.Arguments || {})}`), 220);
+    return inputLine(`${args.ServerName || ""}:${args.ToolName || ""} ${JSON.stringify(args.Arguments || {})}`);
   }
   if (name === "invoke_subagent") {
-    return truncate(cleanText(`${args.TypeName || ""}: ${args.Role || ""}`), 220);
+    return inputLine(`${args.TypeName || ""}: ${args.Role || ""}`);
   }
   const s = JSON.stringify(args);
-  return s === "{}" ? "" : truncate(cleanText(s), 220);
+  return s === "{}" ? "" : inputLine(s);
 }
 
 /** Try to read cwd from .dodd/presence/<sessionId>.json when DODD_HOME is set. */
@@ -266,7 +269,7 @@ function parseTranscript(entry, { detail = false, filterTerms = [] } = {}) {
               if (gitC) cwd = inferCwdFromPath(gitC[1] || gitC[2] || gitC[3]);
             }
           }
-          const inputSummary = detail || search ? maskSecrets(summariseToolInput(rawName, args)) : "";
+          const inputSummary = detail || search ? summariseToolInput(rawName, args) : "";
           if (search && inputSummary) searchChunk(search, "tool input", `${rawName} ${inputSummary}`);
 
           toolUseCount++;

@@ -4,7 +4,8 @@
 
 import { findGithubTokens, findJwts, isRedactionMark, replaceTokens, TOKEN_RULES, tokenSpans } from "./token-shapes.mjs";
 import { APP_TOKEN, CLASSIC_TOKEN, cuts, JWT_TOKEN, leftOf, LOOSE_TOKENS, PLAIN_APP_TOKEN, TOKENS, unmasked } from "./fixtures/app-token.mjs";
-import { changedTexts, HOSTILE_TEXTS, PLAIN_TEXTS, SECRET_TEXTS, shownSecrets } from "./fixtures/secret-texts.mjs";
+import { formerOutcomeMask, formerPageMask, LEFT_READABLE, lostSecrets } from "./fixtures/former-masks.mjs";
+import { changedTexts, EXACT_TEXTS, HOSTILE_TEXTS, LONG_TEXTS, PLAIN_TEXTS, SECRET_TEXTS, shownSecrets } from "./fixtures/secret-texts.mjs";
 import { maskSecrets } from "./mask-secrets.mjs";
 import { shortText } from "./outcomes.mjs";
 import { scaling } from "./scaling-cost.mjs";
@@ -217,12 +218,36 @@ for (const rule of TOKEN_RULES) {
   const marked = maskSecrets(`token: abc ${APP_TOKEN} and password="a b"`, (id) => (id ? `[${id}]` : "[value]"));
   check("mask: a caller's own mark, with the kind of the secret", marked === 'token: [value] [token-github] and password="[value]"', marked);
   check("mask: a text with nothing to hide keeps its exact bytes", maskSecrets("caf\u00e9 \uff21 \u200b ok\u2026") === "caf\u00e9 \uff21 \u200b ok\u2026" && maskSecrets(null) === "");
+  const inexact = EXACT_TEXTS.filter(([t, want]) => maskSecrets(t) !== want).map(([t]) => maskSecrets(t));
+  check(`mask: ${EXACT_TEXTS.length} texts keep all but the secret`, !inexact.length, inexact);
+  // Whatever the masker of a page or of the outcomes hid before is hidden now, but for the reasons that stand in the table.
+  const needed = new Set();
+  for (const [name, former, mask, every] of [["a page", formerPageMask, maskSecrets, 1], ["an outcome", formerOutcomeMask, (t) => shortText(t, 1000), 11]]) {
+    const { checked, lost, used } = lostSecrets(former, mask, every);
+    used.forEach((why) => needed.add(why));
+    check(`mask: ${name} hides what it hid before (${checked} texts)`, checked > 20_000 && !lost.length, [lost.length, ...lost.slice(0, 5)]);
+  }
+  const unneeded = Object.keys(LEFT_READABLE).filter((why) => !needed.has(why));
+  check("mask: each reason to leave a text readable is needed", !unneeded.length, unneeded);
+  for (const [name, text] of [["ligatures", "\ufb01".repeat(3e6)], ["letters", "a".repeat(8e6)], ["signs", "!".repeat(8e6)], ["letters and signs", `password is ${"1!".repeat(4e6)}`]]) {
+    let masked = null;
+    try { masked = maskSecrets(text); } catch (error) { masked = error; }
+    check(`mask: ${text.length / 1e6} million ${name} in one piece are no error`, typeof masked === "string", String(masked).slice(0, 80));
+  }
+  let calls = 0;
+  const fails = () => { if (!calls++) throw new RangeError("too much for a pattern"); return "[hidden]"; };
+  check("mask: a text that is too much for a pattern is hidden whole", maskSecrets("one password=abc two", fails) === "[hidden]");
   // What it hides without need is pinned too, so that a change here is seen.
   const more = [
     ["secrets: still not tracked", "secrets: •••"], ["Authorization: decided by the owner", "Authorization: •••"], ["const token = readToken();", "const token = •••;"],
     [`${"0123456789abcdef".repeat(4)} is its hash`, "••• is its hash"], ["token: abcdef, then more", "token: •••, then more"],
+    ["basic information about it", "basic ••• about it"], ["Bearer authentication", "Bearer •••"], ["password=$S3KEY", "password=•••"],
   ];
   check("mask: what is hidden without need", more.every(([t, want]) => maskSecrets(t) === want), more.map(([t]) => maskSecrets(t)));
+}
+for (const [name, make] of LONG_TEXTS) {
+  const r = scaling(maskSecrets, make, 1 << 16, 4);
+  check(`cost of the mask on a long text, ${name}: linear (${r.text})`, r.linear);
 }
 for (const [name, make] of HOSTILE_TEXTS) {
   // Few rounds for the many texts. A busy machine can make one look slow: then the usual number decides.
