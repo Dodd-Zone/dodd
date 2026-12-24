@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { CopyButton, FormSection, InlineAlert } from "@dodd/ui";
+import { Button, CopyButton, FormSection, InlineAlert } from "@dodd/ui";
 import { Icon } from "@dodd/ui/icons/react";
 import { PathsField } from "@/components/tasks/create/PathsField";
 import { notKnown } from "@/components/page/away";
@@ -26,21 +26,19 @@ export function Places({ project: { key }, form, onSaved }: { project: TabProjec
   const [busy, setBusy] = useState(false);
 
   /** One change at a time: each is bound to the file as this page read it. */
-  async function save(repo: string | null, shown: readonly string[], next: string[]) {
+  async function save(repo: string | null, change: { add: string } | { remove: string }) {
     if (busy || !local) return;
-    const added = next.find((path) => !shown.includes(path)), gone = shown.find((path) => !next.includes(path));
-    if (!added && !gone) return;
     setBusy(true);
     setFailed("");
     try {
-      const res = await fetch(`/api/projects/${encodeURIComponent(key)}/settings/folder`, {
-        method: "PUT", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ revision: local.revision, repo, ...(added ? { add: added } : { remove: gone }) }),
+      const res = await fetch(`/api/projects/${encodeURIComponent(key)}/settings`, {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ revision: local.revision, repo, ...change }),
       });
       const answer = (await res.json().catch(() => ({}))) as ProjectSettingsForm & { error?: string; reason?: string };
       if (res.ok) {
         onSaved(answer);
-        toast(added ? "The folder was saved on this computer" : "The folder was taken out. It is still on this computer.");
+        toast("add" in change ? "The folder was saved on this computer" : "The folder was taken out. It is still on this computer.");
         return;
       }
       setFailed((answer.error ?? "The dashboard gave no reason.").replace(/^folder: /, ""));
@@ -57,7 +55,7 @@ export function Places({ project: { key }, form, onSaved }: { project: TabProjec
 
   return (
     <FormSection title="Folder and repositories" note="The project file names the repositories. Their folders on this computer are saved at once">
-      {folder || repositories.length ? (
+      {folder || repositories.length || local?.dirs.length ? (
         <ul data-part="places">
           {folder ? <li><Icon name="folder" /><span data-part="place">{tail(folder)}</span><CopyButton value={folder} label="Copy path of the project's folder" words="Copy path" /></li> : null}
           {repositories.map((repo) => {
@@ -68,21 +66,30 @@ export function Places({ project: { key }, form, onSaved }: { project: TabProjec
                 <span data-part="place">{repo.name}{repo.remote ? <span data-part="remote">{repo.remote}</span> : null}</span>
                 {wrong ? <span data-part={repo.path || !repo.missing ? "trouble" : "unset"}>{wrong}</span> : null}
                 {repo.path ? <CopyButton value={repo.path} label={`Copy path of ${repo.name}`} words="Copy path" /> : null}
+                {local && repo.path ? <Button variant="quiet" icon="x" label={`Take out the folder of ${repo.name}`} onClick={() => void save(repo.name, { remove: repo.path! })} /> : null}
               </li>
             );
           })}
+          {local?.dirs.map((dir) => (
+            <li key={dir}>
+              <Icon name="folder" /><span data-part="place">{tail(dir)}</span>
+              <CopyButton value={dir} label={`Copy path of ${tail(dir)}`} words="Copy path" />
+              <Button variant="quiet" icon="x" label={`Take out ${tail(dir)}`} onClick={() => void save(null, { remove: dir })} />
+            </li>
+          ))}
         </ul>
       ) : <p data-part="nothing">No folder is set</p>}
       {failed ? <InlineAlert tone="error" text={failed} /> : null}
       {local ? (
         <>
+          {/* The field only adds: what is set stands in the list above, which names no folder of this PC in full. */}
           {repositories.map((repo) => (
             <PathsField key={repo.name} label={`Folder of ${repo.name} on this computer`} help="Where its clone is. A session in it belongs to this project" foldersOnly
-              value={repo.path ? [repo.path] : []} onChange={(next) => void save(repo.name, repo.path ? [repo.path] : [], next)} />
+              value={[]} onChange={([add]) => void save(repo.name, { add: add! })} />
           ))}
           {!repositories.length || local.dirs.length ? (
             <PathsField label="Folders of this project on this computer" help="A session in any of them belongs to this project" foldersOnly
-              value={local.dirs} onChange={(next) => void save(null, local.dirs, next)} />
+              value={[]} onChange={([add]) => void save(null, { add: add! })} />
           ) : null}
         </>
       ) : null}

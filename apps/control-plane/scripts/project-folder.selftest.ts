@@ -1,5 +1,5 @@
 // @selftest react-server
-// Self-test: PUT /api/projects/<KEY>/settings/folder on a made-up workspace. The folder the owner sets on the
+// Self-test: PATCH /api/projects/<KEY>/settings on a made-up workspace. The folder the owner sets on the
 // project's Settings tab is what finds the project by a path; the lines of .dodd/machine.yaml that don't change keep
 // their bytes; a request that doesn't come from the dashboard's own page writes nothing.
 // Run: node --conditions=react-server --import tsx scripts/project-folder.selftest.ts
@@ -32,11 +32,11 @@ const check = async (name: string, fn: () => unknown) => { await fn(); passed +=
 async function main() {
   put("content/projects/atlas/project.yaml", "version: 1\nkey: ATL\nname: Atlas\nrepos:\n  - id: app\n    remote: sample/app\n");
   put("content/projects/bare/project.yaml", "version: 1\nkey: BARE\nname: Bare\n");
-  const { PUT } = await import("../app/api/projects/[key]/settings/folder/route");
+  const { PATCH } = await import("../app/api/projects/[key]/settings/route");
   const { loadProjectSettings } = await import("../lib/data/project-settings-form");
   const { createProjectContextService } = await import("@dodd/project-context");
   const send = async (key: string, body: object, headers: Record<string, string> = OWNER) => {
-    const res = await PUT(new Request(`http://${HOST}/api/projects/${key}/settings/folder`, { method: "PUT", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify(body) }), { params: Promise.resolve({ key }) });
+    const res = await PATCH(new Request(`http://${HOST}/api/projects/${key}/settings`, { method: "PATCH", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify(body) }), { params: Promise.resolve({ key }) });
     return { status: res.status, body: (await res.json()) as { error?: string; reason?: string; repositories?: { path: string | null }[]; local?: { revision: string | null; dirs: string[] } } };
   };
   const revision = () => loadProjectSettings("ATL")!.local!.revision;

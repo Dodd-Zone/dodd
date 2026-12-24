@@ -1,9 +1,12 @@
 // GET /api/projects/:key/settings: the project's one settings form, for a project with a project.yaml and for one
 // that is only in the task settings (lib/project-settings-form.ts). PUT { ifRevision, patch?, logo? } saves it as one
 // result and answers with the new form and `warnings`. 404 unknown key, 409 `reason: "changed"`, 422 `issues`,
-// 503 while another writer holds the project files. Only the dashboard page's own request may write.
+// 503 while another writer holds the project files. PATCH { revision, repo, add or remove } sets where a project with a
+// project.yaml lies on this computer (lib/data/project-folder.ts) and answers with the form. Only the dashboard page's
+// own request may write.
 
 import { NextResponse } from "next/server";
+import { readFolderChange, setProjectFolder } from "@/lib/data/project-folder";
 import { loadProjectSettings, saveProjectSettings } from "@/lib/data/project-settings-form";
 import { sameOriginBrowserRequest } from "@/lib/dashboard-request";
 import { makeLogger } from "@/lib/logger";
@@ -67,6 +70,25 @@ export async function PUT(req: Request, { params }: Context) {
     const saved = saveProjectSettings(key, body);
     log.info("project settings saved", { key, kind: saved.kind });
     return answer(saved);
+  } catch (error) {
+    return failed(error, key, "saved");
+  }
+}
+
+export async function PATCH(req: Request, { params }: Context) {
+  if (!sameOriginBrowserRequest(req)) return answer({ error: "A project's folder is set on the dashboard's own page.", code: "browser-only" }, 403);
+  const { key } = await params;
+  const text = await readCapped(req);
+  let body: unknown;
+  try {
+    body = JSON.parse(text ?? "");
+  } catch {
+    return answer({ error: "The body must be JSON." }, 400);
+  }
+  try {
+    setProjectFolder(key, readFolderChange(body));
+    log.info("project folder saved", { key });
+    return answer(loadProjectSettings(key));
   } catch (error) {
     return failed(error, key, "saved");
   }

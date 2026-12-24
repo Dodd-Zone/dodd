@@ -164,7 +164,7 @@ Aliases sent in another order change nothing. A comment on the changed line itse
 over several lines isn't possible on an entry written in one line (`{…}`).
 Only the dashboard page's own request may write.
 
-**The folder on this computer** (`PUT /api/projects/<KEY>/settings/folder`, a project with a `project.yaml`). The form of such a
+**The folder on this computer** (`PATCH /api/projects/<KEY>/settings`, a project with a `project.yaml`). The form of such a
 project also gives `local`: `revision` of `.dodd/machine.yaml` and `dirs`, the folders bound to the project as a whole (absent while
 the file can't be read). The request is `{ revision, repo, add, remove }`: `repo` is an id of `repos`, or `null` for `dirs`. `add`
 is a whole path of an existing folder, not on a network share. One change is one patch: the other lines of the file keep their
