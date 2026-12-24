@@ -352,11 +352,6 @@
       "count": 2
     }
   },
-  "apps/control-plane/components/ui/HowThisWorks.tsx": {
-    "dodd/legacy-class": {
-      "count": 1
-    }
-  },
   "apps/control-plane/components/ui/PageFrame.tsx": {
     "dodd/legacy-class": {
       "count": 3
