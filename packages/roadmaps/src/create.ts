@@ -76,7 +76,12 @@ export function createRoadmap(opts: { contentDir: string; stateDir: string } & N
     streamIds.add(s.id);
     if (!line(s.title)) throw refuse(`stream ${s.id} needs a title.`);
     if (s.mission !== undefined && !(/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(s.mission) && existsSync(join(missionsRoot, s.mission, "README.md")))) {
-      const there = existsSync(missionsRoot) ? readdirSync(missionsRoot).filter((m) => existsSync(join(missionsRoot, m, "README.md"))) : [];
+      let there: string[] = [];
+      try {
+        if (existsSync(missionsRoot)) there = readdirSync(missionsRoot).filter((m) => existsSync(join(missionsRoot, m, "README.md")));
+      } catch (e) {
+        throw refuse(`the missions can't be read (${(e as NodeJS.ErrnoException).code ?? "unknown error"}).`);
+      }
       throw refuse(`there is no mission ${s.mission}. ${there.length ? `The latest are: ${there.sort().slice(-20).join(", ")}.` : "There is none yet."}`);
     }
     const phaseIds = new Set<string>();

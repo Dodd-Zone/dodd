@@ -3,7 +3,7 @@
 //
 //   node --import tsx src/job-mission-tools.selftest.ts
 
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -247,6 +247,13 @@ try {
   r = await call("mission_create", { title: "With a damaged file", project: "WEB" });
   check("with damaged settings a mission with a project is not written", r.refused && /Nothing was written/.test(r.value.error) && folders().join() === whole.join(), r);
   check("nothing half made is left", !folders().some((f) => f.startsWith("_")), folders());
+
+  renameSync(missions, `${missions}-kept`);
+  writeFileSync(missions, "a file\n");
+  r = await call("mission_create", { title: "No folder to read" });
+  check("a missions folder that can't be read is a refusal without a machine path", r.refused && /Nothing was written: .*missions.*\([A-Z]+\)/.test(r.value.error ?? "") && !JSON.stringify(r.value).includes("dodd-mcp-jobs-"), r);
+  rmSync(missions);
+  renameSync(`${missions}-kept`, missions);
 
   // --- task_get with comments that can't all be read ---
   rmSync(join(ws.contentDir, "tasks", "settings.yaml")); // damaged just above

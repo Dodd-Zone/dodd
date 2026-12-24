@@ -316,8 +316,6 @@ export function registerMissionTools(server: McpServer, ws: Workspace): void {
         const root = join(ws.contentDir, "missions");
         const exists = () => new Refused(`Nothing was written: content/missions/${folder} exists already.`);
         const dir = join(root, folder);
-        if (lstatSync(dir, { throwIfNoEntry: false })) throw exists();
-
         const readme = [
           "---",
           "type: mission",
@@ -345,19 +343,27 @@ export function registerMissionTools(server: McpServer, ws: Workspace): void {
           "",
         ].join("\n");
 
-        // Made beside its place and moved there whole. Folders that start with `_` are read by nothing.
-        mkdirSync(root, { recursive: true });
-        const made = mkdtempSync(join(root, "_new-"));
         try {
-          writeFileAtomic(join(made, "README.md"), readme);
+          if (lstatSync(dir, { throwIfNoEntry: false })) throw exists();
+          // Made beside its place and moved there whole. Folders that start with `_` are read by nothing.
+          mkdirSync(root, { recursive: true });
+          const made = mkdtempSync(join(root, "_new-"));
           try {
-            renameSync(made, dir);
-          } catch (e) {
-            if (lstatSync(dir, { throwIfNoEntry: false })) throw exists();
-            throw new Refused(`Nothing was written: the mission's folder can't be made (${(e as NodeJS.ErrnoException).code ?? "unknown error"}).`);
+            writeFileAtomic(join(made, "README.md"), readme);
+            try {
+              renameSync(made, dir);
+            } catch (e) {
+              if (lstatSync(dir, { throwIfNoEntry: false })) throw exists();
+              throw e;
+            }
+          } finally {
+            rmSync(made, { recursive: true, force: true });
           }
-        } finally {
-          rmSync(made, { recursive: true, force: true });
+        } catch (e) {
+          if (e instanceof Refused) throw e;
+          const { code } = e as NodeJS.ErrnoException;
+          if (!code) throw e;
+          throw new Refused(`Nothing was written: the mission can't be made in content/missions (${code}).`);
         }
         return ok({ mission: folder, path: `content/missions/${folder}/README.md`, status: "draft", ...(project ? { project } : {}) });
       }),

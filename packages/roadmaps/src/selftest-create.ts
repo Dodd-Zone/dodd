@@ -82,6 +82,16 @@ export function checkCreate(root: string): void {
     assert.deepEqual(folders(), before, String(message));
   }
 
+  // A missions folder that can't be read is said in words, without a machine path. A file in its place can't be
+  // read on any system.
+  const sealed = join(root, "sealed");
+  mkdirSync(join(sealed, "content"), { recursive: true });
+  writeFileSync(join(sealed, "content", "missions"), "a file\n");
+  assert.throws(
+    () => createRoadmap({ contentDir: join(sealed, "content"), stateDir: join(sealed, ".dodd"), title: "Other", streams: [{ id: "s", title: "S", mission: "2026-nope" }] }),
+    (e: Error) => /^Nothing was written: the missions can't be read \([A-Z]+\)/.test(e.message) && !e.message.includes(sealed),
+  );
+
   // With a damaged settings file a project is not guessed at.
   put("tasks/settings.yaml", "projects: [\n");
   assert.throws(() => make(one({ project: "WEB" }) as NewRoadmap));
