@@ -17,7 +17,7 @@ export const P29 = {
     loading: { hold: "~/.claude", expect: "Loading homes", never: "~/.claude" },
     empty: "not on this page: the three tools always stand here",
     "no-match": "not on this page: there is no filter",
-    "source-unreadable": { change: (kit) => settings(kit, "agentHomes: [\n"), expect: ".dodd/machine.yaml can't be read. Further homes are missing from this list" },
+    "source-unreadable": { change: (kit) => settings(kit, "agentHomes: [\n"), expect: "The settings of this computer can't be read. Further homes are missing from this list" },
     unreadable: { cut: "~/.claude", expect: ["Homes can't be read", "Retry"], never: "~/.claude" },
     "old-data": {
       change: (kit) => settings(kit, "agentHomes: [\n"),

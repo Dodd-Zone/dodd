@@ -289,8 +289,10 @@ check("corners: nothing above 5 px in any stylesheet, from one shared value", ()
   }
   assert.deepEqual(bad, []);
   for (const name of ["--radius", "--brand-radius-control"]) assert.equal(prop(tokens, name), "var(--dodd-radius-md)", name);
-  // The view kit ships without the component tokens, so it writes the value itself.
-  assert.equal(prop(read("../../packages/view-kit/kit.css"), "--radius"), prop(uiTokens, "--dodd-radius-md"), "the view kit");
+  // The view kit ships without the component package, so it carries a copy of the token (kit.selftest.mjs compares all of them).
+  const kit = read("../../packages/view-kit/kit.css");
+  assert.equal(prop(kit, "--dodd-radius-md"), prop(uiTokens, "--dodd-radius-md"), "the view kit");
+  assert.equal(prop(kit, "--radius"), "var(--dodd-radius-md)", "the view kit");
 });
 
 check("corners: what is meant round stays round (dots, switches, radios)", () => {

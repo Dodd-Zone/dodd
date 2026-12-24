@@ -56,7 +56,7 @@ const loadFacts = pageLoader("Project facts", { facts: [], feeds: null } as Fact
     const own = { id, label: read.value.label ?? label, status };
     return said ? { ...own, state: "ok", value: said, unit, asOf: updatedAt } : { ...own, state: "none" };
   });
-  return { facts, partial, feeds: widgetFeeds(defined).length ? (fetched.length ? `Feed values fetched ${ago(fetched.sort()[0]!)}` : "No feed value cached") : null };
+  return { facts, partial, feeds: widgetFeeds(defined).length ? (fetched.length ? `Feed values fetched ${ago(fetched.sort()[0]!)}` : "Not fetched yet") : null };
 });
 
 const loadRoadmapProgress = pageLoader("Roadmaps", { rows: [], others: 0 } as { rows: RoadmapProgress[]; others: number }, async (key: string) => {

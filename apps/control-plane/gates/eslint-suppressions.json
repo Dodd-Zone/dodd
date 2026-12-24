@@ -1,14 +1,4 @@
 {
-  "apps/control-plane/app/error.tsx": {
-    "dodd/legacy-class": {
-      "count": 2
-    }
-  },
-  "apps/control-plane/app/global-error.tsx": {
-    "dodd/legacy-class": {
-      "count": 2
-    }
-  },
   "apps/control-plane/components/inbound/ProviderParts.tsx": {
     "dodd/legacy-class": {
       "count": 10
@@ -58,11 +48,6 @@
   "apps/control-plane/components/shell/AppDialog.tsx": {
     "dodd/legacy-class": {
       "count": 3
-    }
-  },
-  "apps/control-plane/components/shell/ErrorFrame.tsx": {
-    "dodd/legacy-class": {
-      "count": 1
     }
   },
   "apps/control-plane/components/shell/PageLoading.tsx": {

@@ -26,6 +26,7 @@ import { workspaceToday } from "@/lib/data/tasks";
 import { buildHealth, olderThanDays, type CheckId, type Health, type HealthItem, type HealthUnread } from "@/lib/health-checks";
 import { pausedWords } from "@/lib/review-paused";
 import { classifyItem, itemsList } from "@/lib/scan";
+import { shortDay } from "@/lib/zone-time";
 
 /** Unread reports and waiting decisions are flagged after this many days. */
 const WAITING_DAYS = 7;
@@ -39,6 +40,8 @@ const clean = (value: unknown, max = 300) => {
 };
 const item = (title: unknown, href: string | null, detail: string | null = null, since: string | null = null): HealthItem =>
   ({ title: clean(title), detail: detail === null ? null : clean(detail, 1000), href, since });
+/** A day in a sentence: "5 Jun". What is no day stands as the file has it. */
+const day = (date: unknown) => (/^\d{4}-(?:0[1-9]|1[0-2])-\d{2}$/.test(String(date)) ? shortDay(String(date), workspaceToday()) : String(date));
 const library = (id: string) => `/library?${new URLSearchParams({ item: id })}`;
 const lesson = (id: string) => `/library/lessons?${new URLSearchParams({ lesson: id })}`;
 /** The Library opens what lies in a content folder; a file directly in content/ has no address. */
@@ -298,7 +301,7 @@ function knowledgeChecks(titles: Map<string, string>, gap: (source: string, reas
   const settings = process.env.DODD_CLAUDE_JSON || path.join(os.homedir(), ".claude.json");
   if (outside && cantRead(settings, (at) => JSON.parse(fs.readFileSync(at, "utf8")))) gap("Claude settings", "The record of approved imports can't be read.");
   return {
-    "lessons-unverified": r.lessons.stale.map((l) => item(l.title, lesson(l.id), `Last verified ${l.last_verified}`, l.last_verified ?? null)),
+    "lessons-unverified": r.lessons.stale.map((l) => item(l.title, lesson(l.id), `Last verified ${day(l.last_verified)}`, l.last_verified ?? null)),
     lessons: [
       ...r.lessons.problems.filter((p) => p.errors.length).map((p) => item(name(p.id), lesson(p.id), p.errors.join("; "))),
       ...r.lessons.deadSources.map((s) => item(name(s.id), lesson(s.id), `Source not found: ${s.detail ?? s.source}`)),
@@ -306,7 +309,7 @@ function knowledgeChecks(titles: Map<string, string>, gap: (source: string, reas
       ...r.lessons.duplicates.map((ids) => item(ids.map(name).join(", "), lesson(ids[0]), "Same title")),
     ],
     "vault-sources": r.vaultSources.map((s) => item(titles.get(s.item) ?? s.item, library(s.item), `Source not found: ${s.detail ?? s.source}`)),
-    "known-issues": r.knownIssues.staleOpen.map((k) => item(`${k.id} ${k.title}`, library(KNOWN_ISSUES), `Last seen ${k.lastSeen}`, k.lastSeen ?? null)),
+    "known-issues": r.knownIssues.staleOpen.map((k) => item(`${k.id} ${k.title}`, library(KNOWN_ISSUES), `Last seen ${day(k.lastSeen)}`, k.lastSeen ?? null)),
     "loaded-size": [
       // The workspace's own CLAUDE.md is listed too when it is absent; nothing imports it.
       ...absent.map((file) => item(`${path.basename(file)} is missing`, null, path.resolve(file) === path.resolve(WORKSPACE_ROOT, "CLAUDE.md") ? null : `Imported from the folder ${path.basename(path.dirname(file))}`)),

@@ -44,8 +44,9 @@ function ask(r: Omit<Request, "resolve" | "typing">): Promise<boolean> {
   });
 }
 
-export function askConfirm(message: string, opts: { title?: string; confirmLabel?: string; cancelLabel?: string } = {}): Promise<boolean> {
-  return ask({ kind: "confirm", message, title: opts.title ?? "Are you sure?", confirmLabel: opts.confirmLabel ?? "OK", cancelLabel: opts.cancelLabel ?? "Cancel" });
+/** The button says what happens, so its name has no default. */
+export function askConfirm(message: string, opts: { title?: string; confirmLabel: string; cancelLabel?: string }): Promise<boolean> {
+  return ask({ kind: "confirm", message, title: opts.title ?? "Are you sure?", confirmLabel: opts.confirmLabel, cancelLabel: opts.cancelLabel ?? "Cancel" });
 }
 
 /** Before something typed is lost: true throws it away. "Keep editing" is the main button, and what every other way out means. */
@@ -54,7 +55,7 @@ export function askDiscard(message: string, { title = "Discard what you typed?",
 }
 
 export function showNotice(message: string, opts: { title?: string } = {}): Promise<void> {
-  return ask({ kind: "notice", message, title: opts.title ?? "Notice", confirmLabel: "OK", cancelLabel: "" }).then(() => undefined);
+  return ask({ kind: "notice", message, title: opts.title ?? "Notice", confirmLabel: "Close", cancelLabel: "" }).then(() => undefined);
 }
 
 export function AppDialogHost() {
@@ -128,11 +129,15 @@ export function AppDialogHost() {
           <strong id="app-dialog-title">{current.title}</strong>
         </div>
         <div className="capture-body" id="app-dialog-body">
-          {lines.map((l, i) => (
+          {lines.map((l, i) => (l.startsWith("- ") ? (
+            <ul key={i} className="app-dialog-text">
+              {l.slice(2).split("\n- ").map((one) => <li key={one}>{one}</li>)}
+            </ul>
+          ) : (
             <p key={i} className="app-dialog-text">
               {l}
             </p>
-          ))}
+          )))}
         </div>
         <div className="capture-footer">
           {current.kind === "confirm" ? (

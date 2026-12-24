@@ -50,9 +50,9 @@ export const P23 = {
         await page.route("**/api/lessons/*", (route) => route.fulfill({ status: 500, json: { error: "The file is locked" } }));
         await verify(page);
       },
-      expect: "The file is locked",
+      expect: "Not marked verified: The file is locked. Try again.",
     },
-    offline: { url: at("prefer-small-prs"), act: async ({ page, ctx }) => { await ctx.setOffline(true); await verify(page); }, expect: "The dashboard did not answer." },
+    offline: { url: at("prefer-small-prs"), act: async ({ page, ctx }) => { await ctx.setOffline(true); await verify(page); }, expect: "Not marked verified: The dashboard did not answer. Check the connection, then try again." },
     "read-only": "waits for a read-only view in the app: there is none yet",
   },
 };

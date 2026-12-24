@@ -35,7 +35,7 @@ function receiptsIn(rel: string, source: "updater" | "cli", unread: UpdateHistor
   try {
     files = fs.readdirSync(dir).filter((f) => f.endsWith(".json")).sort();
   } catch (e) {
-    if (!missing(e, dir)) cannot(`The ${who} update receipts can't be read.`);
+    if (!missing(e, dir)) cannot(`The records of the updates from the ${who} can't be read.`);
     return [];
   }
   return files.flatMap((file) => {
@@ -46,7 +46,7 @@ function receiptsIn(rel: string, source: "updater" | "cli", unread: UpdateHistor
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code === "ENOENT") return [];
     }
-    cannot(`A ${who} update receipt can't be read.`);
+    cannot(`The record of an update from the ${who} can't be read.`);
     return [];
   });
 }

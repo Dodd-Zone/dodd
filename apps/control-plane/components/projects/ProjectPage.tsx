@@ -62,7 +62,8 @@ function numbers({ project: { key }, facts, view, ties }: { project: TabProject;
 
 /** As many stand beside the title; the others wait behind a button. */
 const REPOS = 3;
-const NOT_THERE: Record<Exclude<LocalRepo["state"], "ok">, string> = { missing: "folder missing", unread: "folder can't be read", unset: "no folder set" };
+/** The same words as in Settings (tabs/settings/Places.tsx). Without a path nobody can say which folder it is. */
+const notThere = (path: string | null, state: LocalRepo["state"]) => (state === "missing" ? "folder missing" : state === "unset" ? "no folder set" : path ? "folder can't be read" : "folder not known");
 
 function Repositories({ repos }: { repos: LocalRepo[] }) {
   const [all, setAll] = useState(false);
@@ -75,7 +76,7 @@ function Repositories({ repos }: { repos: LocalRepo[] }) {
         <span key={id} data-part="repo" data-state={state}>
           <Icon name="git-branch" />
           <span data-part="repo-id">{id}</span>
-          {state === "ok" ? <CopyButton value={path!} label={`Copy path of ${id}`} words="Copy path" /> : <span data-part="repo-state">{NOT_THERE[state]}</span>}
+          {state === "ok" ? <CopyButton value={path!} label={`Copy path of ${id}`} words="Copy path" /> : <span data-part="repo-state">{notThere(path, state)}</span>}
         </span>
       ))}
       {repos.length > REPOS ? <Button variant="quiet" aria-expanded={all} onClick={() => setAll(!all)}>{all ? "Show fewer" : `${repos.length - shown.length} more`}</Button> : null}
@@ -118,8 +119,10 @@ export function ProjectPage({ project, branding, tabs, open, ownEvents, notices,
   const page = useMemo(() => ({ clock: { now, timeZone }, ties, refresh, refreshing, changed }), [now, timeZone, ties, refreshing, changed]); // eslint-disable-line react-hooks/exhaustive-deps -- `refresh` does the same each time
   const host = useMemo(() => ({ rows: [], asOf: facts?.asOf, changed }), [facts?.asOf, changed]);
   const named = tabs.find((t) => t.id === open)?.name ?? open;
-  // What the open list can't read it says itself, with a Retry of its own.
-  const unread = [facts, figures].flatMap((view): PageError[] => (view ? [...(view.error ? [view.error] : []), ...view.partial] : [])).filter((u) => !ownEvents || u.name !== named);
+  // What the open list can't read it says itself, with a Retry of its own, and so do the parts of the Overview.
+  const itself = open === "overview" ? ["Missions", "Tasks"] : ownEvents ? [named] : [];
+  const unread = [facts, figures].flatMap((view): PageError[] => (view ? [...(view.error ? [view.error] : []), ...view.partial] : [])).filter((u) => !itself.includes(u.name));
+  const short = [...new Set([figures?.short.tasks, figures?.short.waiting, facts?.lostMissions && `${counted(facts.lostMissions, "mission file")} can't be read`].filter(Boolean))].join(" · ");
   const lost = useLost();
   const whole = useRef<HTMLDivElement>(null);
   useRoomAbove(whole);
@@ -130,7 +133,6 @@ export function ProjectPage({ project, branding, tabs, open, ownEvents, notices,
       <PageTitle inPage title={project.key} trail={[{ href: "/projects", label: "Projects" }]} />
       <div
         ref={whole} className="dodd-page dodd-project" data-project={project.key} data-tab={open} data-logo={branding.hasLogo || undefined}
-        data-short={Boolean(figures?.short.tasks || figures?.short.waiting || facts?.lostMissions) || undefined}
         style={{ ...branding.vars, ...(branding.hasLogo ? { "--project-logo": `url("/api/projects/${encodeURIComponent(project.key)}/assets/logo")` } : {}) } as CSSProperties}
       >
         <RecordHeader
@@ -150,6 +152,7 @@ export function ProjectPage({ project, branding, tabs, open, ownEvents, notices,
           {lost ? <InlineAlert tone="error" text={`${project.name} can't be read now. This is from before.`} sources={[lost]} onRetry={refresh} retrying={refreshing} /> : null}
           {notices.map((text) => <InlineAlert key={text} tone="warning" text={text} />)}
           {unread.length ? <InlineAlert tone="partial" text={`Some of this page can't be read: ${firstNames([...new Set(unread.map((u) => u.name))])}`} sources={unread} onRetry={refresh} retrying={refreshing} /> : null}
+          {short ? <p data-part="short">Not all is counted: {short}</p> : null}
           <ProjectPageContext.Provider value={page}><ListContext.Provider value={host}>{open === "overview" ? <ProjectRecords name={named}>{children}</ProjectRecords> : children}</ListContext.Provider></ProjectPageContext.Provider>
         </div>
       </div>

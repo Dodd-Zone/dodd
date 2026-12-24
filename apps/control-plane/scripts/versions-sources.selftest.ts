@@ -180,8 +180,8 @@ async function main() {
       { rel: ".dodd/updates/status.json", named: /the last update/, empty: ["missing"], of: [], never: (p) => assert.equal(attempts(p), null, "never \"No update has run\"") },
       { rel: ".dodd/updates/cli-status.json", named: /the last command-line upgrade/, empty: ["missing"], of: [], never: (p) => assert.deepEqual(attempts(p), ["dashboard:fixture-1 updated"], "the other one stays") },
       { rel: ".dodd/cache/updates/release-check.json", named: /the last release check/, empty: ["missing"], of: ["core", ...PACKS], never: (p) => { assert.equal(p.checkUnread, true); assert.equal(checkSays(p), "Could not be read"); assert.ok(!JSON.stringify(p.rows).toLowerCase().includes("not checked yet")); } },
-      { rel: `${GIT_AT}/package.json`, named: /the version of fx-charts|the checkout of fx-charts/, empty: ["missing"], of: [GIT], never: (p) => assert.notEqual(row(p, GIT)?.state.label, "Up to date") },
-      { rel: `${GIT_AT}/.git/HEAD`, named: /the checkout of fx-charts/, of: [GIT], never: (p) => assert.notEqual(row(p, GIT)?.state.label, "Up to date") },
+      { rel: `${GIT_AT}/package.json`, named: /the version of fx-charts|the folder of fx-charts/, empty: ["missing"], of: [GIT], never: (p) => assert.notEqual(row(p, GIT)?.state.label, "Up to date") },
+      { rel: `${GIT_AT}/.git/HEAD`, named: /the folder of fx-charts/, of: [GIT], never: (p) => assert.notEqual(row(p, GIT)?.state.label, "Up to date") },
     ];
     // The main that the release check fetched is a commit that is not there any more: git can't say which tags are on it.
     const ref = path.join(charts.dir, ".git/refs/dodd/release-check/main");

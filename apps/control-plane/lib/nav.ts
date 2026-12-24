@@ -31,7 +31,7 @@
 //
 // Pure and client-safe: the server resolves it, the client Shell renders it.
 
-import type { IconName } from "@/components/ui/Icon";
+import type { IconName } from "@dodd/ui/icons";
 
 export type DestinationId = "today" | "review" | "projects" | "work" | "knowledge" | "activity" | "system";
 
@@ -41,6 +41,7 @@ export interface PageDef {
   label: string;
   /** What the palette calls it, where its label says too little without its destination. */
   name?: string;
+  /** The one icon of the page: in the menu, on the phone and in the palette. */
   icon: IconName;
   /** The destination this entry is, or belongs to. */
   group: DestinationId;
@@ -66,43 +67,46 @@ export interface NavDestination extends NavPage {
 
 /** The destinations, in rail order. One with pages opens its first page. */
 const DESTINATIONS: PageDef[] = [
-  { id: "today", href: "/", label: "Overview", icon: "today", group: "today" },
-  { id: "review", href: "/review", label: "Review", icon: "decision", group: "review" },
+  { id: "today", href: "/", label: "Overview", icon: "layout-dashboard", group: "today" },
+  { id: "review", href: "/review", label: "Review", icon: "clipboard-search", group: "review" },
   // The project directory and each project's page.
-  { id: "projects", href: "/projects", label: "Projects", icon: "folder", group: "projects" },
-  { id: "work", href: "/tasks", label: "Work", icon: "task", group: "work" },
-  { id: "knowledge", href: "/library", label: "Knowledge", icon: "book", group: "knowledge" },
-  { id: "activity", href: "/sessions", label: "Activity", icon: "pulse", group: "activity" },
+  { id: "projects", href: "/projects", label: "Projects", icon: "folders", group: "projects" },
+  { id: "work", href: "/tasks", label: "Work", icon: "briefcase", group: "work" },
+  { id: "knowledge", href: "/library", label: "Knowledge", icon: "books", group: "knowledge" },
+  { id: "activity", href: "/sessions", label: "Activity", icon: "activity", group: "activity" },
   { id: "system", href: "/system", label: "System", icon: "server", group: "system", also: ["/packs"] }, // a pack's own pages
 ];
 
 /** Pages inside a destination that every workspace has. */
 export const CORE_PAGES: PageDef[] = [
-  { id: "waiting", href: "/review", label: "Waiting", name: "What waits for you", icon: "decision", group: "review" },
-  { id: "history", href: "/review?tab=history", label: "History", name: "Review history", icon: "list", group: "review", tab: "history" },
-  { id: "missions", href: "/missions", label: "Missions", icon: "map", group: "work" },
+  { id: "waiting", href: "/review", label: "Waiting", name: "What waits for you", icon: "clipboard-search", group: "review" },
+  { id: "history", href: "/review?tab=history", label: "History", name: "Review history", icon: "clock", group: "review", tab: "history" },
+  { id: "missions", href: "/missions", label: "Missions", icon: "target", group: "work" },
   // Knowledge: the Library's sections, each its own address under /library.
   { id: "lessons", href: "/library/lessons", label: "Lessons", icon: "bulb", group: "knowledge" },
-  { id: "health", href: "/library/health", label: "Health", icon: "success", group: "knowledge" },
+  { id: "health", href: "/library/health", label: "Health", icon: "heartbeat", group: "knowledge" },
   // Activity: the feed of what changed (/system?tab=activity until v0.53).
   { id: "feed", href: "/activity", label: "Feed", icon: "list", group: "activity" },
   // System: the scheduled jobs (/pulse until v0.50), and the core and the packs.
-  { id: "jobs", href: "/system", label: "Jobs", icon: "job", group: "system", also: ["/pulse"] },
+  { id: "jobs", href: "/system", label: "Jobs", icon: "clock-play", group: "system", also: ["/pulse"] },
   // Was Dodd status and Packs (their old addresses open it, lib/redirects.mjs).
-  { id: "versions", href: "/system?tab=versions", label: "Versions and updates", icon: "layers", group: "system", tab: "versions" },
-  { id: "providers", href: "/system?tab=providers", label: "Providers", icon: "terminal", group: "system", tab: "providers" },
-  { id: "feedback", href: "/system?tab=feedback", label: "Feedback", icon: "edit", group: "system", tab: "feedback" },
+  { id: "versions", href: "/system?tab=versions", label: "Versions and updates", icon: "package", group: "system", tab: "versions" },
+  { id: "providers", href: "/system?tab=providers", label: "Providers", icon: "plug", group: "system", tab: "providers" },
+  { id: "feedback", href: "/system?tab=feedback", label: "Feedback", icon: "message", group: "system", tab: "feedback" },
 ];
 
 /** The workspace's pages; display.pages picks them. */
 export const WORKSPACE_PAGES: PageDef[] = [
-  { id: "tasks", href: "/tasks", label: "Tasks", icon: "task", group: "work" },
+  { id: "tasks", href: "/tasks", label: "Tasks", icon: "checkbox", group: "work" },
   { id: "library", href: "/library", label: "Library", icon: "book", group: "knowledge", exact: true, also: ["/library/item"] },
-  { id: "roadmaps", href: "/roadmaps", label: "Roadmaps", icon: "pipeline", group: "work" },
+  { id: "roadmaps", href: "/roadmaps", label: "Roadmaps", icon: "route", group: "work" },
   { id: "inbox", href: "/inbox", label: "Inbox", icon: "inbox", group: "work" },
   { id: "inbound", href: "/inbound", label: "Inbound", icon: "inbox", group: "work" },
   { id: "sessions", href: "/sessions", label: "Sessions", icon: "terminal", group: "activity" },
 ];
+
+/** The icon of a page, by its id. */
+export const iconOf = (id: string): IconName => [...DESTINATIONS, ...CORE_PAGES, ...WORKSPACE_PAGES].find((p) => p.id === id)!.icon;
 
 /** Workspace pages that are always shown: their destination opens them. */
 const ALWAYS = new Set(["library", "sessions"]);
@@ -207,7 +211,7 @@ export function phoneTabs(destinations: NavDestination[]): PhoneTab[] {
     return d ? { kind: "page", id: d.id, href: d.href, label: d.label, icon: d.icon } : null;
   };
   const capture: PhoneTab = { kind: "action", id: "capture", label: "Capture", icon: "plus" };
-  const more: PhoneTab = { kind: "action", id: "more", label: "More", icon: "list" };
+  const more: PhoneTab = { kind: "action", id: "more", label: "More", icon: "dots" };
   const review = tab("review");
   const order = review ? [tab("today"), review, capture, tab("work"), more] : [tab("today"), tab("work"), capture, more];
   return order.filter((t): t is PhoneTab => t !== null);
