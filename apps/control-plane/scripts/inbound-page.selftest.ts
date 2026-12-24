@@ -222,6 +222,18 @@ void (async () => {
     const { inboundCachedDecisions } = await import("../lib/data/inbound");
     assert.match((await buildInboundFeed()).sources.late!.error!, /^Can't use the pack mods[\\/]late[\\/]data\.json$/);
     assert.ok(!JSON.stringify(inboundCachedDecisions()).includes(path.basename(root)), "nor from what is kept");
+    // A provider may also return its failure, with its details, and the file of a fetcher may say why it failed: the same, in full otherwise.
+    const place = path.join(root, "mods/late/data.json"), seen = "the pack mods[\\\\/]+late[\\\\/]+data\\.json";
+    const other = process.platform === "win32" ? place.toUpperCase().replace("DATA.JSON", "data.json").replace("LATE", "late") : place;
+    const told = { rows: [], cached: false, error: `No ${place}`, detail: `line 1\n${JSON.stringify({ at: place })}\n${other}`, hint: `Write ${place}` };
+    put("mods/late/returns.cjs", `exports.version = 1;\nexports.createDashboardProvider = () => { const told = ${JSON.stringify(told)}; return { readSource: async () => told, cachedSource: () => told }; };\n`);
+    put("mods/late/dodd.module.yaml", fs.readFileSync(path.join(root, "mods/late/dodd.module.yaml"), "utf8").replace("provider.cjs", "returns.cjs").replace("renderer: github", "renderer: github, cache: late.json"));
+    put(".dodd/cache/late.status.json", JSON.stringify({ state: "failed", at: hourAgo, reason: `No ${place}` }));
+    recheckContributions();
+    const late = (await buildInboundFeed()).sources.late!;
+    for (const said of [late.error, late.hint, late.fetchStatus?.reason]) assert.match(said ?? "", new RegExp(`^(No|Write) ${seen}$`));
+    assert.match(late.detail ?? "", new RegExp(`^line 1\n\\{"at":"${seen}"\\}\n${seen}$`));
+    assert.match(inboundCachedDecisions().unchecked.join("\n"), new RegExp(`Late: No ${seen}`));
     fs.rmSync(path.join(root, "mods/late"), { recursive: true });
 
     // A folder that may not be opened: its file isn't found, and asking for it is refused. Windows has no chmod, so the refusal is made up.

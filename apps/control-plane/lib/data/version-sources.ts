@@ -33,9 +33,9 @@ export function withoutFolders(text: string): string {
   const folders = [[STATE_ROOT, "the state folder"], [WORKSPACE_ROOT, "the workspace"], [ROOT, "the core"], ...packs.flatMap((dir) => [[dir, `the pack ${path.basename(dir)}`], [real(dir), `the pack ${path.basename(dir)}`]])] as [string, string][];
   return folders
     .sort(([a], [b]) => b.length - a.length)
-    .flatMap(([dir, name]) => [[dir, name], [dir.replaceAll("\\", "/"), name]] as const)
+    .flatMap(([dir, name]) => [[dir, name], [dir.replaceAll("\\", "/"), name], [dir.replaceAll("\\", "\\\\"), name]] as const) // the last as JSON writes it
     // Only the whole folder: "ws" is not the beginning of "ws-packs".
-    .reduce((t, [dir, name]) => t.replace(new RegExp(`${dir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-]|\\.\\w)`, "g"), () => name), text);
+    .reduce((t, [dir, name]) => t.replace(new RegExp(`${dir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-]|\\.\\w)`, process.platform === "win32" ? "gi" : "g"), () => name), text);
 }
 
 /** Said by Dodd, and not by the system. */

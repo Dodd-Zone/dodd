@@ -192,11 +192,18 @@ function readFetchStatus(src: InboundSource): FetchStatus | undefined {
   }
 }
 
+/** What a result says about a failure, without the folders of this PC: thrown or returned by a provider, or written by a fetcher. */
+function withoutPlaces(res: SourceResult): SourceResult {
+  const said = <T>(text: T) => (typeof text === "string" ? withoutFolders(text) as T : text);
+  const { error, detail, hint, fetchStatus } = res;
+  return { ...res, ...(error && { error: said(error) }), ...(detail && { detail: said(detail) }), ...(hint && { hint: said(hint) }), ...(fetchStatus?.reason && { fetchStatus: { ...fetchStatus, reason: said(fetchStatus.reason) } }) };
+}
+
 /** Read one source with its declared reader, plus its fetcher's status. */
 async function readSource(src: InboundSource): Promise<SourceResult> {
   const res = await readSourceRows(src);
   const fetchStatus = readFetchStatus(src);
-  return fetchStatus ? { ...res, fetchStatus } : res;
+  return withoutPlaces(fetchStatus ? { ...res, fetchStatus } : res);
 }
 
 /** Give an installed provider the same legacy-compatible cache envelope used by core. */
@@ -210,7 +217,7 @@ function presentRowsFile(src: InboundSource): SourceResult {
     if (!presented.table) throw new Error("This cached source did not supply a dashboard table.");
     return { ...result, rows: presented.rows, table: presented.table, pastCount: presented.pastCount };
   } catch (err) {
-    return { ...result, rows: [], error: withoutFolders((err as Error).message) };
+    return { ...result, rows: [], error: (err as Error).message };
   }
 }
 
@@ -221,7 +228,7 @@ function readSourceRows(src: InboundSource): Promise<SourceResult> {
     case "provider": {
       const provider = contributions().providers[src.module];
       return provider?.readSource ? Promise.resolve().then(() => provider.readSource!(src.id)).catch(err => ({
-        rows: [], cached: false, error: withoutFolders((err as Error).message),
+        rows: [], cached: false, error: (err as Error).message,
       })) : Promise.resolve({ rows: [], cached: false, error: "This source's dashboard provider is unavailable." });
     }
     case "rows-file":
@@ -237,13 +244,13 @@ function cachedResult(src: InboundSource): SourceResult | null {
     case "provider": {
       try {
         const read = contributions().providers[src.module]?.cachedSource?.(src.id);
-        return read && (read.cached || read.fetchedAt || read.error || read.rows.length) ? read : null;
+        return read && (read.cached || read.fetchedAt || read.error || read.rows.length) ? withoutPlaces(read) : null;
       } catch (err) {
-        return { rows: [], cached: false, error: withoutFolders((err as Error).message) };
+        return withoutPlaces({ rows: [], cached: false, error: (err as Error).message });
       }
     }
     case "rows-file":
-      return presentRowsFile(src);
+      return withoutPlaces(presentRowsFile(src));
   }
 }
 
