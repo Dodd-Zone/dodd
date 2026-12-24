@@ -138,7 +138,7 @@ async function main() {
   await check("the parts of its Overview", () => {
     const { values, roadmaps, tasks: recent, worktrees, activity } = whole.overview;
     for (const [part, view] of Object.entries(whole.overview)) assert.deepEqual([view.error ?? null, view.partial], [null, []], part);
-    assert.deepEqual(values.facts.map((f) => [f.label, f.state, f.value ?? null, f.unit ?? null]), [["Settlement lag", "ok", "1.8", "days"], ["Not yet", "invalid", null, null]]);
+    assert.deepEqual(values.facts.map((f) => [f.label, f.state, f.value ?? null, f.unit ?? null]), [["Settlement lag", "ok", "1.8", "days"], ["Not yet", "none", null, null]]);
     assert.equal(values.feeds, null);
     assert.deepEqual(roadmaps.rows.map((r) => [r.slug, r.counts.done]), [["plan", 1]]);
     assert.deepEqual(recent.rows.map((t) => t.title).sort(), ["Dropped", "Finished", "Late", "Open"]);
@@ -151,6 +151,13 @@ async function main() {
       const { values } = ask().overview;
       assert.deepEqual([values.facts[0]!.state, values.partial.map((p) => p.name)], ["invalid", ["Lag"]]);
     });
+    // What the project says of a value comes along, also where it has none; and one without a value is not a damaged one.
+    for (const [value, status, state] of [[41, "warn", "ok"], [0, "danger", "ok"], [false, "ok", "ok"], [null, "danger", "none"], [" ", undefined, "none"]] as const) {
+      changed("content/projects/atlas/_local/widgets/lag.json", JSON.stringify({ value, status, updatedAt: "2026-01-03T06:00:00Z" }), () => {
+        const { values } = ask().overview;
+        assert.deepEqual([values.facts[0]!.state, values.facts[0]!.status, values.partial], [state, status, []], String(value));
+      });
+    }
     changed("content/roadmaps/plan/roadmap.json", "{", () => assert.deepEqual(parts(ask()), ["roadmaps"]));
     assert.deepEqual(parts(ask("AA", [{ op: "readdirSync", match: "content/roadmaps" }])), ["roadmaps"]);
     changed(".dodd/activity", null, () => assert.deepEqual([parts(ask()), ask().overview.activity.rows.filter((r) => r.type === "task")], [[], []]));

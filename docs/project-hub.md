@@ -33,6 +33,10 @@ or `danger`. Anything else shows as `invalid`. Other states: `missing` (no file 
 `pending` (no feed value yet), `revoked` (the feed is no longer configured for this
 project) and `error` (the last fetch failed).
 
+The Overview shows the status in words at the value: "OK", "Warning" or "Problem". `missing` and `pending`, and a value that is
+null or empty, say "No value yet"; `invalid` and `error` say "Value unavailable", and the reason stands above the parts that
+could be read.
+
 Opening a project page only reads: a feed widget shows the cached value and how long ago it
 was fetched. Its **Refresh** button (`POST /api/projects/<KEY>/feeds`, the dashboard page
 only, 403 `browser-only`) fetches every widget feed again and names the ones that failed.
@@ -65,7 +69,7 @@ A **feed** is a `GET` that must answer JSON of at most 256 KiB. Its value is cac
 `.dodd/cache/project-feeds/<KEY>/<name>.json`, tied to the exact URL; an app's feed read
 fetches it again after `refreshSec`, and the page's Refresh at once. A
 redirect, a slow, oversized, non-JSON or failing answer, or a missing credential is an
-`error` that caches nothing and drops any older value.
+`error`: only its reason is kept, in place of any older value, until the next good answer.
 
 A **trigger** is a `POST` of `{ project, trigger, input }`, at most 16 KiB. Its answer's
 status is kept; its body is not read. Every call needs the owner's confirm click in a

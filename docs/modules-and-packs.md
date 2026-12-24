@@ -94,6 +94,9 @@ A Needs you rule: `{id, rule, source}`. The rules the dashboard knows today:
 `review-requests`, which counts pull requests awaiting your review in a
 `gh-search` source.
 
+Its notices stand in the brief only (`GET /api/brief`), which a session reads at its start.
+No page of the dashboard lists them; the pull requests themselves are rows of Inbound.
+
 ### Package snapshots
 
 An installed package can publish a dashboard page without declaring an Inbound source:
@@ -284,13 +287,15 @@ with the most severe hidden severity, linking to the pack page that shows the so
 its Inbound tab). A list may hold at most 200 notices; a longer list, a notice without a
 key or a repeated key is reported as a failed check.
 
-An optional `taskChips(tasks)` callback adds up to three chips to a task on task detail
-and on Work rows. It receives `{id, key, repo, branch, worktree, pr, status}` for each task
-and returns chips by task ID: `{label, tone?, icon?, title?}`, where `label` is at most
+An optional `taskChips(tasks)` callback adds up to three chips to a task. The open task
+shows them as text, at "State" in its details: the `title`, or the `label` where it has none.
+A chip whose `label` is the task's branch is left out: the branch stands there already.
+The rows of Tasks and of roadmaps don't show them. The callback receives
+`{id, key, repo, branch, worktree, pr, status}` for each task and returns chips by task ID: `{label, tone?, icon?, title?}`, where `label` is at most
 40 characters, `tone` is `ok`, `warn` or `danger`, `icon` is one of the host's chip
-icons (`DASHBOARD_ICONS` in `@dodd/core-lib/dashboard-table`) and `title` is the tooltip.
-It is synchronous and must answer from a cache: the Tasks page and roadmap pages call it
-on every render, so a slow callback slows each of them. Chips for tasks it was not asked about are
+icons (`DASHBOARD_ICONS` in `@dodd/core-lib/dashboard-table`) and `title` says more than the label.
+It is synchronous and must answer from a cache: it is called each time a task is opened or read
+again, so a slow callback slows that. Chips for tasks it was not asked about are
 dropped; a callback that throws or answers badly adds nothing. With the pack absent or off
 there are no chips. See the dashboard provider types and the GitHub implementation for the
 complete shapes.

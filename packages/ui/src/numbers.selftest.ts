@@ -128,9 +128,13 @@ test('Value widget: unit and time, and a value that is gone is not in the page',
   for (const when of ['soon', '', null]) assert.equal(text(value({ value: 1, asOf: at(when as never) })), '|Last backup|1|· as of an unknown time|');
   assert.equal(text(value({ value: 1, asOf: null })), '|Last backup|1|');
   for (const bad of [undefined, null, NaN, '', ' ']) assert.match(value({ value: bad }), /data-state="invalid".*Value unavailable/);
-  for (const state of ['loading', 'invalid', 'revoked'] as const) assert.ok(!value({ value: 'secret', unit: 'secret', asOf: at(NOW), state }).match(/secret|as of/), state);
+  for (const state of ['loading', 'none', 'invalid', 'revoked'] as const) assert.ok(!value({ value: 'secret', unit: 'secret', asOf: at(NOW), state }).match(/secret|as of/), state);
   assert.match(value({ value: 'secret', state: 'revoked' }), /Removed by the project/);
   assert.throws(() => value({ state: 'gone' as never }), /unknown value state/);
+  const status = { kind: 'failed', label: 'Problem' } as const;
+  assert.match(text(value({ value: 41, unit: 'h', status })), /^\|Last backup\|.*Problem\|41 h\|$/);
+  assert.match(text(value({ state: 'none', status })), /^\|Last backup\|.*Problem\|No value yet\|$/, 'what is said of a value that is not there yet stays');
+  for (const state of ['loading', 'invalid', 'revoked'] as const) assert.doesNotMatch(value({ state, status }), /Problem/, state);
 });
 
 const progress = (options: Partial<ProgressOptions>) => progressHtml({ label: 'Steps', total: 8, ...options });

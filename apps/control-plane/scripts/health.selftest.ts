@@ -517,6 +517,15 @@ async function main() {
     assert.deepEqual([c.count, c.items.length, c.more, c.items[0].since, c.items.at(-1)!.since === null], [203, 200, 3, "2027-01-01", false], "oldest first, the undated one falls off the end");
   });
 
+  await check("the old address of the part Knowledge leads to its first check that found something, before one that could not run", async () => {
+    const { placeOfKnowledge } = await import("../lib/health-checks");
+    const rows = [{ id: "loaded-size", count: 1 }, { id: "lessons", count: null }, { id: "wiki-links", count: 4 }] as const;
+    assert.equal(placeOfKnowledge(rows), "loaded-size");
+    assert.equal(placeOfKnowledge([...rows, { id: "session-logs", count: 2 }]), "session-logs", "in the order of the former part");
+    assert.equal(placeOfKnowledge(rows.slice(1)), "lessons", "one that could not run, where none found something");
+    assert.equal(placeOfKnowledge(rows.slice(2)), null);
+  });
+
   await check("doctor warns with the same number and doesn't fail for it", () => {
     const script = path.join(path.dirname(SELF), "..", "..", "..", "ops", "scripts", "doctor.mjs");
     const run = spawnSync(process.execPath, [script, "--ws", broken, "--home", home, "--quick", "--json"], { encoding: "utf8" });

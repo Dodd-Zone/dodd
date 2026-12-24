@@ -108,15 +108,24 @@ const cacheFile = (workspaceRoot: string, project: string, name: string) =>
 // A cached value belongs to the exact URL it came from.
 const urlDigest = (provider: HttpProvider) => createHash("sha256").update(provider.url.href).digest("hex");
 
-function readCache(workspaceRoot: string, project: string, provider: HttpProvider): { value: unknown; fetchedAt: string } | null {
+/** What was kept of the last fetch: its value, or, if it failed, only why. */
+type Kept = { value: unknown; fetchedAt: string } | { error: string };
+function readCache(workspaceRoot: string, project: string, provider: HttpProvider): Kept | null {
   try {
     const file = cacheFile(workspaceRoot, project, provider.name);
     const stat = fs.lstatSync(file);
     if (!stat.isFile() || stat.size > FEED_MAX_BYTES * 2) return null;
-    const doc = JSON.parse(fs.readFileSync(file, "utf8")) as { url?: string; fetchedAt?: string; value?: unknown };
-    if (doc.url !== urlDigest(provider) || typeof doc.fetchedAt !== "string") return null;
+    const doc = JSON.parse(fs.readFileSync(file, "utf8")) as { url?: string; fetchedAt?: string; value?: unknown; error?: unknown };
+    if (doc.url !== urlDigest(provider)) return null;
+    if (typeof doc.error === "string" && /^[a-z0-9-]{1,40}$/.test(doc.error)) return { error: doc.error };
+    if (typeof doc.fetchedAt !== "string") return null;
     return { value: doc.value, fetchedAt: doc.fetchedAt };
   } catch { return null; }
+}
+function writeCache(workspaceRoot: string, project: string, provider: HttpProvider, kept: Kept) {
+  const file = cacheFile(workspaceRoot, project, provider.name);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  writeFileAtomic(file, JSON.stringify({ url: urlDigest(provider), ...kept }), "utf8", 0o600);
 }
 function dropCache(workspaceRoot: string, project: string, name: string) {
   // The name can come from a widget in project.yaml: "../x" is a path, never a cache file of ours.
@@ -124,14 +133,15 @@ function dropCache(workspaceRoot: string, project: string, name: string) {
   try { fs.rmSync(cacheFile(workspaceRoot, project, name), { force: true }); } catch { /* a cache */ }
 }
 
-/** The cached value of a feed for this project; a removed entry is `revoked` with no value, and its
+/** The cached value of a feed for this project, or why its last fetch failed; a removed entry is `revoked` with no value, and its
  *  cache is deleted unless `keepCache` (a page view, which writes nothing). */
 export function readFeed(workspaceRoot: string, project: string, name: string, options: { keepCache?: boolean } = {}): FeedState {
   const provider = providerFor(workspaceRoot, project, "feed", name);
   // A revoked feed's value is deleted (a cache, not content), so adding the entry back never serves it.
   if (!provider) { if (!options.keepCache) dropCache(workspaceRoot, project, name); return { state: "revoked" }; }
   const cached = readCache(workspaceRoot, project, provider);
-  return cached ? { state: "ok", ...cached } : { state: "pending" };
+  if (!cached) return { state: "pending" };
+  return "error" in cached ? { state: "error", reason: cached.error } : { state: "ok", ...cached };
 }
 
 async function boundedBody(res: Response, max: number): Promise<Buffer | null> {
@@ -155,15 +165,18 @@ type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
 
 /**
  * Refresh a feed when its cache is older than refreshSec, then return its state. A failed
- * fetch caches nothing and drops an older value, so an error never shows stale data.
+ * fetch keeps only its reason in place of an older value, so an error never shows stale data.
  */
 export async function refreshFeed(workspaceRoot: string, project: string, name: string, options: { fetch?: FetchLike; now?: () => Date; force?: boolean } = {}): Promise<FeedState> {
   const provider = providerFor(workspaceRoot, project, "feed", name);
   if (!provider) { dropCache(workspaceRoot, project, name); return { state: "revoked" }; }
   const now = options.now?.() ?? new Date();
   const cached = readCache(workspaceRoot, project, provider);
-  if (cached && !options.force && now.getTime() - Date.parse(cached.fetchedAt) < provider.refreshSec * 1000) return { state: "ok", ...cached };
-  const fail = (reason: string): FeedState => { dropCache(workspaceRoot, project, name); return { state: "error", reason }; };
+  if (cached && "value" in cached && !options.force && now.getTime() - Date.parse(cached.fetchedAt) < provider.refreshSec * 1000) return { state: "ok", ...cached };
+  const fail = (reason: string): FeedState => {
+    try { writeCache(workspaceRoot, project, provider, { error: reason }); } catch { dropCache(workspaceRoot, project, name); }
+    return { state: "error", reason };
+  };
   const headers = headersOf(provider);
   if (!headers) return fail("credential-missing");
   let res: Response;
@@ -177,13 +190,9 @@ export async function refreshFeed(workspaceRoot: string, project: string, name: 
   if (!body) return fail("too-large");
   let value: unknown;
   try { value = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body)); } catch { return fail("not-json"); }
-  const entry = { url: urlDigest(provider), fetchedAt: now.toISOString(), value };
-  const file = cacheFile(workspaceRoot, project, name);
-  try {
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    writeFileAtomic(file, JSON.stringify(entry), "utf8", 0o600);
-  } catch { /* the value is still returned; the cache rebuilds next time */ }
-  return { state: "ok", value, fetchedAt: entry.fetchedAt };
+  const entry = { fetchedAt: now.toISOString(), value };
+  try { writeCache(workspaceRoot, project, provider, entry); } catch { /* the value is still returned; the cache rebuilds next time */ }
+  return { state: "ok", ...entry };
 }
 
 /** Send one trigger. The caller has checked the grant and the owner's confirm click. */
