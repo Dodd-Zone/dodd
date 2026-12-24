@@ -48,9 +48,10 @@ flow("tasks.list", { server: "empty" }, async ({ page, phone, go }) => {
   assert.deepEqual(await expectCount(page), [24, 61]);
   const shift = await page.evaluate(() => globalThis.shift);
   assert.ok(shift < 0.05, `layout shift ${shift}`);
-  assert.deepEqual(await headers(page), ["ATLAS · 9", "NOVA · 7", "ORBIT · 8"]);
-  assert.match(await page.locator(".dodd-page details > summary").first().innerText(), /4 of 13/);
-  assert.deepEqual((await links(page).allTextContents()).slice(0, 4), ["Audit idempotency key TTL in webhook worker", "Verify dead-letter queue alert threshold", "Rotate staging gateway signing secret", RETRY]);
+  // What is late stands first, whichever project it is of. Two are as late and as urgent as each other.
+  assert.deepEqual(await headers(page), ["Overdue · 3", "This week · 14", "Later · 5", "No date · 2"]);
+  const names = await links(page).allTextContents();
+  assert.deepEqual([names.slice(0, 2).sort(), names.slice(2, 4)], [["Audit idempotency key TTL in webhook worker", "Reconcile nightly invoice rounding diffs"], ["Replay events lost in the queue move", "Verify dead-letter queue alert threshold"]]);
   const said = async (words) => (await row(page, words).innerText()).replace(/\s+/g, " ");
   for (const words of ["ATLAS-143", "Agent", "3 days overdue", "P1", "Waiting"]) assert.ok((await said("ATLAS-143")).includes(words), `"${words}" in "${await said("ATLAS-143")}"`);
   assert.match(await said("NOVA-89"), /3 days overdue.*Overdue|Overdue.*3 days overdue/, "not started and past its day");
@@ -73,7 +74,7 @@ flow("tasks.list", { server: "empty" }, async ({ page, phone, go }) => {
   }
 
   // A row opens its task; it is chosen in the list, and closing goes back to it.
-  const first = await links(page).first().textContent();
+  const first = names[0], key = first.startsWith("Audit") ? "ATLAS-143" : "NOVA-89";
   if (phone) await rows(page).first().tap();
   else {
     // With the keys only: from the search to the first row and into it.
@@ -85,8 +86,8 @@ flow("tasks.list", { server: "empty" }, async ({ page, phone, go }) => {
     assert.equal(await focused(page), first, "Tab reaches the first row");
     await page.keyboard.press("Enter");
   }
-  await panel(page).getByText("Notes of ATLAS-143").waitFor();
-  assert.equal(query(page), `?task=${id("ATLAS-143")}`);
+  await panel(page).getByText(`Notes of ${key}`).waitFor();
+  assert.equal(query(page), `?task=${id(key)}`);
   if (phone) {
     assert.equal(await rows(page).first().isVisible(), false, "the task is the page");
     await page.goBack();
@@ -134,6 +135,13 @@ flow("tasks.phone", { server: "empty", kinds: ["phone"] }, async ({ page, go }) 
   await eventually(() => assert.equal(asked(page, "owner"), "agent"));
   await expectCount(page);
   await page.getByRole("button", { name: "Filters · 2" }).waitFor();
+  // With them come the ways to look at the list: to the board and back.
+  const way = (name) => page.getByRole("navigation", { name: "View" }).getByRole("link", { name });
+  await expectTargets(page, { scope: ".dodd-toolbar" });
+  await way("Board").tap();
+  await eventually(() => assert.deepEqual([asked(page, "view"), asked(page, "owner")], ["board", "agent"]));
+  await way("List").tap();
+  await eventually(() => assert.deepEqual([asked(page, "view"), asked(page, "owner")], [null, "agent"]));
 
   // Several of a kind from a link, and what has no control: named, and one tap takes it away.
   await go(url("?due=overdue&project=NOVA,ORBIT"));
@@ -150,7 +158,7 @@ flow("tasks.sheet", { server: "empty", kinds: ["laptop"] }, async ({ page, go })
   const end = () => rows(page).first().evaluate((e) => Math.round(e.getBoundingClientRect().right));
   const before = await end();
   await links(page).first().click();
-  await panel(page).getByText("Notes of ATLAS-143").waitFor();
+  await panel(page).getByText(/^Notes of /).waitFor();
   assert.equal(await end(), before, "the rows behind the sheet stay as wide as they were");
 });
 
@@ -192,7 +200,7 @@ flow("tasks.address", desktop, async ({ page, go }) => {
   await eventually(() => assert.equal(query(page), "?project=ORBIT&owner=agent&status=todo&sort=title"));
   const found = await links(page).allTextContents();
   assert.deepEqual(found, ["Compare delivery times by region", "Replay events lost in the queue move"]);
-  assert.deepEqual(await headers(page), ["ORBIT · 2"], "under a status filter the header counts the rows it shows");
+  assert.deepEqual(await headers(page), ["ORBIT · 2"], "in another order they stand by project, and under a status filter the header counts the rows it shows");
   await page.reload();
   await settle(page);
   assert.deepEqual(await links(page).allTextContents(), found, "a reload shows the same");
@@ -278,7 +286,7 @@ flow("tasks.panel", desktop, async ({ page, go }) => {
   await comment(page).fill("");
 
   // The keys: ↑ and ↓ from a row, j and k from anywhere, one after the other, in the same entry.
-  await go(url(`?task=${id("ATLAS-143")}`));
+  await go(url(`?group=project&task=${id("ATLAS-143")}`));
   await panel(page).getByText("Notes of ATLAS-143").waitFor();
   const entries = await page.evaluate(() => history.length);
   const names = await links(page).allTextContents();
@@ -582,11 +590,12 @@ flow("tasks.create-asks", desktop, async ({ page, go }) => {
   dropTask("Answered over a date");
 });
 
-// By due date the project with the earliest one stands first; in any other order the projects stand as in the settings.
+// By project, and by due date: the project with the earliest one stands first; in any other order they stand as in the settings.
 flow("tasks.group-order", desktop, async ({ page, go }) => {
   await go("about:blank");
-  await go(url());
+  await go(url("?group=project"));
   assert.deepEqual(await headers(page), ["ATLAS · 9", "NOVA · 7", "ORBIT · 8"]);
+  assert.match(await page.locator(".dodd-page details > summary").first().innerText(), /4 of 13/);
   writeTask(ws, numbers["ORBIT-74"], { key: "ORBIT-74", title: "Collect feedback on the event browser", project: "ORBIT", priority: "p3", due: -30 });
   await eventually(async () => assert.deepEqual(await headers(page), ["ORBIT · 8", "ATLAS · 9", "NOVA · 7"]));
   assert.match(await rows(page).first().innerText(), /ORBIT-74/);
@@ -600,19 +609,19 @@ flow("tasks.groups", desktop, async ({ page, go }) => {
   const group = (name) => page.locator(".dodd-page details", { has: page.locator("summary", { hasText: name }) });
   const open = (name) => group(name).evaluate((e) => e.open);
   await go(url());
-  await group("ATLAS").locator("summary").click();
-  await eventually(async () => assert.equal(await open("ATLAS"), false));
+  await group("This week").locator("summary").click();
+  await eventually(async () => assert.equal(await open("This week"), false));
   await page.reload();
   await settle(page);
-  assert.deepEqual([await open("ATLAS"), await open("NOVA"), new URL(page.url()).search], [false, true, ""], "kept in the browser, not in the address");
+  assert.deepEqual([await open("This week"), await open("Overdue"), new URL(page.url()).search], [false, true, ""], "kept in the browser, not in the address");
   assert.equal((await expectCount(page))[0], 24, "a closed group is still counted");
   await go(url(`?task=${id("ATLAS-142")}`));
-  assert.equal(await open("ATLAS"), true, "a link to a task in a closed group shows it");
+  assert.equal(await open("This week"), true, "a link to a task in a closed group shows it");
   assert.ok(await row(page, RETRY).isVisible());
   await page.keyboard.press("Escape");
-  await eventually(async () => assert.equal(await open("ATLAS"), false, "and leaves it as it was kept"));
-  await group("ATLAS").locator("summary").click();
-  await eventually(async () => assert.equal(await open("ATLAS"), true));
+  await eventually(async () => assert.equal(await open("This week"), false, "and leaves it as it was kept"));
+  await group("This week").locator("summary").click();
+  await eventually(async () => assert.equal(await open("This week"), true));
 });
 
 // Check 5: a file that can't be read is a row that says so. No project counts it.

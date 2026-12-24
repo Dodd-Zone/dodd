@@ -67,17 +67,21 @@ test("the Tasks list", async () => {
   const listed = (query: string) => draw(query).titles;
   const OPEN = ["Rotate keys", "Draft the notes", "Vendor answer", "Plan the week", "Run the checks", "Renew the domain", FILE];
 
-  // First look: what is open, by project in the order of the settings, and those without one last.
+  // First look: what is open, by date. What is late stands before everything else, whichever project it is of.
   const plain = draw();
   assert.deepEqual([[...plain.titles].sort(), plain.count], [[...OPEN].sort(), "7 of 9"]);
-  assert.deepEqual(plain.groups, ["Can't be read · 1", "ATLAS · 3", "HOME · 2", "No project · 1"]);
-  assert.match(plain.html, /1 of 4/, "the progress of ATLAS: one of four is done, and the dropped one is not among them");
-  assert.deepEqual(draw("q=rotate").groups, ["ATLAS · 1"], "the header counts what is found, as the toolbar does");
+  assert.deepEqual(plain.groups, ["Can't be read · 1", "Overdue · 2", "This week · 2", "No date · 2"]);
+  assert.deepEqual(plain.titles.slice(1, 3), ["Vendor answer", "Rotate keys"]);
+  assert.deepEqual([draw("q=rotate").groups, draw("sort=due").groups], [["Overdue · 1"], plain.groups], "the header counts what is found, as the toolbar does");
+  // In any other order, or where it is asked for: by project in the order of the settings, and those without one last.
+  const byProject = draw("group=project");
+  for (const { groups } of [byProject, draw("sort=title")]) assert.deepEqual(groups, ["Can't be read · 1", "ATLAS · 3", "HOME · 2", "No project · 1"]);
+  assert.match(byProject.html, /1 of 4/, "the progress of ATLAS: one of four is done, and the dropped one is not among them");
   // By due date the project with the earliest one comes first, also "No project"; in any other order they stand as in the settings.
   const late = [...ROWS, task("Pay the hosting", "todo", { project: "HOME", due: "2026-12-10" }), task("Return the parcel", "todo", { due: "2026-12-12" })];
-  assert.deepEqual(draw("", late).groups, ["Can't be read · 1", "HOME · 3", "No project · 2", "ATLAS · 3"]);
+  assert.deepEqual(draw("group=project", late).groups, ["Can't be read · 1", "HOME · 3", "No project · 2", "ATLAS · 3"]);
   const same = [task("Newer", "todo", { project: "HOME", due: "2026-12-14", updated: "2026-12-15T08:00:00Z" }), ...ROWS];
-  assert.deepEqual(draw("", same).groups, ["Can't be read · 1", "ATLAS · 3", "HOME · 3", "No project · 1"], "on the same date as in the settings, whatever changed last");
+  assert.deepEqual(draw("group=project", same).groups, ["Can't be read · 1", "ATLAS · 3", "HOME · 3", "No project · 1"], "on the same date as in the settings, whatever changed last");
   assert.deepEqual(draw("sort=priority", late).groups, ["Can't be read · 1", "ATLAS · 3", "HOME · 3", "No project · 2"]);
   assert.deepEqual(draw("group=owner", late).groups, ["Can't be read · 1", "Me · 6", "Agent · 2"], "the other groups keep their own order");
   assert.deepEqual(plain.chosen, ["Project: All", "Owner: All", "Status: Open", "Sort: Due date"]);
@@ -147,11 +151,11 @@ test("the Tasks list", async () => {
   assert.deepEqual(draw("group=owner").groups, ["Can't be read · 1", "Me · 4", "Agent · 2"]);
   assert.deepEqual(draw("group=none").groups, []);
   // Under a status filter a header counts the rows it shows: they need not be open ones.
-  assert.deepEqual([draw("status=closed").groups, draw("status=doing").groups, draw("status=all&project=ATLAS").groups], [["ATLAS · 2"], ["ATLAS · 1"], ["ATLAS · 5"]]);
+  assert.deepEqual(["status=closed", "status=doing", "status=all&project=ATLAS"].map((q) => draw(`group=project&${q}`).groups), [["ATLAS · 2"], ["ATLAS · 1"], ["ATLAS · 5"]]);
 
   // More than one page of rows, and a link to a task far down: its row is there.
   const many = Array.from({ length: 130 }, (_, i) => task(`Task ${i}`, "todo", { project: i < 70 ? "ATLAS" : "HOME", due: `2027-01-${String(1 + (i % 28)).padStart(2, "0")}` }));
-  const long = draw("", many);
+  const long = draw("group=project", many);
   assert.deepEqual([long.rows.length, long.count, long.groups], [50, "130 of 130", ["ATLAS · 70"]]);
   const last = many[69]!;
   const linked = draw(`group=none&sort=title&task=${last.id}`, many);
@@ -163,7 +167,7 @@ test("the Tasks list", async () => {
   assert.match(draw("q=zzz").html, /No tasks match these filters.*Clear filters/s);
   assert.match(draw("", ROWS, { problems: [{ text: "The task settings can't be read", name: "content/tasks/settings.yaml", reason: "line 2" }] }).html, /task settings can(&#x27;|')t be read[\s\S]*settings\.yaml[\s\S]*line 2/);
   // By due date: what is late, then the next seven days, whatever the project.
-  assert.deepEqual(draw("group=due", late).groups, ["Can't be read · 1", "Overdue · 4", "This week · 2", "No date · 2"]);
+  for (const q of ["", "group=due", "group=due&sort=title"]) assert.deepEqual(draw(q, late).groups, ["Can't be read · 1", "Overdue · 4", "This week · 2", "No date · 2"], q);
   assert.deepEqual(draw("group=due&status=all", [...late, task("Next year", "todo", { due: "2027-01-10" })]).groups, ["Can't be read · 1", "Overdue · 4", "This week · 2", "Later · 1", "No date · 2", "Closed · 2"]);
   // The views are links to the same list, and today's date is marked.
   const views = (query: string) => [...draw(query).html.matchAll(/<a ([^>]*)>(?:<svg.*?<\/svg>)(List|Board)</g)].map(([, tag, name]) => [name, /href="([^"]*)"/.exec(tag!)![1]!.replaceAll("&amp;", "&"), tag!.includes('aria-current="page"')]);
