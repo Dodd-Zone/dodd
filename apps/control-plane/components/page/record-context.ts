@@ -47,7 +47,7 @@ export function useChange() {
 }
 
 /** Why a change failed, in words. A browser's own for "no answer" are "Failed to fetch" and the like. */
-export const reasonOf = (err: unknown): string => (err instanceof TypeError ? "The dashboard did not answer. Check the connection." : (err instanceof Error && inWords(err.message)) || "The change did not go through");
+export const reasonOf = (err: unknown): string => (err instanceof TypeError ? "The dashboard did not answer. Check the connection, then try again." : (err instanceof Error && inWords(err.message)) || "The change did not go through");
 
 /** For the kit, which stands around the record. */
 export function useChangeOf(record: Pick<OpenedRecord, "id" | "title" | "read"> | null) {

@@ -48,7 +48,7 @@ function Stray({ list, settings, id, count, onSaved }: Omit<Props, "unknown"> & 
       if (left.length) setError(`${left.map((task) => task.id).join(", ")} could not be moved: ${inWords(left[0]!.reason)}`);
       else toast(`${counted(answer.movedBy.find((m) => m.from === id && m.kind === NOUN[list])?.count ?? 0, "task")} moved to ${options.find((o) => o.value === to)!.label}`);
     } catch (e) {
-      setError(e instanceof TypeError ? "The dashboard did not answer. Check the connection." : e instanceof ApiError && e.status === 409 ? "The settings were changed elsewhere. They are read again; then try once more." : inWords((e as Error).message));
+      setError(e instanceof TypeError ? "The dashboard did not answer. Check the connection, then try again." : e instanceof ApiError && e.status === 409 ? "The settings were changed elsewhere. They are read again; then try once more." : inWords((e as Error).message));
     } finally {
       setBusy(false);
       void refreshWhenBack(router);
