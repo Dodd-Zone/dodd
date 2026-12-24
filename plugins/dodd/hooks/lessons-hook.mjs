@@ -68,7 +68,7 @@ import { SENDS_RE, findGitInvocations, mergesByTool } from "./git-guard-lib.mjs"
 import { evaluateGitGuard, needsGitGuard } from "./git-guard.mjs";
 import { REASON_MAX, askText, blockText, callId, commitsLock, exactCommand, shown, withoutProse, wordsAt } from "./guard-answers.mjs";
 import { HOME_NAMES, changesSwitch, programKind } from "./guard-program.mjs";
-import { commandWords, innerCommands, programName, withVariables, writtenWords } from "./guard-shell.mjs";
+import { innerCommands, namedWords, namesSet, programName, segmentsOf, simpleCommands, withVariables, withoutDocs, writtenWords } from "./guard-shell.mjs";
 import { readStdin } from "./hook-input.mjs";
 import { delegatedSession } from "./t3-delegation.mjs";
 import { activeHold, checkStageNow, formatNotices, lsRemoteHead, unreadFor } from "../../../packages/core-lib/src/notices.mjs";
@@ -446,7 +446,9 @@ const PROJECT_ACCESS_CLICK_RE = /\bgrant (\d+ selected|selected capabilities)\b|
 /** Shell constructs that hide what runs: with any of them, naming the state anywhere stops the call. */
 const SHELL_INDIRECT_RE = /\$\(|`|<<|\bxargs\b|\|\s*(sh|bash|zsh|dash|cmd|powershell|pwsh|iex|invoke-expression|ri|rm|del|remove-item)\b/i;
 /** The dashboard's addresses that take the user's answers: one question, or a round of them. Reading them is free, and `src/app/api/...` is a source file. */
-const ANSWER_ROUTE_RE = /(?<!\w[\\/]app[\\/])api[\\/]+(?:decisions|rounds)[\\/]/i;
+const ANSWER_ROUTE_RE = /(?<!\w[\\/]app[\\/])api[\\/]+(?:decisions|rounds)[\\/](?![^\s"'?#]*\.[cm]?[jt]sx?\b)/i;
+/** A route as an address, not as its source file in a checkout. */
+const asAddress = (re) => new RegExp(`(?<!\\w[\\\\/]app[\\\\/])${re.source}(?![^\\s"'?#]*\\.[cm]?[jt]sx?\\b)`, "i");
 /** SENDS_RE, and the forms of other programs and of code. */
 const sendsAnswer = (text) => SENDS_RE.test(text) || HIDDEN_BODY_RE.test(text) || /--post-data|\b(?:post|put|patch)\(|["'](?:POST|PUT|PATCH)["']/i.test(text);
 /** The lessons API (with or without a trailing slash) and the words that change approval. */
@@ -523,43 +525,6 @@ const READ_ONLY = new Set(["ls", "dir", "cat", "type", "more", "less", "head", "
 const GIT_READ_ONLY = new Set(["log", "show", "diff", "status", "grep", "blame", "ls-files", "ls-tree", "rev-parse", "cat-file"]);
 /** Programs that open a URL in the user's browser, as the first word of a command. */
 const BROWSER_LAUNCHERS = new Set(["start-process", "saps", "start", "xdg-open", "explorer", "open", "sensible-browser", "wslview", "x-www-browser"]);
-/**
- * Split a command into its simple commands at ; && || | and new lines outside quotes,
- * so `grep -E "a|b"` stays one command. With unbalanced quotes (`echo it's; rm x`)
- * it splits everywhere, so nothing hides behind a stray quote. `ends` gets what stands after each, where the quotes
- * are balanced.
- */
-function segmentsOf(text, ends = []) {
-  const t = String(text);
-  const out = [];
-  let cur = "";
-  let quote = "";
-  for (let i = 0; i < t.length; i++) {
-    const c = t[i];
-    if (quote) {
-      if (c === "\\" && quote === '"' && i + 1 < t.length) cur += c + t[++i];
-      else {
-        if (c === quote) quote = "";
-        cur += c;
-      }
-      continue;
-    }
-    if (c === '"' || c === "'") quote = c;
-    const two = t.slice(i, i + 2);
-    if (two === "||" || two === "&&" || c === ";" || c === "|" || c === "\n") {
-      out.push(cur);
-      cur = "";
-      ends.push(two === "||" || two === "&&" ? two : c);
-      if (two === "||" || two === "&&") i++;
-      continue;
-    }
-    cur += c;
-  }
-  if (quote) ends.length = 0;
-  if (quote) return t.split(/\|\||&&|[;|\n]/);
-  out.push(cur);
-  return out;
-}
 /** The program a segment runs: its first word after environment assignments, env, sudo, call and cmd /c. */
 function programOf(segment) {
   const words = segment.trim().split(/\s+/);
@@ -749,64 +714,106 @@ const heldNames = (ws) => [
   [ws, { ".dodd": "folder", "dodd.packs.lock.json": "lock", "dodd.packs.trust.json": "trust" }],
   [stateDirOf(ws), { lessons: "lessons", activation: "activation", "knowledge-updates": "knowledge", "machine.yaml": "registry", "pack-grants.json": "grant", "project-grants.json": "projectGrant" }],
 ];
-/** A wildcard as a pattern for one name. `dots`: `*` also stands for names that begin with a dot (PowerShell, find). */
+/** A wildcard as a pattern for one name; `{a,b}` is already written out (guard-shell.mjs). `dots`: `*` also stands for names that begin with a dot (PowerShell, find). */
 function wildcard(name, dots) {
-  const body = name.replace(/\[[^\]]*\]|\{[^}]*\}|[*?]|[.+^$()|\\[\]{}]/g, (c) => (c === "?" || c[0] === "[" && c.length > 1 ? "." : c === "*" || (c[0] === "{" && c.length > 1) ? ".*" : `\\${c}`));
-  return new RegExp(`^${dots || name.startsWith(".") || name.startsWith("{") ? "" : "(?!\\.)"}${body}$`, "i");
+  const body = name.replace(/\[[^\]]*\]|[*?]|[.+^$()|\\[\]{}]/g, (c) => (c === "?" || c[0] === "[" && c.length > 1 ? "." : c === "*" ? ".*" : `\\${c}`));
+  return new RegExp(`^${dots || name.startsWith(".") ? "" : "(?!\\.)"}${body}$`, "i");
 }
 const HOME_WORD_RE = /^(?:~|\$\{?(?:env:)?(?:HOME|USERPROFILE)\}?|%USERPROFILE%)(?=[\\/]|$)/i;
 const HERE_WORD_RE = /^(?:\$\{?PWD\}?|\$\(pwd\))(?=[\\/]|$)/i;
 const WS_WORD_RE = /^(?:\$\{?(?:env:)?DODD_HOME\}?|%DODD_HOME%)(?=[\\/]|$)/i;
-/** A path word of a command with the names filled in that every shell knows, and a drive as Git Bash and WSL write it. */
-function shellPath(word, ws) {
-  const w = word.replace(HOME_WORD_RE, () => os.homedir()).replace(HERE_WORD_RE, ".").replace(WS_WORD_RE, () => ws);
+/** A path word of a command with the names filled in that every shell knows, and a drive as Git Bash and WSL write it. A name in `own` was set by the command itself. */
+function shellPath(word, ws, own = new Set()) {
+  const name = /^\$\{?(?:env:)?(\w+)/i.exec(word)?.[1];
+  const w = own.has(name) ? word : word.replace(HOME_WORD_RE, () => os.homedir()).replace(HERE_WORD_RE, ".").replace(WS_WORD_RE, () => ws);
   return process.platform === "win32" ? w.replace(/^[\\/](?:(?:mnt|cygdrive)[\\/])?([a-z])(?=[\\/]|$)/i, "$1:/") : w;
+}
+/** A path that isn't written out: a variable, a substitution or a pattern. */
+const UNREAD_RE = /[$`*?[\]{}]|%\w+%/;
+/** The state folder in a path whose beginning isn't known, with a variable right behind it. */
+const STATE_THEN_RE = /(?:^|[\\/])\.dodd[\\/]+[^\\/]*[$`]/i;
+/** Programs that delete or move what the pipe before them lists. */
+const PIPE_REMOVES_RE = /^(?:rm|rmdir|mv|unlink|shred|remove-item|ri|del|rd|erase|move-item|mi|trash|rimraf)$/;
+/** One call's way to look up a path, for the texts it hands on as well: each path once. (A name that is a symbol doesn't go to the worker.) */
+const LOOKS = Symbol("looks");
+function lookFor(call, textOnly) {
+  const looks = (call[LOOKS] ??= {});
+  if (looks[textOnly]) return looks[textOnly];
+  const looked = new Map();
+  return (looks[textOnly] = (p) => {
+    if (!looked.has(p)) looked.set(p, (textOnly || /^[\\/]{2}/.test(p) ? foldCase : realTarget)(path.resolve(p)));
+    return looked.get(p);
+  });
 }
 /** Does a path end in the state folder? */
 const STATE_END_RE = /(?:^|[\\/])\.dodd[\\/.]*$/i;
+/** A longer path to the folder a step runs in counts as one that isn't known. */
+const FOLDER_MAX = 260;
 const CHANGES_FOLDER_RE = /^(cd|pushd|set-location|sl|chdir)$/;
 const NAMED_PART_RE = /\bpackages\/activation(?=\/(?:package\.json|node_modules)\b(?!\/\.\.))/g;
 /** Code that deletes, moves or writes a path that is written out in it. */
 const CODE_WRITES_RE = /\b(?:(rm|rmdir|unlink|rename|rmtree|removedirs|move)|writeFile|appendFile)(?:Sync)?\(\s*(["'`])([^"'`\n]+)\2/g;
 /** Claude Code's own command that switches the plugin off. */
 const PLUGIN_OFF_RE = /(?<![\w-])claude(?:\.exe|\.cmd)?\s+plugins?\s+(?:disable|uninstall|remove|rm)\b[^;&|\n]*\bdodd(?:@\S*)?(?![\w-])/i;
+/** Programs that delete or move, in a text that couldn't be read to its end. */
+const REMOVES_RE = /\b(?:rm|rmdir|rd|del|erase|unlink|rimraf|shred|mv|move|ri|remove-item|move-item|rmSync|rmtree|rmdirSync|unlinkSync|renameSync)\b/i;
+/** What makes a list shorter before something is deleted from it. */
+const FILTERS_RE = /^(?:grep|egrep|rg|where-object|\?|where|select-string|head|tail|select-object)$/;
 /** Programs that delete or move what a list names. */
 const LIST_REMOVES_RE = /\bxargs\b[^|;\n]*\b(?:rm|rmdir|mv|unlink|shred)\b/;
 
 /**
  * What a command writes, deletes or moves, path by path (guard-shell.mjs), resolved from the folders it can be in: the
  * whole state folder, also from above it or by a wildcard, and every protected path. A path that can't be read stops the
- * call only where it ends in `.dodd`, and not when the same command is judged with its variables filled in as well
- * (`filled`). Files elsewhere in .dodd are free.
+ * call where it ends in `.dodd` or goes on behind it with a name that isn't known, and not when the same command is
+ * judged with its variables filled in as well (`filled`). Files elsewhere in .dodd are free.
+ *
+ * A program that isn't known to be harmless (guard-shell.mjs, namedWords) is stopped as soon as it names `.dodd` as a
+ * whole, a protected part, the installed Dodd or a file that switches its hooks on: what it does with it isn't known.
  */
 function* writtenReasons(call, command, textOnly, filled) {
   const { ws, cwd, env, inside } = call;
   // Claude Code runs a command in the session's folder; for the others, and for a command inside a command, it isn't known.
   const known = !inside && (env.DODD_HARNESS || "claude-code") === "claude-code";
-  const looked = new Map();
-  const look = (p) => {
-    if (!looked.has(p)) looked.set(p, (textOnly || /^[\\/]{2}/.test(p) ? foldCase : realTarget)(path.resolve(p)));
-    return looked.get(p);
-  };
+  const look = lookFor(call, textOnly);
   const live = look(stateDirOf(ws));
-  const text = commandSkeleton(command);
+  // The text of a here-document is judged with givenReasons, or only saved; the rest of the line that begins it counts.
+  const text = withoutDocs(emptyMessages(command), call.tool === "PowerShell");
   const ends = [];
   const steps = segmentsOf(text, ends);
+  const own = new Set();
   // The folders the next step can be in: after `cd x &&` only x, after `cd x;` also the one before, because cd can fail.
   let folders = [cwd];
   let all = [cwd];
+  /** What a full path belongs to. */
+  const kinds = (call[LOOKS].kinds ??= new Map());
+  const kindOf = (full, gone) => {
+    const key = `${textOnly} ${gone} ${full}`;
+    if (!kinds.has(key)) kinds.set(key, protectedKind(full, ws, cwd, look) || programKind(full, { ws, env, look, whole: gone }));
+    return kinds.get(key);
+  };
   /** The kind that writing `word` in this way reaches, or "". */
-  const reached = (word, how, dots) => {
-    const p = shellPath(word, ws);
+  const reached = (word, how, dots, into = false) => {
+    const p = shellPath(word, ws, own);
     const from = path.isAbsolute(p) ? [cwd] : folders;
-    if (/[$`*?[\]{}]|%\w+%/.test(p)) {
-      const [, dir, name] = /^(.*[\\/])?([^\\/]*)[\\/]*$/s.exec(p) ?? [];
-      if (/[*?[{]/.test(name) && !/[$`*?[\]{}]|%\w+%/.test(dir ?? "")) {
+    if (UNREAD_RE.test(p)) {
+      // Up to the first name that isn't written out: the folder, that name, and what follows.
+      const [, dir = "", name = "", rest = ""] = /^((?:[^\\/$`*?[\]{}%]*[\\/]+)*)([^\\/]*)([^]*)$/.exec(p) ?? [];
+      const last = /^[\\/]*$/.test(rest);
+      const variable = /[$`]|%\w+%/.test(name);
+      const starts = from.map((f) => look(path.resolve(f, dir || ".")));
+      if (/[*?[]/.test(name) && !variable && (last || how !== "write")) {
         const re = wildcard(name, dots);
         for (const [folder, names] of heldNames(ws)) {
           const held = Object.keys(names).find((n) => re.test(n));
-          if (held && from.some((f) => look(path.resolve(f, dir ?? ".")) === look(folder))) return names[held];
+          if (held && (last || names[held] !== "folder") && starts.includes(look(folder))) return names[held];
         }
+      }
+      // A variable right behind .dodd may be any of its parts.
+      if (variable && !filled && (starts.includes(live) || STATE_THEN_RE.test(p))) return "folder";
+      for (const f of dir ? from : []) {
+        const kind = kindOf(path.resolve(f, dir), false);
+        if (kind) return kind;
       }
       return how !== "write" && !filled && STATE_END_RE.test(p) ? "folder" : "";
     }
@@ -814,29 +821,58 @@ function* writtenReasons(call, command, textOnly, filled) {
       const full = path.resolve(f, p);
       const target = look(full);
       if ((how === "gone" && within(live, target)) || (how === "over" && target === live)) return "folder";
-      const kind = protectedKind(full, ws, cwd, look) || programKind(full, { ws, env, look, whole: how !== "write" });
+      const kind = kindOf(full, how === "gone");
       if (kind) return kind;
     }
-    return how !== "write" && !path.isAbsolute(p) && (!known || !folders.length) && STATE_END_RE.test(p) ? "folder" : "";
+    // In a folder that isn't known: `.dodd` itself, but not a copy of one that gets its place in another folder.
+    return how !== "write" && !path.isAbsolute(p) && (!known || !folders.length) && (into ? /^(?:\.{1,2}[\\/]+)*\.dodd[\\/.]*$/i : STATE_END_RE).test(p) ? "folder" : "";
   };
+  const removesList = LIST_REMOVES_RE.test(text);
+  const judged = new Map();
+  /** What the steps of this pipe have listed so far, for a program that deletes what it is handed. */
+  let piped = [];
+  let fewer = false;
   for (const [i, step] of steps.entries()) {
     if (i > 0 && !/^(?:&&|\|)$/.test(ends[i - 1] ?? "")) folders = all;
-    const words = commandWords(step);
-    if (!words.length) continue;
-    const program = programName(words[0]);
-    if (CHANGES_FOLDER_RE.test(program)) {
-      const to = shellPath(words.slice(1).find((w) => !/^[-/]\w?$/.test(w) && !/^-/.test(w)) ?? "~", ws);
-      const next = /[$`*?]/.test(to) ? [] : [...new Set((folders.length ? folders : [cwd]).map((f) => path.resolve(f, to)))];
-      folders = next;
-      all = [...new Set([...all, ...next])].slice(-20);
-      continue;
+    if (ends[i - 1] !== "|") {
+      piped = [];
+      fewer = false;
     }
-    for (const { word, how } of writtenWords(words)) {
-      const kind = reached(word, how, call.tool === "PowerShell" || program === "find");
-      if (kind) yield hit(kind, shown(step));
+    for (const name of step.includes("=") ? namesSet(step) : []) own.add(name);
+    // The same step in the same folders was judged before; in a pipe it also hands something on, and a `cd` moves.
+    const before = judged.get(folders) ?? judged.set(folders, new Set()).get(folders);
+    if (ends[i] !== "|" && ends[i - 1] !== "|" && before.has(step)) continue;
+    if (!/\b(?:cd|pushd|set-location|sl|chdir)\b/i.test(step)) before.add(step);
+    for (const words of simpleCommands(step)) {
+      const program = programName(words[0]);
+      if (CHANGES_FOLDER_RE.test(program)) {
+        const to = shellPath(words.slice(1).find((w) => !/^[-/]\w?$/.test(w) && !/^-/.test(w)) ?? "~", ws, own);
+        const next = /[$`*?]/.test(to) ? [] : [...new Set((folders.length ? folders : [cwd]).map((f) => path.resolve(f, to)).filter((f) => f.length < FOLDER_MAX))];
+        folders = next;
+        if (next.some((f) => !all.includes(f))) all = [...new Set([...all, ...next])].slice(-20);
+        continue;
+      }
+      const dots = call.tool === "PowerShell" || program === "find";
+      const writes = writtenWords(words);
+      for (const { word, how, into } of writes) {
+        const kind = reached(word, how, dots, into);
+        if (kind) yield hit(kind, shown(step));
+      }
+      for (const word of namedWords(words)) {
+        const kind = STATE_END_RE.test(word) ? reached(word, "gone", dots) : reached(word, "write", dots);
+        if (kind) yield hit(kind, shown(step));
+      }
+      if (piped.length && PIPE_REMOVES_RE.test(program) && !writes.some((w) => w.how === "gone")) {
+        for (const word of piped) {
+          const kind = reached(word, fewer ? "write" : "gone", true);
+          if (kind) yield hit(kind, shown(steps.slice(Math.max(0, i - 1), i + 1).join("|")));
+        }
+      }
+      if (FILTERS_RE.test(program) || words.some((w) => /^-(?:i?name|include|exclude|filter|file|newer|mtime|size)$/i.test(w))) fewer = true;
+      if (/^(?:ls|dir|gci|get-childitem|gi|get-item|find|echo|printf)$/.test(program)) piped.push(...words.slice(1).filter((w) => !/^-/.test(w)));
+      const listed = removesList && words.find((w) => STATE_END_RE.test(w));
+      if (listed && reached(listed, "gone", true)) yield hit("folder", shown(step));
     }
-    const listed = LIST_REMOVES_RE.test(text) && words.find((w) => STATE_END_RE.test(w));
-    if (listed && reached(listed, "gone", true)) yield hit("folder", shown(step));
   }
   const off = PLUGIN_OFF_RE.exec(text);
   if (off) yield hit("hooks", shown(off[0]));
@@ -864,16 +900,48 @@ function* writtenReasons(call, command, textOnly, filled) {
 function* givenReasons(call, command, filled, textOnly) {
   const powershell = call.tool === "PowerShell";
   const seen = new Set([command]);
-  const inner = [command, ...filled].flatMap((text) => innerCommands(text, { powershell, withoutMessages: emptyMessages }));
-  for (const [texts, inside] of [[filled, false], [inner, true], [inner.flatMap(withVariables), true]]) {
+  let cut = false;
+  const innerOf = (text) => {
+    const inner = innerCommands(text, { powershell, withoutMessages: emptyMessages });
+    cut ||= inner.cut;
+    return inner;
+  };
+  const filledOf = (text) => {
+    const texts = withVariables(text);
+    cut ||= texts.cut;
+    return texts;
+  };
+  const inner = [...new Set([command, ...filled].flatMap(innerOf))];
+  // More than can be judged in time: the first ones, and the text as it stands.
+  let room = GIVEN_TEXT_MAX;
+  if (cut || inner.length > GIVEN_MAX) yield* cutReasons(command);
+  else if (filled.cut) yield* cutReasons(emptyMessages(command));
+  for (const [texts, inside] of [[filled, false], [inner, true], [inner.slice(0, GIVEN_MAX).flatMap(filledOf), true]]) {
     for (const text of texts) {
       if (seen.has(text)) continue;
       seen.add(text);
+      room -= text.length + 200;
+      if (room < 0 || seen.size > 2 * GIVEN_MAX) {
+        yield* cutReasons(command);
+        return;
+      }
       // After `do` and `then` a command begins; and in a loop over packages, two names in this one are no way to its code.
       const steps = text.replace(/(^|[;\n])[ \t]*(?:do|then|else)[ \t]+/g, "$1 ").replace(NAMED_PART_RE, "packages/named");
       yield* approvalReasons({ ...call, input: { command: steps }, given: true, inside, relief: undefined, long: false }, textOnly);
     }
   }
+}
+
+/** How many texts a call may hand on to be judged, and how long they may be together. */
+const GIVEN_MAX = 200;
+const GIVEN_TEXT_MAX = 400_000;
+/** A command that couldn't be read to its end: it is stopped when it names protected state at all, or deletes and names .dodd. */
+function* cutReasons(command) {
+  const text = unquote(withoutDocs(command));
+  yield* shellState(text);
+  const trust = trustWords(text);
+  if (trust) yield hit("trust", trust);
+  if (REMOVES_RE.test(text) && /\.dodd\b/i.test(text)) yield hit("folder", wordsAt(text, /\.dodd\b[^\s]*/i));
 }
 
 /** What stopped a call: the kind of thing it reaches and the words that say so. */
@@ -1237,7 +1305,7 @@ function* approvalReasons(call, textOnly = false) {
     // The same routes with a content that can't be read here.
     const hidden = segmentsOf(text).filter((s) => HIDDEN_BODY_RE.test(s)).map(unquote);
     for (const [re, kind] of [[APPROVE_ROUTE_RE, "lessons"], [ACTIVATION_ROUTE_RE, "activation"], [KNOWLEDGE_ROUTE_RE, "knowledge"]]) {
-      const words = inStep(hidden, (s) => wordsAt(decoded(s), re));
+      const words = inStep(hidden, (s) => wordsAt(decoded(s), asAddress(re)));
       if (words) yield hit(kind, words);
     }
     const answers = inStep(segmentsOf(text).filter(sendsAnswer).map(unquote), (s) => wordsAt(decoded(s), ANSWER_ROUTE_RE));
@@ -1257,8 +1325,9 @@ function* approvalReasons(call, textOnly = false) {
       yield* writtenReasons(call, full, textOnly, filled.length > 0);
       if (!call.given) yield* givenReasons(call, full, filled, textOnly);
     } catch (e) {
-      // A long call that can't be read to its end is not done (inWorker). A short one keeps what the checks above say.
+      // A long call that can't be read to its end is not done (inWorker). In a short one the text as it stands decides.
       if (long) throw e;
+      yield* cutReasons(full);
     }
   } else if (FILE_TOOLS.test(tool)) {
     const kind = protectedKind(filePath(args), ws, cwd);
@@ -1310,7 +1379,8 @@ function* approvalReasons(call, textOnly = false) {
     for (const v of lines) {
       const kind = protectedKind(v, ws, cwd, look);
       if (kind === "trust") trust ||= pathWords(v);
-      else if (kind) yield hit(kind, pathWords(v));
+      // The answers and reports may be read.
+      else if (kind && (kind !== "answers" || WRITING_TOOL_RE.test(tool))) yield hit(kind, pathWords(v));
       else if (WRITING_TOOL_RE.test(tool) && path.isAbsolute(sameFile(v))) {
         const at = programKind(path.resolve(sameFile(v)), { ws, env, look });
         if (at) yield hit(at, pathWords(v));
@@ -1325,12 +1395,14 @@ function* approvalReasons(call, textOnly = false) {
     if (activationRoute) yield hit("activation", activationRoute);
     const applyRoute = APPLY_ACTION_RE.test(text) && inStrings(KNOWLEDGE_ROUTE_RE, decoded);
     if (applyRoute) yield hit("knowledge", applyRoute);
-    const answerRoute = (sendsAnswer(text) || strings.some((v) => /^\s*(?:POST|PUT|PATCH)\s*$/i.test(v))) && inStrings(ANSWER_ROUTE_RE, decoded, lines);
+    // Dodd's own tools send no request: there an address only stands in a text.
+    const answerRoute = !DODD_TOOL_RE.test(tool) && (sendsAnswer(text) || strings.some((v) => /^\s*(?:POST|PUT|PATCH)\s*$/i.test(v))) && inStrings(ANSWER_ROUTE_RE, decoded, lines);
     if (answerRoute) yield hit("answers", answerRoute);
     if (trust) yield hit("trust", trust);
   }
 }
 
+const DODD_TOOL_RE = /^mcp__(?:plugin_dodd_)?dodd__/;
 /** An MCP tool that writes files, by its name: the installed program is often read. */
 const WRITING_TOOL_RE = /__\w*(?:write|edit|create|move|rename|delete|remove|append|patch|replace|insert|save|copy)\w*$/i;
 /** The end of a path, which names the protected file. Never empty: where the words say that something was found, "" would let it pass. */

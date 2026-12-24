@@ -1,11 +1,159 @@
 // How the approval guard (lessons-hook.mjs) and the release hold (git-guard-lib.mjs) read a shell command: the commands
-// that stand inside it, its plain variables, and the paths it writes.
+// that stand inside it, its plain variables, the program behind a wrapper, and the paths it writes.
 //
 // It only finds more to look at. What stands in a command is checked as before; what these functions return is checked
-// besides, so a wrong reading here can stop a call and never lets one pass.
+// besides, so a wrong reading here can stop a call and never lets one pass. No limit is silent: a list that was cut
+// says so (`cut`), and the guards then judge the text as it stands.
 
 import os from "node:os";
 import path from "node:path";
+
+/**
+ * Split a command into its simple commands at ; && || | and new lines outside quotes,
+ * so `grep -E "a|b"` stays one command. With unbalanced quotes (`echo it's; rm x`)
+ * it splits everywhere, so nothing hides behind a stray quote. `ends` gets what stands after each, where the quotes
+ * are balanced.
+ */
+export function segmentsOf(text, ends = []) {
+  const t = String(text);
+  const out = [];
+  let cur = "";
+  let quote = "";
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (quote) {
+      if (c === "\\" && quote === '"' && i + 1 < t.length) cur += c + t[++i];
+      else {
+        if (c === quote) quote = "";
+        cur += c;
+      }
+      continue;
+    }
+    if (c === '"' || c === "'") quote = c;
+    const two = t.slice(i, i + 2);
+    if (two === "||" || two === "&&" || c === ";" || c === "|" || c === "\n") {
+      out.push(cur);
+      cur = "";
+      ends.push(two === "||" || two === "&&" ? two : c);
+      if (two === "||" || two === "&&") i++;
+      continue;
+    }
+    cur += c;
+  }
+  if (quote) ends.length = 0;
+  if (quote) return t.split(/\|\||&&|[;|\n]/);
+  out.push(cur);
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// The words of a simple command
+// ---------------------------------------------------------------------------
+
+export const programName = (word) => String(word ?? "").replace(/^.*[\\/]/, "").toLowerCase().replace(/\.(?:exe|cmd)$/, "");
+
+/** Words that only stand before a command. */
+const BEFORE = /^(?:command|builtin|exec|call|then|do|else|elif|if|while|until|!|&|\{|\(|[\w-]+\(\)|try|finally)$/i;
+/** Programs that run the one behind them, each with its options that take a value. */
+const WRAPPERS = {
+  env: /^(?:-u|--unset|-C|--chdir)$/,
+  sudo: /^-[ughpCTRrtD]$/,
+  doas: /^-[uC]$/,
+  time: /^-[fo]$/,
+  nohup: null,
+  setsid: null,
+  winpty: null,
+  busybox: null,
+  timeout: /^(?:-[sk]|--signal|--kill-after)$/,
+  nice: /^(?:-n|--adjustment)$/,
+  ionice: /^-[cnp]$/,
+  stdbuf: /^-[ioe]$/,
+  xargs: /^(?:-[InPdLsEa]|--(?:max-args|max-procs|delimiter|replace|arg-file))$/,
+  npx: /^(?:-p|--package)$/,
+  pnpx: /^(?:-p|--package)$/,
+  bunx: /^(?:-p|--package)$/,
+};
+/** `npm exec`, `pnpm dlx`: two words that run what follows. */
+const RUNS_NEXT_RE = /^(?:npm (?:exec|x)|pnpm (?:exec|dlx)|yarn (?:exec|dlx)|bun x)$/;
+
+/** `a{b,c}d` as `abd acd`; 64 words at most, else as it stands. */
+function braces(word) {
+  let out = [word];
+  for (let round = 0; round < 6; round++) {
+    const next = out.flatMap((w) => {
+      const m = /^([^]*?)(?<!\$)\{([^{}\s]*,[^{}\s]*)\}([^]*)$/.exec(w);
+      return m ? m[2].split(",").map((part) => m[1] + part + m[3]) : [w];
+    });
+    if (next.length > 64) return [word];
+    if (next.length === out.length) break;
+    out = next;
+  }
+  return out;
+}
+
+const ESCAPED = { n: "\n", t: "\t", r: "\r" };
+/** Every word of a text without its quotes, a redirect and its file as words of their own. */
+function allWords(text) {
+  const spaced = String(text).replace(/"(?:[^"\\]|\\[^])*"|'[^']*'|(?<=[^\s=<>(&*\\-])(?<!(?:^|\s)\d)>{1,2}(?=[^&>=])/g, (m) => (m[0] === ">" ? ` ${m}` : m));
+  return [...spaced.matchAll(/(?:\$'(?:[^'\\]|\\[^])*'|"(?:[^"\\]|\\[^])*"|'[^']*'|[^\s"'])+/g)].flatMap(([w]) => {
+    const word = /^\{[^{}\s]*,[^{}\s]*\}/.test(w) ? w : w.replace(/^[({]+(?=.)/, "");
+    if (!/["']/.test(word)) return braces(word);
+    const whole = (s) => s.replace(/\$'((?:[^'\\]|\\[^])*)'|"((?:[^"\\]|\\[^])*)"|'([^']*)'/g, (all, c, a, b) => (c !== undefined ? c.replace(/\\([^])/g, (x, e) => ESCAPED[e] ?? e) : a ?? b));
+    // Braces count only outside quotes: `"a b"/{c,d}`.
+    return /\{[^{}"'\s]*,[^{}"'\s]*\}/.test(word) ? braces(word).map(whole) : [whole(word)];
+  });
+}
+
+/** The words from the program on: without assignments, `do`, a label of `case`, and wrapper programs with their options. */
+function fromProgram(words) {
+  let i = 0;
+  const labels = /^case$/i.test(words[0] ?? "") ? words.findIndex((w, at) => at > 2 && w.endsWith(")")) : -1;
+  if (labels > 0) i = labels + 1;
+  else if (/^[^()\s]+\)$/.test(words[0] ?? "")) i = 1;
+  for (;;) {
+    while (i < words.length && (/^[A-Za-z_]\w*=/.test(words[i]) || BEFORE.test(words[i]))) i++;
+    if (/^function$/i.test(words[i] ?? "")) {
+      i += 2;
+      continue;
+    }
+    // `$x = Get-Content a`
+    if (/^\$[\w:]+$/.test(words[i] ?? "") && words[i + 1] === "=") {
+      i += 2;
+      continue;
+    }
+    const name = programName(words[i]);
+    if (name === "cmd") {
+      i++;
+      while (/^\/\w$/.test(words[i] ?? "")) i++;
+      break;
+    }
+    if (Object.hasOwn(WRAPPERS, name) && i + 1 < words.length) {
+      i++;
+      for (; /^-./.test(words[i] ?? ""); i++) if (WRAPPERS[name]?.test(words[i])) i++;
+      if (name === "timeout") i++;
+      continue;
+    }
+    if (RUNS_NEXT_RE.test(`${name} ${words[i + 1]}`)) {
+      i += 2;
+      while (/^-/.test(words[i] ?? "")) i++;
+      continue;
+    }
+    break;
+  }
+  return words.slice(i);
+}
+
+/** The words of one simple command without their quotes, from its program on. */
+export const commandWords = (segment) => fromProgram(allWords(segment));
+/** The same where `&` may stand between two commands: each with its words. */
+export function simpleCommands(segment) {
+  const out = [[]];
+  for (const w of allWords(segment)) {
+    if (w === "&" && out.at(-1).length) out.push([]);
+    else out.at(-1).push(w);
+  }
+  return out.map(fromProgram).filter((words) => words.length);
+}
 
 // ---------------------------------------------------------------------------
 // The commands inside a command
@@ -19,13 +167,22 @@ const SHELL_ARG_RE = new RegExp(String.raw`(?:^|[\s;&|(])${SHELL_NAME}\s+(?:[-/]
 const HEREDOC_RE = /<<-?[ \t]*(?:(['"])([A-Za-z_][\w.-]*)\1|(\\?)([A-Za-z_][\w.-]*))/y;
 /** A here-document that is only printed: the form in which a commit or PR text is handed over. */
 const PRINTED_RE = /^\s*cat\s+<<-?\s*(['"]?)([A-Za-z_][\w.-]*)\1[ \t]*\n[\s\S]*\n[^\S\n]*\2\s*$/;
+/** How deep a command is read into itself, and how many commands inside one are. */
+const DEPTH_MAX = 200;
+const LEVELS_MAX = 8;
+const INNER_MAX = 200;
 
 /**
  * Read `text` from `i` up to `closer` ("" the end, ")" of a substitution, '"' of a string, "body" a here-document whose
  * substitutions run) and return where that is. Into `found`: `subs`, the substitutions at this level; `shells`,
- * here-documents that a shell reads; `cuts`, the places of the other here-documents, which are only text.
+ * here-documents that a shell reads; `cuts`, the places of the other here-documents, which are only text; `docs`, the
+ * places of all; `limit.cut`, set when it is nested too deep to be read.
  */
-function read(text, i, closer, found, ps, quiet = false) {
+function read(text, i, closer, found, ps, quiet = false, level = 0) {
+  if (level > DEPTH_MAX) {
+    found.limit.cut = true;
+    return text.length;
+  }
   const inText = closer === '"' || closer === "body";
   const escape = ps ? "`" : "\\";
   const docs = [];
@@ -45,7 +202,7 @@ function read(text, i, closer, found, ps, quiet = false) {
         continue;
       }
       if (c === '"') {
-        i = read(text, i + 1, '"', found, ps, quiet);
+        i = read(text, i + 1, '"', found, ps, quiet, level + 1);
         continue;
       }
       if (c === "#" && (i === 0 || /[\s;&|(]/.test(text[i - 1]))) {
@@ -79,11 +236,12 @@ function read(text, i, closer, found, ps, quiet = false) {
             to = nl < 0 ? text.length : nl + 1;
           }
           const body = text.slice(from, to);
+          if (closer === "") found.docs.push([from, next]);
           if (TO_SHELL_RE.test(line)) {
             if (!quiet) found.shells.push(body);
           } else {
             found.cuts.push([from, to]);
-            if (doc.runs) read(body, 0, "body", { ...found, cuts: [] }, ps, quiet);
+            if (doc.runs) read(body, 0, "body", { ...found, cuts: [], docs: [] }, ps, quiet, level + 1);
           }
           i = next; // the line end after it
         }
@@ -99,7 +257,7 @@ function read(text, i, closer, found, ps, quiet = false) {
       if (!inText) depth += 2;
       i += 2;
     } else if ((c === "$" || (!inText && (c === "<" || c === ">"))) && text[i + 1] === "(") {
-      const end = read(text, i + 2, ")", found, ps, true);
+      const end = read(text, i + 2, ")", found, ps, true, level + 1);
       if (!quiet) found.subs.push(text.slice(i + 2, end));
       i = end;
     } else if (c === "`") {
@@ -112,26 +270,85 @@ function read(text, i, closer, found, ps, quiet = false) {
   return text.length;
 }
 
+const readAll = (text, powershell) => {
+  const found = { subs: [], shells: [], cuts: [], docs: [], limit: { cut: false } };
+  read(text, 0, "", found, powershell);
+  return found;
+};
+const without = (text, places) => places.sort((a, b) => b[0] - a[0]).reduce((kept, [from, to]) => kept.slice(0, from) + kept.slice(to), text);
+
+/** The command without the texts of its here-documents; the rest of the line that begins one stays. */
+export const withoutDocs = (text, powershell = false) => (text.includes("<<") ? without(text, readAll(text, powershell).docs) : text);
+
+const POSIX_SHELL_RE = /^(?:ba|z|da|k|a)?sh$/;
+const POWERSHELL_RE = /^(?:powershell|pwsh)$/;
+/** The text that a simple command gives to a shell to run, or "". `piped`: what the step before it prints into it. */
+function textForShell(words, piped) {
+  let [first, ...rest] = words;
+  let name = programName(first);
+  if (name === "find") {
+    const at = rest.findIndex((w) => /^-(?:exec|execdir|ok|okdir)$/.test(w));
+    if (at < 0) return "";
+    [first, ...rest] = fromProgram(rest.slice(at + 1));
+    name = programName(first);
+  }
+  if (name === "eval" || name === "iex" || name === "invoke-expression") return rest.join(" ");
+  if (name === "trap") return rest[0] ?? "";
+  if (name === "wsl") {
+    while (/^-/.test(rest[0] ?? "")) rest = rest.slice(/^(?:-d|-u|--distribution|--user|--cd)$/.test(rest[0]) ? 2 : 1);
+    return rest.length ? `${textForShell(rest, "")}\n${rest.join(" ")}` : "";
+  }
+  const posix = POSIX_SHELL_RE.test(name);
+  if (!posix && !POWERSHELL_RE.test(name)) return "";
+  const at = rest.findIndex((w) => (posix ? /^-[A-Za-z]*c$/ : /^-c(?:o(?:m(?:m(?:a(?:nd?)?)?)?)?)?$/i).test(w));
+  if (at >= 0) return posix ? rest[at + 1] ?? "" : rest.slice(at + 1).join(" ");
+  const here = rest.findIndex((w) => w.startsWith("<<<"));
+  if (here >= 0) return rest[here].slice(3) || rest[here + 1] || "";
+  // A shell without a script reads its commands from the pipe.
+  return piped && !rest.some((w, i) => /^[^-<>]/.test(w) && !/^-[oO]$/.test(rest[i - 1] ?? "")) ? piped : posix ? "" : rest.filter((w) => !/^-/.test(w)).join(" ");
+}
+/** What echo or printf prints. */
+function printed(words) {
+  const name = programName(words[0]);
+  if (name === "echo" || name === "write-output") return words.slice(1).filter((w) => !/^-[neE]+$/.test(w)).join(" ").replace(/\\n/g, "\n");
+  return name === "printf" ? words.slice(1).join("\n").replace(/\\n/g, "\n") : "";
+}
+
 /**
- * The commands a shell runs inside this one, at any depth (100 at most): substitutions, also those in a message or an
- * echo, and texts handed to a shell as a string or a here-document. A text that is only saved or printed is none.
- * `withoutMessages` empties the messages of a command, in which such a string is only named.
+ * The commands a shell runs inside this one, at any depth: substitutions, also those in a message or an echo, and texts
+ * handed to a shell as a string, a here-document or through a pipe. A text that is only saved or printed is none.
+ * `withoutMessages` empties the messages of a command, in which such a string is only named. `cut` on the list: there
+ * are more than it holds.
  */
 export function innerCommands(command, { powershell = false, withoutMessages = (text) => text } = {}) {
   const out = [];
+  out.cut = false;
   const visit = (text, depth) => {
-    const found = { subs: [], shells: [], cuts: [] };
-    read(text, 0, "", found, powershell);
-    let kept = text;
-    for (const [from, to] of found.cuts.sort((a, b) => b[0] - a[0])) kept = kept.slice(0, from) + kept.slice(to);
+    const found = readAll(text, powershell);
+    if (found.limit.cut) out.cut = true;
+    const kept = without(text, found.cuts);
     const given = [...withoutMessages(kept).matchAll(SHELL_ARG_RE)].map((m) => (m[1][0] === "'" ? m[1].slice(1, -1) : m[1].slice(1, -1).replace(/\\(["$`\\])/g, "$1")));
-    for (const inner of [...found.subs, ...found.shells, ...given]) {
-      if (!inner.trim() || out.length >= 100) continue;
+    const ends = [];
+    let before = "";
+    for (const [i, step] of segmentsOf(without(text, found.docs), ends).entries()) {
+      const all = simpleCommands(step);
+      for (const words of all) {
+        const text = textForShell(words, ends[i - 1] === "|" ? before : "");
+        if (text) given.push(text);
+      }
+      before = all.length ? printed(all.at(-1)) : "";
+    }
+    for (const inner of new Set([...found.subs, ...found.shells, ...given])) {
+      if (!inner.trim() || inner === text) continue;
+      if (out.length >= INNER_MAX || depth >= LEVELS_MAX) {
+        out.cut = true;
+        break;
+      }
       if (!PRINTED_RE.test(inner)) out.push(inner);
-      if (depth < 4) visit(inner, depth + 1);
+      visit(inner, depth + 1);
     }
   };
-  if (/[$<>]\(|`|<<|\b(?:sh|powershell|pwsh|cmd|iex|eval)\b|\w(?:sh)\b/i.test(command)) visit(String(command), 0);
+  if (/[$<>]\(|`|<<|\b(?:sh|powershell|pwsh|cmd|iex|eval|trap|wsl|invoke-expression)\b|\w(?:sh)\b/i.test(command)) visit(String(command), 0);
   return out;
 }
 
@@ -139,111 +356,237 @@ export function innerCommands(command, { powershell = false, withoutMessages = (
 // Plain variables
 // ---------------------------------------------------------------------------
 
-/** `NAME=value`, `$NAME = "value"` in PowerShell, with a value that is plain text or a new temporary folder. */
-const SET_RE = /(?<=^|[\n;&|({]|\b(?:export|declare|local|readonly|set|then|do)\s)[ \t]*(?:\$(?:env:)?)?([A-Za-z_]\w*)[ \t]*=[ \t]*(?:"([^"$`\n]*)"|'([^'\n]*)'|"?(\$\(mktemp\b[^()\n]*\))"?|([^\s"'`$;&|()<>]+))(?=[\s;&|)}]|$)/g;
-const LOOP_RE = /\bfor[ \t]+([A-Za-z_]\w*)[ \t]+in[ \t]+([^\n;$`()]+)(?=[;\n])/g;
-/** A command longer than this is read as it stands. */
-const FILL_MAX = 4000;
+/** A value: plain text, quoted or not, other variables, and a new temporary folder or the current one. */
+const REF = String.raw`\$(?:\{[^{}\s]*\}|\((?:mktemp|pwd)\b[^()\n]*\)|(?![({]))`;
+const VALUE = String.raw`(?:"(?:[^"$${"`"}\n]|${REF})*"|'[^'\n]*'|[^\s"'${"`"}$;&|()<>]|${REF})+`;
+const SET_RE = new RegExp(String.raw`(?<=^|[\n;&|({]|\b(?:export|declare|local|readonly|set|then|do)\s)[ \t]*(?:\$(?:env:)?)?([A-Za-z_]\w*)[ \t]*=[ \t]*(${VALUE})(?=[\s;&|)}]|$)`, "g");
+const LOOP_RE = /\bfor(?:each)?[ \t]+([A-Za-z_]\w*)[ \t]+in[ \t]+([^\n;`()]+)(?=[;\n])/g;
+const NAME_RE = /\$(?:\{(?:env:)?(\w+)(?::?[-=]([^{}$]*))?\}|(?:env:)?(\w+))(?![ \t]*=[^=])/g;
+const TEMP_RE = /^(?:TMPDIR|TEMP|TMP|RUNNER_TEMP)$/;
+/** How much text the filled in commands of one call may have together, and how many they may be. */
+const FILL_TEXT_MAX = 200_000;
+const FILL_MAX = 64;
 
 /** A here-document with a quoted end word: nothing in it is filled in. */
-const QUOTED_DOC_RE = /<<-?[ \t]*(['"])([A-Za-z_][\w.-]*)\1[^\n]*\n[\s\S]*?\n[^\S\n]*\2(?=\s|$)/g;
+const QUOTED_DOC_RE = /<<-?[ \t]*(['"])([A-Za-z_][\w.-]*)\1([^\n]*)\n[\s\S]*?\n[^\S\n]*\2(?=\s|$)/g;
 
-/** The command with its plain variables filled in: one text for each value a variable gets, eight at most. [] when there are none. */
+/** The names a text sets itself. */
+export const namesSet = (text) => new Set([...text.matchAll(SET_RE)].map((m) => m[1]));
+
+/**
+ * The command with its plain variables filled in: one text for each value a variable gets, and for each combination of
+ * them. [] when there are none. `cut` on the list: it doesn't hold them all.
+ */
 export function withVariables(text) {
-  if (!text.includes("$") || text.length > 5 * FILL_MAX) return [];
-  const command = text.replace(QUOTED_DOC_RE, "");
-  if (command.length > FILL_MAX) return [];
-  const out = new Set();
-  let texts = [command];
-  // Twice, because a value may hold another variable.
-  for (let round = 0; round < 2; round++) {
-    const next = new Set();
-    for (const text of texts) {
-      const values = new Map();
-      const add = (name, value) => values.set(name, [...(values.get(name) ?? []), value]);
-      for (const m of text.matchAll(SET_RE)) add(m[1], m[4] ? path.join(os.tmpdir(), "made-up").replace(/\\/g, "/") : m[2] ?? m[3] ?? m[5]);
-      for (const m of text.matchAll(LOOP_RE)) for (const word of m[2].trim().split(/\s+/)) add(m[1], word.replace(/["']/g, ""));
-      const most = Math.min(8, Math.max(0, ...[...values.values()].map((v) => v.length)));
-      for (let k = 0; k < most; k++) {
-        const filled = text.replace(/\$(?:\{(?:env:)?(\w+)\}|(?:env:)?(\w+))(?![ \t]*=[^=])/g, (all, a, b) => {
-          const v = values.get(a ?? b);
-          return v ? v[Math.min(k, v.length - 1)] : all;
-        });
-        if (filled !== text && filled.length <= 2 * FILL_MAX) next.add(filled);
-      }
+  const out = [];
+  out.cut = false;
+  if (!text.includes("$")) return out;
+  const command = text.replace(QUOTED_DOC_RE, "$3");
+  const tmp = os.tmpdir().replace(/\\/g, "/");
+  const values = new Map();
+  const add = (name, value) => {
+    const all = values.get(name) ?? values.set(name, new Set()).get(name);
+    all.add(value);
+  };
+  const plain = (value) => value.replace(/"([^"]*)"|'([^']*)'/g, (all, a, b) => a ?? b).replace(/\$\(mktemp\b[^()\n]*\)/g, `${tmp}/made-up`).replace(/\$\(pwd\b[^()\n]*\)/g, "$PWD");
+  for (const m of command.matchAll(SET_RE)) add(m[1], plain(m[2]));
+  for (const m of command.matchAll(LOOP_RE)) for (const word of m[2].match(/(?:"[^"\n]*"|'[^'\n]*'|[^\s"'])+/g) ?? []) for (const one of braces(plain(word))) add(m[1], one);
+  const used = new Set();
+  const uses = (t, depth) => {
+    for (const m of t.matchAll(NAME_RE)) {
+      const name = m[1] ?? m[3];
+      if (!values.has(name) || used.has(name)) continue;
+      used.add(name);
+      if (depth < 6) for (const v of values.get(name)) uses(v, depth + 1);
     }
-    if (!next.size) break;
-    texts = [...next].slice(0, 8);
-    for (const text of texts) out.add(text);
+  };
+  uses(command, 0);
+  const names = [...used];
+  const lists = names.map((name) => [...values.get(name)]);
+  const all = lists.reduce((n, l) => n * l.length, 1);
+  const most = Math.max(1, Math.min(FILL_MAX, Math.floor(FILL_TEXT_MAX / Math.max(1, command.length))));
+  let count = all;
+  if (all > most) {
+    // Not every combination: each value once, beside the others in step.
+    out.cut = true;
+    count = Math.min(most, Math.max(...lists.map((l) => l.length)));
   }
-  return [...out].slice(-8);
+  const seen = new Set([text, command]);
+  for (let k = 0; k < count; k++) {
+    let rest = k;
+    const chosen = new Map(names.map((name, i) => {
+      const l = lists[i];
+      const value = l[out.cut ? k % l.length : rest % l.length];
+      rest = Math.floor(rest / l.length);
+      return [name, value];
+    }));
+    const fill = (t, depth, inside) => t.replace(NAME_RE, (ref, a, other, b) => {
+      const name = a ?? b;
+      if (inside === name || depth > 6) return other ?? ref;
+      const value = chosen.get(name) ?? (values.has(name) ? undefined : other ?? (TEMP_RE.test(name) ? tmp : undefined));
+      return value === undefined ? ref : fill(value, depth + 1, name);
+    });
+    const filled = fill(command, 0, "");
+    if (filled.length > FILL_TEXT_MAX) out.cut = true;
+    else if (!seen.has(filled)) {
+      seen.add(filled);
+      out.push(filled);
+    }
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------------------
 // The paths a command writes
 // ---------------------------------------------------------------------------
 
-const REMOVE = new Set(["rm", "rmdir", "rd", "del", "erase", "unlink", "shred", "ri", "remove-item", "trash", "trash-put"]);
+const REMOVE = new Set(["rm", "rmdir", "rd", "del", "erase", "unlink", "shred", "srm", "ri", "remove-item", "trash", "trash-put", "rimraf", "del-cli"]);
 const MOVE = new Set(["mv", "move", "mi", "move-item", "ren", "rename", "rename-item", "rni"]);
 const COPY = new Set(["cp", "copy", "cpi", "copy-item", "xcopy", "robocopy", "rsync", "install", "ln"]);
 const WRITE = new Set(["tee", "touch", "truncate", "set-content", "add-content", "out-file", "new-item", "ni", "clear-content", "clc"]);
-const BEFORE = /^(?:env|sudo|command|builtin|exec|nohup|time|call|then|do|else|if|while|!|&|\{|\()$/i;
+/** The programs whose written paths writtenWords knows, so that nothing else has to be said about them. */
+const KNOWN = new Set([...REMOVE, ...MOVE, ...COPY, ...WRITE, "mklink", "mkdir", "md", "find", "tar", "bsdtar", "zip", "unzip", "expand-archive", "patch", "dd"]);
 
-/** The words of one simple command without their quotes, from its program on. */
-export function commandWords(segment) {
-  const words = [...String(segment).matchAll(/(?:"(?:[^"\\]|\\[\s\S])*"|'[^']*'|[^\s"'])+/g)].map(([w]) => w.replace(/^[({]+(?=.)/, "").replace(/"((?:[^"\\]|\\[\s\S])*)"|'([^']*)'/g, (all, a, b) => a ?? b));
-  let i = 0;
-  while (i < words.length && (/^[A-Za-z_]\w*=/.test(words[i]) || BEFORE.test(words[i]))) i++;
-  if (/^cmd(\.exe)?$/i.test(words[i] ?? "")) {
-    i++;
-    while (/^\/\w$/.test(words[i] ?? "")) i++;
+/** The arguments of a simple command, and the files its redirects write. */
+function argumentsOf(words) {
+  const args = [];
+  const written = [];
+  for (let i = 1; i < words.length; i++) {
+    const m = /^(?:\d|&|\*)?>{1,2}\|?(.*)$/.exec(words[i]);
+    if (m && !m[1].startsWith("&")) written.push(m[1] || words[++i]);
+    else if (/^\d?<{1,3}-?$/.test(words[i])) i++;
+    else if (!m && !/^\d?<{1,3}/.test(words[i])) args.push(words[i]);
   }
-  return words.slice(i);
+  return { args, written };
 }
-export const programName = (word) => String(word ?? "").replace(/^.*[\\/]/, "").toLowerCase().replace(/\.exe$/, "");
 
 /**
- * The words of a simple command (commandWords) that it writes: [{ word, how }]. `how`: "gone" (deleted or moved away),
+ * The words of a simple command (commandWords) that it writes: [{ word, how, into }]. `into`: the word is a source's name
+ * in the folder it is copied to. `how`: "gone" (deleted or moved away),
  * "over" (a whole folder is written over it) or "write" (a file or folder is written there).
  */
 export function writtenWords(words) {
   const out = [];
-  const add = (how, list) => list.forEach((word) => word && out.push({ word: /[({]/.test(word) ? word : word.replace(/(?<=.)[)}]+$/, ""), how }));
-  const args = [];
-  for (let i = 1; i < words.length; i++) {
-    const m = /^(?:\d|&|\*)?>{1,2}\|?(.*)$/.exec(words[i]);
-    if (m && !m[1].startsWith("&")) add("write", [m[1] || words[++i]]);
-    else if (!m && !/^\d?<{1,3}/.test(words[i])) args.push(words[i]);
-  }
+  const add = (how, list, into = false) => list.forEach((word) => word && out.push({ word: /[({]/.test(word) ? word : word.replace(/(?<=.)[)}]+$/, ""), how, into }));
+  const { args, written } = argumentsOf(words);
+  add("write", written);
   const program = programName(words[0]);
   // cmd's own programs have options with a slash.
-  const isOption = (w) => /^-./.test(w) || (/^(?:rmdir|rd|del|erase|copy|xcopy|robocopy|move|mklink)$/.test(program) && /^\/\w+(?::\S*)?$/.test(w));
-  const plain = args.filter((w) => !isOption(w));
+  const isOption = (w) => /^-./.test(w) || (/^(?:rmdir|rd|del|erase|copy|xcopy|robocopy|move|mklink|md|mkdir)$/.test(program) && /^\/\w+(?::\S*)?$/.test(w));
+  const has = (re) => args.some((w) => re.test(w));
   const after = (re) => {
     const at = args.findIndex((w) => re.test(w));
-    return at < 0 ? "" : args[at + 1];
+    return at < 0 ? "" : args[at + 1] ?? "";
+  };
+  let plain = args.filter((w) => !isOption(w));
+  /** Where a copy or a move puts things: the option that names it, else the last word. The rest are its sources. */
+  const target = () => {
+    const glued = args.map((w) => /^--target-directory=(.*)$/.exec(w)?.[1]).find(Boolean);
+    const named = glued || after(/^(?:-t|--target-directory|-destination)$/i);
+    if (glued) return glued;
+    if (named) {
+      plain.splice(plain.lastIndexOf(named), 1);
+      return named;
+    }
+    return program === "robocopy" ? plain.splice(1, 1)[0] : plain.length > 1 ? plain.pop() : "";
+  };
+  /** Each source under its own name in `to`; what stands for the content of a folder goes over `to` itself. */
+  const put = (to, how) => {
+    add("write", [to]);
+    if (!to || has(/^(?:-T|--no-target-directory)$/)) return add(how, [to]);
+    for (const from of plain) {
+      const content = /(?:^|[\\/])(?:\.{1,2}|\*)$/.test(from) || /^(?:robocopy|xcopy)$/.test(program) || (program === "rsync" && /[\\/]$/.test(from));
+      const name = from.replace(/[\\/]+$/, "").replace(/^[^]*[\\/]/, "");
+      add(how, [content ? to : `${to.replace(/[\\/]+$/, "") || to}/${name}`], !content);
+    }
   };
   if (REMOVE.has(program)) add("gone", plain);
   else if (MOVE.has(program)) {
-    add("gone", plain.slice(0, -1));
-    add("write", plain.slice(-1));
+    const to = target();
+    add("gone", plain);
+    put(to, "write");
   } else if (COPY.has(program)) {
-    const all = /^(?:rsync|robocopy)$/.test(program) || args.some((w) => /^-(?:\w*[rRa]\w*|-recursive|-archive)$|^-rec/i.test(w) || /^\/[se]$/i.test(w));
+    const all = /^(?:rsync|robocopy|xcopy)$/.test(program) || has(/^-(?:\w*[rRa]\w*|-recursive|-archive)$|^-rec/i) || has(/^\/[se]$/i);
+    const to = target();
     // What a mirror doesn't find in its source is deleted at the target.
-    const mirrors = args.some((w) => /^--del(?:ete(?:-\w+)*)?$|^\/(?:mir|purge)$/i.test(w));
-    add(mirrors ? "gone" : all ? "over" : "write", [after(/^(?:-t|--target-directory|-destination)$/i) || (program === "robocopy" ? plain[1] : plain.at(-1))]);
-  } else if (WRITE.has(program)) add("write", plain);
+    if (has(/^--del(?:ete(?:-\w+)*)?$|^\/(?:mir|purge)$/i)) add("gone", [to]);
+    if (has(/^--remove-source-files$|^\/(?:mov|move)$/i)) add("gone", plain);
+    put(to, all ? "over" : "write");
+  } else if (WRITE.has(program) || program === "mkdir" || program === "md") add("write", plain);
   else if (program === "mklink") add("write", plain.slice(0, 1));
-  else if ((program === "sed" || program === "perl") && args.some((w) => /^-(?:\w*i|-in-place)/.test(w))) add("write", plain);
-  else if (program === "find" && args.some((w, i) => w === "-delete" || (/^-(?:exec|execdir|ok|okdir)$/.test(w) && (REMOVE.has(programName(args[i + 1])) || MOVE.has(programName(args[i + 1])))))) {
-    const first = args.findIndex((w) => /^[-(!]/.test(w));
-    const name = after(/^-i?name$/);
-    const from = args.slice(0, first);
-    if (name) add("gone", (from.length ? from : ["."]).map((dir) => `${dir}/${name}`));
-    else add(args.some((w) => /^-i?(?:path|wholename|regex|maxdepth|empty|newer\w*|size|[amc](?:time|min))$/.test(w)) ? "write" : "gone", from.length ? from : ["."]);
-  } else if (program === "tar") {
-    if (args.some((w, i) => /^--(?:extract|get)$/.test(w) || (i === 0 ? /^-?\w*x/ : /^-\w*x/).test(w))) add("over", [after(/^(?:-C|--directory)$/)]);
+  else if (program === "dd") add("write", args.map((w) => /^of=(.*)$/.exec(w)?.[1]));
+  else if (program === "patch") add("write", has(/^--dry-run$/) ? [] : [after(/^(?:-d|--directory|-o|--output)$/), plain[0] ?? "."]);
+  else if ((program === "sed" || program === "perl") && has(/^-(?:\w*i|-in-place)/)) add("write", plain);
+  else if (program === "find") {
+    const does = args.findIndex((w, i) => w === "-delete" || (/^-(?:exec|execdir|ok|okdir)$/.test(w) && [REMOVE, MOVE].some((s) => s.has(programName(fromProgram(args.slice(i + 1))[0])))));
+    if (does >= 0) {
+      const first = args.findIndex((w) => /^[-(!]/.test(w));
+      const name = after(/^-i?name$/);
+      const from = args.slice(0, first);
+      if (name) add("gone", (from.length ? from : ["."]).map((dir) => `${dir}/${name}`));
+      else add(has(/^-i?(?:path|wholename|regex|maxdepth|empty|newer\w*|size|[amc](?:time|min))$/) ? "write" : "gone", from.length ? from : ["."]);
+    }
+  } else if (program === "tar" || program === "bsdtar") {
+    const file = after(/^-?\w*f$/);
+    plain = plain.filter((w, i) => w !== file && !(i === 0 && w === args[0]));
+    if (args.some((w, i) => /^--(?:extract|get)$/.test(w) || (i === 0 ? /^-?\w*x/ : /^-\w*x/).test(w))) {
+      const dir = after(/^(?:-C|--directory)$/);
+      add("over", [dir, ...plain.filter((w) => w !== dir).map((w) => `${dir || "."}/${w}`)]);
+    } else if (has(/^--remove-files$/)) add("gone", plain);
+  } else if (program === "zip") {
+    if (has(/^(?:-\w*m\w*|--move)$/)) add("gone", plain.slice(1));
   } else if (program === "unzip") add("over", [after(/^-d$/)]);
   else if (program === "expand-archive") add("over", [after(/^-destinationpath$/i) || plain[1]]);
   return out;
+}
+
+// ---------------------------------------------------------------------------
+// What a command only names
+// ---------------------------------------------------------------------------
+
+/** Programs that only read what they name, and words of the shell itself. */
+const READS = new Set([
+  "ls", "dir", "cat", "type", "more", "less", "head", "tail", "tac", "nl", "grep", "egrep", "fgrep", "rg", "ag", "findstr", "wc", "stat", "file", "sort", "uniq", "diff", "cmp", "comm", "jq", "yq", "cut", "tr", "awk", "gawk", "sed", "perl", "od", "xxd", "hexdump", "strings",
+  "sha1sum", "sha256sum", "md5sum", "cksum", "du", "df", "tree", "realpath", "readlink", "dirname", "basename", "test", "[", "[[", "cd", "pushd", "popd", "pwd", "echo", "printf", "which", "whereis", "column", "paste", "fold", "base64", "gzip", "zcat", "bat", "code", "explorer", "open", "start",
+  "for", "foreach", "select", "case", "in", "export", "set", "unset", "local", "declare", "typeset", "readonly", "read", "mapfile", "return", "exit", "shift", "true", "false", ":", "done", "fi", "esac", "alias", "wait", "sleep", "switch", "param",
+  "gc", "gci", "gi", "sls", "sl", "chdir", "select-string", "convertfrom-json", "convertto-json", "write-output", "write-host", "out-null", "out-string", "%", "?", "foreach-object", "where-object", "set-location", "push-location", "pop-location", "start-sleep",
+  "dodd", "wt", "gh", "scp", "ssh", "7z", "compress-archive", "metron",
+]);
+const READS_RE = /^(?:get|test|select|measure|format|join|resolve|split|compare|group|sort)-\w+$/;
+/** The programs of git that change no file of a folder they name. */
+const GIT_READS = new Set("log show diff status grep blame ls-files ls-tree ls-remote rev-parse rev-list cat-file check-ignore check-attr describe shortlog name-rev for-each-ref merge-base hash-object fetch remote branch config tag worktree add commit push archive bundle clone init version help count-objects reflog var diff-tree diff-index".split(" "));
+const GIT_VALUE_RE = /^(?:-C|-c|--git-dir|--work-tree|--namespace)$/;
+const RUNNERS = new Set(["node", "tsx", "deno", "bun", "python", "python3", "py", "ruby", "php", "java", "npm", "pnpm", "yarn", ...["ba", "z", "da", "k", "a", ""].map((s) => `${s}sh`), "powershell", "pwsh", "source", "."]);
+
+/** The git command of a simple command: { sub, args, dir } (`dir`: its -C, or ""). */
+function gitOf(words) {
+  let i = 1;
+  let dir = "";
+  for (; /^-/.test(words[i] ?? ""); i++) {
+    if (words[i] === "-C") dir = words[i + 1] ?? "";
+    if (GIT_VALUE_RE.test(words[i])) i++;
+  }
+  return { sub: String(words[i] ?? "").toLowerCase(), args: words.slice(i + 1), dir };
+}
+
+/**
+ * The words with which a simple command names a path although it isn't known what it does there; the folder it works in
+ * is ".". [] for a program that only reads, for one whose written paths are known (writtenWords), and for a script that
+ * is run: what a script does is not read here.
+ */
+export function namedWords(words) {
+  const program = programName(words[0]);
+  if (READS.has(program) || READS_RE.test(program) || KNOWN.has(program)) return [];
+  const { args } = argumentsOf(words);
+  if (program === "git") {
+    const { sub, args: rest, dir } = gitOf(words);
+    if (!sub || GIT_READS.has(sub) || (sub === "rm" && rest.includes("--cached")) || (sub === "stash" && /^(?:list|show)$/.test(rest[0] ?? ""))) return [];
+    if (sub === "rm" || sub === "mv") return rest.filter((w) => !/^-/.test(w)).map((w) => (dir ? `${dir}/${w}` : w));
+    return sub === "apply" || sub === "am" ? [dir || "."] : [];
+  }
+  if (RUNNERS.has(program)) return [];
+  return args.flatMap((w) => {
+    const value = /^-{0,2}[\w-]+[=:](.+)$/.exec(w)?.[1];
+    return value ? [w, value] : [w];
+  }).filter((w) => !w.includes("\n"));
 }

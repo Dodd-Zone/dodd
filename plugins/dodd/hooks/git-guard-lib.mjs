@@ -19,7 +19,7 @@ import { createRequire } from "node:module";
 import { spawnSync } from "node:child_process";
 import { remoteParts, repoFromRemoteUrl, trimRepoEnding } from "../../../packages/core-lib/src/repo-url.mjs";
 import { askText, exactCommand } from "./guard-answers.mjs";
-import { innerCommands, withVariables } from "./guard-shell.mjs";
+import { innerCommands, namesSet, withVariables } from "./guard-shell.mjs";
 
 /** Subcommands denied in a protected checkout. `branch` is denied only with a
  *  mutating flag or a branch name; `restore` is here because it is `checkout -- <file>`. */
@@ -954,14 +954,16 @@ export function decide(input, opts = {}) {
 // ---------------------------------------------------------------------------
 
 /** GitHub's API routes that merge, or that move stage or main. */
-const API_MERGE_RE = /(?:^|\/)repos\/([^/\s"'`]+)\/([^/\s"'`?]+)\/(?:pulls\/[^/\s"'`]+\/merge(?:-async)?|merges|git\/refs\/heads\/(?:stage|main|master))(?=$|[\s"'`?/)])/i;
+const API_MERGE_RE = /(?:^|\/)repos\/(?:([^/\s"'`]+)\/([^/\s"'`?]+)|[$`{][^\n/]*)\/(?:pulls\/[^/\s"'`]+\/merge(?:-async)?|merges|git\/refs\/heads\/(?:stage|main|master))(?=$|[\s"'`?/)])/i;
+/** A GraphQL query that isn't in the command: from a file, the standard input or a variable. */
+const HIDDEN_QUERY_RE = /^query=(?:@|\$|`)/;
 const GRAPHQL_MERGE_RE = /\b(?:mergePullRequest|enqueuePullRequest|enablePullRequestAutoMerge|mergeBranch)\b/;
 /** A request of another program than gh that changes something. */
 export const SENDS_RE = /(?:^|\s)(?:-X|--request|-Method)[ =]*["']?(?:PUT|POST|PATCH|DELETE|\$)|(?:^|\s)(?:-d|--data(?:-\w+)?|--json|-Body|-InFile|-T)(?=$|[\s=@'"{])|\bmethod["']?\s*[:=]\s*["'`]?(?:PUT|POST|PATCH|DELETE)/i;
 
 /** What the words after `gh` say: { plain (the words that are no option), repo, method, sends }. */
 function ghWords(words) {
-  const r = { plain: [], repo: null, method: null, sends: false };
+  const r = { plain: [], repo: null, method: null, sends: false, query: "" };
   for (let j = 0; j < words.length; j++) {
     const repo = flagValue(words, j, ["--repo", "-R"]);
     const method = flagValue(words, j, ["--method", "-X"]);
@@ -969,12 +971,16 @@ function ghWords(words) {
     if (repo) r.repo = repo.value;
     if (method) r.method = method.value;
     if (field) r.sends = true;
+    if (field && (HIDDEN_QUERY_RE.test(field.value ?? "") || /^--input/.test(words[j]))) r.query = field.value;
     const used = (repo ?? method ?? field)?.used;
     if (used) j += used - 1;
     else if (!words[j].startsWith("-")) r.plain.push(words[j]);
   }
   return r;
 }
+
+/** The words of an address in one, a substitution in it as `$X`: `repos/$(gh repo view ...)/pulls/5/merge`. */
+const addressOf = (words) => words.join(" ").replace(/\$\([^()]*\)|`[^`]*`/g, "$X");
 
 /**
  * The merges in a command, each with the repo it names (`--repo` / `-R`, the API's address, else null: the repo of the
@@ -985,25 +991,46 @@ function ghWords(words) {
 export function prMerges(command) {
   const out = new Map();
   const add = (repo, any = false) => out.set(`${repo} ${any}`, any ? { repo, any } : { repo });
-  const api = (at) => add(/^[\w.-]+\/[\w.-]+$/.test(`${at[1]}/${at[2]}`) ? normRepo(`${at[1]}/${at[2]}`) : null);
+  const api = (at) => add(at[1] && /^[\w.-]+\/[\w.-]+$/.test(`${at[1]}/${at[2]}`) ? normRepo(`${at[1]}/${at[2]}`) : null);
   const text = String(command ?? "");
-  const texts = [text, ...withVariables(text)];
-  for (const t of new Set([...texts, ...texts.flatMap((x) => innerCommands(x)).flatMap((x) => [x, ...withVariables(x)])])) {
+  // The plain text first: what it shows is kept when the commands inside it can't be read.
+  const texts = new Set([text]);
+  let cut = false;
+  try {
+    const filled = [text, ...more(text)];
+    for (const t of filled) texts.add(t);
+    for (const t of filled.flatMap((x) => innerCommands(x))) for (const x of [t, ...more(t)]) texts.add(x);
+  } catch {
+    cut = true;
+  }
+  function more(t) {
+    const list = withVariables(t);
+    cut ||= list.cut || innerCommands(t).cut;
+    return list;
+  }
+  if (cut && /\bgh\b|api\.github\.com/i.test(text) && /merge/i.test(text)) add(null, true);
+  for (const t of texts) {
+    const set = /\$/.test(t) ? namesSet(t) : null;
     for (const c of splitCommands(tokenize(t))) {
       const words = (c.words ?? []).map((w) => (typeof w === "string" ? w : w?.w)).filter((w) => typeof w === "string");
       for (let i = 0; i + 2 < words.length; i++) {
         const b = baseName(words[i]);
         if (b !== "gh" && b !== "gh.exe") continue;
-        const { plain, repo, method, sends } = ghWords(words.slice(i + 1));
+        const { plain, repo, method, sends, query } = ghWords(words.slice(i + 1));
         if (plain[0] === "pr" && plain[1] === "merge") add(normRepo(repo));
         if (plain[0] !== "api") continue;
-        const at = API_MERGE_RE.exec(plain[1] ?? "");
-        if (at && !/^(?:get|head)$/i.test(method ?? (sends ? "POST" : "GET"))) api(at);
+        // The address may stand behind any option, so every word that is no field counts; a substitution in it may hold blanks.
+        const reads = /^(?:get|head)$/i.test(method ?? (sends ? "POST" : "GET"));
+        const at = reads ? null : [...words.slice(i + 2).filter((w) => !/^\w+=/.test(w)), addressOf(words.slice(i + 2))].map((w) => API_MERGE_RE.exec(w)).find(Boolean);
+        if (at) api(at);
         if (words.some((w) => GRAPHQL_MERGE_RE.test(w))) add(null, true);
+        // A query from elsewhere can't be read; one from a variable that this command sets is read with it filled in.
+        const name = /^query=\$\{?(\w+)\}?$/.exec(query)?.[1];
+        if (query && plain.includes("graphql") && !(name && set?.has(name))) add(null, true);
       }
       const line = words.join(" ");
       if (!/api\.github\.com/i.test(line)) continue;
-      const at = API_MERGE_RE.exec(line);
+      const at = API_MERGE_RE.exec(line) ?? API_MERGE_RE.exec(addressOf(words));
       if (at && SENDS_RE.test(line)) api(at);
       if (GRAPHQL_MERGE_RE.test(line)) add(null, true);
     }
@@ -1012,7 +1039,7 @@ export function prMerges(command) {
 }
 
 /** Does this MCP tool merge a pull request (T3's own, GitHub's, or one with such a name)? */
-export const mergesByTool = (tool) => /^mcp__.+__(?:\w*_)?(?:merge_(?:pull_request|pr)|(?:pull_request|pr)_merge|(?:pull_request|pr)_auto_merge|enqueue_(?:pull_request|pr)|merge_branch)$/i.test(String(tool ?? ""));
+export const mergesByTool = (tool) => /^mcp__.+__(?:\w*_)?(?:update_ref|merge_(?:pull_request|pr)|(?:pull_request|pr)_merge|(?:pull_request|pr)_auto_merge|enqueue_(?:pull_request|pr)|merge_branch)$/i.test(String(tool ?? ""));
 /** The merge that such a call asks for: { repo, number, later }. `later`: it merges more, or at another time. */
 function toolMerge(tool, input) {
   const args = input && typeof input === "object" ? input : {};
@@ -1021,7 +1048,7 @@ function toolMerge(tool, input) {
   const name = first("repository", "repo", "repositoryName");
   const repo = url?.[1] ?? (first("owner") && name && !String(name).includes("/") ? `${first("owner")}/${name}` : name);
   const number = String(url?.[2] ?? first("number", "pullNumber", "pull_number", "pullRequestNumber", "prNumber", "pr") ?? "");
-  return { repo: normRepo(repo), number: /^[1-9]\d{0,8}$/.test(number) ? number : "", later: Boolean(args.auto || args.stack) || /auto_merge|enqueue|merge_branch/i.test(tool) };
+  return { repo: normRepo(repo), number: /^[1-9]\d{0,8}$/.test(number) ? number : "", later: Boolean(args.auto || args.stack) || /auto_merge|enqueue|merge_branch|update_ref/i.test(tool) };
 }
 
 /** The branch a pull request goes into, asked from GitHub with the `gh` that would merge it, or "" when that fails. */
@@ -1044,6 +1071,8 @@ function pullRequestBase(repo, number) {
  */
 export function holdDecision(input, { holdFor, cwdRepo = () => null, baseOf = pullRequestBase }) {
   const tool = input?.tool_name;
+  // Moving a branch by hand counts for the two that a hold is about, as through GitHub's API.
+  if (/update_ref$/i.test(String(tool ?? "")) && !/^(?:refs\/)?(?:heads\/)?(?:stage|main|master)$/i.test(String(input.tool_input?.ref ?? input.tool_input?.branch ?? "stage").trim())) return null;
   const byTool = mergesByTool(tool) ? toolMerge(tool, input.tool_input) : null;
   if (!byTool && tool !== "Bash" && tool !== "PowerShell") return null;
   const merges = byTool ? [byTool] : prMerges(input?.tool_input?.command);

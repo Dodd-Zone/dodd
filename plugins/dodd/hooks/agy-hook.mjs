@@ -35,6 +35,16 @@ export function cleanAgyPrompt(raw) {
   return (m ? m[1] : s).trim();
 }
 
+/** The new text of an edit of a settings file, which the guard compares (guard-program.mjs), when the call holds it under a name that is known. */
+function newText(args) {
+  if (!/(?:^|[\\/])(?:settings(?:\.local)?|hooks|installed_plugins)\.json$/i.test(String(args.Path ?? args.file_path ?? ""))) return {};
+  const first = (...names) => names.map((n) => args[n]).find((v) => typeof v === "string");
+  const content = first("Content", "content", "CodeContent");
+  const from = first("OldString", "old_string", "TargetContent");
+  const to = first("NewString", "new_string", "ReplacementContent");
+  return { ...(content === undefined ? {} : { content }), ...(from === undefined || to === undefined ? {} : { old_string: from, new_string: to }) };
+}
+
 /** Map an Antigravity toolCall ({ id, name, args }) to Claude Code's { tool_name, tool_input }. */
 export function mapAgyToolCall(toolCall) {
   const name = String(toolCall?.name ?? "");
@@ -48,13 +58,13 @@ export function mapAgyToolCall(toolCall) {
   if (name === "edit_file" || name === "multi_edit_file") {
     return {
       tool_name: "Edit",
-      tool_input: { file_path: String(args.Path ?? args.file_path ?? "") },
+      tool_input: { file_path: String(args.Path ?? args.file_path ?? ""), ...newText(args) },
     };
   }
   if (name === "write_file") {
     return {
       tool_name: "Write",
-      tool_input: { file_path: String(args.Path ?? args.file_path ?? "") },
+      tool_input: { file_path: String(args.Path ?? args.file_path ?? ""), ...newText(args) },
     };
   }
   if (name === "read_file") {

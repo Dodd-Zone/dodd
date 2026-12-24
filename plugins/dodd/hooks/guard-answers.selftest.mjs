@@ -266,7 +266,7 @@ try {
     check("blocked: a change of the settings that switch Dodd's hooks on", switches === "", switches);
     const free = wrong("pass", [
       ...own.flatMap((file_path) => [(o) => (o.model = "y"), (o) => (o.env.A = "2"), (o) => (o.enabledPlugins["other@x"] = false), (o) => (o.permissions = { allow: ["Bash(ls)"] }), (o) => o.hooks.Stop.pop(), (o) => (o.disableAllHooks = false)].map((change) => ["Write", { file_path, content: changed(change) }])),
-      ["Edit", { file_path: own[0], old_string: '"model": "x"', new_string: '"model": "y"' }], ["Edit", { file_path: own[0], old_string: "not there", new_string: '"disableAllHooks": true' }], ["Write", { file_path: `${slash(root)}/new/.claude/settings.json`, content: '{"model":"x"}' }],
+      ["Edit", { file_path: own[0], old_string: '"model": "x"', new_string: '"model": "y"' }], ["Edit", { file_path: own[0], old_string: "not there", new_string: '"model": "z"' }], ["Write", { file_path: `${slash(root)}/new/.claude/settings.json`, content: '{"model":"x"}' }],
       ["Write", { file_path: registry, content: '{"version":2,"plugins":{"dodd@dodd":[{"scope":"user"}]}}' }], ["Write", { file_path: "app/settings.json", content: '{"disableAllHooks":true}' }], ...run([`cat ${own[1]}`, "claude plugin update dodd@dodd", "claude plugin disable other@x", "echo '{}' > app/settings.json"]),
     ]);
     check("passes: every other setting", free === "", free);
@@ -318,7 +318,7 @@ try {
   const early = bash(`rm .dodd/machine.yaml; ${steps}`);
   const took = Math.round(performance.now() - from);
   check("a long call is answered soon after its first reason is found", early.decision === "deny" && early.reason.startsWith(TEXTS.registry) && took < 3500, `${took} ms: ${early.reason}`);
-  const busy = spawnSync(process.execPath, [path.join(HERE, "lessons-hook.mjs"), "tool"], { cwd: ws, input: JSON.stringify({ session_id: "ga", cwd: ws, tool_name: "Bash", tool_input: { command: steps.repeat(3) } }), encoding: "utf8", env: { ...ENV, DODD_HOME: ws }, timeout: 9000 });
+  const busy = spawnSync(process.execPath, [path.join(HERE, "lessons-hook.mjs"), "tool"], { cwd: ws, input: JSON.stringify({ session_id: "ga", cwd: ws, tool_name: "Bash", tool_input: { command: Array.from({ length: 60_000 }, (_, i) => `cd a${i}; rm b${i}; `).join("") } }), encoding: "utf8", env: { ...ENV, DODD_HOME: ws }, timeout: 9000 });
   check("a call that can't be checked in time is refused in time, and the hook ends although its worker is still busy", busy.status === 0 && busy.stdout.includes('"deny"') && busy.stdout.includes("too long to be checked in time"), `${busy.status} ${busy.signal} ${busy.stdout.slice(0, 200)}`);
 
   // ---------------------------------------------------------------- a harness that hands the call over as a file

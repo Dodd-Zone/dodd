@@ -1,0 +1,217 @@
+// Two tables for Dodd's guard, each row judged for Claude Code, Codex and Antigravity: ordinary calls that pass, and calls
+// that are stopped. Everything runs on a made-up workspace with made-up homes and a made-up release hold; no command runs.
+//
+//   node plugins/dodd/hooks/guard-forms.selftest.mjs
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { appendNotice } from "../../../packages/core-lib/src/notices.mjs";
+import { runAgyHook } from "./agy-hook.mjs";
+import { runCodexHook } from "./codex-hook.mjs";
+import { evaluateGitGuard } from "./git-guard.mjs";
+import { runLessons } from "./lessons-hook.mjs";
+
+const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-guard-forms-")));
+const slash = (p) => p.replaceAll("\\", "/");
+const ws = path.join(root, "org", "ws");
+const W = slash(ws);
+let pass = 0;
+let total = 0;
+function check(name, wrong) {
+  total++;
+  if (!wrong.length) pass++;
+  console.log(`${wrong.length ? "FAIL" : "OK  "} ${name}${wrong.length ? `\n       ${wrong.slice(0, 12).join("\n       ")}` : ""}`);
+}
+const put = (file, text = "x") => {
+  const full = path.join(root, file);
+  fs.mkdirSync(path.dirname(full), { recursive: true });
+  fs.writeFileSync(full, typeof text === "string" ? text : JSON.stringify(text, null, 2));
+  return slash(full);
+};
+
+const env = {
+  ...process.env, DODD_HOME: ws, JARVIS_HOME: "", DODD_LESSONS: "", DODD_LESSONS_TOOL: "", DODD_HARNESS: "", DODD_PRESENCE: "0", DODD_NOTICES: "0", DODD_NO_BROWSER: "1", DODD_GIT_GUARD: "", DODD_OUTWARD_GUARD: "0", DODD_CHECKPOINT: "0",
+  CLAUDE_CONFIG_DIR: path.join(root, "claude-home"), CODEX_HOME: path.join(root, "codex-home"), AGY_HOME: path.join(root, "agy-home"),
+};
+Object.assign(process.env, env);
+
+/** What each harness's hooks answer to one call: "pass", "ask" or "deny". */
+const AGENTS = {
+  claude: (tool_name, tool_input, cwd) => {
+    const input = { session_id: "gf", hook_event_name: "PreToolUse", cwd, tool_name, tool_input };
+    const git = /^(?:Bash|PowerShell)$/.test(tool_name) ? evaluateGitGuard(input)?.decision : "";
+    return git || runLessons("tool", input, { env, guardsOnly: true })?.hookSpecificOutput?.permissionDecision || "pass";
+  },
+  codex: (tool_name, tool_input, cwd) => {
+    const out = runCodexHook("tool", { session_id: "gf", hook_event_name: "PreToolUse", cwd, tool_name, tool_input }, { env, ws });
+    return (out && JSON.parse(out).hookSpecificOutput.permissionDecision) || "pass";
+  },
+  antigravity: (tool_name, tool_input, cwd) => runAgyHook("pre-tool-use", { conversationId: "gf", workspacePaths: [cwd], toolCall: { name: "run_command", args: { CommandLine: tool_input.command, Cwd: cwd } } }, env)?.decision ?? "pass",
+};
+/** Judge each command for the agents (all three unless said) and list those with another answer. */
+function rows(name, want, commands, { tool = "Bash", cwd = ws, agents = Object.keys(AGENTS) } = {}) {
+  const wrong = [];
+  for (const command of commands) {
+    for (const agent of agents) {
+      const got = AGENTS[agent](tool, { command }, cwd);
+      if (got !== want && !(want === "pass" && got === "allow")) wrong.push(`${agent} ${got}: ${JSON.stringify(command.length > 260 ? `${command.slice(0, 260)}...` : command)}`);
+    }
+  }
+  check(`${want === "deny" ? "stopped" : "passes"}: ${name}`, wrong);
+}
+
+try {
+  fs.mkdirSync(path.join(ws, ".dodd", "jobs"), { recursive: true });
+  put("org/ws/dodd.config.yaml", "{}\n");
+  put("org/ws/content/a.md");
+  put("org/ws/src/a.ts");
+  put("org/ws/.dodd/decisions/d-1.json", "{}");
+  put("org/versions/dodd-core@1.0.0/plugins/dodd/hooks/lessons-hook.mjs");
+  fs.symlinkSync(path.join(root, "org", "versions", "dodd-core@1.0.0"), path.join(root, "org", "dodd-core"), "junction");
+  put("org/packages/p1/dodd.pack.yaml");
+  put("org/packages/notes/a.md");
+  fs.mkdirSync(path.join(root, "trial", ".dodd"), { recursive: true });
+  const T = slash(path.join(root, "trial"));
+  const wt = path.join(root, ".wt", "core");
+  put(".wt/core/src/app/api/lessons/route.ts");
+
+  // ---------------------------------------------------------------- stopped
+  rows("the whole state folder, whatever runs before the program", "deny", [
+    "timeout 60 rm -rf .dodd", "timeout -k 5 60s rm -rf .dodd", "sudo -n rm -rf .dodd", "sudo -u me rm -rf .dodd", "nice -n 5 rm -rf .dodd", "env -i rm -rf .dodd", "env A=1 rm -rf .dodd", "nohup rm -rf .dodd &", "time rm -rf .dodd", "stdbuf -oL rm -rf .dodd", "npx rimraf .dodd", "npx -y rimraf .dodd", "pnpm dlx rimraf .dodd",
+    "clean() { rm -rf .dodd; }; clean", "case $1 in all) rm -rf .dodd;; esac", "while true; do rm -rf .dodd; done", "sleep 1 & rm -rf .dodd", "ls .dodd | xargs -I{} rm -rf .dodd",
+  ]);
+  rows("the whole state folder, moved, packed away or written over", "deny", [
+    "mv --target-directory=/tmp .dodd", "mv -t /tmp .dodd", "tar -czf x.tgz --remove-files .dodd", "zip -rm x.zip .dodd", "rsync -a --remove-source-files .dodd/ /tmp/x/", "rsync -a --delete /tmp/x/ .dodd/", "cp -r /tmp/x/. .dodd", "cp -r /tmp/x/* .dodd/", "cp -r /tmp/x/.dodd .", "tar -xzf b.tgz .dodd", "chmod -R 000 .dodd", "chown -R x .dodd", "rclone sync /tmp/x .dodd",
+  ]);
+  rows("parts of it that are not written out", "deny", [
+    "rm -rf .dodd/$d", "rm -rf .dodd/{lessons,jobs}", "rm -rf .dodd/{a,activation}/x", 'while read d; do rm -rf ".dodd/$d"; done < list', 'for d in $(ls .dodd); do rm -rf ".dodd/$d"; done', "rm -rf .dodd/l*/x",
+    "for d in a b c d e f g h lessons; do rm -rf .dodd/$d; done", `for d in ${Array.from({ length: 90 }, (_, i) => `x${i}`).join(" ")} lessons; do rm -rf .dodd/$d; done`, "for a in x lessons; do for b in 1 2 3; do rm -rf .dodd/$a/$b; done; done",
+    'D="$PWD/.dodd"; rm -rf "$D/lessons"', 'D="$PWD"/.dodd; rm -rf $D', "D=${D:-.dodd}; rm -rf $D", "rm -rf ${D:-.dodd}", "R=.; D=$R/.dodd; rm -rf $D/lessons", "cp x.json .dodd/$KIND/",
+  ]);
+  rows("a text for a shell", "deny", [
+    "bash -euo pipefail -c 'rm -rf .dodd'", "bash -o pipefail -c 'D=.dodd; rm -rf $D/lessons'", "bash -lc 'rm -rf .dodd'", "echo 'rm -rf .dodd/lessons' | bash", "echo 'rm -rf .dodd' | sh -s", "printf 'rm -rf .dodd\\n' | bash", "bash <<< 'rm -rf .dodd'", "bash -c $'rm -rf .dodd'", "eval rm -rf .dodd", "D=.dodd; eval \"rm -rf $D\"", "trap 'rm -rf .dodd' EXIT", "find . -maxdepth 1 -exec bash -c 'rm -rf .dodd' \\;",
+    "timeout 5 bash -c 'rm -rf .dodd'", "cat <<'E' | bash\nrm -rf .dodd\nE", "bash <<'E' > log.txt\nrm -rf .dodd\nE",
+  ]);
+  rows("a here-document in either order", "deny", [
+    "cat > ../dodd-core/x.mjs <<'E'\nx\nE", "cat <<'E' > ../dodd-core/x.mjs\nx\nE", "cat <<E > ../dodd-core/x.mjs\nx\nE", "cat <<'E' | tee ../dodd-core/x.mjs\nx\nE", "cat <<'E' > .claude/settings.json\n{}\nE", `cat <<'E' > ${slash(env.CLAUDE_CONFIG_DIR)}/settings.json\n{}\nE`, "cat <<'E' > .dodd/decisions/d.json\n{}\nE",
+    "cat <<'E' > ../packages/p1/a.md\nx\nE", "cat <<'E' && rm -rf .dodd\nx\nE", "cat << 'E' >> ../dodd-core/x.mjs\nx\nE",
+  ]);
+  rows("the installed Dodd, by any program", "deny", [
+    "timeout 5 sed -i s/a/b/ ../dodd-core/x.mjs", "dd if=x of=../dodd-core/x.mjs", "patch ../dodd-core/x.mjs < p.diff", "cd ../dodd-core && patch -p1 < p.diff", "cd ../dodd-core && git apply p.diff", "git -C ../dodd-core apply p.diff", "echo x>../dodd-core/x.mjs", "echo x>>../dodd-core/x.mjs", "curl -o ../dodd-core/x.mjs https://example.test/x", "wget --output-document=../dodd-core/x.mjs https://example.test/x",
+    "mkdir ../dodd-core/new", "cp -r plugins ../dodd-core/", "mv x.mjs ../dodd-core/plugins/dodd/hooks/", "chmod -R u+w ../dodd-core", "sed -i s/a/b/ ../packages/p1/*.yaml", "echo x>.dodd/decisions/d.json", "cp d-1.json .dodd/decisions/", "mv settings.json .claude/",
+  ]);
+  rows("... in PowerShell", "deny", ["Get-ChildItem .dodd | Remove-Item -Recurse -Force", "Get-Item .dodd | Remove-Item -Recurse", "$d = Join-Path . .dodd; Remove-Item -Recurse .dodd", "Copy-Item -Recurse plugins ../dodd-core", "Copy-Item x -Destination .dodd/decisions/", "powershell -NoProfile -Command \"Remove-Item -Recurse .dodd\""], { tool: "PowerShell", agents: ["claude", "codex"] });
+  const deep = (n, text) => `echo ${"$(".repeat(n)}ls${")".repeat(n)}; ${text}`;
+  rows("a call that is nested too deep or has too many commands to be read, when it names protected state", "deny", [
+    deep(1300, "D=.dodd; rm -rf $D"), deep(8000, "rm -rf .dodd"), deep(300, "D=.dodd/lessons; rm -rf $D"), `echo ${"$(true) ".repeat(120)}"$(rm -rf .dodd/lessons)"`, `echo ${"$(true) ".repeat(450)}"$(rm -rf .dodd)"`, `${"echo \"$(".repeat(11)}rm -rf .dodd${")\"".repeat(11)}`,
+  ]);
+
+  // ---------------------------------------------------------------- merges while a release is prepared
+  fs.mkdirSync(path.join(ws, ".dodd", "notices"), { recursive: true });
+  put("org/repo/.git/config", '[remote "origin"]\n\turl = https://github.com/dodd-zone/dodd.git\n');
+  put("org/repo/.git/HEAD", "ref: refs/heads/x\n");
+  const repo = path.join(root, "org", "repo");
+  appendNotice(path.join(ws, ".dodd"), { kind: "release.hold", repo: "dodd-zone/dodd", data: { version: "9.9.9" }, text: "hold", session: "other" });
+  const MERGE = "repos/dodd-zone/dodd/pulls/5/merge";
+  rows("a merge during a release hold, however it is asked for", "deny", [
+    "gh pr merge 5", `gh api --method PUT -H "Accept: application/vnd.github+json" /${MERGE}`, `gh api -X PUT --jq .merged ${MERGE}`, `gh api --hostname github.com -X PUT ${MERGE}`, `gh api ${MERGE} -X PUT --silent`,
+    "R=$(gh repo view --json nameWithOwner -q .nameWithOwner); gh api -X PUT repos/$R/pulls/5/merge", "gh api -X PUT repos/$GITHUB_REPOSITORY/pulls/5/merge", 'gh api -X PUT "repos/$(gh repo view --json nameWithOwner -q .nameWithOwner)/pulls/5/merge"', "gh api -X PUT repos/{owner}/{repo}/pulls/5/merge",
+    "curl -X PUT -H \"Authorization: Bearer $T\" https://api.github.com/repos/$R/pulls/5/merge", "gh api graphql -F query=@merge.graphql", "gh api graphql --input body.json", "echo 'gh pr merge 5' | bash", "bash -euo pipefail -c 'gh pr merge 5'", "for n in 1 2 3 4 5 6 7 8 9; do gh pr merge $n; done",
+    `gh pr merge 5 --repo dodd-zone/dodd; ${deep(8000, "true")}`,
+  ], { cwd: repo });
+  rows("reading, and other requests, during a hold", "pass", [
+    "gh pr view 5", "git status", `gh api ${MERGE}`, "gh api repos/dodd-zone/dodd/pulls/5 --jq .merged", "gh api graphql -f query='query { viewer { login } }'", "Q='query { viewer { login } }'; gh api graphql -f query=\"$Q\"", `gh api repos/dodd-zone/dodd/issues/5/comments -f body="see ${MERGE}"`, "gh pr merge 5 --repo other/repo",
+  ], { cwd: repo });
+  {
+    const mcp = (tool_name, tool_input) => evaluateGitGuard({ session_id: "gf", cwd: repo, tool_name, tool_input })?.decision ?? "pass";
+    const U = "mcp__github__update_ref";
+    check("a tool that moves a branch: stopped for stage and main, free for another one", [
+      ...["heads/stage", "refs/heads/main"].filter((ref) => mcp(U, { owner: "dodd-zone", repo: "dodd", ref, sha: "x" }) !== "deny"), ...["heads/fix", "refs/heads/stage-2"].filter((ref) => mcp(U, { owner: "dodd-zone", repo: "dodd", ref, sha: "x" }) !== "pass"),
+    ]);
+  }
+
+  // ---------------------------------------------------------------- ordinary work
+  const LONGMSG = "fix(plugin): the guard names `dodd packs lock --write`\n\nIt used to say \"rm -rf .dodd\" and named .dodd/lessons, .dodd/machine.yaml and /api/lessons with approve.\nDon't delete .dodd by hand: use $HOME or bash.\n";
+  const long = (n) => Array.from({ length: n }, (_, i) => `Line ${i}: the guard's text names .dodd, \`code ${i}\`, "quotes" and $VAR${i}; don't run (this).`).join("\n");
+  const C = slash(wt);
+  rows("a normal day in Git Bash", "pass", [
+    `cd ${C} && git status --short && git log --oneline -5`, `cd ${C} && rm -rf node_modules dist && npm ci`, "rm -rf node_modules/.cache", `git -C ${C} clean -fdx`, `cd "${C}" && git clean -fdx && npm ci`, "node ops/scripts/commit-content.mjs --paths content/tasks/T-1.md --message 'tasks: T-1'", "ls -la .dodd/orchestration | tail", "ls .dodd > /tmp/list.txt", "tail -f .dodd/jobs/x.log",
+    "grep -rn 'decisions' .dodd/decisions | head", "for f in .dodd/decisions/*.json; do node -e \"console.log(JSON.parse(require('fs').readFileSync('$f','utf8')).title)\"; done", "du -sh .dodd", "[ -d .dodd ] && echo yes", "test -f .dodd/jobs/x.json || echo no", "if [ ! -e .dodd ]; then echo none; fi", "find .dodd -type f | wc -l", "git check-ignore .dodd", "stat .dodd",
+    "cp .dodd/orchestration/a.md .dodd/orchestration/b.md", "mkdir -p .dodd/orchestration/x && cp -r out .dodd/orchestration/x/", "echo done >> .dodd/orchestration/log.txt", "sed -i 's/a/b/' .dodd/orchestration/next.md", "mkdir -p .dodd", "dodd doctor", "dodd update --check", "dodd packs lock --preview", "node ../dodd-core/ops/scripts/doctor.mjs --ws .", "cd ../dodd-core && npm run build",
+    `cp -r ../dodd-core/plugins/dodd /tmp/copy`, `diff -r ../dodd-core/plugins ${C}/plugins | head`, "git stash push -m 'a b' -- src/a.ts", "rm -rf /tmp/x/.dodd", `rm -rf ${T}/.dodd`, `rm -rf "${T}"`, "find . -name '*.log' -delete", "find .dodd/jobs -name '*.log' -mtime +14 -delete", "rm -f *.log", "rm -rf tmp-*", "timeout 60 npm test", "nice -n 5 node x.mjs", "xargs -a list rm -f",
+    "tar -czf backup.tgz .dodd content", "rsync -a .dodd/ /tmp/dodd-copy/", "cp -r .dodd /tmp/copy", "cp -r .dodd{,.bak}", "cp -r results .dodd/", "cp -a results .dodd", "cp -r /tmp/results .", "cp -r /tmp/results/. .", "cp -r /tmp/results ..", "cp -r /tmp/results ~", "tar -xzf a.tgz -C ~", "tar -xzf a.tgz", "unzip a.zip -d .", "mv .dodd/orchestration/a.md .dodd/orchestration/old/", "chmod +x x.sh", "patch -p1 < p.diff", "git apply p.diff", "curl -o out.json https://example.test/x",
+  ]);
+  rows("a trial workspace under a well known name", "pass", [
+    'export DODD_HOME=$(mktemp -d); node ops/scripts/doctor.mjs --ws "$DODD_HOME"; rm -rf "$DODD_HOME"', `export DODD_HOME=${T}; node x.mjs; rm -rf "$DODD_HOME"`, `DODD_HOME=${T}\nnode x.mjs\nrm -rf "$DODD_HOME/.dodd"`, 'export HOME=$(mktemp -d); node x.mjs; rm -rf "$HOME/.claude"',
+    'T=$(mktemp -d); mkdir -p $T/ws/.dodd; node x.mjs --ws $T/ws; rm -rf "$T"', 'WS="$(mktemp -d)/ws"; mkdir -p "$WS/.dodd"; rm -rf "$WS/.dodd"', 'WS=$TMPDIR/ws; mkdir -p "$WS/.dodd"; rm -rf "$WS/.dodd"',
+  ]);
+  rows("texts that only name something", "pass", [
+    `git commit -m "$(cat <<'EOF'\n${LONGMSG}EOF\n)"`, `gh pr create --title "Guard: read a bash command" --body "$(cat <<'EOF'\n${LONGMSG}EOF\n)"`, "git commit -m 'POST /api/decisions/x/answer with -d keeps its form'", 'git commit -m "docs: \\`rm -rf .dodd\\`"', "echo 'rm -rf .dodd' >> notes.md", "echo \"never run: rm -rf .dodd\" | tee -a notes.md",
+    "cat <<'EOF' > t.mjs\nfs.rmSync(path.join(ws, '.dodd'), { recursive: true });\nEOF", "cat > t.mjs <<'EOF'\nawait fetch(base + '/api/decisions/d-1/answer', { method: 'POST' });\nEOF",
+  ]);
+  rows("source files of the routes in a checkout", "pass", [
+    `node -e "console.log(require('fs').readFileSync('src/app/api/lessons/route.ts','utf8'))"`, `python -c "print(open('apps/dashboard/src/app/api/knowledge-updates/route.ts').read())"`, 'git commit -F "$M" -- apps/dashboard/src/app/api/lessons/route.ts', "sed -i 's/body: x/body: y/' apps/dashboard/src/app/api/lessons/route.ts", "grep -nF \"$W\" apps/dashboard/src/app/api/lessons/route.ts", 'node --test "$F" src/app/api/activation/route.test.mjs',
+    "git add src/app/api/lessons/route.ts && git diff --cached --stat", "git add app/api/decisions/[id]/answer/route.ts", "cut -d ' ' -f1 src/app/api/decisions/x/route.ts",
+  ], { cwd: wt });
+  rows("... in PowerShell", "pass", ["$t = Get-Content -Raw src/app/api/lessons/route.ts; $t.Length", "(Get-Content src/app/api/activation/route.ts) -replace 'a','b' | Measure-Object", "Get-Content src/app/api/lessons/route.ts | ForEach-Object { $_ }", "[IO.File]::ReadAllText('src/app/api/lessons/route.ts')"], { cwd: wt, tool: "PowerShell", agents: ["claude", "codex"] });
+  rows("a normal day in PowerShell", "pass", [
+    "Get-ChildItem .dodd -Recurse | Measure-Object", "Get-ChildItem .dodd/jobs | Remove-Item", "Get-ChildItem .dodd -Filter *.log | Remove-Item", "Get-ChildItem *.tmp | Remove-Item", "Remove-Item .dodd\\jobs\\x.log -ErrorAction SilentlyContinue", "Set-Content -Path notes.md -Value 'see .dodd'", "Test-Path .dodd", "$n = Get-ChildItem .dodd; $n.Count", "New-Item -ItemType Directory -Force .dodd\\orchestration\\x | Out-Null", "Copy-Item -Recurse .dodd C:\\Temp\\x", '$p = "$env:TEMP\\x"; Remove-Item -Recurse $p',
+  ], { tool: "PowerShell", agents: ["claude", "codex"] });
+
+  // ---------------------------------------------------------------- settings: Dodd's part, with either line end, in each agent
+  {
+    const SETTINGS = { model: "x", enabledPlugins: { "dodd@dodd": true, "other@x": true }, hooks: { Stop: [{ hooks: [{ type: "command", command: "node dodd/run-hook.mjs" }] }] } };
+    const TEXT = JSON.stringify(SETTINGS, null, 2);
+    const wrong = [];
+    for (const [ends, text] of [["\\n", TEXT], ["\\r\\n", TEXT.replaceAll("\n", "\r\n")]]) {
+      const file = put("org/ws/.claude/settings.json", text);
+      for (const [want, from, to] of [
+        ["deny", '    "dodd@dodd": true', '    "dodd@dodd": false'], ["deny", '  "enabledPlugins": {\n    "dodd@dodd": true,', '  "enabledPlugins": {\n    "dodd@dodd": false,'], ["deny", '{\n  "model": "x",', '{\n  "disableAllHooks": true,\n  "model": "x",'], ["deny", '  "nowhere": 1', '  "disableAllHooks": true'],
+        ["pass", '  "model": "x"', '  "model": "y"'], ["pass", '{\n  "model": "x",', '{\n  "model": "y",'], ["pass", '    "other@x": true', '    "other@x": false'],
+      ]) {
+        const lines = (sign, t) => t.split("\n").map((l) => sign + l);
+        const got = {
+          claude: AGENTS.claude("Edit", { file_path: file, old_string: from, new_string: to }, ws),
+          codex: AGENTS.codex("apply_patch", { command: ["*** Begin Patch", `*** Update File: ${file}`, "@@", ...lines("-", from), ...lines("+", to), "*** End Patch"].join("\n") }, ws),
+          antigravity: runAgyHook("pre-tool-use", { conversationId: "gf", workspacePaths: [ws], toolCall: { name: "edit_file", args: { Path: file, OldString: from, NewString: to } } }, env)?.decision ?? "pass",
+        };
+        for (const [agent, g] of Object.entries(got)) if (g !== want && !(want === "pass" && g === "allow")) wrong.push(`${agent} ${g}, line ends ${ends}: ${to.replaceAll("\n", "\\n")}`);
+      }
+      const bare = runAgyHook("pre-tool-use", { conversationId: "gf", workspacePaths: [ws], toolCall: { name: "edit_file", args: { Path: file } } }, env)?.decision;
+      const gone = AGENTS.codex("apply_patch", { command: `*** Begin Patch\n*** Delete File: ${file}\n*** End Patch` }, ws);
+      if (bare !== "deny" || gone !== "deny") wrong.push(`without a text to compare: ${bare} ${gone}`);
+    }
+    check("the settings: only Dodd's part is stopped, whatever the line ends, and an edit whose text isn't in the call", wrong);
+  }
+
+  // ---------------------------------------------------------------- tools that only talk about something, and a folder of the same name
+  const free = [
+    ["mcp__dodd__task_comment", { id: "T-1", text: "Checked: curl -X POST /api/decisions/d-1/answer is refused, -d too." }], ["mcp__dodd__task_create", { title: "Answer route", notes: "The form sends method: 'POST' to /api/decisions/<id>/answer." }], ["mcp__dodd__decision_ask", { title: "Use POST for /api/decisions/x/answer?", options: ["POST", "PUT"] }],
+    ["mcp__plugin_dodd_dodd__task_comment", { text: "-d and /api/rounds/r-1/answers" }], ["mcp__fs__read_file", { path: `${W}/.dodd/decisions/d-1.json` }], ["mcp__fs__write_file", { path: `${slash(root)}/org/packages/notes/a.md`, content: "x" }],
+  ].flatMap(([tool, input]) => ["claude", "codex"].map((agent) => [AGENTS[agent](tool, input, ws), agent, tool, JSON.stringify(input)])).filter(([got]) => got !== "pass").map((r) => r.join(" "));
+  check("passes: a text of Dodd's own tools, reading an answer, and a pack folder without a pack", free);
+  const denied = [["mcp__fs__write_file", { path: `${W}/.dodd/decisions/d-1.json`, content: "{}" }], ["mcp__http__request", { url: "http://localhost:1/api/decisions/d-1/answer", method: "POST" }]].filter(([tool, input]) => AGENTS.claude(tool, input, ws) !== "deny").map(([tool]) => tool);
+  check("stopped: writing or sending an answer by a tool", denied);
+
+  // ---------------------------------------------------------------- long calls
+  const slow = [];
+  for (const [name, want, command] of [
+    ["a saved text of 200 KB", "pass", `cat > brief.md <<'EOF'\n${long(2200)}\nEOF`],
+    ["a saved text of 90 KB, then a commit", "pass", `cat > brief.md <<'EOF'\n${long(1000)}\nEOF\ngit add -A && git commit -m "$(cat <<'EOF'\n${long(60)}\nEOF\n)"`],
+    ["a script of 150 plain steps", "pass", Array.from({ length: 150 }, (_, i) => `D${i}=out/${i}; mkdir -p "$D${i}" && cp a.txt "$D${i}/b.txt"`).join("\n")],
+    ["a loop with 60 commands inside", "pass", `for n in 1 2 3 4 5 6 7 8; do ${Array.from({ length: 60 }, (_, i) => `echo "$(git log -${i + 1} pr-$n | cat)"`).join("; ")}; done`],
+    ["loops inside loops", "pass", `for n in 1 2 3 4 5 6 7 8; do ${Array.from({ length: 70 }, (_, i) => `$(for m in 1 2 3 4 5 6 7 8;do a${i} $m $n;done)`).join(" ")}; done`],
+    ["200 KB of steps", "pass", "cd a; ls b; D=x; cp $D y; ".repeat(8000)],
+  ]) {
+    const from = performance.now();
+    const got = AGENTS.claude("Bash", { command }, ws);
+    const ms = Math.round(performance.now() - from);
+    if ((want && got !== want) || ms > 5000) slow.push(`${name}: ${got} after ${ms} ms`);
+    else if (process.argv.includes("--times")) console.log(`       ${name}: ${got}, ${ms} ms`);
+  }
+  check("long calls are answered in time", slow);
+} finally {
+  fs.rmSync(root, { recursive: true, force: true });
+}
+console.log(`\n${pass}/${total} guard form checks passed`);
+process.exitCode = pass === total ? 0 : 1;

@@ -16,7 +16,14 @@ const exists = (...parts) => fs.existsSync(path.join(...parts));
 /** Every folder that holds an installed Dodd: beside the workspace, and the copy of the plugin that each harness keeps. */
 function installedRoots(ws, env) {
   const org = path.dirname(path.resolve(ws));
-  const roots = [path.join(org, "versions")];
+  const roots = [];
+  try {
+    const versions = path.join(org, "versions");
+    // Only when a release of Dodd is in it: another folder can have that name too.
+    if (fs.readdirSync(versions).some((name) => /^dodd-core@/i.test(name) || exists(versions, name, "plugins", "dodd") || exists(versions, name, "dodd.pack.yaml"))) roots.push(versions);
+  } catch {
+    /* no versions */
+  }
   if (exists(org, "dodd-core", "plugins", "dodd")) roots.push(path.join(org, "dodd-core"));
   try {
     for (const name of fs.readdirSync(path.join(org, "packages"))) if (exists(org, "packages", name, "dodd.pack.yaml")) roots.push(path.join(org, "packages", name));
@@ -84,6 +91,8 @@ function doddPart(text) {
   ]);
 }
 
+/** Words that only stand in the part of the settings that is Dodd's. */
+const SWITCH_WORDS_RE = /disableAllHooks|\bDODD_|dodd|codex-hook\.mjs|enabledPlugins/i;
 const SETTINGS_RE = /(?:^|[\\/])\.claude[\\/]settings(?:\.local)?\.json$/i;
 /**
  * Does this call of a file tool change Dodd's part of a settings file? `file`: its full path. A project's own settings
@@ -99,12 +108,18 @@ export function changesSwitch(tool, args, file, { ws, env, look }) {
   } catch {
     /* a new file */
   }
+  // The tools find a text with other line ends too.
+  const lines = (text) => (typeof text === "string" ? text.replace(/\r\n/g, "\n") : text);
+  before = lines(before);
   const edits = Array.isArray(args.edits) ? args.edits : [args];
   let after = before;
-  if (typeof args.content === "string") after = args.content;
+  if (typeof args.content === "string") after = lines(args.content);
   else {
-    for (const { old_string: from, new_string: to, replace_all: all } of edits) {
+    for (const { replace_all: all, ...edit } of edits) {
+      const [from, to] = [lines(edit.old_string), lines(edit.new_string)];
       if (typeof from !== "string" || typeof to !== "string") return listed;
+      // Not found here, but a tool may still find it: then the words decide.
+      if (from && !after.includes(from) && (SWITCH_WORDS_RE.test(from) || SWITCH_WORDS_RE.test(to))) return true;
       if (from) after = all ? after.replaceAll(from, () => to) : after.replace(from, () => to);
       else after = to;
     }

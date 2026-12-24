@@ -160,6 +160,32 @@ export function patchTargets(patch, cwd = process.cwd()) {
   return out;
 }
 
+/** Files whose new text the guard compares (guard-program.mjs). */
+const COMPARED_RE = /[\\/](?:settings(?:\.local)?|hooks|installed_plugins)\.json$/i;
+/** What a patch does to one of these files, as the input of Claude Code's tools: its whole text, or each hunk as an edit. {} for another file, or when it can't be told. */
+export function patchEdits(patch, file, cwd = process.cwd()) {
+  if (!COMPARED_RE.test(file)) return {};
+  let kind = "";
+  let lines = [];
+  const edits = [];
+  const flush = () => {
+    if (lines.some((l) => /^[-+]/.test(l))) edits.push({ old_string: lines.filter((l) => l[0] !== "+").map((l) => l.slice(1)).join("\n"), new_string: lines.filter((l) => l[0] !== "-").map((l) => l.slice(1)).join("\n") });
+    lines = [];
+  };
+  for (const line of String(patch ?? "").split(/\r?\n/)) {
+    const m = /^\*\*\* (?:(Add File|Update File|Delete File|Move to):\s*(.+?)\s*$|End Patch)/.exec(line);
+    if (m) {
+      if (kind) flush();
+      if (m[1] === "Move to" || (m[1] === "Delete File" && path.resolve(cwd, m[2]) === file)) return {};
+      if (kind && m[1] && path.resolve(cwd, m[2]) === file) return {};
+      kind = m[1] && path.resolve(cwd, m[2]) === file ? m[1] : "";
+    } else if (kind && line.startsWith("@@")) flush();
+    else if (kind) lines.push(line || " ");
+  }
+  if (!edits.length) return {};
+  return edits.length === 1 && !edits[0].old_string ? { content: edits[0].new_string } : { edits };
+}
+
 /** The git guard for one shell call: deny (protected checkout, protected branch), else the answer for
  *  a release hold or outward text with a finding, else null. The same order as git-guard.mjs. */
 function gitGuardVerdict(input, env, ws) {
@@ -198,11 +224,11 @@ function toolVerdict(input, env, ws, deadline) {
   const decisions = [];
   const contexts = [];
   const denied = () => decisions.some((d) => d.decision === "deny");
-  const fileGuards = (targets) => {
+  const fileGuards = (targets, patch) => {
     for (const t of targets) {
       // Stop at the first deny; out of time, the rest is not checked (fail open).
       if (denied() || deadline - Date.now() < 300) break;
-      fromLessons(runLessonsHook(["tool", "--guards-only"], { ...input, tool_name: t.tool, tool_input: { file_path: t.file } }, env, deadline), decisions, contexts);
+      fromLessons(runLessonsHook(["tool", "--guards-only"], { ...input, tool_name: t.tool, tool_input: { file_path: t.file, ...patchEdits(patch, t.file, cwd) } }, env, deadline), decisions, contexts);
     }
   };
   if (name === "Bash" || name === "PowerShell") {
@@ -212,9 +238,9 @@ function toolVerdict(input, env, ws, deadline) {
     if (g) decisions.push(g);
     if (!denied()) fromLessons(runLessonsHook(["tool"], shell, env, deadline), decisions, contexts);
     // A patch run through the shell: its files get the same guard check as apply_patch.
-    if (!denied() && /^\*\*\* Begin Patch/m.test(command)) fileGuards(patchTargets(command, cwd));
+    if (!denied() && /^\*\*\* Begin Patch/m.test(command)) fileGuards(patchTargets(command, cwd), command);
   } else if (name === "apply_patch") {
-    fileGuards(patchTargets(patchText(input.tool_input), cwd));
+    fileGuards(patchTargets(patchText(input.tool_input), cwd), patchText(input.tool_input));
   } else if (name.startsWith("mcp__")) {
     const args = input.tool_input && typeof input.tool_input === "object" ? input.tool_input : {};
     const g = mergesByTool(name) ? gitGuardVerdict({ ...input, tool_input: args }, env, ws) : null;
