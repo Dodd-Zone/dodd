@@ -55,7 +55,7 @@ describe("Date picker", { concurrency: true }, () => {
     await form.getByRole("combobox", { name: "Due" }).click();
     await page.keyboard.type("31.12.");
     await keys(page, "Tab");
-    assert.ok(await focused(form.getByRole("combobox", { name: "Do it on" })));
+    assert.ok(await focused(form.getByRole("combobox", { name: "Planned for" })));
     assert.deepEqual([await form.getByRole("grid").count(), await form.getByRole("combobox", { name: "Due" }).inputValue()], [0, "31 Dec"]);
   });
 

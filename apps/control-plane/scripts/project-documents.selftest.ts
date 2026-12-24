@@ -69,7 +69,7 @@ async function main() {
     assert.deepEqual(mounts.map((m) => [m.id, m.state]), [["weekly", "ok"], ["linked", "unavailable"], ["gone", "unavailable"], ["big", "unavailable"], ["views-board", "ok"]]);
     assert.deepEqual(refused, [{ id: "settings", path: "reports/weekly.html", reason: "reserved tab id" }]);
     assert.match(mounts.find((m) => m.id === "linked")!.reason!, /link/);
-    assert.match(mounts.find((m) => m.id === "big")!.reason!, /1 MiB/);
+    assert.match(mounts.find((m) => m.id === "big")!.reason!, /1 MB/);
     assert.equal(mounts[0].provenance!.bytes, fs.statSync(path.join(workspace, "content/projects/atlas/reports/weekly.html")).size);
   });
 
@@ -148,7 +148,7 @@ async function main() {
     assert.match(documents.kitOverride(workspace).notice!, /load a file/);
     assert(!(await (await doc("weekly")).text()).includes("example.test/x.css"));
     put("content/_kit/dodd-kit.css", "main{}".repeat(12000));
-    assert.match(documents.kitOverride(workspace).notice!, /64 KiB/);
+    assert.match(documents.kitOverride(workspace).notice!, /64 KB/);
     put("content/_kit/dodd-kit.css", "main { background: url(https://example.test/p.png) }\n");
     assert.match(documents.kitOverride(workspace).notice!, /load a file/);
     fs.rmSync(path.join(workspace, "content/_kit"), { recursive: true });

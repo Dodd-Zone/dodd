@@ -73,5 +73,5 @@ flow("system.jobs", { server: "rw" }, async ({ page, phone, base, go, bug }) => 
   await detail.getByRole("button", { name: /run now/i }).waitFor();
   await settled(page);
   await detail.getByRole("button", { name: /run now/i }).click();
-  await eventually(async () => assert.match((await detail.innerText()).replace(/\s+/g, " "), /Run of .* Started by hand · .*exit 0/, "no finished manual run in the detail"), { timeout: 30_000 });
+  await eventually(async () => assert.match((await detail.innerText()).replace(/\s+/g, " "), /Run of .* Started by hand · .*exit code 0/, "no finished manual run in the detail"), { timeout: 30_000 });
 });

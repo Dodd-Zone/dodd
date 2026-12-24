@@ -66,7 +66,7 @@ export async function POST(req: Request) {
     if ("error" in pre) return NextResponse.json({ error: pre.error }, { status: 500 });
     if (pre.plan.error) return NextResponse.json({ error: pre.plan.error }, { status: 409 });
     if (pre.plan.upToDate) return NextResponse.json({ error: "Up to date: nothing to install." }, { status: 409 });
-    if (pre.plan.blockers?.length) return NextResponse.json({ error: "Resolve these upgrade blockers first.", blockers: pre.plan.blockers }, { status: 409 });
+    if (pre.plan.blockers?.length) return NextResponse.json({ error: "The update can't start yet.", blockers: pre.plan.blockers }, { status: 409 });
     if (pre.blockers.length && !(stopMcp && pre.mcpOnly)) return NextResponse.json({ error: "Close these first: they run from the checkouts being updated.", blockers: pre.blockers, mcpOnly: pre.mcpOnly === true }, { status: 409 });
     planId = pre.plan.planId;
   }

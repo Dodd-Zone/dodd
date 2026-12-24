@@ -43,7 +43,7 @@ const provenanceOf = ({ bytes, modifiedAt }: { bytes: Buffer; modifiedAt: string
 const reasonOf = (error: unknown) => {
   const code = error instanceof ProjectFileError ? error.code : "unreadable";
   return ({ missing: "The file does not exist.", linked: "The path runs through a link; links are not followed.", outside: "The path leaves the project folder.",
-    "too-large": "The file is over 1 MiB.", invalid: "The path is not a plain file inside the project folder." } as Record<string, string>)[code] ?? "The file cannot be read.";
+    "too-large": "The file is over 1 MB.", invalid: "The path is not a plain file inside the project folder." } as Record<string, string>)[code] ?? "The file cannot be read.";
 };
 
 /** One mount, resolved with the project-folder rule; a refused path never falls through to another file. */
@@ -104,7 +104,7 @@ export function kitOverride(workspaceRoot: string): { css: string; notice?: stri
   try { bytes = readProjectFile(path.join(workspaceRoot, "content"), "_kit/dodd-kit.css", KIT_CSS_MAX_BYTES).bytes; }
   catch (error) {
     if (error instanceof ProjectFileError && error.code === "missing") return { css: "" };
-    return { css: "", notice: error instanceof ProjectFileError && error.code === "too-large" ? "The kit stylesheet is over 64 KiB and was not used." : "The kit stylesheet could not be read and was not used." };
+    return { css: "", notice: error instanceof ProjectFileError && error.code === "too-large" ? "The kit stylesheet is over 64 KB and was not used." : "The kit stylesheet could not be read and was not used." };
   }
   const css = bytes.toString("utf8");
   if (/@import|url\s*\(\s*(?!["']?data:)/i.test(css)) return { css: "", notice: "The kit stylesheet tries to load a file and was not used." };

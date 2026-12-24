@@ -4,7 +4,7 @@
       "count": 1
     },
     "selector-disallowed-list": {
-      "count": 47
+      "count": 44
     }
   },
   "apps/control-plane/app/styles/atlas.css": {
@@ -30,7 +30,7 @@
   },
   "apps/control-plane/app/styles/inbound.css": {
     "selector-disallowed-list": {
-      "count": 42
+      "count": 40
     }
   },
   "apps/control-plane/app/styles/page-frame.css": {
@@ -63,7 +63,7 @@
   },
   "apps/control-plane/app/styles/surfaces.css": {
     "selector-disallowed-list": {
-      "count": 88
+      "count": 72
     }
   },
   "apps/control-plane/app/styles/system.css": {

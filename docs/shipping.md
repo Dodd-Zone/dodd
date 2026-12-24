@@ -1853,7 +1853,7 @@ node ops/scripts/staging.mjs status    # branches, the copy's age, which checkou
    --prepare` from a `stage` checkout, then `--finish` after the merge
    ("Releasing"; a pack: its own `ops/release.mjs`).
 4. Prod picks it up: `release-check` fetches the new tags each morning, System >
-   Versions and updates and Needs you show it, and **Update now** installs it
+   Versions and updates and the brief show it, and **Update now** installs it
    ([dashboard.md](dashboard.md), "Versions and updates"). `upgrade.mjs` from a plain
    terminal does the same.
 
