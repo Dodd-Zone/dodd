@@ -149,7 +149,7 @@ check("schema: `running` is a tone of a cell, and an unknown one is still refuse
   const toned = (tone: string) => withDetail({ facts: [{ label: "Check", cells: [{ text: "Running", kind: "chip", tone }] }] });
   assert.equal(parse(toned("running")).success, true);
   assert.equal(parse(toned("busy")).success, false);
-  assert.equal(taskChipSchema.safeParse({ label: "x", tone: "running" }).success, false, "a task chip is only words");
+  assert.equal(taskChipSchema.safeParse({ label: "x", tone: "running" }).success, true, "a task chip takes every tone of a cell");
 });
 
 const cells = (name: string, more: object[] = []) => [[{ text: name }], [{ text: `…/${name}`, title: `C:/fixture/${name}` }, ...more]];
