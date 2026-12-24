@@ -340,6 +340,42 @@ flow("task.comment", desktop, async ({ page, go }) => {
   assert.equal(await panel(page).getByText("can't be read").count(), 0);
 });
 
+// A comment is saved and only its answer is lost. The reading that shows it comes back between a drawing and the effects of that drawing: whoever
+// decides there from the drawing before says "Not saved", and the comment is sent twice. React's turns are made slow here, so that this moment is
+// long. It was met by chance about once in twenty.
+flow("task.comment-lost", desktop, async ({ page, go }) => {
+  await page.addInitScript(() => {
+    const { postMessage } = MessagePort.prototype, now = performance.now.bind(performance);
+    let ahead = 0;
+    MessagePort.prototype.postMessage = function (...all) {
+      if (globalThis.slowTurns) setTimeout(() => postMessage.apply(this, all), 50);
+      else postMessage.apply(this, all);
+    };
+    performance.now = () => now() + (globalThis.slowTurns ? (ahead += 5) : ahead); // every turn is over after one thing
+  });
+  const at = (u) => u.pathname === `/api/tasks/${id("ATLAS-160")}/comments`, record = (u) => u.pathname === "/api/tasks/record";
+  await go(url(`?task=${id("ATLAS-160")}`));
+  await comment(page).waitFor();
+  await page.route(at, async (route) => { await route.fetch(); await route.abort(); });
+  for (const wait of [60, 75, 90, 105]) {
+    const words = `Saved, and answered after ${wait}`;
+    await page.route(record, async (route) => {
+      await new Promise((done) => setTimeout(done, wait));
+      await route.continue().catch(() => {});
+    });
+    await comment(page).fill(words);
+    await settled(page);
+    await page.evaluate(() => { globalThis.slowTurns = true; });
+    await comment(page).press("Control+Enter");
+    await panel(page).locator(".dodd-task-comments > li:not([data-part])").getByText(words).waitFor();
+    await page.evaluate(() => { globalThis.slowTurns = false; });
+    await eventually(async () => assert.deepEqual([await comment(page).inputValue(), await panel(page).getByText(/Not saved/).count(), await panel(page).locator("[data-part='out']").count()], ["", 0, 0], words));
+    await page.unroute(record);
+  }
+  assert.equal(fs.readFileSync(commentsFile(ws, id("ATLAS-160")), "utf8").trim().split("\n").length, 4);
+  fs.rmSync(commentsFile(ws, id("ATLAS-160")));
+});
+
 // A delete that is answered late closes no other task; it can be undone, and one that is in the trash can be taken out of it.
 flow("task.delete", desktop, async ({ page, go }) => {
   await go(url());
