@@ -12,11 +12,11 @@ export interface RoundPage extends RoundState {
   project: string | null;
 }
 
-/** null only for a round that isn't there. A file that is damaged or newer is named: it is never "no questions". */
+/** `id` as Review names it, "round:R-…". null only for a round that isn't there. A file that is damaged or newer is named: it is never "no questions". */
 export const loadRound = recordLoader<RoundPage>("This round", async (id) => {
   let state: RoundState;
   try {
-    state = roundState(id);
+    state = roundState(id.replace(/^round:/, ""));
   } catch (e) {
     if (!(e instanceof RoundError)) throw e;
     if (e.code === "missing") return null;

@@ -1,0 +1,92 @@
+/* The page of a round of questions, /review/round/<id> (components/review/round): the questions, a document beside them, and the look before
+   sending. Built on the @dodd/ui tokens. */
+.qf-columns { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; }
+.qf-columns > * { min-width: 0; }
+.qf-questions { max-width: 800px; }
+.qf-questions:focus, .qf-document:focus { outline: none; }
+.qf p { margin: 0; }
+.qf-quiet { color: var(--dodd-color-text-secondary); white-space: pre-line; overflow-wrap: anywhere; }
+.qf p.qf-quiet:empty { display: none; }
+.qf-meta { color: var(--dodd-color-text-secondary); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); overflow-wrap: anywhere; }
+.qf-groups { padding-inline: var(--panel-padding, var(--dodd-space-lg)); }
+.qf-progress { display: flex; align-items: center; gap: var(--dodd-space-md); color: var(--dodd-color-text-secondary); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
+.qf-progress > .dodd-progress { flex: 1 1 0; }
+/* The words beside it say more than its figure. */
+.qf-progress > .dodd-progress > [data-part='figure'] { display: none; }
+.qf-take { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dodd-space-sm) var(--dodd-space-md); }
+.qf-take > p { flex: 1 1 260px; }
+.qf-dismiss { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dodd-space-sm) var(--dodd-space-md); }
+.qf-dismiss > p { flex: 1 1 260px; }
+
+/* One question: its number, its words and its state on one line, then what is needed to answer it. */
+.qf-question { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--dodd-space-md); padding: calc(var(--dodd-space-lg) + var(--dodd-space-xs)) var(--dodd-space-md); border-top: var(--dodd-border-width) solid var(--dodd-color-separator); scroll-margin-block: var(--dodd-space-lg) 96px; }
+.qf-question:first-child { border-top-width: 0; }
+.qf-head { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: baseline; gap: var(--dodd-space-xs) var(--dodd-space-md); }
+.qf-number { color: var(--dodd-color-text-muted); font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); }
+.qf-head > h3 { margin: 0; color: var(--dodd-color-text); font: var(--dodd-type-section-title-weight) var(--dodd-type-section-title-size) / var(--dodd-type-section-title-line) var(--dodd-type-section-title-family); overflow-wrap: anywhere; }
+.qf-head > .dodd-status { align-self: start; margin-top: 3px; }
+.qf-inside { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--dodd-space-md); margin-inline-start: 32px; }
+
+/* The answers stand in one frame, as the rows of a panel do. The chosen one has the ground of a chosen row. */
+.qf-options { display: grid; align-items: stretch; gap: 0; overflow: clip; border: var(--dodd-border-width) solid var(--dodd-color-separator); border-radius: var(--dodd-radius-md); background: var(--dodd-color-surface); }
+.qf-options > .dodd-choice { display: grid; box-sizing: border-box; padding: var(--dodd-space-md); --dodd-focus-offset: 1px; }
+.qf-options > .dodd-choice + .dodd-choice { border-top: var(--dodd-border-width) solid var(--dodd-color-separator); }
+.qf-options > .dodd-choice:has(:checked) { background: var(--dodd-color-tint-emerald); }
+@media (hover: hover) { .qf-options > .dodd-choice:not(:has(:checked)):hover { background: var(--dodd-color-hover); } }
+.qf-options > .dodd-choice > [data-part='label'] { color: var(--dodd-color-text); }
+.qf-options .dodd-tag > [data-part='label'] { padding-block: 2px; }
+.qf-options .dodd-choice:has(:checked) .dodd-tag > [data-part='label'] { background: var(--dodd-color-selected); }
+.qf-points { display: grid; gap: var(--dodd-space-xs); margin-top: var(--dodd-space-xs); }
+.qf-points > span { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: var(--dodd-space-sm); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
+.qf .qf-points [data-point='for'] svg { color: var(--dodd-color-emerald); }
+.qf .qf-points [data-point='against'] svg { color: var(--dodd-color-coral); }
+.qf-points b { color: var(--dodd-color-text); font-weight: var(--dodd-type-row-title-weight); }
+
+.qf-more { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--dodd-space-xs) var(--dodd-space-lg); }
+.qf-more > .dodd-button:first-child { margin-inline-start: calc(-1 * var(--dodd-space-md)); }
+.qf-both { display: flex; flex-wrap: wrap; gap: var(--dodd-space-sm); }
+.qf textarea.dodd-input { field-sizing: content; min-height: 46px; padding-block: 12px; }
+
+/* What was said about a question, one under the other. */
+.qf-talk { display: grid; gap: var(--dodd-space-md); margin: 0; padding: 0; list-style: none; }
+.qf-talk > li { display: grid; gap: var(--dodd-space-xs); padding-inline-start: var(--dodd-space-md); border-inline-start: var(--dodd-border-selected-bar) solid var(--dodd-color-separator); }
+.qf-talk p { color: var(--dodd-color-text); white-space: pre-line; overflow-wrap: anywhere; }
+.qf-talk > [data-by='me'] p { color: var(--dodd-color-text-secondary); }
+
+.qf-document .dodd-document { padding: var(--dodd-space-lg); border: var(--dodd-border-width) solid var(--dodd-color-separator); border-radius: var(--dodd-radius-md); background: var(--dodd-color-surface); }
+.qf-document > .dodd-panel-section { border-top-width: 0; }
+@media (min-width: 1100px) {
+  .qf-columns[data-document] { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); }
+  /* It begins beside the question that names it. */
+  .qf-columns[data-document] > .qf-document { margin-top: var(--qf-beside, 0px); }
+  .qf-columns[data-document] > .qf-document > .dodd-panel-section { margin-inline-start: 0; padding-inline-start: 0; }
+  .qf-columns[data-document] > .qf-document .dodd-document { max-height: calc(100dvh - 330px); overflow-y: auto; }
+}
+
+/* What is about to be sent: the question small, the answer as the line that is read. */
+.qf-list { display: grid; margin: 0; padding: 0; overflow: clip; border: var(--dodd-border-width) solid var(--dodd-color-separator); border-radius: var(--dodd-radius-md); background: var(--dodd-color-surface); list-style: none; }
+.qf-list > li { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: start; gap: 0 var(--dodd-space-md); padding: var(--dodd-space-md); }
+.qf-list > li + li { border-top: var(--dodd-border-width) solid var(--dodd-color-separator); }
+.qf-words { display: grid; gap: var(--dodd-space-xs); min-width: 0; }
+.qf-answer { color: var(--dodd-color-text); font: var(--dodd-type-row-title-weight) var(--dodd-type-row-title-size) / var(--dodd-type-row-title-line) var(--dodd-type-row-title-family); white-space: pre-line; overflow-wrap: anywhere; }
+.qf-note { padding-inline-start: var(--dodd-space-md); border-inline-start: var(--dodd-border-selected-bar) solid var(--dodd-color-separator); color: var(--dodd-color-text-secondary); white-space: pre-line; overflow-wrap: anywhere; }
+
+/* The bar at the lower edge: the Save bar of the kit with two buttons. */
+.qf-bar .dodd-save-bar [data-part='status'] { color: var(--dodd-color-text); font: var(--dodd-type-row-title-weight) var(--dodd-type-row-title-size) / var(--dodd-type-row-title-line) var(--dodd-type-row-title-family); }
+
+@media (max-width: 760px) {
+  .qf-question { padding-inline: 0; scroll-margin-block: 73px 190px; }
+  .qf-inside { margin-inline-start: 0; }
+  .qf-head { grid-template-columns: auto minmax(0, 1fr); }
+  .qf-head > .dodd-status { grid-column: 2; }
+  .qf-take > .dodd-button, .qf-take > .dodd-button > button { width: 100%; }
+  .qf-list > li { grid-template-columns: minmax(0, 1fr) auto; }
+  .qf-list > li > .qf-number { display: none; }
+  .qf-bar .dodd-save-bar [data-small] { display: none; }
+  .qf-bar .dodd-save-bar { gap: var(--dodd-space-sm); }
+  .qf-bar .dodd-save-bar > [data-part='text'] { flex: 1 0 100%; }
+  .qf-bar .dodd-save-bar > [data-part='actions'] { display: grid; grid-auto-columns: 1fr; grid-auto-flow: column; width: 100%; }
+  .qf-bar .dodd-save-bar > [data-part='actions'] > .dodd-button, .qf-bar .dodd-save-bar button { width: 100%; }
+  /* A document is a page of its own there, with the way back that every page has. */
+  .qf-columns[data-document] > .qf-questions { display: none; }
+}

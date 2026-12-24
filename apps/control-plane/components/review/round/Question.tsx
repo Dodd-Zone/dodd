@@ -2,11 +2,12 @@
 
 // One question of a round: its words, its answers and what was said about it. All text of the agent is drawn as text.
 
-import { useId, useState } from "react";
+import { useId, useState, type MouseEvent } from "react";
 import { Button, Checkbox, CheckboxGroup, Icon, InlineAlert, RadioGroup, Status, Tag, Textarea, TextLink } from "@dodd/ui";
 import { awaitsReply, holdsAnswer, ROUND_LIMITS, stateOf, type DraftInput, type RoundDraft, type RoundQuestion } from "@dodd/tasks/round-model";
 import { clean } from "@/lib/review-queue";
 import { notAnswering } from "@/components/page/away";
+import { itemHref } from "@/lib/pages/library-fields";
 import { notDone } from "@/lib/pages/words";
 import type { Typed } from "./keeper";
 import { answerWords, atWords, documentId, lines, statusOf, type Clock } from "./words";
@@ -23,7 +24,7 @@ export interface QuestionProps {
   clock: Clock;
   agent: string;
   closed: boolean;
-  document: { open: boolean; toggle: () => void };
+  document: { open: boolean; press: (e: MouseEvent) => void };
   onEdit: (input: DraftInput, wait?: number) => void;
   onKeepMine: () => void;
   onTakeOther: () => void;
@@ -83,7 +84,7 @@ export function Question({ q, draft, typed, stored, clock, agent, closed, docume
       <div className="qf-inside">
         {form ? <p className="qf-quiet" dir="auto">{q.help ? lines(q.help) : q.kind === "many" ? "Choose as many as you like." : null}</p> : null}
         {q.document ? (
-          <p>{documentId(q.document.path) ? <TextLink as="button" type="button" aria-expanded={document.open} onClick={document.toggle} label={clean(q.document.title)} /> : <span className="qf-meta">{clean(q.document.title)}: {clean(q.document.path)} isn&apos;t a document under content/, so it can&apos;t be opened here.</span>}</p>
+          <p>{documentId(q.document.path) ? <TextLink href={itemHref(documentId(q.document.path)!)} aria-expanded={document.open} onClick={document.press} label={clean(q.document.title)} /> : <span className="qf-meta">{clean(q.document.title)}: {clean(q.document.path)} isn&apos;t a document under content/, so it can&apos;t be opened here.</span>}</p>
         ) : null}
         <Talk q={q} clock={clock} />
         {state === "withdrawn" ? <p className="qf-quiet" dir="auto">{q.withdrawn!.by === "me" ? "You closed it" : `${clean(q.withdrawn!.name ?? "") || "The agent"} took it back`} at {atWords(q.withdrawn!.at, clock)}: {clean(q.withdrawn!.reason)}</p> : null}
@@ -124,7 +125,7 @@ export function Question({ q, draft, typed, stored, clock, agent, closed, docume
               <div className="qf-more"><span className="qf-quiet" dir="auto">Recommended: {clean(q.recommended)}</span><Button variant="quiet" onClick={() => put({ text: q.recommended })}>Use this</Button></div>
             ) : null}
             {input.note !== undefined || noting || input.discuss ? (
-              <Textarea rows={1} aria-label={`Your note: ${clean(q.question)}`} placeholder="Your note" maxLength={ROUND_LIMITS.note} autoFocus={noting && !input.note} value={input.note ?? ""} onChange={(e) => put({ note: e.target.value }, TYPING_MS)} />
+              <Textarea rows={1} aria-label={`Your note: ${clean(q.question)}`} placeholder="Your note" maxLength={ROUND_LIMITS.note} autoFocus={noting && !input.note} value={input.note ?? ""} onChange={(e) => { setNoting(true); put({ note: e.target.value }, TYPING_MS); }} />
             ) : null}
             <div className="qf-more">
               {input.note !== undefined || noting || input.discuss ? <span className="qf-meta">{input.discuss ? "Your note is what you want to discuss." : "Your note goes with the answer."}</span> : <Button variant="quiet" icon="plus" onClick={() => setNoting(true)} aria-label={`Add a note: ${clean(q.question)}`}>Add a note</Button>}
@@ -132,7 +133,7 @@ export function Question({ q, draft, typed, stored, clock, agent, closed, docume
               {q.answer ? <Button variant="quiet" onClick={() => { setEditing(false); onEdit({}); }}>Keep what was sent</Button> : null}
               <Checkbox label="Discuss before deciding" checked={input.discuss ?? false} onChange={(e) => put({ discuss: e.target.checked })} />
             </div>
-            {input.discuss && holdsAnswer(input) ? <p className="qf-meta">Only your note is sent. What you chose stays here until you decide.</p> : null}
+            {input.discuss && holdsAnswer(input) ? <p className="qf-meta">Only your note is sent, not the answer. You decide after the reply.</p> : null}
           </>
         ) : null}
         {typed?.problem === "changed" ? (
