@@ -210,6 +210,30 @@ flow("own.window", { server: "empty" }, async ({ page, go, shot }) => {
   await shot("as-tall-as-its-window");
 });
 
+// A use of the window that no plain rule tells, or a height that never rests, ends at the window's height too, and stays there.
+flow("own.net", { server: "empty" }, async ({ page, go }) => {
+  const { shows } = tallness(page, go);
+  const { view: given } = await shows("min-height: 100vh", "<div style='min-height:100vh'></div>");
+  for (const [name, more] of [
+    ["a picture's attribute", "<svg width='9' height='100vh'></svg>"],
+    ["a picture's attribute, and a long text", `<svg width='9' height='60vh'></svg>${text(1600)}`],
+    ["a rule inside a rule", "<style>.hero{color:red;&.tall{min-height:100vh}}</style><div class='hero tall'>x</div>"],
+    ["a part inside a rule", "<style>.page{color:red;> .hero{min-height:100vh}}</style><div class='page'><div class='hero'>x</div></div>"],
+    ["a padding with a name in it", "<style>.pad{--h:9px;padding:calc(50vh - var(--h)) 0}</style><div class='pad'>x</div>"],
+    ["100cqh", "<div style='min-height:100cqh'>x</div>"],
+    ["a padding with a name in it, and a long text", `<style>.pad{--h:9px;padding:calc(50vh - var(--h)) 0}</style><div class='pad'>x</div>${text(1600)}`],
+    ["a movement without end", "<style>@keyframes glide{to{padding-top:300px}}.glide{animation:glide 1.3s infinite alternate}</style><div class='glide'>x</div>"],
+    ["taller than any frame", text(26000)],
+  ]) {
+    put(REPORT, report("What the styles don't tell", more));
+    await go(url("audit"));
+    await heading(page).waitFor();
+    await eventually(async () => assert.equal((await heights(page)).view, given, name));
+    await page.waitForTimeout(3000);
+    assert.equal((await heights(page)).view, given, `${name}, 3 seconds later`);
+  }
+});
+
 // A link in a report to another tab does what the tab strip does; one to another page adds an entry.
 flow("own.link", desktop, async ({ page, go }) => {
   put(REPORT, report("With links", "<a href='/projects/ATLAS?tab=missions'>Its missions</a> <a href='/missions'>All missions</a>"));
