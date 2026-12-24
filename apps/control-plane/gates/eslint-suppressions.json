@@ -277,11 +277,6 @@
       "count": 5
     }
   },
-  "apps/control-plane/components/projects/ProjectAppStrip.tsx": {
-    "dodd/legacy-class": {
-      "count": 5
-    }
-  },
   "apps/control-plane/components/projects/ProjectDocument.tsx": {
     "dodd/legacy-class": {
       "count": 1

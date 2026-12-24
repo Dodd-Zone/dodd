@@ -17,7 +17,7 @@ export interface Report {
   path: string;
   reason?: string;
   missing?: boolean;
-  shown?: Pick<ReportDocument, "version" | "provenance" | "ownScript" | "kitNotice">;
+  shown?: Pick<ReportDocument, "version" | "stamp" | "provenance" | "ownScript" | "kitNotice">;
 }
 /** `version`: of the approved app; an app that may not run has none. `newer`: another version of it waits for approval, null: nobody can tell now. */
 export interface App { access: ViewCapabilitiesResult; version?: string; newer: boolean | null }
@@ -37,8 +37,8 @@ export const loadReport = pageLoader("This page", {} as Report, (key: string, id
   if (mount.state !== "ok") return { ...file, reason, missing: mount.missing };
   const document = reportDocument(WORKSPACE_ROOT, record, id);
   if (!document.ok) return { ...file, reason: document.reason };
-  const { version, provenance, ownScript, kitNotice } = document;
-  return { ...file, shown: { version, provenance, ownScript, kitNotice } };
+  const { version, stamp, provenance, ownScript, kitNotice } = document;
+  return { ...file, shown: { version, stamp, provenance, ownScript, kitNotice } };
 });
 
 /** Only the folder of this app is looked at: a file of another project that can't be read doesn't take this one away. */
@@ -60,11 +60,12 @@ export const loadApp = pageLoader("The app", {} as App, (key: string) => {
   return { access, version: versionOf(digest + document.html), newer: newerWaits(key, digest) };
 });
 
+/** One that can't be looked at is there: its approved copy goes on. */
 export function hasApp(record: NonNullable<OpenProject["record"]>): boolean {
   try {
     return fs.lstatSync(path.join(WORKSPACE_ROOT, record.directory, "app", "view.yaml")).isFile();
-  } catch {
-    return false;
+  } catch (error) {
+    return !["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code!);
   }
 }
 

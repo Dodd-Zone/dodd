@@ -89,7 +89,9 @@ async function main() {
     assert(html.includes("<x-meta http-equiv") && html.includes("<x-base href") && !/<meta http-equiv/i.test(html), "meta refresh and base are inert");
     assert(html.includes('data-dodd-mode="report"') && html.includes("--project-accent:#3d8bfd"));
     assert.equal((await doc("linked")).status, 409, "an unavailable tab is refused, not another file");
-    assert.equal((await doc("weekly", `?v=${documents.versionOf(html)}`)).status, 200);
+    const read = documents.reportDocument(workspace, record(), "weekly");
+    assert(read.ok && read.html === html);
+    assert.equal((await doc("weekly", `?v=${read.stamp}`)).status, 200);
     const other = await doc("weekly", `?v=${"0".repeat(64)}`);
     assert.equal(other.status, 409, "another version than the page speaks of is refused");
     assert(other.headers.get("content-security-policy")!.includes("script-src 'none'"));

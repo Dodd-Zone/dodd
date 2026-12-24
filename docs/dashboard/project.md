@@ -12,6 +12,7 @@ opened. The number cards that lead to a tab and the "All …" links do the same;
 | --- | --- |
 | Report, its file is missing | "This report file is missing: <path>", with Retry |
 | Report, too large, linked or not readable | "<name> can't be shown", the reason in a fold, with Retry |
+| App, its folder can't be looked into now | the App tab stays, and its approved version goes on |
 | App, not approved | "Waiting for approval", with a link to its item in Review |
 | App, no approval was ever made on this PC | "Activation is paused on this machine. No skill, check or app is approved here yet.", with a link to Review |
 | App, damaged or not valid | that it doesn't run, with a link to its item in Review |
@@ -29,9 +30,12 @@ opens and says so.
 **Ids that Dodd took later.** `missions`, `roadmaps`, `context` and `configuration` were free for a project's own pages up to
 0.65. A page in `ui.nav[]` with such an id keeps its label and stands under the id with "-page" behind it;
 `ui.defaultTab` with that name leads to it, an address with `?tab=missions` to Dodd's own tab. The page says so until
-project.yaml has another id. An HTML file in the project's folder that isn't in `ui.nav[]` takes its id from its name:
+project.yaml has another id, and Settings offers it as the tab to open with, under its own label. An HTML file in the project's folder that isn't in `ui.nav[]` takes its id from its name:
 `missions.html` stands under `missions-2`, `ui.defaultTab` leads to it too, and another file name gives it another id.
 `overview`, `tasks`, `settings`, `access` and `app` were never free.
 
 **A report** has a line over it with its name and path, when it changed, and in a fold its size and hash; **Reload** loads it
 anew. The line and the report are always from the same version of the file; a change shows when the page is read again. How reports and apps are isolated: [project-hub.md](../project-hub.md).
+
+**Settings** keeps what is typed and not saved in this browser until it is saved or discarded, also on another page and after
+a reload. Nothing asks before leaving.
