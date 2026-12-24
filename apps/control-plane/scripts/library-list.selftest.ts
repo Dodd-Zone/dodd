@@ -46,7 +46,7 @@ test("the rows and the ready-made filters", () => {
   // The one that is set is marked and takes only its own filters away.
   const set = (query: string) => [...draw(query).html.matchAll(/<a [^>]*aria-current="true"[^>]*href="([^"]*)"|<a [^>]*href="([^"]*)"[^>]*aria-current="true"/g)].map((m) => (m[1] ?? m[2])!.replaceAll("&amp;", "&"));
   assert.deepEqual(["", "type=report", "type=report&status=unread", "type=report&status=unread&updated=7d&q=health&item=inbox/n.md"].map(set), [[], [], ["/library"], ["/library?updated=7d&q=health&item=inbox%2Fn.md", "/library?type=report&status=unread&q=health&item=inbox%2Fn.md"]]);
-  assert.match(draw("view=stale").html, /That view no longer exists; showing everything/);
+  assert.match(draw("view=stale").html, /The Library has no such view any more; showing everything/);
   assert.match(draw("", { rows: [], counts: {} }).html, /No documents yet/);
   assert.match(draw("type=project").html, /No documents match these filters/);
   const looking = draw("q=nothing").html;

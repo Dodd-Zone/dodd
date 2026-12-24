@@ -249,6 +249,33 @@ The look is Carbon, the v0.50 design system.
 
 ## Pages
 
+| Page | Address | What its file describes |
+| --- | --- | --- |
+| Overview | `/` | [Below](#overview-), and the newer points in [overview.md](dashboard/overview.md) |
+| Review | `/review` | [Below](#review-review), its History in [review.md](dashboard/review.md), and [Activation](#activation-reviewactivation) |
+| Projects | `/projects` | [projects.md](dashboard/projects.md): the list, "Add project", how a project stands |
+| A project | `/projects/<KEY>` | [project.md](dashboard/project.md): header, tabs, Context, Settings, reports and apps |
+| Tasks | `/tasks` | [tasks.md](dashboard/tasks.md): list, board, an open task, "Create task", work scopes |
+| Task settings | `/tasks/settings` | [task-settings.md](dashboard/task-settings.md) |
+| Missions | `/missions`, `/missions/<slug>` | [missions.md](dashboard/missions.md) |
+| Roadmaps | `/roadmaps`, `/roadmaps/<slug>` | [roadmaps.md](dashboard/roadmaps.md) |
+| Inbox | `/inbox` | [inbox.md](dashboard/inbox.md) |
+| Inbound | `/inbound` | [inbound.md](dashboard/inbound.md) |
+| Library | `/library` | [library.md](dashboard/library.md): the list and the open document |
+| Lessons | `/library/lessons` | [lessons.md](dashboard/lessons.md) |
+| Health | `/library/health` | [health.md](dashboard/health.md) |
+| Sessions | `/sessions` | [sessions.md](dashboard/sessions.md) |
+| Feed | `/activity` | [feed.md](dashboard/feed.md), with its API |
+| Jobs | `/system` | [jobs.md](dashboard/jobs.md), with the schedules of other tools |
+| Versions and updates | `/system?tab=versions` | [versions.md](dashboard/versions.md) |
+| Providers | `/system?tab=providers` | [providers.md](dashboard/providers.md) |
+| Feedback | `/system?tab=feedback` | [feedback.md](dashboard/feedback.md): the reports, and the dialog that writes one |
+| A page of a pack | `/packs/<pack>/<page>` | [pack-pages.md](dashboard/pack-pages.md) |
+
+What several pages share: [the page kit](dashboard/page-kit.md) (lists, their records, forms, tabs and Back), [Capture](dashboard/capture.md),
+[the command palette](dashboard/command-palette.md) and [the phone's home screen](dashboard/phone.md). How the dashboard is tested ("Every state
+of a page", "Acceptance runner", "End-to-end suite"): [tests.md](dashboard/tests.md).
+
 ### Overview `/`
 
 How the work and the workspace are doing, and where to look first. The page changes nothing: every number, row and
