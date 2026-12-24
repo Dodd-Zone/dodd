@@ -1,0 +1,64 @@
+"use client";
+
+// A page that a pack brings (frame 0065): the trail to the pack, the pack's pages as tabs, and what the page holds (lib/pages/pack-page.ts).
+// Styles: app/styles/dodd-document.css. Pinned by scripts/pack-page.selftest.ts and e2e/specs/42-pack-pages.spec.mjs.
+
+import Link from "next/link";
+import type { ReactNode } from "react";
+import { EmptyState, InlineAlert, Skeleton, Time } from "@dodd/ui";
+import { DocumentFrame } from "@/components/page/DocumentFrame";
+import { useLastView } from "@/components/page/use-last-view";
+import { usePageRefresh } from "@/components/page/use-page-refresh";
+import { usePageView, type Loading } from "@/components/page/use-page-view";
+import { HealthSources } from "@/components/pulse/HealthSources";
+import { useRecordName } from "@/components/shell/RecordTitle";
+import { PageTitle } from "@/components/shell/TopBar";
+import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
+import { TabStrip } from "@/components/ui/TabStrip";
+import { packPageName } from "@/lib/page-titles";
+import type { PackPageAround, PackPageBody } from "@/lib/pages/pack-page";
+import { firstNames } from "@/lib/pages/words";
+import { SnapshotFrame } from "./SnapshotFrame";
+
+const BLANK: PackPageBody = { own: false, snapshot: null, sources: [], absent: [] };
+
+/** `query`: the filter that the address names, for a page of sources. */
+export function PackPage({ around: { id, label, description, pack, pages }, view: given, query }: { around: PackPageAround; view: Loading<PackPageBody>; query: { tab?: string; filter?: string } }) {
+  const { error } = usePageView(given, BLANK) ?? {};
+  const view = useLastView(given, BLANK);
+  const { now, refreshing, refresh } = usePageRefresh(view?.asOf, undefined, given);
+  const timeZone = useWorkspaceZone() ?? "UTC";
+  useRecordName(`${pack.id}/${id}`, packPageName(label, pack.label));
+  const retry = { onRetry: refresh, retrying: refreshing };
+
+  function body({ own, snapshot, sources, absent }: PackPageBody): ReactNode {
+    if (snapshot) {
+      return (
+        <DocumentFrame label={label} about={<>{pack.label} · snapshot from <Time value={snapshot.at} now={now} timeZone={timeZone} format="ago" /></>} onReload={refresh} reloading={refreshing}>
+          <SnapshotFrame key={snapshot.at} title={label} html={snapshot.html} />
+        </DocumentFrame>
+      );
+    }
+    if (own) return <EmptyState text={`${pack.label} has not written this page yet. It shows here as soon as the pack does.`} />;
+    if (sources.length) return <div className="dodd-pack-sources"><HealthSources health={sources} query={query} /></div>;
+    return <EmptyState text={absent.length ? `Nothing to show: no installed module has ${firstNames(absent)}.` : "This page names no source."} />;
+  }
+
+  const partial = view?.sources.length ? view.partial : []; // without any source the page says it once
+  return (
+    <>
+      <PageTitle title={label} trail={[{ href: "/system", label: "System" }, { href: `/system?tab=versions&pack=${encodeURIComponent(pack.id)}`, label: pack.label }]} />
+      <div className="dodd-page dodd-pack-page">
+        {pages.length > 1 ? (
+          <TabStrip className="dodd-tabs" label={`${pack.label}: pages`} current={id}>
+            {pages.map((p) => <Link key={p.id} href={p.href} aria-current={p.id === id ? "page" : undefined}>{p.label}</Link>)}
+          </TabStrip>
+        ) : null}
+        {description ? <p data-part="about">{description}</p> : null}
+        {error ? <InlineAlert tone="error" text={view ? `${label} can't be read now. This is from before.` : `${label} can't be read`} sources={[error]} {...retry} /> : null}
+        {partial.length ? <InlineAlert tone="partial" text={`Some of this page is not installed: ${firstNames(partial.map((p) => p.name))}`} sources={partial} {...retry} /> : null}
+        {view ? body(view) : error ? null : <Skeleton label={`Loading ${label}`} rows={8} />}
+      </div>
+    </>
+  );
+}

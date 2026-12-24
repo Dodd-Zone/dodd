@@ -137,7 +137,7 @@ export function documentTitle(path: string, query: TitleQuery = {}, named?: Name
       const id = parts.slice(2).join("/");
       base = `${clip((named?.id === `${parts[1]}:${id}` && named.title.trim()) || id)} · Review`;
     }
-    else if (seg[0] === "packs" && seg.length === 3) base = `${seg[2]} · ${seg[1]} · Packs`;
+    else if (seg[0] === "packs" && seg.length === 3) base = `${(named?.id === `${parts[1]}/${parts[2]}` && named.title.trim()) || `${seg[2]} · ${seg[1]}`} · System`;
     else return NOT_FOUND_TITLES.page;
   }
   if (clean === "/tasks") {
@@ -153,9 +153,12 @@ export function documentTitle(path: string, query: TitleQuery = {}, named?: Name
   return `${clip((named?.id === id && named.title.trim()) || open[1](id))} · ${base}`;
 }
 
-/** Next metadata for the page at `path`; pass the page's query where a view or record changes the title. */
-export function pageMeta(path: string, query: TitleQuery = {}): Metadata {
-  return { title: documentTitle(path, query) };
+/** What a page of a pack is called in a title: its own name and its pack's, each cut by itself. */
+export const packPageName = (page: string, pack: string) => `${clip(page)} · ${clip(pack)}`;
+
+/** Next metadata for the page at `path`; pass the page's query where a view or record changes the title, and the record's name where it is known already. */
+export function pageMeta(path: string, query: TitleQuery = {}, named?: NamedRecord | null): Metadata {
+  return { title: documentTitle(path, query, named) };
 }
 
 /** An address's query as a title query: every value of a repeated key, so the first one wins, as it does for the page. */

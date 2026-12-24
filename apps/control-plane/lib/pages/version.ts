@@ -37,11 +37,15 @@ export interface VersionRecord {
   /** The id that the pack gives itself; that of its row can end with a number, when two have one name. */
   packId: string | null;
   pages: { id: string; label: string; description?: string; href: string }[];
+  /** A file or folder that could name one more page was not read. */
+  pagesUnread: boolean;
   /** Null: they could not be read. */
   jobs: PackJob[] | null;
   /** Jobs whose file is not right; they are not among `jobs`. */
   jobsUnread: number;
   modules: VersionModule[];
+  /** What it still brings for the start page that Overview replaced, and nothing shows. */
+  cards: string[];
 }
 
 /** Null: nobody could count them. */
@@ -73,7 +77,7 @@ export function coreRelease(row: VersionRow, s: InstallStatus | null): Detail[] 
 const shown = (value: unknown): string => (value === undefined || value === null || value === "" ? "Not set" : typeof value === "string" ? value : JSON.stringify(value));
 
 export const loadVersion = recordLoader<VersionRecord>("Versions and updates", async (id) => {
-  const { s, placed, packAt, unread, contentsRead, jobs, facts, config, hiding } = await readVersions({ withMigrations: false });
+  const { s, placed, packAt, unread, contentsRead, jobs, facts, config, cards, hiding } = await readVersions({ withMigrations: false });
   const place = placeOf(placed, id);
   if (!place) {
     // A pack that is installed is not in the list either while the settings, or its folder, can't be read.
@@ -82,7 +86,7 @@ export const loadVersion = recordLoader<VersionRecord>("Versions and updates", a
     return null;
   }
   const { row, dir } = place;
-  const none = { description: null, why: null, words: [], dir: null, packId: null, checkout: [], pages: [], jobs: [], jobsUnread: 0, modules: [] };
+  const none = { description: null, why: null, words: [], dir: null, packId: null, checkout: [], pages: [], pagesUnread: false, jobs: [], jobsUnread: 0, modules: [], cards: [] };
   /** Only what concerns this one: that another pack can't be read is on the page. */
   const concerning = (its: (of: UnreadSource["of"]) => boolean) => unread.filter(({ of }) => of === "all" || its(of)).map(({ name, reason }) => ({ name, reason }));
   if (dir === null) return { ...none, row, kind: "core", release: coreRelease(row, s), checkout: coreCheckout(s), partial: concerning((of) => of === "core") };
@@ -115,9 +119,11 @@ export const loadVersion = recordLoader<VersionRecord>("Versions and updates", a
     ...base,
     kind: "pack",
     partial: [...base.partial, ...faults],
+    pagesUnread: faults.length > 0 || unread.some(({ of, name }) => of === "packs" || (typeof of === "object" && sameFolder(of.dir, dir) && name.startsWith("the folder of "))),
     pages: pack.pages.map(({ id: page, label, description, href }) => ({ id: page, label, description, href })),
     jobs: jobs && (jobs[pack.dir] ?? []),
     jobsUnread: facts[pack.dir]?.jobsUnread ?? 0,
+    cards: cards[pack.dir] ?? [],
     // Only this pack's: the config of another module has no place here.
     modules: pack.modules.map(({ name, secrets }) => ({ name, secrets, config: Object.entries(config[name] ?? {}).map(([key, value]) => ({ name: key, value: shown(value) })) })),
   };
