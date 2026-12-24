@@ -771,7 +771,10 @@ files in a workspace that is not in git. A lesson whose working file differs
 from `HEAD` is approved as committed, and its working change then waits. A
 lesson with no committed version (never committed, or the workspace sits inside
 a larger repository that does not hold it) stays pending and is not injected; a
-lesson over 64 KB is withheld. The button posts `POST
+lesson over 64 KB is withheld. When a lesson waits only because it isn't
+committed, such as one that was just accepted, the notice names the two steps
+left: approve the set, then approve that lesson (with one such lesson its page
+opens after the first). Neither needs a commit. The button posts `POST
 /api/lessons` with `{ action: "approve-current", expected: { <id>: <digest> },
 confirmed: true }`: a same-origin browser request only (403 otherwise), 409 when
 the set on disk is not exactly what the page showed (nothing written) or when

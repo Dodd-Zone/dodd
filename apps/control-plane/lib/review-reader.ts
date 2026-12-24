@@ -15,7 +15,7 @@ import { readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { createProjectContextService, type ProjectContextService } from "@dodd/project-context";
 import { activationsFile, loadLessons, pendingApprovals, type PendingReview } from "@dodd/lessons";
-import { listReceipts, pendingGroups, requestsDamaged, requestsFile, stateFile, type PendingGroup } from "@dodd/activation";
+import { currentSetPreview, listReceipts, pendingGroups, requestsDamaged, requestsFile, scanViews, SKILL_ROOTS, stateFile, type PendingGroup } from "@dodd/activation";
 import type { ReviewInput, ReviewStamp } from "@/lib/review-index";
 
 export const UPDATE_LIMIT = 500;
@@ -35,6 +35,19 @@ const entries = (dir: string) => {
     return [];
   }
 };
+
+/** No skill, check or app is there to approve. A skill folder that can't be opened is not an empty one. */
+function nothingToApprove(workspaceRoot: string): boolean {
+  for (const { dir } of Object.values(SKILL_ROOTS)) {
+    try {
+      readdirSync(join(workspaceRoot, ...dir));
+    } catch (err) {
+      if (!["ENOENT", "ENOTDIR"].includes((err as NodeJS.ErrnoException).code ?? "")) return false;
+    }
+  }
+  const set = currentSetPreview(workspaceRoot), views = scanViews(workspaceRoot);
+  return !set.approve.length && !set.waiting.length && !views.groups.length && !views.held.length;
+}
 
 /** The working skill folders: the folder and its SKILL.md, so an added, removed or edited skill changes the stamp.
  *  An edit to another file of a skill shows when Review is opened (the page always reads fresh). */
@@ -108,7 +121,10 @@ export function readReviewInput(workspaceRoot: string, service?: Pick<ProjectCon
   let activation: ReviewSources["activation"] = null;
   try {
     const p = pendingGroups(workspaceRoot);
-    activation = { status: p.status, groups: p.groups, receipts: listReceipts(workspaceRoot).map(({ id, at, action, group, kind, to }) => ({ id, at, action, group, kind, to })) };
+    // With nothing to approve, a missing record holds nothing back, so nothing is said to be paused. Nothing is approved by this: the
+    // notice comes with the first skill, check or app.
+    const status = p.status === "none" && nothingToApprove(workspaceRoot) ? "ok" : p.status;
+    activation = { status, groups: p.groups, receipts: listReceipts(workspaceRoot).map(({ id, at, action, group, kind, to }) => ({ id, at, action, group, kind, to })) };
     if (requestsDamaged(workspaceRoot)) unread.push({ source: "activation", reason: "The checks and restores that wait for approval can't be read." });
   } catch {
     unread.push({ source: "activation", reason: "The skills, checks and apps that wait for approval can't be read." });
