@@ -223,6 +223,9 @@ flow("task.notes", { server: "empty" }, async ({ page, phone, go }) => {
   await page.evaluate(() => new Promise((done) => setTimeout(done, 300)));
   assert.match(file("ATLAS-154"), /Their words/);
   assert.deepEqual(await bar(page).getByRole("button").allTextContents(), ["Discard mine", "Keep mine"]);
+  await chip(page, "Owner").click();
+  await page.getByRole("option", { name: /Agent/ }).getByText("Choose a text first").waitFor();
+  await page.keyboard.press("Escape");
   await bar(page).getByRole("button", { name: "Keep mine" }).press("Enter");
   await bar(page).getByText("Saving replaces the text of the notes “Their words.").waitFor();
   assert.deepEqual([await panel(page).locator("pre").getByText("Their words.").isVisible(), await notes(page).inputValue()], [true, "My own words"], "both stay until one is saved");
@@ -238,6 +241,17 @@ flow("task.notes", { server: "empty" }, async ({ page, phone, go }) => {
   await bar(page).getByRole("button", { name: "Save" }).press("Enter");
   await eventually(() => assert.match(file("ATLAS-154"), /bank[\s\S]*estimate: 3h|estimate: 3h[\s\S]*bank/));
   await panel(page).getByText("bank, urgent").waitFor();
+  // A smaller field that somebody else changed meanwhile has the other text under it, too.
+  await press(page, "Edit");
+  await panel(page).getByText("More fields").click();
+  await panel(page).getByRole("textbox", { name: "Estimate" }).fill("5h");
+  fs.writeFileSync(fileOf(ws, numbers["ATLAS-154"]), file("ATLAS-154").replace(/estimate: .*/, "estimate: 8h"));
+  await bar(page).getByText("Changed elsewhere").waitFor();
+  await panel(page).getByText("Estimate, as saved now").waitFor();
+  assert.equal(await panel(page).locator("pre").getByText("8h", { exact: true }).isVisible(), true);
+  await bar(page).getByRole("button", { name: "Discard mine" }).press("Enter");
+  await eventually(async () => assert.equal(await panel(page).getByText("Estimate, as saved now").count(), 0));
+  assert.match(file("ATLAS-154"), /estimate: 8h/);
   await press(page, "Edit");
   await notes(page).fill("Not this");
   await press(page, "Discard");

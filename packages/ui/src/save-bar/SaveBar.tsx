@@ -61,15 +61,21 @@ export function SaveBar(props: SaveBarProps): ReactElement {
   /** Where the focus was before it came into the bar, and what that stood in, from the inside out. */
   const before = useRef<HTMLElement[]>([]);
   const discarded = useRef(false);
-  const keepFocus = useLostFocus(() => {
-    // Discard is the bar's last word: nothing is left of it to be focused. Back to what was typed in, or to the place where that was.
-    const [from, ...around] = discarded.current && state === 'clean' ? before.current : [];
+  /** Back to what was typed in, or to the place where that was. */
+  const wayBack = () => {
+    const [from, ...around] = before.current;
     const place = from?.isConnected ? undefined : around.find((e) => e.isConnected);
     const back = from && place ? beside(from, place) : from?.isConnected ? from : undefined;
     back?.scrollIntoView({ block: 'nearest' });
     return back ?? bar.current;
-  });
-  useLayoutEffect(() => { discarded.current = false; }, [state]);
+  };
+  // Discard is the bar's last word: nothing is left of it to be focused.
+  const keepFocus = useLostFocus(() => (discarded.current && state === 'clean' ? wayBack() : bar.current));
+  useLayoutEffect(() => {
+    // Something else is still typed: "Discard mine" is now "Discard", and a second press on it would take that, too.
+    if (discarded.current && state === 'dirty' && bar.current?.contains(document.activeElement)) wayBack()?.focus({ preventScroll: true });
+    discarded.current = false;
+  }, [state]);
   const comes = (e: FocusEvent) => {
     keepFocus.onFocus(e);
     const from = e.relatedTarget;

@@ -23,7 +23,7 @@ import { counted, firstNames } from "@/lib/pages/words";
 import { ApiError, getTaskSettings, getTaskUsage, type LoadedSettings } from "@/lib/tasks-client";
 import { useTyped } from "@/lib/typed-text";
 import { CATEGORY, changesOf, draftOf, madeOf, movedWords, NAMES, problemsIn, refusalOf, rowsOver, same, saveOf, textOfRows, unusable, untouched, type Draft, type ListName, type Made } from "./draft";
-import { Entries } from "./Entries";
+import { COLOURS, Entries } from "./Entries";
 import { KEPT, saveSettings } from "./save-settings";
 import { Strays } from "./Strays";
 import { Trash } from "./Trash";
@@ -184,7 +184,8 @@ function SettingsForm({ page, usage: read, children }: { page: Readable; usage: 
         <Entries list={name} rows={rows} made={made} saved={settings} counts={counts?.[name] ?? null} wrong={wrong[name]} onChange={(next) => change(name, textOfRows(next))} />
         <SavedNow
           show={theirs.includes(name)} label={`The ${NAMES[name]} as they are saved now`}
-          text={name === "statuses" ? settings.statuses.map((s) => `${s.label} · ${CATEGORY[s.category]}`).join("\n") : settings.priorities.map((p) => p.label).join("\n")}
+          text={(name === "statuses" ? settings.statuses.map((s) => [s.label, CATEGORY[s.category], s.board === false && "not on the board"])
+            : settings.priorities.map((p) => [p.label, p.tone && COLOURS.find(({ value }) => value === p.tone)?.label])).map((words) => words.filter(Boolean).join(" · ")).join("\n")}
         />
         <Strays list={name} settings={settings} unknown={(name === "statuses" ? usage?.unknownStatuses : usage?.unknownPriorities) ?? []} onSaved={setNow} />
       </>

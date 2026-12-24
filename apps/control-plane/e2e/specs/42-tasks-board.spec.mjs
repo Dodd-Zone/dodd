@@ -74,6 +74,13 @@ flow("board.look", { server: "empty" }, async ({ page, phone, go }) => {
     const over = await page.evaluate(() => Math.max(...[document.documentElement, ...document.querySelectorAll(".app, .page-container, main")].map((e) => e.scrollWidth - e.clientWidth)));
     assert.ok(over < 1, `at ${width}px the page scrolls sideways by ${over}px`);
   }
+  if (phone) {
+    await page.getByRole("button", { name: /^Filters/ }).click();
+    const views = page.getByRole("navigation", { name: "View" });
+    for (const name of ["List", "Board"]) await views.getByRole("link", { name, exact: true }).waitFor();
+    await page.keyboard.press("Escape");
+    await views.waitFor({ state: "hidden" });
+  }
   // What is not on the board is said, and one press away in the list.
   await page.getByRole("link", { name: "all finished tasks" }).click();
   await eventually(async () => assert.ok((await links(page).count()) > 0));

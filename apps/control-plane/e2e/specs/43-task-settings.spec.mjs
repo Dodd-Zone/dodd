@@ -191,13 +191,13 @@ flow("task-settings.conflict", { server: "empty", kinds: ["desktop"] }, async ({
   fresh();
   await page.goto(url());
   await names(page, "Status").nth(1).fill("Next");
-  const theirs = SETTINGS.replace("  - {id: doing", "  - {id: review, label: Review, category: active}\n  - {id: doing");
+  const theirs = SETTINGS.replace("  - {id: doing", "  - {id: review, label: Review, category: active, board: false}\n  - {id: doing");
   put(FILE, theirs);
   await save(page);
   await says(page, "The statuses changed elsewhere since you began");
   assert.equal(read(FILE), theirs, "nothing is replaced before somebody has seen it");
   const inBar = (name) => form(page).getByRole("group", { name: "Save changes" }).getByRole("button", { name });
-  const theirList = form(page).locator("pre").getByText("Review · Running");
+  const theirList = form(page).locator("pre").getByText("Review · Running · not on the board");
   assert.deepEqual([await theirList.isVisible(), await inBar("Discard mine").isVisible()], [true, true]);
   await inBar("Keep mine").press("Enter");
   await says(page, "Saving puts yours in the place of what was changed elsewhere");
@@ -205,6 +205,16 @@ flow("task-settings.conflict", { server: "empty", kinds: ["desktop"] }, async ({
   await save(page);
   await saved(/label: Next/);
   assert.match(read(FILE), /label: Review/, "a status that was added elsewhere is not removed");
+  await says(page, "Saved");
+  // Also what is not a name: the colour of a priority, and the default project.
+  await names(page, "Priority").first().fill("Now");
+  await form(page).getByRole("combobox", { name: "Default project" }).press("Enter");
+  await page.getByRole("option", { name: "No project", exact: true }).click();
+  put(FILE, read(FILE).replace("tone: danger", "tone: warn").replace("defaultProject: ATLAS", "defaultProject: NOVA"));
+  await says(page, "The priorities and the default project changed elsewhere since you began");
+  for (const words of ["Urgent · Amber", "Currency pricing"]) assert.equal(await form(page).locator("pre").getByText(words).isVisible(), true, words);
+  await inBar("Discard mine").press("Enter");
+  await eventually(async () => assert.equal(await names(page, "Priority").first().inputValue(), "Urgent"));
 });
 
 // A file in a form that can't be changed in place: it asks before its comments are lost, on the page and in the Add project dialog.

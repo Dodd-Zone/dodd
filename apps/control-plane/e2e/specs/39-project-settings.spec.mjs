@@ -275,6 +275,25 @@ flow("settings.elsewhere", desktop, async ({ page, go }) => {
   await press(page, "Discard mine");
   await says(bar(page), /1 unsaved change: other name/);
   assert.deepEqual([await about.inputValue(), await other.inputValue()], ["Newer words of an agent", "Fourth name"]);
+  // The button is "Discard" by now, and a second Enter on it would take the other name as well.
+  await eventually(async () => assert.equal(await other.evaluate((e) => e === document.activeElement), true, "the focus is back in the field it came from"));
+});
+
+// What stands in the place of a damaged file was not written by anybody: there is nothing to choose, and what is typed stays.
+flow("settings.damaged", desktop, async ({ page, go }) => {
+  const settings = "content/tasks/settings.yaml", about = form(page).getByLabel("Description");
+  await go(url("ORBIT"));
+  const was = await about.inputValue();
+  await about.fill("Typed before it broke");
+  await changed(settings, read(settings).replace("projects:\n", "projects:\n  - {key: ORBIT, name: Orbit}\n"), () => changed(ORBIT, "version: 1\nkey: ORBIT\nname: [broken\n", async () => {
+    await says(bar(page), /This can't be saved until the project file is repaired/);
+    assert.deepEqual(await bar(page).getByRole("button").allTextContents(), ["Discard mine"]);
+    assert.deepEqual([await about.inputValue(), await form(page).locator("pre").count()], ["Typed before it broke", 0]);
+  }));
+  await says(bar(page), /1 unsaved change: description/);
+  assert.equal(await about.inputValue(), "Typed before it broke");
+  await press(page, "Discard");
+  await eventually(async () => assert.equal(await about.inputValue(), was));
 });
 
 flow("settings.late-reading", desktop, async ({ page, go }) => {
