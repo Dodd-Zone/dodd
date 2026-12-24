@@ -194,6 +194,55 @@ away("server-away.back", {}, async ({ page, go, shot }) => {
   await stays("the page of before came by itself");
 });
 
+// Back, and then somewhere else before the dashboard is there again: the answer to the Back belongs to a page that nobody waits for any more.
+const leftAgain = async (page, go, move) => {
+  const box = (name) => page.getByRole("searchbox", { name: `Search ${name}` });
+  const isAt = async (name) => {
+    await box(name).waitFor();
+    await says(page, null);
+    await page.waitForLoadState("networkidle");
+    await page.waitForTimeout(1500); // the answer to the page that was left would have come by now
+    assert.deepEqual([new URL(page.url()).pathname, await page.getByRole("searchbox", { name: /^Search (missions|tasks|projects)$/ }).evaluateAll((all) => all.map((one) => one.getAttribute("aria-label")))], [`/${name}`, [`Search ${name}`]]);
+    await box(name).fill("a");
+    assert.equal(await box(name).inputValue(), "a", "the page takes keys");
+    await box(name).fill("");
+  };
+  await go("/missions");
+  await rows(page).first().waitFor();
+  await page.waitForLoadState("networkidle");
+  await page.evaluate(() => window.next.router.push("/tasks"));
+  await box("tasks").waitFor();
+  await page.reload();
+  await box("tasks").waitFor();
+  await page.waitForLoadState("networkidle");
+  await refreshed(page);
+  const stays = await same(page);
+  await stop();
+  await page.evaluate(() => window.history.back());
+  await says(page, AWAY);
+  await move();
+  await stays("the second move");
+  await start();
+  return { isAt, stays };
+};
+
+away("server-away.back-link", { kinds: ["desktop"] }, async ({ page, go }) => {
+  const { isAt, stays } = await leftAgain(page, go, () => page.locator('a[href="/projects"]').first().click());
+  await isAt("projects");
+  // The page that was left is read anew, and doesn't wait for good.
+  await page.evaluate(() => window.history.back());
+  await isAt("missions");
+  await stays("all of it on one page");
+});
+
+away("server-away.back-forward", {}, async ({ page, go }) => {
+  const { isAt, stays } = await leftAgain(page, go, () => page.evaluate(() => window.history.forward()));
+  await isAt("tasks");
+  await page.evaluate(() => window.history.back());
+  await isAt("missions");
+  await stays("all of it on one page");
+});
+
 away("server-away.back-typed", { kinds: ["desktop"] }, async ({ page, go }) => {
   await go("/missions");
   await rows(page).first().waitFor();

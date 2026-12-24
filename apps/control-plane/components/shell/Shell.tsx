@@ -12,7 +12,7 @@
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { holdPages, pagePressed } from "@/components/page/page-asks";
-import { RefreshHost } from "@/components/page/use-refresh";
+import { RefreshHost, refreshWhenBack } from "@/components/page/use-refresh";
 import { ShellUIProvider, useShellUI } from "@/components/shell/shell-context";
 import { configureAcronyms } from "@/lib/format/display";
 import { configureContentView, type ContentView } from "@/lib/content-model-client";
@@ -35,7 +35,8 @@ import { singleKeyAllowed } from "@/lib/shortcuts";
 
 // As early as this code runs, so that a report's technical details can name what failed (lib/page-errors.ts).
 installPageErrors();
-holdPages();
+// RefreshHost, in the frame below, does the reading.
+holdPages(() => refreshWhenBack({ refresh: () => {} }));
 
 /** A navigation that never lands (an error page that keeps the path) stops showing as pending. */
 const PENDING_GIVE_UP_MS = 15_000;

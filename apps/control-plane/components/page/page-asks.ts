@@ -90,9 +90,14 @@ function stay(): void {
 }
 const never = () => new Promise<Response>(() => {});
 
-/** One read of a page: `send` again and again until the dashboard answers. `ahead`: before anybody has asked for the page. */
-async function readPage(send: () => Promise<Response>, to: URL, ahead: boolean, stopped: () => boolean): Promise<Response> {
+/**
+ * One read of a page: `send` again and again until the dashboard answers. `ahead`: before anybody has asked for the page. `moved`: after Back or
+ * Forward; the address has changed already, so nothing that is written holds this one back.
+ */
+async function readPage(send: () => Promise<Response>, to: URL, kind: "asked" | "ahead" | "moved", stopped: () => boolean): Promise<Response> {
+  const ahead = kind === "ahead";
   const wanted = () => !ahead || isPressed(to);
+  const stands = (build: "same" | "other") => kind !== "moved" && wanted() && written(to, build);
   /** Which build has answered, once this read has failed: from then on it takes longer than the press that asked for it. */
   let waited: "same" | "other" | null = null;
   for (let twice = false; ; ) {
@@ -103,7 +108,7 @@ async function readPage(send: () => Promise<Response>, to: URL, ahead: boolean, 
       // What stands between the browser and the dashboard speaks for itself with these.
       if (answer.status < 502) {
         // Somebody may have begun to write while the answer was on its way.
-        if (!waited || !wanted() || !written(to, waited)) return answer;
+        if (!waited || !stands(waited)) return answer;
         stay();
         return ahead ? answer : never();
       }
@@ -120,7 +125,7 @@ async function readPage(send: () => Promise<Response>, to: URL, ahead: boolean, 
     }
     waited = await untilBack(wanted());
     // Meanwhile somebody may have begun to write here. That page stays, and nothing waits for the other one any more.
-    if (wanted() && written(to, waited)) {
+    if (stands(waited)) {
       stay();
       if (!ahead) return never();
     }
@@ -128,11 +133,14 @@ async function readPage(send: () => Promise<Response>, to: URL, ahead: boolean, 
 }
 
 let installed = false;
-/** Watches the reads of Next's router. It changes nothing about one that is answered, or about any other request. */
-export function holdPages(): void {
+/**
+ * Watches the reads of Next's router. It changes nothing about one that is answered, or about any other request, but for one: a page that was
+ * left again before it came. `readAgain` reads the page that is there now.
+ */
+export function holdPages(readAgain: () => Promise<void>): void {
   if (installed || typeof window === "undefined") return;
   installed = true;
-  window.addEventListener("popstate", () => { moved = { to: window.location.href, at: performance.now() }; });
+  window.addEventListener("popstate", () => { link = null; moved = { to: window.location.href, at: performance.now() }; });
   const real = window.fetch;
   window.fetch = (input, init) => {
     const send = () => real.call(window, input, init);
@@ -141,10 +149,22 @@ export function holdPages(): void {
     const to = new URL(String(input), window.location.href);
     to.searchParams.delete("_rsc");
     const ahead = Boolean(headers[NEXT_ROUTER_PREFETCH_HEADER]);
-    const read = () => readPage(send, to, ahead, () => Boolean(init?.signal?.aborted));
-    if (ahead || !here(to) || moved?.to !== window.location.href || performance.now() - moved.at > MOVED_MS) return read();
+    const read = (kind: "asked" | "ahead" | "moved") => readPage(send, to, kind, () => Boolean(init?.signal?.aborted));
+    if (ahead) return read("ahead");
+    // Not every place that opens a page says so as a link does (pagePressed).
+    if (isComing() && !here(to)) link = { to: address(to), from: window.location.href };
+    if (!here(to) || moved?.to !== window.location.href || performance.now() - moved.at > MOVED_MS) return read("asked");
     moved = null;
     const mine = coming = window.location.href;
-    return read().finally(() => { if (coming === mine) coming = null; });
+    const over = () => { if (coming === mine) coming = null; };
+    const answer = read("moved");
+    const next = () => {
+      if (window.location.href === mine && link?.from !== mine) { over(); return answer; }
+      // Somebody went on meanwhile. Next would put this answer in the place of the page that came after it, and without an answer it would wait
+      // for good when somebody comes back here. What is read anew holds nothing of this one.
+      void readAgain().finally(over);
+      return never();
+    };
+    return answer.then(next, next);
   };
 }

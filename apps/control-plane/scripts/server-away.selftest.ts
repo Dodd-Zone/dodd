@@ -39,7 +39,8 @@ void (async () => {
   const { guards } = await import("../components/shell/not-saved");
   const { setWorking, workLeft, notAnswering } = await import("../components/page/away");
   const { holdPages, pagePressed, untilBack } = await import("../components/page/page-asks");
-  holdPages();
+  let anew = 0;
+  holdPages(async () => { anew++; });
 
   const turn = async () => { for (let n = 0; n < 20; n++) await null; };
   /** Ends the oldest request to that address. */
@@ -64,11 +65,14 @@ void (async () => {
     return () => guards.delete(guard);
   };
   let visits = 0;
+  const elsewhere = () => {
+    location.search = `?visit=${++visits}`;
+    location.href = location.origin + location.pathname + location.search;
+  };
   /** The next case, at an address of its own: a press counts only where it was made. */
   const fresh = () => {
     stays.length = 0;
-    location.search = `?visit=${++visits}`;
-    location.href = location.origin + location.pathname + location.search;
+    elsewhere();
     assert.deepEqual([messages(), open.length], [[], 0]);
   };
 
@@ -155,6 +159,54 @@ void (async () => {
     await end("/api/health", HEALTH);
     assert.deepEqual(stays, [location.href]);
     saved();
+  });
+
+  await test("the answer to a Back is given up once somebody has gone on, and the page that is there is read anew", async () => {
+    for (const next of ["Forward", "Forward, and a text", "a link", "a page opened in code", "nothing", "a link of an earlier visit"]) for (const how of ["at once", "after a wait", "an error"]) {
+      fresh();
+      anew = 0;
+      const mine = location.href;
+      let came = 0;
+      let saved = () => false;
+      if (next === "a link of an earlier visit") pagePressed(TASKS);
+      page.dispatchEvent(new Event("popstate"));
+      void (window.fetch(`${location.pathname}${location.search}&_rsc=a`, { headers: PAGE }) as Promise<unknown>).then(() => { came++; }, () => { came++; });
+      if (how === "after a wait") {
+        await end("/missions", gone);
+        await end("/api/health", gone);
+      }
+      if (next.startsWith("Forward")) {
+        elsewhere();
+        page.dispatchEvent(new Event("popstate"));
+        if (next.endsWith("text")) saved = write();
+      }
+      if (next === "a link") pagePressed(TASKS);
+      if (next === "a page opened in code") read(PAGE);
+      if (how === "after a wait") {
+        await later();
+        await end("/api/health", HEALTH);
+      }
+      if (how === "an error") {
+        await end("/missions", gone);
+        await end("/api/health", HEALTH);
+        await end("/missions", gone);
+        await end("/api/health", HEALTH);
+      } else await end("/missions", answer());
+      if (next === "a page opened in code") await end("/tasks", answer());
+      const stayed = next === "nothing" || next === "a link of an earlier visit";
+      assert.deepEqual([came, anew, stays], stayed ? [1, 0, []] : [0, 1, []], `${next}, ${how}`);
+      saved();
+      // Back at that address, with its page there: what is written counts again.
+      location.href = mine;
+      saved = write();
+      assert.match(notAnswering(), /What you typed is still here/);
+      read(PAGE);
+      await end("/tasks", gone);
+      await end("/api/health", HEALTH);
+      await end("/tasks", answer());
+      assert.deepEqual(stays, [mine], `${next}, ${how}: and holds a link back`);
+      saved();
+    }
   });
 
   await test("a read that is answered at once is Next's, whatever is written", async () => {
