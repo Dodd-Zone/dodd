@@ -1,3 +1,62 @@
+# Inbound `/inbound`
+
+One tab per source declared by modules (`contributes.inbound` with
+`page: inbound`). The core has four:
+
+| Tab | Grouping | Notes |
+| --- | --- | --- |
+| GitHub | by repository | Searches with `gh`. "Awaiting my review" is only reviews requested from you personally (`user-review-requested:@me`); one asked of a team you belong to is not listed or counted. "My PRs" is your open pull requests. Every pull request row shows its CI (passing, failing, running or no checks), draft and review decision, open review threads and comment count (one GraphQL search per list; threads count the first 100 on a PR). Filters: awaiting my review, my PRs, needs work (failing CI, open threads or changes requested), issues. |
+| Jira | by project | Read from `.dodd/cache/inbound/`. |
+| Slack | by day | Read from `.dodd/cache/inbound/`. |
+| Calendar | by day | Shows your RSVP. |
+
+The page uses the shared page frame: the heading with one line of counts (active
+records and owner decisions across every source), the sources as tabs with their
+counts, then a toolbar and the register. The sources are one joined control (a tab per source with its count), with how fresh the open
+source is at its right ("Fetched 4m ago"; amber when it is old or its job is off). A source that failed
+or is partial, and a source that did not load, is named in one line under the control; the open source's own
+failure replaces its register with an error block. The toolbar has a search box (it filters the
+open source's titles and keys), the source's own filters (one joined control with counts) and an **Archived** switch.
+Each row has **Details**, which opens the record in the inspector beside the register
+(a sheet at 1240px and under, a full page with Back on a phone), and **Archive in Dodd** (labelled on a
+phone too). On a phone each row is a card with its title in full.
+
+Archiving a row means it is done in Dodd; it changes nothing at the source. A notice above the
+register confirms "Archived in Dodd · source unchanged" and offers **Undo**, which writes back
+the archive entry the row had before (a row that had returned is marked Returned again). It returns if the item gets new activity, and for
+three days after that the row is marked **Returned** (a banner above the register counts them and **Show them** lists only those).
+The archive lives in `.dodd/inbound/archive.json`. Where the row asked for a decision, its
+entry also records what it asked (`decision`: the label, the title and the source's name),
+read from the source when the row is archived; the Review history uses it. A routine row is
+recorded as `null`, one the source couldn't send as `"unknown"`. An entry keeps the one it
+replaced (up to three back), so Undo brings it back as it was. A file that can't be read is
+never written over: archiving is refused until it is repaired or moved away. A row whose
+source marked it as an owner decision shows **Owner decision**; it is the same record as the item in Review.
+Its inspector links to Review and warns that archiving it here removes it from Inbound and Review
+until it is restored or shows new activity, without resolving the decision; the archive notice
+says so again, and Undo puts it back in both.
+Opening a record never writes anything. There is no read or unread state and no
+content digest: Inbound shows what the source reports now.
+
+**Promote to task** (a call only: the page has no button for it yet) makes one task
+from one item of those `GET /api/inbound` lists (a source of Pulse or of a pack's own page answers 404):
+`POST /api/inbound/promote`. Each row of the read then names it in `task`
+(`{id, key, title, status, href}`, else `null`). The task's `source` (`inbound:<source>:<key>`, or
+`inbound:<source>#<sha256 of the key's UTF-16 bytes>` when the key doesn't fit) is the only record, so a
+task moved to another project or finished stays the item's, and one in the trash doesn't count. The title
+is the item's in one line, at most 200 characters; the notes quote the item's text as text of others, at
+most 2000 characters; characters nobody can see are taken out of both. Its address goes into `links` when
+it is http or https without a sign-in; a longer one than a link holds goes into the notes, and one over
+2000 characters is left out, which the notes say. Nothing is sent to, or changed at, the source. When the
+tasks or a task file can't be read, the read says so in `tasksUnread` (a `null` may then be wrong), and
+nothing is made until the file is repaired if it may be this item's task. Nothing is made either when the
+item's project isn't found while a project file can't be read.
+
+Each tab shows how fresh its data is, or why it is missing; a failed or missing
+source uses the state kit's error and partial blocks.
+
+<!-- WAVE: to be merged into the text above -->
+
 # Inbound
 
 This takes the place of "Inbound `/inbound`" in [dashboard.md](../dashboard.md) until the parts of that file are put together.

@@ -1,3 +1,22 @@
+# Projects `/projects`
+
+Projects is a destination of its own. `/projects` lists the projects on the page kit: one row per project with its key,
+name and purpose, its open, overdue and due-today tasks, the decisions waiting on you, its last change (the latest of
+its tasks and of what happened in its missions) and how it stands. A row opens the project's page. The numbers are those of Tasks for
+that project; one that can't be read is a dash. **Needs attention**: a decision waits for you or a task is overdue.
+**On track**: a task is due today, or something changed today or yesterday. **Quiet**: everything else. **Unknown**: something that can't be read could change the answer. A paused or
+archived project shows that word. The rule is `projectState` in `lib/pages/projects.ts`. Under **Sort: Attention** a
+decision counts 3, an overdue task 2 and one due today 1; equal projects stand by their last change. `q`, `status`
+(Active first) and `sort` are in the address.
+
+A project is listed when it has a `content/projects/<slug>/project.yaml`, or when only the task settings carry it.
+The line in the top bar counts the open tasks without a project and links to them. A task file that can't be read is
+named above the list and is in none of the numbers. Above the rows are the labels on
+open tasks that are no project, each with a link to its tasks, and the project files that do not validate, with the
+file and the open tasks that wait on it.
+
+<!-- WAVE: to be merged into the text above -->
+
 # Projects: what waits, and what can't be read
 
 This text belongs to [Projects](../dashboard.md#projects-projects-projectskey) and is put together with it before the

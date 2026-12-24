@@ -1,3 +1,20 @@
+# Pages of a pack `/packs/<pack>/<page>`
+
+A pack declares its pages in `contributes.pages`. Each stands in the host frame every pack
+page shares: the trail to Versions and updates, the pack and its version, and About (its
+record there) and its pages as one switch. Each shows the module sources it lists, drawn
+as on System, or the snapshot the pack wrote. An unknown pack or page answers 404
+with a page of its own that points to Versions and updates.
+A source a page lists is shown only there. On a phone a pack page has a way back to
+Versions and updates, and a table of records is a list of cards, as on Inbound. A snapshot
+that failed, one not yet produced, and a page none of whose sources is installed
+each use the state kit's error or empty block. A pack that is off or unusable
+shows the same blocks instead of "not found".
+
+On a phone, too, a pack's pages are reached from Versions and updates; More lists none.
+
+<!-- WAVE: to be merged into the text above -->
+
 # A page of a pack: `/packs/<pack>/<page>`
 
 This replaces the section "Pages of a pack" in [dashboard.md](../dashboard.md). How a pack declares a page is in
