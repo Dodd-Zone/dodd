@@ -26,7 +26,7 @@ export function RefreshCached({ what, url, body = {}, summary, after = "", class
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const place = useRef<HTMLDivElement>(null);
-  const failed = (why: string) => [`Could not refresh the ${what}: ${why.replace(/^The /, "the ").replace(/\.$/, "")}.`, after].filter(Boolean).join(" ");
+  const failed = (why: string) => [`Could not refresh the ${what}: ${why.replace(/^(The|Only) /, (word) => word.toLowerCase()).replace(/\.$/, "")}.`, after].filter(Boolean).join(" ");
 
   async function refresh() {
     setBusy(true);
@@ -52,7 +52,7 @@ export function RefreshCached({ what, url, body = {}, summary, after = "", class
     <div className={className} ref={place} tabIndex={-1}>
       <span role="status">{busy ? "Refreshing…" : note ? `${summary} · ${note}` : summary}</span>
       <Button variant="quiet" icon="refresh" aria-label={`Refresh ${what}`} busy={busy} busyLabel="Refreshing…" onClick={() => void refresh()}>Refresh</Button>
-      {error ? <InlineAlert tone="error" text={error} onRetry={() => void refresh()} retrying={busy} focusAfter={place} /> : null}
+      {error && !busy ? <InlineAlert tone="error" text={error} onRetry={() => void refresh()} focusAfter={place} /> : null}
     </div>
   );
 }

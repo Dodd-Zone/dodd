@@ -26,6 +26,7 @@ export const P22 = {
     "large-file": { change: (kit) => learning(kit, "a-large-one", "Every payout of the year", Array.from({ length: 4000 }, (_, i) => `- Payout ${i + 1} went out on time.`).join("\n")), url: opened("a-large-one"), expect: "Payout 1 went out on time." },
     "broken-link": { url: at(idOf.mission("2026-12-01-payout-audit")), expect: "never-written (no document has this name)" },
     "link-card": {
+      height: 2400, // the card closes when the window changes its size, as the lab's does for a long page
       change: (kit) => learning(kit, "a-link", "What the audit found", "It began with [[2026-12-01-payout-audit]]."), url: opened("a-link"),
       act: async ({ page }) => { const link = page.locator("a.wiki-link").first(); await link.waitFor(); await link.focus(); }, expect: (page) => page.locator(".dodd-link-card").getByText("Active"),
     },
