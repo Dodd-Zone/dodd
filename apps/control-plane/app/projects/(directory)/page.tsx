@@ -13,9 +13,10 @@ export const dynamic = "force-dynamic";
 export const metadata = pageMeta("/projects");
 
 async function Counts() {
-  const { counts: { projects, attention, unfiled }, error } = await loadProjectsPage();
+  const { counts: { projects, attention, attentionAtLeast, unfiled }, error } = await loadProjectsPage();
   if (error || projects === null) return null;
-  const all = `${counted(projects, "project")}${attention ? ` · ${attention} ${attention === 1 ? "needs" : "need"} attention` : ""}`;
+  const n = attention ?? attentionAtLeast, more = attention === null ? "+" : "";
+  const all = `${counted(projects, "project")}${n ? ` · ${n}${more} ${n === 1 && !more ? "needs" : "need"} attention` : ""}`;
   if (!unfiled) return all;
   return <><span data-part="wide">{all} · </span><Link href={scopeHref("open", { unfiled: true })}>{counted(unfiled, "task")} without a project</Link></>;
 }

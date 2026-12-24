@@ -17,7 +17,7 @@ export const STATUS_LABEL: Record<StatusKind, string> = {
   skipped: 'Skipped',
 };
 
-/** States that say what they mean in another status's glyph and colour (D33); a lock and a question mark stand for the two that have none. */
+/** States that say what they mean in another status's glyph and colour (D33); a lock and a drawn question mark stand for the two that have none. */
 export const STATUS_TONES = ['healthy', 'active', 'attention', 'off', 'protected', 'unknown'] as const;
 export type StatusTone = (typeof STATUS_TONES)[number];
 export type StatusName = StatusKind | StatusTone;
@@ -66,15 +66,26 @@ export function isStatusName(name: unknown): name is StatusName {
   return isStatusKind(name) || (STATUS_TONES as readonly unknown[]).includes(name);
 }
 
+/** A question mark in the ring: "Unknown" is a tone, not one of the eight, and has its own drawing. */
+const QUESTION: readonly Shape[] = [
+  RING,
+  ['path', [['d', 'M6.4 6.4a1.6 1.6 0 1 1 2.3 1.45c-.45.22-.7.5-.7.95v.2']]],
+  ['circle', [['cx', '8'], ['cy', '11'], ['r', '0.75'], ['fill', 'currentColor'], ['stroke', 'none']]],
+];
+
 /** The drawing alone, for a component that shows its own word beside it. */
 export function glyphTree(kind: StatusKind): El {
+  return drawn(SHAPES[kind]);
+}
+
+function drawn(shapes: readonly Shape[]): El {
   return el(
     'svg',
     [
       ['width', '16'], ['height', '16'], ['viewBox', '0 0 16 16'], ['fill', 'none'], ['stroke', 'currentColor'],
       ['stroke-width', '1.5'], ['stroke-linecap', 'round'], ['stroke-linejoin', 'round'], ['focusable', 'false'],
     ],
-    SHAPES[kind].map(([tag, attrs]) => el(tag, attrs)),
+    shapes.map(([tag, attrs]) => el(tag, attrs)),
   );
 }
 
@@ -93,7 +104,7 @@ export function statusTree(kind: StatusName, { label, className }: StatusOptions
   const own = isStatusKind(kind) ? kind : TONE_GLYPH[kind];
   const word = textOf(label) || (isStatusKind(kind) ? STATUS_LABEL[kind] : TONE_LABEL[kind]);
   return el('span', [['class', className ? `dodd-status ${className}` : 'dodd-status'], ['data-kind', kind]], [
-    el('span', [['data-part', 'glyph'], ['aria-hidden', 'true']], own ? [glyphTree(own)] : kind === 'protected' ? [iconTree('lock')] : '?'),
+    el('span', [['data-part', 'glyph'], ['aria-hidden', 'true']], [own ? glyphTree(own) : kind === 'protected' ? iconTree('lock') : drawn(QUESTION)]),
     el('span', [['data-part', 'label']], word),
   ]);
 }
