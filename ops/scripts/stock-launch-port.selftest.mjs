@@ -9,7 +9,7 @@ import path from 'node:path';
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dashboardEnvironment, nextDashboardArgs, parseLaunchPort } from './lib/launch-port.mjs';
-import { processSnapshot, sameProcess } from './lib/dashboard-ownership.mjs';
+import { listenerPids, processSnapshot, sameProcess } from './lib/dashboard-ownership.mjs';
 import { readJson } from '../../packages/core-lib/src/scheduler-lease.mjs';
 import { freePort } from './lib/free-port.mjs';
 import { stagingLaunchers } from './lib/staging.mjs';
@@ -71,7 +71,19 @@ function diagnostic(c) {
   const rec = ws ? readJson(receipt(ws)) : null, next = ws ? readJson(trace(ws)) : null;
   const events = ws && fs.existsSync(broker(ws)) ? fs.readFileSync(broker(ws), 'utf8').trim().split('\n').filter(Boolean).map(line => { const {kind,port,url}=JSON.parse(line); return {kind,port,url}; }) : [];
   const brokerLog = ws && fs.existsSync(path.join(ws, '.dodd/fixture-broker.log')) ? fs.readFileSync(path.join(ws, '.dodd/fixture-broker.log'), 'utf8') : '';
-  return JSON.stringify({ output:c?.output, owner:rec ? {pid:rec.owner?.pid,port:rec.port} : null, next, events, brokerLog });
+  // A dashboard that `open` started itself writes here, not into c.output (on Windows it goes through the broker).
+  const log = ws && path.join(ws, '.dodd/dashboard.log');
+  const dashboardLog = log && fs.existsSync(log) ? fs.readFileSync(log, 'utf8').slice(-4000) : '';
+  return JSON.stringify({ output:c?.output, owner:rec ? {pid:rec.owner?.pid,port:rec.port} : null, next, events, brokerLog, dashboardLog });
+}
+// Why an owner check can say no: whom the record names, whether that process still is the same, and under which launchers the port is held.
+function holders(ws, port) {
+  try {
+    const rows = processSnapshot(), record = readJson(receipt(ws));
+    const up = pid => { const chain = []; for (let row = rows.get(pid); row && chain.length < 8; row = rows.get(row.ppid)) chain.push(row.pid); return chain; };
+    const owner = record?.owner;
+    return JSON.stringify({ record: record && { pid: owner?.pid, birth: owner?.birth, port: record.port }, birthNow: rows.get(owner?.pid)?.birth ?? null, listeners: listenerPids(port).map(up) });
+  } catch (error) { return `port holders unread: ${error.message}`; }
 }
 async function result(c) { check('command completes within fixture budget', await until(() => !alive(c), 60000), diagnostic(c)); return { status: c.exitCode, output: c.output }; }
 async function ready(ws, port, c = null) {
@@ -214,7 +226,7 @@ try {
   r = await stop(a, pa, { ps1: true }); check('selected supervisor stops gracefully', r.status === 0 && !await listening(pa), r.output);
   const coldChild = cli(a, ['open', '--port', String(pa)]); await ready(a, pa, coldChild);
   const cold = await result(coldChild);
-  check('cold open starts at the selected port', cold.status === 0 && await listening(pa) && !await listening(pb), cold.output);
+  check('cold open starts at the selected port', cold.status === 0 && await listening(pa) && !await listening(pb), `${cold.output}\n${diagnostic(coldChild)}\n${holders(a, pa)}`);
   r = await stop(a, pa); check('cold-open owner remains stoppable', r.status === 0, r.output);
   const legacy = shim(b, process.platform === 'win32' ? 'start.bat' : 'start.sh', [], { DODD_DASHBOARD_PORT: String(pb), DODD_SUPERVISOR: '0' }, true); await ready(b, pb, legacy);
   check('legacy application start honors the environment-selected port', readJson(trace(b)).port === pb);
