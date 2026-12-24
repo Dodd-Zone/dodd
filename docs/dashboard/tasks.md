@@ -21,7 +21,7 @@ the next or previous task and replace the address. Without one, they move the fo
 list by itself, for example because it was set to Done under "Open", j and k go on from where it stood.
 
 **Create task** (`components/tasks/create/`, also in the palette and at `/tasks?create=1`) is a dialog, on a phone at the lower edge, with what a new
-task needs; Do it on, Estimate, Waiting on, Jira and the links of the work are set in its panel. The owner is always you: agents make their own
+task needs; Planned for, Estimate, Waiting on, Jira and the links of the work are set in its panel. The owner is always you: agents make their own
 tasks. Status is the first open one, project the one the list is filtered by, else the default project of the task settings. A task without a
 project is written under that default one, so while there is one the field can't be left empty. Missions and the roadmap steps that are still to do and have no task yet are read when it opens
 (`GET /api/tasks/links`); when that fails, the task can still be made. What is typed stays in this browser until the task is made or the form

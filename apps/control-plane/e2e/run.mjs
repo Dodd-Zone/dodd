@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The dashboard end-to-end suite (docs/dashboard.md, "End-to-end suite"). It builds the control plane
+// The dashboard end-to-end suite (docs/dashboard/tests.md, "End-to-end suite"). It builds the control plane
 // into .next-e2e, generates three disposable workspaces (two full, one empty), serves each on an
 // ephemeral loopback port (never 38472-38475, scheduler and MCP off, no browser opened), and runs the
 // specs in e2e/specs with Node's test runner in headless Chrome or Edge, each flow at 390x844 (touch)

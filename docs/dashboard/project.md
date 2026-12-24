@@ -90,6 +90,10 @@ What the table says of an app are the words of App access on the Settings tab (`
 An app may write only after a press in its frame. The browser reports a very quick first press a few milliseconds after the
 app's request; the request is refused then, and a message asks to press again.
 
+Now and then a browser sends the presses to the page and not into the frame of a report or an app. The page starts such a frame anew by
+itself. When that doesn't help, it says "The report doesn't get your presses. Reload the page to use it.", with **Reload the page**
+([project-hub.md](../project-hub.md)).
+
 **The tab a project opens with** (`ui.defaultTab`): when it can't be shown now, or there is none of that name, the Overview
 opens and says so. Settings is never that tab.
 
@@ -155,7 +159,7 @@ Only the dashboard page's own request may write.
 **Branding** is per field: the Carbon defaults first, then the project's `branding`, with no third layer.
 `accent` becomes `--project-accent` on the project's content region only: it colours markers and borders,
 never text, status colours, the rail or any Review control. `logo` is a path inside the project folder (no
-link in any component, up to 256 KiB, typed by its first bytes as PNG, JPEG, WebP, GIF or SVG) and is shown
+link in any component, up to 256 KB, typed by its first bytes as PNG, JPEG, WebP, GIF or SVG) and is shown
 only through `<img>`, served by `GET /api/projects/<KEY>/assets/logo` with `Content-Security-Policy:
 sandbox; default-src 'none'`, `nosniff` and `Cross-Origin-Resource-Policy: same-origin`, so an SVG opened
 directly cannot run script. `fonts.display|body|mono` may name a font the dashboard ships (Space Grotesk,

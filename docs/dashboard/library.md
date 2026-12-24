@@ -20,7 +20,7 @@ destination's tabs (Library, Lessons, Health); Dodd's own install is System > Ve
   damaged header is listed by its name and place. Retry looks at the files again (`POST /api/library/events`).
 - **The open document** (`?item=<id>`) stands beside the list above 1240px, in a sheet below that, and on a full page
   with Back on a phone. Opening it writes nothing. It is read again in place when its file changes. A link to one that
-  was moved or deleted says that it no longer exists; one in a folder that can't be read says that instead.
+  was moved or deleted says that it is not there any more; one in a folder that can't be read says that instead.
 - **Old addresses:** `?view=` and `?kind=` become the filters that show the same. For a view that no filter can say, such as
   Today or Stale watch, the page says that the Library has no such view any more, and shows everything. `GET /api/items?view=` still answers
   them. `?layout=feed` is the list itself. `?view=inbox` leads to the [Inbox](inbox.md), keeping `?item=` when it is an inbox note, and

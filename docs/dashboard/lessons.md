@@ -37,8 +37,8 @@ title, how it is delivered, its deliveries in 14 days, its recurrences, and when
   only a same-origin request from this page (403 otherwise; 409 when the lesson
   changed since the page loaded). **Accept** on a candidate approves the
   new lesson in the same request. With no approval state on this machine
-  (or a damaged one) no lesson is injected, and the tab offers **Approve current
-  lessons**: the set it approves, as committed at git HEAD (`POST /api/lessons`
+  (or a damaged one) no lesson is injected, and this page offers **Approve current
+  lessons** (the Lessons tab only links to it): the set it approves, as committed at git HEAD (`POST /api/lessons`
   with `action: "approve-current"` and the digests shown, same-origin only).
 
 See [lessons.md](../lessons.md).

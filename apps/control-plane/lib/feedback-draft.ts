@@ -1,4 +1,4 @@
-// What the Feedback dialog starts with and what it keeps until it is saved (docs/dashboard.md, "Feedback").
+// What the Feedback dialog starts with and what it keeps until it is saved (docs/dashboard/feedback.md).
 // Client-safe and pure: scripts/feedback-draft.selftest.ts runs it without a browser.
 
 import type { FeedbackReport } from "@dodd/tasks/feedback";

@@ -67,7 +67,7 @@ Q89 and Q90 (`components/shell/`, `lib/nav.ts`, `app/styles/shell.css`).
 destinations, always in this order, then Feedback, the owner (`identity.name`) and "Instance: <name>"
 (`instance.name`, left out when it is not set) at the foot. It is built from `@dodd/ui` parts
 (`RailNav.tsx`, `app/styles/dodd-rail.css`), has no page rows and draws no key boxes.
-- **Overview** (`/`): how the work and the workspace are doing. See [Overview](#overview-).
+- **Overview** (`/`): how the work and the workspace are doing. See [overview.md](dashboard/overview.md).
 - **Review** (`/review`): what waits for your decision, with a count beside it as an
   amber tag ("–" when it could not be read; a screen reader hears "3 waiting for a decision"). Its tabs are Waiting and History. See
   [Review](#review-review).
@@ -168,9 +168,9 @@ The look is Carbon, the v0.50 design system.
 - **Loading and errors.** Page-level loading is `PageLoading`, or the skeleton that a list page names. `app/error.tsx` is the error boundary
   inside the shell: a page that throws
   shows it instead of Next's default page (digest only, never the message), with
-  Try again (it refreshes the route's server render, then resets; `reset()` alone
+  Retry (it refreshes the route's server render, then resets; `reset()` alone
   re-renders the failed response) and a link to Overview. `app/global-error.tsx` covers
-  the layout itself; its Try again reloads the page.
+  the layout itself; its Retry reloads the page.
 - **Icons** are those of `@dodd/ui`, and an original line set in `components/ui/Icon.tsx`. Icons are muted
   unless a component gives them a status color.
 - **Controls.** Links use the text color with an accent underline. Dropdowns, dates and times are the pickers of
@@ -218,7 +218,7 @@ The look is Carbon, the v0.50 design system.
 
 | Page | Address | What its file describes |
 | --- | --- | --- |
-| Overview | `/` | [Below](#overview-), and the newer points in [overview.md](dashboard/overview.md) |
+| Overview | `/` | [overview.md](dashboard/overview.md) |
 | Review | `/review` | [Below](#review-review), its History in [review.md](dashboard/review.md), and [Activation](#activation-reviewactivation) |
 | Projects | `/projects` | [projects.md](dashboard/projects.md): the list, "Add project", how a project stands |
 | A project | `/projects/<KEY>` | [project.md](dashboard/project.md): header, tabs, Context, Settings, reports and apps |
@@ -245,54 +245,6 @@ of a page", "Acceptance runner", "End-to-end suite"): [tests.md](dashboard/tests
 
 **Versions and updates** is where a release is installed: what Update now does, in which order, and what can stop it stands in
 [versions.md](dashboard/versions.md#an-update).
-
-### Overview `/`
-
-How the work and the workspace are doing, and where to look first. The page changes nothing: every number, row and
-failure leads to its own page. It is
-`components/overview/Overview.tsx`; its loader is `lib/pages/overview.ts`.
-
-**Four numbers** from the [shared counts](tasks-and-mcp.md#shared-counts), each with its last 14 days as a line and a link to what is
-counted: decisions waiting (by kind; the same number as at Review in the menu and on its page), overdue tasks (with
-the oldest), tasks due today (how many are the agent's, how many are due tomorrow) and failing jobs (with the latest
-failure). The change since yesterday is shown only when yesterday is known. A number that can't be read is "–". One read in part
-has a "+" ("4+"; a 0 is then "–"), and the line under it says why: "GitHub isn't loaded yet".
-
-**Projects needing attention.** Up to six projects in the order of the counts (3 × decisions + 2 × overdue + 1 × due
-today), with the state word of the Projects list. The line under them says how many more have work waiting and how
-many are quieter. A project label on tasks that is no project has no page, so it is only in the numbers.
-
-**Coming up · 7 days.** Tasks due from tomorrow to seven days ahead, and roadmap steps that have a date.
-
-**Flow · 14 days.** Tasks opened and closed per day. "Closed" counts dropped tasks too. The total of closed tasks leads to that list.
-
-**Health.** The job runs of the last 24 hours as dots; a failed job leads to its page. A run that ended but needs a
-look says "Check result", and a job that ended well after a failure says "failed, ok since". Below: the packs (and which have a newer release)
-and the last backup of the workspace's state, which is marked when it is older than 7 days or when there is none. A job whose latest
-run is older than 24 hours still counts with that run, so a weekly job that failed stays here until it ends well. "scheduler is off" and
-"all jobs are paused" stand at the jobs when one is switched on that can't start. Only when all of this could be read and nothing is
-wrong is it one line, "All healthy", which leads to System.
-
-**Since yesterday.** What was finished in the last 24 hours, from the activity feed: releases, tasks an agent closed, roadmap steps
-and missions. When there is nothing, the page says that none of these was finished; what you did yourself isn't listed here.
-An entry that came after you last saw the page has a green line under its check for 10 minutes. When you last saw it is
-kept in this browser (`dodd.overview.seen`), never in the workspace.
-
-**Old addresses.** `/today` leads here, `/?task=T-1` to `/tasks?task=T-1`, and `/?question=Q-1` to `/review?item=question:Q-1`.
-
-**When it reads.** A change to a task, a roadmap, a question or the activity log shows at once (`/api/overview/events`).
-Job runs, packs and backups show at the next read, every 2 minutes while the page is visible. After 5 minutes without a
-good read the top bar says "Not updated for 6 min" (then hours, then days), with Retry.
-
-**A source that can't be read** is named in one alert above the numbers, "Some of this page can't be read: Questions", with
-the reasons, what to correct, and Retry. The part that needs it says what isn't known, and the other parts stay. What only makes the
-decisions waiting uncertain (lesson candidates and changes, ideas, feedback reports, a tab of Inbound) is said at that number, without an
-alert. Only a source that does not exist counts as empty.
-
-**Layout.** At 1920×1080 the page fills the window: two thirds and one third, and "Coming up" and "Since yesterday"
-scroll by themselves. On a lower window the page scrolls. Below 1280px the numbers stand two by two. At 1240px and under it is one column,
-and "Coming up" ends after 20 rows with "All upcoming". A phone shows the numbers two by
-two, then the projects, health, four entries of "Since yesterday", what comes up and the flow.
 
 ### Activation `/review/activation`
 A page of its own under Review (frames 0166, phone 0167). What Dodd delivers (workspace skills, Stop-hook

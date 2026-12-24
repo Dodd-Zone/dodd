@@ -27,7 +27,7 @@ that place, `#` to the top. Any other link does nothing. A shadow root in a docu
 | When | What stands there |
 | --- | --- |
 | The pack has written nothing yet | "Mail has not written this page yet. It shows here as soon as the pack does." |
-| The file is damaged, larger than 1 MiB, or can't be opened | An alert with the reason and Retry. After Reload the document from before stays under it |
+| The file is damaged, larger than 1 MB, or can't be opened | An alert with the reason and Retry. After Reload the document from before stays under it |
 | One of its sources is not installed | An alert that names it, and the rows of the others |
 | None of its sources is installed | "Nothing to show", with their names |
 | No module that runs has a source, and a pack is off or held | The same with "no module that runs here", and the packs that don't run |
