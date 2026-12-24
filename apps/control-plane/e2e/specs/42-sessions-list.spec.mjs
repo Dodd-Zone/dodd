@@ -1,6 +1,8 @@
 // The Sessions list on the page kit (what every list does is spec 27): whose sessions it shows, its search and its subagents, over
 // made-up homes. The open session is spec 43.
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { after, before } from "node:test";
 import { AGENTS, claudeId, codexId, OWN, RETRY, REVIEWER, SUBAGENT, SUBAGENTS, writeClaude, writeMany, writeNoSessions, writeSessions } from "../fixtures/sessions.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
@@ -14,7 +16,14 @@ const desktop = { server: "empty", kinds: ["desktop"] };
 let main, many, nothing;
 before(async () => {
   main = await serve("main", writeSessions);
-  many = await serve("many", (ws, homes) => { const env = writeNoSessions(ws, homes); writeMany(homes, 120); return env; });
+  many = await serve("many", (ws, homes) => {
+    const env = writeNoSessions(ws, homes);
+    writeMany(homes, 120);
+    // Nothing can be searched there: a file stands where the index would be kept.
+    fs.mkdirSync(path.join(ws, ".dodd", "cache"), { recursive: true });
+    fs.writeFileSync(path.join(ws, ".dodd", "cache", "sessions-index"), "");
+    return env;
+  });
   nothing = await serve("nothing", writeNoSessions);
   keepAlive("main");
 });
@@ -57,6 +66,11 @@ flow("sessions.list", { server: "empty" }, async ({ page, phone, go }) => {
   if (phone) {
     await expectNotClipped(page);
     await expectTargets(page, { scope: "main", allow: ".dodd-row" });
+    // The keys, the state and where it ran stay on one line on a narrow phone, too.
+    await page.setViewportSize({ width: 360, height: 740 });
+    const middles = await row(page, NEWEST).evaluate((e) => ["key", "status", "lead"].map((part) => { const r = e.querySelector(`:scope > [data-part='${part}']`).getBoundingClientRect(); return (r.top + r.bottom) / 2; }));
+    assert.ok(Math.max(...middles) - Math.min(...middles) < 3, JSON.stringify(middles));
+    await expectNotClipped(page);
   } else await expectWidths(page);
 });
 
@@ -132,6 +146,18 @@ flow("sessions.search", { server: "empty" }, async ({ page, phone, go }) => {
   await page.getByText("No sessions match these filters").waitFor();
   await page.getByRole("button", { name: "Clear filters" }).press("Enter");
   await total(page, 7);
+});
+
+flow("sessions.search-stopped", desktop, async ({ page, go }) => {
+  await go(`${many.base}/sessions?q=ledger`);
+  const why = page.getByText("Searched 0 of 120 sessions. The search index can't be written.");
+  await why.waitFor({ timeout: 30_000 });
+  await page.getByText("Nothing found, but not every session could be searched").waitFor();
+  const read = page.waitForResponse((r) => r.url().includes("_rsc=") && new URL(r.url()).pathname === "/sessions");
+  await page.getByRole("button", { name: "Retry" }).press("Enter");
+  await read;
+  await page.getByRole("button", { name: "Retry" }).waitFor();
+  assert.equal(await why.count(), 1, "it still says why");
 });
 
 // The rows are those of the newest words: a slow earlier answer must not replace them (V60-30).

@@ -630,7 +630,7 @@ Each page sets its browser tab title from `apps/control-plane/lib/page-titles.ts
 then the product: "Work · Tasks · Dodd", "Review · Activation · Dodd". A page's view or open record is part of it
 ("Retry failed payouts · Work · Tasks · Dodd"; its id until the list has read it). The open tab of a project leads in the same way
 ("Tasks · Payments platform · Projects · Dodd"). The own page of a mission, a task or a Library item brings its title with it (`recordMeta`), and `<RecordTitle own={id} />` leaves it there until the record is read. A new page adds an entry there and exports it as its `metadata`;
-`scripts/page-titles.selftest.ts` fails for a page without one. An Inbound record is "Record" until it is read. One that isn't there is "Record not found", a session "Session not found": their ids are no names. The tab icon is `app/icon.svg`, and
+`scripts/page-titles.selftest.ts` fails for a page without one. An Inbound record is "Record" until it is read, and a session "Session", also while it can't be read. One that isn't there is "Record not found" or "Session not found": their ids are no names. The tab icon is `app/icon.svg`, and
 `/favicon.ico` redirects to it. A page that opens records without a server round trip (the
 Tasks list, Missions, Sessions) renders `RecordTitle`, which rebuilds the title from the live address so
 it names a record only while that record is open. A record's name or an id taken from the address is cut at
