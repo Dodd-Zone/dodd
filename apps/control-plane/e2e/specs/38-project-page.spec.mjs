@@ -99,14 +99,14 @@ flow("project.header", { server: "empty" }, async ({ page, phone, go }) => {
     assert.ok(whole - (await height()) >= 100, `the header is ${whole} px on the Overview and ${await height()} px beside it`);
     await expectTargets(page, { scope: ".dodd-record-header" });
     await expectNotClipped(page, { scope: "main" });
-    // A number that is short says why under itself, and the four stay readable.
+    // Why a number is short stands under the four, which stay readable and in one line.
     await changed("content/tasks/T-9998-broken.md", "---\nid: [\n---\n", async () => {
-      await eventually(async () => assert.match(await text(header(page).locator(".dodd-metric").filter({ hasText: "Open" })), /1 task file can't be read/));
+      await body(page).getByText("Not all is counted: 1 task file can't be read").waitFor();
       const tiles = await header(page).locator(".dodd-metric").evaluateAll((all) => all.map((m) => {
-        const box = (part) => m.querySelector(`[data-part='${part}']`)?.getBoundingClientRect();
-        return { tile: m.getBoundingClientRect().width, label: box("label").width, under: !box("note")?.height || box("note").top >= box("figure").bottom - 1 };
+        const box = (part) => m.querySelector(`[data-part='${part}']`).getBoundingClientRect();
+        return { tile: m.getBoundingClientRect().width, label: box("label").width, figure: Math.round(box("figure").top) };
       }));
-      assert.ok(tiles.every((t) => t.label >= t.tile / 2 && t.under), JSON.stringify(tiles));
+      assert.ok(tiles.every((t) => t.label >= t.tile / 2 && t.figure === tiles[0].figure), JSON.stringify(tiles));
       await expectNotClipped(page, { scope: "main" });
     });
   }
@@ -189,8 +189,7 @@ flow("project.addresses", desktop, async ({ page, go }) => {
   await changed("content/projects/broken/project.yaml", "version: 1\nkey: CRACK\nname: [\n", async () => {
     await go(url("CRACK"));
     await page.getByText("This project can't be read").waitFor();
-    await page.locator("main").getByText("Details").click();
-    assert.match(await text(page.locator("main")), /This project can't be read.*content\/projects\/broken\/project\.yaml/);
+    assert.match(await text(page.locator("main")), /This project can't be read: something is wrong with content\/projects\/broken\/project\.yaml\. Correct it, then retry\./);
   });
 
   // A name that every object has is no tab either.
@@ -293,7 +292,7 @@ flow("project.failures", desktop, async ({ page, go }) => {
   });
   await changed(".dodd/machine.yaml", "projects: [\n", async () => {
     await go(url());
-    await eventually(async () => assert.match(await text(header(page)), /core folder can't be read/));
+    await eventually(async () => assert.match(await text(header(page)), /core folder not known/));
     // The further folders of sessions stand in this file, too, so the events may miss some.
     await eventually(async () => assert.match(await text(part(page, "Recent activity")), /Not all of it can be read: Sessions/));
     // Repaired: Retry brings it back. The header and the parts arrive one after the other.
@@ -340,6 +339,24 @@ flow("project.overview", { server: "empty" }, async ({ page, phone, go }) => {
   }
   await expectNotClipped(page, { scope: "main" });
   await expectAccessible(page);
+});
+
+flow("project.overview-room", desktop, async ({ page, go, shot }) => {
+  // Long titles of missions stand in one line beside all that a row can say, and have the 400 px of the frame at least.
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  const long = "The payouts of the three banks are booked once, also after a timeout", mission = (title) => `---\nstatus: active\nproject: ATLAS\ncreated: "2026-12-04"\n---\n\n# ${title}\n`;
+  await changed("content/missions/2026-12-04-long-title/README.md", mission(long), () => changed("content/missions/2026-12-01-payout-rounding/README.md", mission(long), async () => {
+    await go(url("ATLAS", "?tab=overview"));
+    const rows = part(page, "Active missions").locator(".dodd-row");
+    await eventually(async () => assert.equal(await rows.filter({ hasText: long }).count(), 2));
+    const titles = await rows.evaluateAll((all) => all.map((row) => {
+      const main = row.querySelector("[data-part='main']").getBoundingClientRect(), title = row.querySelector("[data-part='title']");
+      return { room: Math.round(main.width), lines: Math.round(title.getBoundingClientRect().height / parseFloat(getComputedStyle(title).lineHeight)), cut: title.scrollHeight > title.clientHeight + 1 };
+    }));
+    assert.ok(titles.every((t) => t.room >= 400 && t.lines === 1 && !t.cut), JSON.stringify(titles));
+    await expectNotClipped(page, { scope: "main" });
+    await shot("overview-long-titles");
+  }));
 });
 
 flow("project.worktrees", desktop, async ({ page, go }) => {

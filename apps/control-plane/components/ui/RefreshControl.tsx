@@ -9,7 +9,6 @@ import { useState } from "react";
 import { refreshWhenBack } from "@/components/page/use-refresh";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
-import { answeredWith } from "@/lib/pages/words";
 
 export function RefreshControl({ summary, url, body, label }: {
   summary: string;
@@ -31,11 +30,11 @@ export function RefreshControl({ summary, url, body, label }: {
     try {
       const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body ?? {}) });
       const answer = (await res.json().catch(() => ({}))) as { note?: string; error?: string };
-      if (answer.error || !res.ok) setError(answer.error ?? answeredWith(res.status));
+      if (answer.error || !res.ok) setError(answer.error ?? "It could not be refreshed. Try again in a moment.");
       setNote(answer.note ?? null);
       await refreshWhenBack(router, true);
     } catch {
-      setError("The dashboard did not answer.");
+      setError("The dashboard did not answer. Check the connection, then try again.");
     } finally {
       setBusy(false);
     }

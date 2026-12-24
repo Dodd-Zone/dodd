@@ -349,7 +349,7 @@ flow("settings.unread", desktop, async ({ page, go }) => {
 flow("settings.access", desktop, async ({ page, go, shot }) => {
   const access = section(page, "App access");
   await go(url("ATLAS", "#pj-access"));
-  await says(access, /Activation is paused on this machine\. No skill, check or app is approved here yet/);
+  await says(access, /This app waits for your approval\. Nothing is approved on this computer yet/);
   assert.equal(await access.getByRole("link", { name: "Review" }).getAttribute("href"), "/review?kind=activation");
   // The owner approves what is there, and then the app of ATLAS, on the page of the dashboard.
   const statuses = await page.evaluate(async () => {

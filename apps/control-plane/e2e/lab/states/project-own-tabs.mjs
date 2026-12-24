@@ -19,7 +19,7 @@ export const P21 = {
     "file-missing": { url: at("gone"), expect: "This report file is missing: reports/bank-contracts.html" },
     "not-approved": { url: at("app"), change: ({ ws }) => startApprovals(ws), expect: ["Waiting for approval", "Review"] },
     "newer-waits": { url: at("app"), change: ({ ws, put }) => { approveApp(ws); put(`${APP}/index.html`, app("Payout desk 2")); }, expect: ["Another version of this app waits for approval. This is the approved one.", shows("Payout desk")], never: shows("Payout desk 2") },
-    "never-approved": { url: at("app"), expect: ["No skill, check or app is approved here yet.", "Review"] },
+    "never-approved": { url: at("app"), expect: ["This app waits for your approval.", "Review"] },
     damaged: { url: at("app"), change: ({ ws, block }) => { approveApp(ws); block(APPROVED); }, expect: "The approved copy of this app is damaged, so it doesn't run." },
     error: { before: (page) => page.route("**/documents/audit*", (route) => route.fulfill({ status: 500, body: "" })), expect: "The report didn't start within 5 seconds.", never: shows("Payments audit, December") },
     "left-its-page": { url: at("app"), change: approved, act: ({ page }) => press(page, "Open the bank's page"), expect: "The app tried to open another page in its frame, so it was closed." },

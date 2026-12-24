@@ -52,6 +52,14 @@ flow("context.look", { server: "empty" }, async ({ page, phone, go }) => {
   await says(part(page, "Related projects"), /ORBIT Webhook delivery Sends the payout webhooks.*NOVA Invoice tax engine Adds tax lines to payouts/);
   assert.equal(await part(page, "Related projects").getByRole("link", { name: /Webhook delivery/ }).getAttribute("href"), "/projects/ORBIT?tab=context");
   await says(part(page, "Recent"), /held payout.*Applied/);
+  // The arrow of a row that leads away stands at its right end.
+  for (const name of ["Waiting updates", "Related projects", "Recent"]) {
+    const off = await part(page, name).locator(".dodd-row").evaluateAll((all) => all.map((row) => {
+      const arrow = row.querySelector("[data-part='actions'] > svg").getBoundingClientRect(), box = row.getBoundingClientRect();
+      return Math.round(box.right - arrow.right);
+    }));
+    assert.ok(off.length && off.every((px) => px >= 0 && px <= 24), `${name}: ${off} px from the end`);
+  }
   assert.equal(await page.getByRole("button", { name: /propose/i }).count(), 0, "agents propose, the dashboard doesn't");
   assert.ok(!(await text(tab(page))).includes(root), "no path of this PC");
   await expectNotClipped(page, { scope: "main" });
