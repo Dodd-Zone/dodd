@@ -414,6 +414,13 @@ flow("roadmap.from-list", desktop, async ({ page, go }) => {
   await page.getByRole("link", { name: "Payments 2027" }).press("Enter");
   await shows(page.locator("main"), /45% done/);
   await eventually(async () => assert.equal(await page.evaluate(() => document.activeElement.id), "main-content", "the focus starts at the page"));
+  // Also the roadmap that was loaded first, opened again from the list.
+  await go(url());
+  await shows(page.locator("main"), /45% done/);
+  await page.evaluate(() => window.next.router.push("/roadmaps"));
+  await page.getByRole("link", { name: "Payments 2027" }).press("Enter");
+  await shows(page.locator("main"), /45% done/);
+  await eventually(async () => assert.equal(await page.evaluate(() => document.activeElement.id), "main-content", "and there again"));
 });
 
 flow("roadmap.damaged", desktop, async ({ page, go }) => {

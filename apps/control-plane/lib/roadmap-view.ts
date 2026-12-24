@@ -61,6 +61,8 @@ export interface Stream {
   title: string;
   /** It can't be read: why, without a path of this computer. It has no steps then. */
   error?: string;
+  /** What to do about a file that can't be read. */
+  advice?: "Check" | "Correct";
   mission?: { title: string; href: string };
   summary?: string;
   /** Its "Next" list. */

@@ -10,7 +10,7 @@ import { ListContext, RecordLinks } from "@/components/page/record-context";
 import type { RecordKind } from "@/components/page/RecordPanel";
 import { TiesContext } from "@/components/page/use-ties";
 import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
-import { progressOf, type Checkpoint, type MissionStream } from "@/lib/mission-checkpoints";
+import { countsHeld, type Checkpoint, type MissionStream } from "@/lib/mission-checkpoints";
 import type { ListedMission } from "@/lib/pages/mission-fields";
 import type { MissionRecord } from "@/lib/pages/missions";
 import type { RecordView } from "@/lib/pages/record-view";
@@ -47,12 +47,15 @@ export function useTie(slug: string) {
  * Under the title: how far it is, and the agents that work on it now. `none`: what stands there without a checkpoint. The row of the list doesn't
  * know if there are none or if they can't be read, so its line stays empty.
  */
-function Ahead({ mission: { slug, progress }, none = "\u00a0" }: { mission: Pick<ListedMission, "slug" | "progress">; none?: string }) {
+function Ahead({ mission: { slug, progress }, streams, none = "\u00a0" }: { mission: Pick<ListedMission, "slug" | "progress">; streams?: readonly MissionStream[]; none?: string }) {
   const { working, clock } = useTie(slug);
+  const ties = useContext(TiesContext);
+  // The record's bar counts as the marks under it; a row of the list has only what the files say.
+  const counts = streams ? countsOf(streams.flatMap((s) => s.steps), clock, ties) : progress;
   return (
     <div className="dodd-ahead">
       {progress.total ? <span aria-hidden="true">{progress.done} of {progress.total} checkpoints</span> : <span>{none}</span>}
-      {progress.total ? <Progress label="Checkpoints" figure="of" {...progress} /> : null}
+      {progress.total ? <Progress label="Checkpoints" figure="of" {...counts} /> : null}
       {working.map((w) => <WorkingNow key={w.session} as={Link} {...clock} startedAt={w.startedAt ?? clock.now} href={w.href} />)}
     </div>
   );
@@ -83,7 +86,7 @@ export const markAt = (step: Checkpoint, clock: { now: number; timeZone: string 
 
 /** The counts of a bar, as its marks say it: a step that a question holds is waiting, not running. */
 export const countsOf = (steps: readonly Checkpoint[], clock: { now: number; timeZone: string }, ties: Partial<Pick<Ties, "steps">> | null) =>
-  progressOf(steps.map((s) => (markAt(s, clock, ties) === "waiting" ? { ...s, status: "waiting" as const } : s)));
+  countsHeld(steps, (s) => markAt(s, clock, ties) === "waiting");
 
 /** What a step says beside its status: that it can begin, what it waits on, that its task says something else, without a task whose it is, and by when, which with a task only one past its day says. */
 export const noteOf = ({ ready, waitsOn, drift, owner, ...step }: Checkpoint, clock: { now: number; timeZone: string }) => [
@@ -140,7 +143,7 @@ export const MISSION: RecordKind<MissionRecord, ListedMission> = {
   of: (row) => row.slug,
   known: (row) => ({ title: row.title, recordKey: row.project, status: <StillStatus status={row.status} />, details: <Ahead mission={row} /> }),
   header: (mission) => ({
-    title: mission.title, recordKey: mission.project, details: <Ahead mission={mission} none={mission.partial.length ? "No checkpoints that can be read" : "No checkpoints"} />,
+    title: mission.title, recordKey: mission.project, details: <Ahead mission={mission} streams={mission.streams} none={mission.partial.length ? "No checkpoints that can be read" : "No checkpoints"} />,
     status: mission.status === null ? null : <MissionStatus mission={mission} status={mission.status} />,
   }),
   sections: (mission, at) => (

@@ -10,5 +10,5 @@ summary: The pages of missions and roadmaps say more clearly what failed, and th
 - A mission's three numbers stand at one height, finished steps are quieter, and the README ends where its path does.
 - On a phone the search of a roadmap with many streams comes before them: their cards are folded.
 - A roadmap opened from the list has the focus at the start of the page.
-- A broken file says first to correct it, and a roadmap that can be read is named by its title.
+- A damaged roadmap file is said in plain words, with the line, and first what to do; a roadmap that can be read is named by its title.
 - Smaller repairs of lines, marks and wording on the same pages.

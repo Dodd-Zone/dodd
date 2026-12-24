@@ -50,6 +50,8 @@ const FIELDS: ListFields<Step> = {
   status: { kind: "filter", label: "Status", param: one(STEP_FILTERS.map((f) => f.value), "open"), options: STEP_FILTERS },
 };
 const EMPTY_TIE: Tie = { waiting: [], working: [] };
+/** A roadmap's page was left in this document: the next one is reached from within the app, also at the address that was loaded first. */
+let left = false;
 /** More cards than this would push the search of a phone out of sight. */
 const MANY_STREAMS = 5;
 /** What can say something of a step here and that the page doesn't name itself. */
@@ -189,8 +191,10 @@ function Loaded({ view, failed }: { view: RecordView<RoadmapPageView>; failed: R
   // and not under an address that names a section, which gets the focus itself.
   useEffect(() => {
     const loaded = performance.getEntriesByType("navigation")[0]?.name;
-    const came = loaded && new URL(loaded).pathname !== window.location.pathname;
+    const came = left || (loaded && new URL(loaded).pathname !== window.location.pathname);
     if (came && !hashTarget() && (document.activeElement ?? document.body) === document.body) document.getElementById("main-content")?.focus({ preventScroll: true });
+    // Later, so that an effect that only runs twice does not count as a page that was left.
+    return () => queueMicrotask(() => { left = true; });
   }, []);
   const panel = useTaskPanel();
   const { list, movedTo, watch } = useListFocus(Infinity, true, panel.record.id);
@@ -369,7 +373,7 @@ function Loaded({ view, failed }: { view: RecordView<RoadmapPageView>; failed: R
                 {stream.error ? (
                   <>
                     <h2 className="rp-stream-title" tabIndex={-1}>{stream.title}</h2>
-                    <InlineAlert tone="error" text={`${stream.title} can't be read. Correct its file, then retry.`} sources={[{ name: stream.title, reason: stream.error }]} onRetry={refresh} retrying={refreshing} focusAfter={list} />
+                    <InlineAlert tone="error" text={`${stream.title} can't be read. ${stream.advice ?? "Correct"} its file, then retry.`} sources={[{ name: stream.title, reason: stream.error }]} onRetry={refresh} retrying={refreshing} focusAfter={list} />
                   </>
                 ) : (
                   <>

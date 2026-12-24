@@ -20,7 +20,8 @@ export const loadRoadmapsPage = pageLoader("Roadmaps", { rows: [] as ListedRoadm
   if (refused) throw new Error(refused);
   const all = loadRoadmaps();
   return {
-    rows: all.filter((r) => !r.error),
+    // The stream errors of a row are said in the same plain words; a project's page shows them.
+    rows: all.filter((r) => !r.error).map((r) => (r.streamErrors ? { ...r, streamErrors: r.streamErrors.map((e) => ({ ...e, reason: toRepair(e.reason) })) } : r)),
     partial: all.flatMap(({ slug, error }) => (error ? [{ name: slug, reason: toRepair(error), item: true }] : [])),
   };
 });

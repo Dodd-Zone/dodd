@@ -6,7 +6,7 @@ import "server-only";
 import { updateRoadmapStep, type ResolvedRoadmap } from "@dodd/roadmaps";
 import { CONTENT_ROOT, STATE_ROOT } from "@/lib/config";
 import { bumpContentGeneration } from "@/lib/content-watch";
-import { withoutPath } from "@/lib/data/read-error";
+import { toRepair } from "@/lib/data/read-error";
 import { loadRoadmap, loadRoadmaps } from "@/lib/data/roadmaps";
 import type { PageError } from "@/lib/pages/page-view";
 
@@ -35,7 +35,7 @@ export function freeSteps(partial: PageError[]): FreeStep[] {
   return loadRoadmaps().filter((r) => !OVER.includes(r.status)).flatMap(({ slug }) => {
     const roadmap = loadRoadmap(slug);
     if (!roadmap) return [];
-    for (const broken of [roadmap, ...roadmap.streams]) if (broken.error) partial.push({ name: `content/roadmaps/${slug}`, reason: withoutPath(broken.error) });
+    for (const broken of [roadmap, ...roadmap.streams]) if (broken.error) partial.push({ name: `content/roadmaps/${slug}`, reason: toRepair(broken.error) });
     return stepsOf(roadmap);
   });
 }
