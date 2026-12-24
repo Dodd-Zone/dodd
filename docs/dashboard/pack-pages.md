@@ -1,6 +1,6 @@
-# A page of a pack: `/packs/<pack>/<page>`
+# Pages of a pack `/packs/<pack>/<page>`
 
-This replaces the section "Pages of a pack" in [dashboard.md](../dashboard.md). How a pack declares a page is in
+How a pack declares a page is in
 [modules-and-packs.md](../modules-and-packs.md) (`contributes.pages`).
 
 Above the page stands the trail "System, <pack>, <page>". The pack leads to its open row in Versions and updates. A pack with more than
