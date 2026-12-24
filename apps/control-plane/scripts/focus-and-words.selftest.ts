@@ -341,16 +341,13 @@ test("Mark all read says nothing as done when none was marked", async () => {
   assert.deepEqual(said().filter((words) => words.includes("marked read")), []);
 });
 
-/** The open report beside the Library list, as far as the key `m` needs it: its text stays on its way. */
+/** The open report's action, which has the key `m`. */
 async function openReport(before?: ReactNode) {
   const { h, open } = await parts;
-  const { DocumentPanel } = await import("@/components/library/DocumentPanel");
+  const { DOCUMENT } = await import("@/components/library/DocumentPanel");
   const { ShellUIProvider } = await import("@/components/shell/shell-context");
   const at = await open("/library?item=ops-runs/one.md");
-  const nothing = () => {};
-  const draw = (reviewed: boolean) => at.draw(h(ShellUIProvider, null, before, h(DocumentPanel, {
-    id: "ops-runs/one.md", row: report("one", { reviewed }), now: Date.parse("2026-12-20T10:00:00Z"), again: 0, onClose: nothing, onOpen: nothing, onMoved: nothing, onChanged: nothing, onGone: nothing, onReread: nothing,
-  })));
+  const draw = (reviewed: boolean) => at.draw(h(ShellUIProvider, null, before, DOCUMENT.known(report("one", { reviewed })).aside));
   await draw(false);
   return { ...at, again: draw };
 }

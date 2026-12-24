@@ -13,7 +13,6 @@ import type {
   JobSummary,
   TriggerResponse,
   EnabledResponse,
-  RenderResponse,
   CreateResult,
   MoveMissionResult,
   ReportsResponse,
@@ -61,10 +60,6 @@ export function getItems(query: ItemsQuery = {}): Promise<ItemsResponse> {
 export function searchItems(q: string, limit = 50): Promise<SearchResponse> {
   const params = new URLSearchParams({ q, limit: String(limit) });
   return fetchJSON<SearchResponse>(`/api/search?${params}`);
-}
-
-export function renderItem(id: string): Promise<RenderResponse> {
-  return fetchJSON<RenderResponse>(`/api/items/render?id=${encodeURIComponent(id)}`);
 }
 
 export function getViews(): Promise<View[]> {
@@ -273,7 +268,3 @@ export async function saveInboxNote(save: InboxNoteSave): Promise<InboxNoteDoc &
   return data as InboxNoteDoc & { notRelinked?: string[] };
 }
 
-/** Add "- [[to|title]]" under "## Related" in the document `from`. */
-export function addLinkFrom(from: string, to: string): Promise<{ added: boolean; line: string }> {
-  return postJSON(`/api/items/link`, { from, to });
-}

@@ -54,8 +54,7 @@ const ROUTES = [
   ["/system?tab=feedback", "/system?tab=feedback", "System", "system", "feedback"],
   ["/tasks/T-0008", "/tasks/T-0008", null, "work", "tasks"],
   ["/missions/2026-12-03-orbit-release-train", "/missions/2026-12-03-orbit-release-train", null, "work", "missions"],
-  // Addresses of the redesign whose page is not built yet open today's page (lib/redirects.mjs).
-  ["/library/item/vault/learnings/export-checksums/README.md", "/library?item=vault/learnings/export-checksums/README.md", "Knowledge", "knowledge", "library"],
+  ["/library/item/vault/learnings/export-checksums/README.md", "/library/item/vault/learnings/export-checksums/README.md", null, "knowledge", "library"],
 ];
 const KEYS = [["1", "/"], ["2", "/review"], ["3", "/projects"], ["4", "/tasks"], ["5", "/library"], ["6", "/sessions"], ["7", "/system"]];
 

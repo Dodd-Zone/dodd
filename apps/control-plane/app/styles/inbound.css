@@ -6,6 +6,14 @@
    title in full. Role variables only; no fixed heights.
    ============================================================= */
 
+/* The page is a column; beside a list on a wide window it fills the height. */
+.ib-page { display: flex; flex-direction: column; gap: 12px; padding-bottom: var(--space-9); }
+.ib-page .pf-register { margin-top: 0; }
+@media (min-width: 1241px) {
+  .ib-page { height: 100%; box-sizing: border-box; padding-bottom: 16px; }
+  .ib-page > * { flex: none; }
+}
+
 /* The heading class other pages still use until they move onto the page frame. */
 .pg-title { margin: 0; font: 600 30px/1.12 var(--font-display); }
 

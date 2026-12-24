@@ -5,7 +5,7 @@
 
 import Link from "next/link";
 import { useContext, useEffect, useRef, type MouseEvent } from "react";
-import { Disclosure, Document, Icon, Key, Metric, PanelSection, Path, Progress, Row, RowFact, RowList, Status, TaskRow, TextLink, Time, WorkingNow, type RowProps } from "@dodd/ui";
+import { Disclosure, Icon, Key, Metric, PanelSection, Path, Progress, Row, RowFact, RowList, Status, TaskRow, TextLink, Time, WorkingNow, type RowProps } from "@dodd/ui";
 import { RecordPage } from "@/components/page/RecordPage";
 import { useRecordPanel, type RecordKind } from "@/components/page/RecordPanel";
 import { TiesContext, TiesNote, useTies, type TiesRead } from "@/components/page/use-ties";
@@ -13,7 +13,7 @@ import type { Loading } from "@/components/page/use-page-view";
 import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
 import type { Crumb } from "@/components/shell/Trail";
 import { TASK } from "@/components/tasks/task/TaskPanel";
-import { watchPictures } from "@/lib/outside-pictures";
+import { RenderedDocument } from "@/components/ui/RenderedDocument";
 import { progressOf, type MissionStream } from "@/lib/mission-checkpoints";
 import type { MissionPageRecord, MissionPageTask } from "@/lib/pages/mission-page";
 import type { RecordView } from "@/lib/pages/record-view";
@@ -147,11 +147,9 @@ function Tasks({ mission: { slug, tasks, closed, partial }, open, level }: { mis
 }
 
 function Readme({ mission: { file, readme }, level }: { mission: Page } & At) {
-  const at = useRef<HTMLElement>(null);
-  useEffect(() => (at.current ? watchPictures(at.current) : undefined), [readme?.html]);
   return (
     <PanelSection title="README" level={level} action={<Path path={`content/${file}`} />}>
-      {readme ? <Document ref={at} html={readme.html} fields={readme.fields} headingLevel={2} /> : <p className="dodd-none">It can't be read.</p>}
+      {readme ? <RenderedDocument html={readme.html} fields={readme.fields} headingLevel={2} /> : <p className="dodd-none">It can't be read.</p>}
     </PanelSection>
   );
 }

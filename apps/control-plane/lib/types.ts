@@ -218,7 +218,7 @@ export interface EnabledResponse {
   enabled: boolean;
 }
 
-// ----- Reader extras (GET /api/items/render → extras) -----
+// ----- What is tied to a document (GET /api/items/render → extras) -----
 export interface SessionSibling {
   filename: string;
   id: string;
@@ -265,7 +265,7 @@ export interface RenderResponse {
   html: string;
   relPath: string;
   extras?: RenderExtras;
-  /** Inbox notes only: the body as markdown, rendered as elements in the reader. */
+  /** Inbox notes only: the body as markdown, rendered as elements. */
   markdown?: string;
 }
 

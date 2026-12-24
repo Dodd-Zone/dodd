@@ -6,7 +6,6 @@
  */
 export const SECONDS = {
   "31-page-kit-record": 128,
-  "37-library-list": 120,
   "33-feed": 112,
   "33-jobs-list": 109,
   "36-versions-list": 104,
@@ -18,6 +17,7 @@ export const SECONDS = {
   "27-ui-panel": 54,
   "33-ui-schedule": 53,
   "20-close-record": 50,
+  "37-library-list": 50,
   "11-library": 47,
   "35-providers-list": 46,
   "28-ui-selects": 45,

@@ -143,7 +143,6 @@ button.sd-stat:hover { border-color: var(--line-strong); }
    legacy page rules live in globals.css, so these are scoped to the shell.
    ============================================================= */
 
-.sessions-list { border-radius: var(--radius-tile); }
 .ss-copy { border-radius: var(--radius-lg); }
 
 .sd-head { padding: 12px 20px 10px; }
