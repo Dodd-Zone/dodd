@@ -11,7 +11,7 @@ import { mayLack, type CountFlow, type CountSeries, type CountsUnread, type Proj
 import { slugsNamedBy } from "@dodd/tasks/derive";
 import { CONTENT_ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { loadCounts } from "@/lib/data/counts";
-import { readDoc } from "@/lib/data/doc-cache";
+import { missionProject, readMissions, type Mission } from "@/lib/data/missions";
 import { loadProjects } from "@/lib/data/projects";
 import { taskStore } from "@/lib/data/tasks";
 import { loadTies } from "@/lib/data/ties";
@@ -41,27 +41,20 @@ export type FoundProject = { project: OpenProject } | { none: true } | { unread:
 
 const reasonOf = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
-/** The missions whose README is there but can't be used. No list names them, and whose they are can't be said, so each project's page does. */
-const lostMissions = cache((): PageError[] => {
-  let folders: fs.Dirent[];
+/** The missions as the Missions page reads them. `lost`: those whose file can't be used; whose they are can't be said, so each project's page names them. */
+const everyMission = cache((): { missions: Mission[]; lost: PageError[] } => {
+  const lost: PageError[] = [];
   try {
-    folders = fs.readdirSync(path.join(CONTENT_ROOT, "missions"), { withFileTypes: true });
+    return { missions: readMissions(lost), lost };
   } catch {
-    return []; // whyUnread() says so for the whole folder
+    return { missions: [], lost: [] }; // whyUnread() says so for the whole folder
   }
-  return folders.flatMap((entry): PageError[] => {
-    if (!entry.isDirectory() || /^[_.]/.test(entry.name)) return [];
-    const at = `content/missions/${entry.name}/README.md`, file = path.join(CONTENT_ROOT, "missions", entry.name, "README.md");
-    const doc = readDoc(file);
-    if (doc) return doc.headerError ? [{ name: entry.name, reason: `The header of ${at} is not valid, so whose mission it is isn't known. Correct it, then retry.` }] : [];
-    try {
-      fs.statSync(file);
-    } catch (err) {
-      if (["ENOENT", "ENOTDIR"].includes((err as NodeJS.ErrnoException).code ?? "")) return [];
-    }
-    return [{ name: entry.name, reason: `${at} can't be read, so whose mission it is isn't known. Check who may open it, then retry.` }];
-  });
 });
+/** The project's own ones: those that its tab Missions lists. */
+function ownMissions(key: string): Mission[] {
+  const projectOf = missionProject(taskStore().settings());
+  return everyMission().missions.filter((m) => projectOf(m) === key);
+}
 
 export const findProject = cache((key: string): FoundProject => {
   const invalid: InvalidProjectManifest[] = [];
@@ -136,13 +129,13 @@ export const loadProjectFacts = pageLoader("This project", NO_FACTS, async (key:
   if (!read.ok || !project) return { ...NO_FACTS, repos, partial: [...partial, tasks ? { name: "Tasks", reason: tasks } : { name: "Tasks and missions", reason: read.ok ? "The project is not listed any more" : read.error }] };
 
   const missions = read.unread.items ?? whyUnread("missions");
-  const lost = missions ? [] : lostMissions();
+  const own = missions ? [] : ownMissions(key), lost = missions ? [] : everyMission().lost;
   // What a mission of this project has lost. One whose own file is lost may be another's: `lost`.
-  const sessions = missions ? [] : read.unread.lost?.filter((l) => project.missions.some((m) => m.slug === l.mission)) ?? [];
+  const sessions = missions ? [] : read.unread.lost?.filter((l) => own.some((m) => m.slug === l.mission)) ?? [];
   return {
     state: listedProject(project).state,
     lastActivity: project.lastActivity,
-    missions: missions ? null : project.missions.filter((m) => m.status === "active").length,
+    missions: missions ? null : own.filter((m) => m.status === "active").length,
     lostMissions: lost.length,
     repos,
     partial: [
@@ -216,9 +209,8 @@ function namedByTasks(key: string): string[] {
 
 /** The slow one: what it says is filled in where it belongs. Often a source of it is partial, so a page says so only where it matters. */
 export const loadProjectTies = pageLoader("Who works on this project", NO_TIES, async (key: string) => {
-  const [ties, read] = await Promise.all([loadTies(), loadProjects()]);
-  const own = read.ok ? read.model.detail(key)?.missions.map((m) => m.slug) ?? [] : [];
-  const here = new Set([...own, ...namedByTasks(key)]);
+  const ties = await loadTies();
+  const here = new Set([...ownMissions(key).map((m) => m.slug), ...namedByTasks(key)]);
   return {
     ...(ties.projects[key] ?? { waiting: [], working: [] }),
     missions: Object.fromEntries(Object.entries(ties.missions).filter(([slug]) => here.has(slug))),
@@ -234,12 +226,10 @@ export const loadProjectMissions = pageLoader("Missions", { rows: [], statuses: 
   if (refused) throw new Error(refused);
   const { error, rows, statuses, partial } = await loadMissionsPage();
   if (error) throw new Error(error.reason);
-  // Whose a damaged mission is can't be said, so each project names it: every one that the Missions page does, and what the header counts.
-  const damaged = partial.filter((p) => p.item), names = new Set(damaged.map((p) => p.name));
-  // A task that can't be read is said beside the tasks, and a folder of them that can't above every tab.
+  // Whose a damaged mission (`item`) is can't be said, so each project names it. A task that can't be read is said beside the tasks, and a folder of them that can't above every tab.
   const settings = whyUnread("tasks") ? "" : "content/tasks/settings.yaml";
   return {
     rows: rows.filter((m) => m.project === key).sort((a, b) => b.lastActivity.localeCompare(a.lastActivity)), statuses,
-    partial: [...damaged, ...lostMissions().filter((p) => !names.has(p.name)).map((p) => ({ ...p, item: true })), ...partial.flatMap((p) => (p.roadmap ? [{ ...p, name: p.name.replace(/^content\/roadmaps\/?/, (found) => (found.endsWith("/") ? "Roadmaps: " : "Roadmaps")) }] : p.name === settings ? [{ ...p, name: "Task settings" }] : []))],
+    partial: partial.flatMap((p) => (p.item ? [p] : p.roadmap ? [{ ...p, name: p.name.replace(/^content\/roadmaps\/?/, (found) => (found.endsWith("/") ? "Roadmaps: " : "Roadmaps")) }] : p.name === settings ? [{ ...p, name: "Task settings" }] : [])),
   };
 });
