@@ -65,8 +65,8 @@ test("the Projects list", async () => {
   assert.match(draw("", { partial: [{ name: "KITE", reason: "content/projects/kite/project.yaml is not valid", item: true }] }).html, /1 project can&#x27;t be read: KITE</);
   assert.deepEqual([firstNames([]), firstNames(["A"]), firstNames(["A", "B", "C", "D", "E"])], ["", "A", "A, B, C and 2 more"]);
   assert.deepEqual(
-    [notDone("Not marked read", "The file is locked"), notDone("Not made stronger", 'no lesson "test-first"'), notDone("Not marked verified", "The dashboard did not answer. Check the connection, then try again."), notDone("Not made stronger", "Lesson a has a change waiting for approval: approve or undo it before escalating.")],
-    ["Not marked read: The file is locked. Try again.", 'Not made stronger: no lesson "test-first". Try again.', "Not marked verified: The dashboard did not answer. Check the connection, then try again.", "Not made stronger: Lesson a has a change waiting for approval: approve or undo it before escalating."],
+    [notDone("Not marked read", "The file is locked"), notDone("Not made stronger", 'no lesson "test-first"'), notDone("Not marked verified", "Dodd isn't answering. If it doesn't come back in a minute, start Dodd again."), notDone("Not made stronger", "Lesson a has a change waiting for approval: approve or undo it before escalating.")],
+    ["Not marked read: The file is locked. Try again.", 'Not made stronger: no lesson "test-first". Try again.', "Not marked verified: Dodd isn't answering. If it doesn't come back in a minute, start Dodd again.", "Not made stronger: Lesson a has a change waiting for approval: approve or undo it before escalating."],
   );
 
   const none = draw("", { rows: [] });

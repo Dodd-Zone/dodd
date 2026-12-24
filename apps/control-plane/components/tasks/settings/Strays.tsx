@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Button, Select, TextLink } from "@dodd/ui";
+import { whyNot } from "@/components/page/away";
 import { refreshWhenBack } from "@/components/page/use-refresh";
 import { toast } from "@/components/shell/ToastHost";
 import { counted } from "@/lib/pages/words";
@@ -48,7 +49,7 @@ function Stray({ list, settings, id, count, onSaved }: Omit<Props, "unknown"> & 
       if (left.length) setError(`${left.map((task) => task.id).join(", ")} could not be moved: ${left[0]!.reason}`);
       else toast(`${counted(answer.movedBy.find((m) => m.from === id && m.kind === NOUN[list])?.count ?? 0, "task")} moved to ${options.find((o) => o.value === to)!.label}`);
     } catch (e) {
-      setError(e instanceof TypeError ? "The dashboard did not answer. Check the connection, then try again." : e instanceof ApiError && e.status === 409 ? "The settings were changed elsewhere. They are read again; then try once more." : (e as Error).message);
+      setError(e instanceof ApiError && e.status === 409 ? "The settings were changed elsewhere. They are read again; then try once more." : whyNot(e));
     } finally {
       setBusy(false);
       void refreshWhenBack(router);

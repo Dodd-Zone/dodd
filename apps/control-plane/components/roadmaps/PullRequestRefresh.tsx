@@ -6,6 +6,7 @@
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { Button, InlineAlert } from "@dodd/ui";
+import { notAnswering } from "@/components/page/away";
 import { refreshWhenBack } from "@/components/page/use-refresh";
 
 /** What failed, why, and that the states on the page are the ones from before. */
@@ -32,7 +33,7 @@ export function PullRequestRefresh({ slug, summary }: { slug: string; summary: s
       // Busy until the page has read anew; while the dashboard is away the page stays as it is.
       await refreshWhenBack(router, true);
     } catch {
-      setError(failed("The dashboard did not answer."));
+      setError(failed(notAnswering()));
     } finally {
       setBusy(false);
     }

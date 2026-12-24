@@ -4,7 +4,8 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
 import { dateInZone } from "@/lib/zone-time";
-import { LOOK_MS, mayRead, refreshWhenBack, sameDashboard, useRefresh } from "./use-refresh";
+import { LOOK_MS } from "./page-asks";
+import { mayRead, refreshWhenBack, sameDashboard, useRefresh } from "./use-refresh";
 
 /** Changes that come together are one refresh. */
 const TOGETHER_MS = 150;

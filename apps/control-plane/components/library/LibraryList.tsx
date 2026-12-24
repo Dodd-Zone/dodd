@@ -6,6 +6,7 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState, type MouseEvent } from "react";
 import { Button, InlineAlert, InlineConfirm, Key, Row, Tag, TextLink, Time } from "@dodd/ui";
+import { whyNot } from "@/components/page/away";
 import { refreshWhenBack } from "@/components/page/use-refresh";
 import { ListPage } from "@/components/page/ListPage";
 import { useRecordPanel } from "@/components/page/RecordPanel";
@@ -73,7 +74,7 @@ function MarkAllRead({ shown, found, onChanged }: { shown: ListedDocument[]; fou
       if (failed.length) await showNotice(`${counted(marked, "report")} marked read. Not marked, because the file can't be written: ${firstNames(failed)}.`, { title: "Some reports are still unread" });
       else if (marked) setSaid(`${counted(marked, "report")} marked read`);
     } catch (e) {
-      await showNotice(e instanceof TypeError ? "The dashboard did not answer. Check the connection, then try again." : (e as Error).message, { title: "Could not mark the reports read" });
+      await showNotice(whyNot(e), { title: "Could not mark the reports read" });
     } finally {
       setBusy(false);
       onChanged();

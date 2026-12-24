@@ -81,7 +81,7 @@ export const P27 = {
         await page.getByRole("button", { name: "Pause all jobs", exact: true }).press("Enter");
         await page.getByRole("button", { name: "Pause all", exact: true }).press("Enter");
       },
-      expect: "The jobs could not be paused. The dashboard did not answer.",
+      expect: "The jobs could not be paused. Dodd isn't answering. If it doesn't come back in a minute, start Dodd again.",
     },
     "read-only": "waits for a read-only view in the app: there is none yet",
   },

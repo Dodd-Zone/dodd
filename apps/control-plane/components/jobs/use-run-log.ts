@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { JobLogPart, JobRun } from "@/lib/jobs-data-types";
-import { whyNot } from "./why-not";
+import { whyNot } from "@/components/page/away";
 
 /** A log up to this size is read as a whole. Of a longer one only the end is. */
 export const WHOLE_LOG = 8 * 1024 * 1024;

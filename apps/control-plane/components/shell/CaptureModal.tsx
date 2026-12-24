@@ -16,6 +16,7 @@ import { useShellUI } from "@/components/shell/shell-context";
 import { leave } from "@/components/shell/leave-guard";
 import { toast } from "@/components/shell/ToastHost";
 import { LOST_MS, tabId, useTyped } from "@/lib/typed-text";
+import { notAnswering } from "@/components/page/away";
 import { reasonOf } from "@/components/page/record-context";
 import { lastOutsideFocus } from "@/lib/use-modal-focus";
 
@@ -33,7 +34,7 @@ const EARLIER = "The earlier note is saved. The text here is not saved yet: pres
 const LOOK_MS = 15_000;
 /** Why a note was not saved, as one or two sentences. A status without words is what a server in between answers. */
 const whyOf = (err: unknown) =>
-  err instanceof ApiError && err.wordless ? `The dashboard could not save the note: it answered with an error (${err.status}).` : `${reasonOf(err).replace(/\.$/, "")}.`;
+  err instanceof ApiError && err.wordless ? `The dashboard could not save the note: it answered with an error (${err.status}).` : `${(err instanceof TypeError ? notAnswering(false) : reasonOf(err)).replace(/\.$/, "")}.`;
 
 interface Listed { id: string; title: string; text: string; captured: string }
 /** Words without what the Inbox lays out in its own way: line ends, the "#" of a heading and the ":" after a name. */

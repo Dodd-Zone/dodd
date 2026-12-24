@@ -71,7 +71,7 @@ export const P20 = {
     one: "the same as default",
     many: { change: ({ put }) => put(FILE, `${yaml("ATLAS")}repos:\n${Array.from({ length: 30 }, (_, i) => `  - {id: repository-${i + 1}, remote: example/repository-${i + 1}}\n`).join("")}`), expect: "repository-30" },
     "change-fails": "the same as save-fails",
-    offline: { act: async ({ page, ctx }) => { await describe(page); await ctx.setOffline(true); await save(page); }, expect: "The dashboard did not answer." },
+    offline: { act: async ({ page, ctx }) => { await describe(page); await ctx.setOffline(true); await save(page); }, expect: "Dodd isn't answering. What you typed is still here." },
     "read-only": "waits for a read-only view in the app: there is none yet",
   },
 };

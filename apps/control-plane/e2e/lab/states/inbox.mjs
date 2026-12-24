@@ -91,7 +91,7 @@ export const P14 = {
       },
       expect: ["Could not create it: The file is locked", typed],
     },
-    offline: { url: open, act: async ({ page, ctx }) => { await ctx.setOffline(true); await button(page, "Create").press("Enter"); }, expect: ["The dashboard did not answer.", typed] },
+    offline: { url: open, act: async ({ page, ctx }) => { await ctx.setOffline(true); await button(page, "Create").press("Enter"); }, expect: ["Dodd isn't answering.", typed] },
     "read-only": "waits for a read-only view in the app: there is none yet",
   },
 };

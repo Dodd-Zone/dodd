@@ -203,7 +203,21 @@ export const S10 = {
     "one-page": "the same as default",
     details: { before: broken("TasksList", IN_PAGE), breaks: IN_PAGE, act: ({ page }) => page.locator("summary").filter({ hasText: "Details" }).click(), expect: [IN_PAGE, "Copy details"] },
     "whole-app": { before: broken("Shell", IN_FRAME), breaks: IN_FRAME, expect: [/^Dodd could not show this page\. .* restart Dodd on its computer/, "Go to Overview"] },
-    "not-reachable": "waits for a word on a dashboard that does not answer (RD-70)",
+    // Without a network, which is the same for the page as a dashboard that is gone. The process itself is stopped in specs/46-server-away.
+    "not-reachable": {
+      act: async ({ page, ctx }) => { await row(OTHER)(page).waitFor(); await ctx.setOffline(true); await page.locator('.dodd-tabs [data-page="roadmaps"]').click(); },
+      expect: ["Dodd isn't answering. If it doesn't come back in a minute, start Dodd again.", (page) => button(page.locator(".dodd-toasts"), "Retry")],
+    },
+    "not-reachable-typed": {
+      url: "/inbox",
+      act: async ({ page, ctx }) => { await capture(page); await page.locator("#capture-text").fill(NOTE); await ctx.setOffline(true); await page.locator("#capture-text").press("Control+Enter"); },
+      expect: [/the Inbox can't be read\. Your text is kept here/, kept],
+    },
+    "not-reachable-broken": {
+      before: broken("TasksList", IN_PAGE), breaks: IN_PAGE,
+      act: async ({ page, ctx }) => { await ctx.setOffline(true); await press(page, page.locator(".dodd-error-page"), "Retry"); },
+      expect: ["Dodd could not show this page. Nothing that was saved has changed. Dodd isn't answering. If it doesn't come back in a minute, start Dodd again.", "Go to Overview"],
+    },
     restarting: "the same as restart of P28",
   },
 };

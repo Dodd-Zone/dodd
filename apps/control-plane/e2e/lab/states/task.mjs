@@ -60,7 +60,7 @@ export const P06 = {
         await page.route("**/api/tasks/T-0004", (route) => route.abort());
         await lower(page);
       },
-      expect: ["Could not save: The dashboard did not answer", "Retry"],
+      expect: ["Could not save: Dodd isn't answering.", "Retry"],
     },
     "no-match": "not on this page: a panel has no filters",
     "old-data": {

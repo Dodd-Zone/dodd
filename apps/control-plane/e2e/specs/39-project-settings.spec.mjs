@@ -216,7 +216,7 @@ flow("settings.refused", desktop, async ({ page, go }) => {
   await name.fill("Invoice tax rules");
   await page.route("**/api/projects/NOVA/settings", (route) => route.abort());
   await press(page, "Save changes");
-  await says(bar(page), /The dashboard did not answer/);
+  await says(bar(page), /Dodd isn't answering\. What you typed is still here\./);
   assert.equal(await name.inputValue(), "Invoice tax rules");
   await page.unroute("**/api/projects/NOVA/settings");
   await press(page, "Retry");

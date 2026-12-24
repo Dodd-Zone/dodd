@@ -9,6 +9,7 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { addDays } from "@dodd/tasks/derive";
 import { Button, InlineAlert, MultiSelect, refuseSecondPress, ShowMore, timeWords } from "@dodd/ui";
+import { notAnswering } from "@/components/page/away";
 import { ListPage } from "@/components/page/ListPage";
 import { usePageView, type Loading } from "@/components/page/use-page-view";
 import { useProjectNames, useWorkspaceZone } from "@/components/shell/WorkspaceClock";
@@ -142,7 +143,7 @@ export function Feed({ view: given }: { view?: Loading<FeedPage> }) {
         notes={() => (
           <>
             {values.since ? <InlineAlert key="since" tone="info" text={RANGES[values.since]} action={<Button variant="quiet" aria-label={`Clear: ${RANGES[values.since]}`} onClick={() => write({ since: "" })}>Clear</Button>} /> : null}
-            {failed ? <InlineAlert key="lost" tone="error" text="The dashboard did not answer. These are the events from before." sources={[{ name: "Feed", reason: "What you chose is read when the dashboard answers again" }]} onRetry={retry} /> : null}
+            {failed ? <InlineAlert key="lost" tone="error" text={`${notAnswering()} These are the events from before.`} sources={[{ name: "Feed", reason: "What you chose is read when Dodd answers again" }]} onRetry={retry} /> : null}
           </>
         )}
       />

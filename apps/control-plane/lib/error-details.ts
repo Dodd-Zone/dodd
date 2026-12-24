@@ -15,6 +15,9 @@ const OF_THE_BROWSER = [
   `Cannot access ${QUOTED} before initialization`,
   `can't access property ${QUOTED}, ${NAME}(?:\\.${NAME}){0,4} is (?:undefined|null)`,
   `(?:undefined|null) is not an object \\(evaluating '${NAME}(?:\\.${NAME}){0,4}'\\)`,
+  "NetworkError when attempting to fetch resource",
+  "JSON\\.parse: [a-z ]{1,60} at line \\d{1,6} column \\d{1,6} of the JSON data",
+  "ResizeObserver loop (?:completed with undelivered notifications|limit exceeded)",
 ].map((said) => new RegExp(`^${said}\\.?$`));
 
 /** A word as people write it, or a short number, with the sentence's own marks around it. A file, an address or a key has other signs in it. */
@@ -58,8 +61,8 @@ export interface SeenError {
   /** The address without its query. */
   page: string;
   at: Date;
-  /** null: not known. */
-  version: string | null;
+  /** null: not known. undefined: still asked for. */
+  version: string | null | undefined;
 }
 
 /** The lines of the fold, each with its name. */
@@ -71,7 +74,7 @@ export function errorDetails({ error, page, at, version }: SeenError): [name: st
     ["Message", messageOf(error) || (reference ? "Only in the log of the dashboard, under this reference" : "The error said nothing")],
     ...(reference ? [["Reference", reference] as [string, string]] : []),
     ["Page", page.split(/[?#]/)[0] || "/"],
-    ["Version", version || "Not known"],
+    ["Version", version === undefined ? "Not known yet" : version || "Not known"],
     ["Time", `${at.toISOString().slice(0, 19).replace("T", " ")} UTC`],
   ];
 }

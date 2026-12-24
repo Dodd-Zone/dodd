@@ -162,7 +162,7 @@ export const P15 = {
       },
       expect: "Not archived: The file is locked",
     },
-    offline: { url: open, act: async ({ page, ctx }) => { await settled(page); await ctx.setOffline(true); await button(page, "Archive in Dodd").press("Enter"); }, expect: "The dashboard did not answer." },
+    offline: { url: open, act: async ({ page, ctx }) => { await settled(page); await ctx.setOffline(true); await button(page, "Archive in Dodd").press("Enter"); }, expect: "Dodd isn't answering." },
     "read-only": "waits for a read-only view in the app: there is none yet",
   },
 };

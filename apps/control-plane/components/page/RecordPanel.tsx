@@ -16,8 +16,9 @@ import { usePhoneBack } from "@/components/shell/TopBar";
 import type { Crumb } from "@/components/shell/Trail";
 import type { RecordView } from "@/lib/pages/record-view";
 import { useDetailParam } from "@/lib/use-detail-param";
+import { isAway } from "./away";
 import { ListContext, RecordContext, useChangeOf } from "./record-context";
-import { NO_ANSWER, useRecord, type Follow, type ReadRecord } from "./use-record";
+import { useRecord, type Follow, type ReadRecord } from "./use-record";
 
 /** `T`: what the record's loader returns. `R`: a row of its list. */
 export interface RecordKind<T extends object, R = never> {
@@ -150,6 +151,8 @@ export function RecordFrame<T extends object>({ kind, id, read, known, panel }: 
   const away = useRef(() => {});
   useEffect(() => { away.current = close ?? (() => router.push(kind.all.href)); });
   const inTrash = trashed !== undefined;
+  // Then nobody knows how the record is, and there is nothing to say of the record itself.
+  const lost = Boolean(error && isAway(error.reason));
   const context = useMemo(() => ({ id, title, param, read: again, current, gone, trashed: inTrash, leave: () => away.current(), footer }), [id, title, param, again, current, gone, inTrash, footer]);
   const renaming = useChangeOf(context);
   const restoring = useChangeOf(context);
@@ -182,9 +185,9 @@ export function RecordFrame<T extends object>({ kind, id, read, known, panel }: 
         {...(panel ?? { form: "page", level: 1, takeFocus: false })}
         {...(rename ? { onRename, ...(renamed === id ? { renaming: renaming.busy, renameError: said && (other === null ? `Could not save the title: ${said}` : `The title is now “${other}”. Press Enter again to replace it.`) } : {}) } : {})}
         className={(record ? rename : kind.rename) && "dodd-renamable"} record={id} state={state} onRetry={() => void again()} retrying={reading}
-        message={inTrash ? `${gone ? `This ${noun}` : `“${trashed}”`} is in the trash.${gone ? " What you see is from before." : ""}${restoring.error ? ` It could not be restored: ${restoring.error}` : ""}` : state === "missing" ? (typeof missing === "function" ? missing(id) : missing) ?? `No ${noun} called “${id}”. It may have been renamed or deleted.` : gone ? (typeof kind.words?.gone === "function" ? kind.words.gone(id) : kind.words?.gone) ?? `This ${noun} is not there any more. It may have been renamed or deleted. What you see is from before.` : `${error?.reason === NO_ANSWER ? "The dashboard did not answer" : `This ${noun} can't be read${record ? " now" : ""}`}${record ? ". What you see is from before." : ""}`}
+        message={inTrash ? `${gone ? `This ${noun}` : `“${trashed}”`} is in the trash.${gone ? " What you see is from before." : ""}${restoring.error ? ` It could not be restored: ${restoring.error}` : ""}` : state === "missing" ? (typeof missing === "function" ? missing(id) : missing) ?? `No ${noun} called “${id}”. It may have been renamed or deleted.` : gone ? (typeof kind.words?.gone === "function" ? kind.words.gone(id) : kind.words?.gone) ?? `This ${noun} is not there any more. It may have been renamed or deleted. What you see is from before.` : `${lost ? error!.reason : `This ${noun} can't be read${record ? " now." : ""}`}${record ? " What you see is from before." : ""}`}
         action={inTrash && kind.restore ? <Button icon="restore" busy={restoring.busy} onClick={() => void restoring.change(() => kind.restore!(id), `“${trashed}” was not restored`)}>Restore from trash</Button> : undefined}
-        sources={error && [error]}
+        sources={error && !lost ? [error] : undefined}
         footer={<div ref={setFooter} data-part="slot" />} footerYields={Boolean(record && kind.barYields?.(record))}
       >
         {record ? (

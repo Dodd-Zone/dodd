@@ -123,9 +123,9 @@ export function stopTree(child) {
   }
 }
 
-/** `next start` on a free loopback port; resolves when /api/health answers. */
-export async function startDashboard({ app, env, logFile }) {
-  const port = await freePort();
+/** `next start` on a free loopback port, or on `port`, for one that comes back where it was; resolves when /api/health answers. */
+export async function startDashboard({ app, env, logFile, port: given }) {
+  const port = given ?? await freePort();
   const server = spawn(process.execPath, [nextBin(app), "start", "-H", "127.0.0.1", "-p", String(port)], { cwd: app, env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
   let log = "";
   const sink = logFile ? fs.createWriteStream(logFile) : null;

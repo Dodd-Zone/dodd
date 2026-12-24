@@ -39,7 +39,7 @@ export const P26 = {
     "change-fails": "not on this page: nothing is changed here",
     offline: {
       act: async ({ page, ctx }) => { await ctx.setOffline(true); await page.getByRole("searchbox", { name: "Search the feed" }).fill("nova"); },
-      expect: ["The dashboard did not answer. These are the events from before.", NEWEST],
+      expect: ["Dodd isn't answering. If it doesn't come back in a minute, start Dodd again. These are the events from before.", NEWEST],
     },
     "read-only": "waits for a read-only view in the app: there is none yet",
   },

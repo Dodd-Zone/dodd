@@ -6,11 +6,12 @@
 // loads again when it is back. One that somebody else started is followed the same way, and never started a second time.
 
 import { useEffect, useRef, useState } from "react";
+import { setWorking, whyNot } from "@/components/page/away";
 import { askConfirm, showNotice } from "@/components/shell/AppDialog";
 import type { UpdateStatus } from "@/lib/data/install";
 import { answeredWith, counted } from "@/lib/pages/words";
 import { RUNS_MS } from "@/lib/update-steps";
-import { atWork, type AtWork } from "@/lib/version-history";
+import { atWork, workInWords, type AtWork } from "@/lib/version-history";
 
 const ADDRESS = "/api/install/update";
 const ASK_EVERY = 3000;
@@ -27,7 +28,6 @@ interface Plan {
 export type UpdateStep = "idle" | "checking" | "starting" | "restarting" | "clearing" | "away";
 
 const lines = (all: string[]) => all.map((one) => `- ${one}`).join("\n");
-const said = (err: unknown) => (err instanceof TypeError ? "The dashboard did not answer. Check that it runs, then try again." : (err as Error).message);
 /** `todo`: what to do about the names in its way, which then stand in the sentence itself. The route names none for a restart today: it does not look for running jobs. */
 const problem = async (r: Response, todo?: (one: boolean) => string) => {
   const body = (await r.json().catch(() => ({}))) as { error?: string; blockers?: string[] };
@@ -90,6 +90,10 @@ export function useUpdate(running: AtWork | null, names: Record<string, string>)
     if (!(await comeBack(show, quiet, left.current!.signal))) setStep("idle");
   };
 
+  // What is asked for meanwhile says the same as this page, also after leaving it: the dashboard is meant to be away.
+  const words = step === "away" && work ? /^.+?\.(?= )/.exec(workInWords(work, names))![0] : null;
+  useEffect(() => { if (words) setWorking(words, RUNS_MS); else if (step === "idle") setWorking(null); }, [words, step]);
+
   const at = useRef(step);
   useEffect(() => { at.current = step; });
   useEffect(() => {
@@ -104,7 +108,7 @@ export function useUpdate(running: AtWork | null, names: Record<string, string>)
       await todo();
     } catch (err) {
       // Only a look that ended because the page was left is not worth a word.
-      if ((err as Error).name !== "AbortError") await showNotice(said(err), { title });
+      if ((err as Error).name !== "AbortError") await showNotice(whyNot(err), { title });
     } finally {
       setStep((now) => (now === "away" ? now : "idle"));
     }

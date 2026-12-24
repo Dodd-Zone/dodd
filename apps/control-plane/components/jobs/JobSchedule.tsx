@@ -15,7 +15,7 @@ import type { JobRecord } from "@/lib/pages/jobs";
 import type { RecordView } from "@/lib/pages/record-view";
 import { validZone } from "@/lib/zone-time";
 import { nextRun } from "./job-words";
-import { whyNot } from "./why-not";
+import { whyNot } from "@/components/page/away";
 
 /** The zones that make sense for this job: its own, the owner's, UTC and the one it came with. */
 function zonesFor(own: string | undefined, mine: string, defined: string | undefined) {

@@ -475,13 +475,13 @@ flow("feed.states", { server: "empty" }, async ({ page, phone, go }) => {
   await total(page, 50);
   await page.context().setOffline(true);
   await search(page).fill("nova");
-  await page.getByText("The dashboard did not answer. These are the events from before.").waitFor();
+  await page.getByText("Dodd isn't answering. If it doesn't come back in a minute, start Dodd again. These are the events from before.").waitFor();
   await total(page, 50);
   assert.equal(await search(page).inputValue(), "nova");
   await page.context().setOffline(false);
   await page.getByRole("button", { name: "Retry" }).press("Enter"); // an alert refuses the pointer at first: it may have come under it
   await total(page, 43);
-  assert.equal(await page.getByText("The dashboard did not answer").count(), 0);
+  assert.equal(await page.getByText("Dodd isn't answering").count(), 0);
 });
 
 flow("feed.first-load", desktop, async ({ page }) => {

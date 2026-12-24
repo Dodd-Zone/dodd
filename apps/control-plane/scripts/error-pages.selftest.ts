@@ -21,7 +21,7 @@ void (async () => {
   const { default: GlobalError } = await import("../app/global-error");
   const { ErrorScreen, retryRoute } = await import("../components/shell/ErrorFrame");
   const { AppRouterContext } = await import("next/dist/shared/lib/app-router-context.shared-runtime");
-  const { PathnameContext } = await import("next/dist/shared/lib/hooks-client-context.shared-runtime");
+  const { PathnameContext, SearchParamsContext } = await import("next/dist/shared/lib/hooks-client-context.shared-runtime");
 
   let failed = 0;
   const check = (name: string, fn: () => void) => {
@@ -34,6 +34,12 @@ void (async () => {
     }
   };
 
+  const checkLater = async (name: string, fn: () => Promise<void>) => {
+    let wrong: unknown;
+    await fn().catch((err: unknown) => { wrong = err ?? new Error("failed"); });
+    check(name, () => { if (wrong) throw wrong; });
+  };
+
   check("what a browser says of a mistake in the code stays whole", () => {
     for (const said of [
       "Cannot read properties of undefined (reading 'title')", "Cannot read properties of null (reading '0')", "Cannot set properties of undefined (setting 'openRow')",
@@ -41,6 +47,8 @@ void (async () => {
       "can't access property \"title\", task is undefined", "undefined is not an object (evaluating 'task.title')",
       "Boom", "Failed to fetch", "Loading chunk 12 failed.", "Rendered more hooks than during the previous render.", "Load failed (no answer)",
       "Expected at least one row", "Boom:\nat least one row is missing",
+      "NetworkError when attempting to fetch resource.", "JSON.parse: unexpected character at line 1 column 1 of the JSON data",
+      "ResizeObserver loop completed with undelivered notifications.",
     ]) assert.equal(messageOf(new Error(said)), said.replace("\n", " "), said);
   });
 
@@ -72,6 +80,7 @@ void (async () => {
       ["the key is made up words", "the key"],
       ["Cannot read properties of undefined (reading 'made-up-1234')", "Cannot read properties of undefined (reading"],
       ["pay.md is not a function, made up", ""],
+      ["NetworkError when attempting to fetch resource https://dodd.invalid/x", ""],
     ];
     for (const [raw, said] of rows) assert.equal(messageOf(new Error(raw)), `${said} ${LEFT_OUT}`.trim(), raw);
   });
@@ -94,12 +103,13 @@ void (async () => {
     assert.equal(detailsText("It broke.", rows), "It broke.\nMessage: Boom\nReference: 2338104\nPage: /tasks\nVersion: 0.66.0\nTime: 2026-12-03 10:20:30 UTC");
     const kept = Object.assign(new Error("An error occurred in the Server Components render. The specific message is omitted in production builds to avoid leaking sensitive details."), { digest: "7" });
     assert.deepEqual(errorDetails({ error: kept, page: "/", at, version: null }).slice(0, 4), [["Message", "Only in the log of the dashboard, under this reference"], ["Reference", "7"], ["Page", "/"], ["Version", "Not known"]]);
+    assert.deepEqual(errorDetails({ error, page: "/", at, version: undefined })[3], ["Version", "Not known yet"], "copied before the answer came");
     assert.deepEqual(errorDetails({ error: Object.assign(new Error(""), { digest: "made-up.md" }), page: "", at, version: "" }).map(([name, value]) => `${name}: ${value}`).slice(0, 3), ["Message: The error said nothing", "Page: /", "Version: Not known"]);
   });
 
   const router = { refresh() {}, push() {}, replace() {}, back() {}, forward() {}, prefetch() {} };
   const drawn = (page: string) =>
-    renderToStaticMarkup(h(AppRouterContext.Provider, { value: router as never }, h(PathnameContext.Provider, { value: page }, h(RouteError, { error: new Error("ENOENT C:\\made-up"), reset: () => {} }))));
+    renderToStaticMarkup(h(AppRouterContext.Provider, { value: router as never }, h(PathnameContext.Provider, { value: page.split("?")[0]! }, h(SearchParamsContext.Provider, { value: new URLSearchParams(page.split("?")[1]) }, h(RouteError, { error: new Error("ENOENT C:\\made-up"), reset: () => {} })))));
 
   check("error.tsx: what happened, what to do, Retry and a way out", () => {
     const m = drawn("/tasks");
@@ -112,6 +122,7 @@ void (async () => {
     assert.match(m, /<a[^>]*href="\/"[^>]*>[\s\S]*?Go to Overview/);
     assert.doesNotMatch(m, /made-up|ENOENT/, "nothing of the message outside the fold");
     assert.doesNotMatch(drawn("/"), /Go to Overview/, "a link to the page that failed does nothing");
+    assert.match(drawn("/?q=made-up"), /<a[^>]*href="\/"[^>]*>[\s\S]*?Go to Overview/, "without what the address said it may be there");
   });
 
   check("global-error.tsx: its own html, a title, and rules of its own", () => {
@@ -135,7 +146,7 @@ void (async () => {
     assert.deepEqual(calls, ["start", "refresh", "reset"]);
   });
 
-  check("Retry of the whole app reads the page again", () => {
+  await checkLater("Retry of the whole app reads the page again, once the dashboard has answered", async () => {
     const calls: string[] = [];
     let onRetry: (() => void) | undefined;
     const find = (node: unknown): void => {
@@ -147,11 +158,17 @@ void (async () => {
     const Seen = () => { find(GlobalError({ error: new Error("x") })); return null; };
     renderToStaticMarkup(h(Seen));
     assert.ok(onRetry, "Retry has a handler");
+    const real = globalThis.fetch;
     (globalThis as { window?: unknown }).window = { location: { reload: () => calls.push("reload") } };
     try {
-      onRetry();
-      assert.deepEqual(calls, ["reload"]);
+      for (const [answers, reads] of [[false, 0], [true, 1]] as const) {
+        globalThis.fetch = async () => { if (!answers) throw new TypeError("Failed to fetch"); return Response.json({ buildId: null, roles: { web: { dev: true } } }); };
+        onRetry();
+        await new Promise((next) => setTimeout(next, 20));
+        assert.equal(calls.length, reads, answers ? "it answers" : "nobody answers: the browser would show a page of its own");
+      }
     } finally {
+      globalThis.fetch = real;
       delete (globalThis as { window?: unknown }).window;
     }
   });

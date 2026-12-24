@@ -1,0 +1,161 @@
+// The dashboard's process is really gone while a page of it is open, and comes back: a link, a filter, a save, Retry and the error pages. The page
+// stays and says so in one sentence, and what was asked for comes by itself. A dashboard of this file only, which every test stops and starts.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { after, before } from "node:test";
+import { fileURLToPath } from "node:url";
+import { dashboardEnv, freePort, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
+import { broken, IN_FRAME, IN_PAGE, repair } from "../fixtures/broken.mjs";
+import { readme, writeMissions } from "../fixtures/missions.mjs";
+import { expectAccessible, rows } from "../lib/list-page.mjs";
+import { eventually } from "../lib/page.mjs";
+import { openRow, panel, settled } from "../lib/record.mjs";
+import { flow } from "../lib/spec.mjs";
+
+const AWAY = "Dodd isn't answering. If it doesn't come back in a minute, start Dodd again.";
+const TYPED = AWAY.replace(". If", ". What you typed is still here. If");
+
+const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-server-away-")));
+const ws = path.join(root, "ws");
+const homes = Object.fromEntries(["CLAUDE_CONFIG_DIR", "CODEX_HOME", "AGY_HOME", "ANTIGRAVITY_HOME"].map((name) => [name, path.join(root, "homes", name)]));
+let port, dashboard;
+const start = async () => {
+  dashboard ??= await startDashboard({ app: path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".."), port, env: dashboardEnv({ home: ws, dist: ".next-e2e", extra: { DODD_WIDGET: "0", ...homes } }) });
+};
+const stop = async () => {
+  const { base } = dashboard;
+  dashboard.stop();
+  dashboard = null;
+  await eventually(() => assert.rejects(fetch(`${base}/api/health`), "nobody listens there any more"));
+};
+before(async () => {
+  writeMissions(ws);
+  for (const dir of Object.values(homes)) fs.mkdirSync(dir, { recursive: true });
+  port = await freePort();
+  await start();
+});
+after(() => {
+  dashboard?.stop();
+  fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+});
+
+const url = (at) => `http://127.0.0.1:${port}${at}`;
+const messages = (page) => page.locator(".dodd-toasts [data-part='toast']");
+/** The text of the one message, without what only a screen reader says. */
+const says = (page, words) => eventually(async () => assert.deepEqual(await messages(page).locator("[data-part='text'] > [dir]").allTextContents(), words ? [words] : []), { timeout: 15_000 });
+const retry = (at) => at.getByRole("button", { name: "Retry", exact: true });
+const press = async (page, button) => { await button.waitFor(); await settled(page); await button.click(); };
+/** Marks the page, and gives back a check that it is still the same one: neither the browser's error page nor a new load. */
+const same = async (page) => {
+  await page.evaluate(() => { globalThis.same = true; });
+  return async (words) => {
+    await page.waitForTimeout(1000); // Next would have left the page by then
+    assert.equal(await page.evaluate(() => globalThis.same).catch(() => false), true, words);
+  };
+};
+const away = (name, options, body) => flow(name, { server: "empty", ...options }, async (given) => {
+  await start();
+  await body({ ...given, go: (at) => given.go(url(at)) });
+});
+
+away("server-away.link", {}, async ({ page, go, shot }) => {
+  await go("/missions");
+  await rows(page).first().waitFor();
+  const stays = await same(page);
+  await stop();
+  await page.locator('.dodd-tabs [data-page="tasks"]').click();
+  await says(page, AWAY);
+  await stays("a link was pressed");
+  await expectAccessible(page, ".dodd-toasts");
+  await shot("link");
+  // Still away: it says so again, once.
+  await press(page, retry(messages(page)));
+  await says(page, null);
+  await says(page, AWAY);
+  await start();
+  await page.waitForURL((at) => at.pathname === "/tasks");
+  await page.getByRole("searchbox", { name: "Search tasks" }).waitFor();
+  await says(page, null);
+  await stays("the page that was asked for came by itself");
+});
+
+away("server-away.typed", { kinds: ["desktop"] }, async ({ page, go }) => {
+  await go("/page-kit-record");
+  await openRow(page, "Check the backup of the ledger, part 3");
+  const note = panel(page).getByRole("textbox", { name: "Note" });
+  const stays = await same(page);
+  await stop();
+  // A page without a loading screen of its own: this one stands until the other is there, and somebody writes meanwhile.
+  await page.evaluate(() => window.next.router.push("/missions/payouts-reliability"));
+  await says(page, AWAY);
+  await note.fill("written while nobody answered");
+  // What reads by itself after a change waits, and a change says what became of it.
+  await panel(page).getByRole("group", { name: "Save changes" }).getByRole("button", { name: "Save", exact: true }).press("Enter");
+  await panel(page).getByText(`Could not save: ${TYPED}`).waitFor();
+  await start();
+  await says(page, null);
+  await stays("it is not left with a text that is not saved");
+  assert.deepEqual([new URL(page.url()).pathname, await note.inputValue()], ["/page-kit-record", "written while nobody answered"]);
+  // Nothing waits for the other page any more: this one can be read, saved and left.
+  await panel(page).getByRole("group", { name: "Save changes" }).getByRole("button", { name: /Save|Retry/ }).press("Enter");
+  await panel(page).getByRole("group", { name: "Save changes" }).waitFor({ state: "detached" });
+  const read = page.waitForResponse((r) => r.url().includes("_rsc=") && r.ok());
+  await page.evaluate(() => window.next.router.refresh());
+  await read;
+  await page.evaluate(() => window.next.router.push("/missions/payouts-reliability"));
+  await page.waitForURL((at) => at.pathname === "/missions/payouts-reliability");
+  await stays("and the link works");
+});
+
+away("server-away.retry", {}, async ({ page, go, shot }) => {
+  const file = readme(ws, "Payouts reliability");
+  const good = fs.readFileSync(file, "utf8");
+  fs.writeFileSync(file, "---\ntitle: [\n---\n");
+  try {
+    await go("/missions");
+    const partial = page.locator(".dodd-page .dodd-alert").filter({ hasText: "can't be read" });
+    await partial.waitFor();
+    const stays = await same(page);
+    await stop();
+    // What the browser has already goes on: the search in the rows that are there.
+    await page.getByRole("searchbox", { name: "Search missions" }).fill("export");
+    await rows(page).filter({ hasText: "Partner exports" }).waitFor();
+    await press(page, retry(partial));
+    await says(page, AWAY);
+    await stays("Retry was pressed");
+    await shot("retry");
+    fs.writeFileSync(file, good);
+    await start();
+    await partial.waitFor({ state: "detached", timeout: 20_000 });
+    await says(page, null);
+    await stays("the page was read again by itself");
+    assert.equal(await page.getByRole("searchbox", { name: "Search missions" }).inputValue(), "export");
+  } finally {
+    fs.writeFileSync(file, good);
+  }
+});
+
+// A page that is broken already keeps its details: without an answer a new load would end on the browser's own page.
+for (const [name, part, words] of [["one-page", "TasksList", IN_PAGE], ["whole-app", "Shell", IN_FRAME]]) {
+  away(`server-away.${name}`, {}, async ({ page, go, shot }) => {
+    await broken(part, words)(page);
+    await go("/tasks");
+    const alert = page.locator(".dodd-error-page .dodd-alert");
+    await alert.waitFor();
+    const stays = await same(page);
+    await stop();
+    await press(page, retry(alert));
+    await alert.getByText(`Dodd could not show this page. Nothing that was saved has changed. ${AWAY}`).waitFor();
+    await stays("Retry was pressed");
+    await page.locator(".dodd-error-page summary").click();
+    await page.locator(".dodd-error-page dd").getByText(words).waitFor();
+    await shot(name);
+    await start();
+    await repair(page);
+    await press(page, retry(alert));
+    await page.getByRole("searchbox", { name: "Search tasks" }).waitFor();
+    assert.equal(await alert.count(), 0);
+  });
+}

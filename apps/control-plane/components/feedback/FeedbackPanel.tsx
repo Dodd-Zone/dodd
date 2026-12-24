@@ -6,6 +6,7 @@
 import Link from "next/link";
 import { useContext, useRef, useState } from "react";
 import { Button, CodeBlock, InlineAlert, InlineConfirm, OwnerMark, PanelSection, Tag, TextLink, Time, type StatusName } from "@dodd/ui";
+import { isAway, notAnswering } from "@/components/page/away";
 import { RecordFooter } from "@/components/page/DraftBar";
 import { ListContext, RecordContext, useChange } from "@/components/page/record-context";
 import type { RecordKind } from "@/components/page/RecordPanel";
@@ -97,7 +98,7 @@ function RejectUnread({ id, digest }: { id: string; digest: string }) {
     answered.current = false;
     const res = await fetch(`/api/feedback/${id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "reject", expected: digest }) });
     // A server in between speaks for itself, not for the dashboard.
-    if (res.status === 502 || res.status === 504) throw new Error("The dashboard did not answer. Check the connection, then try again.");
+    if (res.status === 502 || res.status === 504) throw new Error(notAnswering());
     answered.current = true;
     if (!res.ok) {
       const why = ((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? answeredWith(res.status);
@@ -110,7 +111,7 @@ function RejectUnread({ id, digest }: { id: string; digest: string }) {
     <RecordFooter>
       {/* A column with room between: the button's focus ring stays clear of the error. */}
       <div className="feedback-foot">
-        {error ? <InlineAlert tone="error" text={error.startsWith("The dashboard did not answer") ? error : `Not rejected. ${error}`} /> : null}
+        {error ? <InlineAlert tone="error" text={isAway(error) ? error : `Not rejected. ${error}`} /> : null}
         {record?.current ? (
           <InlineConfirm
             record={id} tone="destructive" layout="stacked" busy={busy} busyLabel="Rejecting…"

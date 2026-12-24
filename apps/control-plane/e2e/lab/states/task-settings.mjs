@@ -58,7 +58,7 @@ export const P09 = {
       expect: "It was not restored: a task T-0091 already exists",
     },
     "change-fails": "the same as save-fails",
-    offline: { act: async ({ page, ctx }) => { await rename(page); await ctx.setOffline(true); await save(page); }, expect: "The dashboard did not answer." },
+    offline: { act: async ({ page, ctx }) => { await rename(page); await ctx.setOffline(true); await save(page); }, expect: "Dodd isn't answering. What you typed is still here." },
     loading: { hold: "Backlog", expect: "Loading the task settings", never: "On the board" },
     empty: "the same as empty-trash: there are always statuses",
     "no-match": "not on this page: nothing is searched here",

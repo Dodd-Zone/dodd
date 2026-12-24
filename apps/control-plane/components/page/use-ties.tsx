@@ -10,6 +10,7 @@ import { InlineAlert, RowFact } from "@dodd/ui";
 import { firstNames } from "@/lib/pages/words";
 import { KIND_NAMES } from "@/lib/review-queue";
 import type { Ties, TieWaiting } from "@/lib/ties";
+import { notAnswering } from "./away";
 
 /** What a source is called on the page. */
 const SOURCES: Record<string, string> = {
@@ -47,7 +48,7 @@ export function useTies(query = ""): TiesRead {
     set((was) => ({ ...was, reading: true }));
     fetch(query ? `/api/ties?${query}` : "/api/ties", { signal: AbortSignal.timeout(ANSWER_MS) })
       .then(async (res) => (res.ok ? { now: (await res.json()) as Ties, error: null } : { error: `The dashboard answered with an error (${res.status}).` }))
-      .catch(() => ({ error: "The dashboard did not answer." }))
+      .catch(() => ({ error: notAnswering(false) }))
       .then((got) => {
         if (flight.current !== mine) return;
         flight.current = null;

@@ -5,6 +5,7 @@
 // after a newer question is dropped.
 
 import { useEffect, useState } from "react";
+import { notAnswering } from "@/components/page/away";
 import { cleanQuery, type NameKind, type NameSearch, type NameUnread } from "@/lib/names";
 
 /** How long the typing rests before a question goes out. */
@@ -31,7 +32,7 @@ export function useNameSearch(words: string, kind?: NameKind) {
         const body = (await res.json().catch(() => null)) as (NameSearch & { error?: string }) | null;
         next = res.ok && body ? { url, groups: body.groups, unread: body.unread, error: null } : { url, ...NONE, error: body?.error ?? `The dashboard answered ${res.status}.` };
       } catch {
-        next = { url, ...NONE, error: "The dashboard did not answer." };
+        next = { url, ...NONE, error: notAnswering(false) };
       }
       if (!stop.signal.aborted) setAnswer(next);
     }, REST_MS);

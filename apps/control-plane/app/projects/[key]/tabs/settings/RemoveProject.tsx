@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Button, Field, FormSection, InlineAlert, InlineConfirm, Select } from "@dodd/ui";
 import type { LoadedSettings } from "@dodd/tasks";
+import { whyNot } from "@/components/page/away";
 import { forgetDraft } from "@/components/page/use-draft";
 import { toast } from "@/components/shell/ToastHost";
 import { saveSettings } from "@/components/tasks/settings/save-settings";
@@ -56,7 +57,7 @@ export function RemoveProject({ project: { key, name }, removal: { tasks, labels
         toast(`${name} was removed.${tasks && goal ? ` It is not known whether ${tasks === 1 ? "its task" : `all of its ${tasks} tasks`} moved to ${goal.name}: look in Tasks for what is still under ${name} or ${key}.` : ""}`, tasks && goal ? { tone: "error" } : undefined);
         return left();
       }
-      setError(err instanceof TypeError ? "The dashboard did not answer. Check the connection, then try again." : (err as Error).message);
+      setError(whyNot(err));
       setBusy(false);
     }
   }

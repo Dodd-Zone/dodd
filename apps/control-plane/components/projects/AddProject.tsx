@@ -7,6 +7,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Button, Dialog, Field, InlineAlert, InlineConfirm, PathPicker, Textarea, TextField } from "@dodd/ui";
+import { whyNot } from "@/components/page/away";
 import { refreshWhenBack } from "@/components/page/use-refresh";
 import { leave, useKeptText } from "@/components/shell/leave-guard";
 import { toast } from "@/components/shell/ToastHost";
@@ -32,7 +33,7 @@ function useFolders(dir: string) {
       const found = await listFolder(folder);
       if (mine === asked.current) setListing(found);
     } catch (e) {
-      if (mine === asked.current) setFailed(e instanceof TypeError ? "The dashboard did not answer" : (e as Error).message);
+      if (mine === asked.current) setFailed(whyNot(e));
     }
   };
   useEffect(() => {

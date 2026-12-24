@@ -596,6 +596,16 @@ flow("versions.leave", desktop, async ({ page, go }) => {
   answer();
   await dialog(page).getByText("A job is running.").waitFor();
   assert.deepEqual(calls.filter((c) => c.startsWith("POST")), ['POST /api/install/update {"stopMcp":false}'], "and what came of it is said on the page that is open now");
+
+  // A link that is pressed meanwhile says the same: nobody has to start Dodd.
+  status = { state: "stopping", at: new Date().toISOString(), what: [] };
+  await press(updateNow(page));
+  await alert(page, "The dashboard is restarting.").waitFor();
+  await page.route(/_rsc=|api\/health/, (r) => r.abort());
+  await page.locator('.dodd-tabs a:not([aria-current="page"])').first().click();
+  const said = page.locator(".dodd-toasts [data-part='toast'] [data-part='text'] > [dir]");
+  await said.waitFor();
+  assert.deepEqual(await said.allTextContents(), ["The dashboard is restarting."]);
 });
 
 flow("versions.restart", desktop, async ({ page, go }) => {
