@@ -48,6 +48,7 @@
     unsorted: [path("M8 9l4 -4l4 4"), path("M8 15l4 4l4 -4")], // the kit's own: a column that can be ordered
   };
   var root = document.documentElement;
+  var isApp = root.getAttribute("data-dodd-mode") === "app";
   var counter = 0;
   var pending = new Map();
   var NONCE = (/^#n=([A-Za-z0-9_-]{16,64})$/.exec(String(location.hash)) || [])[1] || "";
@@ -115,9 +116,25 @@
     var t = String(value || "").trim();
     return t.length <= 2000 && (/^\/(?![/\\])[^\u0000-\u0020\u007f\\]*$/.test(t) || /^https:\/\/[^\u0000-\u0020\u007f\\]+$/.test(t)) ? t : "";
   }
+  /** A place in this document, as the browser would go there: a fold around it opens, and the page around the frame scrolls along. */
+  function place(name) {
+    try { name = decodeURIComponent(name); } catch (error) { /* as it is written */ }
+    var to = document.getElementById(name) || document.getElementsByName(name)[0] || (/^(top)?$/i.test(name) ? root : null);
+    if (!to || !to.scrollIntoView) return;
+    var opened = false;
+    for (var fold = to; fold; fold = fold.parentElement) if (fold.nodeName === "DETAILS" && !fold.open) opened = fold.open = true;
+    to.scrollIntoView();
+    if (!opened) return;
+    // The host makes the frame taller only after the fold opened: until then the place may be out of reach.
+    var again = function () { window.removeEventListener("resize", again); to.scrollIntoView(); };
+    window.addEventListener("resize", again);
+    setTimeout(function () { window.removeEventListener("resize", again); }, 1000);
+  }
+  /** A press on a link. The host knows its own full address (http://localhost:...), and says so when it follows none: href is "" for an unsafe one. */
   function navigate(value) {
-    var t = target(value);
-    if (t) post("navigate", { href: t });
+    var t = String(value || "").trim();
+    if (t.charAt(0) === "#") place(t.slice(1));
+    else if (t && !(isApp && /^javascript:/i.test(t))) post("navigate", { href: target(t) || (t.length <= 2000 && /^http:\/\/[^\u0000-\u0020\u007f\\]+$/.test(t) ? t : "") });
   }
   // The host's port: accepted once, only from the parent window.
   window.addEventListener("message", function (event) {
@@ -433,16 +450,24 @@
     });
   }
   // Capture phase, so a page handler cannot get in first. A link is never followed by the frame itself:
-  // a safe target becomes a navigate message for the host to decide on, anything else is dropped.
+  // a place in the document is scrolled to, the rest becomes a navigate message for the host to decide on.
   document.addEventListener("click", function (event) {
     var from = event.target instanceof Element ? event.target : null;
     var link = from && from.closest("[data-dodd-link]");
     var anchor = from && from.closest("a, area");
     if (!link && !anchor) return;
+    if (isApp && !link && /^\s*#/.test(anchor.getAttribute("href") || "")) return; // below, after the app's own handlers
     event.preventDefault();
     if (link) navigate(link.getAttribute("data-dodd-link"));
     else navigate(anchor.getAttribute("href") || anchor.getAttributeNS("http://www.w3.org/1999/xlink", "href"));
   }, true);
+  // An app may use such a link as a button: then it cancels the press, and nothing scrolls.
+  if (isApp) window.addEventListener("click", function (event) {
+    var anchor = event.target instanceof Element && event.target.closest("a, area");
+    if (event.defaultPrevented || !anchor) return;
+    event.preventDefault(); // also when a handler gave it another address meanwhile
+    navigate(anchor.getAttribute("href"));
+  });
   document.addEventListener("keydown", function (event) {
     var link = event.target instanceof Element ? event.target.closest("[data-dodd-link]") : null;
     if (link && event.key === "Enter" && !/^(A|BUTTON)$/.test(link.nodeName)) navigate(link.getAttribute("data-dodd-link"));

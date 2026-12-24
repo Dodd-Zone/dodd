@@ -150,7 +150,7 @@ await check("links: [[target|label]] and data-dodd-link post navigate; unsafe ta
   doc.querySelector("#raw").click();
   await tick();
   const navigations = messages.filter((m) => m.type === "navigate");
-  assert.deepEqual(navigations.map((m) => m.href), ["/tasks?task=T-0160"], "only the safe link navigates");
+  assert.deepEqual(navigations.map((m) => m.href), ["/tasks?task=T-0160", ""], "only the safe link has an address");
   assert.equal(navigations[0].dodd, "view/1");
   assert.equal(doc.querySelector("#raw").getAttribute("role"), "link");
   assert.equal(win.dodd.version, "view/1");
@@ -177,10 +177,10 @@ await check("bridge: dodd.action exists only in an app document, and its reply i
   assert.equal(app.messages.filter((m) => m.type === "action").length, 2, "an oversized call is never posted");
 });
 
-await check("a plain link is never followed by the frame: a safe target becomes navigate, the rest is dropped", async () => {
+await check("a plain link is never followed by the frame: a safe target becomes navigate, the rest reaches the host without its address", async () => {
   const { doc, messages, win } = await frame(`<a id="ok" href="/missions">m</a> <a id="web" href="https://example.test/x?a=1">w</a>
     <a id="js" href="javascript:alert(1)">j</a> <a id="tab" href="/&#9;/evil.test/x">t</a> <a id="nl" href="/&#10;/evil.test">n</a> <a id="cr" href="/&#13;/evil.test">c</a>
-    <a id="proto" href="//evil.test/x">p</a> <a id="back" href="/\\evil.test">b</a> <a id="data" href="data:text/html,x">d</a> <a id="rel" href="other.html">r</a>
+    <a id="proto" href="//evil.test/x">p</a> <a id="back" href="/\\evil.test">b</a> <a id="data" href="data:text/html,x">d</a> <a id="rel" href="other.html">r</a> <a id="own" href="http://localhost:38472/missions">o</a> <a id="none">n</a>
     <map><area id="area" href="/library?item=x" shape="rect" coords="0,0,1,1"></map><a id="both" data-dodd-link="/review" href="https://evil.test/">b</a>
     <svg><a id="svg" href="https://example.test/svg"><text>s</text></a></svg>`);
   const before = messages.length;
@@ -189,10 +189,39 @@ await check("a plain link is never followed by the frame: a safe target becomes 
     doc.getElementById(id).dispatchEvent(event);
     return event.defaultPrevented;
   };
-  for (const id of ["ok", "web", "js", "tab", "nl", "cr", "proto", "back", "data", "rel", "area", "both", "svg"]) assert.equal(click(id), true, `${id}: the frame does not follow it`);
+  for (const id of ["ok", "web", "js", "tab", "nl", "cr", "proto", "back", "data", "rel", "own", "none", "area", "both", "svg"]) assert.equal(click(id), true, `${id}: the frame does not follow it`);
   await tick();
   assert.deepEqual(messages.slice(before).filter((m) => m.type === "navigate").map((m) => m.href),
-    ["/missions", "https://example.test/x?a=1", "/library?item=x", "/review", "https://example.test/svg"], "only safe targets reach the host");
+    ["/missions", "https://example.test/x?a=1", "", "", "", "", "", "", "", "", "http://localhost:38472/missions", "/library?item=x", "/review", "https://example.test/svg"], "no unsafe address reaches the host");
+});
+
+await check("a link to a place in the document scrolls there, opens the folds around it and tells the host nothing", async () => {
+  const { doc, messages, win } = await frame(`<a id="to" href="#Teil%20zwei">two</a> <a id="named" href="#old">old</a> <a id="up" href="#top">up</a> <a id="gone" href="#nowhere">gone</a>
+    <details><summary>s</summary><details><summary>t</summary><h2 id="Teil zwei">Two</h2></details></details><a name="old">Old</a>`);
+  const seen = [], before = messages.length;
+  win.Element.prototype.scrollIntoView = function () { seen.push(this.id || this.getAttribute("name") || this.nodeName); };
+  for (const id of ["to", "named", "up", "gone"]) doc.getElementById(id).click();
+  await tick();
+  assert.deepEqual(seen, ["Teil zwei", "old", "HTML"]);
+  assert.deepEqual([...doc.querySelectorAll("details")].map((d) => d.open), [true, true]);
+  // The frame gets its new height after the fold opened: once more then, and only then.
+  for (const more of [["Teil zwei"], []]) { seen.length = 0; win.dispatchEvent(new win.Event("resize")); assert.deepEqual(seen, more); }
+  doc.getElementById("to").click();
+  seen.length = 0;
+  win.dispatchEvent(new win.Event("resize"));
+  assert.deepEqual(seen, [], "no fold had to open");
+  assert.deepEqual(messages.slice(before).filter((m) => m.type === "navigate"), []);
+});
+
+await check("an app may use a link as a button: what it cancels doesn't scroll, and a javascript: address says nothing", async () => {
+  const { doc, messages, win } = await frame(`<a id="own" href="#">own</a> <a id="tab" href="#b">b</a> <a id="void" href="javascript:void(0)">v</a> <a id="file" href="x.md">f</a> <p id="b">B</p>`, { app: true });
+  const seen = [], before = messages.length;
+  win.Element.prototype.scrollIntoView = function () { seen.push(this.id || this.nodeName); };
+  doc.getElementById("own").addEventListener("click", (event) => event.preventDefault());
+  for (const id of ["own", "tab", "void", "file"]) doc.getElementById(id).click();
+  await tick();
+  assert.deepEqual(seen, ["b"]);
+  assert.deepEqual(messages.slice(before).filter((m) => m.type === "navigate").map((m) => m.href), [""], "only the file");
 });
 
 await check("table sort: numbers by value, ISO dates as dates, versions as dotted numbers, the rest naturally", async () => {
