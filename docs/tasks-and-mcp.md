@@ -757,6 +757,7 @@ the workspace the server runs for (`DODD_HOME`):
     it is read, in any list form YAML allows. A missing `session_id` is added; when both
     id keys are there and the caller can't be found by line, the write is refused and
     names the row to add;
+  - a frontmatter of more than 100,000 characters when written out is refused, with the reason;
   - a `schema: 3` summary or a `schema: 2` interaction log must pass its schema;
   - only these file names, only inside a session folder, at most 64 KB
     (a checkpoint 12 KB);

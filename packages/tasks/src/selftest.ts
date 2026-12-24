@@ -358,6 +358,26 @@ try {
   const checked = readNotes(contentDir);
   check("an unreadable note is skipped per file and named; the others are listed", checked.notes.length === 2 && checked.skipped.length === 1 && checked.skipped[0].id === "inbox/2026-12-13-ledger.md" && listNotes(contentDir).length === 2, JSON.stringify(checked.skipped));
   unlinkSync(join(contentDir, "inbox", "2026-12-13-ledger.md"));
+  {
+    // A header has a limit of 100,000 characters when written out: no change leads a task or a note above it.
+    const at = { contentDir: join(ws, "limit", "content"), stateDir: join(ws, "limit", ".dodd") };
+    mkdirSync(join(at.contentDir, "inbox"), { recursive: true });
+    const st = openTaskStore(at);
+    const task = st.create({ title: "Nearly full" }, "Kept.\n");
+    const fill = (file: string) => writeFileSync(file, readFileSync(file, "utf8").replace("\n---\n", `\nfill: ${"f".repeat(99_500)}\n---\n`));
+    const note = captureNote(at.contentDir, "nearly full: kept");
+    const said = (change: () => unknown) => { try { change(); return "written"; } catch (e) { return (e as Error).message; } };
+    for (const [name, file, small, large] of [
+      ["task", join(at.contentDir, task.path), () => st.update(task.id, { priority: "p1" }), () => st.update(task.id, { labels: Array.from({ length: 20 }, (_, i) => `${"l".repeat(30)}${i}`) })],
+      ["note", join(at.contentDir, note.id), () => updateNote(at.contentDir, note.id, { fields: { a: "b" } }), () => updateNote(at.contentDir, note.id, { fields: { c: "d".repeat(500) } })],
+    ] as const) {
+      fill(file);
+      check(`a change below the limit of a ${name}'s header is written`, said(small) === "written", said(small));
+      const before = readFileSync(file, "utf8");
+      const answer = said(large);
+      check(`a change that leads a ${name}'s header above its limit is refused with the reason, and the file stays`, /too large.*100,000/.test(answer) && readFileSync(file, "utf8") === before, answer);
+    }
+  }
   check("empty capture is refused", (() => { try { captureNote(contentDir, "   "); return false; } catch { return true; } })());
   // Naming rules: "name: rest", long single lines, special characters.
   const at = new Date(2026, 9, 22, 9, 5);
