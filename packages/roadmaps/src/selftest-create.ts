@@ -1,7 +1,8 @@
 // createRoadmap: run by selftest.ts, in a folder of its own.
 
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import fs, { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { dirname, join } from "node:path";
 import { localDate } from "@dodd/core-lib/local-date";
 import { openTaskStore } from "@dodd/tasks";
@@ -64,6 +65,7 @@ export function checkCreate(root: string): void {
   const steps = (...items: object[]) => one({ streams: [{ id: "s", title: "S" }, { id: "t", title: "T", phases: [{ title: "P", items }] }] });
   const refused: [object, RegExp][] = [
     [one({ slug: "../out" }), /is no slug/],
+    [one({ slug: "con" }), /is no slug/],
     [one({ title: "Ձեռք" }), /Pass slug/],
     [one({ streams: [] }), /at least one stream/],
     [one({ streams: [{ id: "Back End", title: "S" }] }), /is no stream id/],
@@ -71,6 +73,7 @@ export function checkCreate(root: string): void {
     [one({ streams: [{ id: "s", title: "S" }, { id: "s", title: "S" }] }), /two streams/],
     [one({ project: "NOPE" }), /no project NOPE.*WEB/],
     [one({ streams: [{ id: "s", title: "S", mission: "2026-nope" }] }), /no mission 2026-nope.*2026-01-01-launch/],
+    [one({ streams: [{ id: "s", title: "S", phases: [{ id: "p", title: "P" }, { id: "P", title: "Q" }] }] }), /two phases/],
     [steps({ id: "a b", title: "X" }), /is no step id/],
     [steps({ id: "a", title: "X" }, { id: "A", title: "Y" }), /two steps/],
     [steps({ id: "a", title: "X", task: "T-9999" }), /no task T-9999/],
@@ -91,6 +94,27 @@ export function checkCreate(root: string): void {
     () => createRoadmap({ contentDir: join(sealed, "content"), stateDir: join(sealed, ".dodd"), title: "Other", streams: [{ id: "s", title: "S", mission: "2026-nope" }] }),
     (e: Error) => /^Nothing was written: the missions can't be read \([A-Z]+\)/.test(e.message) && !e.message.includes(sealed),
   );
+
+  // One roadmap write at a time: where the lock can't be taken, nothing is made. A file in the place of its folder
+  // stops that on any system.
+  const locked = join(root, "locked");
+  mkdirSync(join(locked, ".dodd"), { recursive: true });
+  writeFileSync(join(locked, ".dodd", "run"), "a file\n");
+  assert.throws(() => createRoadmap({ contentDir: join(locked, "content"), stateDir: join(locked, ".dodd"), ...(one({}) as NewRoadmap) }), /roadmap write lock can't be taken/);
+  assert.ok(!existsSync(join(locked, "content", "roadmaps")));
+
+  // What was written is read back before it is moved into place: a file that reads wrong stops the whole roadmap.
+  const read = fs.readFileSync;
+  fs.readFileSync = ((path: fs.PathOrFileDescriptor, ...rest: unknown[]) =>
+    String(path).includes("_new-") && String(path).endsWith("roadmap.yaml") ? "streams: [\n" : (read as (...a: unknown[]) => unknown)(path, ...rest)) as typeof fs.readFileSync;
+  syncBuiltinESMExports();
+  try {
+    assert.throws(() => make(one({}) as NewRoadmap), /^Error: Nothing was written: it would not read back/);
+  } finally {
+    fs.readFileSync = read;
+    syncBuiltinESMExports();
+  }
+  assert.deepEqual(folders(), before);
 
   // With a damaged settings file a project is not guessed at.
   put("tasks/settings.yaml", "projects: [\n");

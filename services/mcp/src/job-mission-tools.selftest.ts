@@ -3,8 +3,9 @@
 //
 //   node --import tsx src/job-mission-tools.selftest.ts
 
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import fs, { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
+import { syncBuiltinESMExports } from "node:module";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -85,7 +86,7 @@ const server = http.createServer((req, res) => {
     return send(200, { run: String(run.id), about: { outcome: run.outcome, lockBusy: run.lockBusy === true, startedAt: "2026-01-01T00:00:00Z", error: run.error }, size: bytes.length, next: end < bytes.length ? end : null, text: bytes.subarray(from, end).toString(), state: run.state, path: "/a/machine/path.log" });
   }
   if (what === "trigger" && req.method === "POST") {
-    if (mode === "staging") return send(409, { error: "staging", staging: true });
+    if (mode === "staging") return send(409, { error: "This is the staging dashboard: the job runs against the staging copy, but anything it sends is real.", staging: true });
     if (name === "quiet") return void held.push(res);
     if (name === "crowded") {
       runs.set(name, [refusal(800)]);
@@ -164,7 +165,7 @@ try {
   check("a start that was refused meanwhile is not taken for the new run", r.refused && /not known whether crowded started/.test(r.value.error), r);
   mode = "staging";
   r = await start("sweep");
-  check("the staging dashboard's question is left to the user", r.refused && /staging/.test(r.value.error) && triggered.filter((n) => n === "sweep").length === 1, r);
+  check("the staging dashboard's question is left to the user", r.refused && /Nothing was started: this is the staging dashboard, where the user/.test(r.value.error) && triggered.filter((n) => n === "sweep").length === 1, r);
   mode = "not-json";
   r = await start("sweep");
   check("an answer that can't be read is a refusal", r.refused && /can't be read/.test(r.value.error), r);
@@ -254,6 +255,21 @@ try {
   check("a missions folder that can't be read is a refusal without a machine path", r.refused && /Nothing was written: .*missions.*\([A-Z]+\)/.test(r.value.error ?? "") && !JSON.stringify(r.value).includes("dodd-mcp-jobs-"), r);
   rmSync(missions);
   renameSync(`${missions}-kept`, missions);
+
+  // A move that fails leaves no half made folder behind.
+  const rename = fs.renameSync;
+  fs.renameSync = ((from: fs.PathLike, to: fs.PathLike) => {
+    if (String(to).endsWith(`${day}-held-back`)) throw Object.assign(new Error("held"), { code: "EPERM" });
+    rename(from, to);
+  }) as typeof fs.renameSync;
+  syncBuiltinESMExports();
+  try {
+    r = await call("mission_create", { title: "Held back" });
+  } finally {
+    fs.renameSync = rename;
+    syncBuiltinESMExports();
+  }
+  check("a mission that can't be moved into place leaves nothing half made", r.refused && /Nothing was written.*EPERM/.test(r.value.error) && !folders().some((f) => f.startsWith("_") || f.endsWith("held-back")), [r, folders()]);
 
   // --- task_get with comments that can't all be read ---
   rmSync(join(ws.contentDir, "tasks", "settings.yaml")); // damaged just above
