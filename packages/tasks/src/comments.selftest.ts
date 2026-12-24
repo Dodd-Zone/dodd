@@ -169,6 +169,42 @@ try {
     const task7 = store.create({ title: "A folder in the place of the file" });
     fs.mkdirSync(join(contentDir, ".trash", "tasks", "comments", `${task7.id}.jsonl`), { recursive: true });
     assert.throws(() => listComments(contentDir, task7.id), { code: "EISDIR" });
+    addComment(store, contentDir, stateDir, task7.id, { text: "later", author: me });
+    const unread: unknown[] = [];
+    assert.deepEqual(listComments(contentDir, task7.id, (file, what) => unread.push(file, (what as NodeJS.ErrnoException).code)).map((c) => c.text), ["later"], "the later ones are still shown to who asks what is missing");
+    assert.deepEqual(unread, [join(contentDir, ".trash", "tasks", "comments", `${task7.id}.jsonl`), "EISDIR"]);
+    fs.writeFileSync(join(contentDir, ".trash", "tasks", `${task7.id}-other.md`), "---\ntitle: Other\n---\n");
+    assert.equal(listComments(contentDir, task7.id).length, 1, "what belongs to the task in the trash is no fault of this one");
+    fs.rmSync(join(contentDir, ".trash", "tasks", `${task7.id}-other.md`));
+  });
+
+  check("a folder in the trash that refuses to be opened is a fault, not a task without comments", () => {
+    const task8 = store.create({ title: "Behind a closed folder" });
+    addComment(store, contentDir, stateDir, task8.id, { text: "still there", author: me });
+    const trash = join(contentDir, ".trash", "tasks"), folder = join(trash, "comments"), aside = join(root, "aside");
+    // A link that leads to itself: every system refuses it, also to an administrator.
+    const closed = (run: () => void) => {
+      fs.renameSync(folder, aside);
+      fs.symlinkSync(folder, folder, "junction");
+      try { run(); } finally { fs.unlinkSync(folder); fs.renameSync(aside, folder); }
+    };
+    closed(() => assert.throws(() => listComments(contentDir, task8.id), { code: "ELOOP", path: join(folder, `${task8.id}.jsonl`) }));
+    store.trash(task8.id);
+    closed(() => assert.throws(() => store.restore(task8.id), { code: "ELOOP" }));
+    assert.deepEqual([store.get(task8.id) ?? null, fs.existsSync(join(folder, `${task8.id}.jsonl`))], [null, true], "both or neither");
+    store.restore(task8.id);
+    assert.deepEqual(listComments(contentDir, task8.id).map((c) => c.text), ["still there"]);
+  });
+
+  check("a line that is no comment is passed over and counted, by the file it stands in", () => {
+    const task9 = store.create({ title: "Torn" });
+    addComment(store, contentDir, stateDir, task9.id, { text: "whole", author: me });
+    fs.appendFileSync(fileOf(task9.id), '{"id":\n{"id":"C-1"}\n');
+    const left = join(contentDir, ".trash", "tasks", "comments", `${task9.id}.jsonl`);
+    fs.writeFileSync(left, "torn\n");
+    const torn: unknown[] = [];
+    assert.deepEqual(listComments(contentDir, task9.id, (file, lines) => torn.push([file, lines])).map((c) => c.text), ["whole"]);
+    assert.deepEqual(torn, [[left, 1], [fileOf(task9.id), 2]]);
   });
 
   const busy = store.create({ title: "Two writers" });

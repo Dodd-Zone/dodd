@@ -16,7 +16,7 @@ import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
 import { recordActivity } from "./activity.ts";
 import { cutAtWord, plainWords } from "./excerpt.ts";
 import type { TaskStore } from "./store.ts";
-import { TaskNotFoundError } from "./store.ts";
+import { isMissing, TaskNotFoundError } from "./store.ts";
 import { answerRecords } from "./task-delivery.ts";
 import { withStoreWrite } from "./write-lock.ts";
 
@@ -62,12 +62,28 @@ function fileOf(contentDir: string, taskId: string): string {
 
 /** A task's comments, oldest first: the <id>.jsonl lines in file order, with
  *  its delivered answers placed among them by time. A torn line is skipped.
- *  Those that a restore left in the trash come first (leftInTrash). */
-export function listComments(contentDir: string, taskId: string): TaskComment[] {
+ *  Those that a restore left in the trash come first (leftInTrash).
+ *  `onUnread` gets a file and how many of its lines are torn, or why the one in
+ *  the trash can't be read: the others are then returned all the same. Without it
+ *  that is thrown, as it always is for the task's own file. */
+export function listComments(contentDir: string, taskId: string, onUnread?: (file: string, what: number | Error) => void): TaskComment[] {
   const file = fileOf(contentDir, taskId);
   const answers = answerRecords(contentDir, taskId);
   // The trash first: a restore that is under way takes them from there to here.
-  const comments = parsed([...new Set([...leftInTrash(contentDir, taskId), ...linesOf(file)])]);
+  const trash = join(contentDir, ".trash", "tasks"), leftover = join(trash, "comments", `${taskId}.jsonl`);
+  let left: string[] = [];
+  try {
+    left = leftInTrash(trash, leftover, taskId);
+  } catch (e) {
+    if (!onUnread) throw e;
+    onUnread((e as NodeJS.ErrnoException).path ?? leftover, e as Error);
+  }
+  const here = linesOf(file);
+  const comments = [...new Set([...left, ...here])].flatMap(commentIn);
+  for (const [at, lines] of [[leftover, left], [file, here]] as const) {
+    const torn = lines.filter((line) => !commentIn(line).length).length;
+    if (torn) onUnread?.(at, torn);
+  }
   if (!answers.length) return comments;
   const merged: TaskComment[] = [];
   let i = 0;
@@ -78,35 +94,40 @@ export function listComments(contentDir: string, taskId: string): TaskComment[] 
   return merged.concat(answers.slice(i));
 }
 
+/** None when the file isn't there. Any other failure is thrown, with the file in `path`: what is refused is not missing. */
 function linesOf(file: string): string[] {
   try {
-    return existsSync(file) ? readFileSync(file, "utf8").split("\n").filter((line) => line.trim()) : [];
+    return readFileSync(file, "utf8").split("\n").filter((line) => line.trim());
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === "ENOENT") return []; // moved since
-    throw e;
+    if (isMissing(e)) return [];
+    throw Object.assign(e as Error, { path: file });
   }
 }
 
 /** The comments of a task that was restored without them, which versions up to 0.65.0 could do when the system refused
  *  the second file. They are read where they lie; the next move of the task joins the two files (moveTask in store.ts).
  *  With a task of that id in the trash they belong to that one. */
-function leftInTrash(contentDir: string, taskId: string): string[] {
-  const trash = join(contentDir, ".trash", "tasks"), file = join(trash, "comments", `${taskId}.jsonl`);
-  if (!existsSync(file) || readdirSync(trash).some((name) => name === `${taskId}.md` || (name.startsWith(`${taskId}-`) && name.endsWith(".md")))) return [];
-  return linesOf(file);
+function leftInTrash(trash: string, file: string, taskId: string): string[] {
+  let lines: string[] = [], refused: unknown;
+  try {
+    lines = linesOf(file);
+  } catch (e) {
+    refused = e;
+  }
+  if (!refused && !lines.length) return [];
+  if (readdirSync(trash).some((name) => name === `${taskId}.md` || (name.startsWith(`${taskId}-`) && name.endsWith(".md")))) return [];
+  if (refused) throw refused;
+  return lines;
 }
 
-function parsed(lines: string[]): TaskComment[] {
-  const out: TaskComment[] = [];
-  for (const line of lines) {
-    try {
-      const c = JSON.parse(line) as TaskComment;
-      if (c && typeof c.text === "string" && c.author) out.push(c);
-    } catch {
-      /* a half-written line from a hand edit: skip it */
-    }
+/** The comment in a line; none in a half-written one, as from a hand edit. */
+function commentIn(line: string): TaskComment[] {
+  try {
+    const c = JSON.parse(line) as TaskComment | null;
+    return c && typeof c.text === "string" && c.author ? [c] : [];
+  } catch {
+    return [];
   }
-  return out;
 }
 
 /** Takes the task write lock: an add rewrites the file, so two at once would keep only one, and one during a
