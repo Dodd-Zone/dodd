@@ -256,11 +256,29 @@
     var cell = row.cells[index];
     return cell ? cell.textContent.trim() : "";
   }
-  var reached = new WeakSet();
+  var reached = new WeakSet(), judged = new WeakMap();
+  /**
+   * A plain table wider than the element it stands in is marked, and the styles make it a box that scrolls. One in a box that scrolls
+   * already is left in it. It is judged again only for another width or other cells: what a report itself makes wider than the
+   * frame would else change back and forth with every height that is told to the host.
+   */
+  function fit(table) {
+    var room = table.parentElement;
+    if (!room || !room.clientWidth) return;
+    var style = window.getComputedStyle(room);
+    if (/auto|scroll/.test(style.overflowX)) return;
+    var width = room.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0);
+    var key = width + " " + table.getElementsByTagName("td").length;
+    if (judged.get(table) === key) return;
+    judged.set(table, key);
+    var content = table.hasAttribute("data-dk-wide") ? table.scrollWidth : table.offsetWidth;
+    table.toggleAttribute("data-dk-wide", content > width + 1);
+  }
   /** A plain table or `pre` that scrolls sideways takes the focus, so that the keys can move it. */
   function reach() {
     Array.prototype.forEach.call(document.querySelectorAll("pre, table"), function (box) {
       if (box.closest(".dk-table-wrap")) return;
+      if (box.nodeName === "TABLE") fit(box);
       var scrolls = box.scrollWidth > box.clientWidth + 1;
       if (scrolls && !box.hasAttribute("tabindex")) { box.setAttribute("tabindex", "0"); reached.add(box); }
       else if (!scrolls && reached.delete(box)) box.removeAttribute("tabindex");
@@ -484,6 +502,7 @@
     linkify(document.body);
     reach();
     window.addEventListener("resize", reach);
+    document.addEventListener("toggle", reach, true); // a table in a fold has a width only once the fold is open
     Array.prototype.forEach.call(document.querySelectorAll("[data-dodd-link]"), function (node) {
       if (!/^(A|BUTTON)$/.test(node.nodeName)) { node.tabIndex = 0; node.setAttribute("role", "link"); }
     });

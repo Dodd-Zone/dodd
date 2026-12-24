@@ -32,9 +32,9 @@ the bridge); this package is the kit half.
   workspace stylesheet may set (`--surface-*`, `--fg*`, `--accent`, `--project-accent`, the status
   colours, `--font-*`, `--space-*`, `--text-*`, `--radius`) point at those tokens. The block only
   fills in what a document does not define. Dark only.
-- **A report's own plain markup** gets the same heading, table, code and `pre` look, and below 761 px a
-  wide `<table>` scrolls in its own box. These rules give way to any style of the report; a table with
-  `border="0"` keeps no lines. The frame loads no font file, so headings take the font of the text.
+- **A report's own plain markup** gets the same heading type and the lines of the kit's tables and code
+  blocks, without a fill or a text colour of the kit's, and a `<table>` wider than its place scrolls in
+  its own box. These rules give way to any style of the report; a table with `border="0"` keeps no lines. The frame loads no font file, so headings take the font of the text.
 - A state is a sign and a word, never a colour or a bar alone: a step, a status and a callout have
   their own drawing, and a callout says its tone to a screen reader.
 - `kitAssets()` returns `{ js, css, jsHash }`; `jsHash` is `sha256-<base64>`, to be quoted in

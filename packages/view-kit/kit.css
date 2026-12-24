@@ -49,19 +49,21 @@ dodd-header, dodd-stats, dodd-progress, dodd-table, dodd-tabs, dodd-steps, dodd-
 p { margin: 0 0 var(--space-4); }
 a, .dk-link { color: var(--accent); }
 
-/* A report's own plain markup, at zero specificity: whatever the report styles itself wins. */
+/* A report's own plain markup, at zero specificity: whatever the report styles itself wins. No fill and no text
+ * colour here: a report with light colours of its own would have its dark text on our dark box. */
 :where(h1) { font: var(--dodd-type-page-title-weight) var(--text-page)/1.4 var(--font-display); letter-spacing: var(--dodd-type-page-title-tracking); }
 :where(h2) { font: var(--dodd-type-section-title-weight) var(--text-title)/1.45 var(--font-display); }
 :where(h3, h4, h5, h6) { font: var(--dodd-type-row-title-weight) var(--dodd-type-row-title-size)/1.45 var(--font-sans); }
 :where(code, kbd, samp, pre) { font-family: var(--font-mono); font-size: var(--dodd-type-mono-size); }
-:where(pre) { max-width: 100%; overflow-x: auto; padding: var(--space-6); border: var(--dodd-border-width) solid var(--line); border-radius: var(--radius); background: var(--dodd-color-sidebar); }
+:where(pre) { max-width: 100%; overflow-x: auto; padding: var(--space-6); border: var(--dodd-border-width) solid var(--line); border-radius: var(--radius); }
 /* A table without a class has the quiet lines of the other tables; border="0" says that a table has none. */
 :where(body table:not([border="0"])) { border-collapse: collapse; border: var(--dodd-border-width) solid var(--line); font-variant-numeric: tabular-nums; }
 :where(body table:not([border="0"]) th, body table:not([border="0"]) td) { padding: var(--space-4) var(--space-5); border: 0 solid var(--line); border-bottom-width: var(--dodd-border-width); }
-:where(body table:not([border="0"]) th) { color: var(--fg-3); background: var(--dodd-color-sidebar); font-weight: var(--dodd-type-row-title-weight); }
+:where(body table:not([border="0"]) th) { font-weight: var(--dodd-type-row-title-weight); }
 :where(body table:not([border="0"]) th:not([align])) { text-align: left; }
-/* A wide plain table scrolls in its own box on a narrow screen. */
+/* A wide plain table scrolls in its own box: every one on a narrow screen, and elsewhere one that kit.js found wider than its place. */
 @media (max-width: 760px) { :where(body table) { display: block; width: fit-content; max-width: 100%; overflow-x: auto; } }
+:where(body table[data-dk-wide]) { display: block; width: fit-content; max-width: 100%; overflow-x: auto; }
 
 /* A status: sign and word, in its colour, without a fill. */
 .dk-pill { display: inline-flex; align-items: center; gap: var(--space-2); max-width: 100%; vertical-align: middle; color: var(--fg-2); font: var(--dodd-type-meta-weight) var(--text-meta)/1.4 var(--font-sans); }
@@ -86,6 +88,8 @@ dodd-header { padding-bottom: var(--space-5); border-bottom: var(--dodd-border-w
 .dk-stat { display: grid; align-content: start; gap: var(--space-2); min-width: 0; padding: var(--space-5) var(--space-6); background: var(--surface-1); border: var(--dodd-border-width) solid var(--line); border-radius: var(--radius-tile); font-variant-numeric: tabular-nums; }
 .dk-stat-label { color: var(--fg-2); font: var(--dodd-type-meta-weight) var(--text-meta)/1.4 var(--font-sans); }
 .dk-stat-value { margin: 0; font: var(--dodd-type-big-number-weight) var(--dodd-type-big-number-size)/1.15 var(--font-display); overflow-wrap: anywhere; }
+/* Two cards beside each other on a phone: at the big size a long number would break in the middle. */
+@media (max-width: 760px) { .dk-stat-value { font-size: var(--text-page); } }
 .dk-stat[data-tone="ok"] .dk-stat-value { color: var(--ok); }
 .dk-stat[data-tone="warn"] .dk-stat-value { color: var(--warn); }
 .dk-stat[data-tone="danger"] .dk-stat-value { color: var(--danger); }
@@ -106,7 +110,7 @@ dodd-progress[data-tone="info"] .dk-bar-fill { background: var(--info); }
 .dk-table-wrap { overflow-x: auto; border: var(--dodd-border-width) solid var(--line); border-radius: var(--radius-tile); }
 .dk-table-wrap table { display: table; width: 100%; border: 0; border-collapse: collapse; font: var(--dodd-type-meta-weight) var(--text-meta)/1.4 var(--font-sans); font-variant-numeric: tabular-nums; }
 .dk-table-wrap th, .dk-table-wrap td { height: calc(var(--dodd-size-control) + var(--space-2)); padding: var(--space-4) var(--space-5); text-align: left; vertical-align: top; border-bottom: var(--dodd-border-width) solid var(--line); }
-.dk-table-wrap th { color: var(--fg-3); font-weight: var(--dodd-type-row-title-weight); background: var(--dodd-color-sidebar); white-space: nowrap; }
+.dk-table-wrap th { color: var(--fg-3); font-weight: var(--dodd-type-row-title-weight); background: var(--surface-0); white-space: nowrap; }
 .dk-table-wrap tr:last-child td { border-bottom: 0; }
 .dk-table-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-5); margin-bottom: var(--space-4); }
 .dk-input { min-width: 14rem; max-width: 100%; min-height: calc(var(--dodd-size-control) + var(--space-2)); padding: 0 var(--space-5); background: var(--surface-1); color: var(--fg); border: var(--dodd-border-width) solid var(--line-strong); border-radius: var(--radius); font: inherit; }
@@ -134,7 +138,7 @@ th[aria-sort] .dk-sort > svg { color: var(--accent); }
 .dk-step-body { min-width: 0; overflow-wrap: anywhere; }
 
 /* dodd-callout */
-dodd-callout { display: flex; gap: var(--space-5); padding: var(--space-6); background: var(--dodd-color-sidebar); border: var(--dodd-border-width) solid var(--line); border-radius: var(--radius-tile); color: var(--fg-2); }
+dodd-callout { display: flex; gap: var(--space-5); padding: var(--space-6); background: var(--surface-1); border: var(--dodd-border-width) solid var(--line); border-radius: var(--radius-tile); color: var(--fg-2); }
 dodd-callout > .dk-glyph { align-items: center; height: calc(var(--text-body) * 1.5); color: var(--info); }
 dodd-callout[data-tone="ok"] > .dk-glyph { color: var(--ok); }
 dodd-callout[data-tone="warn"] > .dk-glyph { color: var(--warn); }
