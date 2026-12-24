@@ -185,6 +185,15 @@ flow("project.addresses", desktop, async ({ page, go }) => {
   assert.match(await text(alerts(page).first()), /This project has no tab “burndown”, so the overview is shown/);
   assert.deepEqual(await tabs(page).locator("[aria-current='page']").allInnerTexts(), ["Overview"]);
 
+  // A project whose file is in the older form can have no tabs of its own: the notice says so as Settings does.
+  await changed("content/tasks/settings.yaml", "projects:\n  - {key: SIDE, name: Side project}\n", () => changed("content/projects/side/project.yaml", "project: SIDE\nname: Side\n", async () => {
+    const older = "This project's file is in an older form: content/projects/side/project.yaml. For a logo, repositories and tabs of its own here, ask an agent to bring the file up to date.";
+    await go(url("SIDE", "?tab=weekly"));
+    await eventually(async () => assert.equal(await text(alerts(page).first()), `This project has no tab “weekly”, so the overview is shown. ${older}`));
+    await go(url("SIDE", "?tab=settings"));
+    await eventually(async () => assert.ok((await text(page.locator("main"))).includes(older)));
+  }));
+
   // While a project's file can't be used nobody can say that there is no such project.
   await changed("content/projects/broken/project.yaml", "version: 1\nkey: CRACK\nname: [\n", async () => {
     await go(url("CRACK"));
@@ -371,9 +380,35 @@ flow("project.overview-room", desktop, async ({ page, go, shot }) => {
         await eventually(async () => assert.match(await text(full), /1 of 2.*Agent working now · \d+ min.*\d waiting/));
         await expectRoom(false);
         await shot("overview-full-row");
+        for (const width of [1960, 2060]) {
+          await page.setViewportSize({ width, height: 1080 });
+          await expectRoom(false);
+        }
         await page.setViewportSize({ width: 2100, height: 1080 });
         await expectRoom(true);
         await shot("overview-full-row-2100");
+        // Also beside the longest key there is, and in one column beside an open record.
+        const roomy = () => eventually(async () => {
+          const room = await rows.evaluateAll((all) => {
+            const keys = all.map((row) => [...row.querySelectorAll("[data-part='key'] *, [data-part='key']")].findLast((e) => e.textContent === "ATLAS"));
+            for (const key of keys) key.textContent = "LONGESTKEY";
+            const rooms = all.map((row) => Math.round(row.querySelector("[data-part='main']").getBoundingClientRect().width));
+            for (const key of keys) key.textContent = "ATLAS";
+            return rooms;
+          });
+          assert.ok(room.length === 2 && room.every((px) => px >= 400), room.join());
+        });
+        for (const width of [2100, 2060, 1960, 1920]) {
+          await page.setViewportSize({ width, height: 1080 });
+          await roomy();
+        }
+        await go(url("ATLAS", "?tab=overview&mission=2026-12-01-payout-rounding"));
+        await page.locator(".dodd-panel").waitFor();
+        for (const width of [1780, 1800, 1920]) {
+          await page.setViewportSize({ width, height: 1080 });
+          await roomy();
+        }
+        await shot("overview-full-row-record");
       });
     } finally { fs.rmSync(path.join(ws, roadmap), { recursive: true }); }
   }));

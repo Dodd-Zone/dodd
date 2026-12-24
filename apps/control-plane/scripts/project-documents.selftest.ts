@@ -188,6 +188,16 @@ async function main() {
     assert.equal(navigationTarget("http://example.test/")?.kind, undefined);
   });
 
+  await check("a link that leads nowhere says what to do; an address is shown only where the frame sent a harmless one", async () => {
+    const { refusedLink } = await import("../lib/refused-link");
+    const said = (href: string, mode: "report" | "app" = "report") => { const no = refusedLink(href, mode, "https://dodd.example.test"); return "address" in no ? no : no.text; };
+    assert.deepEqual(said("http://example.test/a b?c=1"), { address: "http://example.test/a%20b?c=1" }, "as the browser writes it");
+    assert.deepEqual(said("http://localhost:3000/board", "app"), { address: "http://localhost:3000/board" }, "another program on this computer");
+    for (const own of ["/review/activation?group=x", "http://localhost:38472/review?tab=history", "https://dodd.example.test/projects/ATLAS?tab=access"]) assert.equal(said(own), "This link can't be opened from a report. Open that page of Dodd from the menu.", own);
+    for (const none of ["", `http://u:${"p"}@example.test/`, `https://u:${"p"}@example.test/`, "javascript:alert(1)", "file:///srv/plan.md", "Call this number"]) assert.equal(said(none), "This link can't be opened from a report. To follow it, open the report's file in a browser.", none);
+    assert.equal(said("", "app"), "This link can't be opened from an app. An app can only open pages of Dodd and addresses in the web.");
+  });
+
   await check("the action route is the page's own request only, and takes nothing from the request but the action and input", async () => {
     for (const headers of [{ host: HOST, "content-type": "application/json" }, { ...BROWSER, origin: "null" }]) {
       assert.equal((await act({ action: "task.get", input: { id: "T-0001" }, artifact: artifact() }, headers)).status, 403);
