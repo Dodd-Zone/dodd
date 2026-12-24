@@ -71,6 +71,8 @@ function flattenContent(content) {
 function isSlashOnly(s) {
   if (/<command-(?:name|message)>/.test(s)) return true;
   if (/^\/[a-zA-Z0-9_:-]+\s*$/.test(s)) return true;
+  // A shell command, as claudeTyped gives it.
+  if (/^! \S/.test(s)) return true;
   return false;
 }
 
@@ -221,7 +223,8 @@ function pickLabel({ renameLabel, summaryLabel, userMessages }) {
     return titleOf(goodCandidates[0].content);
   }
 
-  // Fallbacks
+  // Fallbacks. What a shell command printed is never a title.
+  userMessages = userMessages.filter((m) => !/^<bash-/i.test(m.content));
   if (genuineCandidates.length) return titleOf(genuineCandidates[0].content);
   if (userMessages.length) return titleOf(((opts.tree && firstMessage(userMessages)) || userMessages[0]).content);
   return '(empty session)';
@@ -378,10 +381,10 @@ function readTree() {
 }
 
 /** The text of a user line, for titles: without the blocks the harness injects (a linked session's first message
- *  starts with a system-reminder, which became its title). The list over all agents shows a command as it was typed. */
+ *  starts with a system-reminder, which became its title). The list over all agents shows a command as it was typed, and every list one of the shell. */
 function userText(obj) {
-  const typed = opts.tree && claudeTyped(obj);
-  if (typed && typed.command) return typed.text;
+  const typed = claudeTyped(obj);
+  if (typed && typed.command && (opts.tree || typed.text.startsWith('! '))) return typed.text;
   return flattenContent(obj.message.content).replace(INJECTED_BLOCKS, '').replace(/\s+/g, ' ').trim();
 }
 

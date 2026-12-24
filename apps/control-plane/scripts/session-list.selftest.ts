@@ -166,6 +166,12 @@ async function nothingLost() {
     const working = subagent(n(11), "", "agent-eee0000000000001", [{ m: 15, me: "Count the godwits" }], null, homeA);
     fs.writeFileSync(working, lines([{ sessionId: n(11), isSidechain: true, timestamp: new Date().toISOString(), ...claudeLine({ m: 0, me: "Count the godwits" }) }]));
     claude(homeB, n(12), [{ m: 16, me: "The second home alone knows the turnstone" }]);
+    // "!" runs a shell command: what was typed and what came back are lines of the person.
+    const shell = (m: number, typed: string, printed: string) => [{ m, me: `<bash-input>${typed}</bash-input>` }, { m, me: `<bash-stdout>${printed}</bash-stdout><bash-stderr></bash-stderr>` }];
+    claude(homeA, n(13), [...shell(17, "git status", "On branch plover, nothing to commit, working tree clean"), { m: 18, agent: "The tree is clean." }]);
+    claude(homeA, n(14), [...shell(17, "ls hides", "a long list of the hides ".repeat(20)), { m: 18, me: "Which hide shows the avocets" }, { m: 19, agent: "The northern one." }]);
+    claude(homeA, n(15), shell(17, "ls", "nothing"));
+    claude(homeA, n(16), [shell(17, "ls", "the end of an older command")[1], { m: 18, agent: "I see the list." }]);
     codexFile(codexId(501), {}, [cx(17, "user", "fix it"), cx(18, "assistant", "The ruff is fixed."), ended(18)], homeC);
     forgetSessions();
     const all = await list();
@@ -192,6 +198,14 @@ async function nothingLost() {
     });
     await test("a command that was answered is listed as it was typed, a command alone is not", () => {
       assert.deepEqual([row(n(6))?.title, row(n(7))], ["/survey the coots", undefined]);
+    });
+    await test("a shell command is titled as it was typed, and what it printed is never a title", async () => {
+      assert.deepEqual([13, 14, 15, 16].map((i) => row(n(i))?.title), ["! git status", "Which hide shows the avocets", undefined, "(empty session)"]);
+      const plain = (await (await GET(new Request("http://localhost/api/sessions?all=true&limit=100"))).json()) as { sessionId: string; label: string }[];
+      assert.equal(plain.find((r) => r.sessionId === n(14))?.label, "Which hide shows the avocets");
+      assert.deepEqual([...all.rows.map((r) => r.title), ...plain.map((r) => r.label)].filter((t) => /<\/?bash-/.test(t)), []);
+      const said = (await detail(`claude-code:${n(13)}`)).d.messages ?? [];
+      assert.deepEqual([said.length, said[0]?.text], [2, "! git status"], "what came back is no message");
     });
     await test("a person who names a job's prompt is no job", async () => {
       assert.deepEqual([row(n(8))?.id, row(n(8))?.startedBy], [`claude-code:${n(8)}`, "me"]);

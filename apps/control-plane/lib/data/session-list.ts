@@ -33,6 +33,7 @@ const TYPING_MS = 120_000;
 
 // By the homes they were read from: a dashboard switched to its workspace's own sessions keeps none of the others.
 // `crashed`: a reader ended with an error although its folder can be opened. The next question reads again, or Retry would change nothing.
+// One that was only too slow is kept: sessionTrees asks it again without letting anybody wait.
 let last: { key: string; at: number; trees: SessionTree[]; crashed: boolean } | null = null;
 const reading = new Map<string, Promise<SessionTree[]>>();
 
@@ -44,7 +45,7 @@ async function trees(typing: boolean, fresh = FRESH_MS): Promise<SessionTree[]> 
   const read = () => {
     const now = reading.get(key) ?? sessionTrees(homes)
       .then((found) => {
-        last = { key, at: Date.now(), trees: found, crashed: found.some((t, i) => t.failed && !closed[i]) };
+        last = { key, at: Date.now(), trees: found, crashed: found.some((t, i) => t.failed && !t.slow && !closed[i]) };
         return found;
       })
       .finally(() => reading.delete(key));
@@ -145,11 +146,12 @@ function unread(all: SessionTree[]): SessionList["sources"] {
   const out: SessionList["sources"] = [];
   for (const tool of ["claude", "codex"] as const) {
     const mine = all.filter((t) => t.tool === tool && t.home);
-    const failed = mine.filter((t) => t.failed).length;
+    const failed = mine.filter((t) => t.failed && !t.slow).length, slow = mine.filter((t) => t.slow).length;
     const parts = mine.reduce((n, t) => n + t.unreadable + t.broken, 0);
     const reasons = [
       all.some((t) => t.tool === tool && !t.home) && "The list of its further folders can't be read.",
       failed && (mine.length === 1 ? "Its folder can't be read." : `${failed} of its ${mine.length} folders can't be read.`),
+      slow && (mine.length === 1 ? "Reading its folder took too long." : `Reading ${slow} of its ${mine.length} folders took too long.`),
       parts && `${parts} ${parts === 1 ? "file or folder" : "files or folders"} can't be read.`,
     ].filter(Boolean);
     if (reasons.length) out.push({ where: TOOL_WHERE[tool], reason: reasons.join(" ") });
