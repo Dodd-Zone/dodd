@@ -25,9 +25,9 @@ pack is waiting. It replaced Dodd status (`/status`) and Packs (`/packs`); those
   that are not caught up, what waits for the next start) stands on the row until a newer read of the page says something else.
   "Not known" beside the switch means that the answer got lost: the page is read again, and the switch shows what it found. Which packs have a switch and what it reaches:
   [modules-and-packs.md](../modules-and-packs.md), "Private override".
-- **Update now** above the list is the one update of the core and every pack. **Update** on a row with a newer release: on a pack it
-  updates that pack alone ([One pack alone](#one-pack-alone)); on the core it is the same update of everything, since the core moves
-  together with its packs. The staging dashboard has neither, and both are gone while an update runs. When another window has
+- **Update now** above the list is the one update of the core and every pack. **Update** on a pack's row with a newer release updates that
+  pack alone ([One pack alone](#one-pack-alone)). The core's row has none, since the core moves together with its packs. The staging
+  dashboard has neither button, and both are gone while an update runs. When another window has
   started an update or a restart already, a press follows that one and starts nothing. See "[An update](#an-update)". **Restart** restarts the dashboard after a question.
   While a job runs that would stop with it, the question names that job ("nightly-backup is still running. Restarting stops it."), and the server restarts only with a yes for
   that job; so does an update. When it can't be read whether a job runs, the question says that. A job started in a terminal goes on, so it is not asked about.

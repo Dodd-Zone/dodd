@@ -329,7 +329,13 @@ test("the list as it is drawn", async () => {
   const html = draw(two, [pack("backups"), pack("notes")]);
   assert.match(html, /Dodd core 0\.66\.0 and backups 1\.5\.0 are ready/);
   assert.equal(html.match(/aria-label="Update now: Dodd core 0\.66\.0, backups 1\.5\.0"/g)?.length, 1, "with all that it takes");
-  assert.equal(html.match(/aria-label="Update /g)?.length, 1, "no row has a button of its own: no pack can be updated alone");
+  const own = (drawn: string) => [...drawn.matchAll(/aria-label="Update only ([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(own(html), ["backups"], "a pack with a newer release has a button of its own; one that is up to date has none, and neither has the core");
+  assert.equal(html.match(/aria-label="Update /g)?.length, 2, "that one and Update now");
+  const loose = draw(two, [pack("backups"), pack("drafts"), pack("maps", "incompatible")]);
+  assert.deepEqual(own(loose), ["backups"], "none for a folder that is not from a release, nor for a pack that doesn't fit this core and has nothing newer");
+  const behind = draw({ ...two, packs: [release("maps", "1.0.0", { newerRelease: "2.0.0" })] }, [pack("maps", "incompatible")]);
+  assert.deepEqual(own(behind), ["maps"], "a pack that can't run here may be what a newer release repairs: the plan says whether it fits");
   assert.ok(html.includes('title="Installed"') && html.includes('title="Newest release"'), "each number says what it is");
   assert.equal((html.match(/role="switch"/g) ?? []).length, 2, "a switch for each pack, none for the core");
   assert.ok(html.includes('href="/system?tab=versions&amp;pack=backups"'), "a row is a link that keeps the tab");
@@ -341,7 +347,7 @@ test("the list as it is drawn", async () => {
 
   const staging = draw({ ...two, staging: true }, [pack("backups")]);
   assert.match(staging, /This is the staging dashboard/);
-  assert.doesNotMatch(staging, /Update now|>Restart</);
+  assert.doesNotMatch(staging, /Update now|>Restart<|aria-label="Update /, "nothing on staging has a button, a pack with a newer release included");
   const unread = draw(null, [pack("backups", "disabled")]);
   assert.doesNotMatch(unread, /Update history|Up to date|Update now/);
   assert.doesNotMatch(unread, /Single-key shortcuts/, "the shortcuts have a dialog of their own");

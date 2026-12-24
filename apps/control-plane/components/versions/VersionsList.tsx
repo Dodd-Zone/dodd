@@ -1,8 +1,8 @@
 "use client";
 
 // System > Versions and updates (frame 0050): the core and every pack in one list, and what an update needs from the owner. A row opens
-// what the core or the pack is, beside the list. Update now above the rows takes the core and all packs at once. A row with a newer
-// release has an Update of its own: a pack's takes that pack alone, the core's is the update of everything.
+// what the core or the pack is, beside the list. Update now above the rows takes the core and all packs at once. A pack's row with a newer
+// release has an Update of its own, for that pack alone. The core's row has none: the core moves only with its packs.
 // Pinned by scripts/versions.selftest.ts and e2e/specs/36-versions-list.spec.mjs.
 
 import Link from "next/link";
@@ -12,7 +12,7 @@ import { useRecordPanel } from "@/components/page/RecordPanel";
 import { useLastView } from "@/components/page/use-last-view";
 import type { Loading } from "@/components/page/use-page-view";
 import type { VersionsPage } from "@/lib/pages/versions";
-import { CORE_ID, waitingUpdates } from "@/lib/version-rows";
+import { waitingUpdates } from "@/lib/version-rows";
 import { State } from "./Details";
 import { afterSwitch, usePackSwitch } from "./use-pack-switch";
 import { useReleaseCheck } from "./use-release-check";
@@ -61,13 +61,13 @@ export function VersionsList({ view }: { view?: Loading<VersionsPage> }) {
           const note = said ?? (r.reasons.join(" · ") || undefined);
           const newest = r.newest ?? (never ? null : r.newestNote);
           // As with Update now: not on staging, and not while an update or a restart runs.
-          const can = r.newer && (r.id === CORE_ID || r.repo) && last?.install && !last.install.staging && !update.work;
-          const pressedHere = update.one === (r.id === CORE_ID ? null : r.id);
+          const can = r.newer && r.repo && last?.install && !last.install.staging && !update.work;
+          const pressedHere = update.one === r.id;
           const updateRow = can ? (
             <Button className="dodd-versions-update"
-              aria-label={r.id === CORE_ID ? "Update Dodd core and every pack" : `Update only ${r.name}`} busy={update.step !== "idle"}
+              aria-label={`Update only ${r.name}`} busy={update.step !== "idle"}
               busyLabel={!pressedHere ? "Update" : update.step === "checking" ? "Checking…" : update.step === "starting" ? "Updating…" : "Update"}
-              onClick={() => void update.update(r.id === CORE_ID ? undefined : { id: r.id, name: r.name })}
+              onClick={() => void update.update({ id: r.id, name: r.name })}
             >Update</Button>
           ) : null;
           return (
