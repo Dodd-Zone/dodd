@@ -6,16 +6,17 @@ failure leads to its own page. It is `components/overview/Overview.tsx`; its loa
 **Four numbers** from the [shared counts](../tasks-and-mcp.md#shared-counts), each with its last 14 days as a line and a link to what is
 counted:
 
-- **Decisions waiting**, the same number as at Review in the menu and on its page. The line under it says them by kind, the owner's
-  actions of roadmaps first ("6 actions · 4 ideas · 1 lesson").
+- **Decisions waiting**, the same number as at Review in the menu and on its page. The line under it says them by kind, your roadmap
+  steps first ("6 actions · 4 ideas · 1 lesson").
 - **Overdue tasks**, with the age of the oldest.
 - **Due today**: how many are the agent's, and how many are due tomorrow.
 - **Failing jobs**, with the latest failure.
 
 The change since yesterday is shown only when yesterday is known. A number that can't be read is "–". One read in part has a "+" ("4+";
 a 0 is then "–"). Why stands once: in the alert above the numbers when it names the source, else in the line under the number
-("GitHub isn't loaded yet", until something has read it). An interrupted knowledge update of a project that is gone stands there too,
-after such a reason, and has no alert, because Retry can't help. One that nobody began to apply isn't named: it can be declined in Review.
+("GitHub isn't loaded yet", until something has read it). An interrupted knowledge update of several files whose project is gone
+stands there too, after such a reason, and has no alert, because Retry can't help. One with a damaged record has its alert. Every other one
+isn't named: it can be declined in Review.
 
 **Projects needing attention.** Up to six projects in the order of the counts (3 × decisions + 2 × overdue + 1 × due
 today), with the state word of the Projects list. The line under them says how many more have work waiting and how

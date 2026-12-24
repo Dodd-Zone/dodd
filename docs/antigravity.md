@@ -119,11 +119,12 @@ stdout schema. `agy-hook.mjs` adapts these to Dodd's hook pipeline:
   and stops itself after 3 s, so a model call is never held up;
   `DODD_CHECKPOINT=0` turns it off.
 
-## Sessions tab (`/sessions/antigravity`)
+## Sessions on the dashboard
 
-The dashboard's Sessions page includes an **Antigravity** tab whenever
-`~/.gemini/antigravity/brain/` (or `$AGY_HOME/antigravity/brain/`) contains at
-least one transcript (`<id>/.system_generated/logs/transcript.jsonl`).
-`apps/control-plane/scripts/agy-sessions.cjs` reads the transcripts with the
+Activity > Sessions does not list Antigravity's sessions, and says so when an old
+`/sessions/antigravity` address leads there. Activity > Feed shows when one started. The transcripts are in
+`~/.gemini/antigravity/brain/` (or `$AGY_HOME/antigravity/brain/`), one
+`<id>/.system_generated/logs/transcript.jsonl` for each session.
+`apps/control-plane/scripts/agy-sessions.cjs` reads them with the
 same list, deep search (`--filter`), project filter (`--project`) and detail
 (`--detail`) modes as the Claude Code and Codex readers.

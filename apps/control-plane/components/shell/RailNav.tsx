@@ -85,7 +85,7 @@ export function RailNav({
           <span data-part="sub">Workspace</span>
         </span>
       </Link>
-      <nav aria-label="Destinations" id="page-nav">
+      <nav aria-label="Main menu" id="page-nav">
         <ul>
           {nav.map((d) => {
             const inHere = current === d.id;

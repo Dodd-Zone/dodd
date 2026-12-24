@@ -95,7 +95,7 @@ An owner click is a same-origin request from the dashboard page (`Origin` equal 
 `exists` or `unavailable`, 422 `invalid` (with the problem code), 503 `busy`. `GET
 /api/activation` returns `{ status, error?, baselineAt?, pending, held, preview, receipts }`:
 `pending` is `pendingGroups` with the diff text, and `preview` is the **Approve current set**
-list while the state is `none` or `corrupt`. The Review page is `/review/activation` ([dashboard.md](dashboard.md), "Activation").
+list while the state is `none` or `corrupt`. The page is Review, `/review?kind=activation` ([dashboard/review.md](dashboard/review.md)).
 
 `node ops/scripts/activation.mjs status | pending [--json] | approve [group] [--print] |
 request-restore <group> <revision> | forget-check <group> | gc [--ws <folder>]`. `approve` only opens (or, with
@@ -165,7 +165,7 @@ approve code, the approve route or the Review page in a browser, and asks before
 
 After the upgrade, on every machine: skill links in attached harness homes are removed by the
 next sync, the Stop-hook verify runs nothing, and no project app is served, until you click
-**Approve current set** once, in Review at the notice that says so, or on `/review/activation`. `doctor` reports this; nothing approves
+**Approve current set** once, in Review at the notice that says so. `doctor` reports this; nothing approves
 by itself (`migrate --apply --yes`, an upgrade, sync and doctor write no approval). Lessons are not affected. Sessions started inside the workspace keep
 loading their skills natively throughout. Losing `.dodd/activation` in any way pauses these
 kinds again. A rollback to 0.51 ignores the store and links homes to the working folders again.

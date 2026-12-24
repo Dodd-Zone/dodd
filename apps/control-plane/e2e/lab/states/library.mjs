@@ -17,7 +17,7 @@ export const P22 = {
   states: {
     default: { expect: [NEWEST, "Audit the ATLAS payout rounding"] },
     "unread-report": { url: at(idOf.report(14)), expect: "The quarterly zanzibar check found nothing." },
-    "item-gone": { url: at("vault/never/README.md"), expect: "This document no longer exists. It was moved, renamed or deleted." },
+    "item-gone": { url: at("vault/never/README.md"), expect: "This document is not there any more. It may have been moved, renamed or deleted." },
     image: {
       change: (kit) => { learning(kit, "a-picture", "Where the button stands", "![The new button](shot.png)\n\nIt moved to the end of the line.\n\n![The old one](gone.png)"); fs.writeFileSync(path.join(path.dirname(fileOf(kit.ws, "vault/learnings/a-picture/README.md")), "shot.png"), PNG); },
       url: opened("a-picture"), expect: ["It moved to the end of the line.", "The old one (this picture is not there, or can't be shown)"],

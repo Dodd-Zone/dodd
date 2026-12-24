@@ -1,8 +1,2 @@
-/* The two buttons after a path (components/library/SourcePath.tsx). */
-.ts-icon { display: inline-grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 1px solid transparent; border-radius: var(--radius); background: transparent; color: var(--fg-3); cursor: pointer; }
-.ts-icon:hover { color: var(--fg); border-color: var(--line); }
-.ts-icon:focus-visible { outline: 2px solid var(--accent); }
-@media (max-width: 760px) { .ts-icon { width: 44px; height: 44px; } }
-
 .markdown h1 { font: 600 18px/1.25 var(--font-display); letter-spacing: 0; }
 .markdown h2, .markdown h3 { font-family: var(--font-display); }

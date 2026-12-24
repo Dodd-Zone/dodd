@@ -67,7 +67,7 @@ test("not written yet is empty; everything else that can't be used says so, and 
     ["damaged", () => fs.writeFileSync(file, "{"), /damaged/],
     ["no page in it", () => fs.writeFileSync(file, JSON.stringify({ html: 5 })), /holds no page/],
     ["null", () => fs.writeFileSync(file, "null"), /holds no page/],
-    ["too large", () => fs.writeFileSync(file, JSON.stringify({ html: "x".repeat(1024 * 1024) })), /larger than 1 MiB/],
+    ["too large", () => fs.writeFileSync(file, JSON.stringify({ html: "x".repeat(1024 * 1024) })), /larger than 1 MB/],
     ["a folder", () => { fs.rmSync(file); fs.mkdirSync(file); }, /not a file/],
   ];
   for (const [name, broke, says] of breaks) {

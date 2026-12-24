@@ -216,7 +216,7 @@ export function buildAttention(input: AttentionInput): AttentionItem[] {
         id: `job:${job.name}:degraded`,
         severity: "attention",
         title: job.display?.name || job.name,
-        reason: "ran degraded — permission denials, output may be incomplete",
+        reason: "ran, check the result: it may be incomplete",
         href: "/pulse",
         when: run.endedAt ?? undefined,
         source: "jobs",
@@ -232,7 +232,7 @@ export function buildAttention(input: AttentionInput): AttentionItem[] {
       id: `releases:${r.map((x) => `${x.name}@${x.to}`).join(",")}`,
       severity: "notice",
       title: r.length === 1 ? `${r[0].name} ${r[0].to} is out` : `${r.length} releases are out`,
-      reason: `${r.map((x) => `${x.name} from ${x.from} to ${x.to}`).join(", ")}; Update now in Versions and updates stops the dashboard, upgrades and starts it again`,
+      reason: `${r.map((x) => `${x.name} from ${x.from} to ${x.to}`).join(", ")}; Update now in Versions and updates stops the dashboard, updates it and starts it again`,
       href: "/system?tab=versions",
       source: "install",
     });
@@ -270,7 +270,7 @@ export function buildAttention(input: AttentionInput): AttentionItem[] {
         severity: "attention",
         title: pausedWords("lesson", n < 0).title,
         reason: n < 0 ? "the record of approved lessons is damaged or can't be read; agents get none until you approve the current set" : `approve the current ${n} lesson${n === 1 ? "" : "s"} once; agents get none before that`,
-        href: "/review/lessons",
+        href: "/review?kind=lesson",
         source: "lessons",
       });
     }
