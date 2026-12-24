@@ -219,12 +219,11 @@ flow("own.place", { server: "empty" }, async ({ page, go }) => {
   await press.waitFor();
   const { y, height } = await press.boundingBox();
   assert.ok(y >= 0 && y + height <= page.viewportSize().height, `the line is in sight: its button is at ${y}`);
-  // The line stands above the report and moves it down by its own height; where the reader is counts from before it came.
-  const shifted = await at() - was;
+  assert.ok(Math.abs(await at() - was) <= 8, `the line came: the place is at ${await at()} and was at ${was}`);
   await press.click();
   await eventually(async () => assert.equal(await heading(page).innerText(), "A long report, corrected"));
   await page.waitForTimeout(1500);
-  assert.ok(Math.abs(await at() - was) <= 8 + Math.abs(shifted), `the place is at ${await at()} and was at ${was}`);
+  assert.ok(Math.abs(await at() - was) <= 8, `the newer one is there: the place is at ${await at()} and was at ${was}`);
 });
 
 flow("own.window", { server: "empty" }, async ({ page, go, shot }) => {
@@ -713,13 +712,18 @@ flow("own.questions", { server: "empty" }, async ({ page, phone, go, shot }) => 
   assert.deepEqual(await page.evaluate(() => window.opened), ["https://example.com/statements"]);
   if (!fs.existsSync(path.join(ws, ".dodd", "activation"))) approveApp(ws);
 
-  // Another version takes the question away, and the page says so.
+  // A newer version of a report takes nothing away by itself: the question stays, and the newer one waits for a press.
   await inside(page).getByRole("link", { name: "Another link" }).click();
   await dialog(page).waitFor();
   put(REPORT, report("Payments audit, corrected"));
   elsewhere();
-  await page.getByText("Payments audit has changed, so its question is gone. What it asked for was not done.").waitFor();
-  assert.equal(await dialog(page).count(), 0);
+  await page.getByText("This report has a newer version.").waitFor();
+  assert.equal(await dialog(page).count(), 1, "the question is still there");
+  await settled(page);
+  await dialog(page).getByRole("button", { name: "Cancel" }).click();
+  await dialog(page).waitFor({ state: "detached" });
+  await page.getByRole("button", { name: "Show it" }).click();
+  await eventually(async () => assert.equal(await heading(page).innerText(), "Payments audit, corrected"));
 
   // A request that leaves this PC goes only after Send, and an answer always comes back.
   const sent = [];
@@ -788,4 +792,16 @@ flow("own.questions", { server: "empty" }, async ({ page, phone, go, shot }) => 
   await page.waitForURL("**/review");
   await dialog(page).waitFor({ state: "detached" });
   assert.deepEqual(sent.map((s) => s.confirm ?? null), [null, null, QUESTION.digest, null]);
+
+  // An app that changes takes its open question with it at once: only a report waits for a press.
+  await go(url("app"));
+  await heading(page).waitFor();
+  await inside(page).getByRole("button", { name: "Replay failed payouts" }).click({ delay: 100 });
+  await dialog(page).waitFor();
+  put(`${APP}/index.html`, app(`Payout desk, anew on the ${phone ? "phone" : "desktop"}`));
+  approveApp(ws);
+  elsewhere();
+  await page.getByText("Payout desk has changed, so its question is gone. What it asked for was not done.").waitFor();
+  assert.equal(await dialog(page).count(), 0);
+  assert.equal(await page.getByRole("button", { name: "Show it" }).count(), 0, "no press is waited for");
 });

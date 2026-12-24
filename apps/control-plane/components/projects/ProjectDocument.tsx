@@ -13,7 +13,7 @@
 // So nothing here may ever give the frame focus: that would count as the owner's input.
 
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Button, InlineAlert, LinkButton, Skeleton } from "@dodd/ui";
 import { toast } from "@/components/shell/ToastHost";
 import type { ActionRights } from "@/lib/project-access";
@@ -50,6 +50,20 @@ interface DocumentProps {
   access?: ActionRights;
 }
 
+/**
+ * A line that comes or goes above the report, such as the one about a newer version, moves what is under it. For a reader who is down in the
+ * report the page moves along, so the text stays where it is in the window. `above`: what stood over the report the last time.
+ */
+function keepPlace(root: HTMLElement, above: RefObject<number | null>) {
+  const report = root.querySelector(":scope > [data-mode]")!.getBoundingClientRect().top;
+  const now = report - root.getBoundingClientRect().top, by = above.current === null ? 0 : now - above.current;
+  above.current = now;
+  if (!by) return;
+  let box = root.parentElement;
+  while (box && !(box.scrollHeight > box.clientHeight && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
+  if (report - by < (box?.getBoundingClientRect().top ?? 0)) (box ?? document.scrollingElement!).scrollTop += by;
+}
+
 /** What stands on the page: the version of the document and what is said about it, and which frame of it. */
 interface Shown {
   version: string;
@@ -74,6 +88,8 @@ export function ProjectDocument({ version, read, about, ...document }: DocumentP
   else if (reading) setShown({ ...shown, asked: null });
   /** The file has changed under a report that is being read. */
   const newer = shown.version !== version && document.mode === "report" && shown.drawn;
+  const above = useRef<number>(null);
+  useLayoutEffect(() => keepPlace(root.current!, above));
   /** The room of the frame that is replaced stays until the next one has its height, so the page doesn't move. */
   const [room, setRoom] = useState(0);
   useEffect(() => {

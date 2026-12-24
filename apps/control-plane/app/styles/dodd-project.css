@@ -219,7 +219,7 @@ main .dodd-project > .dodd-record-header .dodd-tabs { margin: 0; padding: 0; bor
 }
 
 /* ---- A report or app of the project in its frame (ProjectDocument.tsx, frame 0064) ---- */
-.dodd-project-document { display: grid; align-content: start; min-width: 0; border: var(--dodd-border-width) solid var(--dodd-color-separator); border-radius: var(--dodd-radius-md); background: var(--dodd-color-surface); }
+.dodd-project-document { display: grid; align-content: start; overflow-anchor: none; min-width: 0; border: var(--dodd-border-width) solid var(--dodd-color-separator); border-radius: var(--dodd-radius-md); background: var(--dodd-color-surface); }
 /* What it is, with Reload beside the first line; a fold under that is a strip from edge to edge. */
 .dodd-project-document > [data-part='about'] { display: grid; grid-template-columns: minmax(0, 1fr) max-content; align-items: start; gap: var(--dodd-space-xs) var(--dodd-space-md); min-width: 0; padding: var(--dodd-space-sm) var(--dodd-space-lg); border-bottom: var(--dodd-border-width) solid var(--dodd-color-separator); }
 .dodd-project-document > [data-part='about'] > .dodd-button { grid-row: 1; grid-column: 2; }
