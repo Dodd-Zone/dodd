@@ -1,6 +1,6 @@
 ---
 type: Fixed
-summary: "Jobs and Versions say what is so and what to do in rare cases: a file in use, a full disk, a tool that can't be read."
+summary: "Jobs, Versions and Task settings say what is so and what to do in rare cases: a file in use, a full disk, a tool that can't be read."
 ---
 
 ## What changed
@@ -11,5 +11,6 @@ summary: "Jobs and Versions say what is so and what to do in rare cases: a file 
 - "Every hour at :05 on Mon, Fri" names its zone where that is another one than yours.
 - Closing an open job right after a key in its schedule always asks before the change is lost.
 - Versions: the button says "Restarting…" only after your yes, and an error without words says to try again.
+- Task settings: when a task could not be moved because Dodd can't write in its folder `.dodd`, it no longer says that the task is damaged. When the tasks can't be listed after a save, it says that the settings are saved.
 - A pack whose part for the dashboard fails to start is tried again after a minute or when its file changes, not every two seconds.
 - On a phone, the last ten runs of an agent job stand on one line.
