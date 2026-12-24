@@ -18,9 +18,7 @@ import { CountBadge } from "@dodd/ui/count-badge";
 import type { IconName } from "@dodd/ui/icons";
 import { Icon } from "@dodd/ui/icons/react";
 import { moreDestinations, phoneTabs, type DestinationId, type NavDestination } from "@/lib/nav";
-import { DESTINATION_ICONS, type RailCount } from "@/components/shell/RailNav";
-
-const TAB_ICONS: Record<string, IconName> = { ...DESTINATION_ICONS, capture: "plus", more: "dots" };
+import type { RailCount } from "@/components/shell/RailNav";
 
 /** What the number beside a row of More counts, by the id of the page that has it. */
 const COUNTED: Record<string, (n: number) => string> = {
@@ -80,7 +78,7 @@ export function MoreSheet({
           <li key={d.id}>
             {/* As in the menu: a destination with pages marks itself "true", its tab row marks the page. */}
             <Link {...link} href={d.href} aria-current={current === d.id ? (d.children.length ? "true" : "page") : undefined}>
-              {face(DESTINATION_ICONS[d.id as DestinationId], d.label, countOf(d, badges))}
+              {face(d.icon, d.label, countOf(d, badges))}
             </Link>
           </li>
         ))}
@@ -143,7 +141,7 @@ export function PhoneTabs({
           const count = t.kind === "page" ? waiting[t.id as DestinationId] : undefined;
           const face = (
             <>
-              <Icon name={TAB_ICONS[t.id]} size={20} />
+              <Icon name={t.icon} size={20} />
               <span data-part="caption">
                 <span data-part="label">{t.label}</span>
                 {count ? <CountBadge count={count.count} partial={count.partial} max={99} label="waiting for a decision" /> : null}

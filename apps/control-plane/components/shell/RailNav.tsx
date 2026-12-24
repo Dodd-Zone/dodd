@@ -13,20 +13,9 @@ import Link from "next/link";
 import type { ReactElement } from "react";
 import { Button } from "@dodd/ui/button";
 import { CountBadge } from "@dodd/ui/count-badge";
-import type { IconName } from "@dodd/ui/icons";
 import { Icon } from "@dodd/ui/icons/react";
 import { Tooltip } from "@dodd/ui/tooltip";
 import type { DestinationId, NavDestination } from "@/lib/nav";
-
-export const DESTINATION_ICONS: Record<DestinationId, IconName> = {
-  today: "layout-dashboard",
-  review: "clipboard-search",
-  projects: "folders",
-  work: "briefcase",
-  knowledge: "books",
-  activity: "activity",
-  system: "server",
-};
 
 export interface RailOwner {
   /** dodd.config.yaml identity.name and identity.initials. */
@@ -104,7 +93,7 @@ export function RailNav({
                     // A destination with pages marks itself "true": its tab row marks the page.
                     aria-current={inHere ? (d.children.length ? "true" : "page") : undefined}
                   >
-                    <Icon name={DESTINATION_ICONS[d.group]} size={20} />
+                    <Icon name={d.icon} size={20} />
                     <span data-part="label">{d.label}</span>
                     {count ? <CountBadge count={count.count} partial={count.partial} max={collapsed ? 99 : undefined} label="waiting for a decision" /> : null}
                   </Link>,

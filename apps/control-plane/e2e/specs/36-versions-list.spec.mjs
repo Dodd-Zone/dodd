@@ -81,6 +81,9 @@ flow("versions.list", { server: "empty" }, async ({ page, phone, go }) => {
   assert.ok(shift < 0.05, `layout shift ${shift}`);
   assert.deepEqual(await links(page).allTextContents(), ["Dodd core", "backups", "Disk space", "maps", "notes", "worktrees"], "the core, then every pack");
   assert.equal(await count(page), "", "no number in the toolbar");
+  const checked = page.locator(".topbar p").filter({ hasText: /^Releases checked 2h ago$/ });
+  await checked.waitFor();
+  assert.equal(...(await checked.evaluate((p) => [p.querySelector("time"), p].map((el) => { const s = getComputedStyle(el); return `${s.fontFamily} ${s.fontSize} ${s.color}`; }))), "the time looks as the words before it");
   assert.match(await page.title(), /^System · Versions and updates/);
 
   assert.match(await said(page, "backups"), /1\.4\.2 .*1\.5\.0 .*Update ready/);
