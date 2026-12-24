@@ -10,4 +10,5 @@ summary: "The project page gives long mission titles the empty room, and says in
 - An app that waits for your approval says why: nothing is approved on this computer yet, or the record of approvals is damaged.
 - A repository without a known folder says "folder not known". One without a folder in the settings is grey, not amber.
 - A project that can't be read names the file that is wrong. A failed refresh, a record and the settings form say what to do next.
+- Add project no longer refuses a folder with "This is a file" because a file was chosen before it.
 - Missions or tasks that can't be read are named once on the Overview, in their own part.

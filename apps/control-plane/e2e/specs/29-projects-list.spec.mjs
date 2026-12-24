@@ -306,7 +306,19 @@ flow("projects.add", { server: "empty" }, async ({ page, phone, go }) => {
       fs.rmSync(file);
       await folder.fill(ws);
       await page.getByRole("option", { name: /^Use “/ }).waitFor();
-      await folder.press("Enter");
+      // Pressed as soon as the folder stands in the field: what was said about the file no longer counts.
+      await page.route("**/api/tasks/projects", (route) => route.abort());
+      assert.equal(await folder.evaluate(async (input, to) => {
+        input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+        for (let n = 0; n < 1000 && (input.value !== to || input.getAttribute("aria-expanded") === "true"); n++) await null;
+        [...input.closest("[role='dialog']").querySelectorAll("button")].find((b) => b.textContent.trim() === "Add project").click();
+        return input.value;
+      }, ws), ws);
+      await dialog(page).getByText("The dashboard did not answer, so it is not known whether the project was added.").waitFor();
+      assert.equal(await wrong(page).count(), 0, "the folder is not called a file");
+      await page.unroute("**/api/tasks/projects");
+      await field(page, "Description").fill("Half a sentence, and the rest");
+      await dialog(page).getByText("The dashboard did not answer").waitFor({ state: "detached" });
       await eventually(async () => assert.equal(await folder.inputValue(), ws));
       await dialog(page).getByText("This path is not there any more").waitFor({ state: "detached" });
     }
