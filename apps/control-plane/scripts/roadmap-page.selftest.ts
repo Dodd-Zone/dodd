@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { countsHeld, progressOf } from "../lib/mission-checkpoints";
-import { barOf, driftingSteps, driftTip, driftWords, lateDays, markOf, matches, prWords, stepsOf, totalWords, type Step, type Stream } from "../lib/roadmap-view";
+import { barOf, driftingSteps, driftTip, driftWords, lateDays, markOf, matches, prWords, sectionAfterClose, stepsOf, totalWords, type Step, type Stream } from "../lib/roadmap-view";
 import { wordsOf } from "../lib/roadmap-words";
 
 // Next's bundler gives a server file this part of next/navigation; plain Node would load the browser's.
@@ -63,6 +63,11 @@ function counting() {
   assert.equal(prWords({ ...pr, checkedAt: "2026-12-23T11:00:00Z" }, now, ago), "PR #412 open");
   assert.equal(prWords({ ...pr, state: "merged" }, now, ago), "PR #412 merged");
   assert.equal(prWords({ href: "x", number: 7 }, now, ago), "PR #7 not checked");
+
+  // A link of the task panel to a section of this page is followed when the task is closed; one that keeps the task open was followed at once.
+  const after = (href: string) => sectionAfterClose(`http://here${href}`, "/roadmaps/pay");
+  assert.deepEqual([after("/roadmaps/pay#stream-alpha"), after("/roadmaps/pay?status=all#phase-alpha-1")], ["stream-alpha", "phase-alpha-1"]);
+  assert.deepEqual([after("/roadmaps/pay?task=T-0001#stream-alpha"), after("/roadmaps/other#stream-alpha"), after("/roadmaps/pay#top")], [null, null, null]);
 }
 
 // The marks go; words, addresses and signs that only look like marks stay.

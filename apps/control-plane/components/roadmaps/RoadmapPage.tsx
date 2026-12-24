@@ -34,7 +34,7 @@ import type { ListFields } from "@/lib/pages/list-spec";
 import type { RecordView } from "@/lib/pages/record-view";
 import type { RoadmapPageView } from "@/lib/pages/roadmap";
 import {
-  barOf, driftingSteps, driftTip, driftWords, isOpenStep, lateDays, markOf, matches, prWords, ROADMAP_STATUS, stepsOf, STEP_FILTERS, totalWords,
+  barOf, driftingSteps, driftTip, driftWords, isOpenStep, lateDays, markOf, matches, prWords, ROADMAP_STATUS, sectionAfterClose, stepsOf,STEP_FILTERS, totalWords,
   type Phase, type Section, type Step, STEP_MARK, type StepStatusFilter, type Stream,
 } from "@/lib/roadmap-view";
 import type { Tie } from "@/lib/ties";
@@ -299,7 +299,7 @@ function Loaded({ view, failed }: { view: RecordView<RoadmapPageView>; failed: R
   const follow = (e: MouseEvent) => {
     const a = (e.target as Element).closest("a");
     if (!a?.closest("[data-part='panel']") || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-    if (a.pathname === window.location.pathname && /^#(stream|phase)-/.test(a.hash)) asked.current = a.hash.slice(1);
+    asked.current = sectionAfterClose(a.href, window.location.pathname) ?? asked.current;
   };
   useEffect(() => {
     if (panel.record.id || !asked.current) return;
