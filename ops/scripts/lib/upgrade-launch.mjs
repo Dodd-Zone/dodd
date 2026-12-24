@@ -180,6 +180,40 @@ export async function checkTargetLaunch(ws, { core, packs }, { followLock = fals
   }
 }
 
+/**
+ * An update of one pack (`only`) may change that pack's pin and no other. The prepare phase builds the new lock from
+ * every pack's folder (candidateLock), so a pack that stays would be re-pinned to whatever lies in its folder by now,
+ * and so allowed to load without anybody's yes. This builds the same lock from the planned files, and throws when a
+ * pin of another pack differs from the one in the installed lock, or when the lock cannot be built.
+ */
+export async function checkPinsStay(ws, { core, packs }, only) {
+  const lockFile = path.join(ws, 'dodd.packs.lock.json');
+  const { parsePacksLock } = (await packLibs()).host;
+  const pinsOf = (text) => {
+    const lock = parsePacksLock(text);
+    if (!lock.ok) throw new Error('dodd.packs.lock.json is invalid: the pack lock cannot be compared');
+    return lock.lock.packs;
+  };
+  let before;
+  try { before = fs.readFileSync(lockFile, 'utf8'); } catch (error) { if (error.code === 'ENOENT') return; throw error; }
+  const view = targetView({ core, packs });
+  try {
+    const roots = (yamlLib(runtime).parse(fs.readFileSync(configFileOf(ws), 'utf8'))?.moduleRoots ?? [])
+      .filter((r) => typeof r === 'string').map((r) => view.targetRoot(path.resolve(ws, r)));
+    const coreDir = view.checkout(core);
+    const after = await candidateLock({ ws, toCore: { dir: coreDir, version: core.target ?? core.current }, moduleRoots: [path.join(coreDir, 'modules'), ...roots], planned: view.release });
+    const was = pinsOf(before);
+    const will = pinsOf(after.toString('utf8'));
+    const changed = [...new Set([...was.keys(), ...will.keys()])].filter((id) => id !== only && JSON.stringify(was.get(id)) !== JSON.stringify(will.get(id))).sort();
+    if (changed.length) {
+      throw new Error(`updating '${only}' alone would also change the lock pin of ${changed.map((id) => `'${id}'`).join(', ')}: what is installed there differs from the lock. ` +
+        `Look at it with node ops/scripts/packs.mjs lock --ws <workspace>, and settle it first.`);
+    }
+  } finally {
+    view.dispose();
+  }
+}
+
 // The running core's pack libraries, loaded the way launch-strategy.mjs loads them.
 async function packLibs() {
   const gateFile = createRequire(path.join(runtime, 'packages/job-config/package.json')).resolve('@dodd/core-lib/pack-gate');
@@ -209,8 +243,11 @@ const byVersion = (a, b) => {
  * Returns { rows, problems, pins } with rows { id, name, dir, current, target, choice, reason,
  * enabled, adopted, range } (the selected range, or the installed one if refused) and
  * choice update | keep | stopped | unprotected; problems [{ code, pack, message }].
+ * `only` (an update of one pack, with coreMoves false): every other pack stays. When that pack has a newer release
+ * and none of them can be installed, that is a problem with the reason; `newestCore` says whether updating
+ * everything would help.
  */
-export async function selectPackReleases(ws, packs, { target, coreMoves = true, allowStopped = [] }) {
+export async function selectPackReleases(ws, packs, { target, coreMoves = true, allowStopped = [], only = null, newestCore = null }) {
   const yaml = yamlLib(runtime);
   const { gate, host, version } = await packLibs();
   const overrides = gate.readPackOverrides(ws).overrides;
@@ -258,7 +295,8 @@ export async function selectPackReleases(ws, packs, { target, coreMoves = true, 
     const above = p.current ? p.tags.filter((t) => byVersion(t, p.current) > 0).sort(byVersion).reverse() : [];
     // An adopted pin names these bytes, not a release line: the updater never moves it (dodd packs lock does).
     const adopted = adoptedIds.has(installed?.id ?? p.name);
-    const newer = adopted ? [] : above;
+    const left = only !== null && (installed?.id ?? p.name) !== only;
+    const newer = adopted || left ? [] : above;
     const keptAdopted = adopted && above.length
       ? `adopted pin: the updater never moves it; to take v${above[0]}, install it and adopt its bytes with dodd packs lock` : null;
     const skipped = [];
@@ -291,6 +329,13 @@ export async function selectPackReleases(ws, packs, { target, coreMoves = true, 
         ? `Pack version selection: pack '${id}' is adopted at ${p.current}, which ${here.why}, and the updater never moves an adopted pin. Install a release that supports v${target} and adopt it with dodd packs lock, or turn the pack off`
         : `Pack version selection: no release of pack '${id}' supports core v${target} (${[`${p.current} ${here.why}`, ...skipped].join('; ')}). Turn the pack off`) +
         ` (System > Versions and updates, the pack's switch, or packOverrides.${id}.enabled: false in .dodd/machine.yaml), or run the update from a terminal with --allow-stopped ${id} to keep it installed and held, with its settings kept.` });
+    }
+    // One pack was asked for, it has a newer release, and none goes in: say why, and what would help.
+    if (only === id && !pick && (skipped.length || keptAdopted)) {
+      const coreHelps = skipped.some((s) => s.includes('supports core')) && newestCore && byVersion(newestCore, target) > 0;
+      problems.push({ code: 'pack-incompatible', pack: id, message: keptAdopted
+        ? `pack '${id}' was not updated: ${keptAdopted}.`
+        : `pack '${id}' was not updated: ${skipped.join('; ')}.${coreHelps ? ` Core v${newestCore} is out: Update now takes the core and the packs together.` : ''}` });
     }
     rows.push(row);
   }

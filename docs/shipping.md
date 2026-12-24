@@ -2127,6 +2127,21 @@ status names the recover command. A V4 rollback never runs under a listener it c
 the launcher's ownership proof: the update then ends `failed` and names the command to run once
 that process is gone. Every phase runs from the old core's real folder, never through the core link.
 
+#### Updating one pack alone
+
+`upgrade.mjs --only <pack id>` (and `update.mjs --only`, and Update on the pack's row in Versions) plans the same transaction with
+one moving repository: that pack, at its newest release whose `host.core` holds the **installed** core. The core does not move, so no
+migration runs, and no other pack moves. In the versions layout the candidate lock may differ from the installed one in that pack's
+pin alone. Refused before anything stops:
+
+- `core` (it moves together with its packs), an unknown id, or `--only` with `--to`;
+- a newer release that needs a newer core or is otherwise not accepted, and an adopted pin (the updater never moves one);
+- **another pack's pin would change** (`lock-other-pins`): what is installed in its folder differs from its pin, and a one-pack
+  update must not approve those bytes on the way. `packs.mjs lock` shows the difference;
+- in a single checkout, a pinned pack (`lock-needs-layout`), as in every update there.
+
+`dodd rollback` goes back to the selection before it, lock bytes included.
+
 **Rolling back by hand.** `dodd rollback [--yes]` (the same command: `versions.mjs rollback --ws <ws> [--yes]`, for the
 workspace `dodd` resolves; without `--yes` it only shows what it would do) goes back to the previous
 committed selection, as a transaction of kind `rollback`: exactly the repos whose release
