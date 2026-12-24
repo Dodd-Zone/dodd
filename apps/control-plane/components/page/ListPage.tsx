@@ -6,10 +6,10 @@
 // The toolbar is there, and works, before the rows are. The page's loading.tsx draws the same list without a `view`.
 // Styles: app/styles/dodd-page.css. Example: app/page-kit.
 
-import { useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode, type RefObject } from "react";
+import { Fragment, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode, type RefObject } from "react";
 import {
   Button, ChoiceChips, EmptyState, GroupHeader, InlineAlert, refuseSecondPress, RegisterToolbar, RowList, SearchField, ShowMore, Skeleton,
-  type GroupHeaderProps, type RegisterToolbarProps, type RowListProps, type SkeletonOptions,
+  type GroupHeaderProps, type InlineAlertProps, type RegisterToolbarProps, type RowListProps, type SkeletonOptions,
 } from "@dodd/ui";
 import { useRecordName } from "@/components/shell/RecordTitle";
 import { useProjectNames, useWorkspaceZone } from "@/components/shell/WorkspaceClock";
@@ -39,19 +39,31 @@ type RowOf<V extends { rows: unknown[] }> = V["rows"][number];
 
 /**
  * `head` gets every row of the group, also those the filters hide, so its progress does not change with them, and the ones that are found.
- * Where it gives a `count`, the header says how many are found: what stands under it, drawn already or not.
+ * Where it gives a `count`, the header says how many are found: what stands under it, drawn already or not. Without a head the rows stand right under
+ * the header of the group around them (`within`).
  * `order`: the groups that have a place of their own; the others come after them, as their rows do. `keep`: the name under which this
  * browser keeps which groups are closed. `folded`: the ones that begin closed, as long as no search and no filter is set. `within`: the group a group lies in, for lists of two levels; its groups must come one after the other.
  */
 export interface ListGroups<R> {
   of: (row: R) => string;
-  head: (id: string, rows: R[], found: R[]) => Omit<GroupHeaderProps, "children">;
+  head: (id: string, rows: R[], found: R[]) => GroupHead | null;
   order?: readonly string[];
   keep?: string;
   folded?: readonly string[];
-  within?: Pick<ListGroups<R>, "of" | "head" | "keep">;
+  within?: OuterGroups<R>;
   /** What stands between the header of a group and its rows: what is done to all that are found of it. */
   top?: (id: string, found: R[]) => ReactNode;
+}
+type GroupHead = Omit<GroupHeaderProps, "children">;
+
+interface OuterGroups<R> extends Pick<ListGroups<R>, "of" | "keep"> {
+  head: (id: string, rows: R[], found: R[]) => GroupHead;
+  /** The groups that come after the others, in this order. */
+  last?: readonly string[];
+  /** Whether one of `last` stands there also without a row that is found: its source can't be read, so there may be some. */
+  stands?: (id: string, values: ListValues) => boolean;
+  /** What stands between its header and what is in it. `alert`: Retry and the focus, for an InlineAlert about its source. */
+  top?: (id: string, alert: Pick<InlineAlertProps, "onRetry" | "retrying" | "focusAfter">) => ReactNode;
 }
 
 type Toolbar = Pick<RegisterToolbarProps, "view" | "action" | "more" | "onSelect" | "selection" | "atLeast">;
@@ -193,13 +205,14 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
     fold(open);
     setLimit(open ? limit + n : Math.max(pageSize, limit - n));
   };
-  const headOf = ({ of: groupOf, head }: Pick<ListGroups<R>, "of" | "head">, id: string, all: R[]) => {
+  const headOf = <H extends GroupHead | null>({ of: groupOf, head }: { of: ListGroups<R>["of"]; head: (id: string, rows: R[], found: R[]) => H }, id: string, all: R[]): H => {
     const given = head(id, scope.filter((r) => groupOf(r) === id), all);
-    return typeof given.count === "number" ? { ...given, count: all.length } : given;
+    return typeof given?.count === "number" ? { ...given, count: all.length } : given;
   };
   const group = ({ id, rows }: { id: string; rows: R[] }) => {
     const all = grouped.get(id)!;
     const head = headOf(groups!, id, all);
+    if (!head) return <Fragment key={id}>{groups!.top?.(id, all)}{rowList(String(within ? headOf(within, outerOf(id), all).label : Many), rows)}</Fragment>;
     const folds = groups!.keep ? { open: unfolded(id), onOpenChange: folding(all.length, (open) => fold(id, open)) } : {};
     return <GroupHeader key={id} {...head} {...folds} {...(openedByHand(id) ? { className: "dodd-opened" } : {})}>{groups!.top?.(id, all)}{rowList(String(head.label), rows)}</GroupHeader>;
   };
@@ -211,6 +224,12 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
   };
   // A read that nobody asked for here, such as every minute, doesn't make an alert say itself again on its way.
   const alert = { onRetry: retry, retrying: asked !== null && asked === view && (refreshing || !arrived), focusAfter: list };
+
+  const last = within?.last ?? [];
+  const outerDrawn = [...new Set(within ? drawn.map(({ id }) => outerOf(id)) : [])];
+  const outerIds = [...outerDrawn.filter((id) => !last.includes(id)), ...last.filter((id) => outerDrawn.includes(id) || within?.stands?.(id, values))];
+  // None that is found, while a group stands for a source that can't be read: how many there are is not known.
+  const unsure = Boolean(good && !found.length && outerIds.length);
 
   // While the first read is on its way the panel has its place already, so the rows don't move when it comes.
   const beside = panel && (!view || good) ? { body: typeof panel === "function" ? good && panel(good) : panel } : null;
@@ -233,7 +252,7 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
           active={free.filter(([name, field]) => field.kind === "filter" && hides(values[name]!)).length}
           onClear={changed.length ? () => set(first) : undefined}
           // How many are found, not how many of them are drawn: "Show 50 more" says that. A list that nothing narrows has all of them: no "4 of 4".
-          shown={!free.some(([, field]) => field.kind !== "sort") ? undefined : good ? found.filter(counts).length : view ? null : undefined}
+          shown={!free.some(([, field]) => field.kind !== "sort") ? undefined : unsure ? null : good ? found.filter(counts).length : view ? null : undefined}
           // A board shows how many each of its columns has: the number of all that are found is only said.
           countUnseen={Boolean(draw)}
           total={good ? scope.filter(counts).length : null}
@@ -263,17 +282,17 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
         {!view && headed ? <div data-part="head" aria-hidden="true" /> : null}
         {view ? null : <Skeleton label={`Loading ${many}`} layout={layout} {...empty} />}
         <div ref={list} data-part="rows" role="group" aria-label={Many} tabIndex={-1} className="dodd-focus" {...watch} onClick={enter}>
-          {!groups ? drawn.map(({ rows }) => rowList(Many, rows)) : !within ? drawn.map(group) : [...new Set(drawn.map(({ id }) => outerOf(id)))].map((id) => {
+          {!groups ? drawn.map(({ rows }) => rowList(Many, rows)) : !within ? drawn.map(group) : outerIds.map((id) => {
             const all = found.filter((r) => within.of(r) === id);
             const folds = within.keep ? { open: outer.isOpen(id), onOpenChange: folding(all.filter((r) => unfolded(groups.of(r))).length, (open) => outer.fold(id, open)) } : {};
-            return <GroupHeader key={id} {...headOf(within, id, all)} {...folds}>{drawn.filter((g) => outerOf(g.id) === id).map(group)}</GroupHeader>;
+            return <GroupHeader key={id} {...headOf(within, id, all)} {...folds}>{within.top?.(id, alert)}{drawn.filter((g) => outerOf(g.id) === id).map(group)}</GroupHeader>;
           })}
           {draw && good && found.length ? draw(found, good, { now, timeZone }) : null}
-          {good && !scope.length && (narrowed || !partial.length) && !view?.error ? <EmptyState text={none ?? `No ${many} yet`} action={start} /> : null}
+          {good && !scope.length && (narrowed || !partial.length) && !outerIds.length && !view?.error ? <EmptyState text={none ?? `No ${many} yet`} action={start} /> : null}
           {scope.length && !found.length && searching ? <EmptyState text={searching} /> : null}
           {scope.length && !found.length && !searching ? (
             <EmptyState
-              text={none && !changed.length && !partial.length ? none : `No ${many} match these filters${wrong.length ? `. ${wrong.join(". ")}.` : ""}`}
+              text={none && !changed.length && !partial.length ? none : `${unsure ? `None of the ${many} that could be read` : `No ${many}`} match these filters${wrong.length ? `. ${wrong.join(". ")}.` : ""}`}
               action={
                 <Button onClick={(e) => {
                   refuseSecondPress(e.nativeEvent);
