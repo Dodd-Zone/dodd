@@ -15,10 +15,9 @@ identity:
   # email: you@example.com
 
 display:
-  # Workspace pages shown as tabs under their destination and in the phone More
-  # list, in this order within a destination; unset = all. Overview, Review,
-  # Projects, Work, Knowledge, Activity and System (and Missions under Work) are
-  # always there.
+  # Which pages show under Work, as tabs and in the search box; unset = all.
+  # Their order is fixed. Missions, and Overview, Review, Projects, Work,
+  # Knowledge, Activity and System, are always there.
   # pages: [tasks, inbox, inbound, roadmaps]
   acronyms: []
 

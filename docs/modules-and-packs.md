@@ -371,7 +371,8 @@ my-pack/
 **In the dashboard** (core 0.12.0+), each pack has an **About** record in System >
 Versions and updates (`/system?tab=versions&pack=<id>`: its version and release, the
 pages its modules declare in `contributes.pages`, their jobs with the last run, and,
-folded, its folder, their config values and the secrets they name, by name only). On a
+folded, its folder and its modules, with their config values and the secrets they name,
+by name only). On a
 phone, More > **Installed packs** links to the pack's pages, or to this record when it
 has none. The pack's folder is the nearest one above a module root with a
 `dodd.pack.yaml` or a `package.json`. `dodd.pack.yaml` may set `id` (the URL segment;

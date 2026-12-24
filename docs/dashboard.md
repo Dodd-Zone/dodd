@@ -101,7 +101,7 @@ destinations, always in this order, then the owner (`identity.name`) and "Instan
   file: `/missions/<slug>` opens `/missions?mission=<slug>` until that page exists, and `/pulse`
   opens `/system?tab=jobs` once its own page is deleted. The pages of the redesign
   are listed in `lib/nav.ts` with `ready: false`, which keeps them out of every menu.
-- `display.pages` hides workspace pages from the tabs and More
+- `display.pages` hides workspace pages from the tabs and the search box
   ([configuration.md](configuration.md)); their addresses still work.
 - Keys `1`-`7` open the destinations: Overview 1, Review 2, Projects 3, Work 4,
   Knowledge 5, Activity 6, System 7.
