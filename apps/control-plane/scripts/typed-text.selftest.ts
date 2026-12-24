@@ -177,6 +177,54 @@ test("a change from elsewhere that nobody here has seen stays a conflict after a
   assert.deepEqual([form.now.draft.bar.state, form.now.draft.moved], ["conflict", ["place"]]);
 });
 
+test("a conflict: what was written elsewhere is known until mine is saved, and Discard mine takes nothing that was not asked about", async () => {
+  const { act } = await parts;
+  const form = await draftForm("task:T-0005");
+  const now = () => [form.now.draft.bar.state, form.now.draft.theirs, form.now.draft.values.note, form.now.draft.values.place];
+  await form.read("Old.", "Here");
+  await act(() => form.now.draft.set("note", "Mine."));
+  await act(() => form.now.draft.set("place", "There"));
+  await form.read("Theirs.", "Here");
+  assert.deepEqual(now(), ["conflict", ["note"], "Mine.", "There"]);
+  await act(() => form.now.draft.save());
+  assert.equal(form.saves.length, 0, "nothing is saved before the choice");
+
+  await act(() => form.now.draft.bar.onKeep!());
+  assert.deepEqual(now(), ["dirty", ["note"], "Mine.", "There"]);
+  assert.match(form.now.draft.bar.change!, /^Saving replaces the note “Theirs\.”$/);
+  await act(() => form.now.draft.set("note", "Mine, and more."));
+  assert.deepEqual(now(), ["dirty", ["note"], "Mine, and more.", "There"], "typing on is no new choice");
+  await form.read("Theirs, again.", "Here");
+  assert.deepEqual(now(), ["conflict", ["note"], "Mine, and more.", "There"], "a later one is asked about again");
+
+  await act(() => form.now.draft.bar.onDiscard!());
+  assert.deepEqual(now(), ["dirty", [], "Theirs, again.", "There"], "the other field stays typed");
+  await act(() => form.now.draft.set("note", "Mine after all."));
+  await form.read("Theirs, once more.", "Here");
+  await act(() => form.now.draft.bar.onKeep!());
+  await act(() => form.now.draft.save());
+  assert.deepEqual([form.saves[0]!.sent, form.saves[0]!.from], [{ note: "Mine after all.", place: "There" }, { note: "Theirs, once more.", place: "Here" }]);
+  await act(async () => { form.saves[0]!.done(); await new Promise((r) => setTimeout(r, 5)); });
+  await form.read("Mine after all.", "There");
+  assert.deepEqual(now(), ["saved", [], "Mine after all.", "There"]);
+
+  await act(() => form.now.draft.set("place", "Nowhere"));
+  await form.read("Mine after all.", "Elsewhere");
+  await act(() => form.now.draft.set("note", "Half a senten"));
+  await act(() => form.now.draft.discard());
+  assert.deepEqual([now(), page.localStorage.getItem("dodd.typed:draft:task:T-0005")], [["clean", [], "Mine after all.", "Elsewhere"], null], "all of it, for a record that can't be changed any more");
+
+  // Typed on while a save was on its way, and thrown away right after it: "Saved" would be no answer to that.
+  await act(() => form.now.draft.set("place", "There again"));
+  await act(() => form.now.draft.save());
+  await act(() => form.now.draft.set("note", "More"));
+  await act(async () => { form.saves[1]!.done(); await new Promise((r) => setTimeout(r, 5)); });
+  await form.read("Mine after all.", "There again");
+  assert.equal(now()[0], "dirty");
+  await act(() => form.now.draft.bar.onDiscard!());
+  assert.deepEqual(now(), ["clean", [], "Mine after all.", "There again"]);
+});
+
 test("typing on while a task is saved is no conflict with that save", async () => {
   const { React, act, open } = await parts;
   const { useTaskDraft } = await import("@/components/tasks/task/use-task-draft");
@@ -288,7 +336,10 @@ test("what is typed about a note stays with it, and so does the answer", async (
   assert.equal(value("Text of the note"), "Text c, longer");
   await show("c", { body: "Written by an agent meanwhile" });
   assert.match(footer.textContent!, /The text of the note is now “Written by an agent meanwhile”/);
-  await press("Review");
+  const saw = () => /The text as it is saved now[\s\S]*Written by an agent meanwhile/.test(text());
+  assert.deepEqual([saw(), text().split("Choose a text first").length > 1, Boolean(button("Discard mine")), Boolean(button("Save"))], [true, true, true, false]);
+  await press("Keep mine");
+  assert.deepEqual([saw(), value("Text of the note"), /Saving replaces the text of the note/.test(footer.textContent!)], [true, "Text c, longer", true], "both texts stay until it is saved");
   await press("Save");
   await waiting("/api/inbox/note").answer({ id: "inbox/c.md", name: "c", title: "Note c", fields: { title: "Note c" }, body: "Written by an agent meanwhile", mtime: 7 });
   const saved = waiting("/api/inbox/note");

@@ -8,7 +8,7 @@ import type { TaskPriorityDef, TaskSettings, TaskStatusDef } from "@/lib/tasks-c
 import { CATEGORY, idsOf, newKey, needsOne, NO_PRIORITY, NOUN, own, type Counts, type ListName, type Made, type SettingRow } from "./draft";
 
 const KINDS = CATEGORIES.map((value) => ({ value, label: CATEGORY[value] }));
-const COLOURS = [{ value: "none", label: "No colour" }, { value: "danger", label: "Red" }, { value: "warn", label: "Amber" }, { value: "accent", label: "Green" }];
+export const COLOURS = [{ value: "none", label: "No colour" }, { value: "danger", label: "Red" }, { value: "warn", label: "Amber" }, { value: "accent", label: "Green" }];
 const TITLES: Record<ListName, string> = { statuses: "Statuses", priorities: "Priorities" };
 
 interface Props {

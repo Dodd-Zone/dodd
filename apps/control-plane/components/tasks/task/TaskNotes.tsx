@@ -5,7 +5,7 @@
 
 import { Fragment, useEffect, useRef, useState } from "react";
 import { Button, Checkbox, CheckboxGroup, CopyButton, Disclosure, Field, InlineAlert, InlineConfirm, PanelSection, Textarea, TextField, TextLink } from "@dodd/ui";
-import { DraftBar } from "@/components/page/DraftBar";
+import { DraftBar, SavedNow } from "@/components/page/DraftBar";
 import { useChange } from "@/components/page/record-context";
 import { RenderedDocument } from "@/components/ui/RenderedDocument";
 import type { RecordView } from "@/lib/pages/record-view";
@@ -68,7 +68,7 @@ const Notes = ({ html, partial }: { html: TaskRecord["notes"]; partial?: boolean
 
 /** What was typed while the task could still be changed here, such as the brief of one that is an agent's by now. */
 function Unsaved({ task, ...at }: { task: Task } & At) {
-  const { values, changed, bar } = useTaskDraft(task);
+  const { values, changed, discard } = useTaskDraft(task);
   return changed.length ? (
     <PanelSection title="Typed and not saved" {...at}>
       <p className="dodd-none">{task.broken ? "The file of this task is damaged, so this can't be saved now." : "Only agents can change this task now. Copy this text, for example into a comment."}</p>
@@ -81,7 +81,7 @@ function Unsaved({ task, ...at }: { task: Task } & At) {
           </div>
         );
       })}
-      <InlineConfirm question="Discard what you typed?" confirmLabel="Discard" tone="destructive" trigger={<Button variant="quiet">Discard</Button>} onConfirm={() => bar.onDiscard?.()} />
+      <InlineConfirm question="Discard what you typed?" confirmLabel="Discard" tone="destructive" trigger={<Button variant="quiet">Discard</Button>} onConfirm={discard} />
     </PanelSection>
   ) : null;
 }
@@ -101,7 +101,7 @@ export function TaskNotes({ record, ...at }: { record: RecordView<TaskRecord> } 
   const { task } = record;
   const [editing, setEditing] = useState(false);
   const text = useRef<HTMLTextAreaElement>(null);
-  const { stored, values, set, save, dirty, moved, bar } = useTaskDraft(task, () => setEditing(false));
+  const { stored, values, set, save, dirty, theirs, bar } = useTaskDraft(task, () => setEditing(false));
   const ticks = useTicks(task);
   // The focus goes into the notes when somebody asked for them, not when a task with a draft is opened.
   useEffect(() => { if (editing) text.current?.focus(); }, [editing]);
@@ -127,13 +127,18 @@ export function TaskNotes({ record, ...at }: { record: RecordView<TaskRecord> } 
             <Field label="Notes" help="Markdown. “## Brief” says what an agent should do; “- [ ]” begins an item of the checklist.">
               <Textarea ref={text} mono rows={14} value={values.notes} onChange={(e) => set("notes", e.target.value)} />
             </Field>
-            {moved.includes("notes") ? <Disclosure label="The notes as they are saved now" defaultOpen><pre className="dodd-task-saved">{stored.notes || "They are empty."}</pre></Disclosure> : null}
+            <SavedNow show={theirs.includes("notes")} label="The notes as they are saved now" text={stored.notes} />
             <Disclosure label="More fields" defaultOpen={dirty && NAMES.some((name) => values[name] !== stored[name])}>
               <div className="dodd-task-form">
                 {NAMES.map((name) => {
                   const { label, help, lines } = FIELDS[name];
                   const given = { value: values[name], onChange: (e: { target: { value: string } }) => set(name, e.target.value) };
-                  return <Field key={name} label={label} help={help}>{lines ? <Textarea mono rows={3} {...given} /> : <TextField {...given} />}</Field>;
+                  return (
+                    <Fragment key={name}>
+                      <Field label={label} help={help}>{lines ? <Textarea mono rows={3} {...given} /> : <TextField {...given} />}</Field>
+                      <SavedNow show={theirs.includes(name)} label={`${label}, as saved now`} text={stored[name]} />
+                    </Fragment>
+                  );
                 })}
               </div>
             </Disclosure>

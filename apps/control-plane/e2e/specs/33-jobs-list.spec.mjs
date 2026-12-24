@@ -334,7 +334,12 @@ flow("jobs.drafts", desktop, async ({ page, go }) => {
     fs.writeFileSync(configFile(ws), `${config}jobs:\n  weekly-review: { note: From the other window }\n`);
     await minute(page);
     await panel(page).getByText("The note is now “From the other window”").waitFor();
-    await button(page, "Review").press("Enter");
+    const theirs = panel(page).locator("pre").getByText("From the other window");
+    assert.deepEqual([await theirs.isVisible(), await button(page, "Discard mine").isVisible()], [true, true]);
+    await button(page, "Keep mine").press("Enter");
+    await panel(page).getByText("Saving replaces the note “From the other window”").waitFor();
+    assert.equal(await theirs.isVisible(), true, "it stays in view until one is saved");
+    await kept("after the choice");
     await afterWrite(page, noon.base, () => button(page, "Save").press("Enter"));
     await eventually(() => assert.match(fs.readFileSync(configFile(ws), "utf8"), /note: "?After the holidays/));
 

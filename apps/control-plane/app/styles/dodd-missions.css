@@ -25,7 +25,7 @@
 .dodd-status-button > .dodd-select > button[aria-busy] { color: var(--dodd-color-text-muted); cursor: progress; }
 /* Why a change failed has a line of its own under the key and the button. */
 .dodd-record-header [data-part='line'] > [data-part='status']:has(> .dodd-status-error) { display: contents; }
-.dodd-status-error { flex: 1 0 100%; grid-column: 1 / -1; color: var(--dodd-color-coral); }
+.dodd-status-error { flex: 1 0 100%; color: var(--dodd-color-coral); }
 /* The panel's own controls stay where they are when the reason comes under the key. */
 .dodd-record-header > [data-part='frame'] > [data-part='head']:has(.dodd-status-error) > [data-part='tools'] { align-self: start; }
 /* Wider, the header is a grid with the status beside the title: the button keeps that cell, and the reason stands under the facts. */

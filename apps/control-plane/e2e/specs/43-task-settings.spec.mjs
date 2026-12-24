@@ -172,7 +172,25 @@ flow("task-settings.typed", { server: "empty", kinds: ["desktop"] }, async ({ pa
   await none();
   await todo.fill("Thrown away");
   await says(page, "Unsaved: Next in line renamed to Thrown away");
-  await button(page, "Discard").press("Enter");
+  // After Discard the focus is on the page, to be seen: in the field, and where that is gone, in its list.
+  const at = async (name) => {
+    await button(page, "Discard").press("Enter");
+    await eventually(async () => assert.equal(await focused(page), name));
+    assert.ok(await page.evaluate(() => { const box = document.activeElement.getBoundingClientRect(); return box.height > 0 && box.top >= 0 && box.bottom <= innerHeight; }), `${name} is in the window`);
+  };
+  await at("Status name");
+  await button(page, "Add priority").press("Enter");
+  await names(page, "Priority").last().fill("Not this one");
+  await says(page, /^Unsaved: /);
+  await at("Priority name");
+  assert.equal(await names(page, "Priority").count(), 4);
+  // Also where nothing had the focus before: the draft is there after a reload, and the first press is on Discard.
+  await todo.fill("Thrown away, too");
+  await says(page, /^Unsaved: /);
+  await page.reload();
+  await says(page, /^Unsaved: /);
+  await at("Status name");
+  assert.equal(await todo.evaluate((field) => field === document.activeElement), true, "the field that lost its text");
   await none();
 });
 
@@ -180,15 +198,31 @@ flow("task-settings.conflict", { server: "empty", kinds: ["desktop"] }, async ({
   fresh();
   await page.goto(url());
   await names(page, "Status").nth(1).fill("Next");
-  const theirs = SETTINGS.replace("  - {id: doing", "  - {id: review, label: Review, category: active}\n  - {id: doing");
+  const theirs = SETTINGS.replace("  - {id: doing", "  - {id: review, label: Review, category: active, board: false}\n  - {id: doing");
   put(FILE, theirs);
   await save(page);
   await says(page, "The statuses changed elsewhere since you began");
   assert.equal(read(FILE), theirs, "nothing is replaced before somebody has seen it");
-  await form(page).getByRole("group", { name: "Save changes" }).getByRole("button", { name: /Review|Keep/ }).press("Enter");
+  const inBar = (name) => form(page).getByRole("group", { name: "Save changes" }).getByRole("button", { name });
+  const theirList = form(page).locator("pre").getByText("Review · Running · not on the board");
+  assert.deepEqual([await theirList.isVisible(), await inBar("Discard mine").isVisible()], [true, true]);
+  await inBar("Keep mine").press("Enter");
+  await says(page, "Saving puts yours in the place of what was changed elsewhere");
+  assert.deepEqual([await theirList.isVisible(), await names(page, "Status").nth(1).inputValue()], [true, "Next"], "both stay until one is saved");
   await save(page);
   await saved(/label: Next/);
   assert.match(read(FILE), /label: Review/, "a status that was added elsewhere is not removed");
+  await says(page, "Saved");
+  // Also what is not a name: the colour of a priority, and the default project.
+  await names(page, "Priority").first().fill("Now");
+  await form(page).getByRole("combobox", { name: "Default project" }).press("Enter");
+  await page.getByRole("option", { name: "No project", exact: true }).click();
+  put(FILE, read(FILE).replace("tone: danger", "tone: warn").replace("defaultProject: ATLAS", "defaultProject: NOVA"));
+  await save(page);
+  await says(page, "The priorities and the default project changed elsewhere since you began");
+  for (const words of ["Urgent · Amber", "Currency pricing"]) assert.equal(await form(page).locator("pre").getByText(words).isVisible(), true, words);
+  await inBar("Discard mine").press("Enter");
+  await eventually(async () => assert.equal(await names(page, "Priority").first().inputValue(), "Urgent"));
 });
 
 // A file in a form that can't be changed in place: it asks before its comments are lost, on the page and in the Add project dialog.
