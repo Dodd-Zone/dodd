@@ -106,6 +106,10 @@ async function main() {
       const body = html.slice(html.indexOf("<main>"), html.indexOf("</main>"));
       assert(!/<\s*(meta|base)[\s/>]/i.test(body), markup);
     }
+    // A frame in it is a document without the kit: it is shown and takes no press.
+    for (const [markup, shown] of [["<iframe srcdoc='x'></iframe>", "<iframe inert srcdoc='x'></iframe>"], ["<IFRAME/srcdoc=x>", "<IFRAME inert/srcdoc=x>"], ["<iframe\nsrcdoc=x>", "<iframe inert\nsrcdoc=x>"], ["<iframe>", "<iframe inert>"], ["<iframes>", "<iframes>"]]) {
+      for (const mode of ["report", "app"] as const) assert(documents.buildDocument({ markup, mode, title: "t" }).html.includes(`<main>${shown}</main>`), markup);
+    }
     // The mode is the server's: a report's own <html> attribute does not change the root the host built.
     const { html } = documents.buildDocument({ markup: '<html data-dodd-mode="app"><p>x</p>', mode: "report", title: "t" });
     assert(html.startsWith('<!doctype html>\n<html lang="en" data-dodd-mode="report">'));

@@ -129,8 +129,9 @@ export const documentHeaders = (scriptHashes: string[]) => ({
 });
 
 // A <meta> in the body could refresh the frame elsewhere and a <base> could re-point links;
-// both are renamed to inert elements. Scripts and handlers need no rewrite: no hash matches them.
-const inert = (markup: string) => markup.replace(/<(\/?)(meta|base)\b/gi, "<$1x-$2");
+// both are renamed to inert elements. A frame in it is a document without the kit, so it is only shown: it takes no press and no focus.
+// Scripts and handlers need no rewrite: no hash matches them.
+const inert = (markup: string) => markup.replace(/<(\/?)(meta|base)\b/gi, "<$1x-$2").replace(/<iframe(?=[\s/>])/gi, "$& inert");
 const escapeStyle = (css: string) => css.replace(/<\/style/gi, "<\\/style");
 const escapeScript = (js: string) => js.replace(/<\/script/gi, "<\\/script");
 const scriptHash = (js: string) => `sha256-${createHash("sha256").update(js, "utf8").digest("base64")}`;

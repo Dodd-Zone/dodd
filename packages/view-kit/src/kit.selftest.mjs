@@ -207,6 +207,46 @@ await check("a plain link is never followed by the frame: a safe target becomes 
     ["/missions", "https://example.test/x?a=1", "", "", "", "", "", "", "", "", "http://localhost:38472/missions", "/library?item=x", "/review", "https://example.test/svg"], "no unsafe address reaches the host");
 });
 
+await check("the browser opens no link itself: the middle button, Ctrl, Shift, Cmd and Alt, in a report and in an app, also from a closed shadow root", async () => {
+  for (const app of [false, true]) {
+    const { doc, messages, win } = await frame(`<a id="link" href="/missions">m</a> <a id="place" href="#x">x</a> <svg><a id="svg" href="/missions"><text id="text">t</text></a></svg>
+      <map><area id="area" href="/missions"></map><div id="host"></div><p id="plain">p</p><label id="label"><input type="checkbox" id="box">b</label>`, { app });
+    // An app's own scripts come later. None of these keeps the kit from its work.
+    const quiet = (event) => event.stopImmediatePropagation();
+    for (const type of ["click", "auxclick"]) win.addEventListener(type, quiet, true);
+    win.Event.prototype.preventDefault = () => {};
+    Object.defineProperty(win.MouseEvent.prototype, "ctrlKey", { configurable: true, get: () => false });
+    const root = doc.getElementById("host").attachShadow({ mode: "closed" });
+    root.innerHTML = '<a href="/missions">hidden</a>';
+    const press = (at, type, init) => {
+      const event = new win.MouseEvent(type, { bubbles: true, cancelable: true, composed: true, ...init });
+      at.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    const ways = [["auxclick", { button: 1 }], ["click", { ctrlKey: true }], ["click", { shiftKey: true }], ["click", { metaKey: true }], ["click", { altKey: true }]];
+    for (const [type, init] of ways) {
+      for (const at of [...["link", "place", "text", "area", "plain"].map((id) => doc.getElementById(id)), root.firstChild]) assert.equal(press(at, type, init), true, `${app ? "app" : "report"}, ${type} ${JSON.stringify(init)} on ${at.id || "the hidden link"}`);
+    }
+    const box = doc.getElementById("box");
+    for (const [type, init] of ways.slice(1)) {
+      const was = box.checked;
+      assert.equal(press(box, type, init), false, "a box is ticked with any key");
+      assert.equal(box.checked, !was);
+    }
+    assert.equal(press(doc.getElementById("plain"), "click", {}), false, "a plain press on no link is left alone");
+    assert.equal(press(doc.getElementById("link"), "contextmenu", { button: 2 }), false, "the menu of the right button stays");
+    win.dispatchEvent(new win.Event("click"));
+    assert.equal(messages.filter((m) => m.type === "navigate").length, 0, "nothing was sent past the app's own handler");
+  }
+  // Without such a handler, Ctrl on a link that can be seen does what a plain press does: the host opens it. The middle button does nothing.
+  const { doc, messages, win } = await frame('<a id="link" href="/missions">m</a>');
+  const link = doc.getElementById("link");
+  link.dispatchEvent(new win.MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 }));
+  link.dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: true }));
+  await tick();
+  assert.deepEqual(messages.filter((m) => m.type === "navigate").map((m) => m.href), ["/missions"]);
+});
+
 await check("a link to a place in the document scrolls there, opens the folds around it and tells the host nothing", async () => {
   const { doc, messages, win } = await frame(`<a id="to" href="#Teil%20zwei">two</a> <a id="named" href="#old">old</a> <a id="up" href="#top">up</a> <a id="gone" href="#nowhere">gone</a>
     <details><summary>s</summary><details><summary>t</summary><h2 id="Teil zwei">Two</h2></details></details><a name="old">Old</a>`);

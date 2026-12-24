@@ -12,7 +12,7 @@ const go = (to: string) => new Response(null, { status: 307, headers: { Location
 export function GET(req: Request) {
   const query = new URL(req.url).searchParams;
   const asked = query.get("project")?.trim();
-  if (!asked) return go("/projects");
+  if (!asked || /^\.{1,2}$/.test(asked)) return go("/projects"); // dots alone are no name: in a path they mean another folder
   query.set("tab", "context");
   // A word that no project goes by stays as it is: the project's page names it as not found.
   return go(`/projects/${encodeURIComponent(projectKeyOf(asked))}?${renamedQuery("/projects/[key]", query) ?? query}`);

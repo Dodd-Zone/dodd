@@ -44,7 +44,8 @@ last change.
 **The old Project context address.** `/library/project-context?project=<x>` leads to that project's Context tab. `<x>` is
 taken as Dodd 0.65.0 took it: the key in any case, the name, or a former key or other alias (with or without `@`). The
 search, the open source and the way it is shown come along. A word that no project goes by, or that two share, opens "No
-project called “x”", also a label that only old tasks carry. Without `?project=` the address leads to the Projects list.
+project called “x”", also a label that only old tasks carry. Without `?project=`, or with one
+that has no name in it, the address leads to the Projects list.
 
 ## Add project
 
