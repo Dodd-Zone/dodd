@@ -25,6 +25,7 @@ import {
   lockBusy,
 } from "@dodd/jobs";
 import type { JobsService, JobDefinition, JobWithState, JobDetail, RestartReason, TriggerResult, EnabledResult, ScheduleResult, PauseResult } from "@dodd/jobs";
+import { refusalInWords, settingsProblem } from "@/lib/format/invalid-file";
 import type { JobRun } from "@/lib/jobs-data-types";
 
 let cached: JobsService | undefined;
@@ -106,9 +107,19 @@ export async function triggerJobByName(name: string): Promise<TriggerResult & { 
   return { ...done, run: done.ran ? svc.store.getLastRun(name)?.id ?? null : null };
 }
 
+/** A change of dodd.config.yaml. Where the file refuses it, the error says why in a sentence, and its `path` is for the log only. */
+function saved<T>(change: () => T): T {
+  try {
+    return change();
+  } catch (err) {
+    const words = refusalInWords((err as Error).message);
+    throw words ? Object.assign(new Error(words), { path: getJobsService().workspaceConfigPath }) : err;
+  }
+}
+
 /** Enable/disable a job, written to dodd.config.yaml (null clears the override -> definition default). */
 export function setJobEnabledByName(name: string, enabled: boolean | null): EnabledResult {
-  return setJobEnabled(runningService(), name, enabled);
+  return saved(() => setJobEnabled(runningService(), name, enabled));
 }
 
 /** Set or clear a job's note (jobs.<name>.note: why it is off, say). `before`: the note that stood there when the typing began; where another
@@ -116,12 +127,12 @@ export function setJobEnabledByName(name: string, enabled: boolean | null): Enab
 export function setJobNoteByName(name: string, note: string | null, before?: string): { job: string; note: string | null } {
   const now = before === undefined ? undefined : jobsWithState(name)[0]?.note ?? "";
   if (now !== before) throw new Error("The note was changed elsewhere in the meantime.");
-  return setJobNote(runningService(), name, note);
+  return saved(() => setJobNote(runningService(), name, note));
 }
 
 /** Set (cron) or clear (null) a job's schedule override; validated, written to dodd.config.yaml. */
 export function setJobScheduleByName(name: string, cron: string | null, timezone?: string): ScheduleResult {
-  return setJobSchedule(runningService(), name, cron, timezone);
+  return saved(() => setJobSchedule(runningService(), name, cron, timezone));
 }
 
 /** scheduler.paused: every scheduled fire is skipped while true. */
@@ -131,11 +142,12 @@ export function allJobsPaused(): boolean {
 
 /** Pause or resume every scheduled job. Resuming never runs what the pause skipped. */
 export function setAllJobsPaused(paused: boolean): PauseResult {
-  return setSchedulerPaused(runningService(), paused);
+  return saved(() => setSchedulerPaused(runningService(), paused));
 }
 
-/** Where enabled lives, and its error when the file is broken (Claude jobs are then off). */
+/** Where enabled lives, and why the file can't be used when it is broken (Claude jobs are then off). */
 export function workspaceConfigStatus(): { path: string; error: string | null } {
   const svc = getJobsService();
-  return { path: svc.workspaceConfigPath, error: workspaceConfigError(svc) };
+  const error = workspaceConfigError(svc);
+  return { path: svc.workspaceConfigPath, error: error && settingsProblem(error) };
 }

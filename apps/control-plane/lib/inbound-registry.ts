@@ -88,11 +88,11 @@ export function resolveInboundSources(
   for (const { module, decl } of decls) {
     const at = { module, source: decl.id };
     if (!isReader(decl.reader)) {
-      problems.push({ ...at, message: removedNote("reader", decl.reader) ?? `unknown reader '${decl.reader}' (known: ${READERS.join(", ")})` });
+      problems.push({ ...at, message: removedNote("reader", decl.reader) ?? `unknown reader (known: ${READERS.join(", ")})` });
       continue;
     }
     if (!isRenderer(decl.renderer)) {
-      problems.push({ ...at, message: removedNote("renderer", decl.renderer) ?? `unknown renderer '${decl.renderer}' (known: ${RENDERERS.join(", ")})` });
+      problems.push({ ...at, message: removedNote("renderer", decl.renderer) ?? `unknown renderer (known: ${RENDERERS.join(", ")})` });
       continue;
     }
     if (decl.reader !== "gh-search" && decl.reader !== "provider" && !decl.cache) {
@@ -100,11 +100,11 @@ export function resolveInboundSources(
       continue;
     }
     if (decl.cache && !isSafeCachePath(decl.cache)) {
-      problems.push({ ...at, message: `cache '${decl.cache}' must be a relative path inside .dodd/cache` });
+      problems.push({ ...at, message: "cache must be a relative path inside .dodd/cache" });
       continue;
     }
     if (decl.page !== undefined && decl.page !== "inbound" && decl.page !== "pulse") {
-      problems.push({ ...at, message: `unknown page '${decl.page}' (known: inbound, pulse)` });
+      problems.push({ ...at, message: "unknown page (known: inbound, pulse)" });
       continue;
     }
     const dup = sources.find((s) => s.id === decl.id);

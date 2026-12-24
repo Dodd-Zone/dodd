@@ -20,6 +20,7 @@ import { coreVersion } from "@dodd/core-lib";
 import { jobSources, listModules, loadWorkspaceConfig, moduleContributions, packGateFiles, resolveModuleConfig, type PageContribution } from "@dodd/jobs";
 import { ROOT, WORKSPACE_ROOT, CACHE_ROOT } from "@/lib/config";
 import { loadDashboardProvider, type DashboardProvider } from "@/lib/dashboard-provider";
+import { definitionProblem, withoutContent } from "@/lib/format/invalid-file";
 import { resolveInboundSources, type InboundSource } from "@/lib/inbound-registry";
 import { readableRoots } from "@/lib/readable-roots";
 import { resolveAttentionRules, resolveOverviewTiles, type AttentionRule, type OverviewTile } from "@/lib/overview-registry";
@@ -97,7 +98,7 @@ export function contributions(): Contributions {
   if (cached?.stamp === stamp) return cached.value;
 
   const { modules, errors } = listModules(moduleRoots, { coreVersion: coreVersion(ROOT), workspaceRoot: WORKSPACE_ROOT, coreRoot: ROOT });
-  const both = [...errors.map((e) => `${e.job.replace(/^module:/, "")}: ${e.message}`), ...named.filter((r) => !moduleRoots.includes(r)).map((r) => `${path.basename(path.dirname(r))}: its folder can't be opened`)];
+  const both = [...errors.map(definitionProblem).map((p) => `${p.job.replace(/^module:/, "")}: ${p.words}`), ...named.filter((r) => !moduleRoots.includes(r)).map((r) => `${path.basename(path.dirname(r))}: its folder can't be opened`)];
   const problems = { inbound: [...both], overview: [...both] };
   const inboundDecls = [];
   const tileDecls = [];
@@ -107,8 +108,9 @@ export function contributions(): Contributions {
     const c = moduleContributions(m);
     for (const p of c.problems) {
       // A problem with the contributes block itself belongs to every page.
-      if (p.kind === "inbound" || p.kind === "module") problems.inbound.push(p.message);
-      if (p.kind === "overview" || p.kind === "attention" || p.kind === "pages" || p.kind === "module") problems.overview.push(p.message);
+      const words = withoutContent(p.message);
+      if (p.kind === "inbound" || p.kind === "module") problems.inbound.push(words);
+      if (p.kind === "overview" || p.kind === "attention" || p.kind === "pages" || p.kind === "module") problems.overview.push(words);
     }
     inboundDecls.push(...c.inbound.map((decl) => ({ module: m.name, decl })));
     tileDecls.push(...c.overview.map((decl) => ({ module: m.name, decl })));
@@ -132,7 +134,7 @@ export function contributions(): Contributions {
       });
       if (provider) providers[module.name] = provider;
     } catch (err) {
-      const message = `${module.name}: dashboard provider could not load: ${(err as Error).message}`;
+      const message = `${module.name}: dashboard provider could not load: ${withoutContent((err as Error).message)}`;
       problems.inbound.push(message);
       problems.overview.push(message);
     }
@@ -141,7 +143,7 @@ export function contributions(): Contributions {
   // A page source that no module declares is reported where the sources are.
   for (const p of pages) {
     for (const s of p.decl.sources) {
-      if (!ids.includes(s)) problems.inbound.push(`${p.module} / page ${p.decl.id}: unknown source '${s}' (known: ${ids.join(", ") || "none"})`);
+      if (!ids.includes(s)) problems.inbound.push(`${p.module} / page ${p.decl.id}: unknown source (known: ${ids.join(", ") || "none"})`);
     }
   }
   const mods = modules.map((m) => ({ name: m.name, root: m.root, secrets: m.manifest.requires?.secrets ?? [] }));

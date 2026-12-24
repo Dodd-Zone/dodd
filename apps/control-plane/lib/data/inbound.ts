@@ -27,6 +27,7 @@ import path from "node:path";
 
 import { CACHE_ROOT, ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { inboundDecision, inboundItemId } from "@dodd/core-lib/inbound-contract";
+import { withoutContent } from "@/lib/format/invalid-file";
 import { makeLogger } from "@/lib/logger";
 import { contributions } from "@/lib/data/contributions";
 import { getJobsService, jobsWithState } from "@/lib/jobs";
@@ -164,7 +165,7 @@ function readRowsFile(src: InboundSource): SourceResult {
     const data = JSON.parse(raw) as unknown;
     const list = Array.isArray(data) ? data : (data as { rows?: unknown } | null)?.rows;
     // A file of another shape says nothing about the source: that is not "nothing there".
-    if (!Array.isArray(list)) return { rows: [], cached: false, error: "The cache file holds no list of rows." };
+    if (!Array.isArray(list) || list.some((r) => !r || typeof r !== "object")) return { rows: [], cached: false, error: "The cache file holds no list of rows." };
     const rows = list as InboundRow[];
     // Backfill age for rows that lack it.
     for (const r of rows) {
@@ -173,8 +174,9 @@ function readRowsFile(src: InboundSource): SourceResult {
     }
     return { rows, cached: true, ...freshness(src, data, stat) };
   } catch (err) {
-    log.warn("cache read failed", { source, error: (err as Error).message });
-    return { rows: [], cached: false, error: (err as Error).message };
+    const error = err instanceof SyntaxError ? "The cache file is not valid JSON." : withoutContent((err as Error).message);
+    log.warn("cache read failed", { source, error });
+    return { rows: [], cached: false, error };
   }
 }
 
