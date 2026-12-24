@@ -95,4 +95,7 @@ export function refusedWords(error: string | undefined, refused: readonly { ques
   return [error ?? "Nothing was sent.", ...refused.map((r) => `Question ${r.question} ${WHY[r.why] ?? "can't be sent"}.`), refused.length ? "Look through it again." : null].filter(Boolean).join(" ");
 }
 /** The place of its document in the Library, for one under content/; null for any other place. */
-export const documentId = (path: string): string | null => (/^content\/(?!.*(?:^|\/)\.\.?(?:\/|$))[^\\:]+\.md$/i.test(path) ? path.slice("content/".length) : null);
+export function documentId(path: string): string | null {
+  const [top, ...rest] = path.split("/");
+  return top === "content" && /^[^\\:]+\.md$/i.test(path) && rest.every((part) => part && part !== "." && part !== "..") ? rest.join("/") : null;
+}
