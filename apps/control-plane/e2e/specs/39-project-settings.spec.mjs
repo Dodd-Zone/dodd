@@ -279,21 +279,19 @@ flow("settings.elsewhere", desktop, async ({ page, go }) => {
   await eventually(async () => assert.equal(await other.evaluate((e) => e === document.activeElement), true, "the focus is back in the field it came from"));
 });
 
-// What stands in the place of a damaged file was not written by anybody: there is nothing to choose, and what is typed stays.
+// The project's own file is damaged while somebody types, and an entry of the task settings has its key: that entry never looks like a text of somebody else.
 flow("settings.damaged", desktop, async ({ page, go }) => {
   const settings = "content/tasks/settings.yaml", about = form(page).getByLabel("Description");
   await go(url("ORBIT"));
-  const was = await about.inputValue();
   await about.fill("Typed before it broke");
   await changed(settings, read(settings).replace("projects:\n", "projects:\n  - {key: ORBIT, name: Orbit}\n"), () => changed(ORBIT, "version: 1\nkey: ORBIT\nname: [broken\n", async () => {
-    await says(bar(page), /This can't be saved until the project file is repaired/);
-    assert.deepEqual(await bar(page).getByRole("button").allTextContents(), ["Discard mine"]);
-    assert.deepEqual([await about.inputValue(), await form(page).locator("pre").count()], ["Typed before it broke", 0]);
+    await press(page, "Save changes");
+    await says(bar(page), /Could not save/);
+    assert.deepEqual([await about.inputValue(), await form(page).locator("pre").count(), await button(page, "Keep mine").count()], ["Typed before it broke", 0, 0]);
+    assert.match(read(ORBIT), /broken/, "nothing is written over it");
   }));
-  await says(bar(page), /1 unsaved change: description/);
-  assert.equal(await about.inputValue(), "Typed before it broke");
-  await press(page, "Discard");
-  await eventually(async () => assert.equal(await about.inputValue(), was));
+  await press(page, "Retry");
+  await eventually(async () => assert.match(read(ORBIT), /purpose: Typed before it broke/));
 });
 
 flow("settings.late-reading", desktop, async ({ page, go }) => {

@@ -64,7 +64,7 @@ export function SettingsTab({ project, view }: { project: TabProject; view: Page
   }
 
   const stored = draftOf(form);
-  const { values, set, dirty, theirs, discard, bar } = useDraft(stored, NAMES, save, { keep: typedFor(project.key) });
+  const { values, set, theirs, bar } = useDraft(stored, NAMES, save, { keep: typedFor(project.key) });
   const change = (name: keyof Draft, value: string) => {
     setWrong(({ [name]: _, ...rest }) => rest);
     set(name, value);
@@ -74,9 +74,6 @@ export function SettingsTab({ project, view }: { project: TabProject; view: Page
   const text = (name: keyof Draft) => ({ value: values[name], onChange: (e: { target: { value: string } }) => change(name, e.target.value) });
   const may = (name: string) => form.editable.includes(name);
   const file = form.kind === "file";
-  // The file of the project is damaged: what is read in its place was not written by anybody, so there is nothing to choose between.
-  const locked = !form.editable.length && dirty && bar.state !== "saving";
-  const typed = (Object.keys(NAMES) as (keyof Draft)[]).filter((name) => values[name] !== stored[name]).map((name) => NAMES[name]).join(", ");
   const { aliases } = form.values;
   const tabs = first.map(({ id, name }) => ({ value: id, label: name }));
 
@@ -89,9 +86,9 @@ export function SettingsTab({ project, view }: { project: TabProject; view: Page
             <Field label="Key" help="The key cannot change"><TextField value={project.key} readOnly mono /></Field>
             <Field {...field("name", "Name")} help={may("name") ? undefined : "It can't change now"}><TextField {...text("name")} maxLength={80} readOnly={!may("name")} /></Field>
           </FormRow>
-          <SavedNow show={!locked && theirs.includes("name")} label="The name as it is saved now" text={stored.name} />
+          <SavedNow show={theirs.includes("name")} label="The name as it is saved now" text={stored.name} />
           <Field {...field("description", "Description")}><Textarea {...text("description")} maxLength={file ? 4000 : 500} readOnly={!may("description")} /></Field>
-          <SavedNow show={!locked && theirs.includes("description")} label="The description as it is saved now" text={stored.description} />
+          <SavedNow show={theirs.includes("description")} label="The description as it is saved now" text={stored.description} />
           {may("aliases") ? (
             <Field {...field("alias", "Add another name")} help={`Tasks filed under another name are its tasks, too.${aliases.length ? ` So far: ${aliases.join(", ")}.` : ""} A saved name stays.`}><TextField {...text("alias")} maxLength={120} /></Field>
           ) : aliases.length ? <Field label="Other names" help="They can't change now"><TextField value={aliases.join(", ")} readOnly /></Field> : null}
@@ -133,13 +130,7 @@ export function SettingsTab({ project, view }: { project: TabProject; view: Page
         ) : null}
         {removal ? <RemoveProject project={project} removal={removal} aliases={aliases} /> : null}
       </div>
-      <DraftBar
-        bar={{
-          ...bar, saveLabel: "Save changes",
-          ...(locked ? { state: "conflict", message: "This can't be saved until the project file is repaired", change: `Unsaved: ${typed}`, warns: false, onKeep: undefined } : {}),
-          onDiscard: () => { setWrong({}); (locked ? discard : bar.onDiscard)?.(); },
-        }}
-      />
+      <DraftBar bar={{ ...bar, saveLabel: "Save changes", onDiscard: () => { setWrong({}); bar.onDiscard?.(); } }} />
     </div>
   );
 }

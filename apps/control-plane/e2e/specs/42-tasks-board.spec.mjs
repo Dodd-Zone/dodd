@@ -78,7 +78,7 @@ flow("board.look", { server: "empty" }, async ({ page, phone, go }) => {
     await page.getByRole("button", { name: /^Filters/ }).click();
     const views = page.getByRole("navigation", { name: "View" });
     for (const name of ["List", "Board"]) await views.getByRole("link", { name, exact: true }).waitFor();
-    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: /^Filters/ }).press("Enter");
     await views.waitFor({ state: "hidden" });
   }
   // What is not on the board is said, and one press away in the list.

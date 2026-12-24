@@ -213,6 +213,16 @@ test("a conflict: what was written elsewhere is known until mine is saved, and D
   await act(() => form.now.draft.set("note", "Half a senten"));
   await act(() => form.now.draft.discard());
   assert.deepEqual([now(), page.localStorage.getItem("dodd.typed:draft:task:T-0005")], [["clean", [], "Mine after all.", "Elsewhere"], null], "all of it, for a record that can't be changed any more");
+
+  // Typed on while a save was on its way, and thrown away right after it: "Saved" would be no answer to that.
+  await act(() => form.now.draft.set("place", "There again"));
+  await act(() => form.now.draft.save());
+  await act(() => form.now.draft.set("note", "More"));
+  await act(async () => { form.saves[1]!.done(); await new Promise((r) => setTimeout(r, 5)); });
+  await form.read("Mine after all.", "There again");
+  assert.equal(now()[0], "dirty");
+  await act(() => form.now.draft.bar.onDiscard!());
+  assert.deepEqual(now(), ["clean", [], "Mine after all.", "There again"]);
 });
 
 test("typing on while a task is saved is no conflict with that save", async () => {

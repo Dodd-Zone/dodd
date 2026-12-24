@@ -86,7 +86,8 @@ export function useDraft<F extends Record<string, string>>(stored: F, names: Rec
     setTyped((now) => Object.fromEntries(Object.entries(now).filter(([name, field]) => field.now !== sent[name]).map(([name, field]) => [name, name in sent ? { now: field.now, from: kept?.[name] ?? sent[name]! } : field])));
     setSaved(true);
   };
-  const discard = () => { forget(); setTyped(() => ({})); };
+  // "Saved" is about what was saved before: it is not the answer to a Discard.
+  const discard = () => { forget(); setSaved(false); setTyped(() => ({})); };
   const bar: SaveBarProps = {
     state: busy ? "saving" : moved.length ? "conflict" : changed.length ? (error ? "error" : "dirty") : saved ? "saved" : "clean",
     change: moved.length
@@ -98,7 +99,7 @@ export function useDraft<F extends Record<string, string>>(stored: F, names: Rec
     message: !moved.length && error ? `Could not save: ${error}` : undefined,
     onSave: () => void onSave(),
     // In a conflict only what is asked about: what is typed in the other fields is no part of the question.
-    onDiscard: moved.length ? () => { forget(); setTyped((now) => Object.fromEntries(Object.entries(now).filter(([name]) => !moved.includes(name)))); } : discard,
+    onDiscard: moved.length ? () => { forget(); setSaved(false); setTyped((now) => Object.fromEntries(Object.entries(now).filter(([name]) => !moved.includes(name)))); } : discard,
     // The bar has named what stands there now; from here on a save is meant to replace it.
     onKeep: () => { forget(); setTyped((now) => Object.fromEntries(Object.entries(now).map(([name, field]) => [name, moved.includes(name) ? { now: field.now, from: stored[name]!, over: stored[name]! } : field]))); },
   };

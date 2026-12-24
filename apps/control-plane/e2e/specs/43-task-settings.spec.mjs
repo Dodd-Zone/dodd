@@ -211,6 +211,7 @@ flow("task-settings.conflict", { server: "empty", kinds: ["desktop"] }, async ({
   await form(page).getByRole("combobox", { name: "Default project" }).press("Enter");
   await page.getByRole("option", { name: "No project", exact: true }).click();
   put(FILE, read(FILE).replace("tone: danger", "tone: warn").replace("defaultProject: ATLAS", "defaultProject: NOVA"));
+  await save(page);
   await says(page, "The priorities and the default project changed elsewhere since you began");
   for (const words of ["Urgent · Amber", "Currency pricing"]) assert.equal(await form(page).locator("pre").getByText(words).isVisible(), true, words);
   await inBar("Discard mine").press("Enter");
