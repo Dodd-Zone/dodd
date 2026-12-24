@@ -367,7 +367,7 @@ function stalledSince(dates: readonly (string | undefined)[], nowMs: number): st
   const last = dates.filter((d): d is string => Number.isFinite(Date.parse(d ?? ""))).sort((a, b) => Date.parse(a) - Date.parse(b)).pop();
   if (!last || nowMs - Date.parse(last) <= STALLED_MS) return undefined;
   // A day stays the day it was written as: turned into a moment, it would read as the day before west of UTC.
-  return /^\d{4}-\d{2}-\d{2}/.test(last) ? last : new Date(Date.parse(last)).toISOString();
+  return /^\d{4}-\d{2}-\d{2}$/.test(last) ? last : new Date(Date.parse(last)).toISOString();
 }
 
 /** Nothing is left to do: every step is done or dropped, and there is at least one. */

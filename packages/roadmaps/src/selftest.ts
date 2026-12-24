@@ -662,6 +662,14 @@ phases:
     put("roadmap.yaml", "title: Unsure\nupdated: 2020-01-05\n");
     put("streams/a.yaml", step());
     assert.equal(since(), "2020-01-05", "the day as it was written");
+    // A time written by hand without a zone is a moment with one; a value that is no time says nothing.
+    put("roadmap.yaml", "title: Unsure\nupdated: 2020-02-10 10:00\n");
+    assert.equal(since(), new Date("2020-02-10T10:00").toISOString());
+    put("roadmap.yaml", "title: Unsure\nupdated: last spring\n");
+    put("streams/a.yaml", step().replace("2020-01-05", "soon"));
+    assert.equal(since(), undefined, "no date to judge by");
+    put("roadmap.yaml", "title: Unsure\nupdated: 2020-01-05\n");
+    put("streams/a.yaml", step());
     put("streams/b.yaml", "stream: [\n");
     assert.equal(since(), undefined, "a stream can't be read");
     rmSync(join(dir, "streams", "b.yaml"));
