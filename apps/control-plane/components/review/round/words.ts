@@ -1,6 +1,6 @@
 // The words on the page of a round of questions. Pure; pinned by scripts/round-page.selftest.ts.
 
-import { timeWords } from "@dodd/ui";
+import { timeWords } from "@dodd/ui/time/html";
 import { SESSION_AGENTS } from "@dodd/tasks/session-agents";
 import { awaitsReply, countsOf, draftOf, holdsAnswer, isReady, isUndecided, stateOf, type DraftInput, type Round, type RoundDraft, type RoundDrafts, type RoundQuestion } from "@dodd/tasks/round-model";
 import { clean } from "@/lib/review-queue";
@@ -16,9 +16,9 @@ export function atWords(value: string, clock: Clock): string {
 export const lines = (text: string) => text.split(/\r?\n/).map(clean).join("\n").replace(/\n{3,}/g, "\n\n").trim();
 
 /** The program that asked, by its name; "the agent" where nobody said it. */
-export const agentOf = (round: Pick<Round, "agent">): string => SESSION_AGENTS.find((a) => a.harness === round.agent)?.label ?? (clean(round.agent ?? "").slice(0, 60) || "the agent");
+export const agentOf = ({ agent }: { agent?: string }): string => SESSION_AGENTS.find((a) => a.harness === agent)?.label ?? (clean(agent ?? "").slice(0, 60) || "the agent");
 /** At the beginning of a sentence. */
-export const Agent = (round: Pick<Round, "agent">) => agentOf(round).replace(/^t/, "T");
+export const Agent = (by: { agent?: string }) => agentOf(by).replace(/^the agent$/, "The agent");
 
 /** The answer in one line. */
 export const answerWords = (a: DraftInput) => [...(a.choices ?? []).map(clean), ...(a.text?.trim() ? [a.text.trim()] : [])].join(" · ");

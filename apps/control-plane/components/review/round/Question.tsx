@@ -10,7 +10,7 @@ import { notAnswering } from "@/components/page/away";
 import { itemHref } from "@/lib/pages/library-fields";
 import { notDone } from "@/lib/pages/words";
 import type { Typed } from "./keeper";
-import { answerWords, atWords, documentId, lines, statusOf, type Clock } from "./words";
+import { Agent, answerWords, atWords, documentId, lines, statusOf, type Clock } from "./words";
 
 /** After the last letter; a choice is saved at once. */
 const TYPING_MS = 500;
@@ -22,7 +22,6 @@ export interface QuestionProps {
   /** What is stored, where it differs from what is typed. */
   stored: RoundDraft | null;
   clock: Clock;
-  agent: string;
   closed: boolean;
   document: { open: boolean; press: (e: MouseEvent) => void };
   onEdit: (input: DraftInput, wait?: number) => void;
@@ -50,7 +49,7 @@ function Talk({ q, clock }: Pick<QuestionProps, "q" | "clock">) {
     <ol className="qf-talk" aria-label="What was said about it">
       {q.talk.map((said, i) => (
         <li key={i} data-by={said.by}>
-          <span className="qf-meta">{said.by === "me" ? "You" : clean(said.name ?? "") || "The agent"}, {atWords(said.at, clock)}</span>
+          <span className="qf-meta">{said.by === "me" ? "You" : Agent({ agent: said.name })}, {atWords(said.at, clock)}</span>
           <p dir="auto">{lines(said.text) || "Discuss before deciding"}</p>
         </li>
       ))}
@@ -58,7 +57,7 @@ function Talk({ q, clock }: Pick<QuestionProps, "q" | "clock">) {
   );
 }
 
-export function Question({ q, draft, typed, stored, clock, agent, closed, document, onEdit, onKeepMine, onTakeOther }: QuestionProps) {
+export function Question({ q, draft, typed, stored, clock, closed, document, onEdit, onKeepMine, onTakeOther }: QuestionProps) {
   const title = useId(), state = stateOf(q);
   const [editing, setEditing] = useState(false), [noting, setNoting] = useState(false);
   const input: DraftInput = { choices: draft?.choices, text: draft?.text, note: draft?.note, discuss: draft?.discuss };
@@ -87,12 +86,12 @@ export function Question({ q, draft, typed, stored, clock, agent, closed, docume
           <p>{documentId(q.document.path) ? <TextLink href={itemHref(documentId(q.document.path)!)} aria-expanded={document.open} onClick={document.press} label={clean(q.document.title)} /> : <span className="qf-meta">{clean(q.document.title)}: {clean(q.document.path)} isn&apos;t a document under content/, so it can&apos;t be opened here.</span>}</p>
         ) : null}
         <Talk q={q} clock={clock} />
-        {state === "withdrawn" ? <p className="qf-quiet" dir="auto">{q.withdrawn!.by === "me" ? "You closed it" : `${clean(q.withdrawn!.name ?? "") || "The agent"} took it back`} at {atWords(q.withdrawn!.at, clock)}: {clean(q.withdrawn!.reason)}</p> : null}
+        {state === "withdrawn" ? <p className="qf-quiet" dir="auto">{q.withdrawn!.by === "me" ? "You closed it" : `${Agent({ agent: q.withdrawn!.name })} took it back`} at {atWords(q.withdrawn!.at, clock)}: {clean(q.withdrawn!.reason)}</p> : null}
         {!form && q.answer ? (
           <>
             <p className="qf-answer" dir="auto">{answerWords(q.answer)}</p>
             {q.answer.note ? <p className="qf-note" dir="auto">{q.answer.note}</p> : null}
-            {state === "read" ? <p className="qf-meta">{clean(q.answer.read!.by) ? agent : "The agent"} read it at {atWords(q.answer.read!.at, clock)}, so it can&apos;t be changed any more.</p> : null}
+            {state === "read" ? <p className="qf-meta">{Agent({ agent: q.answer.read!.by })} read it at {atWords(q.answer.read!.at, clock)}, so it can&apos;t be changed any more.</p> : null}
           </>
         ) : null}
         {rest ? <InlineAlert tone="info" text={`You had typed this, and it was not sent: “${rest}”`} action={typed ? <Button variant="quiet" onClick={onTakeOther}>Discard it</Button> : undefined} /> : null}

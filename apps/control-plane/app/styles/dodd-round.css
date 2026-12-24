@@ -9,7 +9,7 @@
 .qf p.qf-quiet:empty { display: none; }
 .qf-meta { color: var(--dodd-color-text-secondary); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); overflow-wrap: anywhere; }
 .qf-groups { padding-inline: var(--panel-padding, var(--dodd-space-lg)); }
-.qf-progress { display: flex; align-items: center; gap: var(--dodd-space-md); color: var(--dodd-color-text-secondary); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
+.qf-progress { display: flex; align-items: center; gap: var(--dodd-space-md); color: var(--dodd-color-text-secondary); font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); }
 .qf-progress > .dodd-progress { flex: 1 1 0; }
 /* The words beside it say more than its figure. */
 .qf-progress > .dodd-progress > [data-part='figure'] { display: none; }
@@ -42,7 +42,8 @@
 .qf .qf-points [data-point='against'] svg { color: var(--dodd-color-coral); }
 .qf-points b { color: var(--dodd-color-text); font-weight: var(--dodd-type-row-title-weight); }
 
-.qf-more { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--dodd-space-xs) var(--dodd-space-lg); }
+.qf-more { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dodd-space-xs) var(--dodd-space-lg); }
+.qf-more > .dodd-choice { margin-inline-start: auto; }
 .qf-more > .dodd-button:first-child { margin-inline-start: calc(-1 * var(--dodd-space-md)); }
 .qf-both { display: flex; flex-wrap: wrap; gap: var(--dodd-space-sm); }
 .qf textarea.dodd-input { field-sizing: content; min-height: 46px; padding-block: 12px; }

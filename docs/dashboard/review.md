@@ -5,7 +5,7 @@ Two tabs: **Waiting**, with its count, and **History** (`?tab=history`).
 
 ## Waiting
 
-The list (frame 0037, phone 0039) holds questions, lesson candidates, lesson changes, knowledge updates,
+The list (frame 0037, phone 0039) holds questions, [rounds of questions](#a-round-of-questions), lesson candidates, lesson changes, knowledge updates,
 activation, ideas, Inbound requests and the feedback reports of agents, the one that waits longest on top. A row has the kind, what is asked, a line under it
 (the answers of a question, or what the main choice does and to what), the risk, who asked, since when and the project. Search, **Kind** and **Project** narrow it
 (`?q=`, `?kind=lesson,question`, `?project=ORBIT`, `none` for items without one). An Inbound request says where it is
@@ -86,6 +86,27 @@ everything else (Kind: Activation), and the approved revision stays in effect me
 approved with the digests of the texts that were shown. A file that can't be shown (it isn't text, or it is too large) blocks the
 approval, and the panel says so. A group can wait twice: its files changed, and a restore of it was requested. Skill folders that are only
 links are never delivered; Health names them ([health.md](health.md)).
+
+### A round of questions
+
+Several questions that an agent asked together (`round_ask`) are one row with the kind **Questions**, "3 of 8 answered" and the next open
+question. It counts as one. The row opens a page of its own, `/review/round/<id>`, not the panel.
+
+- **Answer in any order.** What you type is saved while you type, also over a reload and in a second window. When two windows change the same
+  answer, the page shows both and asks which stays. While Dodd doesn't answer, the text stays on the page and is saved later.
+- **Take all recommendations** fills only open questions that have one. **Undo** takes them back.
+- **Look and send** shows what goes before it goes. You can send some answers now and the rest later. When something changed since you
+  looked, nothing is sent and the page names the question.
+- **Discuss before deciding** sends your note in place of an answer. The reply appears under the question, which stays open.
+- **Changing a sent answer** works until the agent has read it. The page says when it did.
+- Dodd can't wake an agent. It reads the answers when its session goes on. **Copy a line for the agent** copies a sentence to paste there.
+- A linked document opens beside its question, on a phone in its place (`?document=<question>`). Only Markdown under `content/` opens.
+- **Dismiss this round** closes the open questions without an answer, such as when the agent is gone. What you sent stays.
+
+Text of the agent is shown as text. Every write goes to `/api/rounds/` (`draft`, `take`, `undo`, `send`, `dismiss`) and is a press on the
+dashboard's own page: anything else gets 403 `browser-only`. `send` and `dismiss` also need `confirmed: true`, and `send` takes the digest
+of each question as the look showed it. A damaged file, or one of a newer Dodd, is named here and above the list, and is never written over.
+The page: `apps/control-plane/components/review/round/`.
 
 ### Knowledge updates
 

@@ -20,7 +20,7 @@ import { useClock } from "../parts";
 import { Keeper, type Answer, type Send } from "./keeper";
 import { LinkedDocument } from "./LinkedDocument";
 import { Question } from "./Question";
-import { agentOf, answerWords, atWords, groupFigure, groupsOf, lineFor, lines, lookWords, partsOf, progressWords, refusedWords, sentWords } from "./words";
+import { answerWords, atWords, groupFigure, groupsOf, lineFor, lines, lookWords, partsOf, progressWords, refusedWords, sentWords } from "./words";
 
 const AGAIN_MS = 5_000;
 /** `last`: the page goes away, and the request goes on without it. */
@@ -115,7 +115,7 @@ export function RoundForm({ record }: { record: RoundPage }) {
   /** What the look shows. It stands still while it is read: something newer is said when it is sent. */
   const [looked, setLooked] = useState<RoundState | null>(null);
   const top = useRef<HTMLDivElement>(null), next = useRef<string | null>(null), columns = useRef<HTMLDivElement>(null);
-  const looking = look.value !== null, open = isRoundOpen(round), agent = agentOf(round);
+  const looking = look.value !== null, open = isRoundOpen(round);
   const documented = looking ? undefined : round.questions.find((q) => q.id === doc.value && q.document);
   const href = (param: string) => withoutParam(`${path}?${query}`, param);
   usePhoneBack(looking ? href("look") : documented ? href("document") : null, () => {
@@ -215,7 +215,7 @@ export function RoundForm({ record }: { record: RoundPage }) {
   const one = (q: RoundQuestion) => (
     <Question
       // What was typed before the last sending is not wanted any more; a reply of the agent must not take the focus away.
-      key={`${q.id} ${q.answer?.at ?? ""} ${q.talk?.filter((t) => t.by === "me").length ?? 0}`} q={q} draft={draftOf(q, drafts)} typed={typed[q.id]} stored={draftOf(q, stored)} clock={clock} agent={agent} closed={Boolean(round.withdrawn)}
+      key={`${q.id} ${q.answer?.at ?? ""} ${q.talk?.filter((t) => t.by === "me").length ?? 0}`} q={q} draft={draftOf(q, drafts)} typed={typed[q.id]} stored={draftOf(q, stored)} clock={clock} closed={Boolean(round.withdrawn)}
       document={{
         open: documented === q,
         press: (e) => {
@@ -235,7 +235,7 @@ export function RoundForm({ record }: { record: RoundPage }) {
           {round.withdrawn ? <InlineAlert tone="info" text={round.withdrawn.by === "me" ? `You dismissed this round at ${atWords(round.withdrawn.at, clock)}. What you had sent before stays.` : `The agent withdrew this round at ${atWords(round.withdrawn.at, clock)}: ${clean(round.withdrawn.reason)}`} /> : null}
           {said ? <InlineAlert tone="info" text={said} action={<CopyButton value={lineFor(round)} label="Copy a line for the agent" words />} /> : null}
           {error ? <InlineAlert tone="error" text={error} /> : null}
-          <div className="qf-progress"><Progress label="Answers" total={total} done={answered} waiting={discuss} /><span aria-hidden="true">{progressWords(round, drafts)}</span></div>
+          {total ? <div className="qf-progress"><Progress label="Answers" total={total} done={answered} waiting={discuss} /><span aria-hidden="true">{progressWords(round, drafts)}</span></div> : null}
           {fill ? (
             <div className="qf-take">
               <Button busy={busy === "take"} onClick={(e) => void take(e)}>Take all recommendations</Button>

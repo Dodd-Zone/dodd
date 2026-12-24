@@ -1,0 +1,116 @@
+// What the page of a round keeps while somebody types (components/review/round/keeper.ts), and its words. No browser, no server.
+import assert from "node:assert/strict";
+import type { Round, RoundDrafts } from "@dodd/tasks/round-model";
+import { Keeper, type Answer, type Store } from "../components/review/round/keeper";
+import { atWords, documentId, groupsOf, lookWords, sentWords } from "../components/review/round/words";
+import type { RoundState } from "../lib/data/rounds";
+
+const AT = "2026-12-24T10:32:00.000Z", CLOCK = { now: "2026-12-24T12:00:00.000Z", timeZone: "UTC" };
+const OPTIONS = [{ label: "A" }, { label: "B" }];
+const round = (): Round => ({ schema: 1, id: "R-abcdef", title: "T", settles: "S", agent: "claude-code", asked_by: { kind: "session", ref: "s" }, created: AT, questions: [
+  { id: "1", section: "X", question: "One?", kind: "one", options: OPTIONS }, { id: "2", section: "Y", question: "Two?", kind: "text" }, { id: "3", section: "X", question: "Three?", kind: "one", options: OPTIONS }] });
+
+/** A dashboard with one round, and as many windows as a test wants. `down`: it doesn't answer; `lost`: it writes, and the answer is lost. */
+function dashboard() {
+  const drafts: RoundDrafts = {}, self = { drafts, down: false, lost: false, calls: [] as string[], hold: null as Promise<void> | null };
+  let n = 0;
+  const state = (): RoundState => ({ round: round(), drafts: structuredClone(drafts), looks: {}, stamp: String(++n).padStart(6, "0") });
+  const window = (store: Store = { read: () => null, write: () => {} }) => new Keeper(state(), async (path, body): Promise<Answer> => {
+    const { question, expected, input } = body as { question: string; expected: string | null; input: object };
+    self.calls.push(`${path} ${question} ${JSON.stringify(input)}`);
+    if (self.hold) await self.hold;
+    if (self.down) return null;
+    if ((drafts[question]?.key ?? null) !== expected) return { ok: false, error: "changed", refused: [{ question, why: "changed" }], state: state() };
+    if (Object.keys(input).length) drafts[question] = { key: `k${++n}`, ...input };
+    else delete drafts[question];
+    return self.lost ? null : { ok: true, state: state() };
+  }, store);
+  return { self, state, window };
+}
+const text = (k: Keeper, q: string) => k.drafts()[q]?.text;
+
+async function main() {
+  { // typing on while an answer is on its way: nothing is lost, and the last letters arrive
+    const { self, window } = dashboard(), k = window();
+    let go!: () => void;
+    self.hold = new Promise((r) => { go = r; });
+    k.edit("2", { text: "Sh" });
+    k.edit("2", { text: "Shelf" }, 5);
+    assert.equal(text(k, "2"), "Shelf");
+    go(); self.hold = null;
+    assert.equal(await k.settle(), true);
+    assert.deepEqual([self.drafts["2"]?.text, k.now().typed], ["Shelf", {}]);
+  }
+  { // two windows
+    const { self, window, state } = dashboard(), a = window(), b = window();
+    a.edit("2", { text: "Mine" });
+    await a.settle();
+    b.edit("2", { text: "Other" });
+    assert.equal(await b.settle(), false);
+    assert.deepEqual([b.now().typed["2"]?.problem, text(b, "2"), self.drafts["2"]?.text], ["changed", "Other", "Mine"], "neither is lost");
+    b.edit("2", { text: "Other!" });
+    assert.equal(b.now().typed["2"]?.problem, "changed", "typing on doesn't choose");
+    b.keepMine("2");
+    await b.settle();
+    assert.equal(self.drafts["2"]?.text, "Other!");
+    a.take(state());
+    assert.equal(text(a, "2"), "Other!", "the first window sees it");
+    b.edit("1", { choices: ["A"] }); a.edit("1", { choices: ["A"] });
+    assert.deepEqual([await a.settle(), await b.settle()], [true, true], "the same answer twice is no conflict");
+    a.edit("1", { choices: ["B"] }); await a.settle();
+    b.edit("1", {}); await b.settle();
+    b.takeOther("1");
+    assert.deepEqual(b.drafts()["1"]?.choices, ["B"]);
+  }
+  { // the dashboard is away, the page is loaded again, and it comes back
+    const { self, window, state } = dashboard();
+    let kept: string | null = null;
+    const store: Store = { read: () => kept, write: (t) => { kept = t; } }, k = window(store);
+    self.down = true;
+    k.edit("2", { text: "Shelf" });
+    assert.equal(await k.settle(), false);
+    assert.equal(k.now().typed["2"]?.problem, "away");
+    const again = window(store);
+    again.restore();
+    assert.equal(text(again, "2"), "Shelf");
+    await again.settle();
+    self.down = false;
+    again.take(state());
+    await again.settle();
+    assert.deepEqual([self.drafts["2"]?.text, kept], ["Shelf", null]);
+    self.lost = true;
+    again.edit("2", { text: "Shelves" });
+    await again.settle();
+    self.lost = false;
+    assert.equal(await again.settle(), true, "it had arrived, only the answer was lost: nothing to choose");
+  }
+  { // an older reading changes nothing; leaving sends what still waits
+    const { self, window, state } = dashboard(), old = state(), k = window();
+    k.edit("2", { text: "Shelf" });
+    await k.settle();
+    k.take(old);
+    assert.equal(text(k, "2"), "Shelf");
+    k.edit("2", { text: "Late" }, 60_000);
+    k.leave();
+    await Promise.resolve();
+    assert.match(self.calls.at(-1)!, /Late/);
+  }
+  { // words
+    const r = round(), draft = { 1: { key: "a", choices: ["A"], taken: true }, 2: { key: "b", discuss: true, note: "Why?" } };
+    assert.deepEqual(lookWords(r, draft), { goes: "1 answer and 1 to discuss for Claude Code", rest: "1 stays here until you answer it.", send: "Send 2 of 3" });
+    assert.equal(lookWords(r, { 1: { key: "a", choices: ["A"] } }).rest, "2 stay here until you answer them.");
+    assert.deepEqual(groupsOf(r.questions).map((g) => [g.name, g.questions.map((q) => q.id)]), [["X", ["1", "3"]], ["Y", ["2"]]]);
+    assert.equal(sentWords(r, CLOCK), null);
+    r.questions[0]!.answer = { choices: ["A"], at: AT, by: "me" };
+    assert.equal(sentWords(r, CLOCK), "You sent 1 of 3 at 10:32. Claude Code reads it when its session goes on; Dodd can't wake it. The other 2 stay here for you.");
+    r.questions[0]!.answer.read = { at: CLOCK.now, by: "claude-code" };
+    assert.match(sentWords(r, CLOCK)!, /Claude Code read it at 12:00\. The other 2/);
+    r.questions[1]!.answer = { text: "x", at: CLOCK.now, by: "me" };
+    assert.match(sentWords(r, CLOCK)!, /^You sent 2 of 3, the last at 12:00\. .* The other one stays/);
+    assert.equal(atWords("2026-12-22T08:05:00.000Z", CLOCK), "22 Dec 08:05");
+    assert.equal(documentId("content/missions/x/costs.md"), "missions/x/costs.md");
+    for (const bad of ["C:/x.md", "/etc/x.md", "content/../.env.md", "content/a/../../x.md", "content\\x.md", "content/x.html", "https://example.org/x.md", "modules/x.md"]) assert.equal(documentId(bad), null, bad);
+  }
+  console.log("round-page: ok");
+}
+void main();
