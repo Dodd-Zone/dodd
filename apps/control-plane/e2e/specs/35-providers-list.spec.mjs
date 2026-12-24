@@ -132,6 +132,16 @@ flow("providers.list", { server: "empty" }, async ({ page, phone, go }) => {
     ["t3/claude", "Claude Code", "312 new sessions", true],
   ]);
   assert.equal(await recent(page).locator("a[data-part='title'], button[data-part='title']").count(), 0, "a line is no link");
+  // The lines begin and end where the lists above them do, under a head with room, and the mark stands on the line of the name.
+  const edges = (found) => found.evaluateAll((all) => [...new Set(all.map((r) => `${Math.round(r.getBoundingClientRect().left)} ${Math.round(r.getBoundingClientRect().right)}`))]);
+  assert.deepEqual(await edges(recent(page).locator(".dodd-row")), await edges(rows(page)), "the edges of the lines");
+  const [head, first] = await Promise.all([".dodd-section-header", ".dodd-row >> nth=0"].map((part) => recent(page).locator(part).boundingBox()));
+  assert.ok(first.y - (head.y + head.height) >= 8, `between the head and the first line: ${first.y - (head.y + head.height)} px`);
+  const marks = await recent(page).locator(".dodd-row").evaluateAll((all) => all.map((r) => {
+    const [mark, name] = ["lead", "title"].map((part) => r.querySelector(`[data-part='${part}']`).getBoundingClientRect());
+    return mark.right <= name.left && mark.top < name.bottom && name.top < mark.bottom;
+  }));
+  assert.ok(marks.every(Boolean), `the mark is beside the name: ${marks}`);
   await expectAccessible(page);
 
   // No full path in what the server sends, for a load and for a refresh.
@@ -156,6 +166,11 @@ flow("providers.list", { server: "empty" }, async ({ page, phone, go }) => {
     // One line, or a second one with what to do.
     const heights = await rows(page).evaluateAll((all) => all.map((r) => [Math.round(r.getBoundingClientRect().height), Boolean(r.querySelector("[data-part='note']"))]));
     assert.ok(heights.every(([h, note]) => (note ? h >= 64 && h <= 70 : h >= 51 && h <= 53)), `rows of ${heights.join(" | ")}`);
+    const ends = await Promise.all([rows(page).locator(".dodd-status").first(), recent(page).locator(".dodd-row time").first()].map(async (e) => {
+      const box = await e.boundingBox();
+      return Math.round(box.x + box.width);
+    }));
+    assert.equal(ends[1], ends[0], "the time of a line ends where the state of a home does");
     return;
   }
   const cards = await rows(page).evaluateAll((all, known) => all.map((r, i) => {
