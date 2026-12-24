@@ -39,6 +39,8 @@ const jobs = [
   job("slow", "node", true),
   job("busy", "node", true),
   job("gone-log", "node", true),
+  job("blind", "node", true), // runs, and then its record of runs can't be read
+  job("garbled", "node", true), // the trigger's answer can't be read
   { id: "broken", state: null, invalid: "job.yaml: runner is missing" },
   { id: "left-over", state: null, orphan: true },
 ];
@@ -47,6 +49,7 @@ const triggered: string[] = [];
 let mode: "ok" | "staging" | "other-workspace" | "not-json" = "ok";
 let nextRun = 1;
 const held: http.ServerResponse[] = [];
+const unreadable = new Set<string>(); // jobs whose record of runs can't be read
 
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", "http://x");
@@ -58,6 +61,7 @@ const server = http.createServer((req, res) => {
   if (url.pathname === "/api/jobs") return mode === "not-json" ? send(500, "<html>") : send(200, jobs);
   const [, name, what] = /^\/api\/jobs\/([^/]+)\/(log|trigger)$/.exec(url.pathname) ?? [];
   if (what === "log") {
+    if (unreadable.has(name)) return send(500, { error: "The record of job runs can't be read." });
     const id = url.searchParams.get("run");
     const all = runs.get(name) ?? [];
     const run = id === null ? all.at(-1) : all.find((r) => String(r.id) === id);
@@ -73,6 +77,8 @@ const server = http.createServer((req, res) => {
     const run: Run = { id: nextRun++, outcome: name === "slow" ? "running" : "completed", error: null, log: `${name} began\n${name} ended\n`, state: "ok" };
     runs.set(name, [...(runs.get(name) ?? []), run]);
     if (name === "slow") return void held.push(res);
+    if (name === "blind") unreadable.add(name);
+    if (name === "garbled") return send(200, "<html>");
     return send(200, { job: name, ran: true, result: {}, run: run.id });
   }
   send(404, { error: "no such route" });
@@ -123,6 +129,10 @@ try {
   check("a busy run lock reads as nothing started", r.refused && /another job is running/.test(r.value.error), r);
   r = await start("slow");
   check("a long job answers that it runs, with its run number", !r.refused && r.value.outcome === "running" && typeof r.value.run === "number", r);
+  r = await start("blind");
+  check("a job that runs is answered with its run, though its log can't be read", !r.refused && r.value.job === "blind" && typeof r.value.run === "number" && /can't be read/.test(r.value.note), r);
+  r = await start("garbled");
+  check("an answer of the trigger that can't be read is not called a busy lock", !r.refused && r.value.job === "garbled" && typeof r.value.run === "number", r);
   mode = "staging";
   r = await start("sweep");
   check("the staging dashboard's question is left to the user", r.refused && /staging/.test(r.value.error) && triggered.filter((n) => n === "sweep").length === 1, r);

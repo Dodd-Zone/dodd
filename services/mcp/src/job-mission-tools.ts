@@ -159,12 +159,22 @@ export function registerJobTools(server: McpServer, ws: Workspace, opts: JobTool
         const got = await Promise.race([answer, new Promise<"waiting">((done) => (timer = setTimeout(done, waitMs, "waiting")))]);
         clearTimeout(timer);
 
-        if (typeof got !== "string") {
+        // A 200 that says neither `ran: true` nor `ran: false` can't be read, so the record is looked at below.
+        if (typeof got !== "string" && (got.status !== 200 || typeof got.body.ran === "boolean")) {
           if (got.body.staging) throw new Refused("Nothing was started: this is the staging dashboard, where the user starts a job on the page.");
           if (got.status !== 200) throw new Refused(`The job was not started: ${got.body.error ?? `the dashboard answered ${got.status}`}`);
           if (!got.body.ran) throw new Refused("Nothing was started: another job is running. Try again when it has ended.");
-          const part = got.body.run ? await dash.log(a.name, String(got.body.run)) : null;
-          return ok({ job: a.name, run: got.body.run ?? null, ...(part ? { outcome: part.about.outcome, ...(part.about.error ? { error: part.about.error } : {}) } : {}), ...off });
+          // The job runs from here on, so nothing below may turn the answer into an error.
+          const run = got.body.run ?? null;
+          let how: Record<string, unknown> = {};
+          try {
+            const part = run ? await dash.log(a.name, String(run)) : null;
+            if (part) how = { outcome: part.about.outcome, ...(part.about.error ? { error: part.about.error } : {}) };
+          } catch (e) {
+            if (!(e instanceof Refused)) throw e;
+            how = { note: `The job ran. Its log can't be read now: ${e.message}` };
+          }
+          return ok({ job: a.name, run, ...how, ...off });
         }
         const latest = await dash.log(a.name).catch(() => null);
         if (latest && latest.run !== before) return ok({ job: a.name, run: Number(latest.run), outcome: latest.about.outcome, ...off });
