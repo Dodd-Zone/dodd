@@ -13,7 +13,7 @@ export interface ApiIssue {
 }
 
 export class ApiError extends Error {
-  constructor(message: string, public readonly status: number, public readonly issues: ApiIssue[] = [], public readonly current?: Task, public readonly code?: string) {
+  constructor(message: string, public readonly status: number, public readonly issues: ApiIssue[] = [], public readonly current?: Task, public readonly code?: string, public readonly mtime?: number) {
     super(message);
   }
 }
@@ -21,7 +21,7 @@ export class ApiError extends Error {
 async function send<T>(url: string, init: RequestInit): Promise<T> {
   const res = await fetch(url, { ...init, headers: { "content-type": "application/json", ...(init.headers ?? {}) } });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError(data.error ?? `HTTP ${res.status}`, res.status, data.issues ?? [], data.current, data.code);
+  if (!res.ok) throw new ApiError(data.error ?? `HTTP ${res.status}`, res.status, data.issues ?? [], data.current, data.code, data.mtime);
   return data as T;
 }
 
@@ -72,8 +72,9 @@ export function saveTaskSettings(settings: TaskSettings, ifMtime: number, remap:
   return send("/api/tasks/settings", { method: "PUT", body: JSON.stringify({ settings, ifMtime, ifIdentity, remap, dropComments }) });
 }
 
-export function addProject(p: Partial<TaskProject>, dropComments?: boolean): Promise<TaskProject> {
-  return send("/api/tasks/projects", { method: "POST", body: JSON.stringify({ ...p, dropComments }) });
+/** `withoutComments`: after the yes to that question, the `mtime` of its answer. */
+export function addProject(p: Partial<TaskProject>, withoutComments?: number): Promise<TaskProject> {
+  return send("/api/tasks/projects", { method: "POST", body: JSON.stringify({ ...p, ...(withoutComments === undefined ? {} : { dropComments: true, ifMtime: withoutComments }) }) });
 }
 
 export interface TrashList {

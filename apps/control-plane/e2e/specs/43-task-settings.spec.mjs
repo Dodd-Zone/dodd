@@ -169,7 +169,7 @@ flow("task-settings.comments", { server: "empty", kinds: ["desktop", "phone"] },
   await says(page, /keeps its comments, so nothing was saved/);
   assert.equal(read(FILE), mine);
   assert.equal(await names(page, "Priority").first().inputValue(), "Now", "what was typed stays");
-  await save(page);
+  await button(page, "Retry").press("Enter");
   await question.getByRole("button", { name: "Save without comments" }).press("Enter");
   await saved(/label: Now/);
   assert.doesNotMatch(read(FILE), /how we work/);
@@ -178,13 +178,24 @@ flow("task-settings.comments", { server: "empty", kinds: ["desktop", "phone"] },
   await page.goto(`${dashboard.base}/projects`);
   await page.locator(".dodd-toolbar").getByRole("button", { name: "Add project" }).click();
   const dialog = page.getByRole("dialog", { name: "Add project" });
-  await dialog.getByRole("textbox", { name: "Name" }).fill("Orbit");
+  await dialog.getByRole("textbox", { name: /^Name/ }).fill("Orbit");
   const add = () => dialog.getByRole("button", { name: "Add project", exact: true }).press("Enter");
   await add();
   await dialog.getByText(/^Add it without the comments\?/).waitFor();
-  await dialog.getByRole("button", { name: "Cancel", exact: true }).press("Enter");
+  await expectAccessible(page);
+  await page.keyboard.press("Escape");
+  await dialog.getByText("The project was not added: content/tasks/settings.yaml keeps its comments, so nothing was saved.").waitFor();
+  assert.equal(await dialog.getByRole("textbox", { name: /^Name/ }).inputValue(), "Orbit");
   await dialog.getByRole("button", { name: "Add project", exact: true }).waitFor();
   assert.equal(read(FILE), mine);
+  // Typing on takes the question away, and nobody said no.
+  await add();
+  await dialog.getByText(/^Add it without the comments\?/).waitFor();
+  const about = dialog.getByRole("textbox", { name: /^Description/ });
+  await about.pressSequentially("Made up");
+  await dialog.getByRole("button", { name: "Add project", exact: true }).waitFor();
+  assert.equal(await about.inputValue(), "Made up", "the focus stays in the field");
+  assert.equal(await dialog.getByText(/was not added/).count(), 0);
   await add();
   await dialog.getByRole("button", { name: "Add without comments" }).press("Enter");
   await saved(/name: Orbit/);

@@ -11,7 +11,9 @@ import { getTaskSettings } from "@/lib/tasks-client";
 
 /** The folders of a project without a file of its own: they stand in the task settings. A project.yaml names its folders itself (Places.tsx). */
 export function Folders({ project: { key, name }, folders, onSaved }: { project: TabProject; folders: readonly string[]; onSaved: (form: ProjectSettingsForm) => void }) {
-  const [error, setError] = useState<string | null>(null);
+  /** What went wrong, and the change that was not made: its path would have to be typed again. */
+  const [failed, setFailed] = useState<{ text: string; retry?: () => void } | null>(null);
+  const [retrying, setRetrying] = useState(false);
   const last = useRef<Promise<void>>(Promise.resolve());
 
   /** One after the other: a press during a save waits for it. */
@@ -20,8 +22,9 @@ export function Folders({ project: { key, name }, folders, onSaved }: { project:
     const added = next.filter((path) => !folders.includes(path)), gone = folders.filter((path) => !next.includes(path));
     last.current = last.current.then(() => save(added, gone));
   }
-  async function save(added: string[], gone: string[]) {
-    setError(null);
+  async function save(added: string[], gone: string[], again = false) {
+    if (again) setRetrying(true);
+    else setFailed(null);
     try {
       const { settings } = await getTaskSettings();
       if (settings.error) throw new Error("The task settings can't be used, so nothing was saved.");
@@ -36,15 +39,22 @@ export function Folders({ project: { key, name }, folders, onSaved }: { project:
       await saveSettings({ projects, ...(defaultProject ? { defaultProject } : {}), statuses, priorities }, settings.mtime, {}, settings.identityRevision);
       toast(added.length ? `The folder was added to ${name}` : `The folder was taken out of ${name}. It is still on this computer.`);
     } catch (e) {
-      return setError(`The folders were not changed. ${e instanceof TypeError ? "The dashboard did not answer. Check the connection, then look whether it was saved." : (e as Error).message}`);
+      const why = e instanceof TypeError ? "The dashboard did not answer. Check the connection, then look whether it was saved." : (e as Error).message;
+      return setFailed({
+        text: `The folders were not changed. ${why} Not ${added.length ? "added" : "taken out"}: ${[...added, ...gone].join(", ")}`,
+        retry: () => { last.current = last.current.then(() => save(added, gone, true)); },
+      });
+    } finally {
+      setRetrying(false);
     }
+    setFailed(null);
     const read = await fetch(`/api/projects/${encodeURIComponent(key)}/settings`, { cache: "no-store" }).then((r) => (r.ok ? (r.json() as Promise<ProjectSettingsForm>) : null)).catch(() => null);
     if (read) onSaved(read);
-    else setError("It was saved, but the folders can't be read again now, so this list is from before. Reload the page.");
+    else setFailed({ text: "It was saved, but the folders can't be read again now, so this list is from before. Reload the page." });
   }
   return (
     <FormSection title="Folders" note="Each change is saved at once">
-      {error ? <InlineAlert tone="error" text={error} /> : null}
+      {failed ? <InlineAlert tone="error" text={failed.text} onRetry={failed.retry} retrying={retrying} /> : null}
       <PathsField label="Add a folder" help="The first one is where its tasks' files open; sessions in any of them belong to it" foldersOnly value={folders} onChange={change} />
     </FormSection>
   );

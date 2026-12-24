@@ -128,9 +128,9 @@ export class TaskSettingsConflictError extends Error {
 }
 
 /** The file has a form that this save can't change in place, and written new it would lose a person's comments. Nothing is written until
- *  the caller says `dropComments`. */
+ *  the caller says `dropComments`. `mtime`: of the file that was looked at, for that second save. */
 export class TaskSettingsCommentsError extends Error {
-  constructor() {
+  constructor(public readonly mtime: number) {
     super("Nothing was saved: this change can't be made inside content/tasks/settings.yaml, and writing the file new loses the comments in it.");
   }
 }
@@ -406,6 +406,8 @@ function settingsFileText(text: string | null, doc: TaskSettings, manifests: rea
       const edited = mark + (heads ? "" : HEAD + eol) + lines.join("\n");
       if (saysIt(edited)) return { text: edited, loses: false };
     } catch { /* a form that can't be changed in place */ }
+    // Tasks can move without a change of the settings.
+    if (saysIt(text!)) return { text: text!, loses: false };
   }
   const whole = `${HEAD}\n${stringifyYaml({ ...doc, ...others })}`.replaceAll("\n", eol);
   if (!saysIt(whole)) throw new Error("The task settings can't be written so that they read back the same. Nothing was saved.");
@@ -472,7 +474,7 @@ export function saveTaskSettings(contentDir: string, input: unknown, ifMtime?: n
   // The text that was changed must still be the file's.
   const at = settingsPath(contentDir);
   if ((statSync(at, { throwIfNoEntry: false })?.mtimeMs ?? 0) !== file.settings.mtime) throw new TaskSettingsConflictError();
-  if (loses && !dropComments) throw new TaskSettingsCommentsError();
+  if (loses && !dropComments) throw new TaskSettingsCommentsError(file.settings.mtime);
   writeFileAtomic(at, text);
   return loadTaskSettings(contentDir, manifests);
 }

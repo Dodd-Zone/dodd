@@ -327,7 +327,12 @@ priorities:
     assert.throws(() => store.addProject({ key: "DD", name: "Delta" }), TaskSettingsCommentsError);
     assert.throws(() => store.saveSettings(less, form.mtime - 1000, {}, form.identityRevision, true), TaskSettingsConflictError);
     assert.equal(w.read(), `# mine\n${braces}`);
-    assert.equal(store.addProject({ key: "DD", name: "Delta" }, true).key, "DD");
+    assert.throws(() => store.addProject({ key: "DD", name: "Delta" }, true, form.mtime - 1000), TaskSettingsConflictError);
+    // Tasks move without a question when the settings stay as they are.
+    w.put("content/tasks/T-0001-x.md", "---\nid: T-0001\ntitle: Made up\nstatus: gone\nowner: me\n---\n");
+    assert.equal(store.saveSettings(asked(form), form.mtime, { statuses: { gone: "done" } }, form.identityRevision).moved, 1);
+    assert.equal(w.read(), `# mine\n${braces}`);
+    assert.equal(store.addProject({ key: "DD", name: "Delta" }, true, w.load().mtime).key, "DD");
     assert.deepEqual(w.load().projects.map((p) => p.key), ["AA", "DD"]);
   });
 

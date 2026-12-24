@@ -8,7 +8,7 @@
 //   notMoved }: saving again with the same remap moves what is in notMoved. 409 when the file changed since ifMtime, or
 //   when ifIdentity (the registered-project revision the form was read at) is
 //   missing or no longer current, so a stale form cannot restore a retired project.
-//   422 with code "comments" when the file would lose a person's comments: dropComments saves it all the same.
+//   422 with code "comments" and the file's mtime when it would lose a person's comments: dropComments saves it all the same.
 
 import { NextResponse } from "next/server";
 import { TaskSettingsCommentsError, TaskSettingsConflictError, TaskSettingsInvalidError, type SettingsRemap } from "@dodd/tasks";
@@ -39,7 +39,7 @@ export async function PUT(req: Request) {
   } catch (e) {
     if (e instanceof TaskSettingsInvalidError) return NextResponse.json({ error: e.message, issues: e.issues }, { status: 400 });
     if (e instanceof TaskSettingsConflictError) return NextResponse.json({ error: "Nothing was saved: the settings changed meanwhile (another tab or an edit on disk). Read them again and make the change once more.", current: store.settings() }, { status: 409 });
-    if (e instanceof TaskSettingsCommentsError) return NextResponse.json({ error: e.message, code: "comments" }, { status: 422 });
+    if (e instanceof TaskSettingsCommentsError) return NextResponse.json({ error: e.message, code: "comments", mtime: e.mtime }, { status: 422 });
     log.error("task settings save failed", { error: (e as Error).message });
     return NextResponse.json({ error: (e as Error).message }, { status: 500 });
   }

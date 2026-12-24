@@ -1,7 +1,7 @@
-// POST /api/tasks/projects — { key, name, description?, link?, color?, dropComments? } add a
+// POST /api/tasks/projects — { key, name, description?, link?, color?, dropComments?, ifMtime? } add a
 // project to the task settings ("Add project"). 400 with
 // field issues for a bad or taken key or name: neither may be a key, a name or another name of a project that is there, or a
-// task filed under it would have two. 422 with code "comments" as for PUT /api/tasks/settings.
+// task filed under it would have two. 422 with code "comments" as for PUT /api/tasks/settings; its mtime goes back as ifMtime.
 
 import { NextResponse } from "next/server";
 import { TaskSettingsCommentsError, TaskSettingsConflictError, TaskSettingsInvalidError } from "@dodd/tasks";
@@ -20,7 +20,7 @@ export async function POST(req: Request) {
   } catch {
     return NextResponse.json({ error: "body must be JSON" }, { status: 400 });
   }
-  const { dropComments, ...fields } = body;
+  const { dropComments, ifMtime, ...fields } = body;
   const input = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== "" && v !== null && v !== undefined));
   if (typeof input.key === "string") input.key = input.key.trim().toUpperCase();
   try {
@@ -30,7 +30,7 @@ export async function POST(req: Request) {
       return typeof value === "string" && value.trim() ? nameClashes(NOTHING, { name: value.trim() }, others).map(({ message }) => ({ field, message })) : [];
     });
     if (taken.length) return refused(taken);
-    const project = taskStore().addProject(input, dropComments === true);
+    const project = taskStore().addProject(input, dropComments === true, typeof ifMtime === "number" ? ifMtime : undefined);
     log.info("project added", { key: project.key });
     return NextResponse.json(project, { status: 201 });
   } catch (e) {
@@ -40,7 +40,7 @@ export async function POST(req: Request) {
       return refused(issues);
     }
     if (e instanceof TaskSettingsConflictError) return NextResponse.json({ error: "The task settings changed at the same moment; try again." }, { status: 409 });
-    if (e instanceof TaskSettingsCommentsError) return NextResponse.json({ error: e.message, code: "comments" }, { status: 422 });
+    if (e instanceof TaskSettingsCommentsError) return NextResponse.json({ error: e.message, code: "comments", mtime: e.mtime }, { status: 422 });
     log.error("project add failed", { error: (e as Error).message });
     return NextResponse.json({ error: (e as Error).message }, { status: 500 });
   }

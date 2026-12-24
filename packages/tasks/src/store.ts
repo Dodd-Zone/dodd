@@ -783,15 +783,15 @@ export function openTaskStore(opts: TaskStoreOptions) {
     return { settings: saved, moved, movedBy: [...movedBy.values()], notMoved };
   }
 
-  /** Add one project to the settings (the project picker's "Add project"). */
-  function addProject(input: unknown, dropComments = false): TaskProject {
+  /** Add one project to the settings (the project picker's "Add project"). `dropComments` and `ifMtime`: see saveTaskSettings. */
+  function addProject(input: unknown, dropComments = false, ifMtime?: number): TaskProject {
     const cur = loadTaskSettings(opts.contentDir);
     const error = cur.identityError ?? cur.error;
     if (error) throw new TaskSettingsInvalidError([{ field: settingsReadable(cur) ? "settings.yaml" : "content/tasks/settings.yaml", message: error }]);
     const key = (input as { key?: unknown } | null)?.key;
     if (cur.projects.some((project) => project.key === key)) throw new TaskSettingsInvalidError([{ field: "projects", message: "That project key already exists." }]);
     const { mtime, error: _e, identityError: _i, identityRevision, ...s } = cur;
-    const saved = saveTaskSettings(opts.contentDir, { ...s, projects: [...s.projects, input] }, mtime, identityRevision, dropComments);
+    const saved = saveTaskSettings(opts.contentDir, { ...s, projects: [...s.projects, input] }, ifMtime ?? mtime, identityRevision, dropComments);
     return saved.projects.find((project) => project.key === key)!;
   }
 
