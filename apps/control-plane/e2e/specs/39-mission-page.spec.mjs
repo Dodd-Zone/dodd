@@ -264,10 +264,9 @@ flow("mission.page-stays", { server: "empty", kinds: ["desktop"] }, async ({ pag
 
 // A step says at its mission what it says on its roadmap, and on a phone the title stands before what is said about it.
 flow("mission.late-step", { server: "empty", kinds: ["phone", "desktop"] }, async ({ page, phone, go }) => {
-  const file = taskFile(ws, 171), was = fs.readFileSync(file, "utf8");
+  const file = taskFile(ws, 171), was = fs.readFileSync(file, "utf8"), plan = fs.readFileSync(RETRIES(ws), "utf8");
   try {
-    const late = was.replace(/^due: .*$/m, `due: "${new Date(Date.now() - 5 * 24 * 3600_000).toLocaleDateString("sv")}"`);
-    fs.writeFileSync(file, late);
+    fs.writeFileSync(file, was.replace(/^due: .*$/m, `due: "${new Date(Date.now() - 5 * 24 * 3600_000).toLocaleDateString("sv")}"`));
     await go("about:blank");
     await go(url());
     await eventually(async () => assert.match(await said(section(page, "Checkpoints").getByRole("listitem").filter({ hasText: "Retry report for finance" })), /Late.*5 days overdue/));
@@ -277,8 +276,10 @@ flow("mission.late-step", { server: "empty", kinds: ["phone", "desktop"] }, asyn
     await eventually(async () => assert.match(await said(page.locator(".dodd-panel").getByRole("listitem").filter({ hasText: "Retry failed payouts after bank timeout" }).first()), /^Waiting/));
     await go(`${dashboard.base}/roadmaps/payments-2027`);
     await page.locator(".dodd-row").filter({ hasText: "Retry report for finance" }).getByText("Late", { exact: true }).waitFor();
-    // One that waits says so, and still by when it was due.
-    fs.writeFileSync(file, late.replace(/^status: .*$/m, 'status: "waiting"'));
+    // One that waits says so, and still by when it was due. That it waits is said in the plan: an open task doesn't change its step.
+    const waits = plan.replace("title: Retry report for finance,", "title: Retry report for finance, status: waiting,");
+    assert.notEqual(waits, plan);
+    fs.writeFileSync(RETRIES(ws), waits);
     await go(url());
     await eventually(async () => assert.match(await said(section(page, "Checkpoints").getByRole("listitem").filter({ hasText: "Retry report for finance" })), /Waiting.*5 days overdue/));
     if (!phone) return;
@@ -289,6 +290,7 @@ flow("mission.late-step", { server: "empty", kinds: ["phone", "desktop"] }, asyn
     }
   } finally {
     fs.writeFileSync(file, was);
+    fs.writeFileSync(RETRIES(ws), plan);
   }
 });
 
