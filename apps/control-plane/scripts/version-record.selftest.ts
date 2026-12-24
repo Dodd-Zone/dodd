@@ -113,6 +113,30 @@ test("a pack that runs: what it says of itself, its pages, jobs, settings and th
   for (const other of ["FX_READER_TOKEN", "limit", "notes-digest"]) assert.ok(!plain.includes(other), `nothing of another pack: ${other}`);
 });
 
+test("a page that its pack doesn't name is listed once, and by its id only where that is one", async () => {
+  const settings = fs.readFileSync(path.join(ws, "dodd.config.yaml"), "utf8");
+  const listed = async (root: string, ...ids: string[]) => {
+    put(`${root}/fx-plain/dodd.module.yaml`, `name: fx-plain\ncontributes:\n  pages:\n${ids.map((id) => `    - { id: ${JSON.stringify(id)}, label: Start }\n`).join("")}`);
+    put("dodd.config.yaml", settings.replace("packs/fx-plain/modules", root));
+    const page = await loadVersionsPage();
+    assert.ok(!JSON.stringify([page, await loadVersion("fx-plain")]).includes("made-up:id"));
+    return page.install!.alerts.find((a) => a.key === "packs")!.sources!.filter((s) => s.name.startsWith("fx-plain"));
+  };
+  const hidden = { name: "fx-plain: a page whose id can't be shown", reason: "module 'fx-plain' in pack 'fx-plain': a page whose id can't be shown is not a page contribution in dodd.pack.yaml; it is not loaded" };
+  try {
+    // In the second folder dodd.pack.yaml is there, too, so both lists that the page joins have the problem.
+    for (const root of ["packs/fx-plain/modules", "packs/fx-plain"]) {
+      assert.deepEqual((await listed(root, "start")).map((s) => s.name), ["fx-plain page 'start'"], root);
+      assert.deepEqual(await listed(root, "a made-up:id"), [hidden], root);
+      assert.deepEqual(await listed(root, "a made-up:id", "b made-up:id"), [hidden, hidden], `${root}: two of them stay two`);
+    }
+  } finally {
+    put("dodd.config.yaml", settings);
+    put("packs/fx-plain/modules/fx-plain/dodd.module.yaml", "name: fx-plain\n");
+    fs.rmSync(path.join(ws, "packs", "fx-plain", "fx-plain"), { recursive: true, force: true });
+  }
+});
+
 test("a pack behind a link is one row, and its address opens what it holds", async () => {
   const { rows } = await loadVersionsPage();
   assert.deepEqual(rows.filter((r) => r.id.startsWith("fx-linked")).map((r) => [r.id, r.installed]), [["fx-linked", "1.0.0"]]);
