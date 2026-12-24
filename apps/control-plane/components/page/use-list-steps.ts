@@ -92,6 +92,8 @@ export function useListSteps(list: RefObject<HTMLElement | null>, record: OpenRe
     if (!next) return; // past the last row, or no rows at all: the page scrolls as it does without this
     e.preventDefault();
     next.focus({ preventScroll: true });
+    // Stepped to now. One that has the focus already says nothing of it, and one that doesn't open here would be the next for ever.
+    if (movedTo) movedTo.current = null;
     next.closest(RECORD)?.scrollIntoView({ block: "nearest" });
     const to = cardOf(next) ?? ids[links.indexOf(next)];
     if (record && id !== null && to !== undefined && window.matchMedia(BESIDE).matches) {

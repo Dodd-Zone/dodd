@@ -553,7 +553,26 @@ test("where the focus was on the open row, the row that takes it is the next one
   }
 }));
 
-test("where the server searches, the place counts only among the rows of one answer", () => onWide(async () => {
+test("a row that takes the focus and doesn't open beside the list holds nobody up", () => onWide(async () => {
+  const { open, act } = await parts;
+  // As in Review, where the owner's actions stand after what waits and lead to pages of their own.
+  for (const [pressed, walked] of [["j", ["x", "y", "z", "z"]], ["ArrowDown", ["x", "y", "z", "z"]], ["k", ["a", "a", "a", "a"]]] as const) {
+    const record = { id: "b", open: () => {} };
+    const at = await open();
+    await at.draw(await listOf(["a", "b", "x", "y", "z"], record));
+    await act(() => [...at.place.querySelectorAll<HTMLElement>(".dodd-row a")][1]!.focus());
+    await at.draw(await listOf(["a", "x", "y", "z"], record));
+    const went: (string | null)[] = [];
+    for (let i = 0; i < walked.length; i++) {
+      await key(focused()!, pressed);
+      went.push(focused()!.textContent);
+    }
+    assert.deepEqual(went, walked, pressed);
+    await act(() => forms.pop()!.unmount());
+  }
+}));
+
+test("where the server searches, the place counts only among the rows of one answer",() => onWide(async () => {
   const { open, act } = await parts;
   const before = ["s1", "s2", "s3", "s4", "s5"];
   // What the search finds, and what is left of it once the open one has gone by itself.

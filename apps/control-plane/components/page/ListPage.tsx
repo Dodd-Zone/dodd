@@ -181,7 +181,7 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
   const inRow = inOrder.flatMap(([, all]) => all);
   const foundIds = record ? inRow.map((r) => record.of(r)).join("\n") : "";
   const stay = useListSteps(list, record, record ? drawn.flatMap(({ rows }) => rows.map((r) => record.of(r))) : [], JSON.stringify([values, answers]), movedTo);
-  const set =(patch: ListValues) => {
+  const set = (patch: ListValues) => {
     chosen();
     stay();
     write(patch);
