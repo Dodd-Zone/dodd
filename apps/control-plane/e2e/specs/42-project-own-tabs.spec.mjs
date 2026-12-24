@@ -170,8 +170,9 @@ const redCase = async (lane, what, error) => {
 };
 /**
  * Cases that have nothing to do with each other run side by side, so their waits pass at the same time: `count` pages, each with a tab and a
- * report of its own. `see` gets `each(cases)`, in which every page takes the next case that is left, and the pages; the first is the test's own.
- * A case is its name and what it does on a page. Every page is in a browser context of its own: a dashboard page keeps a connection open for
+ * report of its own. `see` gets `each(cases)`, in which every page takes the next case that is left, and the list `notRun`, for the names of
+ * cases that can't be run because one before them was red. A case is its name and what it does on a page; the first page is the test's own.
+ * A red case stops no other: all that were red are thrown together at the end. Every page is in a browser context of its own: a dashboard page keeps a connection open for
  * its news, and one context has only six.
  */
 const sideBySide = async ({ ctx, page, kind }, name, count, see) => {
@@ -194,27 +195,27 @@ const sideBySide = async ({ ctx, page, kind }, name, count, see) => {
       lane.page.on("pageerror", (e) => lane.errors.push(`pageerror: ${String(e.message).slice(0, 200)}`));
       lane.page.on("console", (m) => { if (m.type() === "error") lane.errors.push(`console: ${m.text().slice(0, 200)}`); });
     }
+    const red = [], notRun = [];
     const each = async (cases) => {
-      let next = 0, failed;
+      let next = 0;
       await Promise.all(lanes.map(async (lane) => {
-        // After a red case no page takes another one, and the test ends when those under way have ended.
-        while (!failed && next < cases.length) {
+        while (next < cases.length) {
           const [what, run] = cases[next++];
           lane.errors.length = 0;
           try {
             await run(lane);
           } catch (error) {
-            const red = await redCase(lane, `own.${name} ${kind}, ${what}`, error);
-            if (failed) console.log(`red, too: ${red.message}`);
-            else failed = red;
+            red.push(await redCase(lane, `own.${name} ${kind}, ${what}`, error));
+            await lane.page.setViewportSize(VIEWPORTS[kind].viewport).catch(() => {}); // it may have ended with its window taller
           }
         }
       }));
-      if (failed) throw failed;
     };
-    await see(each, lanes);
+    await see(each, notRun);
+    if (red.length) throw new AggregateError(red, [`${red.length} red:`, ...red.map((error) => error.message), ...notRun.map((what) => `not run: ${what}`)].join("\n"));
   } finally {
-    for (const lane of lanes.slice(1)) await lane.page?.context().close();
+    // A page that can't be closed must not take the place of what a case said.
+    for (const lane of lanes.slice(1)) await lane.page?.context().close().catch(() => {});
     if (!--test.sizes) {
       standing.delete(name);
       standingTabs();
@@ -361,7 +362,7 @@ flow("own.window", { server: "empty", parallel: true }, async ({ ctx, page, kind
   const size = page.viewportSize();
   // The height that the first case to be done got, and which case that was: all others have to get the same.
   let given, from;
-  await sideBySide({ ctx, page, kind }, "window", 6, async (each, [first]) => {
+  await sideBySide({ ctx, page, kind }, "window", 6, async (each, notRun) => {
     await each([
       ["min-height: 100vh", "<div style='min-height:100vh'></div>"],
       ["100vh and more", "<div style='height:100vh'></div>" + text(1600)],
@@ -385,7 +386,7 @@ flow("own.window", { server: "empty", parallel: true }, async ({ ctx, page, kind
       assert.equal((await rests(`${name}, the window as before`)).view, view, name);
     }]));
     // Its frame stays the same when something in it opens and closes.
-    await each([
+    const opening = [
       ...[
         ["min-height on the body", `<style>body{min-height:100vh}</style>${fold}`],
         ["height: 100% on the body", `<style>html,body{height:100%}</style>${fold}`],
@@ -403,18 +404,27 @@ flow("own.window", { server: "empty", parallel: true }, async ({ ctx, page, kind
         assert.equal((await opens("a rule that matches later", true)).view, given, `open, against what "${from}" got`);
         assert.equal((await opens("a rule that matches later", false)).view, given, `it stays as it is, against what "${from}" got`);
       }],
-    ]);
-    await tallness(first).shows("as tall as its window", "<div style='min-height:100vh'></div>");
-    await shot("as-tall-as-its-window");
+    ];
+    // They are held against the height that the first ones got. Where none got one, there is nothing to hold them against.
+    if (given === undefined) notRun.push(...opening.map(([name]) => name));
+    else await each(opening);
+    // The one case of its list: it runs on the first page, which `shot` takes.
+    await each([["as tall as its window", async (lane) => {
+      await tallness(lane).shows("as tall as its window", "<div style='min-height:100vh'></div>");
+      await shot("as-tall-as-its-window");
+    }]]);
   });
 });
 
 // A use of the window that no plain rule tells, or a height that never rests, ends at the window's height too, and stays there.
 flow("own.net", { server: "empty", parallel: true }, async ({ ctx, page, kind }) => {
   // Each takes the net's 2 seconds and 3 more, so all of them are open at once.
-  await sideBySide({ ctx, page, kind }, "net", 9, async (each, [first]) => {
-    const { view: given } = await tallness(first).shows("min-height: 100vh", "<div style='min-height:100vh'></div>");
-    await each([
+  await sideBySide({ ctx, page, kind }, "net", 9, async (each, notRun) => {
+    let given;
+    await each([["min-height: 100vh", async (lane) => {
+      ({ view: given } = await tallness(lane).shows("min-height: 100vh", "<div style='min-height:100vh'></div>"));
+    }]]);
+    const cases = [
       ["a picture's attribute", "<svg width='9' height='100vh'></svg>"],
       ["a picture's attribute, and a long text", `<svg width='9' height='60vh'></svg>${text(1600)}`],
       ["a rule inside a rule", "<style>.hero{color:red;&.tall{min-height:100vh}}</style><div class='hero tall'>x</div>"],
@@ -431,7 +441,9 @@ flow("own.net", { server: "empty", parallel: true }, async ({ ctx, page, kind })
       await eventually(async () => assert.equal((await heights(page)).view, given, name));
       await page.waitForTimeout(3000);
       assert.equal((await heights(page)).view, given, `${name}, 3 seconds later`);
-    }]));
+    }]);
+    if (given === undefined) notRun.push(...cases.map(([name]) => name));
+    else await each(cases);
   });
 });
 
