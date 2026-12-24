@@ -236,10 +236,12 @@ try {
   check("U5", "loading and refreshing the app changed nothing under content/ or durable state", snapshot() === beforeLoad);
   await shot("app"); await audit("App tab");
 
+  // The first press in a frame, as long as a finger's. One of 0 ms can reach the page after the app's request, which is then refused.
+  const HELD = { delay: 60 };
   // U9: a save after the owner's click, a trigger after the confirm, then a revocation.
   app = await frameOf("app");
   await page.waitForSelector('.pj-doc[data-ready]', { timeout: 10000 });
-  await app.click("#save");
+  await app.click("#save", HELD);
   await sleep(1500);
   const notes = path.join(ws, "content/projects/atlas/_local/app/notes.json");
   check("U9", "a save after the owner's click in the app is written under _local/", fs.existsSync(notes) && fs.readFileSync(notes, "utf8").includes("Saved by a click"));
@@ -273,8 +275,7 @@ try {
   await page.waitForSelector('.pj-doc[data-ready]', { timeout: 10000 });
   const caps2 = await page.evaluate(async () => (await fetch("/api/projects/ATLAS/app/capabilities")).json());
   const revoked = await grant({ actions: ["task.get"], saves: [], feeds: [], triggers: [], artifact: caps2.app.artifact, ifRevision: caps2.revision, confirmed: true });
-  await app.click("#probe"); // the first press of a script can be too quick for a write: the page then asks for another one
-  await app.click("#save");
+  await app.click("#save", HELD);
   await page.waitForSelector("[data-refused]", { timeout: 5000 }).catch(() => {});
   check("U3", "after a revoke the next call is refused, the banner shows and the app keeps running", revoked.status === 200 && Boolean(await page.$("[data-refused]")) && Boolean(await page.$('iframe[data-tab="app"]')));
   await shot("refused");
