@@ -108,7 +108,9 @@ project.yaml has another id, and Settings offers it as the tab to open with, und
 `overview`, `tasks`, `settings`, `access` and `app` were never free.
 
 **A report** has a line over it with its name and path, when it changed, and in a fold its size and hash; **Reload** loads it
-anew. The line and the report are always from the same version of the file; a change shows when the page is read again. A report
+anew. The line and the report are always from the same version of the file. When the file changes while the report is open, a line above it says
+that there is a newer version, with **Show it**; the report you read is not replaced by itself. Show it and Reload keep the page where it is, and
+folds that you opened in the report close. When the file goes missing or can't be shown, the open report stays, under a line that says so. A report
 is as tall as what is in it; an app, and a report with styles that use its window (`100vh`), has the height of the browser's window and scrolls inside. How reports and apps are isolated: [project-hub.md](../project-hub.md).
 
 **A tab is a folder**, `app/projects/[key]/tabs/<tab>/`, and one line in the table `tabs/table.ts`. Its `index.ts` says its id, its
