@@ -195,6 +195,7 @@ function refusesWhatItCannotRead(ws: Workspace): void {
   without(folder, 0o555, () => assert.throws(() => update("locked"), /streams\/a\.yaml was not changed: it can't be written \(EACCES\)/));
   untouched(file, before, "no right, no change");
   assert.deepEqual(readdirSync(folder), ["a.yaml"], "and nothing is left beside it");
+  mkdirSync(join(ws.stateDir, "run"), { recursive: true });
   without(join(ws.stateDir, "run"), 0o000, () => assert.throws(() => update("locked"), /Nothing was written: the roadmap write lock can't be taken/));
   untouched(file, before, "no lock, no change");
   assert.equal(update("locked").updated, true);
@@ -295,6 +296,21 @@ async function losesNothing(ws: Workspace): Promise<void> {
   assert.equal(read(file).match(/# w\d-\d\n/g)?.length, ids.length, "every comment is there");
 }
 
+/** A sync that comes while another process is writing waits, and writes on top of what that one wrote. */
+async function syncWaits(ws: Workspace): Promise<void> {
+  const task = openTaskStore({ contentDir: ws.contentDir, stateDir: ws.stateDir }).create({ title: "Closed", status: "done", owner: "ai" });
+  const file = ws.put("held/streams/a.yaml", `stream: a\nphases:\n  - items:\n      - { id: x, title: X, status: todo }\n      - { id: y, title: Y, status: doing, task: ${task.id} }\n`);
+  const writer = start("slow", ws.contentDir, ws.stateDir);
+  try {
+    await writer.says("holding");
+    assert.equal(syncRoadmap(ws.at("held")).updatedCount, 1);
+    assert.equal(await writer.ended, 0);
+  } finally {
+    writer.proc.kill("SIGKILL");
+  }
+  assert.match(read(file), /id: x, title: X, status: waiting \}\n.*id: y, title: Y, status: done,/, "the write and the sync are both there");
+}
+
 /** A process that holds the lock keeps others out with a clear error; one that dies holding it blocks nobody. */
 async function survivesAHolder(ws: Workspace): Promise<void> {
   const text = "stream: a\nphases:\n  - items:\n      - { id: x, title: X, status: todo }\n";
@@ -314,25 +330,26 @@ async function survivesAHolder(ws: Workspace): Promise<void> {
 }
 
 export async function checkWrites(root: string): Promise<void> {
+  await losesNothing(workspace(join(root, "busy")));
+  await syncWaits(workspace(join(root, "waits")));
+  await survivesAHolder(workspace(join(root, "held")));
   keepsTheFile(workspace(join(root, "kept")), "\n", "");
   keepsTheFile(workspace(join(root, "kept-windows")), "\r\n", "\uFEFF");
   refusesWhatItCannotKeep(workspace(join(root, "refused")));
   refusesWhatItCannotRead(workspace(join(root, "unread")));
   countsOnce(workspace(join(root, "once")));
   smallThings(workspace(join(root, "small")));
-  await losesNothing(workspace(join(root, "busy")));
-  await survivesAHolder(workspace(join(root, "held")));
 }
 
-/** The other processes. Both are made slow or stopped where the file is replaced, the moment a lock is for. */
+/** The other processes. Each is made slow or stopped where the file is replaced, the moment a lock is for. */
 async function child(role: string, contentDir: string, stateDir: string, me: string): Promise<void> {
   const disk = fs as { renameSync: typeof fs.renameSync; fsyncSync: typeof fs.fsyncSync };
   const wait = (ms: number) => void Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-  if (role === "hold") {
+  if (role === "hold" || role === "slow") {
     const rename = disk.renameSync;
     disk.renameSync = (from, to) => {
       writeSync(1, "holding\n");
-      wait(30_000); // killed here; the limit is for a test that died first
+      wait(role === "slow" ? 500 : 30_000); // "hold" is killed here; the limit is for a test that died first
       rename(from, to);
     };
     syncBuiltinESMExports();
@@ -358,4 +375,4 @@ async function child(role: string, contentDir: string, stateDir: string, me: str
 }
 
 const [role, contentDir, stateDir, me] = process.argv.slice(2);
-if (role === "write" || role === "hold") await child(role, contentDir, stateDir, me);
+if (role === "write" || role === "hold" || role === "slow") await child(role, contentDir, stateDir, me);
