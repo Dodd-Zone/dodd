@@ -83,7 +83,7 @@ test('Tag, Key, Owner mark, Risk mark: their words, escaped', () => {
   const owners: [unknown, string][] = [['me', 'Me'], ['agent', 'Agent'], ['ai', 'Agent'], ...['Me', 'human', '', 'constructor', null, undefined, 0, {}].map((o): [unknown, string] => [o, 'Unknown owner'])];
   for (const [owner, want] of owners) assert.equal(text(render(createElement(OwnerMark, { owner } as never))), want, String(owner));
   assert.equal(text(render(createElement(OwnerMark, { owner: 'ai', readOnly: true }))), 'Agent: read-only');
-  assert.deepEqual((['public', 'outside'] as const).map((risk) => text(render(createElement(RiskMark, { risk })))), ['Posts publicly', 'Writes outside the workspace']);
+  assert.deepEqual((['public', 'posted', 'outside'] as const).map((risk) => text(render(createElement(RiskMark, { risk })))), ['Posts publicly', 'Posted publicly', 'Writes outside the workspace']);
   for (const risk of ['high', 'constructor', undefined]) assert.throws(() => render(createElement(RiskMark, { risk } as never)), /unknown risk: /);
   for (const value of [null, undefined, '', '  ', NaN, {}, true]) {
     assert.equal(text(keyHtml({ value: value as never })), '–');

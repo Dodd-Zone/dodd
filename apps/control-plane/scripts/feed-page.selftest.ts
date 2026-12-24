@@ -385,7 +385,7 @@ test("what the Feed page says", async (t) => {
     /** Its name in the alert, a file and what damages it, the folders above it, and what of it only the page looks at. */
     const sources: [string, string, string | null, string[]][] = [
       ["Tasks", file("content/tasks", "T-0002"), "---\ntitle: [\n---\n", ["content/tasks"]],
-      ["Settings", "content/tasks/settings.yaml", "projects: [\n", []],
+      ["Task settings", "content/tasks/settings.yaml", "projects: [\n", []],
       ["Projects", "content/projects/atlas/project.yaml", "version: [\n", ["content/projects", "content/projects/atlas"]],
       ["Missions", "content/missions/2026-12-01-refunds/README.md", "---\ntitle: [\n---\n", ["content/missions", "content/missions/2026-12-01-refunds"]],
       ["Roadmaps", "content/roadmaps/plan/README.md", null, ["content/roadmaps"]],

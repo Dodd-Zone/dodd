@@ -100,7 +100,8 @@ export function ReviewQueue({ view, recent }: { view?: Loading<ReviewPage>; rece
         skeleton={{ rows: 8, note: true }}
         counts={counted}
         groups={({ rows }) => (rows.every((r) => r.group === "waiting") ? undefined : { of: (r) => r.group, order: ORDER, keep: "review", folded: ["held"], head: (id, all) => ({ ...GROUPS[id as ReviewGroup], count: all.length }), top: (id, found) => (id === "leftover" ? decline.all(found) : null) })}
-        toolbar={(_, found, read) => ({ ...several.toolbar(found), atLeast: Boolean(read?.atLeast) })}
+        // Filters find also what is only for information, so with one the count is of all the rows, and fits those that are there.
+        toolbar={(_, found, read, narrowed) => ({ ...several.toolbar(found), atLeast: Boolean(read?.atLeast), ...(read && narrowed ? { shown: found.length, total: read.rows.length } : {}) })}
         notes={({ rows, notices, atLeast }, { focusAfter, found }) => (
           <>
             {notices.map((n) => <PausedNotice key={n.id} notice={n} focusAfter={focusAfter} />)}

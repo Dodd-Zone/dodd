@@ -78,6 +78,7 @@ const marks: Example[] = [
   example('Working now', 'finished, time unknown', <WorkingNow finishedAt="soon" {...at} />),
   example('Working now', 'unknown', <WorkingNow href="#session" startedAt={null} {...at} />),
   example('Risk mark', 'posts publicly', <RiskMark risk="public" />),
+  example('Risk mark', 'posted publicly', <RiskMark risk="posted" />),
   example('Risk mark', 'writes outside', <RiskMark risk="outside" />),
 ];
 
