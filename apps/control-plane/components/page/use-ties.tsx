@@ -29,7 +29,7 @@ export interface TiesRead {
   reading: boolean;
   read: () => void;
 }
-export const TiesContext = createContext<Pick<Ties, "missions"> | null>(null);
+export const TiesContext = createContext<(Pick<Ties, "missions"> & Partial<Pick<Ties, "steps">>) | null>(null);
 
 /** What a roadmap step waits for, in its row. An action of the owner can't be decided in Review: it is done, and the row opens its task already. */
 export const StepWaits = ({ waiting, of }: { waiting: TieWaiting; of: string }) =>
