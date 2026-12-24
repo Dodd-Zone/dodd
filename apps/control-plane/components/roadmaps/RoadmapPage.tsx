@@ -35,15 +35,11 @@ import type { RecordView } from "@/lib/pages/record-view";
 import type { RoadmapPageView } from "@/lib/pages/roadmap";
 import {
   barOf, driftTip, driftWords, isOpenStep, lateDays, markOf, matches, prWords, stepsOf, STEP_FILTERS, totalWords,
-  type Phase, type Section, type Step, type StepMark, type StepStatusFilter, type Stream,
+  type Phase, type Section, type Step, STEP_MARK, type StepStatusFilter, type Stream,
 } from "@/lib/roadmap-view";
 import type { Tie } from "@/lib/ties";
 import { PullRequestRefresh } from "./PullRequestRefresh";
 
-const MARK: Record<StepMark, { kind: StatusName; label: string }> = {
-  done: { kind: "done", label: "Done" }, doing: { kind: "running", label: "Doing" }, waiting: { kind: "waiting", label: "Waiting" },
-  late: { kind: "late", label: "Late" }, blocked: { kind: "blocked", label: "Blocked" }, todo: { kind: "todo", label: "To do" }, dropped: { kind: "skipped", label: "Dropped" },
-};
 const STATUS: Record<string, { kind: StatusName; label: string }> = {
   active: { kind: "active", label: "Active" }, draft: { kind: "todo", label: "Draft" }, complete: { kind: "done", label: "Complete" },
   "on-hold": { kind: "waiting", label: "On hold" }, archived: { kind: "off", label: "Archived" },
@@ -107,7 +103,7 @@ function StepRow({ step, tie, today, clock, link }: { step: Step; tie: Tie; toda
     <Row
       as={Link}
       {...link}
-      lead={<Status className="rp-mark" {...MARK[mark]} />}
+      lead={<Status className="rp-mark" {...STEP_MARK[mark]} />}
       title={step.title}
       tags={
         step.task?.key || step.prs.length || step.links.length || step.owner === "me" ? (

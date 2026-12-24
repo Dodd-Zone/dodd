@@ -54,7 +54,7 @@ export interface VersionsPage {
 export const FULL_CHECK = "node ops/scripts/doctor.mjs --ws <workspace>";
 /** How many attempts to update stand there at first; the others come from the route. */
 export const HISTORY_ROWS = 20;
-const NOTHING: LoadedPacks = { packs: [], jobs: {}, config: {}, facts: {}, jobsError: null, problems: [] };
+const NOTHING: LoadedPacks = { packs: [], jobs: {}, config: {}, facts: {}, cards: {}, jobsError: null, problems: [] };
 
 /** Everything that the list and an open row are made of. It throws only when none of its three parts could be read. An open row does without the migrations, which start a program of their own. */
 export async function readVersions({ withMigrations = true } = {}) {
@@ -76,7 +76,7 @@ export async function readVersions({ withMigrations = true } = {}) {
   const loaded = await read("running", "Pack contents", "Pages and jobs of the packs are missing.", loadedPacks);
   if (unread.length === 3) throw new Error(unread[0]!.reason);
   const states = at(statesRead ?? []);
-  const { packs: loadedAt, jobs, config, facts, jobsError, problems: found } = loaded ?? NOTHING;
+  const { packs: loadedAt, jobs, config, facts, cards, jobsError, problems: found } = loaded ?? NOTHING;
   if (jobsError) unread.push({ of: "running", name: "Jobs", reason: `Which jobs the packs have, and which of them are on, is not known. The system says: ${bare(jobsError)}` });
   const packs = at(loadedAt);
   const sources = versionSources(s, [...states, ...packs].map((p) => p.dir));
@@ -127,6 +127,8 @@ export async function readVersions({ withMigrations = true } = {}) {
     facts,
     /** By the module's name. */
     config,
+    /** By the pack's folder. */
+    cards,
     /** Why the pack of an id that has no row can be installed all the same; undefined when it is not. */
     hiding: (id: string): UnreadSource | undefined => sources.hiding.find(({ of }) => typeof of === "object" && path.basename(of.dir).toLowerCase() === id) ?? sources.hiding[0] ?? (statesRead ? undefined : unread.find((u) => u.name === "Pack states")),
   };

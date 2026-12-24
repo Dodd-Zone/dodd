@@ -78,7 +78,9 @@ export function TaskRows({ view, task, project, above }: { view?: Loading<TasksV
 
   const shape = readFilters(SHAPE, query);
   const board = shape.view === "board";
-  const ways = [...TASK_GROUPS, NONE].filter((g) => !project || g !== "project"), usual = project ? NONE : "project";
+  // Sorted by due date the groups are the dates: by project, what is overdue in the second one would stand below all that the first has.
+  const byDate = readFilters(specOf(taskFields(undefined, board)), query).sort === "due";
+  const ways = [...TASK_GROUPS, NONE].filter((g) => !project || g !== "project"), usual = project ? NONE : byDate ? "due" : "project";
   // The columns of the board are its groups.
   const group = (board || !ways.includes(shape.group) ? (board ? NONE : usual) : shape.group) as TaskGroup | typeof NONE;
   const refresh = () => void refreshWhenBack(router);
@@ -87,7 +89,7 @@ export function TaskRows({ view, task, project, above }: { view?: Loading<TasksV
   const show = (view: string) => pushFilters(SHAPE, { view, group: "" });
   const viewAt = (view: string) => filterHref(SHAPE, `${path}?${query}`, { view, group: "" });
   const views = <ViewTabs views={[{ id: "list", label: "List", icon: "list", href: viewAt("list") }, { id: "board", label: "Board", icon: "layout-kanban", href: viewAt("board") }]} current={shape.view} onSelect={show} />;
-  /** The projects as in the settings, then labels that are no project there. By due date they stand by their first task: what is overdue is not below a project without a date. */
+  /** The projects as in the settings, then labels that are no project there. Chosen together with the order by due date they stand by their first task: what is overdue is not below a project without a date. */
   const projectsOf = (read: TasksView) => {
     const fields = taskFields(read, board);
     const values = readFilters(specOf(fields), query);

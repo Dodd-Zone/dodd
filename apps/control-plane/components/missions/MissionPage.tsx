@@ -18,8 +18,9 @@ import { progressOf, type MissionStream } from "@/lib/mission-checkpoints";
 import type { MissionPageRecord, MissionPageTask } from "@/lib/pages/mission-page";
 import type { RecordView } from "@/lib/pages/record-view";
 import { KIND_NAMES } from "@/lib/review-queue";
+import { STEP_MARK } from "@/lib/roadmap-view";
 import type { Tie, Ties } from "@/lib/ties";
-import { noteOf, STEP, streamHref, useTie, WaitingOnMe } from "./MissionPanel";
+import { markAt, noteOf, streamHref, useTie, WaitingOnMe } from "./MissionPanel";
 import { MissionStatus } from "./MissionStatus";
 
 type At = { level: 2 | 3 };
@@ -91,7 +92,7 @@ function StreamFold({ stream, ties, clock, open, slug }: { stream: MissionStream
             const link = c.task ? open(c.task.id) : undefined;
             return (
               <Row
-                key={c.id} as={Link} {...link} lead={<Status {...(question ? STEP.waiting : STEP[c.status])} />} title={c.title}
+                key={c.id} as={Link} {...link} lead={<Status {...STEP_MARK[question ? "waiting" : markAt(c, clock)]} />} title={c.title}
                 tags={c.task?.key ? <Key value={c.task.key} /> : null} note={noteOf(c, clock)}
                 meta={[
                   question ? <StepWaits key="decide" waiting={question} of={c.title} />

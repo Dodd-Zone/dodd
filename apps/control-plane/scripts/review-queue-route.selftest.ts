@@ -187,9 +187,9 @@ async function main() {
       "@/lib/data/inbound": ["buildInboundFeed", "inboundCachedDecisions"], "@/lib/data/proposals": ["getProposalsState"], "@/lib/data/roadmaps": ["isRefused", "loadRoadmap", "loadRoadmaps"], "@/lib/data/tasks": ["taskStore", "workspaceTimeZone"], "@/lib/zone-time": ["dateInZone"],
       "@/lib/data/inbound-archive": ["readArchive"], "@/lib/data/review-item": ["loadReviewItem"], "@/lib/data/review-asked": ["candidateAsked", "commandLines", "ideaAsked"],
       "@/lib/review-reader": ["ReviewSources", "onlyUpdate", "readReviewInput", "readStoredUpdate", "readUpdate"], "@/lib/data/review-queue": ["ReviewStores", "lessonTarget", "loadReviewQueue", "readStores", "sessionOf", "sessionRef"], "@/lib/config": ["CONTENT_ROOT", "ROOT", "STATE_ROOT", "WORKSPACE_ROOT"],
-      "@/lib/deadline": ["withDeadline"], "@/lib/logger": ["makeLogger"],"@/lib/staging": ["isStaging"], "@/lib/review-state": ["ReviewRole"], "@/lib/review-index": ["LESSON_WORD", "isOpen", "updateWord"],
+      "@/lib/deadline": ["withDeadline"], "@/lib/logger": ["makeLogger"],"@/lib/staging": ["isStaging"], "@/lib/review-state": ["ReviewRole"], "@/lib/review-index": ["LESSON_WORD", "isOpen", "updateWord"], "@/lib/roadmap-view": ["streamAnchor"],
       "@/lib/activation-view": ["KIND_WORD", "PROBLEM_WORD", "STATE_WORD", "approvalOf", "groupName"], "@/lib/pages/words": ["counted"],
-      "@/lib/review-paused": ["PausedKind", "pausedLine", "pausedWords"], "@/lib/unseen": ["visible"],
+      "@/lib/review-paused": ["PausedKind", "pausedLine", "pausedWords"], "@/lib/unseen": ["visible"], "@/lib/repository-record": ["repositoryRecord"],
       "@/lib/review-queue": ["ADAPTERS", "InboundRecord", "ReviewAction", "ReviewAskedBy", "ReviewEdit", "ReviewEvidence", "ReviewFile", "ReviewItemView", "UpdateRecord", "ReviewKind", "ReviewNotice", "ReviewOwnerAction", "ReviewQueue", "ReviewQueueItem", "ReviewReach", "ReviewRecord", "ReviewSet", "ReviewTarget", "ReviewUnread", "buildReviewQueue", "clean", "isAnswer", "parseReviewId", "reviewItem", "roadmapOwnerActions", "updateWaits"],
     };
     const problems = (text: string): string[] => {
@@ -206,7 +206,7 @@ async function main() {
       for (const [m, name] of code.matchAll(/\bstore\s*(?:\.\s*(\w+)|\[)/g)) if (!["settings", "list"].includes(name)) found.push(m);
       return found;
     };
-    for (const rel of ["lib/feedback-view.ts", "lib/review-paused.ts", "lib/unseen.ts", "lib/review-queue.ts", "lib/data/review-queue.ts", "lib/data/review-item.ts", "lib/data/review-asked.ts", "app/api/review/queue/route.ts", "app/api/review/item/route.ts"]) assert.deepEqual(problems(fs.readFileSync(path.join(APP, rel), "utf8")), [], rel);
+    for (const rel of ["lib/feedback-view.ts", "lib/review-paused.ts", "lib/unseen.ts", "lib/repository-record.ts", "lib/review-queue.ts", "lib/data/review-queue.ts", "lib/data/review-item.ts", "lib/data/review-asked.ts", "app/api/review/queue/route.ts", "app/api/review/item/route.ts"]) assert.deepEqual(problems(fs.readFileSync(path.join(APP, rel), "utf8")), [], rel);
     for (const bad of [
       'import * as lessons from "@dodd/lessons";', 'import lessons from "@dodd/lessons";', 'import lessons, { readQueue } from "@dodd/lessons";', 'import {\n  readQueue,\n  rejectCandidate as readAll,\n} from "@dodd/lessons";',
       'export * from "@dodd/lessons";', 'export { acceptCandidate } from "@dodd/lessons";', 'import { triggerJobByName } from "@/lib/jobs";', 'import { getJobsService } from "@/lib/jobs";', 'import { spawnSync } from "node:child_process";',

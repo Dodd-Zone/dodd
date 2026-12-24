@@ -495,7 +495,21 @@ flow("settings.remove", desktop, async ({ page, go }) => {
   await page.getByRole("option", { name: "OTHER The other one" }).click();
   await remove.getByRole("button", { name: "Remove project" }).click();
   await says(remove, /Remove Side project\? Its 2 tasks go to The other one\./);
+  // A file that can't be changed in place, with comments: it asks, and a no changes nothing, also not what is typed above.
+  const mine = "# mine\n{projects: [{key: SIDE, name: Side project, description: New words}, {key: OTHER, name: The other one}]}\n";
+  put("content/tasks/settings.yaml", mine);
   await remove.getByRole("button", { name: "Remove", exact: true }).press("Enter");
+  const question = page.getByRole("alertdialog", { name: "Save without the comments?" });
+  await question.waitFor();
+  await page.keyboard.press("Escape");
+  await says(remove, /The project was not removed\. content\/tasks\/settings\.yaml keeps its comments, so nothing was saved\./);
+  assert.equal(read("content/tasks/settings.yaml"), mine);
+  for (const n of [1, 2]) assert.doesNotMatch(read(`content/tasks/T-800${n}-side.md`), /project: OTHER/);
+  assert.equal(await form(page).getByLabel("Description").inputValue(), "Words that nobody saved");
+  await remove.getByRole("button", { name: "Remove project" }).press("Enter");
+  await says(remove, /Remove Side project\? Its 2 tasks go to The other one\./);
+  await remove.getByRole("button", { name: "Remove", exact: true }).press("Enter");
+  await question.getByRole("button", { name: "Save without comments" }).press("Enter");
   await page.waitForURL((u) => u.pathname === "/projects");
   await page.getByText("Side project was removed, 2 tasks moved to The other one").waitFor();
   assert.equal(await kept(), 0);

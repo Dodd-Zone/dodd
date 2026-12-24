@@ -16,6 +16,7 @@ import type { ResolvedRoadmap, RoadmapSummary } from "@dodd/roadmaps/types";
 import { countsAsWaiting } from "@dodd/roadmaps/waiting";
 import type { ReviewRole } from "@/lib/review-state";
 import { isOpen, LESSON_WORD } from "@/lib/review-index";
+import { streamAnchor } from "@/lib/roadmap-view";
 import type { PausedKind } from "@/lib/review-paused";
 import { approvalOf, groupName, KIND_WORD, STATE_WORD } from "@/lib/activation-view";
 
@@ -50,6 +51,7 @@ export interface ReviewOwnerAction {
   id: string;
   title: string;
   why: string | null;
+  /** `href`: the stream the action stands in, or the roadmap where it stands in none. */
   roadmap: { slug: string; title: string; href: string };
   /** The project of its task, else of its roadmap, as the canonical key. */
   project: string | null;
@@ -674,7 +676,7 @@ export function roadmapOwnerActions(roadmaps: RoadmapSummary[], load: (slug: str
       if (w.kind !== "action" || (key && seen.has(key))) continue;
       if (key) seen.add(key);
       ownerActions.push({
-        id: `owner:${r.slug}:${place}`, title: clean(w.title), why: w.why ? clean(w.why) : null, project: task?.project ?? r.project ?? null, roadmap: { slug: r.slug, title: clean(r.title), href: `/roadmaps/${encodeURIComponent(r.slug)}` },
+        id: `owner:${r.slug}:${place}`, title: clean(w.title), why: w.why ? clean(w.why) : null, project: task?.project ?? r.project ?? null, roadmap: { slug: r.slug, title: clean(r.title), href: `/roadmaps/${encodeURIComponent(r.slug)}${w.streamId ? `#${streamAnchor(w.streamId)}` : ""}` },
         // A task the roadmap names and nobody has: the action stays, without a link that leads nowhere.
         task: id && w.taskTitle ? { key: w.taskKey ?? id, title: clean(w.taskTitle), href: `/tasks?${new URLSearchParams({ task: id })}` } : null,
       });

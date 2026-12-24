@@ -5,7 +5,7 @@ import { rows } from "../lib/list-page.mjs";
 import { eventually } from "../lib/page.mjs";
 import { flow } from "../lib/spec.mjs";
 
-/** The overdue task of ORBIT: by due date its project, and in it this task, stand first. */
+/** The overdue task of ORBIT: by due date it stands first. */
 const FIRST = "T-0007";
 const SIZES = [[1024, 768], [1280, 720], [1366, 768], [1536, 864], [1700, 900], [1920, 1080]];
 
