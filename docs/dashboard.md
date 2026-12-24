@@ -1,5 +1,8 @@
 # Dashboard
 
+What every page shares is on this page: who may call the dashboard, its frame and look, the keys, the rules of Needs you and the HTTP API.
+Each page has a file of its own in [dashboard/](dashboard/README.md); the list is under [Pages](#pages).
+
 The dashboard is `apps/control-plane`, a Next.js 15 (App Router) app, at
 <http://localhost:38472>. Pages are server-rendered from the workspace on each
 request. A progress bar appears as soon as you click a link. Built-in pages
@@ -61,30 +64,26 @@ The menu follows component sheet 0009; the rest of the shell follows frames 0149
 Q89 and Q90 (`components/shell/`, `lib/nav.ts`, `app/styles/shell.css`).
 
 **Rail.** The menu on the left, 208px, or 64px once collapsed: the Dōdd mark, then seven
-destinations, always in this order, then the owner (`identity.name`) and "Instance: <name>"
+destinations, always in this order, then Feedback, the owner (`identity.name`) and "Instance: <name>"
 (`instance.name`, left out when it is not set) at the foot. It is built from `@dodd/ui` parts
 (`RailNav.tsx`, `app/styles/dodd-rail.css`), has no page rows and draws no key boxes.
 - **Overview** (`/`): how the work and the workspace are doing. See [Overview](#overview-).
 - **Review** (`/review`): what waits for your decision, with a count beside it as an
-  amber tag ("–" when it could not be read; a screen reader hears "3 waiting for a decision"). See
+  amber tag ("–" when it could not be read; a screen reader hears "3 waiting for a decision"). Its tabs are Waiting and History. See
   [Review](#review-review).
-- **Projects** (`/projects`): the register and each project's page.
+- **Projects** (`/projects`): the list and each project's page.
 - **Work**: Tasks, Missions, Roadmaps, Inbox and Inbound. Work opens Tasks
   (Missions when Tasks is hidden).
-- **Knowledge**: the Library's sections: Library (`/library`), Lessons
-  and Health (`/library/<section>`).
-- **Activity**: Sessions (`/sessions`) and Feed (`/activity`, the activity feed).
+- **Knowledge**: Library (`/library`), Lessons and Health (`/library/<section>`).
+- **Activity**: Sessions (`/sessions`) and Feed (`/activity`).
 - **System**: Jobs (`/system`), Versions and updates (`/system?tab=versions`: the core and
-  every installed pack) and Providers (`/system?tab=providers`). A pack's own pages
+  every installed pack), Providers (`/system?tab=providers`) and Feedback (`/system?tab=feedback`). A pack's own pages
   (`/packs/<pack>/<page>`) mark System too.
 - The rail follows the address: a mission's page marks Work, whatever project it
-  belongs to. Old addresses redirect: `/pulse` to Jobs, `/system?tab=activity` to
-  Feed (its `?days=` and `?area=` become `?since=` and `?type=`), `/status` and `/packs` to
-  Versions and updates.
-- An address that moves is one row in `lib/redirects.mjs`. A row can wait for a page
-  file: `/missions/<slug>` opens `/missions?mission=<slug>` until that page exists, and `/pulse`
-  opens `/system?tab=jobs` once its own page is deleted. The pages of the redesign
-  are listed in `lib/nav.ts` with `ready: false`, which keeps them out of every menu.
+  belongs to.
+- **Old addresses.** An address that moved is one row in `lib/redirects.mjs`: `/pulse` leads to Jobs, `/status` and `/packs` to
+  Versions and updates. A row can wait for a page file, so it holds only while that page is there, or once it is gone. What stands in the
+  query of an old address gets its new name from `lib/old-addresses.ts`.
 - `display.pages` hides workspace pages from the tabs and the search box
   ([configuration.md](configuration.md)); their addresses still work.
 - Keys `1`-`7` open the destinations: Overview 1, Review 2, Projects 3, Work 4,
@@ -95,38 +94,40 @@ destinations, always in this order, then the owner (`identity.name`) and "Instan
   dashboard on one PC share it.
 
 **Top bar** (`app/styles/dodd-topbar.css`, component sheet 0009). One bar on every page: the page's title with
-one line beside it, then "Search everything" with Ctrl K (the palette) and Capture (the capture dialog, as `n`
-does). A page's `PageHeading` gives the title and the line; the shell draws them in the bar (`TopBar.tsx`,
+one line beside it, then "Search everything" with Ctrl K ([the palette](dashboard/command-palette.md)) and [Capture](dashboard/capture.md)
+(as `n` does). A page's `PageHeading` gives the title and the line; the shell draws them in the bar (`TopBar.tsx`,
 `PageTitle`). A page that is one of its destination's tabs (`/tasks`, `/library/lessons`) is titled
-with the destination (Work, Knowledge); any other page (`/projects/ATLAS`,
-`/tasks/settings`) keeps its own title. Before the page hydrates, the bar shows the
+with the destination (Work, Knowledge). Another page (`/tasks/settings`) keeps its own title, and the page of a record (a project, a
+mission) draws its title itself, below its trail. Before the page hydrates, the bar shows the
 destination's name and the h1 stays in the page for screen readers. A title or line that does not fit
 is cut and shows its whole text as a tooltip. At 1024px and below search shows its icon and Ctrl K.
 
 **Tabs.** Under the title on Review, Work, Knowledge, Activity and System: the
-destination's pages as links, the current one underlined in emerald. Inbound and Dodd
-status show their counts. Review has two of the same kind, Waiting (with its count) and History. A project brings its own tabs in the same place and look (`.dodd-tabs`).
+destination's pages as links, the current one underlined in emerald. Waiting has the number of the menu, Inbox the notes that wait, Inbound its
+open records and Versions and updates the releases that wait; no number is shown for 0 or one that can't be read, and more than 99 is "99+".
+A project brings its own tabs in the same place and look (`.dodd-tabs`). Going from tab to tab replaces the entry in the
+browser's history ([page-kit.md](dashboard/page-kit.md#tabs-and-back)).
 
-**Trail.** A page inside another one (a project, a roadmap, a pack's page, Task settings, a lesson change, a knowledge
-update) gives `PageHeading` its `trail`, the pages above it, outermost first. They stand as links over the title
-(`Trail.tsx`) in place of the destination's tabs, so such a page needs no "Back to …" link of its own. In a window of 1024px or
+**Trail.** A page inside another one (a project, a mission, a roadmap, a task's own page, a pack's page, Task settings) has the pages above it, outermost first,
+as links over its title (`Trail.tsx`) in place of the destination's tabs, so such a page needs no "Back to …" link of its own. Where the page
+draws its title itself, the last level is the page's own name. In a window of 1024px or
 less, everything after the second page shortens to "…".
 
 **Phone (760px and below; `app/styles/dodd-phone.css`, component sheet 0009).** No rail. The top bar is
 the page header and draws no search or capture: the mark at the left, the title and its context line at
-the right. A long title wraps; the context line is one line. On a detail page Back takes the
+the right. A long title wraps; the context line is one line. On a page with a trail Back takes the
 place of the mark: it returns to the page before when that was one of the dashboard's, else to the page above
-(`lib/page-back.ts`). The
-tabs are one scrolling row, 44px high, with a fade at its end; a page with a trail has none, and Back is the way out. A tab bar is fixed to the bottom over the safe area:
-Overview, Review (with the same count), Capture (the capture dialog), Work and More, and
-every page ends with room for it. More (a modal sheet, frame 0069) has the destinations that are
+(`lib/page-back.ts`). A record that is open from a list fills the page, with Back to its list. The
+tabs are one scrolling row, 44px high, with a fade at its end; a page with a trail has none. A tab bar is fixed to the bottom over the safe area:
+Overview, Review (with the same count), Capture, Work and More, and
+every page ends with room for it. More (a sheet, frame 0069) has the destinations that are
 not tabs (Projects, Knowledge, Activity and System), then Task settings (when Tasks is shown),
-Search and Feedback. A destination's own pages are its tabs.
+Search and Feedback. A destination's own pages are its tabs, and a pack's pages are reached from System > Versions and updates.
 
 **One frame.** Every page pads itself with the same two values (`--frame-px`, `--frame-pt`, in
 `app/styles/page-frame.css`: 28px sides and 14px top, 16px sides on a phone), so the title sits
 in the same place on every page. List pages stay left-aligned and stop growing at
-1720px, including the inspector.
+1720px (`--frame-max`), including the open record.
 
 ## Look
 
@@ -158,79 +159,46 @@ The look is Carbon, the v0.50 design system.
   lines, column headers, field names and status words; never prose, titles or
   button labels. Labels are sentence case (no uppercase). The theme selftest fails
   on any other size in a stylesheet or inline style, and on an uppercase label.
-- **Components.** The shared Carbon pieces are in `components/ui/`: `Button`
-  (32px, 44px on a phone: primary is emerald for the one action that commits a
-  decision or a write, open is platinum for the primary open action (at most one per
-  page, panel or dialog: the button that opens what it is for, such as Inbox's Process
-  note, a processed note's Open <key>, a mission's Open in
-  workbench, an error page's Try again or the not-found page's Go to Overview; any other
-  open action there is secondary), then
-  secondary, danger on a coral tint, quiet; a disabled button can show why in mono),
-  `StatusTag` (a 20px tinted tag with 3px corners, a glyph and a mono word), `tagTone()` (maps a
-  status word to todo, doing, blocked, waiting, done, protected or off), `Segmented`
-  (a joined control for a page's views or queues) and `FilterChips` (square chips
-  with counts), both buttons or links, 44px on a phone. The due, priority and
-  state badges, mission status and `.pill`/`.s-chip` tags share the
-  tag look; the register table (`.tbl`) has mono headers, 1px rules and 44px rows.
-  There are no pills: `--radius-full` resolves to the 5px control radius. `Field`
-  (label, hint and error wired to the control), `Inspector` (beside the
-  list, a sheet under 1240px, a full page on a phone) and `LineDiff`
-  (`lib/line-diff.ts`).
-- **Page frame.** `PageHeading` (title row; on a phone the top bar, with Back on a
-  detail page), `PageTabs` (links for a page's own addresses such as `?tab=`)
-  and `RegisterLayout` (list beside an `Inspector`)
-  are in `components/ui/PageFrame.tsx`. No page uses them yet; the redesign moves
-  pages onto them one at a time.
-- **State kit.** `components/ui/StateBlocks.tsx` holds the four blocks a page uses
-  for what it could not show as usual: `LoadingBlock`, `EmptyBlock`, `ErrorBlock`
-  (names its source) and `PartialBlock` (each part's outcome in words). Each is an
-  icon and a word with an accessible name; empty and error look different on
-  purpose. Page-level loading is `PageLoading`, which the Sessions pages now use
-  too. `app/error.tsx` is the error boundary inside the shell: a page that throws
+- **Parts.** What a page is drawn with comes from the component library, `@dodd/ui` (`packages/ui`): buttons, fields, pickers, rows, tags, states,
+  charts, dialogs and sheets, each with its CSS and its examples there. How lists, records, forms and tabs are put together is
+  [the page kit](dashboard/page-kit.md). `components/ui/` holds what belongs to the dashboard: `PageHeading` (`PageFrame.tsx`), `TabStrip`,
+  `RefreshControl`, `RenderedDocument`, and pieces from before the library (`Button`, `Field`, `Inspector`, `LineDiff`, `StatusTag`,
+  `StateBlocks`; `components/primitives/` and `components/register/` too). Those are used by the older pages under Review, by the tables
+  of module sources and by the error pages. New code takes the library's.
+- **Loading and errors.** Page-level loading is `PageLoading`, or the skeleton that a list page names. `app/error.tsx` is the error boundary
+  inside the shell: a page that throws
   shows it instead of Next's default page (digest only, never the message), with
   Try again (it refreshes the route's server render, then resets; `reset()` alone
   re-renders the failed response) and a link to Overview. `app/global-error.tsx` covers
   the layout itself; its Try again reloads the page.
-  Pages move onto the blocks slice by slice.
-- **Icons** are an original line set in `components/ui/Icon.tsx`. Icons are muted
+- **Icons** are those of `@dodd/ui`, and an original line set in `components/ui/Icon.tsx`. Icons are muted
   unless a component gives them a status color.
-- **Controls.** Single-line fields are 36px high (44px at 760px and below). They
-  share the `--surface-0` background with multiline fields. Links
-  use the text color with an accent underline. Dropdowns use the dashboard's own
-  control (`components/primitives/Select.tsx`), dates and times the pickers of
-  `@dodd/ui`; never the browser's. Text fields that suggest (a task's
-  project and labels) use `Combobox.tsx`, not a `<datalist>`.
+- **Controls.** Links use the text color with an accent underline. Dropdowns, dates and times are the pickers of
+  `@dodd/ui`, never the browser's; a field that suggests is its Combobox, not a `<datalist>`. A control is 44px high on a phone and under a finger.
 - **Dialogs.** A confirmation or a notice opens the dashboard's own dialog
   (`components/shell/AppDialog.tsx`, `askConfirm` / `showNotice`), never the
-  browser's `confirm()` or `alert()`. Every dialog (the palette, Capture, Process
+  browser's `confirm()` or `alert()`. Every dialog (the palette, Capture, Feedback
   and these) keeps Tab inside it, closes on Escape and gives focus back to the
-  control that opened it (`lib/use-modal-focus.ts`). One that comes up while the reader types
-  takes the focus itself, not a button, so the next space or Enter doesn't answer it unread. The Inspector does the same where it
-  is a sheet; beside the list it closes on Escape too (not while a dialog or the palette is
-  open or focus is in a text field) and returns focus to the row. The Sessions detail is the
-  shared Inspector too.
-- **One history contract for details** (`lib/use-detail-param.ts`). Every detail is in the
-  address: `/tasks?task=`, `/inbox?note=`, `/missions?mission=`, `/review/activation?group=`,
-  `/sessions?id=`, `/system?job=`, and `?task=` on a roadmap. Opening one from
+  control that opened it (`lib/use-modal-focus.ts`, or the library's `Dialog`). One that comes up while the reader types
+  takes the focus itself, not a button, so the next space or Enter doesn't answer it unread.
+- **One history contract for records** (`lib/use-detail-param.ts`). Every open record is in the
+  address: `/tasks?task=`, `/inbox?note=`, `/missions?mission=`, `/review?item=`, `/library?item=`,
+  `/sessions?session=`, `/system?job=`, and `?task=` on a roadmap. Opening one from
   the list adds a history entry, so Back (a phone's back gesture) closes it, also when the
   first choice is made with the arrow keys; switching to another
   record replaces it, so one Back still returns to the list. The ✕ and Escape go
-  back to the page of the dashboard you came from: the list, or the mission a task was
-  opened from. They stay on the page and only drop the record when the entry before is the
+  back to the page of the dashboard you came from: the list, or the page whose link opened the record. They stay on the page and only drop
+  the record when the entry before is the
   same page with anything else in its address (a filter or search changed while the record
   was open is kept), after a deep link, in a new tab, after another site, and in a browser
   without the Navigation API, so closing never leaves the dashboard. The page you land on
   is read again, so a delete or a status change made just before closing shows, unless the
   dashboard doesn't answer or is a newer build: Next would then load the whole page anew, and
-  what was typed would be gone. A roadmap, System and Sessions write the address with the browser's own history (their
-  server render does not read it). A page with no register column (a roadmap)
-  shows the Inspector as the sheet at every width (`overlay`).
+  what was typed would be gone.
 - **One way to keep filters in the address** (`lib/filter-params.ts`). A page describes its
   parameters once and reads and writes them through the module: several values are comma
   separated, `project=none` is the unfiled tasks, a default is left out, an unknown value is
   dropped (a list and the Feed keep it: nothing answers to it, and they say so), and a change replaces the address (no history entry) and keeps the open record.
-  The rebuilt pages use it. `lib/old-addresses.ts` holds the old queries with their new
-  names; Tasks calls it, and each other page does once it is rebuilt.
 - **Wrap, don't clip.** A shared button (`.s-btn`) wraps a long label inside its column, and a
   machine value in a facts list (`dd > .t-mono`, a folder path) wraps instead of being cut; a
   long path has a copy button beside it (`Path` of `@dodd/ui`). The page
@@ -242,10 +210,8 @@ The look is Carbon, the v0.50 design system.
   `viewport-fit=cover`, so the safe-area insets apply (`.app` pads left and right for a landscape notch).
 - **Text contrast.** Every text color passes WCAG AA on every surface. `--fg-faint`
   is the faintest text color; `--fg-4` is for lines and fills only.
-- **Narrow screens.** Under 760px a table drops the columns marked `optional` (in
-  `components/primitives/table.tsx`; secondary ones such as Updated or Assignee) and
-  long titles wrap, so no page scrolls sideways. The rail is hidden; the top bar is the
-  page header (Capture is in the tab bar, search in More).
+- **Narrow screens.** Under 760px a list's rows are cards, a table of a module drops its columns marked `optional`
+  (`components/primitives/table.tsx`), and long titles wrap, so no page scrolls sideways.
 
 ## Pages
 
@@ -414,12 +380,7 @@ kind that doesn't exist shows "Page not found", with HTTP 200, because the loadi
   became of it.
 - Opening and reading an item writes nothing.
 
-**History** holds the latest 20 applied, declined or unavailable updates (an unavailable one
-gives the engine's reason), the owner's approvals of skills, checks and apps (receipts; the
-first approval of a whole set stays on the activation page), and sets that were applied and then changed ("Changed
-since applied": applying again is impossible, so there is nothing to decide). Each
-row opens its receipt in the inspector (`?item=`): the outcome, where and when, and **Open the review page**; it has no
-action. What could not be read is named above the list.
+**History** (`?tab=history`) lists what was decided, of every kind: [review.md](dashboard/review.md).
 
 A decision request of Inbound is the same item as its Inbound row: its id is `inbound:<source>/<row key>`, and
 archiving the row there ("Archive in Dodd") clears it from Review until the row shows new
@@ -566,7 +527,7 @@ reads only the store of its kind. It also only reads. `status` says what became 
   `decided`, while the store that would say so can't be read.
 
 `GET /api/review/history?kind=&project=&q=&before=&limit=` gives what was decided, of every
-kind, in one list, newest first (no page uses it yet): answered and withdrawn questions,
+kind, in one list, newest first: answered and withdrawn questions,
 decided lesson candidates and ideas, the approvals of lessons and of skills, checks and apps,
 applied and declined knowledge updates, archived Inbound requests and the feedback reports of agents
 that were kept. A row has the id its
@@ -607,7 +568,7 @@ which can be restored takes the most time, so a changed task or question doesn't
 Reading decides and writes nothing.
 
 **Ties.** `GET /api/ties` says what waits for you and which agents work, per project, mission
-and roadmap step, for the pages that show it in their rows (Missions). `?project=<key>`,
+and roadmap step, for the pages that show it (Missions, a mission, a project, Roadmaps). `?project=<key>`,
 `?mission=<slug>` or `?roadmap=<slug>` gives that part of the full answer:
 `{ projects, missions, steps, partial, unread }`, each of the first three a map of
 `{ waiting, working }`; steps are keyed `<roadmap>/<stream id>:<step id>` (a step's id is its
@@ -673,30 +634,31 @@ it names a record only while that record is open. A record's name or an id taken
 
 ## Keyboard
 
-The first Tab focuses “Skip to main content.” In the palette, Tab moves from the
-search field to the results, arrow keys move the selection and Enter opens it.
-Escape closes a dialog and returns focus to its opener when it remains on the page. On Android, Back closes
-a dialog, a sheet or an open list of Dodd's own pages in the same way, the one on top first, and stays on the page.
-Letter and number shortcuts work outside text fields and dialogs. They are on by default. The
-"Single-key shortcuts" switch on System > Versions turns every one of them off in that browser (the
-choice is kept in the browser's storage, key `dodd.shortcuts`); Ctrl K and Esc are not affected.
+The first Tab focuses “Skip to main content.” Escape closes a dialog and returns focus to its opener when it remains on the page. On Android, Back closes
+a dialog, a sheet or an open list of Dodd's own pages in the same way, the one on top first, and stays on the page
+(in a browser that has `CloseWatcher`, as Chrome does).
+Letter and number shortcuts work outside text fields and dialogs. They are on by default. The switch
+"Single-key shortcuts" in the dialog **Keyboard shortcuts** (`?`, or from the palette) turns every one of them off in that browser (the
+choice is kept in the browser's storage, key `dodd.shortcuts`); Ctrl K and Esc are not affected. What the palette's own keys do:
+[command-palette.md](dashboard/command-palette.md).
 
 | Key | Where | Action |
 | --- | --- | --- |
 | Ctrl K / Cmd K | dashboard and palette | Open or close the palette. In the palette, `#` shows tasks only and `>` commands only. |
-| `n` | global | Capture (the brain dump) |
-| `1`-`7` | global | Go to the nth rail destination (Overview 1, Review 2, Projects 3, Work 4, Knowledge 5, Activity 6, System 7) |
-| `j` / `k` | the lists of the page kit (`components/page/ListPage.tsx`: Tasks, Roadmaps, Projects, Feed, Library and the others, but not Providers, whose rows are no links), a roadmap's steps, Inbound | Next / previous row. A record that is open beside the list moves along |
-| ↑ / ↓ | the same without Inbound, from a row or the title of the open record | The same |
+| `?` | global | The list of the keys, with their switch |
+| `n` | global | [Capture](dashboard/capture.md) |
+| `1`-`7` | global | Go to the nth destination (Overview 1, Review 2, Projects 3, Work 4, Knowledge 5, Activity 6, System 7) |
+| `j` / `k` | the lists of the page kit (but not Providers, whose rows are no links), a roadmap's steps, the board | Next / previous row. A record that is open beside the list moves along |
+| ↑ / ↓ | the same without the board, from a row or the title of the open record | The same |
 | `/` | the lists of the page kit that have a search, a roadmap's steps | Focus search |
+| Enter | a row | Open it |
+| Esc | an open record | Close it |
 | `r` | Library | Refresh |
 | `m` | Library | Mark the open report read or unread |
-| Esc | Library | Close the document |
-| `e` | Inbound | Archive or restore, then move to the next row |
-| `o` / Enter | Inbound | Open the item in a new tab |
-| Ctrl S | task notes, inbox editor | Save |
-| Ctrl Enter | task comment | Send |
-| Enter | Sessions filter | Full-text search; Esc clears it |
+| `e` | Inbound | Archive or restore the open record; it stays open |
+| `o` | Inbound | Open the open record at its source |
+| Ctrl S | task notes, a note of the Inbox, the note of a job | Save |
+| Ctrl Enter | Capture, Feedback, a task's comment | Send |
 
 Dropdowns take arrow keys, Home and End, typeahead, Enter, Space and Esc. The date
 picker takes the arrows (day and week), Page Up and Page Down (month), Enter, Space
@@ -706,27 +668,31 @@ the global keys are off.
 
 ## Needs you rules
 
-The brief (`GET /api/brief`) and the flags of Missions use them; no page lists them. From `lib/data/attention.ts`. Severity order is critical, then attention, then
+The brief (`GET /api/brief`, `dodd_brief`) names what they find; no page lists them. From `lib/data/attention.ts`. Severity order is critical, then attention, then
 notice; newest first within a severity.
 
 | Id | Severity | When |
 | --- | --- | --- |
 | `job:X:stuck` | critical | The last run has been `running` for more than 30 minutes. |
-| `job:X:failing` | critical | 3 or more failures in a row. |
-| `job:X:failed` | critical | The last run failed. |
+| `job:X:failing` | critical | 3 or more failures in a row, until a later run ends well or is skipped. |
+| `job:X:failed` | critical | The last run failed, and it is not `failing`. |
 | `job:X:degraded` | attention | The last run succeeded but had blocked tool calls. |
 | `job:X:late` | attention | A scheduled fire is overdue. |
 | `job:X:never` | notice | Switched on, scheduled, never run. |
 | `jobs:scheduler-off` | notice | The scheduler is off but jobs are switched on. |
+| `releases:…` | notice | Releases of the core or a pack that are newer than this install, all in one. |
 | `question:<id>` | attention | An open question in the decisions queue. |
+| `task:<id>:broken` | attention | A task file that can't be read. |
 | `task:<id>:overdue` | attention | Past its due date. |
 | `tasks:due-today` | notice | Tasks due today. |
 | `tasks:ready-for-agent` | notice | Owner `ai`, a status in the `open` category, with a `## Brief`. |
 | `sessions:untracked` | notice | Untracked interactive sessions in the last 7 days. |
 | `lesson:<id>:recurred` | attention | A lesson's problem came back after the lesson was injected in that session. Opens the recurring lessons. |
 | `lessons:candidates` | notice | Lesson candidates waiting in Review. |
-| `lessons:approvals` | notice | Lesson changes waiting for approval. Opens Review > Lessons. |
+| `lessons:paused` | attention | No approved set of lessons on this machine, or its record is damaged. |
+| `lessons:approvals` | notice | Lesson changes waiting for approval. Opens Review, Kind: Lesson change. |
 | `lessons:errors` | notice | Lesson files that do not validate (left out of the hooks). |
+| `lessons:intake-errors` | notice | Session logs or reports that the last intake could not read. |
 | `reports:today` | notice | Unread reports dated today. |
 | module rules | varies | For example the GitHub module's `review-requests`: pull requests awaiting your review. |
 
@@ -745,18 +711,21 @@ Ids are workspace-relative paths without `content/`, for example
 | Route | Does |
 | --- | --- |
 | `GET /items?view&kind&job&status&tag&q` | List items with counts. |
-| `GET /items/render?id=` | Rendered item. |
+| `GET /items/render?id=` | One item as HTML. No page asks it. |
 | `GET /items/preview?id=` | Hover card. |
-| `POST /items/create` | Capture a typed item: `{kind, slug, title?, domain?}`. |
+| `POST /items/create` | Make a typed item: `{kind, slug, title?, domain?}`. No page asks it: the Inbox makes one from a note. |
 | `POST /items/move-inbox` | Turn an inbox note into a typed item: `{id, toKind, toSlug?, toDomain?}`. Its title, text and properties go along, and the note moves to `inbox/triaged/` (`archivedAs`) with `filed_as` and `filed_kind`. A note that can't be read is refused (409) and stays. `warning` in the answer: the item was made, but the note is still in the inbox. |
-| `POST /missions/move` | Set a mission's `status:`. |
+| `POST /missions/move` | Set a mission's `status:`. 409 when `fromStatus` is another one by now. |
+| `GET /missions/record?id=`, `GET /missions/full?id=` | One mission for its panel, and for its own page. |
 | `GET /search?q&limit` | Full-text search, at most 200 results. `only=ids` answers the ids of all results. |
-| `GET /names?q&limit&kind` | Search by name across tasks, projects, missions, roadmaps, waiting reviews, Library items, lessons, jobs and sessions. Read only. Titles, keys, ids and slugs, never texts. Answers `{query, groups: [{kind, hits, total}], unread}`, the group of the best hit first; `limit` is per group (1 to 20, default 6). A hit is `{kind, id, title, hint, href, match}`, `match` marking the parts of the title and `hint` what stands beside it: a task's or project's key, a mission's or roadmap's project, what a waiting item or a lesson is in words, a Library item's path, a job's id, a session's source. Whole key or id first, then a title that starts with the text, word starts, anywhere in the title, then in a key or id; open before closed, then newest. Case and accents make no difference. The names are kept in memory and read again when their files change. What waits is the list the counts are made from (Inbound only as far as it was loaded before). What waits and the sessions are slow to read: once the last read is 30 seconds old, a question is answered from it and they are read again beside the answer. No page uses it yet. |
+| `GET /names?q&limit&kind` | Search by name across tasks, projects, missions, roadmaps, waiting reviews, Library items, lessons, jobs and sessions. Read only. Titles, keys, ids and slugs, never texts. Answers `{query, groups: [{kind, hits, total}], unread}`, the group of the best hit first; `limit` is per group (1 to 20, default 6). A hit is `{kind, id, title, hint, href, match}`, `match` marking the parts of the title and `hint` what stands beside it: a task's or project's key, a mission's or roadmap's project, what a waiting item or a lesson is in words, a Library item's path, a job's id, a session's source. Whole key or id first, then a title that starts with the text, word starts, anywhere in the title, then in a key or id; open before closed, then newest. Case and accents make no difference. The names are kept in memory and read again when their files change. What waits is the list the counts are made from (Inbound only as far as it was loaded before). What waits and the sessions are slow to read: once the last read is 30 seconds old, a question is answered from it and they are read again beside the answer. The palette asks it. |
 | `GET /tags` | Tags in use. |
+| `GET /health?scope=web` | Whether the dashboard, its scheduler and the shared MCP answer, with their version (`scope=web`: without asking the MCP). |
 | `GET /health/content` | The checks of Knowledge > Health, with their items. |
 | `GET /health/problem?id=` | One of them, for its panel. |
 | `GET /health/events` | An event stream: one message, at most every two seconds, after something under `content/` changed on disk. |
 | `GET /views` | The views of `views.yaml`. |
+| `GET /library/record?id=`, `GET /library/picture?id=` | One document, and a picture beside it ([library.md](dashboard/library.md)). |
 | `GET /library/events` | An event stream: one message, at most every two seconds, after a document changed on disk. |
 | `POST /library/events` | The next read looks at every file again: what Retry asks for. Writes nothing. |
 
@@ -765,6 +734,7 @@ Ids are workspace-relative paths without `content/`, for example
 | Route | Does |
 | --- | --- |
 | `GET /reports?filter=unread\|read&job&q` | List reports. |
+| `GET /reports/render?id=` | One report as HTML. No page asks it. |
 | `POST /reports/read` | Set `reviewed` on a report. |
 | `POST /bulk-read` | Mark reports read: `{ids}` exactly those, `{upToDate, job?}` every unread one up to a date. Answers `marked` and `failed`. |
 
@@ -788,7 +758,8 @@ Ids are workspace-relative paths without `content/`, for example
 | Route | Does |
 | --- | --- |
 | `GET /inbound` | Every `page: inbound` source and its rows, each with its `task` or `null`. |
-| `POST /inbound/archive` | Archive (done) or restore one row. |
+| `GET /inbound/record?id=` | One record for its panel (`<source>:<key>`). |
+| `POST /inbound/archive` | Archive or restore a row. The answer carries `previous`, the entry it replaced; a restore that sends it back writes it again (Undo). |
 | `POST /inbound/promote` | `{id, title?, project?}` with the row's `id`, the dashboard's own page only (403 `browser-only`). 201 `{task: {id, key, title, href}, created: true}`; 200 with `created: false` when the item has a task. 404 the item isn't loaded; 409 `reason: busy` while the task store is locked, `reason: unreadable` when the source, the tasks or their settings can't be read; 400 an id or a project that isn't valid. The project is the one sent, else the item's own when Dodd knows it, else the task settings' default, else none. |
 
 **Tasks**
@@ -798,18 +769,20 @@ Ids are workspace-relative paths without `content/`, for example
 | `GET /tasks?status&owner&project&label&q&open=1` | List tasks. |
 | `POST /tasks` | Create a task. `step` (`<roadmap>/<stream>:<step>`) also writes it into that roadmap step; one that has a task already is refused with 400 before anything is made, and `stepError` in the answer says that the task was made but the step not linked. |
 | `GET /tasks/links` | The missions and the free roadmap steps a new task can be linked to. |
+| `GET /tasks/record?id=` | One task for its panel. |
+| `GET /tasks/:id/sessions` | Where each session of the task ran, for its resume command. |
 | `GET /tasks/:id` | One task. Optional `?ifUpdated=<revision>` returns 409 if the revision no longer matches. |
 | `PATCH /tasks/:id` | Update fields, with `ifUpdated`. `null` clears a field. 409 returns the current task. |
 | `DELETE /tasks/:id` | Move the task and its comments to the trash. |
 | `GET /tasks/usage` | How the tasks use the settings: `statuses` and `priorities` (tasks per id, 0 included, open and closed), `unknownStatuses`, `unknownPriorities`, `unknownProjects` (`{label, open, total}`: labels that are no project), `withoutProject`, `broken` (task files that can't be read, in no other number) and `unread` (`{source, reason}`). See `docs/tasks-and-mcp.md`. |
 | `GET /tasks/settings` | The task settings (with the file's `mtime` and the registered projects' `identityRevision`) and the folders a project can link to. |
 | `PUT /tasks/settings` | Save them: `{settings, ifMtime, ifIdentity, remap?}`. `ifIdentity` is the `identityRevision` from the GET and is required. `remap` (`{statuses: {old: new}, priorities, projects}`) says where the tasks of a removed one go. Answers `moved` (tasks), `movedBy` (`{kind, from, to, count}` per status, priority and project move) and `notMoved` (`{id, reason, moves: [{kind, from, to}]}`: a save with the same `remap` moves them). A damaged `settings.yaml` is refused (400). 409 when the file changed, when a project manifest changed since the GET, or when `ifIdentity` is missing. |
-| `GET /projects/<KEY>/assets/logo` | The project's logo, when the manifest names a usable one (404 otherwise); always with the sandbox policy above. |
+| `GET /projects/<KEY>/assets/logo` | The project's logo, when the manifest names a usable one (404 otherwise); always with the sandbox policy of "Branding" in [project.md](dashboard/project.md). |
 | `PUT /projects/<KEY>` | Edit a project manifest's core metadata in place: `{patch, ifRevision}` (`name`, `status`, `kind`, `purpose`, `aliases`, `branding`, `ui.defaultTab`; `null` removes an optional field). Comments, untouched lines, a byte-order mark and the line ending survive; an `aliases` list that only grows is appended to in place. Only this project's file is written: another project's invalid file does not block the save and is named in `warnings`, but a new name or alias is refused (409, `reason: unreadable-identity`) while such a file's key cannot be read, and keys and aliases that can be read still count for the shadow check (`reason: shadow`). 409 `reason: stale` when the file changed since `ifRevision`, 422 `invalid`, 404 unknown key, 503 `busy` while another writer holds the lock. |
 | `POST /tasks/projects` | Add a project: `{key, name, description?, link?, color?, dir?, dirs?}`. |
 | `GET /tasks/trash` | Deleted tasks and notes. |
 | `POST /tasks/trash` | Restore one: `{kind: "task" \| "note", id}`. |
-| `POST /fs` | The path picker: `{op: "list", path?}` (a folder's sub-folders and files, and the places to start from; 403 outside the browsable places) or `{op: "stat", paths}` (folder, file, missing or outside). Names only. |
+| `POST /fs` | The path picker: `{op: "list", path?}` (a folder's sub-folders and files, and the places to start from; 403 outside the browsable places), `{op: "stat", paths}` (folder, file, missing or outside) or `{op: "reveal", path}` (show a file of the workspace in the file manager). Names only. |
 | `GET /tasks/:id/comments` | Comments. |
 | `POST /tasks/:id/comments` | Add a comment. The author is "me" from the dashboard, else the `x-dodd-actor` header, else "api". |
 
@@ -817,6 +790,8 @@ Ids are workspace-relative paths without `content/`, for example
 
 | Route | Does |
 | --- | --- |
+| `GET /sessions/list?q&where&project&status&by&before&limit` | One list over the sessions of Claude Code, Codex, T3 Code and the jobs, newest first ([sessions.md](dashboard/sessions.md)). |
+| `GET /sessions/record?id=` | One session for its panel (`<where>:<id>`). |
 | `GET /sessions?agent&detail&filter&project&since&limit&all` | List an agent's sessions (`agent`: `claude`, the default, or `codex`), or one session's detail. |
 | `POST /sessions/:id/track` | `{action: link\|create\|dismiss\|undismiss}`. |
 
@@ -825,9 +800,14 @@ Ids are workspace-relative paths without `content/`, for example
 | Route | Does |
 | --- | --- |
 | `GET /jobs` | Jobs with their state. |
-| `GET /jobs/:name?tail=N` | One job and its log tail. |
+| `GET /jobs/facts` | Of each job: whether it fails, since when it is on, the tokens of its last run and what runs it. Read only. |
+| `GET /jobs/outside` | The schedules that Claude Code, Codex and T3 Code keep. Read only. |
+| `GET /jobs/record?id=` | One job, or one of those schedules, for its panel. |
+| `GET /jobs/:name?tail=N&run=<id>` | One job with its last 20 runs, and the end of the log of its latest run or of that one. |
+| `GET /jobs/:name/log?run=<id>&from=<byte>` | A part of the log of a recorded run. |
 | `POST /jobs/:name/enabled` | `{enabled: true\|false\|null}`. `null` returns to the default. |
-| `POST /jobs/:name/schedule` | `{cron: "..."\|null}`. |
+| `POST /jobs/:name/schedule` | `{cron: "..."\|null, timezone?}`. `null` returns to the definition's schedule. |
+| `POST /jobs/:name/note` | `{note: "..."\|null, before?}`. `before` is what stood there when the typing began: another note is not replaced. |
 | `POST /jobs/:name/trigger` | Run now. **A Claude job spends tokens.** Returns `ran: false` if another run holds the lock. |
 | `GET /jobs/pause`, `POST /jobs/pause` | Read or set `scheduler.paused`. |
 | `GET /workspace-config` | The config path and its error, if any. |
@@ -836,7 +816,7 @@ Ids are workspace-relative paths without `content/`, for example
 
 | Route | Does |
 | --- | --- |
-| `GET /decisions?all=1` | List questions. |
+| `GET /decisions?all=1` | List the open questions, with `all=1` the others too. `not_read` names those whose files can't be read (`id` and a fixed `reason`, without a path); it is absent when there are none. |
 | `POST /decisions` | Ask a question. |
 | `POST /decisions/:id/answer` | Answer one. |
 | `POST /decisions/:id/withdraw` | Withdraw one. |
@@ -845,24 +825,30 @@ Ids are workspace-relative paths without `content/`, for example
 
 | Route | Does |
 | --- | --- |
-| `GET /projects/:key/settings`, `PUT /projects/:key/settings` | The settings form of a project of either kind, saved as one result (Project pages, above). The write takes only the dashboard page's own request. |
+| `GET /projects/:key/settings`, `PUT /projects/:key/settings` | The settings form of a project of either kind, saved as one result ([project.md](dashboard/project.md)). The write takes only the dashboard page's own request. |
 | `GET /projects/:key/source?id=` | One source of what agents are given of the project, in full, as its Context tab shows it. Only a source that this project may see. Read only. |
+| `POST /projects/:key/feeds` | Fetch the feeds of the project's Overview again: its **Refresh**. Only from the dashboard's own page. |
+| `GET /projects/:key/worktrees?limit` | The project's worktrees, as an installed pack's scan has them. Read only. |
+| `GET /projects/:key/documents/:tab`, `/projects/:key/app/capabilities`, `…/app/grants`, `…/app/actions` | The reports and the app of a project ([project-hub.md](project-hub.md)). |
+| `GET /project-context`, `GET /knowledge-updates`, `POST /knowledge-updates` | What agents are given of a project, and the updates of it ([project-context.md](project-context.md)). |
+| `GET /roadmaps?slug`, `POST /roadmaps/pr-status` | The roadmaps, and **Refresh** of a roadmap's pull requests ([roadmaps.md](dashboard/roadmaps.md)). |
+| `GET /counts` | The [shared counts](tasks-and-mcp.md#shared-counts). A source that can't be read is named in `unread`. Read only. |
+| `GET /feed` | What changed, newest first ([feed.md](dashboard/feed.md)). Read only. |
+| `/feedback` | The feedback reports ([feedback.md](dashboard/feedback.md)). |
+| `GET /versions/record?id=`, `GET /install/history`, `GET /install/update`, `POST /install/update` | A row of Versions and updates, the update history, and Update now ([versions.md](dashboard/versions.md)). |
+| `POST /packs/:id/enabled` | `{enabled}`: turn a pack on or off on this machine. Only from the dashboard's own page. |
+| `GET /activation`, `POST /activation` | What Dodd delivers and its approval ([activation.md](activation.md)). |
 | `GET /review/history` | Everything decided in Review, newest first, in pages (Review, above). Read only. |
 | `GET /review/queue` | Everything that waits for the owner in one list, each item with the calls that decide it (Review, above). Read only. |
 | `GET /review/record?id=` | One item as the panel shows it: its text as HTML, its files and the revision that a decision is bound to. Read only. |
 | `POST /review/reject-several` | Rejects 1 to 50 lesson candidates and ideas with one reason, each on its own (Review, above). Only from the dashboard's own page. |
 | `POST /review/ask-for-changes` | Keeps the owner's note with a lesson candidate, an idea or a knowledge update that waits; it decides nothing (Review, above). Only from the dashboard's own page. |
 | `GET /ties` | What waits for you and which agents work, per project, mission and roadmap step; `?project`, `?mission` or `?roadmap` (Ties, above). Changes no file of yours; reading the roadmaps removes presence records older than a day, as other readers of the agents do. |
-| `GET /inbound` | The Inbound feed. |
-| `POST /inbound/archive` | Archive or restore a row. The answer carries `previous`, the entry it replaced; a restore that sends it back writes it again (Undo). |
-| `POST /inbound/promote` | Make a task from one item, or answer with the one it has (Inbound, above). Only from the dashboard's own page. |
-| `GET /ci` | The cached CI tree, if a module writes one. |
 | `GET /lessons` | Lessons with rung, 14-day injections and recurrences; pending and recently decided candidates; the escalation report. |
 | `POST /lessons/candidates` | `{ cid, action }`: `accept` (with `edits`: id, title, summary, category, severity, prompt, tools, portable), `merge` (with `into`), `reject` (with an optional `note`, the reason), `admit` (offer a held-back candidate over the weekly budget). 400 with the validation errors when the lesson would not validate. Optional `expected`, for `merge` with `expectedInto`: the digests it was shown with; 409 with `reason` when the stored one differs (Review, above). |
 | `GET /lesson?id=` | One lesson in full, for its panel: its text, numbers, recurrences and sources. Not under `/lessons/`, where every name is a lesson's. |
 | `POST /lessons/:id` | `{ action: "verify" }` sets `last_verified` to today; `{ action: "escalate", rung: 4 \| 5 }` sets `always: true` or `guard: ask`. |
 | `GET /activity?days&kinds&limit` | Activity events. |
 | `GET /brief[?format=json]` | The short brief that the MCP `dodd_brief` returns, at most 3000 characters (the MCP server passes it on unchanged). Sections shrink in turn instead of the end being cut; sources the dashboard could not read are named as unknown. |
-
-Two routes have no caller in the UI: `GET /pulse` (an older aggregate) and
-`GET /reports/render`.
+| `…/events` of `/feed`, `/inbox`, `/missions`, `/overview`, `/projects` and `/roadmaps` | Event streams: one message after what the page shows changed on disk. |
+| `GET /pulse` | An older aggregate. No page asks it. |

@@ -27,12 +27,24 @@ are at the top of the file.
   An `act` that changes a file while the page is open waits for `listening()` first, and says `once: true`.
   A fixture that is a program of its own is started with `run("<file>", ...)`: it gets the same clock, and counted ids.
 - **It stays in its workspace.** The dashboard of a state refuses to run a job, to update and to restart, also with `open`.
+- **A part that only a phone has, or only a wide window:** `only: "phone"` or `only: "wide"`, for a state or for all of a
+  page. The command leaves out the other widths, and names the states that are then left without one.
+- **A page that has to break:** `breaks: "<message>"` names the one error in the browser that the state makes itself. Any other still
+  counts as a fault.
+- **A low window:** `height: 360` makes the window that high, and the picture shows the window, not all there is to scroll.
+- **Opening writes nothing:** in every state a page may send no request that writes and change no file of the workspace, up to the
+  state's `act`. `CACHES` in `e2e/lab/open.mjs` names the few files that may change, each with its reason; a test deletes them and
+  sees the same page. The normal run looks at each page's usual state, at one record of each kind and at every address of the menu,
+  `check` at every state.
+- **Nothing is cut off at the side:** `check` says it for every state, at 1920 and 390 px.
+- **The parts around every page** (menu, top bar, Search, Capture, More, messages, missing and broken pages, the tab's title,
+  old addresses) have their states in `e2e/lab/states/shell.mjs`, under the rows S01 to S12.
 - **Add a page:** copy `states/projects.mjs`, name its export like its row, and say something about every state of the row. The file is found by itself; `states/` holds nothing but such files.
 - **In CI** only `e2e/fixtures/lab.selftest.mjs` (the list is whole, the files are the same on every run) and
   `e2e/specs/40-lab.spec.mjs` run: each page's usual state, that no other state's words are on it, and one state twice.
-- **Every state of every page** takes minutes, so it runs only by name, in three parts side by side: `gh workflow run
-  browser-specs.yml --ref <branch> -f specs=lab-all-1`, and the same with `lab-all-2` and `lab-all-3`. A state that isn't
-  reached, or that has an error in the browser, is a failed test with its name.
+- **Every state of every page** takes minutes, so it runs only by name, in four parts side by side: `gh workflow run
+  browser-specs.yml --ref <branch> -f specs=lab-all-1`, and the same with `lab-all-2`, `lab-all-3` and `lab-all-4`. A state that isn't
+  reached, that has an error in the browser, that writes, or that cuts something off is a failed test with its name.
 
 ## Acceptance runner
 
@@ -148,45 +160,27 @@ against fixture pages that break exactly one rule and pages that keep it):
 
 | Assertion | Rule |
 | --- | --- |
-| `expectNotClipped` | No visible text or control extends past the viewport or past an ancestor that hides overflow. A short strip or a table wrapper that scrolls sideways is fine; a tall region that overflows by accident is not (the Tasks board is allow-listed). |
+| `expectNotClipped` | No visible text or control extends past the viewport or past an ancestor that hides overflow. A short strip or a table wrapper that scrolls sideways is fine; a tall region that overflows by accident is not (the Tasks board and code are allow-listed). |
 | `expectReachable` | After every scroller is at its end, no control near the bottom of the screen is under a fixed or sticky bar, sheet or the tab bar. |
 | `expectTargets` | Every control is at least 44px each way on the phone (a checkbox in a label counts as the label; inline links are exempt). |
 | `expectDetailPattern` | A detail opens as an inspector (desktop: inside the viewport) or sheet (phone: a dialog filling the screen with focus inside), has a `?param=` URL, and closes on Escape (dropping the param) and on Back without leaving the page. |
 | `expectSingleFrame` | A dialog is drawn once, with no second bordered box filling it. |
 | `expectPersisted` | A write is still there after a reload. |
 
-**The 17 cases**, each at 390x844 (touch, Android user agent) and 1440x900 (`layout.sweep` also at
-768x1024 and 1024x768):
+**The cases.** Each runs at 390x844 (touch, Android user agent) and 1440x900, unless it names other sizes (`kinds`: `tablet` 768x1024,
+`laptop` 1024x768, `low` 1280x720). `run.mjs --list` prints the files, and the first lines of a file say what it covers:
 
-| # | Case | Covers |
-| --- | --- | --- |
-| 1 | `shell.nav` | Every rail or More link, Back and Forward, deep links, unknown ids, 404s |
-| 2 | `capture.triage` | Capture, Inbox order, Process a note into a task |
-| 3 | `tasks.crud` | Create task, edit, status, comment, the four views, the inspector |
-| 4 | `tasks.from-roadmap` | A task from a step of a roadmap is the panel of the Tasks page |
-| 6 | `review.knowledge`, `review.activation`, `review.lessons` | The confirm box, the write, and the item gone from the queue |
-| 7 | `system.jobs` | The open job: run history with its logs, switch off and on, Run now |
-| 8 | `settings` | Task settings (rename, manifest-backed fields, Save bar), a pack in Versions |
-| 9 | `projects.hub` | Every hub tab |
-| 10 | `missions.roadmaps` | The mission inspector and its title, roadmaps |
-| 11 | `library`, `library.own-change`, `library.day` | The Library pages, an item beside the list; its own changes without a reload; days in the workspace's zone |
-| 12 | `inbound.sessions` | Inbound Details, a session's inspector, Back |
-| 13 | `palette` | Ctrl K, More, Search, query, Enter, Escape |
-| 14 | `empty` | Every main route in the empty workspace, and capture |
-| 15 | `layout.sweep` | 25 routes at four widths: clipping and reachability |
-| 16 | `shell`, `shell.collapse`, `shell.bar` | Every old and new address (final address, h1 in the top bar, rail destination, tab), the rail and bar sizes, search and Capture, the trail, keys 1-7, the phone header and tabs, a detail page without tabs, More; the bar at 768 |
-| 20 | `page.reads` | Opening a roadmap or a project sends only GET and changes no workspace file; its Refresh, and a failed one. Its own server and workspace |
-| 25 | `pictures.click`, `pictures.look`, `pictures.enforce` | A picture from another website: no request before the click, one after it, on every page that renders Markdown, also with `DODD_CSP=enforce`; the look, a failure, the owner's own pictures. Its own servers and workspace |
-| 27 | `page-kit.*` | What every list page does, on the kit's example page: address, count, states, focus, widths |
-| 28 | `roadmaps.*` | The Roadmaps list, its refresh when a file changes, and a roadmap's question answered on Review. Its own server and workspace |
-| 29 | `projects.*` | The Projects list: its numbers, order and states, the labels that are no project, and files that can't be read. Its own server and workspace |
-| 30 | `tasks.list`, `tasks.phone`, `tasks.address`, `tasks.panel`, `tasks.groups`, `tasks.broken`, `tasks.widths`, `tasks.many` | The Tasks list: its counts, groups and links, the open task beside it with text that is not saved yet, files that can't be read, widths, and 461 tasks. Its own server and workspace |
-| 31 | `record.*` | What every record of the kit does, on its example page: open and close, sheet, phone, keys, a window that changes its size, changes, typed text and leaving, its own page |
-| 32 | `inbox.*` | The Inbox list: waiting, processed and archived notes, the open note and its actions, text that stays while the list changes, and files that can't be read. Its own server and workspace |
-| 33 | `jobs.*` | The Jobs list: groups, states, schedules in the workspace's zone, old addresses, the read every minute with typed text, the switches, the scheduler's states, what can't be read, and Retry on a phone ten times. Its own server and workspace |
-| 36 | `overview.*` | Overview: its numbers and where they lead, quiet, late and unread, changes that show without a reload, new entries, keys, widths, old addresses. Its own servers and workspaces |
-| 37 | `library.*` | The Library list: filters, old addresses, Mark all read, the open document, typed text that is never lost, and files that can't be read. Its own server and workspace |
-| 38 | `review.list` and the other `review.*` of that file | The Review queue, its panel and an item's own page: every kind read and decided, several rejected or declined at once and in part, a paused set shown and approved, changed or decided elsewhere while open, late answers, a double press, posting in public, failures, stores that can't be read, a file that can't be shown, the window and the phone. Its own servers and workspaces, and a stub for `gh` |
+| What | Files in `e2e/specs/` |
+| --- | --- |
+| What is around every page: menu, top bar, tabs, trail, old addresses, titles, search, Capture | `01-shell-nav`, `02-capture-triage`, `13-palette`, `16-shell`, `18-phone-shell`, `18-dashboard-controls`, `18-inbox-review-behaviour`, `38-typed-text`, `41-command-palette`, `44-tab-titles` |
+| Closing a record and Back | `20-close-record` |
+| Layout: 25 routes at four widths, an empty workspace, a low window | `14-empty`, `15-layout-sweep`, `19-laptop-inspectors` |
+| What every list and record does, on the kit's example pages | `27-page-kit`, `31-page-kit-record` |
+| The parts of `@dodd/ui` | `20-ui-actions` to `34-ui-board` (each with `-ui-` in its name) |
+| One page | the file with the name of the page: `33-jobs-list` and `33-jobs-outside`, `36-overview`, `38-review-list`, `42-sessions-list` … |
+| Opening writes nothing, and no request leaves for a picture | `20-page-reads`, `25-outside-pictures` |
+| The start: the frame before the counters, what is kept across starts, a late script | `25-frame-first`, `33-kept-documents`, `41-late-script` |
+| Every state of a page (above) | `40-lab`, and only by name `41-lab-all-1` to `-4` |
 
 **Known failures.** A bug that exists today is a step wrapped in `bug("B01", title, fn, { on, reason })`
 and listed by id in `e2e/known-bugs.json`. While the id is listed the step must fail (the run stays

@@ -21,14 +21,26 @@ destination's tabs (Library, Lessons, Health); Dodd's own install is System > Ve
 - **The open document** (`?item=<id>`) stands beside the list above 1240px, in a sheet below that, and on a full page
   with Back on a phone. Opening it writes nothing. It is read again in place when its file changes. A link to one that
   was moved or deleted says that it no longer exists; one in a folder that can't be read says that instead.
-- **Old addresses:** `?view=` and `?kind=` become the filters that show the same. A view that no filter can say, such as
-  Today or Stale watch, shows everything and says so. `?layout=feed` is the list itself.
+- **Old addresses:** `?view=` and `?kind=` become the filters that show the same. For a view that no filter can say, such as
+  Today or Stale watch, the page says that the Library has no such view any more, and shows everything. `GET /api/items?view=` still answers
+  them. `?layout=feed` is the list itself. `?view=inbox` leads to the [Inbox](inbox.md), keeping `?item=` when it is an inbox note, and
+  the old address of the proposals is gone.
 
-**The document** has these tools: a status picker for missions (it edits the `status:` frontmatter in place); Copy path;
-Mark read for reports (or `m`); Process, Edit and Delete for the notes that wait in the Inbox.
+**The document** is the same beside the list and on its own page, `/library/item/<id>` (Open full page). Any file of the
+workspace's content opens there, also one the list doesn't have, such as another file of a session. It is only read here,
+except whether a report was read.
 
-Its details fold holds properties, links out and linked from. Hovering a `[[wiki-link]]` shows a preview. A broken link
-offers to create the missing item.
+- **Its header** has the title, type, age and place, which a press copies. A report says whether it was read, with **Mark
+  read** or **Mark unread** (or `m`); a failure says why. Everything else is changed where it is worked with, and the
+  header leads there: Open mission, Open in Inbox, Open in Lessons, Open roadmap, Open the task.
+- **Above the text** a line says what replaced it (`superseded_by:` there or `supersedes:` in the newer one). What else its
+  header holds is in the fold Details.
+- **Under the text:** a mission's sessions, the newest first; for a file of a session, the sessions before and after it and its
+  other files; the mission, project, job and tags; and in folds the sources, what cites it, the links out, what links it and
+  what it replaces.
+- **Links** to other documents open in the same place, and Back returns. Hover or focus shows a preview. Links and pictures
+  that count from the document's own folder work as well. One that leads nowhere is plain text that says so.
+
 A `[[name]]` matches an item's path, slug, file name, title, session or mission
 folder, or one of its frontmatter `aliases:`. When several items match, the one
 whose own slug, file name or title it is wins, then one that lists it as an alias,
@@ -37,6 +49,16 @@ then the most recently changed.
   its item. One that is missing, out of range or changed since it was cited is
   marked ([lessons.md](../lessons.md), "Source citations").
 - **Cited by:** the lessons and vault items whose `sources:` cite this item.
+
+**A captured note** is changed, processed, archived and deleted in the [Inbox](inbox.md).
+
+**Rendered Markdown** reaches a page through `components/ui/RenderedDocument.tsx`
+(`@dodd/ui`'s Document), which lets a picture from another website wait for a press.
+
+| Route | Does |
+| --- | --- |
+| `GET /library/record?id=` | One document as its panel and its page show it. |
+| `GET /library/picture?id=` | A picture that lies beside a document: known by its first bytes, at most 10 MB, inside the folders that the Library reads only. |
 
 **Kept across starts.** What the lists need of each document (its header, first
 heading and first paragraph) is kept in `.dodd/cache/kept/documents-<port>.json`, so
@@ -55,59 +77,17 @@ requests. What was deleted leaves it at the next change the dashboard sees, or w
 an hour. Another port's file or temporary file with no write for 7 days is removed.
 After three failed saves in a row the kept file is removed if it can be, and nothing
 more is saved until the next start. `next dev` keeps nothing. Delete the file at any
-time. Windows says when a file system has no change date (FAT, exFAT); macOS and
+time.
+
+After the lists the dashboard reads ahead for [Health](health.md): the tasks, the whole text of the notes, and their links. That is only held
+in memory.
+
+Windows says when a file system has no change date (FAT, exFAT); macOS and
 Linux give the modification date for it, and some network mounts (sshfs, for example)
 have no real change date either, so there a file replaced by one of the same size and
-date is not seen until it changes again. The number beside Review is not kept.
-
-**The inbox editor** edits a brain-dump note: its file name, title, properties,
-content and links.
-- What you type is kept in this browser until you save or discard it: also when the list or the note changes, at another
-  window width, on another page, after a reload, and when the note is gone. Opening another document, closing this one
-  and Cancel ask before they discard it.
-- What you type while a save is on its way stays in the form, marked as not saved yet, and a property that is filled in
-  but not added is saved, too.
-- When the note changed on the disk meanwhile, Save writes nothing and moves your text onto the newer version. Where both
-  changed the same part it shows the newer one, and Save waits: only "Replace it with mine" puts your text in its place.
-- Renaming the file rewrites every `[[link]]` to it in other documents.
-- "Link from…" writes a link into another document, after you confirm.
-
-`/library?view=inbox` redirects to [Inbox](inbox.md), keeping `?item=` when it is an inbox note.
+date is not seen until it changes again. That holds for the lists, the tasks and what Health checks: wiki links, session logs and the sources of the
+vault.
 
 The improvement ideas of sessions wait on [Review](../dashboard.md#review-review), and what was decided about them is in its
-History ([dashboard/review.md](review.md)). Where they come from: [shipping.md](../shipping.md), "Ideas from
+History ([review.md](review.md)). Where they come from: [shipping.md](../shipping.md), "Ideas from
 sessions".
-
-<!-- WAVE: to be merged into the text above -->
-
-# The open document of the Library
-
-It takes the place of "The document", its details fold and "The inbox editor" in [dashboard.md](../dashboard.md), "Library
-`/library`", until the two are put together. The list, its filters, `[[name]]`, sources and the file cache stand there as they are.
-
-**The document** is the same beside the list and on its own page, `/library/item/<id>` (Open full page). Any file of the
-workspace's content opens there, also one the list doesn't have, such as another file of a session. It is only read here,
-except whether a report was read.
-
-- **Its header** has the title, type, age and place, which a press copies. A report says whether it was read, with **Mark
-  read** or **Mark unread** (or `m`); a failure says why. Everything else is changed where it is worked with, and the
-  header leads there: Open mission, Open in Inbox, Open in Lessons, Open roadmap, Open the task.
-- **Above the text** a line says what replaced it (`superseded_by:` there or `supersedes:` in the newer one). What else its
-  header holds is in the fold Details.
-- **Under the text:** a mission's sessions, the newest first; for a file of a session, the sessions before and after it and its
-  other files; the mission, project, job and tags; and in folds the sources, what cites it, the links out, what links it and
-  what it replaces.
-- **Links** to other documents open in the same place, and Back returns. Hover or focus shows a preview. Links and pictures
-  that count from the document's own folder work as well. One that leads nowhere is plain text that says so; it no longer
-  offers to create the missing item.
-
-**A captured note** is changed, processed, archived and deleted in the Inbox. The Library's editor of notes is gone, with
-"Link from…" and its route `POST /api/items/link`.
-
-**Rendered Markdown** reaches a page through `components/ui/RenderedDocument.tsx`
-(`@dodd/ui`'s Document), which lets a picture from another website wait for a press.
-
-| Route | Does |
-| --- | --- |
-| `GET /library/record?id=` | One document as its panel and its page show it. |
-| `GET /library/picture?id=` | A picture that lies beside a document: known by its first bytes, at most 10 MB, inside the folders that the Library reads only. |

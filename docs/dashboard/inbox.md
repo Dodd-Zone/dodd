@@ -27,7 +27,7 @@ processed, archived or deleted (`GET /api/inbox/events`), and no note opens by i
   The panel then says what was made, with a link to it. Pressing it in a second tab returns the task the note already
   became and creates nothing more. Another kind of item gets the title, the text and the properties of the note, and the
   note itself stays under *processed*. Where it can't be taken out of the Inbox, because another program holds the file,
-  say, a message says so, and Create task can be pressed again without making a second one. **Process** at a note in the
+  say, a message says so, and Create task can be pressed again without making a second one. **Open in Inbox** at a note in the
   Library leads here, too.
 - **Archive** moves the note to `inbox/triaged/`, with a reason if you give one (`POST /api/inbox/archive`). **Undo** in the
   message takes it back, and so does **Move back to the Inbox** at the archived note, on any later day (`POST

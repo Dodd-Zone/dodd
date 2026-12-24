@@ -1,4 +1,4 @@
-# Missions `/missions`
+# Missions `/missions`, `/missions/<slug>`
 
 The list of missions, built with the page kit (frame `0044`, `components/missions/MissionsList.tsx`). An old
 `/missions?view=map` link shows the same list.
@@ -20,9 +20,21 @@ folder's name. So a copy, a fresh checkout or an edit of many files at once make
 - **Waiting on me** and **Agent working now** come from `GET /api/ties`, which the browser reads after the page (`useTies`).
 - **Checkpoints by stream.** A checkpoint is a step of a roadmap stream whose `mission` names the mission (a stream with none
   belongs to its roadmap's one mission, when the roadmap names exactly one). Nothing is stored: they are the steps `/roadmaps` shows. The
-  first stream with work left is open. A step says whether it can begin, or what it waits on;
-  an open one without a task also whose it is and by when.
-- **Open tasks**, the most urgent first, and **Linked records**: the project, the roadmaps and the README in the Library.
+  first stream with work left is open. A step says what it says on its roadmap: Waiting while a question or an action of yours
+  holds it, Late once its day has passed. By when it was due stands beside it then, also with a task and also while it waits or is
+  blocked. It says whether it can begin, or what it waits on; an open one without a task also whose it is and by when.
+- **Open tasks**, the eight most urgent with a link to the rest, and **Linked records**: the project, the roadmaps and the README, which leads
+  to the mission's own page. So does **Open full page**.
+
+**The mission's own page** (`/missions/<slug>`, frame `0054`, `components/missions/MissionPage.tsx`):
+- Under the title when it started, its last activity and an agent that works on it now. Three numbers lead to their sections:
+  checkpoints done, open tasks (yours and the agents') and what waits on you.
+- **Waiting on me**, **Checkpoints** by stream (a stream with work left is open, its roadmap is a link in its header; a step says
+  the same as in the panel) and **Tasks**, the finished ones folded. A link to `#waiting`, `#checkpoints`, `#tasks` or `#readme` leads
+  to that section.
+- **README**: the file as it stands, without its first heading (the title stands over the page already), with its frontmatter folded as
+  "Details" and its path to copy. It stands beside the work where the window is wide.
+- A task opens over the page (`?task=<id>`), and closing it leads back to the mission.
 
 **What belongs to a mission.**
 - A task belongs to a mission when its `links` has `[[<the mission's folder
@@ -32,4 +44,4 @@ folder's name. So a copy, a fresh checkout or an edit of many files at once make
   shows on the one its task project's `link` is about, when that is a mission.
 - A mission whose README has `project: <KEY>` shows that key, and the project
   filter matches it.
-- What waits on you is at the mission as "Ties" below says. What belongs to no mission is on Review and Tasks.
+- What waits on you is at the mission as "[Ties](../dashboard.md#http-api)" says. What belongs to no mission is on Review and Tasks.

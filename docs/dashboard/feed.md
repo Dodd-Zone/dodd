@@ -21,12 +21,15 @@ is also the description of the row's link.
 - `?since=24h|7d|30d|90d` has no control. The page says the range ("The last 7 days"), with a Clear of its own.
 - `?days=` and `?area=`, the names of v0.50 to v0.60, move to `?since=` and `?type=` (`decision` is `review` now).
 - The server filters, so a new choice is read again. The rows from before stay until then, and "Searching…" stands beside the
-  first day; without an answer they stay, with Retry. "N of M" stands
-  in the toolbar only when all events are on the page. A source that can't be read (damaged, or not allowed) is
+  first day; without an answer they stay, with Retry. The number in the toolbar
+  is the number of rows on the page: "50+" when there are more events, "12" when a search or a filter shows all it finds, and "120 of 120" when
+  every event is on the page. A phone shows it under the open filters, as on every list. A source that can't be read (damaged, or not allowed) is
   named above the rows, and the others stay; a missing one is empty.
 - New lines of the activity log and installed updates appear by themselves (`GET /api/feed/events`), job runs and sessions with the next
   read. They don't move the row under the pointer or with the focus, or what is being read further down.
-- An empty "Who: Me" says since when Dodd records who did something.
+- An empty "Who: Me" says that there are no events by you, and since when Dodd records who did something.
+- What can't be read of an agent's folders (one of several, a project's folder, a damaged file) is said above the rows, and the other
+  sessions stay. A further folder that is only missing is named on the Sessions page, not here.
 
 **The feed's read** (`GET /api/feed`, for the Overview and a project's page; Feed calls
 its loader): `?type=` (task, mission, roadmap, review, inbox, session, job, release), `?project=` (keys; `none` is a row
@@ -60,10 +63,9 @@ load. A store that can't be read is named in `unread`.
   agents' sessions and installed releases are read from the stores that keep them.
 - **Names.** `title` is what the record is called now: "ATLAS-7 Its title" for a task, the title of a mission or a note.
   A record that is gone keeps the log's. A comment is plain words without markdown's marks, cut at a word with "…" (a long
-  address inside it); one that an older version cut at 140 characters gets the sign, too. One that is only a picture says its
+  address inside it); one that an older version cut at 140 characters gets the sign, too. What stood in backticks stays as it was written. One that is only a picture says its
   description, or "a picture". `?q=` finds a task, a mission and a session also by their id ("T-0001").
-- **Titles of sessions.** From the agents' own files (as in Sessions, and also for the short ones that its list leaves out),
-  else from the session's own log. `href` is the session's page, without a transcript the page of its log in the Library,
+- **Titles of sessions.** Those of the Sessions list, letter for letter, up to 200 characters; else from the session's own log. `href` is the session's page, without a transcript the page of its log in the Library,
   and `null` without both.
 - **Rows.** A burst of edits to one task is one row (15 minutes from the first). Three things fold by six hours of the
   clock (UTC). Such a row stands at the time of its last event, its `detail` begins with "since 10:00", and its `id` stays
@@ -79,18 +81,3 @@ load. A store that can't be read is named in `unread`.
     only where all have the same. `ref` and `href` are `null`. Not with `?q=` or `?type=session`.
 
   The log is read a month at a time, and a month again only after its file changed.
-
-<!-- WAVE: to be merged into the text above -->
-
-# Feed: the number in the toolbar, titles and sources
-
-This text belongs to "System" in [dashboard.md](../dashboard.md) and is put together with it before the release. It replaces what stands
-there about "N of M" and about an empty "Who: Me".
-
-- The number in the toolbar is the number of rows on the page: "50+" when there are more events, "12" when a search or a filter
-  shows all it finds, and "120 of 120" when every event is on the page. A phone shows it under the open filters, as on every list.
-- An empty "Who: Me" says that there are no events by you, and since when Dodd records who did something.
-- The sessions of Claude Code and Codex are the ones of the Sessions list, with the titles they have there, letter for letter. The Feed ends a title after 200 characters.
-- What can't be read of an agent's folders (one of several, a project's folder, a damaged file) is said above the rows, and the other
-  sessions stay. A further folder that is only missing is named on the Sessions page, not here.
-- Comments, questions and answers are plain words. What stood in backticks stays as it was written.

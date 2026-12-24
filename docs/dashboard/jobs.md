@@ -18,8 +18,12 @@ next run and its last ten runs.
   "Would run daily at 07:00" and has no next run.
 - **Address:** `q` (every word, in the name, id, what it does, purpose, group, source or your note), `status` (failing, on,
   off), `source`, `runner` (agent, script) and `job`, the open one. Older addresses lead to the new ones: `/pulse`,
-  `?tab=jobs`, `?jq=`, `?jstate=` and `?jrunner=`; `?jcat=` and `?jgroup=` have no successor and are dropped.
-  `?tab=activity` is Activity > Feed.
+  `?tab=jobs`, `?jq=`, `?jstate=` and `?jrunner=`. `?tab=activity` is Activity > Feed. Three of them have no filter of the same kind:
+  - `?jcat=<category>` becomes a search for that word (`q`), added to what `?jq=` searched for. The search reads the
+    category, so it finds every job of that category, and also a job that has the word elsewhere, such as in its name.
+  - `?jstate=elsewhere` becomes `status=elsewhere`. The page shows no job and says `Status has no "elsewhere"`, with
+    **Clear filters**. A job that runs elsewhere reads "Runs elsewhere" in its row.
+  - `?jgroup=` is dropped. The list is grouped by where a job comes from and what it is for.
 - **Read again** every minute while the page is visible; "Updated 1 min ago" beside the title says how old it is. What is
   open, typed or focused stays. The page first asks `GET /api/health?scope=web`: without an answer, or with one from another
   build, nothing is loaded and the line grows old. The next click loads the new build.
@@ -34,42 +38,16 @@ next run and its last ten runs.
   history of runs (then states and runs are "unknown" and "unavailable", never 0; the groups and what a job does stay, from
   its definition). If the jobs can't be read at all, the
   page says so and **Retry** reads them again.
-- **The open job** (`?job=<name>`; beside the rows above 1240px, a sheet below that, a full page with Back on a phone; a name
-  with no job shows "Job not found"):
-  - the run that a link names (`?job=<name>&run=<id>`, as in Activity > Feed), however old: when, outcome, error and the
-    end of its log. It goes from the address when another job is opened or the job is closed;
-  - what the job does: one sentence, and the full `description` in a fold;
-  - the note ("Why it is off" for a switched-off job): saved to `jobs.<name>.note`
-    when you leave the field. The page keeps what you type here and in Change schedule for each job until it is saved or
-    cancelled: when the list is read again, filtered or shown at another width, while another job is open, and when the
-    job's state can't be read or the job itself goes away. What could not be saved is said, with the name of the job;
-  - "Needs attention" for a late, failed or degraded switched-on job: the failure
-    streak, the error and the blocked tools;
-  - facts as label and value rows: schedule, next run, source, runner, last success,
-    30 days (completed, failed and interrupted runs add up to the number of runs; refused, missed
-    and skipped ones are named apart as not started; [jobs.md](../jobs.md), "Run outcomes");
-  - the last run, and the **run history**: the last 20 runs, newest first (when,
-    trigger, outcome, duration, cost for Claude), each with its own log on demand
-    (`GET /api/jobs/<name>?tail=200&run=<id>`, which reads only a log path run-state
-    recorded for a run of this job, of any age);
-  - a footer with the switch "Runs by itself" (writes `jobs.<name>.enabled`;
-    switching on records the fire that just passed as skipped, so the job first runs at
-    its next fire), Change schedule (writes `jobs.<name>.cron` and `timezone`; hourly, daily,
-    weekdays, weekly or a cron expression, with the time picker) and **Run now**, which
-    asks first, in the footer, for a Claude job. A job another scheduler runs has none
-    of these.
-- Module sources with `page: pulse` render below the list. (`pulse` is the config value;
-  it means System > Jobs.)
-
-<!-- WAVE: to be merged into the text above -->
-
-# System > Jobs: the open job, and the schedules of other tools
-
-This takes the place of "The open job" in [dashboard.md](../dashboard.md), "System", until the parts of that file are put together.
-
 - **Restart needed** marks a job whose definition was edited or added since Dodd was started. Its row, its panel, the counts and Run
   now go by the definition that runs until then.
-- **The open job** (`?job=<name>`, frames `0047`, `0049`; `components/jobs/job-kind.tsx`) is a record of the page kit. From top to bottom:
+- Module sources with `page: pulse` render below the list. (`pulse` is the config value;
+  it means System > Jobs.)
+- **On a narrow list** (up to 750px) only the sources have a header. One of a purpose is there while its jobs are folded away, and stays
+  after it was opened by hand, so that it can be folded again.
+
+## The open job
+
+- **The job** (`?job=<name>`, frames `0047`, `0049`; `components/jobs/job-kind.tsx`) is a record of the page kit. From top to bottom:
   - its name, state, source and what runs it, by the same rules as the row;
   - **Needs attention**, only when something is wrong: failed (how often in a row, and why), late, a schedule or a definition that
     can't be used, tools that were refused to the agent, a restart that is needed. A job whose definition breaks while Dodd runs does
@@ -96,8 +74,6 @@ This takes the place of "The open job" in [dashboard.md](../dashboard.md), "Syst
   into, is then "can't be read" and never "gone". The list says the same: without that file no job can be paused or run by hand, so
   "Pause all jobs" is not there, and a question that it had asked is closed.
 - **What came of it is said**, also to a screen reader: how a run of Run now ended, and that a schedule was saved.
-- **On a narrow list** (up to 750px) only the sources have a header. One of a purpose is there while its jobs are folded away, and stays
-  after it was opened by hand, so that it can be folded again.
 - **No answer to Run now** (the connection broke, or a proxy gave up waiting) is told as "the job may be running", not as "not run".
 
 ## Schedules that other tools keep
@@ -122,15 +98,3 @@ one page says what runs by itself. Dodd doesn't own them: it switches none, star
 - **Search and filters** take these rows as the others. Source has `claude-code`, `codex` and `t3`, also where a tool has none. They count
   as Runner: Agent, and as On or Off, never as Failing: Dodd doesn't know how their runs went. The numbers in the menu and on the Overview
   are of Dodd's own jobs.
-
-**In the page kit** (`ListPage`, dashboard.md, "A list"): in a list of two levels a group whose `head` returns null has its rows right under
-the outer header, and an outer group in `within.last` can stand without a row (`stands`), with an alert under its header (`top`), where its
-source can't be read.
-
-In the end-to-end suite (dashboard.md, "End-to-end suite"):
-
-| # | Flow | Covers |
-| --- | --- | --- |
-| 7 | `system.jobs` | The open job: its runs with their logs, switch off and on, Run now |
-| 33 | `jobs.*` | The Jobs list: groups, states, schedules in the workspace's zone, old addresses, the read every minute with typed text, the switches, the scheduler's states, what can't be read, and Retry on a phone ten times. The open job: ways in and out, typed text, the switch and Run now with their questions, its runs and their logs. Its own server and workspace |
-| 33 | `jobs.outside.*` | The schedules of Claude Code, Codex and T3: groups, words, the panel and its addresses, a tool that can't be read and Retry, one with none, search and filters, 360 and 390 px. Its own server, with made-up stores of the tools |

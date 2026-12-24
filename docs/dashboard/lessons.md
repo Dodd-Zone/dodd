@@ -6,7 +6,8 @@
 title, how it is delivered, its deliveries in 14 days, its recurrences, and when a session last got it. `q`, `status`
 (`waiting`, `recurring`, `working`, `unused`, `inactive`), `category` and `lesson`, the open one, are in the address.
 - **The open lesson** stands beside the list above 1240px, in a sheet below that, and on a full page with Back on a
-  phone: its summary and the text of its file, how sessions get it, its numbers with every recurrence (the newest first, each a
+  phone: its summary and the text of its file, how sessions get it, the words in a message that set it off, the folders that it is
+  limited to and, in the fold "Which tool calls", the patterns of its file, its numbers with every recurrence (the newest first, each a
   link to the session log that names it), why it should be made stronger, and its file and `sources:`, each with a button that
   copies the path from the workspace's folder. **Mark verified** sets `last_verified` to today. **Give it to every session**
   (rung 4) and **Ask before matching tool calls** (rung 5) apply a proposed escalation: each asks first, and is approved at
@@ -17,12 +18,12 @@ title, how it is delivered, its deliveries in 14 days, its recurrences, and when
   While lessons are paused, a line says so and every lesson waits for approval. Opening the page writes nothing.
 - **What waits** is decided in Review and only linked above the list, with its number: the lesson candidates
   (`/review?kind=candidate`) and the changes of lessons (`/review?kind=lesson`). A single one opens at once. The old
-  addresses of the queue (`?tab=queue`, `?candidate=<id>`) lead there. A candidate isn't edited on the page any more: Accept writes
+  addresses of the queue (`?tab=queue`, `?candidate=<id>`) lead there. A candidate isn't edited on the page: Accept writes
   its own wording, "Ask for changes" sends a note, and `lessons.mjs accept` takes other texts (`--use-suggestion`: the advised ones).
 - **What the last intake could not read** is named above the list, file by file, with the reason
   ([lessons.md](../lessons.md), "The queue").
-- **Lesson approval** moved to Review in v0.53 (Q84): `/review/lessons` (frames 0161 and
-  0129); `/library/lessons?tab=pending` redirects there, and a line above the Lessons list links there. The waiting changes are a narrow
+- **Lesson approval** has an older page under Review, `/review/lessons` (frames 0161 and
+  0129), where `/library/lessons?tab=pending` leads. The waiting changes are a narrow
   list; the selected one (`?lesson=<id>`, else the first) sits beside it (on a phone it opens on
   its own, with Back), with the approved and proposed value of every changed field (a new
   lesson says "No approved version" once and lists each field with its proposed value), the

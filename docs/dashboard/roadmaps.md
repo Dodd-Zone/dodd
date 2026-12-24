@@ -18,18 +18,26 @@ A roadmap's own page (frame `0055`, `components/roadmaps/RoadmapPage.tsx`) says 
 and writes nothing of the workspace. The header has the state, the percent done, a "Drifting" warning when steps disagree with
 their tasks (press it for what it means) and, with more than one stream, a card per stream that opens it. The toolbar searches
 steps and shows Open (the default), Done or All; both are in the address, as is the open task (`?task=`). Each stream is a fold,
-open while it has open steps, with its count, its progress and its mission; a finished one is folded. A step is one row: its
-state, title, task key, pull requests, how late it is, or "Decide in Review" when a question waits for you. A row with a task
-opens it over the page, in the panel of the Tasks page; a step without a task is no link. A dropped step is in no count and shows only under All. `j`/`k`
+open while it has open steps, with its count, its progress and its mission; a finished one is folded. When every stream names the same
+mission, the header says it once and the streams don't. A step is one row: its state, title, task key, pull requests, how late it is.
+It says "Decide in Review" when a question of its own task waits for you, and "Waiting on you" when the roadmap names an action of yours
+for that task. What a session asked or left behind is at the mission and the project, and at no step (`lib/ties.ts`).
+
+A row with a task opens it in the panel of the Tasks page: beside the steps from 1241px, where the search, the filters and the other
+steps stay usable, over the page in a narrower window, and as the page on a phone. Opening and closing it leaves the page where it was, with
+the focus back on the step. A step without a task is no link. A dropped step is in no count and shows only under All. `j`/`k`
 step through the rows, `#stream-<id>` and `#phase-<stream>-<phase>` open the stream they point into, and the page reads again
 by itself when a roadmap file changes. A stream, task or section that can't be read is named where it would stand, and the rest
 stays. An unknown roadmap answers 404.
 
-Owner actions are not on this page: they are in Review ("Owner actions of roadmaps"), where questions are answered too.
+The texts and titles of a roadmap's files stand without the marks of code, links and emphasis; a link's address stands in brackets behind
+its words (`lib/roadmap-words.ts`). Under "Next" and in its own sections they are formatted.
+
+Owner actions have no list on this page: they are in Review ("Owner actions of roadmaps"), where questions are answered too.
 
 Opening a roadmap only reads. A step's GitHub pull request links show the cached state from two files,
 `.dodd/cache/roadmap-prs.json` and the Inbound GitHub result, read by one reader (`@dodd/roadmaps/pr-states`): the newer
-wins, and merged stays merged. A state older than a day says so. The header says how long ago it was checked, or that it was
-not. Its **Refresh** button asks `gh` (`POST /api/roadmaps/pr-status`, 25 pull requests a press, longest ago first, and it
+wins, and merged stays merged. A state older than a day says so. The header says how many states are known and since when ("40 of 260 pull request states checked, 2 hours ago"),
+or that none was checked. Its **Refresh** button asks `gh` (`POST /api/roadmaps/pr-status`, 25 pull requests a press, longest ago first, and it
 says how many are left; a merged one is not asked again) and says so when `gh` is missing, offline or refused. Nothing
 refreshes them on a timer.

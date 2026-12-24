@@ -10,8 +10,9 @@ past its day says **Overdue**; one that waits keeps saying Waiting. A finished t
 read is a row of its own before all others ("File can't be read", with its path). Nobody knows its project, owner or
 status, so no filter counts it: where one is set, a line above the rows names the file instead.
 
-The groups are by project; **More** in the toolbar groups by status, priority or owner, or not at all, and leads to
-Task settings. A header gives all open tasks of its group and how many of the group are done, also while a filter hides
+Sorted by due date, as the list opens, the groups are Overdue, This week, Later and No date; in any other order they are the
+projects. **More** groups by project, status, priority, owner or due date, or not at all, and leads to Task settings. On a phone the
+open filters have List and Board. A header gives all open tasks of its group and how many of the group are done, also while a filter hides
 some of them. Which groups are closed is kept in the browser; a link to a task in a closed one opens it. 50 rows are
 drawn at first, then Show more.
 
@@ -27,10 +28,21 @@ project is written under that default one, so while there is one the field can't
 is cancelled, also after a refusal, which says at each field what is wrong. The new task opens beside the list, or, where somebody went on to
 another page meanwhile, is offered by the message.
 
-**Board** (`?view=board`) draws the same found tasks as a column per status in the task settings (closed ones show the
-last 14 days). Drag a card to change its status; with `?group=`, each group is a lane, and dragging a card to another
-lane moves it to that project, priority or owner. The columns are at least 200px wide; when they do not fit, an edge
-fade and a line of text under the board say it scrolls sideways.
+**Board** (`?view=board`, `components/tasks/board/`, sheet 06) draws the found tasks of the list as cards, a column for each status that the
+task settings put on the board, also while it is empty. A closed status shows the last 14 days. What is not on the board (older ones, tasks
+of other statuses) is counted under it with a link to the list; for the older ones that is the list of all finished tasks. A column that is
+empty because of a filter says "None found". A file that can't be read is named above it. The board has no
+lanes: `group` belongs to the list. In a column, the task that is due first stands first, or what `sort` says.
+
+A task of yours goes to another status by its handle, with a mouse also by the card itself, or with the keys: Space lifts it, ← and →
+choose a column, Space drops it, Escape leaves it. An agent's task has a lock: only agents change theirs. A card stands where it was
+dropped at once; its place in the column is the sorted one, and it is scrolled into view. A second move of the same card waits for the
+first. With a task open beside the board, j and k go to the card after and before it. When a move is refused or the task was changed
+elsewhere, the card goes back to where the task is, and it and a message say so.
+
+The cards scroll in their columns, so the page keeps its height with hundreds of them. Where the columns don't fit, the board scrolls
+sideways, and an edge fade says at which side there is more. Back returns from the board to the list. A card shows the key, the title, the
+owner, when it is due, its priority and what it waits for; its checklist and labels are in its panel.
 
 **Work scopes.** One module, `@dodd/tasks/selectors` (`packages/tasks/src/selectors.ts`), says which tasks
 each displayed count stands for. A scope is a rule over one task and today's date, never over what another list
@@ -54,9 +66,8 @@ capture times and the Sessions day groups all use it.
 | `ready` | Owner AI, open category, with a `## Brief`. |
 | `overdue-ready` | Overdue and ready. |
 
-Open tasks per project (the project table on Tasks, Settings, the brief's "Open by project" line) count the
-`open` scope; the table's link is `scopeHref("open", { project })`, and its tooltip gives the total with finished tasks.
-A project's count, its filter, its group lane and MCP `task_list` `project` go through one resolver
+Open tasks per project (the list of projects, a project's page, the brief's "Open by project" line) count the
+`open` scope. A project's count, its filter, its group and MCP `task_list` `project` go through one resolver
 (`projectResolver` in `packages/tasks/src/settings.ts`, `projectKeyOfChoices` in the browser): a label a
 registered project claims as its name or an alias (a former key such as `OLDAPP` under `APP`) counts and
 lists under that project's key. A label whose project identity is broken (an invalid manifest), or that
@@ -68,11 +79,11 @@ URL parameters (`lib/pages/task-fields.ts`; what is at its first value is left o
 | Parameter | Values |
 | --- | --- |
 | `view` | `list` (first), `board` |
-| `group` | `project` (first), `status`, `priority`, `owner`, `none` |
+| `group` | `due` (first in the order by due date), `project` (first in any other order), `status`, `priority`, `owner`, `none`; the list only |
 | `project` | one or more keys, comma separated, aliases included; `none` for tasks without a project |
 | `owner` | `me`, `agent` |
 | `status` | `open` (first), `closed` (every closed status), `all`, or one or more status ids |
-| `sort` | `due` (first; the projects then stand by their earliest date), `priority`, `updated`, `created`, `title` |
+| `sort` | `due` (first; projects chosen as the groups then stand by their earliest date), `priority`, `updated`, `created`, `title` |
 | `q` | words in the id, key, title, project, labels or notes |
 | `task` | the open task |
 | `due` | `overdue`, `today`, `week` (today to 7 days ahead), `none` |
@@ -98,17 +109,17 @@ the title and the properties under it, notes and brief, checklist, linked record
   task. Giving a task to an agent asks first, as only agents can change it then.
 - **Delete** moves it to the trash, with Undo in the toast. The address of a task in the trash offers Restore from trash, as does
   a panel whose task went there while it was open.
-- The checklist is the task-list items in the notes. The shown notes leave it out when all of it stands in one place and
-  no item has a link or code in it.
+- The checklist is the task-list items in the notes. The web links of an item stand under it, and code in one stands as it was written. The
+  shown notes leave the checklist out when all of it stands in one place and no item has a picture or a link to another document in it.
 - Missing, damaged and unreadable are told apart for every source: comments, roadmaps, missions, working agents, settings, the file itself.
 
-A roadmap opens the task of a step in the same panel, as a sheet over its page (on a phone it is the page), with `?task=` in its address.
+A roadmap opens the task of a step in the same panel: beside the steps from 1241px, as a sheet below that and as the page on a phone, with
+`?task=` in its address. A mission's own page opens it as a sheet.
 
-**References** are files and folders on this machine the task is about. "Add files or folders" opens the path picker: places to start from (the workspace,
-the org folder around it, the repos beside the org folder, the core), a folder's
-sub-folders and files to open or tick (several at once, files and folders mixed),
-"Pick this folder", and a field to paste a path. It opens in the task's project's
-working directory. A browser's own file dialog never tells a page where a file is, so the
+**References** are the files and folders on this machine the task is about, with its links. "Files and folders" in the form is a text with one
+path in a line. **Create task** and the folders of a project in its Settings have the path picker (`PathPicker` of `@dodd/ui`): a path is
+typed, pasted, or found by going through the folders, from the workspace, the org folder around it, the repos beside the org folder or the
+core. A browser's own file dialog never tells a page where a file is, so the
 picker browses through the dashboard (`POST /api/fs`, names only; no file is read
 or uploaded). It only lists the workspace, the org folder, the core, the workspace's
 Claude memory folder, git repositories directly beside the org folder and any folder
@@ -120,5 +131,5 @@ answers 403. A network (UNC) or device path (`\\server\share`, `\\?\`, `\\.\`) a
 and so does a path through a link whose target is one: the dashboard never asks the file system
 about it, so a request cannot make the PC open a network connection. Folder names are compared
 as written on disk, so a name that only folds onto a root's name (a Unicode case variant) is a
-different folder and answers 403. Each reference shows whether it is a folder, a file, missing
-or outside those places (not looked at) now, with a copy button.
+different folder and answers 403. Each reference can be copied, and says when it "no longer exists" or lies "Outside the folders Dodd reads"
+(it is not looked at then).

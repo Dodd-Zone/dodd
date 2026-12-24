@@ -1,7 +1,16 @@
 # Feedback `/system?tab=feedback`
 
-**Feedback reports** (`/api/feedback`; the dialog is below, the list comes with the redesign): what the
-user or an agent writes down as wrong or missing in Dodd. Each report is one folder,
+What the user or an agent writes down as wrong or missing in Dodd. The page lists the reports kept in the workspace, newest first, with a search and
+the filters Kind, Who and Status (`?q=&kind=&who=&status=`).
+
+- A row opens the report beside the list (`?report=<id>`): the texts, the page and record, the technical
+  details as they were kept and the picture. Nothing is sent.
+- A waiting report of an agent has the way to Review, where it is kept or rejected.
+- A report that can't be read has its row at the top and is rejected there, which deletes its folder for
+  good.
+- The message "Feedback kept" of the dialog has "Open", which shows the new report here.
+
+**A report** (`/api/feedback`) is one folder,
 `.dodd/feedback/<id>/`, with `report.json` and, if the user added one, the picture. **Nothing is
 sent anywhere.** A backup that includes `.dodd` includes them; an older Dodd ignores the folder.
 - A report has a kind (`looks-wrong`, `doesnt-work`, `confusing`, `missing`, `idea`), what happened and
@@ -36,18 +45,3 @@ the report; nothing is sent.
   answer"), or the kind of an error. No message and no query. The last 10 are held in memory until a reload.
 - The record is the address without a typed search (`?q=`). It is a field of its own, not a part of the
   technical details.
-
-<!-- WAVE: to be merged into the text above -->
-
-# System > Feedback
-
-`/system?tab=feedback` lists the feedback reports kept in the workspace, newest first, with a search and
-the filters Kind, Who and Status (`?q=&kind=&who=&status=`). What a report is, and the dialog that writes
-one, stand under "Feedback reports" in [dashboard.md](../dashboard.md).
-
-- A row opens the report beside the list (`?report=<id>`): the texts, the page and record, the technical
-  details as they were kept and the picture. Nothing is sent.
-- A waiting report of an agent has the way to Review, where it is kept or rejected.
-- A report that can't be read has its row at the top and is rejected there, which deletes its folder for
-  good.
-- The message "Feedback kept" of the dialog has "Open", which shows the new report here.

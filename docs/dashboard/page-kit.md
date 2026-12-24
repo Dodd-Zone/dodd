@@ -63,18 +63,17 @@ return <MissionPage slug={slug} view={loadMission(slug)} />;
   can't be read only when it is one of `sources`: those that can belong to a record of this page), `ties.now` in its
   rows, and `TiesContext` for the record. It is read after the page, with every reading of it and once a minute.
 - **Links to other records** are `<LinkedRecords links={[{ what: "Project", label, href }]} />`, the last section.
-- **A tab** inside a page replaces the history entry (`PageTabs`), so Back leaves the page. The tabs of a project don't: each is a page of its own.
+- **A tab** replaces the history entry, so Back leaves the page ("[Tabs and Back](#tabs-and-back)" below).
 - **A toast** is `toast("Archived")` from `components/shell/ToastHost.tsx`, on any page.
 
 `app/page-kit-record` is the example, with made-up records, and `e2e/lib/record.mjs` has the checks that the
 browser test of every such page runs.
 
-<!-- WAVE: to be merged into the text above -->
+**A list of two levels** (jobs by source and by purpose): a group whose `head` returns null has its rows right under
+the outer header, and an outer group in `within.last` can stand without a row (`stands`), with an alert under its header (`top`), where its
+source can't be read.
 
-# The page kit: tabs and Back
-
-This text belongs to [Lists and their records: the page kit](../dashboard.md#lists-and-their-records-the-page-kit) and is put together
-with it before the release. It replaces the line "**A tab** inside a page replaces the history entry" there. Until then it counts where the two differ.
+## Tabs and Back
 
 - **A change of tab replaces the history entry**, so Back leaves the page, however many tabs somebody has looked at: the tabs under the
   top bar (`DestinationTabs`), those of a project with its number cards and "All …" links (`TabLink`), links in a

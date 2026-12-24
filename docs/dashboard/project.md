@@ -1,44 +1,108 @@
 # A project's page `/projects/<KEY>`
 
-A project's Context tab (`/projects/<KEY>?tab=context`; `/library/project-context` leads there) shows what agents are
-given of the project: its sources, shared and its own, with a search in them; its purpose; the knowledge updates that wait or
-were decided; and related projects (frame `0052`, spec 6.7). A source opens in the panel beside them, formatted or raw. It uses the same scoped
-knowledge service as MCP and `/api/project-context`, and changes nothing: agents propose, and Review decides. The page's
-loader is `app/projects/[key]/tabs/context/load.ts` over `lib/data/project-context.ts`; the panel reads
-`GET /api/projects/<KEY>/source?id=`. Each update also has the older
-update review page (`/review/updates`, under Review since v0.53; the old `/library/project-context/updates` redirects). It says where the proposal stands in one word with a
-glyph (Pending: not attempted, Blocked: base changed, Changed since applied, Interrupted: needs
-reconciling, Applied, Reconciled), lists every file with its outcome (Written, Original kept, Not attempted,
-Changed elsewhere, or Unknown when an interrupted write may have started), shows each file's diff with the
-file's own line numbers, keeps the digests in a details panel, and has an explicit apply confirmation and
-separately reviewed restore proposals. A single file's interrupted apply is recovered by applying again; an
-interrupted set is reconciled first. **Open the technical workstation** (`&mode=workstation`, frame 0100) shows the same proposal and the same decision file by file: a navigator of the affected files with each outcome word and base, one file's diff at a time (**Unified** or **Split**, side by side; a phone is always unified), **Full digests** on request, and **Return to document review**. Updates use
-`/api/knowledge-updates`; only the page's own click applies (agents propose, the user applies). Neither flow launches agents. See
-[project-context.md](../project-context.md).
-
 `/projects/<KEY>` is the project's page (frame `0051`): the trail "Projects › KEY", a header, and one open tab.
-The header holds the key, the name, how the project stands (by the rule above), its last change, its repositories, each
+The header holds the key, the name, how the project stands (by the rule of the [list](projects.md)), its last change, its repositories, each
 with **Copy path** for its folder on this PC (`.dodd/machine.yaml`), and four numbers from the shared counter: **Open**,
 **Overdue**, **Waiting on me** and **Done this week** (finished tasks of the last seven days, today among them, against the
 seven before; a dropped task isn't done). Each number leads to what it counts. One that can't be read is "–", one that
 misses a part has a plus ("9+"), and an alert under the header names the source. The header stays while the tabs change.
+On a phone they are whole cards on the Overview. On every other tab they stand in one line, each with its label and its number only, so the
+tab starts higher; a note that says why a number is short stays.
 
 The tabs are Overview, Tasks, Missions, Roadmaps, Context and Settings, then the project's own: its reports
-(`ui.nav[]`, then other `*.html` in the folder or its `views/`) and **App** when `app/view.yaml` exists. Each tab
-is a page of its own in the browser's history: Back returns to the tab before it, and from the first one to where the
-project was opened. Left and Right go along the tabs, Enter opens one. `ui.defaultTab` is used only when that tab is
-available now, and never for Settings. An unavailable report says why in its own place; an app that is not approved or
-damaged falls back to the Overview with one notice, as does a tab that doesn't exist. An entry of `ui.nav[]` whose id is
+(`ui.nav[]`, then other `*.html` in the folder or its `views/`) and **App** when `app/view.yaml` exists. Left and Right go along the
+tabs, Enter opens one. An entry of `ui.nav[]` whose id is
 taken, or not valid, is named. An unknown key is a 404 with a link to all projects; a project whose file can't be read says so, and is
 not called gone; when that happens while its page is open, the page stays under that message
 (`ProjectKeeper`). Reading a page changes nothing under `content/` or `.dodd/`: a feed widget shows its cached value and how long ago it was fetched, and only its **Refresh** button fetches it again. How reports and apps are isolated, their
 routes and the bridge: [project-hub.md](../project-hub.md).
+
+**The tabs and Back.** A change of tab replaces the entry in the browser's history: Back leads from any tab to where the project was
+opened. The number cards that lead to a tab and the "All …" links do the same, and so does a link in a report or app to another tab; **Waiting on me** leads to Review and adds an entry.
 
 **Overview** (`tabs/overview/`) has, on the left, the project's facts (its `ui.widgets`, only when it has any), its active missions with
 their checkpoints, the progress of its active roadmaps and the tasks that changed last; on the right the agents that work on it
 now, its worktrees (only with a pack that gives [worktree facts](../modules-and-packs.md#worktree-facts); each row copies
 its path) and the last eight events. On a phone it is one column: facts, missions, roadmaps, agents, worktrees, tasks,
 activity. Each part is read by itself, and a source that can't be read is named in its own part only.
+
+**Context** (`?tab=context`, frame `0052`, spec 6.7; `/library/project-context` leads there) shows what agents are
+given of the project: its sources, shared and its own, with a search in them; its purpose; the knowledge updates that wait or
+were decided; and related projects. A source opens in the panel beside them, formatted or raw. It uses the same scoped
+knowledge service as MCP and `/api/project-context`, and changes nothing: agents propose, and Review decides. The page's
+loader is `app/projects/[key]/tabs/context/load.ts` over `lib/data/project-context.ts`; the panel reads
+`GET /api/projects/<KEY>/source?id=`.
+Agents propose, and only the page's own click applies (`/api/knowledge-updates`); nothing here starts an agent. See
+[project-context.md](../project-context.md).
+
+**Context** finds the documents that name the project by the head of each file. The dashboard keeps these heads from one opening
+to the next and reads again only a file that shows a change, in its content, its rights or its size, or that is another file
+(`lib/data/context-heads.ts`); every opening still looks
+at every such file, so a new, removed or changed one is there at once.
+
+**The older review page of an update** (`/review/updates`; `/library/project-context/updates` leads there) says where the proposal stands in one word with a
+glyph (Pending: not attempted, Blocked: base changed, Changed since applied, Interrupted: needs
+reconciling, Applied, Reconciled), lists every file with its outcome (Written, Original kept, Not attempted,
+Changed elsewhere, or Unknown when an interrupted write may have started), shows each file's diff with the
+file's own line numbers, keeps the digests in a details panel, and has an explicit apply confirmation and
+separately reviewed restore proposals. A single file's interrupted apply is recovered by applying again; an
+interrupted set is reconciled first. **Open the technical workstation** (`&mode=workstation`, frame 0100) shows the same proposal and the same decision file by file: a navigator of the affected files with each outcome word and base, one file's diff at a time (**Unified** or **Split**, side by side; a phone is always unified), **Full digests** on request, and **Return to document review**.
+
+**Tasks, Missions and Roadmaps** are the lists of the pages of the same name, with this project and without its filter: the same
+search, filters, orders and rows, and "N of M" counts inside the project (`TaskRows`, `MissionRows`, `RoadmapsList`, each with
+`project`). Tasks has the board and **Create task**, too, with this project chosen; it has no groups until "Group by" is chosen in
+the menu. The address keeps what is chosen: `?tab=tasks&owner=me&view=board`. **Open in Tasks**, "Open in Missions" and "Open in
+Roadmaps" lead to the page of all projects with the same filters and `project=<KEY>`. A file that can't be read and may be this
+project's is named above the rows. A mission that names no project counts for the one whose `link` in the task settings is that
+mission. A task whose text was begun on the page of one project stays with that project in the form when
+the form is opened on the page of another one.
+
+**"1 waiting" at a mission** on the Overview opens that item in Review; with several, it opens the mission, which names each. An
+idea or a lesson from a session belongs to a mission and to no project, so Review with this project as its filter doesn't show it.
+
+**A task or a mission opens beside the tab** it is pressed in, on Overview, Tasks and Missions (`components/projects/ProjectRecords.tsx`),
+and on a phone in its place. The address names it: `?tab=missions&mission=<slug>`, `?tab=tasks&task=<id>`. In an open mission its
+tasks and checkpoints open in the same place, and in an open task its mission; one takes the place of the other in the history, so one
+Back leads to the tab: to the row that was pressed, or, after a step from one record to the next, to the row of the one that was open
+last, if it has one. With a record open a change of tab takes the record's entry, and Back then leads to the
+tab before it. **Open full page** leads to the record's own page, whose trail names the project, and Back from there to the tab with
+its filters. Beside the tab the record ends where the window does, also while the project's header is in view
+(`components/projects/use-room-above.ts`), and scrolls by itself.
+
+Roadmaps, items of Review, sessions, jobs, notes, documents and other projects keep their own pages. A row that leads to one has an
+arrow at its end. An app's own link to a task leaves the project.
+
+**A tab opens also when it has nothing to show**, and says why in its own place, with the way on:
+
+| Tab | What stands there |
+| --- | --- |
+| Report, its file is missing | "This report file is missing: <path>", with Retry |
+| Report, too large, linked or not readable | "<name> can't be shown", the reason in a fold, with Retry |
+| App, its folder can't be looked into now | the App tab stays, and its approved version goes on |
+| App, not approved | "Waiting for approval", with a link to its item in Review |
+| App, no approval was ever made on this PC | "Activation is paused on this machine. No skill, check or app is approved here yet.", with a link to Review |
+| App, damaged or not valid | that it doesn't run, with a link to its item in Review |
+| App, another version waits | the approved version, under a line that says so |
+| App, its folder can't be read now | the approved version, under a line that nobody can tell whether another one waits |
+
+An app may write only after a press in its frame. The browser reports a very quick first press a few milliseconds after the
+app's request; the request is refused then, and a message asks to press again.
+
+These are the words of App access on the Settings tab (`closedApp` in `lib/project-access.ts`).
+
+**The tab a project opens with** (`ui.defaultTab`): when it can't be shown now, or there is none of that name, the Overview
+opens and says so. Settings is never that tab.
+
+**Ids that Dodd took later.** `missions`, `roadmaps`, `context` and `configuration` were free for a project's own pages up to
+0.65. A page in `ui.nav[]` with such an id keeps its label and stands under the id with "-page" behind it;
+`ui.defaultTab` with that name leads to it, an address with `?tab=missions` to Dodd's own tab. The page says so until
+project.yaml has another id, and Settings offers it as the tab to open with, under its own label. An HTML file in the project's folder that isn't in `ui.nav[]` takes its id from its name:
+`missions.html` stands under `missions-2`, `ui.defaultTab` leads to it too, and another file name gives it another id.
+`overview`, `tasks`, `settings`, `access` and `app` were never free.
+
+**A report** has a line over it with its name and path, when it changed, and in a fold its size and hash; **Reload** loads it
+anew. The line and the report are always from the same version of the file; a change shows when the page is read again. A report
+is as tall as what is in it; an app, and a report with styles that use its window (`100vh`), has the height of the browser's window and scrolls inside. How reports and apps are isolated: [project-hub.md](../project-hub.md).
 
 **A tab is a folder**, `app/projects/[key]/tabs/<tab>/`, and one line in the table `tabs/table.ts`. Its `index.ts` says its id, its
 name, what it reads and what draws it (`lib/pages/project-tab.ts`):
@@ -54,16 +118,18 @@ export function MissionsTab({ project, view }: { project: TabProject; view: Page
 shown before stays under the alert), the names of what is missing in `partial`, the sentence of `none`, and an error while the
 tab is drawn, which ends there. A list page gives `List` in place of `Content`: it gets the promise and draws those
 states, its filters and its side panel itself. The address is in `useSearchParams`, and `writeFilters` changes it.
-`useProjectPage()` gives the time of the page, who works on the project and what waits in it, and `refresh`. What is typed in a
+`useProjectPage()` gives the time of the page, who works on the project and what waits in it, `refresh` for a press, and `changed`, which reads
+the page again when nobody pressed anything and waits while the dashboard is away. What is typed in a
 tab is guarded with `useLeaveGuard(what, "tab")`; `["tab", "item"]` when it belongs to one record of the tab.
 
 **Settings (`?tab=settings`, frame `0053`; `?tab=configuration` leads there).** One column of sections with one Save for all of
 them, for every kind of project: identity (key, name, description, one more name), lifecycle (the status, and what it
 does), branding (logo and colour) and presentation (the tab it opens with; the widgets are only shown). What is
-changed says so at its field and in the Save bar ("2 unsaved changes: description, default tab"), and leaving asks first. A project that is only
+changed says so at its field and in the Save bar ("2 unsaved changes: description, default tab"), and stays in this browser until it is
+saved or discarded, also on another page and after a reload; leaving asks nothing. A project that is only
 in the task settings has the fields that they can store, and **Remove project**: it goes out of the task settings, and its tasks go to
 the project that is chosen, or to none. What is only shown: the project's folder and its repositories with Copy path, and what is wrong with a
-folder ("folder missing"). `logo` is a picture of the owner's device; Dodd names its file. **App access** (`#pj-access`,
+folder ("folder missing"). A project without a `project.yaml` has **Folders**, too, where each change is saved at once. `logo` is a picture of the owner's device; Dodd names its file. **App access** (`#pj-access`,
 [project-hub.md](../project-hub.md#app-access)), where `?tab=access` leads, saves each press by itself. `kind` and `fonts` are changed in `project.yaml`.
 
 **The form** (`GET` and `PUT /api/projects/<KEY>/settings`) is the same for a
@@ -95,80 +161,3 @@ sandbox; default-src 'none'`, `nosniff` and `Cross-Origin-Resource-Policy: same-
 directly cannot run script. `fonts.display|body|mono` may name a font the dashboard ships (Space Grotesk,
 Inter, JetBrains Mono) or a generic family; anything else falls back. A field that cannot be used falls
 back alone and Settings says so under Branding; branding never fails a page.
-
-<!-- WAVE: to be merged into the text above -->
-
-# A project's page: its own tabs
-
-This text belongs to [A project](../dashboard.md#projects-projects-projectskey) and is put together with it before the
-release. Until then it counts where the two differ.
-
-**The tabs and Back.** A change of tab replaces the entry in the browser's history: Back leads from any tab to where the project was
-opened. The number cards that lead to a tab and the "All …" links do the same, and so does a link in a report or app to another tab; **Waiting on me** leads to Review and adds an entry.
-
-**The numbers on a phone.** On every tab beside the Overview the four numbers stand in one line, each with its label and its
-number only, so the tab starts higher. A note that says why a number is short stays. The Overview keeps the whole cards.
-
-**Context** finds the documents that name the project by the head of each file. The dashboard keeps these heads from one opening
-to the next and reads again only a file that shows a change, in its content, its rights or its size, or that is another file
-(`lib/data/context-heads.ts`); every opening still looks
-at every such file, so a new, removed or changed one is there at once.
-
-**Tasks, Missions and Roadmaps** are the lists of the pages of the same name, with this project and without its filter: the same
-search, filters, orders and rows, and "N of M" counts inside the project (`TaskRows`, `MissionRows`, `RoadmapsList`, each with
-`project`). Tasks has the board and **Create task**, too, with this project chosen; it has no groups until "Group by" is chosen in
-the menu. The address keeps what is chosen: `?tab=tasks&owner=me&view=board`. **Open in Tasks**, "Open in Missions" and "Open in
-Roadmaps" lead to the page of all projects with the same filters and `project=<KEY>`. A file that can't be read and may be this
-project's is named above the rows. A mission that names no project counts for the one whose `link` in the task settings is that
-mission. A task whose text was begun on the page of one project stays with that project in the form when
-the form is opened on the page of another one.
-
-**"1 waiting" at a mission** on the Overview opens that item in Review; with several, it opens the mission, which names each. An
-idea or a lesson from a session belongs to a mission and to no project, so Review with this project as its filter doesn't show it.
-
-**A task or a mission opens beside the tab** it is pressed in, on Overview, Tasks and Missions (`components/projects/ProjectRecords.tsx`),
-and on a phone in its place. The address names it: `?tab=missions&mission=<slug>`, `?tab=tasks&task=<id>`. In an open mission its
-tasks and checkpoints open in the same place, and in an open task its mission; one takes the place of the other in the history, so one
-Back leads to the tab: to the row that was pressed, or, after a step from one record to the next, to the row of the one that was open
-last, if it has one. With a record open a change of tab takes the record's entry, and Back then leads to the
-tab before it. **Open full page** leads to the record's own page, whose trail names the project, and Back from there to the tab with
-its filters. Beside the tab the record ends where the window does, also while the project's header is in view
-(`components/projects/use-room-above.ts`), and scrolls by itself.
-
-Roadmaps, items of Review, sessions, jobs, notes, documents and other projects keep their own pages. A row that leads to one has an
-arrow at its end. An app's own link to a task leaves the project, as before.
-
-**A tab opens also when it has nothing to show**, and says why in its own place, with the way on:
-
-| Tab | What stands there |
-| --- | --- |
-| Report, its file is missing | "This report file is missing: <path>", with Retry |
-| Report, too large, linked or not readable | "<name> can't be shown", the reason in a fold, with Retry |
-| App, its folder can't be looked into now | the App tab stays, and its approved version goes on |
-| App, not approved | "Waiting for approval", with a link to its item in Review |
-| App, no approval was ever made on this PC | "Activation is paused on this machine. No skill, check or app is approved here yet.", with a link to Review |
-| App, damaged or not valid | that it doesn't run, with a link to its item in Review |
-| App, another version waits | the approved version, under a line that says so |
-| App, its folder can't be read now | the approved version, under a line that nobody can tell whether another one waits |
-
-An app may write only after a press in its frame. The browser reports a very quick first press a few milliseconds after the
-app's request; the request is refused then, and a message asks to press again.
-
-These are the words of App access on the Settings tab (`closedApp` in `lib/project-access.ts`).
-
-**The tab a project opens with** (`ui.defaultTab`): when it can't be shown now, or there is none of that name, the Overview
-opens and says so.
-
-**Ids that Dodd took later.** `missions`, `roadmaps`, `context` and `configuration` were free for a project's own pages up to
-0.65. A page in `ui.nav[]` with such an id keeps its label and stands under the id with "-page" behind it;
-`ui.defaultTab` with that name leads to it, an address with `?tab=missions` to Dodd's own tab. The page says so until
-project.yaml has another id, and Settings offers it as the tab to open with, under its own label. An HTML file in the project's folder that isn't in `ui.nav[]` takes its id from its name:
-`missions.html` stands under `missions-2`, `ui.defaultTab` leads to it too, and another file name gives it another id.
-`overview`, `tasks`, `settings`, `access` and `app` were never free.
-
-**A report** has a line over it with its name and path, when it changed, and in a fold its size and hash; **Reload** loads it
-anew. The line and the report are always from the same version of the file; a change shows when the page is read again. A report
-is as tall as what is in it; an app, and a report with styles that use its window (`100vh`), has the height of the browser's window and scrolls inside. How reports and apps are isolated: [project-hub.md](../project-hub.md).
-
-**Settings** keeps what is typed and not saved in this browser until it is saved or discarded, also on another page and after
-a reload. Nothing asks before leaving.
