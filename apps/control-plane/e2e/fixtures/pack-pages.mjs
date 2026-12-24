@@ -11,7 +11,7 @@ export const MAIL = "packs/fx-mail/modules/fx-mail/dodd.module.yaml";
 const SNAPSHOT = ".dodd/cache/pack-pages/fx-mail/today.json";
 
 function pack(ws, id, { label, pages, module, more = "" }) {
-  put(ws, `packs/${id}/dodd.pack.yaml`, `schema: dodd.pack/1\nid: ${id}\nlabel: ${label}\nversion: 1.2.0\npackApi: 1\nhost:\n  core: ">=0.41.0 <1.0.0"\ncontributions:\n${pages.map((page) => `  - { id: ${page}, type: page, entry: modules/${id}/dodd.module.yaml }\n`).join("")}`);
+  put(ws, `packs/${id}/dodd.pack.yaml`, `schema: dodd.pack/1\nid: ${id}\nlabel: ${label}\nversion: 1.2.0\npackApi: 1\nhost:\n  core: ">=0.41.0 <1.0.0"\ncontributions:\n${pages.map((page) => `  - { id: ${page}, type: page, entry: modules/${id}/dodd.module.yaml }\n`).join("")}${more ? `  - { id: feed, type: provider, entry: modules/${id}/provider.cjs }\n` : ""}`);
   put(ws, `packs/${id}/modules/${id}/dodd.module.yaml`, `name: ${id}\n${more}${module}`);
 }
 const PROVIDER = `exports.version = 1;
@@ -60,6 +60,7 @@ export function writePackPages(ws) {
 `,
   });
   put(ws, "packs/fx-mail/modules/fx-mail/provider.cjs", PROVIDER);
+  put(ws, "packs/fx-mail/package.json", JSON.stringify({ name: "fx-mail" }));
   pack(ws, "fx-one", { label: "One page", pages: ["board"], module: "contributes:\n  pages:\n    - { id: board, label: Board, snapshot: true }\n" });
   pack(ws, "fx-away", { label: "Away", pages: ["list"], module: "contributes:\n  pages:\n    - { id: list, label: List, snapshot: true }\n" });
   put(ws, "dodd.config.yaml", `moduleRoots:\n${["fx-mail", "fx-one", "fx-away"].map((id) => `  - packs/${id}/modules\n`).join("")}`);

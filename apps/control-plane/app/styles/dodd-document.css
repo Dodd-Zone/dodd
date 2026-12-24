@@ -9,4 +9,5 @@
 
 .dodd-pack-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--dodd-space-lg); align-content: start; }
 .dodd-pack-page > .dodd-alert { margin: 0; }
+@media (max-width: 760px) { .dodd-pack-page > .dodd-tabs > a { justify-content: center; min-width: var(--dodd-size-control-phone); } }
 .dodd-pack-page > [data-part='about'] { max-width: var(--dodd-size-reading-width); margin: 0; color: var(--dodd-color-text-secondary); font: var(--dodd-type-body-weight) var(--dodd-type-body-size) / var(--dodd-type-body-line) var(--dodd-type-body-family); overflow-wrap: anywhere; }

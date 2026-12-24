@@ -30,10 +30,10 @@ const url = (page) => `${dashboard.base}/packs/${page}`;
 const frame = (page) => page.locator(".dodd-document-frame iframe");
 const inside = (page) => page.frameLocator(".dodd-document-frame iframe");
 const button = (page, name) => page.getByRole("button", { name, exact: true });
-/** Every request that is no reading of the dashboard fails the test. */
-async function onlyReads(page) {
+/** Every request that is no reading of the dashboard fails the test. `other`: a website whose requests the test counts itself. */
+async function onlyReads(page, other = null) {
   const wrong = [];
-  page.on("request", (r) => { if (!["GET", "HEAD"].includes(r.method()) || (/^https?:/.test(r.url()) && new URL(r.url()).origin !== dashboard.base)) wrong.push(`${r.method()} ${r.url()}`); });
+  page.on("request", (r) => { if (other && r.method() === "GET" && r.url().startsWith(`${other}/`)) return; if (!["GET", "HEAD"].includes(r.method()) || (/^https?:/.test(r.url()) && new URL(r.url()).origin !== dashboard.base)) wrong.push(`${r.method()} ${r.url()}`); });
   return wrong;
 }
 /** The height of the frame, and whether anything in it is left over. */
@@ -53,14 +53,15 @@ flow("packs.page", { server: "empty" }, async ({ page, phone, go }) => {
   const tabs = page.getByRole("navigation", { name: "Mail: pages" });
   assert.deepEqual(await tabs.getByRole("link").allTextContents(), ["Mail today", "All letters", "Letters and calls", "Calls"]);
   assert.equal(await tabs.locator("[aria-current='page']").textContent(), "Mail today");
-  assert.match(await page.locator(".dodd-document-frame > header").innerText(), /Mail · snapshot from .*5 min/);
+  assert.match(await page.locator(".dodd-document-frame > header").innerText(), /Mail · snapshot from\s+5 min ago/);
   await expectNotClipped(page);
   await expectAccessible(page);
   if (phone) await expectTargets(page, { scope: "main" });
   await tabs.getByRole("link", { name: "All letters" }).press("Enter");
   await page.waitForURL(url("fx-mail/letters"));
   await page.locator("main").getByText("Two books are due").first().waitFor();
-  assert.equal(await page.title(), "All letters · Mail · System · Dodd");
+  await eventually(async () => assert.equal(await page.title(), "All letters · Mail · System · Dodd"));
+  assert.equal(await tabs.getByRole("link", { name: "All letters" }).evaluate((e) => e === document.activeElement), true, "the focus stays on the tab");
   await expectNotClipped(page);
 
   await go(url("fx-one/board"));
@@ -77,7 +78,7 @@ flow("packs.states", desktop, async ({ page, go }) => {
     const alert = page.locator(".dodd-alert").filter({ hasText: "Mail today can't be read" });
     await alert.waitFor();
     assert.equal(await page.getByText("has not written this page yet").count(), 0, "a damaged one is not a missing one");
-    await alert.getByText("Details", { exact: true }).press("Enter").catch(() => {});
+    await alert.getByText("Details", { exact: true }).click();
     await alert.getByText("The file with it is damaged.").waitFor();
     await expectAccessible(page);
     writeSnapshot(ws, DIGEST);
@@ -131,8 +132,11 @@ flow("packs.missing", { server: "empty" }, async ({ page, phone, go }) => {
   const good = fs.readFileSync(file, "utf8");
   fs.writeFileSync(file, "moduleRoots: 5\n");
   try {
-    assert.equal((await go(url("fx-mail/today"))).status(), 200);
-    await page.getByText("This pack can't be read").waitFor();
+    // The dashboard looks at its settings again after two seconds.
+    await eventually(async () => {
+      assert.equal((await go(url("fx-mail/today"))).status(), 200);
+      await page.getByText("This pack can't be read").waitFor({ timeout: 1500 });
+    }, { timeout: 15_000 });
     assert.equal(await page.getByText("There is no page").count(), 0);
   } finally {
     fs.writeFileSync(file, good);
@@ -143,10 +147,13 @@ flow("packs.missing", { server: "empty" }, async ({ page, phone, go }) => {
 
 flow("packs.document", desktop, async ({ page, go }) => {
   // Everything that a document could try: none of it runs, and no address is asked.
-  const wrong = await onlyReads(page);
+  const other = "https://example.invalid";
+  const wrong = await onlyReads(page, other);
+  // The browser announces a request that the document's policy stops, too. Here only what goes out arrives; the link at the end shows that it would.
+  const sent = [];
+  await page.context().route(`${other}/**`, (r) => { sent.push(r.request().url()); return r.fulfill({ body: "made up" }); });
   const said = [];
   page.on("dialog", (d) => { said.push(d.message()); void d.dismiss(); });
-  const other = "https://example.invalid";
   writeSnapshot(ws, `<h1>A document that tries</h1>
     <script>parent.document.title = "taken"; top.taken = 1; fetch("/api/tasks", { method: "POST" })</script>
     <img src="${other}/pixel.png" onerror="top.taken = 2" alt="A picture"><svg onload="top.taken = 3"></svg>
@@ -164,7 +171,7 @@ flow("packs.document", desktop, async ({ page, go }) => {
     await doc.getByRole("button", { name: "Send it" }).click();
     for (const name of ["Run this", "Not safe", "Raw data", "Rights"]) await doc.getByRole("link", { name }).click();
     await page.waitForTimeout(500);
-    assert.deepEqual([wrong, said, await page.evaluate(() => globalThis.taken ?? null), page.url()], [[], [], null, url("fx-mail/today")]);
+    assert.deepEqual([wrong, sent, said, await page.evaluate(() => globalThis.taken ?? null), page.url()], [[], [], [], null, url("fx-mail/today")]);
     assert.equal(await page.title(), "Mail today · Mail · System · Dodd");
     assert.equal(await frame(page).getAttribute("sandbox"), "allow-same-origin", "never together with allow-scripts");
     await doc.getByRole("heading", { name: "A document that tries" }).waitFor();
@@ -172,10 +179,9 @@ flow("packs.document", desktop, async ({ page, go }) => {
     // A place in it, another website in a tab of its own, and a page of the dashboard.
     await doc.getByRole("link", { name: "The end" }).click();
     await eventually(async () => assert.equal(await doc.getByText("The last line").evaluate((e) => { const f = e.ownerDocument.defaultView.frameElement.getBoundingClientRect(); const y = f.top + e.getBoundingClientRect().top; return y > 0 && y < top.innerHeight; }), true, "the place is in view"));
-    await page.context().route(`${other}/**`, (r) => r.fulfill({ body: "made up" }));
     const [tab] = await Promise.all([page.context().waitForEvent("page"), doc.getByRole("link", { name: "A website" }).click()]);
     await tab.waitForURL(`${other}/site`);
-    assert.equal(await tab.evaluate(() => opener), null, "it can't reach back");
+    assert.deepEqual([sent, await tab.evaluate(() => opener)], [[`${other}/site`], null], "it can't reach back");
     await tab.close();
     await page.evaluate(() => { globalThis.marked = true; });
     await doc.getByRole("link", { name: "Tasks", exact: true }).click();
@@ -231,9 +237,9 @@ flow("packs.reload", desktop, async ({ page, go }) => {
   try {
     await button(page, "Reload").press("Enter");
     await inside(page).getByText("Written anew").waitFor();
-    await eventually(async () => assert.match(await page.locator(".dodd-document-frame > header").innerText(), /snapshot from just now|snapshot from now|less than/i));
+    await eventually(async () => assert.match(await page.locator(".dodd-document-frame > header").innerText(), /snapshot from\s+just now/));
     assert.equal(await page.evaluate(() => history.length), steps, "a new document is no step for Back");
-    assert.equal(await focused(page), "Reload", "the focus stays on the button");
+    await eventually(async () => assert.equal(await focused(page), "Reload", "the focus stays on the button"));
   } finally {
     writeSnapshot(ws, DIGEST);
   }

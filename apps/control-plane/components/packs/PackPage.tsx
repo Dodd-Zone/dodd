@@ -20,6 +20,14 @@ import type { PackPageAround, PackPageBody } from "@/lib/pages/pack-page";
 import { firstNames } from "@/lib/pages/words";
 import { SnapshotFrame } from "./SnapshotFrame";
 
+/** The tab that was pressed last. Each page of a pack is drawn anew, so the focus goes to the same tab there. */
+let pressed: string | null = null;
+const keepFocus = (link: HTMLAnchorElement | null) => {
+  if (!link) return;
+  if (pressed === link.getAttribute("href") && document.activeElement === document.body) link.focus({ preventScroll: true });
+  pressed = null;
+};
+
 const BLANK: PackPageBody = { own: false, snapshot: null, sources: [], absent: [] };
 
 /** `query`: the filter that the address names, for a page of sources. */
@@ -51,7 +59,7 @@ export function PackPage({ around: { id, label, description, pack, pages }, view
       <div className="dodd-page dodd-pack-page">
         {pages.length > 1 ? (
           <TabStrip className="dodd-tabs" label={`${pack.label}: pages`} current={id}>
-            {pages.map((p) => <Link key={p.id} href={p.href} aria-current={p.id === id ? "page" : undefined}>{p.label}</Link>)}
+            {pages.map((p) => <Link key={p.id} ref={p.id === id ? keepFocus : undefined} href={p.href} replace onNavigate={() => { pressed = p.href; }} aria-current={p.id === id ? "page" : undefined}>{p.label}</Link>)}
           </TabStrip>
         ) : null}
         {description ? <p data-part="about">{description}</p> : null}
