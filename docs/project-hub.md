@@ -33,6 +33,10 @@ or `danger`. Anything else shows as `invalid`. Other states: `missing` (no file 
 `pending` (no feed value yet), `revoked` (the feed is no longer configured for this
 project) and `error` (the last fetch failed).
 
+The Overview shows the status in words at the value: "OK", "Warning" or "Problem". `missing` and `pending`, and a value that is
+null or empty, say "No value yet"; `invalid` and `error` say "Value unavailable", and the reason stands above the parts that
+could be read.
+
 Opening a project page only reads: a feed widget shows the cached value and how long ago it
 was fetched. Its **Refresh** button (`POST /api/projects/<KEY>/feeds`, the dashboard page
 only, 403 `browser-only`) fetches every widget feed again and names the ones that failed.
@@ -65,7 +69,7 @@ A **feed** is a `GET` that must answer JSON of at most 256 KiB. Its value is cac
 `.dodd/cache/project-feeds/<KEY>/<name>.json`, tied to the exact URL; an app's feed read
 fetches it again after `refreshSec`, and the page's Refresh at once. A
 redirect, a slow, oversized, non-JSON or failing answer, or a missing credential is an
-`error` that caches nothing and drops any older value.
+`error`: only its reason is kept, in place of any older value, until the next good answer.
 
 A **trigger** is a `POST` of `{ project, trigger, input }`, at most 16 KiB. Its answer's
 status is kept; its body is not read. Every call needs the owner's confirm click in a
@@ -191,7 +195,7 @@ of the document takes a question away, the page says so.
 
 | Type | What the page does |
 | --- | --- |
-| `ready`, `resize` | Marks the frame started, sets its height. Until `ready` the page shows that it loads. After 5 s without it the page says so, with Retry: an app is closed then, a report that comes later is still shown. |
+| `ready`, `resize` | Marks the frame started, sets its height: that of the document (120 to 20000 pixels), with nothing to scroll inside. An app, a report with a style that uses its window (a height in `vh`, a height in percent on `html` or `body`, `position: fixed`; the README of `packages/view-kit` has the rule), a report taller than that, or one whose height never rests, sends `fills` and gets the browser's window less the bar over it; what is longer scrolls inside. Until `ready` the page shows that it loads. After 5 s without it the page says so, with Retry: an app is closed then, a report that comes later is still shown. |
 | `navigate` | Follows `/projects/<KEY>?tab=`, `/tasks?task=`, `/missions`, `/roadmaps/<slug>`, `/library…` (not a lessons or knowledge-update page) or `/review` (the list only); asks before opening an `https:` link in a new tab; drops anything else. |
 | `action` | Apps only. Forwards `{ action, input }` with the artifact it serves to `POST /api/projects/<KEY>/app/actions`, and nothing else the frame sent. A write or proposal goes only after the frame took focus through the owner's input in this page view; `project.trigger` first shows the page's own dialog with the effect and destination, and only its **Send** sends the confirm digest. A refusal for scope shows "The app has no access to …" with a link to App access until the owner grants it more of that action; the app keeps running. |
 

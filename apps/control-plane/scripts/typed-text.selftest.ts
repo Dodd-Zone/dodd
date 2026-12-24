@@ -528,7 +528,7 @@ test("a comment that the next good reading does not have is typed text again", a
 
 test("another tab does not decide from the list it had when the wait ran out, however new", async () => {
   // Sent a moment less than a minute ago from another tab. The list here was read after the sender's, and before the comment was written.
-  page.localStorage.setItem("dodd.typed:comment-out:T-0001", JSON.stringify({ text: "Paid on Friday.", tab: "other", since: Date.now() - 59_700, before: 0, seen: new Date(Date.now() - 60_000).toISOString() }));
+  page.localStorage.setItem("dodd.typed:comment-out:T-0001", JSON.stringify({ text: "Paid on Friday.", tab: "other", since: Date.now() - 59_700, seen: new Date(Date.now() - 60_000).toISOString() }));
   const { act } = await parts;
   await taskComments();
   await waiting("/api/tasks/record").answer(readTask());
@@ -563,12 +563,35 @@ test("a task opened again reads for itself when the answer is lost, with nothing
   await pressComment();
   const post = waiting("/api/tasks/T-0001/comments");
   await first.leave();
-  await taskComments();
+  const second = await taskComments();
   await waiting("/api/tasks/record").answer(readTask());
   await post.drop();
   await (await soonAsked("/api/tasks/record")).answer(readTask());
   assert.equal(field("Add a comment")!.value, "Paid on Friday.");
   assert.equal(onItsWay(), null);
+  // It says so, also when the task is opened once more, until the text is sent or deleted.
+  const said = /Not saved\. Your text is in the field again/;
+  assert.match(document.body.textContent!, said);
+  await second.leave();
+  await taskComments();
+  await waiting("/api/tasks/record").answer(readTask());
+  assert.match(document.body.textContent!, said);
+  await type("Add a comment", "");
+  await type("Add a comment", "Another one.");
+  assert.doesNotMatch(document.body.textContent!, said);
+});
+
+test("an older comment with the same words, unread when this one was sent, doesn't count as this one", async () => {
+  const older = readTask("Paid on Friday.");
+  await new Promise((r) => setTimeout(r, 5));
+  await taskComments();
+  await waiting("/api/tasks/record").answer({ ...readTask(), comments: null });
+  await type("Add a comment", "Paid on Friday.");
+  await pressComment();
+  await waiting("/api/tasks/T-0001/comments").drop();
+  await waiting("/api/tasks/record").answer({ ...older, asOf: new Date().toISOString() });
+  assert.equal(field("Add a comment")!.value, "Paid on Friday.");
+  assert.match(document.body.textContent!, /Your text is in the field again/);
 });
 
 test("a task closed while a comment is on its way says that it isn't known whether it was saved, and where to look", async () => {

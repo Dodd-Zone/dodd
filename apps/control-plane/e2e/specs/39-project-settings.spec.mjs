@@ -458,6 +458,20 @@ flow("settings.folders", desktop, async ({ page, go }) => {
   await folders.getByRole("button", { name: `Remove ${other}` }).press("Enter");
   await says(folders, /The folders were not changed\. The task settings can't be used, so nothing was saved\./);
   assert.equal(read("content/tasks/settings.yaml"), "projects: [\n");
+  // A file that can't be changed in place, with comments: it asks, and after a no the path need not be typed again.
+  const mine = "# mine\n{projects: [{key: SIDE, name: Side project}, {key: OTHER, name: The other one}]}\n";
+  put("content/tasks/settings.yaml", mine);
+  await add.fill(first);
+  await add.press("Tab");
+  const question = page.getByRole("alertdialog", { name: "Save without the comments?" });
+  await question.waitFor();
+  await page.keyboard.press("Escape");
+  await says(folders, /The folders were not changed\. content\/tasks\/settings\.yaml keeps its comments, so nothing was saved\. Not added: /);
+  assert.equal(read("content/tasks/settings.yaml"), mine);
+  await folders.getByRole("button", { name: "Retry" }).press("Enter");
+  await question.getByRole("button", { name: "Save without comments" }).press("Enter");
+  await folders.getByText(first, { exact: true }).waitFor();
+  await eventually(async () => assert.ok(stored().includes(first)));
   put("content/tasks/settings.yaml", whole);
   await press(page, "Discard");
 });
@@ -472,6 +486,10 @@ flow("settings.remove", desktop, async ({ page, go }) => {
   await form(page).getByLabel("Description").fill("New words");
   await press(page, "Save changes");
   await eventually(async () => assert.match(read("content/tasks/settings.yaml"), /New words/));
+  // What is typed and not saved goes with it: a new project with this key doesn't show it.
+  const kept = () => page.evaluate(() => Object.keys(localStorage).filter((name) => name.includes("project-settings:SIDE")).length);
+  await form(page).getByLabel("Description").fill("Words that nobody saved");
+  await eventually(async () => assert.equal(await kept(), 1));
   const remove = section(page, "Remove project");
   await remove.getByRole("combobox", { name: "Its 2 tasks go to" }).click();
   await page.getByRole("option", { name: "OTHER The other one" }).click();
@@ -480,6 +498,7 @@ flow("settings.remove", desktop, async ({ page, go }) => {
   await remove.getByRole("button", { name: "Remove", exact: true }).press("Enter");
   await page.waitForURL((u) => u.pathname === "/projects");
   await page.getByText("Side project was removed, 2 tasks moved to The other one").waitFor();
+  assert.equal(await kept(), 0);
   assert.doesNotMatch(read("content/tasks/settings.yaml"), /SIDE/);
   for (const n of [1, 2]) assert.match(read(`content/tasks/T-800${n}-side.md`), /project: OTHER/);
 

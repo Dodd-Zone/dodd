@@ -26,7 +26,7 @@ const using = async (row, name, spec, body, own = browser) => {
 /** One record of each kind: a state of the row whose files have it, opened without its `act`. Where the usual state is a record, it is none of these. */
 const RECORDS = { P04: "question", P06: "page", P10: "mission", P14: "processed", P22: "unread-report", P23: "waiting", P24: "group-1", P25: "open", P27: "failed", P28: "pack", P30: "waiting-for-approval" };
 /** Pages of the menu without states of their own yet, with words that only the page itself has. */
-const OTHERS = { "/inbound": "No Inbound sources are installed" };
+const OTHERS = {};
 const others = resolveNav().pages.map((p) => p.href).filter((href) => !pages.some((r) => (r.states.default.spec.url ?? r.page.url) === href));
 
 test("lab.pages: each page shows its usual state, and that is none of its others", async (t) => {

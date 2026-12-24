@@ -720,9 +720,10 @@ export function openTaskStore(opts: TaskStoreOptions) {
    *  status, no priority, or no project. A value that was in no list before
    *  moves only when `remap` names it. A task that can't be moved stops no
    *  other one. `notMoved` names every task that still holds a removed value and
-   *  where it was to go; a save with the same remap finishes it. Returns the
+   *  where it was to go; a save with the same remap finishes it. `dropComments`:
+   *  see saveTaskSettings. Returns the
    *  saved settings, how many tasks moved, and each kind of move with its count. */
-  function saveSettings(input: unknown, ifMtime?: number, remap: SettingsRemap = {}, ifIdentity?: string): { settings: LoadedSettings; moved: number; movedBy: TaskMove[]; notMoved: TaskNotMoved[] } {
+  function saveSettings(input: unknown, ifMtime?: number, remap: SettingsRemap = {}, ifIdentity?: string, dropComments = false): { settings: LoadedSettings; moved: number; movedBy: TaskMove[]; notMoved: TaskNotMoved[] } {
     // The old settings say which projects were real ones (a free-text project
     // is left alone).
     const old = settings();
@@ -730,7 +731,7 @@ export function openTaskStore(opts: TaskStoreOptions) {
     if (!settingsReadable(old)) throw unusableSettings(old.error!);
     // A tasks folder that can't be listed stops the save before anything is written.
     files();
-    const saved = saveTaskSettings(opts.contentDir, input, ifMtime, ifIdentity);
+    const saved = saveTaskSettings(opts.contentDir, input, ifMtime, ifIdentity, dropComments);
     // Built-in lists stand in for a file that can't be read back: moving by them would move tasks that need no move.
     if (!settingsReadable(saved)) throw new Error("The settings are saved in content/tasks/settings.yaml, but it can't be read back, so no task was moved. Save the same again to finish.");
     const plan = (t: Task) => planTask(t, old, saved, remap);
@@ -782,15 +783,15 @@ export function openTaskStore(opts: TaskStoreOptions) {
     return { settings: saved, moved, movedBy: [...movedBy.values()], notMoved };
   }
 
-  /** Add one project to the settings (the project picker's "Add project"). */
-  function addProject(input: unknown): TaskProject {
+  /** Add one project to the settings (the project picker's "Add project"). `dropComments` and `ifMtime`: see saveTaskSettings. */
+  function addProject(input: unknown, dropComments = false, ifMtime?: number): TaskProject {
     const cur = loadTaskSettings(opts.contentDir);
     const error = cur.identityError ?? cur.error;
     if (error) throw new TaskSettingsInvalidError([{ field: settingsReadable(cur) ? "settings.yaml" : "content/tasks/settings.yaml", message: error }]);
     const key = (input as { key?: unknown } | null)?.key;
     if (cur.projects.some((project) => project.key === key)) throw new TaskSettingsInvalidError([{ field: "projects", message: "That project key already exists." }]);
     const { mtime, error: _e, identityError: _i, identityRevision, ...s } = cur;
-    const saved = saveTaskSettings(opts.contentDir, { ...s, projects: [...s.projects, input] }, mtime, identityRevision);
+    const saved = saveTaskSettings(opts.contentDir, { ...s, projects: [...s.projects, input] }, ifMtime ?? mtime, identityRevision, dropComments);
     return saved.projects.find((project) => project.key === key)!;
   }
 

@@ -109,6 +109,13 @@ void (async () => {
     assert.equal(inboundRecordOf(tabled, "nobody:a"), null);
     assert.throws(() => inboundRecordOf(feed({ mail: read([], { error: "The token was refused." }) }), "mail:a"), /Support mail can't be read: The token was refused/);
 
+    // The task made from a record, and why there may be one that is not seen.
+    assert.deepEqual([record.task, record.tasksUnread], [null, null]);
+    const task = { id: "T-0007", key: "ATLAS-3", title: "Answer the shop", status: "doing", href: "/tasks?task=T-0007" };
+    const made = { ...feed({ mail: read([row("mail", "a", { task }), row("mail", "b")]) }), tasksUnread: "A task file can't be read." };
+    assert.deepEqual(inboundRecordOf(made, "mail:a", (status) => (status === "doing" ? "In progress" : status))!.task, { ...task, status: "In progress" }, "the status in the word of the settings");
+    assert.deepEqual([inboundRecordOf(made, "mail:b")!.task, inboundRecordOf(made, "mail:b")!.tasksUnread], [null, "A task file can't be read."]);
+
     // A cache file of another shape is not a source with nothing in it.
     const { buildInboundFeed } = await import("../lib/data/inbound");
     const put = (rel: string, text: string) => {

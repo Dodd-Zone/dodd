@@ -63,9 +63,13 @@ test("Overview", async () => {
   assert.match(bad.html, /aria-label="The last run of each job, 3 runs: 1 ok, 1 failed, 1 degraded"/);
   assert.ok(bad.html.includes('href="/system?job=Nightly-review"'), "a failure leads to its job");
   assert.doesNotMatch(bad.html.replace(/data-[a-z]+="degraded"/g, "").replace(/<span[^>]*data-part="spoken"[^>]*>[^<]*/g, ""), />[^<]*Degraded/, "the word is Check result");
-  const five = (over: Partial<JobTrouble>) => jobs(["A", "B", "C", "D", "E"].map((name) => trouble(name, "2026-12-15T03:00:00Z", over))).text("health");
-  assert.match(five({ is: "check" }), /stale: 2 more jobs · a result to look at/);
-  assert.match(five({ since: true }), /recovered: 2 more jobs · ok since/, "nothing to look at when all of them are well");
+  const some = (names: string, over: Partial<JobTrouble>, last = over) => jobs([...names].map((name, i) => trouble(name, "2026-12-15T03:00:00Z", i < names.length - 1 ? over : last))).text("health");
+  assert.match(some("ABCDE", { is: "check" }), /stale: 2 more jobs · a result to look at/);
+  assert.match(some("ABCDE", { since: true }), /recovered: 2 more jobs · failed earlier, ok since/, "nothing to look at when all of them are well");
+  assert.match(some("ABCDE", { since: true }, { since: true, is: "check" }), /recovered: 2 more jobs · a bad result earlier, ok since/);
+  const four = some("ABCD", { since: true });
+  assert.match(four, /recovered: D · failed 03:00, ok since/, "a single job that is left has the line for itself");
+  assert.doesNotMatch(four, /more job/);
 
   // Nothing wrong, and nothing unknown: only then is one green line true.
   const { jobs: calm, packs } = QUIET.health, weekly = trouble("Weekly report", "2026-12-13T08:00:00Z", { href: "/system?job=weekly&run=7" });
@@ -100,6 +104,17 @@ test("Overview", async () => {
   assert.match(blind.text("done"), /Nothing is known to have been finished since yesterday/);
   assert.doesNotMatch(blind.html, /was finished since yesterday|No project needs attention|Nothing is due/, "what isn't known is not called empty");
   assert.match(blind.text("health"), /All healthy/, "the other parts stay");
+  const { eachOnce } = await import("../lib/pages/words");
+  const plan = "The roadmap plan can't be read in full", steps = "a dated step may be missing.";
+  assert.deepEqual(eachOnce([{ name: "Roadmaps", reason: plan }, { name: "Packs", reason: "Not allowed" }, { name: "Roadmaps", reason: `${plan}, so ${steps}` }, { name: "Roadmaps", reason: `The roadmap other can't be read, so ${steps}` }]), [
+    { name: "Roadmaps", reason: `${plan}. A dated step may be missing. The roadmap other can't be read, so ${steps}` }, { name: "Packs", reason: "Not allowed" },
+  ], "a fault once, and nothing that has to be corrected is left out");
+  assert.deepEqual(eachOnce([{ name: "Missions", reason: "bad indentation at line 2, column 1:\n" }, { name: "Missions", reason: "Some rows have no title:" }]), [{ name: "Missions", reason: "bad indentation at line 2, column 1. Some rows have no title" }]);
+
+  const failed = render({ ...QUIET, projects: null, coming: null, asOf: new Date(NOW).toISOString(), error: { name: "Overview", reason: "It broke" } }).replaceAll("&#x27;", "'");
+  assert.equal(failed.split("Not known: Overview can't be read.").length, 3, "it isn't known that the tasks are at fault");
+  assert.doesNotMatch(failed, /the tasks can't be read/);
+  assert.match(blind.html.replaceAll("&#x27;", "'"), /Not known: the tasks can't be read\./);
   assert.match(render(), /Loading…/, "before anything is read");
   // The list behind this link has tasks alone, so it doesn't promise all that comes up.
   assert.match(quiet.html, /href="\/tasks\?due=week"[^>]*>(<span[^>]*>)?Tasks due this week/);

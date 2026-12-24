@@ -35,9 +35,11 @@ const noneActive = (n: number, one: string) => (n === 1 ? `Its only ${one} isn't
 /** The first agent of each task, for a row that has room for one mark. */
 const first = (working: readonly TieAgent[] = []) => (working[0] ? { startedAt: working[0].startedAt, href: working[0].href } : null);
 
-function FactValue({ fact: { label, state, value, unit, asOf } }: { fact: Fact }) {
+const SAID = { ok: { kind: "healthy", label: "OK" }, warn: { kind: "attention", label: "Warning" }, danger: { kind: "failed", label: "Problem" } } as const;
+
+function FactValue({ fact: { label, state, value, unit, asOf, status } }: { fact: Fact }) {
   const { clock } = useProjectPage();
-  return <li><ValueWidget label={label} state={state} value={value} unit={unit} asOf={asOf ? { value: asOf, ...clock } : null} /></li>;
+  return <li><ValueWidget label={label} state={state} value={value} unit={unit} asOf={asOf ? { value: asOf, ...clock } : null} status={status && SAID[status]} /></li>;
 }
 
 function Agent({ agent: { task, branch, href, startedAt }, link }: { agent: TieAgent; link: (id: string) => RecordLink }) {
