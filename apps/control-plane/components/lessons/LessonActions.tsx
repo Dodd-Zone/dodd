@@ -6,6 +6,7 @@ import { RecordContext, useChange } from "@/components/page/record-context";
 import { askConfirm } from "@/components/shell/AppDialog";
 import { toast } from "@/components/shell/ToastHost";
 import type { LessonRecord } from "@/lib/pages/lessons";
+import { notDone } from "@/lib/pages/words";
 import { STRONGER } from "./words";
 
 async function post(id: string, body: Record<string, unknown>) {
@@ -44,14 +45,14 @@ export function LessonActions({ lesson: { id, title, proposal, waits, setOff } }
     if (busy) return;
     setPressed("verify");
     // The date can be today's already, and then nothing on the page says that it worked. Another lesson can be open by now.
-    if (await change(() => post(id, { action: "verify" }))) toast(`“${title}” is verified today.`);
+    if (await change(() => post(id, { action: "verify" }), `“${title}” was not marked verified`, notDone)) toast(`“${title}” is verified today.`);
   };
   const strengthen = async () => {
     if (busy || !stronger || !(await askConfirm(`“${title}”: ${stronger.then(setOff.folders.length > 0)}\n\nThis changes the lesson's file.`, { title: `${stronger.label}?`, confirmLabel: stronger.label }))) return;
     setPressed("strengthen");
     strengthened.current = true;
     let approved: boolean | undefined;
-    const done = await change(async () => { ({ approved } = await post(id, { action: "escalate", rung: next })); });
+    const done = await change(async () => { ({ approved } = await post(id, { action: "escalate", rung: next })); }, `“${title}” was not made stronger`, notDone);
     if (!done) strengthened.current = false;
     // A change that waits looks like one that was refused.
     else if (approved === false) toast(`The change of “${title}” is saved. It now waits for your approval.`);
@@ -60,7 +61,7 @@ export function LessonActions({ lesson: { id, title, proposal, waits, setOff } }
   if (gone) return null;
   return (
     <div className="lesson-actions">
-      {error && !busy ? <p role="alert">{error}</p> : null}
+      {error && !busy ? <p role="alert">{notDone(pressed === "verify" ? "Not marked verified" : "Not made stronger", error)}</p> : null}
       <Button ref={verified} busy={busy && pressed === "verify"} onClick={() => void verify()}>Mark verified</Button>
       {stronger ? <Button busy={busy && pressed === "strengthen"} onClick={() => void strengthen()}>{stronger.label}</Button> : null}
     </div>

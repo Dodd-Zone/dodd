@@ -18,6 +18,7 @@ import { dashboardTableSchema, taskChipSchema, DETAIL_LIMITS } from "../lib/dash
 void (async () => {
 (globalThis as { React?: unknown }).React = await import("react");
 const { ProviderTable } = await import("../components/inbound/ProviderTable");
+const { Cell } = await import("../components/inbound/ProviderParts");
 const { HealthSources } = await import("../components/pulse/HealthSources");
 const { markOf } = await import("../components/inbound/InboundRecordPanel");
 const { safeExternalHref } = await import("../lib/safe-href");
@@ -155,6 +156,10 @@ check("table: chips in a detail carry a word and an icon", () => {
   const m = renderToStaticMarkup(h(ProviderTable, { rows, tab: tab(table()), filter: "", extras: {}, initialSelected: "alpha" }));
   assert.match(m, /class="s-chip" data-tone="ok"><svg[^>]*>.*?<\/svg>Checked</);
   assert.match(m, /class="s-chip"><svg[^>]*>.*?<\/svg>Pinned</);
+  const running = renderToStaticMarkup(h(Cell, { cell: { text: "Running", kind: "chip", tone: "warn" } }));
+  assert.match(running, /class="dodd-status" data-kind="running".*Running/);
+  assert.doesNotMatch(running, /s-chip|data-tone="warn"/, "what still runs is no warning");
+  assert.doesNotMatch(renderToStaticMarkup(h(Cell, { cell: { text: "Running", kind: "chip", tone: "danger" } })), /data-kind="running"/, "a tone that a source chose stays");
 });
 check("table: a mono cell keeps its full value in the tooltip", () => {
   const m = renderToStaticMarkup(h(ProviderTable, { rows, tab: tab(table()), filter: "", extras: {} }));

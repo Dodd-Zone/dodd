@@ -119,6 +119,7 @@
 @import "./styles/dodd-capture.css";
 @import "./styles/dodd-more.css";
 @import "./styles/dodd-shortcuts.css";
+@import "./styles/dodd-print.css";
 
 /* ---- Page shell used by rewritten pages ----
    Named .jv-page, NOT .page: the legacy stylesheet below still carries

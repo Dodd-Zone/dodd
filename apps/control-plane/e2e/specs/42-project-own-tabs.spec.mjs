@@ -49,7 +49,7 @@ const dialog = (page) => page.getByRole("dialog");
 /**
  * Presses in the frame as the owner does; `took` says whether the document has the press. Linux's lab browser now and then shows a frame that
  * gets no presses (pull request 425): the page gets the press, wakes the frame on it, and the owner presses again. So does the test, once, and
- * says so in the log. A second one in the same test is red, and so is a press that neither the document nor the page got.
+ * says so in the log. A second one in the same test is red, and so is a press that did nothing and that the page did not get.
  */
 const presser = (page) => {
   let lost = 0;
@@ -61,7 +61,7 @@ const presser = (page) => {
     await target.click();
     const got = await eventually(async () => {
       if (await took()) return "document";
-      assert.ok(await page.evaluate(() => window.pageGot), `${what}: the press reached neither the document nor the page`);
+      assert.ok(await page.evaluate(() => window.pageGot), `${what}: nothing happened in the document, and the page did not get the press either`);
       return "page";
     });
     if (got === "document") return;
@@ -290,8 +290,19 @@ flow("own.links-real", { server: "empty" }, async ({ page, phone, go, shot }) =>
   assert.match(page.url(), /tab=audit$/);
   await press("Later");
   await eventually(async () => { const at = (await place.boundingBox())?.y ?? -1; assert.ok(at >= 0 && at < page.viewportSize().height - 100, `the place is at ${at}`); });
+  // The frame grew with the fold. A press within a few hundredths of a second of that can still go to the page (counted: none from 50 ms on).
+  await eventually(async () => assert.ok((await heights(page)).view > 4000, "the frame has grown"));
+  await page.waitForTimeout(200);
+  // On a failure: whether the report got the press says whose fault it is.
+  await inside(page).locator("html").evaluate((e) => e.addEventListener("click", () => { e.dataset.pressed = "yes"; }, true));
   await press("Missions by address");
-  await page.waitForURL(`${dashboard.base}/missions`);
+  await page.waitForURL(`${dashboard.base}/missions`).catch(async (error) => {
+    const side = await inside(page).locator("html").getAttribute("data-pressed", { timeout: 1000 }).then(
+      (got) => (got ? "the report got the press and the dashboard did not follow it" : "the report did not get the press"),
+      () => `the report is gone, the page is at ${page.url()}`,
+    );
+    throw new Error(`${side}: ${error.message}`, { cause: error });
+  });
 });
 
 // The file changes and nothing tells the page: what stands in the frame and what the page says about it are of one version all the same.

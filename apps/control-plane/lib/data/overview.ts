@@ -111,7 +111,7 @@ function datedRoadmaps(refused: boolean): { roadmaps: ResolvedRoadmap[]; unread:
 
 export type RunDot = "ok" | "failed" | "degraded" | "running" | "skipped";
 /** A job that needs a look: its last bad run of the day, or its latest run, however old, when that was a bad one. `check`: it ended well, but its result needs a look. */
-export interface JobTrouble { job: string; label: string; at: string; href: string; is: "failed" | "check"; /** A later run ended well. */ since: boolean }
+export interface JobTrouble { job: string; label: string; at: string; href: string; is: "failed" | "check"; /** Its result needs a look because a tool was refused to its agent; else its report can't be read. */ refused: boolean; /** A later run ended well. */ since: boolean }
 export interface OverviewHealth {
   /** `dots`: one for each job, its last run, or the bad one that nothing has followed. `ok` and `ended` count the runs of the last 24
    *  hours. Null: they can't be read. */
@@ -158,7 +158,7 @@ function readRuns(now: Date): OverviewHealth["jobs"] {
     // Newest first. A refused run ran nothing, and a seed only marks where a new job begins.
     const real = (rows: ReturnType<typeof store.runsSince>) => rows.filter((r) => !lockBusy(r) && !isSeedRecord(r)).map((r) => {
       const dot: RunDot = r.status === "success" ? (r.degraded ? "degraded" : "ok") : r.status;
-      return { dot, id: r.id, at: r.endedAt ?? r.startedAt };
+      return { dot, id: r.id, at: r.endedAt ?? r.startedAt, refused: Boolean(r.deniedTools?.length) };
     });
     const own = real(store.runsSince(job.name, since));
     // A weekly job that failed stays failed until it runs again.
@@ -167,9 +167,9 @@ function readRuns(now: Date): OverviewHealth["jobs"] {
     const bad = looked.findIndex((r) => r.dot === "failed" || r.dot === "degraded");
     let last = (own[0] ?? before)?.dot;
     if (bad >= 0) {
-      const { id, at, dot } = looked[bad]!, well = looked.slice(0, bad).some((r) => r.dot === "ok");
+      const { id, at, dot, refused } = looked[bad]!, well = looked.slice(0, bad).some((r) => r.dot === "ok");
       if (!well) last = dot;
-      trouble.push({ job: job.name, label: job.display?.name ?? job.name, at, is: dot === "failed" ? "failed" : "check", since: well, href: `/system?job=${encodeURIComponent(job.name)}&run=${id}` });
+      trouble.push({ job: job.name, label: job.display?.name ?? job.name, at, is: dot === "failed" ? "failed" : "check", refused, since: well, href: `/system?job=${encodeURIComponent(job.name)}&run=${id}` });
     }
     if (last) dots.push(last);
     return own;
