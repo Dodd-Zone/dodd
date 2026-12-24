@@ -85,7 +85,8 @@ export function useListSteps(list: RefObject<HTMLElement | null>, record: OpenRe
     next.closest(RECORD)?.scrollIntoView({ block: "nearest" });
     const to = cardOf(next) ?? ids[links.indexOf(next)];
     own.current = next;
-    if (record && id !== null && to !== undefined && to !== id && window.matchMedia(BESIDE).matches) {
+    // Also for the drawn record: after j and k in a row it is no longer the one in the address, and an open one isn't opened again.
+    if (record && id !== null && to !== undefined && window.matchMedia(BESIDE).matches) {
       stepped.current = to;
       record.open(to);
     }
@@ -96,7 +97,9 @@ export function useListSteps(list: RefObject<HTMLElement | null>, record: OpenRe
     const on = (e: KeyboardEvent) => latest.current(e);
     const pressed = (e: Event) => {
       const link = (e.target as Element).closest<HTMLElement>(LINK);
-      if (link && list.current?.contains(link)) own.current = link;
+      if (!link || !list.current?.contains(link)) return;
+      own.current = link;
+      stepped.current = null;
     };
     window.addEventListener("keydown", on);
     window.addEventListener("click", pressed, true); // before the record opens

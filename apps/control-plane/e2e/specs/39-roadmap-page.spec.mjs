@@ -170,6 +170,14 @@ flow("roadmap.beside", desktop, async ({ page, go }) => {
   assert.equal(await focused(page), "Choose the retry limit");
   assert.ok(await row(page, "Choose the retry limit").evaluate((el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }), "and it is in view");
 
+  // A link in the roadmap's own text, which the browser follows by itself, leads to its stream, too.
+  await step("Retry failed payouts").click();
+  await ready();
+  await settled(page);
+  await page.evaluate(() => { location.hash = "stream-refunds"; });
+  await eventually(async () => assert.ok(await fold(page, "Refunds").evaluate((d) => d.querySelector("summary") === document.activeElement)));
+  assert.equal(new URL(page.url()).searchParams.get("task"), "T-0001", "the task stays open");
+
   // Opened and closed without scrolling: the page is where it was.
   await go(url());
   await step("Write the refund rules").scrollIntoViewIfNeeded();
@@ -220,6 +228,13 @@ flow("roadmap.panel-link", { server: "empty" }, async ({ page, go }) => {
     await page.keyboard.press("j");
     await eventually(async () => assert.equal(await focused(page), "First attempt"));
     await settled(page);
+    assert.equal(await focused(page), "First attempt");
+
+    // There and back faster than the page draws: the task of the row with the focus is open.
+    await page.evaluate(() => { for (const key of ["k", "j"]) document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); });
+    await page.waitForTimeout(300);
+    await settled(page);
+    assert.equal(new URL(page.url()).searchParams.get("task"), "T-0001");
     assert.equal(await focused(page), "First attempt");
 
     // The panel's link to the other step opens its folded stream, also from a filter that hides it.

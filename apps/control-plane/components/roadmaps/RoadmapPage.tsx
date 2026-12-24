@@ -75,6 +75,8 @@ const hashTarget = () => {
   return /^(stream|phase)-/.test(id) ? id : null;
 };
 
+const taskIn = (address: string) => new URL(address).searchParams.get("task");
+
 /** Text of the roadmap's files; a picture from another website waits for a press. */
 const Text = ({ html }: { html: CleanHtml }) => <RenderedDocument html={html} headingLevel={3} />;
 
@@ -214,7 +216,7 @@ function Loaded({ view, failed }: { view: RecordView<RoadmapPageView>; failed: R
     const go = (e?: HashChangeEvent) => {
       // Back from a task to an address with a section: that link was followed before the task opened. To follow it again would take
       // the focus off the row and lose the place.
-      if (e && new URL(e.oldURL).searchParams.has("task")) return;
+      if (e && taskIn(e.oldURL) !== taskIn(e.newURL)) return;
       setTarget(hashTarget());
     };
     go();
