@@ -106,16 +106,32 @@ const PROBLEM: RecordKind<RecordView<HealthProblem>, ListedProblem> = {
   ),
 };
 
-/** /library/health#health-knowledge, the address of the former page's part "Knowledge", leads to a row, once: this is drawn with the first reading.
- *  The row has no such id: the browser would go there again whenever a closed panel leads back to the address. */
+const withoutHash = (address: string) => address.split("#")[0];
+
+/** /library/health#health-knowledge, the address of the former page's part "Knowledge", leads to a row: with the first reading, and when it is
+ *  entered in the open page. The row has no such id: the browser would go there again whenever a closed panel leads back to the address. */
 function ToKnowledge() {
   useEffect(() => {
-    if (window.location.hash !== "#health-knowledge") return;
-    const place = document.querySelector("[data-place='knowledge']");
-    const group = place?.closest("details");
-    if (group && !group.open) group.querySelector("summary")?.click();
-    const frame = requestAnimationFrame(() => place?.scrollIntoView({ block: "center" }));
-    return () => cancelAnimationFrame(frame);
+    let frame = 0;
+    const go = () => {
+      const { hash, search } = window.location;
+      if (hash !== "#health-knowledge") return;
+      const place = document.querySelector("[data-place='knowledge']");
+      const group = place?.closest("details");
+      if (group && !group.open) group.querySelector("summary")?.click();
+      frame = requestAnimationFrame(() => {
+        place?.scrollIntoView({ block: "center" });
+        // Tab goes on from here. An open check has the focus itself.
+        if (!new URLSearchParams(search).has("problem")) place?.closest(".dodd-row")?.querySelector("a")?.focus({ preventScroll: true });
+      });
+    };
+    const entered = (e: HashChangeEvent) => { if (withoutHash(e.oldURL) === withoutHash(e.newURL)) go(); };
+    go();
+    window.addEventListener("hashchange", entered);
+    return () => {
+      window.removeEventListener("hashchange", entered);
+      cancelAnimationFrame(frame);
+    };
   }, []);
   return null;
 }

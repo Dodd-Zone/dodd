@@ -10,7 +10,7 @@ destination's tabs (Library, Lessons, Health); Dodd's own install is System > Ve
 - **Search** matches every word, in the title, path, type, project and tags, and the whole search in the text of the
   documents, which the server looks up. It understands `kind:`, `status:`, `tag:` and `job:`. While it looks, the page
   says so, and not that nothing matches. When the texts can't be searched, an alert says so and the rest is still searched.
-- **A state** is said in words, never as the raw word of the file: a task has the words of the task settings ("Overdue" too), a mission and a
+- **A state** is said in words, never as the raw word of the file: a task has the words of the task settings ("Overdue" too, and "File can't be read"), a mission and a
   roadmap those of their pages, every other document its own word as a label ("In progress"). The open document and the filter
   `status` say the same (`stateOfDocument` in `lib/pages/library-fields.ts`).
 - **Filters:** Type, Project and Updated. The links above the rows are ready-made ones with their numbers: Unread

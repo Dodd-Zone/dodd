@@ -66,7 +66,8 @@ test("the Library is read once and as it is", async () => {
   bumpContentGeneration();
   const half = await loadLibraryPage();
   assert.equal(own(half.rows), 8 + TASKS.length);
-  assert.deepEqual([half.headers.map((p) => p.name), half.partial.map((p) => p.name)], [["2026-12-03-broken"], ["content/vault"]]);
+  assert.deepEqual([half.headers.map((p) => p.name), half.partial.map((p) => p.name)], [["2026-12-03-broken"], ["Vault"]], "a folder is called as in Health");
+  assert.match(half.partial[0]!.reason, /^content\/vault: The folder can't be read/);
   assert.match(half.headers[0]!.reason, /^content\/missions\/2026-12-03-broken\/README\.md: the lines between the two "---" at the top aren't valid YAML \(.+\)\.$/);
   for (const { reason } of [...half.headers, ...half.partial]) assert.ok(reason && !reason.includes(root) && !reason.includes("\n"), reason);
   // A document nobody may read is named by its short name (Windows has no such rights).
@@ -97,6 +98,23 @@ test("the Library is read once and as it is", async () => {
     assert.ok(walked > 0);
   } finally {
     fs.readdirSync = readdir;
+  }
+});
+
+test("a task whose file is damaged says so, and not the status that still stands in it", async () => {
+  const { loadLibraryPage } = await import("../lib/pages/library");
+  const { loadDocument } = await import("../lib/pages/document");
+  // Its fields are whole, but it holds zero bytes, as after a power cut: Tasks doesn't trust it.
+  const id = "tasks/T-0009-damaged.md";
+  put(id, "id: T-0009\ntitle: Damaged\nstatus: doing\nowner: me", "Text.\0\0");
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  try {
+    const row = (await loadLibraryPage()).rows.find((r) => r.id === id)!;
+    const open = await loadDocument(id);
+    for (const d of [row, open]) assert.deepEqual([d.status, d.state], [undefined, { kind: "unknown", label: "File can't be read" }]);
+  } finally {
+    fs.rmSync(at(id));
+    await new Promise((resolve) => setTimeout(resolve, 200));
   }
 });
 

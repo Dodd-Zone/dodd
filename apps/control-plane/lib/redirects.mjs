@@ -45,7 +45,7 @@ export const ROWS = [
   { from: "/review/lessons", to: "/review?kind=lesson" },
   { from: "/library/project-context/updates", to: "/review/updates" }, // whose route knows the project
   { from: "/library/next", to: "/tasks", without: "library/next/page.tsx" }, // next steps are tasks now (D18)
-  { from: "/library/knowledge", to: "/library/health", without: "library/knowledge/page.tsx" },
+  { from: "/library/knowledge", to: "/library/health#health-knowledge", without: "library/knowledge/page.tsx" },
   // The list calls it by its whole name.
   { from: "/sessions/claude", has: [has("id", "(?<id>.+)")], to: "/sessions?session=claude-code::id", without: AGENT },
   { from: "/sessions/claude", to: "/sessions?where=claude-code", without: AGENT },
