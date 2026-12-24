@@ -1,5 +1,6 @@
 // S07, every question that is asked before something happens, over the pages that ask it. Nothing here deletes, runs, updates or restarts
 // anything: a state ends at the question, or answers the request itself. Dialogs with a form have rows of their own (P07, P16, S04, S06).
+import { approvedApp, grantView } from "@dodd/project-context/project-views";
 import { settled } from "../../lib/record.mjs";
 import { MINE } from "../../fixtures/tasks.mjs";
 import { approveApp } from "../../fixtures/own-tabs.mjs";
@@ -9,7 +10,8 @@ import { P10 } from "./missions.mjs";
 import { P14 } from "./inbox.mjs";
 import { P20 } from "./project-settings.mjs";
 import { P21 } from "./project-own-tabs.mjs";
-import { P02 } from "./review.mjs";
+import { P16 } from "./projects.mjs";
+import { P02, P03 } from "./review.mjs";
 import { P22 } from "./library.mjs";
 import { P23 } from "./lessons.mjs";
 import { P06 } from "./task.mjs";
@@ -27,6 +29,8 @@ const press = async (page, at, name) => {
   await settled(page);
   await button(at, name).first().press("Enter");
 };
+/** What decides about an item of Review. */
+const bar = (page) => panel(page).getByRole("group", { name: "Decision" });
 /** Another choice of a list, with the keys. */
 const choose = async (page, list, option) => {
   await list.waitFor();
@@ -48,6 +52,9 @@ const deleted = (answer) => async ({ page }) => {
   await press(page, panel(page), "Move to trash");
 };
 
+/** The dashboard's answer to a job that somebody starts on the staging copy. */
+const staging = (page) => page.route("**/api/jobs/*/trigger", (route) => route.fulfill({ status: 409, json: { error: "This is the staging dashboard: the job runs against the staging copy, but anything it sends (messages, API writes, Claude tokens) is real.", staging: true } }));
+const LOST = { status: 422, json: { error: "The comments would be lost.", code: "comments", mtime: 1 } };
 /** Answers what an update would do. Every press that would begin one is refused. */
 const plan = (answer) => (page) => page.route("**/api/install/update", (route) => (route.request().method() === "GET" ? route.fulfill({ json: { status: null, ...answer } }) : route.abort()));
 const PLAN = { plan: { core: { current: "0.64.0", target: null }, packs: [{ name: "backups", current: "1.4.2", target: "1.5.0" }, { name: "disk-space", current: "0.3.0", target: "0.4.0" }] }, blockers: [] };
@@ -88,7 +95,7 @@ export const S07 = {
     },
     "save-without-comments": {
       url: P09.url, write: P09.write, change: ({ put }) => put(FILE, SETTINGS),
-      before: (page) => page.route("**/api/tasks/settings", (route) => (route.request().method() === "PUT" ? route.fulfill({ status: 422, json: { error: "The comments would be lost.", code: "comments", mtime: 1 } }) : route.fallback())),
+      before: (page) => page.route("**/api/tasks/settings", (route) => (route.request().method() === "PUT" ? route.fulfill(LOST) : route.fallback())),
       act: async ({ page }) => { await page.getByRole("textbox", { name: "Status name", exact: true }).nth(1).fill("Next up"); await press(page, page, "Save changes"); },
       expect: asks("Save without the comments?", "Save without comments"),
     },
@@ -104,21 +111,41 @@ export const S07 = {
     },
     "run-from-staging": {
       url: "/system?job=backup-nightly", write: P27.write,
-      before: (page) => page.route("**/api/jobs/*/trigger", (route) => route.fulfill({ status: 409, json: { error: "This is the staging dashboard: the job runs against the staging copy, but anything it sends (messages, API writes, Claude tokens) is real.", staging: true } })),
-      act: ({ page }) => press(page, panel(page), "Run now"), expect: asks("Run a job from staging?", "Run it"),
+      before: staging, act: ({ page }) => press(page, panel(page), "Run now"), expect: asks("Run a job from staging?", "Run it"),
+    },
+    "check-from-staging": {
+      url: P28.url, write: P28.write, before: async (page) => { await plan({})(page); await staging(page); },
+      act: ({ page }) => press(page, page, "Check for releases"), expect: asks("Run on the staging copy?", "Run it"),
     },
 
     // ---- the other questions in a page
     "run-job": { url: "/system?job=content-review", write: P27.write, act: ({ page }) => press(page, panel(page), "Run now"), expect: inPage(/^Run now\? Each run spends tokens/, "Run", panel) },
     "switch-on": { url: "/system?job=dodd-improve-weekly", write: P27.write, act: async ({ page }) => { await panel(page).getByRole("switch").waitFor(); await settled(page); await panel(page).getByRole("switch").press("Space"); }, expect: inPage(/^Turn on\? Each run spends tokens/, "Turn on", panel) },
     "pause-all": { url: P27.url, write: P27.write, act: ({ page }) => press(page, page, "Pause all jobs"), expect: inPage(/^Pause all jobs\? 14 jobs will not start until you resume them\./, "Pause all") },
-    "delete-note": { url: "/inbox?note=inbox/reverse-charge.md", write: P14.write, act: ({ page }) => askDelete(page), expect: inPage(TRASH, "Move to trash", panel) },
+    "delete-note": { url: "/inbox?note=inbox/reverse-charge.md", write: P14.write, act: ({ page }) => askDelete(page), expect: [...inPage(TRASH, "Move to trash", panel), (page) => panel(page).getByRole("heading", { name: "Ask the NOVA accountant about reverse charge for services" })] },
     "to-an-agent": { act: ({ page }) => choose(page, panel(page).getByRole("combobox", { name: "Owner" }), "Agent"), expect: "Give this task to an agent? Only agents can change it then." },
     "remove-project": { ...P20.states["settings-only"], write: P20.write, act: ({ page }) => press(page, page, "Remove project"), expect: inPage(/^Remove Side project\?/, "Remove") },
     "app-access": {
       url: "/projects/ATLAS?tab=settings", write: P21.write, change: ({ ws }) => approveApp(ws),
       act: ({ page }) => press(page, page, "Grant selected capabilities: Read project tasks"),
       expect: inPage(/^Grant “Read project tasks” to /, "Grant selected capabilities"),
+    },
+    "app-access-revoke": {
+      url: "/projects/ATLAS?tab=settings", write: P21.write,
+      change: ({ ws }) => { approveApp(ws); grantView(ws, "ATLAS", { actions: ["task.get"], saves: [], feeds: [], triggers: [], artifact: approvedApp(ws, "ATLAS").artifact, ifRevision: null }); },
+      act: ({ page }) => press(page, page, "Revoke access: Read project tasks"),
+      expect: inPage(/^Revoke “Read project tasks”\? .* can't do it any more\./, "Revoke access"),
+    },
+    "add-without-comments": {
+      url: P16.url, write: P16.write,
+      before: (page) => page.route("**/api/tasks/projects", (route) => (route.request().method() === "POST" ? route.fulfill(LOST) : route.fallback())),
+      act: async ({ page }) => {
+        await press(page, page.locator(".dodd-toolbar"), "Add project");
+        const form = page.getByRole("dialog", { name: "Add project" });
+        await form.getByRole("textbox", { name: /^Name/ }).fill("Sample ledger");
+        await press(page, form, "Add project");
+      },
+      expect: inPage(/^Add it without the comments\?/, "Add without comments"),
     },
     "mark-all-read": { url: P22.url, write: P22.write, act: ({ page }) => press(page, page, "Mark all read"), expect: inPage(/^Mark \d+ reports read\?/, "Mark read") },
     "decline-all": {
@@ -129,12 +156,24 @@ export const S07 = {
       ...P30.states["report-unreadable"], write: P30.write, url: `/system?tab=feedback&report=${DAMAGED}`,
       act: ({ page }) => press(page, panel(page), "Reject"), expect: "Delete this report for good? It can't be read, so there is no copy of it.",
     },
+    "reject-readable-report": { url: P03.states.feedback.url, write: P02.write, act: ({ page }) => press(page, bar(page), "Reject"), expect: inPage("Reject?", "Reject", bar) },
+    "post-issue": {
+      url: "/review?item=proposal%3Ap-ports", write: P02.write,
+      // Only the text is read from the dashboard. A press that would post it is refused.
+      before: (page) => page.route("**/api/proposals", (route) => (route.request().postDataJSON()?.action === "preview" ? route.fallback() : route.abort())),
+      act: async ({ page }) => {
+        await press(page, bar(page), "Open an issue");
+        await panel(page).getByRole("heading", { name: "What would be posted in acme/orbit" }).waitFor();
+        await press(page, bar(page), "Open an issue");
+      },
+      expect: inPage("Post this text in acme/orbit?", "Open an issue", bar),
+    },
     shortcuts: { only: "wide", url: "/tasks", act: async ({ page }) => { await page.locator("nav a[href]").first().waitFor(); await settled(page); await page.keyboard.press("?"); }, expect: (page) => page.getByRole("dialog", { name: "Keyboard shortcuts" }) },
 
     archive: "not on this page: to archive asks nothing and can be undone (P14 archive-undo)",
     restore: "not on this page: to restore asks nothing in the trash (P09), and asks for a reason in the history of Review (P04 ask-restore)",
     "switch-off": "not on this page: to switch off asks nothing, a press switches on again",
-    discard: "the same as discard-asked of P07 and of S06",
+    discard: "the same as discard-asked of P07 and of S06; Add project, the notes of a task and a note ask in the same words",
     "outside-dodd": "the same as question and link-question of P21",
     "reject-several": "the same as the state of P03 with this name",
   },
