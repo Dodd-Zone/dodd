@@ -89,10 +89,11 @@ export const CACHES = {
 };
 /** A cache that is a file is written beside its place first, as `<file>.<process>.<time>.tmp`. */
 const isCache = (rel) => Object.keys(CACHES).some((cache) => (cache.endsWith("/") ? rel.startsWith(cache) : rel === cache || (rel.startsWith(`${cache}.`) && /^\d+\.\d+\.tmp$/.test(rel.slice(cache.length + 1)))));
-/** All there is in a folder. A folder in it that goes away meanwhile ends the reading, so it begins again. */
-function allIn(dir, tries = 5) {
+/** All there is in a folder. A folder in it that goes away meanwhile ends the reading, so it begins again a moment later. Windows has its own words for it. */
+export function allIn(dir, tries = 5) {
   try { return fs.readdirSync(dir, { withFileTypes: true, recursive: true }); } catch (e) {
-    if (e.code !== "ENOENT" || tries <= 1) throw e;
+    if (!["ENOENT", "EPERM", "EBUSY"].includes(e.code) || tries <= 1) throw e;
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
     return allIn(dir, tries - 1);
   }
 }
