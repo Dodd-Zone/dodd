@@ -35,4 +35,11 @@
 .feedback-sent { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dodd-space-md); color: var(--dodd-color-text-muted); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
 .feedback-said { margin: 0; color: var(--dodd-color-text-secondary); white-space: pre-wrap; overflow-wrap: anywhere; }
 .feedback-picture { max-width: 100%; height: auto; border: var(--dodd-border-width) solid var(--dodd-color-separator); border-radius: var(--dodd-radius-md); }
+.feedback-image { display: flex; flex-direction: column; align-items: flex-start; gap: var(--dodd-space-sm); margin: 0; }
+.feedback-image > figcaption { color: var(--dodd-color-text-muted); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
+.feedback-foot { display: flex; flex-direction: column; gap: var(--dodd-space-sm); min-width: 0; width: 100%; }
 .feedback-waits { margin: 0; color: var(--dodd-color-text-secondary); }
+/* The only action of a waiting report: a finger's height, also inside its line. */
+@media (pointer: coarse), (max-width: 760px) {
+  .feedback-waits .dodd-link { display: inline-flex; align-items: center; justify-content: center; min-height: var(--dodd-size-control-phone); min-width: var(--dodd-size-control-phone); }
+}
