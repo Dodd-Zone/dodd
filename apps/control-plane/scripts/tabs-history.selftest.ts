@@ -24,7 +24,7 @@ for (const name of ["document", "location", "history", "localStorage", "sessionS
 class Unseen { observe() {} unobserve() {} disconnect() {} }
 const media = () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} });
 for (const at of [globalThis, page]) Object.assign(at, { ResizeObserver: Unseen, IntersectionObserver: Unseen, matchMedia: media });
-Object.assign(globalThis, { window: page, self: page, requestAnimationFrame: (go: () => void) => setTimeout(go), cancelAnimationFrame: clearTimeout, IS_REACT_ACT_ENVIRONMENT: true });
+Object.assign(globalThis, { window: page, self: page, addEventListener: page.addEventListener.bind(page), removeEventListener: page.removeEventListener.bind(page), requestAnimationFrame: (go: () => void) => setTimeout(go), cancelAnimationFrame: clearTimeout, IS_REACT_ACT_ENVIRONMENT: true });
 // Nor a top layer: a question is a <dialog>.
 Object.assign(page.HTMLDialogElement.prototype, { showModal(this: HTMLDialogElement) { this.open = true; }, close(this: HTMLDialogElement) { this.open = false; } });
 
@@ -241,6 +241,33 @@ test("typed text of one record: a row of another list beside it asks nothing, on
     assert.deepEqual([asks(), page.location.search], [true, "?job=review"], name);
     await new Promise((r) => setTimeout(r, 600)); // a press right after the question appears is not one that was meant
     await app.act(() => [...document.querySelectorAll<HTMLElement>('[role="alertdialog"] button')].find((b) => b.textContent!.includes("Keep editing"))!.click());
+  }
+});
+
+test("typed text: the schedule of a job is held as soon as the key is drawn", async () => {
+  const { React: { createElement: h, useState } } = await parts;
+  const { ScheduleEditor } = await import("@dodd/ui");
+  const { useLeaveGuard } = await import("@/components/shell/leave-guard");
+  const { holding } = await import("@/components/shell/not-saved");
+  const Schedule = () => {
+    const [dirty, setDirty] = useState(false);
+    useLeaveGuard(dirty ? "schedule" : null, "job");
+    return h(ScheduleEditor, { label: "Review", cron: "5 * * * *", timezone: "UTC", localTimezone: "UTC", now: 0, timezones: [{ value: "UTC", label: "UTC" }], defaultOpen: true, onSave() {}, onDirtyChange: setDirty } as never);
+  };
+  const app = await browser(["/system?job=review"], () => h(Schedule));
+  const minute = app.place.querySelector<HTMLInputElement>('[aria-label="Minute"]')!;
+  const type = async (text: string) => {
+    Object.getOwnPropertyDescriptor(page.HTMLInputElement.prototype, "value")!.set!.call(minute, text);
+    minute.dispatchEvent(new page.Event("input", { bubbles: true }));
+    for (let turn = 0; turn < 5; turn++) await Promise.resolve(); // React draws at the end of the event, before the next one
+    return holding().map((g) => g.what);
+  };
+  // As in a browser: nothing waits for what React puts off.
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: false });
+  try {
+    assert.deepEqual([await type("7"), await type("5"), await type("8")], [["schedule"], [], ["schedule"]]);
+  } finally {
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   }
 });
 
