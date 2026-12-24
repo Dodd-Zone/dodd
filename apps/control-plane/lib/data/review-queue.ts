@@ -374,12 +374,12 @@ function mustOpen(dir: string): void {
 
 function pausedNotice(kind: ReviewNotice["kind"], damaged: boolean, route: string, body: { expected: Record<string, string> } & Record<string, unknown>, set: ReviewSet): ReviewNotice {
   const n = set.approve.length;
-  // An empty set of skills can be approved, too: only then each later one waits here by itself. Lessons are paused only where there are some.
+  // An empty set can be approved, too: only then each later one waits here by itself, and each that was left out. Lessons are paused only where there are some.
   const effect = n ? `Approves the ${n === 1 ? "one shown and starts delivering it" : `${n} shown and starts delivering them`}.` : "Nothing is there to deliver yet. From then on each new one waits here for its own approval.";
   return {
     id: kind === "lesson" ? "lessons-paused" : "activation-paused", kind, ...pausedWords(kind, damaged), set,
     state: { word: damaged ? "Approval record damaged" : "Not approved yet", role: "warn" },
-    actions: n || kind === "activation" ? [{ id: "approve-current", label: "Approve current set", effect: `${effect}${damaged ? " The damaged record is kept beside the new one." : ""}`, risk: null, primary: true, needs: ["confirm"], call: { method: "POST", path: route, body } }] : [],
+    actions: n || kind === "activation" || set.waiting.length ? [{ id: "approve-current", label: "Approve current set", effect: `${effect}${damaged ? " The damaged record is kept beside the new one." : ""}`, risk: null, primary: true, needs: ["confirm"], call: { method: "POST", path: route, body } }] : [],
   };
 }
 

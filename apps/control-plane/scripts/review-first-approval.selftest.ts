@@ -86,7 +86,10 @@ async function main() {
   });
 
   await check("the owner's two approvals give agents the lesson, with nothing committed", async () => {
-    const first = await set(request("/api/lessons", OWNER, { action: "approve-current", expected: {}, confirmed: true }));
+    // With nothing committed the set is empty, and Review still has to offer it: the first step is its button.
+    const offered = (await loadReviewQueue()).notices.find((n) => n.id === "lessons-paused")!.actions[0];
+    assert.ok(offered, "the set can be approved although it is empty");
+    const first = await set(request("/api/lessons", OWNER, (offered.call as { body: object }).body));
     assert.equal(first.status, 200);
     const item = (await loadReviewQueue()).items.find((i) => i.id === `lesson:${id}`)!;
     assert.ok(item, "the second step is an item under the address the page opens");
