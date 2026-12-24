@@ -28,10 +28,50 @@ export function splitFrontmatter(raw) {
   return { open: open[0], yaml: raw.slice(open[0].length, close.index), close: close[0], body: raw.slice(fence.lastIndex), language };
 }
 
+/** Characters a header may have when it is written out as JSON. Headers in use stay in the thousands. */
+const MAX_HEADER_CHARS = 100_000;
+
+/** Whether `data` stays within the limit when it is written out. A value that several fields share is one in memory
+ *  and is written at each of them, so each of them counts. Stops at the limit: however much there would be to write,
+ *  no more values are looked at than the limit has characters. */
+function fitsWrittenOut(data) {
+  let left = MAX_HEADER_CHARS;
+  const todo = [data];
+  const text = (s) => (s.length > left ? Infinity : JSON.stringify(s).length);
+  while (todo.length) {
+    const value = todo.pop();
+    if (typeof value === "string") left -= text(value);
+    else if (!value || typeof value !== "object" || value instanceof Date) left -= JSON.stringify(value)?.length ?? 0;
+    else if (ArrayBuffer.isView(value)) left -= value.byteLength * 4; // each byte as a number and a comma
+    else {
+      const list = Array.isArray(value) ? value : value instanceof Map ? [...value].flat() : value instanceof Set ? [...value] : null;
+      left -= 2;
+      if (list) {
+        left -= Math.max(0, list.length - 1);
+        if (left < 0) return false;
+        for (const item of list) todo.push(item);
+      } else {
+        let comma = 0;
+        for (const key in value) {
+          left -= text(key) + 1 + comma;
+          comma = 1;
+          if (left < 0) return false;
+          todo.push(value[key]);
+        }
+      }
+    }
+    if (left < 0) return false;
+  }
+  return true;
+}
+
 // Dashboard dates are Date objects. Tasks and lessons use YAML 1.2 strings.
+// A header above the limit throws, as one that can't be parsed does: every reader already names such a file.
 export function readData(parts, timestamps = false) {
-  if (parts.language === "json") return parts.yaml.trim() ? JSON.parse(parts.yaml) : {};
-  return timestamps ? require("js-yaml").safeLoad(parts.yaml) : require("yaml").parse(parts.yaml);
+  const data = parts.language === "json" ? (parts.yaml.trim() ? JSON.parse(parts.yaml) : {})
+    : timestamps ? require("js-yaml").safeLoad(parts.yaml) : require("yaml").parse(parts.yaml);
+  if (!fitsWrittenOut(data)) throw new Error(`the header is too large: written out it has more than ${MAX_HEADER_CHARS.toLocaleString("en-US")} characters`);
+  return data;
 }
 
 export function parseFrontmatter(raw) {
