@@ -19,7 +19,7 @@ main:has(> .dodd-overview) { overflow-y: auto; }
 .dodd-overview .dodd-section-header { margin-block-end: var(--dodd-space-md); }
 
 /* The last list of each column takes what the window has left, and at least four rows or so: on a low window the page scrolls. */
-.dodd-overview :is([data-part='coming'], [data-part='done']) { display: flex; flex: 1 0 240px; flex-direction: column; }
+.dodd-overview :is([data-part='coming'], [data-part='done']) { display: flex; flex: 1 0 220px; flex-direction: column; }
 .dodd-overview [data-part='scroll'] { flex: 1 1 0; min-height: 0; contain: size; overflow-y: auto; }
 /* The way to the rest, only in one column. */
 .dodd-overview [data-part='scroll'] > .dodd-link { display: none; }
