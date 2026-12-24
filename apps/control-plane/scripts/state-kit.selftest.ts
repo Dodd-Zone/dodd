@@ -8,7 +8,7 @@
 //   - partial lists each part's outcome in words;
 //   - error.tsx and global-error.tsx render the block with a way out, show the
 //     digest and never the error's message, and global-error brings its own <html>;
-//   - Try again recovers: the route boundary refreshes the route's server render
+//   - Retry recovers: the route boundary refreshes the route's server render
 //     before it resets (reset() alone re-renders the failed response), and the
 //     global boundary reloads the page.
 // Run: node --import tsx scripts/state-kit.selftest.ts
@@ -129,7 +129,7 @@ check("PartialBlock: coral when a part failed (frame 0022), amber when none did"
   assert.match(held, /data-state="partial" data-tone="warn"/);
 });
 
-check("error.tsx: the block with Try again and a way out, digest only", () => {
+check("error.tsx: the block with Retry and a way out, digest only", () => {
   const err = Object.assign(new Error("ENOENT C:\\secret\\path"), { digest: "d1g3st" });
   const router = { refresh() {}, push() {}, replace() {}, back() {}, forward() {}, prefetch() {} };
   const m = html(h(AppRouterContext.Provider, { value: router as never }, h(RouteError, { error: err, reset: () => {} })));
@@ -137,7 +137,7 @@ check("error.tsx: the block with Try again and a way out, digest only", () => {
   assert.match(m, /role="alert"/);
   assert.match(m, /<h1[^>]*>This page could not be shown<\/h1>/);
   assert.match(m, /<title>This page could not be shown · Dodd<\/title>/);
-  assert.match(m, /<button[^>]*>[\s\S]*Try again<\/span><\/button>/);
+  assert.match(m, /<button[^>]*>[\s\S]*Retry<\/span><\/button>/);
   assert.match(m, /<a class="c-btn c-btn--secondary" href="\/">Go to Overview<\/a>/);
   assert.match(m, /<code>d1g3st<\/code>/);
   assert.doesNotMatch(m, /secret|ENOENT/, "the message never reaches the page");
@@ -154,13 +154,13 @@ check("global-error.tsx: brings its own html and body, same block", () => {
   assert.doesNotMatch(m, /Error reference/, "no digest, no reference line");
 });
 
-check("route Try again refreshes the server render, then resets, in that order", () => {
+check("route Retry refreshes the server render, then resets, in that order", () => {
   const calls: string[] = [];
   retryRoute({ refresh: () => calls.push("refresh") }, () => calls.push("reset"));
   assert.deepEqual(calls, ["refresh", "reset"]);
 });
 
-check("route Try again button is wired to the retry, not to reset alone", () => {
+check("route Retry button is wired to the retry, not to reset alone", () => {
   const calls: string[] = [];
   const router = { refresh: () => calls.push("refresh"), push() {}, replace() {}, back() {}, forward() {}, prefetch() {} };
   let onClick: (() => void) | undefined;
@@ -176,13 +176,13 @@ check("route Try again button is wired to the retry, not to reset alone", () => 
   assert.deepEqual(calls, ["refresh", "reset"]);
 });
 
-check("global-error Try again reloads the page", () => {
+check("global-error Retry reloads the page", () => {
   const calls: string[] = [];
   (globalThis as { window?: unknown }).window = { location: { reload: () => calls.push("reload") } };
   try {
     const tree = GlobalError({ error: new Error("x") });
     const retry = walk(tree).find((el) => el.type === Button);
-    assert.ok(retry && typeof retry.props.onClick === "function", "Try again button found");
+    assert.ok(retry && typeof retry.props.onClick === "function", "Retry button found");
     (retry.props.onClick as () => void)();
     assert.deepEqual(calls, ["reload"]);
   } finally {

@@ -31,7 +31,7 @@ import { taskStore } from "@/lib/data/tasks";
 import { feedbackView, type Fact, type Text } from "@/lib/feedback-view";
 import { createReviewCache, type ReviewStamp } from "@/lib/review-index";
 import { ADVICE, type ReviewKind } from "@/lib/review-queue";
-import { readUpdate } from "@/lib/review-reader";
+import { readUpdate, restoreRefusal } from "@/lib/review-reader";
 import { restoreOffer, toReviewModel } from "@/lib/review-state";
 import { visible } from "@/lib/unseen";
 import { activationRow, buildReviewHistory, candidateRow, currentSetRow, declinedRow, document, feedbackRow, inboundRow, keyed, lessonRow, outcomeRow, proposalRow, questionRow, updateRow, type AppliedUpdate, type ReviewHistory, type ReviewHistoryFile, type ReviewHistoryItem, type ReviewRestore, type ReviewHistoryQuery, type ReviewHistoryRow, type ReviewHistoryUnread } from "@/lib/review-history";
@@ -167,10 +167,10 @@ const PANEL: Partial<Record<ReviewKind, (ref: string, row: ReviewHistoryRow) => 
       const { reason } = readJson(path.join(UPDATES, `${id}.receipt.json`)) as { reason?: unknown };
       return { summary, texts: [{ label: "Reason", value: typeof reason === "string" ? reason : null }] };
     }
-    const restore = row.canRestore ? restoreOf(ref.slice(0, -id.length - 1), id) : null;
+    const { restore = null, gone = null } = row.canRestore ? restoreOf(ref.slice(0, -id.length - 1), id) : {};
     const parts = Array.isArray(record.files) ? record.files : [record];
     if (!parts.every((f) => typeof f?.path === "string" && typeof f.before === "string" && typeof f.after === "string")) return { summary, restore, gone: "The record of this update doesn't hold the text of its files." };
-    return { summary, restore, files: parts.map((f) => ({ path: f.path!, before: f.before!, after: f.after! })) };
+    return { summary, restore, gone, files: parts.map((f) => ({ path: f.path!, before: f.before!, after: f.after! })) };
   },
   activation: (ref, row) => {
     const group = ref.replace(/\|restore$/, ""), state = readActivation(WORKSPACE_ROOT);
@@ -186,15 +186,22 @@ const PANEL: Partial<Record<ReviewKind, (ref: string, row: ReviewHistoryRow) => 
   },
 };
 
-/** What puts an update's files back, bound to what they hold now; null when they can't be read, or hold their old text again. */
-function restoreOf(project: string, proposalId: string): ReviewRestore | null {
+/** What puts an update's files back, bound to what they hold now, or why the engine would refuse it (`gone`). Neither when they hold their old text again. */
+function restoreOf(project: string, proposalId: string): { restore?: ReviewRestore | null; gone?: string } {
   try {
+    const refused = restoreRefusal(WORKSPACE_ROOT, project, proposalId);
+    if (refused?.why === "same") return {};
+    if (refused) return { gone: `A restore can't be proposed: ${refused.why === "long" ? `the change back of "${refused.path}" is longer than a review shows. Put its old text back by hand.` : NO_RESTORE[refused.why]}` };
     const model = toReviewModel(readUpdate(WORKSPACE_ROOT, project, proposalId)), offer = restoreOffer(model);
-    return offer && { action: offer === "single" ? "restore" : "propose-related-restore", project, proposalId, expectedDigest: model.currentSetDigest };
+    return { restore: offer && { action: offer === "single" ? "restore" : "propose-related-restore", project, proposalId, expectedDigest: model.currentSetDigest } };
   } catch {
-    return null;
+    return { gone: `A restore can't be proposed: ${NO_RESTORE.unavailable}` };
   }
 }
+const NO_RESTORE = {
+  beyond: "the workspace has more files than one search looks through, and a file of this update lies beyond them. List its files in project-context.yaml, and it can.",
+  unavailable: "a file or a project of this update can't be read here now.",
+};
 
 type Approved = { members?: { path: string; sha256: string }[]; commands?: { label: string; command: string }[] };
 
@@ -463,7 +470,9 @@ function readUpdates(): Stored {
         return false;
       }
     };
-    for (const { update, files } of applied) add(updateRow({ ...update, canRestore: open.has(update.id) && files.filter(changed).length > 0 }, projectKey(update.project)));
+    for (const { update, files } of applied) {
+      add(updateRow({ ...update, canRestore: files.filter(changed).length > 0 && open.has(update.id) }, projectKey(update.project)));
+    }
   });
   return stored;
 }

@@ -29,7 +29,7 @@ function DateForm(): ReactElement {
   return (
     <form className="ex-input" aria-label="Plan" onSubmit={submit} onChange={(e) => emit(`form:${(e.target as unknown as HTMLSelectElement).name}`)}>
       <Field label="Due" help="Leave it empty for none."><DatePicker name="due" today={TODAY} defaultValue="2026-12-24" /></Field>
-      <Field label="Do it on"><DatePicker name="on" today={TODAY} /></Field>
+      <Field label="Planned for"><DatePicker name="on" today={TODAY} /></Field>
       <Field label="Start"><TimePicker name="start" defaultValue="11:00" /></Field>
       <div className="ex-cluster"><Button type="submit" variant="primary">Create</Button><Button type="reset">Reset</Button></div>
     </form>
@@ -55,7 +55,7 @@ const dates: Example[] = [
   { name: 'chosen', node: box(<Day aria-label="Due" defaultValue="2026-12-24" />) },
   { name: 'open', node: box(<Day label="Due" defaultValue="2026-12-24" defaultOpen={wide()} />), frame: 'ex-tallest' },
   { name: 'overdue', node: box(<Day aria-label="Due" defaultValue="2026-12-18" overdue />) },
-  { name: 'empty', node: box(<Field label="Do it on" help="When you want to start."><Day /></Field>) },
+  { name: 'empty', node: box(<Field label="Planned for" help="When you want to start."><Day /></Field>) },
   { name: 'another year', node: box(<Day aria-label="Due" defaultValue="2027-02-28" />) },
   { name: 'saved by its host', node: <Saved /> },
   { name: 'error of its host', node: box(<Field label="Due" error="Choose a day after the start." required><Day defaultValue="2026-12-01" /></Field>) },

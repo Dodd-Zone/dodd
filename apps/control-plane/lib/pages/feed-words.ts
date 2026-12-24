@@ -36,9 +36,9 @@ export interface Part { text: string; as?: "key" | "failed" }
 type Say = string | Part;
 
 const FIELDS: Record<string, string> = {
-  due: "due date", scheduled: "planned day", jira: "Jira key", waiting_on: "what it waits for", refs: "references", repo: "repository", pr: "pull request",
+  due: "due date", scheduled: "the day it is planned for", jira: "Jira key", waiting_on: "what it waits for", refs: "references", repo: "repository", pr: "pull request",
 };
-const REVIEW_KINDS: Record<string, string> = { lesson: "lesson", candidate: "suggested lesson", proposal: "proposal", update: "knowledge update" };
+const REVIEW_KINDS: Record<string, string> = { lesson: "lesson", candidate: "lesson candidate", proposal: "idea", update: "knowledge update" };
 
 const quoted = (words: string) => `"${words}"`;
 const after = (words: string | null | undefined) => (words ? `: ${words}` : "");
@@ -68,6 +68,11 @@ function ofJob(words: RegExp, says: (row: FeedRow, word: string) => Say[]) {
 /** " failed", and for several runs " failed 41 of 120 times". Their detail begins with "since 10:00". */
 const again = (word: string) => new RegExp(` ${word}(?: \\d+(?: of \\d+)? times)?$`);
 const why = (word: string, detail: string | null) => (word.endsWith(" times") && detail ? ` ${detail}` : after(detail));
+/** " ran degraded" of the title in plain words: " ran, check the result", and for several runs " had 3 of 9 runs to check". */
+const toCheck = (word: string) => {
+  const [, some, all] = /(\d+)(?: of (\d+))? times$/.exec(word) ?? [];
+  return some ? ` had ${some}${all ? ` of ${all}` : ""} runs to check` : " ran, check the result";
+};
 const TRIGGERS: Record<string, string> = { manual: " by hand", catchup: " late, to catch up" };
 const plainly = ({ title, detail }: FeedRow): Say[] => [title, after(detail)];
 
@@ -122,7 +127,7 @@ export const SENTENCES: Record<string, (row: FeedRow) => Say[]> = {
   },
   "session.dismissed": ({ title, ref, detail }) => [`${!/^session \S+ dismissed$/i.test(title) ? quoted(title) : ref ? `Session ${ref.slice(0, 8)}` : "A session"} dismissed${after(detail)}`],
   "job.ran": ofJob(/ ran(?: \d+ times)?$/, ({ detail }, word) => [`${word || " ran"}${Object.hasOwn(TRIGGERS, detail ?? "") ? TRIGGERS[detail!] : detail?.startsWith("since ") ? ` ${detail}` : ""}`]),
-  "job.degraded": ofJob(again("ran degraded"), ({ detail }, word) => [word || " ran degraded", why(word, detail)]),
+  "job.degraded": ofJob(again("ran degraded"), ({ detail }, word) => [toCheck(word), why(word, detail)]),
   "job.skipped": ofJob(again("skipped"), ({ detail }, word) => [word || " skipped", why(word, detail)]),
   "job.failed": ofJob(again("failed"), ({ detail }, word) => {
     const says = why(word, detail);

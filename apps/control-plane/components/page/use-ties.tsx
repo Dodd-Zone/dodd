@@ -47,7 +47,7 @@ export function useTies(query = ""): TiesRead {
     set((was) => ({ ...was, reading: true }));
     fetch(query ? `/api/ties?${query}` : "/api/ties", { signal: AbortSignal.timeout(ANSWER_MS) })
       .then(async (res) => (res.ok ? { now: (await res.json()) as Ties, error: null } : { error: `The dashboard answered with an error (${res.status}).` }))
-      .catch(() => ({ error: "The dashboard could not be reached." }))
+      .catch(() => ({ error: "The dashboard did not answer." }))
       .then((got) => {
         if (flight.current !== mine) return;
         flight.current = null;

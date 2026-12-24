@@ -5,6 +5,7 @@
 //
 // Mirrors public/js/api.js (postJSON) so behaviour is identical.
 
+import { answeredWith } from "@/lib/pages/words";
 import type {
   TriggerResponse,
   EnabledResponse,
@@ -19,7 +20,7 @@ async function postJSON<T>(url: string, body: unknown): Promise<T> {
     body: JSON.stringify(body),
   });
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error((data as { error?: string }).error || `HTTP ${r.status}`);
+  if (!r.ok) throw new Error((data as { error?: string }).error || answeredWith(r.status));
   return data as T;
 }
 
@@ -40,7 +41,7 @@ export async function triggerJobRun(name: string, opts: { confirmStaging?: boole
   // Not the dashboard's own words: the connection broke, or something between here and there gave up waiting. As if nobody had answered.
   if (!data) throw new TypeError("The dashboard did not answer, so the job may be running.");
   if (r.status === 409 && data.staging) throw new StagingConfirmNeeded(data.error || "staging");
-  if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
+  if (!r.ok) throw new Error(data.error || answeredWith(r.status));
   return data as TriggerResponse;
 }
 
@@ -142,7 +143,7 @@ export interface InboxNoteSave {
 export async function getInboxNote(id: string): Promise<InboxNoteDoc> {
   const r = await fetch(`/api/inbox/note?id=${encodeURIComponent(id)}`);
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error((data as { error?: string }).error || `HTTP ${r.status}`);
+  if (!r.ok) throw new Error((data as { error?: string }).error || answeredWith(r.status));
   return data as InboxNoteDoc;
 }
 
@@ -150,7 +151,7 @@ export async function getInboxNote(id: string): Promise<InboxNoteDoc> {
 export async function saveInboxNote(save: InboxNoteSave): Promise<InboxNoteDoc & { notRelinked?: string[] }> {
   const r = await fetch("/api/inbox/note", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(save) });
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error((data as { error?: string }).error || `HTTP ${r.status}`);
+  if (!r.ok) throw new Error((data as { error?: string }).error || answeredWith(r.status));
   return data as InboxNoteDoc & { notRelinked?: string[] };
 }
 

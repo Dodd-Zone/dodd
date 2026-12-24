@@ -38,7 +38,7 @@ export function DocumentQuestion({ question, from, cancel, onAnswer }: { questio
         <dt>Destination</dt><dd><code>{prompt.destination}</code></dd>
         <dt>From</dt><dd>{from}</dd>
       </dl>
-      <p>This leaves this PC and can’t be taken back.</p>
+      <p>This leaves this computer and can’t be taken back.</p>
     </Dialog>
   );
 }

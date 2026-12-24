@@ -49,7 +49,7 @@ export const P06 = {
     loading: { hold: "Verified the 15m", url: `/tasks/${MINE}`, expect: (page) => panel(page).locator("[data-part='notice']"), never: "2 of 5" },
     unreadable: { change: ({ block }) => block("content/tasks/T-0004-task.md"), expect: ["Some of this task can't be read"] },
     "source-unreadable": { change: ({ ws }) => { fs.rmSync(commentsFile(ws, MINE)); fs.mkdirSync(commentsFile(ws, MINE)); }, expect: ["Some of this task can't be read", "2 of 5"] },
-    "unknown-record": { url: at("T-9999"), expect: "This task does not exist any more." },
+    "unknown-record": { url: at("T-9999"), expect: "This task is not there any more." },
     empty: { change: ({ ws }) => { fs.rmSync(commentsFile(ws, MINE)); writeTask(ws, 4, { title: "Only a title" }); }, expect: ["No notes.", "None yet."] },
     long: {
       change: ({ ws }) => writeTask(ws, 4, { key: "LONGESTKEY-10452", title: `${"A title that goes on for as long as anybody could type it ".repeat(3)}${"without-a-place-to-break-".repeat(4)}`, project: "ATLAS", priority: "p1", due: -29, body: `${"A long note. ".repeat(60)}\n\n- [ ] ${"an-item-without-a-break-".repeat(6)}\n`, refs: [`content/${"a-very-long-folder-name/".repeat(6)}file.md`] }),
