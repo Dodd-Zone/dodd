@@ -23,11 +23,13 @@ a name that looks like a key, token or password, an entry of a settings list wit
 
 Of an env file only these lines are read: blank lines, comments, and NAME=value or
 "export NAME=value" from the start of the line, the value being one word without blanks,
-quotes, backslashes, brackets or commands, or text in single or double quotes without
-commands, with at most a comment behind it. Any other line anywhere in the file gives no
-name at all, and the last line says which line it was. An empty setting directly below a
-long key-like value is left out, as it could be the end of that value, and the end of a
-shorter key broken over two lines can pass as a name.
+quotes, backslashes, brackets, ; & | < > or commands, or text in single or double quotes
+without commands, with at most a comment behind it that has its quote marks in pairs; a
+backslash at the end of a quoted text or a comment, and any invisible character outside
+quotes, count as other lines. Any other line anywhere in the file gives no name at all, and
+the last line says which line it was. An empty setting directly below a long key-like value
+is left out, as it could be the end of that value, and the end of a shorter key broken over
+two lines can pass as a name.
 
 A secret that stands where a name belongs is printed when it reads like a word, also a
 short random one: "qzvkrtmw" passes as a name. The tool cannot tell those apart.
@@ -116,22 +118,38 @@ function collector() {
 // Only a few plain forms are read. Everything else is doubt, so this never has to know how a shell
 // would end an unusual value.
 const EXPANSION = /\$\{[A-Za-z_][A-Za-z0-9_]*(?:(?::-|-|:\+|\+)[A-Za-z0-9_./:@,-]*)?\}/.source;
-const UNQUOTED = new RegExp(`(?:[^\\s'"\`\\\\(){}$]|\\$[A-Za-z_][A-Za-z0-9_]*|${EXPANSION})*`, 'y');
+const UNQUOTED = new RegExp(`(?:[^\\s'"\`\\\\()[\\]{}$;&|<>]|\\$[A-Za-z_][A-Za-z0-9_]*|${EXPANSION})*`, 'y');
 const QUOTED = {
   "'": /[^']*/y,
   '"': new RegExp(`(?:[^"\`\\\\$]|\\\\[\\\\"$nrt]|${EXPANSION}|\\$(?![([{]))*`, 'y'),
 };
-const REST = /^(?:\s+#.*|\s*)$/; // what may stand behind a value
+const REST = /^(?:[ \t]*|[ \t]+#.*)$/; // what may stand behind a value
+// White space other than space and tab, and what can't be seen: a shell takes it for text.
+const ODD = /(?![ \t])[\s\p{C}]/u;
 const PLAIN = 'it is not in a plain form';
+
+/** A comment, or the blanks and comment behind a value. A quote mark without its partner can be the
+ *  end of a value whose opening quote is lost. */
+function calm(text) {
+  const doubles = text.split('"').length - 1;
+  const singles = text.match(/(?<!\p{L})'|'(?!\p{L})/gu)?.length ?? 0;
+  return !ODD.test(text) && doubles % 2 === 0 && singles % 2 === 0 && !/\\[ \t]*$/.test(text);
+}
 
 // One line in doubt and the file gives no name.
 function readEnv(lines, out) {
+  // Some readers end a line at a lone CR, others keep it as part of the value.
+  const cr = lines.findIndex((line) => line.includes('\r'));
+  if (cr >= 0) return out.damaged(lines, cr, PLAIN);
   let above = ''; // the unquoted value on the line directly above
   for (let i = 0; i < lines.length; i++) {
     const before = above;
     above = '';
-    if (/^\s*(#.*)?$/.test(lines[i])) continue;
     const doubt = (why) => out.damaged(lines, i, why);
+    if (/^[ \t]*(#.*)?$/.test(lines[i])) {
+      if (!calm(lines[i])) return doubt(PLAIN);
+      continue;
+    }
     const m = /^(?:export )?([A-Za-z_][A-Za-z0-9_.-]*)=(?!=)(.*)$/.exec(lines[i]);
     if (!m) return doubt(PLAIN);
     const [, name, value] = m;
@@ -150,14 +168,17 @@ function readEnv(lines, out) {
         at = 0;
       }
       if (j === lines.length) return doubt('its quote is never closed');
-      if (line[at] !== value[0] || !REST.test(line.slice(at + 1))) return doubt(PLAIN);
+      const tail = line.slice(at + 1);
+      // A backslash before the closing quote: readers don't agree where such a text ends.
+      if (line[at] !== value[0] || line[at - 1] === '\\' || !REST.test(tail) || !calm(tail)) return doubt(PLAIN);
       out.add([name]);
       i = j;
       continue;
     }
     UNQUOTED.lastIndex = 0;
     const word = UNQUOTED.exec(value)[0];
-    if (!REST.test(value.slice(word.length))) return doubt(PLAIN);
+    const tail = value.slice(word.length);
+    if (ODD.test(word) || !REST.test(tail) || !calm(tail)) return doubt(PLAIN);
     // Nothing behind '=' is also how the last line of a long key broken over two lines looks.
     if (!word && before.length >= 40 && /^[A-Za-z0-9+/_-]+$/.test(before) && /^[A-Za-z0-9_-]+$/.test(name)) out.leave(i + 1);
     else out.add([name]);
@@ -462,7 +483,7 @@ export function formatOf(file) {
  *  for a damaged or doubtful file, no names, the first such line and why. */
 export function settingNames(source, format) {
   const out = collector();
-  const text = source.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+  const text = source.replace(/^\uFEFF/, '').replace(format === 'env' ? /\r\n/g : /\r\n?/g, '\n');
   const lines = text.split('\n');
   // A null byte or a broken character: not the text this tool can judge.
   if (/[\u0000\uFFFD]/.test(text)) out.damaged(lines, 0, 'it is not plain text');

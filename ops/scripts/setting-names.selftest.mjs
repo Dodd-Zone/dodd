@@ -178,14 +178,14 @@ const REVIEW = [
   ['env', ["A=$'hush", "hush_two=hush'", 'B=1'], [], 3, 1],
   ['env', ['A=$(cat <<EOF', 'hush_two=hush', 'EOF', ')', 'B=1'], [], 5, 1],
   ['env', ['A=x`hush', 'hush_two=hush`', 'B=1'], [], 3, 1],
-  ['env', ["A='hush\\'", "hush_two=hush'", 'B=1'], [], 3, 2],
+  ['env', ["A='hush\\'", "hush_two=hush'", 'B=1'], [], 3, 1],
   ['env', ['A=C:\\hush\\', 'B=x', 'C=y'], [], 3, 1],
   ['env', ['A=C:\\hush\\\\', 'B=x', 'C=y'], [], 3, 1],
   ['env', ['A=-----BEGIN MADE UP-----', 'hush', 'B=x', 'C=-----BEGIN MADE UP-----', 'hush', '-----END MADE UP-----'], [], 6, 1],
   ['yaml', ['/api/x:', '  a: hush', '  b: hush', '  c: hush', '  d: hush'], [], 5],
   ['yaml', ['top:', '  <<:', '    x: hush', '  y: hush'], ['top', 'top.y'], 1],
   ['env', ['DATA_DIR=hush\\', 'API_TOKEN=x', 'B=2'], [], 3, 1],
-  ['env', ['A=1 # hush\\', 'B=x', 'C=2'], ['A', 'B', 'C'], 0],
+  ['env', ['A=1 # hush\\', 'B=x', 'C=2'], [], 3, 1],
   ['env', ['OPTS=-Dx="hush', 'hush_user=hush"', 'B=2'], [], 3, 1],
   ['env', ["CONFIG=$'hush", "hush_user=hush'", 'B=2'], [], 3, 1],
   ['env', ['CONFIG=$(cat <<EOF', 'hush_user=hush', 'EOF', ')', 'B=2'], [], 5, 1],
@@ -248,22 +248,50 @@ check('env', `A="${'hush\n'.repeat(100000)}"\n`, ['A'], 0);
 // The forms of an env line: each of these is read...
 for (const form of ['A=', 'A= # hush', 'export A=hush', 'A=hush # hush', 'A=hush#hush', 'A=$HUSH/hush', 'A=${HUSH}', 'A=${HUSH:-hush/a.b:c@d,e}',
   'A=${H-hush}${H:+hush}${H+}', "A='hush \" ` $( \\ # hush'", "A='hush\nhush=hush\n' # hush", 'A="hush \' \\" \\\\ \\$( \\n $HUSH $ hush"',
-  'A="${H:-hush}"  ', 'A="hush\nhush=hush\n" # hush']) {
+  'A="${H:-hush}"  ', 'A="hush\nhush=hush\n" # hush',
+  'A=hush # don\'t say "hush"', 'A="hush\\\\ hush"', "A='hush'\t# hush"]) {
   check('env', `${form}\n`, ['A'], 0);
 }
 // ...and each of these gives no name.
 for (const form of [' A=hush', 'A =hush', 'A= hush', 'export  A=hush', 'A=hush hush', 'A=hush"hush"', 'A="hush"hush', "A='hush'\"hush\"",
   'A="hush"# hush', 'A=`hush`', 'A=hush\\ hush', 'A=(hush)', 'A={hush}', 'A=$(hush)', 'A=hush$', 'A=$1', 'A=${H:?hush}', 'A=${H:=hush}', 'A=${H:-hush hush}',
-  'A="$(hush)"', 'A="$[1]"', 'A="$((1))"', 'A="hush\\x"', 'A="`hush`"', 'A="${H:-hush$}"', 'A="hush', "A='hush", 'A==hush', 'hush']) {
+  'A="$(hush)"', 'A="$[1]"', 'A="$((1))"', 'A="hush\\x"', 'A="`hush`"', 'A="${H:-hush$}"', 'A="hush', "A='hush", 'A==hush', 'hush',
+  'A=[hush]', 'A=hush;', 'A=hush&', 'A=hush|', 'A=<hush', 'A=hush>', "A='hush\\'", 'A="hush\\\\"', 'A=hush # hush "', "A=hush # hushes' x",
+  'A=hush # hush\\', 'A=hush\u00a0', 'A=hush #\u00a0', 'A="hush" \f', 'A=hush\u200b', 'A=hush\ufeff', 'A=hush #\u3000hush']) {
   const got = settingNames(`B=hush\n${form}\n`, 'env');
   assert.deepEqual([got.names, got.left, got.damagedFrom], [[], 2, 2], form);
 }
-const commented = lines('# it\'s "hush"', 'A=hush # don\'t hush', 'B=\'hush', "hush=hush' # 5\" hush", 'C="hush', 'hush=hush" # say \'hush\'', 'D=hush');
+const commented = lines('# it\'s "hush"', 'A=hush # don\'t hush', 'B=\'hush', "hush=hush' # 5\" by 7\" hush", 'C="hush', 'hush=hush" # say \'hush\'', 'D=hush');
 check('env', commented, ['A', 'B', 'C', 'D'], 0);
-// A quote or a backslash too many, at every place of an env file.
-for (const text of [env, broken, commented]) {
+// Every file of the fifth look: comments, line ends, blanks, and what was left over.
+for (const all of [
+  ['CONFIG=', 'hush_user=x', "# end of hush'", 'C=1'],
+  ['CONFIG=', 'hush_user=x', 'hush_c=y # hush"', 'C=1'],
+  ['A="hush', 'B="', 'hush_in=y', 'hush_c=z # hush"'],
+  ["A='x\\'", "hush_two=y # '", 'C=1'],
+  ['A="x\\\\"', 'hush_two=y # "', 'C=1'],
+  ['A=x\rhush_two=y', 'C=1'],
+  ['A=x\rhush=hush', 'B=2'],
+  ['# note\rhush=hush', 'B=2'],
+  ['A=x # note\rhush=hush', 'B=2'],
+  ['A=x\u00a0#"', 'hush_two=y # "', 'C=1'],
+  ['A=x\f#"', 'hush_two=y # "', 'C=1'],
+  ['A="x"\u00a0#"', 'hush_two=y # "', 'C=1'],
+  ['A=x\u00a0# hush\\', 'hush_two=y', 'C=1'],
+  ['A=x\u00a0#"', 'hush=hush', '#"'],
+  ['TEXT=', 'hush_user=hush # hush"'],
+  ['TEXT=', 'hush_user=hush', '# hush"'],
+  ['A=[x,', 'hush_two=y]'],
+  ['A=x<<EOF', 'hush_two=y'],
+]) {
+  assert.deepEqual(settingNames(lines(...all), 'env').names, [], JSON.stringify(all));
+}
+const hashed = lines('A="hush', '# hush', 'hush_in=hush # hush', 'hush"', 'B=hush');
+check('env', hashed, ['A', 'B'], 0);
+// A character too many, at every place of an env file.
+for (const text of [env, broken, commented, hashed]) {
   for (let i = 0; i <= text.length; i++) {
-    for (const extra of ["'", '"', '\\']) {
+    for (const extra of ["'", '"', '\\', '\r', '\u00a0', '#']) {
       for (const name of settingNames(text.slice(0, i) + extra + text.slice(i), 'env').names) assert.doesNotMatch(name, LEAK, `${extra} at ${i}: a value came out`);
     }
   }
@@ -296,7 +324,7 @@ check('yaml', `a: &a [HUSH=hush]\nb:\n${'  - *a\n'.repeat(20000)}`, ['a', 'b'], 
 
 // Damage everywhere: cut the file off, or drop one character, at every position.
 const json = '{"a": "hush", "b": {"c": ["hush", {"d": "hush"}]}, "e": "hush\\"hush"}';
-for (const [format, text] of [...Object.entries({ env, json, yaml, toml }), ['env', broken], ['env', example], ['env', commented]]) {
+for (const [format, text] of [...Object.entries({ env, json, yaml, toml }), ['env', broken], ['env', example], ['env', commented], ['env', hashed]]) {
   for (let i = 0; i < text.length; i++) {
     for (const damaged of [text.slice(0, i), text.slice(0, i) + text.slice(i + 1)]) {
       // "hushtable" is the one name of a fixture that holds the marker: a TOML table.
