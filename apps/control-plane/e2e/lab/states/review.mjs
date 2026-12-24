@@ -1,5 +1,6 @@
 // P02 and P03, what waits on the Review page and one item of each kind. The fixture writes through the packages of the app, so it is a program.
 import { createHash } from "node:crypto";
+import fs from "node:fs";
 import path from "node:path";
 import { settled } from "../../lib/record.mjs";
 import { addIdea, addQuestion, put, writeLesson } from "../../fixtures/review.mjs";
@@ -38,6 +39,8 @@ export const P02 = {
   states: {
     default: { expect: [FIRST, "Check the port first"] },
     "queue-clear": "the same as empty",
+    "settings-unreadable": { write: seed("stores"), change: ({ ws }) => put(ws, "dodd.config.yaml", "moduleRoots: [\n"), expect: [/^Some of this page can't be read/, (page) => page.locator('[data-page="review"] .dodd-count-badge[data-state="unavailable"]')] },
+    "pack-unreadable": { change: ({ ws }) => { fs.mkdirSync(path.join(ws, "mods", "shut"), { recursive: true }); fs.chmodSync(path.join(ws, "mods", "shut"), 0o444); }, expect: [/^Some of this page can't be read/, FIRST, (page) => page.locator('[data-page="review"] .dodd-count-badge[data-state="partial"]')] },
     "kind-unreadable": "the same as source-unreadable",
     "already-decided": {
       once: true, url: QUESTION,

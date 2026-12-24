@@ -37,6 +37,17 @@ export const P18 = {
     loading: "the same as on the pages of all of them (P05, P10, P12)",
     empty: "the same as no-tasks, no-missions and no-roadmaps",
     "no-match": { url: at("tasks", "&status=done&due=overdue"), expect: ["No tasks match these filters", "Clear filters"] },
+    // The words stay in the field when the cursor has left it.
+    searched: {
+      url: at("tasks"),
+      act: async ({ page }) => {
+        const field = page.locator("main .dodd-toolbar").getByRole("searchbox");
+        await field.fill("Task 2 of");
+        await page.waitForURL((url) => url.searchParams.has("q"));
+        await field.blur();
+      },
+      expect: ["Task 2 of ATLAS", (page) => page.locator("main .dodd-toolbar input:not(:focus):not(:placeholder-shown)")], never: "Task 3 of ATLAS",
+    },
     "only-over": { change: ({ put }) => put(`content/missions/${MISSION}/README.md`, "---\nstatus: complete\nproject: ATLAS\n---\n\n# Payout rounding\n"), expect: ["No missions match these filters", "Show all missions"] },
     "source-unreadable": { change: ({ put }) => put("content/missions/2026-12-03-damaged/README.md", "---\nproject: [\n---\n"), expect: ["1 mission can't be read: 2026-12-03-damaged", "Payout rounding"] },
     "task-unreadable": { url: at("tasks"), change: ({ put }) => put("content/tasks/T-9998-damaged.md", "---\nkey: ATLAS-9998\nid: [\n---\n"), expect: ["1 task can't be read", "Task 2 of ATLAS"] },

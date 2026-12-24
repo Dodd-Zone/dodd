@@ -1,5 +1,6 @@
 // P01, Overview: ten projects with work of every kind, a day of job runs, three packs and a backup, frame 0033.
 import { spawnSync } from "node:child_process";
+import fs from "node:fs";
 import path from "node:path";
 import { writeTask } from "../../fixtures/tasks.mjs";
 import { NOW } from "../open.mjs";
@@ -41,6 +42,8 @@ export const P01 = {
       },
       expect: (page) => page.locator(".dodd-panel").filter({ hasText: LAST }),
     },
+    "settings-unreadable": { change: ({ put }) => put("dodd.config.yaml", "moduleRoots: [\n"), expect: [NEXT, (page) => page.locator('[data-page="review"] .dodd-count-badge[data-state="partial"]')] },
+    "pack-unreadable": { change: ({ ws }) => { fs.mkdirSync(path.join(ws, "mods", "shut"), { recursive: true }); fs.chmodSync(path.join(ws, "mods", "shut"), 0o444); }, expect: [NEXT, (page) => page.locator('[data-page="review"] .dodd-count-badge[data-state="partial"]')] },
     late: "the same as offline: without a good read for five minutes the top bar says so",
     loading: { hold: NEXT, expect: ["Loading projects", "Loading what comes up"], never: NEXT },
     empty: { write: config, expect: ["none yet", "No project needs attention", "Nothing is due in the next 7 days"], never: NEXT },
