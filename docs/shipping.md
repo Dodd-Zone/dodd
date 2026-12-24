@@ -797,7 +797,7 @@ person to say where they go.
    interaction log's optional `improvement-candidates:` block. Each has a `title`,
    a `summary`, the `layer` (`core`, `pack`, `workspace`, `lesson` or `unsure`),
    `evidence` and an optional `detail` (at most 2,000 characters: the evidence, the
-   concrete change and where, how to check it), which the Proposals page and the
+   concrete change and where, how to check it), which Review and the
    issue text show. `dodd:improve` and the weekly `dodd-improve-weekly` job write the
    same block into their reports. `lessons.mjs logs` validates it.
 2. **The `proposals-intake` job** (node, daily 07:35, on by default, free) reads
@@ -817,13 +817,12 @@ person to say where they go.
      than automatically collapsing different descriptions or a decided item.
    - Ideas that match an open issue in the core repo are marked (best effort,
      through `gh`). A failed lookup preserves the last-known hints and records
-     the attempted and last-successful check times; the page marks stale hints.
+     the attempted and last-successful check times; Review says when a hint is old.
      The maintenance GitHub CLI runner bounds each call to 30 seconds. The lookup
      reads at most 200 open issues, so a hint is advice rather than proof of absence.
    - **Once per install,** `node ops/scripts/proposals.mjs intake --backfill` also
      imports the "Improvements" bullets of older session summaries.
-   - Parse and candidate errors are shown by source in the run log and Proposals
-     page. Valid entries are retained, the run exits nonzero, and failed source
+   - Parse and candidate errors are shown by source in the run log. Valid entries are retained, the run exits nonzero, and failed source
      portions remain retryable. Backfill is not marked complete after a read failure.
      Both intake queues refuse corrupt existing state and serialize cooperating
      writers; see [Lessons](lessons.md), "The queue", for locks and recovery.

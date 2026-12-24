@@ -40,7 +40,7 @@
   },
   "apps/control-plane/app/styles/library-register.css": {
     "selector-disallowed-list": {
-      "count": 31
+      "count": 3
     }
   },
   "apps/control-plane/app/styles/library.css": {
