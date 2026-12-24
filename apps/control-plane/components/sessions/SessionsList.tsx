@@ -157,7 +157,8 @@ export function SessionsList({ view: given }: { view?: Loading<SessionsPage> }) 
           {unfinished ? (
             <InlineAlert
               key="search" tone={unfinished.building ? "info" : "warning"} text={searchLine(unfinished)}
-              onRetry={unfinished.building ? undefined : () => { setPressed(reads); retry(); }} retrying={pressed === reads}
+              // One that is tried again keeps the button, busy, and with it the focus.
+              onRetry={unfinished.building && !unfinished.reason ? undefined : () => { setPressed(reads); retry(); }} retrying={unfinished.building || pressed === reads}
             />
           ) : null}
         </>

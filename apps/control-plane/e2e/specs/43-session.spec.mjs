@@ -100,7 +100,7 @@ flow("session.search", { server: "empty" }, async ({ page, go }) => {
 flow("session.transcript", { server: "empty" }, async ({ page, phone, go }) => {
   await open(page, go, `?where=claude-code&session=${RETRY}`);
   const words = await said(messages(page));
-  for (const part of ["Me ", NEWEST, "Agent ", "The worker hits a hard request timeout", "Ran 3 tools: read 2 files, searched", "Ran 2 tools: ran 2 commands", "1 failed", "1 refused", "Working now"]) assert.ok(words.includes(part), `${part}: ${words}`);
+  for (const part of ["Me ", NEWEST, "Agent ", "The worker hits a hard request timeout", "Ran 3 tools: read 2 files, searched", "Ran 2 tools: ran 1 command", "1 failed", "1 refused", "Working now"]) assert.ok(words.includes(part), `${part}: ${words}`);
   await panel(page).getByText("services/atlas-api/retry.ts").first().waitFor();
   await panel(page).getByRole("button", { name: /Copy/ }).first().waitFor();
   const calls = panel(page).getByRole("button", { name: /1 failed/ });

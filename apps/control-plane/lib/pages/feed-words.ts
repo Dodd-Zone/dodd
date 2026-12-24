@@ -79,7 +79,7 @@ const TRIGGERS: Record<string, string> = { manual: " by hand", catchup: " late, 
 const plainly = ({ title, detail }: FeedRow): Say[] => [title, after(detail)];
 
 /** The sentence of each event. One that is not here, from a later version, is said by the entry's title. */
-export const SENTENCES: Record<string, (row: FeedRow) => Say[]> = {
+export const SENTENCES: Record<string, (row: FeedRow, packs?: Record<string, string>) => Say[]> = {
   "task.created": ofTask(" created"),
   "task.edited": ofTask((row) => ` changed${fields(row, FIELDS)}`),
   "task.status": ofTask(movedTo),
@@ -143,20 +143,35 @@ export const SENTENCES: Record<string, (row: FeedRow) => Say[]> = {
   "job.schedule": ofJob(/: schedule (?:changed|back to the default)$/, ({ detail }, word) => [word, after(detail)]),
   "jobs.paused": plainly,
   "jobs.resumed": plainly,
-  "release.installed": ({ title, detail }) => {
-    // Called as on the page Versions.
+  "release.installed": ({ title, detail }, packs) => {
     const [, name, version] = /^Installed (\S+) (\S+)$/.exec(title) ?? [];
-    const others = detail?.includes(", ") ? after(detail.split(", ").map((one) => one.replace(/^\S+/, (repo) => called(repo)).replace(" -> ", " to ")).join(", ")) : "";
-    return name ? [key(`${called(name)} ${version}`), " installed", others] : [title, others];
+    const others = detail?.includes(", ") ? after(detail.split(", ").map((one) => one.replace(/^\S+/, (repo) => called(repo, packs)).replace(" -> ", " to ")).join(", ")) : "";
+    return name ? [key(`${called(name, packs)} ${version}`), " installed", others] : [title, others];
   },
 };
 
-/** So many signs surely fit into the two lines of a phone, and so many of a title stay in any case. */
+/** So many signs surely fit into the two lines of a phone, and so many of a title stay in any case. A wide one, such as a Japanese letter or an emoji, counts as two. */
 const ROOM = 72;
 const LEAST = 24;
+const WIDE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Emoji_Presentation}\u3000-\u303F\uFF01-\uFF60\uFFE0-\uFFE6]/u;
+const signs = new Intl.Segmenter();
+const signsOf = (words: string) => Array.from(signs.segment(words), ({ segment }) => segment);
+const roomOf = (sign: string) => (WIDE.test(sign) ? 2 : 1);
+const widthOf = (words: string) => signsOf(words).reduce((n, sign) => n + roomOf(sign), 0);
+/** The beginning of `words` that takes this much room, in whole signs. */
+function beginning(words: string, room: number): string {
+  let out = "";
+  for (const sign of signsOf(words)) {
+    room -= roomOf(sign);
+    if (room < 0) break;
+    out += sign;
+  }
+  return out.trimEnd();
+}
 /** A long title that hides what is said after it gives its end up: that is a part of its own, `rest`. */
 function withRest(parts: Part[], { title }: FeedRow): Part[] {
-  const over = plain(parts).length - ROOM;
+  const all = plain(parts);
+  const over = all.length * 2 <= ROOM ? 0 : widthOf(all) - ROOM; // most are short
   if (over <= 0) return parts;
   for (const name of [title, TASK.exec(title)?.[2]]) {
     const at = name ? parts.findIndex(({ text }) => text.includes(quoted(name))) : -1;
@@ -164,17 +179,16 @@ function withRest(parts: Part[], { title }: FeedRow): Part[] {
     const { text: said } = parts[at]!;
     const from = said.indexOf(quoted(name!)) + 1;
     const end = from + name!.length;
-    // Between two whole signs: an emoji is two in a string.
-    const cut = from + name!.slice(0, Math.max(LEAST, name!.length - over)).replace(/[\uD800-\uDBFF]$/, "").trimEnd().length;
+    const cut = from + beginning(name!, Math.max(LEAST, widthOf(name!) - over)).length;
     const nothingAfter = at === parts.length - 1 && end + 1 === said.length;
     return nothingAfter || cut >= end ? parts : [...parts.slice(0, at), { text: said.slice(0, cut) }, { text: said.slice(cut, end), as: "rest" }, { text: said.slice(end) }, ...parts.slice(at + 1)];
   }
   return parts;
 }
 
-/** What happened, in one plain sentence. */
-export function sentence(row: FeedRow): Part[] {
+/** What happened, in one plain sentence. `packs`: what the packs call themselves, by their name in the updater's files, as on the page Versions. */
+export function sentence(row: FeedRow, packs?: Record<string, string>): Part[] {
   const say = Object.hasOwn(SENTENCES, row.event) ? SENTENCES[row.event]! : ({ title }: FeedRow) => [title];
-  return withRest(say(row).map((p) => (typeof p === "string" ? { text: p } : p)).filter((p) => p.text), row);
+  return withRest(say(row, packs).map((p) => (typeof p === "string" ? { text: p } : p)).filter((p) => p.text), row);
 }
 export const plain = (parts: readonly Part[]) => parts.map((p) => p.text).join("");

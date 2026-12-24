@@ -4,7 +4,7 @@
 
 import type { StatusKind, TranscriptEntry } from "@dodd/ui";
 import { dateInZone, shortDay, stampInZone } from "@/lib/zone-time";
-import type { SessionMessage, SessionReplyPart } from "@/lib/types";
+import type { SessionMessage, SessionReplyPart, SessionToolCall } from "@/lib/types";
 import { lengthWords } from "./session-fields";
 import { counted } from "./words";
 
@@ -35,23 +35,29 @@ const toolName = (name: string) => name.split("__").at(-1)!;
 /** What the tools of Claude Code and Codex do. A name that is not here is said as it is. */
 const FILES: Record<string, string> = { Read: "read", Edit: "changed", MultiEdit: "changed", Write: "changed", NotebookEdit: "changed" };
 const DOES: Record<string, string> = { Bash: "ran", PowerShell: "ran", exec_command: "ran", shell: "ran", shell_command: "ran", Grep: "searched", Glob: "searched", apply_patch: "changed files" };
-/** "Ran 5 tools: read 2 files, ran 2 commands, searched". It ends in a word, because "1 failed" stands after it. How many files is said only where every call is listed. One call says itself what it was. */
-function whatTools(calls: Record<string, number>, list: readonly { name: string; input: string }[]): string | undefined {
+/** "Ran 5 tools: read 2 files, ran 2 commands, searched". It ends in a word, because "1 failed" stands after it. It says only what was done: no call
+ *  that was refused, and of those that failed only commands, which have run. A number stands there only where every call is listed: what is not
+ *  listed did not fail. One call says itself what it was. */
+function whatTools(calls: Record<string, number>, list: readonly SessionToolCall[]): string | undefined {
   const all = Object.values(calls).reduce((n, more) => n + more, 0);
   if (all < 2) return undefined;
   const did = new Map<string, { count: number; files?: Set<string> }>();
   for (const [name, count] of Object.entries(calls)) {
     const what = Object.hasOwn(FILES, name) ? `${FILES[name]} files` : Object.hasOwn(DOES, name) ? DOES[name]! : `used ${toolName(name)}`;
+    const listed = list.filter((c) => c.name === name);
+    const done = listed.filter((c) => !c.blocked && (!c.error || what === "ran"));
+    if (!done.length && listed.length === count) continue;
     const one = did.get(what) ?? { count: 0, ...(Object.hasOwn(FILES, name) ? { files: new Set<string>() } : undefined) };
-    one.count += count;
+    one.count += done.length;
+    for (const { input } of done) one.files?.add(input);
     did.set(what, one);
-    for (const call of list) if (call.name === name) one.files?.add(call.input);
   }
+  const known = list.length === all;
   const said = [...did].map(([what, { count, files }]) =>
-    files ? (list.length === all && !files.has("") ? what.replace("files", counted(files.size, "file")) : what)
-      : what === "ran" ? `ran ${counted(count, "command")}`
-      : what === "changed files" || count === 1 ? what : `${what} ${count} times`);
-  return `Ran ${all} tools: ${said.join(", ")}`;
+    files ? (known && !files.has("") ? what.replace("files", counted(files.size, "file")) : what)
+      : what === "ran" ? `ran ${known ? counted(count, "command") : "commands"}`
+      : what === "changed files" || !known || count === 1 ? what : `${what} ${count} times`);
+  return `Ran ${all} tools${said.length ? `: ${said.join(", ")}` : ""}`;
 }
 
 const toolCalls = ({ calls, list = [] }: Extract<SessionReplyPart, { type: "tools" }>): TranscriptEntry => ({
