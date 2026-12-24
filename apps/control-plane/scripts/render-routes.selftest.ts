@@ -113,7 +113,7 @@ for (const id of [".", "job/.."]) {
   check(`reports: the folder of the reports itself ("${id}") is no report (400)`, r.status === 400, String(r.status));
   const marked = await readPost(new Request("http://127.0.0.1/api/reports/read", { method: "POST", body: JSON.stringify({ id }) }));
   const { error } = (await marked.json()) as { error?: string };
-  check(`reports/read: nor can it be marked ("${id}")`, marked.status === 500 && /^Its file can't be written: /.test(error ?? ""), `${marked.status} ${error}`);
+  check(`reports/read: nor can it be marked, as render answers ("${id}")`, marked.status === 400 && error === "only .md files can be rendered", `${marked.status} ${error}`);
 }
 r = await call(reportsGet, "reports", "job/2026-11/missing.md");
 check("reports: a missing .md is 404", r.status === 404, String(r.status));
