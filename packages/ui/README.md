@@ -56,7 +56,7 @@ ring stays outside, or set `--dodd-focus-color: var(--dodd-color-on-emerald)` on
 `kind` is the glyph set, one glyph per status on every page (decision D33): `todo`, `running`,
 `waiting`, `late`, `done`, `failed`, `blocked`, `skipped`. `kind` also takes a tone: `healthy` (the check), `active` (the small dot, in emerald),
 `attention` (the circle with an exclamation, never a triangle), `off` (the dashed circle), `protected` (Tabler's lock) and
-`unknown` (a question mark). The eight glyphs are Dodd's own drawings (`src/status/glyphs.ts`), not pack icons, and stay the only ones.
+`unknown` (a drawn question mark in the ring). The eight glyphs are Dodd's own drawings (`src/status/glyphs.ts`), not pack icons, and stay the only ones.
 The glyph is hidden from assistive technology because the visible word names the status; a blank
 `label` keeps the default word, so a status never has an empty name.
 

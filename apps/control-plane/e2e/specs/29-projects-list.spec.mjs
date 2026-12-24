@@ -189,7 +189,7 @@ flow("projects.unreadable", desktop, async ({ page, go }) => {
     const first = await rows(page).first().innerText();
     for (const words of ["– waiting", "1 overdue", "Needs attention"]) assert.ok(first.includes(words), `"${words}" in "${first}"`);
     assert.equal(await rows(page).filter({ hasText: "Quiet" }).count(), 0, "nothing is called quiet while the decisions are not known");
-    assert.equal(await line(page).innerText(), "12 projects · 6 tasks without a project");
+    assert.match(await line(page).innerText(), /^12 projects · \d+\+ need attention · 6 tasks without a project$/, "what is known, and that it may be more");
   } finally {
     if (fs.existsSync(`${decisions}-away`)) {
       fs.rmSync(decisions);
@@ -208,6 +208,8 @@ flow("projects.unreadable", desktop, async ({ page, go }) => {
   fs.rmSync(path.dirname(twin), { recursive: true });
   await retry(page);
   assert.deepEqual(await expectCount(page), [10, 12]);
+  // The list takes the focus when what had it goes away: no ring is drawn around all of it.
+  assert.deepEqual(await page.locator(".dodd-page [data-part='rows']").evaluate((el) => { el.focus(); return [el === document.activeElement, getComputedStyle(el).outlineStyle]; }), [true, "none"]);
 });
 
 const dialog = (page) => page.getByRole("dialog", { name: "Add project" });

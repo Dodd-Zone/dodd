@@ -187,6 +187,8 @@ void (async () => {
     fs.renameSync(`${real}-away`, real);
     assert.ok(view.rows.every((p) => p.decisions === null && ["Needs attention", "Unknown", "Paused"].includes(p.state)), JSON.stringify(view.rows.map((p) => p.state)));
     assert.equal(view.counts.attention, null);
+    assert.equal(view.counts.attentionAtLeast, view.rows.filter((p) => p.state === "Needs attention").length, "what is known is still counted");
+    assert.ok(view.counts.attentionAtLeast! > 0);
     assert.match(view.partial.find((p) => p.name === "Decisions")!.reason, /^Which decisions wait for you is not known\. Check the folder \.dodd\/decisions, then retry\. The system says: ./);
   });
 
@@ -396,7 +398,10 @@ void (async () => {
     put("content/projects/solo/app/index.html", "<p>Made up</p>\n");
     const app = await listed();
     assert.deepEqual([app.is("SOLO"), app.is("DUO")], [[null, "Unknown"], [0, "Quiet"]]);
-    assert.ok(app.view.partial.some((p) => p.name === "Waiting"), JSON.stringify(app.view.partial));
+    // Said once, above the rows, and not as something a retry could read.
+    assert.equal(app.view.uncounted, true, JSON.stringify(app.view.partial));
+    assert.ok(!app.view.partial.some((p) => /Activation is paused/.test(p.reason)), JSON.stringify(app.view.partial));
+    assert.match((await loadProjectFigures("SOLO")).short.waiting, /^What waits for you can't be counted/);
     await samePage("SOLO", "DUO", "ATL");
     fs.rmSync(at("content/projects/solo/app"), { recursive: true });
     // Named in the record, also in lower case, or only in the requests beside a record that is empty.
