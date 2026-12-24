@@ -95,7 +95,7 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, o
   /** When a request was refused, because the owner had pressed nothing in the frame yet. */
   const refusedAt = useRef(-Infinity);
   const unseen = useRef<ReturnType<typeof setTimeout>>(undefined);
-  /** Of the document. null: it takes what it is given, so the frame has the window's height, less what stands over it. */
+  /** Of the document. null: an app, or a report that uses its window. The frame has the window's height then, less what stands over it. */
   const [height, setHeight] = useState<number | null>(null);
   /** An open frame stays with the address it began with. */
   const [address] = useState(src);
@@ -159,7 +159,8 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, o
       return;
     }
     if (!answer.ok && answer.code === "out-of-scope") {
-      setRefused({ action });
+      // While the grants can't be read, any right that is there afterwards is news.
+      setRefused(granted.current ? { action } : { action, rights: [] });
       // The page may still say that it is granted. Once: an app that asks again and again must not have the page read each time.
       if (granted.current?.[action]?.rights.length && !reread.current.has(action)) { reread.current.add(action); onRevoked(); }
     } else if (answer.ok) {

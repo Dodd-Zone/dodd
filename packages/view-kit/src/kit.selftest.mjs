@@ -254,7 +254,7 @@ await check("channel (D28): ready carries the nonce on the window; everything el
   await app.handOver(app.win);
   assert.equal(app.messages.filter((m) => m.type === "action").length, 0);
   await app.handOver();
-  assert.deepEqual(app.messages.filter((m) => m.type !== "ready").map((m) => [m.type, m.nonce ?? null]).slice(0, 2), [["hello", nonce], ["action", null]], "hello with the nonce first, then the queue");
+  assert.deepEqual(app.messages.filter((m) => m.type !== "ready" && m.type !== "resize").map((m) => [m.type, m.nonce ?? null]).slice(0, 2), [["hello", nonce], ["action", null]], "hello with the nonce first, then the queue");
   const sent = app.messages.find((m) => m.type === "action");
   assert.ok(sent, "the queued action is sent over the port once it arrives");
   // A reply on the window is never trusted; only the port's.
@@ -268,26 +268,25 @@ await check("channel (D28): ready carries the nonce on the window; everything el
 
 /**
  * A page and a document that answer each other, as jsdom lays nothing out. `tall(frame, content)`: how tall the document is in a frame of
- * that height, with so much in it. The browser's window leaves the frame 700, and an app never gets less (`least`).
+ * that height, with so much in it. The browser's window leaves the frame 700.
  */
-async function sized(tall, content, least = 120) {
-  const it = { view: 700, content, said: 0, highest: 0 };
-  let changed;
+async function sized(body, tall = (_, content) => content, { content = 200, app = false } = {}) {
+  const it = { view: 700, content, said: [] };
+  let changed = () => {};
   const own = (on, name, value) => Object.defineProperty(on, name, { configurable: true, get: value });
-  const { win, channel, messages } = await frame("<hr>", { before: (win) => {
+  const { win, channel, messages } = await frame(body, { app, before: (win) => {
     own(win, "innerHeight", () => it.view);
     own(win, "innerWidth", () => 500);
     own(win.document.body, "scrollHeight", () => tall(it.view, it.content));
-    win.document.querySelector("hr").getBoundingClientRect = () => ({ bottom: it.content, height: 1 });
+    win.document.getAnimations = () => (it.moves ? [{ playState: "running", effect: { getTiming: () => ({ iterations: it.moves }) } }] : []);
     win.ResizeObserver = class { constructor(fn) { changed = fn; } observe() {} };
   } });
   let answer = Promise.resolve();
   const hear = (m) => {
     if (m.type !== "resize") return;
-    it.said++;
+    it.said.push(m.fills ? "fills" : m.height);
     answer = answer.then(tick).then(() => {
-      const next = m.fills ? 700 : Math.max(least, Math.min(20000, m.height));
-      it.highest = Math.max(it.highest, next);
+      const next = m.fills ? 700 : Math.max(120, Math.min(20000, m.height));
       if (next === it.view) return;
       it.view = next;
       win.dispatchEvent(new win.Event("resize"));
@@ -295,66 +294,82 @@ async function sized(tall, content, least = 120) {
   };
   messages.forEach(hear);
   channel.port1.on("message", hear);
-  /** Something in the document changes; `rest`: until nothing is said any more. */
-  it.set = (next) => { it.content = next; changed(); win.document.querySelector("hr").dispatchEvent(new win.Event("change", { bubbles: true })); };
+  it.set = (next) => { it.content = next; changed(); };
+  /** What was said until nothing is said any more. */
   it.rest = async () => {
-    for (let last = -1; last !== it.said;) { last = it.said; await new Promise((resolve) => setTimeout(resolve, 400)); }
-    const said = it.said;
-    it.said = 0;
-    return { view: it.view, over: tall(it.view, it.content) - it.view, said };
+    for (let last = -1; last !== it.said.length;) { last = it.said.length; await new Promise((resolve) => setTimeout(resolve, 150)); }
+    return it.said.splice(0);
   };
   return it;
 }
-const documents = {
-  "as tall as what is in it": (_, c) => c,
-  "height: 100%": (v) => v,
-  "min-height: 100vh": (v, c) => Math.max(v, c),
-  "min-height: 100vh in a padding": (v, c) => Math.max(v, c) + 32,
-  "100vh, and more under it": (v, c) => v + c,
-  "min-height: 60vh, and more under it": (v, c) => 0.6 * v + c,
-  ...Object.fromEntries([1, 2, 3, 4, 5, 7, 9].map((n) => [`${n}0vh, and more under it`, (v, c) => (n / 10) * v + c])),
-};
 
-await check("size: every kind of document comes to rest, and comes back when something in it closes", async () => {
-  await Promise.all(Object.entries(documents).flatMap(([name, tall]) => [200, 1600].map(async (content) => {
-    const it = await sized(tall, content), where = `${name}, ${content}`;
-    const first = await it.rest();
-    assert.ok(first.said <= 12, `${where}: ${first.said} heights at first`);
-    it.set(content + 1800);
-    const open = await it.rest();
-    it.set(content);
-    const closed = await it.rest();
-    for (const [when, { said }] of Object.entries({ open, closed })) assert.ok(said <= 12, `${where}, ${when}: ${said} heights`);
-    assert.ok(Math.abs(closed.view - first.view) <= 40, `${where}: ${first.view}, open ${open.view}, closed ${closed.view}`);
-    assert.ok(it.highest <= 7000, `${where}: ${it.highest} at the highest`);
-    if (tall(700, content) === content) for (const [seen, high] of [[first, content], [open, content + 1800]]) assert.deepEqual([seen.view, seen.over], [high, 0], where);
-    if (name === "height: 100%" || name.startsWith("100vh")) assert.deepEqual([first.view, open.view], [700, 700], where);
-    if (name.startsWith("min-height: 100vh")) assert.ok(open.over <= 32 && first.over <= 32, `${where}: ${first.over} and ${open.over} to scroll inside`);
-  })));
-});
-
-await check("size: what moves is followed, and what never rests doesn't drive the frame away", async () => {
-  await Promise.all(Object.entries(documents).map(async ([name, tall]) => {
-    const it = await sized(tall, 200), first = await it.rest();
-    for (let n = 1; n <= 40; n++) { it.set(200 + n * 45); await tick(); }
-    const open = await it.rest();
-    if (name === "as tall as what is in it") assert.deepEqual([open.view, open.over], [2000, 0]);
-    if (name.startsWith("min-height: 100vh")) assert.ok(open.over <= 32, `${name}: ${open.over} to scroll inside`);
-    for (let n = 40; n >= 0; n--) { it.set(200 + n * 45); await tick(); }
-    const closed = await it.rest();
-    assert.ok(Math.abs(closed.view - first.view) <= 40, `${name}: ${first.view}, open ${open.view}, closed ${closed.view}`);
-    for (let n = 0; n < 60; n++) { it.set(200 + (n % 2) * 20); await tick(); }
-    assert.ok(Math.abs(it.view - closed.view) <= 60, `${name}: ${closed.view}, and ${it.view} after it never rested`);
-  }));
-});
-
-await check("size: an app keeps the window's height when it draws itself later", async () => {
-  // 0: nothing yet; 1: a header and 100vh; 2: all of it fixed; 3: long.
-  const it = await sized((v, state) => [200, v + 160, v, 3000][state], 0, 700);
-  for (const [state, view] of [[0, 700], [1, 700], [2, 700], [3, 3000], [0, 700], [1, 700]]) {
-    it.set(state);
-    assert.equal((await it.rest()).view, view, `state ${state}`);
+await check("size: a document that takes a height from its window gets the window, and nothing more is said", async () => {
+  const uses = {
+    "a part with 100vh": "<div style='height:100vh'>x</div>",
+    "min-height in a sum": "<style>main{min-height:calc(100dvh - 2rem)}</style><main>x</main>",
+    "max-height with .5svh": "<style>.box{max-height:50.5svh}</style><div class='box'>x</div>",
+    "a value with a name": "<style>:root{--desk:100vh}</style><p>x</p>",
+    "rows of a grid": "<style>main{grid-template-rows:auto 80lvh}</style><main>x</main>",
+    "fixed": "<div style='position:fixed;top:0'>x</div>",
+    "height in percent on the page": "<style>html,body{height:100%}</style><p>x</p>",
+    "min-height in percent on the body": "<style>body{min-height:100%}</style><p>x</p>",
+    "inside another rule": "<style>@supports (display:grid){main{height:100vh}}</style><main>x</main>",
+  };
+  for (const [name, body] of Object.entries(uses)) {
+    const it = await sized(body, (view, content) => view + content);
+    assert.deepEqual(await it.rest(), ["fills"], name);
+    it.set(5000);
+    assert.deepEqual(await it.rest(), [], `${name}, more in it`);
+    assert.equal(it.view, 700, name);
   }
+  const app = await sized("<p>x</p>", undefined, { app: true, content: 3000 });
+  assert.deepEqual([await app.rest(), app.view], [["fills"], 700], "an app always");
+});
+
+await check("size: every other document is as tall as what is in it, up and down, with one height for each change", async () => {
+  const others = {
+    "plain": "<p>x</p>",
+    "a rule that nothing uses": "<style>.modal{position:fixed;height:100vh}</style><p>x</p>",
+    "a height in percent inside": "<style>.bar{height:100%}</style><div class='bar'>x</div>",
+    "a width and a font by the window": "<style>p{width:50vw;font-size:2rem}</style><p>x</p>",
+  };
+  for (const [name, body] of Object.entries(others)) {
+    const it = await sized(body);
+    assert.deepEqual(await it.rest(), [200], name);
+    for (const content of [2000, 200, 90, 1200]) {
+      it.set(content);
+      assert.deepEqual([await it.rest(), it.view], [[content], Math.max(120, content)], name);
+    }
+  }
+});
+
+await check("size: folds that open and close again and again stay folds", async () => {
+  const it = await sized("<p>x</p>");
+  for (let n = 0; n < 20; n++) { it.set(n % 2 ? 200 : 2000); await tick(); await tick(); }
+  await it.rest();
+  assert.equal(it.view, 200);
+});
+
+await check("size: a movement is followed to its end; a height that answers its frame each time ends as the window", async () => {
+  const fold = await sized("<p>x</p>");
+  await fold.rest();
+  fold.moves = 1;
+  for (let n = 1; n <= 40; n++) { fold.set(200 + n * 45); await tick(); }
+  fold.moves = 0;
+  await fold.rest();
+  assert.equal(fold.view, 2000);
+  for (const moves of [0, Infinity]) {
+    const it = await sized("<p>x</p>", (view, content) => view + content, { content: 32 });
+    it.moves = moves; // a dot that pulses for ever is no movement of the document
+    const said = await it.rest();
+    assert.ok(said.length <= 13 && said.at(-1) === "fills", String(said));
+    assert.equal(it.view, 700);
+    it.set(500);
+    assert.deepEqual(await it.rest(), []);
+  }
+  // A smaller share comes to rest by itself.
+  const part = await sized("<p>x</p>", (view, content) => Math.round(0.2 * view) + content, { content: 800 });
+  assert.ok((await part.rest()).length <= 8 && Math.abs(part.view - 1000) <= 2, String(part.view));
 });
 
 await check("kitAssets: the hash is the script's SHA-256, ready for a CSP source", () => {

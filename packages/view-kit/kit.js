@@ -392,122 +392,78 @@
   });
 
   /* ---- How tall it is ---- */
-  // The page gives the frame each height that is said here. It starts with the height of the browser's window, and `fills` asks for that again.
-  // A document can take its height from its frame (100vh), so an answer can change what was measured. Therefore:
-  // - what changes by itself is said at once, by the difference, so an answer is never answered;
-  // - the rest is done in steps, from a document that rests. When more than SHARE of a step comes back as height, it follows its frame:
-  //   the step is taken back, and what is too much scrolls inside. After a change there are at most STEPS of them.
-  var SHARE = 0.4, STEPS = 8, REST = 150, NODES = 2000;
-  var view = 0, width = 0, height = 0, windowHeight = 0, said = "fills";
-  /** The step that is under way; what stays too much; the height to find again after a step was taken back; how low the content went at rest. */
-  var step = null, held = null, back = null, low = null;
-  var steps = 0, steppedAt = -Infinity, movedAt = -Infinity, resting = 0;
+  // Two kinds of document, decided once and before the first height, so no answer of the page is ever measured:
+  // - one that uses its window (usesWindow), and every app: the frame has the height of the browser's window, and what is longer scrolls inside;
+  // - every other one is as tall as what is in it, which doesn't depend on its frame.
+  // A height that slipped through usesWindow changes each time the frame does. After NET times in a row the document counts as the first kind.
+  var NET = 12, NODES = 2000, fills = false, said = 0, view = 0, width = 0, row = 0;
 
+  /** Whether a style that is in use here takes a height from the window. */
+  function usesWindow() {
+    function takes(style, page) {
+      for (var i = 0; i < style.length; i++) {
+        var name = style[i], value = style.getPropertyValue(name);
+        if (name === "position" && value === "fixed") return true;
+        if (/(height|block-size|rows|basis)$|^--/.test(name) && /\d[dsl]?v(h|b|min|max)\b/.test(value)) return true;
+        if (page && /^(min-)?(height|block-size)$/.test(name) && /%/.test(value)) return true;
+      }
+      return false;
+    }
+    function used(rule) {
+      try { return document.querySelector(rule.selectorText); } catch (e) { return document.body; }
+    }
+    function some(rules) {
+      return Array.prototype.some.call(rules, function (rule) {
+        if (rule.media && window.matchMedia && !window.matchMedia(rule.media.mediaText).matches) return false;
+        if (rule.cssRules && some(rule.cssRules)) return true;
+        if (!rule.style) return false;
+        if (!rule.selectorText) return takes(rule.style, false); // a step of an animation
+        var node = used(rule);
+        return !!node && takes(rule.style, node === root || node === document.body);
+      });
+    }
+    return Array.prototype.some.call(document.styleSheets, function (sheet) {
+      try { return some(sheet.cssRules); } catch (e) { return false; }
+    }) || Array.prototype.some.call(document.querySelectorAll("[style]"), function (node) {
+      return takes(node.style, node === root || node === document.body);
+    });
+  }
   /** What is in the document. root.scrollHeight is never lower than the frame, so a short document would keep a tall one. */
   function measure() {
     var most = Math.max(root.getBoundingClientRect().height, document.body.scrollHeight);
-    // What is placed against the window itself counts in no box around it.
+    // What is placed over the page counts in no box around it.
     var all = document.body.getElementsByTagName("*");
     for (var i = 0; i < all.length && i < NODES; i++) {
-      var place = getComputedStyle(all[i]).position, over = all[i].offsetParent;
-      if (place !== "fixed" && (place !== "absolute" || (over && over !== document.body))) continue;
+      if (getComputedStyle(all[i]).position !== "absolute" || (all[i].offsetParent && all[i].offsetParent !== document.body)) continue;
       var box = all[i].getBoundingClientRect();
-      if (box.height > 1) most = Math.max(most, box.bottom + (place === "fixed" ? 0 : window.scrollY)); // 1px: words for screen readers
+      if (box.height > 1) most = Math.max(most, box.bottom + window.scrollY); // 1px: words for screen readers
     }
     return Math.ceil(most + Math.max(0, window.innerHeight - root.clientHeight)); // with the room of a scrollbar
   }
-  /** How low the last text or picture stands. With min-height: 100vh the document stays as tall as its frame when something closes; this doesn't. */
-  function lowest() {
-    var left = NODES, most = 0, range = document.createRange();
-    (function each(parent, end) {
-      for (var node = parent.firstChild; node && left > 0; node = node.nextSibling) {
-        left--;
-        if (node.nodeType === 3 && /\S/.test(node.nodeValue)) {
-          range.selectNodeContents(node);
-          most = Math.max(most, Math.min(end, range.getBoundingClientRect().bottom));
-        } else if (node.nodeType === 1 && (!node.checkVisibility || node.checkVisibility())) {
-          var bottom = Math.min(end, node.getBoundingClientRect().bottom);
-          if (!node.firstChild) most = Math.max(most, bottom);
-          else each(node, getComputedStyle(node).overflowY === "visible" ? end : bottom);
-        }
-      }
-    })(document.body, Infinity);
-    return most + window.scrollY;
+  /** A fold or a transition is under way, so the height changes by itself. */
+  function moves() {
+    return !!document.getAnimations && document.getAnimations().some(function (one) {
+      return one.playState === "running" && one.effect && one.effect.getTiming().iterations !== Infinity;
+    });
   }
-  function say(to) {
-    if (to !== "fills") to = Math.round(to);
-    if (to === said) return false;
-    said = to;
-    post("resize", to === "fills" ? { height: windowHeight, fills: true } : { height: to });
-    return true;
+  function fill() {
+    fills = true;
+    post("resize", { height: window.innerHeight, fills: true });
   }
-  function go(to, down) {
-    step = { view: view, height: height, said: said, down: down };
-    steppedAt = performance.now();
-    if (!say(to)) step = null;
-  }
-  function wait(again) {
-    if (resting && !again) return;
-    clearTimeout(resting);
-    resting = setTimeout(function () { resting = 0; if (!look()) settle(); }, REST);
-  }
-  /** Something may have changed: the frame, or what is in it. Says whether it had. */
   function look() {
-    var now = measure(), turned = window.innerHeight !== view || window.innerWidth !== width, more = now - height;
-    if (!turned && !more) return false;
-    if (window.innerWidth !== width) step = held = back = null;
+    if (fills) return;
+    var tall = measure(), answer = window.innerHeight !== view && window.innerWidth === width;
     view = window.innerHeight;
     width = window.innerWidth;
-    height = now;
-    low = null;
-    if (turned) {
-      if (said === "fills") windowHeight = view;
-      if (step && performance.now() - movedAt > REST) return settle(), true;
-    } else {
-      movedAt = performance.now();
-      steps = 0;
-      step = back = null;
-      if (held === null) go((said === "fills" ? view : said) + more); // a step too: it can be taken back
-    }
-    wait(true);
-    return true;
-  }
-  /** Nothing scrolls inside, and at most a pixel is empty. One pixel too low would show a scrollbar. */
-  function fits(over) { return over === 0 || over === -1; }
-  /** It rests: is its frame right? */
-  function settle() {
-    if (step && step.view === view && performance.now() - steppedAt < 1000) return wait(true); // the page hasn't answered yet
-    var over = height - view, was = step, to = height, before = low;
-    step = null;
-    if (was && was.view !== view) {
-      var share = (height - was.height) / (view - was.view);
-      if (was.down && over > 0 && over <= was.height - was.view + 2) held = over;
-      else if (!was.down && !fits(over) && share > SHARE) {
-        held = was.height - was.view;
-        back = was.height;
-        return say(was.said);
-      } else if (share > 0 && share <= SHARE) to = view + over / (1 - share);
-    }
-    if (back !== null && Math.abs(height - back) > 2) held = null; // it had only grown by itself meanwhile
-    back = null;
-    if (view > windowHeight && over > -2) {
-      low = lowest();
-      if (before !== null && before - low > 1) {
-        to = view - (before - low);
-        return go(to > windowHeight ? to : "fills", true);
-      }
-    }
-    if (fits(over) || (held !== null && Math.abs(over - held) <= 64)) return;
-    held = null;
-    if (performance.now() - steppedAt > 1000) steps = 0;
-    if (steps++ < STEPS) go(to);
+    if (tall === said) return;
+    said = tall;
+    row = answer && !moves() ? row + 1 : 0;
+    if (row >= NET) fill();
+    else post("resize", { height: tall });
   }
   function watchSize() {
-    view = windowHeight = window.innerHeight;
-    width = window.innerWidth;
-    height = measure();
-    if (fits(height - view)) post("resize", { height: view, fills: true });
-    else if (height) go(height);
+    if (root.getAttribute("data-dodd-mode") === "app" || usesWindow()) return fill();
+    look();
     window.addEventListener("resize", look);
     window.addEventListener("load", look);
     if (typeof ResizeObserver === "function") {
@@ -515,10 +471,10 @@
       sizes.observe(root);
       sizes.observe(document.body);
     }
-    // What changes no box of those two: something placed, or something in a part with min-height: 100vh.
-    var poked = function () { wait(false); };
-    new MutationObserver(poked).observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
-    ["change", "toggle", "transitionend"].forEach(function (type) { document.addEventListener(type, poked, true); });
+    // What is placed over the page changes no box of those two.
+    var soon = 0, later = function () { if (!soon) soon = setTimeout(function () { soon = 0; look(); }, 100); };
+    new MutationObserver(later).observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+    ["change", "toggle", "transitionend"].forEach(function (type) { document.addEventListener(type, later, true); });
   }
 
   /* ---- Start ---- */

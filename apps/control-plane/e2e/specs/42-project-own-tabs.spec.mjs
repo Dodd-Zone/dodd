@@ -140,32 +140,39 @@ flow("own.height", { server: "empty" }, async ({ page, go, shot }) => {
     await inside(page).locator("#c").setChecked(false);
     assert.ok(Math.abs((await rests(`moves ${time}, closed`)).view - first.view) <= 1);
   }
-  // It takes its height from its window: a window's height, so the bar over it stays in sight, and it follows the window.
+  assert.ok(fits(await shows("a rule that nothing uses", `<style>.modal{position:fixed;height:100vh}</style>${text(1600)}`)));
+  await shows("a fold, again and again", fold);
+  for (let n = 0; n < 14; n++) await inside(page).locator("details").evaluate((e, now) => { e.open = now; }, n % 2 === 0);
+  assert.equal((await rests("folded fourteen times")).view, short.view);
+  // It uses its window, by a style: a window's height, so the bar over it stays in sight, and it follows the window. What is longer scrolls inside.
   const size = page.viewportSize();
+  let given;
   for (const [name, more] of [
     ["min-height: 100vh", "<div style='min-height:100vh'></div>"],
     ["100vh and more", "<div style='height:100vh'></div>" + text(1600)],
     ["60vh and more", "<div style='height:60vh'></div>" + text(1600)],
+    ["one that moves after its window", `<style>main{min-height:100vh;transition:all .3s}</style>${text(1600)}`],
+    ["a height that no style tells", "<div style='padding-top:100vh'>x</div>"],
     ["fixed", `<div style='position:fixed;inset:0;overflow:auto'>${text(2000)}</div>`],
     ["height: 100%", `<style>html,body,main,#desk{height:100%}body{padding:0}#desk{overflow:auto}</style><div id='desk'>${text(2000)}</div>`],
   ]) {
     const { view } = await shows(name, more);
     assert.ok(view < window && view > window * 0.6, `${name}: ${view} of ${window}`);
+    assert.equal(view, given ??= view, name);
     await page.setViewportSize({ ...size, height: size.height + 200 });
     assert.equal((await rests(`${name}, a taller window`)).view, view + 200, name);
     await page.setViewportSize(size);
     assert.equal((await rests(`${name}, the window as before`)).view, view, name);
   }
-  // Never lower than its window, and something in it opens and closes. Around a part with a padding a little stays to scroll inside.
+  // Its frame stays the same when something in it opens and closes.
   for (const [name, more] of [
     ["min-height on the body", `<style>body{min-height:100vh}</style>${fold}`],
     ["height: 100% on the body", `<style>html,body{height:100%}</style>${fold}`],
     ["min-height on a part", `<div style='min-height:100vh'>${fold}</div>`],
     ["min-height on a long part", `<div style='min-height:100vh'>${text(1600)}${fold}</div>`],
+    ["something at its lower end", `<style>main{display:flex;flex-direction:column;min-height:100vh}footer{margin-top:auto}</style>${fold}<footer>End</footer>`],
   ]) {
-    const first = await shows(name, more), open = await opens(name, true), closed = await opens(name, false);
-    assert.ok(open.view > 1800 && open.body - open.view < 400, `${name}: ${JSON.stringify(open)}`);
-    assert.ok(Math.abs(closed.view - first.view) < 40, `${name}: ${first.view}, open ${open.view}, closed ${closed.view}`);
+    for (const { view } of [await shows(name, more), await opens(name, true), await opens(name, false)]) assert.equal(view, given, name);
   }
   await shot("as-tall-as-its-window");
 
@@ -364,6 +371,19 @@ flow("own.app", desktop, async ({ page, go, shot }) => {
     await may.getByText(`${2 - left} of 3 granted`).waitFor();
     assert.equal(await refused.count(), left, title);
   }
+  // Asked while the grants can't be read: refused, and no longer said once they are back.
+  const file = path.join(ws, ".dodd/project-grants.json"), whole = fs.readFileSync(file);
+  await page.bringToFront();
+  fs.writeFileSync(file, "{");
+  try {
+    elsewhere();
+    await may.getByText("Can't be read", { exact: true }).waitFor();
+    await inside(page).getByRole("button", { name: "Read a task" }).click();
+    await refused.waitFor();
+  } finally { fs.writeFileSync(file, whole); }
+  elsewhere();
+  await may.getByText("2 of 3 granted").waitFor();
+  await refused.waitFor({ state: "detached" });
   // Taken back there, and this page hasn't heard of it: the refusal has it read again, and it is said until it is granted anew.
   const row = settings.locator("#pj-access").getByRole("listitem").filter({ hasText: "Read project tasks" });
   await row.getByRole("button", { name: "Revoke access: Read project tasks" }).press("Enter");
@@ -375,7 +395,7 @@ flow("own.app", desktop, async ({ page, go, shot }) => {
   await may.getByText("1 of 3 granted").waitFor();
   assert.equal(await refused.count(), 1);
   // What was granted can't be read.
-  const file = path.join(ws, ".dodd/project-grants.json"), good = fs.readFileSync(file);
+  const good = fs.readFileSync(file);
   fs.writeFileSync(file, "{");
   try {
     elsewhere();
@@ -441,11 +461,11 @@ flow("own.questions", { server: "empty" }, async ({ page, phone, go, shot }) => 
     return route.fulfill({ json: sent.at(-1).confirm ? { ok: true, result: {} } : QUESTION });
   });
   await go(url("app"));
-  // An app is never lower than the window, whenever it draws itself. It grows with what is in it.
+  // An app has the window's height, whatever it draws and whenever. What is longer scrolls inside.
   const drawn = (html) => inside(page).locator("main").evaluate((e, now) => { const more = e.querySelector("#more") ?? e.appendChild(Object.assign(document.createElement("div"), { id: "more" })); more.innerHTML = now; }, html);
   const start = (await heights(page)).view;
   assert.ok(start > 320 && start < page.viewportSize().height, `an app of a few words is ${start} high`);
-  for (const [html, high] of [["<div style='height:3000px'></div>", (view) => view > 3000], ["", (view) => view === start], ["<div style='height:100vh'></div>", (view) => view === start], ["<div style='position:fixed;inset:0'></div>", (view) => view === start]]) {
+  for (const [html, high] of [["<div style='height:3000px'></div>", (view) => view === start], ["", (view) => view === start], ["<div style='height:100vh'></div>", (view) => view === start], ["<div style='position:fixed;inset:0'></div>", (view) => view === start]]) {
     await drawn(html);
     await eventually(async () => { const { view } = await heights(page); assert.ok(high(view), `${view} for ${html}, ${start} at first`); });
     await page.waitForTimeout(300);
