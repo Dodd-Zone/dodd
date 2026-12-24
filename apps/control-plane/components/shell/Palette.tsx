@@ -1,294 +1,240 @@
 "use client";
 
-// Ctrl-K palette (Mission Board kit): one box to run a command, jump to a
-// page, open a task, or open any Library item. Contract hooks preserved:
-//   #palette / #palette-input / #palette-results / .palette-result.active
-// Prefixes narrow the search: "#" tasks only, ">" commands only. Library items
-// rank by title prefix > title includes > slug > id, as before.
+// Ctrl K (frame 0066): one box to find anything by its name, open a page or run a command. The pages and commands are
+// known here; everything else is asked from the name index (GET /api/names, lib/names.ts). "#" narrows to tasks and ">"
+// to commands. Styles: app/styles/dodd-palette.css. Contract hooks: #palette, #palette-input, #palette-results,
+// #palette-option-<n>. Pinned by e2e/specs/13-palette.spec.mjs and 41-command-palette.spec.mjs.
 
-import { useEffect, useMemo, useRef, useState, useCallback, type KeyboardEvent, type ReactNode } from "react";
-import { useRouter } from "next/navigation";
-import { getItems } from "@/lib/api-client";
-import { listOpenTasks, type Task } from "@/lib/tasks-client";
-import { KindChip } from "@/components/ui/Chips";
-import { useShellUI } from "@/components/shell/shell-context";
-import { useModalFocus } from "@/lib/use-modal-focus";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { Button, InlineAlert, Key, SearchField, useCloseRequest } from "@dodd/ui";
+import { Icon as Chevron } from "@dodd/ui/icons/react";
 import { leave } from "@/components/shell/leave-guard";
 import { navigating } from "@/components/shell/navigating";
+import { useShellUI } from "@/components/shell/shell-context";
+import { toast } from "@/components/shell/ToastHost";
+import { useNameSearch } from "@/components/shell/use-name-search";
+import { Icon, type IconName } from "@/components/ui/Icon";
+import { fold, type NameHit, type NameKind } from "@/lib/names";
 import type { NavPage } from "@/lib/nav";
-import type { Item } from "@/lib/types";
+import { setShortcutsOn, shortcutsOn } from "@/lib/shortcuts";
+import { useModalFocus } from "@/lib/use-modal-focus";
 
-type Group = "Commands" | "Go to" | "Tasks" | "Library";
+const KINDS: Record<NameKind, { label: string; icon: IconName }> = {
+  task: { label: "Tasks", icon: "task" }, project: { label: "Projects", icon: "folder" }, mission: { label: "Missions", icon: "map" },
+  roadmap: { label: "Roadmaps", icon: "pipeline" }, review: { label: "Review", icon: "decision" }, library: { label: "Library", icon: "book" },
+  lesson: { label: "Lessons", icon: "bulb" }, job: { label: "Jobs", icon: "job" }, session: { label: "Sessions", icon: "terminal" },
+};
 
 interface Entry {
-  key: string;
-  group: Group;
-  label: string;
-  /** Right-aligned context: a status, a path, a kind. */
-  hint?: ReactNode;
-  /** One or two characters in the leading square. */
-  glyph?: string;
-  /** A shortcut that does the same thing outside the palette. */
+  id: string;
+  title: string;
+  icon: IconName;
+  /** A task's or project's key, before the title. */
+  recordKey?: string;
+  /** What else tells it apart, after the title. */
+  hint?: string | null;
+  /** A key that does the same outside the palette. */
   kbd?: string;
-  /** Library items show their kind chip instead of a glyph. */
-  item?: Item;
   run: () => void;
 }
+interface Group { label: string; entries: Entry[] }
 
-function rankItems(pool: Item[], query: string): Item[] {
-  const n = query.toLowerCase().trim();
-  if (!n) return [...pool].sort((a, b) => (b.mtime || 0) - (a.mtime || 0)).slice(0, 8);
-  const scored: { it: Item; score: number }[] = [];
-  for (const it of pool) {
-    const title = (it.title || "").toLowerCase();
-    const id = (it.id || "").toLowerCase();
-    const slug = (it.slug || it.session || "").toLowerCase();
-    let score = 0;
-    if (title.startsWith(n)) score += 1000;
-    else if (title.includes(n)) score += 500;
-    if (slug.includes(n)) score += 300;
-    if (id.includes(n)) score += 100;
-    if (score) scored.push({ it, score });
-  }
-  scored.sort((a, b) => b.score - a.score || (b.it.mtime || 0) - (a.it.mtime || 0));
-  return scored.slice(0, 20).map((s) => s.it);
+const plain = (text: string) => fold(text).text;
+const has = (query: string, ...fields: (string | undefined)[]) => !query || fields.some((f) => plain(f ?? "").includes(query));
+
+/** What a hit shows beside its title. The index's hint is the key of a task or project, which stands before the title; any
+ *  other stands after it, unless it only says the title again. */
+function beside({ kind, hint, title }: NameHit): Pick<Entry, "recordKey" | "hint"> {
+  if (kind === "task" || kind === "project") return { recordKey: hint ?? undefined };
+  return hint === title ? {} : { hint };
 }
 
-const matches = (q: string, ...fields: (string | undefined)[]) => !q || fields.some((f) => (f || "").toLowerCase().includes(q));
-
 export function Palette({ nav = [] }: { nav?: NavPage[] }) {
-  const { paletteOpen, closePalette, openCapture, openFeedback } = useShellUI();
+  const { paletteOpen } = useShellUI();
+  // Nothing of one opening is left for the next: the words, the place in the list and what was found.
+  return paletteOpen ? <Box nav={nav} /> : null;
+}
+
+function Box({ nav }: { nav: NavPage[] }) {
+  const { closePalette, openCapture, openFeedback } = useShellUI();
   const router = useRouter();
-  const [pool, setPool] = useState<Item[]>([]);
-  const [tasks, setTasks] = useState<Task[]>([]);
-  const [loadingItems, setLoadingItems] = useState(true);
-  const [loadingTasks, setLoadingTasks] = useState(true);
-  const [matchCount, setMatchCount] = useState<number | null>(null);
   const [query, setQuery] = useState("");
-  const [cursor, setCursor] = useState(0);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const dialogRef = useModalFocus<HTMLDivElement>(paletteOpen, closePalette);
-
-  // Library items load once; open tasks reload on every open (they change).
+  // The row chosen with the arrows or the mouse. It stays chosen when an answer adds rows around it; new words forget it.
+  const [picked, setPicked] = useState<string | null>(null);
+  const [singleKeys] = useState(shortcutsOn);
+  const [said, setSaid] = useState<string>("");
+  const input = useRef<HTMLInputElement>(null);
+  const dialog = useModalFocus<HTMLDivElement>(true, closePalette);
   useEffect(() => {
-    if (!paletteOpen || pool.length) return;
-    let cancelled = false;
-    setLoadingItems(true);
-    getItems({ view: "all" })
-      .then((d) => { if (!cancelled) setPool(d.items); })
-      .catch(() => { if (!cancelled) setPool([]); })
-      .finally(() => { if (!cancelled) setLoadingItems(false); });
-    return () => { cancelled = true; };
-  }, [paletteOpen, pool.length]);
-
+    const soon = setTimeout(() => input.current?.focus(), 0);
+    return () => clearTimeout(soon);
+  }, []);
+  // The device's own Back closes it and stays on the page. So does another page under it, by a step in the history or a link.
+  useCloseRequest(true, closePalette);
+  const pathname = usePathname();
+  const openedOn = useRef(pathname);
   useEffect(() => {
-    if (!paletteOpen) return;
-    let cancelled = false;
-    setLoadingTasks(true);
-    listOpenTasks()
-      .then((r) => { if (!cancelled) setTasks(r.tasks); })
-      .catch(() => { if (!cancelled) setTasks([]); })
-      .finally(() => { if (!cancelled) setLoadingTasks(false); });
-    return () => { cancelled = true; };
-  }, [paletteOpen]);
-
+    if (pathname !== openedOn.current) closePalette();
+  }, [pathname, closePalette]);
   useEffect(() => {
-    if (paletteOpen) {
-      setQuery("");
-      setCursor(0);
-      const t = setTimeout(() => inputRef.current?.focus(), 0);
-      return () => clearTimeout(t);
-    }
-  }, [paletteOpen]);
+    // A step in the history can also change the page without its path: a tab of System, the open record.
+    const from = location.pathname + location.search;
+    const step = () => { if (location.pathname + location.search !== from) closePalette(); };
+    window.addEventListener("popstate", step);
+    return () => window.removeEventListener("popstate", step);
+  }, [closePalette]);
 
-  const go = useCallback(
-    (href: string) => {
-      closePalette();
-      leave(() => {
-        navigating(href);
-        router.push(href);
-      });
+  const raw = query.trimStart();
+  const only = raw.startsWith("#") ? "task" : raw.startsWith(">") ? "command" : null;
+  const words = (only ? raw.slice(1) : raw).trim();
+  const q = plain(words);
+  const names = useNameSearch(only === "command" ? "" : words, only === "task" ? "task" : undefined);
+
+  const go = (href: string) => {
+    closePalette();
+    leave(() => {
+      navigating(href);
+      router.push(href);
+    });
+  };
+  const then = (act: () => void) => () => {
+    closePalette();
+    act();
+  };
+  // The ids of commands and pages never meet: "feedback" names one of each.
+  const commands: Entry[] = [
+    { id: "cmd:capture", title: "Capture", icon: "plus", kbd: singleKeys ? "N" : undefined, run: then(() => openCapture()) },
+    { id: "cmd:task", title: "Create task", icon: "task", run: () => go("/tasks?create=1") },
+    { id: "cmd:feedback", title: "Feedback", icon: "edit", run: then(openFeedback) },
+    {
+      id: "cmd:keys", title: `Turn single-key shortcuts ${singleKeys ? "off" : "on"}`, icon: "info",
+      run: then(() => {
+        setShortcutsOn(!singleKeys);
+        toast(`Single-key shortcuts are ${singleKeys ? "off" : "on"}`);
+      }),
     },
-    [closePalette, router],
-  );
+  ];
+  const pages: Entry[] = nav
+    .filter((p) => has(q, p.name, p.label, p.id))
+    .map((p) => ({ id: `go:${p.id}`, title: p.name ?? p.label,icon: p.icon, kbd: singleKeys ? p.num || undefined : undefined, run: () => go(p.href) }));
 
-  const entries = useMemo<Entry[]>(() => {
-    const raw = query.trim();
-    const only = raw.startsWith("#") ? "tasks" : raw.startsWith(">") ? "commands" : null;
-    const q = (only ? raw.slice(1) : raw).trim().toLowerCase();
-    const out: Entry[] = [];
-    if (only !== "tasks") {
-      const commands: Entry[] = [
-        {
-          key: "cmd:capture",
-          group: "Commands",
-          label: "Capture a new item",
-          glyph: ">",
-          kbd: "N",
-          run: () => {
-            closePalette();
-            openCapture();
-          },
-        },
-        { key: "cmd:task", group: "Commands", label: "Create task", glyph: ">", run: () => go("/tasks?create=1") },
-        {
-          key: "cmd:feedback",
-          group: "Commands",
-          label: "Feedback",
-          glyph: ">",
-          run: () => {
-            closePalette();
-            openFeedback();
-          },
-        },
-        { key: "cmd:activity", group: "Commands", label: "See what happened today", glyph: ">", run: () => go("/activity?days=1") },
-      ];
-      out.push(...commands.filter((c) => matches(q, c.label)));
-    }
-    if (!only) {
-      out.push(
-        ...nav
-          .filter((p) => matches(q, p.name, p.label, p.id))
-          .map((p) => ({ key: `go:${p.id}`, group: "Go to" as const, label: p.name ?? p.label, glyph: "g", kbd: p.num || undefined, run: () => go(p.href) })),
-      );
-    }
-    if (only !== "commands") {
-      const ts = tasks.filter((t) => matches(q, t.title, t.id, t.project)).slice(0, only === "tasks" ? 30 : q ? 8 : 4);
-      out.push(
-        ...ts.map((t) => ({
-          key: `task:${t.id}`,
-          group: "Tasks" as const,
-          label: `${t.id} ${t.title}`,
-          glyph: "#",
-          hint: t.status,
-          run: () => go(`/tasks?task=${encodeURIComponent(t.id)}`),
-        })),
-      );
-    }
-    if (!only) {
-      out.push(
-        ...rankItems(pool, q).map((it) => ({
-          key: `item:${it.id}`,
-          group: "Library" as const,
-          label: it.title || it.id,
-          item: it,
-          hint: it.id,
-          run: () => go(it.kind === "roadmap" && it.slug ? `/roadmaps/${encodeURIComponent(it.slug)}` : `/library?item=${encodeURIComponent(it.id)}`),
-        })),
-      );
-    }
-    return out;
-  }, [query, nav, tasks, pool, go, closePalette, openCapture, openFeedback]);
+  const groups: Group[] = [
+    // Without a word only the pages: the commands come with ">" or their name.
+    { label: "Go to", entries: only ? [] : pages },
+    { label: "Commands", entries: only === "task" || (!q && only !== "command") ? [] : commands.filter((c) => has(q, c.title)) },
+    ...names.groups.map(({ kind, hits, total }) => ({
+      label: total > hits.length ? `${KINDS[kind].label} · ${hits.length} of ${total}` : KINDS[kind].label,
+      entries: hits.map((hit): Entry => ({ id: `${kind}:${hit.id}`, title: hit.title, icon: KINDS[kind].icon, ...beside(hit), run: () => go(hit.href) })),
+    })),
+  ].filter((g) => g.entries.length);
+  const entries = groups.flatMap((g) => g.entries);
+  const at = Math.max(0, entries.findIndex((e) => e.id === picked));
 
+  // Enter before the answer is there opens the first of it: a record on the screen may be the answer to fewer letters.
+  const [asked, setAsked] = useState<string | null>(null);
   useEffect(() => {
-    setCursor((c) => Math.min(c, Math.max(0, entries.length - 1)));
-  }, [entries.length]);
+    if (asked === null || names.pending) return;
+    setAsked(null);
+    if (asked === query) entries[0]?.run();
+  }); // eslint-disable-line react-hooks/exhaustive-deps -- each drawing, until the answer is there
 
-  const prefix = query.trim()[0];
-  const loading = prefix !== ">" && (loadingTasks || (prefix !== "#" && loadingItems));
+  // Said once the typing rests, so that no count is read out for half a word.
+  const count = entries.length;
+  const settled = Boolean(raw) && !names.pending;
+  const nothing = !q && only === "task" ? "Type a title, key or id." : names.error || names.unread.length ? "Nothing found in what can be searched." : "No matches. Try fewer words, or # to search tasks.";
   useEffect(() => {
-    if (!paletteOpen || !query.trim() || loading) {
-      setMatchCount(null);
+    if (!settled) {
+      setSaid("");
       return;
     }
-    const timer = setTimeout(() => setMatchCount(entries.length), 200);
+    const timer = setTimeout(() => setSaid(count ? `${count} ${count === 1 ? "match" : "matches"}` : names.error ? "" : nothing), 200);
     return () => clearTimeout(timer);
-  }, [paletteOpen, query, entries.length, loading]);
-
-  if (!paletteOpen) return null;
+  }, [settled, count, nothing, names.error, query]);
 
   const optionId = (i: number) => `palette-option-${i}`;
-  const currentOption = entries[cursor] ? optionId(cursor) : undefined;
-  const onResultKey = (e: KeyboardEvent<HTMLElement>) => {
+  const current = entries[at] ? optionId(at) : undefined;
+
+  // New words or a new answer: the list shows the chosen row, the first one from its top.
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const row = at ? document.getElementById(optionId(at)) : null;
+    if (row) row.scrollIntoView({ block: "nearest" });
+    else if (list.current) list.current.scrollTop = 0;
+  }, [query, names.groups]); // eslint-disable-line react-hooks/exhaustive-deps -- not on every move of the choice
+
+  const onKey = (e: KeyboardEvent<HTMLElement>) => {
     if (e.nativeEvent.isComposing) return;
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    if (e.key === "Escape") {
+      // One press closes, as the foot says; the search field would only empty itself first.
       e.preventDefault();
-      if (!entries.length) return;
-      const next = Math.max(0, Math.min(entries.length - 1, cursor + (e.key === "ArrowDown" ? 1 : -1)));
-      setCursor(next);
+      e.stopPropagation();
+      closePalette();
+    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (!count) return;
+      const next = Math.max(0, Math.min(count - 1, at + (e.key === "ArrowDown" ? 1 : -1)));
+      setPicked(entries[next].id);
+      setAsked(null);
       document.getElementById(optionId(next))?.scrollIntoView({ block: "nearest" });
     } else if (e.key === "Enter") {
       e.preventDefault();
-      entries[cursor]?.run();
+      // A chosen row, a page and a command need no answer: they are what they say.
+      const here = entries[at];
+      if (names.pending && !(here && (here.id === picked || pages.includes(here) || commands.includes(here)))) setAsked(query);
+      else here?.run();
     }
   };
-  let lastGroup: Group | null = null;
+  let n = 0;
   return (
     <div
-      id="palette"
-      ref={dialogRef}
-      className="modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Search and commands"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) closePalette();
-      }}
+      id="palette" ref={dialog} className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Search and commands"
+      onClick={(e) => { if (e.target === e.currentTarget) closePalette(); }}
     >
-      <div className="modal palette">
-        <div className="palette-head">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-            <circle cx="11" cy="11" r="7" />
-            <path d="m20 20-3.5-3.5" />
-          </svg>
-          <input
-            id="palette-input"
-            ref={inputRef}
-            className="palette-input"
-            placeholder="Search, jump, or run a command"
-            aria-label="Search, jump to a page, open a task, or run a command"
-            role="combobox"
-            aria-expanded="true"
-            aria-controls="palette-results"
-            aria-activedescendant={currentOption}
-            autoComplete="off"
+      <div className="dodd-palette">
+        <div data-part="head">
+          <SearchField
+            ref={input} id="palette-input" label="Search everything, open a page or run a command" placeholder="Search everything"
+            role="combobox" aria-expanded="true" aria-controls="palette-results" aria-activedescendant={current} autoComplete="off" spellCheck={false}
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
-              setCursor(0);
+              setPicked(null);
+              setAsked(null);
             }}
-            onKeyDown={onResultKey}
+            onKeyDown={onKey}
           />
-          <span className="palette-prefixes"># tasks · &gt; commands</span>
+          <Button variant="quiet" aria-label="Esc, close the search" onClick={closePalette}>Esc</Button>
         </div>
-        <div id="palette-results" className="palette-results" role="listbox" aria-label="Results" tabIndex={0} aria-activedescendant={currentOption} onKeyDown={onResultKey}>
-          {entries.map((en, i) => {
-            const header = en.group !== lastGroup ? en.group : null;
-            lastGroup = en.group;
-            return (
-              <div key={en.key}>
-                {header && <div className="palette-group">{header}</div>}
-                <div
-                  id={optionId(i)}
-                  role="option"
-                  aria-selected={i === cursor}
-                  className={`palette-result ${i === cursor ? "active" : ""}`}
-                  onMouseEnter={() => setCursor(i)}
-                  onClick={() => en.run()}
-                >
-                  {en.item ? <KindChip kind={en.item.kind} /> : <span className="pr-glyph">{en.glyph}</span>}
-                  <span className="pr-label">{en.label}</span>
-                  {en.hint && <span className="pr-path">{en.hint}</span>}
-                  {en.kbd && <kbd className="pr-kbd">{en.kbd}</kbd>}
-                </div>
-              </div>
-            );
-          })}
+        {/* A retry that works takes its alert away: the field gets the focus back. */}
+        {names.error ? <InlineAlert tone="error" text={`The search can't be asked: ${names.error}`} onRetry={names.retry} focusAfter={input} /> : null}
+        {names.unread.length ? (
+          <InlineAlert tone="partial" text={`Some of this can't be searched: ${[...new Set(names.unread.map((u) => KINDS[u.source as NameKind]?.label ?? u.source))].join(", ")}`} sources={names.unread.map((u) => ({ name: KINDS[u.source as NameKind]?.label ?? u.source, reason: u.reason }))} onRetry={names.retry} focusAfter={input} />
+        ) : null}
+        <div ref={list} id="palette-results" role="listbox" aria-label="Results" tabIndex={0} aria-activedescendant={current} className="dodd-focus" onKeyDown={onKey}>
+          {groups.map((group) => (
+            <div key={group.label.split(" · ")[0]} role="group" aria-label={group.label}>
+              <div data-part="group" aria-hidden="true">{group.label}</div>
+              {group.entries.map((entry) => {
+                const i = n++;
+                return (
+                  <div key={entry.id} id={optionId(i)} role="option" aria-selected={i === at} data-part="result" onMouseMove={() => setPicked(entry.id)} onClick={entry.run}>
+                    <Icon name={entry.icon} />
+                    {entry.recordKey ? <Key value={entry.recordKey} /> : null}
+                    <span data-part="title" dir="auto">{entry.title}</span>
+                    {entry.hint ? <span data-part="hint">{entry.hint}</span> : null}
+                    {/* The key is for the eye: the option is called by what it does. */}
+                    {entry.kbd ? <kbd aria-hidden="true">{entry.kbd}</kbd> : null}
+                  </div>
+                );
+              })}
+            </div>
+          ))}
         </div>
-        <div role="status" aria-live="polite" className={matchCount === 0 && !entries.length ? "palette-empty" : "sr-only"}>
-          {matchCount === 0 ? "No matches. Try fewer words, or # to search tasks." : null}
-          {matchCount ? `${matchCount} ${matchCount === 1 ? "match" : "matches"}` : null}
-        </div>
-        <div className="palette-footer">
-          <span>
-            <kbd className="kbd">Up</kbd> <kbd className="kbd">Down</kbd> to move
-          </span>
-          <span>
-            <kbd className="kbd">Enter</kbd> to open
-          </span>
-          <span>
-            <kbd className="kbd">Esc</kbd> to close
-          </span>
+        <div role="status" aria-live="polite" data-part={count ? "said" : "none"}>{raw && !names.pending ? said : names.pending && !count ? "Searching…" : ""}</div>
+        <div data-part="foot" aria-hidden="true">
+          <span data-part="keys"><Chevron name="chevron-down" className="dodd-palette-up" /><Chevron name="chevron-down" /></span>
+          <span>move · Enter open · Esc close</span>
         </div>
       </div>
     </div>

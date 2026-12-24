@@ -205,8 +205,8 @@ flow("shell", { parallel: true, timeout: 240_000 }, async ({ page, phone, go, t 
   await page.getByRole("dialog").last().getByRole("link", { name: "Task settings" }).click();
   await page.waitForURL("**/tasks/settings");
   // A jump inside the page is not a page before.
-  await page.getByRole("navigation", { name: "Task settings sections" }).getByRole("link", { name: /^Statuses/ }).click();
-  await page.waitForURL("**/tasks/settings#ts-statuses");
+  await page.evaluate(() => { window.location.hash = "#statuses"; });
+  await page.waitForURL("**/tasks/settings#statuses");
   await page.locator(".topbar").getByRole("link", { name: "Back" }).click();
   await page.waitForURL("**/missions");
   const fresh = await page.context().newPage();

@@ -42,6 +42,18 @@ test('what takes the place of another one is the end of the chain, and a circle 
   assert.doesNotThrow(() => shown([{ id: 'a', name: 'A', replacement: 'b' }, { id: 'b', name: 'B', replacement: 'a' }]));
 });
 
+test('one that is used can go with none in its place, where the host allows it', () => {
+  const shown = (noReplacement?: string) => render(h(EditableCollection, { label: 'P', noun: 'priority', items: [{ id: 'a', name: 'A', usedBy: '3 tasks', replacement: '' }], onRemove: () => undefined, noReplacement }));
+  assert.match(shown('No priority'), /data-part="value"[^>]*>No priority</);
+  assert.doesNotMatch(shown(), /No priority/);
+});
+
+test('one that is to go and still needs a replacement is open and asks for it', () => {
+  const html = render(h(EditableCollection, { label: 'S', noun: 'status', items: [{ id: 'a', name: 'A', usedBy: '3 tasks', replacement: null }, { id: 'b', name: 'B' }], onRemove: () => undefined }));
+  assert.match(html, /Used by 3 tasks · choose a replacement/);
+  assert.match(html, /aria-label="Keep A"/);
+});
+
 test('a value that is missing or odd never throws', () => {
   for (const value of [null, undefined, 7, {}]) {
     const odd = value as never;
