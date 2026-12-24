@@ -55,11 +55,6 @@
       "count": 6
     }
   },
-  "apps/control-plane/components/shell/AppDialog.tsx": {
-    "dodd/legacy-class": {
-      "count": 3
-    }
-  },
   "apps/control-plane/components/shell/ErrorFrame.tsx": {
     "dodd/legacy-class": {
       "count": 1
