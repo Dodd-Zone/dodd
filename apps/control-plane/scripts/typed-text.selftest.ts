@@ -97,6 +97,12 @@ function waiting(url: string): Asked {
   assert.notEqual(at, -1, `${url} was asked`);
   return asked.splice(at, 1)[0]!;
 }
+/** The same for a request that the page makes from a timer of its own: whether that has fired when a step ends is a matter of a millisecond. */
+async function soonAsked(url: string): Promise<Asked> {
+  const { act } = await parts;
+  for (let i = 0; i < 100 && !asked.some((one) => one.url.startsWith(url)); i++) await act(() => new Promise((r) => setTimeout(r, 5)));
+  return waiting(url);
+}
 
 /** A form of texts on useDraft, as a page draws it. */
 async function draftForm(keep?: string) {
@@ -546,7 +552,7 @@ test("a task closed and opened again while a comment is on its way is not decide
   await post.drop();
   await type("Add a comment", "And more.");
   assert.equal(field("Add a comment")!.value, "And more.");
-  await waiting("/api/tasks/record").answer(readTask("Paid on Friday."));
+  await (await soonAsked("/api/tasks/record")).answer(readTask("Paid on Friday."));
   assert.equal(field("Add a comment")!.value, "And more.");
   assert.equal(onItsWay(), null);
 });
@@ -561,7 +567,7 @@ test("a task opened again reads for itself when the answer is lost, with nothing
   await taskComments();
   await waiting("/api/tasks/record").answer(readTask());
   await post.drop();
-  await waiting("/api/tasks/record").answer(readTask());
+  await (await soonAsked("/api/tasks/record")).answer(readTask());
   assert.equal(field("Add a comment")!.value, "Paid on Friday.");
   assert.equal(onItsWay(), null);
 });
