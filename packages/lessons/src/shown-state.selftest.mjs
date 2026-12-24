@@ -156,7 +156,7 @@ try {
     }
   });
 
-  check("a rejection that is sent twice is one rejection;a changed or otherwise decided item isn't one", () => {
+  check("a rejection that is sent twice is one rejection; a changed or otherwise decided item isn't one", () => {
     const w = workspace(), expected = shownDigest("candidate", w.c());
     rejectCandidate(w.ws, "c", { expected });
     const once = w.files();

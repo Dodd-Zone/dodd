@@ -411,7 +411,7 @@ async function main() {
     assert.deepEqual((await panel("candidate:c-no")).texts, [said("Reason", "Not now")]);
     assert.deepEqual((await panel("proposal:p-reject")).texts, [said("Reason", "Not now")]);
     assert.deepEqual(await panel("candidate:c-take"), { ...none, summary: "## Lesson\n\nCheck the port first, always." });
-    const sentAs = (cid: string, as: string) => ({ cid, as, expectedSent: lessons.shownDigest("sent-proposal", lessons.readProposals(workspace).items.find((i) => i.cid === cid)!) });
+    const sentAs = (cid: string, as: string) => ({ cid, as, expectedSent: lessons.shownDigest("sent-proposal", lessons.readProposals(workspace).items.find((i) => i.cid === cid)!), advised: null });
     assert.deepEqual(await panel("proposal:p-task"), { ...none, summary: "Idea task.", sent: sentAs("p-task", "task") });
     for (const cid of ["p-merge", "p-lesson", "p-reject", "p-done"]) assert.equal((await panel(`proposal:${cid}`)).sent, null, `${cid} was not sent, or is done`);
     // The whole approved lesson, and that there is nothing to compare it with.
@@ -462,7 +462,9 @@ async function main() {
   await check("an idea with its issue or task is closed from its panel, and then says where it was built", async () => {
     const clean = snapshot(), before = history.rows.length;
     for (const [cid, target] of [["p-issue", { label: "Issue", href: "https://github.com/o/r/issues/1" }], ["p-task", { label: taskMade.key ?? taskMade.id, href: `/tasks?task=${taskMade.id}` }]] as const) {
+      lessons.suggestProposal(workspace, cid, { action: "done", note: "Built in #12.", by: "a review" });
       const { sent } = (await loadReviewHistoryItem(`proposal:${cid}`))!;
+      assert.deepEqual(sent!.advised, { label: "Already done", note: "Built in #12." }, "what the monthly review advises for it");
       await send({ path: "/api/proposals", body: { cid, action: "done", note: "Release 0.66.0", expectedSent: sent!.expectedSent } });
       const { row, texts, sent: left } = (await loadReviewHistoryItem(`proposal:${cid}`))!;
       assert.deepEqual([row.outcome, row.detail, row.target, texts, left], ["done", "Release 0.66.0", target, [{ label: "Where it was built", value: "Release 0.66.0", code: false }], null]);

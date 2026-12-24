@@ -194,7 +194,8 @@ export interface ReviewHistoryFile { path: string; before: string | null; after:
 /** What a restore is bound to: the files as they are now. */
 export interface ReviewRestore { action: "restore" | "propose-related-restore"; project: string; proposalId: string; expectedDigest: string }
 
-export interface ReviewSent { cid: string; as: "issue" | "task"; expectedSent: string }
+/** `advised`: what the monthly review recommends for it, and why. */
+export interface ReviewSent { cid: string; as: "issue" | "task"; expectedSent: string; advised: { label: string; note: string | null } | null }
 
 /** One decided item, for the panel of the page. */
 export interface ReviewHistoryItem {

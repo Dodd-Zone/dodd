@@ -4,8 +4,7 @@
 //   - the owner's own save is no change from elsewhere, also where the file keeps a text in another form;
 //   - the answer for one note is not shown at another, and a later note with the same name gets nothing that was typed about the first;
 //   - a captured note is kept until it is saved, and one whose answer was lost is not offered as unsaved;
-//   - a comment whose fate can't be read is not said to be either saved or not;
-//   - an idea's edited words ask before they are left, and a second issue is posted only after a question.
+//   - a comment whose fate can't be read is not said to be either saved or not.
 // Run: node --import tsx scripts/typed-text.selftest.ts
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";

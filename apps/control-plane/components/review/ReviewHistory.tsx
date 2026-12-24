@@ -22,7 +22,7 @@ import type { DecidedItem, HistoryPage, HistoryRow } from "@/lib/pages/review-hi
 import { outcomeOf, send } from "@/lib/review-decision";
 import type { ReviewHistoryRow, ReviewOutcome, ReviewRestore } from "@/lib/review-history";
 import { KIND_NAMES, REVIEW_KINDS } from "@/lib/review-queue";
-import { Asking, MarkDone } from "./Asking";
+import { Asking, MarkDone, NotMarked } from "./Asking";
 import { Compare, Facts, Files, Panes, Since, Texts } from "./parts";
 
 const done = (label: string): StatusProps => ({ kind: "done", label }), no = (label: string): StatusProps => ({ kind: "failed", label }), off = (label: string): StatusProps => ({ kind: "off", label });
@@ -76,12 +76,12 @@ function Decision({ item, level }: { item: DecidedItem; level: 2 | 3 }) {
         </Panes>
       ) : summary}
       {restore ? <RecordFooter><Restore key={restore.proposalId} restore={restore} /></RecordFooter> : null}
-      {sent ? <RecordFooter><MarkDone key={sent.cid} sent={sent} /></RecordFooter> : null}
+      {sent ? <RecordFooter><MarkDone key={sent.cid} sent={sent} /></RecordFooter> : item.row.kind === "proposal" ? <NotMarked cid={item.row.id.slice("proposal:".length)} /> : null}
     </>
   );
 }
 
-function Summary({ item: { row, text, facts, texts, files, gone }, level }: { item: DecidedItem; level: 2 | 3 }) {
+function Summary({ item: { row, text, facts, texts, files, gone, sent }, level }: { item: DecidedItem; level: 2 | 3 }) {
   // What the row says beside its title is in the texts or the files already, where there are any.
   const line = texts.length || files.length ? null : row.detail;
   return (
@@ -89,6 +89,12 @@ function Summary({ item: { row, text, facts, texts, files, gone }, level }: { it
       {text !== null ? <PanelSection title="What was asked" level={level}><RenderedDocument html={text} headingLevel={level === 2 ? 3 : 4} /></PanelSection> : null}
       <Facts facts={facts} />
       <Texts texts={texts} level={level} />
+      {sent?.advised ? (
+        <PanelSection title="Suggested by the monthly review" level={level}>
+          <p className="rq-line">{sent.advised.label}</p>
+          {sent.advised.note ? <p className="rq-line">{sent.advised.note}</p> : null}
+        </PanelSection>
+      ) : null}
       {line || row.target || gone ? (
         <div className="dodd-panel-section">
           {line ? <p className="rq-line">{line}</p> : null}

@@ -137,7 +137,7 @@ export async function addDecided(ws, { older = 60 } = {}) {
   addCandidate(ws, "c-merged", "Quote the path twice", { hours: 80, status: "merged", lesson: "quote-paths", decidedAt: ago(70), decidedBy: "me" });
   addIdea(ws, "p-split", "Split the checkout into two repositories", { hours: 250, status: "rejected", decided: ago(240), decidedBy: "me", outcome: { note: "Not this year." } });
   addIdea(ws, "p-flaky", "Report the flaky date parser", { hours: 150, status: "issue", decided: ago(144), decidedBy: "me", outcome: { ref: "https://github.com/acme/orbit/issues/7" } });
-  addIdea(ws, "p-names", "Name the ports in the runbook", { hours: 152, status: "issue", decided: ago(146), decidedBy: "me", outcome: { ref: "https://github.com/acme/orbit/issues/9" } });
+  addIdea(ws, "p-names", "Name the ports in the runbook", { hours: 152, status: "issue", decided: ago(146), decidedBy: "me", outcome: { ref: "https://github.com/acme/orbit/issues/9" }, suggestion: { action: "done", note: "The runbook names them since #12.", at: ago(20) } });
   addFeedback(ws, "Board columns are cut off on narrow windows\nThe last one can't be reached.", { hours: 80, state: "kept", keptAt: ago(75), expected: "All of them can be reached.", page: "Tasks", record: "/tasks?view=board", details: "width: 640" });
   const context = (await import("@dodd/project-context")).createProjectContextService({ workspaceRoot: ws });
   const propose = (sourceId, reason, line) => context.proposeUpdate({ project: "ORBIT", sourceId, expectedDigest: sha(GUIDE), text: GUIDE.replace("Rule 4 of the guide.", line), reason });

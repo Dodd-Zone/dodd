@@ -861,8 +861,9 @@ person to say where they go.
    each item it looked at: the action it recommends (`done`, `merge`, `issue`,
    `task`, `lesson`, `reject` or `keep`), a target for a merge, and why
    (`proposals.mjs suggest <cid> --action <a> --note <why>`, or `suggest --file`
-   for a batch). The page shows it with an **Apply** button and filters by it
-   (`?suggested=`). A suggestion decides nothing; a decision removes it.
+   for a batch). Review shows it with its reason and makes the suggested choice the
+   main one; for an idea that was sent, its History shows it above **Mark as done**.
+   A suggestion decides nothing; a decision removes it.
 
 A core proposal then follows "The life of a core change" from its step 3.
 

@@ -6,10 +6,11 @@
 import { useContext, useState } from "react";
 import { Button, Field, InlineAlert, Textarea } from "@dodd/ui";
 import { RecordContext, useChange } from "@/components/page/record-context";
+import { RecordFooter } from "@/components/page/DraftBar";
 import { useKeptText } from "@/components/shell/leave-guard";
 import { toast } from "@/components/shell/ToastHost";
 import type { ReviewSent } from "@/lib/review-history";
-import { afterSending, useTyped } from "@/lib/typed-text";
+import { afterSending, forgetTyped, useTyped } from "@/lib/typed-text";
 
 interface AskingProps {
   /** The name under which the text is kept. */
@@ -51,6 +52,9 @@ export function Asking({ name, label, busyLabel, effect, question, maxLength, ne
   );
 }
 
+/** The name of the place that was typed for an idea. */
+const placeOf = (cid: string) => `done:${cid}`;
+
 /** Closes an idea that became an issue or a task once it is built. Only as it is shown here: one that was changed or closed elsewhere stays as it is. */
 export function MarkDone({ sent: { cid, as, expectedSent } }: { sent: ReviewSent }) {
   const { footer } = useContext(RecordContext)!;
@@ -60,16 +64,27 @@ export function MarkDone({ sent: { cid, as, expectedSent } }: { sent: ReviewSent
     const marked = await change(async () => {
       const res = await fetch("/api/proposals", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cid, action: "done", note, expectedSent }) });
       if (!res.ok) throw new Error(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? `The dashboard answered with an error (${res.status}).`);
+      forgetTyped(placeOf(cid)); // before the record is read again: what is still typed by then was not saved
       toast("Idea marked as done");
     }, "The idea was not marked as done");
-    // The button goes with it. Whoever has gone on meanwhile stays there.
-    if (marked && title?.isConnected && (!document.activeElement || document.activeElement === document.body)) title.focus({ preventScroll: true });
+    // The button goes with it, also when the idea was closed elsewhere. Whoever has gone on meanwhile stays there.
+    if (title?.isConnected && (!document.activeElement || document.activeElement === document.body)) title.focus({ preventScroll: true });
     return marked;
   };
   return (
     <Asking
-      name={`done:${cid}`} label="Mark as done" busyLabel="Marking…" question="Where was it built?" maxLength={800} needs="It needs the place"
+      name={placeOf(cid)} label="Mark as done" busyLabel="Marking…" question="Where was it built?" maxLength={800} needs="It needs the place"
       effect={`Closes the idea as built. Its ${as} stays as it is.`} busy={busy} error={error} onSend={mark}
     />
   );
+}
+
+/** What was typed for an idea that was closed elsewhere before it was sent. */
+export function NotMarked({ cid }: { cid: string }) {
+  const [text, setText] = useTyped(placeOf(cid), "");
+  return text.trim() ? (
+    <RecordFooter>
+      <InlineAlert tone="warning" text={`This idea was closed elsewhere. What you typed was not saved: “${text.trim()}”`} action={<Button variant="quiet" onClick={() => setText("")}>Discard it</Button>} />
+    </RecordFooter>
+  ) : null;
 }

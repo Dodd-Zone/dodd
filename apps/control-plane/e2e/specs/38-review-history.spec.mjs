@@ -166,6 +166,7 @@ flow("review.history-done", desktop, async ({ page, go, shot }) => {
   await openRow(page, "Name the ports in the runbook");
   const press = panel(page).getByRole("button", { name: "Mark as done", exact: true }), where = panel(page).getByRole("textbox", { name: "Where was it built?" });
   await press.waitFor();
+  await text(page, "The runbook names them since #12.").waitFor(); // what the monthly review advises
   await settled(page);
   await press.click();
   assert.equal(await press.getAttribute("aria-disabled"), "true", "it needs the place");
@@ -191,6 +192,22 @@ flow("review.history-done", desktop, async ({ page, go, shot }) => {
   assert.equal(writes().length, 2);
   await eventually(async () => assert.equal(await count(page), `1 of ${all}`));
   assert.ok(await heading(page).evaluate((title) => title === document.activeElement), "the focus stays in the record");
+
+  // The other one is closed elsewhere while its place is typed: that stands, and what was typed can still be read until it is thrown away.
+  await openRow(page, "Report the flaky date parser");
+  await press.waitFor();
+  await settled(page);
+  await press.click();
+  await where.fill("Release 0.67.0");
+  editQueue(ws, "idea", (items) => { const i = items.find((one) => one.cid === "p-flaky"); Object.assign(i, { status: "done", outcome: { ...i.outcome, note: "Release 0.65.0", was: "issue" } }); });
+  await press.click();
+  const left = panel(page).locator(".dodd-alert").filter({ hasText: "What you typed was not saved: “Release 0.67.0”" });
+  await left.waitFor();
+  assert.equal(await press.count(), 0);
+  await text(page, "Release 0.65.0").waitFor();
+  await expectAccessible(page);
+  await left.getByRole("button", { name: "Discard it" }).click();
+  await left.waitFor({ state: "detached" });
 });
 
 flow("review.history-open", desktop, async ({ page, go }) => {
