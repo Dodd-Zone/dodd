@@ -668,17 +668,27 @@ await check("kitAssets: the hash is the script's SHA-256, ready for a CSP source
 /* ---- Folds: what the reader left, for the frame that comes after ---- */
 
 const fold = (title, inside = "x", more = "") => `<details${more}><summary>${title}</summary>${inside}</details>`;
+/** Waits for what comes by a message, however busy the machine is. */
+async function until(done, what) {
+  for (const end = Date.now() + 20_000; !done(); await new Promise((resolve) => setTimeout(resolve, 5))) assert.ok(Date.now() < end, what);
+}
 /** A report in a frame, its folds, and what it said of them. `left`: what the host hands over with the port. */
 async function folding(body, left) {
   const it = await frame(body, { port: false });
-  it.win.dispatchEvent(new it.win.MessageEvent("message", { data: { dodd: "view/1", type: "port", ...left }, source: it.win.parent, ports: [it.channel.port2] }));
-  await tick();
+  // As the host does: the port goes to a kit that has said `ready`, and so has read the folds.
+  await until(() => it.messages.some((m) => m.type === "ready"), "the kit says ready");
   const all = () => [...it.doc.querySelectorAll("details")];
+  const written = all().map((d) => d.open);
+  const said = () => it.messages.filter((m) => m.type === "folds");
+  /** Until what was said last has as many folds as now are not as the report has them. */
+  const heard = () => until(() => (said().at(-1)?.folds.length ?? 0) === Math.min(200, all().filter((d, n) => d.open !== written[n]).length), "what is open is said");
+  it.win.dispatchEvent(new it.win.MessageEvent("message", { data: { dodd: "view/1", type: "port", ...left }, source: it.win.parent, ports: [it.channel.port2] }));
+  await heard();
   return {
     open: () => all().map((d) => (d.open ? 1 : 0)).join(""),
     /** The reader presses these, by their place in the document. */
-    async press(...which) { for (const n of which) all()[n].querySelector("summary").click(); await new Promise((resolve) => setTimeout(resolve, 100)); },
-    said: () => it.messages.filter((m) => m.type === "folds"),
+    async press(...which) { for (const n of which) all()[n].querySelector("summary").click(); await heard(); },
+    said,
     /** As the host would hand it to the next frame. */
     left(same = false) { const last = this.said().at(-1); return last && { folds: last.folds, all: last.all, same }; },
   };
