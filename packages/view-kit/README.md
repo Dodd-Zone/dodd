@@ -20,7 +20,8 @@ the bridge); this package is the kit half.
   only when `event.source` is the parent window. It never evaluates a string and builds no markup
   from data.
 - Links: a click on any `a[href]`, `area[href]` or `data-dodd-link` is cancelled in the capture phase, so
-  the frame never navigates itself. `#place` scrolls to that place in the document and opens a fold around it. A
+  the frame never navigates itself. `#place` scrolls to that place in the document and opens a fold around it; an
+  app that cancels the press keeps such a link for itself. A
   target that is a dashboard path or an `http(s):` URL with no whitespace, control character or backslash becomes
   a `navigate` message; anything else becomes one with an empty `href`, so that the host can say that the link leads nowhere.
   `dodd.action` rejects at once with `too-large` (the 64 KiB limit is in UTF-8 bytes), `unsendable` (the

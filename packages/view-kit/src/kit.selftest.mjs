@@ -202,7 +202,24 @@ await check("a link to a place in the document scrolls there, opens the folds ar
   await tick();
   assert.deepEqual(seen, ["Teil zwei", "old", "HTML"]);
   assert.deepEqual([...doc.querySelectorAll("details")].map((d) => d.open), [true, true]);
+  // The frame gets its new height after the fold opened: once more then, and only then.
+  for (const more of [["Teil zwei"], []]) { seen.length = 0; win.dispatchEvent(new win.Event("resize")); assert.deepEqual(seen, more); }
+  doc.getElementById("to").click();
+  seen.length = 0;
+  win.dispatchEvent(new win.Event("resize"));
+  assert.deepEqual(seen, [], "no fold had to open");
   assert.deepEqual(messages.slice(before).filter((m) => m.type === "navigate"), []);
+});
+
+await check("an app may use a link as a button: what it cancels doesn't scroll, and a javascript: address says nothing", async () => {
+  const { doc, messages, win } = await frame(`<a id="own" href="#">own</a> <a id="tab" href="#b">b</a> <a id="void" href="javascript:void(0)">v</a> <a id="file" href="x.md">f</a> <p id="b">B</p>`, { app: true });
+  const seen = [], before = messages.length;
+  win.Element.prototype.scrollIntoView = function () { seen.push(this.id || this.nodeName); };
+  doc.getElementById("own").addEventListener("click", (event) => event.preventDefault());
+  for (const id of ["own", "tab", "void", "file"]) doc.getElementById(id).click();
+  await tick();
+  assert.deepEqual(seen, ["b"]);
+  assert.deepEqual(messages.slice(before).filter((m) => m.type === "navigate").map((m) => m.href), [""], "only the file");
 });
 
 await check("table sort: numbers by value, ISO dates as dates, versions as dotted numbers, the rest naturally", async () => {
