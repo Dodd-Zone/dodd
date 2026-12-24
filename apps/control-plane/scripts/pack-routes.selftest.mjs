@@ -241,6 +241,14 @@ function writeGithubRows(dir, reviewAt) {
   fs.writeFileSync(path.join(dir, "rows.json"), JSON.stringify({ rows, table, cached: false }));
 }
 
+/** Inbound's list is drawn in the browser from what the server sends along: the page's data, in the pieces of the answer. */
+function viewOf(html) {
+  const sent = [...html.matchAll(/self\.__next_f\.push\((\[1,"(?:[^"\\]|\\.)*"\])\)<\/script>/g)].map((m) => JSON.parse(m[1])[1]).join("");
+  const line = sent.split("\n").find((l) => l.includes('"rows":[') && l.includes('"sources":['));
+  assert.ok(line, "the page sends the list's data");
+  return JSON.parse(line.slice(line.indexOf(":") + 1));
+}
+
 async function checkInbound(workspace, get, origin) {
   // Where an address ends up (one with old names goes on to the new one), and the answer there.
   const arrive = async (route) => {
@@ -275,13 +283,6 @@ async function checkInbound(workspace, get, origin) {
     const found = html.match(/reviewItems\\?":(\d+|null),\\?"reviewPartial\\?":(true|false)/);
     assert.ok(found, "the page carries the shell's counts");
     return found[1] === "null" || (found[1] === "0" && found[2] === "true") ? "unavailable" : found[1];
-  };
-  // The list is drawn in the browser from what the server sends along: the page's data, in the pieces of the answer.
-  const viewOf = (html) => {
-    const sent = [...html.matchAll(/self\.__next_f\.push\((\[1,"(?:[^"\\]|\\.)*"\])\)<\/script>/g)].map((m) => JSON.parse(m[1])[1]).join("");
-    const line = sent.split("\n").find((l) => l.includes('"rows":[') && l.includes('"sources":['));
-    assert.ok(line, "the page sends the list's data");
-    return JSON.parse(line.slice(line.indexOf(":") + 1));
   };
   /** The keys of the records that are not archived, with a source's filter if one is named. */
   const held = (html, filter) => viewOf(html).rows.filter((r) => r.state !== "archived" && (!filter || r.filters.includes(filter))).map((r) => r.key);
