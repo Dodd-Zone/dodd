@@ -94,7 +94,7 @@ Repository map keys match the manifest IDs exactly. `dirs` and `base` are
 absolute paths on the current host. The account is a preference for GitHub
 tools. `agentHomes.claude.extraHomes` and `agentHomes.codex.extraHomes` are lists of
 absolute folders the Sessions page reads besides the default home
-([dashboard.md](dashboard.md), "Sessions"). Top-level `providers`, `agentHomes` and `packs`, project `packs`,
+([sessions.md](dashboard/sessions.md)). Top-level `providers`, `agentHomes` and `packs`, project `packs`,
 and repository `packs` are namespaced mappings to objects. Store account
 preferences and references to external credentials here. Keep credentials in
 their configured secret store. Pack namespaces at either level of the manifest

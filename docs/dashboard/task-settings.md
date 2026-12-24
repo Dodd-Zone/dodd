@@ -1,9 +1,6 @@
-# Task settings
+# Task settings `/tasks/settings`
 
-This text replaces the section "Task settings `/tasks/settings`" of [dashboard.md](../dashboard.md) and is put there before the
-release.
-
-The Settings button of Tasks. The page edits the statuses, the priorities and the default project of `content/tasks/settings.yaml`
+"Task settings" under More on the Tasks page, and in the phone's More. The page edits the statuses, the priorities and the default project of `content/tasks/settings.yaml`
 ([tasks-and-mcp.md](../tasks-and-mcp.md)), and under them is the trash.
 
 - **One Save** for the three. What is typed stays while the page is read again, while a save is slow or fails, and after a Restore. It is
@@ -27,6 +24,6 @@ The Settings button of Tasks. The page edits the statuses, the priorities and th
   Save bar. A Restore that fails says why beside the record.
 - The old anchors `#ts-statuses`, `#ts-priorities` and `#ts-default` lead to the same parts; `#ts-projects` leads to Projects.
 
-**Projects** are not edited here any more. The name, the description, the color and the content folder of a project are in its Settings
+**Projects** are not edited here. The name, the description, the color and the content folder of a project are in its Settings
 tab. A project without a `project.yaml` has its folders there too: each change of them is saved at once. The link "About" of such a
-project has no field any more. A stored one stays in the file and works.
+project has no field: one that the file holds stays there and works.
