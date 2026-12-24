@@ -134,7 +134,8 @@ flow("folds.forms", { server: "empty", kinds: ["phone"] }, async ({ page, go }) 
   const forms = `<form title="A">${field("parentElement")}${fold("One")}</form><form title="B">${field("getAttribute")}${fold("Two")}</form>`
     + `<ul><li>Item <form>${field("matches")}</form>${fold("Three")}</li></ul><svg><tr><details><summary>Drawn</summary></details></tr></svg>`;
   put(REPORT, report("Forms", forms));
-  await open(page, go);
+  await go(`${dashboard.base}/projects/ATLAS?tab=audit`);
+  await inside(page).locator("h1").waitFor(); // a search by role trips over these names itself
   await press(page, 0, 1, 2);
   await eventually(async () => assert.match(await state(page), /^111/));
   const left = await state(page);
