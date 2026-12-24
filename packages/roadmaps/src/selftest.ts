@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import fs, { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import fs, { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
@@ -863,6 +863,18 @@ phases:
       syncBuiltinESMExports();
       Date.now = realNow;
     }
+  }
+
+  // Roadmaps changed at the same time stand by name, a number in a name by its value: 1, 2, 10, not 1, 10, 2.
+  {
+    const content = join(ws, "names", "content");
+    for (const n of ["10", "2", "1"]) {
+      const dir = join(content, "roadmaps", `wave-${n}`);
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, "roadmap.yaml"), `title: Wave ${n}\n`);
+      utimesSync(join(dir, "roadmap.yaml"), new Date("2026-12-01T10:00:00Z"), new Date("2026-12-01T10:00:00Z"));
+    }
+    assert.deepEqual(listRoadmaps(content, join(ws, "names", ".dodd")).map((r) => r.title), ["Wave 1", "Wave 2", "Wave 10"]);
   }
 
   // What a write keeps, and writes by several processes at once.

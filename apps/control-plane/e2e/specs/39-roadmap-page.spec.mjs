@@ -81,13 +81,34 @@ flow("roadmap.page", { server: "empty" }, async ({ page, phone, go }) => {
   assert.equal(await row(page, "Agree the time limit").locator("a[data-part='title']").count(), 0, "a step without a task is no link");
   assert.equal(await region(page, "Payouts").getByRole("link", { name: "Payouts reliability" }).getAttribute("href"), "/missions?mission=2026-12-01-payouts");
 
+  // The arrow at the end of a step stands level with the step's name.
+  if (!phone) {
+    const middle = (part) => row(page, "Write the refund rules").locator(part).evaluate((el) => { const r = el.getBoundingClientRect(); return (r.top + r.bottom) / 2; });
+    assert.ok(Math.abs((await middle(".rp-open .dodd-icon")) - (await middle("a[data-part='title']"))) < 1.5, "the arrow is level with the title");
+  }
   await expectAccessible(page);
   await expectNotClipped(page, { scope: "main" });
   if (phone) await expectTargets(page, { scope: ".dodd-roadmap", allow: ".dodd-row a[data-part=title]" }); // the title's link covers its whole row
-  // What drift means shows on a tap, where nothing hovers.
+  // What drift means shows on a hover; a press or a tap leads to the step, which the open steps don't have: its stream, its row.
   const drift = page.getByRole("button", { name: /^Drifting/ });
-  await (phone ? drift.tap() : drift.hover());
-  await page.locator(".dodd-roadmap .dodd-tip").filter({ hasText: "says something else" }).waitFor();
+  if (!phone) {
+    await drift.hover();
+    await page.locator(".dodd-roadmap .dodd-tip").filter({ hasText: "says something else" }).waitFor();
+  }
+  await (phone ? drift.tap() : drift.click());
+  await focused(page, row(page, "Send the refund notice").locator("a[data-part='title']"));
+  assert.match(page.url(), /status=all/);
+  assert.equal(await row(page, "Send the refund notice").isVisible(), true);
+  await shows(row(page, "Send the refund notice"), /but task T-0006 is still/);
+  // Also into a stream that was folded, and past a search that hides it.
+  await toggle(page, "Refunds");
+  await (phone ? drift.tap() : drift.click());
+  await focused(page, row(page, "Send the refund notice").locator("a[data-part='title']"));
+  assert.equal(await isOpen(page, "Refunds"), true);
+  await search(page).fill("payouts");
+  await (phone ? drift.tap() : drift.click());
+  await focused(page, row(page, "Send the refund notice").locator("a[data-part='title']"));
+  assert.equal(await search(page).inputValue(), "");
 
   // The browser's tab says the title, and the one of a task while it is open.
   const tab = (title) => eventually(async () => assert.equal(await page.title(), `${title} · Work · Roadmaps · Dodd`));

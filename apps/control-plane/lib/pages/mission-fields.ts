@@ -3,7 +3,7 @@
 
 import type { StatusName } from "@dodd/ui";
 import { NONE } from "@/lib/filter-params";
-import type { progressOf } from "@/lib/mission-checkpoints";
+import type { Checkpoint, progressOf } from "@/lib/mission-checkpoints";
 import { ALL, choose, order, pick, search, type ListFields } from "./list-spec";
 
 export interface ListedMission {
@@ -12,8 +12,10 @@ export interface ListedMission {
   /** The word in its file. */
   status: string;
   project?: string;
-  /** Its checkpoints. `total` is 0 for a mission without any. */
+  /** Its checkpoints, as the files say. `total` is 0 for a mission without any. */
   progress: ReturnType<typeof progressOf>;
+  /** The same checkpoints, so that the row's bar can count the ones that a question holds (countsTied). */
+  steps: Pick<Checkpoint, "tie" | "status">[];
   /** ISO time (lib/mission-activity.ts). */
   lastActivity: string;
 }
