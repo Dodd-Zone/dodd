@@ -3,8 +3,7 @@
 // The Inbound list (frame 0045): what the installed sources report, one group for each, with how it was read. A row opens the record
 // beside the list. Pinned by scripts/inbound-page.selftest.ts and e2e/specs/12-inbound.spec.mjs.
 
-import { useRouter } from "next/navigation";
-import { InlineAlert, Row, Tag, Time } from "@dodd/ui";
+import { Row, Tag, Time } from "@dodd/ui";
 import { ListPage } from "@/components/page/ListPage";
 import { useRecordPanel } from "@/components/page/RecordPanel";
 import type { Loading } from "@/components/page/use-page-view";
@@ -21,7 +20,6 @@ const fieldsOf = (view: InboundPage | undefined): ListFields<ListedRecord> => ({
 });
 
 export function InboundList({ view }: { view?: Loading<InboundPage> }) {
-  const router = useRouter();
   const { record, link, panel } = useRecordPanel(RECORD);
   return (
     <ListPage<InboundPage>
@@ -38,15 +36,12 @@ export function InboundList({ view }: { view?: Loading<InboundPage> }) {
           order: page.sources.map((s) => s.id),
           keep: "inbound",
           head: (id, _, found) => ({ label: sources.get(id)?.label ?? id, count: found.length, level: 2, note: sources.get(id)?.note, warns: sources.get(id)?.warns }),
-          top: (id) => {
-            const source = sources.get(id);
-            return source?.warning ? <InlineAlert tone="partial" text={`${source.label}: ${source.note ?? "not up to date"}`} sources={[source.warning]} onRetry={() => router.refresh()} /> : null;
-          },
+          top: (id) => (sources.get(id)?.about ? <p className="dodd-none">{sources.get(id)!.about}</p> : null),
         };
       }}
       notes={(page) => (page.sources.length || page.error ? null : <p className="dodd-none">No Inbound sources are installed. A module adds one by declaring it under contributes.inbound in its dodd.module.yaml.</p>)}
       // A source that wasn't read may have more: the number is then a least number.
-      toolbar={(_, __, page) => (page?.partial.length || page?.sources.some((s) => s.incomplete) ? { atLeast: true } : {})}
+      toolbar={(_, __, page) => (page?.partial.length ? { atLeast: true } : {})}
       row={(r, clock) => (
         <Row
           key={r.id} {...link(r.id)} title={r.title} tags={<Tag label={r.sourceLabel} kind="source" />}

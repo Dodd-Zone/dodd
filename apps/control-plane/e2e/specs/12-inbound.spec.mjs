@@ -20,15 +20,15 @@ flow("inbound.list", {}, async ({ page, go }) => {
   const groups = page.locator(".dodd-page > [data-part='list'] [data-part='rows']");
   for (const source of ["Review requests", "Release alerts"]) await groups.getByRole("heading", { name: new RegExp(source) }).waitFor();
   assert.match(await said(page, EXPORT), /Review requests.*Owner decision/);
-  assert.match(await said(page, TOKEN), /Review requests.*4d ago.*Open/);
+  assert.match(await said(page, TOKEN), /Review requests.*4 days ago.*Open/);
+  await page.getByText("At most 50 requests are read.").waitFor(); // the note of the source's own table stands in its group
   assert.equal(await panel(page).count(), 0, "no record opens by itself");
   await expectAccessible(page);
 
   await go("/inbound?q=deploy+token");
-  assert.deepEqual(await links(page).allTextContents(), [TOKEN], "the search reads the title");
+  await eventually(async () => assert.deepEqual(await links(page).allTextContents(), [TOKEN], "the search reads the title"));
   await go("/inbound?source=fx-alerts");
-  assert.ok((await rows(page).count()) > 0);
-  assert.ok((await rows(page).allInnerTexts()).every((words) => words.includes("Release alerts")), "one source");
+  await eventually(async () => assert.ok((await rows(page).allInnerTexts()).length > 0 && (await rows(page).allInnerTexts()).every((words) => words.includes("Release alerts")), "one source"));
   await go("/inbound?q=nothing+of+the+kind");
   await page.getByRole("button", { name: "Clear filters" }).click();
   await eventually(async () => assert.ok((await rows(page).count()) > 0));
@@ -38,7 +38,7 @@ flow("inbound.list", {}, async ({ page, go }) => {
 flow("inbound.address", { kinds: ["desktop"] }, async ({ page, go }) => {
   await go("/inbound?tab=fx-reviews&filter=decision");
   await eventually(async () => assert.equal(new URL(page.url()).search, "?filter=decision&source=fx-reviews"));
-  assert.deepEqual(await links(page).allTextContents(), [EXPORT]);
+  await eventually(async () => assert.deepEqual(await links(page).allTextContents(), [EXPORT]));
 });
 
 flow("inbound.record", {}, async ({ page, phone, go }) => {
@@ -46,9 +46,9 @@ flow("inbound.record", {}, async ({ page, phone, go }) => {
   await go("/inbound?source=fx-reviews");
   await openRow(page, EXPORT);
   assert.equal(query(page).get("record"), "fx-reviews:pr-412");
+  await panel(page).getByRole("link", { name: "Open in Review" }).waitFor(); // the heading is there before the record is read
   const words = (await panel(page).innerText()).replace(/\s+/g, " ");
-  for (const part of ["The source asked for your decision", "acme/atlas-core", "Touches the export job", "Hides it here and in Review until it shows new activity. Nothing changes at the source."]) assert.ok(words.includes(part), `the record says: ${part}`);
-  await panel(page).getByRole("link", { name: "Open in Review" }).waitFor();
+  for (const part of ["The source asked for your decision", "acme/atlas-core · mira", "Touches the export job", "Hides it here and in Review until it shows new activity. Nothing changes at the source."]) assert.ok(words.includes(part), `the record says: ${part}`);
   await expectAccessible(page);
 });
 

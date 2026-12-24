@@ -34,13 +34,11 @@ export interface ListedRecord {
 export interface ListedSource {
   id: string;
   label: string;
-  /** "read 4 min ago", "read in part". */
+  /** What its group says: "read 4 min ago", "read in part", or why what it lists is old. */
   note: string | null;
   warns: boolean;
-  /** What is wrong with it, where rows of it still stand on the page. */
-  warning: PageError | null;
-  /** It may have more than is listed: the number of records is then a least number. */
-  incomplete: boolean;
+  /** The note of the source's own table: often the only word on what it leaves out ("at most 50 are read"). */
+  about: string | null;
 }
 
 export interface InboundPage {
@@ -107,8 +105,8 @@ function stateOf(feed: InboundFeed, id: string, label: string): Pick<ListedSourc
     const reason = [failure.lead, failure.detail].filter(Boolean).join(" ");
     return { note: failure.unread ? (src.rows.length ? "read in part" : "could not read") : "out of date", warns: true, wrong: { name: label, reason }, unread: true };
   }
-  // A fetcher's own status (off) says more than the hint for a cache that isn't there.
-  const reason = src.hint && !src.rows.length && !src.fetchStatus ? src.hint : freshness && freshness.tone !== "muted" ? freshness.text : null;
+  // A fetcher that says it is off says more than the hint for a cache that isn't there; one that says all is well does not.
+  const reason = src.hint && !src.rows.length && (!src.fetchStatus || src.fetchStatus.state === "ok") ? src.hint : freshness && freshness.tone !== "muted" ? freshness.text : null;
   return { note: read, warns: Boolean(reason), wrong: reason ? { name: label, reason } : null, unread: !src.rows.length && Boolean(reason) };
 }
 
@@ -123,10 +121,11 @@ export function inboundPageOf(feed: InboundFeed): InboundPage & { partial: PageE
   for (const tab of feed.tabs) {
     const source = feed.sources[tab.id]!;
     const { note, warns, wrong, unread } = stateOf(feed, tab.id, tab.label);
-    // What is wrong is said once: in the source's group, or above the list where it has no group (nothing but archived rows).
+    // A group is drawn only with rows of its own, after a filter, a search and the first 50. So a source that may have more than
+    // is listed is named above the list, whatever is drawn. Old rows that were all read say so in their group, where there is one.
     const standing = source.rows.some((r) => !r.archived);
-    if (wrong && !standing) partial.push(wrong);
-    sources.push({ id: tab.id, label: tab.label, note, warns, warning: standing ? wrong : null, incomplete: unread });
+    if (wrong && (unread || !standing)) partial.push(wrong);
+    sources.push({ id: tab.id, label: tab.label, note: wrong && !unread ? wrong.reason : note, warns, about: line(tab.table?.note, 300) || null });
     for (const f of tab.table?.filters ?? []) if (f.id) filters[f.id] ??= f.label;
     rows.push(...inOrder(source.rows, tab.table).map((r) => listed(tab, r, tab.table)));
   }
@@ -146,7 +145,9 @@ export function inboundRecordOf(feed: InboundFeed, id: string): InboundRecord | 
     const source = feed.sources[tab.id]!;
     const row = source.rows.find((r) => (r.id ?? `${tab.id}:${r.key}`) === id);
     if (!row) {
-      if (source.error) throw new Error(`${tab.label} can't be read: ${source.error}`);
+      // A source that failed or was never read may well send it: that is not "gone".
+      const why = source.error ?? (source.rows.length ? undefined : source.hint);
+      if (why) throw new Error(`${tab.label} can't be read: ${why}`);
       return null;
     }
     const item = tab.table?.items[row.key];

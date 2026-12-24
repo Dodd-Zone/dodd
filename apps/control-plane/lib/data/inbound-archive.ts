@@ -156,7 +156,9 @@ export function setArchived(source: string, key: string, archived: boolean, acti
     entry = { archivedAt: new Date().toISOString(), activityAt, ...(decision !== undefined ? { decision } : {}), ...(before ? { replaced: withHistory(before, UNDO_DEPTH - 1) } : {}) };
   } else {
     const kept = before?.replaced;
-    entry = previous && kept && kept.archivedAt === previous.archivedAt && kept.activityAt === previous.activityAt ? kept : previous;
+    // The stored entry holds more than the one an Undo sends back (the decision): keep the stored one, also on a second Undo.
+    const same = (e: ArchiveEntry | null | undefined) => Boolean(e && previous && e.archivedAt === previous.archivedAt && e.activityAt === previous.activityAt);
+    entry = same(kept) ? kept! : same(before) ? before : previous;
   }
   if (entry) store[id] = entry;
   else delete store[id];

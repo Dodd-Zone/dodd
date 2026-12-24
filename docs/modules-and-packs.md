@@ -272,10 +272,10 @@ It exports `version = 1` and `createDashboardProvider(context)`. Context contain
 The returned object implements async `readSource(id)` and synchronous `cachedSource(id)`.
 Results have `rows` and `cached`, plus optional timestamps, errors and hints. Beside a plain
 `error` a result may carry `detail`, the raw message behind it (a tool's output, at most 4,000
-characters kept): Inbound and the System and pack-page source sections show it as text in a
-collapsed Details fold under the error. A source with an `error` never shows a bare count on its
-Inbound tab: "could not read" when it has no rows, "N+" when it has some. Cached reads
-must avoid network calls. An optional `attention(id, source)` callback returns a notice,
+characters kept): the System and pack-page source sections show it as text in a collapsed Details
+fold under the error, and Inbound shows it with the reason in its warning above the list. A source
+with an `error` never reads as complete on Inbound: its group says "could not read" or "read in
+part", and the count is "at least". Cached reads must avoid network calls. An optional `attention(id, source)` callback returns a notice,
 a list of notices, or null. The host supplies the notice ID and source. Each notice in a
 list carries its own `key` (letters, digits, `. _ : -`), which the host appends to the
 rule's ID. The brief takes the 20 most severe; the rest become one row, "N more from <source>",
@@ -470,7 +470,7 @@ The Inbound contract is `@dodd/core-lib/inbound-contract` (selftest: `node packa
 
 A chip cell may name an `icon` from the host's chip icons. In a `mono` column a text cell truncates with its full value as the tooltip, and wraps on a phone. Any cell may carry a `title` (at most 500 characters), its tooltip: a cell that shows a shortened value, such as a path's last folders, keeps the whole value there.
 
-On a pack page each source's filters are links to `?tab=<source id>&filter=<filter id>` on that page; the page reads them as Inbound does. Beside an open inspector (wider than 1240px) a provider table, on Inbound, a pack page or System > Jobs, hides its `mono`, `dim` and `optional` columns, never its `fill` column, which is the row's identity. System > Jobs applies a source's filter links the same way. A source whose read failed part-way shows its error, and the provider's `detail` folded under it, above the rows it returned (on Inbound as a warning, and its tab reads `N+`).
+On a pack page each source's filters are links to `?tab=<source id>&filter=<filter id>` on that page; the page reads them as Inbound does. Beside an open inspector (wider than 1240px) a provider table, on Inbound, a pack page or System > Jobs, hides its `mono`, `dim` and `optional` columns, never its `fill` column, which is the row's identity. System > Jobs applies a source's filter links the same way. A source whose read failed part-way shows its error, and the provider's `detail` folded under it, above the rows it returned (on Inbound in the warning above the list, and its group says "read in part").
 
 An item may carry a `detail`, which the host draws in its Inspector beside the table (layout L1, register + inspector; a sheet at 1240px and below, a full page on a phone). The row gets a Details button. A detail is data only:
 

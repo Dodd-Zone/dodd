@@ -8,7 +8,7 @@ import Link from "next/link";
 import { useContext, useEffect, useRef } from "react";
 import { Button, InlineAlert, PanelSection, TextLink, type StatusName } from "@dodd/ui";
 import { RecordFooter } from "@/components/page/DraftBar";
-import { ListContext, useChange } from "@/components/page/record-context";
+import { ListContext, reasonOf, useChange } from "@/components/page/record-context";
 import type { RecordKind } from "@/components/page/RecordPanel";
 import { toast } from "@/components/shell/ToastHost";
 import type { InboundRecord, ListedRecord } from "@/lib/pages/inbound";
@@ -49,10 +49,10 @@ function Actions({ record }: { record: InboundRecord }) {
     const done = await change(async () => { previous = await send(record, !archived); }, `“${record.title}” was not ${archived ? "restored" : "archived"}`);
     going.current = false;
     if (!done || archived) return;
-    toast(`Archived in Dodd, the source is unchanged: ${record.title}`, {
+    toast(`Archived in Dodd, the source is unchanged: ${record.title}${record.decision ? " (it left Review, too)" : ""}`, {
       action: {
         label: "Undo",
-        onSelect: () => void send(record, false, previous).then(() => changed?.(), (err: unknown) => toast(`“${record.title}” is still archived: ${(err as Error).message}`, { tone: "error" })),
+        onSelect: () => void send(record, false, previous).then(() => changed?.(), (err: unknown) => toast(`“${record.title}” is still archived: ${reasonOf(err)}`, { tone: "error" })),
       },
     });
   };
@@ -90,7 +90,7 @@ function Actions({ record }: { record: InboundRecord }) {
 
 function Sections({ record, level }: { record: InboundRecord; level: 2 | 3 }) {
   const { detail } = record;
-  const said = detail.facts?.length || detail.blocks?.length || detail.commands?.length || detail.note;
+  const said = detail.meta || detail.facts?.length || detail.blocks?.length || detail.commands?.length || detail.note;
   return (
     <>
       {record.decision ? (
@@ -105,6 +105,7 @@ function Sections({ record, level }: { record: InboundRecord; level: 2 | 3 }) {
         </PanelSection>
       ) : null}
       <PanelSection title="Details" level={level}>
+        {detail.meta ? <p>{detail.meta}</p> : null}
         {said ? <ProviderDetail detail={detail} /> : <p className="dodd-none">{record.sourceLabel} says nothing more about it.</p>}
         {record.url ? <TextLink kind="external" href={record.url} label={`Open at ${record.sourceLabel}`} /> : null}
       </PanelSection>

@@ -162,11 +162,10 @@ function readRowsFile(src: InboundSource): SourceResult {
     const stat = fs.statSync(fp);
     const raw = fs.readFileSync(fp, "utf8");
     const data = JSON.parse(raw) as unknown;
-    const rows: InboundRow[] = Array.isArray((data as { rows?: unknown }).rows)
-      ? ((data as { rows: InboundRow[] }).rows)
-      : Array.isArray(data)
-        ? (data as InboundRow[])
-        : [];
+    const list = Array.isArray(data) ? data : (data as { rows?: unknown } | null)?.rows;
+    // A file of another shape says nothing about the source: that is not "nothing there".
+    if (!Array.isArray(list)) return { rows: [], cached: false, error: "The cache file holds no list of rows." };
+    const rows = list as InboundRow[];
     // Backfill age for rows that lack it.
     for (const r of rows) {
       if (!r.age && r.age_iso) r.age = ageLabel(r.age_iso);
