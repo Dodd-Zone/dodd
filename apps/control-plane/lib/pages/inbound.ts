@@ -3,6 +3,7 @@
 // record says its source's columns as facts, without what the panel says anyway. Pinned by scripts/inbound-page.selftest.ts.
 
 import type { DashboardCell, DashboardDetail, DashboardTable } from "@dodd/core-lib/dashboard-table";
+import { parseInboundItemId } from "@dodd/core-lib/inbound-contract";
 import { buildInboundFeed, type InboundFeed, type InboundRow } from "@/lib/data/inbound";
 import { archiveUnread } from "@/lib/data/inbound-archive";
 import { contributions } from "@/lib/data/contributions";
@@ -226,7 +227,8 @@ export function inboundRecordOf(feed: InboundFeed, id: string, word: (status: st
       tasksUnread: feed.tasksUnread ?? null,
     };
   }
-  const why = shut();
+  // An address that names no source is of no record, whatever can't be read.
+  const why = parseInboundItemId(id) && shut();
   if (why) throw new Error(why);
   return null;
 }

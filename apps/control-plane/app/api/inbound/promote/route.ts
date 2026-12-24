@@ -65,7 +65,7 @@ async function itemOf(source: string, key: string): Promise<{ row: InboundRow; l
   if (!declared) {
     // The config says where modules are. Its loader answers a damaged file with an error, a closed one with silence.
     const config = loadWorkspaceConfig(WORKSPACE_ROOT);
-    if (found.problems.inbound.length || config.error || closed(config.path) || shutModules()) throw new InboundUnreadableError("The list of Inbound sources can't be read in full.");
+    if (found.sourcesUnread || config.error || closed(config.path) || shutModules()) throw new InboundUnreadableError("The list of Inbound sources can't be read in full.");
     return null;
   }
   const failed = new InboundUnreadableError(`${declared.label} can't be read.`);
