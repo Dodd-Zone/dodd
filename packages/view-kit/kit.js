@@ -648,7 +648,9 @@
     });
     post("ready");
     if (root.getAttribute("data-dodd-mode") === "app") return void post("resize", { height: window.innerHeight, fills: true });
-    watchHeight(window, document, function (height, fills) { post("resize", fills ? { height: height, fills: true } : { height: height }); }, TALLEST);
+    // The document as the browser has it: no name in the report stands for a property of it.
+    var plain = new Proxy(document, { get: function (_, key) { var value = Reflect.get(D, key, document); return typeof value === "function" ? value.bind(document) : value; } });
+    watchHeight(window, plain, function (height, fills) { post("resize", fills ? { height: height, fills: true } : { height: height }); }, TALLEST);
   }
   if (ofDocument("readyState") === "loading") on("DOMContentLoaded", start);
   else start();

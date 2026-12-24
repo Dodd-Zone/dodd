@@ -6,18 +6,17 @@
  */
 export function watchHeight(window, document, say, most) {
   // A name in the document can stand for a property: a field of a form for one of its form ("parentNode"), an image or a form for one of the
-  // document ("body"). What is asked of the document and of its nodes is asked through the browser's own functions.
+  // document ("body"). What is asked of its nodes is asked through the browser's own functions; `document` comes from the caller as one
+  // that no name stands in.
   function get(proto, name) { return Object.getOwnPropertyDescriptor(proto, name).get; }
   var parentOf = get(Node.prototype, "parentNode"), typeOf = get(Node.prototype, "nodeType");
-  function ofDocument(name) { return get(Document.prototype, name).call(document); }
-  function all(selector) { return Document.prototype.querySelectorAll.call(document, selector); }
   /** A property of an HTML element; what is none, a part of a drawing, has no fields that could stand for it. */
   function own(node, name) {
     var property = Object.getOwnPropertyDescriptor(HTMLElement.prototype, name);
     if (property && property.get) try { return property.get.call(node); } catch (e) { /* not of HTML */ }
     return node[name];
   }
-  var root = ofDocument("documentElement");
+  var root = document.documentElement;
   // Two kinds of document, told apart by their styles before the first height:
   // - one that uses its window (usesWindow): the frame has the height of the browser's window, and what is longer scrolls inside;
   // - every other one is as tall as what is in it.
@@ -42,7 +41,7 @@ export function watchHeight(window, document, say, most) {
       return false;
     }
     function takes(style, node, pseudo) {
-      var page = node === root || node === ofDocument("body");
+      var page = node === root || node === document.body;
       for (var i = 0; i < style.length; i++) {
         var name = style[i], value = style.getPropertyValue(name).replace(/url\(("[^"]*"|[^)]*)\)/g, "");
         var tall = /(height|block-size)$/.test(name) && name !== "line-height", part = /([\d.]+)([dsl]?v|cq)(h|b|min|max)\b/.exec(value);
@@ -73,20 +72,20 @@ export function watchHeight(window, document, say, most) {
         if (rule.cssRules && some(rule.cssRules, selector)) return true;
         if (!rule.style || !selector) return false;
         var whole = selector.replace(/([^\s>+~,(]?)::?(before|after|first-line|first-letter|marker)\b/g, function (_, last) { return last || "*"; }), nodes = [];
-        try { nodes = all(whole); } catch (e) { /* not a rule for this document */ }
+        try { nodes = document.querySelectorAll(whole); } catch (e) { /* not a rule for this document */ }
         return Array.prototype.some.call(nodes, function (node) { return takes(rule.style, node, whole !== selector && !meets(node, selector)); });
       });
     }
-    return Array.prototype.some.call(ofDocument("styleSheets"), function (sheet) {
+    return Array.prototype.some.call(document.styleSheets, function (sheet) {
       var rules = [];
       try { rules = sheet.cssRules; } catch (e) { /* one that may not be read */ }
       return !sheet.disabled && applies(sheet.media && sheet.media.mediaText) && some(rules);
-    }) || Array.prototype.some.call(all("[style]"), function (node) { return takes(own(node, "style"), node); })
-      || Array.prototype.some.call(all("svg[height]"), function (node) { return /[\d.]([dsl]?v|cq)(h|b|min|max)/.test(node.getAttribute("height")); });
+    }) || Array.prototype.some.call(document.querySelectorAll("[style]"), function (node) { return takes(own(node, "style"), node); })
+      || Array.prototype.some.call(document.querySelectorAll("svg[height]"), function (node) { return /[\d.]([dsl]?v|cq)(h|b|min|max)/.test(node.getAttribute("height")); });
   }
   /** What is in the document. root.scrollHeight is never lower than the frame, so a short document would keep a tall one. */
   function measure() {
-    var body = ofDocument("body"), most = Math.max(root.getBoundingClientRect().height, body.scrollHeight);
+    var body = document.body, most = Math.max(root.getBoundingClientRect().height, body.scrollHeight);
     // What is placed over the page counts in no box around it.
     var nodes = body.getElementsByTagName("*");
     for (var i = 0; i < nodes.length && i < NODES; i++) {
@@ -126,12 +125,12 @@ export function watchHeight(window, document, say, most) {
     // The load of a picture never reaches the window: it is heard at the document.
     var loaded = function () { act(); look(); };
     window.addEventListener("load", loaded);
-    EventTarget.prototype.addEventListener.call(document, "load", loaded, true);
-    ["pointerdown", "keydown", "click", "input", "change", "toggle", "wheel", "focusin", "focusout"].forEach(function (type) { EventTarget.prototype.addEventListener.call(document, type, act, true); });
+    document.addEventListener("load", loaded, true);
+    ["pointerdown", "keydown", "click", "input", "change", "toggle", "wheel", "focusin", "focusout"].forEach(function (type) { document.addEventListener(type, act, true); });
     // A pointer that moved onto something, or away. When only the page moved under it, nobody did anything.
     var place = "";
     ["pointerover", "pointerout"].forEach(function (type) {
-      EventTarget.prototype.addEventListener.call(document, type, function (event) {
+      document.addEventListener(type, function (event) {
         var now = event.screenX + " " + event.screenY;
         if (now !== place) act();
         place = now;
@@ -140,7 +139,7 @@ export function watchHeight(window, document, say, most) {
     if (typeof ResizeObserver === "function") {
       var sizes = new ResizeObserver(look);
       sizes.observe(root);
-      sizes.observe(ofDocument("body"));
+      sizes.observe(document.body);
     }
     var soon = 0, later = function () { if (!soon) soon = setTimeout(function () { soon = 0; ask(); }, 50); };
     // Another width, other rules. One that it had just before comes from a scrollbar beside the frame.
@@ -158,8 +157,8 @@ export function watchHeight(window, document, say, most) {
     new MutationObserver(function (changes) {
       if (changes.some(function (change) { return change.type !== "attributes"; })) act();
       later();
-    }).observe(ofDocument("body"), { subtree: true, childList: true, attributes: true, characterData: true });
-    ["change", "toggle", "transitionend"].forEach(function (type) { EventTarget.prototype.addEventListener.call(document, type, later, true); });
+    }).observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+    ["change", "toggle", "transitionend"].forEach(function (type) { document.addEventListener(type, later, true); });
   }
   return function () { fills = true; };
 }

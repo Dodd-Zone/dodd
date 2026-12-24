@@ -85,27 +85,16 @@ flow("lines.gone", { server: "empty" }, async ({ page, go }) => {
   assert.equal(await marked(page), "yes", "the report stays");
 });
 
-// The page hears of nothing here: it learns of a change only when it is asked to read. The file goes while Reload reads: the new frame
-// has it by then, and the reading that was asked for finds it gone.
+// The page hears of nothing here: it learns of a change only when it is asked to read.
 flow("lines.gone-at-reload", { server: "empty", kinds: ["desktop"] }, async ({ page, go }) => {
   await page.route("**/api/projects/events*", (route) => route.abort());
   await open(page, go);
-  let answer;
-  const gone = new Promise((resolve) => { answer = resolve; });
-  await page.route("**/projects/ATLAS**", async (route) => {
-    if (route.request().headers().rsc && !route.request().url().includes("/api/")) await gone;
-    await route.fallback();
-  });
-  await mark(page);
-  await reload(page);
-  await eventually(async () => assert.equal(await marked(page), null));
-  await inside(page).getByRole("heading", { level: 1 }).waitFor();
-  await page.waitForTimeout(1000);
   await mark(page);
   fs.rmSync(path.join(ws, REPORT));
-  answer();
+  await reload(page);
   await page.getByText("Below is the report as it was last read.", { exact: false }).waitFor();
   await page.waitForTimeout(1500);
+  assert.equal(await marked(page), "yes", "the report stays");
   put(REPORT, long("Payments audit 2"));
   await page.getByRole("button", { name: "Retry" }).evaluate((e) => e.click());
   await page.getByRole("button", { name: "Show it" }).waitFor();

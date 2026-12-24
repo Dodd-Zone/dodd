@@ -83,7 +83,8 @@ interface Shown<T> {
 }
 
 /**
- * `version`: what the document is made of. Another one gets a new frame, and so does Reload. A report that is being read keeps its frame
+ * `version`: what the document is made of. Another one gets a new frame, and so does Reload, once it has read the page again and found the
+ * document there. A report that is being read keeps its frame
  * until the reader asks for the new version. `read`: what the page has read, another object with each reading. `about` stands over the
  * document and `notices` over its card, both said of the version in the frame. `lost`: the latest reading has no document; a report that is
  * being read stays under that line (`below`), and else only the line stands there.
@@ -98,8 +99,9 @@ export function ProjectDocument<T extends object>({ version, read, fileOf, about
   const folds = useRef<Left>(null);
   const [shown, setShown] = useState<Shown<T>>({ version, of: read, tries: 0, drawn: false, asked: null });
   const reading = !lost && shown.asked !== null && shown.asked !== read; // the one that Reload asked for has arrived
-  if (shown.version !== version && (document.mode !== "report" || !shown.drawn || reading)) setShown({ version, of: read, tries: shown.tries, drawn: false, asked: null });
-  else if (reading || (shown.version === version && shown.of !== read)) setShown({ ...shown, of: read, asked: null });
+  if (reading) setShown({ version, of: read, tries: shown.tries + 1, drawn: false, asked: null });
+  else if (shown.version !== version && (document.mode !== "report" || !shown.drawn)) setShown({ version, of: read, tries: shown.tries, drawn: false, asked: null });
+  else if (shown.version === version && shown.of !== read) setShown({ ...shown, of: read, asked: null });
   else if (lost && shown.asked) setShown({ ...shown, asked: null }); // it brought no document: a later one waits for a press
   /** The file has changed under a report that is being read. */
   const newer = shown.version !== version && document.mode === "report" && shown.drawn;
@@ -113,14 +115,14 @@ export function ProjectDocument<T extends object>({ version, read, fileOf, about
   const [room, setRoom] = useState(0);
   useEffect(() => {
     if (!room) return;
-    // The frame that Reload has just started may be replaced once more, when its reading brings another version.
+    // Reload asks first: until its reading has arrived, and then the frame that it starts, the room is held longer.
     const timer = setTimeout(() => setRoom(0), shown.drawn && !shown.asked ? SETTLE_MS : START_MS);
     return () => clearTimeout(timer);
   }, [room, shown.drawn, shown.asked]);
   /** A new frame, with the newest version, at the same place in the page. */
-  const anew = (asked: object | null = null) => {
+  const anew = () => {
     setRoom(root.current?.offsetHeight ?? 0);
-    setShown((was) => ({ version, of: read, tries: was.tries + 1, drawn: false, asked }));
+    setShown((was) => ({ version, of: read, tries: was.tries + 1, drawn: false, asked: null }));
   };
   const drawn = useCallback(() => setShown((was) => (was.drawn ? was : { ...was, drawn: true })), []);
   /** The reading whose document was refused, and the version that has had a second frame for it. */
@@ -134,14 +136,16 @@ export function ProjectDocument<T extends object>({ version, read, fileOf, about
     anew();
     return true;
   };
-  /** A new frame loads its document from Dodd. While nobody answers, the open report stays, and the frame is replaced once Dodd is back. */
+  /** A new frame loads its document from Dodd. While nobody answers, the open report stays, and it goes on once Dodd is back. */
   const whenThere = (go: () => void) => void askDashboard().then((answer) => (answer === "away" ? untilBack().then(go) : go()));
   const again = () => {
     if (lost) return refresh(); // what is open stays; once the file is back, a newer version is announced like any other
     whenThere(() => {
-      refused.current = null; // the next reading must not start one more over the frame that starts now
+      refused.current = null; // the next reading must not start one more over the frame that it starts
       second.current = renewed.current = "";
-      anew(read);
+      // The frame is replaced when the reading is here: a document that it can't find any more stays open under its line.
+      setRoom(root.current?.offsetHeight ?? 0);
+      setShown((was) => ({ ...was, asked: read }));
       refresh();
     });
   };
