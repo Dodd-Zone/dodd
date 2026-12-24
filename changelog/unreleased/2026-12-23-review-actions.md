@@ -12,4 +12,4 @@ summary: "In Review you can also decline a knowledge update or ask for changes."
 - A reason or a note has at most 800 characters. This also counts for `proposals.mjs reject --note`, which had no limit before.
 - These choices take only a click on the dashboard's own page. An agent can't make them.
 - An older Dodd shows a declined update as unavailable and never applies it.
-- For people who build on Dodd: the routes are in `docs/dashboard.md`, "Review". There is also one that rejects several candidates and ideas at once. No page offers it yet.
+- For people who build on Dodd: the routes are in `docs/dashboard.md`, "Review".
