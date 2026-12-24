@@ -118,7 +118,7 @@
   },
   "apps/control-plane/app/styles/text.css": {
     "selector-disallowed-list": {
-      "count": 29
+      "count": 28
     }
   }
 }
