@@ -185,8 +185,8 @@ const phone = (name: string, content: ReactNode): Example => ({
   ),
 });
 
-/** What the test tells the host. These stay from record to record: `hideTitle`; `slow`, each record is read first; `late`, it closes a question a second later; `back`, the record is an entry of the history; `answer`, a text field in the footer. */
-interface Told { state?: PanelState; title?: string; retrying?: boolean; footer?: boolean; field?: boolean; hideTitle?: boolean; slow?: boolean; late?: boolean; back?: boolean; answer?: boolean }
+/** What the test tells the host. These stay from record to record: `hideTitle`; `slow`, each record is read first; `late`, it closes a question a second later; `back`, the record is an entry of the history; `answer`, a text field in the footer; `loaded`, a record the page came with: nobody pressed for it and no row shows it. */
+interface Told { state?: PanelState; title?: string; retrying?: boolean; footer?: boolean; field?: boolean; hideTitle?: boolean; slow?: boolean; late?: boolean; back?: boolean; answer?: boolean; loaded?: boolean }
 type Live = { doddPanel?: (next: Told) => void };
 /** Takes itself away: the panel hears nothing of it. */
 function Hint(): ReactElement | null {
@@ -204,7 +204,7 @@ function BesideAList(): ReactElement {
   const list = useRef<HTMLDivElement>(null);
   const form = usePanelForm();
   const { toasts, show, dismiss } = useToasts();
-  const shown = rows.find((row) => row.id === open);
+  const shown = read.loaded ? { id: 'ATLAS-139', title: 'Read with the page' } : rows.find((row) => row.id === open);
   (globalThis as Live).doddPanel = (next) => setRead((before) => ({ ...before, ...next }));
   const close = () => { emit('close'); setOpen(null); setAsks(false); };
   const openRow = (id: string) => {
@@ -236,7 +236,7 @@ function BesideAList(): ReactElement {
       </div>
       {shown ? (
         <SidePanel
-          record={shown.id} recordKey={shown.id} status="Doing" title={read.title ?? shown.title} fullPage="#full" list={list} onClose={close}
+          record={shown.id} recordKey={shown.id} status="Doing" title={read.title ?? shown.title} fullPage="#full" list={list} onClose={close} takeFocus={!read.loaded}
           hideTitle={read.hideTitle} state={read.state} retrying={read.retrying} onRetry={() => { emit('retry'); setRead((before) => ({ ...before, retrying: true })); }} sources={[{ name: 'tasks/ATLAS-142.md', reason: 'timed out after 10 s' }]}
           onRename={(title) => { emit(`rename ${shown.id} ${title}`); setRows((all) => all.map((row) => (row.id === shown.id ? { ...row, title } : row))); }}
           footer={read.footer === false ? undefined : (

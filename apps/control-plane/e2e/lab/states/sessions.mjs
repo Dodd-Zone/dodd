@@ -29,7 +29,7 @@ export const P25 = {
     "stopped-early": {
       // A file stands where the search keeps its index.
       change: ({ block }) => block(".dodd/cache/sessions-index"),
-      url: "/sessions?q=timeout", expect: ["Searched 0 of 7 sessions", "Nothing found, but not every session could be searched"],
+      url: "/sessions?q=timeout", expect: ["Searched 0 of 7 sessions. The search index can't be written.", "Retry", "Nothing found, but not every session could be searched"],
     },
     // The transcript, the details beside it, and on a phone their fold.
     open: { url: `/sessions?session=${RETRY}`, act: listRead("48 min"), expect: [NEWEST, "The worker hits a hard request timeout", "Session details", `Subagent: ${SUBAGENTS[0]}`] },
