@@ -14,7 +14,9 @@ where a tool keeps its data. Opening the page writes nothing; the owner adds, na
   (also through a link), an eleventh further home, and a name that is empty, longer than 40 characters or taken. A folder without the
   tool's session folder is accepted and shown as such. A move is Remove, then Add.
 - **Writes** go to `agentHomes.<tool>` in `.dodd/machine.yaml`: the path under `extraHomes`, its name under `names`; comments and
-  everything else in the file stay. `POST /api/providers/homes` takes them only from the dashboard page (a same-origin browser
+  everything else in the file stay byte for byte. Where that isn't certain, the change is refused with "Edit the file by hand" and
+  nothing is written: a list or mapping between brackets or braces that would have to be written again, the whole file between braces, a
+  comment behind the key of a block that would go. `POST /api/providers/homes` takes them only from the dashboard page (a same-origin browser
   request), with the revision of the file the page was read at: 409 when it has changed since. There is no write where the dashboard
   reads only its workspace's own sessions (staging, a shared workspace), or while the file can't be read.
 - **Each row**: the name (yours, or "Default", or the last two parts of the folder, more where two would be the same), the folder, how many
@@ -25,7 +27,8 @@ where a tool keeps its data. Opening the page writes nothing; the owner adds, na
   not known is left out, never 0.
 - **Each home is read by a process of its own** (`scripts/read-home.cjs`), so one that hangs holds up neither the other rows nor the
   dashboard. Four are read at a time. A row says "Checking" until its home has answered, or has had its 5 seconds.
-- **Counts** are session files: folders are listed and no transcript is opened.
+- **Counts** are session files: folders are listed and no transcript is opened. Links inside the session folder are not followed; an
+  alert names the home and how many it has.
 - **Recently read**, under the homes: on which days which home got new sessions, the newest eight lines. A line has the home, its
   tool, how many new sessions there were on that day, and how long ago the last of them was made. A session counts on the day its file was
   made in that home, so a home that was copied or restored shows its sessions as new on that day. A home that can't be read has a line that

@@ -111,7 +111,7 @@ flow("providers.list", { server: "empty" }, async ({ page, phone, go }) => {
   const tones = await page.locator(".dodd-page .dodd-row .dodd-status").evaluateAll((all) => all.map((e) => [e.textContent, e.dataset.kind]));
   assert.deepEqual(Object.fromEntries(tones), { Readable: "healthy", "Folder missing": "attention", "Can't be read": "attention", "Not a session folder": "attention", "Not used here": "off" });
   // One that Dodd can't use says what to do, and on a phone has no empty line for what isn't known.
-  for (const [name, todo] of [["old/claude", "Nothing is there. Use the tool with this home once, or correct its folder"], ["locked/claude", "Check the folder, then load the page again"], ["NOVA/codex", "It has no folder for sessions."]]) {
+  for (const [name, todo] of [["old/claude", "Nothing is there. Use the tool here once, or remove it, then add it again"], ["locked/claude", "Check the folder, then load the page again"], ["NOVA/codex", "It has no folder for sessions."]]) {
     const home = rows(page).filter({ hasText: name });
     await home.getByText(todo).waitFor();
     if (phone) assert.equal(await home.locator("[data-part='meta']").evaluate((e) => e.getClientRects().length), 0, name);

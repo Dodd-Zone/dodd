@@ -117,7 +117,7 @@ async function readProviders() {
   return next();
 }
 
-const READING: Omit<HomeRead, "state" | "used"> & { state: "reading" } = { state: "reading", sessions: null, last: null, first: null, unread: 0, untimed: 0, made: [], undated: 0 };
+const READING: Omit<HomeRead, "state" | "used"> & { state: "reading" } = { state: "reading", sessions: null, last: null, first: null, unread: 0, links: 0, untimed: 0, made: [], undated: 0 };
 
 function viewOf({ agents, workspace, unread, revision }: Homes, reads: Reads) {
   const writable = !workspace && !unread;
@@ -136,7 +136,7 @@ function viewOf({ agents, workspace, unread, revision }: Homes, reads: Reads) {
     for (const [why, n] of Object.entries(here) as [SkipReason, number][]) skipped[why] = (skipped[why] ?? 0) + n;
     const names = ["Default", ...homeNames(homes.slice(1), from).map((auto, i) => list.given[i + 1] ?? auto)];
     for (const [i, dir] of homes.entries()) {
-      const { state, sessions, last, first, unread: folders, untimed, made: days, undated } = readOf(dir);
+      const { state, sessions, last, first, unread: folders, links, untimed, made: days, undated } = readOf(dir);
       const name = names[i]!;
       const line = { agent, name };
       if (state === "unreadable") notKnown.push({ ...line, id: `${agent}-${i}`, kind: "unreadable", count: 0, at: 0 });
@@ -150,7 +150,12 @@ function viewOf({ agents, workspace, unread, revision }: Homes, reads: Reads) {
         ...(folders ? [`${counted(folders, "folder")} in this home can't be read, so there may be more sessions, later and older ones.`] : []),
         ...(untimed ? [`The time of ${counted(untimed, "session")} can't be read, so the last session may be later than shown, and an older one may be missing.`] : []),
       ];
-      if (parts.length) partial.push({ name: `${SESSION_AGENTS.find((a) => a.id === agent)!.label}, ${name}`, reason: `${parts.join(" ")} Allow Dodd to read this home, then retry.` });
+      // Nothing to allow for a link: it is left alone on purpose.
+      const reason = [
+        ...(parts.length ? [...parts, "Allow Dodd to read this home, then retry."] : []),
+        ...(links ? [`${counted(links, "link")} in this home ${links === 1 ? "is" : "are"} not followed, so the sessions behind ${links === 1 ? "it" : "them"} are not read.`] : []),
+      ].join(" ");
+      if (reason) partial.push({ name: `${SESSION_AGENTS.find((a) => a.id === agent)!.label}, ${name}`, reason });
     }
   }
   // What isn't known comes first: it must not fall off the end of a long list.

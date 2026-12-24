@@ -185,7 +185,11 @@ export function typedFolder(text: string): string {
   return path.resolve(whole);
 }
 
-const realOf = (dir: string) => fs.promises.realpath(dir).catch(() => path.resolve(dir));
+/** Where a folder leads. One that does not answer within a second, as a network drive that is gone, stands for itself. */
+const realOf = (dir: string): Promise<string> => Promise.race([
+  fs.promises.realpath(dir).catch(() => path.resolve(dir)),
+  new Promise<string>((resolve) => setTimeout(() => resolve(path.resolve(dir)), 1_000).unref()),
+]);
 
 /** Changes the owner's list of further homes in `.dodd/machine.yaml`. Only the entry and its name change: nothing in any home is
  *  touched. Refused when the file is another than the one the page showed. */
@@ -237,7 +241,8 @@ export async function changeAgentHome(change: HomeChange): Promise<{ id: string;
     const name = freeName(change.name, -1);
     if (further.length >= FURTHER_MAX) throw refuse(`${FURTHER_MAX} further homes are the limit for one tool.`);
     // In a process of its own, as the page reads it: a drive that does not answer holds up nothing else.
-    const { state } = await readHomeApart(agent, folder, false);
+    const { state, silent } = await readHomeApart(agent, folder, false);
+    if (silent) throw refuse("Dodd got no answer from that folder.");
     if (state === "missing") throw refuse("There is no folder there.");
     if (state === "unreadable") throw refuse("Dodd can't open that folder, or it is a file.");
     const real = await realOf(folder);
@@ -273,9 +278,10 @@ export async function changeAgentHome(change: HomeChange): Promise<{ id: string;
   // Only the names that differ: a key that is not patched keeps its own bytes.
   const changed = Object.entries(names).filter(([folder, name]) => (named as Record<string, unknown> | null)?.[folder] !== name);
   // One key at a time: a list that grows and a new key under it would land in each other's place.
+  // A list that doesn't change is not patched at all: a rename leaves it byte for byte.
   const patches = [
-    { extraHomes: next.length ? next : null },
-    { names: Object.fromEntries([...gone.map((folder) => [folder, null]), ...changed]) },
+    ...(next === entries ? [] : [{ extraHomes: next.length ? next : null }]),
+    ...(gone.length || changed.length ? [{ names: Object.fromEntries([...gone.map((folder) => [folder, null]), ...changed]) }] : []),
   ].map((of) => ({ agentHomes: { [agent]: of } }));
   try {
     return { id, revision: writeMachineRegistry(WORKSPACE_ROOT, registry, snapshot.revision, patches).revision };
@@ -432,7 +438,7 @@ export function readHomeApart(agent: SessionAgentId, home: string, workspaceScop
   if (running) return running;
   const env = providerEnvironment(agent, home, workspaceScoped);
   const read = inTurn(() => runReader(HOME_SCRIPT, [agent, home], HOME_TIMEOUT_MS, env, false, () => homeReads.delete(key)))
-    .then((data) => data as HomeRead, () => nothing("unreadable"));
+    .then((data) => data as HomeRead, (err) => ({ ...nothing("unreadable"), silent: err instanceof SessionReaderTimeout }));
   homeReads.set(key, read);
   return read;
 }

@@ -6,7 +6,8 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useContext, useId, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
+import { useContext, useEffect, useId, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
+import { flushSync } from "react-dom";
 import { Button, CopyButton, Dialog, EmptyState, Field, Icon, InlineAlert, InlineConfirm, PanelSection, Row, RowList, SectionHeader, Select, Tag, TextField, TextLink, Time, timeWords, type RowLayout, type StatusName } from "@dodd/ui";
 import { notKnown, whyNot } from "@/components/page/away";
 import { DraftBar, RecordFooter } from "@/components/page/DraftBar";
@@ -18,6 +19,7 @@ import { useDraft } from "@/components/page/use-draft";
 import { usePageRefresh } from "@/components/page/use-page-refresh";
 import { refreshWhenBack, useRefresh } from "@/components/page/use-refresh";
 import { usePageView, type Loading } from "@/components/page/use-page-view";
+import { leave, useKeptText } from "@/components/shell/leave-guard";
 import { toast } from "@/components/shell/ToastHost";
 import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
 import { PageHeading } from "@/components/ui/PageFrame";
@@ -40,8 +42,8 @@ const STATE: Record<ListedHome["state"], { kind: StatusName; label: string }> = 
 };
 /** What to do about it. */
 const TODO: Partial<Record<ListedHome["state"], string>> = {
-  missing: "Nothing is there. Use the tool with this home once, or correct its folder",
-  noSessionFolder: "It has no folder for sessions. Use the tool with this home once, or correct its folder",
+  missing: "Nothing is there. Use the tool here once, or remove it, then add it again",
+  noSessionFolder: "It has no folder for sessions. Use the tool here once, or remove it, then add it again",
   unreadable: "Dodd can't open it. Check the folder, then load the page again",
 };
 const RECENT: RowLayout = { lead: 16, cells: [{ width: 112, end: true }] };
@@ -72,11 +74,15 @@ function HomesChecked({ at }: { at?: string }) {
 // ---- The home beside the list ----
 
 /** The name, and the Save bar for it. */
-function HomeName({ home }: { home: ListedHome }) {
+function HomeName({ home, forget }: { home: ListedHome; forget: RefObject<() => void> }) {
+  const router = useRouter();
   const draft = useDraft({ name: home.name }, { name: "name" }, async ({ name }) => {
     await sendChange({ action: "rename", tool: home.agent, id: home.id, name, revision: home.revision });
+    // Until the list is read again, the field would show the old name beside "Saved".
+    await refreshWhenBack(router);
     return { name: name?.trim() };
   });
+  forget.current = draft.discard;
   return (
     <>
       <Field label="Name"><TextField value={draft.values.name} maxLength={40} readOnly={!home.editable} onChange={(e) => draft.set("name", e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") draft.save(); }} /></Field>
@@ -85,12 +91,13 @@ function HomeName({ home }: { home: ListedHome }) {
   );
 }
 
-function RemoveHome({ home }: { home: ListedHome }) {
+function RemoveHome({ home, forget }: { home: ListedHome; forget: RefObject<() => void> }) {
   const record = useContext(RecordContext);
   const { change, busy, error } = useChange();
   const remove = async () => {
     if (await change(() => sendChange({ action: "remove", tool: home.agent, id: home.id, revision: home.revision }))) {
       toast(`Removed the home “${home.name}”. Its files are where they were.`);
+      flushSync(() => forget.current());
       record?.leave();
     }
   };
@@ -110,6 +117,7 @@ function HomePanel({ home, ...at }: { home: RecordView<ListedHome>; level: 2 | 3
   const clock = { now: Date.parse(home.asOf), timeZone: useWorkspaceZone() ?? "UTC" };
   // A short folder that begins at the home folder is a path a shell takes; a cut one is not.
   const whole = home.folder === "~" || home.folder.startsWith("~/");
+  const forget = useRef(() => {});
   const facts: [string, ReactNode][] = [
     ["Sessions found", home.sessions === null ? "Not known" : home.sessions.toLocaleString("en-US")],
     ["Last session", home.sessions === 0 ? "never" : home.last === null ? "Not known" : <Time key="last" value={home.last} {...clock} format="ago" />],
@@ -119,7 +127,7 @@ function HomePanel({ home, ...at }: { home: RecordView<ListedHome>; level: 2 | 3
   return (
     <>
       <PanelSection title="Home" {...at}>
-        <HomeName key={home.id} home={home} />
+        <HomeName key={home.id} home={home} forget={forget} />
         <Field label="Tool"><TextField value={labelOf(home.agent)} readOnly /></Field>
         <Field label="Folder" help={`The folder that holds ${SESSION_FOLDER[home.agent]}`}><TextField mono value={home.folder} readOnly /></Field>
         {whole ? <CopyButton value={home.folder} label="Copy path" words="Copy path" /> : null}
@@ -132,7 +140,7 @@ function HomePanel({ home, ...at }: { home: RecordView<ListedHome>; level: 2 | 3
         <p className="dodd-none">If a session is in two homes, Dodd shows it once, from the file that was written last.</p>
         {home.primary ? <p className="dodd-none">The default home is where the tool itself keeps its sessions. It can&apos;t be renamed or removed here.</p> : null}
       </PanelSection>
-      {home.editable ? <RecordFooter><RemoveHome key={home.id} home={home} /></RecordFooter> : null}
+      {home.editable ? <RecordFooter><RemoveHome key={home.id} home={home} forget={forget} /></RecordFooter> : null}
     </>
   );
 }
@@ -150,13 +158,26 @@ const HOME: RecordKind<ListedHome, ListedHome> = {
 
 // ---- Adding one ----
 
-/** Open as long as it is rendered. */
-function AddHome({ revision, onAdded, onClose }: { revision: string | null; onAdded: (id: string) => void; onClose: () => void }) {
+interface NewHome {
+  name: string;
+  tool: string;
+  folder: string;
+}
+const NEW_HOME: NewHome = { name: "", tool: ADDABLE[0]!.id, folder: "" };
+
+/** Open as long as it is rendered. `typed` stays with the list, so that Escape loses nothing. `onAdded` hears of the home only while the
+ *  dialog is still open; after that a toast says so and leads to it. */
+function AddHome({ revision, typed: { name, tool, folder }, onType, onAdded, onClose }: { revision: string | null; typed: NewHome; onType: (next: NewHome) => void; onAdded: (id: string) => void; onClose: () => void }) {
   const form = useId();
   const first = useRef<HTMLInputElement>(null);
-  const [name, setName] = useState("");
-  const [tool, setTool] = useState<string>(ADDABLE[0]!.id);
-  const [folder, setFolder] = useState("");
+  const set = (field: keyof NewHome) => (to: string) => onType({ name, tool, folder, [field]: to });
+  const [discarding, setDiscarding] = useState(false);
+  const open = useRef(true);
+  useEffect(() => {
+    open.current = true;
+    return () => { open.current = false; };
+  }, []);
+  useKeptText(Boolean(name || folder));
   const [failed, setFailed] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const router = useRouter();
@@ -166,13 +187,24 @@ function AddHome({ revision, onAdded, onClose }: { revision: string | null; onAd
     if (!name.trim() || !folder.trim()) return setFailed("Give the home a name and its folder.");
     setBusy(true);
     setFailed(null);
+    const from = window.location.pathname;
+    const stays = () => open.current && window.location.pathname === from;
     try {
       const { id } = await sendChange({ action: "add", tool, name, folder, revision });
-      toast(`Added the home “${name.trim()}”`);
+      onType(NEW_HOME);
       await refreshWhenBack(router);
-      onAdded(id);
+      const label = `Added the home “${name.trim()}”`;
+      if (stays()) {
+        toast(label);
+        onAdded(id);
+      } else {
+        const href = `/system?tab=providers&home=${id}`;
+        toast(label, { action: { label: "Open", onSelect: () => leave(() => router.push(href), new URL(href, window.location.href)) } });
+      }
     } catch (err) {
-      setFailed(err instanceof TypeError ? notKnown("It isn't known whether the home was added.") : whyNot(err));
+      const why = err instanceof TypeError ? notKnown("It isn't known whether the home was added.") : whyNot(err);
+      if (!stays()) return toast(`The home “${name.trim()}” was not added: ${why}`, { tone: "error" });
+      setFailed(why);
       // The list may have changed: the next try goes with what is there now.
       void refreshWhenBack(router);
       setBusy(false);
@@ -185,17 +217,22 @@ function AddHome({ revision, onAdded, onClose }: { revision: string | null; onAd
         <>
           {failed ? <InlineAlert tone="error" text={failed} /> : null}
           <div data-part="buttons">
-            <Button variant="quiet" onClick={onClose}>Cancel</Button>
-            <Button variant="primary" type="submit" form={form} busy={busy} busyLabel="Adding…">Add home</Button>
+            {(name || folder) && !busy ? (
+              <InlineConfirm
+                question="Discard what you typed?" confirmLabel="Discard" cancelLabel="Keep editing" tone="destructive" open={discarding} onOpenChange={setDiscarding}
+                trigger={<Button variant="quiet">Cancel</Button>} onConfirm={() => { onType(NEW_HOME); onClose(); }}
+              />
+            ) : <Button variant="quiet" onClick={onClose}>Cancel</Button>}
+            {discarding ? null : <Button variant="primary" type="submit" form={form} busy={busy} busyLabel="Adding…">Add home</Button>}
           </div>
         </>
       )}
     >
       <form id={form} noValidate onSubmit={(e) => void add(e)}>
-        <Field label="Name" required><TextField ref={first} value={name} maxLength={40} readOnly={busy} onChange={(e) => setName(e.target.value)} /></Field>
-        <Field label="Tool"><Select value={tool} options={ADDABLE.map((a) => ({ value: a.id, label: a.label }))} onValueChange={setTool} disabled={busy} /></Field>
+        <Field label="Name" required><TextField ref={first} value={name} maxLength={40} readOnly={busy} onChange={(e) => set("name")(e.target.value)} /></Field>
+        <Field label="Tool"><Select value={tool} options={ADDABLE.map((a) => ({ value: a.id, label: a.label }))} onValueChange={set("tool")} disabled={busy} /></Field>
         <Field label="Folder" required help={`The whole path of the folder that holds ${SESSION_FOLDER[tool as SessionAgentId]}. It is only looked at; nothing in it changes.`}>
-          <TextField mono value={folder} readOnly={busy} spellCheck={false} autoCapitalize="off" onChange={(e) => setFolder(e.target.value)} />
+          <TextField mono value={folder} readOnly={busy} spellCheck={false} autoCapitalize="off" onChange={(e) => set("folder")(e.target.value)} />
         </Field>
       </form>
     </Dialog>
@@ -263,6 +300,7 @@ export function ProvidersList({ view, expected = {} }: { view?: Loading<Provider
   const panel = useRecordPanel(HOME);
   /** While a home is added: the revision that the list had when the dialog opened, or what it has now. */
   const [adding, setAdding] = useState(false);
+  const [typed, setTyped] = useState(NEW_HOME);
   // The view is waited for here alone and goes on to the list as it is: a promise that is there already tells only the first who asks.
   const start = usePageView(view, BLANK);
   // A home that is slow to answer comes in a later view. If that one does not arrive, the list stays and says so.
@@ -322,6 +360,8 @@ export function ProvidersList({ view, expected = {} }: { view?: Loading<Provider
       {adding ? (
         <AddHome
           revision={revision}
+          typed={typed}
+          onType={setTyped}
           onClose={() => setAdding(false)}
           onAdded={(id) => { setAdding(false); panel.go(id); }}
         />

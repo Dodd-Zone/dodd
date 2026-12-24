@@ -16,7 +16,7 @@ const isGone = (err) => codeOf(err) === "ENOENT" || codeOf(err) === "ENOTDIR";
 /** The session files of a home, by listing folders only: Claude Code's projects/<project>/<id>.jsonl, Codex's
  *  sessions/YYYY/MM/DD/rollout-*.jsonl, Antigravity's brain/<id>/.system_generated/logs/transcript.jsonl. */
 function sessionFiles(agent, home) {
-  const out = { files: [], unread: 0 };
+  const out = { files: [], unread: 0, links: 0 };
   const root = path.join(home, TRANSCRIPT_DIR[agent]);
   const list = (dir) => {
     try {
@@ -30,7 +30,8 @@ function sessionFiles(agent, home) {
   const walkCodex = (dir, depth) => {
     for (const e of list(dir)) {
       const p = path.join(dir, e.name);
-      if (e.isDirectory() && depth < 4) walkCodex(p, depth + 1);
+      if (e.isSymbolicLink()) out.links++; // no reader of sessions follows one
+      else if (e.isDirectory() && depth < 4) walkCodex(p, depth + 1);
       else if (e.isFile() && e.name.startsWith("rollout-") && e.name.endsWith(".jsonl")) out.files.push(p);
     }
   };
@@ -39,10 +40,15 @@ function sessionFiles(agent, home) {
     return out;
   }
   for (const d of list(root)) {
+    if (agent === "claude" && d.isSymbolicLink()) out.links++;
     if (!d.isDirectory()) continue;
     const dir = path.join(root, d.name);
     if (agent === "claude") {
-      for (const f of list(dir)) if (f.name.endsWith(".jsonl")) out.files.push(path.join(dir, f.name));
+      for (const f of list(dir)) {
+        if (!f.name.endsWith(".jsonl")) continue;
+        if (f.isSymbolicLink()) out.links++;
+        else out.files.push(path.join(dir, f.name));
+      }
       continue;
     }
     const file = path.join(dir, ".system_generated", "logs", "transcript.jsonl");
@@ -59,7 +65,7 @@ function sessionFiles(agent, home) {
 /** The home holds the harness's session folder, so the Sessions page reads it. */
 const holdsSessions = (agent, home) => fs.existsSync(path.join(home, TRANSCRIPT_DIR[agent]));
 
-const nothing = (state, used = false) => ({ state, used, sessions: null, last: null, first: null, unread: 0, untimed: 0, made: [], undated: 0 });
+const nothing = (state, used = false) => ({ state, used, sessions: null, last: null, first: null, unread: 0, links: 0, untimed: 0, made: [], undated: 0 });
 
 /** So many days with new sessions are told of; the page shows fewer rows than that over all homes together. */
 const DAYS_TOLD = 8;
@@ -73,7 +79,7 @@ function readHome(agent, home) {
     return nothing(isGone(err) ? "missing" : "unreadable");
   }
   const used = holdsSessions(agent, home);
-  const { files, fault, unread } = sessionFiles(agent, home);
+  const { files, fault, unread, links } = sessionFiles(agent, home);
   if (fault) return nothing(fault === "ENOENT" ? "noSessionFolder" : "unreadable", used);
   if (!files.length && unread) return nothing("unreadable", used);
   let last = null;
@@ -99,7 +105,7 @@ function readHome(agent, home) {
     }
   }
   const made = [...days.values()].sort((a, b) => b.at - a.at).slice(0, DAYS_TOLD);
-  return { state: "readable", used, sessions: files.length, last, first, unread, untimed, made, undated };
+  return { state: "readable", used, sessions: files.length, last, first, unread, links, untimed, made, undated };
 }
 
 module.exports = { TRANSCRIPT_DIR, holdsSessions, sessionFiles, readHome, nothing };

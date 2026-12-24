@@ -292,13 +292,13 @@ function writeDocument(file: string, data: unknown, mode?: number) {
   writeFileAtomic(file, text, "utf8", mode);
 }
 
-/** The file's own text with the patches applied one after the other, so that its comments and layout stay. Null when that text
- *  would not say exactly what `proposed` says (a mapping written between braces): the caller then writes the whole document. */
+/** The file's own text with the patches applied one after the other to the lines they change, every other byte as it was. Null when that
+ *  isn't certain, or the text would not say exactly what `proposed` says (the whole file between braces): nothing is written then. */
 function patched(file: string, proposed: MachineRegistryWithExtras, patches: readonly YamlPatch[]): string | null {
   try {
     const bytes = fs.readFileSync(file);
     const bom = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf;
-    const text = patches.reduce((of, patch) => patchYamlText(of, patch, { keepItems: true }), new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+    const text = patches.reduce((of, patch) => patchYamlText(of, patch, { strict: true }), new TextDecoder("utf-8", { fatal: true }).decode(bytes));
     if (Buffer.byteLength(text) > LIMIT) return null;
     const written = parseDocument(text);
     if (written.errors.length) return null;
@@ -310,7 +310,8 @@ function patched(file: string, proposed: MachineRegistryWithExtras, patches: rea
 }
 
 /** Whole-registry compare-and-swap. Read and preserve sections owned by other callers.
- *  `patches`: what of the document changed (YAML patches, patchYamlText), for a writer that keeps the file's comments. */
+ *  `patches`: what of the document changed (YAML patches, patchYamlText), for a writer that changes those lines of the owner's file and
+ *  nothing else, or nothing at all. */
 export function writeMachineRegistry(workspaceRoot: string, input: unknown, ifRevision: string | null, patches?: readonly YamlPatch[]): MachineSnapshot {
   let proposed: MachineRegistryWithExtras;
   try {
@@ -331,6 +332,7 @@ export function writeMachineRegistry(workspaceRoot: string, input: unknown, ifRe
     const file = path.join(workspaceRoot, MACHINE_FILE);
     const whole = Object.assign(keep, proposed) as MachineRegistryWithExtras;
     const text = patches && current.revision !== null ? patched(file, whole, patches) : null;
+    if (text === null && patches && current.revision !== null) throw new ProjectRegistryError("invalid", `Edit the file by hand: this can't be changed in ${MACHINE_FILE} without touching other lines.`);
     if (text === null) writeDocument(file, whole, 0o600);
     else writeFileAtomic(file, text, "utf8", 0o600);
     return readMachineRegistry(workspaceRoot);

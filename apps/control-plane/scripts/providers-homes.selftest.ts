@@ -68,7 +68,7 @@ function names() {
 
 async function states(root: string) {
   const at = (...parts: string[]) => path.join(root, "states", ...parts);
-  const nothing = { sessions: null, last: null, first: null, unread: 0, untimed: 0, made: [], undated: 0 };
+  const nothing = { sessions: null, last: null, first: null, unread: 0, links: 0, untimed: 0, made: [], undated: 0 };
   // When the files were made is the computer's own record; its days are tested below, with times of our own.
   const readable = (...[agent, home]: Parameters<typeof readHome>) => {
     const { made, undated, ...rest } = readHome(agent, home);
@@ -82,17 +82,17 @@ async function states(root: string) {
   write(at("claude", "projects", "NOVA", "two.jsonl"), old);
   write(at("claude", "projects", "NOVA", "notes.txt"), new Date("2026-12-09T00:00:00Z"));
   write(at("claude", "projects", "NOVA", "two", "subagents", "deep.jsonl"), new Date("2026-12-09T00:00:00Z"));
-  assert.deepEqual(readable("claude", at("claude")), { state: "readable", used: true, sessions: 2, last: newest.getTime(), first: old.getTime(), unread: 0, untimed: 0 }, "the newest change of a session, also in a folder that is older");
+  assert.deepEqual(readable("claude", at("claude")), { state: "readable", used: true, sessions: 2, last: newest.getTime(), first: old.getTime(), unread: 0, links: 0, untimed: 0 }, "the newest change of a session, also in a folder that is older");
   write(at("codex", "sessions", "2026", "12", "01", "rollout-a.jsonl"), newest);
   write(at("codex", "sessions", "2026", "12", "06", "rollout-b.jsonl"), old);
   write(at("codex", "sessions", "2026", "12", "06", "other.jsonl"), new Date("2026-12-09T00:00:00Z"));
-  assert.deepEqual(readable("codex", at("codex")), { state: "readable", used: true, sessions: 2, last: newest.getTime(), first: old.getTime(), unread: 0, untimed: 0 }, "an old session that was taken up again is the newest");
+  assert.deepEqual(readable("codex", at("codex")), { state: "readable", used: true, sessions: 2, last: newest.getTime(), first: old.getTime(), unread: 0, links: 0, untimed: 0 }, "an old session that was taken up again is the newest");
   write(at("agy", "antigravity", "brain", "one", ".system_generated", "logs", "transcript.jsonl"), old);
   fs.mkdirSync(at("agy", "antigravity", "brain", "no-transcript"), { recursive: true });
-  assert.deepEqual(readable("antigravity", at("agy")), { state: "readable", used: true, sessions: 1, last: old.getTime(), first: old.getTime(), unread: 0, untimed: 0 });
+  assert.deepEqual(readable("antigravity", at("agy")), { state: "readable", used: true, sessions: 1, last: old.getTime(), first: old.getTime(), unread: 0, links: 0, untimed: 0 });
 
   fs.mkdirSync(at("empty", "projects"), { recursive: true });
-  assert.deepEqual(readable("claude", at("empty")), { state: "readable", used: true, sessions: 0, last: null, first: null, unread: 0, untimed: 0 }, "0 only where the folder was read");
+  assert.deepEqual(readable("claude", at("empty")), { state: "readable", used: true, sessions: 0, last: null, first: null, unread: 0, links: 0, untimed: 0 }, "0 only where the folder was read");
   assert.deepEqual(readHome("claude", at("gone")), { state: "missing", used: false, ...nothing });
   assert.deepEqual(readHome("codex", at("empty")), { state: "noSessionFolder", used: false, ...nothing }, "Claude Code's home is no home of Codex");
   write(at("file", "projects"));
@@ -105,14 +105,14 @@ async function states(root: string) {
     const silent = at("claude", "projects", "ATLAS");
     fs.chmodSync(silent, 0o444);
     try {
-      assert.deepEqual(readable("claude", at("claude")), { state: "readable", used: true, sessions: 2, last: old.getTime(), first: old.getTime(), unread: 0, untimed: 1 }, "the newest is not known, and that is said");
+      assert.deepEqual(readable("claude", at("claude")), { state: "readable", used: true, sessions: 2, last: old.getTime(), first: old.getTime(), unread: 0, links: 0, untimed: 1 }, "the newest is not known, and that is said");
     } finally {
       fs.chmodSync(silent, 0o755);
     }
     const locked = at("claude", "projects", "NOVA");
     fs.chmodSync(locked, 0);
     try {
-      assert.deepEqual(readable("claude", at("claude")), { state: "readable", used: true, sessions: 1, last: newest.getTime(), first: newest.getTime(), unread: 1, untimed: 0 });
+      assert.deepEqual(readable("claude", at("claude")), { state: "readable", used: true, sessions: 1, last: newest.getTime(), first: newest.getTime(), unread: 1, links: 0, untimed: 0 });
       fs.renameSync(at("claude", "projects", "ATLAS"), at("ATLAS"));
       assert.deepEqual(readHome("claude", at("claude")), { state: "unreadable", used: true, ...nothing }, "nothing could be read: not 0");
     } finally {
@@ -359,6 +359,8 @@ if (String(process.argv[1]).endsWith("read-home.cjs")) {
     assert.ok(all >= 4_900 && all < 12_000, `the hanging one was given up after ${Math.round(all)} ms`);
     assert.deepEqual(touched, [], "the dashboard's own process leaves it alone");
     assert.equal(fs.readFileSync(`${dead}.log`, "utf8").trim().split("\n").length, 1, "asked for twice, read by one process");
+    const { changeAgentHome } = await import("../lib/data/sessions");
+    await assert.rejects(changeAgentHome({ agent: "claude", action: "add", name: "Dead", folder: dead, revision: (await load()).revision }), /got no answer from that folder/);
   } finally {
     mock.restoreAll();
     delete process.env.DODD_TEST_HANGING_HOME;
@@ -582,10 +584,78 @@ async function changes(root: string) {
   assert.equal((await addSpare()).status, 200);
   assert.ok(file().startsWith("\uFEFF# mine"), JSON.stringify(file().slice(0, 20)));
   const meant = { version: 1, agentHomes: { claude: { extraHomes: [more] } } };
-  writeMachineRegistry(ws, meant, readMachineRegistry(ws).revision, [{ agentHomes: { claude: { extraHomes: [spare] } } }]);
-  assert.deepEqual(parse(file()), meant);
+  const asItWas = file();
+  assert.throws(() => writeMachineRegistry(ws, meant, readMachineRegistry(ws).revision, [{ agentHomes: { claude: { extraHomes: [spare] } } }]), /Edit the file by hand.*machine\.yaml/);
+  assert.equal(file(), asItWas);
+
+  // Four forms of the file in which a comment of something else was lost. Each result is compared byte for byte.
+  const kept = path.join(user, "kept", "claude");
+  fs.mkdirSync(kept, { recursive: true });
+  const [K, S] = [JSON.stringify(kept), JSON.stringify(spare)];
+  const line = (value: unknown) => stringify(value).trimEnd();
+  const refusedAs = async (start: string, change: () => Promise<{ status: number; error?: string }>) => {
+    fs.writeFileSync(machine, start);
+    res = { ...res, ...(await change()) };
+    assert.equal(res.status, 422, res.error);
+    assert.match(res.error!, /^Edit the file by hand: .*\.dodd\/machine\.yaml/);
+    assert.equal(file(), start);
+  };
+  const renameSpare = async () => send({ action: "rename", tool: "claude", id: await spareId(), name: "New", revision: await revision() });
+  const removeSpare = async () => send({ action: "remove", tool: "claude", id: await spareId(), revision: await revision() });
+
+  // 1. A list between brackets over several lines: a rename leaves it alone, a change of the list is refused.
+  const brackets = `version: 1\nagentHomes:\n  claude:\n    extraHomes: [\n      ${K}, # kept\n      ${S} # spare\n    ]\n`;
+  fs.writeFileSync(machine, brackets);
+  const bracketsSpare = (await load()).rows.filter((r) => r.agent === "claude").at(-1)!.id;
+  assert.equal((await send({ action: "rename", tool: "claude", id: bracketsSpare, name: "New", revision: await revision() })).status, 200);
+  assert.equal(file(), `${brackets}    names:\n      ${line({ [spare]: "New" })}\n`);
+  await refusedAs(brackets, async () => send({ action: "remove", tool: "claude", id: bracketsSpare, revision: await revision() }));
+
+  // 2. A list with an entry that is no text.
+  const mixed = `version: 1\nagentHomes:\n  claude:\n    extraHomes:\n      - ${K} # kept\n      - 7 # seven\n`;
+  fs.writeFileSync(machine, mixed);
+  assert.equal((await addSpare()).status, 200, res.error);
+  assert.equal(file(), `${mixed}      ${line([spare])}\n    names:\n      ${line({ [spare]: "Spare" })}\n`);
+
+  // 3. The whole file between braces, and one that ends in a text block that keeps its blank lines.
+  fs.writeFileSync(machine, `{ version: 1, agentHomes: { claude: { extraHomes: [${S}] } } } # mine\n`);
+  const braced = file();
+  const bracedSpare = (await load()).rows.filter((r) => r.agent === "claude").at(-1)!.id;
+  await refusedAs(braced, async () => send({ action: "rename", tool: "claude", id: bracedSpare, name: "New", revision: await revision() }));
+  await refusedAs("# mine\nversion: 1\nnote: |+\n  kept\n\n\n", () => addSpare());
+
+  // 4. The last home goes: only its own lines, and those of the keys that are empty then.
+  fs.writeFileSync(machine, `version: 1\nagentHomes:\n  claude:\n    extraHomes:\n      - ${S}\n      # inside the list\n\n# the next section\nlast: 1\n`);
+  const last = (await load()).rows.filter((r) => r.agent === "claude").at(-1)!.id;
+  assert.equal((await send({ action: "remove", tool: "claude", id: last, revision: await revision() })).status, 200);
+  assert.equal(file(), "version: 1\n      # inside the list\n\n# the next section\nlast: 1\n");
+
+  // Links inside a home are not followed, so the home says that they are there. A junction needs no rights on Windows.
+  const linked = path.join(user, "linked", "claude");
+  write(path.join(linked, "projects", "REAL", "one.jsonl"));
+  write(path.join(user, "elsewhere", "two.jsonl"));
+  fs.symlinkSync(path.join(user, "elsewhere"), path.join(linked, "projects", "LINKED"), "junction");
+  if (process.platform !== "win32") fs.symlinkSync(path.join(user, "elsewhere", "two.jsonl"), path.join(linked, "projects", "REAL", "two.jsonl"));
+  const links = process.platform === "win32" ? 1 : 2;
+  assert.deepEqual([readHome("claude", linked).sessions, readHome("claude", linked).links], [1, links]);
+  own({ extraHomes: [linked], names: { [linked]: "Linked" } });
+  assert.match((await load()).partial.find((p) => p.name === "Claude Code, Linked")!.reason, new RegExp(`^${links} links? in this home (is|are) not followed`));
+
+  // A listed folder that never answers where it leads holds up an addition for a second, not for good.
+  own({ extraHomes: [more] });
+  const realpath = fs.promises.realpath;
+  mock.method(fs.promises, "realpath", ((dir: string) => (dir === more ? new Promise(() => {}) : realpath(dir))) as typeof fs.promises.realpath);
+  // The limit's timer keeps no process alive, as a server does here; without this the test would just end.
+  const alive = setInterval(() => {}, 100);
+  try {
+    assert.equal((await addSpare()).status, 200, res.error);
+  } finally {
+    clearInterval(alive);
+    mock.restoreAll();
+  }
 
   // Another writer at work: 409, and the file is as it was.
+  own({ extraHomes: [more] });
   const lock = path.join(ws, ".dodd", "locks", "project-identity.lock");
   assert.ok(takeLock(lock, { pid: process.pid }).ok);
   try {

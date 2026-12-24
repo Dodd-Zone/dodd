@@ -11,6 +11,8 @@ export interface SessionFiles {
   fault?: string;
   /** How many folders inside it could not be read. */
   unread: number;
+  /** Links inside it, which no reader follows. */
+  links: number;
 }
 export function sessionFiles(agent: SessionAgentId, home: string): SessionFiles;
 
@@ -26,6 +28,10 @@ export interface HomeRead {
   /** The oldest session file, in ms: the earliest time any of them was made or last changed. */
   first: number | null;
   unread: number;
+  /** Links inside the session folder. They are not followed, so what they lead to is in no count and no list. */
+  links: number;
+  /** The process that reads the home did not answer in time. */
+  silent?: boolean;
   /** How many session files did not say when they changed. */
   untimed: number;
   /** The newest days on which sessions were made in this home, newest first: how many, and when the last of them. */
