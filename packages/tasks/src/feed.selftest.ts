@@ -374,6 +374,12 @@ check("a change of status that closes a task or opens it again says so; between 
   assert.equal(event("done -> todo", { categories: { to: "open" } }), "task.status");
 });
 
+check("a question and an answer of several lines, or a very long one, keep no marks", () => {
+  const said = (title: string, detail: string) => feed(log([{ at: at(1), kind: "decision.answered", ref: "D-1", title, detail, outcome: "answered" } as Line])).rows.map((r) => [r.title, r.detail])[0]!;
+  assert.deepEqual(said("## Which plan?\n\n**A** or `**B**`", "Take plan A.\n\n## Why\n\n- it is *cheaper*"), ["Which plan? A or **B**", "Take plan A. Why it is cheaper"]);
+  assert.match(said("Which?", `**${"long words ".repeat(40)}end**`)[1]!, /^long words .*…$/);
+});
+
 check("an older line claims no more than it can know", () => {
   const rows = (lines: (Omit<Line, "at"> & { outcome?: string; fields?: string[] })[]) => feed(log(lines.map((l, i) => ({ at: at(1, `09:0${i}:00`), actor: "claude", ...l })))).rows.reverse();
   assert.deepEqual(rows([

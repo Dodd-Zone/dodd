@@ -227,7 +227,9 @@ export function feedLogRows(text: string): FeedDraft[] {
       place.href = sessionHref(where, e.ref ?? "");
       started = { untitled: true, where: / started \([\w-]+\) in (.+)$/.exec(e.title)?.[1] };
     }
-    const row: FeedDraft = { id, at: e.at, title: line(e.title), detail: e.detail ? line(e.kind === "task.comment" ? commentOf(String(e.detail), e.plain === true) : String(e.detail)) : null, who, whoLabel, ...place, ...started, ...(repeats ? { repeats } : {}), ...saidBy(e), ref: e.ref || null, change: changeOf(e) };
+    // Before they are cut to one line: a heading or a list is one only at the start of its line.
+    const words = e.kind.startsWith("decision.") ? plainWords : e.kind === "task.comment" ? (text: string) => commentOf(text, e.plain === true) : String;
+    const row: FeedDraft = { id, at: e.at, title: line(e.kind === "task.comment" ? e.title : words(e.title)), detail: e.detail ? line(words(String(e.detail))) : null, who, whoLabel, ...place, ...started, ...(repeats ? { repeats } : {}), ...saidBy(e), ref: e.ref || null, change: changeOf(e) };
     out.push(row);
     if (key) burst = { row, key, from: Date.parse(e.at) };
   }

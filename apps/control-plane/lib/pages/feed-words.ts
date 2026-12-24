@@ -2,7 +2,6 @@
 // texts or by what became of the record since. Pure; pinned by scripts/feed-page.selftest.ts.
 
 import type { FeedRow, FeedType, FeedWho } from "@dodd/tasks";
-import { plainWords } from "@dodd/tasks/excerpt";
 import { many, one, projectFilter, readFilters, text, type FilterSource } from "@/lib/filter-params";
 
 export const TYPES: Record<FeedType, string> = { task: "Task", mission: "Mission", roadmap: "Roadmap", review: "Review", inbox: "Inbox", session: "Session", job: "Job", release: "Release" };
@@ -89,11 +88,11 @@ export const SENTENCES: Record<string, (row: FeedRow) => Say[]> = {
   "tasks.settings": plainly,
   "mission.status": (row) => [`${quoted(row.title)}${movedTo(row)}`],
   "roadmap.step": (row) => [`Step ${quoted(row.title)}${movedTo(row)}`],
-  "decision.asked": ({ title }) => [`Asked ${quoted(plainWords(title))}`],
-  "decision.answered": ({ title, detail }) => [`Answered ${quoted(plainWords(title))}${after(plainWords(detail ?? ""))}`],
+  "decision.asked": ({ title }) => [`Asked ${quoted(title)}`],
+  "decision.answered": ({ title, detail }) => [`Answered ${quoted(title)}${after(detail)}`],
   // An old line that doesn't say whether it was answered or withdrawn: so neither does the sentence, nor its detail.
-  "decision.closed": ({ title }) => [`Question ${quoted(plainWords(title))} closed`],
-  "decision.withdrawn": ({ title, detail }) => [`Withdrew ${quoted(plainWords(title))}${after(plainWords(detail ?? ""))}`],
+  "decision.closed": ({ title }) => [`Question ${quoted(title)} closed`],
+  "decision.withdrawn": ({ title, detail }) => [`Withdrew ${quoted(title)}${after(detail)}`],
   "review.approved": ofReview("Approved"),
   "review.applied": ofReview("Applied"),
   "review.declined": ofReview("Declined"),
