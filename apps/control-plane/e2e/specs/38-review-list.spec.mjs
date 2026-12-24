@@ -199,7 +199,11 @@ flow("review.tab-name", both, async ({ page, go }) => {
   // No title in the very task that opens the record: the address has moved on before anyone can answer the change.
   await row.evaluate((link) => { document.title = ""; link.click(); });
   await eventually(() => assert.equal(query(page).get("item"), item.id));
-  await eventually(async () => assert.ok((await page.title()).startsWith(item.title.slice(0, 30)), `the tab says “${await page.title()}”`));
+  const named = () => eventually(async () => assert.ok((await page.title()).startsWith(item.title.slice(0, 30)), `the tab says “${await page.title()}”`));
+  await named();
+  // Taken out of the document while the record is open: the name comes back.
+  await page.evaluate(() => { for (const title of document.querySelectorAll("title")) title.remove(); });
+  await named();
 });
 
 flow("review.next", both, async ({ page, phone, go }) => {

@@ -57,9 +57,9 @@ export function RecordTitle() {
     const here = at();
     // Not only <head> is watched: when the server's title comes after the page's frame, Next streams it into <body>.
     const inTitle = (node: Node) => node.nodeName === "TITLE" || node.parentNode?.nodeName === "TITLE";
-    const bringsTitle = (node: Node) => node.nodeName === "TITLE" || (node instanceof Element && node.querySelector("title") !== null);
+    const holdsTitle = (node: Node) => node.nodeName === "TITLE" || (node instanceof Element && node.querySelector("title") !== null);
     const written = new MutationObserver((records) => {
-      if (at() === here && records.some((r) => inTitle(r.target) || [...r.addedNodes].some(bringsTitle))) put();
+      if (at() === here && records.some((r) => inTitle(r.target) || [...r.addedNodes, ...r.removedNodes].some(holdsTitle))) put();
     });
     written.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
     return () => written.disconnect();
