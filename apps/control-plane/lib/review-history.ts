@@ -86,6 +86,13 @@ function row(kind: ReviewKind, ref: string, r: Given): ReviewHistoryRow {
   return made;
 }
 
+/** The same row with a link, which is only known when the row is handed out. Its whole text stays with it: a plain copy would lose that. */
+export function linkedRow(r: ReviewHistoryRow, target: NonNullable<ReviewHistoryRow["target"]>): ReviewHistoryRow {
+  const made: ReviewHistoryRow = { ...r, target: { label: line(target.label, 80), href: target.href } }, all = uncut.get(r);
+  if (all !== undefined) uncut.set(made, all);
+  return made;
+}
+
 const taskHref = (id: string) => `/tasks?${new URLSearchParams({ task: id })}`;
 const lessonTarget = (id: string) => ({ label: id, href: "/library/lessons?tab=lessons" });
 

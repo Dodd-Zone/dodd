@@ -638,12 +638,15 @@ async function main() {
 
   await check("a question leads to its job while there is one, also when only the job came or went since the list was read", () => alone(async () => {
     const jobs = ["nightly", "folder/nightly"].map((ref, i) => {
-      put(`.dodd/decisions/Q-job000${i}.json`, { id: `Q-job000${i}`, question: "Again?", options: ["Yes", "No"], allow_other: true, asked_by: { kind: "job", ref }, created: DAY(1), answer: { choice: "Yes", at: DAY(2) } });
+      put(`.dodd/decisions/Q-job000${i}.json`, { id: `Q-job000${i}`, question: "Again?", options: ["Yes", "No"], allow_other: true, asked_by: { kind: "job", ref }, created: DAY(1), answer: { choice: `${"Long answer. ".repeat(40)}needle`, at: DAY(2) } });
       return `question:Q-job000${i}`;
     });
     age();
     const seen = async () => {
-      const { rows } = await loadReviewHistory();
+      const { rows } = await loadReviewHistory(), page = (await loadHistoryPage()).rows;
+      // What the row cuts off is found all the same, by the route and by the page.
+      assert.deepEqual((await loadReviewHistory({ q: "NEEDLE" })).rows.map((r) => r.id).sort(), [...jobs].sort());
+      for (const id of jobs) assert.match(page.find((r) => r.id === id)!.words ?? "", /needle$/);
       return Promise.all(jobs.map(async (id) => [rows.find((r) => r.id === id)!.target, (await loadReviewHistoryItem(id))!.askedBy!.href]));
     };
     const none = [null, null], there = [{ label: "nightly", href: "/system?job=nightly" }, "/system?job=nightly"];

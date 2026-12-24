@@ -36,7 +36,7 @@ import { readUpdate, restoreRefusal } from "@/lib/review-reader";
 import { restoreOffer } from "@/lib/review-state";
 import { visible } from "@/lib/unseen";
 import { dateInZone } from "@/lib/zone-time";
-import { activationRow, buildReviewHistory, candidateRow, CURRENT_SET, currentSetRow, declinedRow, document, feedbackRow, inboundRow, keyed, lessonRow, outcomeRow, proposalRow, questionRow, updateRow, type AppliedUpdate, type ReviewHistory, type ReviewHistoryFile, type ReviewHistoryItem, type ReviewRestore, type ReviewHistoryQuery, type ReviewHistoryRow, type ReviewHistoryUnread } from "@/lib/review-history";
+import { activationRow, buildReviewHistory, candidateRow, CURRENT_SET, currentSetRow, declinedRow, document, feedbackRow, inboundRow, keyed, lessonRow, linkedRow, outcomeRow, proposalRow, questionRow, updateRow, type AppliedUpdate, type ReviewHistory, type ReviewHistoryFile, type ReviewHistoryItem, type ReviewRestore, type ReviewHistoryQuery, type ReviewHistoryRow, type ReviewHistoryUnread } from "@/lib/review-history";
 
 const INBOUND_WAIT_MS = 8_000;
 /** Accept writes the lesson and approves it in one request; an approval later than this was its own click. */
@@ -130,7 +130,7 @@ function stored(): Stored[] {
   const read = records.get(), jobs = read.byJob.size ? jobNames() : null;
   const linked = (r: ReviewHistoryRow): ReviewHistoryRow => {
     const q = read.byJob.get(r.id), asker = q && jobs && askerOf(q, undefined, jobs);
-    return asker?.href ? { ...r, target: { label: asker.label, href: asker.href } } : r;
+    return asker?.href ? linkedRow(r, { label: asker.label, href: asker.href }) : r;
   };
   return [jobs ? { ...read, rows: read.rows.map(linked) } : read, updates.get()];
 }
