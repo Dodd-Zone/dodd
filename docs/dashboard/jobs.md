@@ -50,6 +50,10 @@ one page says what runs by itself. Dodd doesn't own them: it switches none, star
   as Runner: Agent, and as On or Off, never as Failing: Dodd doesn't know how their runs went. The numbers in the menu and on the Overview
   are of Dodd's own jobs.
 
+**In the page kit** (`ListPage`, dashboard.md, "A list"): in a list of two levels a group whose `head` returns null has its rows right under
+the outer header, and an outer group in `within.last` can stand without a row (`stands`), with an alert under its header (`top`), where its
+source can't be read.
+
 In the end-to-end suite (dashboard.md, "End-to-end suite"):
 
 | # | Flow | Covers |
