@@ -14,7 +14,8 @@
 // --browser <exe>  this Chrome or Edge
 // --at-once <n>    states at the same time, default 2
 // --part <n>/<of>  every <of>th of these states, beginning with the <n>th: together the parts are all of them
-// Exit code 1: a state was not reached. There is no picture of it then; the others are written.
+// Exit code 1: a state was not reached (there is no picture of it then; the others are written), or check found a page that writes or cuts
+// something off.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -115,6 +116,7 @@ if (command === "open") {
 
 const said = [];
 const failed = [];
+let faults = 0;
 const one = async (job) => {
   const { row, name } = job;
   const from = performance.now();
@@ -142,6 +144,7 @@ const one = async (job) => {
       cut.push(...state.cut);
       for (const error of state.errors) errors.add(error);
     });
+    if (wrong.size) faults++;
     console.log(`ok   ${row.row} ${name} (${Math.round(performance.now() - from)} ms)${cut.length ? `, the page goes on below its picture at ${cut.join(", ")}px` : ""}${errors.size ? `, with an error in the browser: ${[...errors].join("; ")}` : ""}${wrong.size ? `, but ${[...wrong].join("; ")}` : ""}`);
   } catch (e) {
     if (ended) return;
@@ -161,5 +164,6 @@ if (command === "texts") {
   fs.mkdirSync(out, { recursive: true });
   fs.writeFileSync(path.join(out, "texts.md"), report(said.sort((a, b) => order(a) - order(b)), failed));
 }
+if (faults) console.log(`lab: ${faults} of them write or cut something off, their lines say what`);
 console.log(`lab: ${jobs.length - failed.length} of ${jobs.length} states reached${command === "check" ? "" : `, files in ${out}`}`);
-process.exit(failed.length ? 1 : 0);
+process.exit(failed.length || faults ? 1 : 0);

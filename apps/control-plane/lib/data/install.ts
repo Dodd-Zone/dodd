@@ -144,7 +144,7 @@ export interface UpdateStatus {
   port?: number;
 }
 
-/** For git commands that only read. Without the variable `git status` writes .git/index anew, and can stand in the way of a git command that runs in that folder. */
+/** For git commands that only read. Without the variable `git status` writes .git/index anew, and can stand in the way of a git command that runs in that folder. It does not keep `git diff` and `git describe --dirty` from that: don't use them here. */
 const gitEnv = () => ({ ...withoutMcpBridgeCredentials(process.env), GIT_OPTIONAL_LOCKS: "0" });
 async function gitIn(dir: string, args: string[]): Promise<string | null> {
   try {

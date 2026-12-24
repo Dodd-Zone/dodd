@@ -87,7 +87,8 @@ export const CACHES = {
   ".dodd/cache/sessions-index/": "the search index over the sessions, built when Sessions asks for it (lib/data/session-index.ts)",
   ".dodd/lessons/index.json": "the lessons as they were parsed, kept until a lesson changes (packages/lessons/src/store.mjs)",
 };
-const isCache = (rel) => Object.keys(CACHES).some((cache) => (cache.endsWith("/") ? rel.startsWith(cache) : rel === cache));
+/** A cache that is a file is written beside its place first, as `<file>.<process>.<time>.tmp`. */
+const isCache = (rel) => Object.keys(CACHES).some((cache) => (cache.endsWith("/") ? rel.startsWith(cache) : rel === cache || (rel.startsWith(`${cache}.`) && /^\d+\.\d+\.tmp$/.test(rel.slice(cache.length + 1)))));
 /** Every other file of the workspace with its time and size. */
 const filesOf = (ws) => new Map(fs.readdirSync(ws, { withFileTypes: true, recursive: true }).filter((f) => f.isFile()).map((f) => path.join(f.parentPath, f.name))
   .map((file) => [path.relative(ws, file).replaceAll("\\", "/"), file]).filter(([rel]) => !isCache(rel))
@@ -293,6 +294,7 @@ export async function openState({ row, page: shared }, name, spec, browser) {
       // The page hears of a changed file only from then on. The time runs from here, so it holds the opening of the page too.
       const listens = page.waitForResponse((r) => new URL(r.url()).pathname.endsWith("/events"), { timeout: 60_000 });
       listens.catch(() => {}); // most states don't ask
+      look(); // what the page before this one wrote late
       const files = filesOf(kit.ws);
       const asks = (r) => { if (!["GET", "HEAD"].includes(r.method())) writes.add(`${r.method()} ${new URL(r.url()).pathname}`); };
       page.on("request", asks);
