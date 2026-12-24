@@ -54,7 +54,7 @@ const topOf = async (locator) => Math.round((await locator.boundingBox()).y);
 const logOf = (ws) => path.join(ws, ".dodd", "activity", `${new Date().toISOString().slice(0, 7)}.jsonl`);
 /** The number the toolbar says is the number of rows, drawn and for a screen reader. */
 const counts = (page, drawn, said = drawn) => eventually(async () => {
-  const shown = page.locator(".dodd-page .dodd-toolbar [data-part='count']");
+  const shown = page.locator(".dodd-page .dodd-toolbar [data-part='end'] > [data-part='count']");
   assert.deepEqual([await shown.textContent(), await count(page), String(await rows(page).count())], [drawn, said, drawn.match(/^\d+/)[0]]);
   if (page.viewportSize().width > 1000) assert.ok(await shown.isVisible(), "the number can be seen");
 });
