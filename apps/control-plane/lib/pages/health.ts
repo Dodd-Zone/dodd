@@ -37,18 +37,22 @@ const listed = ({ id, title, group, severity, count }: HealthCheck, { unread }: 
 const CALLED: Record<string, string> = {
   content: "All notes", missions: "Missions", vault: "Vault", "ops-runs": "Reports", inbox: "Brain dump", tasks: "Tasks", projects: "Projects", roadmaps: "Roadmaps",
   outcomes: "Decision outcomes", knowledge: "Lessons and session logs", lessons: "Lessons", links: "Links between files", activation: "Approved skills",
+  ".claude/skills": "Skills", ".agents/skills": "Skills",
 };
-const SESSION = /^missions\/[^/]+\/sessions\//;
+const SESSION = /^missions\/[^/]+\/sessions\/[^/]+$/;
 
 /** What could not be read, by a name that means something; where it lies and what is wrong are in the fold. Session logs are only counted:
  *  a session's title says nothing about a file that is damaged. `also`: what is said of the checks after that. */
 function named(unread: readonly HealthUnread[], also: (checks: CheckId[]) => string[] = () => []): PageError[] {
-  // "CLAUDE.md" and ".claude/skills" lie in the workspace itself; a folder of content/ is in its reason.
-  const inContent = (place: string) => place.includes("/") && !place.startsWith(".");
-  const where = ({ place, reason }: HealthUnread) => (inContent(place) ? `${placeOf(place)}: ${reason}` : reason);
+  // "CLAUDE.md" and what it loads, content.yaml and the skills lie outside content/.
+  const outside = ({ place, checks }: HealthUnread) => place.startsWith(".") || place === "content.yaml" || checks.every((id) => id === "loaded-size");
+  const where = (u: HealthUnread) => {
+    if (u.place.startsWith(".")) return `${u.place}: ${u.reason}`;
+    return outside(u) || Object.hasOwn(CALLED, u.place) || u.reason.includes(placeOf(u.place)) ? u.reason : `${placeOf(u.place)}: ${u.reason}`;
+  };
   const logs = unread.filter((u) => SESSION.test(u.place));
   const rows = unread.filter((u) => !logs.includes(u)).map((u) => ({
-    name: CALLED[u.place] ?? (u.source === u.place && inContent(u.place) ? shortName(u.place) : u.source), reason: [where(u), ...also(u.checks)].join(" "),
+    name: CALLED[u.place] ?? (u.source === u.place && !outside(u) ? shortName(u.place) : u.source), reason: [where(u), ...also(u.checks)].join(" "),
   }));
   if (logs.length) rows.push({ name: counted(logs.length, "session log"), reason: [...logs.map(where), ...also([...new Set(logs.flatMap((u) => u.checks))])].join(" ") });
   return rows;

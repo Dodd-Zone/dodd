@@ -215,6 +215,35 @@ async function main() {
     assert.deepEqual(said(await load()), sound);
   });
 
+  await check("several session logs are counted together, a log is read again when only its text changed, and what lies outside content/ has a word", async () => {
+    const logs = ["2026-01-06-one", "2026-01-07-two"].map((name) => `content/missions/nova-search/sessions/${name}/summary.md`);
+    for (const rel of logs) put(ws, rel, "---\ntitle: [\n---\nText.\n");
+    await heard();
+    const { partial } = await load();
+    assert.deepEqual(partial.map((p) => p.name), ["2 session logs"]);
+    for (const rel of logs) assert.ok(partial[0]!.reason.includes(`${path.posix.dirname(rel)}: The front matter`), partial[0]!.reason);
+    // The same length and the same date.
+    const log = at(logs[0]!), lean = (title: string) => `---\nschema: 3\ntitle: ${title}\n---\n`;
+    const wrong = async () => (await loadHealthProblem("session-logs")).items.map((i) => i.detail).join();
+    put(ws, logs[0]!, `${lean("One")}\n\`\`\`yaml\na: [\n\`\`\`\n`);
+    await heard();
+    const was = fs.statSync(log);
+    assert.match(await wrong(), /does not parse/);
+    fs.writeFileSync(log, fs.readFileSync(log, "utf8").replace("a: [", "a: 1"));
+    fs.utimesSync(log, was.atime, was.mtime);
+    await heard();
+    assert.doesNotMatch(await wrong(), /does not parse/);
+    for (const rel of logs) fs.rmSync(path.dirname(at(rel)), { recursive: true });
+    // A file where the folder with the skills belongs.
+    fs.rmSync(at(".agents"), { recursive: true, force: true });
+    put(ws, ".agents/skills", "a file\n");
+    await heard();
+    assert.deepEqual((await load()).partial.map((p) => [p.name, p.reason.split(". ")[0]]), [["Skills", ".agents/skills: This folder can't be read"]]);
+    fs.rmSync(at(".agents"), { recursive: true });
+    await heard();
+    assert.deepEqual(said(await load()), sound);
+  });
+
   await check("the event stream says that something changed, also a file that is no document, and not that one was only read", async () => {
     const { GET } = await import("../app/api/health/events/route");
     const { folderEvents } = await import("../lib/folder-events");
@@ -238,14 +267,15 @@ async function main() {
 
   // Single files. With a file that is damaged or locked a check has more to say, or can't say that all is well.
   const some = "2+"; // the two links of ATLAS, and maybe more
+  const one = "1+"; // its link to a file; what a file says that nobody may read any more isn't told from before
   const FILES: [name: string, file: string, damaged: Record<string, string>, denied: Record<string, string>, named: RegExp][] = [
-    ["a mission", ATLAS, { "mission-status": some }, { "mission-status": "1+", "wiki-links": "–" }, /atlas-payments: /],
-    ["a report", REPORT, { "reports-unread": "3+" }, { "reports-unread": "2+", "wiki-links": some }, /-daily(\.md)?: /],
-    ["a page of the vault", "content/vault/learnings/exports/README.md", { "vault-sources": "–" }, { "vault-sources": "–", "wiki-links": some }, /exports: /],
-    ["an inbox note", "content/inbox/2026-01-03-idea.md", { "inbox-old": "1+" }, { "inbox-old": "–", "wiki-links": some }, /2026-01-03-idea(\.md)?: /],
-    ["a roadmap", "content/roadmaps/orbit/README.md", { roadmaps: "1+" }, { roadmaps: "1+", "wiki-links": some }, /orbit: /],
-    ["a task", "content/tasks/T-0001-ship.md", { roadmaps: "1+" }, { roadmaps: "1+", "wiki-links": some }, /T-0001-ship(\.md)?: /],
-    ["the known issues", "content/vault/learnings/known-issues/README.md", { "known-issues": "1+", "vault-sources": "1+" }, { "known-issues": "–", "vault-sources": "1+", "wiki-links": some }, /known-issues: /],
+    ["a mission", ATLAS, { "mission-status": some }, { "mission-status": "1+", "wiki-links": "–", "file-links": "–" }, /atlas-payments: /],
+    ["a report", REPORT, { "reports-unread": "3+" }, { "reports-unread": "2+", "wiki-links": some, "file-links": one }, /-daily(\.md)?: /],
+    ["a page of the vault", "content/vault/learnings/exports/README.md", { "vault-sources": "–" }, { "vault-sources": "–", "wiki-links": some, "file-links": one }, /exports: /],
+    ["an inbox note", "content/inbox/2026-01-03-idea.md", { "inbox-old": "1+" }, { "inbox-old": "–", "wiki-links": some, "file-links": one }, /2026-01-03-idea(\.md)?: /],
+    ["a roadmap", "content/roadmaps/orbit/README.md", { roadmaps: "1+" }, { roadmaps: "1+", "wiki-links": some, "file-links": one }, /orbit: /],
+    ["a task", "content/tasks/T-0001-ship.md", { roadmaps: "1+" }, { roadmaps: "1+", "wiki-links": some, "file-links": one }, /T-0001-ship(\.md)?: /],
+    ["the known issues", "content/vault/learnings/known-issues/README.md", { "known-issues": "1+", "vault-sources": "1+" }, { "known-issues": "–", "vault-sources": "1+", "wiki-links": some, "file-links": one }, /known-issues: /],
     // A project file that doesn't load is what its check is for: a row more.
     ["a project", "content/projects/orbit/project.yaml", { "project-files": "2" }, { "project-files": "2", activation: "1+" }, /projects\/orbit: /],
     ["content.yaml", "content.yaml", { "mission-status": "–" }, { "mission-status": "–" }, /^content\.yaml: /],

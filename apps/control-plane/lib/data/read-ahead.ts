@@ -88,7 +88,11 @@ export async function readAhead(): Promise<Set<string>> {
 export async function readAheadForHealth(documents: Iterable<string>): Promise<void> {
   await nextTurn();
   // In one piece, as the first page would do it.
-  taskStore().list();
+  try {
+    taskStore().list();
+  } catch {
+    /* the pages say that the tasks can't be read */
+  }
   const between = portions();
   for (const file of documents) {
     await between();

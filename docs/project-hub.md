@@ -224,7 +224,7 @@ Beside `task.get`, `task.update` and `knowledge.propose`
 | Action | Effect | What it does |
 | --- | --- | --- |
 | `project.data.save` | write | Checks `{ name, value, ifRevision? }` against the save's schema in the approved `app/view.yaml` and writes `_local/app/<name>.json` atomically. At most 256 KiB. `ifRevision` is the SHA-256 of the file last read, or `none`. Refused as `not-ignored` when Git would commit the file. |
-| `project.feed.read` | read | The cached value of a granted feed, as `{ state, value?, fetchedAt?, reason? }`. `state`: `ok`; `pending`, not fetched yet; `error`, the last request failed: there is no value, and `reason` says why (up to 0.65.0 this was `pending`); `revoked`, the feed is no longer granted. |
+| `project.feed.read` | read | The cached value of a granted feed, as `{ state, value?, fetchedAt?, reason? }`. `state`: `ok`; `pending`, not fetched yet; `error`, the last request failed: there is no value, and `reason` says why (up to 0.65.0 this was `pending`). A feed that is no longer granted or configured is refused as `out-of-scope`. |
 | `project.trigger` | outward | `{ name, input }`. The input is checked against the trigger's schema first; then the call answers `confirm-required` with a digest of the action, input and destination, bound also to the project, the trigger and the full URL (query included), until the owner's click confirms that digest. Changing any of them afterwards voids it. The result comes after the request finished. |
 
 Only a host gives these actions a capability set, computed from what the core

@@ -1,7 +1,7 @@
 import "server-only";
 
 // The links between the notes, for Health (ops/scripts/lib/markdown-link-check.mjs). What was parsed is kept by the file's
-// date and size and hangs on globalThis, so that the startup code, a bundle of its own, can parse ahead for the page.
+// dates, size and number and hangs on globalThis, so that the startup code, a bundle of its own, can parse ahead for the page.
 
 import { brokenMarkdownLinksAsync, type MarkdownLinkCheck } from "../../../../ops/scripts/lib/markdown-link-check.mjs";
 import { WORKSPACE_ROOT } from "@/lib/config";

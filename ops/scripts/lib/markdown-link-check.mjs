@@ -4,7 +4,7 @@
 // comments, _template, node_modules and dot folders, report files under ops-runs/ that the content rules leave
 // out, and anything that leads out of the workspace: no file call follows such an address, so nothing outside is
 // touched and no other computer is asked.
-// It only reads. A `cache` map kept by the caller spares parsing a file again until its date or size changes, and
+// It only reads. A `cache` map kept by the caller spares parsing a file again until its dates, size, rights or number change, and
 // `readText` opening one whose text the caller has. `turn` is awaited between two pieces of the Async form.
 // The dashboard uses the Async form, which lets other requests through between short pieces of the work.
 import fs from "node:fs";
@@ -224,7 +224,7 @@ function* check(ws, cache, readText) {
   /** The parsed file, or null when it was left out and named in `unread`. */
   const read = function* (abs) {
     try {
-      const stat = fs.statSync(abs), stamp = `${stat.mtimeMs}:${stat.size}`;
+      const stat = fs.statSync(abs, { bigint: true }), stamp = [stat.mtimeNs, stat.ctimeNs, stat.size, stat.ino, stat.dev].join(" ");
       if (stat.size > MAX_FILE_BYTES) { skipped(abs, "too-large"); return null; }
       let hit = cache.get(abs);
       if (hit?.stamp !== stamp) cache.set(abs, hit = { stamp, parsed: yield* parse(readText(abs)) });

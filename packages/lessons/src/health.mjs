@@ -137,7 +137,7 @@ export function instructionFiles(ws) {
   return files;
 }
 
-/** The parsed logs of the last report, until a log's date or size changes: the dashboard asks again after every change of any note. */
+/** The parsed logs of the last report, until a log's dates, size, rights or number change: the dashboard asks again after every change of any note. */
 const parsedLogs = new Map();
 
 /** The whole report. `memDir` defaults to Claude Code's memory folder for the workspace. */
@@ -191,7 +191,7 @@ export function knowledgeHealth(ws, { now = Date.now(), memDir = memoryDirFor(ws
   for (const file of parsedLogs.keys()) if (!listed.has(file)) parsedLogs.delete(file);
   for (const log of logs) {
     try {
-      const stamp = `${log.mtimeMs}:${log.size}`;
+      const s = fs.statSync(log.file, { bigint: true }), stamp = [s.mtimeNs, s.ctimeNs, s.size, s.ino, s.dev].join(" ");
       let kept = parsedLogs.get(log.file);
       if (kept?.stamp !== stamp) parsedLogs.set(log.file, (kept = { stamp, parsed: parseLog(readText(log.file)) }));
       const r = validateLog(kept.parsed, ids);

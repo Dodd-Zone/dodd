@@ -180,7 +180,7 @@ async function readAhead(): Promise<Texts> {
       if (entry.name.startsWith(".") || entry.name === "node_modules") return;
       const at = `${rel}/${entry.name}`;
       if (entry.isDirectory()) await walk(at);
-      else if (entry.name.endsWith(".md")) {
+      else if (entry.isFile() && entry.name.endsWith(".md")) {
         const document = classifyItem(at, model) !== null || readersOf(at, model).length > 0;
         // The link check reads the others, except what nobody should edit.
         if (document || !/(^ops-runs|\/evidence)\//.test(at)) files.push({ file: path.join(CONTENT_ROOT, at), document });
