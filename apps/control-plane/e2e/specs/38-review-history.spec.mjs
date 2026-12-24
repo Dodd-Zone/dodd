@@ -165,6 +165,8 @@ flow("review.history-done", desktop, async ({ page, go, shot }) => {
   await eventually(async () => assert.equal(await count(page), `2 of ${all}`));
   await openRow(page, "Name the ports in the runbook");
   const press = panel(page).getByRole("button", { name: "Mark as done", exact: true }), where = panel(page).getByRole("textbox", { name: "Where was it built?" });
+  await press.waitFor();
+  await settled(page);
   await press.click();
   assert.equal(await press.getAttribute("aria-disabled"), "true", "it needs the place");
   assert.ok(await where.evaluate((field) => field === document.activeElement), "the place can be typed at once");

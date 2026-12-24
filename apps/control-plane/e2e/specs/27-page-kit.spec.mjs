@@ -306,7 +306,7 @@ flow("page-kit.top-bar", { kinds: ["tablet"] }, async ({ page, go }) => {
   await page.evaluate(() => { document.querySelector(".topbar p").textContent = "2 open"; });
   const [whole, title, short] = await parts();
   assert.ok(title.width > whole.width * 0.7 && Math.abs(short.end - whole.end) <= 2, JSON.stringify([whole, title, short]));
-  await go("/library/health");
+  await go("/system");
   const tabs = page.locator(".canvas > .dodd-tabs");
   await tabs.evaluate((e) => { e.style.width = "300px"; });
   await eventually(async () => assert.match(await tabs.evaluate((e) => getComputedStyle(e).maskImage), /gradient/));
