@@ -80,9 +80,9 @@ flow("feedback.keep", writable, async ({ page, phone, kind, go, shot }) => {
   await shot("filled");
 
   // A save that fails says why and keeps everything.
-  await page.route((u) => u.pathname === "/api/feedback", (route) => (route.request().method() === "POST" ? route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "The report couldn't be saved (EACCES). Nothing was changed." }) }) : route.continue()));
+  await page.route((u) => u.pathname === "/api/feedback", (route) => (route.request().method() === "POST" ? route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "The report couldn't be saved: Dodd isn't allowed to write there. Nothing was changed." }) }) : route.continue()));
   await button(page, "Keep in workspace").click();
-  await dialog(page).getByRole("alert").filter({ hasText: "The report couldn't be saved (EACCES). Nothing was changed. Your text is still here." }).waitFor();
+  await dialog(page).getByRole("alert").filter({ hasText: "The report couldn't be saved: Dodd isn't allowed to write there. Nothing was changed. Your text is still here." }).waitFor();
   assert.equal(await field(page, "What happened").inputValue(), `${words}\n  Second line.`);
   await dialog(page).getByRole("img", { name: "Your image" }).waitFor();
   await shot("failed-save");

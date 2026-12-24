@@ -346,7 +346,7 @@ if (String(process.argv[1]).endsWith("read-home.cjs")) {
   try {
     const failed = await load();
     assert.deepEqual([failed.rows, failed.error?.name], [[], "Homes"]);
-    assert.match(failed.error!.reason, /can't be read \(EACCES\)/);
+    assert.match(failed.error!.reason, /can't be read\. Retry/);
   } finally {
     mock.restoreAll();
   }

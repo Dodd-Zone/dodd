@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import http from "node:http";
 import { once } from "node:events";
-import { registerHooks } from "node:module";
+import { registerHooks, syncBuiltinESMExports } from "node:module";
 import fs from "node:fs";
 import path from "node:path";
 // @ts-expect-error plain ESM fixture without type declarations
@@ -66,6 +66,22 @@ async function main() {
     res = await post(CONTRACT_PACK_ID, { enabled: true });
     assert.equal(res.status, 200);
     assert.equal(fs.existsSync(machine), false, "a no-op switch creates no machine registry");
+
+    // The system refuses the write: a sentence, without its code and without a path.
+    const open = fs.openSync;
+    fs.openSync = ((file: fs.PathLike, ...rest: [fs.OpenMode]) => {
+      if (String(file).includes("machine.yaml.")) throw Object.assign(new Error(`EACCES: permission denied, open '${file}'`), { code: "EACCES" });
+      return open(file, ...rest);
+    }) as typeof fs.openSync;
+    syncBuiltinESMExports();
+    try {
+      res = await post(CONTRACT_PACK_ID, { enabled: false });
+      assert.deepEqual([res.status, (await res.json()).error], [422, "The settings of this computer can't be written: Dodd isn't allowed to write there. Check that their folder can be written to, then try again."]);
+    } finally {
+      fs.openSync = open;
+      syncBuiltinESMExports();
+    }
+    assert.equal(fs.existsSync(machine), false, "and nothing is written");
 
     // A stand-in for the supervisor's control port (status.json + control-token, as service-supervisor.mjs writes).
     const calls: { path: string; token: string }[] = [];
@@ -206,7 +222,7 @@ async function main() {
     git("add", ".");
     git("commit", "-qm", "made up");
     const unknown = (p: Pick<typeof page, "partial">) => p.partial.filter((e) => /local changes are not known/.test(e.reason)).map((e) => e.name).sort();
-    const said = async (id: string) => (await loadVersion(id)).release.find((d) => d.label === "Checkout")?.value;
+    const said = async (id: string) => (await loadVersion(id)).release.find((d) => d.label === "Code")?.value;
     const clean = await loadVersionsPage();
     assert.deepEqual([await said("legacy-pack"), unknown(clean)], ["Not at a release tag", []], "an answered question: none");
     const index = path.join(ws, "not-an-index");

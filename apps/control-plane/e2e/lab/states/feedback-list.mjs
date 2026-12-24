@@ -69,12 +69,12 @@ export const P30 = {
       url: `/system?tab=feedback&report=${DAMAGED}`,
       change: ({ put }) => put(`.dodd/feedback/${DAMAGED}/report.json`, "{ broken"),
       act: async ({ page }) => {
-        await page.route(`**/api/feedback/${DAMAGED}`, (route) => route.fulfill({ status: 500, json: { error: "The file is locked" } }));
+        await page.route(`**/api/feedback/${DAMAGED}`, (route) => route.fulfill({ status: 500, json: { error: "The decision couldn't be saved: another program uses the file. Nothing was changed." } }));
         await page.locator(".dodd-panel").getByRole("button", { name: "Reject", exact: true }).press("Enter");
         await page.waitForTimeout(600); // a press at once is taken for the second of a double-click
         await page.locator(".dodd-panel").getByRole("button", { name: "Reject", exact: true }).press("Enter");
       },
-      expect: "The file is locked",
+      expect: "Not rejected. The decision couldn't be saved: another program uses the file. Nothing was changed. Try again in a moment.",
     },
     offline: "the same as change-fails: the only change is Reject",
     "read-only": "waits for a read-only view in the app: there is none yet",

@@ -15,6 +15,7 @@ import { FEEDBACK_KIND_NAMES } from "@/lib/feedback-words";
 import { aboutOf, detailsText, draftOf, emptyDraft, isTyped, type DetailsFrom, type FeedbackDraft } from "@/lib/feedback-draft";
 import type { NavDestination } from "@/lib/nav";
 import { recentErrors } from "@/lib/page-errors";
+import { answeredWith } from "@/lib/pages/words";
 import { afterSending, useTyped } from "@/lib/typed-text";
 import { lastOutsideFocus } from "@/lib/use-modal-focus";
 
@@ -197,8 +198,8 @@ export function FeedbackDialog({ from, nav, onClose }: {
       });
       const answer = (await res.json().catch(() => null)) as { id?: string; error?: string } | null;
       if (res.ok) made = answer?.id;
-      else why = answer?.error ?? `The dashboard answered ${res.status}.`;
-      // The store says what failed and its code; what to do about it is said here.
+      else why = answer?.error ?? answeredWith(res.status);
+      // The route says what failed; what to do about it is said here.
       if (res.status === 500) advice = " Check that the workspace folder can be written, then try again.";
     } catch {
       unknown = true;

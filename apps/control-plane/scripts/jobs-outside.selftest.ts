@@ -39,7 +39,7 @@ test("the rows of the tools", () => {
 
 test("a number is never 0 where a tool can't be read", () => {
   assert.deepEqual([groupCount(2, false), groupCount(2, true), groupCount(0, true)], [{ count: 2, atLeast: false }, { count: 2, atLeast: true }, { count: null, atLeast: true }]);
-  assert.equal(unreadWords({ tool: "t3", reason: "It is locked." }), "More may be scheduled in T3 than is shown here. It is locked.");
+  assert.equal(unreadWords({ tool: "t3", reason: "It is locked." }), "More may be scheduled in T3 Code than is shown here. It is locked.");
 });
 
 test("when it runs, in words", () => {
@@ -82,7 +82,7 @@ async function page(what: ReactNode, query = "") {
 
 test("three groups at the end of the list", async () => {
   const all = await draw(ALL);
-  assert.deepEqual([all.heads.slice(-3), all.rows, all.count], [["Scheduled in Claude Code · 2", "Scheduled in Codex · 1", "Scheduled in T3 · 1"], 6, "6 of 6"]);
+  assert.deepEqual([all.heads.slice(-3), all.rows, all.count], [["Scheduled in Claude Code · 2", "Scheduled in Codex · 1", "Scheduled in T3 Code · 1"], 6, "6 of 6"]);
   assert.match(all.text, /Edit in Claude Code.*Edit in Codex.*Edit in T3 Code/s);
   assert.match(all.text, /Would run daily at 07:00/);
   assert.doesNotMatch(all.html, /role="switch"|>Run now</);
@@ -94,8 +94,8 @@ test("three groups at the end of the list", async () => {
 
 test("a tool that can't be read says so in its own group", async () => {
   const locked = await draw([ALL[0]!, tool("codex", "unreadable", [schedule("codex:nightly")], "One is damaged."), tool("t3", "unreadable", [], "It is locked.")]);
-  assert.deepEqual([locked.heads.slice(-3), locked.rows, locked.count], [["Scheduled in Claude Code · 2", "Scheduled in Codex · 1+", "Scheduled in T3 · –"], 5, "5 of 5+"]);
-  assert.match(locked.text, /Scheduled in Codex · 1\+.*More may be scheduled in Codex than is shown here\. One is damaged\..*nightly.*Scheduled in T3 · –.*More may be scheduled in T3 than is shown here\. It is locked\./s);
+  assert.deepEqual([locked.heads.slice(-3), locked.rows, locked.count], [["Scheduled in Claude Code · 2", "Scheduled in Codex · 1+", "Scheduled in T3 Code · –"], 5, "5 of 5+"]);
+  assert.match(locked.text, /Scheduled in Codex · 1\+.*More may be scheduled in Codex than is shown here\. One is damaged\..*nightly.*Scheduled in T3 Code · –.*More may be scheduled in T3 Code than is shown here\. It is locked\./s);
   assert.doesNotMatch(locked.text, /Scheduled in [\w ]+ · 0/);
   const bare = await draw([tool("claude-code", "none"), tool("codex", "none"), tool("t3", "unreadable", [], "It is locked.")], "", []);
   assert.match(bare.text, /It is locked/, "also where nothing else is there");
