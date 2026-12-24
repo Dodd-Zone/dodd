@@ -1244,13 +1244,13 @@ export function createProjectContextService(options: { workspaceRoot: string; no
   }
   const pathsOf = (record: z.infer<typeof Proposal> | RelatedRecord) => ("files" in record ? record.files.map((f) => f.path) : [record.path]);
   /** One update with its files, to read. Like the list (allUpdates) it needs one snapshot without discovery, and one with it
-   *  only when the registry can't place a file: the walk through content/ takes most of the time. `narrow` then looks for the
-   *  update's own files alone, for a page that shows one. Applying reads everything again, whole and by itself. */
-  function getUpdate(args: { project: string; proposalId: string; narrow?: boolean }) {
+   *  only when the registry can't place a file, which then looks for this update's files alone: walking through all of
+   *  content/ takes most of the time. Applying reads everything again, whole and by itself. */
+  function getUpdate(args: { project: string; proposalId: string }) {
     const unavailable = (error: unknown) => error instanceof ProjectContextError && error.code === "update_unavailable";
     const quick = snapshot(false);
     try { return getUpdateWith(args, quick); } catch (error) { if (!unavailable(error)) throw error; }
-    const complete = drain(snapshotSteps(true, undefined, args.narrow ? new Set(pathsOf(storedRecord(resolveIn(quick, args.project), args.proposalId))) : undefined));
+    const complete = drain(snapshotSteps(true, undefined, new Set(pathsOf(storedRecord(resolveIn(quick, args.project), args.proposalId)))));
     try { return getUpdateWith(args, complete); } catch (error) {
       const declined = unavailable(error) ? declinedAndGone(args, complete) : undefined;
       if (declined) return declined;
@@ -1291,7 +1291,7 @@ export function createProjectContextService(options: { workspaceRoot: string; no
   function updateQueueState() { return folderState(path.join(root, ".dodd", "knowledge-updates"), (name) => /^[0-9a-f-]{36}\.json$/i.test(name)); }
   function listUpdates(args: { project: string; limit?: number }) {
     const limit = bound(args.limit, 50, 1, 200);
-    const p = resolveIn(snapshot(), args.project);
+    const p = resolveIn(snapshot(false), args.project);
     const empty = { project: p, updates: [] as UpdateSummary[], total: 0, truncated: false };
     if (p.status !== "registered" || !fs.existsSync(path.join(root, ".dodd", "knowledge-updates"))) return empty;
     const dir = stateDirectory();
@@ -1322,9 +1322,9 @@ export function createProjectContextService(options: { workspaceRoot: string; no
     return { project: p, updates, total, truncated };
   }
   // Every registered project's proposals, newest first, in one pass: the Review page and its count.
-  // listUpdates per project builds a full snapshot (frontmatter discovery included) per project and
-  // more per record, synchronously. This builds ONE snapshot for the whole listing, without discovery: a record the
-  // registry cannot place is retried once against a discovered snapshot, built at most once. Status
+  // This builds ONE snapshot for the whole listing, without discovery, where listUpdates builds one or
+  // two per record. A record the registry cannot place is retried once against a discovered snapshot,
+  // built at most once, which looks for the files of the listed updates and no others. Status
   // is exactly what listUpdates reports (same getUpdate, same snapshot rules). Read-only: no lock is
   // taken, nothing is recovered; a record that cannot be read or whose source is no longer its
   // project's shows as unavailable. A failed snapshot (a broken registry, settings file or content
@@ -1332,8 +1332,7 @@ export function createProjectContextService(options: { workspaceRoot: string; no
   // listed when its stored project is a registered project's key, which is also exactly when
   // listUpdates lists it: a record of a project that is gone, or stored under an alias, is not listed.
   // `undecided` counts those of them, and the unavailable ones, that nobody applied. `only` lists the
-  // update with this id and reads no other: its files are then looked for by themselves, as getUpdate's
-  // `narrow` does, and every number is about this one.
+  // update with this id and reads no other, so every number is about this one.
   function listAllUpdates(args: { limit?: number; only?: string } = {}) { return drain(allUpdates(args)); }
   /** The same list without holding the process: the turn is given back between short pieces. `heads` is the
    *  caller's to keep, so a later call reads only the changed files of the discovery again. */
@@ -1357,7 +1356,8 @@ export function createProjectContextService(options: { workspaceRoot: string; no
     const budget = { remaining: 64 * MAX_SOURCE_BYTES };
     let registryOnly: Snapshot | undefined, discovered: Snapshot | undefined;
     const quick = () => (registryOnly ??= snapshot(false));
-    const complete = function* (record: Parameters<typeof pathsOf>[0]) { return (discovered ??= yield* snapshotSteps(true, args.heads, args.only === undefined ? undefined : new Set(pathsOf(record)))); };
+    const listed: (z.infer<typeof Proposal> | RelatedRecord)[] = [];
+    const complete = function* () { return (discovered ??= yield* snapshotSteps(true, args.heads, new Set(listed.flatMap(pathsOf)))); };
     const registeredKeys = new Set(quick().projects.map((p) => p.key));
     const updates: ProjectUpdateSummary[] = [];
     const undecided: { unavailable: number; unregistered: number; interrupted?: number } = { unavailable: 0, unregistered: 0 };
@@ -1369,13 +1369,16 @@ export function createProjectContextService(options: { workspaceRoot: string; no
       try { const raw = JSON.parse(textOf(readBounded(checkedPath(root, `.dodd/knowledge-updates/${n}`), RELATED_RECORD_BYTES, budget).bytes)); record = Proposal.safeParse(raw).success ? Proposal.parse(raw) : RelatedProposal.parse(raw); } catch { skipped++; continue; }
       if (!registeredKeys.has(record.project)) { if (!wasDecided(record)) undecided.unregistered++; continue; }
       total++;
-      if (updates.length >= limit) { truncated = true; continue; }
+      if (listed.length >= limit) truncated = true; else listed.push(record);
+    }
+    for (const record of listed) {
+      yield;
       let status: UpdateSummary["status"] = "unavailable", appliedAt: string | undefined, receipt: ProjectUpdateSummary["receipt"], unavailableReason: string | undefined, review: UpdateReview | undefined;
       const read = (snap: Snapshot) => { const u = getUpdateWith({ project: record.project, proposalId: record.id }, snap); status = u.status as UpdateSummary["status"]; appliedAt = "files" in u ? u.receipt?.appliedAt : u.appliedAt; if ("files" in u) receipt = u.receipt?.status; review = reviewOf(u); changesAsked = u.changesAsked; };
       let changesAsked: ChangesAsked | undefined, declined: UpdateDecline | undefined, declinable: ProjectUpdateSummary["declinable"];
       try { declined = declineOf(record.id, shownAs(record)); } catch { /* the read says so */ }
       if (declined) status = "declined"; // whatever became of its source
-      else try { read(quick()); } catch { try { read(yield* complete(record)); } catch (e) { unavailableReason = e instanceof ProjectContextError ? e.message : undefined; } }
+      else try { read(quick()); } catch { try { read(yield* complete()); } catch (e) { unavailableReason = e instanceof ProjectContextError ? e.message : undefined; } }
       if (status === "unavailable" && !wasDecided(record)) {
         const begun = isWhole(record) ? wasBegun(record) : undefined;
         if (begun === undefined) undecided.unavailable++;

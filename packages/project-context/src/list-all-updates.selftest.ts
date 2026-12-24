@@ -1,16 +1,16 @@
 // listAllUpdates(): every registered project's proposals in one read-only pass.
 //
-// listUpdates builds a full snapshot (frontmatter discovery included) for each project and one
-// or two more for each record (three or four when this was written: listing many projects took
-// 19-24 s on a real workspace of 14 projects and 21 records). listAllUpdates builds one snapshot.
+// listUpdates builds a snapshot for each project and one or two more for each record (all with the
+// whole frontmatter discovery when this was written: listing many projects took 19-24 s on a real
+// workspace of 14 projects and 21 records). listAllUpdates builds one snapshot.
 // These checks pin:
 //   - the same status listUpdates gives, for every state the engine can produce;
 //   - the cost, as snapshot counts through the `onSnapshot` seam, not timing alone: one
 //     snapshot and no frontmatter discovery when the registry places every record, and a
 //     discovered snapshot built at most once when it cannot;
 //   - a record on a frontmatter-discovered source still listed correctly;
-//   - one update by itself (getUpdate, and the list with `only`): the same counts, and the same words
-//     as the whole read when only its own files are looked for;
+//   - one update by itself (getUpdate, and the list with `only`): the same counts;
+//   - that a discovery which looks for the updates' files alone says what the whole one says;
 //   - that nothing is written, locked or recovered, and that limits and the empty case hold;
 //   - a time bound on many records.
 import fs from "node:fs";
@@ -217,7 +217,7 @@ test("one snapshot and no frontmatter discovery when the registry places every r
   let legacyDiscoveries = 0;
   const legacy = x.service((d) => legacyCalls.push(d), () => legacyDiscoveries++);
   for (const project of ["AA", "BB", "CC"]) legacy.listUpdates({ project });
-  assert.deepEqual([legacyCalls.length, legacyDiscoveries], [3 + ids.length, 3], "listUpdates builds one per project and one per record, and the seam sees the discovery step of each project");
+  assert.deepEqual([legacyCalls.length, legacyDiscoveries], [3 + ids.length, 0], "listUpdates builds one per project and one per record");
   void svc;
 });
 
@@ -232,24 +232,25 @@ test("one update is read with one snapshot, and with a second one only where the
   const one = single(x, "AA", "one"), set = related(x, "BB", "set"), lost = related(x, "BB", "lost"), rel = "missions/2026-01-01-alpha/README.md";
   const found = x.service().proposeUpdate({ project: "AA", sourceId: "2026-01-01-alpha", expectedDigest: hash(read(note)), text: read(note) + LINE, reason: "discovered" });
   fs.rmSync(lost.files[1].file);
-  for (const narrow of [false, true]) {
-    for (const { p } of [one, set]) assert.deepEqual(counted(() => svc.getUpdate({ project: p.project, proposalId: p.id, narrow })).slice(1), [[false], []], "listed in the registry");
-    const [got, ...cost] = counted(() => svc.getUpdate({ project: "AA", proposalId: found.id, narrow }));
-    assert.deepEqual([(got as { status: string }).status, ...cost], ["proposed", [false, true], [narrow ? [rel] : undefined]]);
-    const [refused, ...tried] = counted(() => svc.getUpdate({ project: "BB", proposalId: lost.p.id, narrow }));
-    assert.deepEqual([(refused as string[])[0], ...tried], ["update_unavailable", [false, true], [narrow ? lost.p.files.map((f) => f.path) : undefined]], "a file that is gone costs no more");
-  }
-  const [alone, ...cost] = counted(() => svc.listAllUpdates({ only: found.id }));
-  assert.deepEqual([(alone as { updates: unknown[] }).updates.length, ...cost], [1, [false, true], [[rel]]], "and listed alone the same way");
+  for (const { p } of [one, set]) assert.deepEqual(counted(() => svc.getUpdate({ project: p.project, proposalId: p.id })).slice(1), [[false], []], "listed in the registry");
+  const [got, ...cost] = counted(() => svc.getUpdate({ project: "AA", proposalId: found.id }));
+  assert.deepEqual([(got as { status: string }).status, ...cost], ["proposed", [false, true], [[rel]]]);
+  const [refused, ...tried] = counted(() => svc.getUpdate({ project: "BB", proposalId: lost.p.id }));
+  assert.deepEqual([(refused as string[])[0], ...tried], ["update_unavailable", [false, true], [lost.p.files.map((f) => f.path)]], "a file that is gone costs no more");
+  const [alone, ...listing] = counted(() => svc.listAllUpdates({ only: found.id }));
+  assert.deepEqual([(alone as { updates: unknown[] }).updates.length, ...listing], [1, [false, true], [[rel]]], "and listed alone the same way");
 });
 
-test("one update read alone says what the whole read says, in every state and wherever its file lies", () => {
+test("looking for the updates' files alone says what the whole discovery says, wherever they lie, and one update alone what the list says", () => {
   const same = (x: Fixture, label: string) => {
     const all = x.service().listAllUpdates();
     for (const u of all.updates) {
-      assert.deepEqual(x.service().listAllUpdates({ only: u.id }).updates, [u], `${label}: ${u.reason} in the list`);
-      const args = { project: u.project, proposalId: u.id };
-      assert.deepEqual(outcome(() => x.service().getUpdate({ ...args, narrow: true })), outcome(() => x.service().getUpdate(args)), `${label}: ${u.reason} with its files`);
+      const what = `${label}: ${u.reason}`, one = outcome(() => x.service().getUpdate({ project: u.project, proposalId: u.id })) as { status?: string };
+      assert.deepEqual(x.service().listAllUpdates({ only: u.id }).updates, [u], what);
+      assert.equal(one.status ?? "unavailable", u.status, what);
+      // The overview of a project is read with the whole discovery.
+      const whole = x.service().context({ project: u.project, maxChars: 16000 }), seen = whole.mode === "overview" ? whole.results.map((r) => r.source.path) : [];
+      if (u.status !== "declined") assert.equal(u.paths.every((p) => seen.includes(p)), u.status !== "unavailable", what);
     }
     return Object.fromEntries(all.updates.map((u) => [u.reason, u.status]));
   };
@@ -296,12 +297,12 @@ test("records the registry cannot place cost one discovered snapshot in all, how
   const gone = ["g1", "g2", "g3", "g4"].map((label) => single(x, "BB", label));
   x.registry.sources = x.registry.sources.filter((item) => !gone.some((g) => g.s.id === item.id)); x.save();
   const calls: boolean[] = [];
-  let discoveries = 0;
-  const all = x.service((d) => calls.push(d), () => discoveries++).listAllUpdates();
+  const looked: (string[] | undefined)[] = [];
+  const all = x.service((d) => calls.push(d), (only) => looked.push(only)).listAllUpdates();
   assert.equal(all.updates.filter((u) => u.status === "unavailable").length, 4);
   assert.equal(calls.filter((d) => !d).length, 1, "one registry snapshot");
   assert.equal(calls.filter((d) => d).length, 1, "one discovered snapshot, not one per record");
-  assert.equal(discoveries, 1, "and the discovery step ran once");
+  assert.deepEqual(looked.map((only) => only?.sort()), [all.updates.map((u) => u.path).sort()], "and the discovery step ran once, for the files of the listed updates");
 });
 
 test("a record on a frontmatter-discovered source is listed with the same status as listUpdates", () => {
