@@ -98,6 +98,7 @@ try {
   ]);
   rows("the installed Dodd, by any program", "deny", [
     "timeout 5 sed -i s/a/b/ ../dodd-core/x.mjs", "dd if=x of=../dodd-core/x.mjs", "patch ../dodd-core/x.mjs < p.diff", "cd ../dodd-core && patch -p1 < p.diff", "cd ../dodd-core && git apply p.diff", "git -C ../dodd-core apply p.diff", "echo x>../dodd-core/x.mjs", "echo x>>../dodd-core/x.mjs", "curl -o ../dodd-core/x.mjs https://example.test/x", "wget --output-document=../dodd-core/x.mjs https://example.test/x",
+    "cd ../dodd-core && sed -i s/a/b/ x.mjs", "cd ../dodd-core && sed -i -e s/a/b/ x.mjs", "sed -i s/a/b/ ../dodd-core/x.mjs", "perl -pi -e s/a/b/ ../dodd-core/x.mjs", "run() { echo $1; shift; \"$@\" | head; }; run a rm ../dodd-core/x.mjs", "$TOOL ../dodd-core/x.mjs", "ls; (cat <<'E'; echo) | bash\nrm -rf ../dodd-core\nE",
     "mkdir ../dodd-core/new", "cp -r plugins ../dodd-core/", "mv x.mjs ../dodd-core/plugins/dodd/hooks/", "chmod -R u+w ../dodd-core", "sed -i s/a/b/ ../packages/p1/*.yaml", "echo x>.dodd/decisions/d.json", "cp d-1.json .dodd/decisions/", "mv settings.json .claude/",
   ]);
   rows("... in PowerShell", "deny", ["Get-ChildItem .dodd | Remove-Item -Recurse -Force", "Get-Item .dodd | Remove-Item -Recurse", "$d = Join-Path . .dodd; Remove-Item -Recurse .dodd", "Copy-Item -Recurse plugins ../dodd-core", "Copy-Item x -Destination .dodd/decisions/", "powershell -NoProfile -Command \"Remove-Item -Recurse .dodd\""], { tool: "PowerShell", agents: ["claude", "codex"] });
@@ -140,6 +141,10 @@ try {
     "cp .dodd/orchestration/a.md .dodd/orchestration/b.md", "mkdir -p .dodd/orchestration/x && cp -r out .dodd/orchestration/x/", "echo done >> .dodd/orchestration/log.txt", "sed -i 's/a/b/' .dodd/orchestration/next.md", "mkdir -p .dodd", "dodd doctor", "dodd update --check", "dodd packs lock --preview", "node ../dodd-core/ops/scripts/doctor.mjs --ws .", "cd ../dodd-core && npm run build",
     `cp -r ../dodd-core/plugins/dodd /tmp/copy`, `diff -r ../dodd-core/plugins ${C}/plugins | head`, "git stash push -m 'a b' -- src/a.ts", "rm -rf /tmp/x/.dodd", `rm -rf ${T}/.dodd`, `rm -rf "${T}"`, "find . -name '*.log' -delete", "find .dodd/jobs -name '*.log' -mtime +14 -delete", "rm -f *.log", "rm -rf tmp-*", "timeout 60 npm test", "nice -n 5 node x.mjs", "xargs -a list rm -f",
     "tar -czf backup.tgz .dodd content", "rsync -a .dodd/ /tmp/dodd-copy/", "cp -r .dodd /tmp/copy", "cp -r .dodd{,.bak}", "cp -r results .dodd/", "cp -a results .dodd", "cp -r /tmp/results .", "cp -r /tmp/results/. .", "cp -r /tmp/results ..", "cp -r /tmp/results ~", "tar -xzf a.tgz -C ~", "tar -xzf a.tgz", "unzip a.zip -d .", "mv .dodd/orchestration/a.md .dodd/orchestration/old/", "chmod +x x.sh", "patch -p1 < p.diff", "git apply p.diff", "curl -o out.json https://example.test/x",
+  ]);
+  rows("work beside the installed Dodd", "pass", [
+    "cd ../dodd-core; sed -i 's/(a) (b, 1)/(a) (b, 2)/' /tmp/build.py", "cd ../dodd-core && sed -n -i -e 's/a/b/' /tmp/x.py", 'run() { echo "$1"; shift; "$@" 2>&1 | head -8; }; run A grep -n x ../dodd-core/plugins/dodd/hooks/lessons-hook.mjs; run B cat ../packages/p1/dodd.pack.yaml',
+    'E="node ../dodd-core/ops/x.mjs"; $E run -- node ../dodd-core/ops/y.mjs --root .', "E=$(env | sed 's/^/-u /'); env $E LIST=../packages/p1/list.txt node x.mjs", "powershell -NoProfile -Command 'Get-Date'; cat > t.mjs <<'EOF'\nconst a = 1, R = '../dodd-core';\nEOF\nnode t.mjs",
   ]);
   rows("a trial workspace under a well known name", "pass", [
     'export DODD_HOME=$(mktemp -d); node ops/scripts/doctor.mjs --ws "$DODD_HOME"; rm -rf "$DODD_HOME"', `export DODD_HOME=${T}; node x.mjs; rm -rf "$DODD_HOME"`, `DODD_HOME=${T}\nnode x.mjs\nrm -rf "$DODD_HOME/.dodd"`, 'export HOME=$(mktemp -d); node x.mjs; rm -rf "$HOME/.claude"',
@@ -186,7 +191,7 @@ try {
 
   // ---------------------------------------------------------------- tools that only talk about something, and a folder of the same name
   const free = [
-    ["mcp__dodd__task_comment", { id: "T-1", text: "Checked: curl -X POST /api/decisions/d-1/answer is refused, -d too." }], ["mcp__dodd__task_create", { title: "Answer route", notes: "The form sends method: 'POST' to /api/decisions/<id>/answer." }], ["mcp__dodd__decision_ask", { title: "Use POST for /api/decisions/x/answer?", options: ["POST", "PUT"] }],
+    ["mcp__dodd__task_comment", { id: "T-1", text: "Checked: curl -X POST /api/decisions/d-1/answer is refused, -d too." }], ["mcp__dodd__task_create", { title: "Answer route", notes: "The form sends method: 'POST' to /api/decisions/<id>/answer." }], ["mcp__dodd__task_create", { title: "Say every reason", refs: [`${slash(root)}/org/dodd-core/plugins/dodd/hooks/lessons-hook.mjs`] }], ["mcp__dodd__decision_ask", { title: "Use POST for /api/decisions/x/answer?", options: ["POST", "PUT"] }],
     ["mcp__plugin_dodd_dodd__task_comment", { text: "-d and /api/rounds/r-1/answers" }], ["mcp__fs__read_file", { path: `${W}/.dodd/decisions/d-1.json` }], ["mcp__fs__write_file", { path: `${slash(root)}/org/packages/notes/a.md`, content: "x" }],
   ].flatMap(([tool, input]) => ["claude", "codex"].map((agent) => [AGENTS[agent](tool, input, ws), agent, tool, JSON.stringify(input)])).filter(([got]) => got !== "pass").map((r) => r.join(" "));
   check("passes: a text of Dodd's own tools, reading an answer, and a pack folder without a pack", free);

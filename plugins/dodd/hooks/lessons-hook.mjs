@@ -68,7 +68,7 @@ import { SENDS_RE, findGitInvocations, mergesByTool } from "./git-guard-lib.mjs"
 import { evaluateGitGuard, needsGitGuard } from "./git-guard.mjs";
 import { REASON_MAX, askText, blockText, callId, commitsLock, exactCommand, shown, withoutProse, wordsAt } from "./guard-answers.mjs";
 import { HOME_NAMES, changesSwitch, programKind } from "./guard-program.mjs";
-import { innerCommands, namedWords, namesSet, programName, segmentsOf, simpleCommands, withVariables, withoutDocs, writtenWords } from "./guard-shell.mjs";
+import { behindFunction, innerCommands, namedWords, namesSet, passesOn, programName, segmentsOf, simpleCommands, withVariables, withoutDocs, writtenWords } from "./guard-shell.mjs";
 import { readStdin } from "./hook-input.mjs";
 import { delegatedSession } from "./t3-delegation.mjs";
 import { activeHold, checkStageNow, formatNotices, lsRemoteHead, unreadFor } from "../../../packages/core-lib/src/notices.mjs";
@@ -785,6 +785,7 @@ function* writtenReasons(call, command, textOnly, filled) {
   const ends = [];
   const steps = segmentsOf(text, ends);
   const own = new Set();
+  const functions = passesOn(text);
   // The folders the next step can be in: after `cd x &&` only x, after `cd x;` also the one before, because cd can fail.
   let folders = [cwd];
   let all = [cwd];
@@ -847,7 +848,8 @@ function* writtenReasons(call, command, textOnly, filled) {
     const before = judged.get(folders) ?? judged.set(folders, new Set()).get(folders);
     if (ends[i] !== "|" && ends[i - 1] !== "|" && before.has(step)) continue;
     if (!/\b(?:cd|pushd|set-location|sl|chdir)\b/i.test(step)) before.add(step);
-    for (const words of simpleCommands(step)) {
+    for (const said of simpleCommands(step)) {
+      const words = behindFunction(said, functions);
       const program = programName(words[0]);
       if (CHANGES_FOLDER_RE.test(program)) {
         const to = shellPath(words.slice(1).find((w) => !/^[-/]\w?$/.test(w) && !/^-/.test(w)) ?? "~", ws, own);
@@ -1385,7 +1387,8 @@ function* approvalReasons(call, textOnly = false) {
       if (kind === "trust") trust ||= pathWords(v);
       // The answers and reports may be read.
       else if (kind && (kind !== "answers" || WRITING_TOOL_RE.test(tool))) yield hit(kind, pathWords(v));
-      else if (WRITING_TOOL_RE.test(tool) && path.isAbsolute(sameFile(v))) {
+      // Dodd's own tools write no file that they are only told about.
+      else if (WRITING_TOOL_RE.test(tool) && !DODD_TOOL_RE.test(tool) && path.isAbsolute(sameFile(v))) {
         const at = programKind(path.resolve(sameFile(v)), { ws, env, look });
         if (at) yield hit(at, pathWords(v));
       }

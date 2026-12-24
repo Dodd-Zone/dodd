@@ -140,6 +140,8 @@ function fromProgram(words) {
       i++;
       for (; /^-./.test(words[i] ?? ""); i++) if (WRAPPERS[name]?.test(words[i])) i++;
       if (name === "timeout") i++;
+      // `env $OPTIONS A=b node x`
+      if (name === "env") while (/^\$\{?\w+\}?$/.test(words[i] ?? "") && i + 1 < words.length) i++;
       continue;
     }
     if (RUNS_NEXT_RE.test(`${name} ${words[i + 1]}`)) {
@@ -247,7 +249,7 @@ function read(text, i, closer, found, ps, quiet = false, level = 0) {
           }
           const body = text.slice(from, to);
           if (closer === "") found.docs.push([from, next]);
-          if (TO_SHELL_RE.test(line)) {
+          if (TO_SHELL_RE.test(/[)}]\s*\|/.test(line) ? line : line.split(/;|&&|\|\|/).filter((part) => part.includes("<<")).join(";"))) {
             if (!quiet) found.shells.push(body);
           } else {
             found.cuts.push([from, to]);
@@ -535,7 +537,13 @@ export function writtenWords(words) {
   else if (program === "mklink") add("write", plain.slice(0, 1));
   else if (program === "dd") add("write", args.map((w) => /^of=(.*)$/.exec(w)?.[1]));
   else if (program === "patch") add("write", has(/^--dry-run$/) ? [] : [after(/^(?:-d|--directory|-o|--output)$/), plain[0] ?? "."]);
-  else if ((program === "sed" || program === "perl") && has(/^-(?:\w*i|-in-place)/)) add("write", plain);
+  else if ((program === "sed" || program === "perl") && has(/^-(?:\w*i|-in-place)/)) {
+    // What sed or perl is told to do is no file: the word behind -e, else sed's first one.
+    const told = args.flatMap((w, i) => (/^(?:-\w*e|--expression)$/.test(w) ? [i + 1] : []));
+    if (!told.length && program === "sed" && !has(/^(?:-\w*f|--file(?:=.*)?|--expression=.*)$/)) told.push(args.findIndex((w) => w && !/^-/.test(w)));
+    const files = args.filter((w, i) => !told.includes(i) && !/^-/.test(w));
+    add("write", files.length ? files : plain);
+  }
   else if (program === "find") {
     const does = args.findIndex((w, i) => w === "-delete" || (/^-(?:exec|execdir|ok|okdir)$/.test(w) && [REMOVE, MOVE].some((s) => s.has(programName(fromProgram(args.slice(i + 1))[0])))));
     if (does >= 0) {
@@ -588,6 +596,18 @@ function gitOf(words) {
   return { sub: String(words[i] ?? "").toLowerCase(), args: words.slice(i + 1), dir };
 }
 
+/** The functions of a command that run what they are given: `g() { echo "$1"; shift; "$@" | head; }`. */
+export const passesOn = (text) => new Set(text.includes('"$@"') ? [...text.matchAll(/(?<![\w-])([\w-]+)[ \t]*\(\)[ \t\n]*\{[^{}]*"\$@"/g)].map((m) => m[1]) : []);
+/** The words of a step whose program is such a function, from the program it runs on; the words themselves for others. */
+export function behindFunction(words, functions) {
+  if (!functions.has(words[0])) return words;
+  const at = words.findIndex((w, i) => i > 0 && (READS.has(programName(w)) || KNOWN.has(programName(w)) || programName(w) === "git" || RUNS_RE.test(w)));
+  return at > 0 ? words.slice(at) : words;
+}
+
+/** A program that runs a script, where it stands behind another one: `$RECORD run -- node x`. */
+const RUNS_RE = /^(?:node|tsx|deno|bun|python3?|py|npm|pnpm|yarn|(?:ba|z)?sh|pwsh|powershell)(?:\.exe)?$/;
+
 /**
  * The words with which a simple command names a path although it isn't known what it does there; the folder it works in
  * is ".". [] for a program that only reads, for one whose written paths are known (writtenWords), and for a script that
@@ -605,7 +625,9 @@ export function namedWords(words) {
   }
   // A program given by its path is a script too, unless it is one of the system's.
   if (RUNNERS.has(program) || (/[\\/]/.test(words[0]) && !/^\/(?:usr\/)?(?:local\/)?s?bin\//.test(words[0])) || !/^[\w.+$-]+$/.test(program)) return [];
-  return args.flatMap((w) => {
+  if (program === "fsutil" && args.some((w) => /^query/i.test(w))) return [];
+  const runs = args.findIndex((w, i) => RUNS_RE.test(w) && (args[i - 1] === "--" || /^\$/.test(program)));
+  return (runs < 0 ? args : args.slice(0, runs)).flatMap((w) => {
     const value = /^-{0,2}[\w-]+[=:](.+)$/.exec(w)?.[1];
     return value ? [w, value] : [w];
   }).filter((w) => !/\n|:\/\//.test(w));
