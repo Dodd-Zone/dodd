@@ -78,7 +78,7 @@ export function flow(name, opts, body) {
         page.setDefaultTimeout(15_000);
         page.setDefaultNavigationTimeout(45_000); // a slow machine may need longer to load a page
         const problems = [];
-        page.on("pageerror", (e) => problems.push(`pageerror: ${String(e.message).slice(0, 200)}`));
+        page.on("pageerror", (e) => problems.push(`pageerror: ${String(e.message).slice(0, 300)} (on ${page.url().replace(/^https?:\/\/[^/]+/, "")}; ${String(e.stack ?? "").split("\n").slice(1, 4).map((l) => l.trim().replace(/https?:\/\/[^/]+/, "")).join(" < ")})`));
         page.on("console", (m) => { if (m.type() === "error") problems.push(`console: ${m.text().slice(0, 200)}`); });
         const shot = async (label) => {
           const dir = process.env.E2E_OUT;
@@ -114,7 +114,11 @@ export function flow(name, opts, body) {
         const write = (action) => afterWrite(page, base, action);
         try {
           await body({ page, ctx, kind, phone: kind === "phone" || kind === "tablet", base, go, shot, bug, write, t, problems });
+          // THROWAWAY: a page that threw makes its flow red. The line in the log keeps the list complete.
+          const thrown = [...new Set(problems.filter((p) => p.startsWith("pageerror:")))];
+          if (thrown.length) throw new Error(`the page threw: ${thrown.join(" | ")}`);
         } catch (e) {
+          for (const p of new Set(problems.filter((x) => x.startsWith("pageerror:")))) console.log(`PAGETHREW [${name} @${kind}] ${p}`);
           await shot("failed");
           if (problems.length) e.message += `\n  browser: ${problems.slice(0, 4).join(" | ")}`;
           throw e;
