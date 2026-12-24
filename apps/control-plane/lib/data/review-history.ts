@@ -27,7 +27,7 @@ import { withDeadline } from "@/lib/deadline";
 import { buildInboundFeed } from "@/lib/data/inbound";
 import { asArchivedDecision } from "@/lib/data/inbound-archive";
 import { candidateAsked, commandLines, ideaAsked } from "@/lib/data/review-asked";
-import { askerOf, jobNames, sourceOf } from "@/lib/data/review-queue";
+import { askerOf, jobNames, sourceOf, taskOf } from "@/lib/data/review-queue";
 import { taskStore, workspaceTimeZone } from "@/lib/data/tasks";
 import { feedbackView, type Fact, type Text } from "@/lib/feedback-view";
 import { createReviewCache, type ReviewStamp } from "@/lib/review-index";
@@ -149,7 +149,7 @@ const PANEL: Partial<Record<ReviewKind, (ref: string, row: ReviewHistoryRow) => 
     if (!q) return GONE;
     const whole = q.question.replace(/\s+/g, " ").trim() === title ? null : q.question;
     return {
-      askedBy: asked(() => askerOf(q, q.asked_by.kind === "task" ? taskStore().list().find((t) => t.id === q.asked_by.ref) : undefined, jobNames())),
+      askedBy: asked(() => askerOf(q, q.asked_by.kind === "task" ? taskOf(q, taskStore().list(), taskResolver(taskStore())) : undefined, jobNames())),
       summary: document(q.context),
       texts: [{ label: "The whole question", value: whole }, ...(q.withdrawn ? [{ label: "Why it was withdrawn", value: q.withdrawn.reason }] : [{ label: "Answer", value: q.answer?.choice ?? null }, { label: "Note", value: q.answer?.note ?? null }])],
     };

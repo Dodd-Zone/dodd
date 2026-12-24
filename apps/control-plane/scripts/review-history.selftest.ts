@@ -312,7 +312,7 @@ async function main() {
       "@dodd/lessons": ["activationsFile", "entryProblem", "readActivationState", "readProposals", "readQueue", "shownDigest", "lessonFromCandidate", "ProposalItem", "QueueItem"],
       "@dodd/project-context": ["createProjectContextService"], "@dodd/tasks": ["projectResolver", "readDecisions", "taskResolver", "Task", "Decision"],
       "@dodd/tasks/feedback": ["FeedbackReport", "dashboardAddress", "feedbackTitle", "getFeedback", "readFeedback"],
-      "@dodd/ui/document/html": ["CleanHtml"], "@/lib/data/inbound": ["buildInboundFeed"], "@/lib/data/tasks": ["taskStore", "workspaceTimeZone"], "@/lib/data/review-queue": ["askerOf", "jobNames", "sourceOf"], "@/lib/data/review-history": ["loadReviewHistory", "loadReviewHistoryItem", "receiptKey", "rowWith"],
+      "@dodd/ui/document/html": ["CleanHtml"], "@/lib/data/inbound": ["buildInboundFeed"], "@/lib/data/tasks": ["taskStore", "workspaceTimeZone"], "@/lib/data/review-queue": ["askerOf", "jobNames", "sourceOf", "taskOf"],"@/lib/data/review-history": ["loadReviewHistory", "loadReviewHistoryItem", "receiptKey", "rowWith"],
       "@/lib/data/review-asked": ["candidateAsked", "commandLines", "ideaAsked"],
     };
     for (const rel of ["lib/review-history.ts", "lib/feedback-view.ts", "lib/data/review-history.ts", "lib/data/review-asked.ts", "lib/pages/review-history.ts", "app/api/review/history/route.ts", "app/api/review/history/record/route.ts"]) {
@@ -434,6 +434,12 @@ async function main() {
     // Who it came from, as while it waited, and only where its store keeps that.
     const from = async (id: string) => (({ askedBy }) => askedBy && [askedBy.kind, askedBy.label, askedBy.href])(await item(id));
     assert.deepEqual(await from(`question:${byTask.id}`), ["task", asking.key ?? asking.id, `/tasks?task=${asking.id}`]);
+    // A task asked by its key, and by its id in lower case, is the same task.
+    for (const [id, ref, task_id] of [["Q-bykey001", asking.key ?? asking.id, asking.id], ["Q-bylow001", asking.id.toLowerCase(), undefined]] as const) {
+      put(`.dodd/decisions/${id}.json`, { id, question: "Which way?", options: ["Yes", "No"], allow_other: false, asked_by: { kind: "task", ref }, task_id, created: new Date().toISOString(), answer: { choice: "Yes", at: new Date().toISOString() } });
+      assert.deepEqual(await from(`question:${id}`), ["task", asking.key ?? asking.id, `/tasks?task=${asking.id}`], ref);
+      fs.rmSync(at(`.dodd/decisions/${id}.json`));
+    }
     assert.deepEqual(await from(`question:${byJob.id}`), ["source", "nightly", null]);
     assert.deepEqual(await from("candidate:c-take"), ["session", "x", null]);
     assert.deepEqual((await from("proposal:p-reject"))?.[1], "dodd-improve");

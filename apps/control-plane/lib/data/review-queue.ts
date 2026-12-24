@@ -229,7 +229,7 @@ export async function readStores(only?: ReviewKind, options: QueueOptions = {}):
 }
 
 /** The task that asked: the one bound when the question was asked (null: none then), else the one its ref names. */
-function taskOf(q: Decision, tasks: Task[], resolve: ReturnType<typeof taskResolver>): Task | undefined {
+export function taskOf(q: Decision, tasks: Task[], resolve: ReturnType<typeof taskResolver>): Task | undefined {
   let id = q.task_id;
   if (id === undefined) {
     try {
