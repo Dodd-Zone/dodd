@@ -155,7 +155,7 @@ flow("task-settings.conflict", { server: "empty", kinds: ["desktop"] }, async ({
 });
 
 // Row 10 of the finds: a Restore that failed said nothing.
-flow("task-settings.trash", { server: "empty", kinds: ["desktop", "phone"] }, async ({ page }) => {
+for (let i = 1; i <= 20; i++) flow("task-settings.trash " + i, { server: "empty", kinds: ["desktop", "phone"] }, async ({ page }) => {
   fresh();
   put("content/tasks/T-0091-other.md", "---\nid: T-0091\ntitle: Another one with its id\nstatus: todo\nowner: me\n---\n");
   await page.goto(url("#trash"));
@@ -176,7 +176,7 @@ flow("task-settings.trash", { server: "empty", kinds: ["desktop", "phone"] }, as
 });
 
 // Two Restores one after the other, in each order in which their answers and the new reading can come. The third record stays, and has the focus then.
-flow("task-settings.trash-two", { server: "empty", kinds: ["desktop", "phone"] }, async ({ page }) => {
+for (let i = 1; i <= 20; i++) flow("task-settings.trash-two " + i, { server: "empty", kinds: ["desktop", "phone"] }, async ({ page }) => {
   // Each answer is held in the page, so that two can go on in one moment.
   await page.addInitScript(() => {
     const real = window.fetch;
@@ -230,7 +230,7 @@ flow("task-settings.trash-two", { server: "empty", kinds: ["desktop", "phone"] }
 });
 
 // All of them restored elsewhere: the whole list goes at once.
-flow("task-settings.trash-emptied", { server: "empty", kinds: ["desktop"] }, async ({ page }) => {
+for (let i = 1; i <= 20; i++) flow("task-settings.trash-emptied " + i, { server: "empty", kinds: ["desktop"] }, async ({ page }) => {
   fresh();
   await page.goto(url("#trash"));
   await button(page, "Restore NOVA-71").waitFor();
