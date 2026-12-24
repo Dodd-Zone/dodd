@@ -23,12 +23,19 @@ export function Trash({ trash, asOf }: { trash: TrashedRecord[] | null; asOf: st
   );
 }
 
-/** The row goes, and the focus with it: on to the next Restore, else the one before, else the trash itself. */
-function leaveRow(row: Element | null | undefined) {
-  if (!row?.contains(document.activeElement)) return;
-  const stays = [row.nextElementSibling, row.previousElementSibling].find((other) => other instanceof HTMLElement && !("going" in other.dataset));
-  // A Restore on its way has no label of its own, but keeps the focus.
-  const next = stays?.querySelector<HTMLElement>("[data-part=actions] button") ?? document.getElementById("trash");
+/**
+ * The row goes, and the focus with it: on to the nearest Restore that stays, first below, then above, else to the trash itself. Several can go in one moment,
+ * and one that has its answer still stands there until the page is drawn: each says so as it goes. One that is on its way comes last, because it goes, too.
+ */
+function leaveRow(row: HTMLElement | null | undefined) {
+  if (!row) return;
+  row.dataset.going = "";
+  if (!row.contains(document.activeElement)) return;
+  const rows = [...(row.parentElement?.children ?? [])] as HTMLElement[];
+  const at = rows.indexOf(row);
+  const others = [...rows.slice(at + 1), ...rows.slice(0, at).reverse()].filter((other) => !("going" in other.dataset));
+  const buttons = others.flatMap((other) => other.querySelector<HTMLElement>("[data-part=actions] button") ?? []);
+  const next = buttons.find((button) => button.getAttribute("aria-busy") !== "true") ?? buttons[0] ?? document.getElementById("trash");
   next?.focus({ preventScroll: true });
 }
 
@@ -43,10 +50,7 @@ function Deleted({ record: { kind, id, recordKey, title, deleted }, asOf }: { re
     const row = button.current?.closest("li");
     if (!row) return;
     delete row.dataset.going;
-    return () => {
-      row.dataset.going = ""; // when the whole list goes, the rows before this one still stand there, too
-      leaveRow(row);
-    };
+    return () => leaveRow(row);
   }, []);
 
   const restore = async () => {
