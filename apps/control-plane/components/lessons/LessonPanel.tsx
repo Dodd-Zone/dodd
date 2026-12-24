@@ -20,16 +20,18 @@ import { labelOf, RUNG, statusOf } from "./words";
 type At = { level: 2 | 3 };
 
 /** What keeps sessions from getting it as it stands in its file, with the way to the decision. */
-function Held({ lesson: { id, state, waits, problem, paused } }: { lesson: LessonRecord }) {
+function Held({ lesson: { id, state, waits, problem, paused, sources } }: { lesson: LessonRecord }) {
   const waiting = state === "waiting" ? "No session gets it before you approve it."
     : waits === "change" ? "A change of this lesson waits for your approval. Sessions get the approved version until then, which is the one shown here."
     : waits ? "This lesson was removed. Sessions get it until you approve that." : null;
   if (!problem && !waiting) return null;
+  // Its own file stands first, but not one that is gone: then there is nothing to correct.
+  const inFile = /^Its file (?:has a problem|could be better)/.test(problem ?? "") && sources[0]?.copy?.endsWith(`/lessons/${id}/README.md`);
   // While lessons are paused the whole set is approved at once, in the notice above the list.
   const review = <TextLink as={Link} href={reviewHref("lesson", paused ? [] : [id])} kind="more" label="Review" />;
   return (
     <div className="dodd-panel-section">
-      {problem ? <InlineAlert tone="warning" text={problem} /> : null}
+      {problem ? <InlineAlert tone="warning" text={inFile ? `${problem.replace(/\.$/, "")}. Correct the file, the first one under Sources, or ask an agent to.` : problem} /> : null}
       {waiting ? <InlineAlert tone="warning" text={waiting} action={review} /> : null}
     </div>
   );

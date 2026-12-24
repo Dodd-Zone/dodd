@@ -28,6 +28,10 @@ put("missions/2026-12-01-audit/sessions/2026-12-02-first/summary.md", "title: Fi
 put("missions/2026-12-02-done/README.md", "type: mission\ntitle: Done\nstatus: complete");
 for (const day of ["01", "02", "03"]) put(`ops-runs/health/2026-12/2026-12-${day}-health.md`, `title: Health ${day}\nreviewed: ${day === "01"}\ntags: [Daily]`, day === "03" ? "The zanzibar check." : "Text.");
 put("inbox/2026-12-05-note.md", "type: inbox\ntitle: A note");
+// The owner calls "doing" something else, and has a status of their own.
+put("tasks/settings.yaml", "", ["statuses:", ...[["todo", "To do", "open"], ["doing", "In my hands", "active"], ["check", "To check", "waiting"], ["done", "Done", "closed"]].map(([id, label, category]) => `  - { id: ${id}, label: ${label}, category: ${category} }`)].join("\n"));
+const TASKS = [["done", "", { kind: "done", label: "Done" }], ["doing", "", { kind: "running", label: "In my hands" }], ["check", "", { kind: "waiting", label: "To check" }], ["todo", "", { kind: "todo", label: "To do" }], ["todo", "\ndue: 2026-12-01", { kind: "late", label: "Overdue", word: "To do" }]] as const;
+TASKS.forEach(([status, more], i) => put(`tasks/T-000${i + 1}-one.md`, `id: T-000${i + 1}\ntitle: Task ${i + 1}\nstatus: ${status}\nowner: me${more}`));
 const report = (day: string) => `ops-runs/health/2026-12/2026-12-${day}-health.md`;
 
 test("the Library is read once and as it is", async () => {
@@ -39,7 +43,14 @@ test("the Library is read once and as it is", async () => {
   const by = Object.fromEntries(read.rows.map((r) => [r.title, r]));
   // The core's own job prompts are documents, too.
   const own = (rows: { id: string }[]) => rows.filter((r) => !r.id.startsWith("modules/")).length;
-  assert.equal(own(read.rows), 7);
+  assert.equal(own(read.rows), 7 + TASKS.length);
+  assert.deepEqual(TASKS.map((_, i) => by[`Task ${i + 1}`]!.state), TASKS.map(([, , state]) => state), "a task has the words of the task settings, as on the page Tasks");
+  assert.equal(by.Audit!.state, undefined);
+  const { loadDocument } = await import("../lib/pages/document");
+  for (const [i, [status, , state]] of TASKS.entries()) {
+    const open = await loadDocument(`tasks/T-000${i + 1}-one.md`);
+    assert.deepEqual([open.status, open.state], [status, state], "and the open one says the same");
+  }
   assert.equal(by["First session"]!.project, "ATLAS", "a session has the project of its mission");
   assert.deepEqual([by.Audit!.status, by.Audit!.slug, by.Done!.project], ["active", "2026-12-01-audit", undefined]);
   assert.deepEqual([by["Health 01"]!.reviewed, by["Health 02"]!.reviewed, by.Audit!.reviewed], [true, false, undefined], "only a report is read or not");
@@ -54,7 +65,7 @@ test("the Library is read once and as it is", async () => {
   const { bumpContentGeneration } = await import("../lib/content-watch");
   bumpContentGeneration();
   const half = await loadLibraryPage();
-  assert.equal(own(half.rows), 8);
+  assert.equal(own(half.rows), 8 + TASKS.length);
   assert.deepEqual([half.headers.map((p) => p.name), half.partial.map((p) => p.name)], [["2026-12-03-broken"], ["content/vault"]]);
   assert.match(half.headers[0]!.reason, /^content\/missions\/2026-12-03-broken\/README\.md: the lines between the two "---" at the top aren't valid YAML \(.+\)\.$/);
   for (const { reason } of [...half.headers, ...half.partial]) assert.ok(reason && !reason.includes(root) && !reason.includes("\n"), reason);
@@ -87,6 +98,25 @@ test("the Library is read once and as it is", async () => {
   } finally {
     fs.readdirSync = readdir;
   }
+});
+
+test("without a task the folder of the tasks is not read again either", async () => {
+  const { taskStates } = await import("../lib/pages/library");
+  const kept = TASKS.map((_, i) => at(`tasks/T-000${i + 1}-one.md`)).map((file) => [file, fs.readFileSync(file)] as const);
+  for (const [file] of kept) fs.rmSync(file);
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.equal(taskStates().size, 0);
+  const readdir = fs.readdirSync;
+  let walked = 0;
+  fs.readdirSync = ((...args: Parameters<typeof readdir>) => { walked += 1; return readdir(...args); }) as typeof readdir;
+  try {
+    assert.deepEqual([taskStates().size, walked], [0, 0]);
+  } finally {
+    fs.readdirSync = readdir;
+    for (const [file, text] of kept) fs.writeFileSync(file, text);
+  }
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.equal(taskStates().size, TASKS.length, "a new one is seen");
 });
 
 test("marking and searching", async () => {
