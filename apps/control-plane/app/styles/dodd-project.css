@@ -35,7 +35,8 @@ main .dodd-project > .dodd-record-header .dodd-tabs { margin: 0; padding: 0; bor
   .dodd-project:not([data-tab='overview']) > .dodd-record-header [data-part='metrics'] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .dodd-project:not([data-tab='overview']) > .dodd-record-header .dodd-metric { --metric-padding: var(--dodd-space-sm); grid-template: 'label' auto 'figure' auto / minmax(0, 1fr); align-content: space-between; min-height: var(--dodd-size-control-phone); }
   .dodd-project:not([data-tab='overview']) > .dodd-record-header .dodd-metric > .dodd-sparkline { display: none; }
-  /* A note that says why a number is short stays. */
+  /* A note that says why a number is short stays, under its number. */
+  .dodd-project:not([data-tab='overview'])[data-short] > .dodd-record-header .dodd-metric { grid-template: 'label' auto 'figure' auto 'note' auto / minmax(0, 1fr); }
   .dodd-project:not([data-tab='overview']):not([data-short]) > .dodd-record-header .dodd-metric > [data-part='note'] { display: none; }
   .dodd-project:not([data-tab='overview']) > .dodd-record-header .dodd-metric [data-part='trend'] { display: none; }
 }

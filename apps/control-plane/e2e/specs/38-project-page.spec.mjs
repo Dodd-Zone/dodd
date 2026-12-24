@@ -99,6 +99,16 @@ flow("project.header", { server: "empty" }, async ({ page, phone, go }) => {
     assert.ok(whole - (await height()) >= 100, `the header is ${whole} px on the Overview and ${await height()} px beside it`);
     await expectTargets(page, { scope: ".dodd-record-header" });
     await expectNotClipped(page, { scope: "main" });
+    // A number that is short says why under itself, and the four stay readable.
+    await changed("content/tasks/T-9998-broken.md", "---\nid: [\n---\n", async () => {
+      await eventually(async () => assert.match(await text(header(page).locator(".dodd-metric").filter({ hasText: "Open" })), /1 task file can't be read/));
+      const tiles = await header(page).locator(".dodd-metric").evaluateAll((all) => all.map((m) => {
+        const box = (part) => m.querySelector(`[data-part='${part}']`)?.getBoundingClientRect();
+        return { tile: m.getBoundingClientRect().width, label: box("label").width, under: !box("note")?.height || box("note").top >= box("figure").bottom - 1 };
+      }));
+      assert.ok(tiles.every((t) => t.label >= t.tile / 2 && t.under), JSON.stringify(tiles));
+      await expectNotClipped(page, { scope: "main" });
+    });
   }
 
   // A number leads to what it counts.
