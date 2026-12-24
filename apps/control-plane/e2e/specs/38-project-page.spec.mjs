@@ -189,7 +189,7 @@ flow("project.addresses", desktop, async ({ page, go }) => {
   await changed("content/tasks/settings.yaml", "projects:\n  - {key: SIDE, name: Side project}\n", () => changed("content/projects/side/project.yaml", "project: SIDE\nname: Side\n", async () => {
     const older = "This project's file is in an older form: content/projects/side/project.yaml. For a logo, repositories and tabs of its own here, ask an agent to bring the file up to date.";
     await go(url("SIDE", "?tab=weekly"));
-    await eventually(async () => assert.equal(await text(alerts(page).first()), `This project has no tab “weekly”, so the overview is shown. ${older}`));
+    await eventually(async () => assert.equal(await text(alerts(page).first()), `Warning: This project has no tab “weekly”, so the overview is shown. ${older}`));
     await go(url("SIDE", "?tab=settings"));
     await eventually(async () => assert.ok((await text(page.locator("main"))).includes(older)));
   }));
