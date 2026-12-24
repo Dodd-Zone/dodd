@@ -152,14 +152,15 @@ async function main() {
       workers.forEach((id, i) => fs.rmSync(path.join(i ? claudeB : claudeA, "projects", "C--fixture", id + ".jsonl")));
     }
 
-    // A further home whose reader fails: the Feed shows the others and says that some are missing, also from the answer it kept.
+    // A further home whose reader fails: the Feed shows the others and says that some are missing, until the next reading that works.
     {
       const { loadFeed } = await import("../lib/data/feed");
-      const partly = async () => {
+      /** `kept`: the sessions of the home that fails are there from an earlier reading. */
+      const partly = async (kept: boolean) => {
         const feed = await loadFeed({ type: ["session"], limit: 50 });
         assert.deepEqual(feed.unread.map((u) => [u.source, u.reason]), [["sessions", "Some sessions of Claude Code can't be read."]]);
         const refs = feed.rows.map((r) => r.ref);
-        assert.deepEqual([ID.onlyA, ID.onlyB, ID.codexB].map((id) => refs.includes(id)), [true, false, true]);
+        assert.deepEqual([ID.onlyA, ID.onlyB, ID.codexB].map((id) => refs.includes(id)), [true, kept, true]);
       };
       // Its folder is whole, but the reader's process ends with an error.
       const crash = path.join(workspace, "crash.cjs");
@@ -167,17 +168,25 @@ async function main() {
       const options = process.env.NODE_OPTIONS;
       process.env.NODE_OPTIONS = `${options ?? ""} --require "${crash.replace(/\\/g, "/")}"`.trim();
       try {
-        await partly();
+        await partly(false);
       } finally {
         if (options === undefined) delete process.env.NODE_OPTIONS;
         else process.env.NODE_OPTIONS = options;
       }
-      await partly();
+      assert.deepEqual((await loadFeed({ type: ["session"], limit: 50 })).unread, [], "a reading that failed is not kept");
+      // The list of the further homes is damaged: which ones they are is not known. Repaired, the next answer has them.
+      const homes = fs.readFileSync(machine);
+      fs.writeFileSync(machine, "projects: [\n");
+      const damaged = await loadFeed({ type: ["session"], limit: 50 });
+      fs.writeFileSync(machine, homes);
+      assert.match(damaged.unread.map((u) => u.reason).join(), /^Some sessions of Claude Code(?: and Codex)? can't be read\.$/);
+      assert.ok(damaged.rows.some((r) => r.ref === ID.onlyA));
+      assert.deepEqual((await loadFeed({ type: ["session"], limit: 50 })).unread, []);
       // A file in the place of its folder.
       const folder = path.join(claudeB, "projects");
       fs.renameSync(folder, folder + ".kept");
       fs.writeFileSync(folder, "");
-      await partly();
+      await partly(true);
       fs.rmSync(folder);
       // Nothing there at all is no fault here.
       const quiet = async () => assert.deepEqual((await loadFeed({ type: ["session"], limit: 50 })).unread, []);

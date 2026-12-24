@@ -32,17 +32,19 @@ const FEED_MS = 30_000;
 const TYPING_MS = 120_000;
 
 // By the homes they were read from: a dashboard switched to its workspace's own sessions keeps none of the others.
-let last: { key: string; at: number; trees: SessionTree[] } | null = null;
+// `crashed`: a reader ended with an error although its folder can be opened. The next question reads again, or Retry would change nothing.
+let last: { key: string; at: number; trees: SessionTree[]; crashed: boolean } | null = null;
 const reading = new Map<string, Promise<SessionTree[]>>();
 
 async function trees(typing: boolean, fresh = FRESH_MS): Promise<SessionTree[]> {
   const homes = sessionTreeHomes();
   // With what can be opened now: a folder that was closed or repaired is read again at once.
-  const key = JSON.stringify(homes.map((h) => [h, homeUnreadable(h.home, TRANSCRIPT_DIR[h.tool])]));
+  const closed = homes.map((h) => h.away || homeUnreadable(h.home, TRANSCRIPT_DIR[h.tool]));
+  const key = JSON.stringify([homes, closed]);
   const read = () => {
     const now = reading.get(key) ?? sessionTrees(homes)
       .then((found) => {
-        last = { key, at: Date.now(), trees: found };
+        last = { key, at: Date.now(), trees: found, crashed: found.some((t, i) => t.failed && !closed[i]) };
         return found;
       })
       .finally(() => reading.delete(key));
@@ -50,7 +52,7 @@ async function trees(typing: boolean, fresh = FRESH_MS): Promise<SessionTree[]> 
     return now;
   };
   const age = last?.key === key ? Date.now() - last.at : Infinity;
-  if (last && age < fresh) return last.trees;
+  if (last && !last.crashed && age < fresh) return last.trees;
   if (last && typing && age < TYPING_MS) {
     read().catch(() => { /* the next question reads again, and says what is wrong */ });
     return last.trees;
