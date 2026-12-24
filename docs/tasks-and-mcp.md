@@ -532,6 +532,8 @@ preserving legacy behavior on unclaimed questions.
 **Dashboard routes.** `POST /api/decisions/:id/answer` and `/withdraw` take an
 optional `expected` (the precondition the form saw, `answerPreconditionOf`) and
 `request_id` (8–80 of `[A-Za-z0-9_-]`, one per click); send both or neither.
+An answer or withdrawal by a click in the dashboard is stored with `answer.decidedBy: "me"`,
+in the question's file, not in the numbered claim.
 With both, the route claims a numbered revision. With them it also takes `shown`
 (`shownQuestionDigest`: the question's text and context, its options, whether another
 answer is allowed and who asked), and refuses the claim when the stored question differs; the

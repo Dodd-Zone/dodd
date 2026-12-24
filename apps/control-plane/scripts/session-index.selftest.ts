@@ -450,7 +450,7 @@ const CASES: [string, () => Promise<void>][] = [
     const stuck = sessionIndex(newDir(), fake);
     stuck.update(files, [], null);
     await idle(stuck);
-    assert.match(stuck.reason() ?? "", /disk is full/);
+    assert.equal(stuck.reason(), "The disk is full, so the search index can't be written.");
     stuck.update(files, [], null);
     assert.equal(stuck.building(), false, "not again at once");
 
@@ -461,6 +461,16 @@ const CASES: [string, () => Promise<void>][] = [
     await idle(cannot);
     assert.match(cannot.reason() ?? "", /can't be written/);
     assert.ok(!cannot.reason()?.includes(tmp));
+    const now = Date.now;
+    try {
+      Date.now = () => now() + 61_000;
+      cannot.update(files, [], null);
+    } finally {
+      Date.now = now;
+    }
+    assert.deepEqual([cannot.building(), cannot.reason()], [true, "The search index can't be written. It is being tried again."], "a minute later");
+    await idle(cannot);
+    assert.equal(cannot.reason(), "The search index can't be written.");
 
     for (const [name, spoil] of [
       ["not a database", (file: string) => fs.writeFileSync(file, "x".repeat(20_000))],

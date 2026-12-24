@@ -285,7 +285,7 @@ page after. `total` is what the filters match, `all` what there is.
 The list says only what the stores keep:
 
 - `decidedBy` is `me` for lesson and activation approvals, for a candidate whose lesson was
-  approved with the same click, for a question decided with the state its page showed, and for
+  approved with the same click, for a question answered or withdrawn by a click in the dashboard, and for
   a rejected candidate or idea and a declined update whose store says that the owner's click
   decided it, and for a kept feedback report. Otherwise it is `null`: applied updates, merged candidates and archived requests
   don't record who.

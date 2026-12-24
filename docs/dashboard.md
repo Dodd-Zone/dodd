@@ -162,9 +162,8 @@ The look is Carbon, the v0.50 design system.
 - **Parts.** What a page is drawn with comes from the component library, `@dodd/ui` (`packages/ui`): buttons, fields, pickers, rows, tags, states,
   charts, dialogs and sheets, each with its CSS and its examples there. How lists, records, forms and tabs are put together is
   [the page kit](dashboard/page-kit.md). `components/ui/` holds what belongs to the dashboard: `PageHeading` (`PageFrame.tsx`), `TabStrip`,
-  `RefreshControl`, `RenderedDocument`, and pieces from before the library (`Button`, `Field`, `Inspector`, `LineDiff`, `StatusTag`,
-  `StateBlocks`; `components/primitives/` and `components/register/` too). Those are used by the older pages under Review, by the tables
-  of module sources and by the error pages. New code takes the library's.
+  `RefreshControl`, `RenderedDocument`, and pieces from before the library (`Button`, `Inspector`, `StateBlocks`; `components/primitives/`
+  too). Those are used by the tables of module sources and by the error pages. New code takes the library's.
 - **Loading and errors.** Page-level loading is `PageLoading`, or the skeleton that a list page names. `app/error.tsx` is the error boundary
   inside the shell: a page that throws
   shows it instead of Next's default page (digest only, never the message), with
@@ -252,7 +251,7 @@ Each page sets its browser tab title from `apps/control-plane/lib/page-titles.ts
 then the product: "Work · Tasks · Dodd", "Review · Activation · Dodd". A page's view or open record is part of it
 ("Retry failed payouts · Work · Tasks · Dodd"; its id until the list has read it). The open tab of a project leads in the same way
 ("Tasks · Payments platform · Projects · Dodd"). The own page of a mission, a task or a Library item brings its title with it (`recordMeta`), and `<RecordTitle own={id} />` leaves it there until the record is read. A new page adds an entry there and exports it as its `metadata`;
-`scripts/page-titles.selftest.ts` fails for a page without one. An Inbound record is "Record" until it is read. One that isn't there is "Record not found", a session "Session not found": their ids are no names. The tab icon is `app/icon.svg`, and
+`scripts/page-titles.selftest.ts` fails for a page without one. An Inbound record is "Record" until it is read, and a session "Session", also while it can't be read. One that isn't there is "Record not found" or "Session not found": their ids are no names. The tab icon is `app/icon.svg`, and
 `/favicon.ico` redirects to it. A page that opens records without a server round trip (the
 Tasks list, Missions, Sessions) renders `RecordTitle`, which rebuilds the title from the live address so
 it names a record only while that record is open. A record's name or an id taken from the address is cut at
@@ -361,8 +360,8 @@ Ids are workspace-relative paths without `content/`, for example
 | --- | --- |
 | `GET /reports?filter=unread\|read&job&q` | List reports. |
 | `GET /reports/render?id=` | One report as HTML. No page asks it. |
-| `POST /reports/read` | Set `reviewed` on a report. |
-| `POST /bulk-read` | Mark reports read: `{ids}` exactly those, `{upToDate, job?}` every unread one up to a date. Answers `marked` and `failed`. |
+| `POST /reports/read` | Set `reviewed` on a report: only a Markdown report inside the reports folder. |
+| `POST /bulk-read` | Mark reports read: `{ids}` exactly those, `{upToDate, job?}` every unread one up to a date. The rule of `POST /reports/read` holds here, too. Answers `marked` and `failed`. |
 
 **Inbox (brain dump)**
 
