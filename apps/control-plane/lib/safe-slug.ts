@@ -20,7 +20,7 @@ export function directChild(parent: string, name: unknown): string | null {
   if (!isSafeSlug(name)) return null;
   const root = path.resolve(parent);
   const child = path.resolve(root, name);
-  if (path.dirname(child) !== root || path.basename(child) !== name) return null;
+  if (!child.startsWith(root + path.sep) || path.dirname(child) !== root || path.basename(child) !== name) return null;
   return child;
 }
 

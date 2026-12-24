@@ -203,7 +203,7 @@ void (async () => {
     try {
       const shut = await both();
       assert.deepEqual([shut.sources, shut.named, shut.missing], [0, ["Inbound sources"], false], "a closed folder");
-      for (const said of [shut.why, shut.error]) assert.match(said, /^The folder or file of a pack or module can't be read, so its sources may be missing\./);
+      for (const said of [shut.why, shut.error]) assert.match(said, /^The folder or file of a pack or module isn't there or can't be read, so its sources may be missing\./);
     } finally {
       fs.accessSync = access;
     }
