@@ -1237,11 +1237,11 @@ const LINK_HINT = "Give the user the link: run `node <core>/ops/scripts/lessons.
 function approvalLine(activation, pending) {
   if (activation?.status === "corrupt") {
     // Never point at the migration: approving is the user's click on the dashboard.
-    return `Warning: Dodd's lesson approval state (.dodd/lessons/activations.json) is damaged, so no lessons or guards are active in this session. Do not recreate it or run the migration. Tell the user to check the recent lesson commits and approve the current lessons on Review (/review/lessons, "Approve current lessons"); the damaged file is kept for review. ${LINK_HINT}`;
+    return `Warning: Dodd's lesson approval state (.dodd/lessons/activations.json) is damaged, so no lessons or guards are active in this session. Do not recreate it or run the migration. Tell the user to check the recent lesson commits and approve the current lessons on Review (/review/lessons, "Approve current set"); the damaged file is kept for review. ${LINK_HINT}`;
   }
   if (activation?.status === "none") {
     if (!activation.paused) return "";
-    return `(Dodd lessons are paused on this machine: no lesson is injected until the user approves the current set once on Review (/review/lessons, "Approve current lessons"; ${activation.paused} lesson(s)). Do not try to approve them yourself or run the migration for it. ${LINK_HINT})`;
+    return `(Dodd lessons are paused on this machine: no lesson is injected until the user approves the current set once on Review (/review/lessons, "Approve current set"; ${activation.paused} lesson(s)). Do not try to approve them yourself or run the migration for it. ${LINK_HINT})`;
   }
   if (!pending.length) return "";
   // What each kind means for this session, said only for the kinds present.

@@ -227,8 +227,10 @@ A question from a task key that Dodd cannot match is refused while a broken file
   level-2 heading.
 - Sorting is by due date, then priority (its order in the settings), then last
   update.
-- **Delete** moves the task file and its comments to `content/.trash/tasks/`.
-  Its id and key stay taken, and Tasks, Settings, Trash restores it.
+- **Delete** moves the task file and its comments to `content/.trash/tasks/`,
+  both or neither: when one of the two can't be moved, nothing is, and the
+  message says why. Restore does the same. The id and key of a deleted task stay
+  taken, and Tasks, Settings, Trash restores it.
 
 **Projects, statuses and priorities** live in `content/tasks/settings.yaml`.
 The dashboard edits the statuses, the priorities and the default project in Tasks, Settings; a project
@@ -362,7 +364,7 @@ task settings can't tell another closed status that means "not done" from one th
 opened (`created`) and closed (`done_at`, else `updated`) per day.
 
 **`GET /api/counts`** reads the sources and answers with these numbers, with `Cache-Control: no-store`. Waiting is what
-the Review list counts (what can be decided there, and the owner's actions of roadmaps, whose past isn't known), plus what was closed where the store keeps both times (an expired lesson candidate waited
+the Review list counts (what can be decided there, and your roadmap steps, whose past isn't known), plus what was closed where the store keeps both times (an expired lesson candidate waited
 until it expired and is not a decision); lesson changes, activation, Inbound and rejected feedback reports keep nothing closed, so waiting always
 has `pastPartial: true`. The waiting items are read again when a file they come from changes, and at least every 30
 seconds, because not every such file is watched; a result with a source that couldn't be read is not kept. A new read

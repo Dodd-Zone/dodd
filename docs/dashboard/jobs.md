@@ -27,7 +27,7 @@ next run and its last ten runs.
   - `?jgroup=` is dropped. The list is grouped by where a job comes from and what it is for.
 - **Read again** every minute while the page is visible; "Updated 1 min ago" beside the title says how old it is. What is
   open, typed or focused stays. The page first asks `GET /api/health?scope=web`: without an answer, or with one from another
-  build, nothing is loaded and the line grows old. The next click loads the new build.
+  build, nothing is loaded, and after 5 minutes the line says "Not updated for 6 min". The next click loads the new build.
 - **Pause all jobs** asks first; **Resume all jobs** does not. What falls due while paused is skipped, and the answer names
   the jobs with a missed run that will not be made up, also one missed before the pause. Run now still works, and a job that
   runs elsewhere goes on.
@@ -41,8 +41,9 @@ next run and its last ten runs.
   page says so and **Retry** reads them again.
 - **Restart needed** marks a job whose definition was edited or added since Dodd was started. Its row, its panel, the counts and Run
   now go by the definition that runs until then.
-- Module sources with `page: pulse` render below the list. (`pulse` is the config value;
-  it means System > Jobs.)
+- Module sources with `page: pulse` stand below the list, as rows of the same kind: a group for each source, 50 at a time, and an open
+  record with everything that the source sent (`?row=<source>:<key>`; [pack-pages.md](pack-pages.md)). They have no search here. (`pulse` is
+  the config value; it means System > Jobs.)
 - **On a narrow list** (up to 750px) only the sources have a header. One of a purpose is there while its jobs are folded away, and stays
   after it was opened by hand, so that it can be folded again.
 

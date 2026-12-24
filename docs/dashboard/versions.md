@@ -125,7 +125,7 @@ lists past updates from those receipts, newest first, and stores nothing. It ans
 ## An update
 
 **Update now** appears when a release of the core or a pack is waiting. It runs the preflight first (`GET /api/install/update`).
-The preview shows upgrade blockers, such as uncommitted changes in a single
+The preview shows what is in the way of the update, such as uncommitted changes in a single
 checkout or a pack missing from the versions layout. It also checks for Windows
 processes that hold the checkouts (for instance a `--stdio` MCP server or
 the shared HTTP MCP server; sessions connected over HTTP survive restarts because

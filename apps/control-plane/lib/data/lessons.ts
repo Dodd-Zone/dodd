@@ -57,7 +57,7 @@ export interface LessonsState {
   /** Days an untouched candidate waits before it expires (the queue's setting). */
   expiryDays: number;
   activation: ActivationStatus;
-  /** With no approval (or a damaged one): the set "Approve current lessons" would approve, for the page to show. */
+  /** With no approval (or a damaged one): the set "Approve current set" would approve, for the page to show. */
   currentSet: { source: "head" | "files"; approve: { id: string; title: string; digest: string; uncommitted: boolean }[]; notInGit: string[]; tooLarge: string[]; invalid: string[] } | null;
 }
 

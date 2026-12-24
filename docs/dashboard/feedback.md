@@ -26,7 +26,7 @@ sent anywhere.** A backup that includes `.dodd` includes them; an older Dodd ign
 - Writing is accepted from the dashboard's own page only. The user's report is kept at once. An agent's
   (the MCP tool `feedback_report`) waits until `POST /api/feedback/<id> { action: "keep" | "reject",
   expected: <digest> }`; reject deletes it for good. At most 20 wait at a time. The one that waits is an item of
-  [Review](../dashboard.md#review-review), where it is read and kept or rejected.
+  [Review](review.md), where it is read and kept or rejected.
 
 **The Feedback dialog** opens from the menu's footer, from More on a phone and from the palette.
 It asks for the kind, what happened and what was expected, shows the page and record it was opened from

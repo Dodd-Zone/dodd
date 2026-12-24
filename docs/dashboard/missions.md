@@ -44,4 +44,4 @@ folder's name. So a copy, a fresh checkout or an edit of many files at once make
   shows on the one its task project's `link` is about, when that is a mission.
 - A mission whose README has `project: <KEY>` shows that key, and the project
   filter matches it.
-- What waits on you is at the mission as "Ties" in [Review](../dashboard.md#review-review) says. What belongs to no mission is on Review and Tasks.
+- What waits on you is at the mission, as [Ties](review.md#ties) says. What belongs to no mission is on Review and Tasks.
