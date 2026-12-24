@@ -74,7 +74,7 @@ test("one job", async () => {
 
   assert.equal(broken.held, true, "no definition of it can be used, so the scheduler leaves its starts out");
 
-  // Defined twice: the usable one goes on.
+  // Defined twice, and one of them can be used: its starts go on.
   fs.writeFileSync(file, good);
   const twin = path.join(modulesOf(root, "studio-tools"), "a-twin");
   fs.cpSync(path.dirname(file), path.join(twin, "jobs", "lessons-digest"), { recursive: true });
