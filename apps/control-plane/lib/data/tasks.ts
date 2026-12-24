@@ -12,7 +12,7 @@ import {
   isOpen,
   projectChoices as projectChoicesIn,
   linkChoices as linkChoicesIn,
-  trashedNotes as trashedNotesIn,
+  readTrashedNotes,
   tasksBySession,
   missionsBySession,
   dismissedSessions,
@@ -35,8 +35,9 @@ export function linkChoices() {
   return linkChoicesIn(CONTENT_ROOT);
 }
 
+/** The notes in the trash, and the files there that can't be read. */
 export function trashedNotes() {
-  return trashedNotesIn(CONTENT_ROOT);
+  return readTrashedNotes(CONTENT_ROOT);
 }
 
 export function taskStore() {

@@ -29,6 +29,7 @@ import crypto from "node:crypto";
 import { spawn } from "node:child_process";
 import { withoutMcpBridgeCredentials } from "../../../packages/core-lib/src/mcp-bridge-env.mjs";
 import { redactLocal } from "../../../packages/core-lib/src/redact-local.mjs";
+import { maskSecrets } from "../../../packages/core-lib/src/mask-secrets.mjs";
 import { replaceTokens } from "../../../packages/core-lib/src/token-shapes.mjs";
 import { takeLock } from "../../../packages/core-lib/src/locks.mjs";
 import { isPidAlive } from "../pack-services.mjs";
@@ -135,11 +136,15 @@ export function childEnv(extra = {}, source = process.env) {
 
 // -------------------------------------------------------------- logging ----
 
-// Keys by prefix, in the same pass as the JWT and GitHub shapes: they may touch or hold one another.
+// A log line takes shorter tokens than a page, any value after "Bearer" and the whole value behind a name. The rest
+// is the shared masker's work. Keys by prefix are found in the same pass as the JWT and GitHub shapes: they may
+// touch or hold one another.
 const KEYS = [{ id: "key", re: /\b(?:sk|pk|ghp|gho|ghs|github_pat|xox[abp])[-_][A-Za-z0-9_-]{8,}/g }];
 const SECRET_PATTERNS = [
-  [/\b(Bearer)\s+[A-Za-z0-9._~+/=-]{6,}/gi, "$1 <redacted>"],
   [(s) => replaceTokens(s, (id) => (id === "token-jwt" ? "<redacted-jwt>" : "<redacted-key>"), { loose: true, also: KEYS })],
+  // Before the two below, which take only the first word of a value.
+  [(s) => maskSecrets(s, () => "<redacted>")],
+  [/\b(Bearer)\s+[A-Za-z0-9._~+/=-]{6,}/gi, "$1 <redacted>"],
   [/((?:token|secret|password|passwd|api[_-]?key|authorization|credential)[A-Za-z0-9_]*["']?\s*[=:]\s*)("[^"]*"|'[^']*'|[^\s,;]+)/gi, "$1<redacted>"],
 ];
 export const MAX_LINE = 1000;

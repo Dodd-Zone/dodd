@@ -17,7 +17,7 @@ export interface Report {
   path: string;
   reason?: string;
   missing?: boolean;
-  shown?: Pick<ReportDocument, "version" | "stamp" | "provenance" | "ownScript" | "kitNotice">;
+  shown?: Pick<ReportDocument, "version" | "stamp" | "provenance" | "ownScript" | "kitNotice"> & { file: string };
 }
 /** `version`: of the approved app; an app that may not run has none. `newer`: another version of it waits for approval, null: nobody can tell now. */
 export interface App { access: ViewCapabilitiesResult; version?: string; newer: boolean | null }
@@ -38,7 +38,7 @@ export const loadReport = pageLoader("This page", {} as Report, (key: string, id
   const document = reportDocument(WORKSPACE_ROOT, record, id);
   if (!document.ok) return { ...file, reason: document.reason };
   const { version, stamp, provenance, ownScript, kitNotice } = document;
-  return { ...file, shown: { version, stamp, provenance, ownScript, kitNotice } };
+  return { ...file, shown: { file: at, version, stamp, provenance, ownScript, kitNotice } };
 });
 
 /** The file behind a report tab, for the page to hear of a change while the tab is open: of a report that can be shown, or that isn't there yet. */

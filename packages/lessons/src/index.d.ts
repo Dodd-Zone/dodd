@@ -76,7 +76,7 @@ export const HEADER: string;
 export function today(now?: Date): string;
 export function findWorkspace(cwd: string | null | undefined, env?: Record<string, string | undefined>): string | null;
 export function parseFrontmatter(text: string): Record<string, unknown> | null;
-export function validateLesson(fm: Record<string, unknown> | null, id: string): { errors: string[]; warnings: string[] };
+export function validateLesson(fm: Record<string, unknown> | null, id: string, headerTooLarge?: boolean): { errors: string[]; warnings: string[] };
 /** deadTools: a non-guard tool trigger that never fires (Edit/Write/MultiEdit run guards only); broadTool: a shell tool regex with no input. */
 export function triggerLint(t?: { tools?: string[]; input?: string[]; prompt?: string[]; guard?: string | null; always?: boolean }): { deadTools: boolean; neverFires: boolean; broadTool: boolean };
 export const ACTIVATION_PROBLEM_ID: string;

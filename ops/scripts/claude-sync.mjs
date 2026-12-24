@@ -82,6 +82,22 @@ function readJson(file) {
   }
 }
 
+/** For --undo: a file that is there but can't be read stops it, so none of the user's settings are written over. */
+function readJsonForUndo(file) {
+  let text;
+  try {
+    text = fs.readFileSync(file, "utf8");
+  } catch (e) {
+    if (e.code === "ENOENT") return null;
+    throw new Error(`cannot read ${file} (${e.code}): nothing was changed`);
+  }
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error(`${file} is not valid JSON, so nothing was changed. Repair it, then run --undo again`);
+  }
+}
+
 /** Write JSON atomically; a symbolic link is followed, so it stays a link (resolveWriteTarget). */
 function writeAtomic(linkOrFile, data) {
   const file = resolveWriteTarget(linkOrFile);
@@ -131,7 +147,7 @@ export function checkStatusline({ claudeDir, coreDir = DEFAULT_CORE, platform = 
 export function planStatuslineChange({ claudeDir, coreDir = DEFAULT_CORE, platform = process.platform, undo = false } = {}) {
   const settingsPath = path.join(claudeDir, "settings.json");
   const backupPath = path.join(claudeDir, "state", "statusline-backup.json");
-  const settings = readJson(settingsPath) ?? {};
+  const settings = (undo ? readJsonForUndo : readJson)(settingsPath) ?? {};
   const before = settings.statusLine ?? null;
 
   if (undo) {
@@ -286,7 +302,7 @@ export function planClaudeMcpChange({
   const resolvedDir = path.resolve(claudeDir || env.CLAUDE_CONFIG_DIR || path.join(home, ".claude"));
   const claudeJsonPath = claudeJsonPathFor({ claudeJson, claudeDir, env, home });
   const backupPath = path.join(resolvedDir, "state", "claude-mcp-backup.json");
-  const config = readJson(claudeJsonPath) ?? {};
+  const config = (undo ? readJsonForUndo : readJson)(claudeJsonPath) ?? {};
   const before = config?.mcpServers?.dodd ?? null;
 
   if (undo) {

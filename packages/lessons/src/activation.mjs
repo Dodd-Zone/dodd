@@ -24,6 +24,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { isHeaderTooLarge } from "../../core-lib/src/frontmatter.mjs";
 import { stateDirOf } from "./names.mjs";
 import { ID_RE, LESSONS_DIR, parseFrontmatter, validateLesson, writeFileAtomic } from "./store.mjs";
 import { withQueueLock } from "./queue-state.mjs";
@@ -150,7 +151,7 @@ export function currentLesson(ws, id) {
   if (!exists) return { id, exists: false, text: null, record: null, digest: null, errors: [] };
   const text = fs.readFileSync(path.join(dir, id, "README.md"), "utf8");
   const fm = parseFrontmatter(text);
-  const { errors } = validateLesson(fm, id);
+  const { errors } = validateLesson(fm, id, !fm && isHeaderTooLarge(text));
   if (errors.length) return { id, exists: true, text, fm, record: null, digest: null, errors };
   const record = activationRecord(fm);
   return { id, exists: true, text, fm, record, digest: recordDigest(record), errors };

@@ -43,8 +43,39 @@ export function readyWithNonce(data: unknown, nonce: string): boolean {
   return Boolean(nonce) && !!d && typeof d === "object" && d.dodd === BRIDGE_VERSION && d.type === "ready" && d.nonce === nonce;
 }
 
+/**
+ * A fold of a report that the reader opened or closed, as the kit names it (kit.js, readFolds): what stands for it, which one it is among
+ * those of the same name and how many those are, and 1 where it is open. No words of the report.
+ */
+export type Fold = [key: string, n: number, of: number, open: 0 | 1];
+/** `all` stands for every fold of the document they are from, and `list` holds those that are not as that document has them. */
+export interface Folds { all: string; list: Fold[] }
+const MOST_FOLDS = 200;
+const stands = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{16}$/.test(value);
+const count = (value: unknown, from: number) => Number.isInteger(value) && (value as number) >= from && (value as number) < 100_000;
+const isFold = (fold: unknown): fold is Fold => Array.isArray(fold) && fold.length === 4
+  && stands(fold[0]) && count(fold[1], 0) && count(fold[2], 1) && (fold[1] as number) < (fold[2] as number) && (fold[3] === 0 || fold[3] === 1);
+/**
+ * The list of a frame, built anew: nothing is kept of what came but its four values each. A port carries holes and named fields of a list,
+ * which no size check counts.
+ */
+function foldList(value: unknown): Fold[] | null {
+  if (!Array.isArray(value) || value.length > MOST_FOLDS) return null;
+  const list: unknown[] = Array.from(value); // a hole is a value of its own then, and no fold
+  return list.every(isFold) ? list.map(([key, n, of, open]): Fold => [key, n, of, open]) : null;
+}
+
+/** So often in a second a frame may say its folds. A reader presses one at a time; what comes beyond is dropped. */
+export function foldsGate(most = 50): (now: number) => boolean {
+  let from = -Infinity, said = 0;
+  return (now) => {
+    if (now - from >= 1000) { from = now; said = 0; }
+    return ++said <= most;
+  };
+}
+
 /** A frame message the host accepts, or null. Size, source and origin are checked by the caller. */
-export function bridgeMessage(data: unknown): { id: string; type: "ready" | "resize" | "navigate" | "action"; height?: number; fills?: boolean; href?: string; action?: string; input?: unknown } | null {
+export function bridgeMessage(data: unknown): { id: string; type: "ready" | "resize" | "navigate" | "action" | "folds"; height?: number; fills?: boolean; href?: string; action?: string; input?: unknown; all?: string; folds?: Fold[] } | null {
   if (!data || typeof data !== "object") return null;
   const d = data as Record<string, unknown>;
   if (d.dodd !== BRIDGE_VERSION || typeof d.id !== "string" || d.id.length > 100) return null;
@@ -54,6 +85,10 @@ export function bridgeMessage(data: unknown): { id: string; type: "ready" | "res
     case "navigate": return typeof d.href === "string" ? { id: d.id, type: "navigate", href: d.href } : null;
     // Only the action name and its input pass; a confirmation, route, method or header the frame adds is dropped.
     case "action": return typeof d.action === "string" && d.action.length <= 64 ? { id: d.id, type: "action", action: d.action, input: d.input ?? null } : null;
+    case "folds": {
+      const folds = foldList(d.folds);
+      return folds && stands(d.all) ? { id: d.id, type: "folds", all: d.all, folds } : null;
+    }
     default: return null;
   }
 }

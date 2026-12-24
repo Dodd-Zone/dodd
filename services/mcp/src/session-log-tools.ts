@@ -11,6 +11,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { z } from "zod";
+import { HEADER_TOO_LARGE, isHeaderTooLarge } from "@dodd/core-lib/frontmatter";
 import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
 import { localDate } from "@dodd/core-lib/local-date";
 import { checkpointFile, findSecrets, GENERAL_MISSION, GENERAL_MISSION_README, isWritableSessionFolder, newSessionFolderName, parseFrontmatter, parseHome, parseLog, resolveSessionHome, SESSION_ID_KEYS, sessionIdsInHead, validateLog } from "@dodd/lessons";
@@ -47,6 +48,10 @@ export function withSessionId(text: string, sessionId: string): string {
   const row = !("session_id" in taken) ? `session_id: ${sessionId}` : !("session_ids" in taken) ? `session_ids: [${sessionId}]` : null;
   return row ? text.replace(/^---\r?\n/, (m) => `${m}${row}\n`) : text;
 }
+
+/** Whether the frontmatter of a sent text is above the limit for its size. Broken YAML is no reason to refuse one: an
+ *  unreadable old log is carried over with it (wouldDrop). Any other first line gets a frontmatter of its own (withSessionId). */
+const tooLarge = (text: string) => /^---\r?\n/.test(text) && isHeaderTooLarge(text);
 
 /** The first part of `rel` (content-relative) that does not lead where it says, or null: a link,
  *  which could send the log outside content/ or into another mission, or (on Windows) a short name
@@ -150,10 +155,13 @@ export function writeSessionLog(workspaceRoot: string, a: SessionLogArgs, now = 
   }
   const keyValues = findings.filter((f) => f.kind === "key-value").map((f) => `line ${f.line}: a credential-named key with a value; check it is not a real one`);
 
+  // The limit for its size holds for the text as it was sent, and with the session's row.
+  if (tooLarge(a.content)) return fail(`the frontmatter can't be read: ${HEADER_TOO_LARGE}. Nothing was written`);
   // The session id in the frontmatter must be this session's.
   const { ids } = namedSessions(lines(a.content));
   if (ids.length && !ids.includes(a.session_id)) return fail(`the frontmatter names another session (${ids[0].slice(0, 8)}…), not ${a.session_id.slice(0, 8)}…`);
   const text = withSessionId(a.content, a.session_id);
+  if (tooLarge(text)) return fail(`the frontmatter can't be read once your session is in it: ${HEADER_TOO_LARGE}. Nothing was written`);
   // The folder lookup reads ids line by line: a log it cannot find the caller in would lose its session.
   if (!sessionIdsInHead(text).includes(a.session_id)) {
     return fail(`your session id cannot be found in the frontmatter the way logs are looked up: put \`session_id: ${a.session_id}\` on a row of its own, and any other sessions in \`session_ids: [<id>, <id>]\``);
@@ -226,6 +234,9 @@ export function writeSessionLog(workspaceRoot: string, a: SessionLogArgs, now = 
   let replaced = false;
   if (existsSync(fileAbs)) {
     replaced = true;
+    if (isHeaderTooLarge(readFileSync(fileAbs, "utf8"))) {
+      return fail(`the log that is there can't be read: ${HEADER_TOO_LARGE}. Nothing was changed: shorten its header by hand, then write again`, { file: `content/${fileRel}` });
+    }
     if (a.kind === "interaction-log") {
       const old = sessionIdsInHead(readFileSync(fileAbs, "utf8").slice(0, 2000));
       if (old.length && !old.includes(a.session_id)) return fail(`${kind.file} there belongs to another session`);

@@ -13,7 +13,7 @@
 //   fired.jsonl       one line per injection (the success measure reads this)
 //   sessions/<k>.json lesson ids already injected for one session + agent
 
-import { readData, splitFrontmatter } from "../../core-lib/src/frontmatter.mjs";
+import { HEADER_TOO_LARGE, isHeaderTooLarge, readData, splitFrontmatter } from "../../core-lib/src/frontmatter.mjs";
 import { trimTrailingSlashes } from "../../core-lib/src/trim-text.mjs";
 import fs from "node:fs";
 import os from "node:os";
@@ -140,10 +140,11 @@ export function triggerLint({ tools = [], input = [], prompt = [], guard = null,
   return { deadTools, neverFires: deadTools && !prompt.length && !always, broadTool };
 }
 
-export function validateLesson(fm, id) {
+/** `headerTooLarge`: why there are no fields, when it is the limit for the header's size. */
+export function validateLesson(fm, id, headerTooLarge = false) {
   const errors = [];
   const warnings = [];
-  if (!fm) return { errors: ["no frontmatter, or it does not parse"], warnings };
+  if (!fm) return { errors: [headerTooLarge ? HEADER_TOO_LARGE : "no frontmatter, or it does not parse"], warnings };
   if (fm.type !== "lesson") errors.push(`type must be "lesson" (got ${JSON.stringify(fm.type)})`);
   if (!ID_RE.test(id)) errors.push(`folder name "${id}" must be lower-case letters, digits and -`);
   if (fm.id !== id) errors.push(`id must equal the folder name "${id}" (got ${JSON.stringify(fm.id)})`);
@@ -228,8 +229,8 @@ export function writeFileAtomic(file, text) {
   fs.renameSync(tmp, file);
 }
 
-/** Bumped whenever the index record shape changes, so old caches are rebuilt. */
-const INDEX_VERSION = 5;
+/** Bumped whenever the index record shape changes, or which headers are read, so old caches are rebuilt. */
+const INDEX_VERSION = 6;
 
 /** The problem id a damaged approval state is reported under. */
 export const ACTIVATION_PROBLEM_ID = "activations.json";
@@ -275,7 +276,7 @@ export function loadLessons(ws, { useCache = true } = {}) {
       stamps[name] = "missing";
     }
   }
-  // The parse of each current file: { fm, size } (fm null when it does not parse).
+  // The parse of each current file: { fm, size, headerTooLarge? } (fm null when it does not parse or is above the limit for its size).
   const indexFile = path.join(stateDirOf(ws), "lessons", "index.json");
   let parsed = null;
   if (useCache) {
@@ -292,7 +293,8 @@ export function loadLessons(ws, { useCache = true } = {}) {
       if (stamps[name] === "missing") continue;
       try {
         const text = fs.readFileSync(path.join(dir, name, "README.md"), "utf8");
-        parsed[name] = { fm: cacheable(parseFrontmatter(text)), size: text.length };
+        const fm = parseFrontmatter(text);
+        parsed[name] = { fm: cacheable(fm), size: text.length, ...(!fm && isHeaderTooLarge(text) ? { headerTooLarge: true } : {}) };
       } catch {
         parsed[name] = { fm: null, size: 0 };
       }
@@ -329,7 +331,7 @@ export function loadLessons(ws, { useCache = true } = {}) {
     const entry = entryOf(name);
     const p = stamps[name] === "missing" ? null : parsed[name] ?? { fm: null, size: 0 };
     const fm = p?.fm && typeof p.fm === "object" && !Array.isArray(p.fm) ? p.fm : null;
-    let { errors, warnings } = p ? validateLesson(fm, name) : { errors: ["README.md is missing"], warnings: [] };
+    let { errors, warnings } = p ? validateLesson(fm, name, p.headerTooLarge) : { errors: ["README.md is missing"], warnings: [] };
     // Problems always describe the current file, whatever is served.
     if (errors.length || warnings.length) problems.push({ id: name, errors, warnings });
     let record = null;

@@ -1,5 +1,6 @@
 // Why a content file can't be read, in words for a page.
 
+import { HeaderTooLargeError } from "@dodd/core-lib/frontmatter";
 import { invalidInWords, NO_JSON } from "@/lib/format/invalid-file";
 
 export const codeOf = (err: unknown) => (err as NodeJS.ErrnoException).code;
@@ -9,6 +10,7 @@ export const ofSystem = (err: unknown) => /^(E[A-Z0-9]+|UNKNOWN)$/.test(codeOf(e
 /** No path of this PC, which is in every message of the file system, and no words of the YAML parser. */
 export function why(err: unknown): string {
   if (ofSystem(err)) return `the system says ${codeOf(err)}`;
+  if (err instanceof HeaderTooLargeError) return err.message;
   const { code, linePos, message } = err as { code?: string; linePos?: { line: number }[]; message?: string };
   const line = linePos?.[0]?.line;
   const at = line ? ` (line ${line + 1})` : ""; // the parser starts after the first "---"
@@ -43,7 +45,8 @@ export const toRepair = (raw: string) => {
 
 /** What stopped a write, in words; nothing for a code that says no more to a person. */
 const STOPPED: Record<string, string> = {
-  EACCES: "Dodd isn't allowed to write there", EPERM: "Dodd isn't allowed to write there", EROFS: "the folder can only be read", EBUSY: "another program uses the file", ENOSPC: "the disk is full",
+  // Windows says EPERM of a file that another program holds open, too.
+  EACCES: "Dodd isn't allowed to write there", EPERM: "Dodd isn't allowed to write there or another program has the file open", EROFS: "the folder can only be read", EBUSY: "another program uses the file", ENOSPC: "the disk is full",
 };
 /** The same in a sentence that a store ends with the code: "The report couldn't be saved (ENOSPC)." */
 export const inWords = (text: string): string => text.replace(/ \((E[A-Z0-9_]+|UNKNOWN)\)/g, (_, code: string) => (Object.hasOwn(STOPPED, code) ? `: ${STOPPED[code]}` : ""));
@@ -52,18 +55,18 @@ export const inWords = (text: string): string => text.replace(/ \((E[A-Z0-9_]+|U
 export const settingsUnwritten = (whose: "workspace" | "computer", err: unknown): string | null => {
   if (!ofSystem(err)) return null;
   const code = codeOf(err)!;
-  return `The settings of this ${whose} can't be written${Object.hasOwn(STOPPED, code) ? `: ${STOPPED[code]}` : ""}. Check that their folder can be written to, then try again.`;
+  return `The settings of this ${whose} can't be written${Object.hasOwn(STOPPED, code) ? `: ${STOPPED[code]}` : ""}. ${(TO_DO[code] ?? CHECK_FOLDER).replace("its folder", "their folder")}`;
 };
 
 const CHECK_FOLDER = "Check that its folder can be written to, then try again.";
-const TO_DO: Record<string, string> = { EACCES: CHECK_FOLDER, EPERM: CHECK_FOLDER, EROFS: CHECK_FOLDER, ENOSPC: "Free some space, then try again.", EBUSY: "Try again in a moment." };
+const TO_DO: Record<string, string> = { EACCES: CHECK_FOLDER, EPERM: "Close what uses it, or check that its folder can be written to, then try again.", EROFS: CHECK_FOLDER, ENOSPC: "Free some space, then try again.", EBUSY: "Try again in a moment." };
 
 /** Why a file could not be written, and what to do, for the page. The whole message goes into the log. `done`: "moved to the trash". */
 export function cantWrite(what: string, err: unknown, done = "written"): string {
   const code = ofSystem(err) ? codeOf(err)! : "";
   const why = Object.hasOwn(STOPPED, code) ? `, because ${STOPPED[code]}` : "";
   const todo = TO_DO[code] ?? "Try again.";
-  return `${what} can't be ${done} now${why}. ${ofLock(err) || (todo === CHECK_FOLDER && inState(err)) ? "Check that the folder .dodd and what is in it can be written to, then try again." : todo}`;
+  return `${what} can't be ${done} now${why}. ${ofLock(err) || (todo.includes("its folder") && inState(err)) ? "Check that the folder .dodd and what is in it can be written to, then try again." : todo}`;
 }
 
 /** SQLite's own words, "unable to open database file": the stores take turns by a small database in .dodd/run. */

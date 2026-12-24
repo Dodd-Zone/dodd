@@ -6,9 +6,12 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useContext, useMemo, type ReactNode } from "react";
 import { Button, CodeBlock, CompareFiles, Disclosure, LocalTabs, PanelSection, RowFact, TextLink, Time, type ComparedFile } from "@dodd/ui";
+import type { CleanHtml } from "@dodd/ui/document/html";
 import { ListContext } from "@/components/page/record-context";
 import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
-import { askedWord, type ReviewAskedBy, type ReviewFile, type ReviewKind } from "@/lib/review-queue";
+import { RenderedDocument } from "@/components/ui/RenderedDocument";
+import { TECHNICAL } from "@/lib/feedback-words";
+import { askedWord, textTitle, type ReviewAskedBy, type ReviewFile, type ReviewKind } from "@/lib/review-queue";
 
 /** The time of the page, which is when its list was read. */
 export function useClock() {
@@ -94,7 +97,19 @@ export function Facts({ facts }: { facts: readonly { label: string; value: strin
   );
 }
 
+/** The document of an item. What an agent wrote beside its question has a box, as every text that isn't Dodd's. `asked`: the heading for the other kinds. */
+export const Words = ({ kind, text, asked, level }: { kind: ReviewKind; text: CleanHtml; asked: string; level: 2 | 3 }) => {
+  const title = textTitle(kind, asked), document = <RenderedDocument html={text} headingLevel={level === 2 ? 3 : 4} />;
+  return <PanelSection title={title} level={level}>{title === asked ? document : <div className="rq-theirs">{document}</div>}</PanelSection>;
+};
+
+/** One kind of evidence, under its name. */
+export function Part({ name, level, children }: { name: string; level: 2 | 3; children: ReactNode }) {
+  const Heading = level === 2 ? "h3" : "h4";
+  return <div className="rq-part"><Heading>{name}</Heading><ul className="rq-list">{children}</ul></div>;
+}
+
 /** Texts as somebody wrote them. */
 export function Texts({ texts, level }: { texts: readonly { label: string; value: string; code: boolean }[]; level: 2 | 3 }) {
-  return texts.map((t) => <PanelSection key={t.label} title={t.label} level={level}>{t.code ? <CodeBlock code={t.value} numbers={false} /> : <p className="rq-line rq-written rq-theirs">{t.value}</p>}</PanelSection>);
+  return texts.map((t) => t.label === TECHNICAL ? <div key={t.label} className="dodd-panel-section"><Disclosure label={t.label}><CodeBlock code={t.value} numbers={false} /></Disclosure></div> : <PanelSection key={t.label} title={t.label} level={level}>{t.code ? <CodeBlock code={t.value} numbers={false} /> : <p className="rq-line rq-written rq-theirs">{t.value}</p>}</PanelSection>);
 }

@@ -52,6 +52,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
 import { writeJsonAtomic } from '../../packages/core-lib/src/scheduler-lease.mjs';
+import { maskSecrets } from '../../packages/core-lib/src/mask-secrets.mjs';
 import { replaceTokens } from '../../packages/core-lib/src/token-shapes.mjs';
 import { FETCH_MS, carryOnce } from './council-carry.mjs';
 import { judgeGroup } from './council-gate.mjs';
@@ -133,8 +134,8 @@ export function skipReason(cur, botId, state, description) {
 // The word after "Bearer" or "token", except in a JSON parse error, which names one character (Unexpected token '<', ...).
 const NAMED_VALUE = /\b(Unexpected token\s+(?:'.{1,2}'|\S)(?=,?(?:\s|$)))|\b(Bearer|token)\s+\S+/gi;
 
-/** An error for the run record: its first line, any token-shaped text masked, capped at 200 characters. */
-export const shortError = (e) => replaceTokens(String(e?.message ?? e).split('\n')[0], () => '<redacted>', { loose: true })
+/** An error for the run record: its first line, secrets masked (the shared masker, and any word after "token"), capped at 200 characters. */
+export const shortError = (e) => replaceTokens(maskSecrets(String(e?.message ?? e).split('\n')[0], () => '<redacted>'), () => '<redacted>', { loose: true })
   .replace(NAMED_VALUE, (all, parseError, word) => parseError ?? `${word} <redacted>`)
   .slice(0, 200);
 

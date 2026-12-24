@@ -145,6 +145,19 @@ try {
   const restored = JSON.parse(fs.readFileSync(path.join(c2, "settings.json"), "utf8"));
   check("undo: restores exact previous statusLine", restored.statusLine.command === "npx -y ccstatusline@latest" && restored.statusLine.padding === 0, restored);
 
+  // --undo over a damaged file: refused, the file named, nothing written.
+  const c2b = path.join(tmp, "claude2b");
+  fs.mkdirSync(c2b, { recursive: true });
+  const damaged = '{ "permissions": { "allow": [] },\n';
+  fs.writeFileSync(path.join(c2b, "settings.json"), damaged);
+  const good = JSON.stringify({ mcpServers: { dodd: { type: "http", url: "http://127.0.0.1:38474/mcp/claude-code" } } });
+  fs.writeFileSync(path.join(c2b, ".claude.json"), good);
+  const undone = spawnSync(process.execPath, [path.join(HERE, "claude-sync.mjs"), "--undo", "--yes", "--claude-config-dir", c2b, "--claude-json", path.join(c2b, ".claude.json")], { encoding: "utf8", env: { ...process.env, DODD_HOME: "" } });
+  check("undo: a damaged settings.json is named and nothing changes",
+    undone.status !== 0 && (undone.stdout + undone.stderr).includes(path.join(c2b, "settings.json"))
+      && fs.readFileSync(path.join(c2b, "settings.json"), "utf8") === damaged && fs.readFileSync(path.join(c2b, ".claude.json"), "utf8") === good,
+    undone.stdout + undone.stderr);
+
   // 4. claude-sync.mjs MCP registration: HTTP default, preserves other servers, stdio->HTTP migration, undo, --stdio
   const c3 = path.join(tmp, "claude3");
   const cj = path.join(tmp, "claude3.json");

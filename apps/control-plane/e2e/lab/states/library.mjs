@@ -25,6 +25,11 @@ export const P22 = {
     code: { change: (kit) => learning(kit, "some-code", "Replay a dead letter", `\`\`\`js\nexport async function replay(event) {\n  const answer = await send(event, { retries: 3, waitMs: 250 });\n  if (!answer.ok) throw new Error("the partner did not answer");\n}\n\`\`\`\n\nRun it with \`node replay.mjs\`.`), url: opened("some-code"), expect: "the partner did not answer" },
     "large-file": { change: (kit) => learning(kit, "a-large-one", "Every payout of the year", Array.from({ length: 4000 }, (_, i) => `- Payout ${i + 1} went out on time.`).join("\n")), url: opened("a-large-one"), expect: "Payout 1 went out on time." },
     "broken-link": { url: at(idOf.mission("2026-12-01-payout-audit")), expect: "never-written (no document has this name)" },
+    "link-card": {
+      height: 2400, // the card closes when the window changes its size, as the lab's does for a long page
+      change: (kit) => learning(kit, "a-link", "What the audit found", "It began with [[2026-12-01-payout-audit]]."), url: opened("a-link"),
+      act: async ({ page }) => { const link = page.locator("a.wiki-link").first(); await link.waitFor(); await link.focus(); }, expect: (page) => page.locator(".dodd-link-card").getByText("Active"),
+    },
     "newer-file": "not on this page: a note is edited in the Inbox (changed-elsewhere of P14)",
     "search-fails": { url: "/library?q=zanzibar", before: (page) => page.route("**/api/search?*", (route) => route.fulfill({ status: 500, body: "{}" })), expect: "The text of documents can't be searched now." },
     loading: { hold: NEWEST, expect: "Loading documents", never: NEWEST },

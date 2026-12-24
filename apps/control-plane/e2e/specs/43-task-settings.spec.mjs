@@ -378,6 +378,7 @@ flow("task-settings.locked", { server: "empty", kinds: ["desktop", "phone"] }, a
   await button(page, "Restore An idea for the rate page").press("Enter"); // the page is read again after it
   await says(page, "This can't be saved until content/tasks/settings.yaml is repaired");
   assert.deepEqual([await button(page, "Save changes").count(), await names(page, "Status").nth(1).inputValue()], [0, "Next"]);
+  assert.deepEqual([await button(page, "Discard").count(), await button(page, "Discard mine").count()], [1, 0], "there is no other text to choose");
   await expectAccessible(page);
   put(FILE, SETTINGS);
   await form(page).getByRole("button", { name: "Retry" }).first().press("Enter");
@@ -390,7 +391,7 @@ flow("task-settings.locked", { server: "empty", kinds: ["desktop", "phone"] }, a
   await button(page, "Save changes").waitFor();
   put("content/projects/kite/project.yaml", "version: [\n");
   await button(page, "Restore NOVA-71").press("Enter");
-  await says(page, "This can't be saved until each project file can be read");
+  await says(page, "This can't be saved until each project file can be used");
   assert.deepEqual([await button(page, "Save changes").count(), await names(page, "Status").nth(1).inputValue()], [0, "Soon"]);
   fs.rmSync(path.join(ws, "content/projects/kite"), { recursive: true });
   await form(page).getByRole("button", { name: "Retry" }).first().press("Enter");

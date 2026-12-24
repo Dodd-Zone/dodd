@@ -40,8 +40,9 @@ export function useTaskMoves(reread: () => void) {
     const end = await setProperty(now, "status", to, now.status, ...sent).then(
       (stored): Pick<Move, "state" | "stored"> => ({ state: "saved", stored }),
       (err: unknown): Pick<Move, "state" | "stored"> => {
-        toast(`“${task.title}” was not moved: ${reasonOf(err)}`, { tone: "error" });
-        return { state: err instanceof ChangedElsewhere ? "changed" : "failed" };
+        const changed = err instanceof ChangedElsewhere;
+        toast(`“${task.title}” was not moved: ${reasonOf(err)}${changed ? ". See where it stands now, then move it again if it should go" : ""}`, { tone: "error" });
+        return { state: changed ? "changed" : "failed" };
       },
     );
     setMoves((all) => {

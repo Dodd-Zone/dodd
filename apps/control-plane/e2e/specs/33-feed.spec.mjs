@@ -458,7 +458,7 @@ flow("feed.states", { server: "empty" }, async ({ page, phone, go }) => {
     await go(url());
     const alert = page.locator(".feed").getByRole("status").filter({ hasText: "can't be read" }).first();
     await alert.waitFor();
-    assert.match(await alert.textContent(), /Some of this page can't be read: Releases, Settings/);
+    assert.match(await alert.textContent(), /Some of this page can't be read: Releases, Task settings/);
     await page.locator(".feed").locator("summary", { hasText: "2 sources" }).press("Enter"); // an alert refuses the pointer at first
     await page.getByText("The task settings can't be read, so closed tasks, states and projects may show wrongly.").waitFor();
     await total(page, 50);

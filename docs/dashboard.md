@@ -162,7 +162,7 @@ The look is Carbon, the v0.50 design system.
 - **Parts.** What a page is drawn with comes from the component library, `@dodd/ui` (`packages/ui`): buttons, fields, pickers, rows, tags, states,
   charts, dialogs and sheets, each with its CSS and its examples there. How lists, records, forms and tabs are put together is
   [the page kit](dashboard/page-kit.md). `components/ui/` holds what belongs to the dashboard: `PageHeading` (`PageFrame.tsx`), `TabStrip`,
-  `RefreshControl`, `RenderedDocument`, and pieces from before the library, some in `components/primitives/`. New code takes the library's.
+  `RenderedDocument`, and pieces from before the library, some in `components/primitives/`. New code takes the library's.
 - **Loading and errors.** Page-level loading is `PageLoading`, or the skeleton that a list page names. A page that throws shows
   `app/error.tsx` inside the shell instead of Next's default page: an alert with "Dodd could not show this page.", what to do, **Retry** (it
   refreshes the route's server render, then resets; `reset()` alone re-renders the failed response) and **Go to Overview**. The fold
@@ -282,7 +282,7 @@ choice is kept in the browser's storage, key `dodd.shortcuts`); Ctrl K and Esc a
 | `?` | global | The list of the keys, with their switch |
 | `n` | global | [Capture](dashboard/capture.md) |
 | `1`-`7` | global | Go to the nth destination (Overview 1, Review 2, Projects 3, Work 4, Knowledge 5, Activity 6, System 7) |
-| `j` / `k` | the lists of the page kit (but not Providers, whose rows are no links), a roadmap's steps, the board | Next / previous row. A record that is open beside the list moves along |
+| `j` / `k` | the lists of the page kit, a roadmap's steps, the board | Next / previous row. A record that is open beside the list moves along |
 | ↑ / ↓ | the same without the board, from a row or the title of the open record | The same |
 | `/` | the lists of the page kit that have a search, a roadmap's steps | Focus search |
 | Enter | a row | Open it |
@@ -346,7 +346,7 @@ Ids are workspace-relative paths without `content/`, for example
 | --- | --- |
 | `GET /items?view&kind&job&status&tag&q` | List items with counts. |
 | `GET /items/render?id=` | One item as HTML. No page asks it. |
-| `GET /items/preview?id=` | Hover card. |
+| `GET /items/preview?id=` | The card of a link in an open document: title, kind, status, date and the start of its text. |
 | `POST /items/create` | Make a typed item: `{kind, slug, title?, domain?}`. No page asks it: the Inbox makes one from a note. |
 | `POST /items/move-inbox` | Turn an inbox note into a typed item: `{id, toKind, toSlug?, toDomain?}`. Its title, text and properties go along, and the note moves to `inbox/triaged/` (`archivedAs`) with `filed_as` and `filed_kind`. A note that can't be read is refused (409) and stays. `warning` in the answer: the item was made, but the note is still in the inbox. |
 | `POST /missions/move` | Set a mission's `status:`. 409 when `fromStatus` is another one by now. |

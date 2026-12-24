@@ -25,7 +25,8 @@ const sync = { 'claude-code': 'claude-sync', codex: 'codex-sync', antigravity: '
 const actions = Object.keys(scripts);
 const help = 'node <stable-core>/ops/scripts/dodd.mjs <action> [--ws <workspace>] [--core <checkout>] [--plan --json] [backend arguments]\n' +
   actions.join(' | ') + '\nstart [--background | -d [--timeout <seconds>]] [--restart]; logs [-f] [--lines <n>] [--component <name>]; status [--json]' +
-  '\nsync <claude-code|codex|antigravity>; hook <harness> <mode>. Use -- to pass remaining arguments literally.';
+  '\nsync <claude-code|codex|antigravity>; hook <harness> <mode>. Use -- to pass remaining arguments literally.' +
+  '\nsetting-names <file> prints the names in a settings file, never a value (setting-names --help).';
 
 function parse(action, argv) {
   const end = argv.indexOf('--');
@@ -81,6 +82,8 @@ export async function main(input) {
   const [action, ...tail] = input.slice(offset);
   const argv = [...prefix, ...tail];
   if (!action || action === '--help' || action === '-h') { console.log(help); return action ? 0 : 2; }
+  // Reads one file and nothing of the install, so it needs no workspace and no plan.
+  if (action === 'setting-names') return (await import('./setting-names.mjs')).main(tail);
   const report = { action: actions.includes(action) ? action : null, platform: process.platform, arch: process.arch,
     strategy: null, prerequisites: [], status: 'ready' };
   let options;
@@ -115,7 +118,12 @@ export async function main(input) {
       backend('setup', script('setup'), ['--core', core, ...(options.ws ? ['--ws', options.ws] : []), ...args]);
     } else if (action === 'sync') {
       const host = args.shift();
-      if (!Object.hasOwn(sync, host)) throw new Error('unsupported-harness-mode');
+      if (!Object.hasOwn(sync, host)) {
+        if (options.plan) throw new Error('unsupported-harness-mode');
+        const lead = host && !host.startsWith('-') ? `Dodd does not know the program "${host}".` : 'Name the program to connect.';
+        console.error(`${lead} Type one of: ${Object.keys(sync).map((h) => `dodd sync ${h}`).join(', ')}.`);
+        return 2;
+      }
       backend(sync[host], script(sync[host]), ['--core', core, ...(ws ? ['--ws', ws] : []), ...args]);
     } else if (action === 'hook') {
       const [host, mode] = args.splice(0, 2);

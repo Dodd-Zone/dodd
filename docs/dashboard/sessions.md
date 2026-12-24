@@ -25,7 +25,7 @@ No event says that a session began or went on, so the page reads the list again 
 the middle what was said and done, on the right its details. From 1500px on these are three panes that scroll by themselves; in a narrower
 window the details are a fold above the transcript, and on a phone the session is the page.
 
-- **The transcript** shows the text as written; secret-looking values are masked only in the tool calls and what came back from them. Who wrote what the agent was asked stands above it: Me, Another agent, Schedule, Job, or the
+- **The transcript** shows the text as written, but secret-looking values are masked: in what was said, in the tool calls and in what came back from them. Who wrote what the agent was asked stands above it: Me, Another agent, Schedule, Job, or the
   Main agent of a subagent. The tool calls between two answers are one line that unfolds ("Ran 3 tools: read 2 files, searched": only what was done, and numbers only where every call is known), with the failed and the refused ones counted and
   what came back from them: the first 100, and up to 100 later ones that failed or were refused. A subagent stands where it was started and leads to its own session. Of a very long session the middle is
   left out, and the place says how many messages that are; the search finds nothing there.
@@ -42,7 +42,8 @@ window the details are a fold above the transcript, and on a phone the session i
 **What can't be read is named** above the list, and the rest stays: a transcript folder, a file in one, the history of job runs, a task file,
 the session logs. A folder that takes longer than 20 seconds to read is named, too, with its sessions as they were read last; it is waited for
 once, then read again in the background, at most twice a minute, so that no page waits for it each time.
-A folder that does not exist (the agent never ran here) is no error. Sessions of Antigravity are not in this list.
+A tool's own folder that does not exist (the agent never ran here) is no error. A further folder that you listed and that is not there
+is named. Sessions of Antigravity are not in this list.
 
 Old addresses lead here: `/sessions/codex` and `/sessions/claude` to the filter Where, `?id=` to the open session.
 
@@ -53,7 +54,7 @@ Old addresses lead here: `/sessions/codex` and `/sessions/claude` to the filter 
 
 **More than one transcript folder.** A tool that keeps a separate Claude config
 dir or Codex home per profile (T3 Code does) writes its sessions outside the
-folder above. List those folders under `agentHomes` in the private
+folder above. Add those folders on System > Providers ([providers.md](providers.md)), or list them under `agentHomes` in the private
 `.dodd/machine.yaml` ([project-context.md](../project-context.md)):
 
 ```yaml
@@ -61,6 +62,8 @@ version: 1
 agentHomes:
   claude:
     extraHomes: ['<absolute path of a Claude config dir, the one that holds projects/>']
+    names: # optional, what Providers calls them
+      '<the same path>': 'Second computer'
   codex:
     extraHomes: ['<absolute path of a Codex home, the one that holds sessions/>']
 ```

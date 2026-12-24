@@ -36,3 +36,30 @@
 .dodd-library-record .dodd-task-links > li > span:not(:first-child) { flex: none; max-width: 50%; color: var(--dodd-color-text-muted); }
 .dodd-library-record .dodd-task-links [data-part='problem'] { color: var(--dodd-color-amber); }
 .dodd-library-record > .dodd-panel-section > * { max-width: var(--dodd-size-reading-width); }
+
+/* What a link in an open document leads to, under the pointer or with the focus (LinkPreview.tsx). The pointer goes through it to the text below. */
+.dodd-link-card {
+  position: fixed;
+  z-index: 1000;
+  box-sizing: border-box;
+  display: grid;
+  gap: var(--dodd-space-sm);
+  width: 340px;
+  max-width: calc(100vw - 2 * var(--dodd-space-sm));
+  padding: var(--dodd-space-md) var(--dodd-space-lg);
+  border: var(--dodd-border-width) solid var(--dodd-color-separator);
+  border-radius: var(--dodd-radius-md);
+  background: var(--dodd-color-raised);
+  color: var(--dodd-color-text-secondary);
+  font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family);
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+.dodd-link-card > p { margin: 0; }
+.dodd-link-card > [data-part='facts'] { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dodd-space-xs) var(--dodd-space-sm); }
+.dodd-link-card > [data-part='facts'] > .dodd-time { margin-inline-start: auto; color: var(--dodd-color-text-muted); }
+/* The card has the colour of a tag. */
+.dodd-link-card .dodd-tag > [data-part='label'] { background: var(--dodd-color-surface); }
+.dodd-link-card > [data-part='title'] { color: var(--dodd-color-text); font: var(--dodd-type-row-title-weight) var(--dodd-type-row-title-size) / var(--dodd-type-row-title-line) var(--dodd-type-row-title-family); }
+.dodd-link-card > [data-part='replaced'] { color: var(--dodd-color-amber); }
+.dodd-link-card > [data-part='text'] { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 6; }

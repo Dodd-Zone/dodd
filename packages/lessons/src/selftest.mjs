@@ -27,13 +27,13 @@ import {
   validateLesson,
 } from "./store.mjs";
 import { editFrontmatter, renderDoc } from "./edit.mjs";
-import { activationsFile, createBaseline } from "./activation.mjs";
+import { activationsFile, createBaseline, currentLesson } from "./activation.mjs";
 import { extractFromLog, extractImprovements, isSchema3Summary, listLogs, parseLog, validateCandidate, validateLog } from "./logs.mjs";
 import { scaling } from "../../core-lib/src/scaling-cost.mjs";
 import { findSessionFolder, parseHome, resolveSessionHome } from "./session-home.mjs";
 import { listSessionFolders, parseSessionPath } from "./session-roots.mjs";
-import { listMemoryCandidates, memoryDirFor, projectKey } from "./memory.mjs";
-import { acceptCandidate, addCandidate, applyEscalation, escalationReport, mergeCandidate, mutateQueue, readQueue, rejectCandidate, runIntake, suggestCandidate, suggestCandidates } from "./queue.mjs";
+import { listMemoryCandidates, markMemoryMoved, memoryDirFor, projectKey } from "./memory.mjs";
+import { acceptCandidate, addCandidate, applyEscalation, escalationReport, mergeCandidate, mutateQueue, readQueue, rejectCandidate, runIntake, suggestCandidate, suggestCandidates, verifyLesson } from "./queue.mjs";
 import { citeEntry, parseSources, resolveSource } from "./sources.mjs";
 import {
   markProposalDone,
@@ -245,6 +245,21 @@ fs.mkdirSync(path.join(ws, "content", "vault", "lessons", "_template"), { recurs
   check("outside a workspace the hook is silent", (() => { const r = runHook("prompt", { session_id: "x", cwd: os.tmpdir(), prompt: "kafka" }); return r.status === 0 && r.out === null; })());
   check("bad stdin is silent", (() => { const r = spawnSync(process.execPath, [HOOK, "prompt"], { input: "not json", encoding: "utf8", env: HOOK_ENV }); return r.status === 0 && r.stdout === ""; })());
   check("an unknown mode is silent", (() => { const r = spawnSync(process.execPath, [HOOK, "nope"], { input: "{}", encoding: "utf8", env: HOOK_ENV }); return r.status === 0 && r.stdout === ""; })());
+  // A header above the limit (100,000 characters when written out) is one that can't be read: that lesson is left out and
+  // named, and the session goes on with the others.
+  const says = {};
+  const sized = (chars) => ["---", "type: lesson", "id: other", "title: Other", "summary: Summary for other.", "category: behaviour", "always: true", "status: active", "severity: medium", "created: 2026-10-01", "last_verified: 2026-10-23", `note: &n ${"n".repeat(chars)}`, `notes: [${Array(80).fill("*n").join(", ")}]`, "---", ""].join("\n");
+  for (const [name, text] of [["under", sized(1000)], ["over", sized(1300)], ["broken", "---\ntype: lesson\nid: [unclosed\n---\n"]]) {
+    const at = makeWorkspace(`header-${name}`);
+    writeLesson(at, "good", { category: "behaviour", always: true, triggers: {} });
+    writeLesson(at, "other", {}, text);
+    const r = runHook("session-start", { session_id: "z", cwd: at, source: "startup" });
+    const { lessons, problems } = loadLessons(at);
+    says[name] = { status: r.status, stderr: r.stderr, good: JSON.stringify(r.out).includes("Summary for good"), other: JSON.stringify(r.out).includes("Summary for other"), loaded: lessons.map((l) => l.id).join(), errors: problems.filter((p) => p.errors.length).map((p) => p.id).join(), prompt: runHook("prompt", { session_id: "z", cwd: at, prompt: "hello" }).status };
+  }
+  const goesOn = { status: 0, stderr: "", good: true, other: false, loaded: "good", errors: "other", prompt: 0 };
+  check("a header just under the limit gives its lesson", JSON.stringify(says.under) === JSON.stringify({ ...goesOn, other: true, loaded: "good,other", errors: "" }), JSON.stringify(says.under));
+  check("a header above the limit stops no session: the hook does as with broken YAML", [says.over, says.broken].every((s) => JSON.stringify(s) === JSON.stringify(goesOn)), JSON.stringify(says));
   const empty = makeWorkspace("empty");
   check("a workspace with no lessons is silent", runHook("session-start", { session_id: "y", cwd: empty, source: "startup" }).out === null);
 }
@@ -1180,6 +1195,64 @@ const sig = (o) => Object.entries(o).map(([k, v], i) => `${i === 0 ? "  - " : " 
   const t = fs.readFileSync(f, "utf8");
   check("editFrontmatter keeps comments and the body", t.includes("# a comment") && t.includes("# inline") && t.endsWith("\n\nBody stays.\n") && t.includes("last_verified: 2026-10-23"), t);
   check("renderDoc writes frontmatter and body", renderDoc({ a: 1 }, "B").startsWith("---\na: 1\n---\n"));
+}
+
+// ---- a header above the limit is not edited, and an edit does not lead above it
+{
+  const w = makeWorkspace("header-edits");
+  const file = path.join(w, "content", "vault", "lessons", "large", "README.md");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const yaml = `---\ntitle: X\nnote: &n ${"n".repeat(1300)}\nnotes: [${Array(80).fill("*n").join(", ")}]\n---\n\nBody stays.\n`;
+  const json = `---json\n${JSON.stringify({ title: "X", note: "n".repeat(100_000) })}\n---\nBody stays.\n`;
+  const nearly = `---\ntitle: X\nnote: ${"n".repeat(99_960)}\n---\n\nBody stays.\n`;
+  const nearlyJson = `---json\n${JSON.stringify({ title: "X", note: "n".repeat(99_960) })}\n---\nBody stays.\n`;
+  const { cid } = addCandidate(w, { source: { kind: "migration", path: "x" }, draft: { title: "Merge me", summary: "s" } });
+  for (const [kind, text] of [["YAML", yaml], ["JSON", json], ["YAML, just under", nearly], ["JSON, just under", nearlyJson]]) {
+    for (const [name, edit] of [["verifying", () => verifyLesson(w, "large")], ["merging into", () => mergeCandidate(w, cid, "large")], ["moving", () => markMemoryMoved(file, "large")]]) {
+      fs.writeFileSync(file, text);
+      let said = "";
+      try {
+        edit();
+      } catch (e) {
+        said = e.message;
+      }
+      check(`${name} a file with a large header is refused and changes nothing (${kind})`, /too large/.test(said) && fs.readFileSync(file, "utf8") === text, said || "no error");
+    }
+  }
+  check("the candidate still waits after the refusals", readQueue(w).items.find((i) => i.cid === cid)?.status === "pending");
+  // A new lesson has the same limit: just under it the candidate is accepted, above it nothing is written and it still waits.
+  for (const [name, words, accepted] of [["just under", 10_900, true], ["above", 11_500, false]]) {
+    const id = `accept-${accepted}`;
+    const one = addCandidate(w, { source: { kind: "migration", path: id }, draft: { title: `Accept ${accepted}`, summary: "s", triggers: { prompt: Array.from({ length: words }, (_, i) => `w${10_000 + i}`) } } });
+    let said = "";
+    try {
+      acceptCandidate(w, one.cid, { id });
+    } catch (e) {
+      said = e.message;
+    }
+    const written = fs.existsSync(path.join(w, "content", "vault", "lessons", id)), status = readQueue(w).items.find((i) => i.cid === one.cid)?.status;
+    check(`a candidate whose lesson has a header ${name} the limit is ${accepted ? "accepted" : "refused with the reason, and still waits"}`, accepted ? written && status === "accepted" : /too large.*100,000/.test(said) && !written && status === "pending", `${said || "no error"} ${written} ${status}`);
+  }
+}
+
+// ---- the kept index of an earlier version is not used: it can hold a header that is refused now
+{
+  const w = makeWorkspace("header-index");
+  writeLesson(w, "large", { category: "behaviour", always: true, triggers: {} });
+  loadLessons(w);
+  const file = path.join(w, "content", "vault", "lessons", "large", "README.md");
+  const indexFile = path.join(w, ".dodd", "lessons", "index.json");
+  const kept = JSON.parse(fs.readFileSync(indexFile, "utf8"));
+  fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace("\n---\n", `\nnote: &n ${"n".repeat(1300)}\nnotes: [${Array(80).fill("*n").join(", ")}]\n---\n`));
+  const { mtimeMs, size } = fs.statSync(file);
+  fs.writeFileSync(indexFile, JSON.stringify({ ...kept, version: 5, stamps: { large: `${mtimeMs}:${size}` } }));
+  const { lessons, problems } = loadLessons(w);
+  check("an index kept by an earlier version is read anew", lessons.length === 0 && problems.some((p) => p.id === "large" && p.errors.length), JSON.stringify({ lessons: lessons.map((l) => l.id), problems }));
+  const reasons = (from) => from.map((p) => p.errors.join()).join();
+  check("the lesson is named with the size as the reason, from the index, too", [problems, loadLessons(w).problems].every((from) => /^the header is too large.*100,000/.test(reasons(from))), reasons(problems));
+  check("and so is the lesson on its own", /^the header is too large.*100,000/.test(currentLesson(w, "large").errors.join()), currentLesson(w, "large").errors.join());
+  fs.writeFileSync(file, "---\ntype: lesson\nid: [unclosed\n---\n");
+  check("one that can't be parsed keeps its own reason", reasons(loadLessons(w).problems) === "no frontmatter, or it does not parse", reasons(loadLessons(w).problems));
 }
 
 // --- migration coverage: which known-issues rows and gotchas no lesson covers ---

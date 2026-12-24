@@ -7,6 +7,9 @@ const inside = (page) => page.frameLocator(".dodd-project-document iframe");
 /** What stands in the frame, once it is seen. */
 const shows = (text) => (page) => inside(page).getByText(text);
 const press = (page, name) => inside(page).getByRole("button", { name }).click({ delay: 100 });
+const TITLE = "Payments audit, December";
+/** The report is open, and then something happens to its file. */
+const whileOpen = (then) => async ({ listening, ...kit }) => { await inside(kit.page).getByText(TITLE).waitFor(); await listening(); then(kit); };
 const approved = ({ ws }) => approveApp(ws);
 const wide = `<table><tr>${Array.from({ length: 30 }, (_, i) => `<td>Column-${i + 1}</td>`).join("")}</tr></table><p>${"Everything-in-one-word-without-a-place-to-break-".repeat(8)}</p>`;
 
@@ -17,6 +20,8 @@ export const P21 = {
     default: { expect: ["report from the project folder", shows("Payments audit, December")] },
     app: { url: at("app"), change: approved, expect: shows("Nothing asked yet") },
     "file-missing": { url: at("gone"), expect: "This report file is missing: reports/bank-contracts.html" },
+    "changed-while-open": { once: true, act: whileOpen(({ put }) => put(REPORT, report("Payments audit, corrected"))), expect: ["This report has a newer version.", "Show it", shows(TITLE)] },
+    "gone-while-open": { once: true, act: whileOpen(({ remove }) => remove(REPORT)), expect: ["This report file is missing: reports/payments-audit.html", shows(TITLE)] },
     "not-approved": { url: at("app"), change: ({ ws }) => startApprovals(ws), expect: ["Waiting for approval", "Review"] },
     "newer-waits": { url: at("app"), change: ({ ws, put }) => { approveApp(ws); put(`${APP}/index.html`, app("Payout desk 2")); }, expect: ["Another version of this app waits for approval. This is the approved one.", shows("Payout desk")], never: shows("Payout desk 2") },
     "never-approved": { url: at("app"), expect: ["This app waits for your approval.", "Review"] },
