@@ -182,7 +182,7 @@ async function main() {
       "@dodd/jobs": ["discoverJobDefinitions", "loadWorkspaceConfig"],
       "@dodd/lessons": ["ActivationRecord", "ApprovalEntry", "ID_RE", "LESSONS_DIR", "QueueItem", "PendingReview", "ProposalItem", "Triggers", "broadPrompts", "changesAskedOf", "currentLesson", "currentSetPreview", "entryProblem", "heldOrder", "lessonFromCandidate", "lessonNames", "parseFrontmatter", "readActivationState", "readProposals", "readQueue", "shownDigest", "splitFrontmatter", "validateLesson"],
       "@dodd/lessons/session-roots": ["parseSessionPath", "sessionIdsInHead"],
-      "@dodd/activation": ["PendingGroup", "SKILL_ROOTS", "currentSetPreview", "pendingGroups", "sha256"], "@dodd/project-context": ["ProjectUpdateSummary"],
+      "@dodd/activation": ["PendingGroup", "SKILL_ROOTS", "currentSetPreview", "pendingGroups", "requestsFile", "scanViews", "sha256", "stateFile"], "@dodd/project-context": ["ProjectUpdateSummary"],
       "@dodd/roadmaps/types": ["ResolvedRoadmap", "RoadmapSummary"], "@dodd/roadmaps/waiting": ["countsAsWaiting"], "@dodd/core-lib/inbound-contract": ["parseInboundDecisionId"],
       "@/lib/data/inbound": ["buildInboundFeed", "inboundCachedDecisions"], "@/lib/data/proposals": ["getProposalsState"], "@/lib/data/roadmaps": ["isRefused", "loadRoadmap", "loadRoadmaps"], "@/lib/data/tasks": ["taskStore", "workspaceTimeZone"], "@/lib/zone-time": ["dateInZone"],
       "@/lib/data/inbound-archive": ["readArchive"], "@/lib/data/review-item": ["loadReviewItem"], "@/lib/data/review-asked": ["candidateAsked", "commandLines", "ideaAsked"],

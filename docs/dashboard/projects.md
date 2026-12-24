@@ -8,7 +8,7 @@ Review for that project, not only questions. The task numbers are those of Tasks
 
 - "3+" means that something could only be read in part, so at least 3 wait. The numbers of tasks say it too, while a task
   file of the project can't be read. What belongs to no project (Inbound, lessons, feedback reports, an update of a project
-  that was removed) or to another one (its task, its question) adds no "+".
+  that was removed, the set of approved skills) or to another one (its task, its question, its app) adds no "+".
 - A number that can't be read is a dash, never 0: the counter or the tasks can't be read, or none was found while something
   that could hold one can't be read (a knowledge update, an approval, a roadmap, or a question that this project could have
   asked).

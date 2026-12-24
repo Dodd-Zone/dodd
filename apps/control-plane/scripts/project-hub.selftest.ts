@@ -374,14 +374,30 @@ void (async () => {
     assert.deepEqual([feedback.is("DUO"), feedback.view.rows.filter((p) => p.atLeast)], [[0, "Quiet"], []]);
     await samePage("SOLO", "DUO", "ATL");
     fs.rmSync(at(".dodd/feedback"), { recursive: true });
-    // By one that can hold a project's items: none found is not none.
+    // The set of approved skills belongs to no project, so damaged it takes no project's number either.
     for (const file of [stateFile(root), activationsFile(root)]) fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(stateFile(root), "{");
-    const part = await listed();
-    assert.deepEqual(part.is("DUO"), [null, "Unknown"]);
-    assert.ok(part.view.partial.some((p) => p.name === "What waits for you"), JSON.stringify(part.view.partial));
-    await samePage("DUO");
+    const skills = await listed();
+    assert.ok((await missing()).includes("activation"));
+    assert.deepEqual([skills.is("SOLO"), skills.is("DUO"), skills.view.partial.filter((p) => p.name === "What waits for you")], [[0, "Quiet"], [0, "Quiet"], []]);
+    await samePage("SOLO", "DUO", "ATL");
+    // But it holds the apps and checks of projects, too: none found is not none for a project with an app, or whose check it names.
+    put("content/projects/solo/app/index.html", "<p>Made up</p>\n");
+    const app = await listed();
+    assert.deepEqual([app.is("SOLO"), app.is("DUO")], [[null, "Unknown"], [0, "Quiet"]]);
+    assert.ok(app.view.partial.some((p) => p.name === "What waits for you"), JSON.stringify(app.view.partial));
+    await samePage("SOLO", "DUO", "ATL");
+    fs.rmSync(at("content/projects/solo/app"), { recursive: true });
+    fs.writeFileSync(stateFile(root), '{"groups":{"check:DUO/verify":');
+    const check = await listed();
+    assert.deepEqual([check.is("SOLO"), check.is("DUO")], [[0, "Quiet"], [null, "Unknown"]]);
+    await samePage("SOLO", "DUO");
+    // Where it can't even be opened, nobody knows whose it names.
     fs.rmSync(stateFile(root));
+    fs.mkdirSync(stateFile(root));
+    assert.deepEqual((await listed()).is("SOLO"), [null, "Unknown"]);
+    await samePage("SOLO", "DUO");
+    fs.rmdirSync(stateFile(root));
 
     // The counter itself can't be read: no number, never 0.
     noCounter.on = true;
