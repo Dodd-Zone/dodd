@@ -250,6 +250,23 @@ flow("own.link", desktop, async ({ page, go }) => {
   }
 });
 
+// Links as real reports have them: to a place further down, to Dodd by its full address, and to a file that lies beside the report.
+flow("own.links-real", { server: "empty" }, async ({ page, phone, go, shot }) => {
+  put(REPORT, report("With links", `<p><a href="#later">Later</a> <a href="http://localhost:38472/missions">Missions by address</a> <a href="notes/plan.md">The plan</a></p><div style="height:600px"></div><details><summary>Fold</summary><div style="height:4000px"></div><h2 id="later">Further down</h2></details><div style="height:300px"></div>`));
+  const press = (name) => { const it = inside(page).getByRole("link", { name, exact: true }); return phone ? it.tap() : it.click(); };
+  const place = inside(page).getByRole("heading", { name: "Further down" });
+  await go(url("audit"));
+  await heading(page).waitFor();
+  await press("The plan");
+  await page.getByText("This link can't be opened from a report").waitFor();
+  await shot("no-link");
+  assert.match(page.url(), /tab=audit$/);
+  await press("Later");
+  await eventually(async () => { const at = (await place.boundingBox())?.y ?? -1; assert.ok(at >= 0 && at < page.viewportSize().height - 100, `the place is at ${at}`); });
+  await press("Missions by address");
+  await page.waitForURL(`${dashboard.base}/missions`);
+});
+
 // The file changes and nothing tells the page: what stands in the frame and what the page says about it are of one version all the same.
 flow("own.report-version", { server: "empty" }, async ({ page, phone, go }) => {
   const same = async (title) => {
@@ -668,7 +685,7 @@ flow("own.questions", { server: "empty" }, async ({ page, phone, go, shot }) => 
   await inside(page).getByRole("button", { name: "Replay failed payouts" }).click();
   await dialog(page).getByText("Send this request?").waitFor();
   const said = (await dialog(page).innerText()).replace(/\s+/g, " ");
-  for (const words of [QUESTION.prompt.effect, QUESTION.prompt.destination, "Writes outside the workspace", "This leaves this PC"]) assert.ok(said.includes(words), said);
+  for (const words of [QUESTION.prompt.effect, QUESTION.prompt.destination, "Writes outside the workspace", "This leaves this computer"]) assert.ok(said.includes(words), said);
   assert.equal(await focused(page), "Cancel");
   await shot("question");
   await settled(page);

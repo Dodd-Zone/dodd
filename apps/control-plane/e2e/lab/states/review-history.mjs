@@ -1,5 +1,5 @@
 // P04, what was decided on the Review page, over the workspace of e2e/specs/38-review-history.spec.mjs, in which everything is decided already.
-import { ago, put } from "../../fixtures/review.mjs";
+import { ago, editQueue, put } from "../../fixtures/review.mjs";
 import { settled } from "../../lib/record.mjs";
 
 const NEWEST = "Record another port", QUESTION = "Ship the ORBIT rate table before or after the freeze?";
@@ -19,6 +19,7 @@ const openUpdate = async (page) => {
   await panel(page).getByRole("tab", { name: /Compare files/ }).waitFor();
   await settled(page);
 };
+const done = (page) => panel(page).getByRole("button", { name: "Mark as done", exact: true });
 const restore = (page) => panel(page).getByRole("button", { name: "Propose restore", exact: true });
 const askRestore = async (page) => {
   await openUpdate(page);
@@ -41,10 +42,21 @@ export const P04 = {
     "ask-done": {
       url: `${at("proposal:p-names")}&outcome=issue,task`,
       act: async ({ page }) => {
-        await panel(page).getByRole("button", { name: "Mark as done", exact: true }).press("Enter");
+        await done(page).press("Enter");
         await panel(page).getByRole("textbox", { name: "Where was it built?" }).fill("Release 0.66.0");
       },
       expect: (page) => panel(page).locator("textarea:not(:placeholder-shown)"),
+    },
+    "closed-elsewhere": {
+      once: true, url: `${at("proposal:p-flaky")}&outcome=issue,task`,
+      act: async ({ page, ws, atNow }) => {
+        await done(page).press("Enter");
+        await panel(page).getByRole("textbox", { name: "Where was it built?" }).fill("Release 0.67.0");
+        atNow(() => editQueue(ws, "idea", (items) => { const idea = items.find((i) => i.cid === "p-flaky"); Object.assign(idea, { status: "done", outcome: { ...idea.outcome, note: "Release 0.65.0", was: "issue" } }); }));
+        await settled(page);
+        await done(page).press("Enter");
+      },
+      expect: said("What you typed was not saved: “Release 0.67.0”"),
     },
     loading: { hold: NEWEST, expect: "Loading decided items", never: NEWEST },
     empty: { write: seed("stores"), change: nothing, expect: "Nothing was decided yet" },

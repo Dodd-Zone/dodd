@@ -43,8 +43,8 @@ export const P17 = {
     long: { url: "/projects/WORDY", expect: (page) => page.getByRole("heading", { name: /with a word without an end/ }) },
     one: "the same as default: it has one mission and one roadmap",
     many: { url: "/projects/MANY", act: ({ page }) => page.getByRole("button", { name: "10 more" }).press("Enter"), expect: ["repository-12", "Show fewer", "Report number 9"] },
-    "change-fails": { change: values, act: async ({ page }) => { await page.route("**/api/projects/ATLAS/feeds", (route) => route.fulfill({ status: 500, json: {} })); await refresh(page); }, expect: "Refresh failed (HTTP 500)." },
-    offline: { change: values, act: async ({ page, ctx }) => { await page.getByRole("button", { name: "Refresh feed values" }).waitFor(); await ctx.setOffline(true); await refresh(page); }, expect: "Refresh failed: the dashboard did not answer." },
+    "change-fails": { change: values, act: async ({ page }) => { await page.route("**/api/projects/ATLAS/feeds", (route) => route.fulfill({ status: 500, json: {} })); await refresh(page); }, expect: "The dashboard answered with an error (500)." },
+    offline: { change: values, act: async ({ page, ctx }) => { await page.getByRole("button", { name: "Refresh feed values" }).waitFor(); await ctx.setOffline(true); await refresh(page); }, expect: "The dashboard did not answer." },
     "read-only": "waits for a read-only view in the app: there is none yet",
   },
 };

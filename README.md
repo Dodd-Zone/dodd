@@ -188,7 +188,7 @@ gh attestation verify dodd-core-X.Y.Z-win32-x64.tar.gz --repo Dodd-Zone/dodd \
 ## How it works
 
 1. [Set up project context](docs/project-context.md) for a repository you already work in.
-2. Link work through [missions, roadmaps and tasks](docs/dashboard.md#roadmaps-roadmaps-roadmapsslug), and record progress as sessions and reviews move it forward.
+2. Link work through [missions, roadmaps and tasks](docs/dashboard.md#pages), and record progress as sessions and reviews move it forward.
 3. Save a [summary or handoff](docs/tasks-and-mcp.md#writing-a-session-log-from-anywhere-session_log_write) so another session can pick it up. Review [lessons](docs/lessons.md) and proposed [project knowledge changes](docs/project-context.md) as they come up.
 
 <img src="docs/assets/workflow-dark.png" width="100%" alt="The Dōdd workflow: plan, link work, build and test, then code and process reviews in parallel, update work, owner review, and summarize or hand off. Review findings loop back to building; saved context carries into the next session.">

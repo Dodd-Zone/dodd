@@ -27,7 +27,7 @@ export function PullRequestRefresh({ slug, summary }: { slug: string; summary: s
       // Busy until the page has read anew; while the dashboard is away the page stays as it is.
       await refreshWhenBack(router, true);
     } catch {
-      setError("The dashboard could not be reached.");
+      setError("The dashboard did not answer.");
     } finally {
       setBusy(false);
     }

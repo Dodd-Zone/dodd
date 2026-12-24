@@ -89,8 +89,8 @@ flow("review.list", both, async ({ page, phone, go }) => {
   const first = (await row(page, "Which port").innerText()).replace(/\s+/g, " ");
   // It was asked 50 hours ago, and days are those of the calendar: between midnight and 2 o'clock that is 3 days ago.
   for (const words of [/^Question/, /T-0001/, /\b[23] days ago/]) assert.match(first, words);
-  assert.deepEqual(await page.locator(".dodd-page > [data-part='list'] .dodd-disclosure > summary").allInnerTexts().then((all) => all.map((t) => t.replace(/\s+/g, " ").trim())), ["Waiting · 15", "Owner actions of roadmaps · 1", "Can't be applied · 2", "Can't be decided yet · 1", "Held back · 1"]);
-  for (const [name, words] of [["Owner actions of roadmaps", "Sign the store agreement"], ["Can't be applied", "Can't be applied any more: \"Record the old host\""], ["Can't be decided yet", "skill claude/notes"]]) await group(page, name).locator(".dodd-row").filter({ hasText: words }).waitFor();
+  assert.deepEqual(await page.locator(".dodd-page > [data-part='list'] .dodd-disclosure > summary").allInnerTexts().then((all) => all.map((t) => t.replace(/\s+/g, " ").trim())), ["Waiting · 15", "Your roadmap steps · 1", "Can't be applied · 2", "Can't be decided yet · 1", "Held back · 1"]);
+  for (const [name, words] of [["Your roadmap steps", "Sign the store agreement"], ["Can't be applied", "Can't be applied any more: \"Record the old host\""], ["Can't be decided yet", "skill claude/notes"]]) await group(page, name).locator(".dodd-row").filter({ hasText: words }).waitFor();
   assert.match(await row(page, "Move the preview").innerText(), /acme\/orbit#17/, "a request says where it is");
   assert.equal(await isOpen(group(page, "Held back")), false, "for information only: folded until somebody opens it");
   await eventually(async () => assert.equal(parseInt(await menu(page, phone), 10), q.count, "the menu says the same number"));
@@ -107,7 +107,7 @@ flow("review.list", both, async ({ page, phone, go }) => {
   await tabs.getByRole("link", { name: "History" }).click();
   await page.waitForURL("**/review?tab=history");
   await eventually(async () => assert.equal(await tabs.getByRole("link", { name: "History" }).getAttribute("aria-current"), "page"));
-  await group(page, "Owner actions of roadmaps").waitFor({ state: "detached" }); // what it lists: 38-review-history.spec.mjs
+  await group(page, "Your roadmap steps").waitFor({ state: "detached" }); // what it lists: 38-review-history.spec.mjs
 });
 
 flow("review.widths", desktop, async ({ page, go }) => {
@@ -115,7 +115,7 @@ flow("review.widths", desktop, async ({ page, go }) => {
   // Each group says how many it has, and the toolbar how many of them can be decided.
   const groups = await page.locator(".dodd-page > [data-part='list'] .dodd-disclosure").evaluateAll((all) => all.map((g) => [g.querySelector("summary").innerText.replace(/\s+/g, " ").trim(), g.querySelectorAll(".dodd-row").length]));
   for (const [heading, drawn] of groups) assert.equal(Number(/ · (\d+)/.exec(heading)?.[1]), drawn, `${heading}: with ${drawn} rows`);
-  const decidable = groups.filter(([heading]) => /^(Waiting|Owner actions)/.test(heading)).reduce((sum, [, drawn]) => sum + drawn, 0);
+  const decidable = groups.filter(([heading]) => /^(Waiting|Your roadmap steps)/.test(heading)).reduce((sum, [, drawn]) => sum + drawn, 0);
   assert.equal(await count(page), `${decidable} of ${decidable}`);
   await expectWidths(page);
 });
@@ -1026,6 +1026,22 @@ flow("review.phone", { server: "empty", kinds: ["phone"] }, async ({ page, go, s
   await panel(page).waitFor({ state: "detached" });
   assert.equal(page.url(), list);
 
+  // Those of a question stay in view over a text that is longer than the screen.
+  const asked = addQuestion(ws, "long01", "Which text is the longest?", { options: ["The first", "The second"], context: Array.from({ length: 60 }, (_, i) => `Paragraph ${i + 1} of a long context.`).join("\n\n") });
+  await go(at(asked));
+  for (const name of ["The first", "The second"]) await button(page, name).waitFor();
+  await settled(page);
+  const seen = await panel(page).evaluate((e) => ({ position: getComputedStyle(e.querySelector(":scope > [data-part='footer']")).position, top: e.querySelector(":scope > [data-part='footer']").getBoundingClientRect().top, longer: e.scrollHeight > innerHeight * 1.5 }));
+  assert.ok(seen.position === "sticky" && seen.longer && seen.top > 200 && seen.top < 800, JSON.stringify(seen));
+  fs.rmSync(fileOf(ws, ".dodd/decisions/Q-long01.json"));
+
+  // Those of a candidate and of an update would cover nearly half of the screen: they stand under the text, not over it.
+  for (const kind of ["candidate", "update"]) {
+    await go(at((await queue()).items.find((i) => i.kind === kind && i.decidable && !i.leftover).id));
+    await noteOf(page).waitFor();
+    await eventually(async () => assert.equal(await panel(page).locator("> [data-part='footer']").evaluate((e) => getComputedStyle(e).position), "static", kind));
+  }
+
   // "Review it" leads to the beginning of the new text, whatever scrolls.
   const long = (summary) => writeLesson(ws, "long-one", { summary, body: Array.from({ length: 80 }, (_, i) => `Line ${i + 1} of a long lesson.`).join("\n\n") });
   await go(at(long("The first text.")));
@@ -1039,6 +1055,17 @@ flow("review.phone", { server: "empty", kinds: ["phone"] }, async ({ page, go, s
   await button(page, "Approve").click();
   await press(page, "Review it");
   await eventually(async () => assert.equal(await top(), 0));
+});
+
+flow("review.bar", desktop, async ({ page, go }) => {
+  // On a computer the bar of every kind stays in view, that of a candidate, the tallest, too.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  for (const kind of ["candidate", "update", "question"]) {
+    await go(at((await queue()).items.find((i) => i.kind === kind && i.decidable && !i.leftover).id));
+    await noteOf(page).or(bar(page).getByRole("button").first()).first().waitFor();
+    await settled(page);
+    assert.equal(await panel(page).locator("> [data-part='footer']").evaluate((e) => getComputedStyle(e).position), "sticky", kind);
+  }
 });
 
 // After the others: it takes items away that they count.

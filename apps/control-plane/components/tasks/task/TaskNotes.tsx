@@ -19,7 +19,7 @@ type At = { level: 2 | 3 };
 type OnTick = (index: number, item: ChecklistItem) => void;
 
 const FIELDS: Record<Detail, { label: string; help?: string; lines?: boolean }> = {
-  labels: { label: "Labels", help: "Commas between them" }, scheduled: { label: "Do it on", help: "A day, such as 2026-12-24" }, estimate: { label: "Estimate" },
+  labels: { label: "Labels", help: "Commas between them" }, scheduled: { label: "Planned for", help: "A day, such as 2026-12-24" }, estimate: { label: "Estimate" },
   waiting_on: { label: "Waiting on" }, jira: { label: "Jira" }, repo: { label: "Repository" }, branch: { label: "Branch" }, worktree: { label: "Worktree" },
   pr: { label: "Pull request" }, links: { label: "Links", help: "One in a line", lines: true }, refs: { label: "Files and folders", help: "One in a line", lines: true },
 };

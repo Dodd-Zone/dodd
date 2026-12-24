@@ -90,15 +90,14 @@ function decidedAt(kind: ReviewKind, ref: string, { shared }: ReviewStores): str
     return item && item.status !== "pending" ? item.decided ?? null : undefined;
   }
   if (kind === "update") {
-    const u = shared?.updates.find((x) => `${x.project}/${x.id}` === ref);
+    const u = shared?.updates.find((x) => `${x.project}/${x.id}` === ref), at = ref.indexOf("/");
     if (u?.declined) return u.declined.at;
-    if (!u || (u.status !== "applied" && u.receipt !== "applied" && u.receipt !== "reconciled")) return undefined;
-    if (u.appliedAt || !u.receipt) return u.appliedAt ?? null;
     try {
-      const set = readUpdate(WORKSPACE_ROOT, u.project, u.id); // the list has no time for a set of files
-      return ("files" in set && set.receipt?.appliedAt) || null;
+      // Its record says so whatever became of the files or of the project since.
+      const { declined, receipt } = readStoredUpdate(WORKSPACE_ROOT, ref.slice(0, at), ref.slice(at + 1));
+      return declined ? declined.at : receipt && receipt.status !== "intent" ? receipt.appliedAt ?? null : undefined;
     } catch {
-      return null;
+      return u?.status === "applied" ? u.appliedAt ?? null : undefined;
     }
   }
   if (kind === "lesson") {
@@ -151,10 +150,12 @@ function reference(written: string): ReviewEvidence["references"][number] {
   } catch { /* gone, or it can't be opened: a link would lead nowhere */ }
   return { path: visible(written), href: there ? `/library?${new URLSearchParams({ item: rel })}` : null };
 }
+/** The way to each file of an item that the Library can open now. */
+const inLibrary = (paths: readonly string[]) => paths.flatMap((p) => { const { path: value, href } = reference(p); return href ? [{ label: "In the Library", value, href }] : []; });
 /** One line of an idea's evidence that is a path, and not a sentence about something. */
 const isPath = (s: string) => /^(?!https?:)[^\s]+\/[^\s]+\.\w{1,8}(?:#\S*)?$/i.test(s.trim());
 
-/** Where a candidate or an idea was seen: its sessions, any other file as a path, and what its source `said` beside them. */
+/** Where a candidate, an idea or a lesson was seen: its sessions, any other file as a path, and what its source `said` beside them. */
 function seenIn(sources: { path: string }[], said: string[] = []): ReviewEvidence {
   const references = new Map<string, ReviewEvidence["references"][number]>(), sessions = new Map<string, ReviewEvidence["sessions"][number]>();
   for (const { path: written } of sources) {
@@ -184,7 +185,7 @@ function updatePanel({ update: u }: UpdateRecord): Panel | null {
     files = ("files" in whole ? whole.files : [whole]).map((f) => file(f, f.currentDigest === f.baseDigest ? "before" : f.currentDigest === f.nextDigest ? "proposed" : "other"));
     if (digest !== u.review?.digest || whole.status !== u.status || files.some((f) => f.holds === "other") !== u.review.changedElsewhere) return null;
   }
-  return { summary: [reason], files, facts: [{ label: "Shared with", value: u.review?.sharedWith?.join(", ") ?? null }], revision: [["Update", u.id], ["Proposed", day(u.createdAt)], [u.paths.length === 1 ? "File" : "Files", list(u.paths)], ["Shown as", digest]] };
+  return { summary: [reason], files, facts: [{ label: "Shared with", value: u.review?.sharedWith?.join(", ") ?? null }, ...inLibrary(u.paths)], revision: [["Update", u.id], ["Proposed", day(u.createdAt)], [u.paths.length === 1 ? "File" : "Files", list(u.paths)], ["Shown as", digest]] };
 }
 
 /** Everything an approval of the group sends: the same here and there means the same texts. */
@@ -240,12 +241,15 @@ function panel({ kind, record: r }: ReviewRecord): Panel | null {
       const { id, current, approved, changed, currentDigest, approvedAt } = r.review, now = current ?? approved, text = currentLesson(WORKSPACE_ROOT, id).text;
       // The approval keeps the file as it was approved, to show what changed.
       const state = approved && readActivationState(WORKSPACE_ROOT), kept = state && state.status === "ok" ? (state.lessons[id] as ApprovalEntry | undefined)?.text ?? null : null;
-      const before = current && approved ? lessonFacts(approved) : {}, facts = now ? lessonFacts(now) : {};
+      const before = current && approved ? lessonFacts(approved) : {}, facts = now ? lessonFacts(now) : {}, file = `${LESSONS_DIR}/${id}/README.md`.replaceAll("\\", "/");
+      // Of a removed lesson: the sources it was approved with.
+      const listed = parseFrontmatter(text ?? kept ?? "")?.sources, sources = (Array.isArray(listed) ? listed : []).map((s: unknown) => (typeof s === "string" ? s : JSON.stringify(s)));
       return {
-        summary: [now?.summary, text && splitFrontmatter(text)?.body],
+        summary: [now?.summary, text && splitFrontmatter(text)?.body], facts: inLibrary([file]),
+        evidence: seenIn(sources.filter(isPath).map((s) => ({ path: s.trim() })), sources.filter((s) => !isPath(s))),
         changes: current && approved ? Object.entries(facts).flatMap(([label, after]) => (before[label] === after ? [] : [{ label, before: before[label] ?? "", after }])) : [],
-        remark: current ? `Approval covers the lesson's fields. Agents read its text from the file, so a later change of the text alone doesn't wait here. To have it changed first, edit ${LESSONS_DIR.replaceAll("\\", "/")}/${id}/README.md or ask an agent to: the new version then waits here.` : `To keep the lesson, put its file ${LESSONS_DIR.replaceAll("\\", "/")}/${id}/README.md back or ask an agent to: it then no longer waits here.`,
-        files: r.review.kind === "too-large" || (text === null && kept === null) ? [] : [wholeFile(`${LESSONS_DIR}/${id}/README.md`.replaceAll("\\", "/"), kept, text, r.review.kind === "damaged")],
+        remark: current ? `Approval covers the lesson's fields. Agents read its text from the file, so a later change of the text alone doesn't wait here. To have it changed first, edit ${file} or ask an agent to: the new version then waits here.` : `To keep the lesson, put its file ${file} back or ask an agent to: it then no longer waits here.`,
+        files: r.review.kind === "too-large" || (text === null && kept === null) ? [] : [wholeFile(file, kept, text, r.review.kind === "damaged")],
         revision: [
           ["Lesson", id], ["Changed", current && approved && list(changed)],
           ...Object.entries(facts).map(([label, value]): Fact => [label, label in before && before[label] !== value ? `${value || "none"} (approved: ${before[label] || "none"})` : value]),

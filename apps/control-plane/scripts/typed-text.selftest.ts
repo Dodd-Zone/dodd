@@ -498,6 +498,14 @@ test("a note that the server refuses stays in the box, with the reason", async (
   nothingSent();
 });
 
+test("an answer without words says that the note could not be saved", async () => {
+  await capture();
+  await (await send("Buy oats.")).answer({}, 413);
+  assert.equal(captureBox()!.value, "Buy oats.");
+  assert.match(dialogSays(), /The dashboard could not save the note: it answered with an error \(413\)\. Your text is still here\./);
+  nothingSent();
+});
+
 test("a failure that comes after the dialog was closed is said in a toast, and the text is kept", async () => {
   const { act } = await parts;
   await capture();

@@ -36,7 +36,7 @@ export function CreateButton({ process, actions }: { process: Process; actions: 
 function Preview({ note, process: { form, title, project } }: { note: NoteRecord; process: Process }) {
   const { domain } = domainOf(form);
   const facts: [string, ReactNode][] = form.kind === TASK
-    ? [["Task", title.trim() || "No title yet"], ["Project", project || "None"], ["Owner", "Me"]]
+    ? [["Task", title.trim() || "No title yet"], ["Project", project || "No project"], ["Owner", "Me"]]
     : [[kindLabel(form.kind), note.title], ...(domain ? [["Domain", domain] as [string, string]] : []), ["File name", form.slug.trim() || note.file.replace(/^.*\/|\.md$/g, "")], ["Goes to", kindDestination(form.kind) ?? "The Library"]];
   return (
     <div className="note-preview">
@@ -61,7 +61,7 @@ export function NoteProcess({ note, process, actions, phone, level }: { note: No
             <Field label="Title"><TextField value={title} onChange={(e) => set({ title: e.target.value })} /></Field>
             <Field label="Project">
               <Combobox
-                placeholder="None" value={project || null} onValueChange={(to) => set({ project: to ?? "" })} empty="No projects yet"
+                placeholder="No project" value={project || null} onValueChange={(to) => set({ project: to ?? "" })} empty="No projects yet"
                 options={note.projects.map((p) => (p.name === p.value ? { value: p.value, label: p.name } : { value: p.value, recordKey: p.value, label: p.name }))}
               />
             </Field>

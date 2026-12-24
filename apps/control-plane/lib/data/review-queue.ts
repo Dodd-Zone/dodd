@@ -24,6 +24,7 @@ import { CONTENT_ROOT, ROOT, STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { groupName, KIND_WORD, PROBLEM_WORD } from "@/lib/activation-view";
 import { withDeadline } from "@/lib/deadline";
 import { buildInboundFeed, inboundCachedDecisions } from "@/lib/data/inbound";
+import { openUpdates } from "@/lib/data/project-context";
 import { getProposalsState } from "@/lib/data/proposals";
 import { isRefused, loadRoadmap, loadRoadmaps } from "@/lib/data/roadmaps";
 import { taskStore } from "@/lib/data/tasks";
@@ -136,7 +137,7 @@ export async function readStores(only?: ReviewKind, options: QueueOptions = {}):
     for (const u of skipped) unread.push({ source: "question", reason: `The question ${u.id} can't be shown: ${u.reason}.` });
   }, options.storeFailed);
 
-  const shared = wants("candidate", "update", "lesson", "activation") ? options.shared ?? readReviewInput(WORKSPACE_ROOT, !wants("update") ? NO_UPDATES : options.update === undefined ? undefined : onlyUpdate(WORKSPACE_ROOT, options.update), wants("update") && options.update !== undefined) : null;
+  const shared = wants("candidate", "update", "lesson", "activation") ? options.shared ?? readReviewInput(WORKSPACE_ROOT, !wants("update") ? NO_UPDATES : options.update === undefined ? openUpdates(WORKSPACE_ROOT) : onlyUpdate(WORKSPACE_ROOT, options.update), wants("update") && options.update !== undefined) : null;
   unread.push(...(shared?.unread ?? []).filter((u) => wants(u.source)));
   read("candidate", "The lesson candidates can't be read.", () => {
     const staging = isStaging(), lessonsOn = shared?.lessons?.on ?? false; // unknown: promise no approval
@@ -385,7 +386,7 @@ async function inboundRequests(): Promise<{ records: InboundRecord[]; unread: Re
 function cachedRecords(cached: ReturnType<typeof inboundCachedDecisions>): InboundRecord[] {
   return cached.items.flatMap((i) => {
     const id = parseInboundDecisionId(i.key);
-    return id ? [{ ...id, sourceLabel: i.where ?? id.source, title: i.title, ask: i.word, url: null, activityAt: i.when }] : [];
+    return id ? [{ ...id, sourceLabel: i.where, title: i.title, ask: i.word, url: null, activityAt: i.when }] : [];
   });
 }
 

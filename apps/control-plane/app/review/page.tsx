@@ -7,7 +7,7 @@ import { RecordTitle } from "@/components/shell/RecordTitle";
 import { PageHeading } from "@/components/ui/PageFrame";
 import { pageMeta } from "@/lib/page-titles";
 import { loadReviewPage } from "@/lib/pages/review";
-import { loadHistoryPage, receiptHref } from "@/lib/pages/review-history";
+import { loadHistoryPage, receiptHref, sharedHref } from "@/lib/pages/review-history";
 import { renamedItem } from "@/lib/pages/review-links";
 
 export const dynamic = "force-dynamic";
@@ -15,7 +15,7 @@ export const metadata = pageMeta("/review");
 
 export default async function ReviewPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const query = new URLSearchParams(Object.entries(await searchParams).flatMap(([name, value]) => [value ?? []].flat().map((v) => [name, v])));
-  const moved = receiptHref(query) ?? renamedItem(query);
+  const moved = receiptHref(query) ?? sharedHref(query) ?? renamedItem(query);
   if (moved) redirect(moved);
   return (
     <>

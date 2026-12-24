@@ -33,7 +33,9 @@ const ROUTES = [
   ["/inbound", "/inbound", "Work", "work", "inbound"],
   ["/review", "/review", "Review", "review", "waiting"],
   ["/review?tab=history", "/review?tab=history", "Review", "review", "history"],
-  ["/review/activation", "/review/activation", null, "review", "waiting"],
+  ["/review/activation", "/review?kind=activation", "Review", "review", "waiting"],
+  ["/review/lessons", "/review?kind=lesson", "Review", "review", "waiting"],
+  ["/review/updates", "/review?kind=update", "Review", "review", "waiting"],
   ["/review/question/Q-1", "/review/question/Q-1", null, "review", "waiting"],
   ["/review/inbound/github/acme%2Fapp/12", "/review/inbound/github/acme%2Fapp/12", null, "review", "waiting"],
   ["/library", "/library", "Knowledge", "knowledge", "library"],
@@ -107,6 +109,8 @@ flow("shell", { parallel: true, timeout: 240_000 }, async ({ page, phone, go, t 
   }
   if (reloads.length) t.diagnostic(`loaded a second document after the first: ${reloads.join(", ")}`);
   assert.deepEqual(wrong, [], "addresses that do not reach their page");
+  const skip = page.locator("#skip-to-content");
+  assert.ok(await skip.evaluate((at) => at.getBoundingClientRect().bottom) <= -4, "the hidden link leaves no line at the top of the window");
 
   if (!phone) {
     await go("/tasks");
@@ -144,7 +148,7 @@ flow("shell", { parallel: true, timeout: 240_000 }, async ({ page, phone, go, t 
     await page.keyboard.press("Escape");
 
     // A page inside another one: the trail in place of the tabs, each of its pages a link.
-    for (const [url, above] of [["/tasks/settings", ["/tasks"]], ["/projects/ATLAS", ["/projects"]], ["/tasks/T-0016", ["/tasks"]], ["/review/lessons?lesson=brand-new-lesson", ["/review", "/review/lessons"]]]) {
+    for (const [url, above] of [["/tasks/settings", ["/tasks"]], ["/projects/ATLAS", ["/projects"]], ["/tasks/T-0016", ["/tasks"]], ["/review/lesson/brand-new-lesson", ["/review"]]]) {
       await go(url);
       const trail = page.locator(".topbar").getByRole("navigation", { name: "Location" });
       await trail.waitFor();
@@ -153,7 +157,6 @@ flow("shell", { parallel: true, timeout: 240_000 }, async ({ page, phone, go, t 
       await trail.getByRole("link").last().click();
       await page.waitForURL((u) => u.pathname === above.at(-1));
     }
-    assert.equal(await page.getByRole("navigation", { name: "Location" }).count(), 1, "Lesson changes lies in Review");
 
     // No sideways scroll and one line of title at every width of the design.
     for (const width of [1024, 1440, 1920, 2560]) {

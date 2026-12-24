@@ -82,8 +82,8 @@ function Decision({ item, level }: { item: DecidedItem; level: 2 | 3 }) {
 }
 
 function Summary({ item: { row, text, facts, texts, files, gone, sent }, level }: { item: DecidedItem; level: 2 | 3 }) {
-  // What the row says beside its title is in the texts or the files already, where there are any.
-  const line = texts.length || files.length ? null : row.detail;
+  // What the row says beside its title is in the texts or the files already, where there are any, and the address of a sent idea is in the link under it.
+  const line = texts.length || files.length || (row.kind === "proposal" && row.target && row.detail?.endsWith(row.target.href)) ? null : row.detail;
   return (
     <>
       {text !== null ? <PanelSection title="What was asked" level={level}><RenderedDocument html={text} headingLevel={level === 2 ? 3 : 4} /></PanelSection> : null}

@@ -48,6 +48,8 @@ export interface RecordKind<T extends object, R = never> {
   header: (record: RecordView<T>) => RecordHeaderProps;
   /** What saves a new title, or nothing for a record that keeps its own: `(task) => (task.owner === "me" ? (title, before) => renameTask(task, title, before) : undefined)`. `before`: the title that stood there when the editing began. Where another one stands there by now, refuse. */
   rename?: (record: T) => ((title: string, before: string) => Promise<unknown>) | undefined;
+  /** Its bar is tall and needed only after reading: on a phone it goes under the text sooner (`footerYields` of the Side panel). */
+  barYields?(record: RecordView<T>): boolean;
   /** PanelSections, each with `{...at}`, the level of its heading. A control in them changes the record with useChange(), and a form is a useDraft() with a <DraftBar>. */
   sections: (record: RecordView<T>, at: { level: 2 | 3 }) => ReactNode;
 }
@@ -182,7 +184,7 @@ export function RecordFrame<T extends object>({ kind, id, read, known, panel }: 
         message={inTrash ? `${gone ? `This ${noun}` : `“${trashed}”`} is in the trash.${gone ? " What you see is from before." : ""}${restoring.error ? ` It could not be restored: ${restoring.error}` : ""}` : state === "missing" ? (typeof missing === "function" ? missing(id) : missing) ?? `No ${noun} called “${id}”. It may have been renamed or deleted.` : gone ? (typeof kind.words?.gone === "function" ? kind.words.gone(id) : kind.words?.gone) ?? `This ${noun} is not there any more. It may have been renamed or deleted. What you see is from before.` : record ? `This ${noun} can't be read now. What you see is from before.` : `This ${noun} can't be read`}
         action={inTrash && kind.restore ? <Button icon="restore" busy={restoring.busy} onClick={() => void restoring.change(() => kind.restore!(id), `“${trashed}” was not restored`)}>Restore from trash</Button> : undefined}
         sources={error && [error]}
-        footer={<div ref={setFooter} data-part="slot" />}
+        footer={<div ref={setFooter} data-part="slot" />} footerYields={Boolean(record && kind.barYields?.(record))}
       >
         {record ? (
           <>

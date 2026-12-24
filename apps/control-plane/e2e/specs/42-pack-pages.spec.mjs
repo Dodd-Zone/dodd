@@ -63,6 +63,18 @@ flow("packs.page", { server: "empty" }, async ({ page, phone, go }) => {
   await eventually(async () => assert.equal(await page.title(), "All letters · Mail · System · Dodd"));
   assert.equal(await tabs.getByRole("link", { name: "All letters" }).evaluate((e) => e === document.activeElement), true, "the focus stays on the tab");
   await expectNotClipped(page);
+  if (!phone) {
+    const row = page.locator("main tr[data-row-key]").filter({ hasText: "Two books are due" });
+    await row.getByRole("button", { name: "Details: Two books are due" }).press("Enter");
+    await page.getByText("A made-up letter.").waitFor();
+    await page.mouse.move(0, 0);
+    // The rule for the open row of the shared lists, on an element of its own.
+    const quietGreen = await page.evaluate(() => { const e = document.body.appendChild(document.createElement("i")); e.style.background = "var(--dodd-color-tint-emerald)"; const is = getComputedStyle(e).backgroundColor; e.remove(); return is; });
+    const look = (rows) => rows.evaluateAll((all) => all.map((r) => [getComputedStyle(r).backgroundColor, ...[r, ...r.children].map((e) => getComputedStyle(e).boxShadow)]));
+    await eventually(async () => assert.deepEqual(await look(row), [[quietGreen, ...Array(5).fill("none")]], "all of the open row is filled, and no line is at its edge"));
+    assert.ok((await look(page.locator("main tr[data-row-key]:not([data-state])"))).every(([fill]) => fill === "rgba(0, 0, 0, 0)"), "only the open row");
+    await expectAccessible(page);
+  }
 
   await go(url("fx-one/board"));
   await page.getByText("One page has not written this page yet. It shows here as soon as the pack does.").waitFor();
@@ -100,22 +112,31 @@ flow("packs.states", desktop, async ({ page, go }) => {
   const torn = page.getByRole("region", { name: "Parcels" });
   await torn.waitFor();
   assert.doesNotMatch(await torn.innerText(), /Nothing waiting/, "one that can't be read is not empty");
-  await go(url("fx-mail/half"));
-  await page.getByText("Some of this page doesn't run here: fx-calls").waitFor();
-  await page.getByText("Two books are due").first().waitFor();
-  await go(url("fx-mail/none"));
-  // Another pack here is off, and could have it.
-  await page.getByText("Nothing to show: no module that runs here has fx-calls.").waitFor();
-  await expectAccessible(page);
+  // Another pack here is off, and could have it. The page says so in its own words, and leads to where packs are turned on.
+  const missing = page.locator(".dodd-pack-page > .dodd-alert");
+  for (const [at, words] of [["half", "Some of this page is missing. It may be in a pack that doesn't run."], ["none", "Nothing to show. What belongs on this page may be in a pack that doesn't run."]]) {
+    await go(url(`fx-mail/${at}`));
+    await missing.getByText(words).waitFor();
+    assert.equal(await page.getByText("Two books are due").first().isVisible(), at === "half", "the other sources stay");
+    assert.doesNotMatch(await page.locator("main").innerText(), /fx-|\bmodule\b/, "no id and no word from inside");
+    assert.equal(await missing.getByRole("button", { name: "Retry" }).count(), 0, "a retry can't help");
+    await expectAccessible(page);
+    await missing.getByText("Details", { exact: true }).click();
+    await missing.getByText("fx-calls").waitFor();
+    await missing.getByText(/It may be in a pack that doesn't run: fx-away\.$/).waitFor();
+    await missing.getByRole("link", { name: "Look in Versions and updates" }).press("Enter");
+    await page.waitForURL((u) => u.pathname === "/system" && u.search === "?tab=versions");
+  }
   // While the file of another module can't be used, nobody knows whether it has the source.
   const more = path.join(ws, "packs/fx-mail/modules/fx-more");
   fs.mkdirSync(more);
   fs.writeFileSync(path.join(more, "dodd.module.yaml"), "name: fx-more\ncontributes: { inbound: [\n");
-  const unread = page.locator(".dodd-alert").filter({ hasText: "Some of this page can't be read: fx-calls" });
+  const unread = page.locator(".dodd-alert").filter({ hasText: "What belongs on this page can't be read." });
   try {
     // The dashboard looks at its modules again after two seconds.
     await eventually(async () => { await go(url("fx-mail/none")); await unread.waitFor({ timeout: 1500 }); }, { timeout: 15_000 });
     assert.equal(await page.getByText(/Nothing to show|not installed/).count(), 0);
+    await unread.getByRole("link", { name: "Look in Versions and updates" }).waitFor();
     await unread.getByText("Details", { exact: true }).click();
     await unread.getByText(/^Whether a module here has it is not known/).waitFor();
     await expectAccessible(page);
@@ -123,6 +144,7 @@ flow("packs.states", desktop, async ({ page, go }) => {
     fs.rmSync(more, { recursive: true });
   }
   await eventually(async () => { await unread.getByRole("button", { name: "Retry" }).press("Enter", { timeout: 1000 }).catch(() => {}); await page.getByText("Nothing to show").waitFor({ timeout: 1500 }); }, { timeout: 15_000 });
+  assert.equal(await page.evaluate(() => document.activeElement === document.body), false, "the button is gone, the focus is not");
 });
 
 flow("packs.missing", { server: "empty" }, async ({ page, phone, go }) => {
@@ -138,6 +160,10 @@ flow("packs.missing", { server: "empty" }, async ({ page, phone, go }) => {
   await page.waitForURL((u) => u.search === "?tab=versions&pack=fx-mail");
   await heading(page).filter({ hasText: "Mail" }).waitFor();
   await panel(page).getByText("Overview has no cards of packs, so this pack's are shown nowhere: Letters today.").waitFor();
+
+  await go(url("fx-mail/none"));
+  await page.getByText("Nothing to show.").waitFor();
+  if (phone) await expectTargets(page, { scope: "main" });
 
   // Off: its page says so, and is no 404.
   assert.equal((await go(url("fx-away/list"))).status(), 200);
@@ -330,12 +356,21 @@ flow("packs.widths", desktop, async ({ page, go }) => {
   fs.writeFileSync(file, good.replace("label: Mail today", `label: ${long}`).replace("What arrived since yesterday, and what asks for an answer.", "no-place-to-break".repeat(30)));
   writeSnapshot(ws, `<table><tr>${"<td>a-cell-without-a-place-to-break</td>".repeat(12)}</tr></table>`);
   try {
+    // The dashboard looks at its modules again after two seconds: until then the tab has its short name.
+    await eventually(async () => { await go(url("fx-mail/today")); await page.locator(".topbar h1").filter({ hasText: "A page whose name goes on" }).waitFor({ timeout: 1500 }); }, { timeout: 15_000 });
     for (const width of [1920, 1440, 1024, 768, 390, 360]) {
       await page.setViewportSize({ width, height: 900 });
       await go(url("fx-mail/today"));
       await frame(page).waitFor();
       await expectNotClipped(page);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `nothing scrolls sideways at ${width}px`);
+      const at = await page.evaluate(() => {
+        const box = (what) => document.querySelector(what).getBoundingClientRect();
+        const [tab, frame] = [box(".dodd-pack-page > .dodd-tabs > [aria-current='page']"), box(".dodd-document-frame")];
+        const title = document.querySelector(".topbar h1");
+        return { left: Math.round(tab.left - frame.left), right: Math.round(frame.right - tab.right), lines: Math.round(title.clientHeight / parseFloat(getComputedStyle(title).lineHeight)) };
+      });
+      assert.deepEqual(at, { left: 0, right: 0, lines: width > 760 ? 1 : 2 }, `the tab stands inside the page's margins and the title is cut, ${width}px`);
     }
   } finally {
     fs.writeFileSync(file, good);

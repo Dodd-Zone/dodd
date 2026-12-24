@@ -26,6 +26,9 @@ const inWindow = (form: PanelForm, phone: boolean, narrow: boolean): Exclude<Pan
 /** The same at this moment, also before React has heard that the window changed. */
 export const formNow = (form: PanelForm) => inWindow(form, matchMedia(PHONE).matches, matchMedia(SHEET).matches);
 
+/** Whether the window is that of a phone at this moment. */
+export const phoneNow = () => matchMedia(PHONE).matches;
+
 /** How a Side panel stands in this window: for a host that hides its list, or draws Back, while a record is open on a phone. */
 export function usePanelForm(form: PanelForm = 'auto'): Exclude<PanelForm, 'auto'> {
   if (!PANEL_FORMS.includes(form)) throw new Error(`unknown panel form: ${String(form)}`);

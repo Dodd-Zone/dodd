@@ -12,7 +12,7 @@ metadata:
 
 ## Purpose
 
-The brain dump (`content/inbox/` in the Dodd workspace) is where the user throws anything they must not forget, unstructured, from the dashboard's capture bar or from a session. Triage turns those notes into tasks the user can plan with, and empties the inbox. The user decides; you propose.
+The brain dump (`content/inbox/` in the Dodd workspace) is where the user throws anything they must not forget, unstructured, with Capture on the dashboard or from a session. Triage turns those notes into tasks the user can plan with, and empties the inbox. The user decides; you propose.
 
 ## Tools this skill needs
 
@@ -48,7 +48,7 @@ For each note decide one of:
 
 - **Tasks** (one or more). A note often holds several actions; split them. Give each:
   - `title`: short and imperative ("Renew the staging certificate"), not the note's wording copied.
-  - `project`: a project key from `project_list` (group `project`) when one fits; otherwise leave it out rather than inventing one. Say when you think a new project is warranted and let the user add it (Tasks, Settings).
+  - `project`: a project key from `project_list` (group `project`) when one fits; otherwise leave it out rather than inventing one. Say when you think a new project is warranted and let the user add it (Projects, Add project).
   - `labels`: prefer labels already in use.
   - `owner`: `ai` only when an agent could do the whole thing from a written brief, with no judgment calls, access or conversations only the user has (drafting, research, code changes, summaries). Everything else is `me`. When unsure, `me`.
   - `due` / `scheduled`: only when the note says so. Turn relative dates into `YYYY-MM-DD` using `today` from `task_list`, and show the date you computed.
@@ -79,7 +79,7 @@ For each confirmed note:
 
 ### 4. Report
 
-One short block: the tasks created (id, title, owner), the notes archived without a task, and the notes left in the inbox with the open question for each. Mention any `ai` task that is ready for an agent: the user can start one from the Tasks page ("Copy launch command") or by asking a session to "work on T-0042".
+One short block: the tasks created (id, title, owner), the notes archived without a task, and the notes left in the inbox with the open question for each. Mention any `ai` task that is ready for an agent: the user can start one by asking a session to "work on T-0042".
 
 ## Working on a task afterwards
 

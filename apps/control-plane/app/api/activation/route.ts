@@ -62,7 +62,7 @@ async function decide(req: Request) {
   const action = body.action;
   if (!["approve", "approve-current", "approve-restore", "request-restore"].includes(String(action))) return bad("action must be approve, approve-current, approve-restore or request-restore");
   if (action !== "request-restore") {
-    if (!sameOriginBrowserRequest(req)) return NextResponse.json({ error: "Approving is a click on the dashboard's Review page (/review/activation).", code: "browser-only" }, { status: 403, headers });
+    if (!sameOriginBrowserRequest(req)) return NextResponse.json({ error: "Approving is a click on the dashboard's Review page (/review).", code: "browser-only" }, { status: 403, headers });
     if (body.confirmed !== true) return NextResponse.json({ error: "Confirm that you reviewed every file.", code: "unconfirmed" }, { status: 400, headers });
   }
   const group = typeof body.group === "string" ? body.group : "";

@@ -1,6 +1,6 @@
-# A page of a pack: `/packs/<pack>/<page>`
+# Pages of a pack `/packs/<pack>/<page>`
 
-This replaces the section "Pages of a pack" in [dashboard.md](../dashboard.md). How a pack declares a page is in
+How a pack declares a page is in
 [modules-and-packs.md](../modules-and-packs.md) (`contributes.pages`).
 
 Above the page stands the trail "System, <pack>, <page>". The pack leads to its open row in Versions and updates. A pack with more than
@@ -28,13 +28,15 @@ that place, `#` to the top. Any other link does nothing. A shadow root in a docu
 | --- | --- |
 | The pack has written nothing yet | "Mail has not written this page yet. It shows here as soon as the pack does." |
 | The file is damaged, larger than 1 MiB, or can't be opened | An alert with the reason and Retry. After Reload the document from before stays under it |
-| One of its sources is not installed | An alert that names it, and the rows of the others |
-| None of its sources is installed | "Nothing to show", with their names |
-| No module that runs has a source, and a pack is off or held | The same with "no module that runs here", and the packs that don't run |
-| A file of a module, or its folder, can't be used, so nobody knows whether it has the source | An alert with the reason and Retry, and never "not installed" |
+| One of its sources is not installed | An alert: some of the page is missing, with the link "Look in Versions and updates". The rows of the others stay |
+| None of its sources is installed | The same alert with "Nothing to show" |
+| No module that runs has a source, and a pack is off or held | The same alerts with "It may be in a pack that doesn't run" |
+| A file of a module, or its folder, can't be used, or a pack needs another version of Dodd, so nobody knows whether it has the source | An alert that says it can't be read, with the link and Retry, and never "not installed" |
 | A source can't be read | An alert in that source's section |
 | The pack is off, or can't be used | The pack's open row, which says why |
 | Something that could name the page can't be read (the settings, the pack's folder, a file of a module) | The pack's open row, which says what can't be read |
 | No pack here has the page | "Pack page not found", with the status 404 |
+
+The ids of the missing sources, the reason and the packs that don't run stand in the alert's fold "Details".
 
 The pack's open row in Versions and updates leads to its pages, on a phone too.
