@@ -83,7 +83,7 @@ export const S07 = {
     "update-blocked": { url: P28.url, write: P28.write, before: plan({ ...PLAN, blockers: ["editor (412)"] }), act: updateNow, expect: ["Close these first", /editor \(412\)/] },
     "leave-without-saving": {
       url: "/system?job=session-index", write: P27.write,
-      act: async ({ page }) => { await edited(page); await (wide(page) ? page.getByRole("link", { name: "Overview", exact: true }).first() : page.locator(".topbar [data-part='back']")).press("Enter"); },
+      act: async ({ page }) => { await edited(page); await (wide(page) ? button(panel(page), "Close panel") : page.locator(".topbar [data-part='back']")).press("Enter"); },
       expect: asks("Leave without saving?", "Discard changes", "Keep editing"),
     },
     "save-without-comments": {
