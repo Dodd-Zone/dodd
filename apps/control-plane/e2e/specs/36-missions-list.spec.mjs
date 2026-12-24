@@ -319,7 +319,7 @@ flow("missions.unread", desktop, async ({ page, go }) => {
   await readAgain(["update", "activation", "lesson", "inbound", "jobs", "question", "candidate", "proposal"]);
   await page.getByText("Some of this page can't be read: Questions, Lesson candidates, Ideas", { exact: true }).waitFor(); // as on Review
   await readAgain(["review", "presence"]);
-  await page.getByText("Some of this page can't be read: what waits for you and which agents work", { exact: true }).waitFor(); // as on a project's page
+  await page.getByText("Some of this page can't be read: Waiting, Agents", { exact: true }).waitFor(); // as on a project's page
   await readAgain(["update", "activation", "lesson", "inbound", "jobs"]);
   await eventually(async () => assert.deepEqual(await page.locator(".dodd-page .dodd-alert").allInnerTexts(), [], "nothing of a mission is missing"));
   assert.match(await said(page, PAYOUTS), /1 waiting/);
