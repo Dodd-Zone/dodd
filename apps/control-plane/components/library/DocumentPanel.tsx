@@ -64,7 +64,7 @@ function MarkRead({ id, title, reviewed }: { id: string; title: string; reviewed
   const mark = async (byKey: boolean) => {
     if (busy) return;
     setMarked("");
-    const done = await change(() => markReportRead(id, !reviewed), `“${title}” was not ${wanted}`);
+    const done = await change(() => markReportRead(id, !reviewed), `“${title}” was not ${wanted}`, notDone);
     if (done && byKey) setMarked(`M${wanted.slice(1)}`);
   };
   const press = useRef(mark);

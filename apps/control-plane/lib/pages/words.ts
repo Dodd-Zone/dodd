@@ -35,7 +35,7 @@ export const answeredWith = (status: number): string => `The dashboard answered 
 export const counted = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
 
 /** Why a change failed, beside what was pressed: "Not marked read: The file is locked. Try again." A reason that says what to do is left as it is. */
-export const notDone = (what: string, why: string): string => `${what}: ${why.replace(/[\s.:;,]+$/, "")}.${/\b(?:again|retry|before|first)\b/i.test(why) ? "" : " Try again."}`;
+export const notDone = (what: string, why: string): string => `${what}: ${why.replace(/[\s.:;,]+$/, "")}.${/\b(?:try again|retry|undo it before)\b/i.test(why) ? "" : " Try again."}`;
 
 /** A number that something may be missing from (`short`) reads "3+". A 0 like that is not known: "at least none" says nothing. */
 export const numberIn = (count: number | null, short: boolean | undefined) => ({ count: short && !count ? null : count, atLeast: short });

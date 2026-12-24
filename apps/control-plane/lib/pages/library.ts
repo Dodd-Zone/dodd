@@ -46,14 +46,14 @@ export function taskStates(): ReadonlyMap<string, DocumentState> {
   return reuseWhileUnchanged("task-states", [folder], () => {
     try {
       const store = taskStore(), { statuses } = store.settings(), today = workspaceToday();
-      return new Map(store.list().filter((t) => !t.broken).map((t) => {
+      return new Map<string, DocumentState>(store.list().filter((t) => !t.broken).map((t) => {
         const state = stateOf(t, statuses, today);
-        return [t.path, state.kind === "late" ? { ...state, word: statuses.find((s) => s.id === t.status)?.label } : state];
+        return [t.path, state.kind === "late" ? { ...state, word: stateOf({ ...t, due: undefined }, statuses, today).label } : state];
       }));
     } catch {
-      return new Map<string, DocumentState>();
+      return null;
     }
-  }, (states) => states.size > 0);
+  }, (states) => states !== null) ?? new Map();
 }
 
 /** The row of an item. `missionProject`: the project of the mission it belongs to, where it names none itself. `states`: taskStates(). */

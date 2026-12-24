@@ -65,7 +65,7 @@ export function libraryFields(view?: LibraryPage & { asOf?: string }, hits?: Tex
   const updated = pick<ListedDocument>("Updated", AGES, (d) => Object.keys(AGES).filter((age) => d.at >= now - parseInt(age, 10) * DAY));
   // A status is chosen by the word of the files and read as the open document says it.
   const statuses = Object.fromEntries(rows.filter((d) => d.status).map((d) => [d.status!, d.state?.word ?? stateOfDocument(d)!.label]));
-  if (view?.active) statuses[view.active] ??= statusMark(view.active).label;
+  if (view?.active) statuses[view.active] = statusMark(view.active).label; // what "Active missions" sets
   const known = (d: ListedDocument) => [d.title, d.id, typeLabel(d.kind), d.project, ...(d.tags ?? [])];
   return {
     // What stands in the title first, then what else the row says, then what the server finds in the texts a moment later: under the rest.

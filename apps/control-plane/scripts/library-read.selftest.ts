@@ -100,6 +100,25 @@ test("the Library is read once and as it is", async () => {
   }
 });
 
+test("without a task the folder of the tasks is not read again either", async () => {
+  const { taskStates } = await import("../lib/pages/library");
+  const kept = TASKS.map((_, i) => at(`tasks/T-000${i + 1}-one.md`)).map((file) => [file, fs.readFileSync(file)] as const);
+  for (const [file] of kept) fs.rmSync(file);
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.equal(taskStates().size, 0);
+  const readdir = fs.readdirSync;
+  let walked = 0;
+  fs.readdirSync = ((...args: Parameters<typeof readdir>) => { walked += 1; return readdir(...args); }) as typeof readdir;
+  try {
+    assert.deepEqual([taskStates().size, walked], [0, 0]);
+  } finally {
+    fs.readdirSync = readdir;
+    for (const [file, text] of kept) fs.writeFileSync(file, text);
+  }
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.equal(taskStates().size, TASKS.length, "a new one is seen");
+});
+
 test("marking and searching", async () => {
   const bulk = await import("../app/api/bulk-read/route");
   const search = await import("../app/api/search/route");
