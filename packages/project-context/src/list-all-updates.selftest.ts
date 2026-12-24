@@ -27,6 +27,7 @@ let count = 0;
 const test = (name: string, run: () => void) => { run(); console.log(`OK ${++count}: ${name}`); };
 const hash = (text: string) => createHash("sha256").update(text).digest("hex");
 const read = (file: string) => fs.readFileSync(file, "utf8");
+const outcome = (run: () => unknown) => { try { return run(); } catch (e) { assert.ok(e instanceof ProjectContextError, String(e)); return [e.code, e.message]; } };
 
 function make(name: string, discover = false) {
   const root = path.join(tmp, name); fs.mkdirSync(root, { recursive: true });
@@ -88,7 +89,7 @@ function everyState(x: Fixture) {
   { const { files, p } = related(x, "BB", "r-declined"); svc.declineUpdate({ project: "BB", proposalId: p.id, expected: p.revisionSetDigest }); fs.rmSync(files[0].file); note("set declined, then a file removed", "BB", p.id, "declined"); }
   return want;
 }
-const strip = ({ project: _p, paths: _paths, receipt: _r, unavailableReason: _u, review: _v, declinable: _d, noRestore: _n, ...rest }: ProjectUpdateSummary): UpdateSummary => rest;
+const strip = ({ project: _p, paths: _paths, receipt: _r, unavailableReason: _u, review: _v, declinable: _d, ...rest }: ProjectUpdateSummary): UpdateSummary => rest;
 
 const states = make("states", true);
 const want = everyState(states);
@@ -215,6 +216,35 @@ test("a restore of an interrupted set holds exactly the old texts, so Reconcile 
   }
   assert.throws(halt(after, "x".repeat(17_000)), (e) => e instanceof ProjectContextError && e.message === `The change back of "${files[1].rel}" is longer than a review shows. Put its old text back by hand, then reconcile the update.`);
 });
+test("a page is told beforehand of every restore that would be refused, and of no other", () => {
+  const x = make("refusals"), svc = x.service(), LONG = "- A long line of notes.\n".repeat(1000);
+  const one = single(x, "AA", "one"), set = related(x, "BB", "two"), [a, b] = set.files;
+  svc.applyUpdate({ project: "AA", proposalId: one.p.id, reviewedDigest: one.p.nextDigest, confirmed: true });
+  svc.applyRelatedUpdate({ project: "BB", proposalId: set.p.id, reviewedDigest: set.p.revisionSetDigest, confirmed: true });
+  const [now, nowA, nowB] = [one.s.file, a.file, b.file].map(read), old = "# Notes\nOriginal.\n";
+  const cases: [name: string, p: { project: string; id: string }, propose: "proposeRestore" | "proposeRelatedRestore", write: () => void, want: unknown][] = [
+    ["as applied", one.p, "proposeRestore", () => {}, undefined],
+    ["changed since", one.p, "proposeRestore", () => fs.writeFileSync(one.s.file, `${now}- Later.\n`), undefined],
+    ["grown since", one.p, "proposeRestore", () => fs.writeFileSync(one.s.file, now + LONG), { why: "long", path: one.s.rel }],
+    ["its old text", one.p, "proposeRestore", () => fs.writeFileSync(one.s.file, old), { why: "same" }],
+    ["its old text with other line endings", one.p, "proposeRestore", () => fs.writeFileSync(one.s.file, old.replace(/\n/g, "\r\n")), { why: "same" }],
+    ["gone", one.p, "proposeRestore", () => fs.rmSync(one.s.file), { why: "unavailable" }],
+    ["a set as applied", set.p, "proposeRelatedRestore", () => {}, undefined],
+    ["a set of which one file grew", set.p, "proposeRelatedRestore", () => fs.writeFileSync(b.file, nowB + LONG), { why: "long", path: b.rel }],
+    ["a set of which one file is back", set.p, "proposeRelatedRestore", () => { fs.writeFileSync(a.file, old); fs.writeFileSync(b.file, nowB); }, undefined],
+    ["a set that is back", set.p, "proposeRelatedRestore", () => fs.writeFileSync(b.file, old), { why: "same" }],
+    ["a set without one file", set.p, "proposeRelatedRestore", () => { fs.writeFileSync(a.file, nowA); fs.rmSync(b.file); }, { why: "unavailable" }],
+  ];
+  for (const [name, { project, id }, propose, write, want] of cases) {
+    write();
+    const args = { project, proposalId: id }, stored = fs.readdirSync(x.stateDir).length;
+    assert.deepEqual([svc.restoreRefusal(args), fs.readdirSync(x.stateDir).length], [want, stored], name);
+    let expectedDigest = "0".repeat(64);
+    try { const u = svc.getUpdate(args); expectedDigest = "files" in u ? u.currentRevisionSetDigest : u.currentDigest; } catch { /* a file is gone */ }
+    const tried = outcome(() => svc[propose]({ ...args, expectedDigest, reason: "Back" }));
+    assert.equal(Array.isArray(tried), want !== undefined, `${name}: ${JSON.stringify(tried)}`);
+  }
+});
 test("undecided records nobody can decide are counted: unavailable ones and those of a project that is gone, never applied ones", () => {
   const x = make("undecided"), svc = x.service();
   const apply = (p: ReturnType<typeof single>["p"]) => svc.applyUpdate({ project: p.project, proposalId: p.id, reviewedDigest: p.nextDigest, confirmed: true });
@@ -291,7 +321,6 @@ test("one snapshot and no frontmatter discovery when the registry places every r
 });
 
 /** What a read gives, or the code and the words of its refusal. */
-const outcome = (run: () => unknown) => { try { return run(); } catch (e) { assert.ok(e instanceof ProjectContextError, String(e)); return [e.code, e.message]; } };
 
 test("one update is read with one snapshot, and with a second one only where the registry can't place a file", () => {
   const x = make("one", true), calls: boolean[] = [], looked: (string[] | undefined)[] = [];
@@ -378,7 +407,8 @@ test("beyond the limits of a discovery nothing is offered that Apply would refus
   assert.deepEqual([far.states, far.undecided, looked.length], [{ ...near, waits: out(false), begun: out(true), other: out(false), set: "unavailable" }, { unavailable: 0, unregistered: 0, beyond: [set.id] }, 2], "one whose file was changed since says that: listing the file wouldn't help it");
   assert.deepEqual(x.service().listUpdates({ project: "AA" }).updates, far.updates.map(strip), "listUpdates says the same");
   const restore = () => x.service().proposeRestore({ project: "AA", proposalId: done.p.id, expectedDigest: done.p.nextDigest, reason: "Back" });
-  assert.deepEqual([far.updates.filter((u) => u.noRestore).map((u) => u.reason), (outcome(restore) as string[])[0]], [["done"], "update_unavailable"], "an applied one there says that a restore would be refused");
+  const refused = () => x.service().restoreRefusal({ project: "AA", proposalId: done.p.id });
+  assert.deepEqual([refused(), (outcome(restore) as string[])[0]], [{ why: "beyond" }, "update_unavailable"], "of an applied one there the page is told that a restore would be refused");
   const before = [waits, begun, other].map(({ file }) => read(file));
   for (const u of far.updates.filter((u) => u.status === "unavailable")) {
     assert.match(u.unavailableReason ?? "", WHY);
@@ -399,7 +429,7 @@ test("beyond the limits of a discovery nothing is offered that Apply would refus
   assert.deepEqual(list().states, { ...near, waits: "declined", begun: "declined", drifted: "declined" }, "what the sentence says helps");
   assert.equal(x.service().reconcileUpdate({ project: "AA", proposalId: set.id }).status, "returned_to_review");
   assert.equal(apply(other).status, "applied");
-  assert.deepEqual([list().updates.filter((u) => u.noRestore), restore().status], [[], "proposed"]);
+  assert.deepEqual([refused(), restore().status], [undefined, "proposed"]);
 });
 
 test("listed alone, the numbers are about that update: another one that is damaged says nothing", () => {

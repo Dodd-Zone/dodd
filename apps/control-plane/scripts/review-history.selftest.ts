@@ -588,16 +588,18 @@ async function main() {
     put(`content/${far.path}`, text); registry([...sources, far]);
     const made = context.proposeUpdate({ project: "AA", sourceId: "far", expectedDigest: hash(text), text: `${text}Added.\n`, reason: "Far" });
     context.applyUpdate({ project: "AA", proposalId: made.id, reviewedDigest: made.nextDigest, confirmed: true });
-    const id = `update:AA/${made.id}`, seen = async () => { const { restore: offer, gone, files, row } = (await loadReviewHistoryItem(id))!; return [offer?.action ?? null, gone, files?.length, row.canRestore, row.beyond]; };
+    const id = `update:AA/${made.id}`, seen = async () => { const { restore: offer, gone, files, row } = (await loadReviewHistoryItem(id))!; return [offer?.action ?? null, gone, files?.length, row.canRestore]; };
     registry(sources);
-    assert.deepEqual(await seen(), ["restore", null, 1, true, undefined], "found by its own head");
-    // Sorted before projects/, so one search takes these first.
+    assert.deepEqual(await seen(), ["restore", null, 1, true], "found by its own head");
+    // Sorted before projects/, so one search takes these first. Nothing that the kept list depends on changes: it is decided as the item is opened.
     for (let i = 0; i < 2010; i++) put(`content/missions/m-${i}/README.md`, "---\nproject: AA\n---\n# Filler\n");
     const [offer, why, ...rest] = await seen();
-    assert.deepEqual([offer, rest], [null, [1, false, true]]);
+    assert.deepEqual([offer, rest], [null, [1, true]]);
     assert.match(String(why), /^A restore can't be proposed: the workspace has more files than one search looks through.* List its files in project-context\.yaml, and it can\.$/);
     registry([...sources, far]);
-    assert.deepEqual(await seen(), ["restore", null, 1, true, undefined], "what the sentence says helps");
+    assert.deepEqual(await seen(), ["restore", null, 1, true], "what the sentence says helps");
+    put(`content/${far.path}`, text + "- A long line of notes.\n".repeat(1000));
+    assert.deepEqual(await seen(), [null, 'A restore can\'t be proposed: the change back of "projects/orbit/README.md" is longer than a review shows. Put its old text back by hand.', 1, true]);
   }));
 
   await check("the panel gives a question's whole answer, and q finds what the row cut off", () => alone(async () => {

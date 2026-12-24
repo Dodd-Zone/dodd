@@ -150,9 +150,10 @@ export interface ProjectUpdateSummary extends UpdateSummary {
   /** With status "unavailable": nobody decided it and its record is whole, so it can still be declined, bound to `digest`.
    *  `file`: why it can't be applied. `begun`: applying it was interrupted, so part of it may be written. */
   declinable?: { digest: string; set: boolean; file: OutOfReach | "project"; begun?: true };
-  /** It was applied, and a file of it lies beyond what one discovery looks through: a restore would be refused. */
-  noRestore?: true;
 }
+/** Why an applied update can't be put back (restoreRefusal). "beyond": a file lies beyond what one discovery looks through; an entry of its own in
+ *  project-context.yaml helps. "long": the change back of `path` is longer than a review shows. "same": its files hold their old text. */
+export type RestoreRefusal = { why: "beyond" | "same" | "unavailable" } | { why: "long"; path: string };
 /** Why a file of an update can't be used: it is gone, larger than MAX_SOURCE_BYTES, beyond what one discovery looks through (an entry of
  *  its own in project-context.yaml helps), or can't be read or changed here for another reason. "project" in `declinable`: its files
  *  aren't looked at, because the project was renamed or removed. */
@@ -1454,8 +1455,7 @@ export function createProjectContextService(options: { workspaceRoot: string; no
       if (declined) status = "declined"; // whatever became of its source
       else if (!registeredKeys.has(record.project)) declinable = closable(record);
       else try { read(quick()); } catch { try { read(yield* complete()); } catch (e) { unavailableReason = e instanceof ProjectContextError ? e.message : undefined; } }
-      const applied = (status as UpdateSummary["status"]) === "applied" || receipt === "applied" || receipt === "reconciled";
-      const far = !!discovered && (applied || needsWholeWalk(status, review)) && (yield* isBeyond(pathsOf(record), discovered.areas)), outside = far && !applied;
+      const outside = !!discovered && needsWholeWalk(status, review) && (yield* isBeyond(pathsOf(record), discovered.areas));
       if (outside) { status = "unavailable"; unavailableReason = BEYOND; appliedAt = receipt = review = changesAsked = undefined; }
       if (status === "unavailable" && !declinable && !wasDecided(record)) {
         const begun = isWhole(record) ? wasBegun(record) : undefined;
@@ -1466,7 +1466,7 @@ export function createProjectContextService(options: { workspaceRoot: string; no
       const sourceId = "files" in record ? record.files[0].sourceId : record.sourceId;
       const recordPath = "files" in record ? record.files[0].path : record.path;
       const paths = pathsOf(record);
-      updates.push({ id: record.id, project: record.project, sourceId, path: recordPath, paths, reason: record.reason.slice(0, 300), createdAt: record.createdAt, status, appliedAt, ...(receipt ? { receipt } : {}), ...(unavailableReason ? { unavailableReason } : {}), ...(review ? { review } : {}), ...(declined ? { declined } : {}), ...(declinable ? { declinable } : {}), ...(far && applied ? { noRestore: true as const } : {}), ...(changesAsked ? { changesAsked } : {}) });
+      updates.push({ id: record.id, project: record.project, sourceId, path: recordPath, paths, reason: record.reason.slice(0, 300), createdAt: record.createdAt, status, appliedAt, ...(receipt ? { receipt } : {}), ...(unavailableReason ? { unavailableReason } : {}), ...(review ? { review } : {}), ...(declined ? { declined } : {}), ...(declinable ? { declinable } : {}), ...(changesAsked ? { changesAsked } : {}) });
     }
     return { updates, total, truncated, ...(skipped ? { skipped } : {}), ...(Object.values(undecided).some(Boolean) ? { undecided } : {}) };
   }
@@ -1656,6 +1656,29 @@ export function createProjectContextService(options: { workspaceRoot: string; no
     // The caller's own evidence and the original proposal's both carry forward.
     return proposeUpdate({ ...args, sourceId: current.source.id, text: record.before }, record.evidence);
   }
+  /** Why proposeRestore or proposeRelatedRestore would refuse to put this update's files back as they are now; undefined when it would take them.
+   *  For a page that offers it, so it reads like getUpdate: the whole discovery is made only near the limits. It writes nothing. */
+  function restoreRefusal(args: { project: string; proposalId: string }): RestoreRefusal | undefined {
+    const unavailable = (error: unknown) => error instanceof ProjectContextError && error.code === "update_unavailable";
+    // The same reads and the same texts as in the two functions above.
+    const read = (snap: Snapshot) => {
+      try {
+        return relatedProposalFor(args.project, args.proposalId, snap).current.map(({ entry, current }) => ({ path: entry.path, now: current.text, back: entry.before }));
+      } catch (error) { if (!unavailable(error)) throw error; }
+      const { record, current } = proposalFor(args.project, args.proposalId, snap);
+      return [{ path: record.path, now: current.text, back: matchLineEndings(current.text, record.before) }];
+    };
+    const quick = snapshot(false);
+    let files: ReturnType<typeof read>;
+    try { files = read(quick); } catch (first) {
+      if (!unavailable(first)) throw first;
+      const paths = pathsOf(storedRecord(resolveIn(quick, args.project), args.proposalId)), found = drain(snapshotSteps(true, undefined, new Set(paths)));
+      try { files = read(found); } catch (error) { if (unavailable(error)) return { why: "unavailable" }; throw error; }
+      if (drain(beyondLimits()(paths, found.areas))) return { why: "beyond" };
+    }
+    const changed = files.filter((f) => f.now !== f.back), long = changed.find((f) => diffOf(f.now, f.back).truncated);
+    return long ? { why: "long", path: long.path } : changed.length ? undefined : { why: "same" };
+  }
   /**
    * Per-project metadata for the maintenance review (no source bodies): each task project's
    * purpose and whether the registry sets one, how many sources it owns and sees, the listed
@@ -1684,7 +1707,7 @@ export function createProjectContextService(options: { workspaceRoot: string; no
     });
     return { registryPresent: s.registryPresent, discovery: s.registry.discover.frontmatter ? "frontmatter" as const : "off" as const, discoveryTruncated: s.discoveryTruncated, projects, listed };
   }
-  return { proposeUpdate, proposeRelatedUpdate, proposeRelatedRestore, getUpdate, getStoredUpdate, declineUpdate, askUpdateChanges, listUpdates, listAllUpdates, listAllUpdatesAsync, updateQueueState, applyUpdate, applyRelatedUpdate, reconcileUpdate, proposeRestore, review, validate: () => {
+  return { proposeUpdate, proposeRelatedUpdate, proposeRelatedRestore, getUpdate, getStoredUpdate, declineUpdate, askUpdateChanges, listUpdates, listAllUpdates, listAllUpdatesAsync, updateQueueState, applyUpdate, applyRelatedUpdate, reconcileUpdate, proposeRestore, restoreRefusal, review, validate: () => {
     const s = snapshot();
     let machine: ReturnType<typeof readMachineRegistry>;
     try { machine = readMachineRegistry(root); }

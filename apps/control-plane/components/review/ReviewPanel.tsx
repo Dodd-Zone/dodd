@@ -59,6 +59,8 @@ export const REVIEW_ITEM: RecordKind<OpenedItem, ReviewRow> = {
   of: (row) => row.id,
   known: (row) => (row.item ? headerOf(row.item) : { title: row.action.title }),
   header: ({ item, files }) => (item ? { ...headerOf(item), tabs: files.length ? <Panes files={files}><TabList label="Parts of this item" /></Panes> : undefined } : { title: "Already decided" }),
+  // With their fields the bars of these two cover nearly half of a phone.
+  barYields: ({ item }) => item?.kind === "candidate" || item?.kind === "update",
   sections: (opened, at) => (opened.item ? <Item key={opened.item.id} opened={opened} item={opened.item} {...at} /> : <Decided at={opened.decided?.at ?? null} />),
 };
 
