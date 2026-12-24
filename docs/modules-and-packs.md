@@ -274,6 +274,8 @@ It exports `version = 1` and `createDashboardProvider(context)`. Context contain
 `workspace`, `cacheDir` and the module's effective `config`.
 
 The returned object implements async `readSource(id)` and synchronous `cachedSource(id)`.
+`cachedSource` never waits for a tool and answers `null` until something was read: Overview, Review and the menu then say that the
+source isn't loaded yet, and never count it as empty. What was read has its `fetchedAt`, also when it holds no row.
 Results have `rows` and `cached`, plus optional timestamps, errors and hints. Beside a plain
 `error` a result may carry `detail`, the raw message behind it (a tool's output, at most 4,000
 characters kept): the System and pack-page source sections show it as text in a collapsed Details

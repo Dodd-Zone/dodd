@@ -4,6 +4,9 @@ import { useLayoutEffect, type MouseEvent, type RefObject } from "react";
 import { placeKey } from "@/components/page/use-list-focus";
 
 const ROW = "a[data-part='title']";
+/** `nth`: among those with the same address and words. "Tasks due this week" stands beside its heading and under a long list. */
+interface Pressed { href: string; words: string; nth: number }
+const twins = (page: Element, href: string, words: string) => [...page.querySelectorAll<HTMLElement>("a[href]")].filter((a) => a.getAttribute("href") === href && a.textContent === words);
 const keyOf = () => { const at = placeKey(); return at && `${at}:link`; };
 
 /**
@@ -15,17 +18,20 @@ export function useLinkFocus(page: RefObject<HTMLElement | null>, ready: boolean
     const key = ready && page.current && keyOf(), kept = key && sessionStorage.getItem(key);
     if (!kept) return;
     sessionStorage.removeItem(key);
-    if (document.activeElement?.matches("input")) return;
-    const { href, words } = JSON.parse(kept) as { href: string; words: string };
+    if (document.activeElement?.matches("input, textarea, select, [contenteditable]")) return;
+    const { href, words, nth } = JSON.parse(kept) as Pressed;
+    const same = twins(page.current!, href, words);
     // The number in it may be another one by now.
-    const same = [...page.current!.querySelectorAll<HTMLElement>("a[href]")].filter((a) => a.getAttribute("href") === href);
-    (same.find((a) => a.textContent === words) ?? same[0])?.focus({ preventScroll: true });
+    (same[nth] ?? same[0] ?? page.current!.querySelector<HTMLElement>(`a[href="${CSS.escape(href)}"]`))?.focus({ preventScroll: true });
   }, [page, ready]);
 
   return (e: MouseEvent) => {
-    const link = (e.target as Element).closest("a[href]"), key = keyOf();
-    if (!link || !key || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const link = (e.target as Element).closest<HTMLElement>("a[href]"), key = keyOf();
+    if (!link || !key || !page.current || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     if (link.matches(ROW)) sessionStorage.removeItem(key);
-    else sessionStorage.setItem(key, JSON.stringify({ href: link.getAttribute("href"), words: link.textContent }));
+    else {
+      const href = link.getAttribute("href")!, words = link.textContent;
+      sessionStorage.setItem(key, JSON.stringify({ href, words, nth: twins(page.current, href, words).indexOf(link) } satisfies Pressed));
+    }
   };
 }

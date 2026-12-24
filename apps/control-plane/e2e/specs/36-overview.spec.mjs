@@ -295,6 +295,19 @@ flow("overview.links-back", { server: "empty" }, async ({ page, go }) => {
   await back(part(page, "health").getByRole("link", { name: /Nightly review/ }), "the failing job");
   await back(part(page, "done").getByRole("link", { name: "All activity" }), "All activity");
   await back(rowsOf(page, "coming").first().locator("a[data-part='title']"), "the row, opened after a link");
+  // In one column a long list ends with the link that stands beside its heading too.
+  await page.setViewportSize({ width: 800, height: 1080 });
+  const tomorrow = new Date(Date.now() + 86_400_000).toLocaleDateString("sv"), undo = [];
+  try {
+    for (let i = 1; i <= 20; i++) undo.push(addTask(`One of many ${i}`, tomorrow));
+    await open(page, go);
+    const twins = part(page, "coming").getByRole("link", { name: "Tasks due this week" });
+    assert.equal(await twins.count(), 2);
+    await back(twins.last(), "the link under the list");
+    await back(twins.first(), "the link beside the heading");
+  } finally {
+    for (const gone of undo) gone();
+  }
 });
 
 // "Decisions waiting", the menu and the list behind the link are one number, before and after an answer that is given there.

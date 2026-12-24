@@ -229,13 +229,14 @@ function readSourceRows(src: InboundSource): Promise<SourceResult> {
 }
 
 /** Cheap row count for the nav badge: never spawns gh (see inboundCachedCount). Null: a provider has read nothing yet. What it has just
- *  read comes with `cached: false`, so that flag doesn't tell the two apart. */
+ *  read comes with `cached: false` too, but then with its time, its rows or why it failed. */
 function cachedResult(src: InboundSource): SourceResult | null {
   switch (src.reader) {
     case "gh-search":
     case "provider": {
       try {
-        return contributions().providers[src.module]?.cachedSource?.(src.id) ?? null;
+        const read = contributions().providers[src.module]?.cachedSource?.(src.id);
+        return read && (read.cached || read.fetchedAt || read.error || read.rows.length) ? read : null;
       } catch (err) {
         return { rows: [], cached: false, error: (err as Error).message };
       }

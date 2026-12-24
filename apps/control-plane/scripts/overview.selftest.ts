@@ -334,10 +334,14 @@ async function main() {
     fs.rmSync(at("content/projects/gone"), { recursive: true });
     fs.rmSync(at("project-context.yaml"));
     const v = await load();
+    put(".dodd/feedback", "a file in place of the folder");
+    const both = await load();
+    fs.rmSync(at(".dodd/feedback"));
     fs.rmSync(at(".dodd/knowledge-updates"), { recursive: true });
     assert.equal(v.waiting.partial, true);
-    assert.match(v.waiting.note, / · 1 undecided knowledge update can't be shown$/);
+    assert.match(v.waiting.note, / · 1 undecided knowledge update of a project that is gone$/);
     assert.deepEqual([Object.values(v.missing).flat(), v.projects!.unsure], [[], false]);
+    assert.match(both.waiting.note, / · The feedback reports can't be read · 1 undecided knowledge update of a project that is gone$/, "it hides no fault");
     assert.deepEqual(parts(await load()), well);
   });
   await check("feedback reports that can't be read: the number says so, and nothing else of the page is unsure", async () => {
