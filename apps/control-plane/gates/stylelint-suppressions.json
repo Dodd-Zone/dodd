@@ -4,7 +4,7 @@
       "count": 1
     },
     "selector-disallowed-list": {
-      "count": 78
+      "count": 68
     }
   },
   "apps/control-plane/app/styles/atlas.css": {
@@ -25,12 +25,12 @@
       "count": 1
     },
     "selector-disallowed-list": {
-      "count": 10
+      "count": 9
     }
   },
   "apps/control-plane/app/styles/controls.css": {
     "selector-disallowed-list": {
-      "count": 19
+      "count": 9
     }
   },
   "apps/control-plane/app/styles/inbound.css": {
@@ -65,7 +65,7 @@
   },
   "apps/control-plane/app/styles/primitives.css": {
     "selector-disallowed-list": {
-      "count": 23
+      "count": 16
     }
   },
   "apps/control-plane/app/styles/projects.css": {
@@ -88,7 +88,7 @@
       "count": 2
     },
     "selector-disallowed-list": {
-      "count": 32
+      "count": 21
     }
   },
   "apps/control-plane/app/styles/shell.css": {
@@ -98,12 +98,7 @@
   },
   "apps/control-plane/app/styles/state-kit.css": {
     "selector-disallowed-list": {
-      "count": 35
-    }
-  },
-  "apps/control-plane/app/styles/status.css": {
-    "selector-disallowed-list": {
-      "count": 6
+      "count": 34
     }
   },
   "apps/control-plane/app/styles/surfaces.css": {
