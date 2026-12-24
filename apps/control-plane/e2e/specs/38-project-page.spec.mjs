@@ -61,7 +61,7 @@ const changed = async (rel, content, run) => {
 
 flow("project.header", { server: "empty" }, async ({ page, phone, go }) => {
   await go(url());
-  await eventually(async () => assert.match(await text(header(page)), /ATLAS Needs attention Last activity (just now|\d+( min|h) ago).* Payments platform/));
+  await eventually(async () => assert.match(await text(header(page)), /ATLAS Needs attention Payments platform.* Last activity (just now|\d+( min|h) ago)/));
   if (!phone) assert.equal(await page.locator(".topbar").getByRole("link", { name: "Projects", exact: true }).first().getAttribute("href"), "/projects");
   const metric = async (label) => text(header(page).locator(".dodd-metric").filter({ hasText: label }));
   await eventually(async () => {
@@ -783,7 +783,7 @@ flow("project.without-worktrees", desktop, async ({ page, go }) => {
 
 flow("project.quiet", desktop, async ({ page, go }) => {
   await go(url("STILL"));
-  await eventually(async () => assert.match(await text(header(page)), /STILL Quiet No activity yet Nothing yet/));
+  await eventually(async () => assert.match(await text(header(page)), /STILL Quiet Nothing yet No activity yet/));
   assert.match(await text(header(page).locator(".dodd-metric").filter({ hasText: "Open" })), /0/);
   await go(url("STILL", "?tab=overview"));
   for (const [name, words] of [["Active missions", "No missions yet"], ["Roadmap progress", "No roadmaps yet"], ["Recent tasks", "No tasks yet"], ["Agents working now", "No agent works on it now"], ["Recent activity", "Nothing happened yet"]]) await part(page, name).getByText(words).waitFor();

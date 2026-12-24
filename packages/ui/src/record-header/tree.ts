@@ -56,10 +56,12 @@ export function recordHeaderTree(options: RecordHeaderOptions, extras: HeaderExt
   const mark = ({ kind, label }: { kind: StatusName; label?: string }) => statusTree(kind, { label });
   const state = status === undefined ? undefined : typeof status !== 'object' || status === null ? mark(statusOf(status as string | null)) : 'tag' in status ? status : mark(status);
   const known = (facts ?? []).flatMap((fact) => part('fact', fact, 'span'));
+  // On its own page a record says what it is before the facts about it, to the eye, the keyboard and a screen reader. A panel has them on the line above its title.
+  const said = known.length ? [el(level === 1 ? 'div' : 'span', [['data-part', 'facts']], known)] : [];
   const line = [
     ...(recordKey === undefined ? [] : [el('span', [['data-part', 'key']], [keyTree({ value: recordKey })])]),
     ...(state ? [el('span', [['data-part', 'status']], [state])] : []),
-    ...(known.length ? [el('span', [['data-part', 'facts']], known)] : []),
+    ...(level === 1 ? [] : said),
   ];
   const figures = (metrics ?? []).flatMap((metric) => (typeof metric === 'object' && metric !== null ? [metric] : textOf(metric) ? [el('span', [], textOf(metric))] : []));
   const id = line.length ? extras.lineId : undefined;
@@ -68,6 +70,7 @@ export function recordHeaderTree(options: RecordHeaderOptions, extras: HeaderExt
     ...(extras.tools ? [el('div', [['data-part', 'tools']], [extras.tools])] : []),
     ...(hideTitle ? [] : [el(heading, [['data-part', 'title'], ...(extras.titleAttrs ?? []), ...(id ? [['aria-describedby', id] as const] : [])], [extras.title ?? el('span', [['data-part', 'name'], ['dir', 'auto']], textOr(title, extras.blank ?? 'Untitled'))])]),
     ...(extras.error && !hideTitle ? [extras.error] : []),
+    ...(level === 1 ? said : []),
     ...part('aside', aside),
   ];
   return el('div', [['class', className ? `dodd-record-header ${className}` : 'dodd-record-header']], [

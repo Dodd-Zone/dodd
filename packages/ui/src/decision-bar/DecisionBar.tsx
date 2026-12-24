@@ -69,6 +69,8 @@ export interface DecisionBarProps {
   state?: DecisionState;
   /** In place of the state's own words: what was applied, why it failed. */
   message?: string | null;
+  /** The exact words of the fault, in a fold under a `message` that says plainly why it failed. */
+  details?: string | null;
   /** The id of what is decided. Everything typed and ticked belongs to it, and goes when it changes. */
   record?: string;
   /** The revision on the page. When it changes, the ticks go and the choices wait until somebody has asked to see the new one. */
@@ -110,7 +112,7 @@ export function DecisionBar(props: DecisionBarProps): ReactElement {
 }
 
 function Bar(props: DecisionBarProps): ReactElement {
-  const { choices, onDecide, state = 'open', message, revision, revisionLabel, revisionNote, onReview, checks = [], note, typed, onTyped, children, onCheck, after, label = 'Decision', className } = props;
+  const { choices, onDecide, state = 'open', message, details, revision, revisionLabel, revisionNote, onReview, checks = [], note, typed, onTyped, children, onCheck, after, label = 'Decision', className } = props;
   if (!DECISION_STATES.includes(state)) throw new Error(`DecisionBar: unknown state ${String(state)}`);
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
@@ -245,7 +247,7 @@ function Bar(props: DecisionBarProps): ReactElement {
       <AppliedConfirmation {...after} text={phase === 'applied' || phase === 'already' ? (message ?? '') : null} already={phase === 'already'} />
       {phase === 'failed' ? (
         <InlineAlert
-          tone="error" text={textOr(message, 'Could not apply this decision')} focusAfter={root}
+          tone="error" text={textOr(message, 'Could not apply this decision')} sources={textOf(details) ? [{ name: 'What was reported', reason: details }] : null} sourceNoun={null} focusAfter={root}
           action={repeats ? <Button onClick={(e) => { if (!tooSoon(e)) decide(repeats); }}>{`Try ${quoted(repeats.label)} again`}</Button> : undefined}
         />
       ) : null}

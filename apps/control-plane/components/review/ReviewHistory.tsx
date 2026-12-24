@@ -8,9 +8,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useContext, useEffect, useRef, useState } from "react";
-import { Key, PanelSection, Row, RowFact, Status, TabList, TabPanel, Tag, TextLink, Time, type RecordHeaderProps, type StatusProps } from "@dodd/ui";
+import { Key, PanelSection, RiskMark, Row, RowFact, Status, TabList, TabPanel, Tag, TextLink, Time, type RecordHeaderProps, type RowListProps, type RowProps, type StatusProps } from "@dodd/ui";
 import { RecordFooter } from "@/components/page/DraftBar";
-import { ListPage } from "@/components/page/ListPage";
+import { ListPage, type RowClock } from "@/components/page/ListPage";
 import { RecordContext } from "@/components/page/record-context";
 import { useRecordPanel, type RecordKind } from "@/components/page/RecordPanel";
 import type { Loading } from "@/components/page/use-page-view";
@@ -19,11 +19,12 @@ import { RenderedDocument } from "@/components/ui/RenderedDocument";
 import { NONE } from "@/lib/filter-params";
 import { choose, search, several, type ListFields } from "@/lib/pages/list-spec";
 import type { DecidedItem, HistoryPage, HistoryRow } from "@/lib/pages/review-history";
+import { counted } from "@/lib/pages/words";
 import { outcomeOf, send } from "@/lib/review-decision";
 import type { ReviewHistoryRow, ReviewOutcome, ReviewRestore } from "@/lib/review-history";
-import { KIND_NAMES, REVIEW_KINDS } from "@/lib/review-queue";
+import { KIND_NAMES, REVIEW_KINDS, type ReviewAskedBy } from "@/lib/review-queue";
 import { Asking, MarkDone, NotMarked } from "./Asking";
-import { Compare, Facts, Files, Panes, Since, Texts } from "./parts";
+import { Asked, Compare, Facts, Files, Panes, Revision, Since, Texts } from "./parts";
 
 const done = (label: string): StatusProps => ({ kind: "done", label }), no = (label: string): StatusProps => ({ kind: "failed", label }), off = (label: string): StatusProps => ({ kind: "off", label });
 const OUTCOME: Record<ReviewOutcome, StatusProps> = {
@@ -42,10 +43,13 @@ const FIELDS = (view: HistoryPage | undefined): ListFields<HistoryRow> => ({
   project: choose("Project", [...new Set((view?.rows ?? []).map(projectOf))], projectOf, "No project"),
 });
 
-const headerOf = (r: ReviewHistoryRow): RecordHeaderProps => ({
+/** `askedBy`: of the decision once it is read; its row doesn't say. */
+export const decidedHeader = (r: ReviewHistoryRow, askedBy?: ReviewAskedBy | null): RecordHeaderProps => ({
   title: r.title, recordKey: r.project ?? undefined, status: OUTCOME[r.outcome],
   facts: [
     <Tag key="kind" kind="kind" label={KIND_NAMES[r.kind][0]} />,
+    r.posted ? <RiskMark key="risk" risk="public" /> : null,
+    askedBy ? <Asked key="asked" kind={r.kind} by={askedBy} /> : null,
     r.decidedAt ? <Since key="at" value={r.decidedAt} format="ago" /> : <span key="at" className="rq-by">When isn&apos;t recorded</span>,
     r.decidedBy ? <span key="by" className="rq-by">by {WHO[r.decidedBy]}</span> : null,
   ],
@@ -53,14 +57,15 @@ const headerOf = (r: ReviewHistoryRow): RecordHeaderProps => ({
 
 const DECIDED: RecordKind<DecidedItem, HistoryRow> = {
   noun: "decision",
+  idIsNoName: true,
   param: "item",
   parts: ["pane", "file"],
   words: { missing: "Nothing that was decided has this address. It may still wait, or nothing records what became of it." },
   from: "/api/review/history/record",
   all: { href: "/review?tab=history", label: "History" },
   of: (row) => row.key,
-  known: headerOf,
-  header: ({ row, files }) => ({ ...headerOf(row), tabs: files.length ? <Panes files={files}><TabList label="Parts of this decision" /></Panes> : undefined }),
+  known: decidedHeader,
+  header: ({ row, files, askedBy }) => ({ ...decidedHeader(row, askedBy), tabs: files.length ? <Panes files={files}><TabList label="Parts of this decision" /></Panes> : undefined }),
   sections: (item, at) => <Decision item={item} {...at} />,
 };
 
@@ -75,6 +80,7 @@ function Decision({ item, level }: { item: DecidedItem; level: 2 | 3 }) {
           <TabPanel tab="compare"><Compare files={files} after="After" /></TabPanel>
         </Panes>
       ) : summary}
+      <Revision revision={item.revision} detail={files.length ? counted(files.length, "file") : undefined} />
       {restore ? <RecordFooter><Restore key={restore.proposalId} restore={restore} /></RecordFooter> : null}
       {sent ? <RecordFooter><MarkDone key={sent.cid} sent={sent} /></RecordFooter> : item.row.kind === "proposal" ? <NotMarked cid={item.row.id.slice("proposal:".length)} said={item.texts.map((t) => t.value)} /> : null}
     </>
@@ -152,11 +158,28 @@ function Restore({ restore: { action, project, proposalId, expectedDigest } }: {
     } else toast(wrong, { tone: "error" }); // another decision is open now
     return false;
   };
-  if (made) return <p className="rq-line">The restore waits in Review. <TextLink as={Link} className="rq-way" href={made} label="Open it" /></p>;
+  if (made) return <p className="rq-line">The restore is under Waiting. <TextLink as={Link} className="rq-way" href={made} label="Open it" /></p>;
   return (
     <Asking
       name={`restore:${proposalId}`} label="Propose restore" busyLabel="Proposing…" question="Why should they be put back?" maxLength={2000} needs="It needs a reason"
-      effect="Proposes an update that puts these files back. It then waits in Review." busy={busy} error={error} onSend={propose}
+      effect="Proposes an update that puts these files back. It then stands under Waiting." busy={busy} error={error} onSend={propose}
+    />
+  );
+}
+
+export const DECIDED_LAYOUT: RowListProps["layout"] = { lead: 272, cells: [0, 48, { width: 88, end: true }, 72], wide: true };
+/** One decision as a row, here and under what waits (RecentlyDecided.tsx). */
+export function DecidedRow({ row: r, clock, ...link }: { row: HistoryRow; clock: RowClock } & Pick<RowProps, "as" | "href" | "selected" | "linkProps">) {
+  return (
+    <Row
+      {...link} title={r.title}
+      lead={<span className="rq-outcome"><Status {...OUTCOME[r.outcome]} /><Tag kind="kind" label={KIND_NAMES[r.kind][0]} /></span>}
+      meta={[
+        r.posted ? <RiskMark key="risk" risk="public" /> : null,
+        r.decidedBy ? <RowFact key="by" text={WHO[r.decidedBy]} /> : null,
+        r.decidedAt ? <Time key="at" value={r.decidedAt} {...clock} format="ago" exact="row" /> : null,
+        r.project ? <Key key="project" value={r.project} /> : null,
+      ]}
     />
   );
 }
@@ -169,22 +192,12 @@ export function ReviewHistory({ view }: { view?: Loading<HistoryPage> }) {
       noun={["decided item", "decided items"]}
       none="Nothing was decided yet"
       fields={FIELDS}
-      layout={{ lead: 272, cells: [48, { width: 88, end: true }, 72], wide: true }}
+      layout={DECIDED_LAYOUT}
       skeleton={{ rows: 12 }}
       // A store that can't be read may hold more, and so may the time before the oldest row.
       toolbar={(_, __, read) => ({ atLeast: Boolean(read && (read.partial.length || read.of)) })}
       notes={({ rows, of }) => (of ? <p className="rq-line rq-hint">These are the newest {rows.length} of {of}. Search and filters look only among them.</p> : null)}
-      row={(r, clock) => (
-        <Row
-          key={r.key} {...opened.link(r.key)} title={r.title}
-          lead={<span className="rq-outcome"><Status {...OUTCOME[r.outcome]} /><Tag kind="kind" label={KIND_NAMES[r.kind][0]} /></span>}
-          meta={[
-            r.decidedBy ? <RowFact key="by" text={WHO[r.decidedBy]} /> : null,
-            r.decidedAt ? <Time key="at" value={r.decidedAt} {...clock} format="ago" exact="row" /> : null,
-            r.project ? <Key key="project" value={r.project} /> : null,
-          ]}
-        />
-      )}
+      row={(r, clock) => <DecidedRow key={r.key} row={r} clock={clock} {...opened.link(r.key)} />}
       record={opened.record}
       widePanel
       panel={opened.panel}

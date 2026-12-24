@@ -24,6 +24,8 @@ export interface InlineAlertOptions<N = Plain> {
   text: string | null | undefined;
   /** What could not be read, in a fold. A partial read without it says that what is missing is not known. */
   sources?: readonly AlertSource[] | null;
+  /** What the fold counts, one and several of them. `null` counts nothing. */
+  sourceNoun?: readonly [one: string, many: string] | null;
   /** One way on, such as a link to the setting. */
   action?: N;
   className?: string;
@@ -37,11 +39,11 @@ const TONES: Record<AlertTone, { spoken: string; role?: string; blank: string }>
 };
 
 /** The fold with what could not be read, or nothing. */
-export function sourcesFold(sources: InlineAlertOptions['sources']): { label: string; detail: string; list: El } | undefined {
+export function sourcesFold(sources: InlineAlertOptions['sources'], noun: InlineAlertOptions['sourceNoun'] = ['source', 'sources']): { label: string; detail: string | undefined; list: El } | undefined {
   if (!sources?.length) return undefined;
   return {
     label: 'Details',
-    detail: `${sources.length} source${sources.length === 1 ? '' : 's'}`,
+    detail: noun ? `${sources.length} ${noun[sources.length === 1 ? 0 : 1]}` : undefined,
     list: el('ul', [['data-part', 'sources'], ['role', 'list']], sources.map((source) => el('li', [], [
       el('span', [['data-part', 'name'], ['dir', 'auto']], textOr(source?.name, 'Unnamed source')),
       el('span', [['data-part', 'reason'], ['dir', 'auto']], textOr(source?.reason, 'could not be read')),
@@ -52,10 +54,10 @@ export function sourcesFold(sources: InlineAlertOptions['sources']): { label: st
 export const alertWords = (tone: AlertTone, text: unknown): string => textOr(text, TONES[tone]?.blank ?? '');
 
 /** Parts: band, main, glyph, text, spoken, unknown, action, sources, name, reason. `own` holds the places that React fills itself. */
-export function inlineAlertTree({ tone, text, sources, action, className }: InlineAlertOptions, own: { words?: El; fold?: El } = {}): El {
+export function inlineAlertTree({ tone, text, sources, sourceNoun, action, className }: InlineAlertOptions, own: { words?: El; fold?: El } = {}): El {
   if (!ALERT_TONES.includes(tone)) throw new Error(`unknown alert tone: ${String(tone)}`);
   const { spoken, role } = TONES[tone];
-  const fold = sourcesFold(sources);
+  const fold = sourcesFold(sources, sourceNoun);
   const end = typeof action === 'object' && action !== null ? [action] : textOf(action);
   return el('div', [['class', className ? `dodd-alert ${className}` : 'dodd-alert'], ['data-tone', tone]], [
     el('div', [['data-part', 'band']], [
