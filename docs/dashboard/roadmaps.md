@@ -8,7 +8,7 @@ and the status. The project's column and filter appear once a roadmap has a proj
 reads again by itself when a roadmap file changes, and names a roadmap whose file or folder can't be read, first with what to do ("Correct the file, then retry."), then what is wrong and in which line.
 
 What waits on you is not on the list: a roadmap's own page
-shows all of its own. It is owner actions plus open questions asked by the roadmap's
+shows all of its own. It is your steps plus open questions asked by the roadmap's
 tasks, counted once (`tallyWaiting` in `@dodd/roadmaps/waiting`) for each stream card ("1
 decision for you") and the brief; a question belongs to the first stream whose step uses its
 task. In the brief a complete or archived roadmap's leftovers do not count (`countsAsWaiting`);

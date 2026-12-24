@@ -177,7 +177,7 @@ restore and a decision on an idea from a session get `decided` the second time.
 **Decline** closes a knowledge update for good without applying it
 ([project-context.md](../project-context.md)). It is offered for an open one, and it is the only
 choice when a file changed since it was proposed, when a change is longer than Review shows, or
-when a file isn't available any more, is larger than 1 MiB now or can't be changed here. An
+when a file isn't available any more, is larger than 1 MB now or can't be changed here. An
 interrupted update is finished first. Only an interrupted update of one file that Apply can't
 finish any more, because the file holds neither the old nor the new text or is out of reach, is
 offered Decline too, and its `effect` says that part of it may be written.
