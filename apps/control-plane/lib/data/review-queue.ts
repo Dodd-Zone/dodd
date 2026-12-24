@@ -95,15 +95,17 @@ export async function readStores(only?: ReviewKind, options: QueueOptions = {}):
   const records: ReviewRecord[] = [], unread: ReviewUnread[] = [], notices: ReviewNotice[] = [];
   const wants = (...kinds: ReviewUnread["source"][]) => !only || kinds.includes(only);
   let ownerActions: ReviewOwnerAction[] = [];
-  /** One store, or one record of it. What fails is named, and the others are still read. */
-  const read = (source: ReviewUnread["source"], reason: string, run: () => void, failed?: () => void) => {
-    if (!wants(source)) return;
+  /** One store, or one record of it. What fails is named, and the others are still read. False: it failed. */
+  const read = (source: ReviewUnread["source"], reason: string, run: () => void, failed?: () => void): boolean => {
+    if (!wants(source)) return true;
     try {
       run();
     } catch {
       unread.push({ source, reason });
       failed?.();
+      return false;
     }
+    return true;
   };
 
   const store = taskStore();
@@ -127,7 +129,7 @@ export async function readStores(only?: ReviewKind, options: QueueOptions = {}):
     jobsUnread = found.errors.length > 0 || loadWorkspaceConfig(WORKSPACE_ROOT).error !== undefined; // the config names further module folders
   } catch { /* none is known then */ }
 
-  read("question", "The questions can't be read.", () => {
+  const asked = read("question", "The questions can't be read.", () => {
     const { decisions, unread: skipped } = readDecisions(STATE_ROOT, { open: true });
     const resolveTask = taskResolver(store);
     for (const q of decisions.filter((d) => !d.answer && !d.withdrawn)) {
@@ -141,7 +143,7 @@ export async function readStores(only?: ReviewKind, options: QueueOptions = {}):
     for (const u of skipped) unread.push({ source: "question", reason: `The question ${u.id} can't be shown: ${u.reason}.` });
   }, options.storeFailed);
 
-  read("round", "The rounds of questions can't be read.", () => {
+  const rounds = read("round", "The rounds of questions can't be read.", () => {
     const { rounds, unread: skipped } = readRounds(STATE_ROOT), resolveTask = taskResolver(store);
     for (const round of rounds.filter(isRoundOpen)) {
       read("round", `The round ${round.id} can't be read.`, () => {
@@ -157,6 +159,8 @@ export async function readStores(only?: ReviewKind, options: QueueOptions = {}):
     }
     for (const u of skipped) unread.push({ source: "round", reason: `The round ${u.id} can't be shown: ${u.reason}` });
   }, options.storeFailed);
+  // Both are files of one folder: when that can't be read, it is one fault with one name.
+  if (!asked && !rounds) unread.pop();
 
   const shared = wants("candidate", "update", "lesson", "activation") ? options.shared ?? readReviewInput(WORKSPACE_ROOT, !wants("update") ? NO_UPDATES : options.update === undefined ? openUpdates(WORKSPACE_ROOT) : onlyUpdate(WORKSPACE_ROOT, options.update), wants("update") && options.update !== undefined) : null;
   unread.push(...(shared?.unread ?? []).filter((u) => wants(u.source)));
