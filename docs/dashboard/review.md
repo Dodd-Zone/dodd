@@ -15,7 +15,7 @@ information and are not counted: **Can't be applied** (a knowledge update whose 
 here, or whose project was renamed or removed: it can be declined, and often sent back with a note), **Can't be decided yet** (the row says why)
 and **Held back** (lesson candidates over the weekly limit), which is folded at first. A store that
 can't be read is named above the list, the other kinds stay, and the count says "at least" ("9+"). So it is with a damaged `dodd.config.yaml`,
-or a pack's folder or file that isn't there or can't be read: requests may be missing then, and the list says why.
+or a pack's folder or file that isn't there or can't be read: requests may be missing then, and the list says why. A pack that this computer never had, and only the list that computers share names, is no fault and isn't named.
 
 **Recently decided** stands under all of them, also when nothing waits: the last five decisions, each a link to its place in the History, and
 **All history**. It is read after the list, so the list doesn't wait for it. When something newer may be missing, one line says so.
