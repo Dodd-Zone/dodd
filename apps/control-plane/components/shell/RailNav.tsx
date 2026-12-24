@@ -95,7 +95,7 @@ export function RailNav({
                   >
                     <Icon name={d.icon} size={20} />
                     <span data-part="label">{d.label}</span>
-                    {count ? <CountBadge count={count.count} partial={count.partial} max={collapsed ? 99 : undefined} label="waiting for a decision" /> : null}
+                    {count ? <CountBadge count={count.count} partial={count.partial} max={collapsed ? 999 : undefined} label="waiting for a decision" /> : null}
                   </Link>,
                 )}
               </li>
