@@ -13,7 +13,7 @@ import { APP, MANIFEST, QUESTION, REPORT, VIEW, app, approveApp, manifestWith, r
 import { writeProjects } from "../fixtures/projects.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
 import { expectAccessible, focused } from "../lib/list-page.mjs";
-import { eventually } from "../lib/page.mjs";
+import { eventually, settle } from "../lib/page.mjs";
 import { flow } from "../lib/spec.mjs";
 
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-own-tabs-")));
@@ -279,6 +279,7 @@ flow("own.app", desktop, async ({ page, go, shot }) => {
   const settings = await page.context().newPage();
   for (const [title, left] of [["Send requests", 1], ["Read project tasks", 0]]) {
     await settings.goto(`${url("settings")}#pj-access`);
+    await settle(settings);
     const row = settings.locator("#pj-access").getByRole("listitem").filter({ hasText: title });
     await row.getByRole("button", { name: `Grant selected capabilities: ${title}` }).press("Enter");
     await row.getByRole("button", { name: "Grant selected capabilities", exact: true }).press("Enter");

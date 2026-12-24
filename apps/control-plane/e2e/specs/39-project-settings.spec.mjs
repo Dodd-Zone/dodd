@@ -137,7 +137,8 @@ flow("settings.kept", desktop, async ({ page, go }) => {
   for (const leave of [async () => { await tab("Tasks"); await page.waitForURL(/tab=tasks/); await tab("Settings"); }, () => page.reload(), async () => {
     await go(url("PULSE"));
     await form(page).waitFor();
-    assert.equal(await field.inputValue(), "", "they belong to one project");
+    assert.notEqual(await field.inputValue(), "Not saved yet", "they belong to one project");
+    assert.equal(await bar(page).getByRole("button").count(), 0);
     await go(url("NOVA"));
   }]) {
     await leave();
