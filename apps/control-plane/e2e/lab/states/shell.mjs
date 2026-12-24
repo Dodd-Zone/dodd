@@ -1,5 +1,5 @@
-// S01 to S05 and S08 to S12, the parts around every page: menu, top bar, Search, Capture, More, messages, what stands there when a page is
-// missing or breaks, the tab's title and the old addresses. They are opened over the tasks of frame 0035.
+// S01, S02, S04, S05 and S08 to S12, the parts around every page: menu, top bar, Capture, More, messages, what stands there when a page
+// is missing or breaks, the tab's title and the old addresses. They are opened over the tasks of frame 0035. Search (S03) is palette.mjs.
 import fs from "node:fs";
 import path from "node:path";
 import { openRow, panel, settled } from "../../lib/record.mjs";
@@ -80,31 +80,6 @@ export const S02 = {
       },
       expect: (page) => page.locator(".dodd-trail [data-part=current]").filter({ hasText: LONG }),
     },
-  },
-};
-
-// ---- Search ----------------------------------------------------------------------------------------------
-const search = (words) => async ({ page }) => {
-  if (wide(page)) await page.keyboard.press("Control+k");
-  else {
-    await more(page);
-    await page.getByRole("button", { name: "Search, jump or run a command" }).click();
-  }
-  await page.locator("#palette-input").fill(words);
-};
-const group = (name) => (page) => page.locator("#palette-results .palette-group").getByText(name, { exact: true });
-const result = (name) => (page) => page.locator("#palette-results").getByRole("option", { name });
-
-export const S03 = {
-  url: "/tasks",
-  write,
-  states: {
-    default: { act: search("payout"), expect: [group("Tasks"), group("Library"), result(TITLE)] },
-    "empty-query": { act: search(""), expect: [group("Commands"), group("Go to"), group("Tasks"), group("Library")] },
-    "nothing-found": { act: search("a word that is nowhere"), expect: "No matches. Try fewer words, or # to search tasks." },
-    tags: { act: search("# payout"), expect: [result(TITLE), group("Tasks")], never: [group("Library"), group("Commands")] },
-    commands: { act: search("> "), expect: [result("Create task"), group("Commands")], never: [group("Go to"), group("Tasks")] },
-    "source-unreadable": "waits for the new command palette (RD-69): today's leaves out what it can't read and does not say so",
   },
 };
 
