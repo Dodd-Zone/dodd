@@ -99,6 +99,11 @@ async function main() {
     const v = await load(), c = await loadCounts();
     assert.deepEqual([v.waiting.value, v.overdue.value, v.dueToday.value], [c.total.waiting.now, c.total.overdue.now, c.total.dueToday.now]);
     assert.deepEqual([v.waiting.value, v.waiting.note], [1, "1 question"]);
+    const { dueLine, kindsLine } = await import("../lib/pages/overview");
+    const none = { agent: 0, tomorrow: 0 };
+    assert.deepEqual([dueLine({ now: 0, partial: false }, none), dueLine({ now: 2, partial: false }, none)], ["0 tomorrow", "of which 0 agent · 0 tomorrow"]);
+    assert.deepEqual([dueLine({ now: 0, partial: true }, none), dueLine({ now: 2, partial: true }, none), dueLine({ now: 2, partial: true }, { agent: 1, tomorrow: 3 })], ["", "", "of which 1 agent · 3 tomorrow"], "while a task can't be read, a 0 isn't known");
+    assert.equal(kindsLine(Object.entries({ proposal: 9, owner: 6, candidate: 2, feedback: 2, activation: 1, lesson: 1, newer: 1 }).map(([kind, count]) => ({ kind, count }))), "6 actions · 9 ideas · 3 lessons · 2 feedback · 1 approval · 1 other", "what only the owner can do first");
     const { loadReviewPage } = await import("../lib/pages/review");
     const review = await loadReviewPage();
     assert.equal(review.counts.waiting, v.waiting.value, "the page behind the link lists as many");
@@ -139,22 +144,25 @@ async function main() {
     const degraded = ran("digest", "success", 5, { degraded: true });
     ran("digest", "success", 4);
     const v = await load(), jobs = v.health.jobs!;
-    assert.deepEqual(jobs.dots, ["ok", "degraded", "ok", "failed"], "oldest first, and a refused run ran nothing");
+    assert.deepEqual([...jobs.dots].sort(), ["failed", "ok"], "one for each job: its last run, and a refused run ran nothing");
     assert.deepEqual([jobs.ok, jobs.ended], [2, 4]);
     assert.deepEqual(jobs.trouble.map((t) => [t.label, t.is, t.since, t.href]), [["Nightly review", "failed", false, `/system?job=nightly&run=${failed}`], ["Digest", "check", true, `/system?job=digest&run=${degraded}`]]);
     assert.deepEqual([v.failing.value, v.failing.latest?.label], [1, "Nightly review"]);
   });
 
   await check("Health: a weekly job's last run counts until it runs again, however old it is", async () => {
-    const weekly = async () => { const v = await load(); return [v.failing.value, ...v.health.jobs!.trouble.filter((t) => t.job === "weekly").map((t) => [t.is, t.since, t.href])]; };
+    let dots: string[] = [];
+    const weekly = async () => { const v = await load(); dots = [...v.health.jobs!.dots].sort(); return [v.failing.value, ...v.health.jobs!.trouble.filter((t) => t.job === "weekly").map((t) => [t.is, t.since, t.href])]; };
     const look = ran("weekly", "success", 70, { degraded: true });
     assert.deepEqual(await weekly(), [1, ["check", false, `/system?job=weekly&run=${look}`]]);
     const failed = ran("weekly", "failed", 50), named = ["failed", false, `/system?job=weekly&run=${failed}`];
     assert.deepEqual(await weekly(), [2, named], "the number and Health say the same");
     const again = runs.startRun({ jobName: "weekly", trigger: "cron", startedAt: ago(0) });
     assert.deepEqual(await weekly(), [1, named], "while it runs again the counts, as Jobs, don't call it failing; Health still names it");
+    assert.deepEqual(dots, ["failed", "failed", "ok"], "and its dot says the same");
     runs.finishRun(again, { status: "success" });
     assert.deepEqual(await weekly(), [1]);
+    assert.deepEqual(dots, ["failed", "ok", "ok"]);
   });
 
   await check("Health: the packs and the last backup", async () => {
@@ -283,7 +291,7 @@ async function main() {
   const MOSS = "content/projects/moss/project.yaml", CONFIG = "dodd.config.yaml", PACK = "acme/modules/feed/dodd.module.yaml";
   const noConfig = (v: View) => {
     assert.deepEqual([v.failing.value, v.failing.latest, v.health.packs], [null, null, null], "not known, and not 0");
-    assert.match(v.failing.note, /^dodd\.config\.yaml can't be used$/);
+    assert.equal(v.failing.note, "", "the alert says why, and the number not once more");
     for (const part of ["numbers", "health"] as const) assert.deepEqual([...new Set(v.missing[part]!.map((m) => m.name))], [CONFIG], "one fault, one name");
   };
   const packLost = (names: string[]) => (v: View) => assert.deepEqual([v.health.packs!.names, v.health.packs!.partial, v.missing.health!.map((m) => m.name)], [names, true, ["Packs"]]);
@@ -305,6 +313,7 @@ async function main() {
   });
   await broken("a damaged question", "numbers", ["waiting", "projects"], ...damage(questionFile), (v) => {
     assert.deepEqual([v.waiting.partial, v.projects!.unsure, v.missing.numbers!.map((m) => m.name)], [true, true, ["Questions"]]);
+    assert.doesNotMatch(v.waiting.note, /can't/, "the alert says why, and the number not once more");
     assert.deepEqual([...new Set(rowsOf(v, "decisions"))], [null], "not known in any project, and never 0");
     for (const p of v.projects!.rows) assert.equal(p.state, p.overdue ? "Needs attention" : "Unknown", p.key);
   });
@@ -376,7 +385,7 @@ async function main() {
       const look = (v: View) => {
         assert.deepEqual([v.failing.value, v.health.jobs, v.overdue.value], [null, null, 3]);
         for (const part of ["numbers", "health"] as const) assert.deepEqual(v.missing[part]!.map((m) => m.name), ["Run state"]);
-        assert.equal(v.failing.note, "The job runs can't be read");
+        assert.equal(v.failing.note, "");
         assert.ok(!JSON.stringify(v.missing).includes(copy));
       };
       fs.writeFileSync(file, "not a database, and long enough to be read as the head of one".repeat(100));

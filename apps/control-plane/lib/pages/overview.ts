@@ -17,7 +17,7 @@ import { frameSent } from "@/lib/frame-sent";
 import { KIND_NAMES, type ReviewKind } from "@/lib/review-queue";
 import { pageLoader, type PageError } from "./page-view";
 import { activityLine, listedProject, type ListedProject } from "./projects";
-import { counted } from "./words";
+import { counted, countedNoun, nounOf } from "./words";
 
 /** Coming up looks this many days ahead, as /tasks?due=week does. */
 export const COMING_DAYS = 7;
@@ -30,7 +30,7 @@ export interface OverviewNumber {
   partial: boolean;
   /** Against the end of yesterday; undefined: not known. */
   change?: number;
-  /** One line below the number, and why it isn't whole. */
+  /** One line below the number, and why it isn't whole when the alert doesn't say so. */
   note: string;
   /** 14 days, oldest first; null is a day that isn't known. */
   days: (number | null)[];
@@ -62,8 +62,8 @@ const blank: OverviewPage = {
   health: { jobs: null, packs: null, backup: null }, done: null, missing: {},
 };
 
-/** `unread`: the sources of this number that can't be read. The first words of a reason say what is wrong; the alert has the rest. */
-function numberOf({ now, yesterday, days, partial, pastPartial }: CountSeries, note: string, unread: readonly CountsUnread[], line = days): OverviewNumber {
+/** `unread`: sources of this number that can't be read and that the alert doesn't name, so the first words of their reason stand here. */
+function numberOf({ now, yesterday, days, partial, pastPartial }: CountSeries, note: string, line = days, unread: readonly CountsUnread[] = []): OverviewNumber {
   const [why, ...others] = [...new Set(unread.map((u) => u.reason.split(/[,;:.](?: |$)/)[0]!))];
   const lacks = why && (now === null || partial) ? `${why}${others.length ? ` and ${others.length} more` : ""}` : "";
   return {
@@ -72,15 +72,17 @@ function numberOf({ now, yesterday, days, partial, pastPartial }: CountSeries, n
   };
 }
 
-/** A lesson and a change to one are both a lesson to decide on. */
-const KINDS: Record<ReviewKind, string> = { question: "question", candidate: "lesson", lesson: "lesson", update: "update", activation: "activation", proposal: "idea", inbound: "request", feedback: "feedback" };
+/** "6 actions · 4 ideas · 1 lesson": what only the owner can do first, then the largest. */
 export function kindsLine(kinds: Counts["detail"]["waitingByKind"]): string {
-  const by = new Map<string, number>();
-  for (const { kind, count } of kinds) {
-    const word = KINDS[kind as ReviewKind] ?? "other";
-    by.set(word, (by.get(word) ?? 0) + count);
-  }
-  return [...by].sort((a, b) => b[1] - a[1]).map(([word, n]) => counted(n, word, word === "feedback" || word === "other" ? word : undefined)).join(" · ");
+  const by = new Map<string, number>(), first = nounOf("owner");
+  for (const { kind, count } of kinds) by.set(nounOf(kind), (by.get(nounOf(kind)) ?? 0) + count);
+  return [...by].sort((a, b) => Number(b[0] === first) - Number(a[0] === first) || b[1] - a[1]).map(([noun, n]) => countedNoun(n, noun)).join(" · ");
+}
+
+/** "of which 2 agent · 3 tomorrow". Of tasks that are known only in part a 0 is not known, so it is left out. */
+export function dueLine({ now, partial }: Pick<CountSeries, "now" | "partial">, due: Counts["detail"]["dueToday"]): string {
+  if (!due) return "";
+  return [now && (due.agent || !partial) ? `of which ${due.agent} agent` : "", due.tomorrow || !partial ? `${due.tomorrow} tomorrow` : ""].filter(Boolean).join(" · ");
 }
 
 /** The days of the chart. `closed` counts dropped tasks too, so it is never called "done". */
@@ -110,7 +112,7 @@ export const loadOverviewPage = pageLoader("Overview", blank, async () => {
   })();
   const [{ health, unread }, done] = await Promise.all([readHealth(now), readDone()]);
   const of = (...sources: string[]) => counts.unread.filter((u) => sources.includes(u.source));
-  const ofWaiting = counts.unread.filter((u) => !["tasks", "jobs"].includes(u.source)), lostWaiting = ofWaiting.filter((u) => !ONE_NUMBER.has(u.source));
+  const lostWaiting = counts.unread.filter((u) => !["tasks", "jobs", ...ONE_NUMBER].includes(u.source));
   // Review misses the projects of its items for a fault that is named here already.
   const named = lost.length || of("tasks").length ? lostWaiting.filter((u) => u.source !== "project") : lostWaiting;
   // Without any count of the jobs it is their file or the record of their runs that can't be read.
@@ -120,10 +122,10 @@ export const loadOverviewPage = pageLoader("Overview", blank, async () => {
 
   return {
     timeZone,
-    waiting: numberOf(total.waiting, kindsLine(detail.waitingByKind), ofWaiting),
-    overdue: numberOf(total.overdue, detail.oldestOverdue ? `oldest ${counted(daysBetween(detail.oldestOverdue, today), "day")}` : "", of("tasks")),
-    dueToday: numberOf(total.dueToday, detail.dueToday ? [total.dueToday.now ? `of which ${detail.dueToday.agent} agent` : "", `${detail.dueToday.tomorrow} tomorrow`].filter(Boolean).join(" · ") : "", of("tasks"), detail.perDay.due),
-    failing: { ...numberOf(total.failingJobs, "", of("jobs"), detail.perDay.failedRuns), latest: detail.latestFailure },
+    waiting: numberOf(total.waiting, kindsLine(detail.waitingByKind), undefined, of(...ONE_NUMBER)),
+    overdue: numberOf(total.overdue, detail.oldestOverdue ? `oldest ${counted(daysBetween(detail.oldestOverdue, today), "day")}` : ""),
+    dueToday: numberOf(total.dueToday, dueLine(total.dueToday, detail.dueToday), detail.perDay.due),
+    failing: { ...numberOf(total.failingJobs, "", detail.perDay.failedRuns), latest: detail.latestFailure },
     projects,
     coming: work?.items ?? null,
     flow: flowOf(counts.flow),
