@@ -306,9 +306,10 @@ describe("Feedback and forms", { concurrency: true }, () => {
     await answer(page, "doddSave", "conflict");
     await bar.getByText("Changed elsewhere").waitFor();
     await kept();
-    assert.equal(await focused(bar.getByRole("button", { name: "Review" })), true);
+    assert.deepEqual(await bar.getByRole("button").allTextContents(), ["Discard mine", "Keep mine"]);
+    assert.equal(await focused(bar.getByRole("button", { name: "Keep mine" })), true);
     await page.keyboard.press("Enter");
-    assert.deepEqual(await events(), ["save Atlas", "save Atlas", "review"]);
+    assert.deepEqual(await events(), ["save Atlas", "save Atlas", "keep"]);
 
     await answer(page, "doddSave", "saved");
     await bar.getByText("Just now").waitFor();
@@ -322,10 +323,10 @@ describe("Feedback and forms", { concurrency: true }, () => {
     await settled(page);
     await bar.getByRole("button", { name: "Discard" }).click();
     await bar.getByRole("button", { name: "Discard" }).waitFor({ state: "detached" });
-    assert.deepEqual([await name.inputValue(), await focused(bar)], ["Payments platform", true]);
+    assert.deepEqual([await name.inputValue(), await focused(name)], ["Payments platform", true], "nothing of the bar is left to be focused");
   });
 
-  check("save bar: the second press of a double-click never retries or reviews", async ({ page, ex, events }) => {
+  check("save bar: the second press of a double-click never retries and never chooses a text", async ({ page, ex, events }) => {
     await standStill(page);
     const live = ex("save-bar", "live");
     await live.getByRole("textbox", { name: "Name" }).fill("Atlas");
@@ -366,31 +367,28 @@ describe("Feedback and forms", { concurrency: true }, () => {
     await state("saving");
     await answer(page, "doddSend", "saved");
     await state("dirty");
-    assert.deepEqual([await name.inputValue(), await events()], ["Atlas 2", ["save Atlas"]]);
+    assert.deepEqual([await name.inputValue(), await events()], ["Atlas 2", ["save Atlas over Payments platform"]]);
     await save("broken");
     await state("error");
-    await save("conflict");
+    await save({ stored: "Theirs" });
     await state("conflict");
     await name.fill("Atlas 3");
     await name.press("Enter");
     await state("conflict");
     await settled(page);
-    const review = async (end) => { await settled(page); await form.getByRole("button", { name: "Review" }).click(); await answer(page, "doddCompare", end); };
-    await review(null);
-    await state("conflict");
-    assert.deepEqual([await name.inputValue(), await events()], ["Atlas 3", ["save Atlas", "save Atlas 2", "save Atlas 2", "compare Atlas 3"]], "a comparison that is only closed changes nothing");
-    // Settled: the form can be saved again, and Discard goes back to what is stored now.
-    await review({ stored: "Theirs", chosen: "Atlas 3" });
+    const theirs = form.getByText("Saved now: Theirs");
+    assert.deepEqual([await name.inputValue(), await theirs.isVisible(), (await events()).length], ["Atlas 3", true, 3], "nothing is saved before the choice, and both names are in view");
+    // Mine stays, and is saved over the one that was shown; that one stays in view until it is.
+    await form.getByRole("button", { name: "Keep mine" }).click();
     await state("dirty");
-    await form.getByRole("button", { name: "Save" }).waitFor();
-    await save("conflict");
+    await form.getByText("Saving replaces the name “Theirs”").waitFor();
+    assert.deepEqual([await name.inputValue(), await theirs.isVisible()], ["Atlas 3", true]);
+    await save({ stored: "Theirs, again" });
     await state("conflict");
-    await review({ stored: "Theirs", chosen: "Both" });
-    await state("dirty");
-    assert.equal(await name.inputValue(), "Both");
+    assert.equal((await events()).at(-1), "save Atlas 3 over Theirs");
     await settled(page);
-    await form.getByRole("button", { name: "Discard" }).click();
-    assert.equal(await name.inputValue(), "Theirs");
+    await form.getByRole("button", { name: "Discard mine" }).click();
+    assert.equal(await name.inputValue(), "Theirs, again");
     await state("clean");
   });
 
@@ -436,7 +434,7 @@ describe("Feedback and forms", { concurrency: true }, () => {
     await page.addStyleTag({ content: ".ex-form { width: 200px; }" });
     const cut = (name) => bar(name).locator("[data-part=change]").evaluate((e) => e.scrollHeight > e.clientHeight + 1);
     assert.deepEqual([await cut("long-text"), await cut("dirty-with-a-consequence")], [true, false]);
-    assert.deepEqual(await bar("conflict-nothing-to-compare").getByRole("button").allTextContents(), ["Discard"]);
+    assert.deepEqual(await bar("conflict-only-a-way-back").getByRole("button").allTextContents(), ["Discard mine"]);
   });
 
   check("save bar: without onSave it submits its form, also from Enter in a field, and stands across a page", async ({ page, ex, events }) => {

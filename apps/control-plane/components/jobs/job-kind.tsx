@@ -5,7 +5,7 @@
 
 import { useContext, useRef, useState, type ReactNode } from "react";
 import { Button, CopyButton, Disclosure, Field, InlineAlert, InlineConfirm, PanelSection, refuseSecondPress, Switch, Textarea, Time } from "@dodd/ui";
-import { DraftBar } from "@/components/page/DraftBar";
+import { DraftBar, SavedNow } from "@/components/page/DraftBar";
 import { LinkedRecords } from "@/components/page/LinkedRecords";
 import { RecordContext, useChange } from "@/components/page/record-context";
 import type { RecordKind } from "@/components/page/RecordPanel";
@@ -145,7 +145,7 @@ function SwitchAndRun({ job, ...at }: Props) {
 
 function Note({ job: { id, state: st }, ...at }: Props) {
   // It stays in this browser until it is saved: also after another job, a reload and a job that is away for a while.
-  const { values, set, bar, save } = useDraft({ note: st?.note ?? "" }, { note: "note" }, ({ note = "" }, from) => setJobNote(id, note.trim() || null, from.note).then((kept) => ({ note: kept.note ?? "" })), { keep: `job-note:${id}` });
+  const { values, set, theirs, bar, save } = useDraft({ note: st?.note ?? "" }, { note: "note" }, ({ note = "" }, from) => setJobNote(id, note.trim() || null, from.note).then((kept) => ({ note: kept.note ?? "" })), { keep: `job-note:${id}` });
   if (!st || st.managedBy !== "jobs") return null;
   return (
     <PanelSection title="Note" {...at}>
@@ -155,6 +155,7 @@ function Note({ job: { id, state: st }, ...at }: Props) {
           onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); save(); } }}
         />
       </Field>
+      <SavedNow show={theirs.includes("note")} label="The note as it is saved now" text={st.note ?? ""} />
       <DraftBar bar={bar} />
     </PanelSection>
   );

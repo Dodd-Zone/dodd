@@ -5,8 +5,8 @@
 
 import Link from "next/link";
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Button, CopyButton, Disclosure, Field, InlineAlert, InlineConfirm, PanelSection, Tag, Textarea, TextField, TextLink, Time, usePanelForm, type StatusName } from "@dodd/ui";
-import { DraftBar, RecordFooter } from "@/components/page/DraftBar";
+import { Button, CopyButton, Field, InlineAlert, InlineConfirm, PanelSection, Tag, Textarea, TextField, TextLink, Time, usePanelForm, type StatusName } from "@dodd/ui";
+import { DraftBar, RecordFooter, SavedNow } from "@/components/page/DraftBar";
 import { ListContext, RecordContext } from "@/components/page/record-context";
 import type { RecordKind } from "@/components/page/RecordPanel";
 import { useKeptText } from "@/components/shell/leave-guard";
@@ -73,7 +73,7 @@ function Result({ note, level }: { note: NoteRecord } & At) {
 }
 
 function Text({ note, draft, editing, setEditing, level }: { note: NoteRecord; draft: Draft; editing: boolean; setEditing: (on: boolean) => void } & At) {
-  const { values, set, save, dirty, moved, bar } = draft;
+  const { values, set, save, dirty, theirs, bar } = draft;
   const { gone = false } = useContext(RecordContext) ?? {};
   const waits = note.status === "waiting" && !gone;
   const field = useRef<HTMLTextAreaElement>(null);
@@ -94,7 +94,7 @@ function Text({ note, draft, editing, setEditing, level }: { note: NoteRecord; d
           }}
         >
           <Field label="Text of the note" help="Markdown. The title above is changed by pressing it."><Textarea ref={field} rows={8} value={values.text} onChange={(e) => set("text", e.target.value)} /></Field>
-          {moved.length ? <Disclosure label="The text as it is saved now" defaultOpen><pre className="dodd-task-saved">{note.body || "It is empty."}</pre></Disclosure> : null}
+          <SavedNow show={theirs.includes("text")} label="The text as it is saved now" text={note.body} />
         </div>
       ) : note.body ? <RenderedDocument html={note.html} headingLevel={level === 2 ? 3 : 4} /> : <p className="dodd-none">The title is the whole note.</p>}
       {waits ? <DraftBar bar={{ ...bar, onDiscard: () => { bar.onDiscard?.(); setEditing(false); } }} /> : null}
@@ -128,7 +128,7 @@ function Unsent({ note, draft, level }: { note: NoteRecord; draft: Draft } & At)
           <pre className="dodd-task-saved">{text}</pre>
         </div>
       ))}
-      <InlineConfirm question="Discard what you typed?" confirmLabel="Discard" tone="destructive" trigger={<Button variant="quiet">Discard</Button>} onConfirm={() => { draft.bar.onDiscard?.(); setForm(NO_FORM); setReason(""); }} />
+      <InlineConfirm question="Discard what you typed?" confirmLabel="Discard" tone="destructive" trigger={<Button variant="quiet">Discard</Button>} onConfirm={() => { draft.discard(); setForm(NO_FORM); setReason(""); }} />
     </PanelSection>
   );
 }
@@ -161,7 +161,7 @@ function Sections({ note, level }: { note: NoteRecord } & At) {
   const draft = useNoteDraft(note, () => setEditing(false));
   const actions = useNoteActions(note);
   const [reason, setReason] = useReason(note);
-  const held = draft.dirty ? "Save or discard the text first" : undefined;
+  const held = draft.moved.length ? "Choose a text first" : draft.dirty ? "Save or discard the text first" : undefined;
   const process = useProcess(note, actions, held);
   useKeptText(reason !== "" || JSON.stringify(process.form) !== JSON.stringify(NO_FORM));
   const waits = note.status === "waiting" && !gone;

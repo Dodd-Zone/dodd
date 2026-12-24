@@ -244,7 +244,13 @@ flow("task.notes", { server: "empty" }, async ({ page, phone, go }) => {
   await notes(page).press("Control+s");
   await page.evaluate(() => new Promise((done) => setTimeout(done, 300)));
   assert.match(file("ATLAS-154"), /Their words/);
-  await bar(page).getByRole("button", { name: "Review" }).press("Enter");
+  assert.deepEqual(await bar(page).getByRole("button").allTextContents(), ["Discard mine", "Keep mine"]);
+  await chip(page, "Owner").click();
+  await page.getByRole("option", { name: /Agent/ }).getByText("Choose a text first").waitFor();
+  await page.keyboard.press("Escape");
+  await bar(page).getByRole("button", { name: "Keep mine" }).press("Enter");
+  await bar(page).getByText("Saving replaces the text of the notes “Their words.").waitFor();
+  assert.deepEqual([await panel(page).locator("pre").getByText("Their words.").isVisible(), await notes(page).inputValue()], [true, "My own words"], "both stay until one is saved");
   await notes(page).press("Control+s");
   await eventually(() => assert.match(file("ATLAS-154"), /My own words/));
   await button(page, "Edit").waitFor();
@@ -257,10 +263,30 @@ flow("task.notes", { server: "empty" }, async ({ page, phone, go }) => {
   await bar(page).getByRole("button", { name: "Save" }).press("Enter");
   await eventually(() => assert.match(file("ATLAS-154"), /bank[\s\S]*estimate: 3h|estimate: 3h[\s\S]*bank/));
   await panel(page).getByText("bank, urgent").waitFor();
+  // A smaller field that somebody else changed meanwhile has the other text under it, too.
+  await press(page, "Edit");
+  await panel(page).getByText("More fields").click();
+  await panel(page).getByRole("textbox", { name: "Estimate" }).fill("5h");
+  fs.writeFileSync(fileOf(ws, numbers["ATLAS-154"]), file("ATLAS-154").replace(/estimate: .*/, "estimate: 8h"));
+  await bar(page).getByText("Changed elsewhere").waitFor();
+  await panel(page).getByText("Estimate, as saved now").waitFor();
+  assert.equal(await panel(page).locator("pre").getByText("8h", { exact: true }).isVisible(), true);
+  await bar(page).getByRole("button", { name: "Discard mine" }).press("Enter");
+  await eventually(async () => assert.equal(await panel(page).getByText("Estimate, as saved now").count(), 0));
+  assert.match(file("ATLAS-154"), /estimate: 8h/);
   await press(page, "Edit");
   await notes(page).fill("Not this");
   await press(page, "Discard");
   await panel(page).getByText("My own words").waitFor();
+  // The same after a reload, where nothing had the focus before: the form closes, and the focus is on the button that opens it.
+  await press(page, "Edit");
+  await notes(page).fill("Nor this");
+  await settled(page);
+  await page.reload();
+  await eventually(async () => assert.equal(await notes(page).inputValue(), "Nor this"));
+  await settled(page);
+  await press(page, "Discard");
+  await eventually(async () => assert.equal(await focused(page), "Edit"));
   assert.equal(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("dodd.typed:draft")).length), 0);
 
   // Two quick ticks both arrive.
