@@ -27,7 +27,7 @@ export const P18 = {
     "no-tasks": { url: at("tasks", "", "STILL"), expect: "No tasks yet" },
     "no-missions": { url: at("missions", "", "STILL"), expect: "No missions yet" },
     "no-roadmaps": { url: at("roadmaps", "", "STILL"), expect: "No roadmaps yet" },
-    loading: "the rows of the lists while they are read are those of the pages of all of them (P05, P10, P12)",
+    loading: "the same as on the pages of all of them (P05, P10, P12)",
     empty: "the same as no-tasks, no-missions and no-roadmaps",
     "no-match": { url: at("tasks", "&status=done&due=overdue"), expect: ["No tasks match these filters", "Clear filters"] },
     "only-over": { change: ({ put }) => put(`content/missions/${MISSION}/README.md`, "---\nstatus: complete\nproject: ATLAS\n---\n\n# Payout rounding\n"), expect: ["No missions match these filters", "Show all missions"] },
