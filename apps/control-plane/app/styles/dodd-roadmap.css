@@ -79,7 +79,8 @@ main > .dodd-page.dodd-roadmap { padding: 0 0 var(--dodd-space-xxl); }
 /* Where a step's row is a card (row.css): a line between steps as in the frame, not a box inside the stream's box, and no
    chevron on a line of its own. */
 @container (max-width: 750px) {
-  .rp-phase .dodd-rows > .dodd-row { margin-top: 0; border-block-start-width: 0; border-inline-width: 0; border-radius: 0; background: transparent; }
+  .rp-phase .dodd-rows > .dodd-row { margin-top: 0; border-block-start-width: 0; border-inline-width: 0; border-radius: 0; }
+  .rp-phase .dodd-rows > .dodd-row:not([data-selected]) { background: transparent; }
   .rp-phase .dodd-row [data-part='cell']:has(> .rp-open) { display: none; }
   /* What waits or works is said late: it stands on the mark's line and adds none, so that no row moves under a thumb. */
   .rp-phase .dodd-row > [data-part='lead'] { order: -2; }

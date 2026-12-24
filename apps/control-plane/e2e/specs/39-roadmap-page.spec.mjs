@@ -128,6 +128,8 @@ flow("roadmap.beside", desktop, async ({ page, go }) => {
   assert.ok(open.right <= task.left + 1 && bar.right <= task.left + 1, "the steps and the filters end where the task begins");
   assert.ok(open.top >= bar.bottom - 1 && open.bottom <= 901, "its step is in view, and not under the filters");
   assert.equal(await panel(page).getAttribute("aria-modal"), null);
+  const ground = (name) => row(page, name).evaluate((el) => getComputedStyle(el).backgroundColor);
+  assert.notEqual(await ground("Write the refund rules"), await ground("Choose the retry limit"), "the open step is marked");
   await expectNotClipped(page, { scope: "main" });
   await expectAccessible(page);
 
