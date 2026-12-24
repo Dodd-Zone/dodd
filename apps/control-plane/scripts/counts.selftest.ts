@@ -38,6 +38,10 @@ async function main() {
   put("mods/feed/jobs/nightly/config.yaml", 'name: nightly\ndescription: Made up.\nfrequency: daily\ntime: "03:00"\ntimezone: UTC\ndisplay: { name: "Nightly", label: "N", color: "#22d3ee" }\nrunner: node\nexec:\n  command: node\n  args: ["run.mjs"]\n  base: job\nallowedTools: []\nmodel: none\ntimeoutMin: 5\nenabled: false\nmanagedBy: jobs\ningestsExternalContent: false\noutput: ops-runs/nightly.md\n');
   // A tab only a fetch can fill: nothing here ever loads it.
   put("mods/remote/dodd.module.yaml", 'name: remote\ncontributes:\n  inbound:\n    - { id: pulls, label: Pull requests, reader: gh-search, renderer: github }\n');
+  // Another that was read a moment ago: its provider says `cached: false` of it, as the one for GitHub does.
+  put("mods/fresh/dodd.module.yaml", 'name: fresh\ndashboardProvider: { version: 1, entry: dist/provider.cjs }\ncontributes:\n  inbound:\n    - { id: fresh, label: Read just now, reader: gh-search, renderer: github }\n    - { id: early, label: Nothing read, reader: gh-search, renderer: github }\n');
+  put("mods/fresh/package.json", { name: "fresh" });
+  put("mods/fresh/dist/provider.cjs", "const read = (id) => ({ rows: [], cached: false, ...(id === 'fresh' ? { fetchedAt: new Date().toISOString() } : {}) });\nexports.version = 1;\nexports.createDashboardProvider = () => ({ readSource: async (id) => read(id), cachedSource: read });\n");
   put("mods/feed/jobs/nightly/run.mjs", "");
   put("mods/feed/jobs/broken/config.yaml", "name: broken\n");
   put(".dodd/cache/feed.json", { fetchedAt: new Date().toISOString(), rows: [{ source: "feed", srcLabel: "The feed", type: "deploy", key: "deploy-1", title: "Approve the deploy", age_iso: new Date().toISOString(), decision: { kind: "approval", label: "Approve" } }] });
@@ -80,7 +84,7 @@ async function main() {
     assert.equal(c.detail.waitingByKind.reduce((n, k) => n + k.count, 0), c.total.waiting.now);
     assert.equal(c.total.waiting.pastPartial, true, "lesson changes, activation and Inbound keep nothing closed");
     assert.equal(c.projects.find((p) => p.key === "AA")!.decided, 1);
-    assert.deepEqual(c.unread.map((u) => u.source).sort(), ["inbound", "jobs"], "the tab never loaded and the broken job definition");
+    assert.deepEqual(c.unread.map((u) => u.source).sort(), ["inbound", "inbound", "jobs"], "the tabs never loaded and the broken job definition");
   });
 
   await check("overdue and due today are the Tasks list's, and failing is the run history's", async () => {
@@ -109,7 +113,7 @@ async function main() {
     const c = await counts();
     assert.equal(fs.existsSync(ghCalls), false, "gh was called");
     assert.equal(c.total.waiting.partial, true);
-    assert.deepEqual(c.unread.filter((u) => u.source === "inbound").map((u) => u.reason), ["Pull requests isn't loaded yet."]);
+    assert.deepEqual(c.unread.filter((u) => u.source === "inbound").map((u) => u.reason), ["Nothing read isn't loaded yet.", "Pull requests isn't loaded yet."], "and one that was read just now is loaded");
   });
 
   await check("a source that can't be read is null and named without a path", async () => {
