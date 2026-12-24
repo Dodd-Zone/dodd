@@ -22,7 +22,7 @@ main > .dodd-page.dodd-roadmap { padding: 0 0 var(--dodd-space-xxl); }
 /* Why a refresh failed makes the header taller under its facts, not between them and the title. */
 @container (width > 760px) {
   .dodd-roadmap .dodd-record-header > [data-part='frame'] > [data-part='head']:has(.rp-refresh > .dodd-alert) { grid-template-rows: auto 1fr; }
-  .dodd-roadmap .dodd-record-header > [data-part='frame'] > [data-part='head']:has(.rp-refresh > .dodd-alert) > [data-part='line'] > [data-part='facts'] { align-self: start; }
+  .dodd-roadmap .dodd-record-header > [data-part='frame'] > [data-part='head']:has(.rp-refresh > .dodd-alert) > [data-part='facts'] { align-self: start; }
 }
 
 /* The streams side by side, as many as fit. */

@@ -41,10 +41,12 @@ export interface SaveBarProps {
 
 const WORDS: Partial<Record<SaveState, string>> = { saving: 'Saving…', saved: 'Saved', conflict: 'Changed elsewhere', error: 'Could not save changes' };
 
+/** Safari before 17.4 can't say it. */
+const seen = (e: HTMLElement): boolean => e.tabIndex >= 0 && (typeof e.checkVisibility !== 'function' || e.checkVisibility());
 const CONTROLS = 'a[href], button:enabled, input:enabled, select:enabled, textarea:enabled, [tabindex]';
 /** Where to go on in a place that `gone` was taken out of: the last field, if it was one, else the first control. */
 const beside = (gone: HTMLElement, place: HTMLElement): HTMLElement | undefined => {
-  const all = [...place.querySelectorAll<HTMLElement>(CONTROLS)].filter((e) => e.tabIndex >= 0 && e.checkVisibility());
+  const all = [...place.querySelectorAll<HTMLElement>(CONTROLS)].filter(seen);
   return (gone.matches('input, textarea') ? all.filter((e) => e.matches(gone.tagName)).at(-1) : undefined) ?? all[0];
 };
 
@@ -52,7 +54,7 @@ const beside = (gone: HTMLElement, place: HTMLElement): HTMLElement | undefined 
 const fieldsAround = (bar: HTMLElement): (HTMLInputElement | HTMLTextAreaElement)[] => {
   const end = bar.closest('.dodd-panel, dialog, main') ?? document.body;
   for (let at = bar.parentElement; at && end.contains(at); at = at.parentElement) {
-    const fields = [...at.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input:enabled, textarea:enabled')].filter((e) => e.tabIndex >= 0 && e.checkVisibility());
+    const fields = [...at.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input:enabled, textarea:enabled')].filter(seen);
     if (fields.length) return fields;
   }
   return [];
