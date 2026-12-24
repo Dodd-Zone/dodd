@@ -99,8 +99,7 @@ export function questionRow(q: Decision, at: { project: string | null; task: { i
     outcome: q.withdrawn ? "withdrawn" : "answered",
     detail: q.withdrawn ? q.withdrawn.reason : `${q.answer!.choice}${note}`,
     decidedAt: q.withdrawn?.at ?? q.answer!.at,
-    // Only a numbered claim carries what the page showed when it was decided; only the answer routes make one.
-    decidedBy: q.answer?.rev !== undefined ? "me" : null,
+    decidedBy: q.answer?.decidedBy === "me" ? "me" : null, // stored for a click only
     target: at.task ? { label: at.task.label, href: taskHref(at.task.id) } : kind === "job" ? { label: ref, href: `/system?${new URLSearchParams({ job: ref })}` } : null,
   });
 }
