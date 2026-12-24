@@ -139,14 +139,20 @@ flow("palette.touch", { kinds: ["tablet"] }, async ({ page, go }) => {
 
 flow("palette.back", { kinds: ["phone"] }, async ({ page, go }) => {
   await go("/tasks");
-  await open(page, true);
-  await input(page).fill("jobs");
   await escapeIsBack(page);
   const at = page.url();
-  // The key is hidden from the page, so the browser makes its own close request of it, as Android does of Back.
-  await page.keyboard.press("Escape");
-  await box(page).waitFor({ state: "detached" });
-  assert.equal(page.url(), at);
+  // With the field empty and focused, then with words in it and the results focused. The key is hidden from the page, so
+  // the browser makes its own close request of it, as Android does of Back. In a filled field the browser would only empty it.
+  for (const words of ["", "jobs"]) {
+    await open(page, true);
+    if (words) {
+      await input(page).fill(words);
+      await page.locator("#palette-results").focus();
+    }
+    await page.keyboard.press("Escape");
+    await box(page).waitFor({ state: "detached" });
+    assert.equal(page.url(), at);
+  }
 });
 
 flow("palette.failures", {}, async ({ page, phone, go, shot }) => {
