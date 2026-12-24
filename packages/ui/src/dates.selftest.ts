@@ -32,7 +32,7 @@ test('a typed date: many ways to write it, the day before the month, and nothing
   assert.deepEqual(['today', 'Tomorrow', 'yesterday'].map((t) => read(t)), ['2026-12-22', '2026-12-23', '2026-12-21']);
   // 22 December 2026 is a Tuesday.
   assert.deepEqual(['wed', 'mon', 'Tuesday', 'sun.'].map((t) => read(t)), ['2026-12-23', '2026-12-28', '2026-12-29', '2026-12-27']);
-  for (const text of ['', '32 Dec', '30 Feb', '12/24', '24 De', '24 Foo', '2027-02-29', '24', 'soon', '1 Dec 1', '2026-13-01', '0/0']) assert.equal(read(text), null, text);
+  for (const text of ['', '32 Dec', '30 Feb', '12/24', '24 De', '24 Foo', '2027-02-29', '24', 'soon', '1 Dec 1', '2026-13-01', '0/0', '24 Dec · a\n2026']) assert.equal(read(text), null, text);
 });
 
 test('without a year it is the first such day from two months ago on, also over the end of a year and for 29 February', () => {
