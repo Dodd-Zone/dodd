@@ -169,7 +169,7 @@ function refusesWhatItCannotRead(ws: Workspace): void {
 
   refused("damaged", ws.put("damaged/streams/a.yaml", `${good}title: a: b\n`), /Stream not found: a\. Nothing was written\. Not read: streams\/a\.yaml \(.+line 5/);
   refused("list", ws.put("list/streams/a.yaml", "- just\n- a list\n"), /streams\/a\.yaml \(not a mapping\)/);
-  refused("latin1", ws.put("latin1/streams/a.yaml", Buffer.concat([Buffer.from(`# caf`), Buffer.from([0xe9]), Buffer.from(`\n${good}`)])), /streams\/a\.yaml was not changed: It is not UTF-8 text/);
+  refused("latin1", ws.put("latin1/streams/a.yaml", Buffer.concat([Buffer.from(`# caf`), Buffer.from([0xe9]), Buffer.from(`\n${good}`)])), /streams\/a\.yaml was not changed: it is not UTF-8 text/);
   const gone = ws.put("gone/roadmap.yaml", "streams:\n  - file: streams/gone.yaml\n");
   refused("gone", gone, /streams\/gone\.yaml \(File not found\)/);
   assert.equal(existsSync(join(dirname(gone), "streams", "gone.yaml")), false, "a missing file is not made");

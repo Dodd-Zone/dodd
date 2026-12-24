@@ -575,7 +575,7 @@ function projectFinder(contentDir: string) {
 
 /** The YAML errors whose message is the parser's own words. The others quote the file (a tag, a directive, a
  *  stray token), and so may one a later parser adds. */
-const UNQUOTING_YAML = new Set(["BAD_ALIAS", "BAD_INDENT", "BAD_PROP_ORDER", "BAD_SCALAR_START", "BLOCK_AS_IMPLICIT_KEY", "BLOCK_IN_FLOW", "DUPLICATE_KEY", "KEY_OVER_1024_CHARS", "MISSING_CHAR", "MULTILINE_IMPLICIT_KEY", "MULTIPLE_ANCHORS", "MULTIPLE_DOCS", "MULTIPLE_TAGS", "TAB_AS_INDENT"]);
+const QUOTELESS_YAML =new Set(["BAD_ALIAS", "BAD_INDENT", "BAD_PROP_ORDER", "BAD_SCALAR_START", "BLOCK_AS_IMPLICIT_KEY", "BLOCK_IN_FLOW", "DUPLICATE_KEY", "KEY_OVER_1024_CHARS", "MISSING_CHAR", "MULTILINE_IMPLICIT_KEY", "MULTIPLE_ANCHORS", "MULTIPLE_DOCS", "MULTIPLE_TAGS", "TAB_AS_INDENT"]);
 
 /** Why a stream file can't be read, without a path of this machine or a word of the file: a file error says what
  *  kind, a YAML error gives its first line (the lines after it quote the file) when that line quotes nothing. */
@@ -585,7 +585,7 @@ function readFailure(e: unknown): string {
   if (err.syscall) return `File can't be read (${err.code})`;
   if (err.code?.startsWith("ERR_")) return "File can't be read"; // Node refused the path, and its message repeats it
   if (err instanceof ReferenceError) return "An alias in the file can't be resolved"; // its message names the alias
-  if (err.name === "YAMLParseError" && !UNQUOTING_YAML.has(err.code ?? "")) {
+  if (err.name === "YAMLParseError" && !QUOTELESS_YAML.has(err.code ?? "")) {
     const at = (e as { linePos?: { line: number; col: number }[] }).linePos?.[0];
     return `Not valid YAML (${err.code})${at ? ` at line ${at.line}, column ${at.col}` : ""}`;
   }
@@ -1327,13 +1327,12 @@ function recordStep(at: { stateDir: string; slug: string }, streamId: string, st
 /** A stream's steps as they are in its file, to edit in place; `save` stamps the stream and writes the file. */
 function openStream(dir: string, target: NonNullable<ReturnType<typeof findStreamTargetFile>>): { items: Record<string, unknown>[]; save: () => string } {
   const name = fileIn(dir, target.file);
+  let bytes: Buffer;
   let text: string;
   let doc: Record<string, unknown>;
   try {
-    const bytes = readFileSync(target.file);
+    bytes = readFileSync(target.file);
     text = bytes.toString("utf8");
-    // Written back, a byte that is no UTF-8 would be replaced, also on a line nobody changed.
-    if (!Buffer.from(text, "utf8").equals(bytes)) throw new Error("It is not UTF-8 text");
     doc = parseData(text) as Record<string, unknown>;
   } catch (e) {
     throw new Error(`${name} was not changed: ${readFailure(e)}`);
@@ -1367,6 +1366,8 @@ function openStream(dir: string, target: NonNullable<ReturnType<typeof findStrea
   return {
     items: steps.map((s) => s.it),
     save: () => {
+      // Written back, a byte that is no UTF-8 would be replaced, also on a line nobody changed.
+      if (!Buffer.from(text, "utf8").equals(bytes)) throw new Error(`${name} was not changed: it is not UTF-8 text`);
       const now = new Date().toISOString();
       stream.updated = now;
       if (target.isRootConfig && target.streamIndex === undefined) doc.updated = now;
