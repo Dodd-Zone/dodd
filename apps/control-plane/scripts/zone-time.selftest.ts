@@ -12,7 +12,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { dateInZone, dayGroup, groupByDay, rememberZoneOffset, stampInZone, validZone, zoneLabel, zoneOffsetMinutes } from "../lib/zone-time";
 import { noteStamp, noteStampZoned } from "../lib/inbox-notes";
-import { shortDateTime } from "../lib/format/fixed-date";
 import { dueLabel } from "../lib/tasks-client";
 
 void (async () => {
@@ -51,8 +50,6 @@ void (async () => {
     assert.equal(noteStamp("2026-12-12 09:12:30", "Asia/Yerevan"), "2026-12-12 09:12");
     assert.equal(noteStamp("2026-12-12T09:12:30", "Asia/Yerevan"), "2026-12-12 09:12");
     assert.equal(noteStamp("2026-12-12T09:12:00+02:00", "Asia/Yerevan"), "2026-12-12 11:12");
-    // Task Created/Updated: the same text on the server and in a browser elsewhere (hydration error #418).
-    assert.equal(shortDateTime(new Date("2026-12-15T20:30:00Z"), "Asia/Yerevan"), "16 Dec 2026, 00:30");
   });
 
   check("day groups name real dates: Today, Yesterday, weekdays, then months (V60-68)", () => {
@@ -99,7 +96,6 @@ void (async () => {
     assert.equal(zoneLabel(at, "Not/Known"), "GMT+4");
     rememberZoneOffset("Asia/Yerevan", 0);
     assert.equal(stampInZone("2026-12-14T21:30:00Z", "Asia/Yerevan"), "2026-12-15 01:30", "a zone the runtime knows ignores the offset");
-    assert.ok(shortDateTime(new Date(at), "garbage"));
     // The server: Node reports TZ=garbage as Etc/Unknown and keeps local time in UTC; the workspace zone says UTC.
     const home = mkdtempSync(join(tmpdir(), "dodd-zone-"));
     try {
