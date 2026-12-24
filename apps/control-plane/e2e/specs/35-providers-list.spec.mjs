@@ -142,6 +142,13 @@ flow("providers.list", { server: "empty" }, async ({ page, phone, go }) => {
     return mark.right <= name.left && mark.top < name.bottom && name.top < mark.bottom;
   }));
   assert.ok(marks.every(Boolean), `the mark is beside the name: ${marks}`);
+  if (phone) {
+    const times = await recent(page).locator(".dodd-row").evaluateAll((all) => all.map((r) => {
+      const time = r.querySelector("time");
+      return time ? time.getBoundingClientRect().top >= r.querySelector("[data-part='title']").getBoundingClientRect().bottom : !r.querySelector("[data-part='meta']")?.getClientRects().length;
+    }));
+    assert.ok(times.every(Boolean), `the time stands under the name, and a line without one has no empty line: ${times}`);
+  }
   await expectAccessible(page);
 
   // No full path in what the server sends, for a load and for a refresh.
@@ -269,6 +276,11 @@ flow("providers.first-load-fails", desktop, async ({ page, go }) => {
   await alert.waitFor();
   assert.deepEqual([await rows(page).count(), await page.locator(".dodd-empty").count()], [0, 0]);
   await recent(page).getByRole("link", { name: "Open Sessions" }).waitFor(); // the way on is there without the homes
+  const sides = async (part) => {
+    const box = await part.boundingBox();
+    return [Math.round(box.x), Math.round(box.x + box.width)];
+  };
+  assert.deepEqual(await sides(recent(page).locator(".dodd-section-header")), await sides(page.locator(".dodd-page [data-part='list']")), "and it stands at the page's edges");
   await mended();
   await page.locator(".dodd-page").getByRole("button", { name: "Retry" }).press("Enter");
   await expectAll(page, 9);

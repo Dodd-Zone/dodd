@@ -9,6 +9,10 @@
 .homes-recent { padding: var(--dodd-space-lg) var(--frame-px) var(--dodd-space-xxl); }
 /* Inside the page it has the page's edge already, as the lists above it; while the homes are not there it stands outside and takes its own. */
 .dodd-page .homes-recent { padding-inline: 0; }
+@media (min-width: 761px) {
+  /* Outside the page it takes a scrollbar's width from its own room, as the page does (dodd-page.css). */
+  main > .homes-recent { padding-inline-end: calc(var(--frame-px) + 100% - 100cqi); }
+}
 .homes-recent > .dodd-section-header { margin-block-end: var(--dodd-space-md); }
 /* A line is no link, and the home's name is still what is read first (frame 0070). */
 .dodd-row.recent-row > [data-part='main'] > [data-part='title'] { color: var(--dodd-color-text); font-weight: var(--dodd-type-row-title-weight); }
