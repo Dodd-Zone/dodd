@@ -311,21 +311,24 @@ priorities:
     assert.throws(() => saveTaskSettings(w.content, asked(form, { projects: [] }), form.mtime - 1000), TaskSettingsConflictError);
     assert.throws(() => saveTaskSettings(w.content, asked(form, { projects: [] }), form.mtime, "another"), TaskSettingsConflictError);
     assert.equal(w.read(), FILE);
-    // Somebody writes between the last read of the save and its write.
-    const read = fs.readFileSync;
-    let reads = 0;
-    fs.readFileSync = ((...args: Parameters<typeof read>) => {
-      const text = read(...args);
-      if (String(args[0]).endsWith("settings.yaml") && ++reads === 2) {
-        fs.writeFileSync(args[0], `${FILE}# meanwhile\n`);
-        fs.utimesSync(args[0] as string, new Date(), new Date(Date.now() + 5000));
-      }
-      return text;
-    }) as typeof read;
-    syncBuiltinESMExports();
-    try { assert.throws(() => saveTaskSettings(w.content, asked(form, { projects: [] }), form.mtime), TaskSettingsConflictError); }
-    finally { fs.readFileSync = read; syncBuiltinESMExports(); }
-    assert.equal(w.read(), `${FILE}# meanwhile\n`);
+    // Somebody writes between the last read of the save and its write: a conflict too for a caller that gave no date.
+    for (const since of [form.mtime, undefined]) {
+      const w = workspace(FILE);
+      const read = fs.readFileSync;
+      let reads = 0;
+      fs.readFileSync = ((...args: Parameters<typeof read>) => {
+        const text = read(...args);
+        if (String(args[0]).endsWith("settings.yaml") && ++reads === 2) {
+          fs.writeFileSync(args[0], `${FILE}# meanwhile\n`);
+          fs.utimesSync(args[0] as string, new Date(), new Date(Date.now() + 5000));
+        }
+        return text;
+      }) as typeof read;
+      syncBuiltinESMExports();
+      try { assert.throws(() => saveTaskSettings(w.content, asked(form, { projects: [] }), since), TaskSettingsConflictError); }
+      finally { fs.readFileSync = read; syncBuiltinESMExports(); }
+      assert.equal(w.read(), `${FILE}# meanwhile\n`);
+    }
   });
 } finally {
   fs.rmSync(root, { recursive: true, force: true });
