@@ -41,6 +41,30 @@ async function main() {
     assert.equal(await k.settle(), true);
     assert.deepEqual([self.drafts["2"]?.text, k.now().typed], ["Shelf", {}]);
   }
+  { // typed on, and the answer to the first letters comes: the rest stays, and is saved over them and not beside them
+    const { self, window } = dashboard(), k = window(), quiet = () => new Promise((r) => setTimeout(r, 5));
+    let go!: () => void;
+    self.hold = new Promise((r) => { go = r; });
+    k.edit("2", { text: "Sh" });
+    await quiet();
+    k.edit("2", { text: "Shelf" });
+    await quiet();
+    assert.equal(self.calls.length, 1, "one at a time");
+    k.edit("2", { text: "Shelves" }, 60_000);
+    go(); self.hold = null;
+    await quiet();
+    assert.equal(text(k, "2"), "Shelves");
+    assert.equal(await k.settle(), true);
+    assert.equal(self.drafts["2"]?.text, "Shelves");
+  }
+  { // two answers on their way, the older one comes last
+    const { state, self } = dashboard(), old = state();
+    self.drafts["2"] = { key: "k", text: "Shelf" };
+    const answers = [state(), old], k = new Keeper(old, async () => ({ ok: true, state: answers.shift()! }), { read: () => null, write: () => {} });
+    await k.act("take");
+    await k.act("undo");
+    assert.equal(text(k, "2"), "Shelf");
+  }
   { // two windows
     const { self, window, state } = dashboard(), a = window(), b = window();
     a.edit("2", { text: "Mine" });
