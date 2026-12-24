@@ -12,6 +12,7 @@
 
 import { NextResponse } from "next/server";
 import { TaskSettingsCommentsError, TaskSettingsConflictError, TaskSettingsInvalidError, type SettingsRemap } from "@dodd/tasks";
+import { writeError } from "@/lib/data/read-error";
 import { linkChoices, taskStore } from "@/lib/data/tasks";
 import { makeLogger } from "@/lib/logger";
 
@@ -41,6 +42,6 @@ export async function PUT(req: Request) {
     if (e instanceof TaskSettingsConflictError) return NextResponse.json({ error: "Nothing was saved: the settings changed meanwhile (another tab or an edit on disk). Read them again and make the change once more.", current: store.settings() }, { status: 409 });
     if (e instanceof TaskSettingsCommentsError) return NextResponse.json({ error: e.message, code: "comments", mtime: e.mtime }, { status: 422 });
     log.error("task settings save failed", { error: (e as Error).message });
-    return NextResponse.json({ error: (e as Error).message }, { status: 500 });
+    return NextResponse.json({ error: writeError("The file of the task settings", e) }, { status: 500 });
   }
 }

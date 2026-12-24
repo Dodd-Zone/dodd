@@ -12,7 +12,7 @@
 // Deleting a task moves its file and its comments to content/.trash/tasks/,
 // where restore() finds them; its id stays taken.
 
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, statSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 // The subpath, not the index: the index also loads better-sqlite3, which the
@@ -678,6 +678,26 @@ export function openTaskStore(opts: TaskStoreOptions) {
 
   const commentsOf = (base: string, id: string) => join(base, "comments", `${id}.jsonl`);
 
+  /** Moves a task and its comments, both or neither: when the comments are refused, the task goes back, so the same can be tried again.
+   *  Comments that a move left behind in `to` (versions before this one could) are put in front of these, never written over. */
+  function moveTask(id: string, file: string, from: string, to: string): void {
+    const [comments, there] = [commentsOf(from, id), commentsOf(to, id)];
+    mkdirSync(join(to, "comments"), { recursive: true });
+    renameSync(join(from, file), join(to, file));
+    try {
+      if (!existsSync(comments)) return;
+      if (existsSync(there)) {
+        const lines = [there, comments].flatMap((f) => readFileSync(f, "utf8").split("\n").filter(Boolean));
+        writeFileAtomic(comments, `${[...new Set(lines)].join("\n")}\n`);
+        rmSync(there);
+      }
+      renameSync(comments, there);
+    } catch (e) {
+      renameSync(join(to, file), join(from, file));
+      throw e;
+    }
+  }
+
   /** Move a task (and its comments) to content/.trash/tasks/. Its id and key
    *  stay taken; restore() brings it back. */
   function trash(ref: string): Task {
@@ -689,9 +709,7 @@ export function openTaskStore(opts: TaskStoreOptions) {
     const file = fileOf(id);
     if (!file) throw new TaskNotFoundError(id);
     const cur = read(id, file);
-    mkdirSync(join(trashDir, "comments"), { recursive: true });
-    if (existsSync(commentsOf(dir, id))) renameSync(commentsOf(dir, id), commentsOf(trashDir, id));
-    renameSync(join(dir, file), join(trashDir, file));
+    moveTask(id, file, dir, trashDir);
     recordActivity(opts.stateDir, { kind: "task.deleted", ref: id, title: `${cur.key ?? id} ${cur.title}`, detail: "moved to the trash", href: `/tasks/settings#trash` });
     return cur;
   }
@@ -710,9 +728,7 @@ export function openTaskStore(opts: TaskStoreOptions) {
     const file = filesIn(trashDir).find((f) => f.id === id)?.file;
     if (!file) throw new TaskNotFoundError(id);
     if (fileOf(id)) throw new Error(`a task ${id} already exists; remove or rename it first`);
-    mkdirSync(join(dir, "comments"), { recursive: true });
-    renameSync(join(trashDir, file), join(dir, file));
-    if (existsSync(commentsOf(trashDir, id))) renameSync(commentsOf(trashDir, id), commentsOf(dir, id));
+    moveTask(id, file, trashDir, dir);
     const t = read(id, file);
     recordActivity(opts.stateDir, { kind: "task.restored", ref: id, title: `${t.key ?? id} ${t.title}`, detail: "restored from the trash", href: `/tasks?task=${id}` });
     return t;
