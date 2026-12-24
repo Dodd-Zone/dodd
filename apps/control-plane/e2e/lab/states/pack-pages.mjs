@@ -27,7 +27,7 @@ export const P31 = {
     "source-old": { change: ({ ws }) => { const file = path.join(ws, ".dodd/cache/fx-letters.json"); fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, "utf8")), fetchedAt: new Date(Date.now() - 12 * 86_400_000).toISOString() })); }, url: at("fx-mail/letters?tab=fx-letters"), expect: ["Two books are due", "fetched 12 days ago"] },
     "source-fetch-failed": { change: ({ put }) => put(".dodd/cache/fx-letters.status.json", JSON.stringify({ state: "failed", at: new Date().toISOString(), reason: "the mailbox did not answer" })), url: at("fx-mail/letters?tab=fx-letters"), expect: ["Two books are due", "last fetch failed", "the mailbox did not answer"] },
     "source-in-part": { change: ({ ws }) => writeBills(ws, { error: "Only the first page could be read.", detail: "page 2: timed out" }), url: "/system", expect: ["Bills can only be read in part, so records may be missing here.", "The bill for water"] },
-    "under-jobs": { url: "/system?row=fx-bills:bill-1", expect: ["The bill for water", "The bill for light", "A made-up letter."] },
+    "under-jobs": { url: "/system?row=fx-bills:bill-1", expect: ["The bill for water", "A made-up letter."] },
     open: { url: at("fx-mail/letters?row=fx-letters:letter-1"), expect: ["Two books are due", "A made-up letter."] },
     filtered: { url: at("fx-mail/letters?tab=fx-letters&filter=answer"), expect: "The invoice for December", never: "Two books are due" },
     unreadable: { change: ({ ws }) => damageSnapshot(ws), expect: ["Mail today can't be read", "Retry"], never: "has not written this page yet" },

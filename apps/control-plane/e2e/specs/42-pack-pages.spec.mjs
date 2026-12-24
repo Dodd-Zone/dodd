@@ -167,7 +167,8 @@ flow("packs.rows", { server: "empty" }, async ({ page, phone, go }) => {
         seen.add(await focused(page));
       }
       assert.ok(steps < 80, "Tab leaves the list");
-      assert.ok(seen.has("branch-1") && seen.has("Show 50 more"), "it came by the first row and the button for more");
+      // The button has the words of its busy state in it, too.
+      assert.ok(seen.has("branch-1") && [...seen].some((name) => name.startsWith("Show 50 more")), `it came by the first row and the button for more: ${[...seen].slice(0, 6)} … ${[...seen].slice(-3)}`);
     }
 
     // Its record: beside the list, or the whole window of a phone. Escape and Back close it, on the row that opened it.
