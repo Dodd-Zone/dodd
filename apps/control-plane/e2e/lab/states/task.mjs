@@ -43,7 +43,7 @@ export const P06 = {
         fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace(/^updated: "(.+)"$/m, (_, time) => `updated: "${new Date(Date.parse(time) + 60_000).toISOString()}"`));
         await panel(page).getByRole("button", { name: "Save", exact: true }).press("Enter");
       },
-      expect: ["The notes as they are saved now", "Written by somebody else meanwhile."],
+      expect: ["The notes as they are saved now", "Written by somebody else meanwhile.", "Keep mine", "Discard mine"],
     },
     "phone-focus": "the same as default: its title has the focus on every width, ten of ten in 39-task-panel.spec.mjs",
     loading: { hold: "Verified the 15m", url: `/tasks/${MINE}`, expect: (page) => panel(page).locator("[data-part='notice']"), never: "2 of 5" },

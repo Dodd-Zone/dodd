@@ -1,4 +1,4 @@
-// The loaders of Review's History tab: everything that was decided, newest first, and one decision in full. Both only read
+// The loaders of Review's History tab: everything that was decided, newest first, the last of it, and one decision in full. They only read
 // (lib/data/review-history.ts). Pinned by scripts/review-history.selftest.ts and e2e/specs/38-review-history.spec.mjs.
 
 import type { CleanHtml } from "@dodd/ui/document/html";
@@ -18,10 +18,21 @@ export interface HistoryPage {
   of: number | null;
 }
 
-export const loadHistoryPage = pageLoader("History", { rows: [], of: null } as HistoryPage, async () => {
-  const { rows, all, unread } = await loadReviewHistory({ limit: LOAD_LIMIT });
+async function newest(limit: number) {
+  const { rows, all, unread } = await loadReviewHistory({ limit });
   const words = rows.map(wholeWords);
-  return { rows: keyed(rows).map((r, i) => ({ ...r, words: words[i]! })), of: all > rows.length ? all : null, partial: unread.map((u) => ({ name: KIND_NAMES[u.source][1], reason: u.reason })) };
+  return { all, rows: keyed(rows).map((r, i): HistoryRow => ({ ...r, words: words[i]! })), partial: unread.map((u) => ({ name: KIND_NAMES[u.source][1], reason: u.reason })) };
+}
+export const loadHistoryPage = pageLoader("History", { rows: [], of: null } as HistoryPage, async () => {
+  const { rows, all, partial } = await newest(LOAD_LIMIT);
+  return { rows, of: all > rows.length ? all : null, partial };
+});
+
+export type RecentDecisions = Pick<HistoryPage, "rows">;
+/** The last few, under what waits. */
+export const loadRecentDecisions = pageLoader("The last decisions", { rows: [] } as RecentDecisions, async () => {
+  const { rows, partial } = await newest(5);
+  return { rows, partial };
 });
 
 export interface DecidedItem extends Omit<ReviewHistoryItem, "summary" | "files"> {

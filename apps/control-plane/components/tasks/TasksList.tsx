@@ -131,7 +131,7 @@ export function TaskRows({ view, task, project, above }: { view?: Loading<TasksV
       )}
       draw={board ? (tasks, read, clock) => <TaskBoard tasks={tasks} view={read} clock={clock} link={task.link} reread={refresh} /> : undefined}
       toolbar={{
-        view: board ? views : <span data-part="wide">{views}</span>,
+        view: <span data-part="wide">{views}</span>,
         action: <Button variant="primary" icon="plus" aria-haspopup="dialog" onClick={() => setAdding(true)}>Create task</Button>,
         more: (
           <span data-part="middle">

@@ -8,7 +8,7 @@ export const STATE_WORD: Record<PendingState, { word: string; role: ReviewRole }
   new: { word: "New", role: "info" },
   change: { word: "Changed", role: "info" },
   removal: { word: "Removed", role: "info" },
-  invalid: { word: "Cannot be approved", role: "warn" },
+  invalid: { word: "Can't be approved", role: "warn" },
   damaged: { word: "Approval record damaged", role: "warn" },
   restore: { word: "Restore requested", role: "info" },
 };

@@ -5,8 +5,8 @@
 
 - **One Save** for the three. What is typed stays while the page is read again, while a save is slow or fails, and after a Restore. It is
   kept in this browser until you save or discard it: another page, closing the tab or a reload asks nothing and loses nothing.
-- **A change from elsewhere:** if it is in another part, your save goes in beside it. If it is in the same list, the Save bar asks which
-  one counts.
+- **A change from elsewhere:** if it is in another part, your save goes in beside it. If it is in the same list, the list as it is
+  saved now stands under yours, and the Save bar offers **Keep mine** and **Discard mine**. After Keep mine, Save says what it does.
 - **Comments in the file** stay. In the rare form where a save would lose them, the page asks "Save without the comments?" first. Cancel saves
   nothing and keeps what you typed. Add project, Remove project and a project's folders ask, too.
   Move changes no settings, so it asks nothing.

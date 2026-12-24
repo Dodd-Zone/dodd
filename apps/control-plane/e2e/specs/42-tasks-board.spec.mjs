@@ -68,9 +68,18 @@ flow("board.look", { server: "empty" }, async ({ page, phone, go }) => {
   if (phone) await expectTargets(page, { scope: ".dodd-board", allow: "a" }); // a card's link is drawn over all of it
   for (const width of phone ? [360, 390] : [768, 1024, 1440, 1920, 2560]) {
     await page.setViewportSize({ width, height: 1000 });
+    // On a phone one line over the board: what is set in it comes with "Filters".
+    if (phone) assert.ok((await page.locator(".dodd-toolbar").boundingBox()).height < 70, `one line at ${width}px`);
     await expectNotClipped(page);
     const over = await page.evaluate(() => Math.max(...[document.documentElement, ...document.querySelectorAll(".app, .page-container, main")].map((e) => e.scrollWidth - e.clientWidth)));
     assert.ok(over < 1, `at ${width}px the page scrolls sideways by ${over}px`);
+  }
+  if (phone) {
+    await page.getByRole("button", { name: /^Filters/ }).click();
+    const views = page.getByRole("navigation", { name: "View" });
+    for (const name of ["List", "Board"]) await views.getByRole("link", { name, exact: true }).waitFor();
+    await page.getByRole("button", { name: /^Filters/ }).press("Enter");
+    await views.waitFor({ state: "hidden" });
   }
   // What is not on the board is said, and one press away in the list.
   await page.getByRole("link", { name: "all finished tasks" }).click();

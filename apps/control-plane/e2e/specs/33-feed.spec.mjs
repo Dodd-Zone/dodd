@@ -87,6 +87,9 @@ flow("feed.list", { server: "empty" }, async ({ page, phone, go }) => {
   assert.deepEqual(asked, ["document"], "one request brings the page and its rows");
 
   // One sentence for each kind, and its record.
+  const moved = fs.readdirSync(path.dirname(logOf(main.ws))).flatMap((f) => fs.readFileSync(path.join(path.dirname(logOf(main.ws)), f), "utf8").trim().split("\n").map((l) => JSON.parse(l))).find((l) => l.due);
+  const [year, month, date] = moved.due.to.split("-");
+  const due = `${Number(date)} ${"Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ")[month - 1]}${moved.at.startsWith(year) ? "" : ` ${year}`}`;
   const EVENTS = [
     ["11:48", "Task", 'ATLAS-139 "Duplicate refund on retry" closed', "Agent", "/tasks?task=T-0001"],
     ["11:02", "Review", 'Answered "Ship the NOVA rate table before or after the freeze?": After', "Me", "/review?tab=history&item=question%3AQ-nova0001"],
@@ -99,7 +102,7 @@ flow("feed.list", { server: "empty" }, async ({ page, phone, go }) => {
     ["16:10", "Inbox", 'Note captured "Talking points for the NOVA checkout review"', "Me", "/inbox?note=inbox%2Fnova-review.md"],
     ["15:05", "Mission", '"Refund flow cleanup" moved to Active', "Agent", "/missions/2026-12-01-refund-flow"],
     ["14:05", "Review", 'Approved lesson "Confirm webhook signatures"', "Me", "/review?tab=history&item=lesson%3Aconfirm-webhook-signatures"],
-    ["11:20", "Task", 'NOVA-88 "Rate table for the new year" changed: due date', "Me", "/tasks?task=T-0002"],
+    ["11:20", "Task", `NOVA-88 "Rate table for the new year" due date moved to ${due}`, "Me", "/tasks?task=T-0002"],
   ];
   for (const [i, [time, type, words, who, href]] of EVENTS.entries()) {
     const said = await rows(page).nth(i).evaluate((e) => ["time", ".dodd-tag", "[data-part='name']", "[data-part='cell']"].map((s) => e.querySelector(s).textContent.replace(/\s+/g, " ").trim()));
@@ -266,7 +269,7 @@ flow("feed.new-events", { server: "empty" }, async ({ page, phone, go }) => {
   });
 });
 
-// A phone cuts a sentence after two lines: the title gives way, not what happened.
+// A sentence is cut after two lines: the title gives way, not what happened. A wide list shows all of it.
 flow("feed.long-title", { server: "empty" }, ({ page, phone, go }) => restoring(async () => {
   const long = "A title that goes on for as long as anybody could type it and a bit further still, until nobody reads it";
   writeTask(main.ws, 90, { key: "ATLAS-190", title: long, project: "ATLAS" });
@@ -278,11 +281,12 @@ flow("feed.long-title", { server: "empty" }, ({ page, phone, go }) => restoring(
     const [task, note] = [row(page, "ATLAS-190"), row(page, "Note archived")];
     assert.equal(await task.locator("[data-part='name']").textContent(), `ATLAS-190 "${long}" changed: notes`, "all of it is there");
     assert.equal(await note.locator("a").count(), 0, "a note that is gone has no link");
-    for (const width of phone ? [390, 360] : [1440]) {
+    for (const width of phone ? [390, 360] : [1440, 1000, 800]) {
       await page.setViewportSize({ width, height: 844 });
       const cut = (one) => one.locator("[data-part='title']").evaluate((e) => e.scrollHeight > e.clientHeight + 1);
       assert.deepEqual([await cut(task), await cut(note)], [false, false], `${width}: what happened can be seen`);
-      assert.equal((await task.locator("[data-as='rest']").boundingBox()).width > 1, !phone, `${width}: the whole title where there is room`);
+      const seen = async (as) => (await task.locator(`[data-as='${as}']`).boundingBox()).width > 1;
+      assert.deepEqual([await seen("rest"), await seen("end")], [!phone, width === 1440], `${width}: as much of the title as there is room for`);
     }
     await expectNotClipped(page);
     await expectAccessible(page);

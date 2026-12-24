@@ -105,7 +105,8 @@ the title and the properties under it, notes and brief, checklist, linked record
   and a reload don't lose it. If the task becomes an agent's meanwhile, the panel shows the text as "Typed and not saved", to copy or
   discard; with something unsaved it can't be given to an agent here.
 - **Changes** (`change-task.ts`) go out one after another, each over the version that the one before left. When somebody else has changed
-  the task meanwhile, a change of another field stands beside theirs; the same field is not replaced, and the panel says so.
+  the task meanwhile, a change of another field stands beside theirs; the same field is not replaced, and the panel says so. In the form both
+  texts stay in view, and the Save bar offers **Keep mine** (then Save, which says what it replaces) and **Discard mine**, which leaves the other fields.
 - **An agent's task** can only be read, here and on the board; `PATCH` and `DELETE` refuse it with 403. Comments are open on every
   task. Giving a task to an agent asks first, as only agents can change it then.
 - **Delete** moves it to the trash, with Undo in the toast. The address of a task in the trash offers Restore from trash, as does

@@ -38,7 +38,7 @@ export const P20 = {
     conflict: {
       once: true,
       act: async ({ page, put }) => { await describe(page); put(FILE, FULL.replace("Payouts, refunds and bank connectors", "Words of an agent")); await save(page); },
-      expect: "The description is now “Words of an agent”",
+      expect: ["The description is now “Words of an agent”", "Keep mine"],
     },
     "folder-missing": { change: ({ put, ws }) => put(".dodd/machine.yaml", machine(`${ws}/gone`)), expect: "folder missing" },
     "logo-too-big": {
