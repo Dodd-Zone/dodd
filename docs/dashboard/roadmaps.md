@@ -5,7 +5,7 @@ The list (frame `0061`, `components/roadmaps/RoadmapsList.tsx`) is built with th
 `status`, `project`). A row is one link: the project's key, the title, the steps (done of total, a
 bar by status), the streams, a warning when steps disagree with their tasks, when it was updated
 and the status. The project's column and filter appear once a roadmap has a project. The list
-reads again by itself when a roadmap file changes, and names a roadmap whose file or folder can't be read.
+reads again by itself when a roadmap file changes, and names a roadmap whose file or folder can't be read, first with what to do ("Correct the file, then retry."), then what is wrong and in which line.
 
 What waits on you is not on the list: a roadmap's own page
 shows all of its own. It is owner actions plus open questions asked by the roadmap's
