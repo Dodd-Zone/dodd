@@ -128,7 +128,7 @@ All five are in React and in plain HTML. None of them is a tab stop of its own: 
 | --- | --- | --- | --- |
 | **Metric** | `label`, `value`, `href`, `tone`, `change` (`by`, `amount`, `since`), `better` (`up`, `down`), `note`, `history`, `stale`, `loading`, `layout` (`card`, `line`), `as` | `--metric-padding` | `label`, `figure`, `value`, `trend`, `since`, `spoken`, `state`, `note` |
 | **Sparkline** | `values` (one a day, oldest first), `label`, `tone`, `loading` | `--sparkline-width`, `--sparkline-height` | `line`, `dot`, `end`, `empty` |
-| **Value widget** | `label`, `value`, `unit`, `asOf`, `state` (`ok`, `loading`, `invalid`, `revoked`) | `--value-widget-padding` | `label`, `value`, `as-of`, `state` |
+| **Value widget** | `label`, `value`, `unit`, `asOf`, `state` (`ok`, `loading`, `none` for "No value yet", `invalid`, `revoked`), `status` (`kind`, `label`) | `--value-widget-padding` | `label`, `value`, `as-of`, `state` |
 | **Progress bar** | `label`, `total`, `done`, `running`, `waiting`, `blocked`, `showLabel`, `figure` (`fraction`, `percent`, `of` for "5 of 8"), `legend`, `href`, `as` | `--progress-label-width`, `--progress-figure-width`, `--progress-figure-align` | `label`, `bar`, `segment`, `figure`, `spoken`, `legend`, `entry` |
 | **Steps** | `label`, `steps`, `current` (an index) | `--steps-gap` | `step`, `glyph`, `name`, `spoken` |
 

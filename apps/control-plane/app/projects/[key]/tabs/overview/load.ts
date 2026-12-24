@@ -18,7 +18,7 @@ import { loadProjectTasks } from "../tasks/load";
 /** How many rows a part gets. The heading of the tasks and the events leads to the rest; of the worktrees the first few show, and the others on a press. */
 const TASKS = 8, WORKTREES = 500, EVENTS = 8;
 
-export interface Fact { id: string; label: string; state: "ok" | "invalid" | "revoked"; value?: string; unit?: string; asOf?: string }
+export interface Fact { id: string; label: string; /** "none": it has no value yet. */ state: "ok" | "none" | "invalid" | "revoked"; value?: string; unit?: string; asOf?: string; /** What the project says of it. */ status?: "ok" | "warn" | "danger" }
 export interface Facts { facts: Fact[]; /** How old the values of the feeds are; null: none comes from a feed. */ feeds: string | null }
 export type RecentTask = Pick<Task, "id" | "key" | "title" | "owner" | "status" | "due">;
 export interface RecentTasks extends Pick<TasksView, "statuses"> { rows: RecentTask[] }
@@ -43,14 +43,17 @@ const loadFacts = pageLoader("Project facts", { facts: [], feeds: null } as Fact
     // The kept value of a feed: only Refresh asks for a new one.
     const read = readWidget(WORKSPACE_ROOT, key, { id, label, source }, { keepCache: true });
     if (read.state === "revoked") return { id, label, state: "revoked" };
+    // Its file is not there yet, or its feed was not asked yet: nothing went wrong.
+    if (read.state === "missing" || read.state === "pending") return { id, label, state: "none" };
     if (read.state !== "ok") {
-      // One that has no value yet, or whose feed was not asked yet, is nothing that went wrong.
-      if ("reason" in read) partial.push({ name: label, reason: `Its value can't be used (${read.reason}). Correct what writes it, then retry.` });
+      partial.push({ name: label, reason: `Its value can't be used (${read.reason}). Correct what writes it, then retry.` });
       return { id, label, state: "invalid" };
     }
     if (read.fetchedAt) fetched.push(read.fetchedAt);
-    const { value, unit, updatedAt } = read.value;
-    return { id, label: read.value.label ?? label, state: "ok", value: value === null ? "" : String(value), unit, asOf: updatedAt };
+    const { value, unit, status, updatedAt } = read.value;
+    const said = String(value ?? "").trim();
+    const own = { id, label: read.value.label ?? label, status };
+    return said ? { ...own, state: "ok", value: said, unit, asOf: updatedAt } : { ...own, state: "none" };
   });
   return { facts, partial, feeds: widgetFeeds(defined).length ? (fetched.length ? `Feed values fetched ${ago(fetched.sort()[0]!)}` : "No feed value cached") : null };
 });

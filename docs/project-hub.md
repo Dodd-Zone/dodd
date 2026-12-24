@@ -33,6 +33,10 @@ or `danger`. Anything else shows as `invalid`. Other states: `missing` (no file 
 `pending` (no feed value yet), `revoked` (the feed is no longer configured for this
 project) and `error` (the last fetch failed).
 
+The Overview shows the status in words at the value: "OK", "Warning" or "Problem". `missing` and `pending`, and a value that is
+null or empty, say "No value yet"; `invalid` and `error` say "Value unavailable", and the reason stands above the parts that
+could be read.
+
 Opening a project page only reads: a feed widget shows the cached value and how long ago it
 was fetched. Its **Refresh** button (`POST /api/projects/<KEY>/feeds`, the dashboard page
 only, 403 `browser-only`) fetches every widget feed again and names the ones that failed.

@@ -1,4 +1,4 @@
-/* Value widget: one fact under its label. Needs tokens.css, and button.css for the spinner. Knobs: --value-widget-padding.
+/* Value widget: one fact under its label. Needs tokens.css, button.css for the spinner, and status.css. Knobs: --value-widget-padding.
    Parts: label, value, as-of, state. Every state has the same height. */
 .dodd-value-widget {
   display: flex;

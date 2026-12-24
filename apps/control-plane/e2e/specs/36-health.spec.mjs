@@ -358,4 +358,11 @@ flow("health.old-addresses", desktop, async ({ page }) => {
     await page.goto(`${dashboard.base}${old}`, { waitUntil: "commit" });
     await page.waitForURL((u) => u.pathname + u.search === now, { timeout: 20_000 });
   }
+  // The former part "Knowledge": its checks stand in several groups now, and the address leads to the first of them.
+  await page.setViewportSize({ width: 1280, height: 320 });
+  await page.goto(`${dashboard.base}/library/health#health-knowledge`);
+  await row(page, "Lesson problems").waitFor();
+  const inView = (title) => row(page, title).evaluate((e) => { const { top, bottom } = e.getBoundingClientRect(); return top >= 0 && bottom <= window.innerHeight; });
+  await eventually(async () => assert.equal(await inView("Lesson problems"), true));
+  assert.equal(await page.locator("#health-knowledge").count(), 1);
 });

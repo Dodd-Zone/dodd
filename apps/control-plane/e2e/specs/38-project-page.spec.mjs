@@ -7,7 +7,7 @@ import path from "node:path";
 import { after, before } from "node:test";
 import { fileURLToPath } from "node:url";
 import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
-import { hoursAgo, tree, writeProjectPage } from "../fixtures/project-page.mjs";
+import { atlas, hoursAgo, tree, writeProjectPage } from "../fixtures/project-page.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
 import { LARGE } from "../lib/device.mjs";
 import { expectAccessible, focused } from "../lib/list-page.mjs";
@@ -416,6 +416,30 @@ flow("project.parts", desktop, async ({ page, go }) => {
       assert.deepEqual(others, also, `${rel}: who says so beside ${name}`);
     });
   }
+});
+
+// What the project says of a value stands at it; one that isn't there yet is not told as one that can't be read.
+flow("project.values", { server: "empty" }, async ({ page, go }) => {
+  const file = (id) => `content/projects/atlas/_local/widgets/${id}.json`;
+  const said = (id, value, status) => put(file(id), JSON.stringify({ value, unit: "h", status, updatedAt: hoursAgo(1) }));
+  const ids = ["backup", "queue", "later", "broken"];
+  await changed("content/projects/atlas/project.yaml", atlas(Object.fromEntries(ids.map((id) => [id, `{file: ${id}.json}`]))), async () => {
+    try {
+      said("backup", 41, "warn");
+      said("queue", 9, "danger");
+      put(file("broken"), "{");
+      await go(url("ATLAS", "?tab=overview"));
+      const value = async (label) => text(part(page, "Project facts").locator(".dodd-value-widget").filter({ hasText: label }));
+      await eventually(async () => assert.match(await value("Backup"), /^Backup 41 h ?· as of .* Warning$/));
+      assert.match(await value("Queue"), /^Queue 9 h ?· as of .* Problem$/);
+      assert.deepEqual([await value("Later"), await value("Broken")], ["Later No value yet", "Broken Value unavailable"]);
+      assert.match(await text(part(page, "Project facts")), /Not all of it can be read: Broken(?!, Later)/);
+      await expectNotClipped(page, ".dodd-value-widget");
+      await expectAccessible(page);
+    } finally {
+      for (const id of ids) fs.rmSync(path.join(ws, file(id)), { force: true });
+    }
+  });
 });
 
 flow("project.without-worktrees", desktop, async ({ page, go }) => {
