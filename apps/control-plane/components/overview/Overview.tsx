@@ -19,6 +19,7 @@ import { PageHeading } from "@/components/ui/PageFrame";
 import type { OverviewNumber, OverviewPage, OverviewPart } from "@/lib/pages/overview";
 import { counted, eachOnce, firstNames, rowNumbers } from "@/lib/pages/words";
 import { OverviewUpdated } from "./OverviewUpdated";
+import { useLinkFocus } from "./use-link-focus";
 import { useNewMarks } from "./use-new-marks";
 
 /** The event stream tells of tasks, roadmaps, questions and the activity log; job runs, packs and backups only show in a read. */
@@ -98,6 +99,7 @@ export function Overview({ view: given }: { view?: Loading<OverviewPage> }) {
   const { now, refreshing, refresh } = usePageRefresh(view?.asOf, view ? "/api/overview/events" : undefined);
   const { asking, retry } = useRegularRead(view?.asOf, refresh, READ_AGAIN_MS);
   const { list, watch } = useListFocus(Infinity, Boolean(v));
+  const keepLink = useLinkFocus(list, Boolean(v));
   const isNew = useNewMarks(v?.done ?? null, v?.asOf, now);
   const clock = { now, timeZone };
 
@@ -106,7 +108,7 @@ export function Overview({ view: given }: { view?: Loading<OverviewPage> }) {
   const press = (which: "sources" | "page") => () => { setPressed(which); retry(); };
   const retrying = (which: "sources" | "page") => pressed === which && (asking || refreshing);
 
-  // Back gives the focus to the row that was opened, which may lie further down in a list that scrolls by itself.
+  // Back gives the focus to the row or the link that was opened, which may lie further down in a list that scrolls by itself.
   useEffect(() => { if (v && list.current?.contains(document.activeElement)) document.activeElement!.scrollIntoView({ block: "nearest" }); }, [Boolean(v)]); // eslint-disable-line react-hooks/exhaustive-deps -- once, when the rows are there
 
   /** What can't be read, each source once, however many parts need it. The parts only say what isn't known. */
@@ -129,7 +131,7 @@ export function Overview({ view: given }: { view?: Loading<OverviewPage> }) {
         title="Overview"
         sub={good ? <OverviewUpdated asOf={good.asOf} {...clock} retrying={retrying("page")} onRetry={press("page")} watch={watch} /> : view ? "Not read yet" : "Loading…"}
       />
-      <div ref={list} className="dodd-overview" role="group" aria-label="Overview" tabIndex={-1} {...watch}>
+      <div ref={list} className="dodd-overview" role="group" aria-label="Overview" tabIndex={-1} {...watch} onClickCapture={(e) => { watch.onClickCapture(e); keepLink(e); }}>
         <div data-part="top">
           {view?.error ? <InlineAlert tone="error" text={good ? "Overview can't be read now. This is what was read before." : "Overview can't be read"} sources={[view.error, ...unread]} onRetry={press("page")} retrying={retrying("page")} focusAfter={list} />
             : unread.length ? <InlineAlert tone="partial" text={`Some of this page can't be read: ${firstNames(unread.map((s) => s.name))}`} sources={unread} onRetry={press("sources")} retrying={retrying("sources")} focusAfter={list} /> : null}

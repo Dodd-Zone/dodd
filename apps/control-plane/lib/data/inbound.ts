@@ -228,13 +228,15 @@ function readSourceRows(src: InboundSource): Promise<SourceResult> {
   }
 }
 
-/** Cheap row count for the nav badge: never spawns gh (see inboundCachedCount). */
-function cachedResult(src: InboundSource): SourceResult {
+/** Cheap row count for the nav badge: never spawns gh (see inboundCachedCount). Null: a provider has read nothing yet. What it has just
+ *  read comes with `cached: false` too, but then with its time, its rows or why it failed. */
+function cachedResult(src: InboundSource): SourceResult | null {
   switch (src.reader) {
     case "gh-search":
     case "provider": {
       try {
-        return contributions().providers[src.module]?.cachedSource?.(src.id) ?? { rows: [], cached: false };
+        const read = contributions().providers[src.module]?.cachedSource?.(src.id);
+        return read && (read.cached || read.fetchedAt || read.error || read.rows.length) ? read : null;
       } catch (err) {
         return { rows: [], cached: false, error: (err as Error).message };
       }
@@ -431,7 +433,7 @@ export function inboundCachedCount(): number {
   const onPacks = onPackPages();
   return contributions()
     .inbound.filter((s) => s.feed && s.page === "inbound" && !onPacks.has(s.id))
-    .reduce((n, s) => n + visibleCount(prepare(s, cachedResult(s), archive)), 0);
+    .reduce((n, s) => { const read = cachedResult(s); return read ? n + visibleCount(prepare(s, read, archive)) : n; }, 0);
 }
 
 export async function buildInboundFeed(): Promise<InboundFeed> {
@@ -534,14 +536,11 @@ export function inboundCachedDecisions(): { items: ReviewItem[]; unchecked: stri
   const archive = readArchive();
   const onPacks = onPackPages();
   const registered = contributions().inbound.filter((s) => s.page === "inbound" && !onPacks.has(s.id));
-  const sources = Object.fromEntries(registered.map((s) => [s.id, prepare(s, cachedResult(s), archive)]));
+  const sources = Object.fromEntries(registered.map((s) => { const read = cachedResult(s); return [s.id, read ? prepare(s, read, archive) : undefined]; }));
   const out = decisionsOf(registered, sources);
   // A provider read nothing since start-up until the feed loads it: its decisions are unknown, not zero, so the
   // count is "at least" (Overview and the rail say so rather than a number lower than Review's).
   // A rows-file source reads the same file here as on the page, so it has nothing to add.
-  for (const s of registered) {
-    const r = sources[s.id];
-    if (s.reader !== "rows-file" && r && !r.cached && !r.error) out.unchecked.push(`${s.label}: not loaded yet`);
-  }
+  for (const s of registered) if (!sources[s.id]) out.unchecked.push(`${s.label}: not loaded yet`);
   return out;
 }
