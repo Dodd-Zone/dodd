@@ -450,6 +450,9 @@ importers:
       '@dodd/core-lib':
         specifier: workspace:*
         version: link:../../packages/core-lib
+      '@dodd/job-config':
+        specifier: workspace:*
+        version: link:../../packages/job-config
       '@dodd/lessons':
         specifier: workspace:*
         version: link:../../packages/lessons

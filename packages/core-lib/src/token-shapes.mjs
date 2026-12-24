@@ -1,7 +1,7 @@
-// The JWT and GitHub token shapes, found in one pass over a text. These masks and scans use this file:
-// outcomes.mjs, @dodd/lessons secrets.mjs, project-context's conversion-inputs.ts, the dashboard's
-// sessions-shared.cjs, and in ops/scripts lib/leak-rules.mjs, lib/service-supervisor.mjs and
-// council-queue-reporter.mjs. Hooks and the leak scan load it without an install, so it imports nothing.
+// The JWT and GitHub token shapes, found in one pass over a text. mask-secrets.mjs, the masker of all
+// pages and reports, uses this file, and so do these scans and masks: @dodd/lessons secrets.mjs (findSecrets),
+// project-context's conversion-inputs.ts, and in ops/scripts lib/leak-rules.mjs, lib/service-supervisor.mjs
+// and council-queue-reporter.mjs. Hooks and the leak scan load it without an install, so it imports nothing.
 //
 // A GitHub token is `gh?_` or `github_pat_` and a run of letters and digits, or an app token in the
 // current format: `ghs_`, the app's number, `_` and a JWT. A mask also finds an app token that was cut
@@ -22,6 +22,8 @@
 // 60 characters of a code hold a 24-bit text and background colour.
 const ESCAPE = String.raw`(?<=\[[0-9;:]{0,60}[mK]|\\(?:[nrt]|u[0-9A-Fa-f]{4})|%[0-9A-Fa-f]{2})`;
 const START = String.raw`(?:\b|${ESCAPE})`;
+/** Where a token may start, for the patterns of other shapes (`also` below). */
+export const TOKEN_START = START;
 
 // The least characters in the three parts of a JWT, the first without its "eyJ".
 const JWT_STRICT = [10, 10, 5];
@@ -109,9 +111,10 @@ export function findJwts(text, lengths = JWT_STRICT) {
   return joined([atBoundary, afterUnderscore, afterEscape].flatMap((startsAt) => scanJwts(text, lengths, startsAt)));
 }
 
+const GITHUB_STARTS = ["ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_"];
 /** Every GitHub token in the text: [{ id, start, end }]. */
 export function findGithubTokens(text, { loose = false, report = false } = {}) {
-  if (!/gh[pousr]_|github_pat_/.test(text)) return [];
+  if (!GITHUB_STARTS.some((start) => text.includes(start))) return [];
   return joined(GITHUB_RES[loose ? "loose" : report ? "report" : "default"].flatMap((re) => spansOf(text, re, "token-github")));
 }
 

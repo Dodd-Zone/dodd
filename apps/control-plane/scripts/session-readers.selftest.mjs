@@ -11,6 +11,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { unmasked } from "../../../packages/core-lib/src/fixtures/app-token.mjs";
+import { changedTexts, SECRET_TEXTS, shownSecrets } from "../../../packages/core-lib/src/fixtures/secret-texts.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "dodd-session-readers-"));
@@ -32,6 +33,15 @@ function run(script, args, env) {
   return { status: r.status, json, stderr: r.stderr };
 }
 
+// A made-up secret of three words in the middle of three lines. Masked before the lines become one, the value goes as a
+// whole and the line after it stays.
+const LINES = "ibis first line\npassword: violet harbour lantern\nibis last line";
+const LINES_MASKED = "ibis first line password: ••• ibis last line";
+const TALK_MASKED = "ibis first line\npassword: •••\nibis last line";
+// A message that is longer than the timeline shows: the cut (after 6000 characters) falls into the secret.
+const CUT_WORD = ["Zq9v", "Xk27"].join("");
+const CUT_TALK = `${"ibis ".repeat(1190)}postgres://me:${CUT_WORD.repeat(12)}@db.example.org/x ${"ibis ".repeat(300)}`;
+const noneOfCut = (d) => JSON.stringify(d).includes('"truncated":true') && !JSON.stringify(d).includes(CUT_WORD.slice(0, 6));
 const jsonl = (rows) => rows.map((r) => JSON.stringify(r)).join("\n") + "\n";
 
 // ---- Codex ----
@@ -74,6 +84,33 @@ fs.writeFileSync(path.join(day, `rollout-2026-10-30T10-00-00-${ID_A}.jsonl`), js
   msg(9, "user", "# Context from my IDE setup:\n\n## Active file: build.yml\n\n## My request for Codex:\nNow fix the cache key please"),
   msg(10, "assistant", "Fixed."),
 ]));
+// The same session with a secret on one of several lines: in a tool's input, in what it answered, and in a subagent's note.
+const ID_L = "01a0ffff-0000-7000-8000-00000000000f";
+const linesHome = path.join(tmp, "codex-lines");
+fs.mkdirSync(path.join(linesHome, "sessions", "2026", "10", "30"), { recursive: true });
+fs.writeFileSync(path.join(linesHome, "sessions", "2026", "10", "30", `rollout-2026-10-30T10-00-00-${ID_L}.jsonl`), jsonl([
+  meta(ID_L),
+  msg(2, "user", "Find out why the nightly ibis export fails on the integration step"),
+  { timestamp: ts(3), type: "response_item", payload: { type: "function_call", name: "shell_command", arguments: JSON.stringify({ command: LINES }), call_id: "l1" } },
+  { timestamp: ts(3), type: "response_item", payload: { type: "function_call_output", call_id: "l1", output: `Exit code: 1\nOutput:\n${LINES}` } },
+  msg(4, "user", `<subagent_notification>${LINES}</subagent_notification>`),
+  msg(5, "user", LINES),
+  msg(6, "assistant", LINES),
+  msg(7, "user", CUT_TALK),
+]));
+{
+  const d = run("codex-sessions.cjs", ["--detail", ID_L], { CODEX_HOME: linesHome }).json || {};
+  check("codex: a tool's input is masked line by line", d.toolCalls?.[0]?.input === LINES_MASKED, d.toolCalls);
+  check("codex: a failed tool's answer is masked line by line", d.toolCalls?.[0]?.result === `Exit code: 1 Output: ${LINES_MASKED}`, d.toolCalls);
+  const note = JSON.stringify(d).match(/"taskType":"subagent","summary":"([^"]*)"/)?.[1];
+  check("codex: a subagent's note is masked line by line", note === LINES_MASKED, note);
+  const own = d.messages?.find((m) => m.role === "user" && m.text?.startsWith("ibis"))?.text;
+  const reply = d.messages?.find((m) => m.role === "assistant" && m.parts?.[0]?.type === "text")?.parts[0].text;
+  check("codex: what the person wrote is masked, its lines stay", own === TALK_MASKED, own);
+  check("codex: what Codex wrote is masked, its lines stay", reply === TALK_MASKED, reply);
+  check("codex: the list of the person's messages is masked line by line", d.userMessages?.[1]?.content === LINES_MASKED, d.userMessages);
+  check("codex: a long message is masked before it is cut", noneOfCut(d), JSON.stringify(d.messages?.at(-1)).slice(-80));
+}
 // B: a task Claude Code handed over (the codex plugin): no thread name, the task is the label.
 fs.writeFileSync(path.join(day, `rollout-2026-10-30T10-05-00-${ID_B}.jsonl`), jsonl([
   meta(ID_B, { originator: "Claude Code" }),
@@ -219,6 +256,57 @@ const CL = { CLAUDE_CONFIG_DIR: claudeHome };
   ]));
   const labels = [["--all"], ["--tree"]].map((args) => run("claude-sessions.cjs", args, { CLAUDE_CONFIG_DIR: home }).json).map((r) => (r?.rows ?? r)?.[0]?.label);
   check("claude: a title without the tag of a paste", labels.every((label) => label === "The ibis export stops after ten rows Find out why"), labels);
+}
+{
+  const home = path.join(tmp, "claude-lines");
+  const LID = "c1aude00-0000-4000-8000-000000000101";
+  fs.mkdirSync(path.join(home, "projects", "C--work"), { recursive: true });
+  fs.writeFileSync(path.join(home, "projects", "C--work", `${LID}.jsonl`), jsonl([
+    { type: "user", sessionId: LID, cwd: workDir, timestamp: cts(1), message: { role: "user", content: "Find out why the nightly ibis export fails on staging" } },
+    { type: "assistant", sessionId: LID, cwd: workDir, timestamp: cts(2), message: { role: "assistant", model: "claude-opus-5-5", content: [{ type: "tool_use", id: "l1", name: "Bash", input: { command: LINES } }] } },
+    { type: "user", sessionId: LID, cwd: workDir, timestamp: cts(3), message: { role: "user", content: [{ type: "tool_result", tool_use_id: "l1", content: LINES, is_error: true }] } },
+    { type: "user", sessionId: LID, cwd: workDir, timestamp: cts(4), message: { role: "user", content: [{ type: "text", text: LINES }, { type: "text", text: "and one more ibis" }] } },
+    { type: "assistant", sessionId: LID, cwd: workDir, timestamp: cts(5), message: { role: "assistant", content: [{ type: "text", text: LINES }] } },
+    { type: "assistant", sessionId: LID, cwd: workDir, timestamp: cts(6), message: { role: "assistant", content: [{ type: "text", text: LINES }] } },
+    { type: "user", sessionId: LID, cwd: workDir, timestamp: cts(7), message: { role: "user", content: `<task-notification><status>completed</status><summary>${LINES}</summary></task-notification>` } },
+    { type: "user", sessionId: LID, cwd: workDir, timestamp: cts(8), message: { role: "user", content: `<ci-monitor-event>${LINES}</ci-monitor-event>` } },
+    { type: "user", sessionId: LID, cwd: workDir, timestamp: cts(9), message: { role: "user", content: CUT_TALK } },
+  ]));
+  const d = run("claude-sessions.cjs", ["--detail", LID], { CLAUDE_CONFIG_DIR: home }).json || {};
+  const call = d.toolCalls?.[0];
+  const entries = d.messages || [];
+  const own = entries.find((m) => m.role === "user" && m.text?.startsWith("ibis"))?.text;
+  const reply = entries.flatMap((m) => m.parts || []).find((p) => p.type === "text")?.text;
+  const events = entries.filter((m) => m.role === "event");
+  check("claude: what the person wrote is masked, its lines and its other parts stay", own === `${TALK_MASKED}\n\nand one more ibis`, own);
+  check("claude: what Claude wrote is masked part by part, before the parts are joined", reply === `${TALK_MASKED}\n\n${TALK_MASKED}`, reply);
+  check("claude: the summary of a task is masked", events.find((e) => e.kind === "task")?.summary === TALK_MASKED, events);
+  check("claude: a notice is masked line by line", events.find((e) => e.kind === "notice")?.summary === LINES_MASKED, events);
+  check("claude: the list of the person's messages is masked line by line, each part by itself", d.userMessages?.[1]?.content === `${LINES_MASKED} and one more ibis`, d.userMessages);
+  check("claude: a long message is masked before it is cut", noneOfCut(d), JSON.stringify(entries.at(-1)).slice(-80));
+  check("claude: no field of the answer shows the secret", !/violet|harbour|lantern/.test(JSON.stringify(d)), JSON.stringify(d).match(/.{60}(?:violet|harbour|lantern)/)?.[0]);
+  check("claude: a tool's input is masked line by line", call?.input === LINES_MASKED, call);
+  check("claude: a failed tool's answer is masked line by line", call?.result === LINES_MASKED, call);
+}
+{
+  // A long answer is cut, and what is said behind it still stands on the page: a part of its own each time the one before is cut.
+  const home = path.join(tmp, "claude-behind");
+  const BID = "c1aude00-0000-4000-8000-000000000102";
+  fs.mkdirSync(path.join(home, "projects", "C--work"), { recursive: true });
+  const answer = (m, text) => ({ type: "assistant", sessionId: BID, cwd: workDir, timestamp: cts(m), message: { role: "assistant", model: "claude-opus-5-5", content: [{ type: "text", text }] } });
+  const long = "ibis ".repeat(1400).trim();
+  fs.writeFileSync(path.join(home, "projects", "C--work", `${BID}.jsonl`), jsonl([
+    { type: "user", sessionId: BID, cwd: workDir, timestamp: cts(1), message: { role: "user", content: "Find out why the nightly ibis export fails on staging" } },
+    answer(2, long),
+    { type: "user", isMeta: true, sessionId: BID, cwd: workDir, timestamp: cts(3), message: { role: "user", content: "Stop hook feedback: look once more" } },
+    answer(4, "The second answer"), answer(5, "The third answer"), answer(6, long), answer(7, "The last answer"),
+  ]));
+  for (const args of [["--detail", BID], ["--tree", "--detail", BID]]) {
+    const parts = (run("claude-sessions.cjs", args, { CLAUDE_CONFIG_DIR: home }).json?.messages || []).flatMap((m) => m.parts || []);
+    const [first, second, last] = parts;
+    check(`claude ${args[0]}: the answers behind a long one stay`, parts.length === 3 && first.truncated && first.text === long.slice(0, 6000) && second.truncated && second.text.startsWith("The second answer\n\nThe third answer\n\nibis ") && last.text === "The last answer" && !last.truncated, parts.map((p) => [p.truncated, p.text.slice(0, 50)]));
+    if (args[0] === "--tree") check("claude --tree: each of these parts has the time of its first answer", [first, second, last].map((p) => p?.timestamp).join() === [cts(2), cts(4), cts(7)].join(), parts.map((p) => p.timestamp));
+  }
 }
 {
   // A genuine conversation of two lines: the list read and the transcript search must both keep it.
@@ -444,11 +532,21 @@ const CL = { CLAUDE_CONFIG_DIR: claudeHome };
 }
 
 {
-  const { maskSecrets, titleOf, buildSnippet } = createRequire(import.meta.url)("./sessions-shared.cjs");
+  const { maskSecrets, titleOf, buildSnippet, newSearch, searchChunk } = createRequire(import.meta.url)("./sessions-shared.cjs");
+  {
+    const search = newSearch(["last"]);
+    searchChunk(search, "tool output", LINES);
+    check("search snippet: a text of several lines is masked line by line", search.best?.snippet === LINES_MASKED.replace("last", "**last**"), search.best);
+  }
   for (const [name, mask] of [["mask", maskSecrets], ["search snippet", (t) => buildSnippet(t, [t.slice(0, 3).toLowerCase()]) ?? ""]]) {
     const bad = unmasked(mask);
     check(`${name}: no piece of a GitHub token or JWT is left, in any place or at any cut`, bad.length === 0, bad[0]);
   }
+  for (const [name, mask] of [["mask", maskSecrets], ["title", titleOf], ["search snippet", (t) => buildSnippet(`Look ${t}`, ["look"], 400)]]) {
+    const bad = shownSecrets(mask);
+    check(`${name}: ${SECRET_TEXTS.length} spellings leave no value`, bad.length === 0, bad);
+  }
+  check("mask: ordinary texts stay as they are", changedTexts(maskSecrets).length === 0, changedTexts(maskSecrets));
   for (const piece of ["aZ3_x-9Qk7", "a.b", "token"]) {
     const started = performance.now(), title = titleOf(`Look at this: ${piece.repeat(1_000_000 / piece.length)}`), ms = performance.now() - started;
     check(`title: a megabyte of "${piece}" in one piece doesn't hold the list`, ms < 3000 && title.startsWith("Look at this: "), [Math.round(ms), title.slice(0, 40)]);
@@ -457,6 +555,9 @@ const CL = { CLAUDE_CONFIG_DIR: claudeHome };
 }
 
 // ---- Antigravity ----
+// A tool's input is cut at 220 characters. The cut falls into the secret, and what is left of it is masked too.
+const CUT_AT = 220, CUT_PASSWORD = ["Zq9v", "Xk27"].join("");
+const cutCommand = `${"echo ibis; ".repeat(17)}psql postgres://me:${CUT_PASSWORD.repeat(4)}@db.example.org/x`;
 const agyHome = path.join(tmp, "gemini");
 const AID = "a6170000-0000-4000-8000-000000000001";
 const agyLogs = path.join(agyHome, "antigravity", "brain", AID, ".system_generated", "logs");
@@ -479,6 +580,20 @@ const AG = { AGY_HOME: agyHome };
   check("antigravity detail sums tokens", d.tokens?.input === 600 && d.tokens?.cacheRead === 800 && d.tokens?.output === 120 && d.tokens?.total === 1520, d.tokens);
   const f = run("agy-sessions.cjs", ["--filter", "albatross memory"], AG).json || [];
   check("antigravity search finds the session across user and assistant turns", f.length === 1 && f[0].matchCount > 0, f);
+  {
+    const home = path.join(tmp, "gemini-lines"), LID = "a6170000-0000-4000-8000-000000000002", logs = path.join(home, "antigravity", "brain", LID, ".system_generated", "logs");
+    fs.mkdirSync(logs, { recursive: true });
+    const calls = [["run_command", { CommandLine: cutCommand }], ["run_command", { CommandLine: LINES }], ["read_file", { Path: cutCommand }], ["grep_search", { Query: cutCommand }], ["call_mcp_tool", { ServerName: "a", ToolName: "b", Arguments: { q: cutCommand } }], ["invoke_subagent", { TypeName: "a", Role: cutCommand }], ["other_tool", { q: cutCommand }]];
+    fs.writeFileSync(path.join(logs, "transcript.jsonl"), jsonl([
+      { step_index: 1, type: "USER_INPUT", source: "USER_EXPLICIT", status: "DONE", created_at: cts(1), content: "<USER_REQUEST>\nWhy does the ibis export fail\n</USER_REQUEST>" },
+      { step_index: 2, type: "PLANNER_RESPONSE", source: "MODEL", status: "DONE", created_at: cts(2), content: "Let me look.", tool_calls: calls.map(([name, args]) => ({ name, args: Object.fromEntries(Object.entries(args).map(([k, v]) => [k, JSON.stringify(v)])) })) },
+    ]));
+    const shown = (run("agy-sessions.cjs", ["--detail", LID], { AGY_HOME: home }).json?.toolCalls || []).map((c) => c.input);
+    const at = cutCommand.indexOf(CUT_PASSWORD);
+    check("antigravity: the cut falls into the made-up secret", at < CUT_AT - 6 && at + CUT_PASSWORD.length * 4 > CUT_AT, at);
+    check("antigravity: a tool's input is masked before it is cut, for every kind of tool", shown.length === calls.length && shown.every((s) => !s.includes(CUT_PASSWORD.slice(0, 6))) && shown.filter((s) => s.length > 100).length === calls.length - 1, shown);
+    check("antigravity: a tool's input is masked line by line", shown[1] === LINES_MASKED, shown[1]);
+  }
   const u = run("agy-sessions.cjs", ["--detail", "00000000-0000-4000-8000-000000000099"], AG);
   check("antigravity detail of an unknown id exits 2", u.status === 2, u.status);
 }
