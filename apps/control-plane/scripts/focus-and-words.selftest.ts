@@ -500,7 +500,34 @@ async function onWide(go: () => Promise<void>) {
   }
 }
 
-test("where a search has taken the open row away, j begins at the first one that is found", () => onWide(async () => {
+test("where the open row has left the list by itself, j and k go on from where it stood", () => onWide(async () => {
+  const { open, act } = await parts;
+  const all = ["a", "b", "c", "d"];
+  const steps = [["b", "j", "c"], ["b", "k", "a"], ["a", "j", "b"], ["a", "k", null], ["d", "k", "c"], ["d", "j", null]] as const;
+  // What was typed in the search before the row goes, one after the other: nothing; a word that keeps it; one that is cleared again; one that took it away.
+  for (const typed of [[], ["-1"], ["-1", ""], ["none", ""], ["none", "-1"]]) for (const [id, pressed, to] of steps) {
+    const opened: string[] = [];
+    const record = { id: `${id}-1`, open: (next: string) => { opened.push(next); } };
+    // The one that comes first in the list is left out by "-1": a place from before the search would be one too far.
+    const rows = ["first", ...all.map((one) => `${one}-1`)];
+    const at = await open();
+    await at.draw(await listOf(rows, record));
+    const search = at.place.querySelector<HTMLInputElement>("input[type='search']")!;
+    for (const words of typed) {
+      await type(search, words);
+      await at.draw(await listOf(rows, record));
+    }
+    await act(() => search.blur());
+    await at.draw(await listOf(rows.filter((one) => one !== `${id}-1`), record));
+    await key(document.body, pressed);
+    const before = typed.at(-1) === "-1" ? null : "first";
+    const next = to ? `${to}-1` : pressed === "k" ? before : null;
+    assert.deepEqual(opened, next ? [next] : [], `${pressed} where ${id} stood, after ${JSON.stringify(typed)}`);
+    await act(() => forms.pop()!.unmount());
+  }
+}));
+
+test("where a search has taken the open row away, j begins at the first one that is found",() => onWide(async () => {
   const { open, act } = await parts;
   const all = ["apple-1", "apple-2", "apple-3", "pear-1", "pear-2"];
   for (const [id, words, to] of [["apple-3", "pear", "pear-1"], ["pear-2", "apple", "apple-1"], ["apple-2", "pear", "pear-1"], ["apple-2", "apple", "apple-3"]] as const) {

@@ -178,7 +178,7 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
   const chosen = useToolbarInView(list, record?.id, values); // before the open row comes into view
   const inRow = inOrder.flatMap(([, all]) => all);
   const foundIds = record ? inRow.map((r) => record.of(r)).join("\n") : "";
-  const stay = useListSteps(list, record, record ? drawn.flatMap(({ rows }) => rows.map((r) => record.of(r))) : []);
+  const stay = useListSteps(list, record, record ? drawn.flatMap(({ rows }) => rows.map((r) => record.of(r))) : [], JSON.stringify(values));
   const set = (patch: ListValues) => {
     chosen();
     stay();
