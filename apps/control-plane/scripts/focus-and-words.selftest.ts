@@ -477,30 +477,53 @@ async function listOf(ids: string[], record?: { id: string | null; open: (id: st
   } as never);
 }
 
-test("where the open row has left the list, j and k go on from where it stood", async () => {
-  const { open } = await parts;
-  const asides = [globalThis.matchMedia, page.matchMedia];
+/** In a window where the record stands beside its list. */
+async function onWide(go: () => Promise<void>) {
+  const before = [globalThis.matchMedia, page.matchMedia];
   const wide = () => ({ ...media(), matches: true });
   Object.assign(globalThis, { matchMedia: wide });
   Object.assign(page, { matchMedia: wide });
   try {
-    const all = ["a", "b", "c", "d"];
-    for (const [id, pressed, to] of [["b", "j", "c"], ["b", "k", "a"], ["a", "j", "b"], ["a", "k", null], ["d", "k", "c"], ["d", "j", null]] as const) {
-      const opened: string[] = [];
-      const record = { id, open: (next: string) => { opened.push(next); } };
-      const at = await open();
-      await at.draw(await listOf(all, record));
-      await at.draw(await listOf(all.filter((one) => one !== id), record));
-      await key(document.body, pressed);
-      assert.deepEqual(opened, to ? [to] : [], `${pressed} where ${id} stood`);
-      const { act } = await parts;
-      await act(() => forms.pop()!.unmount());
-    }
+    await go();
   } finally {
-    Object.assign(globalThis, { matchMedia: asides[0] });
-    Object.assign(page, { matchMedia: asides[1] });
+    Object.assign(globalThis, { matchMedia: before[0] });
+    Object.assign(page, { matchMedia: before[1] });
   }
-});
+}
+
+test("where the open row has left the list by itself, j and k go on from where it stood", () => onWide(async () => {
+  const { open, act } = await parts;
+  const all = ["a", "b", "c", "d"];
+  for (const [id, pressed, to] of [["b", "j", "c"], ["b", "k", "a"], ["a", "j", "b"], ["a", "k", null], ["d", "k", "c"], ["d", "j", null]] as const) {
+    const opened: string[] = [];
+    const record = { id, open: (next: string) => { opened.push(next); } };
+    const at = await open();
+    await at.draw(await listOf(all, record));
+    await at.draw(await listOf(all.filter((one) => one !== id), record));
+    await key(document.body, pressed);
+    assert.deepEqual(opened, to ? [to] : [], `${pressed} where ${id} stood`);
+    await act(() => forms.pop()!.unmount());
+  }
+}));
+
+test("where a search has taken the open row away, j begins at the first one that is found", () => onWide(async () => {
+  const { open, act } = await parts;
+  const all = ["apple-1", "apple-2", "apple-3", "pear-1", "pear-2"];
+  for (const [id, words, to] of [["apple-3", "pear", "pear-1"], ["pear-2", "apple", "apple-1"], ["apple-2", "pear", "pear-1"], ["apple-2", "apple", "apple-3"]] as const) {
+    const opened: string[] = [];
+    const at = await open();
+    const list = await listOf(all, { id, open: (next: string) => { opened.push(next); } });
+    await at.draw(list);
+    const search = at.place.querySelector<HTMLInputElement>("input[type='search']")!;
+    await type(search, words);
+    await at.draw(list);
+    assert.ok([...at.place.querySelectorAll(".dodd-row a")].every((a) => a.textContent!.startsWith(words)), "only what was found is there");
+    await act(() => search.blur());
+    await key(document.body, "j");
+    assert.deepEqual(opened, [to], `${id} open, and "${words}" typed`);
+    await act(() => forms.pop()!.unmount());
+  }
+}));
 
 test("in a list whose rows lead to pages of their own, j and k move the focus and / goes to the search", async () => {
   const { h, open, act } = await parts;

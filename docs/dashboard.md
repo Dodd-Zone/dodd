@@ -2016,8 +2016,9 @@ choice is kept in the browser's storage, key `dodd.shortcuts`); Ctrl K and Esc a
 | Ctrl K / Cmd K | dashboard and palette | Open or close the palette. In the palette, `#` shows tasks only and `>` commands only. |
 | `n` | global | Capture (the brain dump) |
 | `1`-`7` | global | Go to the nth rail destination (Overview 1, Review 2, Projects 3, Work 4, Knowledge 5, Activity 6, System 7) |
-| `j` / `k` | every list, a roadmap's steps, Inbound | Next / previous row. A record that is open beside the list moves along |
-| `/` | every list with a search, a roadmap's steps | Focus search |
+| `j` / `k` | the lists of the page kit (`components/page/ListPage.tsx`: Tasks, Roadmaps, Projects, Feed, Library and the others, but not Providers, whose rows are no links), a roadmap's steps, Inbound | Next / previous row. A record that is open beside the list moves along |
+| ↑ / ↓ | the same without Inbound, from a row or the title of the open record | The same |
+| `/` | the lists of the page kit, a roadmap's steps | Focus search |
 | `r` | Library | Refresh |
 | `m` | Library | Mark the open report read or unread |
 | Esc | Library | Close the document |

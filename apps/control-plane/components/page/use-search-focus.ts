@@ -27,7 +27,7 @@ export function useSearchFocus(search: RefObject<HTMLInputElement | null>) {
   }, [search]);
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
-      if (e.key !== "/" || !search.current || !pageKeyAllowed(e)) return;
+      if (e.key !== "/" || !search.current || search.current.closest("[inert]") || !pageKeyAllowed(e)) return; // out of reach behind a sheet
       e.preventDefault();
       search.current.focus();
     };
