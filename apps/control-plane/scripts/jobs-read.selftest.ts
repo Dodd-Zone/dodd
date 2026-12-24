@@ -8,7 +8,7 @@
 // Run: node --conditions=react-server --import tsx scripts/jobs-read.selftest.ts
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { registerHooks } from "node:module";
+import { registerHooks, syncBuiltinESMExports } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { after, mock, test } from "node:test";
@@ -122,6 +122,22 @@ test("the Jobs page reads what is there", async () => {
     assert.deepEqual((await loadJobsPage()).rows.map((j) => [j.id, j.source.id]), view.rows.map((j) => [j.id, j.source.id]), "every job stands under its pack");
   } finally {
     Date.now = clock;
+  }
+
+  // Only the reading of a pack fails, once: the same.
+  const real = fs.readFileSync;
+  let locked = 0;
+  const stop = mock.method(fs, "readFileSync", (...args: Parameters<typeof real>) => {
+    if (!locked && /studio-tools.dodd\.module\.yaml$/.test(String(args[0])) && /loadManifest/.test(new Error().stack ?? "")) { locked++; throw Object.assign(new Error("EBUSY: resource busy or locked"), { code: "EBUSY" }); }
+    return real(...args);
+  });
+  syncBuiltinESMExports();
+  try {
+    fs.writeFileSync(configFile(root), `${config}\n`);
+    assert.deepEqual([(await loadJobsPage()).rows.map((j) => [j.id, j.source.id]), locked], [view.rows.map((j) => [j.id, j.source.id]), 1]);
+  } finally {
+    stop.mock.restore();
+    syncBuiltinESMExports();
   }
 
   // What the workspace sets for a job.
