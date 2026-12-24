@@ -10,7 +10,7 @@ import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashbo
 import { ago, writeCheck, writeOff, writeUpdate, writeVersions } from "../fixtures/versions.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
 import { escapeIsBack } from "../lib/device.mjs";
-import { expectAccessible, expectWidths, focused, links, openList, rows } from "../lib/list-page.mjs";
+import { expectAccessible, expectCount, expectWidths, focused, links, openList, rows } from "../lib/list-page.mjs";
 import { eventually } from "../lib/page.mjs";
 import { expectRecord, heading, panel, settled } from "../lib/record.mjs";
 import { flow } from "../lib/spec.mjs";
@@ -73,6 +73,7 @@ flow("versions.list", { server: "empty" }, async ({ page, phone, go }) => {
   const shift = await page.evaluate(() => globalThis.shift);
   assert.ok(shift < 0.05, `layout shift ${shift}`);
   assert.deepEqual(await links(page).allTextContents(), ["Dodd core", "backups", "Disk space", "maps", "notes", "worktrees"], "the core, then every pack");
+  assert.deepEqual(await expectCount(page), [6, 6]);
   assert.match(await page.title(), /^System · Versions and updates/);
 
   assert.match(await said(page, "backups"), /1\.4\.2 .*1\.5\.0 .*Update ready/);
@@ -453,10 +454,16 @@ flow("versions.question", { server: "empty" }, async ({ page, phone, go }) => {
     await dialog(page).waitFor({ state: "detached" });
     assert.equal(page.url(), url(), "the page stays");
   } else {
-    for (const [from, name] of [["/packs/worktrees/trees", "another page"], ["/system", "another tab of the same page"]]) {
+    // The tabs of System replace their entry. From one to the other with Back is still possible where Search opened the second one.
+    const search = async () => {
+      await page.keyboard.press("Control+k");
+      await page.getByRole("dialog", { name: "Search and commands" }).getByRole("option", { name: /Versions and updates/ }).first().click();
+    };
+    for (const [from, name, open] of [["/packs/worktrees/trees", "another page", () => page.locator('a[href="/system?tab=versions"]').first().click()], ["/system", "another tab of the same page", search]]) {
       await go(dashboard.base + from);
       await page.evaluate(() => { globalThis.marked = true; });
-      await page.locator('a[href="/system?tab=versions"]').first().click();
+      await open();
+      await page.waitForURL(url());
       await press(updateNow(page));
       await asked();
       await page.goBack();

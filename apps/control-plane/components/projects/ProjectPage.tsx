@@ -17,7 +17,7 @@ import { TabStrip } from "@/components/ui/TabStrip";
 import type { PageError, PageView } from "@/lib/pages/page-view";
 import type { LocalRepo, ProjectFacts, ProjectNumbers, ProjectTies } from "@/lib/pages/project";
 import type { TabProject } from "@/lib/pages/project-tab";
-import { counted, firstNames, waitingWords } from "@/lib/pages/words";
+import { counted, firstNames, numberIn, waitingWords } from "@/lib/pages/words";
 import type { Branding } from "@/lib/project-branding";
 import { ProjectPageContext, useLast } from "./project-context";
 import { useLost } from "./ProjectKeeper";
@@ -25,11 +25,12 @@ import { TabLink } from "./TabLink";
 
 // ---- The numbers
 
-/** The number, "9+" where a part of it could not be read, and how it moved, where yesterday's is known. */
+/** The number, "9+" where a part of it could not be read, as in the project's row, and how it moved, where yesterday's is known. */
 function series(of: CountSeries | undefined): Pick<MetricProps, "value" | "history" | "change"> {
   if (!of || of.now === null) return { value: null };
   const known = !of.partial && !of.pastPartial && of.yesterday !== null;
-  return { value: of.partial ? `${of.now}+` : of.now, history: of.days, ...(known ? { change: { by: of.now - of.yesterday!, since: "since yesterday" } } : {}) };
+  const { count, atLeast } = numberIn(of.now, of.partial);
+  return { value: count === null ? null : atLeast ? `${count}+` : count, history: of.days, ...(known ? { change: { by: of.now - of.yesterday!, since: "since yesterday" } } : {}) };
 }
 
 /** The four numbers. */
@@ -110,7 +111,7 @@ export interface ProjectPageProps {
 
 export function ProjectPage({ project, branding, tabs, open, ownEvents, notices, children, ...read }: ProjectPageProps) {
   const [facts, figures, ties] = [useLast(read.facts), useLast(read.figures), useLast(read.ties)];
-  const { now, refresh, refreshing, changed } = usePageRefresh(facts?.asOf, ownEvents ? undefined : "/api/roadmaps/events");
+  const { now, refresh, refreshing, changed } = usePageRefresh(facts?.asOf, ownEvents ? undefined : "/api/projects/events");
   const timeZone = useWorkspaceZone() ?? "UTC";
   const page = useMemo(() => ({ clock: { now, timeZone }, ties, refresh, refreshing, changed }), [now, timeZone, ties, refreshing, changed]); // eslint-disable-line react-hooks/exhaustive-deps -- `refresh` does the same each time
   const host = useMemo(() => ({ rows: [], asOf: facts?.asOf, changed }), [facts?.asOf, changed]);

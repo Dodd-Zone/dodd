@@ -1,5 +1,5 @@
 // One project's entry of content/tasks/settings.yaml, changed in place (RD-40): comments, the other entries and every
-// line the change doesn't name stay. saveTaskSettings writes the whole file anew, so it can't save one entry.
+// line the change doesn't name stay. It needs no list of all projects; saveTaskSettings (settings-text.ts) saves them all, and also keeps them.
 
 import { readFileSync, statSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";

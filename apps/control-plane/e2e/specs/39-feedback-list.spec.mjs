@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { addFeedback } from "../fixtures/review.mjs";
 import { expectNotClipped } from "../lib/assertions.mjs";
-import { expectAccessible } from "../lib/list-page.mjs";
+import { expectAccessible, expectCount, expectWidths } from "../lib/list-page.mjs";
 import { eventually } from "../lib/page.mjs";
 import { panel, settled } from "../lib/record.mjs";
 import { flow } from "../lib/spec.mjs";
@@ -37,6 +37,12 @@ flow("feedback.list", { server: "rw" }, async ({ page, phone, kind, base, go, sh
     assert.match(await row(page, own).innerText(), /Idea[\s\S]*Tasks[\s\S]*Me[\s\S]*Kept/);
     assert.match(await row(page, agents).innerText(), /Doesn't work[\s\S]*Agent[\s\S]*Waiting/);
     assert.match(await row(page, damaged).innerText(), /Unknown[\s\S]*A report that can't be read[\s\S]*Can't be read/);
+    assert.ok((await expectCount(page))[1] >= 3);
+    if (!phone) {
+      const size = page.viewportSize();
+      await expectWidths(page);
+      await page.setViewportSize(size);
+    }
     await settled(page);
     await shot("list");
     await expectNotClipped(page, { scope: ".dodd-page" });
@@ -72,6 +78,7 @@ flow("feedback.list", { server: "rw" }, async ({ page, phone, kind, base, go, sh
     await go("/system?tab=feedback&status=waiting");
     await row(page, agents).waitFor();
     assert.equal(await row(page, own).count(), 0);
+    await expectCount(page);
     await go(`/system?tab=feedback&q=${encodeURIComponent("two columns")}`);
     await row(page, own).waitFor();
     assert.equal(await row(page, agents).count(), 0);

@@ -49,6 +49,15 @@ let touched = 0;
 /** Makes the open page read again, as any changed task does. */
 const elsewhere = () => put("content/tasks/T-9990-elsewhere.md", `---\nid: T-9990\ntitle: Changed elsewhere ${++touched}\nstatus: todo\nowner: me\ncreated: "2026-12-01T00:00:00Z"\nupdated: "2026-12-01T00:00:00Z"\n---\n`);
 const heading = (page) => inside(page).getByRole("heading", { level: 1 });
+const tab = async (page, id) => {
+  await page.getByRole("navigation", { name: /: tabs$/ }).locator(`a[href$="?tab=${id}"]`).click();
+  await page.waitForURL(new RegExp(`tab=${id}$`));
+};
+/** To another page, from which Back comes to this tab. */
+const leave = async (page, phone) => {
+  await page.locator(phone ? '.dodd-phone-tabs a[href="/review"]' : '.dodd-rail a[data-page="review"]').click();
+  await page.waitForURL("**/review");
+};
 
 flow("own.report", { server: "empty" }, async ({ page, phone, go, shot }) => {
   if (phone) await page.setViewportSize({ width: 360, height: 780 });
@@ -102,9 +111,12 @@ flow("own.report-version", { server: "empty" }, async ({ page, phone, go }) => {
   await page.waitForTimeout(500);
   assert.equal(looks.length, 0, "a report that comes as it was read is not read twice");
 
-  // While the owner is on another tab.
-  await page.getByRole("navigation", { name: /: tabs$/ }).getByRole("link", { name: "Missions", exact: true }).click();
-  await page.waitForURL(/tab=missions/);
+  // While the owner is on another tab, and on another page.
+  await tab(page, "missions");
+  put(REPORT, report("Payments audit, read again"));
+  await tab(page, "audit");
+  await same("Payments audit, read again");
+  await leave(page, phone);
   put(REPORT, report("Payments audit, corrected", "<script>draw()</script>"));
   await page.goBack();
   await same("Payments audit, corrected");
@@ -221,9 +233,8 @@ flow("own.app", desktop, async ({ page, go, shot }) => {
   await heading(page).waitFor();
   assert.equal(await body(page).locator("[data-fallback]").count(), 0);
 
-  // Approved on another device while the owner is on another tab.
-  await page.getByRole("navigation", { name: /: tabs$/ }).getByRole("link", { name: "Missions", exact: true }).click();
-  await page.waitForURL(/tab=missions/);
+  // Approved on another device while the owner is on another page.
+  await leave(page, false);
   put(`${APP}/index.html`, app("Payout desk 3"));
   approveApp(ws);
   await page.goBack();

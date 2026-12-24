@@ -458,10 +458,7 @@
 
 /* ---- Inbound page ---- */
 .ib-table { display: flex; flex-direction: column; gap: var(--space-5); }
-.ib-filters { padding-top: var(--space-2); }
-.ib-review { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .dashboard-cell { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
-.ib-review small { color: var(--fg-3); }
 /* Stated limitations sit under their table, quiet but present. A capability
    the feed does not have should be visible as a fact, not as an absence the
    reader has to notice. */
@@ -512,7 +509,3 @@
   transition: transform var(--dur) var(--ease);
 }
 .tbl-caret[data-open="true"] { transform: rotate(90deg); }
-
-/* Title over its reason; the reason (a warning or an error) wraps in full. */
-.att-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.att-reason { white-space: normal; overflow-wrap: anywhere; line-height: 1.45; }

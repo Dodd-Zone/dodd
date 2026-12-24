@@ -19,6 +19,7 @@
 
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { useCloseRequest } from "@dodd/ui";
 
 export interface SelectOption<V extends string = string> {
   value: V;
@@ -123,6 +124,7 @@ export function Select<V extends string = string>({
     setOpen(false);
     if (refocus) triggerRef.current?.focus();
   }, []);
+  useCloseRequest(open, close);
 
   const pick = useCallback(
     (i: number) => {

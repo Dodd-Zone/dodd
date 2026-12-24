@@ -7,7 +7,7 @@
 
 /* ---- Frame padding: one gutter and one title position for every page ----
    A page's outermost box pads itself with these (.jv-page,
-   .sessions-shell, .today, .libhead, .sys-head). */
+   .sessions-shell, .today). */
 :root { --frame-px: 28px; --frame-pt: 14px; --frame-max: 1720px; }
 @media (max-width: 760px) { :root { --frame-px: 16px; } }
 

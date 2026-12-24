@@ -86,7 +86,7 @@ function Keyboard() {
   return (
     <Section title="Keyboard">
       <div data-part="setting">
-        <p>Single-key shortcuts: <kbd>n</kbd> opens Capture, <kbd>1</kbd> to <kbd>7</kbd> open a page of the menu, <kbd>j</kbd> and <kbd>k</kbd> move through a list. They never act while you type. This is kept in this browser only. Ctrl K and Esc always work.</p>
+        <p>Single-key shortcuts: <kbd>n</kbd> opens Capture, <kbd>1</kbd> to <kbd>7</kbd> open a page of the menu, <kbd>j</kbd> and <kbd>k</kbd> move through a list, <kbd>/</kbd> goes to its search. They never act while you type. This is kept in this browser only. Ctrl K and Esc always work.</p>
         <Switch label="Single-key shortcuts" className="dodd-versions-switch" checked={on} onChange={(e) => setShortcutsOn(e.target.checked)} />
       </div>
     </Section>

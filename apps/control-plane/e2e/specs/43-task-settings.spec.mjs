@@ -44,6 +44,11 @@ const values = (locator) => locator.evaluateAll((all) => all.map((field) => fiel
 const says = (page, words) => form(page).getByText(words).first().waitFor();
 /** With the key: the bar refuses a press in the moment it appears. */
 const save = (page) => button(page, "Save changes").press("Enter");
+/** The name of what has the focus. Without a name: what it is, and in which row. */
+const focused = (page) => page.evaluate(() => {
+  const at = document.activeElement;
+  return at.getAttribute("aria-label") ?? `no name: ${at.tagName.toLowerCase()} ${at.id} ${at.closest("li")?.textContent ?? ""}`;
+});
 const saved = (words) => eventually(() => assert.match(read(FILE), words));
 
 flow("task-settings.save", { server: "empty", kinds: ["desktop", "phone"] }, async ({ page, kind }) => {
@@ -125,7 +130,7 @@ flow("task-settings.typed", { server: "empty", kinds: ["desktop"] }, async ({ pa
   await todo.fill("Next in line");
   await names(page, "Priority").first().fill("Now");
   go();
-  await saved(/label: Next\n/);
+  await saved(/label: Next[,\n]/);
   await says(page, /^Unsaved: Next renamed to Next in line, Urgent renamed to Now$/);
   assert.deepEqual([await todo.inputValue(), await names(page, "Priority").first().inputValue()], ["Next in line", "Now"]);
   await save(page);
@@ -164,10 +169,76 @@ flow("task-settings.trash", { server: "empty", kinds: ["desktop", "phone"] }, as
   await eventually(() => assert.ok(there("content/tasks/T-0092-x.md")));
   await page.getByText("Restored NOVA-71").waitFor();
   await form(page).getByText("Duplicate rate check").waitFor({ state: "hidden" });
-  assert.equal(await page.evaluate(() => document.activeElement.getAttribute("aria-label")), "Restore ATLAS-118", "the focus goes on to the next one");
+  assert.equal(await focused(page), "Restore ATLAS-118", "the focus goes on to the next one");
   await page.locator("[data-part=toast]", { hasText: "Restored NOVA-71" }).getByRole("button", { name: "Open", exact: true }).press("Enter"); // a message refuses a pointer in its first half second
   await page.waitForURL("**/tasks?task=T-0092");
   await page.locator(".dodd-panel").getByText("Duplicate rate check").first().waitFor();
+});
+
+// Two Restores one after the other, in each order in which their answers and the new reading can come. The third record stays, and has the focus then.
+flow("task-settings.trash-two", { server: "empty", kinds: ["desktop", "phone"] }, async ({ page }) => {
+  // Each answer is held in the page, so that two can go on in one moment.
+  await page.addInitScript(() => {
+    const real = window.fetch;
+    window.answers = {};
+    window.fetch = async (address, init) => {
+      const answer = await real(address, init);
+      if (init?.method !== "POST" || !answer.ok || !String(address).endsWith("/api/tasks/trash")) return answer;
+      const body = await answer.text();
+      await new Promise((go) => { window.answers[JSON.parse(init.body).kind] = go; });
+      return new Response(body, { status: answer.status, headers: { "content-type": "application/json" } });
+    };
+  });
+  const answer = (...kinds) => page.evaluate((all) => { for (const kind of all) window.answers[kind](); }, kinds);
+  const gone = (title) => form(page).getByText(title).waitFor({ state: "detached" });
+  const [note, task] = ["An idea for the rate page", "Duplicate rate check"];
+  const orders = {
+    "both answers at once": () => answer("note", "task"),
+    "both at once, the second one first": () => answer("task", "note"),
+    "the second one first": async () => {
+      await answer("task");
+      await gone(task);
+      assert.equal(await focused(page), "Restore ATLAS-118", "not at the one that is on its way");
+      await answer("note");
+    },
+    "the first one's reading before the second one's answer": async () => {
+      await answer("note");
+      await gone(task);
+      assert.equal(await focused(page), "Restore ATLAS-118");
+      await answer("task");
+    },
+    "a reading before both answers": async () => {
+      await button(page, "Restore ATLAS-118").evaluate((third) => third.click()); // it fails, and the page is read again; the focus stays where it is
+      await gone(task);
+      assert.equal(await focused(page), "Restore ATLAS-118");
+      await answer("note", "task");
+    },
+  };
+  for (const [order, go] of Object.entries(orders)) {
+    fresh();
+    put("content/tasks/T-0091-other.md", "---\nid: T-0091\ntitle: Another one with its id\nstatus: todo\nowner: me\n---\n");
+    await page.goto("about:blank"); // an address with a # that is open already is not loaded again
+    await page.goto(url("#trash"));
+    await button(page, `Restore ${note}`).press("Enter");
+    await button(page, "Restore NOVA-71").press("Enter");
+    await page.waitForFunction(() => window.answers.note && window.answers.task);
+    await go();
+    await gone(note);
+    await gone(task);
+    await page.getByText("Restored NOVA-71").waitFor();
+    assert.equal(await focused(page), "Restore ATLAS-118", order);
+  }
+});
+
+// All of them restored elsewhere: the whole list goes at once.
+flow("task-settings.trash-emptied", { server: "empty", kinds: ["desktop"] }, async ({ page }) => {
+  fresh();
+  await page.goto(url("#trash"));
+  await button(page, "Restore NOVA-71").waitFor();
+  fs.rmSync(path.join(ws, "content/.trash"), { recursive: true, force: true });
+  await button(page, "Restore NOVA-71").press("Enter");
+  await says(page, "Nothing in the trash");
+  assert.match(await focused(page), /^no name: section trash /, "the focus stays at the trash");
 });
 
 // A review of #369: any save also moved the tasks whose status or priority is in no list.

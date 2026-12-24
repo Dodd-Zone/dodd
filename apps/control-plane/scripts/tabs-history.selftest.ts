@@ -1,0 +1,276 @@
+// Self-test: a change of tab replaces the entry in the browser's history, so Back leaves the page. The real links, the list's place and the
+// question about typed text in jsdom, over a history of this file's own: jsdom has no Navigation API, and Next's router isn't here.
+//   - the tabs of a project and its number cards, and the tabs under the top bar: three tabs, one Back, the page before;
+//   - the sources of Inbound, and a pack's About and pages, in the same way; a filter adds an entry;
+//   - a page that is no tab, and one that is still on its way, keep their entry;
+//   - a press with Ctrl, Shift or the middle button is the browser's;
+//   - the focus stays on the tab, and typed text is asked about first;
+//   - a list never takes the place of the tab before it, and Back from a record still finds its own.
+// In a real browser: e2e/specs/31-page-kit-record.spec.mjs (record.tabs) and 38-project-page.spec.mjs (project.tabs, project.typed).
+// Run: node --import tsx scripts/tabs-history.selftest.ts
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import path from "node:path";
+import { afterEach, test } from "node:test";
+import type { ReactNode } from "react";
+import { resolveNav } from "../lib/nav";
+
+const BASE = "http://127.0.0.1:4000";
+const { JSDOM } = createRequire(path.resolve(import.meta.dirname, "../../../packages/view-kit/package.json"))("jsdom");
+const { window: page } = new JSDOM("<!doctype html><html><body></body></html>", { url: `${BASE}/`, pretendToBeVisual: true });
+for (const name of ["document", "location", "history", "localStorage", "sessionStorage", "navigator", "Node", "Element", "HTMLElement", "HTMLAnchorElement", "MutationObserver", "Event", "CustomEvent", "KeyboardEvent", "MouseEvent", "getComputedStyle"])
+  Object.defineProperty(globalThis, name, { value: page[name], configurable: true, writable: true });
+// What jsdom leaves out.
+class Unseen { observe() {} unobserve() {} disconnect() {} }
+const media = () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} });
+for (const at of [globalThis, page]) Object.assign(at, { ResizeObserver: Unseen, IntersectionObserver: Unseen, matchMedia: media });
+Object.assign(globalThis, { window: page, self: page, requestAnimationFrame: (go: () => void) => setTimeout(go), cancelAnimationFrame: clearTimeout, IS_REACT_ACT_ENVIRONMENT: true });
+
+let close: (() => Promise<void>) | null = null;
+afterEach(async () => {
+  await close?.();
+  close = null;
+  page.sessionStorage.clear();
+});
+
+/** A window with these pages behind it, the last one open. `draw` is the app: it gives what stands at an address. */
+async function browser(visited: string[], draw: (at: URL) => ReactNode) {
+  const React = await import("react");
+  Object.assign(globalThis, { React });
+  const { createRoot } = await import("react-dom/client");
+  const { AppRouterContext } = await import("next/dist/shared/lib/app-router-context.shared-runtime");
+  const { RouterContext } = await import("next/dist/shared/lib/router-context.shared-runtime");
+  const { PathnameContext, SearchParamsContext } = await import("next/dist/shared/lib/hooks-client-context.shared-runtime");
+  const { AppDialogHost } = await import("@/components/shell/AppDialog");
+  const act = async (go: () => unknown) => { await React.act(async () => { await go(); await new Promise((r) => setTimeout(r, 10)); }); };
+  const h = React.createElement;
+
+  let made = 0;
+  const entry = (href: string) => ({ key: `entry-${++made}`, url: new URL(href, BASE).href });
+  const entries = visited.map(entry);
+  let index = entries.length - 1;
+  page.navigation = { get currentEntry() { return { index, ...entries[index] }; }, entries: () => entries, addEventListener() {}, removeEventListener() {} };
+
+  const place = document.body.appendChild(document.createElement("div"));
+  place.className = "page-container";
+  const root = createRoot(place);
+  /** The address changes before the page does, as with Next. */
+  const show = () => {
+    const at = new URL(entries[index]!.url);
+    page.history.replaceState(null, "", at.href);
+    root.render([
+      [AppRouterContext, router], [RouterContext, router], [PathnameContext, at.pathname], [SearchParamsContext, at.searchParams],
+    ].reduceRight<ReactNode>((inside, [context, value]) => h((context as typeof PathnameContext).Provider, { value: value as string }, inside), h(React.Fragment, null, h(AppDialogHost), draw(at))));
+  };
+  const went: string[] = [];
+  const go = (how: "push" | "replace") => (href: string, { scroll }: { scroll?: boolean } = {}) => {
+    went.push(`${how} ${href}${scroll === false ? "" : ", from the top"}`);
+    if (how === "push") entries.splice(++index, Infinity, entry(href));
+    else entries[index] = { ...entries[index]!, url: new URL(href, BASE).href }; // it keeps its key
+    show();
+  };
+  const router = { push: go("push"), replace: go("replace"), refresh() {}, prefetch: async () => {}, back() {}, forward() {} };
+  close = async () => {
+    await act(() => root.unmount());
+    place.remove();
+  };
+  await act(show);
+
+  const link = (name: string) => {
+    const found = [...place.querySelectorAll("a")].find((a) => a.textContent!.includes(name));
+    assert.ok(found, `there is a link ${name}`);
+    return found;
+  };
+  return {
+    act, place, link, went,
+    urls: () => entries.map((e) => e.url.slice(BASE.length)),
+    here: () => entries[index]!.url.slice(BASE.length),
+    press: (name: string) => act(() => { link(name).focus(); link(name).click(); }),
+    back: () => act(() => { index--; show(); }),
+  };
+}
+
+const NAV = resolveNav().destinations;
+const parts = (async () => ({
+  React: await import("react").then((React) => Object.assign(globalThis, { React }).React),
+  ...(await import("@/components/projects/TabLink")),
+  ...(await import("@/components/shell/TopBar")),
+}))();
+
+/** The tabs of a project with one of its number cards, as components/projects/ProjectPage.tsx draws them. */
+async function project() {
+  const { React: { createElement: h }, TabLink } = await parts;
+  const { Metric } = await import("@dodd/ui");
+  const tab = (id: string, name: string) => h(TabLink, { key: id, href: `/projects/ATLAS?tab=${id}` }, name);
+  return () => h("nav", null, tab("overview", "Overview"), tab("tasks", "Tasks"), tab("missions", "Missions"), h(Metric, { as: TabLink, layout: "card", label: "Overdue", value: 2, href: "/projects/ATLAS?tab=tasks&due=overdue" }));
+}
+/** The tabs under the top bar. `address`: what the shell takes for the open page, such as one that is on its way. */
+async function strip(address?: string) {
+  const { React: { createElement: h }, DestinationTabs } = await parts;
+  return (at: URL) => h(DestinationTabs, { nav: NAV, address: address ?? at.pathname + at.search, badges: {} });
+}
+
+test("a project: three tabs and a number card, and one Back leads to the page before", async () => {
+  const app = await browser(["/projects", "/projects/ATLAS"], await project());
+  for (const name of ["Tasks", "Missions", "Overview", "Overdue"]) {
+    await app.press(name);
+    assert.equal(document.activeElement, app.link(name), `${name}: the focus stays`);
+  }
+  assert.deepEqual(app.went, ["replace /projects/ATLAS?tab=tasks", "replace /projects/ATLAS?tab=missions", "replace /projects/ATLAS?tab=overview", "replace /projects/ATLAS?tab=tasks&due=overdue"], "and nothing scrolls");
+  assert.deepEqual(app.urls(), ["/projects", "/projects/ATLAS?tab=tasks&due=overdue"]);
+  await app.back();
+  assert.equal(app.here(), "/projects");
+});
+
+test("the tabs under the top bar: three tabs, one Back, the page before", async () => {
+  for (const [start, ...presses] of [
+    ["/tasks?status=done", "Missions", "Roadmaps", "Inbox"], ["/review", "History", "Waiting", "History"],
+    ["/library", "Lessons", "Proposals", "Health"], ["/system", "Versions and updates", "Providers", "Jobs"], ["/sessions", "Feed", "Sessions", "Feed"],
+  ]) {
+    const app = await browser(["/projects", start!], await strip());
+    for (const name of presses) {
+      const pressed = app.link(name);
+      await app.press(name);
+      assert.equal(app.here(), pressed.getAttribute("href"), name);
+      assert.ok(pressed.isConnected && document.activeElement === pressed, `${name}: the focus stays`);
+      assert.match(app.went.at(-1)!, /^replace .*, from the top$/, name);
+    }
+    await app.back();
+    assert.equal(app.here(), "/projects", start);
+    await close!();
+  }
+});
+
+test("the sources of Inbound, and a pack's About and pages: one Back leads to the page before", async () => {
+  const { React: { createElement: h } } = await parts;
+  const { SourceSwitch } = await import("@/components/inbound/SourceSwitch");
+  const { PackHostBar } = await import("@/components/packs/PackHostBar");
+  const { FilterChips } = await import("@/components/ui/Segmented");
+  const inbound = await browser(["/projects", "/inbound"], (at) => h(SourceSwitch, { current: at.searchParams.get("tab") ?? "mail", tabs: ["mail", "forms", "chat"].map((id) => ({ id, label: `Source ${id}`, count: "2" })) }));
+  for (const name of ["Source forms", "Source chat", "Source mail"]) await inbound.press(name);
+  assert.deepEqual(inbound.urls(), ["/projects", "/inbound?tab=mail"]);
+  await close!();
+  const pack = await browser(["/projects", "/packs/demo/board"], () => h(PackHostBar, { current: "board", pack: { id: "demo", label: "Demo", version: "1.0.0", pages: ["board", "list"].map((id) => ({ id, label: `Page ${id}`, href: `/packs/demo/${id}` })) } }));
+  for (const name of ["Page list", "About"]) await pack.press(name);
+  assert.deepEqual(pack.urls(), ["/projects", "/system?tab=versions&pack=demo"]);
+  await close!();
+  const chips = await browser(["/projects", "/demo"], () => h(FilterChips, { label: "State", selected: "all", options: [{ id: "open", label: "Open", href: "/demo?state=open" }] }));
+  await chips.press("Open");
+  assert.deepEqual(chips.urls(), ["/projects", "/demo", "/demo?state=open"], "a filter is no tab");
+});
+
+test("a record open beside the list: the tab takes its entry, and Back leads to the list", async () => {
+  const app = await browser(["/projects", "/tasks", "/tasks?task=T-0001"], await strip());
+  await app.press("Missions");
+  assert.deepEqual(app.urls(), ["/projects", "/tasks", "/missions"]);
+  await app.back();
+  assert.equal(app.here(), "/tasks");
+});
+
+test("a page that is no tab of the strip keeps its entry", async () => {
+  // Work was pressed on a project, and one of its tabs before the page of Work was there: the entry is still the project's.
+  const early = await browser(["/projects", "/projects/ATLAS"], await strip("/tasks"));
+  await early.press("Missions");
+  assert.deepEqual(early.urls(), ["/projects", "/projects/ATLAS", "/missions"]);
+  await close!();
+  const under = await browser(["/tasks", "/tasks/settings"], await strip());
+  await under.press("Inbox");
+  assert.deepEqual(under.urls(), ["/tasks", "/tasks/settings", "/inbox"]);
+});
+
+test("a press for a new tab or window is left to the browser", async () => {
+  const app = await browser(["/tasks"], await strip());
+  // Seen last, and stopped: jsdom can't open a window.
+  const left: boolean[] = [];
+  const last = (e: Event) => { left.push(!e.defaultPrevented); e.preventDefault(); };
+  for (const type of ["click", "auxclick"]) page.addEventListener(type, last);
+  try {
+    // The middle button is no click: a browser sends auxclick for it.
+    for (const [type, by] of [["click", { ctrlKey: true }], ["click", { metaKey: true }], ["click", { shiftKey: true }], ["auxclick", { button: 1 }]] as const)
+      await app.act(() => app.link("Missions").dispatchEvent(new page.MouseEvent(type, { bubbles: true, cancelable: true, ...by })));
+  } finally {
+    for (const type of ["click", "auxclick"]) page.removeEventListener(type, last);
+  }
+  assert.deepEqual([left, app.went, app.urls()], [[true, true, true, true], [], ["/tasks"]]);
+  assert.equal(app.link("Missions").getAttribute("href"), "/missions", "with the address of the tab");
+});
+
+test("typed text: a press on a tab asks first, and only a yes changes the tab", async () => {
+  const { React } = await parts, draw = await project();
+  const { useLeaveGuard } = await import("@/components/shell/leave-guard");
+  const Typed = ({ on }: { on: boolean }) => { useLeaveGuard(on ? "description" : null, "tab"); return null; };
+  const app = await browser(["/projects", "/projects/ATLAS?tab=missions"], (at) => React.createElement(React.Fragment, null, draw(), React.createElement(Typed, { on: at.search === "?tab=missions" })));
+  const dialog = () => document.querySelector('[role="alertdialog"]');
+  const answer = async (name: string) => {
+    await new Promise((r) => setTimeout(r, 600)); // a press right after the question appears is not one that was meant
+    const button = [...dialog()!.querySelectorAll("button")].find((b) => b.textContent!.includes(name));
+    assert.ok(button, `the question has ${name}`);
+    await app.act(() => button.click());
+  };
+  await app.press("Tasks");
+  assert.match(dialog()?.textContent ?? "", /Not saved: description/);
+  await answer("Keep editing");
+  assert.deepEqual([dialog(), app.went], [null, []]);
+  await app.press("Tasks");
+  await answer("Discard changes");
+  assert.deepEqual([dialog(), app.urls()], [null, ["/projects", "/projects/ATLAS?tab=tasks"]]);
+});
+
+/** Two lists behind the tabs of Work or of a project, and a record at an address of its own. Each list says how many rows it draws. */
+async function lists() {
+  const { React: { createElement: h } } = await parts;
+  const { useListFocus } = await import("@/components/page/use-list-focus");
+  const { default: Link } = await import("next/link");
+  const List = ({ name, ready }: { name: string; ready: boolean }) => {
+    const { list, limit, setLimit, watch } = useListFocus(50, ready);
+    return h("div", { ref: list, "data-limit": limit, ...watch }, h("button", { onClick: () => setLimit(limit + 50) }, "Show more"), ready ? h("div", { className: "dodd-row" }, h(Link, { href: "/tasks/T-0001", "data-part": "title" } as never, `Row of ${name}`)) : null);
+  };
+  return (tabs: (at: URL) => ReactNode, state = { ready: true }) => (at: URL) => {
+    const name = at.pathname === "/tasks/T-0001" ? null : `${at.pathname}${at.searchParams.get("tab") ?? ""}`;
+    return h("div", null, tabs(at), name ? h(List, { key: name, name, ready: state.ready }) : "The record");
+  };
+}
+const limit = () => Number(document.querySelector("[data-limit]")!.getAttribute("data-limit"));
+const keptPlaces = () => Object.keys(page.sessionStorage).filter((key) => key.startsWith("dodd.list:"));
+
+for (const [what, start, tabs, first, second] of [
+  ["Work", "/tasks", strip, "Tasks", "Missions"], ["a project", "/projects/ATLAS?tab=tasks", project, "Tasks", "Missions"], ["System", "/system", strip, "Jobs", "Versions and updates"],
+] as const) test(`${what}: a list does not begin at the place of the tab before it, there and back`, async () => {
+  const app = await browser(["/projects", start], (await lists())(await tabs()));
+  await app.act(() => document.querySelector("button")!.click());
+  assert.equal(limit(), 100);
+  app.place.scrollTop = 800;
+  for (const name of [second, first]) {
+    await app.press(name);
+    assert.deepEqual([limit(), keptPlaces()], [50, []], name);
+    assert.equal(document.activeElement, app.link(name), `${name}: the focus stays on the tab`);
+  }
+});
+
+test("Back from a record finds the row, the place and the number of rows", async () => {
+  const app = await browser(["/projects", "/tasks"], (await lists())(await strip()));
+  await app.press("Missions");
+  await app.act(() => document.querySelector("button")!.click());
+  app.place.scrollTop = 800;
+  await app.press("Row of /missions");
+  assert.deepEqual(app.urls(), ["/projects", "/missions", "/tasks/T-0001"], "a record adds an entry, as before");
+  app.place.scrollTop = 0;
+  await app.back();
+  assert.deepEqual([limit(), app.place.scrollTop, document.activeElement!.textContent], [100, 800, "Row of /missions"]);
+});
+
+test("a list that was still being read when its tab was left keeps nothing for the next one", async () => {
+  const state = { ready: true };
+  const app = await browser(["/projects", "/tasks"], (await lists())(await strip(), state));
+  app.place.scrollTop = 800;
+  await app.press("Row of /tasks");
+  state.ready = false;
+  app.place.scrollTop = 0;
+  await app.back();
+  assert.equal(keptPlaces().length, 1, "the rows aren't there yet, so the place waits");
+  await app.press("Missions");
+  assert.deepEqual(keptPlaces(), []);
+  state.ready = true;
+  await app.press("Tasks");
+  assert.deepEqual([app.place.scrollTop, document.activeElement], [0, app.link("Tasks")]);
+});

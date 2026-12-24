@@ -4,7 +4,8 @@
 // (?view=, ?tab=), which then render as links with aria-current.
 // Styles: app/styles/components.css (.c-seg, .c-chips). 44px targets on a phone.
 //
-//   Segmented    joined, on the canvas: a page's views or queues (List / Board)
+//   Segmented    joined, on the canvas: a page's views or queues (List / Board). As links, one takes the place
+//                of the other in the history, so Back leaves the page
 //   FilterChips  separate square chips with counts: filters of a register
 
 import Link from "next/link";
@@ -44,7 +45,7 @@ function Items({
         );
         const className = cls === "c-seg" ? "c-seg-item" : "c-chip";
         return o.href ? (
-          <Link key={o.id} href={o.href} className={className} aria-current={on ? "page" : undefined} title={o.title}>
+          <Link key={o.id} href={o.href} className={className} aria-current={on ? "page" : undefined} title={o.title} replace={cls === "c-seg"}>
             {body}
           </Link>
         ) : (

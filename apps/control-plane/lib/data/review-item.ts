@@ -35,7 +35,7 @@ const NAMED: Partial<Record<ReviewKind, RegExp>> = { question: /\bQ-/, feedback:
 export async function loadReviewItem(id: string): Promise<ReviewItemView> {
   const parsed = parseReviewId(id);
   if (!parsed) return { status: "unknown", id };
-  const { kind, ref } = parsed, stores = await readStores(kind);
+  const { kind, ref } = parsed, stores = await readStores(kind, kind === "update" ? { update: ref.slice(ref.indexOf("/") + 1) } : {});
   for (const record of stores.records) {
     if ((ADAPTERS[record.kind].id as (r: unknown) => string)(record.record) !== ref || (record.kind === "update" && !updateWaits(record.record.update))) continue;
     try {
