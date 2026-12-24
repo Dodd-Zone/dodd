@@ -293,9 +293,8 @@ is an LF/CRLF line containing only `---` and optional trailing spaces or tabs
 unterminated block stays in the body. Dashboard YAML timestamps are dates,
 while task and lesson readers keep date strings. The dashboard selftest guards
 against reintroducing an engine-selecting parser.
-A header that has more than 100,000 characters when written out as JSON, a value
-that several fields share counted at each of them, is treated like one that
-can't be parsed.
+A header has a limit for its size when written out as JSON, 100,000 characters;
+one above it is treated like one that can't be parsed.
 An empty JSON header means empty metadata. JSON key edits preserve untouched
 source text, including integers beyond JavaScript's safe numeric range. The
 shared patcher uses JSON token offsets for JSON edits; lesson verification also

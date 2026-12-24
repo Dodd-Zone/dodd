@@ -28,12 +28,10 @@ export function splitFrontmatter(raw) {
   return { open: open[0], yaml: raw.slice(open[0].length, close.index), close: close[0], body: raw.slice(fence.lastIndex), language };
 }
 
-/** Characters a header may have when it is written out as JSON. Headers in use stay in the thousands. */
+/** Characters a header may have when it is written out as JSON. Real notes stay far below it. */
 const MAX_HEADER_CHARS = 100_000;
 
-/** Whether `data` stays within the limit when it is written out. A value that several fields share is one in memory
- *  and is written at each of them, so each of them counts. Stops at the limit: however much there would be to write,
- *  no more values are looked at than the limit has characters. */
+/** Whether `data` stays within the limit when it is written out. The measuring stops at the limit. */
 function fitsWrittenOut(data) {
   let left = MAX_HEADER_CHARS;
   const todo = [data];

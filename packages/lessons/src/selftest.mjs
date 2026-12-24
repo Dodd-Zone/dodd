@@ -248,9 +248,8 @@ fs.mkdirSync(path.join(ws, "content", "vault", "lessons", "_template"), { recurs
   // A header above the limit (100,000 characters when written out) is one that can't be read: that lesson is left out and
   // named, and the session goes on with the others.
   const says = {};
-  // One text that 80 places share: 80,000 characters with a text of 1,000, 104,000 with one of 1,300.
-  const shared = (chars) => ["---", "type: lesson", "id: other", "title: Other", "summary: Summary for other.", "category: behaviour", "always: true", "status: active", "severity: medium", "created: 2026-10-01", "last_verified: 2026-10-23", `note: &n ${"n".repeat(chars)}`, `notes: [${Array(80).fill("*n").join(", ")}]`, "---", ""].join("\n");
-  for (const [name, text] of [["under", shared(1000)], ["over", shared(1300)], ["broken", "---\ntype: lesson\nid: [unclosed\n---\n"]]) {
+  const sized = (chars) => ["---", "type: lesson", "id: other", "title: Other", "summary: Summary for other.", "category: behaviour", "always: true", "status: active", "severity: medium", "created: 2026-10-01", "last_verified: 2026-10-23", `note: &n ${"n".repeat(chars)}`, `notes: [${Array(80).fill("*n").join(", ")}]`, "---", ""].join("\n");
+  for (const [name, text] of [["under", sized(1000)], ["over", sized(1300)], ["broken", "---\ntype: lesson\nid: [unclosed\n---\n"]]) {
     const at = makeWorkspace(`header-${name}`);
     writeLesson(at, "good", { category: "behaviour", always: true, triggers: {} });
     writeLesson(at, "other", {}, text);
