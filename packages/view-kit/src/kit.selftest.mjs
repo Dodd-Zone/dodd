@@ -725,9 +725,15 @@ await check("folds: in a changed report only a fold that is alone under its name
   // Renamed, and moved under another heading: left as the report has it.
   const changed = await folding(month.replace("Failed payouts", "Failed payouts (2)").replace("<h2>April</h2>", "<h2>May</h2>"), first.left());
   assert.equal(changed.open(), "10001", "only the first Details, which is as it was; Bank A stands in a renamed fold");
+  // A title that changes with each version of the report is not over its folds.
+  const dated = (day) => `<h1>Audit of ${day}</h1><h2>March</h2>${fold("Details")}`;
+  const monday = await folding(dated("Monday"));
+  await monday.press(0);
+  assert.equal((await folding(dated("Tuesday"), monday.left())).open(), "1", "the title");
   // The same words stand under another heading further up, in another row, box or item: not the same fold.
   const elsewhere = {
     "headings": (a, b) => `<h2>Bank A</h2><h3>Findings</h3>${a}<h2>Bank B</h2><h3>Findings</h3>${b}`,
+    "parts": (a, b) => `<h1>Bank A</h1>${a}<h1>Bank B</h1>${b}`,
     "rows": (a, b) => `<table><tr><td>Bank A</td><td>${a}</td></tr><tr><td>Bank B</td><td>${b}</td></tr></table>`,
     "boxes": (a, b) => `<dodd-callout title="Bank A">${a}</dodd-callout><dodd-callout title="Bank B">${b}</dodd-callout>`,
     "items": (a, b) => `<ul><li>Bank A ${a}</li><li>Bank B ${b}</li></ul>`,

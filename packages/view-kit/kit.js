@@ -562,7 +562,10 @@
     // The path of headings so far in each fold, and outside all of them (null): one in another fold is not over this one.
     var headings = new Map(), counts = new Map();
     function around(node) { return node.parentElement && node.parentElement.closest("details"); }
+    // The one heading of the first level is the report's title: it is over no part of it, and often changes with each version.
+    var tops = document.querySelectorAll("h1"), title = tops.length === 1 ? tops[0] : null;
     Array.prototype.forEach.call(document.querySelectorAll("h1, h2, h3, h4, h5, h6, details"), function (node, at) {
+      if (node === title) return;
       if (node.localName !== "details") return void headings.set(around(node), under(headings.get(around(node)) || [], { at: at, level: Number(node.localName.charAt(1)), node: node }));
       var over = headings.get(null) || [], chain = [words(node.querySelector(":scope > summary"))];
       for (var fold = around(node); fold; fold = around(fold)) {
