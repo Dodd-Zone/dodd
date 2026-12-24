@@ -356,6 +356,8 @@ flow("packs.widths", desktop, async ({ page, go }) => {
   fs.writeFileSync(file, good.replace("label: Mail today", `label: ${long}`).replace("What arrived since yesterday, and what asks for an answer.", "no-place-to-break".repeat(30)));
   writeSnapshot(ws, `<table><tr>${"<td>a-cell-without-a-place-to-break</td>".repeat(12)}</tr></table>`);
   try {
+    // The dashboard looks at its modules again after two seconds: until then the tab has its short name.
+    await eventually(async () => { await go(url("fx-mail/today")); await page.locator(".topbar h1").filter({ hasText: "A page whose name goes on" }).waitFor({ timeout: 1500 }); }, { timeout: 15_000 });
     for (const width of [1920, 1440, 1024, 768, 390, 360]) {
       await page.setViewportSize({ width, height: 900 });
       await go(url("fx-mail/today"));
