@@ -23,6 +23,8 @@ export interface HomeRead {
   sessions: number | null;
   /** The newest change of a session file, in ms. */
   last: number | null;
+  /** The oldest session file, in ms: the earliest time any of them was made or last changed. */
+  first: number | null;
   unread: number;
   /** How many session files did not say when they changed. */
   untimed: number;

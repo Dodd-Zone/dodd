@@ -113,6 +113,7 @@ function HomePanel({ home, ...at }: { home: RecordView<ListedHome>; level: 2 | 3
   const facts: [string, ReactNode][] = [
     ["Sessions found", home.sessions === null ? "Not known" : home.sessions.toLocaleString("en-US")],
     ["Last session", home.sessions === 0 ? "never" : home.last === null ? "Not known" : <Time key="last" value={home.last} {...clock} format="ago" />],
+    ["Oldest session", home.sessions === 0 ? "never" : home.first === null ? "Not known" : <Time key="first" value={home.first} {...clock} format="date" />],
     ["Read by", home.state === "readable" ? READ_BY[home.agent] : "Nothing to read now"],
   ];
   return (

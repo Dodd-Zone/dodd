@@ -59,7 +59,7 @@ function sessionFiles(agent, home) {
 /** The home holds the harness's session folder, so the Sessions page reads it. */
 const holdsSessions = (agent, home) => fs.existsSync(path.join(home, TRANSCRIPT_DIR[agent]));
 
-const nothing = (state, used = false) => ({ state, used, sessions: null, last: null, unread: 0, untimed: 0, made: [], undated: 0 });
+const nothing = (state, used = false) => ({ state, used, sessions: null, last: null, first: null, unread: 0, untimed: 0, made: [], undated: 0 });
 
 /** So many days with new sessions are told of; the page shows fewer rows than that over all homes together. */
 const DAYS_TOLD = 8;
@@ -77,6 +77,7 @@ function readHome(agent, home) {
   if (fault) return nothing(fault === "ENOENT" ? "noSessionFolder" : "unreadable", used);
   if (!files.length && unread) return nothing("unreadable", used);
   let last = null;
+  let first = null;
   let untimed = 0;
   let undated = 0;
   const days = new Map(); // a day of this computer, to how many sessions were made then and when the last of them
@@ -84,6 +85,9 @@ function readHome(agent, home) {
     try {
       const { mtimeMs, birthtimeMs } = fs.statSync(file);
       last = Math.max(last ?? 0, mtimeMs);
+      // A copied file keeps the time of its last change and is made anew: the earlier of the two is the older word on it.
+      const began = birthtimeMs > 0 ? Math.min(birthtimeMs, mtimeMs) : mtimeMs;
+      first = Math.min(first ?? began, began);
       // When the file was made in this home. A file system that doesn't keep it says 0.
       if (!(birthtimeMs > 0)) { undated++; continue; }
       const key = new Date(birthtimeMs).toDateString();
@@ -95,7 +99,7 @@ function readHome(agent, home) {
     }
   }
   const made = [...days.values()].sort((a, b) => b.at - a.at).slice(0, DAYS_TOLD);
-  return { state: "readable", used, sessions: files.length, last, unread, untimed, made, undated };
+  return { state: "readable", used, sessions: files.length, last, first, unread, untimed, made, undated };
 }
 
 module.exports = { TRANSCRIPT_DIR, holdsSessions, sessionFiles, readHome, nothing };

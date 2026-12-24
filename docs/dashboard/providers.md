@@ -6,7 +6,8 @@ where a tool keeps its data. Opening the page writes nothing; the owner adds, na
 - **One group for each tool** (Claude Code, Codex, Antigravity) with its number of homes. The default home comes first, then
   the further ones in the order of `extraHomes` in `.dodd/machine.yaml` ([sessions.md](sessions.md)).
 - **A home beside the list** (`?home=<id>`): its name, tool and folder (with Copy path where the folder is shown whole, from `~`),
-  the sessions found, the last one and what reads them. A further home of Claude Code or Codex is renamed there with the Save bar, or
+  the sessions found, the last and the oldest one and what reads them. The oldest is the earliest time a session file was made or last
+  changed, so a copied home keeps its dates. A further home of Claude Code or Codex is renamed there with the Save bar, or
   removed with **Remove home**: the entry and its name go, no file of the home is touched. The default home has neither.
 - **Add home**: a name, the tool (Claude Code or Codex) and the whole path of a folder of this computer (`~` for your home folder).
   Refused: a folder that is not there or can't be opened, a network share or device path, a folder that is already a home of the tool

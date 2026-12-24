@@ -22,6 +22,8 @@ export interface ListedHome {
   sessions: number | null;
   /** The last change of a session, in ms. */
   last: number | null;
+  /** The oldest session, in ms. */
+  first: number | null;
   /** The default home, where the tool itself keeps its sessions: not named or removed here. */
   primary: boolean;
   /** It can be named and removed: a further home, on a dashboard that may write the settings. */
@@ -115,7 +117,7 @@ async function readProviders() {
   return next();
 }
 
-const READING: Omit<HomeRead, "state" | "used"> & { state: "reading" } = { state: "reading", sessions: null, last: null, unread: 0, untimed: 0, made: [], undated: 0 };
+const READING: Omit<HomeRead, "state" | "used"> & { state: "reading" } = { state: "reading", sessions: null, last: null, first: null, unread: 0, untimed: 0, made: [], undated: 0 };
 
 function viewOf({ agents, workspace, unread, revision }: Homes, reads: Reads) {
   const writable = !workspace && !unread;
@@ -134,14 +136,14 @@ function viewOf({ agents, workspace, unread, revision }: Homes, reads: Reads) {
     for (const [why, n] of Object.entries(here) as [SkipReason, number][]) skipped[why] = (skipped[why] ?? 0) + n;
     const names = ["Default", ...homeNames(homes.slice(1), from).map((auto, i) => list.given[i + 1] ?? auto)];
     for (const [i, dir] of homes.entries()) {
-      const { state, sessions, last, unread: folders, untimed, made: days, undated } = readOf(dir);
+      const { state, sessions, last, first, unread: folders, untimed, made: days, undated } = readOf(dir);
       const name = names[i]!;
       const line = { agent, name };
       if (state === "unreadable") notKnown.push({ ...line, id: `${agent}-${i}`, kind: "unreadable", count: 0, at: 0 });
       if (undated) notKnown.push({ ...line, id: `${agent}-${i}-undated`, kind: "undated", count: undated, at: 0 });
       for (const [day, { at, count }] of days.entries()) made.push({ ...line, id: `${agent}-${i}-${day}`, kind: "new", count, at });
       rows.push({
-        id: homeId(agent, dir, i === 0), agent, name, folder: shortFolder(dir, from), state: i === 0 && state === "missing" && !moved ? "unused" : state, sessions, last,
+        id: homeId(agent, dir, i === 0), agent, name, folder: shortFolder(dir, from), state: i === 0 && state === "missing" && !moved ? "unused" : state, sessions, last, first,
         primary: i === 0, editable: i > 0 && writable && agent !== "antigravity", revision,
       });
       const parts = [

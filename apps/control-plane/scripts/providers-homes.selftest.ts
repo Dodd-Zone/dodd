@@ -68,7 +68,7 @@ function names() {
 
 async function states(root: string) {
   const at = (...parts: string[]) => path.join(root, "states", ...parts);
-  const nothing = { sessions: null, last: null, unread: 0, untimed: 0, made: [], undated: 0 };
+  const nothing = { sessions: null, last: null, first: null, unread: 0, untimed: 0, made: [], undated: 0 };
   // When the files were made is the computer's own record; its days are tested below, with times of our own.
   const readable = (...[agent, home]: Parameters<typeof readHome>) => {
     const { made, undated, ...rest } = readHome(agent, home);
@@ -82,17 +82,17 @@ async function states(root: string) {
   write(at("claude", "projects", "NOVA", "two.jsonl"), old);
   write(at("claude", "projects", "NOVA", "notes.txt"), new Date("2026-12-09T00:00:00Z"));
   write(at("claude", "projects", "NOVA", "two", "subagents", "deep.jsonl"), new Date("2026-12-09T00:00:00Z"));
-  assert.deepEqual(readable("claude", at("claude")), { state: "readable", used: true, sessions: 2, last: newest.getTime(), unread: 0, untimed: 0 }, "the newest change of a session, also in a folder that is older");
+  assert.deepEqual(readable("claude", at("claude")), { state: "readable", used: true, sessions: 2, last: newest.getTime(), first: old.getTime(), unread: 0, untimed: 0 }, "the newest change of a session, also in a folder that is older");
   write(at("codex", "sessions", "2026", "12", "01", "rollout-a.jsonl"), newest);
   write(at("codex", "sessions", "2026", "12", "06", "rollout-b.jsonl"), old);
   write(at("codex", "sessions", "2026", "12", "06", "other.jsonl"), new Date("2026-12-09T00:00:00Z"));
-  assert.deepEqual(readable("codex", at("codex")), { state: "readable", used: true, sessions: 2, last: newest.getTime(), unread: 0, untimed: 0 }, "an old session that was taken up again is the newest");
+  assert.deepEqual(readable("codex", at("codex")), { state: "readable", used: true, sessions: 2, last: newest.getTime(), first: old.getTime(), unread: 0, untimed: 0 }, "an old session that was taken up again is the newest");
   write(at("agy", "antigravity", "brain", "one", ".system_generated", "logs", "transcript.jsonl"), old);
   fs.mkdirSync(at("agy", "antigravity", "brain", "no-transcript"), { recursive: true });
-  assert.deepEqual(readable("antigravity", at("agy")), { state: "readable", used: true, sessions: 1, last: old.getTime(), unread: 0, untimed: 0 });
+  assert.deepEqual(readable("antigravity", at("agy")), { state: "readable", used: true, sessions: 1, last: old.getTime(), first: old.getTime(), unread: 0, untimed: 0 });
 
   fs.mkdirSync(at("empty", "projects"), { recursive: true });
-  assert.deepEqual(readable("claude", at("empty")), { state: "readable", used: true, sessions: 0, last: null, unread: 0, untimed: 0 }, "0 only where the folder was read");
+  assert.deepEqual(readable("claude", at("empty")), { state: "readable", used: true, sessions: 0, last: null, first: null, unread: 0, untimed: 0 }, "0 only where the folder was read");
   assert.deepEqual(readHome("claude", at("gone")), { state: "missing", used: false, ...nothing });
   assert.deepEqual(readHome("codex", at("empty")), { state: "noSessionFolder", used: false, ...nothing }, "Claude Code's home is no home of Codex");
   write(at("file", "projects"));
@@ -105,14 +105,14 @@ async function states(root: string) {
     const silent = at("claude", "projects", "ATLAS");
     fs.chmodSync(silent, 0o444);
     try {
-      assert.deepEqual(readable("claude", at("claude")), { state: "readable", used: true, sessions: 2, last: old.getTime(), unread: 0, untimed: 1 }, "the newest is not known, and that is said");
+      assert.deepEqual(readable("claude", at("claude")), { state: "readable", used: true, sessions: 2, last: old.getTime(), first: old.getTime(), unread: 0, untimed: 1 }, "the newest is not known, and that is said");
     } finally {
       fs.chmodSync(silent, 0o755);
     }
     const locked = at("claude", "projects", "NOVA");
     fs.chmodSync(locked, 0);
     try {
-      assert.deepEqual(readable("claude", at("claude")), { state: "readable", used: true, sessions: 1, last: newest.getTime(), unread: 1, untimed: 0 });
+      assert.deepEqual(readable("claude", at("claude")), { state: "readable", used: true, sessions: 1, last: newest.getTime(), first: newest.getTime(), unread: 1, untimed: 0 });
       fs.renameSync(at("claude", "projects", "ATLAS"), at("ATLAS"));
       assert.deepEqual(readHome("claude", at("claude")), { state: "unreadable", used: true, ...nothing }, "nothing could be read: not 0");
     } finally {
@@ -133,7 +133,8 @@ async function states(root: string) {
   try {
     for (let i = 0; i < 600; i++) write(at("many", "projects", `P-${i % 3}`, `${i}.jsonl`), old);
     [listed, asked, ...opened].forEach((m) => m.mock.resetCalls());
-    assert.equal(readHome("claude", at("many")).sessions, 600);
+    const many = readHome("claude", at("many"));
+    assert.deepEqual([many.sessions, many.first], [600, old.getTime()]);
     assert.deepEqual([listed.mock.callCount(), asked.mock.callCount(), ...opened.map((m) => m.mock.callCount())], [4, 601, 0, 0]);
   } finally {
     mock.restoreAll();
@@ -152,6 +153,7 @@ function days(root: string) {
   try {
     const read = readHome("claude", home);
     assert.deepEqual([read.sessions, read.undated], [12, 1], "a file that doesn't say when it was made is on no day");
+    assert.equal(read.first, at(1, 12), "the oldest session: the earliest a file was made, although all were changed later");
     assert.deepEqual(read.made, [{ at: at(23, 8), count: 1 }, { at: at(20, 17), count: 2 }, ...[8, 7, 6, 5, 4, 3].map((day) => ({ at: at(day, 12), count: 1 }))], "newest day first, the time of its last session, eight days");
   } finally {
     mock.restoreAll();
