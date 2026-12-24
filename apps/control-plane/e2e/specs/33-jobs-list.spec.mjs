@@ -598,6 +598,34 @@ flow("jobs.actions", desktop, async ({ page, go }) => {
   }
 });
 
+// The question before a pause ends with its button. It does not come back by itself when the file that took the button away is correct again.
+flow("jobs.question", desktop, async ({ page, go }) => {
+  await page.clock.install();
+  const settings = fs.readFileSync(configFile(ws), "utf8");
+  const question = page.getByText("Pause all jobs? ");
+  try {
+    await go(atNoon());
+    await button(page, "Pause all jobs").press("Enter");
+    await question.waitFor();
+    await minute(page);
+    await settled(page);
+    assert.equal(await question.count(), 1, "a new reading alone leaves it open");
+    fs.writeFileSync(configFile(ws), "jobs: [\n  broken: {");
+    await minute(page);
+    await alerts(page).filter({ hasText: "the jobs can't be paused or run by hand. Correct the file." }).waitFor();
+    assert.equal(await question.count(), 0);
+    fs.writeFileSync(configFile(ws), settings);
+    await minute(page);
+    await button(page, "Pause all jobs").waitFor();
+    await settled(page);
+    assert.equal(await question.count(), 0, "nobody pressed again");
+    await button(page, "Pause all jobs").press("Enter");
+    await question.waitFor();
+  } finally {
+    fs.writeFileSync(configFile(ws), settings);
+  }
+});
+
 // What can't be read is named and the rest stays. A definition, the history of runs, then the folder of the jobs itself.
 flow("jobs.unreadable", desktop, async ({ page, go }) => {
   const file = definition(ws, "lessons-digest");

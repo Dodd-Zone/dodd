@@ -385,6 +385,57 @@ flow("task.comment", desktop, async ({ page, go }) => {
   assert.deepEqual([names.length, new Set(names).size], [2, 2]);
 });
 
+// A comment is saved and only its answer is lost. The reading that shows it can come back between a drawing and the effects of that drawing:
+// whoever decides there from the drawing before says "Not saved", and the comment is sent twice. By chance that was about one time in twenty, so
+// React's turns are held here, and the reading comes back after none of them, after one, and so on.
+flow("task.comment-lost", desktop, async ({ page, go }) => {
+  await page.addInitScript(() => {
+    const { postMessage } = MessagePort.prototype, now = performance.now.bind(performance);
+    const held = [];
+    let ahead = 0;
+    globalThis.letGo = () => { for (const message of held.splice(0)) message(); };
+    MessagePort.prototype.postMessage = function (...all) {
+      held.push(() => postMessage.apply(this, all));
+      if (!globalThis.holding) globalThis.letGo();
+    };
+    performance.now = () => now() + (globalThis.holding ? (ahead += 3) : ahead); // a turn is over after one thing
+  });
+  const gate = () => { let open; const opened = new Promise((done) => { open = done; }); return { open, opened }; };
+  const at = (u) => u.pathname === `/api/tasks/${id("ATLAS-160")}/comments`, record = (u) => u.pathname === "/api/tasks/record";
+  await go(url(`?task=${id("ATLAS-160")}`));
+  await comment(page).waitFor();
+  await page.route(at, async (route) => { await route.fetch(); await route.abort(); });
+  for (const turns of [0, 1, 2, 3]) {
+    const words = `Saved, and answered after ${turns} turns`;
+    const reading = gate(), answer = gate();
+    await page.route(record, async (route) => {
+      const response = await route.fetch().catch(() => null);
+      reading.open();
+      await answer.opened;
+      if (response) await route.fulfill({ response }).catch(() => {});
+    });
+    await comment(page).fill(words);
+    await settled(page);
+    await page.evaluate(() => { globalThis.holding = true; });
+    await comment(page).press("Control+Enter");
+    await reading.opened;
+    for (let turn = 0; turn < turns; turn++) {
+      await page.evaluate(() => globalThis.letGo());
+      await page.waitForTimeout(50);
+    }
+    const back = page.waitForResponse((r) => record(new URL(r.url())));
+    answer.open();
+    await (await back).finished();
+    await page.waitForTimeout(100); // it is read, and nothing is drawn yet
+    await page.evaluate(() => { globalThis.holding = false; globalThis.letGo(); });
+    await panel(page).locator(".dodd-task-comments > li:not([data-part])").getByText(words).waitFor();
+    await eventually(async () => assert.deepEqual([await comment(page).inputValue(), await panel(page).getByText(/Not saved/).count(), await panel(page).locator("[data-part='out']").count()], ["", 0, 0], words));
+    await page.unroute(record);
+  }
+  assert.equal(fs.readFileSync(commentsFile(ws, id("ATLAS-160")), "utf8").trim().split("\n").length, 4);
+  fs.rmSync(commentsFile(ws, id("ATLAS-160")));
+});
+
 // A delete that is answered late closes no other task; it can be undone, and one that is in the trash can be taken out of it.
 flow("task.delete", desktop, async ({ page, go }) => {
   await go(url());

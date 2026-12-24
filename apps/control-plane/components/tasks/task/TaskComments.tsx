@@ -32,12 +32,14 @@ export function TaskComments({ record: { task, comments, asOf }, ...at }: { reco
     setOut(NONE);
     setText((since) => (since.trim() ? `${sent}\n\n${since}` : sent));
   };
-  const [, lookAgain] = useState(0);
   const record = useContext(RecordContext);
   const current = record?.current ?? true;
-  /** The comment for which a reading was begun once it was open what became of it, and the one for which that reading is back. */
+  /**
+   * The comment for which a reading was begun once it was open what became of it, and the one for which that reading is back. The second is a
+   * state: an effect of a drawing before can still run once the reading is back, and it sees the comments from before.
+   */
   const asked = useRef(0);
-  const answered = useRef(0);
+  const [answered, setAnswered] = useState(0);
   /** Nobody waits for its answer here, and the task can't be read. */
   const unknown = Boolean(out.text) && !sending.has(task.id) && (!current || comments === null);
   // The answer never came: it was written if it is in the list, and is typed text again if not. Only a reading begun after the answer was
@@ -48,14 +50,11 @@ export function TaskComments({ record: { task, comments, asOf }, ...at }: { reco
       // By a timer also where there is nothing to wait for: the record can be read once its hook, around this, has begun.
       const later = setTimeout(() => {
         asked.current = out.since;
-        void record?.read().then(() => {
-          answered.current = out.since;
-          lookAgain((n) => n + 1);
-        });
+        void record?.read().then(() => setAnswered(out.since));
       }, Math.max(0, out.tab === tabId() ? 0 : out.since + LOST_MS - Date.now()));
       return () => clearTimeout(later);
     }
-    if (answered.current !== out.since || !current || !comments) return;
+    if (answered !== out.since || !current || !comments) return;
     if (same(out.text) > out.before) {
       setOut(NONE);
       setSaid("Comment saved");
@@ -92,7 +91,8 @@ export function TaskComments({ record: { task, comments, asOf }, ...at }: { reco
       setSaid("Comment saved");
       return setOut(NONE);
     }
-    asked.current = answered.current = since; // change() has read the task again, after the answer was lost
+    asked.current = since; // change() has read the task again, after the answer was lost
+    setAnswered(since);
     // Written down, so that a task opened again meanwhile draws itself anew and reads for itself.
     setOut((now) => (now.since === since ? { ...now, lost: true } : now));
   };
