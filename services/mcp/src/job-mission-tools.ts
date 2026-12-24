@@ -1,8 +1,8 @@
 // job_start and job_log, and mission_create.
 //
 // A job is started the way the dashboard starts one, by its own Run now route, so the dashboard of this
-// workspace has to run: it holds the run lock, the definitions that run and the history. Nothing here switches a
-// job on, and a job that costs tokens starts only with `confirm_tokens`.
+// workspace has to run: it holds the run lock, the definitions that run and the history. A job that is switched off
+// is not started, and a job that costs tokens starts only with `confirm_tokens`. What a job itself does, happens.
 
 import { lstatSync, mkdirSync, mkdtempSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -143,7 +143,7 @@ export function registerJobTools(server: McpServer, ws: Workspace, opts: JobTool
     {
       title: "Start a Dodd job now",
       description:
-        "Run one job now, as Run now on the dashboard does (the dashboard must be running). A job that costs tokens (a Claude job) starts only with confirm_tokens: true: pass it when the user wants those tokens spent. A job that is switched off runs this once and stays off. A short job's result comes back; for a longer one read job_log, and don't start it again.",
+        "Run one job now, as Run now on the dashboard does (the dashboard must be running). A job that costs tokens (a Claude job) starts only with confirm_tokens: true: pass it when the user wants those tokens spent. A job that is switched off is refused: the user can press Run now on the page Jobs. A started job does all it is made to do, also outside this computer (posting, approving, sending): start it only when the user wants that. A short job's result comes back; for a longer one read job_log, and don't start it again.",
       inputSchema: {
         name: z.string().min(1).max(100).describe("The job's name. A wrong one is answered with the names there are."),
         confirm_tokens: z.boolean().optional().describe("Required true for a job that costs tokens."),
@@ -159,6 +159,9 @@ export function registerJobTools(server: McpServer, ws: Workspace, opts: JobTool
         if (!job.state) {
           throw new Refused(`Nothing was started: ${a.name} can't be run as it is${job.invalid ? ` (${job.invalid})` : ": its run state can't be read"}.`);
         }
+        if (!job.state.enabled) {
+          throw new Refused(`Nothing was started: ${a.name} is switched off. The user can press Run now on the page Jobs.`);
+        }
         if (job.state.runner !== "node" && a.confirm_tokens !== true) {
           throw new Refused(`Nothing was started: ${a.name} costs tokens (a ${job.state.runner} job${job.state.agent ? `, model ${job.state.agent.model}` : ""}). To start it, call job_start again with confirm_tokens: true.`);
         }
@@ -173,7 +176,6 @@ export function registerJobTools(server: McpServer, ws: Workspace, opts: JobTool
         };
         const before = await record();
         if (!before) throw new Refused(`Nothing was started: the record of runs can't be read, so a start of ${a.name} could not be followed.`);
-        const off = job.state.enabled ? {} : { note: "The job is switched off and stays off: this was one run." };
 
         // The route answers when the run has ended, so it is not waited for past `waitMs`; the run goes on in the dashboard.
         const answer = fetch(`${dash.base}/api/jobs/${encodeURIComponent(a.name)}/trigger`, {
@@ -203,11 +205,11 @@ export function registerJobTools(server: McpServer, ws: Workspace, opts: JobTool
             if (!(e instanceof Refused)) throw e;
             how = { note: `The job ran. Its log can't be read now: ${e.message}` };
           }
-          return ok({ job: a.name, run, ...how, ...off });
+          return ok({ job: a.name, run, ...how });
         }
         const after = await record();
         const latest = after?.latest;
-        if (latest && latest.run !== before.latest?.run) return ok({ job: a.name, run: Number(latest.run), outcome: latest.about.outcome, ...off });
+        if (latest && latest.run !== before.latest?.run) return ok({ job: a.name, run: Number(latest.run), outcome: latest.about.outcome });
         const why = got === "lost" ? "the connection to the dashboard was lost" : typeof got === "string" ? "the dashboard has not answered yet" : "the dashboard's answer can't be read";
         throw new Refused(`It is not known whether ${a.name} started: ${why}, and ${after ? "the record shows no new run yet" : "the record of runs can't be read"}. Look with job_log before you start it again.`);
       }),

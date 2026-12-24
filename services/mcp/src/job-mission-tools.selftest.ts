@@ -133,8 +133,8 @@ try {
   // --- job_start ---
   let r = await start("sweep");
   check("job_start runs a job through the dashboard's Run now", !r.refused && r.value.run === 1 && r.value.outcome === "completed" && !r.value.note && triggered.join() === "sweep", r);
-  r = await start("off-sweep");
-  check("a switched-off job runs once and says it stays off", !r.refused && /stays off/.test(r.value.note), r);
+  r = await start("off-sweep", { confirm_tokens: true });
+  check("a switched-off job is not started, and the refusal names Run now on the page Jobs", r.refused && /switched off.*Run now on the page Jobs/.test(r.value.error) && !triggered.includes("off-sweep"), r);
   r = await start("digest");
   check("a job that costs tokens is refused without confirm_tokens, and the refusal names the field", r.refused && /costs tokens.*some-model.*confirm_tokens: true/.test(r.value.error) && !triggered.includes("digest"), r);
   r = await start("digest", { confirm_tokens: false });
