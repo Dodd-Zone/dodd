@@ -45,9 +45,11 @@ const check = async (name: string, fn: () => unknown) => {
 async function read(key: string) {
   const { findProject, loadProjectFacts, loadProjectFigures, loadProjectMissions, loadProjectTies } = await import("../lib/pages/project");
   const { loadOverview } = await import("../app/projects/[key]/tabs/overview/load");
+  const { loadTasksTab } = await import("../app/projects/[key]/tabs/tasks/load");
+  const { loadMissionsPage } = await import("../lib/pages/missions");
   const { facts: values, missions: _shared, ...parts } = await loadOverview(key);
   const overview = { values: await values, roadmaps: await parts.roadmaps, tasks: await parts.tasks, worktrees: await parts.worktrees, activity: await parts.activity };
-  return { found: findProject(key), overview, facts: await loadProjectFacts(key), figures: await loadProjectFigures(key), missions: await loadProjectMissions(key), ties: await loadProjectTies(key) };
+  return { tabs: { tasks: await loadTasksTab(key), missions: await loadProjectMissions(key), allMissions: await loadMissionsPage() }, found: findProject(key), overview, facts: await loadProjectFacts(key), figures: await loadProjectFigures(key), missions: await loadProjectMissions(key), ties: await loadProjectTies(key) };
 }
 type Answer = Awaited<ReturnType<typeof read>>;
 const PARTS = ["facts", "figures", "missions", "ties"] as const;
@@ -135,6 +137,44 @@ async function main() {
     assert.deepEqual([whole.ties.waiting.map((w) => w.title), whole.ties.working.map((a) => a.session)], [["About Late?"], ["agent-0001"]]);
     assert.deepEqual(Object.keys(whole.ties.missions).sort(), [ONE, LOOSE], "also of a mission without a project that one of its tasks names");
   });
+  await check("the lists of its tabs: its own rows, all choices, and each source that can't be read", () => {
+    const { tasks: list, missions } = whole.tabs;
+    assert.deepEqual([list.rows.map((t) => t.title).sort(), list.partial, list.error ?? null], [["Dropped", "Finished", "Late", "Open"], [], null]);
+    assert.deepEqual(list.projects.map((p) => p.value).sort(), ["AA", "BB", "CC"], "a new task can go to another project");
+    assert.deepEqual([missions.rows.map((m) => [m.slug, m.project, typeof m.lastActivity]).sort(), missions.partial], [[[ONE, "AA", "string"], [TWO, "AA", "string"]], []]);
+    assert.ok(missions.statuses.includes("complete"));
+    // A file that can't be read is this project's only when its key doesn't say another one.
+    put("content/tasks/T-9001-mine.md", "---\nid: [\n---\n");
+    const named = (key: string) => ask(key).tabs.tasks.partial.map((p) => [p.name, p.item]);
+    assert.deepEqual(named("AA"), [["T-9001", true]]);
+    // A former key says whose it is, too.
+    put("content/tasks/T-9001-mine.md", "---\nkey: OLDAA-4\nid: [\n---\n");
+    changed("content/projects/atlas/project.yaml", "version: 1\nkey: AA\nname: Atlas\naliases: [OLDAA]\n", () => assert.deepEqual([named("AA"), named("BB")], [[["OLDAA-4", true]], []]));
+    fs.rmSync(at("content/tasks/T-9001-mine.md"));
+    const shut = ask("AA", [{ op: "readdirSync", match: "content/tasks" }]);
+    assert.match(shut.tabs.tasks.error?.reason ?? "", /content\/tasks can't be read/);
+    assert.deepEqual([...new Set([...shut.facts.partial, ...shut.figures.partial].map((p) => p.name))], ["Tasks"], "the page calls it what the tab does, which says it then");
+    // The missions are there without the tasks, as on the Missions page. What is missing is said once, above the tab.
+    assert.deepEqual([shut.tabs.missions.rows.map((m) => m.slug).sort(), shut.tabs.missions.partial], [[ONE, TWO], []]);
+    // A mission of no project belongs to the one whose `link` it is: in both lists, and in the number of the header.
+    changed("content/tasks/settings.yaml", `projects:\n  - {key: AA, name: Atlas}\n  - {key: CC, name: Coral, link: missions/${LOOSE}}\n  - {key: BB, name: Beacon, link: missions/${ONE}}\n`, () => {
+      const { tabs, facts } = ask("CC");
+      assert.deepEqual([tabs.missions.rows.map((m) => m.slug), tabs.allMissions.rows.filter((m) => m.project === "CC").map((m) => m.slug), facts.missions], [[LOOSE], [LOOSE], 1]);
+      assert.deepEqual(ask("BB").tabs.missions.rows.map((m) => m.slug), [OTHER], "one that names its project is that project's");
+    });
+    // A header that only the strict reader of the Missions page refuses: the tab names it as that page does, once.
+    changed(`content/missions/${TWO}/README.md`, "---\nstatus: active\nproject: AA\ntags:\n\t- x\n---\n\n# Two\n", () => {
+      const { missions: own, allMissions } = ask().tabs;
+      assert.deepEqual([own.rows.map((m) => m.slug), own.partial.map((p) => p.name), allMissions.partial.map((p) => p.name)], [[ONE], [TWO], [TWO]]);
+    });
+    // The settings are damaged: named, as on the Missions page.
+    changed("content/tasks/settings.yaml", "projects: [", () => assert.deepEqual(ask().tabs.missions.partial.map((p) => p.name), ["content/tasks/settings.yaml"]));
+    assert.match(ask("AA", [{ op: "readdirSync", match: "content/missions" }]).tabs.missions.error?.reason ?? "", /content\/missions can't be read/);
+    changed(`content/missions/${TWO}/README.md`, "---\nproject: [\n---\n", () => {
+      const { rows, partial } = ask().tabs.missions;
+      assert.deepEqual([rows.map((m) => m.slug), partial.map((p) => p.name)], [[ONE], [TWO]]);
+    });
+  });
   await check("the parts of its Overview", () => {
     const { values, roadmaps, tasks: recent, worktrees, activity } = whole.overview;
     for (const [part, view] of Object.entries(whole.overview)) assert.deepEqual([view.error ?? null, view.partial], [null, []], part);
@@ -178,9 +218,11 @@ async function main() {
     fs.rmSync(at("content/roadmaps/shared"), { recursive: true });
   });
   await check("nothing of another project", () => {
-    assert.doesNotMatch(JSON.stringify(whole), /Beacon|Elsewhere|agent-0002|2026-01-03-other/);
+    /** The names of all projects are choices of a new task; the rows are its own. */
+    const said = ({ tabs, ...rest }: Answer) => JSON.stringify([rest, tabs.tasks.rows, tabs.missions]);
+    assert.doesNotMatch(said(whole), /Beacon|Elsewhere|agent-0002|2026-01-03-other/);
     const other = ask("BB");
-    assert.doesNotMatch(JSON.stringify(other), /Atlas|About Late|agent-0001|2026-01-01-one/);
+    assert.doesNotMatch(said(other), /Atlas|About Late|agent-0001|2026-01-01-one/);
     assert.deepEqual(other.missions.rows.map((m) => m.slug), [OTHER]);
   });
   await check("a project that only the settings know, and one that nobody knows", () => {

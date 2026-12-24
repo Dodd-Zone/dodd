@@ -152,7 +152,7 @@ export function buildProjects(input: ProjectInput): ProjectsModel & { detail: (k
   const missionsOf = (key: string): ProjectMission[] => {
     const link = rows.get(key)?.link?.replace(/^\/|\/$/g, "") ?? "";
     return input.missions
-      .filter((m) => (m.project && projectOf(m.project) === key) || link === `missions/${m.slug}`)
+      .filter((m) => (m.project ? projectOf(m.project) === key : link === `missions/${m.slug}`))
       .map((m) => ({ slug: m.slug, title: m.title, status: m.status ?? "draft", href: `/library?item=${encodeURIComponent(m.id)}`, lastActivity: m.lastActivity }));
   };
 

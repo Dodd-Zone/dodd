@@ -34,8 +34,9 @@ export interface Mission {
 }
 /** What the pages need beside the missions themselves. */
 export interface AroundMissions {
-  /** The project that a mission's file names, also by a former key or its name. As it stands there while the settings can't be read. */
-  projectOf: (label: string | undefined) => string | undefined;
+  /** The project that a mission's file names, also by a former key; without one, the project whose `link` in the task settings is this mission.
+   *  As it stands in the file while the settings can't be read. */
+  projectOf: (mission: Pick<Mission, "slug" | "project">) => string | undefined;
   tasksOf: (slug: string) => Task[];
   streamsOf: (slug: string) => MissionStream[];
   /** What a task's status can be. */
@@ -164,8 +165,9 @@ function readRoadmaps(refused: boolean, partial: PageError[]): ResolvedRoadmap[]
 /** `slugs`: every mission there is, so that a task that names one of them is not taken for its project's. */
 export function readAround(slugs: readonly string[], partial: PageError[]): AroundMissions {
   const store = readStore(partial);
-  if (!store) return { tasksOf: () => [], streamsOf: () => [], projectOf: (label) => label, statuses: [] };
+  if (!store) return { tasksOf: () => [], streamsOf: () => [], projectOf: (m) => m.project, statuses: [] };
   const byMission = tasksByMission(store.tasks, slugs, store.homes);
   const streams = streamsByMission(readRoadmaps(store.refused, partial));
-  return { tasksOf: (slug) => byMission.get(slug) ?? [], streamsOf: (slug) => streams.get(slug) ?? [], projectOf: (label) => store.projectOf(label) ?? undefined, statuses: store.statuses };
+  const linked = new Map([...store.homes].map(([key, slug]) => [slug, key]));
+  return { tasksOf: (slug) => byMission.get(slug) ?? [], streamsOf: (slug) => streams.get(slug) ?? [], projectOf: (m) => (m.project ? store.projectOf(m.project) ?? undefined : linked.get(m.slug)), statuses: store.statuses };
 }

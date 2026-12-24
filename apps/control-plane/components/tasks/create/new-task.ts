@@ -16,6 +16,14 @@ export interface Usual { project: string; byDefault: string; status: string }
 /** Every task without a project gets the default one when it is written, so "none" is a choice only where the settings have no default. */
 export const projectOf = (form: NewTask, usual: Usual): string => (form.project ?? usual.project) || usual.byDefault;
 
+/** The form with another value in one field. With the first one the project of the list belongs to it: on the page of another project it is still for that one. */
+export function typedInto(form: NewTask, name: FieldName, to: string | null, usual: Usual): NewTask {
+  const next = { ...form, [name]: to ?? "" };
+  if (name === "project" || !usual.project || (next.project ?? usual.project) !== usual.project) return next;
+  const nothing = JSON.stringify({ ...next, project: null }) === JSON.stringify(NEW_TASK);
+  return { ...next, project: nothing ? null : usual.project };
+}
+
 /** The body of POST /api/tasks. */
 export function fieldsOf(form: NewTask, usual: Usual): Record<string, unknown> {
   const labels = listOf(form.labels), refs = listOf(form.refs), project = projectOf(form, usual);

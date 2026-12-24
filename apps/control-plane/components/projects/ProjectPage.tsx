@@ -5,7 +5,7 @@
 // Styles: app/styles/dodd-project.css. Pinned by scripts/project-page.selftest.ts and e2e/specs/38-project-page.spec.mjs.
 
 import Link from "next/link";
-import { useMemo, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { Button, CopyButton, InlineAlert, Metric, RecordHeader, Time, type MetricProps } from "@dodd/ui";
 import { Icon } from "@dodd/ui/icons/react";
 import type { CountSeries } from "@dodd/tasks/counts";
@@ -16,7 +16,6 @@ import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
 import { TabStrip } from "@/components/ui/TabStrip";
 import type { PageError, PageView } from "@/lib/pages/page-view";
 import type { LocalRepo, ProjectFacts, ProjectNumbers, ProjectTies } from "@/lib/pages/project";
-import { RECORD_TABS } from "@/lib/pages/project-records";
 import type { TabProject } from "@/lib/pages/project-tab";
 import { counted, firstNames, numberIn, waitingWords } from "@/lib/pages/words";
 import type { Branding } from "@/lib/project-branding";
@@ -24,6 +23,7 @@ import { ProjectPageContext, useLast } from "./project-context";
 import { useLost } from "./ProjectKeeper";
 import { ProjectRecords } from "./ProjectRecords";
 import { TabLink } from "./TabLink";
+import { useRoomAbove } from "./use-room-above";
 
 // ---- The numbers
 
@@ -117,15 +117,19 @@ export function ProjectPage({ project, branding, tabs, open, ownEvents, notices,
   const timeZone = useWorkspaceZone() ?? "UTC";
   const page = useMemo(() => ({ clock: { now, timeZone }, ties, refresh, refreshing, changed }), [now, timeZone, ties, refreshing, changed]); // eslint-disable-line react-hooks/exhaustive-deps -- `refresh` does the same each time
   const host = useMemo(() => ({ rows: [], asOf: facts?.asOf, changed }), [facts?.asOf, changed]);
-  const unread = [facts, figures].flatMap((view): PageError[] => (view ? [...(view.error ? [view.error] : []), ...view.partial] : []));
+  const named = tabs.find((t) => t.id === open)?.name ?? open;
+  // What the open list can't read it says itself, with a Retry of its own.
+  const unread = [facts, figures].flatMap((view): PageError[] => (view ? [...(view.error ? [view.error] : []), ...view.partial] : [])).filter((u) => !ownEvents || u.name !== named);
   const lost = useLost();
+  const whole = useRef<HTMLDivElement>(null);
+  useRoomAbove(whole);
   const at = `/projects/${encodeURIComponent(project.key)}`;
   const since = !facts ? "…" : facts.lastActivity ? <Time value={facts.lastActivity} now={now} timeZone={timeZone} format="ago" /> : null;
   return (
     <>
       <PageTitle inPage title={project.key} trail={[{ href: "/projects", label: "Projects" }]} />
       <div
-        className="dodd-page dodd-project" data-project={project.key} data-logo={branding.hasLogo || undefined}
+        ref={whole} className="dodd-page dodd-project" data-project={project.key} data-logo={branding.hasLogo || undefined}
         style={{ ...branding.vars, ...(branding.hasLogo ? { "--project-logo": `url("/api/projects/${encodeURIComponent(project.key)}/assets/logo")` } : {}) } as CSSProperties}
       >
         <RecordHeader
@@ -145,7 +149,7 @@ export function ProjectPage({ project, branding, tabs, open, ownEvents, notices,
           {lost ? <InlineAlert tone="error" text={`${project.name} can't be read now. This is from before.`} sources={[lost]} onRetry={refresh} retrying={refreshing} /> : null}
           {notices.map((text) => <InlineAlert key={text} tone="warning" text={text} />)}
           {unread.length ? <InlineAlert tone="partial" text={`Some of this page can't be read: ${firstNames([...new Set(unread.map((u) => u.name))])}`} sources={unread} onRetry={refresh} retrying={refreshing} /> : null}
-          <ProjectPageContext.Provider value={page}><ListContext.Provider value={host}>{RECORD_TABS.has(open) ? <ProjectRecords key={open} name={tabs.find((t) => t.id === open)?.name ?? open}>{children}</ProjectRecords> : children}</ListContext.Provider></ProjectPageContext.Provider>
+          <ProjectPageContext.Provider value={page}><ListContext.Provider value={host}>{open === "overview" ? <ProjectRecords name={named}>{children}</ProjectRecords> : children}</ListContext.Provider></ProjectPageContext.Provider>
         </div>
       </div>
     </>

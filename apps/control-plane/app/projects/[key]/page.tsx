@@ -57,7 +57,7 @@ export default async function Page({ params, searchParams }: Props) {
   const { tabs, open, notices } = tabsFor(found.project, query.get("tab"));
   const project = { key, name };
   return (
-    <ProjectKeeper key={key} projectKey={key} address={address}>
+    <ProjectKeeper key={key} projectKey={key} address={address} list={Boolean(open.List)}>
       <ProjectPage
         project={project} branding={branding} tabs={tabs.map(({ id, name, mark }) => ({ id, name: mark ? `${name} (${mark})` : name }))} open={open.id} ownEvents={Boolean(open.List)}
         notices={notices}
