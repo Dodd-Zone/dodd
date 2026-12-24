@@ -238,7 +238,7 @@ async function main() {
     fs.rmSync(at(".agents"), { recursive: true, force: true });
     put(ws, ".agents/skills", "a file\n");
     await heard();
-    assert.deepEqual((await load()).partial.map((p) => [p.name, p.reason.split(". ")[0]]), [["Skills", ".agents/skills: This folder can't be read"]]);
+    assert.deepEqual((await load()).partial.map((p) => [p.name, p.reason.split(". ")[0]]), [["Skills of .agents", ".agents/skills: This folder can't be read"]]);
     fs.rmSync(at(".agents"), { recursive: true });
     await heard();
     assert.deepEqual(said(await load()), sound);

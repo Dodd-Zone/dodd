@@ -37,7 +37,7 @@ const listed = ({ id, title, group, severity, count }: HealthCheck, { unread }: 
 const CALLED: Record<string, string> = {
   content: "All notes", missions: "Missions", vault: "Vault", "ops-runs": "Reports", inbox: "Brain dump", tasks: "Tasks", projects: "Projects", roadmaps: "Roadmaps",
   outcomes: "Decision outcomes", knowledge: "Lessons and session logs", lessons: "Lessons", links: "Links between files", activation: "Approved skills",
-  ".claude/skills": "Skills", ".agents/skills": "Skills",
+  ".claude/skills": "Skills of .claude", ".agents/skills": "Skills of .agents",
 };
 const SESSION = /^missions\/[^/]+\/sessions\/[^/]+$/;
 

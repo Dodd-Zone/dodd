@@ -9,7 +9,6 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { pendingGroups } from "@dodd/activation";
-import type { ContentModel } from "@/lib/content-model-defaults";
 import { WORKSPACE_CONTENT_DIRS } from "@dodd/core-lib/content-model-defaults";
 import { readData, splitFrontmatter } from "@dodd/core-lib/frontmatter";
 import { readProjectDocuments, type InvalidProjectManifest } from "@dodd/core-lib/project-identity";
@@ -21,6 +20,7 @@ import { bumpContentGeneration, reuseWhileUnchanged } from "@/lib/content-watch"
 import { contentHealth, getContentHealth } from "@/lib/data/content-health";
 import { markNotesReadAhead, notesReadAhead, readDoc, readFilesAhead, type Texts } from "@/lib/data/doc-cache";
 import { checkFileLinks } from "@/lib/data/file-links";
+import { KNOWN_ISSUES, readersOf, readsWhole } from "@/lib/data/health-notes";
 import { getKnowledgeHealth } from "@/lib/data/lessons";
 import { workspaceToday } from "@/lib/data/tasks";
 import { buildHealth, olderThanDays, type CheckId, type Health, type HealthItem, type HealthUnread } from "@/lib/health-checks";
@@ -45,7 +45,6 @@ const lesson = (id: string) => `/library/lessons?${new URLSearchParams({ lesson:
 const fileAddress = (file: string) => (file.includes("/") && CONTENT_DIRS.has(file.split("/")[0]) ? library(file) : null);
 /** The addresses the Roadmaps page answers. */
 const roadmap = (slug: string) => (/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,120}$/.test(slug) ? `/roadmaps/${encodeURIComponent(slug)}` : null);
-const KNOWN_ISSUES = "vault/learnings/known-issues/README.md";
 const HELD: Record<string, string> = {
   "outside-root": "It is a link that leads out of its folder",
   alias: "It is a second link to another skill",
@@ -70,19 +69,6 @@ const OWN: Record<string, CheckId[]> = {
 /** Every folder the item scan reads: one added there is one here. */
 const FOLDERS = Object.fromEntries(WORKSPACE_CONTENT_DIRS.map((folder) => [folder, OWN[folder] ?? []]));
 const LINKS: CheckId[] = ["wiki-links", "file-links"];
-const SESSION_LOG = /^missions\/[^/]+\/sessions\/[^/]+\/(summary|interaction-log)\.md$/;
-
-/** The checks a file feeds, apart from the links. */
-function readersOf(file: string, model: ContentModel): CheckId[] {
-  if (SESSION_LOG.test(file)) return ["session-logs"];
-  if (file === KNOWN_ISSUES) return ["known-issues", "vault-sources"];
-  if (/^vault\/lessons\/[^/]+\/README\.md$/.test(file)) return ["lessons", "lessons-unverified"];
-  if (file.startsWith("vault/")) return file.endsWith("/README.md") ? ["vault-sources"] : [];
-  if (file.startsWith("roadmaps/") || file.startsWith("tasks/")) return ["roadmaps"];
-  const kind = classifyItem(file, model)?.kind;
-  return kind === "mission" ? ["mission-status"] : kind === "report" ? ["reports-unread"] : kind === "inbox-item" ? ["inbox-old"] : [];
-}
-
 /** Front matter that was opened and can't be read; the readers treat such a file as if it had none. */
 function damaged(raw: string, data: unknown): boolean {
   if (data && typeof data === "object" && Object.keys(data).length) return false;
@@ -181,7 +167,7 @@ async function readAhead(): Promise<Texts> {
       const at = `${rel}/${entry.name}`;
       if (entry.isDirectory()) await walk(at);
       else if (entry.isFile() && entry.name.endsWith(".md")) {
-        const document = classifyItem(at, model) !== null || readersOf(at, model).length > 0;
+        const document = readsWhole(at, model);
         // The link check reads the others, except what nobody should edit.
         if (document || !/(^ops-runs|\/evidence)\//.test(at)) files.push({ file: path.join(CONTENT_ROOT, at), document });
       }

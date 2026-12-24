@@ -327,6 +327,11 @@ void (async () => {
   const target = note("read-ahead");
   const before = doc("read ahead");
   put(target, before);
+  // Notes that no list shows, and Health reads.
+  put("content/missions/one/README.md", doc("one"));
+  put("content/missions/one/sessions/2026-01-02-two/interaction-log.md", "# A full log\n");
+  put("content/tasks/T-0001-one.md", doc("one"));
+  put("content/roadmaps/road/notes.md", doc("notes"));
   forget();
   await readAheadForHealth(await readAhead());
   assert.ok(notesReadAhead());

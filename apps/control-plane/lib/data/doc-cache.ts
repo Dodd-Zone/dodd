@@ -60,7 +60,7 @@ const KEY = Symbol.for("dodd.documents");
 const shared = ((globalThis as Record<symbol, unknown>)[KEY] ??= { documents: new Map(), ahead: false }) as { documents: Map<string, Entry>; ahead: boolean };
 const cache = shared.documents;
 
-/** Whether every note was opened once since the start: then only what changed is left to read. */
+/** Whether every note that Health reads was opened since the start: then only what changed is left to read. */
 export const notesReadAhead = (): boolean => shared.ahead;
 export const markNotesReadAhead = (): void => void (shared.ahead = true);
 

@@ -13,9 +13,11 @@ import path from "node:path";
 
 import { coreVersion } from "@dodd/core-lib";
 import { CACHE_ROOT, CONTENT_ROOT, DASHBOARD_DIR, OPS_RUNS_DIR, PORT, ROOT, WORKSPACE_ROOT } from "@/lib/config";
+import { contentModel } from "@/lib/content-model";
 import { lastContentChange } from "@/lib/content-watch";
 import { markNotesReadAhead, readDoc, readListing } from "@/lib/data/doc-cache";
 import { checkFileLinks } from "@/lib/data/file-links";
+import { readsWhole } from "@/lib/data/health-notes";
 import { keepDocuments, saveKept } from "@/lib/data/kept";
 import { taskStore } from "@/lib/data/tasks";
 import { classifyItem, itemRoots } from "@/lib/scan";
@@ -59,10 +61,12 @@ function portions(): () => Promise<void> {
   };
 }
 
-/** Every .md below the Library's folders and ops-runs/, read as the lists read it. Returns their paths. */
+/** Every .md below the Library's folders and ops-runs/, read as the lists read it. Returns their paths, and those of the notes that
+ *  only Health reads, such as a session's full log. */
 export async function readAhead(): Promise<Set<string>> {
   const between = portions();
   const seen = new Set<string>();
+  const model = contentModel();
   const walk = async (dir: string, prefix: string, wanted: (rel: string) => boolean): Promise<void> => {
     const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
     for (const entry of entries) {
@@ -70,14 +74,16 @@ export async function readAhead(): Promise<Set<string>> {
       const rel = `${prefix}/${entry.name}`;
       if (entry.isDirectory()) {
         if (entry.name !== "node_modules" && !entry.name.startsWith(".")) await walk(abs, rel, wanted);
-      } else if (entry.isFile() && entry.name.endsWith(".md") && !seen.has(abs) && wanted(rel)) {
-        await between();
-        seen.add(abs);
-        readListing(abs);
+      } else if (entry.isFile() && entry.name.endsWith(".md") && !seen.has(abs)) {
+        if (wanted(rel)) {
+          await between();
+          seen.add(abs);
+          readListing(abs);
+        } else if (readsWhole(rel, model)) seen.add(abs);
       }
     }
   };
-  for (const root of itemRoots()) await walk(root.dir, root.prefix, (rel) => !!classifyItem(rel));
+  for (const root of itemRoots()) await walk(root.dir, root.prefix, (rel) => !!classifyItem(rel, model));
   // The reports list also shows what the Library does not classify.
   if (fs.existsSync(OPS_RUNS_DIR)) await walk(OPS_RUNS_DIR, "ops-runs", () => true);
   return seen;
