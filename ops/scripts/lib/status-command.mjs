@@ -13,7 +13,7 @@ import os from 'node:os';
 import { readJson } from '../../../packages/core-lib/src/scheduler-lease.mjs';
 import { plannedMcpPort } from '../../../packages/core-lib/src/mcp-ports.mjs';
 import { probeMcp } from '../../../packages/core-lib/src/service-health.mjs';
-import { backgroundFile, backgroundRecord, dashboardState, endedFile, endedNote, liveBackground } from './background.mjs';
+import { backgroundFile, backgroundRecord, claimUnread, dashboardState, endedFile, endedNote, liveBackground } from './background.mjs';
 import { processSnapshot } from './dashboard-ownership.mjs';
 
 export const EXIT_NOT_RUNNING = 3;
@@ -67,7 +67,7 @@ function leftBehind(ws) {
   let live = true;
   try { live = !!liveBackground(ws); } catch { /* unproven: not called gone */ }
   if (record && !live) notes.push(`A background start left its claim (runner pid ${record.runner.pid}, port ${record.port}); its process is gone. See dodd logs.`);
-  if (!record && fs.existsSync(backgroundFile(ws)) && !readJson(backgroundFile(ws))) notes.push(`${backgroundFile(ws)} cannot be read.`);
+  if (claimUnread(ws)) notes.push(`${backgroundFile(ws)} cannot be read.`);
   const note = readJson(endedFile(ws));
   if (fs.existsSync(endedFile(ws)) && (note?.schema !== 1 || typeof note.why !== 'string')) notes.push(`${endedFile(ws)}, the note why a background start gave up, cannot be read.`);
   return notes;
@@ -118,14 +118,19 @@ export async function collectStatus({ ws, port, strategy, env, adapter = null })
     const report = await adapter(at); // the port Dodd runs on, not the one that was asked about
     const parts = adapterComponents(report);
     if (parts) status.components.push(...parts.filter((p) => !status.components.some((c) => c.name === p.name)));
-    else if (report?.failed) status.components.push(row('adapter', 'unknown', {}, `its status report ${report.failed}`));
+    else if (report) status.components.push(row('adapter', 'unknown', {}, `its status report ${report.failed ?? 'is not in the dodd.adapter-status/1 form'}`));
     else status.note = `The launch adapter does not report its own parts (a tunnel, a gateway or a proxy, say); see dodd logs.`;
   }
   let background = null;
   try { background = liveBackground(ws); } catch { /* unproven: not reported */ }
-  status.mode = background?.port === at ? 'background' : 'foreground';
-  if (status.mode === 'background') {
-    const { restarts, restarting } = background;
+  const unread = claimUnread(ws);
+  status.mode = unread ? 'unknown' : background?.port === at ? 'background' : 'foreground';
+  if (unread) {
+    status.components.push(row('runner', 'unknown', {}, 'its claim cannot be read'));
+    status.note = [status.note, `${unread} cannot be read, so it cannot be told how Dodd was started.`].filter(Boolean).join(' ');
+  } else if (status.mode === 'background') {
+    const { restarts, restarting, waitingFor } = background;
+    if (typeof waitingFor === 'string') status.note = [status.note, `The dashboard ended unexpectedly; it is started again after this: ${waitingFor.slice(0, 80)}.`].filter(Boolean).join(' ');
     status.components.push(row('runner', 'running', { pid: background.runner.pid, uptimeMs: Math.max(0, Date.now() - Date.parse(background.startedAt)) },
       int(restarts) ? `restarts after a crash: ${restarts}` : null));
     if (restarting) status.note = [status.note, `The dashboard ended unexpectedly; restart ${int(restarting.n)} of ${int(restarting.of)} is under way.`].filter(Boolean).join(' ');
@@ -152,7 +157,7 @@ export function statusText(s) {
   const width = table[0].map((_, i) => Math.max(...table.map((r) => r[i].length)));
   const bad = s.components.filter((c) => !GOOD.has(c.state)).map((c) => `${c.name} ${c.state}`);
   return [
-    s.running ? `Dodd runs at ${s.url}, started in the ${s.mode} (${s.strategy}).` : `Dodd is starting, or hangs: ${s.url} does not answer (${s.strategy}, ${s.mode}).`,
+    s.running ? `Dodd runs at ${s.url}, ${s.mode === 'unknown' ? 'started in a way that cannot be told' : `started in the ${s.mode}`} (${s.strategy}).` : `Dodd is starting, or hangs: ${s.url} does not answer (${s.strategy}, ${s.mode}).`,
     '',
     ...table.map((r) => `  ${r.map((v, i) => v.padEnd(width[i])).join('  ')}`.trimEnd()),
     '',

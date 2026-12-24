@@ -129,10 +129,14 @@ if (isMainModule(import.meta.url)) {
         ? (await import('./lib/dashboard-ownership.mjs')).conflictingDashboardPort(ws, Number(port))
         : null;
       // Started with `dodd start --background`? The updater then restarts it the same way. Not provable: no.
-      let background = false;
-      try { background = (await import('./lib/background.mjs')).liveBackground(ws)?.port === Number(port); } catch { /* as above */ }
+      let background = false, claimUnread = null;
+      try {
+        const own = await import('./lib/background.mjs');
+        claimUnread = own.claimUnread(ws);
+        background = own.liveBackground(ws)?.port === Number(port);
+      } catch { /* as above */ }
       console.log(JSON.stringify({ core, adapter: strategy.entry ? strategy.name : null, strategy: strategy.name,
-        conflictingPort, background }));
+        conflictingPort, background, claimUnread }));
     } else {
       if (!strategy.entry || !expected || !['stop', 'start', 'check', 'prepare'].includes(verb)) throw new Error();
       process.exitCode = await adapterAction({ ...strategy, verb, ws, core, port, env: process.env });

@@ -51,7 +51,7 @@ import os from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 // Self-contained twin of lib/no-background-compile.mjs, which says why: without V8's background compile threads
 // this command always ends. It starts itself again in place, before anything has run.
@@ -109,6 +109,8 @@ let restartLabel = 'restart';
 let restartLog = null;
 // The dashboard this run stops was a background start (read just before the stop).
 let inBackground = false;
+// This process's start identity, written beside its number so that a later process with the number is not it.
+let birth = null;
 const KEEP_RESTART_LOGS = 10;
 // How long one attempt waits for the port (default 30 s). DODD_UPDATE_START_WAIT_MS is for tests only.
 const START_WAIT_MS = Number(process.env.DODD_UPDATE_START_WAIT_MS) > 0 ? Number(process.env.DODD_UPDATE_START_WAIT_MS) : 30000;
@@ -133,7 +135,7 @@ const portHint = PORT === 38472 ? '' : ` --port ${PORT}`;
 
 function status(state, extra = {}) {
   if (flag('--check')) return;
-  const body = { schema: 1, source: 'updater', pid: process.pid, attempt, startedAt, state, at: new Date().toISOString(), log: logFile, port: PORT, ...extra };
+  const body = { schema: 1, source: 'updater', pid: process.pid, birth, attempt, startedAt, state, at: new Date().toISOString(), log: logFile, port: PORT, ...extra };
   // Self-contained twin of core-lib's atomic write: this script is copied out of
   // the checkout before it rewrites that checkout and its dependencies.
   const write = (file) => {
@@ -171,7 +173,8 @@ function selectLaunchAdapter() {
     const held = selection.status === 3 ? selection.stderr?.trim().split(/\r?\n/).at(-1) : null;
     throw new Error(held || 'Could not resolve the workspace launch adapter. Check launch.strategy and the installed module.');
   }
-  const { core, adapter, strategy, conflictingPort, background } = JSON.parse(selection.stdout);
+  const { core, adapter, strategy, conflictingPort, background, claimUnread } = JSON.parse(selection.stdout);
+  if (claimUnread) say(`${claimUnread} cannot be read: whether Dodd runs in the background is not known, so it is started the usual way.`);
   if (conflictingPort) throw new Error(`Workspace has a live launcher on port ${conflictingPort}; requested port ${PORT}. Nothing was stopped. Retry with the workspace's active port.`);
   CORE = core;
   launchAdapter = adapter;
@@ -520,6 +523,8 @@ if (held.length) {
 // finalize. Every phase runs from the from-core's real folder (D16): after the switch the core link names
 // the new release, and a rollback must be run by the code that wrote the journal.
 const FROM = (() => { try { return fs.realpathSync.native(CORE); } catch { return CORE; } })();
+birth = await import(pathToFileURL(path.join(FROM, 'ops', 'scripts', 'lib', 'dashboard-ownership.mjs')))
+  .then((m) => m.processSnapshot().get(process.pid)?.birth ?? null).catch(() => null);
 const phase = (args) => run(process.execPath, [path.join(FROM, 'ops', 'scripts', 'upgrade.mjs'), ...args, '--ws', WS, '--port', String(PORT), '--owner-pid', String(process.pid), '--update-attempt', attempt], { cwd: FROM, env: installEnv });
 /** The result of a commit or rollback that failed, from what upgrade.mjs printed. */
 const failedState = (output) => (/Rolled back:|: rolled-back\./.test(output) ? 'rolled-back' : /Rolled back, except|rollback-incomplete/.test(output) ? 'rollback-incomplete' : 'failed');
@@ -609,7 +614,7 @@ async function buildAndStart() {
 }
 let startError = null;
 if (!noStart) {
-  status('starting', { what, txn });
+  if (stopped) status('starting', { what, txn });
   try { await buildAndStart(); } catch (e) { startError = e; }
 }
 if (committed && startError) {

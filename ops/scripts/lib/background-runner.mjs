@@ -8,7 +8,7 @@
 // (Not in argv: on Windows it is started through ShellExecute, which cuts a long command line.)
 // A console process started by a process without a console opens a window on Windows. So the child gets a
 // hidden console (windowsHide), and everything below it shares that one.
-// DODD_RUNNER_RESTART_WAITS_MS ("200,200") and DODD_RUNNER_STABLE_MS are for tests only.
+// DODD_RUNNER_RESTART_WAITS_MS ("200,200"), DODD_RUNNER_STABLE_MS and DODD_RUNNER_NOTE_MS are for tests only.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -17,7 +17,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { takeLock } from '../../../packages/core-lib/src/locks.mjs';
 import { readJson } from '../../../packages/core-lib/src/scheduler-lease.mjs';
 import { EXIT_HELD, EXIT_NO_CLAIM, EXIT_NO_IDENTITY, EXIT_NO_LOG, RESTART_WAITS_MS, STABLE_MS, START_MARK, afterExit, askDashboard, backgroundFile,
-  dropClaim, endTree, endedFile, newRecord, noteTree, ownRecord, stopAsked, stopFile, writeEnded } from './background.mjs';
+  dropClaim, endTree, endedFile, newRecord, noteTree, ownRecord, renewTree, stopAsked, stopFile, writeEnded } from './background.mjs';
+import { listening } from './action-runtime.mjs';
 import { chainTo, processSnapshot, sameProcess } from './dashboard-ownership.mjs';
 import { lineMasker, secretValues } from './log-mask.mjs';
 import { StartLog, logDirOf } from './start-log.mjs';
@@ -28,6 +29,8 @@ const [ws, port, strategy, ...command] = JSON.parse(process.env.DODD_RUNNER_STAR
 delete process.env.DODD_RUNNER_START; // not for what it starts
 const waits = /^\d+(,\d+)*$/.test(process.env.DODD_RUNNER_RESTART_WAITS_MS ?? '') ? process.env.DODD_RUNNER_RESTART_WAITS_MS.split(',').map(Number) : RESTART_WAITS_MS;
 const stableMs = Number(process.env.DODD_RUNNER_STABLE_MS) > 0 ? Number(process.env.DODD_RUNNER_STABLE_MS) : STABLE_MS;
+// How often the processes are noted again. On Windows the list takes about a second to read, and blocks.
+const noteMs = Number(process.env.DODD_RUNNER_NOTE_MS) > 0 ? Number(process.env.DODD_RUNNER_NOTE_MS) : process.platform === 'win32' ? 10_000 : 3000;
 let runner;
 try { runner = processSnapshot().get(process.pid); } catch { /* refused below */ }
 if (!sameProcess(runner, runner)) process.exit(EXIT_NO_IDENTITY);
@@ -71,10 +74,22 @@ function tell(fields) {
 
 const running = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code !== 'ESRCH'; } };
 
+// A number proven to be the updater's own stays so for a while: the proof reads the process list.
+const proven = new Map();
+function sameUpdater({ pid, birth }) {
+  if (typeof birth !== 'string') return true;
+  const key = `${pid} ${birth}`;
+  if (Date.now() - (proven.get(key) ?? 0) < 30_000) return true;
+  if (lockHolderGone({ pid, birth })) return false;
+  proven.set(key, Date.now());
+  return true;
+}
+
 /**
- * Whether an update or rollback owns the dashboard now: { why, takesOver }, or null. `takesOver`: it has read
- * that Dodd ran in the background and starts it again itself, so this process has to end. Before that (it
- * prepares, or stops) this process waits: the updater finds it, and if it fails, the crash is still ours.
+ * Whether an update or rollback owns the dashboard now: { why, pid, takesOver }, or null. `takesOver`: it has
+ * read that Dodd ran in the background and starts it again itself, so this process has to end. Before that (it
+ * prepares, or stops) this process waits: the updater finds it, and if it fails, the crash is still ours. A
+ * runner that this updater started is younger than its state, and waits until the updater is done.
  */
 function atWork() {
   const status = readJson(path.join(ws, '.dodd', 'updates', 'status.json')); // the updater's: a restart has no transaction
@@ -83,13 +98,14 @@ function atWork() {
     // The dashboard writes its first record without a pid, a moment before the updater writes its own. The age
     // limit beside a pid is for a number another process has got since.
     const updater = Number.isInteger(status.pid);
-    if (updater ? running(status.pid) && age < 2 * 3_600_000 : age < 60_000) {
-      return { why: 'an update or restart is at work', takesOver: updater && !['preparing', 'stopping'].includes(status.state) };
+    if (updater ? running(status.pid) && sameUpdater(status) && age < 2 * 3_600_000 : age < 60_000) {
+      const takesOver = updater && !['preparing', 'stopping'].includes(status.state) && Date.parse(record.startedAt) < Date.parse(status.at);
+      return { why: 'an update or restart is at work', pid: updater ? status.pid : null, takesOver };
     }
   }
   try {
     const txn = pendingTransaction(ws);
-    if (txn && Number.isInteger(txn.pid) && running(txn.pid) && !lockHolderGone({ pid: txn.pid, birth: txn.birth ?? null })) return { why: 'an update or rollback is at work', takesOver: false };
+    if (txn && Number.isInteger(txn.pid) && running(txn.pid) && !lockHolderGone({ pid: txn.pid, birth: txn.birth ?? null })) return { why: 'an update or rollback is at work', pid: txn.pid, takesOver: false };
   } catch { /* no transaction to read */ }
   return null;
 }
@@ -102,11 +118,19 @@ async function waitForUpdate() {
   try {
     for (let update, told = false; !ended() && (update = atWork()); told = true) {
       if (update.takesOver) return update.why;
-      if (!told) own(`${update.why}; waiting for it`);
+      if (!told) { own(`${update.why}; waiting for it`); tell({ waitingFor: update.why }); }
       await delay(1000);
     }
     return ended();
-  } finally { waiting = false; }
+  } finally { waiting = false; if (record.waitingFor) tell({ waitingFor: null }); }
+}
+
+/** End what a dead launcher left, from the noted processes that still live; an updater among them is left alone. */
+async function endLeft(tree) {
+  if (!tree.size) return true;
+  const rows = processSnapshot(), except = atWork()?.pid ?? null;
+  const left = [...tree.values()].filter((row) => sameProcess(row, rows.get(row.pid)) && !(except && chainTo(row.pid, except, rows)));
+  return !left.length || endTree(left[0], { seen: left, leader: runner, except, ask: (now) => now.filter((r) => !now.some((p) => p.pid === r.ppid)) });
 }
 
 const finish = async (code, why) => {
@@ -131,7 +155,11 @@ function run() {
       return masker;
     });
     const tree = new Map();
-    let readyAt = null, over = false, probe = null, wait = 500;
+    let readyAt = null, over = false, probe = null, noting = null, wait = 500;
+    const noteAgain = () => {
+      try { renewTree(tree, child.pid, runner); } catch { /* processes cannot be read */ }
+      noting = setTimeout(noteAgain, noteMs);
+    };
     // Restarting needs a proof that the dashboard was up, and its processes: a crash can leave some behind.
     const look = async () => {
       const answer = await askDashboard(ws, Number(port), { timeoutMs: 30_000 }).catch(() => null);
@@ -139,18 +167,21 @@ function run() {
       try { mine = !!answer?.ours && chainTo(answer.pid, child.pid, processSnapshot()); } catch { /* unproven */ }
       if (over) return;
       // Ever slower: a proof that never comes must not read the process list twice a second for good.
-      if (!mine) { probe = setTimeout(look, wait = Math.min(wait * 1.2, 10_000)); return; }
+      if (!mine) { probe = setTimeout(look, wait = Math.min(wait * 1.2, 2000)); return; }
       readyAt = Date.now();
       // What comes up later hangs under these, and is found from them.
       try { noteTree(tree, child.pid, runner); } catch { /* processes cannot be read */ }
       own('dashboard ready');
-      tell({ restarting: null });
+      tell({ restarting: null, ready: true });
+      // The supervisor can start a new dashboard at any time, and a crash leaves it behind.
+      noting = setTimeout(noteAgain, noteMs);
     };
     probe = setTimeout(look, 500);
     const settle = (code, signal, error = null) => {
       if (over) return;
       over = true;
       clearTimeout(probe);
+      clearTimeout(noting);
       for (const masker of streams) masker.end();
       for (const stream of [child.stdout, child.stderr]) stream.destroy();
       resolve({ code: code ?? 1, signal, error, readyFor: readyAt === null ? null : Date.now() - readyAt, tree });
@@ -170,27 +201,32 @@ for (;;) {
   const result = await run();
   await ending; // what the start brought up after the request ends too, and only then this process
   if (result.error) await (restarts ? giveUp : finish)(1, `the start could not run (${result.error.code ?? 'error'})`);
+  // A restart that found the port taken: by another program (exit 2), or by a dashboard that it did not start
+  // (exit 0, "already runs"). Neither is a stop in good order.
+  const taken = restarts > 0 && result.readyFor === null && !ended() && await listening(Number(port));
+  if (taken && result.code === 0) result.code = 2;
   const exited = `the start exited with ${result.code === 1 && result.signal ? result.signal : result.code}`;
+  // A crash can leave the dashboard's processes running; they hold the port. Only ones this run started end
+  // here, before anything is waited for, so that they are gone however this process goes on.
+  if (result.code !== 0 && !requested && !await endLeft(result.tree).catch(() => false)) {
+    await giveUp(result.code, `${exited}, and what it left behind could not be ended; Dodd is not started again`);
+  }
   if (result.readyFor !== null) ready = true;
   if (result.readyFor >= stableMs) restarts = 0;
   if (result.code !== 0 && ready && !ended()) {
     const why = await waitForUpdate();
     if (why) await (ended() ? finish : giveUp)(result.code, `${exited} (${why})`);
   }
-  const next = afterExit({ code: result.code, ending: requested, stopped: stopAsked(ws, record.nonce), ready, restarts, waits });
+  const next = afterExit({ code: result.code, ending: requested, stopped: stopAsked(ws, record.nonce), ready, taken, restarts, waits });
   if (!next.restart && !next.gaveUp) await finish(result.code, next.why === 'the dashboard never came up' ? exited : `${exited} (${next.why})`);
-  // A crash can leave the dashboard's processes running; they hold the port. Only ones this run started end here.
-  const root = result.tree.get(child.pid);
-  if (root && !await endTree(root, { seen: [...result.tree.values()], leader: runner }).catch(() => false)) {
-    await giveUp(result.code, `${exited}, and what it left behind could not be ended; Dodd is not started again`);
-  }
   if (next.gaveUp) await giveUp(result.code, next.why);
   restarts++;
   own(`${exited}; restart ${restarts} of ${waits.length} in ${next.waitMs / 1000} s`);
   tell({ restarts, restarting: { n: restarts, of: waits.length } });
   waiting = true;
   // performance.now() cannot be set back, so a corrected clock does not stretch the wait.
-  for (const end = performance.now() + next.waitMs; performance.now() < end && !ended();) await delay(Math.min(200, next.waitMs));
+  // An update that begins now is looked for too: its start gives a waiting runner only 20 s.
+  for (let end = performance.now() + next.waitMs, n = 1; performance.now() < end && !ended() && !(n % 5 === 0 && atWork()); n++) await delay(Math.min(200, next.waitMs));
   waiting = false;
   const why = await waitForUpdate(); // an update can have begun meanwhile
   if (why) await (ended() ? finish : giveUp)(0, why);

@@ -34,6 +34,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { askBackgroundStop, endRunner, runnerGone } from './lib/background.mjs';
 import { yamlLib } from './lib/migrations.mjs';
 import { runPnpm } from './lib/pnpm.mjs';
 import { KEEP_FILE, MARKER, PROD_PORT, SERVING_FILE, artifactInstructions, artifactPacks, configFiles, copyWorkspace, identifyListener, isStagingWorkspace, layoutOf, listenerProcesses, missingProviderEntries, missingStagingModuleRoots, moduleRootInside, moduleRootsFor, packCheckout, parseArgs, pidAlive, prodPacks as packsOf, prodPathsLeft, prodToDev, provisionArtifact, readServing, refreshBlocker, resolveOrg, samePath, servingCore, servingDecision, sqliteBackup, stagingConfig, stagingLaunchers, stagingModuleRoots, stagingOwnFiles, swapIn, tryGit } from './lib/staging.mjs';
@@ -138,6 +139,9 @@ async function requireRefreshSafe() {
 /** Stop the staging dashboard a serving record names (its process tree, by pid only), and wait for the port. */
 async function stopServing(rec) {
   if (!rec || rec.port === PROD_PORT || rec.port !== port) fail(`refusing to stop anything but the staging dashboard on ${port}`);
+  // A background start of the copy would take what ends here for a crash and start it again.
+  const background = askBackgroundStop(L.stagingWs, rec.port);
+  if (background && !background.noted && !await endRunner(L.stagingWs, background.record)) fail('the background start of the staging dashboard did not stop');
   for (const pid of [rec.pid, rec.childPid].filter(pidAlive)) {
     if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' });
     else {
@@ -149,6 +153,7 @@ async function stopServing(rec) {
     }
   }
   for (let i = 0; i < 60 && (await portBusy(port)); i += 1) await new Promise((r) => setTimeout(r, 250));
+  if (background?.noted && !await runnerGone(L.stagingWs, background.record)) fail('the background start of the staging dashboard did not stop');
   if (await portBusy(port)) fail(`stopped pid ${rec.pid}, but ${port} is still taken`);
   fs.rmSync(path.join(L.stagingWs, SERVING_FILE), { force: true });
 }
@@ -407,6 +412,9 @@ const commands = {
     const rec = readServing(L.stagingWs);
     const listener = await listenerOn(port, rec);
     if (listener.kind === 'free') {
+      // Waiting to restart after a crash, a background start would bring it back.
+      const background = askBackgroundStop(L.stagingWs, port);
+      if (background) await runnerGone(L.stagingWs, background.record, background.noted ? 10_000 : 0);
       console.log(`Staging dashboard: not running on ${port}`);
       return;
     }

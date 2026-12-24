@@ -176,7 +176,8 @@ request.
   A part with a `pid` also needs `uptimeMs`: without it, or when the process with that number is
   younger than that, it does not read as running. `--port` is the port Dodd runs on. A check
   that hangs or crashes is listed as `adapter unknown`, so the health line is not "ok"; an
-  adapter without the verb must refuse it the way it refuses any verb it does not know. Under
+  adapter without the verb must refuse it the way it refuses any verb it does not know, and
+  that refusal has to name the verb or say "unknown action". Under
   `dodd start --background` the adapter's `start` is run again after a crash
   ([setup.md](setup.md), "After a crash"), so the adapter must not restart itself.
 - Both System > Versions and updates and `dodd update` use the configured adapter. If its check

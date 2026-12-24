@@ -62,6 +62,39 @@ export const endedFile = (ws) => path.join(ws, '.dodd', 'run', 'background-ended
 /** `dodd stop` has asked the runner with this nonce to end: what ends now is no crash. */
 export const stopAsked = (ws, nonce) => readJson(stopFile(ws))?.nonce === nonce;
 
+/** A claim file that is there and gives nothing to go by (cut short, not readable): its path, else null. */
+export const claimUnread = (ws) => (fs.existsSync(backgroundFile(ws)) && readJson(backgroundFile(ws))?.kind !== 'dodd-background' ? backgroundFile(ws) : null);
+
+/**
+ * Before this workspace's dashboard is ended on purpose: tell its background start, so that it is not taken
+ * for a crash. Null when none runs for `port`, or when this command is part of that very start.
+ * `noted: false`: the note could not be written, so the runner itself has to be ended first.
+ */
+export function askBackgroundStop(ws, port) {
+  let record = null;
+  try {
+    record = liveBackground(ws);
+    if (record?.port !== port || chainTo(process.pid, record.runner.pid, processSnapshot())) return null;
+  } catch { return null; /* unproven: nothing is told and nothing ended */ }
+  try { writeReceiptAtomic(stopFile(ws), { nonce: record.nonce }); return { record, noted: true }; }
+  catch (e) { console.error(`The stop could not be noted for the background start (${e.code ?? 'error'}); it is ended itself.`); return { record, noted: false }; }
+}
+
+/** End the runner `record` names, by its proven identity, and its claim. False when it still runs. */
+export async function endRunner(ws, record) {
+  if (!await endTree(record.runner)) { console.error(`The background start (runner pid ${record.runner.pid}) did not stop.`); return false; }
+  dropClaim(ws, (r) => r.nonce === record.nonce);
+  console.log(`Stopped the background start (runner pid ${record.runner.pid}).`);
+  return true;
+}
+
+/** Wait until the runner of `record` is gone; one that stays is ended. False when it still runs. */
+export async function runnerGone(ws, record, waitMs = 10_000) {
+  const alive = () => { try { return liveBackground(ws)?.nonce === record.nonce; } catch { return true; } };
+  for (const end = Date.now() + waitMs; Date.now() < end && alive();) await delay(200);
+  return !alive() || endRunner(ws, record);
+}
+
 /** Why this workspace's background start gave up restarting, or null. A copied folder's note is not its own. */
 export function endedNote(ws) {
   const note = readJson(endedFile(ws));
@@ -74,12 +107,15 @@ export const writeEnded = (ws, port, why) => writeReceiptAtomic(endedFile(ws), {
  * with `gaveUp` where Dodd stays off although it crashed. `ready`: this background start had a dashboard that
  * answered. `restarts`: since the last stable run. An update or rollback at work is waited for before this.
  */
-export function afterExit({ code, ending = false, stopped = false, ready, restarts, waits = RESTART_WAITS_MS }) {
+export function afterExit({ code, ending = false, stopped = false, ready, taken = false, restarts, waits = RESTART_WAITS_MS }) {
   if (ending) return { restart: false, why: 'asked to end' };
   if (stopped) return { restart: false, why: 'stopped by dodd stop' };
   if (code === 0) return { restart: false, why: 'the dashboard was stopped in good order' };
   if (!ready) return { restart: false, why: 'the dashboard never came up' };
-  if (restarts >= waits.length) return { restart: false, gaveUp: true, why: `the dashboard crashed again after ${restarts} restarts (last exit ${code}); Dodd stays off` };
+  if (restarts >= waits.length) {
+    const what = taken ? `could not start: the port is taken by another program, after ${restarts} restarts` : `crashed again after ${restarts} restarts`;
+    return { restart: false, gaveUp: true, why: `the dashboard ${what} (last exit ${code}); Dodd stays off` };
+  }
   return { restart: true, waitMs: waits[restarts] };
 }
 
@@ -171,7 +207,9 @@ export async function alreadyRunning(ws, port, { graceMs = 20_000, say = console
 function clearLeftovers(ws) {
   try {
     fs.rmSync(endedFile(ws), { force: true });
-    if (backgroundRecord(ws) && !liveBackground(ws)) fs.rmSync(backgroundFile(ws), { force: true });
+    const old = backgroundRecord(ws);
+    // The look at the processes takes a moment: only the claim that was looked at goes, not a newer one.
+    if (old && !liveBackground(ws)) dropClaim(ws, (r) => r.nonce === old.nonce);
   } catch { /* unreadable or unproven: stays */ }
 }
 
@@ -234,11 +272,21 @@ export function noteTree(seen, pid, leader, rows = processSnapshot()) {
 }
 
 /**
+ * noteTree again, for a tree that changes while it lives: what has ended is forgotten first, so nothing is
+ * ever found through a parent that has ended.
+ */
+export function renewTree(seen, pid, leader, rows = processSnapshot()) {
+  for (const [known, row] of seen) if (!sameProcess(row, rows.get(known))) seen.delete(known);
+  return noteTree(seen, pid, leader, rows);
+}
+
+/**
  * End `root` and its descendants, each proven by its OS identity at every step; never this process or an
  * ancestor of it. True when all are gone. POSIX first gets one SIGTERM where `ask` says (a second one would
  * cut the launcher's own graceful stop short); Windows has no such signal. `leader`: whose process group is part of it.
+ * `except`: a process that is left alone, with everything below it.
  */
-export async function endTree(root, { ask = (rows) => rows.filter((r) => r.pid === root.pid), graceMs = 15_000, snapshot = processSnapshot, seen = [], leader = root } = {}) {
+export async function endTree(root, { ask = (rows) => rows.filter((r) => r.pid === root.pid), graceMs = 15_000, snapshot = processSnapshot, seen = [], leader = root, except = null } = {}) {
   const known = new Map(seen.map((row) => [row.pid, row])); // of an earlier look at this tree: found even when root is gone
   const survivors = () => {
     const rows = snapshot();
@@ -247,7 +295,7 @@ export async function endTree(root, { ask = (rows) => rows.filter((r) => r.pid =
       known.set(root.pid, root);
     }
     if (growTree(known, rows, leader)) throw new Error('refused: this command runs inside the background start');
-    return [...known.values()].filter((row) => sameProcess(row, rows.get(row.pid))).sort((a, b) => a.born - b.born);
+    return [...known.values()].filter((row) => sameProcess(row, rows.get(row.pid)) && !(except && chainTo(row.pid, except, rows))).sort((a, b) => a.born - b.born);
   };
   const signal = (rows, name) => { for (const row of rows) { try { process.kill(row.pid, name); } catch { /* gone */ } } };
   let left = survivors();
@@ -280,7 +328,18 @@ export async function stopBackground({ ws, port, stop, waitMs = 10_000 }) {
     return 2;
   }
   if (background?.port !== port) background = null;
-  if (background) writeReceiptAtomic(stopFile(ws), { nonce: background.nonce });
+  if (background) {
+    let noted = true;
+    try { writeReceiptAtomic(stopFile(ws), { nonce: background.nonce }); } catch (e) {
+      noted = false;
+      console.error(`The stop could not be noted for the background start (${e.code ?? 'error'}); it is ended itself.`);
+    }
+    // Without the note it would take the stop for a crash: end it first, then whatever it did not start.
+    if (!noted) {
+      if (!await endRunner(ws, background)) return 1;
+      return await listening(port) ? await stop(false) : 0;
+    }
+  }
   const status = await stop(!!background);
   if (!background) {
     if (status === 0 && endedNote(ws)?.port === port) fs.rmSync(endedFile(ws), { force: true });
@@ -290,9 +349,7 @@ export async function stopBackground({ ws, port, stop, waitMs = 10_000 }) {
   if (status === 0) for (const end = Date.now() + waitMs; Date.now() < end && alive();) await delay(200);
   // Waiting to restart, it leaves on the note above, perhaps before this looks: nothing runs, so it is stopped.
   if (!alive()) return status && await listening(port) ? status : 0;
-  if (!await endTree(background.runner)) { console.error(`The background start (runner pid ${background.runner.pid}) did not stop.`); return 1; }
-  dropClaim(ws, (r) => r.nonce === background.nonce);
-  console.log(`Stopped the background start (runner pid ${background.runner.pid}).`);
+  if (!await endRunner(ws, background)) return 1;
   return await listening(port) ? status || 1 : 0;
 }
 
@@ -382,6 +439,8 @@ export async function startBackground({ ws, port, strategy, command, env, timeou
     while (!ended() && !interrupted && Date.now() < end) {
       if (!looked && pid()) { tree.look(); looked = true; }
       if (await listening(port) && await answers() && !ended()) {
+        // Only said once the runner has seen it too: from then on a crash is a crash of a running Dodd.
+        for (let i = 0; i < 50 && !ended() && !backgroundRecord(ws)?.ready; i++) await delay(300);
         if (pid() !== child.pid) { // the helper: gone before this command is, so nothing holds the caller's output
           const over = new Promise((resolve) => child.once('exit', resolve));
           child.ref();
