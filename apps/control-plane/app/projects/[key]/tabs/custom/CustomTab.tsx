@@ -24,7 +24,7 @@ export function ReportTab({ project, view: { id, label, path, reason, missing, s
   if (!kept) return lost;
   return (
     <ProjectDocument
-      projectKey={project.key} tab={id} mode="report" label={label} version={kept.version} read={kept} lost={lost} src={`/api/projects/${encodeURIComponent(project.key)}/documents/${id}?v=${kept.stamp}`}
+      projectKey={project.key} tab={id} mode="report" label={label} fileOf={(read) => read.file} version={kept.version} read={kept} lost={lost} src={`/api/projects/${encodeURIComponent(project.key)}/documents/${id}?v=${kept.stamp}`}
       notices={({ kitNotice, ownScript }) => (
         <>
           {kitNotice ? <InlineAlert tone="warning" text={kitNotice} /> : null}
