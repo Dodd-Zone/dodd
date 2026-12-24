@@ -7,7 +7,7 @@
 // loads again when it is back. One that somebody else started is followed the same way, and never started a second time.
 
 import { useEffect, useRef, useState } from "react";
-import { setWorking, whyNot } from "@/components/page/away";
+import { setWorking, whyNot, workLeft } from "@/components/page/away";
 import { askConfirm, showNotice } from "@/components/shell/AppDialog";
 import type { UpdateStatus } from "@/lib/data/install";
 import { answeredWith, counted } from "@/lib/pages/words";
@@ -98,7 +98,10 @@ export function useUpdate(running: AtWork | null, names: Record<string, string>)
   const left = useRef<AbortController>(null);
   useEffect(() => {
     left.current = new AbortController();
-    return () => left.current?.abort();
+    return () => {
+      left.current?.abort();
+      workLeft();
+    };
   }, []);
 
   const follow = async (now: AtWork, pressed: boolean) => {

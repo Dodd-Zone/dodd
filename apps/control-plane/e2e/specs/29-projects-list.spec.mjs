@@ -315,11 +315,11 @@ flow("projects.add", { server: "empty" }, async ({ page, phone, go }) => {
         input.closest("dialog").querySelector("button[type='submit']").click();
         return { value: input.value, focused };
       }, ws), { value: ws, focused: true }, "the field stays, with its focus");
-      await dialog(page).getByText("The dashboard did not answer, so it is not known whether the project was added.").waitFor();
+      await dialog(page).getByText("It isn't known whether the project was added. Dodd isn't answering. What you typed is still here.").waitFor();
       assert.equal(await wrong(page).count(), 0, "the folder is not called a file");
       await page.unroute("**/api/tasks/projects");
       await field(page, "Description").fill("Half a sentence, and the rest");
-      await dialog(page).getByText("The dashboard did not answer").waitFor({ state: "detached" });
+      await dialog(page).getByText("Dodd isn't answering").waitFor({ state: "detached" });
       await eventually(async () => assert.equal(await folder.inputValue(), ws));
       await dialog(page).getByText("This path is not there any more").waitFor({ state: "detached" });
     }
@@ -327,7 +327,7 @@ flow("projects.add", { server: "empty" }, async ({ page, phone, go }) => {
     // No answer, and a name that is taken: the text stays.
     await page.route("**/api/tasks/projects", (route) => route.abort());
     await press(page, "Add project");
-    await dialog(page).getByText("The dashboard did not answer, so it is not known whether the project was added.").waitFor();
+    await dialog(page).getByText("It isn't known whether the project was added. Dodd isn't answering. What you typed is still here.").waitFor();
     await page.unroute("**/api/tasks/projects");
     await field(page, "Name").fill("Payments platform");
     await press(page, "Add project");

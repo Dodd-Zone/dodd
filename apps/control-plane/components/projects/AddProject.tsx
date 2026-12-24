@@ -7,7 +7,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Button, Dialog, Field, InlineAlert, InlineConfirm, PathPicker, Textarea, TextField } from "@dodd/ui";
-import { whyNot } from "@/components/page/away";
+import { notKnown, whyNot } from "@/components/page/away";
 import { refreshWhenBack } from "@/components/page/use-refresh";
 import { leave, useKeptText } from "@/components/shell/leave-guard";
 import { toast } from "@/components/shell/ToastHost";
@@ -136,11 +136,11 @@ export function AddProject({ name = "", takenKeys, onCreated, onClose }: { name?
       const unanswered = e instanceof TypeError || (e instanceof ApiError && [502, 504].includes(e.status));
       const why = [...known, ...rest].join(" ") || (e as Error).message;
       if (!stays()) {
-        toast(unanswered ? `The dashboard did not answer, so it is not known whether ${shown.key} was added.` : `${shown.key} was not added: ${why}`, { tone: "error" });
+        toast(unanswered ? notKnown(`It isn't known whether ${shown.key} was added.`) : `${shown.key} was not added: ${why}`, { tone: "error" });
         return;
       }
       if (known.length) refuse(at);
-      if (unanswered) setFailed("The dashboard did not answer, so it is not known whether the project was added. Try again: if it was, its key is refused.");
+      if (unanswered) setFailed(notKnown("It isn't known whether the project was added.", "Then try again: if it was added, its key is refused.", true));
       else if (rest.length || !known.length) setFailed(`The project was not added: ${rest.join(" ") || why}`);
     } finally {
       sending.current = false;

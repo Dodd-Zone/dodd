@@ -163,7 +163,7 @@ function ShellInner({
       // Only dashboard pages: an /api/ download or a file link never "arrives".
       if (!activeDestinationId(nav, url.pathname)) return;
       setPending({ path: url.pathname + url.search, from: window.location.href });
-      pagePressed();
+      pagePressed(url);
     };
     // Capture phase: next/link calls preventDefault on its own click, so a
     // bubbling listener would see every in-app link as already handled.

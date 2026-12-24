@@ -134,6 +134,28 @@ away("server-away.typed", { kinds: ["desktop"] }, async ({ page, go }) => {
   await stays("and the link works");
 });
 
+// The dashboard is back, and the page that was asked for is still on its way: who begins to write now stays, too.
+away("server-away.late", { kinds: ["desktop"] }, async ({ page, go }) => {
+  await go("/page-kit-record");
+  await openRow(page, "Check the backup of the ledger, part 3");
+  const note = panel(page).getByRole("textbox", { name: "Note" });
+  const stays = await same(page);
+  await stop();
+  await page.evaluate(() => window.next.router.push("/missions/payouts-reliability"));
+  await says(page, AWAY);
+  let send;
+  const sent = new Promise((done) => { send = done; });
+  const asked = page.waitForRequest((r) => r.url().includes("/missions/payouts-reliability?_rsc="), { timeout: 20_000 });
+  await page.route(/payouts-reliability\?_rsc=/, async (r) => { await sent; await r.continue(); });
+  await start();
+  await says(page, null);
+  await asked;
+  await note.fill("written while the other page was on its way");
+  send();
+  await stays("it is not left with a text that is not saved");
+  assert.deepEqual([new URL(page.url()).pathname, await note.inputValue()], ["/page-kit-record", "written while the other page was on its way"]);
+});
+
 away("server-away.retry", {}, async ({ page, go, shot }) => {
   const file = readme(ws, "Payouts reliability");
   const good = fs.readFileSync(file, "utf8");
