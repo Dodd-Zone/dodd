@@ -37,14 +37,18 @@ async function send(record: InboundRecord, archived: boolean, previous: Entry = 
   return answer.previous ?? null;
 }
 
-/** A task from the record. The route reads the record from its source again: this only names it. Each refusal in its own words. */
+/** A task from the record. The route reads the record from its source again: this only names it. Each refusal is a sentence of its own.
+ *  Without an answer the task may be there, so that one doesn't say that none was made. */
 async function makeTask(record: InboundRecord): Promise<{ task: { id: string; key: string | null; href: string }; created: boolean }> {
-  const res = await fetch("/api/inbound/promote", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: record.id }) });
+  const res = await fetch("/api/inbound/promote", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: record.id }) }).catch(() => {
+    throw new Error("The dashboard did not answer, so the task may or may not be there. Check the connection, then open the record again.");
+  });
   const answer = (await res.json().catch(() => ({}))) as { error?: string; reason?: string; task?: { id: string; key: string | null; href: string }; created?: boolean };
   if (res.ok && answer.task) return { task: answer.task, created: Boolean(answer.created) };
-  if (res.status === 404) throw new Error(`${record.sourceLabel} no longer sends this record, so there is nothing to copy.`);
-  if (answer.reason === "busy") throw new Error("Something else is writing tasks. Try again in a moment.");
-  throw new Error(answer.error || `The dashboard answered with an error (${res.status})`);
+  const why = res.status === 404 ? `${record.sourceLabel} no longer sends this record, so there is nothing to copy.`
+    : answer.reason === "busy" ? "something else is writing tasks. Try again in a moment."
+      : answer.error || `The dashboard answered with an error (${res.status})`;
+  throw new Error(`No task was made: ${why}`);
 }
 
 /** Makes the record's task. One press at a time; a second press, or a second tab, gets the same task from the route. */
@@ -56,7 +60,7 @@ function useMakeTask(record: InboundRecord) {
     if (going.current) return;
     going.current = true;
     let made: Awaited<ReturnType<typeof makeTask>> | null = null;
-    await change(async () => { made = await makeTask(record); }, `No task was made from “${record.title}”`);
+    await change(async () => { made = await makeTask(record); }, `“${record.title}”`);
     going.current = false;
     if (!made) return;
     const { task, created } = made as Awaited<ReturnType<typeof makeTask>>;
@@ -109,14 +113,14 @@ function Actions({ record }: { record: InboundRecord }) {
   return (
     <RecordFooter>
       <div className="inbound-foot">
-        {task.error ? <InlineAlert tone="error" text={`No task was made: ${task.error}`} /> : null}
+        {task.error && !record.task ? <InlineAlert tone="error" text={task.error} /> : null}
         {error ? <InlineAlert tone="error" text={`Not ${archived ? "restored" : "archived"}: ${error}`} /> : null}
         {free && record.tasksUnread ? <InlineAlert tone="warning" text={`This record may have a task already: ${record.tasksUnread}`} /> : null}
         {free ? <Button variant="primary" busy={task.busy} busyLabel="Making the task…" onClick={() => void task.make()}>Make a task</Button> : null}
         {record.archivable ? <Button variant={free ? "secondary" : "primary"} busy={busy} onClick={() => void toggle()}>{archived ? "Restore" : "Archive in Dodd"}</Button> : null}
         <p className="dodd-none">
           {!record.archivable ? "This record has no usable key, so it can't be archived or made a task."
-            : `${free ? "A task gets a copy of its text and a link back. " : ""}${archived
+            : `${free ? `A task gets a copy of its text${record.url ? " and a link back" : ""}. ` : ""}${archived
               ? `Restoring puts it back in the list${review}.`
               : `Archiving hides it here${review} until it shows new activity. Nothing changes at the source.`}`}
         </p>

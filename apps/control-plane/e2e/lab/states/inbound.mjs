@@ -74,11 +74,12 @@ export const P15 = {
         await settled(page);
         await button(page, "Make a task").press("Enter");
       },
-      expect: "No task was made: Something else is writing tasks.",
+      expect: "No task was made: something else is writing tasks.",
     },
     "tasks-unread": {
       url: open,
-      change: ({ put }) => put("content/tasks/T-0901-damaged.md", "---\nid: T-0901\n<<<<<<< ours\ntitle: a\n=======\ntitle: b\n>>>>>>> theirs\n---\n"),
+      // The damaged file names an item: it may be this record's task.
+      change: ({ put }) => put("content/tasks/T-0901-damaged.md", "---\nid: T-0901\n<<<<<<< ours\nsource: \"inbound:mail:m-1\"\n=======\ntitle: b\n>>>>>>> theirs\n---\n"),
       expect: [/This record may have a task already: A task file can.t be read/, "Make a task"],
     },
     loading: { hold: PAYOUT, expect: "Loading records", never: PAYOUT },

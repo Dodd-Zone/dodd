@@ -48,7 +48,7 @@ flow("inbound.record", {}, async ({ page, phone, go }) => {
   assert.equal(query(page).get("record"), "fx-reviews:pr-412");
   await panel(page).getByRole("link", { name: "Open in Review" }).waitFor(); // the heading is there before the record is read
   const words = (await panel(page).innerText()).replace(/\s+/g, " ");
-  for (const part of ["The source asked for your decision", "acme/atlas-core · mira", "Touches the export job", "Make a task", "A task gets a copy of its text and a link back.", "Archiving hides it here and in Review until it shows new activity. Nothing changes at the source."]) assert.ok(words.includes(part), `the record says: ${part}`);
+  for (const part of ["The source asked for your decision", "acme/atlas-core · mira", "Touches the export job", "Make a task", "A task gets a copy of its text.", "Archiving hides it here and in Review until it shows new activity. Nothing changes at the source."]) assert.ok(words.includes(part), `the record says: ${part}`);
   await expectAccessible(page);
 });
 
@@ -58,9 +58,18 @@ flow("inbound.task", { server: "rw" }, async ({ page, phone, go }) => {
   await go("/inbound?source=fx-reviews&status=active");
   await openRow(page, title);
   await settled(page);
-  await page.route("**/api/inbound/promote", (route) => route.fulfill({ status: 409, json: { error: "locked", reason: "busy" } }), { times: 1 });
-  await button(page, "Make a task").click();
-  await panel(page).getByText("No task was made: Something else is writing tasks. Try again in a moment.").waitFor();
+  for (const [answer, words] of [
+    [{ status: 409, json: { error: "locked", reason: "busy" } }, "No task was made: something else is writing tasks. Try again in a moment."],
+    [{ status: 409, json: { error: "Review requests can't be read.", reason: "unreadable" } }, "No task was made: Review requests can't be read."],
+    [{ status: 403, json: { error: "Only the dashboard's own page makes a task from an Inbound item." } }, "No task was made: Only the dashboard's own page"],
+    [{ status: 404, json: { error: "That item isn't loaded." } }, "No task was made: Review requests no longer sends this record"],
+    [null, "The dashboard did not answer, so the task may or may not be there."],
+  ]) {
+    await page.route("**/api/inbound/promote", (route) => (answer ? route.fulfill(answer) : route.abort()), { times: 1 });
+    await settled(page);
+    await button(page, "Make a task").click();
+    await panel(page).getByText(words).waitFor();
+  }
 
   await settled(page);
   const writes = watchWrites(page);
@@ -79,6 +88,15 @@ flow("inbound.task", { server: "rw" }, async ({ page, phone, go }) => {
     return [res.status, (await res.json()).created];
   }, `fx-reviews:${key}`);
   assert.deepEqual(again, [200, false]);
+
+  // Archive in Dodd works as before on a record that has a task, and the task stays.
+  await settled(page);
+  await button(page, "Archive in Dodd").click();
+  await button(page, "Restore").waitFor();
+  await link.waitFor();
+  await settled(page);
+  await button(page, "Restore").click();
+  await button(page, "Archive in Dodd").waitFor();
 });
 
 // Archive in Dodd: what it does is said before, two presses archive once, Undo takes it back, and the key does the same.
