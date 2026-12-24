@@ -337,6 +337,9 @@ flow("own.report-fails", desktop, async ({ page, go, shot }) => {
   await go(url("audit"));
   const button = inside(page).locator("button");
   await button.waitFor({ state: "attached" });
+  // With one of these the browser now and then keeps sending presses to the page after the frame is shown, too rarely for own.press to find it.
+  const off = await frame(page).evaluate((e) => { const { visibility, pointerEvents } = getComputedStyle(e); return { visibility, pointerEvents, inert: e.closest("[inert]") !== null }; });
+  assert.deepEqual(off, { visibility: "visible", pointerEvents: "auto", inert: false });
   const { x, y } = await frame(page).boundingBox();
   await page.mouse.click(x + 40, y + 40);
   await body(page).getByRole("button", { name: "Reload" }).focus();
@@ -466,6 +469,21 @@ flow("own.app", desktop, async ({ page, go, shot }) => {
   await shot("closed");
   await closed.getByRole("button", { name: "Retry" }).press("Enter");
   await eventually(async () => assert.equal(await heading(page).innerText(), "Payout desk 3"));
+});
+
+// Pressed once and never again: a second press would hide that the first was lost.
+flow("own.press", { server: "empty" }, async ({ page, go }) => {
+  put(REPORT, report("Payments audit, December", "<input type='checkbox' id='c'>"));
+  put(`${APP}/index.html`, app("Payout desk"));
+  approveApp(ws);
+  for (let n = 0; n < 5; n++) {
+    await go(url("audit"));
+    await inside(page).locator("#c").click();
+    await eventually(async () => assert.equal(await inside(page).locator("#c").isChecked(), true, `report, opening ${n + 1}`));
+    await go(url("app"));
+    await inside(page).getByRole("button", { name: "Read a task" }).click();
+    await eventually(async () => assert.notEqual(await inside(page).locator("#said").textContent(), "Nothing asked yet", `app, opening ${n + 1}`));
+  }
 });
 
 flow("own.questions", { server: "empty" }, async ({ page, phone, go, shot }) => {
