@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { git, installRelease, makeOrigin, release } from './fixtures/pack-release-fixture.mjs';
 import { applyMove, planAdd, planInstall } from './lib/pack-install.mjs';
 import { flipLink, readState, samePath, writeState } from './lib/versions.mjs';
+import { fetchTags, repoState } from './lib/releases.mjs';
 import { pendingTransaction } from './lib/update-transaction.mjs';
 import { yamlLib } from './lib/migrations.mjs';
 import { freePort } from './lib/free-port.mjs';
@@ -53,7 +54,8 @@ try {
   fs.writeFileSync(gitconfig, [
     '[user]', '\tname = fixture', '\temail = fixture@example.com',
     '[core]', '\tautocrlf = true',
-    ...Object.entries(origins).flatMap(([repo, o]) => [`[url "${fwd(o.bare)}"]`, `\tinsteadOf = ${url(repo)}`]),
+    // The second spelling is the one TRUSTED_SOURCES builds.
+    ...Object.entries(origins).flatMap(([repo, o]) => [`[url "${fwd(o.bare)}"]`, `\tinsteadOf = ${url(repo)}`, `\tinsteadOf = https://github.com/Dodd-Zone/${repo}.git`]),
   ].join('\n') + '\n');
   process.env.GIT_CONFIG_GLOBAL = gitconfig;
 
@@ -141,6 +143,9 @@ try {
   const release12 = path.join(V, 'dodd-pack-fx@1.2.0');
   check('install replaces the non-Git copy with the release behind a link; the copy is kept as -legacy',
     ok.ok && isLink(fx) && samePath(fx, release12) && fs.existsSync(path.join(V, 'dodd-pack-fx@0.9.0-legacy', 'modules', 'fx-beta')) && readState(V).repos['dodd-pack-fx']?.current === '1.2.0', JSON.stringify(ok));
+  const replaced = spawnSync(process.execPath, [path.join(HERE, 'versions.mjs'), 'rollback', '--ws', ws, '--org', org, '--core', core], { encoding: 'utf8' });
+  check('rollback preview after a replaced folder still names the kept -legacy folder',
+    replaced.status === 1 && /moved into the versions layout/.test(replaced.stderr) && /dodd-pack-fx@0\.9\.0-legacy/.test(replaced.stderr), replaced.stdout + replaced.stderr);
   const store = path.join(V, 'dodd-pack-fx.git');
   check('I1: the store has core.autocrlf=false and core.eol=lf, so the release folder has the tag\'s LF bytes under a global autocrlf=true',
     git(TMP, '--git-dir', store, 'config', 'core.autocrlf') === 'false' && git(TMP, '--git-dir', store, 'config', 'core.eol') === 'lf' &&
@@ -263,6 +268,76 @@ try {
     const code = await packsMain(['install', 'fx-two', '--ws', ws3, '--core', core3, '--port', bad, '--yes'], { out: () => {}, err: (m) => errs.push(m) });
     check(`packs --port ${bad} is refused before anything runs`, code === 2 && /a port number from 1 to 65535/.test(errs.at(-1) ?? ''), errs.at(-1));
   }
+
+  // ---------- a core without a Git origin (`npx @dodd-zone/dodd setup` installs a release artifact) ----------
+  const orgWith = (name) => {
+    const o = path.join(TMP, name);
+    const versions = path.join(o, 'versions');
+    const c = path.join(versions, 'dodd-core@0.52.0');
+    put(c, 'package.json', JSON.stringify({ name: 'dodd-core', version: '0.52.0' }));
+    fs.mkdirSync(path.join(c, 'modules'));
+    put(c, 'packages/job-config/package.json', '{}');
+    const dep = path.join(c, 'packages', 'job-config', 'node_modules');
+    flipLink(dep, path.join(CORE, 'packages', 'job-config', 'node_modules'));
+    outward.push(dep);
+    writeState(versions, { repos: { 'dodd-core': { link: path.join(o, 'dodd-core'), store: path.join(versions, 'dodd-core.git'), current: '0.52.0', previous: null } } });
+    flipLink(path.join(o, 'dodd-core'), c);
+    const w = path.join(o, 'dodd');
+    put(w, 'content/.keep', '');
+    put(w, 'dodd.config.yaml', 'instance:\n  kind: personal\n');
+    return { org: o, versions, core: c, opts: { ws: w, coreRoot: c, coreVersion: '0.52.0' }, store: path.join(versions, 'dodd-pack-fx.git') };
+  };
+  const setOrigin = (dir, remote) => { git(TMP, 'init', '-q', dir); git(dir, 'remote', 'add', 'origin', remote); };
+  const fxPlan = (o, extra = {}) => planInstall({ ...o.opts, id: 'fx-two', catalog, ...extra });
+  const trustedUrl = 'https://github.com/Dodd-Zone/dodd-pack-fx.git';
+
+  // A repository around the install (dotfiles, say) is not the core's origin.
+  const rel = orgWith('release install');
+  setOrigin(rel.org, 'https://github.com/someone-else/dotfiles.git');
+  put(rel.core, 'dodd-release.json', JSON.stringify({ repo: 'Dodd-Zone/dodd' }));
+  const relPlan = fxPlan(rel);
+  check('a core without a Git origin takes the address from the catalog\'s trusted source', relPlan.ok && relPlan.url === trustedUrl, JSON.stringify(relPlan));
+  const relDone = relPlan.ok ? await applyMove(relPlan, rel.opts) : relPlan;
+  const relLink = path.join(rel.org, 'packages', 'dodd-pack-fx');
+  check('and the pack installs', relDone.ok && isLink(relLink) && readState(rel.versions).repos['dodd-pack-fx']?.current === '1.2.0', JSON.stringify(relDone));
+  release(fxSrc, '1.3.0', (src) => {
+    put(src, 'dodd.pack.yaml', fs.readFileSync(path.join(FIXTURE, 'dodd.pack.yaml'), 'utf8').replace('version: 1.0.0', 'version: 1.3.0'));
+    put(src, 'package.json', JSON.stringify({ name: 'fx-two', version: '1.3.0', private: true }));
+  });
+  const fetched = relDone.ok ? fetchTags(relLink) : { ok: false };
+  check('and it can be updated afterwards: the updater\'s fetch in the installed folder finds the newer release',
+    fetched.ok && repoState(relLink).tags.includes('1.3.0'), JSON.stringify(fetched));
+  // The way back's preview: a pack that was new at its install never "moved", and has no -legacy folder.
+  const preview = (o) => spawnSync(process.execPath, [path.join(HERE, 'versions.mjs'), 'rollback', '--ws', o.opts.ws, '--org', o.org, '--core', o.core], { encoding: 'utf8' });
+  const back = preview(rel);
+  const said = back.stdout + back.stderr;
+  check('rollback preview after a new install: says there is nothing earlier, names no move and no -legacy folder',
+    back.status === 1 && /dodd-pack-fx was newly installed/.test(said) && !/moved into|-legacy/.test(said), said);
+  const unknown = planInstall({ ...rel.opts, id: 'no-such-pack', catalog });
+  check('an unknown pack is refused', !unknown.ok && unknown.code === 'not-in-catalog', JSON.stringify(unknown));
+
+  const foreignRelease = orgWith('foreign release');
+  put(foreignRelease.core, 'dodd-release.json', JSON.stringify({ repo: 'someone-else/dodd' }));
+  const fr = fxPlan(foreignRelease);
+  check('a release core of a foreign owner is refused; nothing is cloned', !fr.ok && fr.code === 'needs-url' && !fs.existsSync(foreignRelease.store), JSON.stringify(fr));
+  const foreignGit = orgWith('foreign checkout');
+  setOrigin(foreignGit.core, 'https://github.com/someone-else/dodd.git');
+  const fg = fxPlan(foreignGit);
+  check('a Git core with a foreign origin is refused as before; nothing is cloned', !fg.ok && fg.code === 'needs-url' && !fs.existsSync(foreignGit.store), JSON.stringify(fg));
+  const ownGit = orgWith('git install');
+  setOrigin(ownGit.core, url('dodd'));
+  const og = fxPlan(ownGit);
+  check('a Git core with a trusted origin still takes the address from that origin', og.ok && og.url === url('dodd-pack-fx'), JSON.stringify(og));
+
+  // A failed install leaves nothing half done.
+  const tooNew = orgWith('no fitting release');
+  const none = fxPlan(tooNew, { coreVersion: '9.0.0' });
+  check('a refused plan removes the store it cloned', !none.ok && none.code === 'no-compatible-release' && !fs.existsSync(tooNew.store), JSON.stringify(none));
+  const broken = orgWith('failing prepare');
+  let thrown = null;
+  await applyMove(fxPlan(broken), { ...broken.opts, install: () => { throw new Error('fixture: pnpm failed'); } }).catch((e) => { thrown = e; });
+  const left = fs.readdirSync(broken.versions).filter((f) => f.startsWith('dodd-pack-fx'));
+  check('a failing prepare leaves neither the release folder nor the store', /pnpm failed/.test(thrown?.message ?? '') && left.length === 0, `${thrown?.message} ${left}`);
 
 } finally {
   for (const link of outward) { try { if (fs.lstatSync(link).isSymbolicLink()) (process.platform === 'win32' ? fs.rmdirSync : fs.unlinkSync)(link); } catch { /* gone */ } }

@@ -115,7 +115,12 @@ export async function main(input) {
       backend('setup', script('setup'), ['--core', core, ...(options.ws ? ['--ws', options.ws] : []), ...args]);
     } else if (action === 'sync') {
       const host = args.shift();
-      if (!Object.hasOwn(sync, host)) throw new Error('unsupported-harness-mode');
+      if (!Object.hasOwn(sync, host)) {
+        if (options.plan) throw new Error('unsupported-harness-mode');
+        const lead = host && !host.startsWith('-') ? `Dodd does not know the program "${host}".` : 'Name the program to connect.';
+        console.error(`${lead} Type one of: ${Object.keys(sync).map((h) => `dodd sync ${h}`).join(', ')}.`);
+        return 2;
+      }
       backend(sync[host], script(sync[host]), ['--core', core, ...(ws ? ['--ws', ws] : []), ...args]);
     } else if (action === 'hook') {
       const [host, mode] = args.splice(0, 2);

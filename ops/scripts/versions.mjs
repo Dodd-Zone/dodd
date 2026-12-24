@@ -79,6 +79,8 @@ const selfInfo = versionInfo(SELF_CORE);
 const CORE_LINK = selfInfo?.link ?? SELF_CORE;
 const ORG = path.resolve(opt('--org') || path.dirname(CORE_LINK));
 const ROOT = versionsRoot(ORG);
+/** The workspace's start launcher on this system. */
+const START = process.platform === 'win32' ? 'start.bat' : 'start.sh';
 
 const portBusy = (port) =>
   new Promise((resolve) => {
@@ -87,7 +89,7 @@ const portBusy = (port) =>
     s.once('error', () => resolve(false));
   });
 async function refuseWhileDashboardRuns() {
-  if (await portBusy(PORT)) fail(`the dashboard is running (port ${PORT}): it runs from the folders being switched. Stop it (close its window, or apps/control-plane/stop-running.ps1), then run this again; start.bat starts it afterwards.`);
+  if (await portBusy(PORT)) fail(`the dashboard is running (port ${PORT}): it runs from the folders being switched. Stop it (close its window, or ${process.platform === 'win32' ? 'apps/control-plane/stop-running.ps1' : 'dodd stop'}), then run this again; ${START} starts it afterwards.`);
 }
 /** versions/.install.lock for the rest of this run (released on exit, fail() included). */
 function holdInstallLock() {
@@ -300,7 +302,7 @@ async function adopt() {
   }
   state.phase = 'adopted';
   writeState(ROOT, state);
-  say('\nAdopted. Start the dashboard (start.bat). Updates now install side by side; versions.mjs undo --yes goes back.');
+  say(`\nAdopted. Start the dashboard (${START}). Updates now install side by side; versions.mjs undo --yes goes back.`);
 }
 
 async function undo() {
@@ -324,7 +326,7 @@ async function undo() {
     say(`${name}: ${r.link} is the single checkout again`);
   }
   fs.renameSync(path.join(ROOT, 'state.json'), path.join(ROOT, `state.undone-${Date.now()}.json`));
-  say('\nUndone. Start the dashboard (start.bat).');
+  say(`\nUndone. Start the dashboard (${START}).`);
 }
 
 /** The saved selections of the workspace's update transactions, or null before the first commit. */
@@ -357,7 +359,10 @@ async function selectionRollback(state, sel) {
   checkArtifactPins(to);
   // A repo with no link in that selection was not in the layout yet (dodd packs add or install moved it in since).
   const unlinked = to.filter((t) => !t.link);
-  if (unlinked.length) fail(`the previous selection is from before ${unlinked.map((t) => t.name).join(', ')} moved into the versions layout (dodd packs add or install): there is no release folder to go back to, so nothing was changed. Its old folder is ${unlinked.map((t) => path.join(ROOT, `${versionDirName(t.name, t.version)}-legacy`)).join(', ')}`);
+  // A repo with a legacy folder had one before it moved in; one without was new at its install.
+  const moved = unlinked.filter((t) => state.repos[t.name]?.legacy);
+  if (moved.length) fail(`the previous selection is from before ${moved.map((t) => t.name).join(', ')} moved into the versions layout (dodd packs add or install): there is no release folder to go back to, so nothing was changed. Its old folder is ${moved.map((t) => path.join(ROOT, `${versionDirName(t.name, t.version)}-legacy`)).join(', ')}`);
+  if (unlinked.length) fail(`there is nothing earlier to go back to: ${unlinked.map((t) => t.name).join(', ')} was newly installed by the last change (dodd packs install). Nothing was changed.`);
   const rev = (dir) => { try { return folderRevision(dir); } catch { return null; } };
   const from = to.map(({ artifact: _target, ...t }) => {
     const reg = state.repos[t.name];
@@ -431,7 +436,7 @@ async function selectionRollback(state, sel) {
       if (r.state !== 'reverted') process.exitCode = 1;
     } else say('That transaction ran no migrations.');
   }
-  say('\nRolled back. Start the dashboard (start.bat).');
+  say(`\nRolled back. Start the dashboard (${START}).`);
 }
 
 async function rollback() {
@@ -496,7 +501,7 @@ async function rollback() {
       ? `These links could not be put back and still point at the release rolled back to, while state.json names the one before: ${stuck.join(', ')}. Point each at its current release in ${ROOT} by hand (versions.mjs status shows them).`
       : 'Every link is back on its current release and state.json is unchanged: nothing was rolled back.'}`);
   }
-  say('\nRolled back. Start the dashboard (start.bat).');
+  say(`\nRolled back. Start the dashboard (${START}).`);
 }
 
 function gc() {

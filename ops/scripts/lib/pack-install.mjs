@@ -23,7 +23,8 @@ import { parseOriginUrl, verifyRelease } from './pack-provenance.mjs';
 import { MAIN_REF, fetchTags, releaseTagState, repoState } from './releases.mjs';
 import { advance, begin, ensureSelection, loadSelection, rollback } from './update-transaction.mjs';
 import { candidateLock, restoreMoved } from './upgrade-txn.mjs';
-import { folderRevision, prepareVersion, readState, samePath, takeInstallLock, versionDirName, versionInfo } from './versions.mjs';
+import { MANIFEST_FILE, readManifest } from './release-artifact.mjs';
+import { folderRevision, prepareVersion, readState, removeVersionDir, samePath, takeInstallLock, versionDirName, versionInfo } from './versions.mjs';
 import { yamlLib } from './migrations.mjs';
 import { configFileOf } from './legacy-names.mjs';
 
@@ -70,12 +71,28 @@ export function planAdd({ coreRoot, dir, sources = TRUSTED_SOURCES }) {
   return { ok: true, kind: 'add', root: l.root, org: l.org, repo, id: c.manifest.id, version: st.current, revision: v.commit, oldDir: at, oldVersion: st.current, manifest: c.manifest, url: git('-C', at, 'config', '--get', 'remote.origin.url') };
 }
 
-/** The clone URL for `repo`: the core store's origin with the repository name replaced (D23). */
-function cloneUrl(coreRoot, repo, sources) {
-  const url = tryGit('-C', coreRoot, 'config', '--get', 'remote.origin.url');
-  const parsed = url && parseOriginUrl(url);
-  if (!parsed || !Object.values(sources).some((s) => s.owner.toLowerCase() === parsed.owner.toLowerCase())) return null;
-  return url.replace(/([/:])[^/:]+?(\.git)?\/?$/, `$1${repo}$2`);
+/**
+ * The clone URL for a catalog entry, or null when this core may not say it.
+ * A Git checkout: its own origin with the repository name replaced (D23); a foreign owner gives nothing.
+ * A core without a Git origin (a release artifact, `npx @dodd-zone/dodd setup`): the address of the
+ * entry's trusted source, unless the release manifest names a foreign repository. Git is asked only about
+ * a checkout: in a plain folder it would answer for a repository around it.
+ */
+function cloneUrl(coreRoot, entry, sources) {
+  const trusted = (owner) => Object.values(sources).some((s) => s.owner.toLowerCase() === owner.toLowerCase());
+  const url = fs.existsSync(path.join(coreRoot, '.git')) ? tryGit('-C', coreRoot, 'config', '--get', 'remote.origin.url') : null;
+  if (url) {
+    const parsed = parseOriginUrl(url);
+    return parsed && trusted(parsed.owner) ? url.replace(/([/:])[^/:]+?(\.git)?\/?$/, `$1${entry.repo}$2`) : null;
+  }
+  const manifest = path.join(coreRoot, MANIFEST_FILE);
+  if (fs.existsSync(manifest)) {
+    let repository = null;
+    try { repository = readManifest(coreRoot).repo; } catch { /* unreadable: not trusted */ }
+    if (typeof repository !== 'string' || !trusted(repository.split('/')[0])) return null;
+  }
+  const source = sources[entry.source];
+  return source?.kind === 'github' ? `https://${source.host}/${source.owner}/${entry.repo}.git` : null;
 }
 
 /**
@@ -94,14 +111,17 @@ export function planInstall({ coreRoot, coreVersion, id, url = null, sources = T
   const oldDir = fs.existsSync(link) ? link : null;
   if (oldDir && (isLink(oldDir) || fs.existsSync(path.join(oldDir, '.git')))) return refuse('use-add', `${oldDir} is ${isLink(oldDir) ? 'a link' : 'a Git checkout'}: register it with dodd packs add ${oldDir}`);
   const store = path.join(l.root, `${repo}.git`);
-  const origin = url ?? cloneUrl(coreRoot, repo, sources);
+  const origin = url ?? cloneUrl(coreRoot, entry, sources);
   if (!origin && !fs.existsSync(store)) return refuse('needs-url', `the core's origin is not a trusted source, so the clone URL for ${repo} is unknown: pass --url`);
-  if (!fs.existsSync(store)) {
+  const madeStore = !fs.existsSync(store);
+  if (madeStore) {
     try { git('clone', '--quiet', '--bare', origin, store); } catch (e) { return refuse('clone-failed', `could not clone ${repo}: ${String(e.stderr || e.message).trim().split('\n')[0]}`); }
   }
+  // A refused plan leaves no store it cloned itself: the next run clones again, from the address it has then.
+  const drop = (code, message) => { if (madeStore) fs.rmSync(store, { recursive: true, force: true, maxRetries: 3 }); return refuse(code, message); };
   lineEndingKeys(store);
   const f = fetchTags(store);
-  if (!f.ok && !tryGit('--git-dir', store, 'rev-parse', '--verify', '--quiet', MAIN_REF)) return refuse('fetch-failed', `could not fetch ${repo}'s releases: ${f.error}`);
+  if (!f.ok && !tryGit('--git-dir', store, 'rev-parse', '--verify', '--quiet', MAIN_REF)) return drop('fetch-failed', `could not fetch ${repo}'s releases: ${f.error}`);
   const yaml = yamlLib(coreRoot);
   const skipped = [];
   let pick = null;
@@ -114,16 +134,32 @@ export function planInstall({ coreRoot, coreVersion, id, url = null, sources = T
     if (fits) { pick = v; break; }
     skipped.push(`v${v}${m?.schema === 'dodd.pack/1' ? ` supports core ${range}` : ' has no contract manifest'}`);
   }
-  if (!pick) return refuse('no-compatible-release', `no release of ${repo} supports core ${coreVersion}${skipped.length ? ` (${skipped.join('; ')})` : ''}`);
-  return { ok: true, kind: 'install', root: l.root, org: l.org, repo, id, version: pick, revision: git('--git-dir', store, 'rev-parse', `refs/tags/v${pick}^{commit}`), oldDir, oldVersion: oldDir ? versionOf(oldDir) ?? '0.0.0' : null, url: origin, store, link };
+  if (!pick) return drop('no-compatible-release', `no release of ${repo} supports core ${coreVersion}${skipped.length ? ` (${skipped.join('; ')})` : ''}`);
+  return { ok: true, kind: 'install', root: l.root, org: l.org, repo, id, version: pick, revision: git('--git-dir', store, 'rev-parse', `refs/tags/v${pick}^{commit}`), oldDir, oldVersion: oldDir ? versionOf(oldDir) ?? '0.0.0' : null, url: origin, store, link, madeStore };
 }
 
 /**
  * Do a planned move: make the store (add) and the release folder, check it (add: same bytes as the
  * checkout; install: a verified release that keeps every module), build the lock, then the
  * transaction. `fault(point)` is for tests. Returns { ok, code?, message, dir, moduleRoot? }.
+ * A move that stops before the switch removes the release folder and the store this install made.
  */
-export async function applyMove(plan, { ws, coreRoot, coreVersion, install = () => {}, sources = TRUSTED_SOURCES, fault = () => {}, log = () => {} }) {
+export async function applyMove(plan, options) {
+  const store = plan.store ?? path.join(plan.root, `${plan.repo}.git`);
+  const dir = path.join(plan.root, versionDirName(plan.repo, plan.version));
+  const made = { store: plan.kind === 'add' ? !fs.existsSync(store) : !!plan.madeStore, dir: !fs.existsSync(dir) };
+  const progress = { switching: false };
+  try {
+    return await moveSteps(plan, options, progress);
+  } finally {
+    if (!progress.switching) {
+      const gone = !made.dir || removeVersionDir(store, dir).removed;
+      if (gone && made.store) fs.rmSync(store, { recursive: true, force: true, maxRetries: 3 });
+    }
+  }
+}
+
+async function moveSteps(plan, { ws, coreRoot, coreVersion, install = () => {}, sources = TRUSTED_SOURCES, fault = () => {}, log = () => {} }, progress) {
   const { root, repo, id, version } = plan;
   const store = plan.store ?? path.join(root, `${repo}.git`);
   const link = plan.link ?? plan.oldDir;
@@ -163,6 +199,7 @@ export async function applyMove(plan, { ws, coreRoot, coreVersion, install = () 
   let release;
   try { release = takeInstallLock(root); } catch (e) { return refuse(e.code, `${e.message}; nothing was moved`); }
   try {
+    progress.switching = true;
     return switchMove({ ws, root, repo, id, version, store, link, dir, plan, toLock, fault });
   } finally {
     release();

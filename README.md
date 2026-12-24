@@ -29,7 +29,7 @@ integrations and tools.
 
 **Contents:** [Quick start](#quick-start) · [What you get](#what-you-get) · [How it works](#how-it-works) ·
 [Update and roll back](#update-and-roll-back) · [Documentation](#documentation) ·
-[Platform support](#platform-and-harness-support) · [Packs](#packs) · [Contributing](#contributing-and-security)
+[Platform support](#platform-and-harness-support) · [Packs](#packs) · [Remove Dodd](#remove-dodd) · [Contributing](#contributing-and-security)
 
 ## Quick start
 
@@ -53,6 +53,11 @@ org folder (`~/dodd`, or the folder you pass with `--org`). Then it:
 overwrites your files. [docs/setup.md](docs/setup.md) has the details.
 
 To start the dashboard again, run `npx @dodd-zone/dodd@latest start`.
+
+> [!IMPORTANT]
+> At its first start in your workspace, Claude Code asks "Allow external CLAUDE.md imports?" and
+> preselects **No**. Choose **Yes**: your workspace's `CLAUDE.md` imports Dodd's own rules from the
+> core folder beside it, and without them Claude does not know how to work with the workspace.
 
 > [!TIP]
 > `npx` does not put `dodd` on your PATH: run `npm install -g @dodd-zone/dodd` once, or type
@@ -141,7 +146,7 @@ gh attestation verify dodd-core-X.Y.Z-win32-x64.tar.gz --repo Dodd-Zone/dodd \
 <td width="33%" valign="top">
 <img src="docs/assets/icons/agents.svg" width="40" alt=""><br>
 <b>Connect your agents</b><br>
-<sub>Use the local MCP server. <code>dodd sync</code> configures Claude Code, Codex and Antigravity.</sub>
+<sub>Use the local MCP server. <code>dodd sync claude-code</code>, <code>codex</code> or <code>antigravity</code> configures that program.</sub>
 </td>
 <td width="33%" valign="top">
 <img src="docs/assets/icons/doc.svg" width="40" alt=""><br>
@@ -291,7 +296,8 @@ what each mark rests on, is in [docs/setup.md](docs/setup.md#platform-and-harnes
 
 Setup offers compatible packs when Git is available. To add one later in a versions-layout install,
 stop the dashboard and run `dodd packs install <id> --yes`. Run it without `--yes` to preview.
-Follow the pack’s instructions to activate it.
+It needs Git. If it prints a `moduleRoots` line, add that line to `dodd.config.yaml`. Then follow
+the pack’s instructions.
 
 | Pack | What it adds | |
 | --- | --- | --- |
@@ -321,6 +327,30 @@ CI runs all of the above. The images in this README are built from
 [docs/assets/src](docs/assets/src/README.md).
 
 </details>
+
+## Remove Dodd
+
+There is no uninstall command. Do these steps in this order: the first two need the folders that
+the last one deletes.
+
+1. Stop the dashboard: `dodd stop`.
+2. Disconnect each program you connected. Each command shows the change and asks first.
+   - **Claude Code:** `dodd sync claude-code --undo` removes the status line and the MCP server.
+     If you attached Claude Code to the workspace, also run `dodd sync claude-code --detach`.
+     If `/plugin` still lists the `dodd` plugin or marketplace, remove it there.
+   - **Codex:** there is no undo command. If you attached Codex, run
+     `dodd sync codex --only attach --detach`. Then, in your Codex folder (`~/.codex`, or
+     `CODEX_HOME`), delete the `[mcp_servers.dodd]` table from `config.toml`, and every entry
+     in `hooks.json` whose command names `codex-hook.mjs`. If you used `--raise-cap`, also
+     remove `project_doc_max_bytes` from `config.toml`.
+   - **Antigravity:** delete the folder `config/plugins/dodd` in `~/.gemini` (or `AGY_HOME`).
+3. If you added a pack, read its README: it may have set up more, such as
+   [Git checks](docs/agent-integration.md).
+4. Copy what you want to keep out of your workspace (`content/` holds your tasks and notes).
+   Then delete the org folder (`~/dodd`, or your `--org` folder) and the folder `~/.dodd`.
+5. If you installed the command, run `npm uninstall -g @dodd-zone/dodd`.
+
+Node.js, Git, your project repositories and your agents' own session history stay.
 
 ## Contributing and security
 
