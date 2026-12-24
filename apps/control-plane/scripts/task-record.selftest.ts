@@ -14,7 +14,7 @@ import { registerHooks } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
-import { checklistOf, formOf, notesOf, patchOf, plainOf, tick, withoutChecklist } from "../lib/pages/task-text";
+import { checklistOf, formOf, linksIn, notesOf, patchOf, plainOf, tick, withoutChecklist } from "../lib/pages/task-text";
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-task-record-")));
 process.env.DODD_HOME = root;
@@ -121,7 +121,12 @@ test("the checklist in the notes", () => {
   assert.equal(withoutChecklist("Before\n\n- [ ] a\n- [x] b\n\nAfter"), "Before\n\nAfter");
   assert.equal(withoutChecklist("- [ ] a"), "");
   assert.equal(withoutChecklist("## List\n- [ ] a\n\nAnd more"), "## List\n\nAnd more", "a heading with text left under it stays");
-  for (const whole of ["## A\n- [ ] a\n## B\n- [ ] b", "- [ ] a\n  more about a\n- [ ] b", "- [ ] a\n  more about a", "- [ ] See [the log](https://example.com)", "- [ ] Run `x`\n- [ ] b"]) assert.equal(withoutChecklist(whole), whole, "nothing is lost");
+  for (const whole of ["## A\n- [ ] a\n## B\n- [ ] b", "- [ ] a\n  more about a\n- [ ] b", "- [ ] a\n  more about a", "- [ ] See [[plans/may|May]]", "- [ ] See [the log](../log.md)", "- [ ] ![A picture](https://example.com/a.png)"]) assert.equal(withoutChecklist(whole), whole, "nothing is lost");
+  for (const said of ["- [ ] See [the log](https://example.com)", "- [ ] Run `x` **now**\n- [ ] b", "- [ ] Turn `[a](b)` and `[[c]]` into links", "- [ ] https://example.com/a"]) assert.equal(withoutChecklist(said), "", "the list says all of it");
+  assert.deepEqual(linksIn("See [the `x` log](https://example.com/a_(b)), http://example.com/c?d=1. Not `https://example.com/code`, [[plans/may]] or [this](javascript:alert)"), [
+    { label: "the x log", href: "https://example.com/a_(b)" }, { label: "example.com/c?d=1", href: "http://example.com/c?d=1" },
+  ]);
+  assert.equal(plainOf("See [the log](https://example.com/a_(b)) first"), "See the log first");
   assert.deepEqual(["See [the log](https://example.com) of [[plans/may|May]]", "Run `x` **now**", "a_b * c"].map(plainOf), ["See the log of May", "Run x now", "a_b * c"]);
 });
 

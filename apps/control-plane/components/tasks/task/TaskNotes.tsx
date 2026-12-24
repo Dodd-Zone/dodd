@@ -3,14 +3,14 @@
 // Notes and brief, and the checklist that stands in them. Edit opens a form with the notes and the smaller fields; what is typed there
 // stays in this browser until it is saved or discarded, and a task with such a draft opens with the form.
 
-import { useEffect, useRef, useState } from "react";
-import { Button, Checkbox, CheckboxGroup, CopyButton, Disclosure, Field, InlineAlert, InlineConfirm, PanelSection, Textarea, TextField } from "@dodd/ui";
+import { Fragment, useEffect, useRef, useState } from "react";
+import { Button, Checkbox, CheckboxGroup, CopyButton, Disclosure, Field, InlineAlert, InlineConfirm, PanelSection, Textarea, TextField, TextLink } from "@dodd/ui";
 import { DraftBar } from "@/components/page/DraftBar";
 import { useChange } from "@/components/page/record-context";
 import { RenderedDocument } from "@/components/ui/RenderedDocument";
 import type { RecordView } from "@/lib/pages/record-view";
 import type { TaskRecord } from "@/lib/pages/task";
-import { checklistOf, notesOf, plainOf, tick, type ChecklistItem, type Detail } from "@/lib/pages/task-text";
+import { checklistOf, linksIn, notesOf, plainOf, tick, type ChecklistItem, type Detail } from "@/lib/pages/task-text";
 import type { Task } from "@/lib/tasks-client";
 import { ChangedElsewhere, changeTask } from "./change-task";
 import { useTaskDraft } from "./use-task-draft";
@@ -48,9 +48,15 @@ function Checklist({ items, onTick, sent = [], error, ...at }: { items: Checklis
   return items.length ? (
     <PanelSection title="Checklist" action={`${done} of ${items.length}`} {...at}>
       <CheckboxGroup aria-label="Checklist" className="dodd-task-checklist">
-        {items.map((item, i) => (
-          <Checkbox key={i} label={plainOf(item.text)} checked={sent.includes(i) ? !item.done : item.done} aria-busy={sent.includes(i) || undefined} disabled={!onTick} onChange={() => onTick?.(i, item)} />
-        ))}
+        {items.map((item, i) => {
+          const links = linksIn(item.text);
+          return (
+            <Fragment key={i}>
+              <Checkbox label={plainOf(item.text)} checked={sent.includes(i) ? !item.done : item.done} aria-busy={sent.includes(i) || undefined} disabled={!onTick} onChange={() => onTick?.(i, item)} />
+              {links.length ? <p data-part="links">{links.map((link, n) => <TextLink key={n} {...link} kind="external" />)}</p> : null}
+            </Fragment>
+          );
+        })}
       </CheckboxGroup>
       {error ? <InlineAlert tone="error" text={`Could not save the checklist: ${error}`} /> : null}
     </PanelSection>

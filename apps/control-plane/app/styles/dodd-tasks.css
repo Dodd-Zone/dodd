@@ -39,6 +39,8 @@
 .dodd-task-checklist .dodd-choice { color: var(--dodd-color-text); }
 .dodd-task-checklist .dodd-choice:has(:checked) { color: var(--dodd-color-text-muted); }
 .dodd-task-checklist .dodd-choice:has(:checked) > [data-part='label'] { text-decoration: line-through; }
+/* Under the words of its item. */
+.dodd-task-checklist > [data-part='links'] { display: flex; flex-wrap: wrap; gap: var(--dodd-space-xs) var(--dodd-space-md); min-width: 0; margin: 0; padding-inline-start: calc(var(--dodd-size-icon-sm) + var(--dodd-space-sm) + var(--dodd-space-xs) / 2); overflow-wrap: anywhere; }
 
 .dodd-task-comments { display: grid; margin: 0; padding: 0; list-style: none; }
 .dodd-task-comments > li { min-width: 0; padding-block: var(--dodd-space-md); border-top: var(--dodd-border-width) solid var(--dodd-color-separator); }
@@ -66,8 +68,8 @@
 @media (max-width: 760px), (pointer: coarse) {
   .dodd-task-due > .dodd-typed { --input-height: var(--dodd-size-control-phone); }
   .dodd-properties { --property-height: var(--dodd-size-control-phone); }
-  .dodd-task-links > li, .dodd-task-links .dodd-link { min-height: var(--dodd-size-control-phone); }
-  .dodd-task-links .dodd-link { display: inline-flex; align-items: center; }
+  .dodd-task-links > li, .dodd-task-links .dodd-link, .dodd-task-checklist .dodd-link { min-height: var(--dodd-size-control-phone); }
+  .dodd-task-links .dodd-link, .dodd-task-checklist .dodd-link { display: inline-flex; align-items: center; min-width: var(--dodd-size-control-phone); }
   .dodd-task-checklist .dodd-choice { min-height: var(--dodd-size-control-phone); }
   .dodd-create-task button { min-height: var(--dodd-size-control-phone); }
   .dodd-paths-field > ul button { min-width: var(--dodd-size-control-phone); }
