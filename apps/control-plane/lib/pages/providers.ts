@@ -3,7 +3,7 @@
 // Pinned by scripts/providers-homes.selftest.ts.
 
 import os from "node:os";
-import { FURTHER_MAX, homeNames, shortFolder, type HomeRead, type HomeState, type ShownFrom, type SkipReason } from "@/lib/data/session-homes";
+import { FURTHER_MAX, homeId, homeNames, shortFolder, type HomeRead, type HomeState, type ShownFrom, type SkipReason } from "@/lib/data/session-homes";
 import { allAgentHomes, readHomeApart } from "@/lib/data/sessions";
 import { makeLogger } from "@/lib/logger";
 import { SESSION_AGENTS, type SessionAgentId } from "@/lib/session-agents";
@@ -22,6 +22,14 @@ export interface ListedHome {
   sessions: number | null;
   /** The last change of a session, in ms. */
   last: number | null;
+  /** The oldest session, in ms. */
+  first: number | null;
+  /** The default home, where the tool itself keeps its sessions: not named or removed here. */
+  primary: boolean;
+  /** It can be named and removed: a further home, on a dashboard that may write the settings. */
+  editable: boolean;
+  /** Of the settings file as this was read, for a change. */
+  revision: string | null;
 }
 /** One line of "Recently read": the sessions a home got on one day, or why that isn't known. */
 export interface RecentRead {
@@ -43,11 +51,16 @@ export interface ProvidersPage {
   skipped: Partial<Record<SkipReason, number>>;
   /** The private file with the further homes can't be read. */
   settingsUnread: boolean;
+  /** Homes can be added here. Not by a dashboard that reads only its workspace's own, and not while the file can't be read. */
+  writable: boolean;
+  /** This dashboard reads only its workspace's own homes. */
+  scoped: boolean;
+  revision: string | null;
   /** The next view, while a home has not answered. */
   later?: Promise<PageView<ProvidersPage>>;
 }
 
-export const loadProvidersPage = pageLoader("Homes", { rows: [], recent: [], skipped: {}, settingsUnread: false } as ProvidersPage, async () => {
+export const loadProvidersPage = pageLoader("Homes", { rows: [], recent: [], skipped: {}, settingsUnread: false, writable: false, scoped: false, revision: null } as ProvidersPage, async () => {
   try {
     return await readProviders();
   } catch (err) {
@@ -104,9 +117,10 @@ async function readProviders() {
   return next();
 }
 
-const READING: Omit<HomeRead, "state" | "used"> & { state: "reading" } = { state: "reading", sessions: null, last: null, unread: 0, untimed: 0, made: [], undated: 0 };
+const READING: Omit<HomeRead, "state" | "used"> & { state: "reading" } = { state: "reading", sessions: null, last: null, first: null, unread: 0, links: 0, untimed: 0, made: [], undated: 0 };
 
-function viewOf({ agents, workspace, unread }: Homes, reads: Reads) {
+function viewOf({ agents, workspace, unread, revision }: Homes, reads: Reads) {
+  const writable = !workspace && !unread;
   const from: ShownFrom = { home: os.homedir(), workspace };
   const rows: ListedHome[] = [];
   const made: RecentRead[] = [];
@@ -120,25 +134,33 @@ function viewOf({ agents, workspace, unread }: Homes, reads: Reads) {
     const past = list.homes.length - homes.length;
     if (full && past) skipped.overLimit = (skipped.overLimit ?? 0) + past;
     for (const [why, n] of Object.entries(here) as [SkipReason, number][]) skipped[why] = (skipped[why] ?? 0) + n;
-    const names = ["Default", ...homeNames(homes.slice(1), from)];
+    const names = ["Default", ...homeNames(homes.slice(1), from).map((auto, i) => list.given[i + 1] ?? auto)];
     for (const [i, dir] of homes.entries()) {
-      const { state, sessions, last, unread: folders, untimed, made: days, undated } = readOf(dir);
+      const { state, sessions, last, first, unread: folders, links, untimed, made: days, undated } = readOf(dir);
       const name = names[i]!;
       const line = { agent, name };
       if (state === "unreadable") notKnown.push({ ...line, id: `${agent}-${i}`, kind: "unreadable", count: 0, at: 0 });
       if (undated) notKnown.push({ ...line, id: `${agent}-${i}-undated`, kind: "undated", count: undated, at: 0 });
       for (const [day, { at, count }] of days.entries()) made.push({ ...line, id: `${agent}-${i}-${day}`, kind: "new", count, at });
-      rows.push({ id: `${agent}-${i}`, agent, name, folder: shortFolder(dir, from), state: i === 0 && state === "missing" && !moved ? "unused" : state, sessions, last });
+      rows.push({
+        id: homeId(agent, dir, i === 0), agent, name, folder: shortFolder(dir, from), state: i === 0 && state === "missing" && !moved ? "unused" : state, sessions, last, first,
+        primary: i === 0, editable: i > 0 && writable && agent !== "antigravity", revision,
+      });
       const parts = [
-        ...(folders ? [`${counted(folders, "folder")} in this home can't be read, so there may be more sessions, and later ones.`] : []),
-        ...(untimed ? [`The time of ${counted(untimed, "session")} can't be read, so the last session may be later than shown.`] : []),
+        ...(folders ? [`${counted(folders, "folder")} in this home can't be read, so there may be more sessions, later and older ones.`] : []),
+        ...(untimed ? [`The time of ${counted(untimed, "session")} can't be read, so the last session may be later than shown, and an older one may be missing.`] : []),
       ];
-      if (parts.length) partial.push({ name: `${SESSION_AGENTS.find((a) => a.id === agent)!.label}, ${name}`, reason: `${parts.join(" ")} Allow Dodd to read this home, then retry.` });
+      // Nothing to allow for a link: it is left alone on purpose.
+      const reason = [
+        ...(parts.length ? [...parts, "Allow Dodd to read this home, then retry."] : []),
+        ...(links ? [`${counted(links, "link")} in this home ${links === 1 ? "is" : "are"} not followed, so the sessions behind ${links === 1 ? "it" : "them"} are not read.`] : []),
+      ].join(" ");
+      if (reason) partial.push({ name: `${SESSION_AGENTS.find((a) => a.id === agent)!.label}, ${name}`, reason });
     }
   }
   // What isn't known comes first: it must not fall off the end of a long list.
   const recent = [...notKnown, ...made.sort((a, b) => b.at - a.at).slice(0, RECENT_ROWS)];
-  return { rows, recent, skipped, settingsUnread: unread, partial };
+  return { rows, recent, skipped, settingsUnread: unread, writable, scoped: Boolean(workspace), revision, partial };
 }
 
 /** How many homes each tool will have, by the settings alone: the first load draws as many rows. */

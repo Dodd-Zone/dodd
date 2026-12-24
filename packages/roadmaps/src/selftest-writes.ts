@@ -210,6 +210,38 @@ function refusesWhatItCannotRead(ws: Workspace): void {
   assert.equal(update("locked").updated, true);
 }
 
+/** With a roadmap file that can't be read, what stands in streams/ may be an old copy: nothing is written. */
+function neverTheOldCopy(ws: Workspace): void {
+  const closed = openTaskStore({ contentDir: ws.contentDir, stateDir: ws.stateDir }).create({ title: "Closed", status: "done", owner: "ai" });
+  const old = `stream: a\nphases:\n  - items:\n      - { id: x, title: X, status: todo, task: ${closed.id} }\n`;
+  for (const [slug, root] of [["torn", "streams: [\n"], ["listed", "- not\n- a mapping\n"], ["empty", ""]]) {
+    ws.put(`${slug}/roadmap.yaml`, root);
+    const file = ws.put(`${slug}/streams/a.yaml`, old);
+    assert.throws(() => updateRoadmapStep({ ...ws.at(slug), streamId: "a", stepId: "x", status: "doing" }), /Nothing was written.*roadmap\.yaml/, slug);
+    assert.throws(() => syncRoadmap(ws.at(slug)), /Nothing was written.*roadmap\.yaml/, slug);
+    assert.equal(read(file), old, slug);
+  }
+}
+
+/** A stream a sync can't write is named, and the others are still written. */
+function skipsWhatItCannotWrite(ws: Workspace): void {
+  const closed = openTaskStore({ contentDir: ws.contentDir, stateDir: ws.stateDir }).create({ title: "Closed", status: "done", owner: "ai" });
+  const stream = (id: string, more = "") => `stream: ${id}\nphases:\n  - items:\n      - { id: x, title: X, status: todo, task: ${closed.id} }\n${more}`;
+  // An accented byte that is no UTF-8, and a status another step repeats.
+  const latin1 = ws.put("mixed/streams/a.yaml", Buffer.concat([Buffer.from("# caf"), Buffer.from([0xe9]), Buffer.from(`\n${stream("a")}`)]));
+  const aliased = ws.put("mixed/streams/b.yaml", `stream: b\nphases:\n  - items:\n      - { id: x, title: X, status: &s todo, task: ${closed.id} }\n      - { id: y, title: Y, status: *s }\n`);
+  const fine = ws.put("mixed/streams/c.yaml", stream("c"));
+  const before = [readFileSync(latin1), readFileSync(aliased)];
+  const result = syncRoadmap(ws.at("mixed"));
+  assert.equal(result.updatedCount, 1, "the stream behind the two is written");
+  assert.deepEqual(result.skipped?.map((s) => [s.stream, s.file]), [["a", "streams/a.yaml"], ["b", "streams/b.yaml"]]);
+  assert.match(result.skipped![0].reason, /not UTF-8/);
+  assert.match(result.skipped![1].reason, /Edit it by hand/);
+  assert.deepEqual([readFileSync(latin1), readFileSync(aliased)], before);
+  assert.match(read(fine), /status: done/);
+  assert.equal(result.remainingDrifts, 2);
+}
+
 /** An owner action counts once, also in a roadmap written in one file. */
 function countsOnce(ws: Workspace): void {
   const closed = openTaskStore({ contentDir: ws.contentDir, stateDir: ws.stateDir }).create({ title: "Closed", status: "done", owner: "me" });
@@ -346,6 +378,8 @@ export async function checkWrites(root: string): Promise<void> {
   keepsTheFile(workspace(join(root, "kept-windows")), "\r\n", "\uFEFF");
   refusesWhatItCannotKeep(workspace(join(root, "refused")));
   refusesWhatItCannotRead(workspace(join(root, "unread")));
+  neverTheOldCopy(workspace(join(root, "old-copy")));
+  skipsWhatItCannotWrite(workspace(join(root, "skips")));
   countsOnce(workspace(join(root, "once")));
   smallThings(workspace(join(root, "small")));
 }

@@ -191,6 +191,51 @@ void (async () => {
     assert.deepEqual([damaged.sources, damaged.named, damaged.missing], [0, ["Inbound sources"], false], "a damaged module");
     assert.match(damaged.error, /doesn't load, so the source of this record may be missing/);
 
+    // A file that may not be read, or that another program holds: its reason names the module's file, not where on this computer it is.
+    put("mods/feed/dodd.module.yaml", text);
+    const real = fs.readFileSync;
+    fs.readFileSync = ((file: fs.PathOrFileDescriptor, ...rest: []) => {
+      if (path.resolve(String(file)) === path.resolve(manifest)) throw Object.assign(new Error(`EBUSY: resource busy or locked, open '${path.resolve(manifest)}'`), { code: "EBUSY" });
+      return real(file, ...rest);
+    }) as typeof fs.readFileSync;
+    try {
+      await both();
+      const { inbound, overview } = contributions().problems, said = [...inbound, ...overview].join("\n");
+      assert.match(said, /EBUSY: resource busy or locked, open 'the pack mods[\\/]feed[\\/]dodd\.module\.yaml'/);
+      assert.ok(!said.includes(path.basename(root)), said);
+    } finally {
+      fs.readFileSync = real;
+    }
+
+    // The same for a provider that can't be loaded, and for one that fails while it reads, also where no quotes stand around the path.
+    const provider = (code: string) => put("mods/late/provider.cjs", code), config = JSON.stringify(path.join(root, "mods/late/data.json"));
+    put("mods/late/package.json", "{}");
+    put("mods/late/dodd.module.yaml", "name: late\ndashboardProvider: { version: 1, entry: provider.cjs }\ncontributes:\n  inbound:\n    - { id: late, label: Late, reader: provider, renderer: github }\n");
+    provider(`throw new Error("Invalid config " + ${config} + ".");`);
+    await both();
+    for (const list of [contributions().problems.inbound, contributions().problems.overview]) {
+      const said = list.find((p) => p.startsWith("late: dashboard provider could not load")) ?? "";
+      assert.match(said, /Invalid config the pack mods[\\/]late[\\/]data\.json\.$/);
+    }
+    provider(`const fail = () => { throw new Error("Can't use " + ${config}); };\nexports.version = 1;\nexports.createDashboardProvider = () => ({ readSource: async () => fail(), cachedSource: fail });\n`);
+    recheckContributions();
+    const { inboundCachedDecisions } = await import("../lib/data/inbound");
+    assert.match((await buildInboundFeed()).sources.late!.error!, /^Can't use the pack mods[\\/]late[\\/]data\.json$/);
+    assert.ok(!JSON.stringify(inboundCachedDecisions()).includes(path.basename(root)), "nor from what is kept");
+    // A provider may also return its failure, with its details, and the file of a fetcher may say why it failed: the same, in full otherwise.
+    const place = path.join(root, "mods/late/data.json"), seen = "the pack mods[\\\\/]+late[\\\\/]+data\\.json";
+    const other = process.platform === "win32" ? place.toUpperCase().replace("DATA.JSON", "data.json").replace("LATE", "late") : place;
+    const told = { rows: [], cached: false, error: `No ${place}`, detail: `line 1\n${JSON.stringify({ at: place })}\n${other}`, hint: `Write ${place}` };
+    put("mods/late/returns.cjs", `exports.version = 1;\nexports.createDashboardProvider = () => { const told = ${JSON.stringify(told)}; return { readSource: async () => told, cachedSource: () => told }; };\n`);
+    put("mods/late/dodd.module.yaml", fs.readFileSync(path.join(root, "mods/late/dodd.module.yaml"), "utf8").replace("provider.cjs", "returns.cjs").replace("renderer: github", "renderer: github, cache: late.json"));
+    put(".dodd/cache/late.status.json", JSON.stringify({ state: "failed", at: hourAgo, reason: `No ${place}` }));
+    recheckContributions();
+    const late = (await buildInboundFeed()).sources.late!;
+    for (const said of [late.error, late.hint, late.fetchStatus?.reason]) assert.match(said ?? "", new RegExp(`^(No|Write) ${seen}$`));
+    assert.match(late.detail ?? "", new RegExp(`^line 1\n\\{"at":"${seen}"\\}\n${seen}$`));
+    assert.match(inboundCachedDecisions().unchecked.join("\n"), new RegExp(`Late: No ${seen}`));
+    fs.rmSync(path.join(root, "mods/late"), { recursive: true });
+
     // A folder that may not be opened: its file isn't found, and asking for it is refused. Windows has no chmod, so the refusal is made up.
     fs.rmSync(manifest);
     const none = await both();

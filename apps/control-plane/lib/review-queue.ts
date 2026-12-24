@@ -674,6 +674,11 @@ export const askedWord = (kind: ReviewKind) => (kind === "feedback" ? "Reported 
 export const READ_FIRST: ReadonlySet<ReviewKind> = new Set(["candidate", "update"]);
 const KIND_NOUN: Record<ReviewKind, string> = { question: "question", round: "round of questions", candidate: "lesson candidate", lesson: "lesson change", update: "knowledge update", activation: "activation", proposal: "idea", inbound: "inbound request", feedback: "feedback report" };
 
+/** What the count over the list says in place of the list's own, which is of what waits. Filters find also what is only for information, so
+ *  with one it is of all the rows. With nothing that waits and a kind that can't be read no number is known, as in the menu. */
+export const countOver = ({ narrowed, found, rows, waiting, atLeast }: { narrowed: boolean; found: number; rows: number; waiting: number; atLeast: boolean }): { atLeast: boolean; shown?: number | null; total?: number | null } =>
+  ({ atLeast, ...(atLeast && !(narrowed ? rows : waiting) ? { shown: null, total: null } : narrowed ? { shown: found, total: rows } : {}) });
+
 /** The items that are counted: they can be decided, and are more than what is left to close. */
 export const isCounted = (item: Pick<ReviewQueueItem, "decidable" | "leftover">) => item.decidable && !item.leftover;
 /** Beside the kinds of items: the owner's action of a roadmap. */

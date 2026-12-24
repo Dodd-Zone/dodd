@@ -6,7 +6,7 @@
 // Errors a caller can fix (a bad field, an unknown id, a stale edit) come back
 // as tool results with isError set, carrying the details, not as exceptions.
 
-import { dirname, resolve } from "node:path";
+import { dirname, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { ActionError } from "@dodd/core-lib/actions";
@@ -22,6 +22,7 @@ import { registerSessionLogTools } from "./session-log-tools.ts";
 import { registerRoadmapTools } from "./roadmap-tools.ts";
 import { registerFeedbackTools } from "./feedback-tools.ts";
 import { registerRoundTools } from "./round-tools.ts";
+import { registerJobTools, registerMissionTools, type JobToolOptions } from "./job-mission-tools.ts";
 import { attachPackTools } from "./pack-tools.ts";
 import { listRoadmaps, roadmapsBriefLine } from "@dodd/roadmaps";
 import { capBrief } from "./brief-cap.ts";
@@ -135,6 +136,27 @@ function resumeOf(ws: Workspace, t: Task): { resume: string[]; resume_unknown?: 
   return { resume: rows.flatMap((r) => r.command ?? []), ...(unknown.length ? { resume_unknown: unknown } : {}) };
 }
 
+/** A task's comments, with `comment_problems` naming what of them can't be read. With problems and nothing read,
+ *  there is no `comments`: an empty list would say there are none. */
+function commentsOf(ws: Workspace, id: string) {
+  const problems: string[] = [];
+  const unread = (file: string, what: number | Error) => {
+    const where = `content/${relative(ws.contentDir, file).replaceAll("\\", "/")}`;
+    // An error's own message holds the path on this machine, so only its code is said.
+    const why = typeof what === "number" ? undefined : (what as NodeJS.ErrnoException).code ?? "unknown error";
+    problems.push(why ? `${where} can't be read (${why}).` : `${what === 1 ? "One line" : `${what} lines`} of ${where} can't be read.`);
+  };
+  let comments: ReturnType<typeof listComments> = [];
+  try {
+    comments = listComments(ws.contentDir, id, unread);
+  } catch (e) {
+    const file = (e as NodeJS.ErrnoException).path;
+    unread(file ?? resolve(ws.contentDir, "tasks", "comments", `${id}.jsonl`), e as Error);
+  }
+  if (!problems.length) return { comments };
+  return { ...(comments.length ? { comments } : {}), comment_problems: problems };
+}
+
 function ok(value: unknown): CallToolResult {
   return { content: [{ type: "text", text: JSON.stringify(value, null, 2) }] };
 }
@@ -199,6 +221,8 @@ export interface ServerOptions {
   actor?: string;
   /** Allow fallback to process.env.CLAUDE_CODE_SESSION_ID (true in stdio, false in shared HTTP). */
   allowEnvSessionId?: boolean;
+  /** Where job_start and job_log find the dashboard, and how long they wait (tests pass a fake). */
+  jobs?: JobToolOptions;
 }
 
 export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpServer {
@@ -330,7 +354,7 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
             }
           };
           const problems = deliverPending(() => deliverTaskAnswersFor(ws, t.id)).filter((r) => r.status !== "no-task" || namesThis(r.id));
-          return ok({ ...t, ...resumeOf(ws, t), comments: listComments(ws.contentDir, t.id), ...(problems.length ? { delivery_problems: problems } : {}) });
+          return ok({ ...t, ...resumeOf(ws, t), ...commentsOf(ws, t.id), ...(problems.length ? { delivery_problems: problems } : {}) });
         } catch (e) {
           if (!(e instanceof ActionError)) throw e;
           if (e.code === "not-found") return fail(`no task ${a.id}; call task_list to find it`);
@@ -693,6 +717,8 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
   );
 
   registerRoadmapTools(server, ws, guard, ok);
+  registerJobTools(server, ws, opts.jobs);
+  registerMissionTools(server, ws);
 
   return server;
 }

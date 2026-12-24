@@ -2,6 +2,12 @@
   "schemaVersion": 1,
   "evidence": "source",
   "exceptions": {
+    "mcp-untried": {
+      "support": "partial",
+      "explanation": "Not tried in this host: the tool is served by the shared MCP server and is covered only by its source and self-tests.",
+      "workaround": "Use the dashboard for the same action, or write the files by hand.",
+      "check": "Call the tool from a session of this host against a made-up workspace."
+    },
     "no-managed-install": {
       "support": "missing",
       "explanation": "Codex sync has no managed skill or agent installer.",
@@ -136,6 +142,23 @@
     }
   },
   "profiles": {
+    "shared-untried-elsewhere": {
+      "claude-code": {
+        "windows": "supported",
+        "macos": "supported",
+        "linux": "supported"
+      },
+      "codex": {
+        "windows": "mcp-untried",
+        "macos": "mcp-untried",
+        "linux": "mcp-untried"
+      },
+      "antigravity": {
+        "windows": "mcp-untried",
+        "macos": "mcp-untried",
+        "linux": "mcp-untried"
+      }
+    },
     "action-doctor": {
       "claude-code": {
         "windows": "host-check",
@@ -1036,6 +1059,18 @@
       "profile": "shared"
     },
     {
+      "id": "mcp-tool:job_log",
+      "kind": "mcp-tool",
+      "source": "services/mcp/src/job-mission-tools.ts",
+      "profile": "shared-untried-elsewhere"
+    },
+    {
+      "id": "mcp-tool:job_start",
+      "kind": "mcp-tool",
+      "source": "services/mcp/src/job-mission-tools.ts",
+      "profile": "shared-untried-elsewhere"
+    },
+    {
       "id": "mcp-tool:knowledge_propose_related_restore",
       "kind": "mcp-tool",
       "source": "services/mcp/src/project-context.ts",
@@ -1090,6 +1125,12 @@
       "profile": "shared"
     },
     {
+      "id": "mcp-tool:mission_create",
+      "kind": "mcp-tool",
+      "source": "services/mcp/src/job-mission-tools.ts",
+      "profile": "shared-untried-elsewhere"
+    },
+    {
       "id": "mcp-tool:notice_send",
       "kind": "mcp-tool",
       "source": "services/mcp/src/presence-tools.ts",
@@ -1132,6 +1173,12 @@
       "profile": "shared"
     },
     {
+      "id": "mcp-tool:roadmap_create",
+      "kind": "mcp-tool",
+      "source": "services/mcp/src/roadmap-tools.ts",
+      "profile": "shared-untried-elsewhere"
+    },
+    {
       "id": "mcp-tool:roadmap_get",
       "kind": "mcp-tool",
       "source": "services/mcp/src/roadmap-tools.ts",
@@ -1159,25 +1206,25 @@
       "id": "mcp-tool:round_ask",
       "kind": "mcp-tool",
       "source": "services/mcp/src/round-tools.ts",
-      "profile": "shared"
+      "profile": "shared-untried-elsewhere"
     },
     {
       "id": "mcp-tool:round_get",
       "kind": "mcp-tool",
       "source": "services/mcp/src/round-tools.ts",
-      "profile": "shared"
+      "profile": "shared-untried-elsewhere"
     },
     {
       "id": "mcp-tool:round_reply",
       "kind": "mcp-tool",
       "source": "services/mcp/src/round-tools.ts",
-      "profile": "shared"
+      "profile": "shared-untried-elsewhere"
     },
     {
       "id": "mcp-tool:round_withdraw",
       "kind": "mcp-tool",
       "source": "services/mcp/src/round-tools.ts",
-      "profile": "shared"
+      "profile": "shared-untried-elsewhere"
     },
     {
       "id": "mcp-tool:session_find",
