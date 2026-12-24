@@ -43,7 +43,7 @@
 }
 @keyframes sel-in { from { opacity: 0; transform: translateY(-3px); } }
 .sel-option {
-  display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 10px 0 6px; border-radius: 6px;
+  display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 10px 0 6px; border-radius: var(--radius);
   cursor: pointer; white-space: nowrap; user-select: none;
 }
 .sel-list[data-size="sm"] .sel-option { font-size: 12px; padding: 5px 10px 5px 6px; }

@@ -15,7 +15,7 @@
   --ok-weak: #0e2920; --warn-weak: #2b2012; --danger-weak: #2e1519; --info-weak: #132236;
   --font-sans: Inter, system-ui, sans-serif; --font-display: "Space Grotesk", Inter, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
-  --radius: 5px; --radius-tile: 6px;
+  --radius: 5px; --radius-tile: var(--radius);
   --space-2: 4px; --space-4: 8px; --space-5: 12px; --space-6: 16px; --space-7: 24px;
   --text-page: 18px; --text-title: 14px; --text-body: 13px; --text-meta: 12px; --text-label: 12px; /* the Carbon scale (30/18/16/14/13/12) */
 }
