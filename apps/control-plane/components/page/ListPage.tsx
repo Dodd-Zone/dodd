@@ -228,6 +228,8 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
   const last = within?.last ?? [];
   const outerDrawn = [...new Set(within ? drawn.map(({ id }) => outerOf(id)) : [])];
   const outerIds = [...outerDrawn.filter((id) => !last.includes(id)), ...last.filter((id) => outerDrawn.includes(id) || within?.stands?.(id, values))];
+  // None that is found, while a group stands for a source that can't be read: how many there are is not known.
+  const unsure = Boolean(good && !found.length && outerIds.length);
 
   // While the first read is on its way the panel has its place already, so the rows don't move when it comes.
   const beside = panel && (!view || good) ? { body: typeof panel === "function" ? good && panel(good) : panel } : null;
@@ -250,7 +252,7 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
           active={free.filter(([name, field]) => field.kind === "filter" && hides(values[name]!)).length}
           onClear={changed.length ? () => set(first) : undefined}
           // How many are found, not how many of them are drawn: "Show 50 more" says that.
-          shown={good ? found.filter(counts).length : view ? null : undefined}
+          shown={unsure ? null : good ? found.filter(counts).length : view ? null : undefined}
           // A board shows how many each of its columns has: the number of all that are found is only said.
           countUnseen={Boolean(draw)}
           total={good ? scope.filter(counts).length : null}
@@ -290,7 +292,7 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
           {scope.length && !found.length && searching ? <EmptyState text={searching} /> : null}
           {scope.length && !found.length && !searching ? (
             <EmptyState
-              text={none && !changed.length && !partial.length ? none : `No ${many} match these filters${wrong.length ? `. ${wrong.join(". ")}.` : ""}`}
+              text={none && !changed.length && !partial.length ? none : `${unsure ? `None of the ${many} that could be read` : `No ${many}`} match these filters${wrong.length ? `. ${wrong.join(". ")}.` : ""}`}
               action={
                 <Button onClick={(e) => {
                   refuseSecondPress(e.nativeEvent);

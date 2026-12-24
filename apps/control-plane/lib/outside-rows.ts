@@ -85,3 +85,5 @@ export function outsideNext({ on, nextRun }: Pick<OutsideRow, "on" | "nextRun">,
 
 /** For an address that names a schedule which is not there. */
 export const noSchedule = (id: string, tool: OutsideTool): string => `There is no job ${id} in this workspace. It may have been renamed or deleted in ${TOOL_NAMES[tool]}.`;
+/** For one that goes while it is open. */
+export const goneSchedule = (tool: OutsideTool): string => `${TOOL_NAMES[tool]} no longer has this schedule. What you see is from before.`;

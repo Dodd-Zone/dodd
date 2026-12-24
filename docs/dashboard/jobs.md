@@ -40,7 +40,8 @@ one page says what runs by itself. Dodd doesn't own them: it switches none, star
   that of the schedule's own zone, which is named where the clock of the workspace says another time.
 - **A tool with none** has no group. In a workspace that several people share there are no groups: they would be the server's.
 - **A tool that can't be read**, as a whole or in part, has its group with an alert, the reason and Retry, above the schedules that could be
-  read. Its number then is "2+", or "–" where none could be read, never 0, and the count of the list has a "+". The other groups and
+  read. Its number then is "2+", or "–" where none could be read, never 0, and the count of the list has a "+". Where a
+  filter or the search finds nothing else, that count is "–", too, and the list says "None of the jobs that could be read". The other groups and
   Dodd's jobs stay as they are. While `dodd.config.yaml` can't be used, nobody knows whether the workspace is a shared one, so all three
   say that they can't be read.
 - **An open one** (`?job=<tool>:<id>`, such as `?job=codex:nightly`; `components/jobs/OutsidePanel.tsx`) says what it runs (the first line

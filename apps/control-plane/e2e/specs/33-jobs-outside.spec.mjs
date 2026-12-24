@@ -111,7 +111,8 @@ flow("jobs.outside.unreadable", desktop, async ({ page, go }) => {
     assert.equal(await group(page, "T3").count(), 0);
     await go(url("?source=t3"));
     await alertIn(page, "T3").waitFor();
-    await counted(page, `0 of at least ${OWN + 4}`);
+    await counted(page, "Count unavailable");
+    await page.getByText("None of the jobs that could be read match these filters").waitFor();
 
     mend.codex(tools);
     mend.t3(tools);

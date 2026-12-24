@@ -74,7 +74,8 @@ export async function launchBrowserServer(playwright, explicit) {
 export function dashboardEnv({ home, dist, extra = {} }) {
   const env = { ...process.env, DODD_SCHEDULER: "0", DODD_MCP_HTTP: "0", DODD_NO_BROWSER: "1", NEXT_TELEMETRY_DISABLED: "1", NODE_ENV: "production" };
   // System > Jobs reads the schedules that the agent tools keep in the user's folders. A test finds none there, unless it brings its own.
-  if (home) for (const name of ["T3CODE_HOME", "XDG_CONFIG_HOME", "APPDATA", "LOCALAPPDATA"]) env[name] = path.join(home, ".dodd", "no-agent-tools", name);
+  // Not on macOS: there the Claude app's folder is found through HOME, which only `extra` replaces.
+  if (home) for (const name of ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "T3CODE_HOME", "XDG_CONFIG_HOME", "APPDATA", "LOCALAPPDATA"]) env[name] = path.join(home, ".dodd", "no-agent-tools", name);
   Object.assign(env, extra);
   // The workspace is the caller's, never the shell's: an inherited DODD_HOME could be a live one.
   if (home) env.DODD_HOME = home;

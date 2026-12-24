@@ -110,7 +110,10 @@ test("search, filters and the count take them as the others", async () => {
   assert.deepEqual(await found("q=issues"), [1, "1 of 6", 1], "the first line of the prompt");
   assert.deepEqual(await found("q=claude"), [2, "2 of 6", 1], "the name of the tool");
   const lost = [ALL[0]!, ALL[1]!, tool("t3", "unreadable", [], "It is locked.")];
-  assert.deepEqual(await found("source=t3", lost), [0, "0 of 5+", 1], "what it may hold is not nothing");
+  assert.deepEqual(await found("source=t3", lost), [0, "–", 1], "what it may hold is not nothing");
+  assert.deepEqual(await found("q=dependency", lost), [0, "–", 1], "nor is what the search would find in it");
+  assert.match((await draw(lost, "source=t3")).text, /None of the jobs that could be read match these filters/);
+  assert.match((await draw(lost, "status=failing")).text, /No jobs match these filters/, "a schedule of another tool is never failing");
   assert.deepEqual(await found("source=codex", lost), [1, "1 of 5+", 1], "its alert is not among what is asked for");
   assert.deepEqual(await found("runner=script", lost), [2, "2 of 5+", 0]);
 });

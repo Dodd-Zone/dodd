@@ -100,3 +100,14 @@ test("the schedules of other tools on the Jobs page", async () => {
   assert.deepEqual((await unread()).slice(0, 2), [0, ["claude-code", "codex", "t3"]]);
   fs.writeFileSync(configFile(ws), config);
 });
+
+test("the dashboard of a test looks for these tools in its own workspace", async () => {
+  // @ts-expect-error -- plain JavaScript, shared by every test that starts a dashboard
+  const { dashboardEnv } = await import("../../../ops/scripts/lib/dashboard-harness.mjs");
+  const { HOME: _, USERPROFILE: __, AGY_HOME: ___, ANTIGRAVITY_HOME: ____, ...places } = outsideEnv(dir) as Record<string, string>;
+  const env = dashboardEnv({ home: ws });
+  for (const [name, own] of Object.entries(places)) {
+    assert.ok(env[name].startsWith(ws + path.sep), name);
+    assert.equal(dashboardEnv({ home: ws, extra: { [name]: own } })[name], own, `${name} of the caller`);
+  }
+});
