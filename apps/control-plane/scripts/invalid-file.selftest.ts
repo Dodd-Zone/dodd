@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import { listModules, loadWorkspaceConfig, moduleContributions } from "@dodd/jobs";
-import { parsePackManifest } from "@dodd/core-lib/pack-host";
+import { parsePackManifest, parsePacksLock } from "@dodd/core-lib/pack-host";
 import { definitionProblem, invalidInWords, refusalInWords, settingsProblem, withoutContent } from "../lib/format/invalid-file";
 
 const VALUE = "made-up-value";
@@ -70,6 +70,8 @@ test("a change that is refused", () => {
   assert.equal(refusalInWords(`Refusing to edit C:\\x\\dodd.config.yaml: it does not parse (Missing closing "quote at line 2, column 5:\n\n  token: "${VALUE}\n)`), "dodd.config.yaml is not changed, because it can't be used. Correct it first. It is not valid YAML at line 2, column 5.");
   assert.equal(refusalInWords("Refusing to write /x/dodd.config.yaml: the change would make it invalid:\n  - jobs.a.enabled: Invalid input: expected boolean, received string"), 'dodd.config.yaml is not changed, because it would not be valid any more. "jobs.a.enabled" has to be true or false, and it is a text.');
   assert.equal(refusalInWords(`Unresolved alias (the anchor must be set before the alias): ${VALUE}`), "dodd.config.yaml is not changed, because it can't be used. Correct it first. It is not valid YAML.");
+  assert.equal(refusalInWords(`Expected YAML collection at jobs. Remaining path: ${VALUE}`), "dodd.config.yaml is not changed, because it can't be used. Correct it first. \"jobs\" has to be a group of settings.");
+  assert.equal(refusalInWords("Refusing to edit C:\\x\\dodd.config.yaml: its top level is not a mapping"), "dodd.config.yaml is not changed, because it can't be used. Correct it first. It has to be a group of settings.");
   assert.equal(refusalInWords("The note was changed elsewhere in the meantime."), null);
 });
 
@@ -89,7 +91,10 @@ test("the parts of a module", () => {
 test("a job in the wrong place", () => {
   const heading = "Invalid job definition at C:/x/config.yaml:\n  - ";
   assert.equal(definitionProblem({ job: "a", message: `${heading}folder 'a' does not match the job name 'b'` }).words, "Folder 'a' does not match the job name 'b'.");
-  assert.equal(definitionProblem({ job: "a", message: `${heading}exec script does not exist: C:/x/run.mjs` }).words, "Exec script does not exist: C:/x/run.mjs.");
+  assert.equal(definitionProblem({ job: "a", message: `${heading}folder 'a' does not match the job name 'token:${VALUE}'` }).words, "Folder 'a' does not match the job name, which can't be shown.");
+  assert.equal(definitionProblem({ job: "a", message: `${heading}exec cwd does not exist: C:/x/${VALUE}` }).words, "The folder in exec.cwd is not there.");
+  assert.equal(definitionProblem({ job: "a", message: `${heading}runner: claude needs C:/x/prompt.md` }).words, "A job of claude needs a prompt.md beside this file.");
+  assert.equal(definitionProblem({ job: "a", message: `${heading}exec script does not exist: C:/x/${VALUE}` }).words, "The script that exec.args names is not there.");
 });
 
 test("the check of a pack", () => {
@@ -100,5 +105,19 @@ test("the check of a pack", () => {
     assert.ok(!words.includes(VALUE), `${tail}: ${words}`);
     assert.match(file ? words : words.replace(/^pack manifest is invalid/, "It is"), /^It is/, "in the words of the check");
   }
+  const check = (errors: { path: string; message: string }[], said = (list: string) => `pack manifest is invalid (${list})`) => withoutContent(said(errors.map((e) => `${e.path}: ${e.message}`).join("; ")));
+  const pack = (tail: string, from = base) => check(parsePackManifest(from + tail).errors);
+  assert.equal(pack("", base.replace('">=0.50.0"', VALUE)), 'pack manifest is invalid ($.host.core: not a range of versions, like ">=0.65.0")');
+  assert.equal(pack(`dependencies:\n  required: { acme: ${VALUE} }\n`), 'pack manifest is invalid ($.dependencies.required.acme: not a range of versions, like ">=0.65.0")');
+  for (const name of [`token=${VALUE}`, `my token:${VALUE}`, `"x: must be ${VALUE}"`, `"x; $.y: must be ${VALUE}!"`]) {
+    assert.match(pack(`dependencies:\n  required: { ${name}: 1 }\n`), /^pack manifest is invalid \(\$\.dependencies\.required.*: (not a pack id|it is not valid)/, name);
+    assert.ok(!pack(`config:\n  scope: project\n  fields: { ${name}: 1 }\n`).includes(VALUE), name);
+  }
+  assert.ok(!pack(`config:\n  scope: project\n  fields: { a: { type: ${VALUE}, default: 1 } }\n`).includes(VALUE));
+  assert.ok(!pack(`contributions:\n  - { id: a, type: job, entry: ${VALUE}, needs: [${VALUE}, ${VALUE}] }\n  - { id: ${VALUE}, type: job, entry: ${VALUE} }\n  - { id: ${VALUE}, type: page }\n`).includes(VALUE));
+  const lock = (text: string) => check(parsePacksLock(text).errors, (list) => `dodd.packs.lock.json is invalid: ${list} Pack identity cannot be checked, so no pack folder is loaded.`);
+  assert.equal(lock(`{ "schema": ${VALUE} }`), "dodd.packs.lock.json is invalid: $: lock is not valid JSON. Pack identity cannot be checked, so no pack folder is loaded.");
+  assert.equal(lock(`{ "schema": "dodd.packs.lock/2", "packs": { "my token:${VALUE}": 1 } }`), "dodd.packs.lock.json is invalid: $.packs: not a pack id. Pack identity cannot be checked, so no pack folder is loaded.");
+  assert.match(lock(`{ "schema": "dodd.packs.lock/2", "packs": { "acme": { "version": "1.0.0", "source": "${VALUE}", "origin": "release" } } }`), /\$\.packs\.acme\.source: it is not a trusted source/);
   assert.equal(withoutContent("$.config.scope: scope must be one of project"), "$.config.scope: scope must be one of project");
 });

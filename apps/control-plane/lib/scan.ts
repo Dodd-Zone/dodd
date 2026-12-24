@@ -400,7 +400,7 @@ export function loadViewsConfig(): View[] {
       ? (raw as View[])
       : (raw && Array.isArray((raw as { views?: unknown }).views) ? (raw as { views: View[] }).views : []);
   } catch (err) {
-    log.error("failed to parse views.yaml", { error: withoutContent((err as Error).message) });
+    log.error("failed to parse views.yaml", { error: err instanceof yaml.YAMLException ? `It is not valid YAML${err.mark ? ` at line ${err.mark.line + 1}, column ${err.mark.column + 1}` : ""}.` : withoutContent((err as Error).message) });
     return [];
   }
 }

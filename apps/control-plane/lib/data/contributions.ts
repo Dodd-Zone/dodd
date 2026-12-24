@@ -143,7 +143,7 @@ export function contributions(): Contributions {
   // A page source that no module declares is reported where the sources are.
   for (const p of pages) {
     for (const s of p.decl.sources) {
-      if (!ids.includes(s)) problems.inbound.push(`${p.module} / page ${p.decl.id}: unknown source '${s}' (known: ${ids.join(", ") || "none"})`);
+      if (!ids.includes(s)) problems.inbound.push(`${p.module} / page ${p.decl.id}: unknown source (known: ${ids.join(", ") || "none"})`);
     }
   }
   const mods = modules.map((m) => ({ name: m.name, root: m.root, secrets: m.manifest.requires?.secrets ?? [] }));

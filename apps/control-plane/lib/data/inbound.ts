@@ -165,7 +165,7 @@ function readRowsFile(src: InboundSource): SourceResult {
     const data = JSON.parse(raw) as unknown;
     const list = Array.isArray(data) ? data : (data as { rows?: unknown } | null)?.rows;
     // A file of another shape says nothing about the source: that is not "nothing there".
-    if (!Array.isArray(list)) return { rows: [], cached: false, error: "The cache file holds no list of rows." };
+    if (!Array.isArray(list) || list.some((r) => !r || typeof r !== "object")) return { rows: [], cached: false, error: "The cache file holds no list of rows." };
     const rows = list as InboundRow[];
     // Backfill age for rows that lack it.
     for (const r of rows) {

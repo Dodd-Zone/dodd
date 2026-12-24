@@ -85,7 +85,12 @@ export function loadDashboardProvider(module: ModuleInfo, context: ProviderConte
     if (parent === packageRoot) throw new Error("Dashboard provider needs a package.json root.");
     packageRoot = parent;
   }
-  const file = fs.realpathSync(path.resolve(module.dir, declaration.entry));
+  let file: string;
+  try {
+    file = fs.realpathSync(path.resolve(module.dir, declaration.entry));
+  } catch (err) {
+    throw new Error(`The file that dashboardProvider.entry names can't be opened (${(err as NodeJS.ErrnoException).code}).`);
+  }
   const root = fs.realpathSync(packageRoot);
   if (!file.startsWith(root + path.sep) || path.extname(file) !== ".cjs") {
     throw new Error("Dashboard provider must be a .cjs file inside its package.");

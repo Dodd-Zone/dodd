@@ -85,7 +85,7 @@ export function resolveOverviewTiles(
     const at = { module, id: decl.id };
     const key = `${module}:${decl.id}`;
     if (!isTile(decl.tile)) {
-      problems.push({ ...at, message: REMOVED_TILES[decl.tile] ? `tile '${decl.tile}' was removed: ${REMOVED_TILES[decl.tile]}; drop this tile from the module` : `unknown tile '${decl.tile}' (known: ${TILES.join(", ")})` });
+      problems.push({ ...at, message: REMOVED_TILES[decl.tile] ? `tile '${decl.tile}' was removed: ${REMOVED_TILES[decl.tile]}; drop this tile from the module` : `unknown tile (known: ${TILES.join(", ")})` });
       continue;
     }
     if (NEEDS_SOURCE.includes(decl.tile)) {
@@ -94,7 +94,7 @@ export function resolveOverviewTiles(
         continue;
       }
       if (!inboundIds.includes(decl.source)) {
-        problems.push({ ...at, message: `Inbound source '${decl.source}' is not installed` });
+        problems.push({ ...at, message: "its Inbound source is not installed" });
         continue;
       }
     }
@@ -118,11 +118,11 @@ export function resolveAttentionRules(
     const at = { module, id: decl.id };
     const key = `${module}:${decl.id}`;
     if (!isRule(decl.rule)) {
-      problems.push({ ...at, message: `unknown attention rule '${decl.rule}' (known: ${RULES.join(", ")})` });
+      problems.push({ ...at, message: `unknown attention rule (known: ${RULES.join(", ")})` });
       continue;
     }
     if (!decl.source || !inboundIds.includes(decl.source)) {
-      problems.push({ ...at, message: decl.source ? `Inbound source '${decl.source}' is not installed` : `rule '${decl.rule}' needs an Inbound source` });
+      problems.push({ ...at, message: decl.source ? "its Inbound source is not installed" : `rule '${decl.rule}' needs an Inbound source` });
       continue;
     }
     if (rules.some((r) => r.key === key)) {

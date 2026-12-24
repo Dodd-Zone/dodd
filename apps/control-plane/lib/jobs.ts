@@ -107,13 +107,13 @@ export async function triggerJobByName(name: string): Promise<TriggerResult & { 
   return { ...done, run: done.ran ? svc.store.getLastRun(name)?.id ?? null : null };
 }
 
-/** A change of dodd.config.yaml. Where the file refuses it, the error says why in a sentence. */
+/** A change of dodd.config.yaml. Where the file refuses it, the error says why in a sentence, and its `path` is for the log only. */
 function saved<T>(change: () => T): T {
   try {
     return change();
   } catch (err) {
     const words = refusalInWords((err as Error).message);
-    throw words ? new Error(words) : err;
+    throw words ? Object.assign(new Error(words), { path: getJobsService().workspaceConfigPath }) : err;
   }
 }
 
