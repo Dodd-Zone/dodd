@@ -207,6 +207,16 @@ flow("packs.rows", { server: "empty" }, async ({ page, phone, go }) => {
         await expectNotClipped(page);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `nothing scrolls sideways at ${width}px${at}`);
       }
+      // A link of several lines has its room for a finger outside its words, which stay under the name of their fact.
+      const link = await panel(page).getByRole("link", { name: /^The pull request whose name/ }).evaluate((a) => {
+        const words = document.createRange();
+        words.selectNodeContents(a.querySelector("[data-part='label']"));
+        const [box, dt] = [words.getBoundingClientRect(), a.closest("dd").parentElement.querySelector("dt")];
+        return { lines: new Set([...words.getClientRects()].map((r) => Math.round(r.top))).size, under: box.top - dt.getBoundingClientRect().bottom, inside: a.closest("dd").getBoundingClientRect().bottom - box.bottom };
+      });
+      if (phone) assert.ok(link.lines > 1, JSON.stringify(link));
+      assert.ok(link.under > -1 && link.inside > -1, `at ${width}px: ${JSON.stringify(link)}`);
+      if (phone) await expectTargets(page, { scope: ".dodd-panel" });
     }
     assert.deepEqual(wrong, []);
   } finally {

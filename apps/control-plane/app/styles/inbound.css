@@ -11,7 +11,7 @@
 /* Under a finger a time and a link are targets of their own. They take that room outside, so their fact stays as high as the others. */
 @media (max-width: 760px), (pointer: coarse) {
   .dodd-inbound-facts .dodd-time > [data-part='control'] { margin-block: calc((var(--dodd-type-mono-line) - var(--dodd-size-control-phone)) / 2); }
-  .dodd-inbound-facts .dodd-link[href] { display: inline-flex; align-items: center; min-width: var(--dodd-size-control-phone); min-height: var(--dodd-size-control-phone); margin-block: calc((var(--dodd-type-body-line) - var(--dodd-size-control-phone)) / 2); }
+  .dodd-inbound-facts .dodd-link[href] { --_room: calc((var(--dodd-size-control-phone) - var(--dodd-type-body-line)) / 2); display: inline-block; box-sizing: border-box; min-width: var(--dodd-size-control-phone); padding-block: var(--_room); margin-block: calc(-1 * var(--_room)); }
 }
 .dodd-inbound-facts + .dodd-inbound-words { margin-top: var(--dodd-space-md); padding-top: var(--dodd-space-md); border-top: 1px solid var(--line); }
 .dodd-inbound-words > * > :last-child { margin-bottom: 0; }
