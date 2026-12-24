@@ -22,19 +22,20 @@ import { isReleaseCheck, isUpdateStatus } from "@/lib/update-steps";
 /** The folder of the pack that a line of moduleRoots names. */
 const packOf = (root: string) => (path.basename(root) === "modules" ? path.dirname(root) : root);
 
+/** An error message without what a parser quotes from a file, and without the folders of this PC: one line. */
+export const bare = (text: string): string => withoutFolders(withoutContent(text)).split("\n")[0]!;
+
 /**
- * An error message without what a parser quotes from a file, and without the folders of this PC, which are in the text of every failed
- * command. A pack can stand anywhere, mostly beside the workspace, so its own folder is one of them. The longest comes first: the state folder is inside the workspace.
+ * A text without the folders of this PC, which are in the text of every failed command. A pack can stand anywhere, mostly beside the workspace, so its own folder is one of them. The longest comes first: the state folder is inside the workspace.
  */
-export function bare(text: string): string {
+export function withoutFolders(text: string): string {
   const packs = jobSources(ROOT, WORKSPACE_ROOT).moduleRoots.slice(1).map(packOf); // the first is the core's own
   const folders = [[STATE_ROOT, "the state folder"], [WORKSPACE_ROOT, "the workspace"], [ROOT, "the core"], ...packs.flatMap((dir) => [[dir, `the pack ${path.basename(dir)}`], [real(dir), `the pack ${path.basename(dir)}`]])] as [string, string][];
   return folders
     .sort(([a], [b]) => b.length - a.length)
-    .flatMap(([dir, name]) => [[dir, name], [dir.replaceAll("\\", "/"), name]] as const)
+    .flatMap(([dir, name]) => [[dir, name], [dir.replaceAll("\\", "/"), name], [dir.replaceAll("\\", "\\\\"), name]] as const) // the last as JSON writes it
     // Only the whole folder: "ws" is not the beginning of "ws-packs".
-    .reduce((t, [dir, name]) => t.replace(new RegExp(`${dir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-]|\\.\\w)`, "g"), () => name), withoutContent(text))
-    .split("\n")[0]!;
+    .reduce((t, [dir, name]) => t.replace(new RegExp(`${dir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-]|\\.\\w)`, process.platform === "win32" ? "gi" : "g"), () => name), text);
 }
 
 /** Said by Dodd, and not by the system. */

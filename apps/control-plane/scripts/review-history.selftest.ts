@@ -417,6 +417,13 @@ async function main() {
     const beta = read("content/vault/lessons/beta/README.md");
     assert.deepEqual(await panel("lesson:beta"), { ...none, summary: "Summary for beta.", texts: [{ label: "The lesson as approved", value: beta, code: true }], gone: "A version from before this approval isn't kept." });
     assert.deepEqual(await panel("lesson:lessons-paused"), none);
+    // Under Waiting, such an address leads to what was decided, not to "Not found".
+    const { loadOpenedItem } = await import("../lib/pages/review");
+    for (const [id, at] of [["lesson:lessons-paused", DAY(20)], ["activation:activation-paused", DAY(21)]] as const) {
+      const opened = await loadOpenedItem(id);
+      assert.deepEqual([opened.missing, opened.item, opened.decided, opened.past?.id], [undefined, null, { at }, id]);
+    }
+    assert.equal((await loadOpenedItem("lesson:never-there")).missing, true);
     // Both texts of an idea and of a candidate, as while they waited.
     const more = (file: string, cid: string, change: (item: { draft: Record<string, unknown>; outcome?: object }) => void) => { const q = JSON.parse(read(file)); change(q.items.find((i: { cid: string }) => i.cid === cid)); put(file, q); };
     more(".dodd/proposals/queue.json", "p-done", (i) => { i.draft.detail = "The longer case."; i.outcome = { note: "Built in June.", ref: "#4711" }; });
@@ -586,6 +593,10 @@ async function main() {
   await check("a damaged archive file is left as it is, and one broken entry stops nothing", () => alone(async () => {
     feedRows([feedRow("a", asks("Approve"))]);
     put(archiveFile, "{ torn");
+    // Under Waiting, an address that only the archive could know says why it can't be found, not that it isn't there.
+    const { loadOpenedItem } = await import("../lib/pages/review");
+    const lost = await loadOpenedItem("inbound:feed/no-longer-sent");
+    assert.deepEqual([lost.missing, lost.error?.reason], [undefined, "The Inbound archive can't be read."]);
     for (const more of [{}, { archived: false }]) {
       const refused = await click("a", more);
       assert.deepEqual([refused.status, /can't be read, so nothing was changed/.test(refused.body.error!), read(archiveFile)], [409, true, "{ torn"]);

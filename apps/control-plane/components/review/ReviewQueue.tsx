@@ -18,7 +18,7 @@ import { choose, search, several, type ListFields } from "@/lib/pages/list-spec"
 import type { ReviewPage, ReviewRow } from "@/lib/pages/review";
 import type { RecentDecisions } from "@/lib/pages/review-history";
 import { isGone } from "@/lib/review-decision";
-import { COUNTED, KIND_NAMES, REVIEW_KINDS, type ReviewGroup, type ReviewQueueItem, type WaitingKind } from "@/lib/review-queue";
+import { COUNTED, countOver, KIND_NAMES, REVIEW_KINDS, type ReviewGroup, type ReviewQueueItem, type WaitingKind } from "@/lib/review-queue";
 import { forgetTyped, typedNames } from "@/lib/typed-text";
 import { AtLeast, DecisionsContext, useDecisions, useFollow, type Decisions } from "./decisions";
 import { PausedNotice } from "./PausedNotice";
@@ -100,8 +100,7 @@ export function ReviewQueue({ view, recent }: { view?: Loading<ReviewPage>; rece
         skeleton={{ rows: 8, note: true }}
         counts={counted}
         groups={({ rows }) => (rows.every((r) => r.group === "waiting") ? undefined : { of: (r) => r.group, order: ORDER, keep: "review", folded: ["held"], head: (id, all) => ({ ...GROUPS[id as ReviewGroup], count: all.length }), top: (id, found) => (id === "leftover" ? decline.all(found) : null) })}
-        // Filters find also what is only for information, so with one the count is of all the rows, and fits those that are there.
-        toolbar={(_, found, read, narrowed) => ({ ...several.toolbar(found), atLeast: Boolean(read?.atLeast), ...(read && narrowed ? { shown: found.length, total: read.rows.length } : {}) })}
+        toolbar={(_, found, read, narrowed) => ({ ...several.toolbar(found), ...(read ? countOver({ narrowed, found: found.length, rows: read.rows.length, waiting: read.rows.filter(counted).length, atLeast: read.atLeast }) : {}) })}
         notes={({ rows, notices, atLeast }, { focusAfter, found }) => (
           <>
             {notices.map((n) => <PausedNotice key={n.id} notice={n} focusAfter={focusAfter} />)}

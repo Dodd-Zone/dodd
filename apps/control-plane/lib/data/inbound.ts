@@ -30,6 +30,7 @@ import { inboundDecision, inboundItemId } from "@dodd/core-lib/inbound-contract"
 import { withoutContent } from "@/lib/format/invalid-file";
 import { makeLogger } from "@/lib/logger";
 import { contributions } from "@/lib/data/contributions";
+import { bare, withoutFolders } from "@/lib/data/version-sources";
 import { getJobsService, jobsWithState } from "@/lib/jobs";
 import { isArchived, isReturned, readArchive, type ArchiveStore } from "@/lib/data/inbound-archive";
 import { discoverJobDefinitions, effectiveEnabled, loadWorkspaceConfig, type JobDefinition, type JobWithState, type LoadedWorkspaceConfig } from "@dodd/jobs";
@@ -174,7 +175,7 @@ function readRowsFile(src: InboundSource): SourceResult {
     }
     return { rows, cached: true, ...freshness(src, data, stat) };
   } catch (err) {
-    const error = err instanceof SyntaxError ? "The cache file is not valid JSON." : withoutContent((err as Error).message);
+    const error = err instanceof SyntaxError ? "The cache file is not valid JSON." : bare((err as Error).message);
     log.warn("cache read failed", { source, error });
     return { rows: [], cached: false, error };
   }
@@ -191,11 +192,18 @@ function readFetchStatus(src: InboundSource): FetchStatus | undefined {
   }
 }
 
+/** What a result says about a failure, without the folders of this PC: thrown or returned by a provider, or written by a fetcher. */
+function withoutPlaces(res: SourceResult): SourceResult {
+  const said = <T>(text: T) => (typeof text === "string" ? withoutFolders(text) as T : text);
+  const { error, detail, hint, fetchStatus } = res;
+  return { ...res, ...(error && { error: said(error) }), ...(detail && { detail: said(detail) }), ...(hint && { hint: said(hint) }), ...(fetchStatus?.reason && { fetchStatus: { ...fetchStatus, reason: said(fetchStatus.reason) } }) };
+}
+
 /** Read one source with its declared reader, plus its fetcher's status. */
 async function readSource(src: InboundSource): Promise<SourceResult> {
   const res = await readSourceRows(src);
   const fetchStatus = readFetchStatus(src);
-  return fetchStatus ? { ...res, fetchStatus } : res;
+  return withoutPlaces(fetchStatus ? { ...res, fetchStatus } : res);
 }
 
 /** Give an installed provider the same legacy-compatible cache envelope used by core. */
@@ -236,13 +244,13 @@ function cachedResult(src: InboundSource): SourceResult | null {
     case "provider": {
       try {
         const read = contributions().providers[src.module]?.cachedSource?.(src.id);
-        return read && (read.cached || read.fetchedAt || read.error || read.rows.length) ? read : null;
+        return read && (read.cached || read.fetchedAt || read.error || read.rows.length) ? withoutPlaces(read) : null;
       } catch (err) {
-        return { rows: [], cached: false, error: (err as Error).message };
+        return withoutPlaces({ rows: [], cached: false, error: (err as Error).message });
       }
     }
     case "rows-file":
-      return presentRowsFile(src);
+      return withoutPlaces(presentRowsFile(src));
   }
 }
 
