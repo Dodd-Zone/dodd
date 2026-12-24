@@ -333,6 +333,19 @@ async function main() {
     assert.deepEqual([Object.values(v.missing).flat(), v.projects!.unsure], [[], false]);
     assert.deepEqual(parts(await load()), well);
   });
+  await check("a damaged record of approvals is named, and makes the projects unsure only when one of them has an app", async () => {
+    const record = ".dodd/activation/state.json";
+    assert.ok(!fs.existsSync(at(record)), "there is none yet");
+    put(record, "{");
+    const v = await load();
+    assert.deepEqual([v.waiting.partial, v.missing.numbers!.map((m) => m.name), v.projects!.unsure], [true, ["Activation"], false]);
+    put("content/projects/moss/app/index.html", "<p>Made up</p>\n");
+    const withApp = await load();
+    fs.rmSync(at("content/projects/moss/app"), { recursive: true });
+    fs.rmSync(at(record));
+    assert.deepEqual([withApp.missing.numbers!.map((m) => m.name), withApp.projects!.unsure], [["Activation"], true]);
+    assert.deepEqual(parts(await load()), well);
+  });
   await broken("a damaged update receipt", "done", ["done"], ...damage(".dodd/updates/history/one.json"));
   await broken("a damaged record of backups", "health", ["health"], ...damage(".dodd/state-backup.json"), (v) => assert.equal(v.health.backup, null));
 

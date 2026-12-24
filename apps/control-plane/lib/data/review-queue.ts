@@ -53,14 +53,15 @@ export interface QueueOptions {
 }
 
 /** Whose approvals a damaged record can hide. Skills belong to no project; a project's app or check does, so it is one with an app folder, or one
- *  that the record or the requests beside it still name. Nothing is said where that can't be told: then it may be any project. */
+ *  that the record or the requests beside it still name. Nothing is said where that can't be told: then it may be any project. One case stays
+ *  unseen: the removal of an app waits, and the damage took its name. */
 function approvalsOf(projectKey: (label: string | undefined) => string | null): Pick<ReviewUnread, "elsewhere" | "projects"> {
   try {
     const { groups, held } = scanViews(WORKSPACE_ROOT), keys = [...groups, ...held].map((g) => g.key);
     if (keys.includes("view:*")) return {};
     let requests = "";
     try { requests = fs.readFileSync(requestsFile(WORKSPACE_ROOT), "utf8"); } catch (err) { if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err; }
-    const named = [...keys, requests, fs.readFileSync(stateFile(WORKSPACE_ROOT), "utf8")].flatMap((text) => [...text.matchAll(/\b(?:view|check):([A-Z][A-Z0-9]{1,9})\//g)].map((m) => projectKey(m[1])));
+    const named = [...keys, requests, fs.readFileSync(stateFile(WORKSPACE_ROOT), "utf8")].flatMap((text) => [...text.matchAll(/\b(?:view|check):([^/"\s]+)\//g)].map((m) => projectKey(m[1])));
     const projects = [...new Set(named.filter((key) => key !== null))].sort();
     return projects.length ? { projects } : { elsewhere: true };
   } catch {

@@ -12,6 +12,8 @@ Review for that project, not only questions. The task numbers are those of Tasks
 - A number that can't be read is a dash, never 0: the counter or the tasks can't be read, or none was found while something
   that could hold one can't be read (a knowledge update, an approval, a roadmap, or a question that this project could have
   asked).
+- A damaged record of approvals concerns the projects that have an app, or whose app or check the record or the open
+  requests still name. If an approved app's folder was removed and the damage took its name, too, its project says 0.
 - A question that can't be read is named above the list with its file. It concerns the project of the task that asked it,
   or every project when the file can't say.
 
