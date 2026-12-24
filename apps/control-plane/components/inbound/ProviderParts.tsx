@@ -6,6 +6,7 @@
 
 import { Fragment, useState } from "react";
 import type { DashboardCell, DashboardDetail } from "@dodd/core-lib/dashboard-table";
+import { Status } from "@dodd/ui";
 import { TableLink } from "@/components/primitives/table";
 import { Chip } from "@/components/primitives/section";
 import { Button } from "@/components/ui/Button";
@@ -15,6 +16,8 @@ import { ago } from "@/lib/format/display";
  *  (the whole value behind a shortened one) replaces it. */
 export function Cell({ cell, mono }: { cell: DashboardCell; mono?: boolean }) {
   if (cell.kind === "link") return <TableLink href={cell.href} title={cell.title}>{cell.text}</TableLink>;
+  // The contract has no tone for it, and a source may send it as a warning.
+  if (cell.kind === "chip" && cell.text.toLowerCase() === "running") return <span title={cell.title}><Status kind="running" label={cell.text} /></span>;
   if (cell.kind === "chip") return <Chip tone={cell.tone} quiet={cell.quiet} icon={cell.icon} title={cell.title}>{cell.text}</Chip>;
   if (cell.kind === "age") return <span suppressHydrationWarning title={cell.title}>{ago(cell.text)}</span>;
   return mono ? <span className="dashboard-mono" title={cell.title ?? cell.text}>{cell.text}</span> : <span title={cell.title}>{cell.text}</span>;

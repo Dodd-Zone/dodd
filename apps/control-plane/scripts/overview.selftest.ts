@@ -142,18 +142,18 @@ async function main() {
     ran("nightly", "success", 20);
     const failed = ran("nightly", "failed", 3);
     ran("nightly", "failed", 2, { error: "refused: run lock busy" });
-    const degraded = ran("digest", "success", 5, { degraded: true });
+    const degraded = ran("digest", "success", 5, { degraded: true, deniedTools: ["WebFetch"] });
     ran("digest", "success", 4);
     const v = await load(), jobs = v.health.jobs!;
     assert.deepEqual([...jobs.dots].sort(), ["failed", "ok"], "one for each job: its last run, and a refused run ran nothing");
     assert.deepEqual([jobs.ok, jobs.ended], [2, 4]);
-    assert.deepEqual(jobs.trouble.map((t) => [t.label, t.is, t.since, t.href]), [["Nightly review", "failed", false, `/system?job=nightly&run=${failed}`], ["Digest", "check", true, `/system?job=digest&run=${degraded}`]]);
+    assert.deepEqual(jobs.trouble.map((t) => [t.label, t.is, t.refused, t.since, t.href]), [["Nightly review", "failed", false, false, `/system?job=nightly&run=${failed}`], ["Digest", "check", true, true, `/system?job=digest&run=${degraded}`]]);
     assert.deepEqual([v.failing.value, v.failing.latest?.label], [1, "Nightly review"]);
   });
 
   await check("Health: a weekly job's last run counts until it runs again, however old it is", async () => {
     let dots: string[] = [];
-    const weekly = async () => { const v = await load(); dots = [...v.health.jobs!.dots].sort(); return [v.failing.value, ...v.health.jobs!.trouble.filter((t) => t.job === "weekly").map((t) => [t.is, t.since, t.href])]; };
+    const weekly = async () => { const v = await load(); dots = [...v.health.jobs!.dots].sort(); return [v.failing.value, ...v.health.jobs!.trouble.filter((t) => t.job === "weekly").map((t) => [t.is, t.since, t.href, ...(t.refused ? ["refused"] : [])])]; };
     const look = ran("weekly", "success", 70, { degraded: true });
     assert.deepEqual(await weekly(), [1, ["check", false, `/system?job=weekly&run=${look}`]]);
     const failed = ran("weekly", "failed", 50), named = ["failed", false, `/system?job=weekly&run=${failed}`];
@@ -342,11 +342,11 @@ async function main() {
     const both = await load();
     fs.rmSync(at(".dodd/feedback"));
     fs.rmSync(at(".dodd/knowledge-updates"), { recursive: true });
-    assert.deepEqual([open.waiting.partial, /gone/.test(open.waiting.note), Object.values(open.missing).flat(), open.projects!.unsure], [false, false, [], false], "both can be declined");
+    assert.deepEqual([open.waiting.partial, /removed/.test(open.waiting.note), Object.values(open.missing).flat(), open.projects!.unsure], [false, false, [], false], "both can be declined");
     assert.equal(v.waiting.partial, true);
-    assert.match(v.waiting.note, / · 1 interrupted knowledge update of a project that is gone$/);
+    assert.match(v.waiting.note, / · 1 update of a removed project$/);
     assert.deepEqual([Object.values(v.missing).flat(), v.projects!.unsure], [[], false]);
-    assert.match(both.waiting.note, / · The feedback reports can't be read · 1 interrupted knowledge update of a project that is gone$/, "it hides no fault");
+    assert.match(both.waiting.note, / · The feedback reports can't be read · 1 update of a removed project$/, "it hides no fault");
     assert.deepEqual(parts(await load()), well);
   });
   await check("feedback reports that can't be read: the number says so, and nothing else of the page is unsure", async () => {

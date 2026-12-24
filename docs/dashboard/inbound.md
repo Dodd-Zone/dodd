@@ -5,7 +5,7 @@ This takes the place of "Inbound `/inbound`" in [dashboard.md](../dashboard.md) 
 `/inbound` lists what the installed sources report (frames `0045`, `0047`), a list page of the page kit
 (`components/inbound/InboundList.tsx`, `lib/pages/inbound.ts`). The core ships no source: a module adds one
 ([modules-and-packs.md](../modules-and-packs.md), "Inbound identity and actions"), and a source that a pack page lists is on that
-page, not here. With no source at all the page says "No sources are connected yet"; a module connects one by declaring it under
+page, not here. With no source at all the page says "No sources are connected yet" and that a pack adds one; a module connects one by declaring it under
 `contributes.inbound` in its `dodd.module.yaml`.
 
 - **Groups:** one for each source, with how it was read ("read 4 min ago", "read in part", "could not read", "out of date"). A source
@@ -32,7 +32,7 @@ page, not here. With no source at all the page says "No sources are connected ye
   (`POST /api/inbound/promote`, `lib/data/inbound-tasks.ts`). From then on the record shows the task and its status in place of the
   button, also when the task is done; a task in the trash doesn't count. Two presses or two tabs give one task. A refusal says why
   and makes nothing: the source no longer sends the record, the source or the tasks can't be read, or something else is writing
-  tasks. While a task file can't be read, the record says that it may have a task already. Nothing changes at the source.
+  tasks. While a task file can't be read, the record says that it may have a task already, and Details names the file. Nothing changes at the source.
 - **Archive in Dodd** hides the record here, and from Review, until the source shows newer activity. Nothing changes at the source.
   The message after it has **Undo**, and an archived record has **Restore**. Archiving what is archived already changes nothing, so
   two tabs or two presses leave one entry, and either Undo takes it back. The archive is `.dodd/inbound/archive.json`; while that
