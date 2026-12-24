@@ -5,21 +5,29 @@ This takes the place of "Inbound `/inbound`" in [dashboard.md](../dashboard.md) 
 `/inbound` lists what the installed sources report (frames `0045`, `0047`), a list page of the page kit
 (`components/inbound/InboundList.tsx`, `lib/pages/inbound.ts`). The core ships no source: a module adds one
 ([modules-and-packs.md](../modules-and-packs.md), "Inbound identity and actions"), and a source that a pack page lists is on that
-page, not here.
+page, not here. With no source at all the page says "No sources are connected yet"; a module connects one by declaring it under
+`contributes.inbound` in its `dodd.module.yaml`.
 
 - **Groups:** one for each source, with how it was read ("read 4 min ago", "read in part", "could not read", "out of date"). A source
   that failed, was read only in part or was never read is named above the list with its reason and Retry, whatever rows are drawn;
   it never reads as a source with no records, and the count is then "at least". One whose rows were all read but are old (its job is
   switched off, say) says why in its group's header. A source's own table note stands at the top of its group.
-- **A row:** the source, the title, a project where the source gives one, the time of its last activity, and its state: **Open**,
-  **Owner decision** (the source asked for one, so it is an item of Review, too), **Returned** (it was archived and shows new
+- **A row:** the source (for a record of a repository, a key like `owner/repo#12`, the repository's name, with its
+  owner where two have the same name), the title, a project
+  where the source gives one, the time of its last activity, and its state: **Open**, what the source asks the owner to decide in
+  the words its item has in Review (**Decision requested** where it gives none), **Returned** (it was archived and shows new
   activity, for three days) or **Archived**.
 - **Filters:** search (title, key, source and project), Source, Status (**Active** by default, Returned, Archived) and, where a
-  source declares filters of its own, Filter. The address holds them: `?q=`, `?source=`, `?status=`, `?filter=`. An old `?tab=`
+  source declares filters of its own, **Show**. The address holds them: `?q=`, `?source=`, `?status=`, `?filter=`. An old `?tab=`
   address is answered as `?source=`.
 - **The record** (`?record=<source>:<key>`, `components/inbound/InboundRecordPanel.tsx`) stands beside the list, on a phone in its
-  place: what the source says about it (its line under the title, columns, facts, texts and commands), **Open at** the source, **Open in Review** for a
-  decision request, **Make a task** and **Archive in Dodd**. Opening it writes nothing.
+  place: what the source says about it (its line under the title, then its facts, texts and commands), **Open at** the source,
+  **Open in Review** for a decision request, **Make a task** and **Archive in Dodd**. Opening it writes nothing. The facts are the
+  source's table columns and its own facts; a record of a repository says Repository, Number and Kind first (**Your pull
+  request** where the source says it is yours; a kind of the source's own stays as it wrote it). Left out: the column that repeats
+  the title, a column the table hides because every row says the same, and `#` where the number stands already. A time reads as
+  in the row. **Open in Review** opens that item (`/review?item=inbound:<source>/<key>`; for an archived record,
+  in Review's history).
 - **Make a task** copies the record into one task: its title, its text as a quote, a link back where it has a web address, and its project where Dodd knows it (else the default project of the task settings)
   (`POST /api/inbound/promote`, `lib/data/inbound-tasks.ts`). From then on the record shows the task and its status in place of the
   button, also when the task is done; a task in the trash doesn't count. Two presses or two tabs give one task. A refusal says why
