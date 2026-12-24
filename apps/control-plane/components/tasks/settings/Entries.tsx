@@ -80,7 +80,7 @@ export function Entries({ list, rows, made, saved, counts, wrong, onChange }: Pr
     <>
       <EditableCollection
         label={TITLES[list]} noun={NOUN[list]} noReplacement={list === "priorities" ? NO_PRIORITY : undefined} hideLabel as={Link} items={items}
-        onAdd={() => onChange([...rows, { key: newKey(rows, made), id: "", label: "", ...(list === "statuses" ? { category: "open" as const } : {}) }])}
+        onAdd={() => onChange([...rows, { key: newKey(rows, made, list), id: "", label: "", ...(list === "statuses" ? { category: "open" as const } : {}) }])}
         onRename={(key, label) => change(key, { label })} onMove={move} onRemove={remove} onRestore={(key) => change(key, { to: undefined, gone: undefined })}
       />
       {wrong[""] ? <p data-part="wrong" role="alert">{wrong[""]}</p> : null}

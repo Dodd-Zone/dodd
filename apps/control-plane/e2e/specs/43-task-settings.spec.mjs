@@ -438,6 +438,8 @@ flow("task-settings.left-early", { server: "empty", kinds: ["desktop"] }, async 
   await page.goto(url());
   await button(page, "Add priority").click();
   await names(page, "Priority").last().fill("Some day");
+  await button(page, "Add status").click();
+  await names(page, "Status").last().fill("Review");
   let go;
   const held = new Promise((open) => { go = open; });
   await page.route("**/api/tasks/settings", async (route) => {
@@ -449,12 +451,13 @@ flow("task-settings.left-early", { server: "empty", kinds: ["desktop"] }, async 
   await save(page);
   await says(page, "Saving…");
   await page.reload();
-  await says(page, "Unsaved: Some day added");
+  await says(page, "Unsaved: Review added, Some day added");
   assert.equal(read(FILE), SETTINGS);
   go();
   await saved(/label: Some day/);
   await page.reload();
   await eventually(async () => assert.deepEqual(await values(names(page, "Priority")), ["Urgent", "Normal", "Later", "Some day"]));
+  assert.deepEqual(await values(names(page, "Status")), ["Backlog", "To do", "Doing", "Waiting", "Blocked", "Done", "Review"]);
   await eventually(async () => assert.deepEqual(await page.evaluate(() => Object.keys(localStorage).filter((name) => name.includes("task-settings"))), []));
   assert.equal(await form(page).getByText(/Unsaved|changed elsewhere/).count(), 0);
   assert.equal(read(FILE).match(/some-day/g).length, 1);

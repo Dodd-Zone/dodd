@@ -55,6 +55,20 @@ test("a new entry that was saved before its answer came is there once, and nothi
   assert.deepEqual(changesOf(stored, draft, usage, made).words, ["Some day added"]);
 });
 
+// A review of #427: both had the key +1, and the status came back under the id of the priority.
+test("a new status and a new priority of one save each keep their own id", () => {
+  const add = (list: ListName, label: string, draft?: Draft) => typed(list, (rows) => [...rows, { key: newKey(rows, {}, list), id: "", label, ...(list === "statuses" ? { category: "active" as const } : {}) }], draft);
+  // The priority "Done" has the id of a stored status.
+  for (const priority of ["Some day", "Done"]) {
+    const draft = add("priorities", priority, add("statuses", "Review"));
+    const { settings, made } = saveOf(stored, draft);
+    const now = { ...stored, ...settings } as LoadedSettings;
+    for (const list of ["statuses", "priorities"] as const) assert.equal(textOfRows(rowsOver(now, list, draft[list], made)), draftOf(now)[list], `${priority}: ${list}`);
+    assert.deepEqual(saveOf(now, draft, made).settings, settings, "saved again it is the same");
+    assert.deepEqual(changesOf(now, draft, usage, made).words, []);
+  }
+});
+
 test("a removed status that tasks use names where they go, and the Save bar says so", () => {
   const draft = typed("statuses", patch("blocked", { to: "waiting" }));
   const sent = saveOf(stored, draft);
@@ -124,7 +138,7 @@ test("an id may be a word that every object knows", () => {
 
 test("a new one gets an id from its name that no other has, also as the replacement", () => {
   const rows = rowsOfText(before.statuses);
-  const key = newKey(rows, {});
+  const key = newKey(rows, {}, "statuses");
   const draft = typed("statuses", (now) => [...patch("blocked", { to: key })(now), { key, id: "", label: "In review", category: "active" }]);
   const sent = saveOf(stored, draft);
   assert.equal(sent.settings.statuses.at(-1)!.id, "in-review");
@@ -135,7 +149,7 @@ test("a new one gets an id from its name that no other has, also as the replacem
     const made = saveOf(stored, typed(list, (now) => [...now, { key: "+1", id: "", label: "A very long name of exactly forty letter" }])).settings;
     assert.ok(TaskSettingsSchema.safeParse(made).success, "the store takes the longest name");
   }
-  assert.equal(newKey([{ key: "+3", id: "", label: "" }], { "+7": "x" }), "+8", "never the key of one that was saved before");
+  assert.equal(newKey([{ key: "+s3", id: "", label: "" }], { "+s7": "x", "+p9": "y" }, "statuses"), "+s8", "never the key of one that was saved before");
 });
 
 // Row 5 of the finds: what is typed was lost with the answer of a slow save, and with whatever another tab had saved.

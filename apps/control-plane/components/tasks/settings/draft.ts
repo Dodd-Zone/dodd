@@ -104,10 +104,11 @@ export function idsOf(rows: readonly SettingRow[], list: ListName): Record<strin
   return ids;
 }
 
-/** A name for a new row that no other row has, or had before it was saved. */
-export function newKey(rows: readonly SettingRow[], made: Made): string {
-  const used = [...rows.map((row) => row.key), ...Object.keys(made)].flatMap((key) => (/^\+\d+$/.test(key) ? [Number(key.slice(1))] : []));
-  return `+${Math.max(0, ...used) + 1}`;
+/** A name for a new row that no other row has, or had before it was saved, also not one of the other list: "+s1", "+p1". */
+export function newKey(rows: readonly SettingRow[], made: Made, list: ListName): string {
+  const mine = `+${list[0]}`;
+  const used = [...rows.map((row) => row.key), ...Object.keys(made)].flatMap((key) => (key.startsWith(mine) && /^\d+$/.test(key.slice(2)) ? [Number(key.slice(2))] : []));
+  return `${mine}${Math.max(0, ...used) + 1}`;
 }
 
 const stays = (row: SettingRow) => row.to === undefined && !row.gone;

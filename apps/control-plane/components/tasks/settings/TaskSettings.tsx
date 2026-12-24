@@ -24,7 +24,7 @@ import { ApiError, getTaskSettings, getTaskUsage, type LoadedSettings } from "@/
 import { useTyped } from "@/lib/typed-text";
 import { changesOf, draftOf, madeOf, movedWords, NAMES, problemsIn, refusalOf, rowsOver, same, saveOf, textOfRows, unusable, untouched, type Draft, type ListName, type Made } from "./draft";
 import { Entries } from "./Entries";
-import { saveSettings } from "./save-settings";
+import { KEPT, saveSettings } from "./save-settings";
 import { Strays } from "./Strays";
 import { Trash } from "./Trash";
 
@@ -135,7 +135,7 @@ function SettingsForm({ page, usage: read, children }: { page: Readable; usage: 
         const read = await getTaskSettings().catch(() => null);
         if (read?.settings && !unusable(read.settings) && same(read.settings, sent.settings)) return { sent, answer: { ...read, movedBy: null, notMoved: [] } };
       }
-      else dropMade(sent.made);
+      else if (e instanceof ApiError || (e instanceof Error && e.message === KEPT)) dropMade(sent.made); // refused: nothing of it is saved
       if (!(e instanceof ApiError) || !e.issues.length) throw e;
       const no = refusalOf(e.issues, sent);
       return refuse(no.at, no.words);
