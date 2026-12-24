@@ -30,6 +30,20 @@ export function splitFrontmatter(raw) {
 
 /** Characters a header may have when it is written out as JSON. Real notes stay far below it. */
 const MAX_HEADER_CHARS = 100_000;
+/** Why a header above the limit is not read or written. It names no path and nothing of the file, so a page shows it as it is. */
+export const HEADER_TOO_LARGE = `the header is too large (more than ${MAX_HEADER_CHARS.toLocaleString("en-US")} characters when written out)`;
+
+export class HeaderTooLargeError extends Error {
+  constructor() {
+    super(HEADER_TOO_LARGE);
+    this.name = "HeaderTooLargeError";
+  }
+}
+
+// The dashboard makes a Date of such a text, the other readers keep it: both count it as a Date written out, with its time.
+const DATE = /^\d{4}-\d\d?-\d\d?(?:(?:[Tt]|[ \t]+)\d\d?:\d\d:\d\d(?:\.\d*)?(?:[ \t]*(?:Z|[-+]\d\d?(?::\d\d)?))?)?$/;
+const DATE_CHARS = '"2026-01-01T00:00:00.000Z"'.length;
+const isDate = (value) => value instanceof Date || (typeof value === "string" && value.length <= 40 && DATE.test(value));
 
 /** Whether `data` stays within the limit when it is written out. The measuring stops at the limit. */
 function fitsWrittenOut(data) {
@@ -38,8 +52,9 @@ function fitsWrittenOut(data) {
   const text = (s) => (s.length > left ? Infinity : JSON.stringify(s).length);
   while (todo.length) {
     const value = todo.pop();
-    if (typeof value === "string") left -= text(value);
-    else if (!value || typeof value !== "object" || value instanceof Date) left -= JSON.stringify(value)?.length ?? 0;
+    if (isDate(value)) left -= DATE_CHARS;
+    else if (typeof value === "string") left -= text(value);
+    else if (!value || typeof value !== "object") left -= JSON.stringify(value)?.length ?? 0;
     else if (ArrayBuffer.isView(value)) left -= value.byteLength * 4; // each byte as a number and a comma
     else {
       const list = Array.isArray(value) ? value : value instanceof Map ? [...value].flat() : value instanceof Set ? [...value] : null;
@@ -64,7 +79,7 @@ function fitsWrittenOut(data) {
 }
 
 function measured(data) {
-  if (!fitsWrittenOut(data)) throw new Error(`the header is too large: written out it has more than ${MAX_HEADER_CHARS.toLocaleString("en-US")} characters`);
+  if (!fitsWrittenOut(data)) throw new HeaderTooLargeError();
   return data;
 }
 
@@ -77,17 +92,21 @@ function parse(parts, timestamps) {
 // A header above the limit throws, as one that can't be parsed does: every reader already names such a file.
 export const readData = (parts, timestamps = false) => measured(parse(parts, timestamps));
 
-/** Throws for a text whose header is above the limit. One that can't be parsed has no size: it passes. */
+/** Whether the header of this text is above the limit for one of the readers. One that can't be read for another reason has no size. */
+export function isHeaderTooLarge(raw) {
+  return [true, false].some((timestamps) => {
+    try {
+      const parts = splitFrontmatter(raw);
+      if (parts) readData(parts, timestamps);
+      return false;
+    } catch (err) {
+      return err instanceof HeaderTooLargeError;
+    }
+  });
+}
+
 function refuseTooLarge(raw) {
-  const parts = splitFrontmatter(raw);
-  if (!parts) return;
-  let data;
-  try {
-    data = parse(parts, true);
-  } catch {
-    return;
-  }
-  measured(data);
+  if (isHeaderTooLarge(raw)) throw new HeaderTooLargeError();
 }
 
 export function parseFrontmatter(raw) {

@@ -824,6 +824,27 @@ try {
       }
     }
   }
+  // A log that is there with such a header is not replaced: by none of the four kinds, and a dry run says so, too.
+  for (const kind of ["summary", "handoff", "interaction-log", "learnings"] as const) {
+    const file = join(lw, sharedDir, `${kind}.md`);
+    for (const [name, mark] of [["", ""], [" behind a byte order mark", String.fromCharCode(0xfeff)]]) {
+      const large = mark + covers(`session_id: ${a1}\n${notes(1300)}`, "Kept.");
+      writeFileSync(file, large);
+      for (const dry_run of [true, false]) {
+        r = res(writeSessionLog(lw, { session_id: a1, kind, content: covers(`session_id: ${a1}\n`, "New."), home: "missions/remote", dry_run }));
+        check(`a ${kind} that is there with a header above the limit${name} is not replaced${dry_run ? ", as a dry run says" : ""}`, r.err && /there.*too large.*nothing was changed/i.test(r.v.error) && readFileSync(file).equals(Buffer.from(large)), JSON.stringify(r.v).slice(0, 300));
+      }
+    }
+    // Only the size is a reason: a small header that is no valid YAML is taken and replaced as before.
+    for (const [name, rows] of [["names a value that is not there", "goal: *soon"], ["repeats a small value often", `a: &a x\nb: [${Array(120).fill("*a").join(", ")}]`], ["is broken", "goal: a: b"]]) {
+      const odd = covers(`session_id: ${a1}\n${rows}\n`, "Odd.");
+      writeFileSync(file, covers(`session_id: ${a1}\n`, "Mine."));
+      r = res(writeSessionLog(lw, { session_id: a1, kind, content: odd, home: "missions/remote" }));
+      check(`a ${kind} whose small header ${name} is written`, !r.err && readFileSync(file, "utf8") === odd, JSON.stringify(r.v).slice(0, 300));
+      r = res(writeSessionLog(lw, { session_id: a1, kind, content: covers(`session_id: ${a1}\n`, "Mine."), home: "missions/remote" }));
+      check(`and is replaced as before`, !r.err && r.v.replaced === true && readFileSync(file, "utf8") === covers(`session_id: ${a1}\n`, "Mine."), JSON.stringify(r.v).slice(0, 300));
+    }
+  }
   const many = Array.from({ length: 60 }, (_, i) => `cccc${String(i).padStart(4, "0")}-0000-1111-2222-333344445555`);
   r = res(writeSessionLog(lw, { session_id: a1, kind: "summary", content: covers(`session_id: ${a1}\nsession_ids: [${many.join(", ")}]\n`, "Many.") }));
   check("a long list of sessions gets no second session_id row", !r.err && readFileSync(join(lw, sharedDir, "summary.md"), "utf8").match(/^session_id:/gm)?.length === 1, JSON.stringify(r.v));
