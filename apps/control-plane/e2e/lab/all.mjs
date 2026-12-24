@@ -1,5 +1,5 @@
 // Every state of every page, in parts for several runners. It takes minutes, so a run that doesn't ask for it by name leaves it out:
-//   gh workflow run browser-specs.yml --ref <branch> -f specs=lab-all-1        and the same with 2 and 3
+//   gh workflow run browser-specs.yml --ref <branch> -f specs=lab-all-1        and the same with 2, 3 and 4
 //   here: SPECS=lab-all-1 node apps/control-plane/e2e/run.mjs --only lab-all-1
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -20,7 +20,7 @@ export function labAll(part, parts) {
     lab.stdout.setEncoding("utf8").on("data", (text) => { said += text; });
     const code = await new Promise((resolve, reject) => lab.on("error", reject).on("close", resolve));
     console.log(said);
-    const bad = said.split("\n").filter((line) => line.startsWith("FAIL ") || line.includes(", with an error in the browser: "));
+    const bad = said.split("\n").filter((line) => line.startsWith("FAIL ") || line.includes(", with an error in the browser: ") || line.includes(", but "));
     for (const line of bad) await t.test(line.replace(/^\S+ +/, "").replace(/ \(\d+ ms\)/, ""), () => assert.fail("see its name"));
     assert.match(said, /^lab: \d+ of \d+ states reached$/m, `lab.mjs ended before its last state, exit code ${code}`);
     assert.ok(code === 0 || bad.length, `exit code ${code}`);
