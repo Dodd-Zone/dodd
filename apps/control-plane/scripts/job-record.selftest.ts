@@ -91,7 +91,7 @@ test("one job", async () => {
   runs.raw.exec("ALTER TABLE jobs_state RENAME TO jobs_away");
   const blind = await loadJob("content-review");
   runs.raw.exec("ALTER TABLE jobs_away RENAME TO jobs_state");
-  assert.deepEqual([blind.missing, blind.error, blind.state, blind.about!.runner, names(blind).includes("Run state")], [undefined, undefined, null, "claude", true]);
+  assert.deepEqual([blind.missing, blind.error, blind.state, blind.about!.runner, names(blind).includes("Job states and runs")], [undefined, undefined, null, "claude", true]);
   const kept = followJob(seen, blind);
   assert.deepEqual([kept.before, kept.state, kept.partial], [true, seen.state, blind.partial]);
   assert.deepEqual([followJob(kept, seen).before, followJob(seen, { ...blind, missing: true }).missing], [undefined, true]);

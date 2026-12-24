@@ -11,12 +11,18 @@
 .dodd-job[data-selected] > [data-part='main'] > [data-part='note'] { color: var(--dodd-color-text-secondary); }
 .dodd-job-none { color: var(--dodd-color-text-muted); }
 /* Each group is a list of its own: their columns line up because none is wider than another. The widths are those of JobsList.tsx. */
-@container (width > 960px) {
-  /* The newest run stands under the newest one of the others, also where there are fewer. */
-  .dodd-job [data-part='cell']:has(> .dodd-run-dots) { justify-content: end; }
+@container (width > 750px) {
   .dodd-job [data-part='cell']:nth-child(1) { max-width: 120px; }
   .dodd-job [data-part='cell']:nth-child(2) { max-width: 184px; }
   .dodd-job [data-part='cell']:nth-child(3) { max-width: 128px; }
+}
+/* On the second line the runs keep their place, too, where a job has no next run. */
+@container (750px < width <= 960px) {
+  .dodd-rows[data-wide] .dodd-row.dodd-job [data-part='cell']:nth-child(3):empty { display: flex; }
+}
+@container (width > 960px) {
+  /* The newest run stands under the newest one of the others, also where there are fewer. */
+  .dodd-job [data-part='cell']:has(> .dodd-run-dots) { justify-content: end; }
 }
 
 /* The question before all jobs are paused, on a line above the rows. */
@@ -42,9 +48,9 @@ main > .dodd-jobs-health { padding: 0 var(--frame-px) var(--dodd-space-xxl); }
   .dodd-row.dodd-job [data-part='cell']:nth-child(n)::before { display: none; }
   .dodd-row.dodd-job [data-part='cell']:nth-child(3):not(:empty)::before { display: inline; margin-inline: 0 var(--dodd-space-xs); }
 
-  /* Only the sources have a header there; one of a purpose shows while its jobs are folded away. */
-  .dodd-disclosure[data-variant='section'][open]:has(.dodd-job) > [data-part='header'] { display: none; }
-  .dodd-disclosure[data-variant='section'][open]:has(.dodd-job) > [data-part='content'] { margin-block: 0; }
+  /* Only the sources have a header there; one of a purpose shows while its jobs are folded away, and stays once it was opened by hand. */
+  .dodd-disclosure[data-variant='section'][open]:not(.dodd-opened):has(.dodd-job) > [data-part='header'] { display: none; }
+  .dodd-disclosure[data-variant='section'][open]:not(.dodd-opened):has(.dodd-job) > [data-part='content'] { margin-block: 0; }
   .dodd-disclosure[data-variant='section']:has(.dodd-job) + .dodd-disclosure[data-variant='section'] { margin-top: var(--dodd-space-sm); }
 }
 

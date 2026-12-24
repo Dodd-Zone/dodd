@@ -7,7 +7,8 @@ This takes the place of "The open job" in [dashboard.md](../dashboard.md), "Syst
 - **The open job** (`?job=<name>`, frames `0047`, `0049`; `components/jobs/job-kind.tsx`) is a record of the page kit. From top to bottom:
   - its name, state, source and what runs it, by the same rules as the row;
   - **Needs attention**, only when something is wrong: failed (how often in a row, and why), late, a schedule or a definition that
-    can't be used, tools that were refused to the agent, a restart that is needed;
+    can't be used, tools that were refused to the agent, a restart that is needed. A job whose definition breaks while Dodd runs does
+    not start by itself until the file is correct;
   - **What it does**: one sentence, and the full `description` in a fold;
   - **Runs by itself**: the switch (writes `jobs.<name>.enabled`; switching on records the fire that just passed as skipped, so the job
     first runs at its next fire), since when it is on, and **Run now**. A job of an agent asks before it is turned on or run, and
@@ -26,7 +27,11 @@ This takes the place of "The open job" in [dashboard.md](../dashboard.md), "Syst
 - **What can't be read** is named at the top of the job, with Retry, and what was read before stays, marked as from before, without a
   switch or Run now. The switch, the schedule and the note stand in `dodd.config.yaml`: while that file can't be used, they are not known,
   and the defaults that the scheduler goes by then are not shown in their place. A job of a pack, and one whose folder nobody may look
-  into, is then "can't be read" and never "gone".
+  into, is then "can't be read" and never "gone". The list says the same: without that file no job can be paused or run by hand, so
+  "Pause all jobs" is not there.
+- **What came of it is said**, also to a screen reader: how a run of Run now ended, and that a schedule was saved.
+- **On a narrow list** (up to 750px) only the sources have a header. One of a purpose is there while its jobs are folded away, and stays
+  after it was opened by hand, so that it can be folded again.
 - **No answer to Run now** (the connection broke, or a proxy gave up waiting) is told as "the job may be running", not as "not run".
 
 In the end-to-end suite (dashboard.md, "End-to-end suite"):

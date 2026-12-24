@@ -44,7 +44,7 @@ export const P27 = {
     loading: { hold: "support-mail-read", expect: "Loading jobs", never: "support-mail-read" },
     empty: "not on this page: Dodd brings jobs of its own",
     "no-match": { url: "/system?q=nothing-like-it", expect: ["No jobs match these filters", "Clear filters"] },
-    "source-unreadable": { once: true, act: blind, expect: ["Some of this page can't be read: Run state", "State unknown"] },
+    "source-unreadable": { once: true, act: blind, expect: ["Some of this page can't be read: Job states and runs", "State unknown"] },
     unreadable: { change: ({ block }) => block("packs/studio-tools/modules"), expect: ["Jobs can't be read", "Retry"], never: "content-review" },
     "old-data": {
       once: true,

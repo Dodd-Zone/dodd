@@ -41,7 +41,7 @@ export function JobSchedule({ job, ...at }: { job: RecordView<JobRecord>; level:
     say("");
     await change(() => setJobSchedule(job.id, cron, zone).then((r) => { skipped = r.skippedCatchup; }, (err: unknown) => { failed = err; throw err; }), `The schedule of “${job.name}” was not changed`);
     if (failed !== undefined) throw new Error(whyNot(failed));
-    say(skipped ? "Saved. A run that this change made look missed was recorded as skipped." : "");
+    say(`Saved.${skipped ? " A run that this change made look missed was recorded as skipped." : ""}`);
   };
 
   return (

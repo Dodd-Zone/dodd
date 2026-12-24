@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { loadWorkspaceConfig, unreadableDefinitions, type LoadedWorkspaceConfig, type RestartReason } from "@dodd/jobs";
 import { ROOT, WORKSPACE_ROOT } from "@/lib/config";
+import { recheckContributions } from "@/lib/data/contributions";
 import { runningFacts } from "@/lib/data/job-facts";
 import { listPacks } from "@/lib/data/packs";
 import { inJobOrder, sourceForDir, type JobSource } from "@/lib/job-groups";
@@ -92,9 +93,12 @@ const readsInto = (partial: PageError[]) => <T,>(name: string, without: string, 
 function readJobs(only?: string): JobsView & { partial: PageError[] } {
   const partial: PageError[] = [];
   const read = readsInto(partial);
-  const packs = read("Packs", "All jobs stand under Core.", () => listPacks().map(({ id, label, dir }) => ({ id, label, dir })), []);
+  const packs = read("Packs", "All jobs stand under Core.", () => {
+    recheckContributions(); // the definitions are read anew, too: one that knows its pack and one that doesn't would stand in two places
+    return listPacks().map(({ id, label, dir }) => ({ id, label, dir }));
+  }, []);
   const found = definitions();
-  const { states, restart, paused, configError } = read("Run state", "Which jobs are on, whether all are paused, their schedules and their runs are not known.", () => ({
+  const { states, restart, paused, configError } = read("Job states and runs", "Which jobs are on, whether all are paused, their schedules and their runs are not known.", () => ({
     states: new Map(jobsWithState(only).map((s) => [s.name, s as JobState])),
     restart: restartReasons(found.jobs),
     paused: allJobsPaused() as boolean | null,
