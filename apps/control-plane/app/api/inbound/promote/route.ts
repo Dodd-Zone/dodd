@@ -5,18 +5,20 @@
 // a source can't be read. The row is read from its source here: the request only names it, and may give the task
 // another title or project. Nothing is sent to, or changed at, the item's source.
 
+import fs from "node:fs";
 import path from "node:path";
 
 import { NextResponse } from "next/server";
 
 import { parseInboundItemId } from "@dodd/core-lib/inbound-contract";
+import { loadWorkspaceConfig } from "@dodd/jobs";
 import { StoreBusyError, TaskValidationError } from "@dodd/tasks";
 
-import { CACHE_ROOT } from "@/lib/config";
+import { CACHE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { sameOriginBrowserRequest } from "@/lib/dashboard-request";
-import { closed, contributions, sourcesShut } from "@/lib/data/contributions";
+import { contributions, shutModules } from "@/lib/data/contributions";
 import { buildPackSources, collapseDuplicateRows, listedOnPage, type InboundRow } from "@/lib/data/inbound";
-import { InboundUnreadableError, promoteItem } from "@/lib/data/inbound-tasks";
+import { InboundUnreadableError, isMissing, promoteItem } from "@/lib/data/inbound-tasks";
 import { withDeadline } from "@/lib/deadline";
 import { invalidateLinkCache } from "@/lib/links";
 import { makeLogger } from "@/lib/logger";
@@ -26,6 +28,26 @@ const SOURCE_WAIT_MS = 10_000;
 
 const answer = (body: Record<string, unknown>, status: number) => NextResponse.json(body, { status });
 const notLoaded = () => answer({ error: "That item isn't loaded." }, 404);
+
+/** Is the file there and closed to us, or does a file stand where one of its folders belongs? */
+function closed(file: string): boolean {
+  try {
+    fs.statSync(file);
+    return false;
+  } catch (error) {
+    // Windows says "not there" for a path below a file, so the folders are asked, up to the first that is there.
+    if (!isMissing(error) && (error as NodeJS.ErrnoException).code !== "ENOTDIR") return true;
+  }
+  for (let dir = path.dirname(file); dir !== path.dirname(dir); dir = path.dirname(dir)) {
+    try {
+      fs.readdirSync(dir);
+      return false;
+    } catch (error) {
+      if (!isMissing(error)) return true;
+    }
+  }
+  return false;
+}
 
 /** The row as its source gives it now. Throws InboundUnreadableError when the source can't say. */
 async function itemOf(source: string, key: string): Promise<{ row: InboundRow; label: string } | null> {
@@ -40,7 +62,9 @@ async function itemOf(source: string, key: string): Promise<{ row: InboundRow; l
   // Only what GET /api/inbound lists: not a source of the Pulse page or of a pack's own page.
   if (declared && (declared.page !== "inbound" || listedOnPage(source))) return null;
   if (!declared) {
-    if (found.sourcesUnread || sourcesShut()) throw new InboundUnreadableError("The list of Inbound sources can't be read in full.");
+    // The config says where modules are. Its loader answers a damaged file with an error, a closed one with silence.
+    const config = loadWorkspaceConfig(WORKSPACE_ROOT);
+    if (found.sourcesUnread || config.error || closed(config.path) || shutModules()) throw new InboundUnreadableError("The list of Inbound sources can't be read in full.");
     return null;
   }
   const failed = new InboundUnreadableError(`${declared.label} can't be read.`);

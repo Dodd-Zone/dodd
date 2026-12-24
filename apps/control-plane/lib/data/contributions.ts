@@ -114,7 +114,7 @@ export function shutModules(): boolean {
   });
 }
 
-/** Is the file there and closed to us, or does a file stand where one of its folders belongs? */
+/** Is the file there and closed to us, or does a file stand where one of its folders belongs? "Make a task" (app/api/inbound/promote/route.ts) has the same rule of its own. */
 export function closed(file: string): boolean {
   try {
     fs.statSync(file);
