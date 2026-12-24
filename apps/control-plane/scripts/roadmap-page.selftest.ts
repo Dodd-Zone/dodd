@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { barOf, driftWords, lateDays, markOf, matches, prWords, stepsOf, totalWords, type Step, type Stream } from "../lib/roadmap-view";
+import { wordsOf } from "../lib/roadmap-words";
 
 // Next's bundler gives a server file this part of next/navigation; plain Node would load the browser's.
 registerHooks({ resolve: (name, context, next) => next(name === "next/navigation" ? "next/dist/client/components/navigation.react-server.js" : name, context) });
@@ -52,6 +53,22 @@ function counting() {
   assert.equal(prWords({ href: "x", number: 7 }, now, ago), "PR #7 not checked");
 }
 
+// The marks go; words, addresses and signs that only look like marks stay.
+{
+  for (const [text, words] of [
+    ["Proof: [CI run](https://ci.example.com/runs/42)", "Proof: CI run (https://ci.example.com/runs/42)"],
+    ["[https://example.com/a_(b)](https://example.com/a_(b)), <https://example.com>", "https://example.com/a_(b), https://example.com"],
+    ["See [the `plan`](content/plan.md)", "See the plan (content/plan.md)"],
+    ["**Done:** _all_ of *it*, ~~not~~ **`a*b*`**.", "Done: all of it, not a*b*."],
+    ["`**kept**` and ``a`b``", "**kept** and a`b"],
+    ["two\n  lines", "two lines"],
+    ["**.env** and **~60%**, *(maybe)*, [the plan](plan.txt)", ".env and ~60%, (maybe), the plan (plan.txt)"],
+  ]) assert.equal(wordsOf(text!), words);
+  for (const text of ["> 5 retries fail", "- 20% fee", "+ 3 days buffer", "# of open refunds: 4", "Call handlers[type](event) twice", "the [type](event)", "5 * 3 * 2", "a*b*c", "**/*.ts, *.js *", "*/5 * * * *", "Lint *.ts and src/*", "Delete *.log in tmp/* first", "Copy *.yaml, then check config/*.", "Lint **/*.ts and lib/**", "Move *tmp and src/*", "_app and pages/_", "snake_case_name, __init__.py", "a ` alone", "1. first", "x < 3 > y"]) assert.equal(wordsOf(text), text);
+  const long = "word `code` ".repeat(400);
+  assert.equal(wordsOf(long), "word code ".repeat(400).trim(), "a long text stays whole");
+}
+
 const stream = (id: string, items: string, extra = "") => put(`content/roadmaps/pay/streams/${id}.yaml`, `stream: ${id}\ntitle: ${id.toUpperCase()}\n${extra}phases:\n  - id: "1"\n    title: Work\n    items:\n${items}`);
 
 function write() {
@@ -61,12 +78,12 @@ function write() {
   put("content/tasks/T-0001-a.md", "---\nid: T-0001\ntitle: Retry\nstatus: todo\nowner: me\ndue: 2026-01-01\n---\n");
   put("content/tasks/T-0002-b.md", "---\nid: T-0002\ntitle: [\n---\n");
   stream("alpha", [
-    '      - { step: "1.1", title: Retry, status: done, task: T-0001 }',
+    '      - { step: "1.1", title: "Retry with `--limit`", status: done, task: T-0001, note: "Proof: **3 of 3**, see `out/*.log`" }',
     '      - { step: "1.2", title: Broken, status: todo, task: T-0002 }',
     '      - { step: "1.3", title: Gone, status: todo, task: T-0999 }',
     '      - { step: "1.4", title: Shelved, status: dropped }',
     "",
-  ].join("\n"), "mission: content/missions/2026-12-01-payouts/README.md\nnext: [Ship it]\n");
+  ].join("\n"), "mission: content/missions/2026-12-01-payouts/README.md\nsummary: The `payouts` that [fail](https://example.com)\nnext: [Ship it]\n");
   stream("beta", '      - { step: "1.1", title: Other, status: todo, links: ["content/notes.md", "javascript:alert(1)", "https://example.com/a"] }\n');
   put("content/roadmaps/flat/README.md", "---\ntype: roadmap\ntitle: Flat\n---\n");
   put("content/roadmaps/flat/roadmap.yaml", "streams: [\n");
@@ -86,8 +103,10 @@ async function loading() {
   const [alpha, beta] = view.streams;
   assert.deepEqual([alpha!.done, alpha!.total, beta!.total], [1, 3, 1]);
   assert.deepEqual(alpha!.mission, { title: "Payouts reliability", href: "/missions?mission=2026-12-01-payouts" });
+  assert.equal(view.mission, undefined, "one stream names it: it stands there");
   assert.ok(alpha!.next && alpha!.next.includes("Ship it"));
   const steps = stepsOf(alpha!);
+  assert.deepEqual([alpha!.summary, steps[0]!.title, steps[0]!.note], ["The payouts that fail (https://example.com)", "Retry with --limit", "Proof: 3 of 3, see out/*.log"], "no marks");
   assert.match(steps[0]!.drift ?? "", /T-0001/);
   assert.match(steps[1]!.task?.lost ?? "", /can't be read/);
   // Not found by its reference, while a task file can't be read: it may be that one.
@@ -98,6 +117,19 @@ async function loading() {
   const flat = await loadRoadmapPage("flat");
   assert.deepEqual([flat.damaged, flat.streams.length, flat.partial.length], [true, 0, 1]);
   assert.equal((await loadRoadmapPage("nope")).missing, true);
+
+  // All streams of one mission: the header says it once. One that names none: each says its own, because the header would speak for that one, too.
+  put("content/roadmaps/twice/README.md", "---\ntype: roadmap\ntitle: Twice\n---\n");
+  const one = (id: string, mission: string) => put(`content/roadmaps/twice/streams/${id}.yaml`, `stream: ${id}\ntitle: "The \`${id}\`"\n${mission}phases:\n  - { id: "1", title: "**Now**", items: [] }\n`);
+  const payouts = "mission: content/missions/2026-12-01-payouts/README.md\n";
+  for (const id of ["one", "two", "three"]) one(id, payouts);
+  const twice = await loadRoadmapPage("twice");
+  assert.deepEqual([twice.mission?.title, twice.streams.length, twice.streams.filter((s) => s.mission).length], ["Payouts reliability", 3, 0]);
+  assert.deepEqual([twice.streams[0]!.title, twice.streams[0]!.phases[0]!.title], ["The one", "Phase 1 · Now"], "no marks in the titles");
+  one("three", "");
+  const { loadRoadmapPage: thrice } = await import("../lib/pages/roadmap");
+  const some = await thrice("twice");
+  assert.deepEqual([some.mission, some.streams.filter((s) => s.mission).length], [undefined, 2]);
 
   // A damaged stream is named, without a path of this computer, and the other one stands.
   put("content/roadmaps/pay/streams/beta.yaml", "stream: [\n");

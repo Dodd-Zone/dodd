@@ -1,34 +1,68 @@
 "use client";
 
 // System > Jobs (frame 0047, phone 0048): are the scheduled jobs healthy, and when do they run next. Grouped by where a job comes from
-// and, inside that, by what it is for. A row opens the job beside the list. What a row's state is, and what ?status= finds, is one rule:
+// and, inside that, by what it is for; the schedules that other tools keep come last (OutsideGroup.tsx). A row opens the job beside the list. What a row's state is, and what ?status= finds, is one rule:
 // lib/job-health.ts. Pinned by scripts/jobs-list.selftest.ts and e2e/specs/33-jobs-list.spec.mjs.
 
 import { useRouter } from "next/navigation";
 import { InlineAlert, Row, RowFact, RunDots, Status, type RunState } from "@dodd/ui";
-import { ListPage, type RowClock } from "@/components/page/ListPage";
+import { ListPage, type ListGroups, type RowClock } from "@/components/page/ListPage";
 import { useRecordPanel } from "@/components/page/RecordPanel";
 import type { Loading } from "@/components/page/use-page-view";
 import { refreshWhenBack } from "@/components/page/use-refresh";
 import { purposeOf } from "@/lib/job-groups";
 import { jobRunner, jobStatus, jobSummary, RESTART_NEEDED, whyOff } from "@/lib/job-health";
 import { scheduleWords, wouldRun } from "@/lib/job-schedule";
+import { groupCount, groupLabel, groupOfTool, isOutside, mayHoldMore, outsideAnswers, outsideSearch, OUTSIDE_TOOLS, TOOL_NAMES } from "@/lib/outside-rows";
 import type { JobsView, ListedJob } from "@/lib/pages/jobs";
 import { pick, search, several, type ListFields } from "@/lib/pages/list-spec";
 import { counted, firstNames } from "@/lib/pages/words";
 import type { JobRunBrief } from "@/lib/types";
-import { JOB } from "./job-kind";
 import { nextRun, RunnerTag } from "./job-words";
+import { LISTED } from "./listed-kind";
+import { OutsideJobRow, UnreadToolAlert } from "./OutsideGroup";
 import { PauseQuestion, usePauseAll } from "./PauseAll";
 
-const fieldsOf = (view: JobsView | undefined): ListFields<ListedJob> => ({
-  q: search("Search jobs", (j) => [j.name, j.id, jobSummary(j.about), purposeOf(j), j.about?.display.group, j.source.label, j.state?.note]),
-  status: pick("Status", { failing: "Failing", on: "On", off: "Off" }, (j) => jobStatus(j, j.starts).is),
-  source: several("Source", [...new Map((view?.rows ?? []).map((j) => [j.source.id, { value: j.source.id, label: j.source.label }])).values()], (j) => j.source.id),
-  runner: pick("Runner", { agent: "Agent", script: "Script" }, (j) => (j.about ? jobRunner(j.about).is : [])),
+/** A job of Dodd, or a schedule that another tool keeps (OutsideGroup.tsx). */
+type Listed = JobsView["rows"][number];
+const ownJobs = (rows: readonly Listed[]) => rows.filter((j): j is ListedJob => !isOutside(j));
+
+/** The sources of Dodd's jobs, then the other tools, also those that have nothing here or can't be read: a link may ask for one. */
+const sourcesOf = (rows: readonly Listed[]) => {
+  const own = new Map(ownJobs(rows).map(({ source: { id, label } }) => [id, { value: id, label }]));
+  return [...own.values(), ...OUTSIDE_TOOLS.filter((tool) => !own.has(tool)).map((tool) => ({ value: tool, label: TOOL_NAMES[tool] }))];
+};
+
+const fieldsOf = (view: JobsView | undefined): ListFields<Listed> => ({
+  q: search("Search jobs", (j) => (isOutside(j) ? outsideSearch(j) : [j.name, j.id, jobSummary(j.about), purposeOf(j), j.about?.display.group, j.source.label, j.state?.note])),
+  status: pick("Status", { failing: "Failing", on: "On", off: "Off" }, (j) => (isOutside(j) ? outsideAnswers(j).status : jobStatus(j, j.starts).is)),
+  source: several("Source", sourcesOf(view?.rows ?? []), (j) => (isOutside(j) ? outsideAnswers(j).source : j.source.id)),
+  runner: pick("Runner", { agent: "Agent", script: "Script" }, (j) => (isOutside(j) ? outsideAnswers(j).runner : j.about ? jobRunner(j.about).is : [])),
 });
 
-const groupOf = (j: ListedJob) => `${j.source.id}/${purposeOf(j)}`;
+const sourceGroup = (j: Listed) => (isOutside(j) ? groupOfTool(j.tool) : j.source.id);
+const groupOf = (j: Listed) => (isOutside(j) ? groupOfTool(j.tool) : `${j.source.id}/${purposeOf(j)}`);
+
+/** By source, and Dodd's own inside that by purpose. The other tools come last, each with its rows right under its name. */
+const groupsOf = (view: JobsView): ListGroups<Listed> => {
+  const unread = (group: string) => view.unread.find(({ tool }) => groupOfTool(tool) === group);
+  return {
+    of: groupOf,
+    head: (_, [first], found) => (isOutside(first!) ? null : { label: purposeOf(first!), count: found.length, nested: true, level: 3 }),
+    keep: "jobs:purposes",
+    within: {
+      of: sourceGroup,
+      head: (id, [first], found) => {
+        const tool = OUTSIDE_TOOLS.find((t) => groupOfTool(t) === id);
+        return tool ? { label: groupLabel(tool), ...groupCount(found.length, Boolean(unread(id))), level: 2 } : { label: (first as ListedJob).source.label, count: found.length, mono: true, level: 2 };
+      },
+      keep: "jobs:sources",
+      last: OUTSIDE_TOOLS.map(groupOfTool),
+      stands: (id, values) => { const one = unread(id); return Boolean(one && mayHoldMore(one.tool, fieldsOf(view), values)); },
+      top: (id, alert) => { const one = unread(id); return one ? <UnreadToolAlert unread={one} {...alert} /> : null; },
+    },
+  };
+};
 
 /** A run that was refused because the job was running already never started. */
 const runState = (r: JobRunBrief): RunState => (r.lockBusy ? "skipped" : r.status === "success" ? (r.degraded ? "degraded" : "ok") : r.status);
@@ -67,7 +101,7 @@ function goesOn(rows: ListedJob[]): string {
 }
 
 /** What holds for all jobs at once, and which of them have a schedule that can't be used. */
-function SchedulerAlerts({ view: { rows, scheduler, paused, configError } }: { view: JobsView }) {
+function SchedulerAlerts({ rows, view: { scheduler, paused, configError } }: { rows: ListedJob[]; view: JobsView }) {
   const on = rows.filter(isOn);
   const jobs = rows.every((j) => j.state || j.restart) ? `${counted(on.length, "job")} ${on.length === 1 ? "is" : "are"} on and will not start by ${on.length === 1 ? "itself" : "themselves"}` : "no job starts by itself";
   const wrong = on.filter((j) => j.state!.scheduleError);
@@ -87,7 +121,7 @@ function SchedulerAlerts({ view: { rows, scheduler, paused, configError } }: { v
 export function JobsList({ view }: { view?: Loading<JobsView> }) {
   const router = useRouter();
   const refresh = () => void refreshWhenBack(router);
-  const job = useRecordPanel(JOB);
+  const job = useRecordPanel(LISTED);
   const pause = usePauseAll(view, refresh);
   return (
     <ListPage<JobsView>
@@ -97,21 +131,19 @@ export function JobsList({ view }: { view?: Loading<JobsView> }) {
       fields={fieldsOf}
       layout={{ cells: [120, 184, 128, 172], wide: true }}
       skeleton={{ rows: 12, note: true, group: true }}
-      groups={{
-        of: groupOf,
-        head: (_, [first], found) => ({ label: purposeOf(first!), count: found.length, nested: true, level: 3 }),
-        keep: "jobs:purposes",
-        within: { of: (j) => j.source.id, head: (_, [first], found) => ({ label: first!.source.label, count: found.length, mono: true, level: 2 }), keep: "jobs:sources" },
-      }}
+      groups={groupsOf}
       record={job.record}
-      row={(j, clock, read) => <JobRow key={j.id} job={j} view={read} clock={clock} link={job.link(j.id)} />}
-      toolbar={{ action: pause.button }}
-      notes={(read) => (
-        <>
-          <PauseQuestion {...pause} rows={read.rows} on={read.rows.filter(isOn).length} elsewhere={goesOn(read.rows)} />
-          <SchedulerAlerts view={read} />
-        </>
-      )}
+      row={(j, clock, read) => (isOutside(j) ? <OutsideJobRow key={j.id} job={j} clock={clock} link={job.link(j.id)} /> : <JobRow key={j.id} job={j} view={read} clock={clock} link={job.link(j.id)} />)}
+      toolbar={(_, __, read) => ({ action: pause.button, atLeast: Boolean(read?.unread.length) })}
+      notes={(read) => {
+        const own = ownJobs(read.rows);
+        return (
+          <>
+            <PauseQuestion {...pause} rows={own} on={own.filter(isOn).length} elsewhere={goesOn(own)} />
+            <SchedulerAlerts rows={own} view={read} />
+          </>
+        );
+      }}
       panel={job.panel}
     />
   );

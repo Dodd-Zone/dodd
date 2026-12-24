@@ -75,9 +75,12 @@ function withoutT3Note(text) {
   return cut ? '' : rest;
 }
 
+/** What Claude Code writes around a text that was pasted. */
+const PASTED = /<\/?pasted_content\b[^>]*>/g;
+
 /** A text as a title. Masked as a whole, so that the cut leaves no piece of a secret that the mask doesn't know. */
 function titleOf(text) {
-  return maskSecrets(text).slice(0, 240);
+  return maskSecrets(text.replace(PASTED, '').trim() || text).slice(0, 240);
 }
 
 // Where a session ran, from what the harness writes about itself: Claude Code's

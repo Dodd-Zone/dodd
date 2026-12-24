@@ -1,6 +1,7 @@
 // One task as a page of its own (/tasks/T-0042): the panel of the Tasks list with the whole page for itself.
 
 import { TaskPage } from "@/components/tasks/task/TaskPanel";
+import { RecordTitle } from "@/components/shell/RecordTitle";
 import { pageMeta } from "@/lib/page-titles";
 import { loadTask } from "@/lib/pages/task";
 import { idOf } from "@/lib/pages/words";
@@ -15,5 +16,10 @@ export async function generateMetadata({ params }: Props) {
 
 export default async function Page({ params }: Props) {
   const id = idOf((await params).id);
-  return <TaskPage id={id} view={loadTask(id)} />;
+  return (
+    <>
+      <RecordTitle />
+      <TaskPage id={id} view={loadTask(id)} />
+    </>
+  );
 }

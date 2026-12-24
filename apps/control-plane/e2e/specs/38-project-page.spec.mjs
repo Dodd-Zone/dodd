@@ -234,11 +234,13 @@ flow("project.failures", desktop, async ({ page, go }) => {
   await changed(".dodd/machine.yaml", "projects: [\n", async () => {
     await go(url());
     await eventually(async () => assert.match(await text(header(page)), /core folder can't be read/));
-    // Repaired: Retry brings it back.
+    // The further folders of sessions stand in this file, too, so the events may miss some.
+    await eventually(async () => assert.match(await text(part(page, "Recent activity")), /Not all of it can be read: Sessions/));
+    // Repaired: Retry brings it back. The header and the parts arrive one after the other.
     put(".dodd/machine.yaml", "version: 1\n");
     await alerts(page).first().getByRole("button", { name: "Retry" }).press("Enter");
     await eventually(async () => assert.match(await text(header(page)), /core no folder set/));
-    assert.deepEqual(await alerts(page).allInnerTexts(), []);
+    await eventually(async () => assert.deepEqual(await alerts(page).allInnerTexts(), []));
   });
 });
 
