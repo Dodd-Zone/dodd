@@ -10,7 +10,7 @@ import { useEffect, useRef, useState } from "react";
 import { notKnown, setWorking, whyNot, workLeft } from "@/components/page/away";
 import { askConfirm, showNotice } from "@/components/shell/AppDialog";
 import type { UpdateStatus } from "@/lib/data/install";
-import { answeredWith, counted } from "@/lib/pages/words";
+import { answeredWith, counted, withStep } from "@/lib/pages/words";
 import { stopsJob, type RunningJob } from "@/lib/restart-words";
 import { RUNS_MS } from "@/lib/update-steps";
 import { atWork, workInWords, type AtWork } from "@/lib/version-history";
@@ -27,12 +27,12 @@ interface Plan {
   error?: string;
   status?: UpdateStatus | null;
 }
-export type UpdateStep = "idle" | "checking" | "starting" | "restarting" | "clearing" | "away";
+export type UpdateStep = "idle" | "asking" | "checking" | "starting" | "restarting" | "clearing" | "away";
 
 const lines = (all: string[]) => all.map((one) => `- ${one}`).join("\n");
 interface Refusal { error?: string; blockers?: string[]; running?: RunningJob }
 const refusal = async (r: Response) => (await r.json().catch(() => ({}))) as Refusal;
-const problem = (r: Response, { error, blockers }: Refusal) => `${error ?? answeredWith(r.status)}${blockers?.length ? `\n\n${lines(blockers)}` : ""}`;
+const problem = (r: Response, { error, blockers }: Refusal) => `${error ?? withStep(answeredWith(r.status))}${blockers?.length ? `\n\n${lines(blockers)}` : ""}`;
 
 const askToStop = (running: RunningJob, by: "restart" | "update") =>
   askConfirm(stopsJob(running, by), by === "restart" ? { title: "Restart Dodd now?", confirmLabel: "Restart now" } : { title: "Update now?", confirmLabel: "Update now" });
@@ -179,12 +179,13 @@ export function useUpdate(running: AtWork | null, names: Record<string, string>)
     if (started) await follow(started === true ? { kind: "update", what: [] } : started, true);
   });
 
-  const restart = () => only("restarting", "Could not restart", async () => {
+  const restart = () => only("asking", "Could not restart", async () => {
     const looked = await fetch(`${ADDRESS}?running=1`, { cache: "no-store", signal: left.current!.signal });
     if (!looked.ok) return showNotice(problem(looked, await refusal(looked)), { title: "Could not restart" });
     const { running } = await refusal(looked);
     const ok = running ? await askToStop(running, "restart") : await askConfirm("Restart the dashboard now? Scheduled jobs pause while it restarts.", { title: "Restart Dodd?", confirmLabel: "Restart" });
     if (!ok) return;
+    setStep("restarting");
     const { work: other } = await ask();
     if (other) return follow(other, true);
     const started = await start("restart", { restartOnly: true }, "Could not restart", running);
