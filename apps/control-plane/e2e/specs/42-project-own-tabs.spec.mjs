@@ -15,7 +15,7 @@ import { writeProjects } from "../fixtures/projects.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
 import { expectAccessible, focused } from "../lib/list-page.mjs";
 import { eventually, settle, visit } from "../lib/page.mjs";
-import { flow } from "../lib/spec.mjs";
+import { VIEWPORTS, flow } from "../lib/spec.mjs";
 
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-own-tabs-")));
 const ws = path.join(root, "ws");
@@ -155,8 +155,9 @@ const text = (high) => `<div style='height:${high}px'></div>`;
 /**
  * Cases that have nothing to do with each other run side by side, so their waits pass at the same time: `count` pages, each with a tab and a
  * report of its own. `see` gets `each(cases)`, in which every page takes the next case that is left, and the pages; the first is the test's own.
+ * Every page is in a browser context of its own: a dashboard page keeps a connection open for its news, and one context has only six.
  */
-const sideBySide = async ({ ctx, page }, count, see) => {
+const sideBySide = async ({ ctx, page, kind }, count, see) => {
   const lanes = Array.from({ length: count }, (_, i) => ({ tab: `lane${i + 1}`, path: `reports/lane-${i + 1}.html` }));
   const file = (lane) => `content/projects/atlas/${lane.path}`;
   for (const lane of lanes) put(file(lane), report("A case"));
@@ -164,7 +165,7 @@ const sideBySide = async ({ ctx, page }, count, see) => {
   try {
     for (const [i, lane] of lanes.entries()) {
       lane.file = file(lane);
-      lane.page = i ? await ctx.newPage() : page;
+      lane.page = i ? await (await ctx.browser().newContext({ ...VIEWPORTS[kind], colorScheme: "dark" })).newPage() : page;
       lane.page.setDefaultTimeout(15_000);
       lane.page.setDefaultNavigationTimeout(45_000);
     }
@@ -178,7 +179,7 @@ const sideBySide = async ({ ctx, page }, count, see) => {
     };
     await see(each, lanes);
   } finally {
-    for (const lane of lanes.slice(1)) await lane.page?.close();
+    for (const lane of lanes.slice(1)) await lane.page?.context().close();
     put(MANIFEST, manifestWith());
     for (const lane of lanes) fs.rmSync(path.join(ws, file(lane)));
   }
@@ -206,7 +207,7 @@ const tallness = ({ page, file, tab }) => {
   return { rests, shows, opens };
 };
 
-flow("own.height", { server: "empty" }, async ({ ctx, page }) => {
+flow("own.height", { server: "empty" }, async ({ ctx, page, kind }) => {
   const window = page.viewportSize().height, lost = { lost: 0 };
   // As tall as what is in it. A pixel may be empty, and none may scroll.
   const fits = ({ view, body }) => view === body || view === body + 1;
@@ -219,7 +220,7 @@ flow("own.height", { server: "empty" }, async ({ ctx, page }) => {
     await rests(name);
     assert.ok(Math.abs(await top() - was) < 8, `${name}: it stood at ${was} and is at ${await top()}`);
   };
-  await sideBySide({ ctx, page }, 6, (each) => each([
+  await sideBySide({ ctx, page, kind }, 6, (each) => each([
     async (lane) => {
       const { shows, opens, rests } = tallness(lane);
       const short = await shows("short", fold);
@@ -316,12 +317,12 @@ flow("own.place", { server: "empty" }, async ({ page, go }) => {
   await kept("after Reload");
 });
 
-flow("own.window", { server: "empty" }, async ({ ctx, page, shot }) => {
+flow("own.window", { server: "empty" }, async ({ ctx, page, kind, shot }) => {
   const window = page.viewportSize().height;
   // It uses its window, by a style: a window's height, so the bar over it stays in sight, and it follows the window. What is longer scrolls inside.
   const size = page.viewportSize();
   let given;
-  await sideBySide({ ctx, page }, 6, async (each, [first]) => {
+  await sideBySide({ ctx, page, kind }, 6, async (each, [first]) => {
     await each([
       ["min-height: 100vh", "<div style='min-height:100vh'></div>"],
       ["100vh and more", "<div style='height:100vh'></div>" + text(1600)],
@@ -369,9 +370,9 @@ flow("own.window", { server: "empty" }, async ({ ctx, page, shot }) => {
 });
 
 // A use of the window that no plain rule tells, or a height that never rests, ends at the window's height too, and stays there.
-flow("own.net", { server: "empty" }, async ({ ctx, page }) => {
+flow("own.net", { server: "empty" }, async ({ ctx, page, kind }) => {
   // Each takes the net's 2 seconds and 3 more, so all of them are open at once.
-  await sideBySide({ ctx, page }, 9, async (each, [first]) => {
+  await sideBySide({ ctx, page, kind }, 9, async (each, [first]) => {
     const { view: given } = await tallness(first).shows("min-height: 100vh", "<div style='min-height:100vh'></div>");
     await each([
       ["a picture's attribute", "<svg width='9' height='100vh'></svg>"],
