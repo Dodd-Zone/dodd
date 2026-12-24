@@ -204,6 +204,24 @@ flow("task-settings.new-id", { server: "empty", kinds: ["desktop", "phone"] }, a
   await expectNotClipped(page, { scope: "main" });
 });
 
+// A review of #369: a new entry goes at once, also when it was to take the place of another one, and the focus went to the top of the page.
+flow("task-settings.new-gone", { server: "empty", kinds: ["desktop"] }, async ({ page }) => {
+  fresh();
+  await page.goto(url());
+  const instead = async (name, other) => {
+    await button(page, `Remove ${name}`).press("Enter");
+    await form(page).getByRole("combobox", { name: `Replacement for ${name}` }).click();
+    await page.getByRole("option", { name: other, exact: true }).click();
+  };
+  await button(page, "Add status").press("Enter");
+  await names(page, "Status").last().fill("On hold");
+  await instead("Blocked", "On hold");
+  await says(page, /Blocked removed; its 14 tasks move to On hold/);
+  await instead("On hold", "Waiting");
+  await says(page, "Unsaved: Blocked removed; its 14 tasks move to Waiting");
+  await eventually(async () => assert.equal(await page.evaluate(() => document.activeElement.getAttribute("aria-label")), "Remove Done"));
+});
+
 // A review of #369: the numbers of the page can be a minute old.
 flow("task-settings.used-late", { server: "empty", kinds: ["desktop"] }, async ({ page }) => {
   fresh();

@@ -80,11 +80,15 @@ export function EditableCollection(props: EditableCollectionProps): ReactElement
   const [said, setSaid] = useState('');
 
   // A press on Add, Remove or Restore changes the list once the host answers: then the focus goes to what came, or to what took its place.
-  const before = useRef<{ ids: Set<string>; at: number } | null>(null);
-  const expect = (at: number) => { before.current = { ids: new Set(items.map((i) => i.id)), at }; };
+  const before = useRef<{ ids: Set<string>; at: number; gone?: string } | null>(null);
+  const expect = (at: number, gone?: string) => { before.current = { ids: new Set(items.map((i) => i.id)), at, gone }; };
   useLayoutEffect(() => {
     const was = before.current;
     if (!was) return;
+    if (items.some((i) => i.id === was.gone && i.replacement !== undefined)) { // it stays until the host has saved: no focus to pass on
+      before.current = null;
+      return;
+    }
     const came = items.findIndex((i) => !was.ids.has(i.id));
     if (came < 0 && items.length >= was.ids.size) return;
     before.current = null;
@@ -101,7 +105,7 @@ export function EditableCollection(props: EditableCollectionProps): ReactElement
     setSaid(`${nameOf(items[from])} is ${to + 1} of ${items.length}`);
   };
   const remove = (at: number, replacement?: string) => {
-    if (replacement === undefined) expect(at); // else it stays until the host has saved
+    if (items[at].replacement === undefined) expect(at, items[at].id);
     setAsking(null);
     onRemove?.(items[at].id, replacement);
     const other = items.find((i) => i.id === replacement);
