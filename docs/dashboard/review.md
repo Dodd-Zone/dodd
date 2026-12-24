@@ -17,6 +17,9 @@ and **Held back** (lesson candidates over the weekly limit), which is folded at 
 can't be read is named above the list, the other kinds stay, and the count says "at least" ("9+"). So it is with a damaged `dodd.config.yaml`,
 or a pack's folder or file that isn't there or can't be read: requests may be missing then, and the list says why.
 
+**Recently decided** stands under all of them, also when nothing waits: the last five decisions, each a link to its place in the History, and
+**All history**. It is read after the list, so the list doesn't wait for it. When something newer may be missing, one line says so.
+
 **Several at once.** **Select** puts a box before each lesson candidate and idea, the only kinds that can be rejected
 together. **Reject 2** takes one reason and sends it for each of them, as it was shown when it was chosen
 (`apps/control-plane/lib/review-several.ts`). What didn't go through is named with its reason. What can be tried again stays chosen;
@@ -44,7 +47,8 @@ kind that doesn't exist shows "Page not found", with HTTP 200, because the loadi
   the actions into choices, and `scripts/review-page.selftest.ts` holds every kind to it.
 - A decision goes to the item and the revision that were on the screen. If the item was changed while it was open, nothing
   is written: the new text is shown, what was typed stays, and **Review it** comes before the choices. If it was
-  decided elsewhere, the panel says when, and that nothing was written again, and **Open in History** leads to the decision.
+  decided elsewhere, the panel says when, and that nothing was written again, and **Open in History** leads to the decision. An item that was decided keeps its name and says what became of it. When the file with the
+  lesson candidates or the ideas is damaged, the panel says so in a sentence, and Details has the exact words.
 - **Evidence** is one part for every kind: sessions, files and what an agent wrote. A path is a link where a page shows that file.
 - **Ask for changes** sends a lesson candidate, a knowledge update or an idea back with a note. Lesson changes and activation have no such
   route: the panel says how to get them changed.
