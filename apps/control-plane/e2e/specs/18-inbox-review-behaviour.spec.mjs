@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { expectTargets } from "../lib/assertions.mjs";
 import { escapeIsBack } from "../lib/device.mjs";
+import { expectAccessible } from "../lib/list-page.mjs";
 import { eventually } from "../lib/page.mjs";
 import { flow } from "../lib/spec.mjs";
 
@@ -94,6 +95,7 @@ flow("capture.touch", { kinds: ["phone", "tablet"] }, async ({ page, kind, go })
   await (phone ? page.locator(".dodd-phone-tabs").getByRole("button", { name: /capture/i }) : page.getByRole("button", { name: "Capture", exact: true })).click();
   await page.locator("#capture-text").waitFor();
   await expectTargets(page, { scope: "#capture" });
+  await expectAccessible(page, "#capture");
   if (!phone) return;
   // On a phone "Save" goes over the whole width, as the box above it.
   const width = async (part) => (await page.locator(part).boundingBox()).width;
