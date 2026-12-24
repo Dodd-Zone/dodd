@@ -1,7 +1,7 @@
 {
   "apps/control-plane/app/globals.css": {
     "coloured-edge": {
-      "count": 2
+      "count": 1
     }
   },
   "apps/control-plane/app/styles/inbound.css": {

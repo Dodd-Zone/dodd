@@ -11,7 +11,7 @@
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { refreshWhenBack } from "@/components/page/use-refresh";
+import { RefreshHost, refreshWhenBack } from "@/components/page/use-refresh";
 import { ShellUIProvider, useShellUI } from "@/components/shell/shell-context";
 import { configureAcronyms } from "@/lib/format/display";
 import { configureContentView, type ContentView } from "@/lib/content-model-client";
@@ -278,6 +278,7 @@ function ShellInner({
       <FeedbackDialog from={feedbackFrom} nav={nav} onClose={closeFeedback} />
       <AppDialogHost />
       <ToastHost />
+      <RefreshHost source={incoming} />
     </div>
   );
 }

@@ -33,6 +33,7 @@
 @import "@dodd/ui/field.css";
 @import "@dodd/ui/form-section.css";
 @import "@dodd/ui/colour-field.css";
+@import "@dodd/ui/editable-collection.css";
 @import "@dodd/ui/text-field.css";
 @import "@dodd/ui/search-field.css";
 @import "@dodd/ui/choice-chips.css";
@@ -91,6 +92,7 @@
 @import "./styles/dodd-library.css";
 @import "./styles/dodd-record.css";
 @import "./styles/dodd-feedback.css";
+@import "./styles/dodd-palette.css";
 @import "./styles/dodd-review.css";
 @import "./styles/dodd-missions.css";
 @import "./styles/dodd-tasks.css";
@@ -112,7 +114,6 @@
 @import "./styles/controls.css";
 @import "./styles/reader-extras.css";
 @import "./styles/outside-pictures.css";
-@import "./styles/tasks.css";
 @import "./styles/sessions.css";
 @import "./styles/library-lessons.css";
 @import "./styles/library-register.css";
@@ -265,36 +266,6 @@ a { color: inherit; text-decoration: none; }
   box-shadow: var(--shadow-pop);
   overflow: hidden;
 }
-#palette { align-items: start; padding-top: 12vh; }
-
-/* Palette: search head, grouped results, a footer that teaches the keys. */
-.palette-head { display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--line); color: var(--fg-3); }
-.palette-input {
-  flex: 1; min-width: 0; background: transparent; border: 0;
-  font-family: var(--font-sans); font-size: 16px;
-  color: var(--fg); outline: none;
-}
-.palette-input::placeholder { color: var(--fg-3); }
-.palette-prefixes { font-size: 12px; color: var(--fg-3); white-space: nowrap; }
-@media (max-width: 560px) { .palette-prefixes { display: none; } }
-.palette-results { max-height: 60vh; overflow: auto; padding: 8px; }
-.palette-results:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.palette-group { padding: 10px 10px 4px; font-size: 12px; color: var(--fg-3); font-weight: 500; font-family: var(--font-mono); }
-.palette-result {
-  display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: var(--radius); cursor: pointer; min-width: 0;
-}
-.palette-result.active { background: var(--surface-2); box-shadow: inset 2px 0 0 var(--accent); }
-.pr-glyph {
-  width: 22px; height: 22px; flex: 0 0 22px; border-radius: 6px; background: var(--surface-2);
-  display: grid; place-items: center; font-family: var(--font-mono); font-size: 12px; color: var(--fg-2);
-}
-.palette-result.active .pr-glyph { background: var(--surface-3); }
-.pr-label { flex: 1; min-width: 0; font-size: 14px; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pr-path { font-family: var(--font-mono); font-size: 12px; color: var(--fg-3); max-width: 40%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pr-kbd { font-family: var(--font-mono); font-size: 12px; color: var(--fg-2); background: var(--surface-2); border-radius: 4px; padding: 1px 6px; }
-.palette-empty { padding: 16px 10px; color: var(--fg-3); font-size: 13px; }
-.palette-footer { padding: 10px 16px; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 16px; font-size: 12px; color: var(--fg-3); }
-.palette-footer .kbd { font-family: var(--font-mono); font-size: 12px; background: var(--surface-2); padding: 1px 6px; border-radius: 4px; color: var(--fg-2); }
 
 /* Capture and process dialogs. */
 .capture-header, .capture-footer { padding: 14px 20px; }
@@ -517,7 +488,7 @@ kbd { font-family: var(--font-mono); font-size: 12px; color: var(--fg-dim); bord
 .page-empty .hint { font-size: 13px; color: var(--fg-soft); margin: 4px 0; }
 
 /* An open dropdown keeps the accent edge in hosts that restyle the trigger. */
-:is(.capture-body, .tk-filters, .list-toolbar) .sel[data-open] { border-color: var(--accent); }
+:is(.capture-body, .list-toolbar) .sel[data-open] { border-color: var(--accent); }
 
 /* The staging dashboard (ops/scripts/staging.mjs start): a small badge on the
    accent edge at the top, so it is never mistaken for prod. It ends above every page
