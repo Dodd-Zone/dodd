@@ -2,7 +2,7 @@
 // (lib/data/review-history.ts). Pinned by scripts/review-history.selftest.ts and e2e/specs/38-review-history.spec.mjs.
 
 import type { CleanHtml } from "@dodd/ui/document/html";
-import { loadReviewHistory, loadReviewHistoryItem, receiptKey } from "@/lib/data/review-history";
+import { loadReviewHistory, loadReviewHistoryItem, receiptKey, rowWith } from "@/lib/data/review-history";
 import { renderMarkdown } from "@/lib/markdown";
 import { keyed, LOAD_LIMIT, readKey, wholeWords, type ReviewHistoryItem, type ReviewHistoryRow } from "@/lib/review-history";
 import { KIND_NAMES, type ReviewFile } from "@/lib/review-queue";
@@ -51,6 +51,15 @@ export function receiptHref(query: URLSearchParams): string | null {
   next.set("tab", "history");
   next.set("item", key ?? item);
   return key || query.get("tab") !== "history" ? `/review?${next}` : null;
+}
+
+/** Where an item leads that was approved together with others, or as a lesson candidate, and so has no entry of its own; null for any other address. */
+export function sharedHref(query: URLSearchParams): string | null {
+  const item = query.get("tab") === "history" && query.get("item"), row = item && rowWith(item);
+  if (!row) return null;
+  const next = new URLSearchParams(query);
+  next.set("item", row);
+  return `/review?${next}`;
 }
 
 /** One decision, or null where nothing that was decided has this name. */

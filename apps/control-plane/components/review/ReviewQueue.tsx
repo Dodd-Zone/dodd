@@ -26,13 +26,13 @@ import { useDeclineAll, useSeveral } from "./several";
 
 const GROUPS: Record<ReviewGroup, Omit<GroupHeaderProps, "children" | "count">> = {
   waiting: { label: "Waiting", level: 2 },
-  owner: { label: "Owner actions of roadmaps", level: 2 },
+  owner: { label: "Your roadmap steps", level: 2 },
   leftover: { label: "Can't be applied", level: 2 },
   later: { label: "Can't be decided yet", level: 2 },
   held: { label: "Held back", level: 2 },
 };
 const ORDER = Object.keys(GROUPS) as ReviewGroup[];
-const KINDS: { value: WaitingKind; label: string }[] = [...REVIEW_KINDS.map((value) => ({ value, label: KIND_NAMES[value][0] })), { value: "owner", label: "Owner action" }];
+const KINDS: { value: WaitingKind; label: string }[] = [...REVIEW_KINDS.map((value) => ({ value, label: KIND_NAMES[value][0] })), { value: "owner", label: "Your step" }];
 const counted = (r: ReviewRow) => COUNTED.includes(r.group);
 
 const projectOf = (r: ReviewRow) => (r.item ? r.item.project : r.action.project) ?? NONE;
@@ -61,7 +61,7 @@ function OwnerRow({ action }: { action: Extract<ReviewRow, { group: "owner" }>["
   const { title, why, roadmap, project, task } = action;
   return (
     <Row
-      as={Link} href={task?.href ?? roadmap.href} title={title} note={why} lead={<Tag kind="kind" label="Owner action" />}
+      as={Link} href={task?.href ?? roadmap.href} title={title} note={why} lead={<Tag kind="kind" label="Your step" />}
       meta={[null, <RowFact key="roadmap" as={Link} text={roadmap.title} href={roadmap.href} />, task ? <Key key="task" value={task.key} /> : null, project ? <Key key="project" value={project} /> : null]}
     />
   );

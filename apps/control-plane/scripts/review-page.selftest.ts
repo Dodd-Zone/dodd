@@ -282,7 +282,7 @@ async function main() {
     assert.deepEqual([page.atLeast, page.partial], [false, []]);
     for (const source of [...REVIEW_KINDS, "roadmap", "project"] as const) {
       const [named] = reviewRows({ ...queue, partial: true, unread: [{ source, reason: "Why." }] }).partial;
-      assert.deepEqual(named, { name: source === "roadmap" ? "Owner actions of roadmaps" : source === "project" ? "Projects of these items" : KIND_NAMES[source][1], reason: "Why." });
+      assert.deepEqual(named, { name: source === "roadmap" ? "Your roadmap steps" : source === "project" ? "Projects of these items" : KIND_NAMES[source][1], reason: "Why." });
     }
   });
 

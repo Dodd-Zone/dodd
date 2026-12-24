@@ -96,7 +96,7 @@ test("the Lessons list and its panel", async () => {
   const waits = opened("new-one");
   assert.ok(waits.text.startsWith("Warning: No session gets it before you approve it. Review The lesson") && waits.text.includes("Delivery once approved"), waits.text);
   assert.ok(waits.html.includes('href="/review?kind=lesson&amp;item=lesson%3Anew-one"'));
-  assert.ok(opened("new-one", { paused: true }).html.includes('href="/review/lessons"'), "the whole set is approved at once");
+  assert.ok(opened("new-one", { paused: true }).html.includes('href="/review?kind=lesson"'), "the whole set is approved at once");
   assert.deepEqual([waits.buttons, waits.head.status], [[], { kind: "waiting", label: "Waiting" }]);
   assert.ok(opened("changed").text.startsWith("Warning: A change of this lesson waits for your approval."));
   assert.deepEqual(opened("changed").buttons, ["Mark verified"], "a lesson with a change that waits can be verified, but not made stronger");

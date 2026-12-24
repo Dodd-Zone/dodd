@@ -27,8 +27,8 @@ function Held({ lesson: { id, state, waits, problem, paused, sources } }: { less
   if (!problem && !waiting) return null;
   // Its own file stands first, but not one that is gone: then there is nothing to correct.
   const inFile = /^Its file (?:has a problem|could be better)/.test(problem ?? "") && sources[0]?.copy?.endsWith(`/lessons/${id}/README.md`);
-  // While lessons are paused the whole set is approved at once.
-  const review = <TextLink as={Link} href={paused ? "/review/lessons" : reviewHref("lesson", [id])} kind="more" label="Review" />;
+  // While lessons are paused the whole set is approved at once, in the notice above the list.
+  const review = <TextLink as={Link} href={reviewHref("lesson", paused ? [] : [id])} kind="more" label="Review" />;
   return (
     <div className="dodd-panel-section">
       {problem ? <InlineAlert tone="warning" text={inFile ? `${problem.replace(/\.$/, "")}. Correct the file, the first one under Sources, or ask an agent to.` : problem} /> : null}

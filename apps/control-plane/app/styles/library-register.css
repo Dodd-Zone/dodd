@@ -1,6 +1,0 @@
-/* ---- Phone: the link and the buttons of a source's path are 44px targets (B19, Knowledge) ---- */
-@media (max-width: 760px) {
-  .ll-path .ts-icon { width: 44px; height: 44px; }
-  .ll-path a.ll-source { display: inline-flex; align-items: center; min-height: 44px; }
-  .ll-path { gap: 0 var(--space-3); }
-}

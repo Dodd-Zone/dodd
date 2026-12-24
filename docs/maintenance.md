@@ -657,7 +657,7 @@ the Library does not read as `not in the Library`.
   `packages/`, `node_modules/` and the like, `.claude/agents/`): content belongs
   in `content/`, code in the core checkout, and agents in the plugins.
   `.claude/skills/` is not an old layout: it holds the workspace skills that
-  activation approves on `/review/activation` ([activation.md](activation.md)).
+  activation approves in Review ([activation.md](activation.md)).
 - **Old job state** (`scheduled_runs/`, `ops/schedules/`, `ops/cache/`): job
   definitions now live in modules and machine state in `.dodd/`
   ([architecture.md](architecture.md)).
@@ -801,9 +801,9 @@ would do for each job, and why.
   marks the run failed. If the dashboard is up and the run is past its
   `timeoutMin`, check the log. The lock is released when the run's process ends.
 
-### System says "dodd.config.yaml is broken"
+### System > Jobs says that dodd.config.yaml can't be used
 
-The banner gives the parse or validation error. Usual causes:
+The alert gives the parse or validation error. Usual causes:
 
 - a tab character;
 - an unknown top-level key (`job:` for `jobs:`);
@@ -816,7 +816,7 @@ if pack modules were missing.
 
 - **GitHub**: run `gh auth status`. The first load on a new machine waits for
   four searches, up to 15 seconds each; later loads are served from cache and
-  refreshed in the background. A failed search shows its error on the tab.
+  refreshed in the background. A failed search is named above the list, with its reason and Retry.
 - **Jira, Slack, Calendar**: their installed packs write the Inbound caches.
   - Check that it is on and its keys are in `<workspace>/.env`.
   - Check its last run on System > Jobs, and `.dodd/cache/inbound/<source>.status.json`.
@@ -833,12 +833,13 @@ Re-register it with the right `-e DODD_HOME=` ([setup.md](setup.md)).
 
 ### The Sessions page is empty or slow
 
-- It reads `~/.claude/projects/`, or `CLAUDE_CONFIG_DIR`. Check that the
-  dashboard's environment has the same `CLAUDE_CONFIG_DIR` as your Claude Code.
-  The Codex tab reads `~/.codex/sessions/`, or `CODEX_HOME`; it appears only
-  when that folder holds a session.
-- A full-text search (Enter in the filter) reads every transcript and can take
-  seconds on a large history. Plain typing filters only the list.
+- It reads `~/.claude/projects/`, or `CLAUDE_CONFIG_DIR`, and `~/.codex/sessions/`,
+  or `CODEX_HOME`. Check that the dashboard's environment has the same values as your
+  Claude Code and Codex.
+- The list begins with the sessions that you started. Those of agents and jobs are under
+  **Started by**: Agents, or All.
+- The search builds its index when somebody first looks. Until it is whole, a line says how
+  many of the sessions were searched, "Searched 120 of 200 sessions".
 
 ### Pages are slow
 

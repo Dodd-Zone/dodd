@@ -527,7 +527,7 @@ configuration, arbitrary files, or another project's knowledge.
 
 An existing agent reads the source and digest, prepares the proposal, presents
 the diff and reason, and gives the user the review page
-(`/review/updates?project=<key>&proposalId=<id>`). **Agents
+(`/review/update/<project>/<id>`). **Agents
 propose; only the user applies** (owner decision 2026-12-09): there is no MCP
 apply tool, and the HTTP `apply` action runs only for the dashboard page's own
 click (below). Agents never open the page in the user's browser.
@@ -636,11 +636,9 @@ Like the lesson guard it is a speed bump. Shell tricks, scripts written to a
 file and then run, and Codex sessions (no tool hook) are accepted gaps; the
 route's same-origin check is the boundary.
 
-Open a proposal from the inspector's Knowledge updates list (or by ID) to reach
-`/review/updates?project=...&proposalId=...`. The review page
-shows the reason, path, changed block and revision digests. Apply stays disabled
-until its review checkbox is selected. Each proposal gets its own confirmation
-state. The preview represents the changed middle block after removing equal
+Review lists the proposals that wait (`/review?kind=update`), and each has an address of
+its own, `/review/update/<project>/<id>`. It
+shows the reason, the files, what changes in them and the revision digests. The preview represents the changed middle block after removing equal
 prefix/suffix lines; changes over 16000 characters on either side are rejected
 rather than accepted with a partial diff. Split larger changes into proposals.
 Source text and proposed text render literally, without executing markup.
