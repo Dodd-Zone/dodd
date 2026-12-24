@@ -11,6 +11,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { readData, splitFrontmatter } from "@dodd/core-lib/frontmatter";
 import { parseFrontmatter, stringifyFrontmatter, UnsafeFrontmatterError } from "../lib/frontmatter.mjs";
 
 let pass = 0;
@@ -250,6 +251,22 @@ const reasonOf = (raw: string) => {
     ["bytes", `---\na: !!binary ${Buffer.alloc(LIMIT / 2).toString("base64")}\n---\nBody\n`],
     ["special characters", `---json\n${JSON.stringify({ a: "\u0001".repeat(LIMIT / 5) })}\n---\nBody\n`],
   ] as const) check(`the limit counts ${name}`, /too large/.test(reasonOf(raw)), reasonOf(raw));
+  // Each kind of value counts with what it takes: filled up to the limit the header is read, one character more is refused.
+  for (const [name, value] of [["numbers", -12.5], ["true and false", true], ["empty values", null]] as const) {
+    const filled = (size: number) => {
+      const data = { a: Array(100).fill(value), fill: "" };
+      data.fill = "f".repeat(size - JSON.stringify(data).length);
+      return `---json\n${JSON.stringify(data)}\n---\nBody\n`;
+    };
+    check(`the limit counts ${name}`, reasonOf(filled(LIMIT)) === "" && /too large/.test(reasonOf(filled(LIMIT + 1))));
+  }
+  const dates = (n: number) => `---\ndays: [${Array(n).fill("2026-01-01").join(", ")}]\n---\nBody\n`;
+  check("the limit counts dates", reasonOf(dates(3_700)) === "" && /too large/.test(reasonOf(dates(3_704))));
+  // The reader of tasks and lessons makes sets and maps of these.
+  const strict = (yaml: string) => attempt(() => readData(splitFrontmatter(`---\n${yaml}\n---\nBody\n`)!)).ok;
+  const long = (n: number) => "k".repeat(n);
+  check("the limit counts sets", strict(`a: !!set {${long(900)}}`) && !strict(`a: !!set {${Array.from({ length: 120 }, (_, i) => long(900) + i).join(", ")}}`));
+  check("the limit counts maps in order", strict(`a: !!omap [b: ${long(900)}]`) && !strict(`a: !!omap [${Array.from({ length: 120 }, (_, i) => `b${i}: ${long(900)}`).join(", ")}]`));
   check("a long text under a small header does not count", reasonOf(`---\ntitle: T\n---\n${"b".repeat(LIMIT * 2)}`) === "");
 }
 
