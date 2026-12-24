@@ -8,22 +8,22 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { Button, InlineAlert, Key, SearchField, useCloseRequest } from "@dodd/ui";
-import { Icon as Chevron } from "@dodd/ui/icons/react";
+import type { IconName } from "@dodd/ui/icons";
+import { Icon } from "@dodd/ui/icons/react";
 import { leave } from "@/components/shell/leave-guard";
 import { navigating } from "@/components/shell/navigating";
 import { useShellUI } from "@/components/shell/shell-context";
 import { toast } from "@/components/shell/ToastHost";
 import { useNameSearch } from "@/components/shell/use-name-search";
-import { Icon, type IconName } from "@/components/ui/Icon";
 import { fold, type NameHit, type NameKind } from "@/lib/names";
-import type { NavPage } from "@/lib/nav";
+import { iconOf, type NavPage } from "@/lib/nav";
 import { setShortcutsOn, shortcutsOn } from "@/lib/shortcuts";
 import { useModalFocus } from "@/lib/use-modal-focus";
 
 const KINDS: Record<NameKind, { label: string; icon: IconName }> = {
-  task: { label: "Tasks", icon: "task" }, project: { label: "Projects", icon: "folder" }, mission: { label: "Missions", icon: "map" },
-  roadmap: { label: "Roadmaps", icon: "pipeline" }, review: { label: "Review", icon: "decision" }, library: { label: "Library", icon: "book" },
-  lesson: { label: "Lessons", icon: "bulb" }, job: { label: "Jobs", icon: "job" }, session: { label: "Sessions", icon: "terminal" },
+  task: { label: "Tasks", icon: iconOf("tasks") }, project: { label: "Projects", icon: iconOf("projects") }, mission: { label: "Missions", icon: iconOf("missions") },
+  roadmap: { label: "Roadmaps", icon: iconOf("roadmaps") }, review: { label: "Review", icon: iconOf("review") }, library: { label: "Library", icon: iconOf("library") },
+  lesson: { label: "Lessons", icon: iconOf("lessons") }, job: { label: "Jobs", icon: iconOf("jobs") }, session: { label: "Sessions", icon: iconOf("sessions") },
 };
 
 interface Entry {
@@ -105,11 +105,11 @@ function Box({ nav }: { nav: NavPage[] }) {
   // The ids of commands and pages never meet: "feedback" names one of each.
   const commands: Entry[] = [
     { id: "cmd:capture", title: "Capture", icon: "plus", kbd: singleKeys ? "N" : undefined, run: then(() => openCapture()) },
-    { id: "cmd:task", title: "Create task", icon: "task", run: () => go("/tasks?create=1") },
-    { id: "cmd:feedback", title: "Feedback", icon: "edit", run: then(openFeedback) },
-    { id: "cmd:keylist", title: "Keyboard shortcuts", icon: "info", kbd: singleKeys ? "?" : undefined, run: then(openShortcuts) },
+    { id: "cmd:task", title: "Create task", icon: iconOf("tasks"), run: () => go("/tasks?create=1") },
+    { id: "cmd:feedback", title: "Feedback", icon: iconOf("feedback"), run: then(openFeedback) },
+    { id: "cmd:keylist", title: "Keyboard shortcuts", icon: "command", kbd: singleKeys ? "?" : undefined, run: then(openShortcuts) },
     {
-      id: "cmd:keys", title: `Turn single-key shortcuts ${singleKeys ? "off" : "on"}`, icon: "info",
+      id: "cmd:keys", title: `Turn single-key shortcuts ${singleKeys ? "off" : "on"}`, icon: "command",
       run: then(() => {
         setShortcutsOn(!singleKeys);
         toast(`Single-key shortcuts are ${singleKeys ? "off" : "on"}`);
@@ -118,7 +118,7 @@ function Box({ nav }: { nav: NavPage[] }) {
   ];
   const pages: Entry[] = nav
     .filter((p) => has(q, p.name, p.label, p.id))
-    .map((p) => ({ id: `go:${p.id}`, title: p.name ?? p.label,icon: p.icon, kbd: singleKeys ? p.num || undefined : undefined, run: () => go(p.href) }));
+    .map((p) => ({ id: `go:${p.id}`, title: p.name ?? p.label, icon: p.icon, kbd: singleKeys ? p.num || undefined : undefined, run: () => go(p.href) }));
 
   const groups: Group[] = [
     // Without a word only the pages: the commands come with ">" or their name.
@@ -234,7 +234,7 @@ function Box({ nav }: { nav: NavPage[] }) {
         </div>
         <div role="status" aria-live="polite" data-part={count ? "said" : "none"}>{raw && !names.pending ? said : names.pending && !count ? "Searching…" : ""}</div>
         <div data-part="foot" aria-hidden="true">
-          <span data-part="keys"><Chevron name="chevron-down" className="dodd-palette-up" /><Chevron name="chevron-down" /></span>
+          <span data-part="keys"><Icon name="chevron-down" className="dodd-palette-up" /><Icon name="chevron-down" /></span>
           <span>move · Enter open · Esc close</span>
         </div>
       </div>

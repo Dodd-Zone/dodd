@@ -27,6 +27,10 @@ export const ROWS = [
   // A browser asks for /favicon.ico by habit; the icon is app/icon.svg.
   { from: "/favicon.ico", to: "/icon.svg" },
 
+  // The name of a place in the menu, typed as an address. /work depends on the workspace: app/work/route.ts.
+  { from: "/overview", to: "/" },
+  { from: "/knowledge", to: "/library" },
+
   // New addresses, until their page exists.
   { from: "/tasks/:id((?!settings$)[^/]+)", to: "/tasks?task=:id", without: TASK },
   { from: "/missions/:slug", to: "/missions?mission=:slug", without: MISSION },

@@ -72,9 +72,10 @@ for (let i = 0; i < ci.length; i++) {
     job.steps.push({ command: run[1].trim(), group: gate?.[1] ?? null });
   }
 }
-const HEAVY = ['checks', 'checks-scripts', 'checks-dashboard', 'checks-dashboard-scripts'];
+const HEAVY = ['checks', 'checks-scripts', 'checks-dashboard', 'checks-dashboard-2', 'checks-dashboard-scripts'];
 const ALWAYS = /^pnpm install|^pnpm -r typecheck$|ensure-native/;
-check('the four self-test jobs are found', HEAVY.every((j) => jobs[j]?.steps.length >= 5), Object.keys(jobs));
+// The second half of the dashboard's self-tests has two `- run:` lines only: the install and its half.
+check('the five self-test jobs are found', HEAVY.every((j) => jobs[j]?.steps.length >= (j === 'checks-dashboard-2' ? 2 : 5)), Object.keys(jobs));
 const jobGroups = (j) => [...jobs[j].ifText.matchAll(/contains\(needs\.changes\.outputs\.groups, '(\w+)'\)/g)].map((m) => m[1]);
 // A job's gate is code == 'true' plus, when present, an OR of groups.
 const jobRuns = (j, sel) => sel.length > 0 && (jobGroups(j).length === 0 || jobGroups(j).some((g) => sel.includes(g)));
@@ -112,8 +113,8 @@ for (const [file, command] of [
   ['migrations/0001-x.mjs', 'node ops/scripts/migrations.selftest.mjs'],
   ['plugins/dodd/hooks/lessons-hook.mjs', 'pnpm --filter @dodd/lessons selftest'], // spawned by the lessons selftests
   ['plugins/dodd/hooks/hooks.json', 'node packages/core-lib/src/state-layout.selftest.mjs'], // scans plugins/
-  ['plugins/dodd/skills/x/SKILL.md', 'pnpm --filter @dodd/control-plane selftest'], // frontmatter-safety scans plugins/
-  ['migrations/0001-x.mjs', 'pnpm --filter @dodd/control-plane selftest'], // and migrations/
+  ['plugins/dodd/skills/x/SKILL.md', 'pnpm --filter @dodd/control-plane selftest --shard 1/2'], // frontmatter-safety scans plugins/
+  ['migrations/0001-x.mjs', 'pnpm --filter @dodd/control-plane selftest --shard 1/2'], // and migrations/
 ]) {
   check(`changing ${file} selects "${command}"`, !!stepGroup(command) && selectGroups([file]).groups.includes(stepGroup(command)), { file, group: stepGroup(command) });
 }
@@ -280,8 +281,8 @@ function closure(command) {
   check('every self-test of the dashboard runs in exactly one job', problems.length === 0, problems);
   console.log(`dashboard self-tests: Git knows ${files.length}, ${buildSuites().length} of them run by name`);
   const nav = 'apps/control-plane/scripts/nav.selftest.ts';
-  check('the import guard follows the runner by name into a self-test', [...closure('pnpm --filter @dodd/control-plane selftest')].map(rel).includes(nav));
-  check('a new self-test of the dashboard selects its job', selectGroups(['apps/control-plane/scripts/new-page.selftest.ts']).groups.includes(stepGroup('pnpm --filter @dodd/control-plane selftest')));
+  check('the import guard follows the runner by name into a self-test', [...closure('pnpm --filter @dodd/control-plane selftest --shard 1/2')].map(rel).includes(nav));
+  check('a new self-test of the dashboard selects its job', selectGroups(['apps/control-plane/scripts/new-page.selftest.ts']).groups.includes(stepGroup('pnpm --filter @dodd/control-plane selftest --shard 1/2')));
 }
 const gaps = new Map();
 for (const j of HEAVY) {

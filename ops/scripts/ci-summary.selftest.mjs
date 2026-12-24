@@ -41,11 +41,11 @@ check('no code selected (docs-only, a train landing): no leg is required and a s
 check('a needed job that failed fails', judgeRun({ needs: { ...needsOk, 'checks-scripts': { result: 'failure' } }, event: 'push', code: 'true', jobs: J() }).join() === 'checks-scripts failure');
 check('a needed job that was cancelled fails', judgeRun({ needs: { ...needsOk, 'leak-scan': { result: 'cancelled' } }, event: 'push', code: 'true', jobs: J() }).join() === 'leak-scan cancelled');
 check('any job of the run that failed fails, even one outside needs', /"extra" is failure/.test(judgeRun({ needs: needsOk, event: 'push', code: 'true', jobs: J({ name: 'extra', status: 'completed', conclusion: 'failure' }) }).join()));
-const PARTS = [...[1, 2, 3, 4].map((n) => `dashboard-e2e-${n}`), 'dashboard-e2e'];
+const PARTS = [...[1, 2, 3, 4, 5, 6].map((n) => `dashboard-e2e-${n}`), 'dashboard-e2e'];
 check('the dashboard group calls for the build job, every part of the browser suite and the job over them; the scripts group for the other job',
-  expectedJobs('dashboard').join() === ['checks-dashboard', ...PARTS].join() && expectedJobs('scripts').join() === 'checks-dashboard-scripts' &&
+  expectedJobs('dashboard').join() === ['checks-dashboard', 'checks-dashboard-2', ...PARTS].join() && expectedJobs('scripts').join() === 'checks-dashboard-scripts' &&
   expectedJobs('packages hooks').length === 0 && expectedJobs('none').length === 0 && expectedJobs(undefined).length === 0);
-const BOARD = ['checks-dashboard', 'checks-dashboard-scripts', ...PARTS];
+const BOARD = ['checks-dashboard', 'checks-dashboard-2', 'checks-dashboard-scripts', ...PARTS];
 const board = (jobs = J(...BOARD.map(ok))) => judgeRun({ needs: needsOk, event: 'pull_request', code: 'true', groups: 'packages scripts dashboard', jobs });
 check('every dashboard job and part succeeded: passes', board().length === 0, board());
 for (const name of BOARD) {

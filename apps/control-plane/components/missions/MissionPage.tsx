@@ -20,7 +20,7 @@ import type { RecordView } from "@/lib/pages/record-view";
 import { KIND_NAMES } from "@/lib/review-queue";
 import { STEP_MARK } from "@/lib/roadmap-view";
 import type { Tie, Ties } from "@/lib/ties";
-import { markAt, noteOf, streamHref, useTie, WaitingOnMe } from "./MissionPanel";
+import { countsOf, markAt, noteOf, streamHref, useTie, WaitingOnMe } from "./MissionPanel";
 import { MissionStatus } from "./MissionStatus";
 
 type At = { level: 2 | 3 };
@@ -72,7 +72,7 @@ function Arrival({ read }: { read: boolean }) {
 }
 
 function StreamFold({ stream, ties, clock, open, slug }: { stream: MissionStream; ties: Ties | null; clock: Clock; open: OpenTask; slug: string }) {
-  const count = progressOf(stream.steps);
+  const count = countsOf(stream.steps, clock, ties);
   return (
     <div className="mp-stream">
       <Disclosure
@@ -159,7 +159,8 @@ function Readme({ mission: { file, readme }, level }: { mission: Page } & At) {
 function waitingWords(waiting: Tie["waiting"]): string | null {
   if (!waiting.length) return null;
   const kinds = [...new Set(waiting.map((w) => w.kind))];
-  const [one, many] = kinds.length === 1 && kinds[0] !== "owner" ? KIND_NAMES[kinds[0] as keyof typeof KIND_NAMES] : ["", ""];
+  // What a question asks for is a decision, as on the list of missions.
+  const [one, many] = kinds.length !== 1 || kinds[0] === "owner" ? ["", ""] : kinds[0] === "question" ? ["decision", "decisions"] : KIND_NAMES[kinds[0] as keyof typeof KIND_NAMES];
   const what = (waiting.length === 1 ? one : many).toLowerCase();
   return `${waiting.length}${what ? ` ${what}` : ""} in Review`;
 }
@@ -215,7 +216,7 @@ function missionPage({ ties, open, timeZone }: { ties: TiesRead; open: OpenTask;
         status: mission.status === null ? null : <MissionStatus mission={mission} status={mission.status} />,
         facts: [
           mission.started ? <span key="started">Started <Time {...clock} value={mission.started} format="date" /></span> : null,
-          mission.lastActivity ? <span key="activity">last activity <Time {...clock} value={mission.lastActivity} format="ago" /></span> : null,
+          mission.lastActivity ? <span key="activity">{mission.started ? "last activity" : "Last activity"} <Time {...clock} value={mission.lastActivity} format="ago" /></span> : null,
           ...working.map((w) => <WorkingNow key={w.session} as={Link} {...clock} startedAt={w.startedAt ?? clock.now} href={w.href} />),
         ],
         metrics: numbers(mission, ties),

@@ -286,13 +286,13 @@ function releaseRows(unread: FeedUnread[]): FeedDraft[] {
   const receipts: FeedReceipt[] = [];
   for (const [folder, source] of [["updates/history", "updater"], ["upgrades", "cli"]] as const) {
     const dir = path.join(STATE_ROOT, folder);
-    for (const file of listed(dir, /\.json$/, unread, "releases", "The update receipts can't be read.")) {
+    for (const file of listed(dir, /\.json$/, unread, "releases", "The records of the updates can't be read.")) {
       try {
         const receipt = read(path.join(dir, file), (text) => JSON.parse(text) as unknown);
-        if (!isFeedReceipt(receipt)) cannot(unread, "releases", "An update receipt can't be read.");
+        if (!isFeedReceipt(receipt)) cannot(unread, "releases", "The record of an update can't be read.");
         else if (receipt.source === source) receipts.push(receipt);
       } catch {
-        cannot(unread, "releases", "An update receipt can't be read.");
+        cannot(unread, "releases", "The record of an update can't be read.");
       }
     }
   }

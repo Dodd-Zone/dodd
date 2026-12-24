@@ -18,7 +18,7 @@ const attr = (html: string, tag: RegExp, name: string): string | undefined => ne
 /** The words of the button: all that is seen, and what is spoken as its value. */
 const words = (html: string) => {
   const line = /<span data-part="line">(.*?)<\/span><svg/.exec(html)?.[1] ?? '';
-  const text = (s: string) => s.replace(/<[^>]*>/g, '');
+  const text = (s: string) => s.split(/<[^>]*>/).join('');
   return { seen: text(line.replace(/<span data-part="spoken">.*?<\/span>/, '')), value: text(line.replace(/<span[^>]*aria-hidden="true"[^>]*>.*?<\/span>/g, '')) };
 };
 const posts = (html: string) => Array.from(html.matchAll(/<option[^>]*value="([^"]*)"[^>]*>/g), (m) => [m[1], m[0].includes('selected')]);

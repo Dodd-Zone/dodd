@@ -58,7 +58,7 @@ export const P16 = {
     },
     "change-fails": {
       act: async ({ page }) => {
-        await page.route("**/api/tasks/projects", (route) => route.fulfill({ status: 500, json: { error: "The task settings can't be written now (EACCES). Try again." } }));
+        await page.route("**/api/tasks/projects", (route) => route.fulfill({ status: 500, json: { error: "The list of projects (content/tasks/settings.yaml) can't be written now. Check who may write it, then try again." } }));
         await add(page);
         await dialog(page).getByRole("button", { name: "Add project" }).press("Enter");
       },

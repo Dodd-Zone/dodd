@@ -61,15 +61,15 @@ export function useChangeOf(record: Pick<OpenedRecord, "id" | "title" | "read"> 
     here.current = id;
     return () => { here.current = null; };
   }, [id]);
-  /** `words`: how the toast begins, "“Payouts” was not changed"; a function where that depends on how it failed. */
-  const change = async (send: () => Promise<unknown>, words: string | (() => string) = record ? `“${record.title}” was not changed` : "The change was not saved"): Promise<boolean> => {
+  /** `words`: how the toast begins, "“Payouts” was not changed"; a function where that depends on how it failed. `say`: how they stand with the reason; `notDone` also says to try again. */
+  const change = async (send: () => Promise<unknown>, words: string | (() => string) = record ? `“${record.title}” was not changed` : "The change was not saved", say = (what: string, why: string) => `${what}: ${why}`): Promise<boolean> => {
     const mine = ++last.current;
     set({ busy: true, error: null });
     const failed = await send().then(() => null, reasonOf);
     if (changed) changed();
     else void refreshWhenBack(router);
     await record?.read();
-    if (failed !== null && here.current !== id) toast(`${typeof words === "function" ? words() : words}: ${failed}`, { tone: "error" });
+    if (failed !== null && here.current !== id) toast(say(typeof words === "function" ? words() : words, failed), { tone: "error" });
     if (mine === last.current) set({ busy: false, error: failed });
     return failed === null;
   };

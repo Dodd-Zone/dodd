@@ -26,7 +26,7 @@ export function Places({ form: { folder, repositories, unread } }: { form: Proje
               <li key={repo.name}>
                 <Icon name="git-branch" />
                 <span data-part="place">{repo.name}{repo.remote ? <span data-part="remote">{repo.remote}</span> : null}</span>
-                {wrong ? <span data-part="trouble">{wrong}</span> : null}
+                {wrong ? <span data-part={repo.path || !repo.missing ? "trouble" : "unset"}>{wrong}</span> : null}
                 {repo.path ? <CopyButton value={repo.path} label={`Copy path of ${repo.name}`} words="Copy path" /> : null}
               </li>
             );

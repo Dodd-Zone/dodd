@@ -90,6 +90,10 @@ test("each source that can't be read is named, and leaves the other one as it is
     assert.ok(view.partial.some((p) => p.name.startsWith("content/roadmaps")), `a stream ${how}: ${JSON.stringify(view.partial)}`);
     assert.equal(view.missions.length, 1);
   }
+  // A damaged roadmap file is said in plain words.
+  workspace();
+  put(STREAM, "phases: [\n");
+  assert.match(JSON.stringify((await links()).partial), /Correct the file, then retry\. .*is not valid YAML at line \d+/);
 });
 
 test("a new task and its step", async () => {

@@ -218,6 +218,7 @@ async function main() {
     assert.deepEqual([own().app, own().closed.has("app"), await status()], [true, true, [undefined, "none", false, false]]);
     activation.approveCurrentGroups(workspace, { expected: {} });
     assert.deepEqual(await status(), [undefined, "unapproved", false, false]);
+    assert.match(closedApp("AA", { status: "none" }).words, /^This app waits for your approval\. .* in Review /);
     assert.deepEqual(closedApp("AA", { status: "unapproved" }), { words: "Waiting for approval", wrong: false, href: "/review?item=activation%3Aview%3AAA%2Fapp" });
     approve();
     assert.deepEqual([own().closed.has("app"), await status()], [false, [undefined, "ok", true, false]]);

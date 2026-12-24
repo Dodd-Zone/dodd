@@ -46,6 +46,9 @@
 }
 /* Inline: a link that is a box of its own is cut whole, with everything after it. */
 .topbar p a { display: inline; padding-block: var(--_up) var(--_down); border-radius: var(--dodd-radius-sm); color: inherit; font: inherit; text-decoration: underline; text-underline-offset: var(--dodd-space-xs); }
+/* A time in the line is a part of its sentence. time.css and text.css both give every time the figures' font. */
+.topbar p .dodd-time,
+.topbar p .dodd-time > time { color: inherit; font: inherit; }
 .topbar p a:hover { color: var(--dodd-color-text); }
 .topbar p a:focus-visible { outline: var(--dodd-focus-width) solid var(--dodd-focus-color); outline-offset: var(--dodd-focus-offset); }
 @media (pointer: coarse) { .topbar p:has(a) { --_up: 15px; --_down: 15px; } }
@@ -81,7 +84,8 @@
 
 /* ---- Trail: above the title of a nested page ---- */
 .dodd-trail { grid-column: 1 / -1; min-width: 0; color: var(--dodd-color-text-secondary); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
-.dodd-trail > ol { display: flex; align-items: center; gap: var(--dodd-space-xs); margin: 0; padding: 0; list-style: none; }
+/* Each level gets the same share until it has its whole text: short ones stay whole, long titles give way. */
+.dodd-trail > ol { display: grid; grid-auto-columns: minmax(0, max-content); grid-auto-flow: column; justify-content: start; align-items: center; gap: var(--dodd-space-xs); margin: 0; padding: 0; list-style: none; }
 .dodd-trail li { display: flex; align-items: center; gap: var(--dodd-space-xs); min-width: 0; }
 .dodd-trail li > svg { flex: none; }
 .dodd-trail li > a { overflow: hidden; border-radius: var(--dodd-radius-sm); color: inherit; text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }

@@ -981,10 +981,16 @@ export function listRoadmaps(contentDir: string, stateDir: string): RoadmapSumma
     .sort((a, b) => b.mtime - a.mtime || a.title.localeCompare(b.title));
 }
 
-export function getRoadmap(contentDir: string, stateDir: string, slug: string): ResolvedRoadmap | null {
+/** The folder of a roadmap, there or not; null for what is no slug. */
+function roadmapDir(contentDir: string, slug: string): string | null {
   if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,120}$/.test(slug)) return null;
-  const dir = join(contentDir, "roadmaps", slug);
-  if (!existsSync(dir)) return null;
+  const root = resolve(contentDir, "roadmaps"), dir = resolve(root, slug);
+  return dir.startsWith(root + sep) ? dir : null;
+}
+
+export function getRoadmap(contentDir: string, stateDir: string, slug: string): ResolvedRoadmap | null {
+  const dir = roadmapDir(contentDir, slug);
+  if (!dir || !existsSync(dir)) return null;
 
   const allTasks = openTaskStore({ contentDir, stateDir }).list();
   const openDecisions = listDecisions(stateDir, { open: true });
@@ -1061,10 +1067,8 @@ export function updateRoadmapStep(opts: {
   task?: string;
   links?: string[];
 }): { updated: boolean; streamUpdatedAt: string } {
-  if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,120}$/.test(opts.slug)) {
-    throw new Error(`Invalid roadmap slug: ${opts.slug}`);
-  }
-  const dir = join(opts.contentDir, "roadmaps", opts.slug);
+  const dir = roadmapDir(opts.contentDir, opts.slug);
+  if (!dir) throw new Error(`Invalid roadmap slug: ${opts.slug}`);
   if (!existsSync(dir)) throw new Error(`Roadmap not found: ${opts.slug}`);
   const target = findStreamTargetFile(dir, opts.streamId);
   if (!target) throw new Error(`Stream not found: ${opts.streamId}`);

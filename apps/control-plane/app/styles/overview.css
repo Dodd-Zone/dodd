@@ -54,6 +54,8 @@ main:has(> .dodd-overview) { overflow-y: auto; }
 
 /* In the top bar, once the page has not been read for a while. */
 .dodd-overview-late { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 var(--dodd-space-sm); }
+/* The bar's line cuts what runs out of it, so the ring is drawn inside. */
+.dodd-overview-late [data-part='control'] { outline-offset: calc(-1 * var(--dodd-focus-width)); }
 
 /* Cards side by side begin on one line, however long the line under a number is. It has the whole width, so it breaks later. */
 @media (width > 760px) {
@@ -91,5 +93,8 @@ main:has(> .dodd-overview) { overflow-y: auto; }
   .dodd-overview [data-part='done'] .dodd-row > [data-part='main'] { padding-block: calc((var(--dodd-size-control-phone) - var(--dodd-type-row-title-line)) / 2); }
   /* One line under the title. Retry is as large as a finger and takes the room for that outside, so the bar stays as high as it was. */
   .dodd-overview-late { flex-wrap: nowrap; white-space: nowrap; }
+  /* Both end where the title ends. While it is busy, Retry draws only the spinner, so it keeps no room for the longer word. */
+  .dodd-overview-late .dodd-button { --button-padding: var(--dodd-space-xs); }
+  .dodd-overview-late [data-part='busy'] > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .topbar p:has(.dodd-overview-late) { margin-block: calc((var(--dodd-type-meta-line) - var(--dodd-size-control-phone)) / 2); }
 }

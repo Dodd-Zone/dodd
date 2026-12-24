@@ -1,11 +1,14 @@
 // What can be searched, filtered and sorted on the Library page, and what an address from before this page becomes. Pure; pinned by
 // scripts/library-list.selftest.ts.
 
+import { statusOf, type StatusName } from "@dodd/ui/status/html";
 import { NONE } from "@/lib/filter-params";
 import { kindLabel } from "@/lib/format/display";
 import { inboxHref } from "@/lib/inbox-notes";
+import { ROADMAP_STATUS } from "@/lib/roadmap-view";
 import { ALL, choose, linked, order, pick, search, several, type ListFields } from "./list-spec";
 import type { LibraryPage, ListedDocument } from "./library";
+import { statusMark } from "./mission-fields";
 
 /** A captured note is a "note" here; every other type goes by the name the workspace gives it. */
 export const typeOf = (kind: string) => (kind === "inbox-item" ? "note" : kind);
@@ -31,6 +34,19 @@ export function homeOf({ id, kind, slug }: Pick<ListedDocument, "id" | "kind" | 
 /** Whether the owner has read it is known of a report only. */
 export const isUnread = (d: ListedDocument) => d.kind === "report" && !d.reviewed;
 
+/** `word`: the name of the status, where the label says more than that ("Overdue"). */
+export interface DocumentState { kind: StatusName; label: string; word?: string }
+/** Words of the files that the status set doesn't know by themselves. */
+const SAID: Record<string, StatusName> = { accepted: "done", "in progress": "running", "on hold": "off", archived: "off", superseded: "skipped", retired: "skipped" };
+/** The state of a document in the words of the page it is worked with on; for every other kind the word of its file as a label: "in-progress" is "In progress". */
+export function stateOfDocument({ kind, status, state }: Pick<ListedDocument, "kind" | "status" | "state">): DocumentState | undefined {
+  if (state || !status) return state;
+  if (kind === "mission") return statusMark(status);
+  if (kind === "roadmap" && Object.hasOwn(ROADMAP_STATUS, status)) return ROADMAP_STATUS[status];
+  const said = statusOf(status.replace(/[-_]+/g, " ").replace(/^completed$/i, "complete"), SAID);
+  return { ...said, label: said.label.charAt(0).toUpperCase() + said.label.slice(1) };
+}
+
 const DAY = 86_400_000;
 const AGES = { "7d": "Last 7 days", "30d": "Last 30 days", "90d": "Last 90 days" };
 const each = (values: Iterable<string | null | undefined>) => [...new Set([...values].filter((v): v is string => Boolean(v)))].sort((a, b) => a.localeCompare(b));
@@ -47,6 +63,9 @@ export function libraryFields(view?: LibraryPage & { asOf?: string }, hits?: Tex
   const kinds = each(rows.map((d) => d.kind));
   const now = Date.parse(view?.asOf ?? "");
   const updated = pick<ListedDocument>("Updated", AGES, (d) => Object.keys(AGES).filter((age) => d.at >= now - parseInt(age, 10) * DAY));
+  // A status is chosen by the word of the files and read as the open document says it.
+  const statuses = Object.fromEntries(rows.filter((d) => d.status).map((d) => [d.status!, d.state?.word ?? stateOfDocument(d)!.label]));
+  if (view?.active) statuses[view.active] = statusMark(view.active).label; // what "Active missions" sets
   const known = (d: ListedDocument) => [d.title, d.id, typeLabel(d.kind), d.project, ...(d.tags ?? [])];
   return {
     // What stands in the title first, then what else the row says, then what the server finds in the texts a moment later: under the rest.
@@ -54,7 +73,7 @@ export function libraryFields(view?: LibraryPage & { asOf?: string }, hits?: Tex
     type: several("Type", kinds.map((k) => ({ value: typeOf(k), label: typeLabel(k) })).sort((a, b) => a.label.localeCompare(b.label)), (d) => typeOf(d.kind)),
     project: choose("Project", [...each(rows.map((d) => d.project)), NONE], (d) => d.project ?? NONE, "No project"),
     updated: { ...updated, options: updated.options.map((o) => (o.value === ALL ? { ...o, label: "Any" } : o)) },
-    status: linked("Status", { ...named(each(rows.map((d) => d.status))), unread: "Unread" }, (d) => [d.status ?? "", ...(isUnread(d) ? ["unread"] : [])]),
+    status: linked("Status", { ...statuses, unread: "Unread" }, (d) => [d.status ?? "", ...(isUnread(d) ? ["unread"] : [])]),
     job: linked("Job", named(each(rows.map((d) => d.job))), (d) => d.job ?? ""),
     tag: linked("Tag", named(each(rows.flatMap((d) => d.tags ?? []))), (d) => d.tags ?? []),
     sort: order({ updated: ["Updated", (a, b) => b.at - a.at || a.id.localeCompare(b.id)], title: ["Title", (a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id)] }, "updated"),

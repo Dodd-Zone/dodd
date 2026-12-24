@@ -44,11 +44,13 @@ function withStatus(raw: string, status: string): string {
   return stringifyFrontmatter(content, data);
 }
 
-function isFolderIn(parent: string, name: unknown): boolean {
+/** The folder of this name in `parent`, its name as the listing has it; null when there is none. */
+function folderIn(parent: string, name: unknown): string | null {
   try {
-    return fs.readdirSync(parent, { withFileTypes: true }).some((e) => e.isDirectory() && e.name === name);
+    const found = fs.readdirSync(parent, { withFileTypes: true }).find((e) => e.isDirectory() && e.name === name);
+    return found ? path.join(parent, found.name) : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -77,7 +79,7 @@ export async function POST(req: Request) {
   // directChild also requires the slug to resolve to a direct child folder of its parent.
   // A folder that is there may have a name it refuses (a space, another alphabet): it is taken from the listing, so it leads nowhere else.
   const missions = path.join(CONTENT_ROOT, "missions");
-  const slugDir = directChild(missions, slug) ?? (isFolderIn(missions, slug) ? path.join(missions, slug) : null);
+  const slugDir = directChild(missions, slug) ?? folderIn(missions, slug);
   if (!slugDir) {
     return NextResponse.json({ error: "invalid slug" }, { status: 400 });
   }

@@ -1,4 +1,4 @@
-// The schedules that Claude Code, Codex and T3 keep themselves (lib/data/outside-schedules.ts), as the Jobs list and its panel show them: the
+// The schedules that Claude Code, Codex and T3 Code keep themselves (lib/data/outside-schedules.ts), as the Jobs list and its panel show them: the
 // rows, their words, and what a tool that can't be read means for a number. Pure; pinned by scripts/jobs-outside.selftest.ts.
 
 import type { OutsideSchedule, OutsideSchedules, OutsideTool } from "@/lib/jobs-data-types";
@@ -7,7 +7,7 @@ import { matching, type ListFields, type ListValues } from "@/lib/pages/list-spe
 import { validZone, zoneOffsetMinutes } from "@/lib/zone-time";
 
 /** In the order of their groups. */
-export const TOOL_NAMES: Record<OutsideTool, string> = { "claude-code": "Claude Code", codex: "Codex", t3: "T3" };
+export const TOOL_NAMES: Record<OutsideTool, string> = { "claude-code": "Claude Code", codex: "Codex", t3: "T3 Code" };
 export const OUTSIDE_TOOLS = Object.keys(TOOL_NAMES) as OutsideTool[];
 
 /** One schedule. Its id is its address: "codex:nightly". */

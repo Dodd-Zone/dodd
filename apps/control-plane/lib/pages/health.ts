@@ -3,8 +3,9 @@
 // lib/data/health.ts. Pinned by scripts/health-page.selftest.ts.
 
 import { loadHealth } from "@/lib/data/health";
-import type { CheckId, Health, HealthCheck, HealthUnread } from "@/lib/health-checks";
-import { placeOf, shortName } from "./library-fields";
+import type { CheckId, Health, HealthCheck, HealthItem, HealthUnread } from "@/lib/health-checks";
+import { classifyItem } from "@/lib/scan";
+import { placeOf, shortName, typeLabel } from "./library-fields";
 import { pageLoader, type PageError } from "./page-view";
 import { recordLoader } from "./record-view";
 import { counted } from "./words";
@@ -19,7 +20,10 @@ export interface HealthPage {
   rows: ListedProblem[];
 }
 /** One check, also one that finds nothing (any more): a link to it stays good. */
-export interface HealthProblem extends ListedProblem, Pick<HealthCheck, "meaning" | "fixes" | "items" | "more"> {}
+export interface HealthProblem extends ListedProblem, Pick<HealthCheck, "meaning" | "fixes" | "more"> {
+  /** `type`: what kind of record it is ("Report"), where it is one. */
+  items: (HealthItem & { type?: string })[];
+}
 
 async function run(): Promise<Health> {
   try {
@@ -28,6 +32,14 @@ async function run(): Promise<Health> {
     // The system's own words name a full path.
     throw new Error(`The checks stopped (${(err as NodeJS.ErrnoException)?.code ?? "unknown reason"}). Retry, or start Dodd again.`);
   }
+}
+
+/** What kind of record an address opens, in the Library's words. */
+function typeAt(href: string | null): string | undefined {
+  const { pathname, searchParams } = new URL(href ?? "/", "http://dodd");
+  const kind = pathname === "/library" ? classifyItem(searchParams.get("item") ?? "")?.kind
+    : { missions: "mission", inbox: "inbox-item", roadmaps: "roadmap", library: "lesson", projects: "project" }[pathname.split("/")[1]!];
+  return kind && typeLabel(kind);
 }
 
 const listed = ({ id, title, group, severity, count }: HealthCheck, { unread }: Health): ListedProblem =>
@@ -74,5 +86,5 @@ export const loadHealthProblem = recordLoader<HealthProblem>("Check", async (id)
   const check = health.checks.find((c) => c.id === id);
   if (!check) return null;
   const { meaning, fixes, items, more } = check;
-  return { ...listed(check, health), meaning, fixes, items, more, partial: named(health.unread.filter((u) => u.checks.includes(check.id))) };
+  return { ...listed(check, health), meaning, fixes, items: items.map((item) => ({ ...item, type: typeAt(item.href) })), more, partial: named(health.unread.filter((u) => u.checks.includes(check.id))) };
 });

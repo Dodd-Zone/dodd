@@ -8,6 +8,11 @@
   .dodd-version-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 
+/* On a card the switch stands beside the versions and the state, and not on a line of its own. */
+@container (max-width: 750px) {
+  .dodd-row:has(.dodd-versions-switch) > [data-part='meta'] { flex: 1 1 0; min-width: 160px; }
+}
+
 /* The knob says on or off, and the role says it to a screen reader. */
 .dodd-versions-switch [data-part='state'] { display: none; }
 

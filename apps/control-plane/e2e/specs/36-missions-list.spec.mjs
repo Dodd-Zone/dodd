@@ -299,7 +299,7 @@ flow("missions.unread", desktop, async ({ page, go }) => {
   // What waits and who works can't be read: said once above the list, and the rows stay.
   await whileFailing(page, "/api/ties", async () => {
     await go(url());
-    await page.getByRole("alert").filter({ hasText: "Some of this page can't be read: Waiting, Agents" }).waitFor();
+    await page.getByRole("alert").filter({ hasText: "Some of this page can't be read: what waits for you and which agents work" }).waitFor();
     assert.deepEqual(await expectCount(page), [24, 34]);
   });
   await page.getByRole("button", { name: "Retry" }).press("Enter");

@@ -6,6 +6,12 @@ import type { RoadmapItemStatus } from "@dodd/roadmaps/types";
 import type { StatusName } from "@dodd/ui";
 import type { CleanHtml } from "@dodd/ui/document/html";
 
+/** The status of a roadmap, as its page and the Library say it. A word that is not among them stands as it is. */
+export const ROADMAP_STATUS: Record<string, { kind: StatusName; label: string }> = {
+  active: { kind: "active", label: "Active" }, draft: { kind: "todo", label: "Draft" }, complete: { kind: "done", label: "Complete" },
+  "on-hold": { kind: "waiting", label: "On hold" }, archived: { kind: "off", label: "Archived" },
+};
+
 export type StepStatusFilter = "open" | "done" | "all";
 export const STEP_FILTERS: { value: StepStatusFilter; label: string }[] = [{ value: "open", label: "Open" }, { value: "done", label: "Done" }, { value: "all", label: "All" }];
 
@@ -61,6 +67,8 @@ export interface Stream {
   title: string;
   /** It can't be read: why, without a path of this computer. It has no steps then. */
   error?: string;
+  /** What to do about a file that can't be read. */
+  advice?: "Check" | "Correct";
   mission?: { title: string; href: string };
   summary?: string;
   /** Its "Next" list. */
@@ -100,8 +108,9 @@ export const markOf = (step: Pick<Step, "status" | "due">, today: string): StepM
   (step.status === "todo" || step.status === "doing") && lateDays(step, today) ? "late" : step.status;
 
 /** The parts of a stream's bar: done, in progress, waiting or late, blocked, and the rest open. A dropped step is in none. */
-export function barOf(stream: Stream, today: string) {
-  const marks = stepsOf(stream).filter((s) => s.status !== "dropped").map((s) => markOf(s, today));
+export function barOf(stream: Stream, today: string, held?: (step: Step) => boolean) {
+  // A step that a question holds is waiting, as its mark says, not in progress.
+  const marks = stepsOf(stream).filter((s) => s.status !== "dropped").map((s) => (held?.(s) && isOpenStep(s) ? "waiting" : markOf(s, today)));
   const is = (...wanted: StepMark[]) => marks.filter((m) => wanted.includes(m)).length;
   return { total: stream.total, done: stream.done, running: is("doing"), waiting: is("waiting", "late"), blocked: is("blocked") };
 }

@@ -49,7 +49,7 @@ flow("mission.page", { server: "empty", kinds: ["phone", "desktop", "tablet", "l
   // The three numbers lead to what they count.
   assert.match(await said(metric(page, "Checkpoints")), /4 of 9 .*Retries and backoff/);
   assert.match(await said(metric(page, "Open tasks")), /9 .*5 assigned to Me · 4 Agent/);
-  await eventually(async () => assert.match(await said(metric(page, "Waiting on me")), /1 .*1 question in Review/));
+  await eventually(async () => assert.match(await said(metric(page, "Waiting on me")), /1 .*1 decision in Review/));
   assert.deepEqual(await head(page).locator("a.dodd-metric").evaluateAll((all) => all.map((a) => a.getAttribute("href"))), ["#checkpoints", "#tasks", "#waiting"]);
 
   assert.match(await said(section(page, "Waiting on me")), /Should failed payouts retry at once or on the next business day\? Your answer goes to ATLAS-142 .*waited 5h/);
@@ -225,7 +225,7 @@ flow("mission.page-unread", { server: "empty", kinds: ["desktop"] }, async ({ pa
   await page.unroute("**/api/ties");
   await page.route("**/api/ties", (route) => route.fulfill({ status: 500, json: { error: "The file is locked" } }));
   await go(url());
-  await page.getByText("Some of this page can't be read: Waiting, Agents").waitFor();
+  await page.getByText("Some of this page can't be read: what waits for you and which agents work").waitFor();
   await section(page, "Tasks").getByRole("link", { name: "Verify dead-letter queue alert threshold" }).waitFor();
 });
 
