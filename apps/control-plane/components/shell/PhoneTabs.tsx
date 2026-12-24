@@ -78,7 +78,8 @@ export function MoreSheet({
       <ul>
         {rows.map((d) => (
           <li key={d.id}>
-            <Link {...link} href={d.href} aria-current={current === d.id ? "page" : undefined}>
+            {/* As in the menu: a destination with pages marks itself "true", its tab row marks the page. */}
+            <Link {...link} href={d.href} aria-current={current === d.id ? (d.children.length ? "true" : "page") : undefined}>
               {face(DESTINATION_ICONS[d.id as DestinationId], d.label, countOf(d, badges))}
             </Link>
           </li>

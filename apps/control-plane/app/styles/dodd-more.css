@@ -19,4 +19,4 @@
 }
 .dodd-more [data-part='row'] > svg { flex: none; color: var(--dodd-color-text-muted); }
 .dodd-more [data-part='row'] > [data-part='label'] { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.dodd-more [data-part='row'][aria-current='page'] { background: var(--dodd-color-selected); }
+.dodd-more [data-part='row'][aria-current] { background: var(--dodd-color-selected); }

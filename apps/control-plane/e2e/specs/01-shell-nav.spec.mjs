@@ -25,14 +25,15 @@ flow("shell.nav", { parallel: true }, async ({ page, phone, go, bug }) => {
   } else {
     hrefs = await page.locator("nav a[href^='/']").evaluateAll((a) => [...new Set(a.map((x) => x.getAttribute("href")))]);
   }
-  // On a phone the other pages of a destination are its tabs, so the shell itself names fewer.
-  const least = phone ? 8 : 10;
-  assert.ok(hrefs.length >= least, `the shell offers at least ${least} pages, found ${hrefs.length}: ${hrefs}`);
-  for (const href of hrefs) {
+  // On a phone the other pages of a destination are its tabs: they join the walk as their page is reached.
+  const pages = new Set(hrefs);
+  for (const href of pages) {
     const res = await go(href);
     assert.ok(res.status() < 400, `${href} answers ${res.status()}`);
     await page.locator("h1").first().waitFor({ state: "visible", timeout: 10_000 }).catch(() => assert.fail(`${href} has no visible h1`));
+    if (phone) for (const tab of await page.locator(".canvas > .dodd-tabs a[href^='/']").evaluateAll((a) => a.map((x) => x.getAttribute("href")))) pages.add(tab);
   }
+  assert.ok(pages.size >= 10, `the shell offers at least 10 pages, found ${pages.size}: ${[...pages]}`);
 
   // Back and Forward walk the pages the links opened.
   await go("/tasks");
