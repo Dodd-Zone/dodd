@@ -95,28 +95,6 @@ export function ago(input: string | number | Date | undefined | null, now: numbe
   return `${Math.round(days / 365)}y ago`;
 }
 
-/** Time until a future instant, same coarseness as `ago`.
- *
- *  Returns "" for anything already past. Inbound rendered every one of
- *  its 148 rows as "soon", which is what happens when a formatter has no
- *  branch that can return anything else. */
-export function until(input: string | number | Date | undefined | null): string {
-  if (input == null) return "";
-  const then = input instanceof Date ? input : new Date(input);
-  const ms = then.getTime();
-  if (!Number.isFinite(ms)) return "";
-  const secs = Math.round((ms - Date.now()) / 1000);
-  if (secs <= 0) return "";
-  if (secs < 60) return "in <1m";
-  const mins = Math.round(secs / 60);
-  if (mins < 60) return `in ${mins}m`;
-  const hours = Math.round(mins / 60);
-  if (hours < 24) return `in ${hours}h`;
-  const days = Math.round(hours / 24);
-  if (days < 14) return `in ${days}d`;
-  return `in ${Math.round(days / 7)}w`;
-}
-
 const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const DAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
@@ -184,31 +162,6 @@ function ordinal(n: number): string {
     default:
       return `${n}th`;
   }
-}
-
-/** Label for a Claude Code session.
- *
- *  Sessions listed six consecutive rows reading "Read the file
- *  services/jobs/definitions/<job>/prompt.md and follow all instructions
- *  in it..." — those are scheduled job runs, and the job name is the
- *  only part that distinguishes them. Recognise that shape and name the
- *  job; otherwise tidy the first user message into a label. */
-export function sessionLabel(firstMessage: string | undefined | null): string {
-  const raw = (firstMessage || "").trim();
-  if (!raw) return "Untitled session";
-
-  // Three shapes over time: services/jobs/definitions/<job>/prompt.md (before
-  // modules), <module>/jobs/<job>/prompt.md, and the per-run rendered prompt
-  // .dodd/jobs/prompts/<job>.md.
-  const jobRun =
-    raw.match(/(?:services[/\\]jobs[/\\]definitions|[/\\]jobs)[/\\]([\w-]+)[/\\]prompt\.md/i) ??
-    raw.match(/\.dodd[/\\]jobs[/\\]prompts[/\\]([\w-]+)\.md/i);
-  if (jobRun) return `Scheduled run: ${jobRun[1]}`;
-
-  const oneLine = raw.replace(/\s+/g, " ").trim();
-  const firstSentence = oneLine.split(/(?<=[.!?])\s/)[0] || oneLine;
-  const label = firstSentence.length > 96 ? `${firstSentence.slice(0, 95)}…` : firstSentence;
-  return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
 /** Flatten markdown to plain text for a one-line summary.

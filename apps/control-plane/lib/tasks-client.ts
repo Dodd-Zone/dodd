@@ -75,10 +75,6 @@ export interface TrashList {
   notes: { id: string; title: string; deleted: string }[];
 }
 
-export function listTrash(): Promise<TrashList> {
-  return send("/api/tasks/trash", { method: "GET" });
-}
-
 export function restoreFromTrash(kind: "task" | "note", id: string): Promise<{ restored: string }> {
   return send("/api/tasks/trash", { method: "POST", body: JSON.stringify({ kind, id }) });
 }
@@ -115,10 +111,6 @@ export function deleteInboxNote(id: string): Promise<{ trashedAs: string }> {
 /** From the dashboard, so the comment is yours ("me"). */
 export function addTaskComment(id: string, text: string): Promise<TaskComment> {
   return send(`/api/tasks/${encodeURIComponent(id)}/comments`, { method: "POST", body: JSON.stringify({ text }) });
-}
-
-export function listOpenTasks(): Promise<{ tasks: Task[] }> {
-  return send("/api/tasks?open=1", { method: "GET" });
 }
 
 export function captureToInbox(text: string, source?: string, project?: string): Promise<{ id: string; title: string }> {

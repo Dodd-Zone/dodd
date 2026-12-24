@@ -74,10 +74,3 @@ export function formatDuration(ms: number | null | undefined): string {
   const hr = Math.floor(min / 60);
   return `${hr}h ${min % 60}m`;
 }
-
-/** Token count -> "12.3k" style for chips. */
-export function formatTokens(n: number | null | undefined): string | null {
-  if (n == null || Number.isNaN(n)) return null;
-  if (n < 1000) return String(n);
-  return `${(n / 1000).toFixed(1)}k`;
-}

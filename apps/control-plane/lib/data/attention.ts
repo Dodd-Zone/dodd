@@ -470,14 +470,6 @@ function applyRule(rule: AttentionRule, inbound: InboundFeed | null): AttentionI
   }
 }
 
-/** Sources that failed to load, so the page can say "I could not check
- *  this" rather than implying an all-clear it has not verified. */
-export function failedSources(results: Record<string, PromiseSettledResult<unknown>>): string[] {
-  return Object.entries(results)
-    .filter(([, r]) => r.status === "rejected")
-    .map(([name]) => name);
-}
-
 /** An error as one paragraph, in full: the row wraps it (it used to stop at
  *  the first line and 120 characters, which hid the part that said why). The
  *  cap only guards against a pasted log. */
