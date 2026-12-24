@@ -37,6 +37,10 @@ const fold = (page, name) => panel(page).locator("details").filter({ has: page.l
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 /** A line of the update history, by a part of its title. */
 const attempt = (page, title) => page.locator(".dodd-versions .dodd-row").filter({ hasText: title });
+const search = async (page) => {
+  await page.keyboard.press("Control+k");
+  await page.getByRole("dialog", { name: "Search and commands" }).getByRole("option", { name: /Versions and updates/ }).first().click();
+};
 const updateNow = (page) => page.getByRole("button", { name: /^Update now/ });
 const alert = (page, text) => page.locator(".dodd-page .dodd-alert").filter({ hasText: text });
 const dialog = (page) => page.getByRole("dialog").or(page.getByRole("alertdialog")).filter({ has: page.getByRole("button") }).last();
@@ -89,7 +93,7 @@ flow("versions.list", { server: "empty" }, async ({ page, phone, go }) => {
   assert.doesNotMatch(await said(page, "backups"), /\bOn\b/, "the knob alone says on or off");
   const on = async (name) => page.getByRole("switch", { name: `Pack ${name}` }).isChecked();
   assert.deepEqual([await on("backups"), await on("notes")], [true, false]);
-  for (const heading of ["Migrations waiting", "Waiting for a release", "Update history", "Keyboard"]) await page.getByRole("heading", { name: heading }).waitFor();
+  for (const heading of ["Migrations waiting", "Waiting for a release", "Update history"]) await page.getByRole("heading", { name: heading }).waitFor();
   await page.locator(".dodd-versions summary").filter({ hasText: "Dodd core: 1 change waits for a release" }).waitFor();
   assert.ok(!(await page.locator("main").innerText()).includes(root), "no path of this computer in the list");
   await expectAccessible(page);
@@ -543,14 +547,10 @@ flow("versions.question", { server: "empty" }, async ({ page, phone, go }) => {
     assert.equal(page.url(), url(), "the page stays");
   } else {
     // The tabs of System replace their entry. From one to the other with Back is still possible where Search opened the second one.
-    const search = async () => {
-      await page.keyboard.press("Control+k");
-      await page.getByRole("dialog", { name: "Search and commands" }).getByRole("option", { name: /Versions and updates/ }).first().click();
-    };
-    for (const [from, name, open] of [["/packs/worktrees/trees", "another page", () => page.locator('a[href="/system?tab=versions"]').first().click()], ["/system", "another tab of the same page", search]]) {
+    for (const [from, name] of [["/packs/worktrees/trees", "another page"], ["/system", "another tab of the same page"]]) {
       await go(dashboard.base + from);
       await page.evaluate(() => { globalThis.marked = true; });
-      await open();
+      await search(page);
       await page.waitForURL(url());
       await press(updateNow(page));
       await asked();
@@ -571,7 +571,7 @@ flow("versions.leave", desktop, async ({ page, go }) => {
   const calls = await stop(page, { "GET /api/install/update": async () => { if (++asked === 2) await held; return { ...PLAN, status: null }; }, "POST /api/install/update": { http: 409, json: { error: "A job is running." } } });
   await go(`${dashboard.base}/packs/worktrees/trees`);
   await mark(page);
-  await page.locator('a[href="/system?tab=versions"]').first().click();
+  await search(page);
   await press(updateNow(page));
   await dialog(page).getByText("This updates backups").waitFor();
   await dialog(page).getByRole("button", { name: "Update", exact: true }).click();

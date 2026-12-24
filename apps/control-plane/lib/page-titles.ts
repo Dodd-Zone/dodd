@@ -56,6 +56,8 @@ export const ERROR_TITLES = {
 export interface NamedRecord {
   id: string;
   title: string;
+  /** The part of its own page that is open, such as a project's tab. It leads, as an open record does. None for the first part. */
+  part?: string;
 }
 
 type Named = NamedRecord | readonly NamedRecord[] | null;
@@ -102,7 +104,7 @@ const OPEN_RECORD: Record<string, [string, (v: string) => string][]> = {
   "/tasks": [["task", asIs]],
   "/missions": [["mission", asIs]],
   "/inbox": [["note", asIs]],
-  "/inbound": [["record", asIs]],
+  "/inbound": [["record", () => "Record"]], // its id is a source's own and says nothing
   "/review": [["item", bareId]],
   "/library": [["item", itemName]],
   "/library/lessons": [["lesson", asIs]],
@@ -117,7 +119,8 @@ const OPEN_RECORD: Record<string, [string, (v: string) => string][]> = {
  * An address no page serves gets the missing-page title. `named`: the records of the page that it has read: its own, and the open one.
  */
 export function documentTitle(path: string, query: TitleQuery = {}, named: Named = null): string {
-  const nameOf = (id: string) => [named ?? []].flat().filter((r) => r.id === id && r.title.trim()).at(-1)?.title;
+  const recordOf = (id: string) => [named ?? []].flat().filter((r) => r.id === id && r.title.trim()).at(-1);
+  const nameOf = (id: string) => recordOf(id)?.title;
   const clean = trimTrailingSlashes(path) || "/";
   const parts = clean.split("/").filter(Boolean).map((s) => {
     try {
@@ -128,19 +131,23 @@ export function documentTitle(path: string, query: TitleQuery = {}, named: Named
   });
   const seg = parts.map(clip);
   const ownName = () => clip(nameOf(parts[1]) ?? parts[1]);
+  const ownPart = () => { const part = recordOf(parts[1])?.part; return part ? `${clip(part)} · ` : ""; };
   let base: string | undefined = PAGE_TITLES[clean];
   if (base === undefined) {
-    if (seg[0] === "projects" && seg.length === 2) base = `${seg[1]} · Projects`;
+    if (seg[0] === "projects" && seg.length === 2) base = `${ownPart()}${ownName()} · Projects`;
     else if (seg[0] === "roadmaps" && seg.length === 2) base = `${ownName()} · ${PAGE_TITLES["/roadmaps"]}`;
     // The redesign's record pages; until each exists its address opens today's page (lib/redirects.mjs).
     else if (seg[0] === "tasks" && seg.length === 2) base = `${ownName()} · ${PAGE_TITLES["/tasks"]}`;
     else if (seg[0] === "missions" && seg.length === 2) base = `${ownName()} · ${PAGE_TITLES["/missions"]}`;
-    else if (seg[0] === "library" && seg[1] === "item" && seg.length > 2) base = `${clip(itemName(seg.slice(2).join("/")))} · ${PAGE_TITLES["/library"]}`;
+    else if (seg[0] === "library" && seg[1] === "item" && seg.length > 2) {
+      const id = parts.slice(2).join("/");
+      base = `${clip(nameOf(id) ?? itemName(id))} · ${PAGE_TITLES["/library"]}`;
+    }
     else if (seg[0] === "review" && seg.length > 2) {
       const id = parts.slice(2).join("/");
       base = `${clip(nameOf(`${parts[1]}:${id}`) ?? id)} · Review`;
     }
-    else if (seg[0] === "packs" && seg.length === 3) base = `${seg[2]} · ${seg[1]} · Packs`;
+    else if (seg[0] === "packs" && seg.length === 3) base = `${nameOf(`${parts[1]}/${parts[2]}`) ?? `${seg[2]} · ${seg[1]}`} · System`;
     else return NOT_FOUND_TITLES.page;
   }
   if (clean === "/tasks") {
@@ -158,9 +165,20 @@ export function documentTitle(path: string, query: TitleQuery = {}, named: Named
   return `${clip(nameOf(id) ?? open[1](id))} · ${base}`;
 }
 
-/** Next metadata for the page at `path`; pass the page's query where a view or record changes the title. */
+/** What a page of a pack is called in a title: its own name and its pack's, each cut by itself. */
+export const packPageName = (page: string, pack: string) => `${clip(page)} · ${clip(pack)}`;
+
+/** Next metadata for the page at `path`; pass the page's query where a view or record changes the title, and the names that are known already. */
 export function pageMeta(path: string, query: TitleQuery = {}, named: Named = null): Metadata {
   return { title: documentTitle(path, query, named) };
+}
+
+/** The metadata of a record's own page (`under` "/missions"): its title comes with the page. `title` is of the page's own reading, which
+ *  is not done twice. Without one, as when the record can't be read, it is what the address says. */
+export function recordMeta(under: string, id: string, title = ""): Metadata {
+  // Only a document's id is a path.
+  const parts = under === "/library/item" ? id.split("/") : [id];
+  return pageMeta(`${under}/${parts.map(encodeURIComponent).join("/")}`, {}, { id, title });
 }
 
 /** An address's query as a title query: every value of a repeated key, so the first one wins, as it does for the page. */
@@ -173,4 +191,10 @@ export function titleQueryOf(params: { keys(): Iterable<string>; getAll(key: str
 /** The whole tab title, suffix included (what Next's title template makes of documentTitle). */
 export function fullTitle(path: string, query: TitleQuery = {}, named: Named = null): string {
   return `${documentTitle(path, query, named)} · ${SITE_TITLE}`;
+}
+
+/** What the browser writes into the tab. `own`: the record that the page is about. While nobody has said what it is called, the title that came
+ *  with the page says more than the address: null, and that one stays. */
+export function liveTitle(path: string, query: TitleQuery, named: readonly NamedRecord[], own?: string): string | null {
+  return own !== undefined && !named.some((r) => r.id === own && r.title.trim()) ? null : fullTitle(path, query, named);
 }

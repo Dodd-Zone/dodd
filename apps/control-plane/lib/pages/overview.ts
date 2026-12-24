@@ -90,6 +90,9 @@ const flowOf = (flow: Counts["flow"]): OverviewDay[] | null => flow?.map(({ day,
 
 /** Kinds whose items belong to no project, and a tab of Inbound that isn't loaded yet: only the decisions waiting are uncertain then. */
 const ONE_NUMBER = new Set(["candidate", "lesson", "proposal", "inbound", "feedback"]);
+/** Updates of a project that is gone. No file is damaged, so an alert with Retry has nothing to offer: the number says it, after what can't be read. */
+const ofGone = (u: CountsUnread) => u.source === "update" && Boolean(u.elsewhere);
+const goneWords = (u: CountsUnread) => u.reason.replace(/ can't be shown: .+$/, " of a project that is gone");
 /** The names that Review, Jobs and the page of a project have for these. Of a roadmap this page misses more than the owner's actions. */
 const SOURCES: Record<string, string> = { tasks: "Tasks", jobs: "Jobs", waiting: "What waits for you", roadmap: "Roadmaps", project: "Projects of these items" };
 const nameOf = (source: string) => SOURCES[source] ?? KIND_NAMES[source as ReviewKind]?.[1] ?? source;
@@ -112,13 +115,13 @@ export const loadOverviewPage = pageLoader("Overview", blank, async () => {
   })();
   const [{ health, unread }, done] = await Promise.all([readHealth(now), readDone()]);
   const of = (...sources: string[]) => counts.unread.filter((u) => sources.includes(u.source));
-  const lostWaiting = counts.unread.filter((u) => !["tasks", "jobs", ...ONE_NUMBER].includes(u.source));
+  const lostWaiting = counts.unread.filter((u) => !["tasks", "jobs"].includes(u.source) && !ONE_NUMBER.has(u.source) && !ofGone(u));
   // Review misses the projects of its items for a fault that is named here already.
   const named = lost.length || of("tasks").length ? lostWaiting.filter((u) => u.source !== "project") : lostWaiting;
   // Without any count of the jobs it is their file or the record of their runs that can't be read.
   const jobs = of("jobs").map(({ reason }) => ({ name: total.failingJobs.now !== null ? SOURCES.jobs! : configError() ? CONFIG : RUNS, reason }));
 
-  const projects = read && projectsOf(read, lost.length > 0 || lostWaiting.length > 0 || total.waiting.now === null || total.open.partial);
+  const projects = read && projectsOf(read, lost.length > 0 || lostWaiting.some((u) => !u.elsewhere) || total.waiting.now === null || total.open.partial);
   const activity = read?.ok && projects?.rows.some((p) => p.activityUnread) ? activityLine(read.unread) : [];
 
   // One fault has one name, however many parts miss something for it. A roadmap is put together with the tasks and questions it names: while
@@ -134,10 +137,11 @@ export const loadOverviewPage = pageLoader("Overview", blank, async () => {
     return (name === SOURCES.roadmap && behindRoadmaps) || name;
   };
   const byName = (unread: Unread): Unread => unread.map((u) => ({ ...u, name: called(u.name) }));
+  const waiting = numberOf(total.waiting, kindsLine(detail.waitingByKind), undefined, of(...ONE_NUMBER));
 
   return {
     timeZone,
-    waiting: numberOf(total.waiting, kindsLine(detail.waitingByKind), undefined, of(...ONE_NUMBER)),
+    waiting: { ...waiting, note: [waiting.note, ...counts.unread.filter(ofGone).map(goneWords)].filter(Boolean).join(" · ") },
     overdue: numberOf(total.overdue, detail.oldestOverdue ? `oldest ${counted(daysBetween(detail.oldestOverdue, today), "day")}` : ""),
     dueToday: numberOf(total.dueToday, dueLine(total.dueToday, detail.dueToday), detail.perDay.due),
     failing: { ...numberOf(total.failingJobs, "", detail.perDay.failedRuns), latest: detail.latestFailure },

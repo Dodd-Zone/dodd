@@ -6,8 +6,8 @@ release.
 The Settings button of Tasks. The page edits the statuses, the priorities and the default project of `content/tasks/settings.yaml`
 ([tasks-and-mcp.md](../tasks-and-mcp.md)), and under them is the trash.
 
-- **One Save** for the three. What is typed stays while the page is read again, while a save is slow or fails, and after a Restore. A
-  link, a reload or Back asks "Leave without saving?" first.
+- **One Save** for the three. What is typed stays while the page is read again, while a save is slow or fails, and after a Restore. It is
+  kept in this browser until you save or discard it: another page, closing the tab or a reload asks nothing and loses nothing.
 - **A change from elsewhere:** if it is in another part, your save goes in beside it. If it is in the same list, the Save bar asks which
   one counts.
 - **Comments in the file** stay. In the rare form where a save would lose them, the page asks "Save without the comments?" first. Cancel saves

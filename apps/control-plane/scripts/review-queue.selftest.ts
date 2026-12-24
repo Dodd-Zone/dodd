@@ -442,10 +442,11 @@ check("what waits, said once: the items that can be decided and the owner's acti
 check("owner actions: the newest roadmap first, one entry for a shared task, complete ones left out, unreadable ones named", () => {
   const road = (slug: string, mtime: number, more: object = {}) => ({ slug, title: slug.toUpperCase(), status: "active", mtime, waiting: { actions: 1, decisions: 0, total: 1 }, ...more });
   const shared = { kind: "action", title: "Sign", task: "T-0001", taskKey: "AA-1", taskTitle: "The task" };
-  const full: Record<string, object[]> = { old: [{ ...shared, task: "AA-1" },{ kind: "action", title: "Call", why: "Blocks it" }], fresh: [shared, { kind: "decision", title: "Which?", decisionId: "Q-1" }, { kind: "action", title: "Call" }, { kind: "action", title: "Gone", task: "T-9999" }], done: [shared] };
+  const full: Record<string, object[]> = { old: [{ ...shared, task: "AA-1" },{ kind: "action", title: "Call", why: "Blocks it", streamId: "two.b" }], fresh: [shared, { kind: "decision", title: "Which?", decisionId: "Q-1" }, { kind: "action", title: "Call" }, { kind: "action", title: "Gone", task: "T-9999" }], done: [shared] };
   const r = roadmapOwnerActions(as([road("old", 1), road("fresh", 2, { project: "AA" }), road("done", 3, { status: "complete" }), road("bad", 0, { waiting: { actions: 0, decisions: 0, total: 0 }, error: "C:/x" }), road("lost", 0)]), (slug) => as(slug === "lost" ? null : { waitingOnOwner: full[slug] ?? [] }), (ref) => (["T-0001", "AA-1"].includes(ref) ? { id: "T-0001", project: "BB" } : null));
   assert.deepEqual(r.ownerActions.map((a) => [a.id, a.title, a.project, a.task?.key ?? null, a.why]), [["owner:fresh:0", "Sign", "BB", "AA-1", null], ["owner:fresh:2", "Call", "AA", null, null], ["owner:fresh:3", "Gone", "AA", null, null], ["owner:old:1", "Call", null, null, "Blocks it"]], "the project of its task, else its roadmap's");
   assert.equal(r.ownerActions[0].task?.href, "/tasks?task=T-0001");
+  assert.deepEqual(r.ownerActions.slice(2).map((a) => a.roadmap.href), ["/roadmaps/fresh", "/roadmaps/old#stream-two-b"], "an action of a stream leads to the stream");
   assert.deepEqual(r.unread.map((u) => u.reason), ["The roadmap bad can't be read in full.", "The roadmap lost can't be read in full."]);
 });
 

@@ -7,7 +7,7 @@
 // title, made from the address alone, late on a first load and again with each new reading of the page: ours is put back then.
 import { useEffect, useSyncExternalStore } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
-import { fullTitle, titleQueryOf, type NamedRecord } from "@/lib/page-titles";
+import { liveTitle, titleQueryOf, type NamedRecord } from "@/lib/page-titles";
 
 const names = new Set<NamedRecord>();
 const NONE: readonly NamedRecord[] = [];
@@ -37,12 +37,14 @@ export function useRecordName(id: string | null | undefined, title: unknown) {
   }, [id, known]);
 }
 
-export function RecordTitle() {
+/** `own`: the id of the record that the page is about, on a page of its own. Its title came with the page and stays until the record is read. */
+export function RecordTitle({ own }: { own?: string }) {
   const name = useSyncExternalStore(listen, () => named, () => NONE);
   const path = usePathname();
   const params = useSearchParams();
   useEffect(() => {
-    const title = fullTitle(path, titleQueryOf(params), name);
+    const title = liveTitle(path, titleQueryOf(params), name, own);
+    if (title === null) return;
     // Compared with what the browser made of our own words, not with the words: it drops spaces, for one, and an answer to that would never end.
     // null until our first write: a document can be without a title just now, and "" would read as ours already.
     let wrote: string | null = null;
@@ -63,6 +65,6 @@ export function RecordTitle() {
     });
     written.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
     return () => written.disconnect();
-  }, [path, params, name]);
+  }, [path, params, name, own]);
   return null;
 }

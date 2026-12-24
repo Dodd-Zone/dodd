@@ -20,9 +20,9 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { configFileOf, writeFileAtomic } from "@dodd/core-lib";
 import { join } from "node:path";
-import { parse as parseYaml, parseDocument, isMap } from "yaml";
+import { parseDocument, isMap } from "yaml";
 import { z } from "zod";
-import { formatZodError } from "./load.ts";
+import { formatZodError, parseYaml } from "./load.ts";
 import type { JobConfig } from "./schema.ts";
 
 export const WORKSPACE_CONFIG_FILE = "dodd.config.yaml";
@@ -296,7 +296,7 @@ export function isSchedulerPaused(ws: LoadedWorkspaceConfig): boolean {
 function editWorkspaceConfig(workspaceRoot: string, filePath: string | undefined, edit: (doc: ReturnType<typeof parseDocument>) => void): void {
   const path = filePath ?? configFileOf(workspaceRoot);
   const text = existsSync(path) ? readFileSync(path, "utf8") : "";
-  const doc = parseDocument(text);
+  const doc = parseDocument(text, { logLevel: "error" }); // as in load.ts
   if (doc.errors.length) {
     throw new Error(`Refusing to edit ${path}: it does not parse (${doc.errors[0].message})`);
   }

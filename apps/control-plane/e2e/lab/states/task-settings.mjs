@@ -32,8 +32,9 @@ export const P09 = {
     },
     "not-in-the-list": { change: ({ ws }) => writeTask(ws, 200, { title: "By hand", status: "parked" }), expect: "1 task has the status parked, which is not in this list" },
     leaving: {
-      act: async ({ page }) => { await rename(page); await page.getByRole("link", { name: "Overview", exact: true }).first().press("Enter"); },
-      expect: ["Leave without saving?", "Not saved: statuses."],
+      act: async ({ page }) => { await rename(page); await page.getByRole("link", { name: "Overview", exact: true }).first().press("Enter"); await page.waitForURL((u) => u.pathname === "/"); await page.goBack(); },
+      expect: "Unsaved: To do renamed to Next up",
+      never: "Leave without saving?",
     },
     "wrong-input": { act: async ({ page }) => { await nameOf(page, 1).fill(""); await save(page); }, expect: ["A status needs a name", "Could not save: see the statuses"] },
     conflict: {

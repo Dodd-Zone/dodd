@@ -19,6 +19,7 @@ import { Palette } from "@/components/shell/Palette";
 import { CaptureModal } from "@/components/shell/CaptureModal";
 import { AppDialogHost } from "@/components/shell/AppDialog";
 import { FeedbackDialog } from "@/components/shell/FeedbackDialog";
+import { ShortcutsDialog } from "@/components/shell/ShortcutsDialog";
 import { installPageErrors } from "@/lib/page-errors";
 import { PhoneTabs } from "@/components/shell/PhoneTabs";
 import { RailNav, type RailOwner } from "@/components/shell/RailNav";
@@ -121,7 +122,7 @@ function ShellInner({
   useRememberMoves(pathname);
   const query = useSearchParams().toString();
   const router = useRouter();
-  const { openPalette, openCapture, closePalette, paletteOpen, feedbackFrom, openFeedback, closeFeedback } = useShellUI();
+  const { openPalette, openCapture, closePalette, paletteOpen, feedbackFrom, openFeedback, closeFeedback, openShortcuts } = useShellUI();
   // The page a click is taking you to, until it arrives. The nav pill moves
   // and a bar runs at the top at once: in dev mode even the loading screen
   // (components/shell/PageLoading.tsx) takes a server round trip, and a click looked ignored.
@@ -189,7 +190,8 @@ function ShellInner({
   // Every entry for the palette's "Go to": the destinations, then their pages.
   const pages: NavPage[] = nav.flatMap(({ children, ...d }) => [d, ...children]);
 
-  // Global keyboard: Ctrl/Cmd-K → palette, number keys → page nav, n → capture (the last two can be switched off, lib/shortcuts.ts).
+  // Global keyboard: Ctrl/Cmd-K → palette, number keys → page nav, n → capture, ? → the list of keys (all but the first can be switched
+  // off, lib/shortcuts.ts).
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if (e.defaultPrevented) return;
@@ -202,11 +204,16 @@ function ShellInner({
         return;
       }
       if (modal) return;
-      // n and 1-7 are single-key shortcuts: off in a field, with a modifier, and when the owner turned them off.
+      // n, ? and 1-7 are single-key shortcuts: off in a field, with a modifier, and when the owner turned them off.
       if (!singleKeyAllowed(e)) return;
       if (e.key === "n") {
         e.preventDefault();
         openCapture();
+        return;
+      }
+      if (e.key === "?") {
+        e.preventDefault();
+        openShortcuts();
         return;
       }
       const page = destinationForKey(nav, e.key);
@@ -220,7 +227,7 @@ function ShellInner({
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [openPalette, openCapture, closePalette, paletteOpen, router, nav]);
+  }, [openPalette, openCapture, openShortcuts, closePalette, paletteOpen, router, nav]);
 
   return (
     <div className="app">
@@ -254,6 +261,7 @@ function ShellInner({
       {/* ============== MODALS (contract hooks) ============== */}
       <Palette nav={pages} />
       <CaptureModal />
+      <ShortcutsDialog />
       <FeedbackDialog from={feedbackFrom} nav={nav} onClose={closeFeedback} />
       <AppDialogHost />
       <ToastHost />

@@ -4,7 +4,7 @@
 
 import Link from "next/link";
 import { useContext } from "react";
-import { Disclosure, Icon, Key, PanelSection, Progress, Row, RowList, Status, TaskRow, TextLink, Time, WorkingNow, timeWords, type StatusName } from "@dodd/ui";
+import { Disclosure, Icon, Key, PanelSection, Progress, Row, RowList, Status, TaskRow, TextLink, Time, WorkingNow, timeWords } from "@dodd/ui";
 import { LinkedRecords } from "@/components/page/LinkedRecords";
 import { ListContext, RecordLinks } from "@/components/page/record-context";
 import type { RecordKind } from "@/components/page/RecordPanel";
@@ -14,6 +14,8 @@ import { progressOf, type Checkpoint, type MissionStream } from "@/lib/mission-c
 import type { ListedMission } from "@/lib/pages/mission-fields";
 import type { MissionRecord } from "@/lib/pages/missions";
 import type { RecordView } from "@/lib/pages/record-view";
+import { markOf, STEP_MARK } from "@/lib/roadmap-view";
+import { dateInZone } from "@/lib/zone-time";
 import { MissionStatus, StillStatus } from "./MissionStatus";
 
 type At = { level: 2 | 3 };
@@ -21,10 +23,6 @@ type At = { level: 2 | 3 };
 /** The open tasks that the panel draws; the mission's page has all of them. */
 const FIRST_TASKS = 8;
 const TASK_COLUMNS = { key: 72, cells: [56, { width: 88, end: true as const }], status: 72 };
-export const STEP: Record<Checkpoint["status"], { kind: StatusName; label: string }> = {
-  done: { kind: "done", label: "Done" }, doing: { kind: "running", label: "Doing" }, waiting: { kind: "waiting", label: "Waiting" },
-  blocked: { kind: "blocked", label: "Blocked" }, todo: { kind: "todo", label: "To do" }, dropped: { kind: "skipped", label: "Dropped" },
-};
 
 const pageHref = (slug: string) => `/missions/${encodeURIComponent(slug)}`;
 /** The link of a task of the mission. It opens beside the mission's own page (page-specs 7.4), on the page of a project in the place of the mission. */
@@ -70,7 +68,7 @@ export function WaitingOnMe({ slug, page, ...at }: { slug: string; page?: boolea
         {waiting.map((w) => (
           <Row
             key={w.id} as={Link} href={w.href} title={w.title} note={w.askedBy && `${w.askedBy.task ? "Your answer goes to" : "From"} ${w.askedBy.label}`}
-            meta={[w.since ? <Time {...clock} value={w.since} format="waited" exact="row" /> : null]} status={page ? STEP.waiting : undefined} actions={away}
+            meta={[w.since ? <Time {...clock} value={w.since} format="waited" exact="row" /> : null]} status={page ? STEP_MARK.waiting : undefined} actions={away}
           />
         ))}
       </RowList>
@@ -78,10 +76,13 @@ export function WaitingOnMe({ slug, page, ...at }: { slug: string; page?: boolea
   ) : null;
 }
 
-/** What a step says beside its status: that it can begin, what it waits on, that its task says something else, and without a task whose it is and by when. */
-export const noteOf = ({ ready, waitsOn, drift, owner, due }: Checkpoint, clock: { now: number; timeZone: string }) => [
+/** What a step says of itself, as on its roadmap: one that is past its day is late there and here. */
+export const markAt = (step: Checkpoint, clock: { now: number; timeZone: string }) => markOf(step, dateInZone(clock.now, clock.timeZone));
+
+/** What a step says beside its status: that it can begin, what it waits on, that its task says something else, without a task whose it is, and by when, which with a task only a late one says. */
+export const noteOf = ({ ready, waitsOn, drift, owner, ...step }: Checkpoint, clock: { now: number; timeZone: string }) => [
   ready ? "Ready to start" : null, waitsOn.length ? `Waits on ${waitsOn.join(", ")}` : null, drift,
-  owner && (owner === "me" ? "Me" : "Agent"), due && timeWords({ ...clock, value: due, format: "due" })?.text,
+  owner && (owner === "me" ? "Me" : "Agent"), step.due && (!step.task || markOf(step, dateInZone(clock.now, clock.timeZone)) === "late") && timeWords({ ...clock, value: step.due, format: "due" })?.text,
 ].filter(Boolean).join(" · ") || null;
 
 /** Each stream is a fold. The first with work left is open: the next step is in it. */
@@ -97,7 +98,7 @@ function Checkpoints({ mission: { slug, streams, partial }, ...at }: { mission: 
         <Disclosure key={`${s.roadmap}/${s.id}`} className="dodd-stream" label={`${s.title} · ${counts[i]!.done} of ${counts[i]!.total}`} defaultOpen={i === next}>
           <RowList label={s.title}>
             {s.steps.map((c) => (
-              <Row key={c.id} as={Link} lead={<Status {...STEP[c.status]} />} title={c.title} {...(c.task ? taskLink(c.task.id) : {})} note={noteOf(c, clock)} meta={[c.task?.key ? <Key value={c.task.key} /> : null]} />
+              <Row key={c.id} as={Link} lead={<Status {...STEP_MARK[markAt(c, clock)]} />} title={c.title} {...(c.task ? taskLink(c.task.id) : {})} note={noteOf(c, clock)} meta={[c.task?.key ? <Key value={c.task.key} /> : null]} />
             ))}
           </RowList>
           {/* The name says which stream: several can be of one roadmap. */}

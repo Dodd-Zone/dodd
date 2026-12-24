@@ -34,7 +34,7 @@
   padding: var(--dodd-space-sm) var(--dodd-space-lg) 0;
   overflow: hidden;
   border-top: var(--dodd-border-width) solid var(--dodd-color-separator);
-  border-radius: var(--dodd-radius-lg) var(--dodd-radius-lg) 0 0;
+  border-radius: var(--dodd-radius-md) var(--dodd-radius-md) 0 0;
   background: var(--dodd-color-surface);
 }
 /* The buttons go under the title where a readable part of it has no room beside them. */

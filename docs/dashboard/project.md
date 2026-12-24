@@ -15,6 +15,9 @@ project's is named above the rows. A mission that names no project counts for th
 mission. A task whose text was begun on the page of one project stays with that project in the form when
 the form is opened on the page of another one.
 
+**"1 waiting" at a mission** on the Overview opens that item in Review; with several, it opens the mission, which names each. An
+idea or a lesson from a session belongs to a mission and to no project, so Review with this project as its filter doesn't show it.
+
 **A task or a mission opens beside the tab** it is pressed in, on Overview, Tasks and Missions (`components/projects/ProjectRecords.tsx`),
 and on a phone in its place. The address names it: `?tab=missions&mission=<slug>`, `?tab=tasks&task=<id>`. In an open mission its
 tasks and checkpoints open in the same place, and in an open task its mission; one takes the place of the other in the history, so one

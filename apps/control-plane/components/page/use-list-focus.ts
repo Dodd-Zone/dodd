@@ -27,7 +27,7 @@ const openedRow = (rows: Element[], { href, title }: Pick<Place, "href" | "title
   return same.find((a) => a!.textContent === title) ?? same[0];
 };
 /** Where a list was left, by its entry in the history: Back and Forward come to the same entry again. So does a change of tab, with another address. */
-const placeKey = () => {
+export const placeKey = () => {
   const key = (window as unknown as { navigation?: NavigationLike }).navigation?.currentEntry?.key;
   return key ? `dodd.list:${key}` : null;
 };

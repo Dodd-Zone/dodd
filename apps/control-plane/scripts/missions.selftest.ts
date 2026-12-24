@@ -119,6 +119,9 @@ check("the list and a mission, with what belongs to them", async () => {
   assert.deepEqual(one.streams[0]!.steps.map((s) => [s.title, s.status, s.task?.key, s.waitsOn]), [
     ["Classify timeouts", "done", undefined, []], ["Retry payouts", "todo", "ATLAS-1", []], ["Limits per bank", "todo", undefined, ["Retry payouts"]], ["Left out", "dropped", undefined, []],
   ]);
+  // The day of its task makes a step late, as on its roadmap.
+  const { markOf } = await import("../lib/roadmap-view");
+  assert.deepEqual(["2030-01-02", "2030-01-03"].map((today) => one.streams[0]!.steps.map((s) => markOf(s, today))), [["done", "todo", "todo", "dropped"], ["done", "late", "todo", "dropped"]]);
   assert.deepEqual([one.status, one.statuses, one.file], ["active", ["active", "draft", "on-hold", "complete"], "missions/payouts/README.md"]);
 
   const { loadMission } = await load();
@@ -135,7 +138,7 @@ check("a folder name with a space or in another alphabet, and an open step witho
     const { loadMission } = await load();
     const { POST } = await import("../app/api/missions/move/route");
     assert.deepEqual([list.partial, list.rows.filter((m) => slugs.includes(m.slug)).map((m) => [m.slug, m.status])], [[], slugs.map((slug) => [slug, "active"])]);
-    assert.deepEqual((await loadMission("With space")).streams[0]!.steps.map((s) => [s.owner, s.due]), [["me", "2030-01-01"], [undefined, undefined], [undefined, undefined]]);
+    assert.deepEqual((await loadMission("With space")).streams[0]!.steps.map((s) => [s.owner, s.due]), [["me", "2030-01-01"], [undefined, undefined], [undefined, "2030-01-02"]]);
     for (const slug of slugs) {
       const res = await POST(new Request("http://localhost/api/missions/move", { method: "POST", body: JSON.stringify({ slug, fromStatus: "active", toStatus: "complete" }) }));
       assert.deepEqual([res.status, (await loadMission(slug)).status], [200, "complete"], `${slug}: ${await res.text()}`);

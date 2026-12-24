@@ -31,6 +31,8 @@ export interface LoadedPacks {
   config: Record<string, Record<string, unknown>>;
   /** By the pack's folder. */
   facts: Record<string, PackFacts>;
+  /** By the pack's folder: the titles of its cards for the start page that Overview replaced. They are accepted, and drawn nowhere. */
+  cards: Record<string, string[]>;
   /** Why the jobs could not be read; the pages and the settings are there all the same. */
   jobsError: string | null;
   /** Every module and job that is not loaded because its file is not right, with the file. */
@@ -48,6 +50,8 @@ export function loadedPacks(): LoadedPacks {
   } catch (err) {
     jobsError = err instanceof Error ? err.message : String(err);
   }
+  const { config, overview } = contributions();
+  const cardsOf = (pack: PackInfo) => [...overview.filter((card) => pack.modules.some((m) => m.name === card.module)).map((card) => card.title), ...pack.pages.filter((p) => p.today).map((p) => p.label)];
   const jobs = Object.fromEntries(packs.map((pack) => [pack.dir, (defs?.jobs ?? []).filter((d) => pack.modules.some((m) => m.name === d.module)).map(({ name }): PackJob => {
     const s = state.get(name);
     return { name, enabled: s ? s.enabled : null, cron: s?.cron ?? null, timezone: s?.timezone, nextDueAt: s?.nextDueAt ?? null, last: s?.lastRun ? { status: s.lastRun.status, at: s.lastRun.startedAt } : null };
@@ -56,7 +60,8 @@ export function loadedPacks(): LoadedPacks {
   return {
     packs,
     jobs,
-    config: contributions().config,
+    config,
+    cards: Object.fromEntries(packs.map((pack) => [pack.dir, cardsOf(pack)])),
     jobsError,
     problems: (defs?.errors ?? []).map(withShownId).map((e) => ({ module: e.job.replace(/^(module|packs?):/, ""), message: e.message, file: e.configPath, held: /^packs?:/.test(e.job) })),
     facts: Object.fromEntries(packs.map((pack) => [pack.dir, { pages: pack.pages.length, jobs: jobsError ? null : jobs[pack.dir]!.length, jobsOn: jobs[pack.dir]!.filter((j) => j.enabled).length, jobsUnread: unread(pack.dir) }])),
