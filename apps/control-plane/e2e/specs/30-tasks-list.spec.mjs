@@ -39,7 +39,7 @@ const search = (page) => page.getByRole("searchbox", { name: "Search tasks" });
 const headers = (page) => page.locator(".dodd-page details > summary h2").allInnerTexts();
 const RETRY = "Retry failed payouts after bank timeout";
 
-flow("tasks.list", { server: "empty" }, async ({ page, phone, go }) => {
+flow("tasks.list", { server: "empty" }, async ({ page, phone, go, shot }) => {
   await page.addInitScript(() => {
     globalThis.shift = 0;
     new PerformanceObserver((l) => { for (const e of l.getEntries()) globalThis.shift += e.value; }).observe({ type: "layout-shift", buffered: true });
@@ -50,6 +50,7 @@ flow("tasks.list", { server: "empty" }, async ({ page, phone, go }) => {
   assert.ok(shift < 0.05, `layout shift ${shift}`);
   // What is late stands first, whichever project it is of. Two are as late and as urgent as each other.
   assert.deepEqual(await headers(page), ["Overdue · 3", "This week · 14", "Later · 5", "No date · 2"]);
+  await shot("list");
   const names = await links(page).allTextContents();
   assert.deepEqual([names.slice(0, 2).sort(), names.slice(2, 4)], [["Audit idempotency key TTL in webhook worker", "Reconcile nightly invoice rounding diffs"], ["Replay events lost in the queue move", "Verify dead-letter queue alert threshold"]]);
   const said = async (words) => (await row(page, words).innerText()).replace(/\s+/g, " ");
@@ -102,7 +103,7 @@ flow("tasks.list", { server: "empty" }, async ({ page, phone, go }) => {
   await eventually(async () => assert.equal(await focused(page), first, "focus is back on the row"));
 });
 
-flow("tasks.phone", { server: "empty", kinds: ["phone"] }, async ({ page, go }) => {
+flow("tasks.phone", { server: "empty", kinds: ["phone"] }, async ({ page, go, shot }) => {
   for (const width of [390, 360]) {
     await page.setViewportSize({ width, height: 844 });
     await go(url());
@@ -138,8 +139,10 @@ flow("tasks.phone", { server: "empty", kinds: ["phone"] }, async ({ page, go }) 
   // With them come the ways to look at the list: to the board and back.
   const way = (name) => page.getByRole("navigation", { name: "View" }).getByRole("link", { name });
   await expectTargets(page, { scope: ".dodd-toolbar" });
+  await shot("filters");
   await way("Board").tap();
   await eventually(() => assert.deepEqual([asked(page, "view"), asked(page, "owner")], ["board", "agent"]));
+  await shot("board");
   await way("List").tap();
   await eventually(() => assert.deepEqual([asked(page, "view"), asked(page, "owner")], [null, "agent"]));
 

@@ -42,7 +42,7 @@ const search = (page) => page.getByRole("searchbox", { name: "Search steps" });
 const cards = (page) => page.getByRole("navigation", { name: "Streams" });
 const shows = (locator, text) => eventually(async () => assert.match(await said(locator), text));
 
-flow("roadmap.page", { server: "empty" }, async ({ page, phone, go }) => {
+flow("roadmap.page", { server: "empty" }, async ({ page, phone, go, shot }) => {
   await page.addInitScript(() => {
     globalThis.shift = 0;
     globalThis.moved = [];
@@ -63,6 +63,7 @@ flow("roadmap.page", { server: "empty" }, async ({ page, phone, go }) => {
 
   // The numbers of the header, the cards, the folds and the toolbar are one set of numbers. The dropped step is in none.
   await shows(page.locator("main"), /45% done/);
+  await shot("head");
   await shows(page.locator("main"), /Drifting: 1 step\b/);
   for (const [name, figure] of [["Payouts", "1 of 5"], ["Ledger", "2 of 2"], ["Refunds", "2 of 4"]]) {
     await shows(cards(page).getByRole("link", { name }), new RegExp(figure));

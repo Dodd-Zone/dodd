@@ -263,13 +263,19 @@ flow("mission.page-stays", { server: "empty", kinds: ["desktop"] }, async ({ pag
 });
 
 // A step says at its mission what it says on its roadmap, and on a phone the title stands before what is said about it.
-flow("mission.late-step", { server: "empty", kinds: ["phone", "desktop"] }, async ({ page, phone, go }) => {
+flow("mission.late-step", { server: "empty", kinds: ["phone", "desktop"] }, async ({ page, phone, go, shot }) => {
   const file = taskFile(ws, 171), was = fs.readFileSync(file, "utf8");
   try {
     fs.writeFileSync(file, was.replace(/^due: .*$/m, `due: "${new Date(Date.now() - 5 * 24 * 3600_000).toLocaleDateString("sv")}"`));
     await go("about:blank");
     await go(url());
     await eventually(async () => assert.match(await said(section(page, "Checkpoints").getByRole("listitem").filter({ hasText: "Retry report for finance" })), /Late.*5 days overdue/));
+    await shot("mission");
+    await section(page, "Checkpoints").getByRole("listitem").filter({ hasText: "Retry report for finance" }).scrollIntoViewIfNeeded();
+    await shot("steps");
+    await go(`${dashboard.base}/projects/ATLAS`);
+    await page.waitForTimeout(1500);
+    await shot("project");
     await go(`${dashboard.base}/missions?mission=payouts-reliability`);
     await eventually(async () => assert.match(await said(page.locator(".dodd-panel").getByRole("listitem").filter({ hasText: "Retry report for finance" }).first()), /Late/));
     await go(`${dashboard.base}/roadmaps/payments-2027`);
