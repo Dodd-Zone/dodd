@@ -28,3 +28,4 @@ A lesson of yours with `guard: ask` asks as before.
 
 ## Upgrade steps
 - **After:** start a new Claude Code, Codex or Antigravity session, so that it uses the updated guard.
+- **After:** if you use Codex or Antigravity, run `dodd sync codex` or `dodd sync antigravity` once. Until then `doctor` warns that `AGENTS.md` or the Antigravity plugin files are out of date.
