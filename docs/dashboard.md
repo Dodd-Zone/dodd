@@ -282,7 +282,7 @@ choice is kept in the browser's storage, key `dodd.shortcuts`); Ctrl K and Esc a
 | `?` | global | The list of the keys, with their switch |
 | `n` | global | [Capture](dashboard/capture.md) |
 | `1`-`7` | global | Go to the nth destination (Overview 1, Review 2, Projects 3, Work 4, Knowledge 5, Activity 6, System 7) |
-| `j` / `k` | the lists of the page kit (but not Providers, whose rows are no links), a roadmap's steps, the board | Next / previous row. A record that is open beside the list moves along |
+| `j` / `k` | the lists of the page kit, a roadmap's steps, the board | Next / previous row. A record that is open beside the list moves along |
 | ↑ / ↓ | the same without the board, from a row or the title of the open record | The same |
 | `/` | the lists of the page kit that have a search, a roadmap's steps | Focus search |
 | Enter | a row | Open it |

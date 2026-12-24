@@ -338,6 +338,25 @@ const removeHome = async (page) => {
   await panel(page).waitFor({ state: "detached" });
 };
 
+flow("providers.keys", { server: "empty", ...desktop }, async ({ page, go }) => {
+  await go(url());
+  await expectAll(page, 9);
+  const links = rows(page).locator("a");
+  const onRow = (at) => eventually(async () => assert.equal(await links.nth(at).evaluate((e) => e === document.activeElement), true, `row ${at}`));
+  await links.nth(0).focus();
+  for (const [key, at] of [["j", 1], ["j", 2], ["k", 1]]) {
+    await page.keyboard.press(key);
+    await onRow(at);
+  }
+  // A home that is open beside the list moves along.
+  await page.keyboard.press("Enter");
+  await panel(page).getByRole("textbox", { name: "Name" }).waitFor();
+  const shown = async (at) => eventually(async () => assert.ok(page.url().endsWith(await links.nth(at).getAttribute("href")), `${page.url()} is row ${at}`));
+  await shown(1);
+  await page.keyboard.press("j");
+  await shown(2);
+});
+
 flow("providers.add-rename-remove", { server: "empty" }, async ({ page, phone, go }) => {
   const kind = phone ? "phone" : "wide";
   const folder = secondHome(`m${kind}`, `delta${kind}`);
