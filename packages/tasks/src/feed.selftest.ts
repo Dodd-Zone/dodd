@@ -142,6 +142,25 @@ check("runs that failed with the same words are one row for a span; another erro
   assert.deepEqual(new Set([1, 2, 41].map((n) => feedRunRows(minutes.slice(0, n))[0]!.id)).size, 1);
 });
 
+check("a change and a folder are read from one line alone, and a very long text holds nothing up", () => {
+  const change = (detail: string) => log([{ at: at(3), kind: "task.status", ref: "T-0001", detail }])[0]!.change;
+  const where = (title: string) => log([{ at: at(3), kind: "session.started", ref: "s", title, actor: "hook" }])[0]!.where;
+  assert.deepEqual(["a -> b", "a -> b -> c", " -> a -> b"].map(change), [{ from: "a", to: "b" }, { from: "a", to: "b -> c" }, { from: " -> a", to: "b" }]);
+  assert.deepEqual(["a", "a -> ", " -> b", "a -> b\n", "a -> b\nc -> d", "a\nb -> c"].map(change), Array(6).fill(null));
+  assert.deepEqual(["Session s started (codex) in a", "S started (x) in a started (y) in b", "S started (x) in a\nS started (y) in b", "S started (x) in a\r\n", "S ", ""].map(where), ["a", "a started (y) in b", "b", undefined, undefined, undefined]);
+  const quick = (what: string, read: () => void) => {
+    let ms = Infinity; // the best of three tries: another program may hold up one of them
+    for (let i = 0; i < 3 && ms >= 200; i += 1) {
+      const start = performance.now();
+      read();
+      ms = Math.min(ms, performance.now() - start);
+    }
+    assert.ok(ms < 200, `${what}: ${Math.round(ms)} ms`);
+  };
+  quick("arrows", () => assert.equal(change(`a${" -> ".repeat(100_000)}b\n`), null));
+  quick("started", () => assert.equal(where(`${" started (x) in ".repeat(100_000)}\n`), undefined));
+});
+
 check("sessions that nothing names are one row for a span; one with a title, a search and Type: Session show each", () => {
   const start = (id: string, time: string, where = "acme/atlas", harness = "claude-code") => ({ at: at(4, time), kind: "session.started", ref: id, title: `Session ${id} started (${harness}) in ${where}`, actor: "hook" });
   const clock = (time: string) => new Date(at(4, time)).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });

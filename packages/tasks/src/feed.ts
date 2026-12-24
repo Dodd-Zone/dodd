@@ -101,8 +101,9 @@ function dueOf({ due }: ActivityEvent): DueMove | undefined {
 function changeOf(e: ActivityEvent): FeedChange {
   const detail = typeof e.detail === "string" ? e.detail : "";
   if (STATUS_KINDS.has(e.kind)) {
-    const m = /^(.+?) -> (.+)$/.exec(detail);
-    return m ? { from: m[1]!, to: m[2]! } : null;
+    // Without "$", which is slow on a long text of arrows: that all of it matches is asked afterwards.
+    const m = /^(.+?) -> (.+)/.exec(detail);
+    return m && m[0].length === detail.length ? { from: m[1]!, to: m[2]! } : null;
   }
   if (e.kind === "task.edited") {
     const fields = detail ? detail.split(", ") : [];
@@ -239,7 +240,9 @@ export function feedLogRows(text: string): FeedDraft[] {
       const where = WHERE[/\(([\w-]+)\)/.exec(e.title)?.[1] ?? ""] ?? "claude";
       id = sessionId(where, e.ref ?? "");
       place.href = sessionHref(where, e.ref ?? "");
-      started = { untitled: true, where: / started \([\w-]+\) in (.+)$/.exec(e.title)?.[1] };
+      // Looked for in the last line alone, so the pattern needs no "$", which is slow on a long title.
+      const last = e.title.split(/[\n\r\p{Zl}\p{Zp}]/u).at(-1)!;
+      started = { untitled: true, where: / started \([\w-]+\) in (.+)/.exec(last)?.[1] };
     }
     // Before they are cut to one line: a heading or a list is one only at the start of its line.
     const words = e.kind.startsWith("decision.") ? plainWords : e.kind === "task.comment" ? (text: string) => commentOf(text, e.plain === true) : String;
