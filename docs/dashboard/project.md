@@ -91,6 +91,13 @@ What the table says of an app are the words of App access on the Settings tab (`
 An app may write only after a press in its frame. The browser reports a very quick first press a few milliseconds after the
 app's request; the request is refused then, and a message asks to press again.
 
+**A link that leads nowhere** (`lib/refused-link.ts`): a plain `http:` address, which Dodd doesn't open, is shown with a button to copy it. For a
+page of Dodd that a report or app may not lead to, and for a file or anything else, whose address the frame doesn't send, a message says
+what to do.
+
+**A tab that isn't there** (an address with another `?tab=`): the Overview opens and says so. A project whose `project.yaml` is in an older
+form can have no tabs of its own; the same line says that too, in the words of Settings.
+
 **The tab a project opens with** (`ui.defaultTab`): when it can't be shown now, or there is none of that name, the Overview
 opens and says so. Settings is never that tab.
 

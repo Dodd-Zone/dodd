@@ -13,11 +13,15 @@ is also the description of the row's link.
   doesn't know shows the entry's title.
 - A task has its project key and a mission, a task and a note the title that their own pages show now; one that is gone keeps the
   name its line has. A state is the word of the settings or, for a mission, its id as words ("moved to On hold").
-- On a phone a sentence has two lines. A long title is shortened there ("…"), so that what happened after it stays in view; the row holds the whole title for a screen reader. A row without a link shows all of it.
+- A sentence has two lines. A long title is shortened ("…"), so that what happened after it stays in view: most on a phone and in a project's
+  "Recent activity", less in a list up to 960px. A wider list shows the whole title, over up to four lines. The row holds all of it for a screen
+  reader, and a row without a link shows all of it.
+- A due date says where it went: "due date moved to 24 Dec", "set to" where there was none, "removed", and what else was changed after it. Lines of
+  0.65.0 and older have no dates and say "changed: due date".
 - A release has the name that the page Versions uses: "Dodd core 0.61.0 installed".
 - A record that is gone has no link, nor has a row whose note's file name belongs to a newer note. A note that left the
   Inbox leads to its place there (`/inbox?status=processed|archived&note=`). Every link stays on this dashboard.
-- `?q=` (the search), `?type=` (task, mission, roadmap, review, inbox, session, job, release; several with commas),
+- `?q=` (the search: what a row says, the number of its record and the full name of who did it), `?type=` (task, mission, roadmap, review, inbox, session, job, release; several with commas),
   `?project=` (keys; `none` is "No project") and `?who=me|agent|job` are the toolbar. Clear takes them away.
 - `?limit=` is what **Show more** raises, by 50 up to 500. After that the page says to search or filter for older events.
 - `?since=24h|7d|30d|90d` has no control. The page says the range ("The last 7 days"), with a Clear of its own.
@@ -43,7 +47,7 @@ load. A store that can't be read is named in `unread`.
 - **What happened.** `event` is the log line's kind (`task.created`, `decision.withdrawn`), and for what is read from
   other stores `job.ran`, `job.degraded`, `job.skipped`, `job.failed`, `session.started` or `release.installed`. A
   change of a task's status into a closed one is `task.closed`, out of one `task.reopened`. `ref` is the record, as its
-  store names it, or `null` (also for several sessions). `change` is `{from, to}` for a status (its ids; `detail` has the words: "Doing -> On hold"), `{fields}` for an edit (a note's: `name`, `title`,
+  store names it, or `null` (also for several sessions). `change` is `{from, to}` for a status (its ids; `detail` has the words: "Doing -> On hold"), `{fields}` for an edit (with `due: {from, to}`, two dates or `null`, when a task's due date moved; a note's: `name`, `title`,
   `text`, `property:<name>`), else `null`. A job's error keeps only the last name of each path.
 - **Only what is known.** A row says less rather than guess. The log's lines store what tells: the categories of a
   task's two statuses, and the note's `captured` time. A note's row has a `ref` only while the note of that name has

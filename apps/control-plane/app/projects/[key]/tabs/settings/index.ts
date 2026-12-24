@@ -4,7 +4,7 @@ import { loadProjectSettings } from "@/lib/data/project-settings-form";
 import { taskStore } from "@/lib/data/tasks";
 import { pageLoader } from "@/lib/pages/page-view";
 import { findProject } from "@/lib/pages/project";
-import { projectTab } from "@/lib/pages/project-tab";
+import { olderFile, projectTab } from "@/lib/pages/project-tab";
 import { whyUnread } from "@/lib/pages/unread";
 import { readCapabilities, type ReadCapabilities } from "@/lib/project-app-api";
 import type { ProjectSettingsForm } from "@/lib/project-settings-form";
@@ -57,7 +57,7 @@ function removalOf(key: string): Removal {
 /** Only what is really missing: a project without a file is a whole project, too. */
 const hintOf = (oldFile: string | undefined) =>
   oldFile
-    ? `This project's file is in an older form: ${oldFile}. For a logo, repositories and tabs of its own here, ask an agent to bring the file up to date.`
+    ? olderFile(oldFile)
     : "This project is kept in the task settings. A logo, repositories and tabs of its own need a file: content/projects/<name>/project.yaml.";
 
 const load = pageLoader("Settings", {} as SettingsView, (key: string) => {
