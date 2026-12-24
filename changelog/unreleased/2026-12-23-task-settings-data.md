@@ -14,8 +14,8 @@ summary: "A damaged task settings file is never saved over, and saving Task sett
 - A `settings.yaml` that is damaged or can't be read is named. No save and no
   "Add project" writes over it, no task is made and no task changes project until
   it is repaired.
-- New: `GET /api/tasks/usage`, the numbers behind the redesigned Task settings and
-  Projects pages. `PUT /api/tasks/settings` also answers `movedBy` and `notMoved`.
+- For people who build on Dodd: `GET /api/tasks/usage` gives the numbers that Task
+  settings and the project pages show. `PUT /api/tasks/settings` also answers `movedBy` and `notMoved`.
 
 ## Upgrade steps
 - **After:** if Dodd now names `content/tasks/settings.yaml` as damaged, open it

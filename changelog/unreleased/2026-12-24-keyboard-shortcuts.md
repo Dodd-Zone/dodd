@@ -1,8 +1,9 @@
 ---
 type: Changed
-summary: "The keyboard shortcuts open with \"?\" or from the search, no longer at the end of Versions and updates."
+summary: "The keys j, k and / work in more lists, and \"?\" shows all keyboard shortcuts."
 ---
 
 ## What changed
-The list of keys and the switch of the single-key shortcuts are a dialog of their own: press `?`, or search for "Keyboard shortcuts". In the
-update history a pack that is not in the list is named without "dodd-pack-", and a line without a version says so.
+- `j` and `k` go to the next and the previous row, also in Roadmaps, Projects and the Feed. The arrow keys do the same from a row. When the open record leaves the list, such as a task set to Done, they go on from where it stood.
+- `/` goes to the search of a list that has one, and to the search of a roadmap's steps. Before, only the Library had it. A project's Context tab doesn't have it.
+- The list of all keys is a dialog of its own, with the switch that turns the single-key shortcuts off: press `?`, or search for "Keyboard shortcuts". In 0.65.0 the switch was on Dodd status.

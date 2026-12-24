@@ -9,6 +9,7 @@ summary: "For people who work on Dodd: a council PASS now needs a clean word-lis
 - **New command:** `council-scan.mjs --repo <owner/name> --pr <n> --sha <head>` does the same and posts nothing. The pull request is read as data and none of it is run.
 - **Result:** one small file per pull request in `<workspace>/.dodd/cache/council-scan/`, used again for the same head. Its format is in `docs/shipping.md`, "Content check before a PASS".
 - **Before a push:** `leak-scan.mjs --push [--base <remote>/<branch>]` reads every commit of the current branch that the base (`origin/stage`) does not have, and the branch name. The base is a fetched branch of a remote; without one it fails.
+- **Limits:** a branch can have up to 20,000 file versions, 300 MB together. What is over that ends as "not checked".
 - **Leak scan:** an invalid line in the word list is reported without quoting it. An unknown argument ends it with exit code 2; before, it was ignored.
 
 ## Upgrade steps

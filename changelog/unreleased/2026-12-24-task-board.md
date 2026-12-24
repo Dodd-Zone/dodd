@@ -9,5 +9,3 @@ summary: "The board of Tasks is new: a card moves by its handle or with the keys
 - A card stays where it was dropped, also with a second quick move. When a move is refused or the task was changed elsewhere, the card and a message say so.
 - The board has no lanes any more; `group` in its address changes nothing.
 - Back returns from the board to the list.
-- The list has **Group by due date** in its menu: Overdue, This week, Later and No date, whatever the project (`?group=due`).
-- The task editor from before the panel is gone: every page opens a task in the same panel. Notes that were typed there and not saved are taken over once.

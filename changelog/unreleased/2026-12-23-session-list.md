@@ -1,6 +1,6 @@
 ---
 type: Added
-summary: "For people who build on Dodd: a new read address lists and searches the sessions of all agents. The Sessions page doesn't use it yet."
+summary: "For people who build on Dodd: `GET /api/sessions/list` lists and searches the sessions of all agents, as the Sessions page does."
 ---
 
 ## What changed

@@ -11,10 +11,8 @@ summary: "Sessions is one list of the sessions of Claude Code, Codex, T3 Code an
 - **New filters**: Project (from the task or the mission) and Status (Working now, Past). Everything you choose is in the address, so a link or a reload shows the same list.
 - The list reads itself again every minute while you look at it.
 - A folder of session logs that can't be opened, and a listed transcript folder that is missing, are named instead of left out without a word.
-- **Gone from this page:** the Kind filter, the strip about untracked sessions, and the buttons that link a session to a task, make a task from it or dismiss it. `dodd_brief` and Needs you still count untracked sessions, now only those that you started, and an agent links its session with `task_link_session`.
+- **Gone from this page:** the Kind filter, the strip about untracked sessions, and the buttons that link a session to a task, make a task from it or dismiss it. The brief that a session reads at its start (`dodd_brief`) still counts untracked sessions, now only those that you started, and an agent links its session with `task_link_session`.
 - **Sessions of Antigravity** had a tab of their own and are on no page now. Their files and `GET /api/sessions?agent=antigravity` stay as they are.
 - Old links to `/sessions/codex`, `/sessions/claude` and `/sessions?id=` still lead to the right place.
-- In @dodd/ui a toolbar may have four controls, the order counted as one. It was three filters and the order.
-
 ## Upgrade steps
 None.

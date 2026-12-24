@@ -5,7 +5,7 @@ summary: "For people who work on Dodd: one command opens a new dashboard page in
 
 ## What changed
 
-`node apps/control-plane/e2e/lab.mjs` (docs/dashboard.md, "Every state of a page"):
+`node apps/control-plane/e2e/lab.mjs` (docs/dashboard/tests.md, "Every state of a page"):
 
 - `list` names the states of each new page, and what a state that isn't there yet waits for.
 - `pictures` takes a page's states in six sizes. The same state is the same picture every time.

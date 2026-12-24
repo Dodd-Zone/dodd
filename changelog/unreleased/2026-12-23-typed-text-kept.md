@@ -1,10 +1,10 @@
 ---
 type: Fixed
-summary: "Text you type in Capture or in Process is no longer lost or shown at another note."
+summary: "What you typed is not lost or sent twice — a captured note, a comment on a task and the GitHub issue of an idea."
 ---
 
 ## What changed
-- Capture and the Process dialog keep what is typed when they close. In Capture, Cancel throws it away and asks first.
-- While a note from Capture is being saved, what you type stays. Only the text that was sent is taken away.
-- The answer for one note in Process is no longer shown in the dialog of the note that you opened after it.
-- A field of a task that saves when you leave it also saves when Back closes the task.
+- Capture keeps its text when it closes and over a reload, until the note is saved. If the answer to a save was lost, Capture looks in the Inbox for the note before it sends anything again.
+- What you type while a note of the Inbox is processed stays with that note. It no longer shows up at the note that you open after it.
+- A comment on a task whose answer was lost no longer comes back as "Not saved" although it stands in the list. The task is read again first, so it isn't sent twice.
+- The GitHub issue of an idea is posted once. When it isn't known whether it was posted, the next press asks you to look on GitHub first and posts again only after you confirm (`proposals.mjs issue <cid> --again`).

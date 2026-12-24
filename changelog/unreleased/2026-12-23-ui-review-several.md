@@ -8,4 +8,4 @@ summary: "In Review you can reject several items with one reason, open an item a
 - Knowledge updates that can't be applied any more can be declined together, after a question that says how many.
 - Every item has an address of its own, such as `/review/question/<id>`. "Open full page" in the panel leads there, and back to the same filter. Links of this kind led to other pages before.
 - While lessons or activation are paused, Review shows the set you would approve, with the commands of each check, and you approve it right there.
-- Review, Lessons, Today and the project pages now use the same words for a paused approval.
+- Review, Lessons, Overview and the project pages use the same words for a paused approval.
