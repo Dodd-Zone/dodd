@@ -8,6 +8,9 @@ import { useRef, useState } from "react";
 import { Button, InlineAlert } from "@dodd/ui";
 import { refreshWhenBack } from "@/components/page/use-refresh";
 
+/** What failed, why, and that the states on the page are the ones from before. */
+const failed = (why: string) => `Could not refresh the pull request states: ${why.replace(/^The /, "the ").replace(/\.$/, "")}. What you see is from before.`;
+
 export function PullRequestRefresh({ slug, summary }: { slug: string; summary: string }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -21,13 +24,15 @@ export function PullRequestRefresh({ slug, summary }: { slug: string; summary: s
     setNote(null);
     try {
       const res = await fetch("/api/roadmaps/pr-status", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ slug, force: true }) });
-      const answer = (await res.json().catch(() => ({}))) as { note?: string; error?: string };
-      if (answer.error || !res.ok) setError(answer.error ?? `The dashboard answered with an error (${res.status}).`);
+      const answer = (await res.json().catch(() => ({}))) as { note?: string; error?: string; updated?: number };
+      const why = answer.error ?? (res.ok ? null : `The dashboard answered with an error (${res.status}).`);
+      // Where some states did come, what gh says already tells which did not.
+      if (why) setError(answer.updated ? why : failed(why));
       setNote(answer.note ?? null);
       // Busy until the page has read anew; while the dashboard is away the page stays as it is.
       await refreshWhenBack(router, true);
     } catch {
-      setError("The dashboard could not be reached.");
+      setError(failed("The dashboard did not answer."));
     } finally {
       setBusy(false);
     }

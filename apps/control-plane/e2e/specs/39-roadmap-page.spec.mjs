@@ -409,6 +409,13 @@ flow("roadmap.absent", { server: "empty" }, async ({ page, go }) => {
   assert.equal(await page.getByRole("link", { name: "All roadmaps" }).getAttribute("href"), "/roadmaps");
 });
 
+flow("roadmap.from-list", desktop, async ({ page, go }) => {
+  await go(`${dashboard.base}/roadmaps`);
+  await page.getByRole("link", { name: "Payments 2027" }).press("Enter");
+  await shows(page.locator("main"), /45% done/);
+  await eventually(async () => assert.equal(await page.evaluate(() => document.activeElement.id), "main-content", "the focus starts at the page"));
+});
+
 flow("roadmap.damaged", desktop, async ({ page, go }) => {
   await go(url("damaged-2027"));
   await row(page, "Still here").waitFor();

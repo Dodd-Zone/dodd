@@ -100,8 +100,9 @@ export const markOf = (step: Pick<Step, "status" | "due">, today: string): StepM
   (step.status === "todo" || step.status === "doing") && lateDays(step, today) ? "late" : step.status;
 
 /** The parts of a stream's bar: done, in progress, waiting or late, blocked, and the rest open. A dropped step is in none. */
-export function barOf(stream: Stream, today: string) {
-  const marks = stepsOf(stream).filter((s) => s.status !== "dropped").map((s) => markOf(s, today));
+export function barOf(stream: Stream, today: string, held?: (step: Step) => boolean) {
+  // A step that a question holds is waiting, as its mark says, not in progress.
+  const marks = stepsOf(stream).filter((s) => s.status !== "dropped").map((s) => (held?.(s) && isOpenStep(s) ? "waiting" : markOf(s, today)));
   const is = (...wanted: StepMark[]) => marks.filter((m) => wanted.includes(m)).length;
   return { total: stream.total, done: stream.done, running: is("doing"), waiting: is("waiting", "late"), blocked: is("blocked") };
 }

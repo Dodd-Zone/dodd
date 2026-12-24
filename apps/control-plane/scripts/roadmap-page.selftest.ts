@@ -37,6 +37,8 @@ function counting() {
   const stream = { done: 1, total: 6, phases: [{ anchor: "a", title: "", steps }] } as unknown as Stream;
   // A late step is counted with the waiting ones, and a dropped one nowhere.
   assert.deepEqual(barOf(stream, today), { total: 6, done: 1, running: 1, waiting: 2, blocked: 1 });
+  // A step that a question holds is waiting, also where its file says it is in progress.
+  assert.deepEqual(barOf(stream, today, (s) => s.status === "doing"), { total: 6, done: 1, running: 0, waiting: 3, blocked: 1 });
   assert.equal(stepsOf(stream).filter((s) => matches(s, "open", "")).length, 5);
   assert.equal(stepsOf(stream).filter((s) => matches(s, "done", "")).length, 1);
   assert.equal(stepsOf(stream).filter((s) => matches(s, "all", "")).length, 7);

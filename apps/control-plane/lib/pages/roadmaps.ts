@@ -3,6 +3,7 @@
 // Pinned by scripts/roadmap-list.selftest.ts and scripts/page-reads.selftest.ts.
 
 import type { RoadmapSummary } from "@dodd/roadmaps/types";
+import { toRepair } from "@/lib/data/read-error";
 import { loadRoadmaps } from "@/lib/data/roadmaps";
 import { pageLoader, type PageError } from "./page-view";
 import { whyUnread } from "./unread";
@@ -20,6 +21,6 @@ export const loadRoadmapsPage = pageLoader("Roadmaps", { rows: [] as ListedRoadm
   const all = loadRoadmaps();
   return {
     rows: all.filter((r) => !r.error),
-    partial: all.flatMap(({ slug, error }) => (error ? [{ name: slug, reason: error.split("\n")[0]!, item: true }] : [])),
+    partial: all.flatMap(({ slug, error }) => (error ? [{ name: slug, reason: toRepair(error), item: true }] : [])),
   };
 });

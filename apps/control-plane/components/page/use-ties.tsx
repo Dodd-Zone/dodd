@@ -47,7 +47,7 @@ export function useTies(query = ""): TiesRead {
     set((was) => ({ ...was, reading: true }));
     fetch(query ? `/api/ties?${query}` : "/api/ties", { signal: AbortSignal.timeout(ANSWER_MS) })
       .then(async (res) => (res.ok ? { now: (await res.json()) as Ties, error: null } : { error: `The dashboard answered with an error (${res.status}).` }))
-      .catch(() => ({ error: "The dashboard could not be reached." }))
+      .catch(() => ({ error: "The dashboard did not answer." }))
       .then((got) => {
         if (flight.current !== mine) return;
         flight.current = null;
@@ -68,7 +68,7 @@ export function TiesNote({ ties: { now, error, reading, read }, asOf, sources, f
     return () => { clearInterval(clock); document.removeEventListener("visibilitychange", ifSeen); };
   }, [read, asOf]);
   const retry = { onRetry: read, retrying: reading, focusAfter };
-  if (error) return <InlineAlert tone="error" text={`Some of this page can't be read: Waiting, Agents${now ? ". What you see of them is from before." : ""}`} sources={[{ name: "Waiting, Agents", reason: error }]} {...retry} />;
+  if (error) return <InlineAlert tone="error" text={`Some of this page can't be read: what waits for you and which agents work${now ? ". What you see of them is from before." : ""}`} sources={[{ name: "What waits for you and which agents work", reason: error }]} {...retry} />;
   const lost = (now?.unread ?? []).filter((u) => sources.includes(u.source)).map((u) => ({ name: SOURCES[u.source] ?? u.source, reason: u.reason }));
   return lost.length ? <InlineAlert tone="partial" text={`Some of this page can't be read: ${firstNames([...new Set(lost.map((u) => u.name))])}`} sources={lost} {...retry} /> : null;
 }

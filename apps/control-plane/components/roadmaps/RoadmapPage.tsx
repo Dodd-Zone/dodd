@@ -50,6 +50,8 @@ const FIELDS: ListFields<Step> = {
   status: { kind: "filter", label: "Status", param: one(STEP_FILTERS.map((f) => f.value), "open"), options: STEP_FILTERS },
 };
 const EMPTY_TIE: Tie = { waiting: [], working: [] };
+/** More cards than this would push the search of a phone out of sight. */
+const MANY_STREAMS = 5;
 /** What can say something of a step here and that the page doesn't name itself. */
 const TIED = ["presence", "review", "question", "candidate", "proposal"];
 
@@ -173,6 +175,7 @@ function Loaded({ view, failed }: { view: RecordView<RoadmapPageView>; failed: R
   const { now, changed, refresh, refreshing } = usePageRefresh(view.asOf, "/api/roadmaps/events", view);
   const clock = { now, timeZone };
   const ties = useTies(`roadmap=${encodeURIComponent(view.slug)}`);
+  const held = (step: Step) => Boolean(step.tie && ties.now?.steps[`${view.slug}/${step.tie}`]?.waiting.length);
   const { values, set } = useListAddress(FIELDS, {}, true);
   const q = String(values.q).trim();
   const status = values.status as StepStatusFilter;
@@ -182,6 +185,13 @@ function Loaded({ view, failed }: { view: RecordView<RoadmapPageView>; failed: R
 
   const search = useRef<HTMLInputElement>(null);
   useSearchFocus(search);
+  // Opened from another page the focus is nowhere: it starts at the page. Not on a full load, where the skip link comes first,
+  // and not under an address that names a section, which gets the focus itself.
+  useEffect(() => {
+    const loaded = performance.getEntriesByType("navigation")[0]?.name;
+    const came = loaded && new URL(loaded).pathname !== window.location.pathname;
+    if (came && !hashTarget() && (document.activeElement ?? document.body) === document.body) document.getElementById("main-content")?.focus({ preventScroll: true });
+  }, []);
   const panel = useTaskPanel();
   const { list, movedTo, watch } = useListFocus(Infinity, true, panel.record.id);
   const chosen = useToolbarInView(list, panel.record.id, values);
@@ -271,6 +281,18 @@ function Loaded({ view, failed }: { view: RecordView<RoadmapPageView>; failed: R
   }, [panel.record.id]);
 
   const streams = view.streams;
+  const cards = (
+    <ul className="rp-cards">
+      {streams.map((s) => (
+        <li key={s.id}>
+          <a className="dodd-focus rp-card" href={`#${s.anchor}`} data-finished={s.total > 0 && s.done === s.total ? "" : undefined} onClick={go(s.anchor)}>
+            <span className="rp-card-name" aria-hidden={s.error ? undefined : true}>{s.title}</span>
+            {s.error ? <Status kind="failed" label="Can't be read" /> : <Progress label={s.title} figure="of" {...barOf(s, view.today, held)} />}
+          </a>
+        </li>
+      ))}
+    </ul>
+  );
   const unread = view.damaged && !streams.length;
   const closedByHand = view.status === "complete" && view.done < view.total;
   const openSteps = view.total - view.done;
@@ -309,17 +331,12 @@ function Loaded({ view, failed }: { view: RecordView<RoadmapPageView>; failed: R
                 {view.summary ? <p className="rp-summary">{view.summary}</p> : null}
                 {streams.length > 1 ? (
                   <nav aria-label="Streams">
-                    <p className="rp-cards-title" aria-hidden="true">Streams</p>
-                    <ul className="rp-cards">
-                      {streams.map((s) => (
-                        <li key={s.id}>
-                          <a className="dodd-focus rp-card" href={`#${s.anchor}`} data-finished={s.total > 0 && s.done === s.total ? "" : undefined} onClick={go(s.anchor)}>
-                            <span className="rp-card-name" aria-hidden={s.error ? undefined : true}>{s.title}</span>
-                            {s.error ? <Status kind="failed" label="Can't be read" /> : <Progress label={s.title} figure="of" {...barOf(s, view.today)} />}
-                          </a>
-                        </li>
-                      ))}
-                    </ul>
+                    {phone && streams.length > MANY_STREAMS ? <Disclosure label={`Streams · ${streams.length}`}>{cards}</Disclosure> : (
+                      <>
+                        <p className="rp-cards-title" aria-hidden="true">Streams</p>
+                        {cards}
+                      </>
+                    )}
                   </nav>
                 ) : null}
               </>
@@ -361,7 +378,7 @@ function Loaded({ view, failed }: { view: RecordView<RoadmapPageView>; failed: R
                       detail={
                         <span className="rp-head">
                           <span className="rp-count">{stream.done} of {stream.total}</span>
-                          <Progress label={stream.title} figure="of" {...barOf(stream, view.today)} />
+                          <Progress label={stream.title} figure="of" {...barOf(stream, view.today, held)} />
                           {/* Keeps the room of the link, which lies over it: a control can't be inside the header of a fold. */}
                           {stream.mission ? <span className="rp-mission-room" aria-hidden="true">{stream.mission.title}</span> : null}
                         </span>

@@ -9,7 +9,7 @@ import path from "node:path";
 import type { ResolvedRoadmap, ResolvedRoadmapItem, ResolvedRoadmapStream, RoadmapCustomSection } from "@dodd/roadmaps/types";
 import { CONTENT_ROOT, STATE_ROOT } from "@/lib/config";
 import { readMission } from "@/lib/data/missions";
-import { codeOf, withoutPath } from "@/lib/data/read-error";
+import { codeOf, toRepair, withoutPath } from "@/lib/data/read-error";
 import { loadRoadmap, loadRoadmaps } from "@/lib/data/roadmaps";
 import { taskStore, workspaceToday } from "@/lib/data/tasks";
 import { renderMarkdown } from "@/lib/markdown";
@@ -109,7 +109,7 @@ function streamOf(s: ResolvedRoadmapStream, broken: ReadonlyMap<string, string>,
     id: s.id,
     anchor: streamAnchor(s.id),
     title: wordsOf(s.title),
-    ...(s.error ? { error: errors.get(s.id) ?? "Its file can't be read." } : {}),
+    ...(s.error ? { error: toRepair(errors.get(s.id) ?? "Its file can't be read.") } : {}),
     // A mission whose file can't be read is still named: the link leads to what is known of it.
     ...(slug && mission ? { mission: { title: "unread" in mission ? slug : mission.title, href: `/missions?mission=${encodeURIComponent(slug)}` } } : {}),
     summary: s.summary && wordsOf(s.summary),
@@ -162,7 +162,7 @@ function pageOf(slug: string) {
   if (!loaded) return null;
   const { roadmap, prs } = withPrStates(STATE_ROOT, loaded);
   const partial: PageError[] = [];
-  if (roadmap.error) partial.push({ name: `content/roadmaps/${slug}/roadmap.yaml`, reason: reasonOf(roadmap.error) });
+  if (roadmap.error) partial.push({ name: `content/roadmaps/${slug}/roadmap.yaml`, reason: toRepair(reasonOf(roadmap.error)) });
   // The list's read names a broken stream without a path of this computer.
   const errors = new Map(roadmap.streams.some((s) => s.error) ? loadRoadmaps().find((r) => r.slug === slug)?.streamErrors?.map((e) => [e.stream, e.reason]) : []);
   const tasks = taskStore().list();

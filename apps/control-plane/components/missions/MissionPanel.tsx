@@ -81,6 +81,10 @@ export function WaitingOnMe({ slug, page, ...at }: { slug: string; page?: boolea
 export const markAt = (step: Checkpoint, clock: { now: number; timeZone: string }, ties: Partial<Pick<Ties, "steps">> | null) =>
   isOpenStep(step) && step.tie && ties?.steps?.[step.tie]?.waiting.length ? "waiting" : markOf(step, dateInZone(clock.now, clock.timeZone));
 
+/** The counts of a bar, as its marks say it: a step that a question holds is waiting, not running. */
+export const countsOf = (steps: readonly Checkpoint[], clock: { now: number; timeZone: string }, ties: Partial<Pick<Ties, "steps">> | null) =>
+  progressOf(steps.map((s) => (markAt(s, clock, ties) === "waiting" ? { ...s, status: "waiting" as const } : s)));
+
 /** What a step says beside its status: that it can begin, what it waits on, that its task says something else, without a task whose it is, and by when, which with a task only one past its day says. */
 export const noteOf = ({ ready, waitsOn, drift, owner, ...step }: Checkpoint, clock: { now: number; timeZone: string }) => [
   ready ? "Ready to start" : null, waitsOn.length ? `Waits on ${waitsOn.join(", ")}` : null, drift,
@@ -92,7 +96,7 @@ function Checkpoints({ mission: { slug, streams, partial }, ...at }: { mission: 
   const { clock } = useTie(slug);
   const ties = useContext(TiesContext);
   const taskLink = useTaskLink(slug);
-  const counts = streams.map((s) => progressOf(s.steps));
+  const counts = streams.map((s) => countsOf(s.steps, clock, ties));
   const next = counts.findIndex((n) => n.done < n.total);
   return (
     <PanelSection title="Checkpoints by stream" {...at}>
