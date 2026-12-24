@@ -18,7 +18,6 @@ import type {
   ReportsResponse,
   InboundResponse,
   PulseResponse,
-  SessionDetail,
 } from "@/lib/types";
 
 async function fetchJSON<T>(url: string): Promise<T> {
@@ -103,12 +102,6 @@ export function getInbound(): Promise<InboundResponse> {
 // Aggregate health/usage metrics (scheduler timeline, Claude usage, self stats).
 export function getPulse(): Promise<PulseResponse> {
   return fetchJSON<PulseResponse>("/api/pulse");
-}
-
-// Deep session detail (tokens, cost, topics, user messages). Never cached.
-export function getSessionDetail(id: string, agent = "claude"): Promise<SessionDetail> {
-  const a = agent !== "claude" ? `&agent=${encodeURIComponent(agent)}` : "";
-  return fetchJSON<SessionDetail>(`/api/sessions?detail=${encodeURIComponent(id)}${a}`);
 }
 
 // ----- Pulse: per-job health detail + controls -----

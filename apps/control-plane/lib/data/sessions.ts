@@ -260,12 +260,14 @@ export function readHomeApart(agent: SessionAgentId, home: string, workspaceScop
 
 /** Attach the run-state row of a scheduled run, joined on claude's session id,
  *  so a job session shows what it cost and which calls were blocked. Best
- *  effort: a cold run-state store leaves the rows as the script returned them. */
-export function withRuns(data: ScriptResult): ScriptResult {
+ *  effort: a run-state store that can't be read leaves the rows as the script
+ *  returned them, and calls `unread`. */
+export function withRuns(data: ScriptResult, unread?: () => void): ScriptResult {
   let runs: ReturnType<typeof runsBySessionId>;
   try {
     runs = runsBySessionId();
   } catch {
+    unread?.();
     return data;
   }
   const attach = (row: unknown) => {

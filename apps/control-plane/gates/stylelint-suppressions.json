@@ -4,7 +4,7 @@
       "count": 1
     },
     "selector-disallowed-list": {
-      "count": 112
+      "count": 92
     }
   },
   "apps/control-plane/app/styles/atlas.css": {
@@ -25,7 +25,7 @@
       "count": 1
     },
     "selector-disallowed-list": {
-      "count": 9
+      "count": 8
     }
   },
   "apps/control-plane/app/styles/controls.css": {
@@ -83,7 +83,7 @@
       "count": 2
     },
     "selector-disallowed-list": {
-      "count": 117
+      "count": 32
     }
   },
   "apps/control-plane/app/styles/shell.css": {
@@ -118,7 +118,7 @@
   },
   "apps/control-plane/app/styles/text.css": {
     "selector-disallowed-list": {
-      "count": 30
+      "count": 29
     }
   }
 }

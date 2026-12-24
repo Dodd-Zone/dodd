@@ -99,6 +99,13 @@ test("the Sessions page", async (t) => {
     assert.equal(listed([{ ...rows[0], title: "(empty session)" }], {}, null)[0].title, "Untitled session");
   });
 
+  await t.test("a run that failed a moment ago is no longer at work", async () => {
+    const { buildSessionList, NO_INDEX } = await import("../lib/session-list");
+    const run = { key: "claude:1", sessionId: "1", where: "job", tool: "claude", title: "nightly", startedBy: "agent", startedAt: null, lastAt: new Date().toISOString(), project: null, task: null, taskKey: null, mission: null, children: [] } as const;
+    const live = (outcome: "failed" | null) => buildSessionList([{ ...run, outcome, children: [] }], { by: "all" }, NO_INDEX, Date.now()).rows.map((r) => [r.live, r.outcome]);
+    assert.deepEqual([live("failed"), live(null)], [[[false, "failed"]], [[true, null]]]);
+  });
+
   await t.test("the words", () => {
     assert.deepEqual([null, 0, 29_000, 48 * 60_000, 60 * 60_000, 65 * 60_000].map(lengthWords), ["", "under 1 min", "under 1 min", "48 min", "1h 00 min", "1h 05 min"]);
     assert.deepEqual(foundIn("The timeouts of a time-out", "time timeout"), ["The ", "timeout", "s of a ", "time", "-out"]);

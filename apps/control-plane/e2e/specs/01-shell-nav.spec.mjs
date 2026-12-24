@@ -7,7 +7,7 @@ import { flow } from "../lib/spec.mjs";
 
 const path = (page) => new URL(page.url()).pathname + new URL(page.url()).search;
 const DETAIL = ".c-inspector,.rg-split:not([data-implicit]) > .rg-inspector,.dodd-panel,.dodd-page .rg-inspector,[role=dialog]";
-const NOT_FOUND = /not found|nothing found|no longer|doesn.t exist|does not exist|couldn.t find|could not find|unknown|there is no job/i;
+const NOT_FOUND = /not found|nothing found|no longer|doesn.t exist|does not exist|couldn.t find|could not find|unknown|has no transcript|there is no job/i;
 
 flow("shell.nav", { parallel: true }, async ({ page, phone, go, bug }) => {
   await go("/tasks");
