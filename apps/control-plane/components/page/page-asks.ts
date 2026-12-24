@@ -7,9 +7,9 @@
 
 import { getAppBuildId } from "next/dist/client/app-build-id";
 import { NEXT_ROUTER_PREFETCH_HEADER, RSC_HEADER } from "next/dist/client/components/app-router-headers";
-import { holding, kept } from "@/components/shell/not-saved";
+import { guards, holding, kept } from "@/components/shell/not-saved";
 import { toast } from "@/components/shell/ToastHost";
-import { answered, notAnswering } from "./away";
+import { answered, notAnswering, tookLong, TYPED } from "./away";
 
 const ANSWER_MS = 3000;
 /** How long after a try that nobody answered the dashboard is asked again. */
@@ -18,16 +18,19 @@ export const LOOK_MS = 3000;
 /**
  * Whether the dashboard answers, and with the build this page came from. Ask before every refresh: when another build answers it, Next loads
  * the whole page anew, and what was typed is gone. That is for a press of the user, not for a refresh that nobody asked for. A sign-in in
- * front of the dashboard, which only a whole page can lead to, counts as another build.
+ * front of the dashboard, which only a whole page can lead to, counts as another build, and so does an error: it answers, and nobody knows with
+ * which build. From 502 on the error is of what stands in front of a dashboard that is away.
  */
 export async function askDashboard(): Promise<"same" | "other" | "away"> {
   try {
     const answer = await fetch("/api/health?scope=web", { cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(ANSWER_MS) });
+    tookLong(false);
     if (answer.type === "opaqueredirect") return "other";
-    if (!answer.ok) return "away";
+    if (!answer.ok) return answer.status < 502 ? "other" : "away";
     const { buildId, roles } = (await answer.json()) as { buildId: string | null; roles: { web: { dev: boolean } } };
     return roles.web.dev || buildId === getAppBuildId() ? "same" : "other";
-  } catch {
+  } catch (err) {
+    tookLong((err as Error).name === "TimeoutError");
     return "away";
   }
 }
@@ -36,6 +39,9 @@ let back: Promise<"same" | "other"> | null = null;
 let lookNow = () => {};
 let pressed = false;
 let takeAway: (() => void) | null = null;
+let said = "";
+/** The message about a dashboard that is away has come: what was pressed is not on its way any more, it waits. */
+export const WAITS_EVENT = "dodd:waits";
 
 /** The last Back or Forward. A page that Next no longer holds is read in the same moment. */
 let moved: { to: string; at: number } | null = null;
@@ -44,9 +50,11 @@ const MOVED_MS = 1000;
 let coming: string | null = null;
 const isComing = () => coming === window.location.href;
 
+const words = () => notAnswering(isComing() ? false : undefined);
 function say() {
   takeAway?.();
-  takeAway = toast(notAnswering(isComing() ? false : undefined), { tone: "error", action: { label: "Retry", onSelect: () => { pressed = true; lookNow(); } } });
+  window.dispatchEvent(new Event(WAITS_EVENT));
+  takeAway = toast(said = words(), { tone: "error", action: { label: "Retry", onSelect: () => { pressed = true; lookNow(); } } });
 }
 
 /** Done when the dashboard answers again. Until then a message says that it doesn't, if somebody has pressed something (`aloud`). */
@@ -63,7 +71,8 @@ export function untilBack(aloud = true): Promise<"same" | "other"> {
         answered();
         return answer;
       }
-      if (pressed) say(); // a press on Retry has closed the message
+      // A press on Retry has closed the message, or it is another one by now: slow, away, or an update that never came back.
+      if (pressed || (takeAway && said.replace(TYPED, "") !== words().replace(TYPED, ""))) say();
       pressed = false;
     }
   })());
@@ -72,17 +81,26 @@ export function untilBack(aloud = true): Promise<"same" | "other"> {
 const address = (to: URL | Location) => to.pathname + to.search;
 const here = (to: URL) => address(to) === address(window.location);
 
-/** The link that was pressed last, until the address changes. */
-let link: { to: string; from: string } | null = null;
+/** What holds no page back that is asked for now: a text that was just given up ("Discard changes"), and one that its record keeps. */
+const settled = () => new Set<object>([...[...guards].filter((g) => performance.now() <= g.freeUntil), ...kept]);
+/** The link that was pressed last, until the address changes. `had`: what was settled then, however long its page is waited for. */
+let link: { to: string; from: string; had: Set<object> } | null = null;
 const isPressed = (to: URL) => link?.to === address(to) && link.from === window.location.href;
 /** A link was pressed. Next may wait for a read that it began before the press, so that nothing is asked for that could fail now. */
 export function pagePressed(to: URL): void {
-  link = { to: address(to), from: window.location.href };
+  link = { to: address(to), from: window.location.href, had: settled() };
   if (back) say();
 }
 
-/** Whether somebody has begun to write here what the page that was asked for would take away. Not after Back: only the answer brings a page there. */
-const written = (to: URL, build: "same" | "other") => !isComing() && (here(to) ? build === "other" && holding().length + kept.size > 0 : holding(to).length > 0);
+/**
+ * Whether somebody has begun to write here what the page that was asked for would take away, or take from under their hands: a text that its
+ * record keeps counts for another page, not for a filter of this one. Not after Back: only the answer brings a page there.
+ */
+function written(to: URL, build: "same" | "other", had: Set<object>): boolean {
+  if (isComing()) return false;
+  if (here(to)) return build === "other" && holding().length + kept.size > 0;
+  return [...holding(to), ...(to.pathname === window.location.pathname ? [] : kept)].some((text) => !had.has(text));
+}
 /** Next gives up the move that is on its way when the address is written. */
 function stay(): void {
   link = null;
@@ -94,10 +112,12 @@ const never = () => new Promise<Response>(() => {});
  * One read of a page: `send` again and again until the dashboard answers. `ahead`: before anybody has asked for the page. `moved`: after Back or
  * Forward; the address has changed already, so nothing that is written holds this one back.
  */
-async function readPage(send: () => Promise<Response>, to: URL, kind: "asked" | "ahead" | "moved", stopped: () => boolean): Promise<Response> {
+async function readPage(send: () => Promise<Response>, to: URL, kind: "asked" | "ahead" | "moved", stopped: () => boolean, waits = () => {}): Promise<Response> {
   const ahead = kind === "ahead";
   const wanted = () => !ahead || isPressed(to);
-  const stands = (build: "same" | "other") => kind !== "moved" && wanted() && written(to, build);
+  // Not every place that opens a page says so as a link does (pagePressed).
+  const had = settled();
+  const stands = (build: "same" | "other") => kind !== "moved" && wanted() && written(to, build, (ahead && link?.had) || had);
   /** Which build has answered, once this read has failed: from then on it takes longer than the press that asked for it. */
   let waited: "same" | "other" | null = null;
   for (let twice = false; ; ) {
@@ -123,7 +143,9 @@ async function readPage(send: () => Promise<Response>, to: URL, kind: "asked" | 
       waited = now;
       continue;
     }
+    waits();
     waited = await untilBack(wanted());
+    twice = false;
     // Meanwhile somebody may have begun to write here. That page stays, and nothing waits for the other one any more.
     if (stands(waited)) {
       stay();
@@ -149,17 +171,19 @@ export function holdPages(readAgain: () => Promise<void>): void {
     const to = new URL(String(input), window.location.href);
     to.searchParams.delete("_rsc");
     const ahead = Boolean(headers[NEXT_ROUTER_PREFETCH_HEADER]);
-    const read = (kind: "asked" | "ahead" | "moved") => readPage(send, to, kind, () => Boolean(init?.signal?.aborted));
+    let late = false;
+    const read = (kind: "asked" | "ahead" | "moved") => readPage(send, to, kind, () => Boolean(init?.signal?.aborted), () => { late = true; });
     if (ahead) return read("ahead");
-    // Not every place that opens a page says so as a link does (pagePressed).
-    if (isComing() && !here(to)) link = { to: address(to), from: window.location.href };
-    if (!here(to) || moved?.to !== window.location.href || performance.now() - moved.at > MOVED_MS) return read("asked");
-    moved = null;
-    const mine = coming = window.location.href;
-    const over = () => { if (coming === mine) coming = null; };
-    const answer = read("moved");
+    if (isComing() && !here(to)) link = { to: address(to), from: window.location.href, had: settled() };
+    if (!here(to)) return read("asked");
+    // The address is there before its page: after Back, and after a link whose page has a loading screen.
+    const mine = window.location.href;
+    const isBack = moved?.to === mine && performance.now() - moved.at <= MOVED_MS;
+    if (isBack) [moved, coming] = [null, mine];
+    const over = () => { if (isBack && coming === mine) coming = null; };
+    const answer = read(isBack ? "moved" : "asked");
     const next = () => {
-      if (window.location.href === mine && link?.from !== mine) { over(); return answer; }
+      if (!(isBack || late) || (window.location.href === mine && link?.from !== mine)) { over(); return answer; }
       // Somebody went on meanwhile. Next would put this answer in the place of the page that came after it, and without an answer it would wait
       // for good when somebody comes back here. What is read anew holds nothing of this one.
       void readAgain().finally(over);
