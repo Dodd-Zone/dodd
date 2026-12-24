@@ -383,6 +383,147 @@ if (String(process.argv[1]).endsWith("read-home.cjs")) {
   assert.deepEqual([own.settingsUnread, own.rows.map((r) => [r.name, r.folder])], [false, ["claude", "codex", "antigravity"].map((a) => ["Default", `.dodd/provider-homes/${a}`])]);
 }
 
+/** Adding, naming and removing a home: through the route, over the same made-up computer. */
+async function changes(root: string) {
+  const user = path.join(root, "users", "avery-lane");
+  const machine = path.join(root, "ws", ".dodd", "machine.yaml");
+  delete process.env.DODD_SESSION_SOURCE;
+  const { POST } = await import("../app/api/providers/homes/route");
+  const { loadProvidersPage } = await import("../lib/pages/providers");
+  const load = async () => {
+    let view = await loadProvidersPage();
+    while (view.later) view = await view.later;
+    return view;
+  };
+  const claude = async () => (await load()).rows.filter((r) => r.agent === "claude").map((r) => [r.name, r.state, r.sessions]);
+  const host = "127.0.0.1:38611";
+  const send = async (body: unknown, headers: Record<string, string> = { origin: `http://${host}`, "sec-fetch-site": "same-origin" }) => {
+    const res = await POST(new Request(`http://${host}/api/providers/homes`, { method: "POST", headers: { host, "content-type": "application/json", ...headers }, body: typeof body === "string" ? body : JSON.stringify(body) }));
+    const said = (await res.json()) as { id?: string; error?: string; revision?: string | null };
+    assert.ok(!said.error || (!said.error.includes(path.basename(root)) && !said.error.includes("avery-lane")), `no full path: ${said.error}`);
+    return { status: res.status, ...said };
+  };
+  const revision = async () => (await load()).revision;
+  const file = () => fs.readFileSync(machine, "utf8");
+  const second = path.join(user, "second", "claude");
+  write(path.join(second, "projects", "ATLAS", "three.jsonl"), new Date("2026-12-07T09:30:00Z"));
+  const filesOf = () => fs.readdirSync(second, { recursive: true }).map(String).sort();
+  const before = filesOf();
+
+  // Only the dashboard page itself may send it, and nothing is written for anybody else.
+  fs.rmSync(machine, { force: true });
+  const add = { action: "add", tool: "claude", name: "Second", folder: second, revision: null };
+  for (const headers of [{}, { origin: "http://evil.test", "sec-fetch-site": "same-origin" }, { origin: `http://${host}` }, { origin: `http://${host}`, "sec-fetch-site": "cross-site" }] as Record<string, string>[]) {
+    assert.equal((await send(add, headers)).status, 403);
+  }
+  for (const body of ["not json", "[]", { ...add, tool: "antigravity" }, { ...add, action: "move" }, { ...add, folder: 7 }, { ...add, revision: undefined }]) {
+    assert.equal((await send(body)).status, 400, JSON.stringify(body));
+  }
+  assert.ok(!fs.existsSync(machine), "a refused request writes nothing");
+
+  // No file yet: the first home makes it. "~" is the home folder.
+  const added = await send({ ...add, folder: "~/second/claude" });
+  assert.equal(added.status, 200, added.error);
+  assert.deepEqual((await claude()).at(-1), ["Second", "readable", 1]);
+  assert.deepEqual((await load()).rows.find((r) => r.id === added.id)?.editable, true);
+
+  // Comments and everything else in the file stay.
+  fs.writeFileSync(machine, `# kept by the owner\nversion: 1\nagentHomes:\n  claude:\n    extraHomes:\n      # the second computer's copy\n      - ${JSON.stringify(second)}\n      - relative/dir\nsomethingElse:\n  stays: true # this too\n`);
+  const more = path.join(user, "more", "claude");
+  fs.mkdirSync(more, { recursive: true });
+  let res = await send({ ...add, name: "No sessions yet", folder: more, revision: await revision() });
+  assert.equal(res.status, 200, res.error);
+  assert.deepEqual((await claude()).at(-1), ["No sessions yet", "noSessionFolder", null]);
+  for (const kept of ["# kept by the owner", "# the second computer's copy", "stays: true # this too", "- relative/dir"]) assert.ok(file().includes(kept), `${kept} in ${file()}`);
+
+  // What is refused, and the file stays as it was.
+  const whole = file();
+  const now = await revision();
+  const notFolder = path.join(user, "a-file");
+  write(notFolder);
+  const refused: [Record<string, unknown>, number, RegExp][] = [
+    [{ folder: path.join(user, "nothing-here") }, 422, /no folder there/],
+    [{ folder: notFolder }, 422, /is a file/],
+    [{ folder: "relative/dir" }, 422, /whole path/],
+    [{ folder: "\\\\server\\share\\claude" }, 422, /network share/],
+    [{ folder: "//server/share/claude" }, 422, /network share/],
+    [{ folder: second + path.sep }, 422, /already the home “second\/claude”/],
+    [{ folder: path.join(user, ".claude") }, 422, /already the home “Default”/],
+    [{ name: "  " }, 422, /Give the home a name/],
+    [{ name: "x".repeat(41) }, 422, /at most 40/],
+    [{ name: "two\nlines" }, 422, /one line/],
+    [{ name: "DEFAULT", folder: path.join(user, "a", "t3", "claude") }, 422, /is called/],
+    [{ revision: "0".repeat(64) }, 409, /changed elsewhere/],
+  ];
+  for (const [change, status, words] of refused) {
+    res = await send({ ...add, name: "Third", folder: path.join(user, "a", "t3", "claude"), revision: now, ...change });
+    assert.equal(res.status, status, JSON.stringify(change));
+    assert.match(res.error!, words);
+  }
+  if (process.platform !== "win32") {
+    const link = path.join(user, "link-to-second");
+    fs.symlinkSync(second, link);
+    assert.match((await send({ ...add, name: "Third", folder: link, revision: now })).error!, /already the home/, "also through a link");
+  }
+  assert.equal(file(), whole);
+
+  // A name, and another one for it.
+  const id = added.id!;
+  res = await send({ action: "rename", tool: "claude", id, name: " Proxy profile ", revision: now });
+  assert.equal(res.status, 200, res.error);
+  assert.deepEqual((await claude())[1], ["Proxy profile", "readable", 1]);
+  res = await send({ action: "rename", tool: "claude", id, name: "Proxy", revision: res.revision });
+  assert.equal(res.status, 200, res.error);
+  assert.deepEqual((await claude())[1], ["Proxy", "readable", 1]);
+  assert.equal((await send({ action: "rename", tool: "claude", id, name: "Other", revision: now })).status, 409, "an old page writes nothing");
+  assert.match((await send({ action: "rename", tool: "claude", id: "claude-default", name: "Mine", revision: res.revision })).error!, /default home/);
+  assert.match((await send({ action: "remove", tool: "claude", id: "claude-default", revision: res.revision })).error!, /default home/);
+  assert.equal((await send({ action: "remove", tool: "codex", id, revision: res.revision })).status, 404);
+
+  // The folder is gone: the home stays in the list and says so, also to Sessions, and can be removed.
+  fs.renameSync(second, `${second}.away`);
+  assert.deepEqual((await claude())[1], ["Proxy", "missing", null]);
+  const { sessionTreeHomes } = await import("../lib/data/sessions");
+  assert.ok(sessionTreeHomes().some((h) => h.tool === "claude" && h.away), "Sessions is told of it");
+  fs.renameSync(`${second}.away`, second);
+
+  // Two pages at once: one of them is told.
+  const at = await revision();
+  const both = await Promise.all(["One", "Two"].map((name) => send({ action: "rename", tool: "claude", id, name, revision: at })));
+  assert.deepEqual(both.map((r) => r.status).sort(), [200, 409]);
+
+  // Removing takes the entry and its name, never a file.
+  res = await send({ action: "remove", tool: "claude", id, revision: await revision() });
+  assert.equal(res.status, 200, res.error);
+  assert.deepEqual((await claude()).map((r) => r[0]), ["Default", "No sessions yet"]);
+  assert.deepEqual(filesOf(), before, "the home's files are as they were");
+  assert.ok(file().includes("stays: true # this too") && !file().includes("Proxy") && !file().includes("second"), file());
+
+  // Damaged and not allowed: named, never written over. Missing alone is an empty list.
+  for (const broken of ["agentHomes: [\n", "version: 1\nagentHomes:\n  claude:\n    extraHomes: not-a-list\n"]) {
+    fs.writeFileSync(machine, broken);
+    res = await send({ ...add, revision: await revision() });
+    assert.equal(res.status, 422);
+    assert.match(res.error!, /machine\.yaml/);
+    assert.equal(file(), broken);
+  }
+  fs.writeFileSync(machine, "agentHomes: [\n");
+  assert.deepEqual([(await load()).writable, (await load()).settingsUnread], [false, true]);
+  fs.rmSync(machine);
+  fs.mkdirSync(machine);
+  assert.deepEqual([(await load()).writable, (await load()).settingsUnread], [false, true], "what can't be read is not empty");
+  assert.equal((await send(add)).status, 422);
+  fs.rmdirSync(machine);
+  assert.deepEqual([(await load()).writable, (await load()).settingsUnread], [true, false]);
+
+  // A workspace that reads only its own sessions changes nothing.
+  process.env.DODD_SESSION_SOURCE = "workspace";
+  assert.equal((await send(add)).status, 403);
+  assert.deepEqual([(await load()).writable, (await load()).scoped], [false, true]);
+  assert.ok(!fs.existsSync(machine));
+  delete process.env.DODD_SESSION_SOURCE;
+}
+
 /** What the checkout holds of a workspace: this test must not add to it. */
 function checkoutState(): string[] {
   const dir = path.join(HERE, "..", "..", "..", ".dodd");
@@ -401,6 +542,7 @@ async function main() {
     days(root);
     lists(root);
     await page(root);
+    await changes(root);
   } finally {
     // Before the environment is put back: what is closed here is opened first, in the workspace that it names.
     const { closeContentWatchers } = await import("../lib/content-watch");

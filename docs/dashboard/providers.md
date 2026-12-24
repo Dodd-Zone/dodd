@@ -1,11 +1,22 @@
 # Providers `/system?tab=providers`
 
 **Providers** (`/system?tab=providers`): which agent tools Dodd reads, and from which homes. A home is the folder
-where a tool keeps its data. The page only reads, and opening it writes nothing.
+where a tool keeps its data. Opening the page writes nothing; the owner adds, names and removes further homes here.
 
 - **One group for each tool** (Claude Code, Codex, Antigravity) with its number of homes. The default home comes first, then
   the further ones in the order of `extraHomes` in `.dodd/machine.yaml` ([sessions.md](sessions.md)).
-- **Each row**: the name ("Default", or the last two parts of the folder, more where two would be the same), the folder, how many
+- **A home beside the list** (`?home=<id>`): its name, tool and folder (with Copy path where the folder is shown whole, from `~`),
+  the sessions found, the last one and what reads them. A further home of Claude Code or Codex is renamed there with the Save bar, or
+  removed with **Remove home**: the entry and its name go, no file of the home is touched. The default home has neither.
+- **Add home**: a name, the tool (Claude Code or Codex) and the whole path of a folder of this computer (`~` for your home folder).
+  Refused: a folder that is not there or can't be opened, a network share or device path, a folder that is already a home of the tool
+  (also through a link), an eleventh further home, and a name that is empty, longer than 40 characters or taken. A folder without the
+  tool's session folder is accepted and shown as such. A move is Remove, then Add.
+- **Writes** go to `agentHomes.<tool>` in `.dodd/machine.yaml`: the path under `extraHomes`, its name under `names`; comments and
+  everything else in the file stay. `POST /api/providers/homes` takes them only from the dashboard page (a same-origin browser
+  request), with the revision of the file the page was read at: 409 when it has changed since. There is no write where the dashboard
+  reads only its workspace's own sessions (staging, a shared workspace), or while the file can't be read.
+- **Each row**: the name (yours, or "Default", or the last two parts of the folder, more where two would be the same), the folder, how many
   sessions were found, the last change of one, and the state. "Folder missing": it does not exist. "Not a session folder": it
   exists without the tool's session folder. "Can't be read": it is there and can't be listed, or it did not answer within 5 seconds,
   as a network folder that is gone. "Not used here": a default home that does not exist, which is no fault; one that a variable such
@@ -22,4 +33,4 @@ where a tool keeps its data. The page only reads, and opening it writes nothing.
 - **Alerts** above the list: `.dodd/machine.yaml` can't be read (the default homes still show), entries of the lists that were
   skipped (not an absolute path, a repeat, more than 10) and homes of which a part can't be read.
 - **Folders are shown short**: `~/…` inside your home folder, from the workspace when it reads only homes of its own, else the last
-  three parts. Full paths never reach the browser.
+  three parts. Full paths are never sent to the browser.

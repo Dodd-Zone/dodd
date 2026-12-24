@@ -133,6 +133,11 @@ async function main() {
     assert.equal(rootOf(ID.dup), claudeA, "a duplicate id keeps the primary root");
     assert.equal((await rows("?limit=2")).length, 2);
 
+    // The names that Providers writes beside the folders change nothing here: the same folders are read.
+    fs.appendFileSync(machine, `    names:\n      ${JSON.stringify(codexB)}: Second computer\n`);
+    assert.deepEqual((await rows()).map((r) => r.sessionId).sort(), [ID.onlyA, ID.onlyB, ID.dup].sort());
+    assert.deepEqual(await ids("?agent=codex&all=true"), [ID.codexA, ID.codexB].sort());
+
     // Search by title (deep) and by session id.
     assert.deepEqual(await ids("?filter=bravo"), [ID.onlyB], "a title search reaches the extra root");
     assert.deepEqual(await ids("?filter=alpha"), [ID.onlyA]);

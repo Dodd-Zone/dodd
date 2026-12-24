@@ -2,11 +2,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
+import { isDeepStrictEqual } from "node:util";
 import { isMap, isScalar, isSeq, parseDocument, stringify } from "yaml";
 import { z } from "zod";
 import { writeFileAtomic } from "./fs-atomic.ts";
 import { releaseLock, takeLock } from "./locks.mjs";
-import { patchYamlText } from "./yaml-patch.ts";
+import { patchYamlText, type YamlPatch } from "./yaml-patch.ts";
 
 export const PROJECT_KEY = /^[A-Z][A-Z0-9]{1,9}$/;
 export const MACHINE_FILE = ".dodd/machine.yaml";
@@ -291,8 +292,26 @@ function writeDocument(file: string, data: unknown, mode?: number) {
   writeFileAtomic(file, text, "utf8", mode);
 }
 
-/** Whole-registry compare-and-swap. Read and preserve sections owned by other callers. */
-export function writeMachineRegistry(workspaceRoot: string, input: unknown, ifRevision: string | null): MachineSnapshot {
+/** The file's own text with the patches applied one after the other, so that its comments and layout stay. Null when that text
+ *  would not say exactly what `proposed` says (a mapping written between braces): the caller then writes the whole document. */
+function patched(file: string, proposed: MachineRegistryWithExtras, patches: readonly YamlPatch[]): string | null {
+  try {
+    const bytes = fs.readFileSync(file);
+    const bom = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf;
+    const text = patches.reduce(patchYamlText, new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+    if (Buffer.byteLength(text) > LIMIT) return null;
+    const written = parseDocument(text);
+    if (written.errors.length) return null;
+    const { registry } = parseMachineRegistry(written.toJS({ maxAliasCount: 0 }));
+    return isDeepStrictEqual(registry, proposed) ? (bom ? `\uFEFF${text}` : text) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Whole-registry compare-and-swap. Read and preserve sections owned by other callers.
+ *  `patches`: what of the document changed (YAML patches, patchYamlText), for a writer that keeps the file's comments. */
+export function writeMachineRegistry(workspaceRoot: string, input: unknown, ifRevision: string | null, patches?: readonly YamlPatch[]): MachineSnapshot {
   let proposed: MachineRegistryWithExtras;
   try {
     proposed = parseMachineRegistry(input).registry;
@@ -309,7 +328,11 @@ export function writeMachineRegistry(workspaceRoot: string, input: unknown, ifRe
     if (current.revision !== ifRevision) throw new ProjectRegistryError("conflict", "The machine registry changed since it was read.");
     // Unknown top-level keys are kept: the proposal's own, and any the file has that the proposal does not name.
     const keep = Object.fromEntries(current.unknownKeys.filter((name) => !(name in proposed)).map((name) => [name, current.registry[name]]));
-    writeDocument(path.join(workspaceRoot, MACHINE_FILE), Object.assign(keep, proposed), 0o600);
+    const file = path.join(workspaceRoot, MACHINE_FILE);
+    const whole = Object.assign(keep, proposed) as MachineRegistryWithExtras;
+    const text = patches && current.revision !== null ? patched(file, whole, patches) : null;
+    if (text === null) writeDocument(file, whole, 0o600);
+    else writeFileAtomic(file, text, "utf8", 0o600);
     return readMachineRegistry(workspaceRoot);
   });
 }
