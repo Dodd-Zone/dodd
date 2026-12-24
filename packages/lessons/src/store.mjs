@@ -228,8 +228,8 @@ export function writeFileAtomic(file, text) {
   fs.renameSync(tmp, file);
 }
 
-/** Bumped whenever the index record shape changes, so old caches are rebuilt. */
-const INDEX_VERSION = 5;
+/** Bumped whenever the index record shape changes, or which headers are read, so old caches are rebuilt. */
+const INDEX_VERSION = 6;
 
 /** The problem id a damaged approval state is reported under. */
 export const ACTIVATION_PROBLEM_ID = "activations.json";

@@ -19,7 +19,7 @@ export function splitFrontmatter(text) {
  * Apply `mutate(doc)` to the YAML Document of a file's frontmatter and write it back.
  * `doc` is a `yaml` Document: use doc.set / doc.setIn / doc.get / doc.getIn / doc.toJS.
  * `mutate` also gets the text the edit is made on, so it can refuse one it doesn't expect.
- * Throws when the file has no frontmatter or it does not parse: never guesses. The message
+ * Throws when the file has no frontmatter, it does not parse or is above the limit for its size: never guesses. The message
  * names the file by its folder and name (a page shows it), never by its full path.
  */
 export function editFrontmatter(file, mutate) {
@@ -42,10 +42,20 @@ export function editFrontmatter(file, mutate) {
   }
   const doc = yaml.parseDocument(parts.yaml);
   if (doc.errors.length) throw new Error(`${name}: frontmatter does not parse (${doc.errors[0].message})`);
+  // Read as every reader reads it, before the edit and after: neither a header above the limit nor one that would be.
+  const read = (yaml) => {
+    try {
+      return readData({ ...parts, yaml });
+    } catch (e) {
+      throw new Error(`${name}: ${e.message}`);
+    }
+  };
+  read(parts.yaml);
   mutate(doc, text);
   const eol = parts.open.endsWith("\r\n") ? "\r\n" : "\n";
-  const out = doc.toString({ lineWidth: 0, flowCollectionPadding: false });
-  writeFileAtomic(file, parts.open + out.replace(/\n/g, eol) + parts.close + parts.body);
+  const out = doc.toString({ lineWidth: 0, flowCollectionPadding: false }).replace(/\n/g, eol);
+  read(out);
+  writeFileAtomic(file, parts.open + out + parts.close + parts.body);
   return doc.toJS();
 }
 
