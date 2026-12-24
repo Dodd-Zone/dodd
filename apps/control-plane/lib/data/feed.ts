@@ -257,9 +257,10 @@ async function sessionRows(lower: string, now: Date): Promise<{ rows: FeedDraft[
   // The reader narrows by the transcript's last change, which is never before the session's start.
   const since = SINCE_DAYS.find((d) => d >= days);
   // With the short ones that the list leaves out: they still have the title of a start in the log.
-  const args = [...(since ? ["--since", `${since}d`] : []), "--limit", "100000", "--all"];
+  const args = [...(since ? ["--since", `${since}d`] : []), "--limit", "100000", "--all", "--titles"];
   const rows: FeedSession[] = [];
-  const failed = new Set<string>();
+  // Agents whose reader gave nothing, those with a folder that can't be read, and those with sessions all the same.
+  const [failed, short, some] = [new Set<string>(), new Set<string>(), new Set<string>()];
   let damaged: string[] = [];
   try {
     damaged = unreadableAgents();
@@ -267,22 +268,26 @@ async function sessionRows(lower: string, now: Date): Promise<{ rows: FeedDraft[
     cannot(unread, "sessions", "The sessions can't be read.");
   }
   await Promise.all(SESSION_AGENTS.map(async (agent) => {
-    if (damaged.includes(agent.id)) failed.add(agent.label);
+    if (damaged.includes(agent.id)) short.add(agent.label);
     try {
-      const list = await cachedSessionList(args, undefined, agent.id);
+      const list = await cachedSessionList(args, undefined, agent.id, () => short.add(agent.label));
       for (const s of (Array.isArray(list) ? list : []) as ListedSession[]) {
         const at = s.startTime || s.mtime;
-        if (s.sessionId && at) rows.push({ sessionId: s.sessionId, agent: agent.id, at, label: s.label, hidden: !!s.job, unlisted: !!s.isJunk });
+        if (!s.sessionId || !at) continue;
+        some.add(agent.label);
+        rows.push({ sessionId: s.sessionId, agent: agent.id, at, label: s.label, hidden: !!s.job, unlisted: !!s.isJunk });
       }
     } catch {
       failed.add(agent.label);
     }
   }));
-  if (failed.size) {
-    const names = SESSION_AGENTS.map((a) => a.label).filter((label) => failed.has(label));
-    const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
-    cannot(unread, "sessions", `The sessions of ${list} can't be read.`);
-  }
+  const of = (these: (label: string) => boolean) => {
+    const names = SESSION_AGENTS.map((a) => a.label).filter(these);
+    return names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
+  };
+  const [all, part] = [of((label) => failed.has(label) || (short.has(label) && !some.has(label))), of((label) => short.has(label) && some.has(label))];
+  const said = [all && `The sessions of ${all} can't be read.`, part && `Some sessions of ${part} can't be read.`].filter(Boolean).join(" ");
+  if (said) cannot(unread, "sessions", said);
   return { rows: feedSessionRows(rows), unread };
 }
 

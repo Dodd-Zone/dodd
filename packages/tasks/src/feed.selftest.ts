@@ -212,6 +212,17 @@ check("a long word is cut inside, a picture is named, and a long text is read on
   assert.equal(cutAtWord(`${"a".repeat(18)}😀😀`, 20), `${"a".repeat(18)}…`);
   assert.equal(plainWordsOfCut(`See ${url}`), `See ${url}…`);
   assert.deepEqual(["![](a.png)", "![The new page](a.png)", "Look: ![the page](a.png)", "[![](a.png)](/x)", ""].map(plainWords), ["a picture", "The new page", "Look: the page", "a picture", ""]);
+  // Marks around code, before a sign and over a line break go; stars that are no marks stay.
+  for (const [text, words] of [
+    ["**The `retry` job (since December 23).** Reviews: two", "The retry job (since December 23). Reviews: two"],
+    ["**`npm test`** passed", "npm test passed"],
+    ["**#12** and **✅ Done** and **Done**✅", "#12 and ✅ Done and Done✅"],
+    ["**One\nsentence** here", "One sentence here"],
+    ["**One\n\nTwo** here", "**One Two** here"],
+    ["2 * 3 * 4, *.ts,*.js, src/**/*.ts, **/*.md and **/*.mjs, __init__", "2 * 3 * 4, *.ts,*.js, src/**/*.ts, **/*.md and **/*.mjs, __init__"],
+    ["`a` - b, `**not bold**` and `x`**y**", "a - b, **not bold** and xy"],
+    ["[the `plan`](/x) of ![`it`](y.png)", "the plan of it"],
+  ] as const) assert.equal(plainWords(text), words);
   assert.deepEqual(["![](data:image/png", "![The new pa"].map(plainWordsOfCut), ["a picture…", "The new…"]);
   const long = plainWords(`**Done** ${"word ".repeat(5000)}`);
   assert.ok(long.startsWith("Done word") && long.length <= 2000 && long.endsWith("word…"), long.slice(-20));

@@ -152,6 +152,36 @@ async function main() {
       workers.forEach((id, i) => fs.rmSync(path.join(i ? claudeB : claudeA, "projects", "C--fixture", id + ".jsonl")));
     }
 
+    // A further home whose reader fails: the Feed shows the others and says that some are missing, also from the answer it kept.
+    {
+      const { loadFeed } = await import("../lib/data/feed");
+      const partly = async () => {
+        const feed = await loadFeed({ type: ["session"], limit: 50 });
+        assert.deepEqual(feed.unread.map((u) => [u.source, u.reason]), [["sessions", "Some sessions of Claude Code can't be read."]]);
+        const refs = feed.rows.map((r) => r.ref);
+        assert.deepEqual([ID.onlyA, ID.onlyB, ID.codexB].map((id) => refs.includes(id)), [true, false, true]);
+      };
+      // Its folder is whole, but the reader's process ends with an error.
+      const crash = path.join(workspace, "crash.cjs");
+      fs.writeFileSync(crash, `if (process.env.CLAUDE_CONFIG_DIR === ${JSON.stringify(claudeB)}) process.exit(1);\n`);
+      const options = process.env.NODE_OPTIONS;
+      process.env.NODE_OPTIONS = `${options ?? ""} --require "${crash.replace(/\\/g, "/")}"`.trim();
+      try {
+        await partly();
+      } finally {
+        if (options === undefined) delete process.env.NODE_OPTIONS;
+        else process.env.NODE_OPTIONS = options;
+      }
+      await partly();
+      // A file in the place of its folder.
+      const folder = path.join(claudeB, "projects");
+      fs.renameSync(folder, folder + ".kept");
+      fs.writeFileSync(folder, "");
+      await partly();
+      fs.rmSync(folder);
+      fs.renameSync(folder + ".kept", folder);
+    }
+
     // Unreadable or removed key: back to the primary home only.
     fs.writeFileSync(machine, "version: 1\nagentHomes: [not, a, mapping]\n");
     assert.deepEqual(await ids(), [ID.onlyA, ID.dup].sort(), "an invalid registry adds no root");

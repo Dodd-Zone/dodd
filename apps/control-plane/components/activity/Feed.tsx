@@ -2,7 +2,7 @@
 
 // The Feed (frame 0057): what changed, newest first, and who did it. It opens nothing by itself and writes nothing.
 // The list is the page kit's. Unlike the other lists the server filters and limits this one, so this file reads again when the address
-// changes, shows "of M" only where M is known, and has the Show more that raises `limit`.
+// changes, counts its rows ("50+" where there are more, "of M" only where M is known), and has the Show more that raises `limit`.
 // Pinned by scripts/feed-page.selftest.ts and e2e/specs/33-feed.spec.mjs.
 
 import { useSearchParams } from "next/navigation";
@@ -106,20 +106,20 @@ export function Feed({ view: given }: { view?: Loading<FeedPage> }) {
       const value = view ? values[name] : (query.get(name)?.split(",").filter(Boolean) ?? []);
       return { id: name, label, control: <MultiSelect label={label} none="All" options={options[name]} value={value} loading={name === "project" && !view} onValueChange={(next) => write({ [name]: next }, view?.projects)} /> };
     }),
-    // The kit counts what it holds. That is everything only here; else a screen reader hears how many are shown, and no "of".
-    ...(whole ? undefined : { total: undefined }),
+    // The kit counts what it holds. That is everything only here; else it is how many are shown, "50+" when there are more, and no "of".
+    ...(whole ? undefined : { total: undefined, atLeast: Boolean(view?.more) }),
   };
 
   const wrong = read ? (Object.keys(FILTERS) as Chosen[]).flatMap((name) => notThere({ kind: "filter", label: FILTERS[name], param: feedSpec([])[name], options: options[name] }, read[name]) ?? []) : [];
   const none = !narrowed ? (read?.since ? "Nothing happened in this range" : "No events yet")
     : read.who.join() !== "me" || read.q ? `No events match these filters${wrong.length ? `. ${wrong.join(". ")}.` : ""}`
-    : view?.recordedSince ? `Dodd records who did something since ${timeWords({ value: view.recordedSince, now: Date.now(), timeZone: zone, format: "date" })?.text}.`
-    : "Dodd records who did something only for newer events.";
+    : view?.recordedSince ? `No events by you. Dodd records who did something only since ${timeWords({ value: view.recordedSince, now: Date.now(), timeZone: zone, format: "date" })?.text}.`
+    : "No events by you. Dodd records who did something only for newer events.";
 
   const dayName = (day: string) => day === today ? "Today" : day === addDays(today, -1) ? "Yesterday" : timeWords({ value: day, now: Date.now(), timeZone: zone, format: "date" })?.text;
 
   return (
-    <div ref={root} className="dodd-page feed" data-whole={whole || undefined} aria-busy={reading}>
+    <div ref={root} className="dodd-page feed" aria-busy={reading}>
       <ListPage<FeedPage>
         view={(arrived?.error ? arrived : arrived && view) ?? undefined}
         noun={["event", "events"]}
@@ -142,7 +142,7 @@ export function Feed({ view: given }: { view?: Loading<FeedPage> }) {
         notes={() => (
           <>
             {values.since ? <InlineAlert key="since" tone="info" text={RANGES[values.since]} action={<Button variant="quiet" aria-label={`Clear: ${RANGES[values.since]}`} onClick={() => write({ since: "" })}>Clear</Button>} /> : null}
-            {failed ? <InlineAlert key="lost" tone="error" text="The dashboard does not answer. These are the events from before." sources={[{ name: "Feed", reason: "What you chose is read when the dashboard answers again" }]} onRetry={retry} /> : null}
+            {failed ? <InlineAlert key="lost" tone="error" text="The dashboard did not answer. These are the events from before." sources={[{ name: "Feed", reason: "What you chose is read when the dashboard answers again" }]} onRetry={retry} /> : null}
           </>
         )}
       />

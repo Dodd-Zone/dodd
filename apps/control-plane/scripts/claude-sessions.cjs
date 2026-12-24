@@ -28,6 +28,7 @@
 //                          { rows, unreadable }. With --detail also a subagent opens (agent-<id>).
 //
 // Common:
+//   --titles               each session is called as in --tree, also one that begins with a command or a very long message
 //   --limit <n>            max results (default 50)
 //   --concurrency <n>      parallel file reads in deep mode (default 16)
 
@@ -223,7 +224,7 @@ function pickLabel({ renameLabel, summaryLabel, userMessages }) {
 
   // Fallbacks
   if (genuineCandidates.length) return titleOf(genuineCandidates[0].content);
-  if (userMessages.length) return titleOf(((opts.tree && firstMessage(userMessages)) || userMessages[0]).content);
+  if (userMessages.length) return titleOf(((opts.titles && firstMessage(userMessages)) || userMessages[0]).content);
   return '(empty session)';
 }
 
@@ -378,9 +379,9 @@ function readTree() {
 }
 
 /** The text of a user line, for titles: without the blocks the harness injects (a linked session's first message
- *  starts with a system-reminder, which became its title). The list over all agents shows a command as it was typed. */
+ *  starts with a system-reminder, which became its title). With --titles, a command is as it was typed. */
 function userText(obj) {
-  const typed = opts.tree && claudeTyped(obj);
+  const typed = opts.titles && claudeTyped(obj);
   if (typed && typed.command) return typed.text;
   return flattenContent(obj.message.content).replace(INJECTED_BLOCKS, '').replace(/\s+/g, ' ').trim();
 }
@@ -431,12 +432,12 @@ function readSessionFast(filePath, bytes = FAST_READ_BYTES) {
   };
   lines.forEach(take);
   // The first message can be longer than the fast read (a picture stands in it as text).
-  if (opts.tree) readOn(filePath, stat.size, lines, take, () => typed || answered);
+  if (opts.titles) readOn(filePath, stat.size, lines, take, () => typed || answered);
 
   const first = firstMessage(userMessages);
   // Who started it needs the first message. The plain list hides a session
   // without one in the fast read, as it always did.
-  if (!first && (opts.by || opts.includeJunk) && !opts.tree && bytes < FAR_READ_BYTES && stat.size > bytes) return readSessionFast(filePath, FAR_READ_BYTES);
+  if (!first && (opts.by || opts.includeJunk) && !opts.titles && bytes < FAR_READ_BYTES && stat.size > bytes) return readSessionFast(filePath, FAR_READ_BYTES);
   // --tree knows a session by the name of its file.
   if (!sessionId && !opts.tree) return null;
 

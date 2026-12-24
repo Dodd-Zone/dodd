@@ -9,7 +9,7 @@ const { maskSecrets } = require('../lib/mask-secrets.mjs');
 
 /** The readers' common flags (see claude-sessions.cjs for what each does). */
 function parseArgs(argv) {
-  const o = { limit: 50, filter: null, detailId: null, projectScope: null, sinceMs: null, by: null, includeJunk: false, tree: false, concurrency: 16 };
+  const o = { limit: 50, filter: null, detailId: null, projectScope: null, sinceMs: null, by: null, includeJunk: false, tree: false, titles: false, concurrency: 16 };
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--limit' && argv[i + 1]) {
       o.limit = parseInt(argv[++i], 10) || 50;
@@ -26,7 +26,9 @@ function parseArgs(argv) {
     } else if (argv[i] === '--all') {
       o.includeJunk = true;
     } else if (argv[i] === '--tree') {
-      o.tree = true;
+      o.tree = o.titles = true;
+    } else if (argv[i] === '--titles') {
+      o.titles = true;
     } else if (argv[i] === '--concurrency' && argv[i + 1]) {
       o.concurrency = parseInt(argv[++i], 10) || 16;
     }
@@ -75,9 +77,12 @@ function withoutT3Note(text) {
   return cut ? '' : rest;
 }
 
+/** What Claude Code writes around a text that was pasted. */
+const PASTED = /<\/?pasted_content\b[^>]*>/g;
+
 /** A text as a title. Masked as a whole, so that the cut leaves no piece of a secret that the mask doesn't know. */
 function titleOf(text) {
-  return maskSecrets(text).slice(0, 240);
+  return maskSecrets(text.replace(PASTED, '').trim() || text).slice(0, 240);
 }
 
 // Where a session ran, from what the harness writes about itself: Claude Code's

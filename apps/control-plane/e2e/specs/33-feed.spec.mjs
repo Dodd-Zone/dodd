@@ -52,6 +52,12 @@ const total = (page, n) => eventually(async () => assert.equal(await rows(page).
 const row = (page, words) => rows(page).filter({ hasText: words }).first();
 const topOf = async (locator) => Math.round((await locator.boundingBox()).y);
 const logOf = (ws) => path.join(ws, ".dodd", "activity", `${new Date().toISOString().slice(0, 7)}.jsonl`);
+/** The number the toolbar says is the number of rows, drawn and for a screen reader. */
+const counts = (page, drawn, said = drawn) => eventually(async () => {
+  const shown = page.locator(".dodd-page .dodd-toolbar [data-part='count']");
+  assert.deepEqual([await shown.textContent(), await count(page), String(await rows(page).count())], [drawn, said, drawn.match(/^\d+/)[0]]);
+  if (page.viewportSize().width > 1000) assert.ok(await shown.isVisible(), "the number can be seen");
+});
 let added = 0;
 const add = (title, ws = main.ws) => fs.appendFileSync(logOf(ws), `${JSON.stringify({ at: new Date().toISOString(), kind: "inbox.captured", ref: `inbox/new-${++added}.md`, title, detail: "capture", actor: "claude", via: "mcp" })}\n`);
 /** Takes back what a test added to the log: tests share it. */
@@ -74,7 +80,7 @@ flow("feed.list", { server: "empty" }, async ({ page, phone, go }) => {
   page.on("request", (r) => { if (/^\/(activity|api\/feed)$/.test(new URL(r.url()).pathname)) asked.push(r.resourceType()); });
   await openList(page, go, url());
   await total(page, 50);
-  assert.equal(await count(page), "50", "there are more: no number for all of them");
+  await counts(page, "50+", "at least 50"); // there are more, and no number for all of them
   const shift = await page.evaluate(() => globalThis.shift);
   assert.ok(shift < 0.05, `layout shift ${shift}`);
   assert.deepEqual(asked, ["document"], "one request brings the page and its rows");
@@ -158,7 +164,7 @@ flow("feed.address", desktop, async ({ page, go }) => {
   await tick(page, "Type", "Review", "Inbox");
   await total(page, 2);
   assert.equal(query(page), "?q=nova&type=review,inbox");
-  assert.equal(await count(page), "2");
+  await counts(page, "2");
   await page.getByRole("combobox", { name: /^Type/ }).getByText("2", { exact: true }).waitFor();
   await page.reload();
   await total(page, 2);
@@ -176,6 +182,7 @@ flow("feed.address", desktop, async ({ page, go }) => {
   await go(url());
   await page.getByRole("button", { name: "Show more" }).click();
   await total(page, 100);
+  await counts(page, "100+", "at least 100");
   assert.equal(query(page), "?limit=100");
   const link = links(page).nth(80);
   await link.scrollIntoViewIfNeeded();
@@ -189,7 +196,7 @@ flow("feed.address", desktop, async ({ page, go }) => {
   await page.getByRole("button", { name: "Show more" }).press("Enter");
   await page.getByText("That's everything").waitFor();
   const all = await rows(page).count();
-  assert.equal(await count(page), `${all} of ${all}`, "now the number of all is known");
+  await counts(page, `${all} of ${all}`); // now the number of all is known
 
   // Old addresses.
   for (const [old, now] of [["/activity?days=1", "?since=24h"], ["/activity?days=30&area=decision", "?since=30d&type=review"], ["/system?tab=activity&days=7&area=task", "?since=7d&type=task"], ["/system?tab=activity", ""]]) {
@@ -387,7 +394,7 @@ flow("feed.end", desktop, async ({ page, go }) => {
 flow("feed.states", { server: "empty" }, async ({ page, phone, go }) => {
   await go(url("?q=nothing-has-this"));
   await page.getByText("No events match these filters").waitFor();
-  assert.equal(await count(page), "0");
+  await counts(page, "0");
   await page.getByRole("button", { name: "Clear filters" }).click();
   await total(page, 50);
   assert.deepEqual([query(page), await focused(page)], ["", "Search the feed"]);
@@ -400,10 +407,10 @@ flow("feed.states", { server: "empty" }, async ({ page, phone, go }) => {
   await go(url("?who=me&type=mission"));
   const since = new Date(Date.now() - 5 * 86_400_000 + (NOON < -12 ? NOON + 12 : NOON) * 3600_000);
   const day = `${since.getUTCDate()} ${since.toLocaleDateString("en-US", { month: "short", timeZone: "UTC" })}`;
-  await page.getByText(new RegExp(`^Dodd records who did something since ${day}( \\d{4})?\\.$`)).waitFor();
+  await page.getByText(new RegExp(`^No events by you\\. Dodd records who did something only since ${day}( \\d{4})?\\.$`)).waitFor();
 
   // A workspace where nothing happened yet.
-  for (const [address, words] of [["", "No events yet"], ["?since=7d", "Nothing happened in this range"], ["?who=me", "Dodd records who did something only for newer events."]]) {
+  for (const [address, words] of [["", "No events yet"], ["?since=7d", "Nothing happened in this range"], ["?who=me", "No events by you. Dodd records who did something only for newer events."]]) {
     await go(`${nothing.base}/activity${address}`);
     await page.getByText(words, { exact: true }).waitFor();
   }
@@ -438,13 +445,13 @@ flow("feed.states", { server: "empty" }, async ({ page, phone, go }) => {
   await total(page, 50);
   await page.context().setOffline(true);
   await search(page).fill("nova");
-  await page.getByText("The dashboard does not answer").waitFor();
+  await page.getByText("The dashboard did not answer. These are the events from before.").waitFor();
   await total(page, 50);
   assert.equal(await search(page).inputValue(), "nova");
   await page.context().setOffline(false);
   await page.getByRole("button", { name: "Retry" }).press("Enter"); // an alert refuses the pointer at first: it may have come under it
   await total(page, 43);
-  assert.equal(await page.getByText("The dashboard does not answer").count(), 0);
+  assert.equal(await page.getByText("The dashboard did not answer").count(), 0);
 });
 
 flow("feed.first-load", desktop, async ({ page }) => {

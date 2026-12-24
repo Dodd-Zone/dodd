@@ -12,10 +12,13 @@ export function cutAtWord(text: string, max: number): string {
 /** What must not stand before the "…": a comma, an open bracket, half of an emoji. */
 const LOOSE_END = /(?:[\s,;:([–—-]|[\uD800-\uDBFF])+$/;
 
-const OPENS = `(^|[\\s([{"'“‘*_~])`;
-const CLOSES = `(?=$|[\\s)\\]}"'”’.,;:!?*_~])`;
-// Two marks around words. A mark stands at the edge of a word: the stars of "src/**/*.ts" and of "2 * 3" stay, and so does "__init__".
-const STARS = new RegExp(`${OPENS}(\\*{1,3}|~~)(?=[\\p{L}\\p{N}"'“‘([*_~])(.*?[^\\s*~])\\2${CLOSES}`, "gmu");
+/** Stand for a piece of code while the marks around it go: what is in backticks is no markdown. */
+const [CODE, END] = ["\uE000", "\uE001"];
+const OPENS = `(^|[\\s([{"'“‘*_~${END}])`;
+const CLOSES = `(?=$|[\\s)\\]}"'”’.,;:!?…–—*_~${CODE}]|\\p{Extended_Pictographic})`;
+// Two marks around words, also over a line break but not over an empty line. A mark stands at the edge of a word: the stars of "src/**/*.ts", of
+// "*.ts, *.js" and of "2 * 3" stay, and so does "__init__".
+const STARS = new RegExp(`${OPENS}(\\*{1,3}|~~)(?!\\**[\\s.,;:/\\\\)\\]}])((?:.|\\n(?!\\s*\\n))*?[^\\s*~])\\2${CLOSES}`, "gmu");
 const LINES = new RegExp(`${OPENS}(_{1,2})(?=\\S)([^_]*\\s[^_]*[^\\s_])\\2${CLOSES}`, "gmu");
 
 const IMAGE = /!\[([^\]]*)\]\([^)]*\)/g;
@@ -32,11 +35,13 @@ const outsideCode = (text: string) => {
 };
 
 const wordsOf = (markdown: string): string => {
-  const words = markdown
+  const code: string[] = [];
+  const text = markdown
+    .replace(/[\uE000\uE001]/g, "")
     .replace(/^ {0,3}(?:```|~~~).*$/gm, " ")
-    .split(/(`+[^`]*`+)/)
-    .map((part, i) => (i % 2 ? part.replace(/`/g, "") : outsideCode(part)))
-    .join("")
+    .replace(/`+[^`]*`+/g, (part) => `${CODE}${code.push(part.replace(/`/g, "")) - 1}${END}`);
+  const words = outsideCode(text)
+    .replace(/\uE000(\d+)\uE001/g, (_, n: string) => code[Number(n)]!)
     .replace(/\s+/g, " ")
     .trim();
   return words || (markdown.includes("![") ? "a picture" : "");
