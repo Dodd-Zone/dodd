@@ -43,7 +43,8 @@ export function RecordTitle() {
   useEffect(() => {
     const title = fullTitle(path, titleQueryOf(params), name);
     // Compared with what the browser made of our own words, not with the words: it drops spaces, for one, and an answer to that would never end.
-    let wrote = "";
+    // null until our first write: a document can be without a title just now, and "" would read as ours already.
+    let wrote: string | null = null;
     const put = () => {
       if (document.title === wrote) return;
       document.title = title;
