@@ -101,7 +101,7 @@ destinations, always in this order, then the owner (`identity.name`) and "Instan
   file: `/missions/<slug>` opens `/missions?mission=<slug>` until that page exists, and `/pulse`
   opens `/system?tab=jobs` once its own page is deleted. The pages of the redesign
   are listed in `lib/nav.ts` with `ready: false`, which keeps them out of every menu.
-- `display.pages` hides workspace pages from the tabs and More
+- `display.pages` hides workspace pages from the tabs and the search box
   ([configuration.md](configuration.md)); their addresses still work.
 - Keys `1`-`7` open the destinations: Overview 1, Review 2, Projects 3, Work 4,
   Knowledge 5, Activity 6, System 7.
@@ -135,11 +135,9 @@ place of the mark: it returns to the page before when that was one of the dashbo
 (`lib/page-back.ts`). The
 tabs are one scrolling row, 44px high, with a fade at its end; a page with a trail has none, and Back is the way out. A tab bar is fixed to the bottom over the safe area:
 Overview, Review (with the same count), Capture (the capture dialog), Work and More, and
-every page ends with room for it. More (a modal sheet, frame 0186) has Search, jump or
-run a command and Refresh this page; the pages of Knowledge, Activity and System; Installed
-packs (each pack's pages with the pack's id, or its About page); Work's Task settings; and
-at the foot the unread reports, active missions and incidents (`?` when a count could not
-be read) and the owner with the date. Work's own pages are its tabs.
+every page ends with room for it. More (a modal sheet, frame 0069) has the destinations that are
+not tabs (Projects, Knowledge, Activity and System), then Task settings (when Tasks is shown),
+Search and Feedback. A destination's own pages are its tabs.
 
 **One frame.** Every page pads itself with the same two values (`--frame-px`, `--frame-pt`, in
 `app/styles/page-frame.css`: 28px sides and 14px top, 16px sides on a phone), so the title sits
@@ -1227,7 +1225,7 @@ that failed, one not yet produced, and a page none of whose sources is installed
 each use the state kit's error or empty block. A pack that is off or unusable
 shows the same blocks instead of "not found".
 
-On a phone, More lists every pack page.
+On a phone, too, a pack's pages are reached from Versions and updates; More lists none.
 
 ### Activation `/review/activation`
 A page of its own under Review (frames 0166, phone 0167). What Dodd delivers (workspace skills, Stop-hook
