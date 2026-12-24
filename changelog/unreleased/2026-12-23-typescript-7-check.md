@@ -1,6 +1,6 @@
 ---
 type: Changed
-summary: "The type check runs TypeScript 7 — `pnpm -r typecheck` is several times faster."
+summary: "For people who work on Dodd: the type check runs TypeScript 7, and `pnpm -r typecheck` is several times faster."
 ---
 
 ## What changed
