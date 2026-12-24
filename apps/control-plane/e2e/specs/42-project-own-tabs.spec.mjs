@@ -487,10 +487,11 @@ flow("own.press", { server: "empty" }, async ({ page, phone, go }) => {
 });
 
 // A frame can't be made dead on purpose. What the page gets from one, and never from one that works, is sent to it here.
-flow("own.dead-frame", desktop, async ({ page, go, shot }) => {
+flow("own.dead-frame", { server: "empty" }, async ({ page, go, shot }) => {
   put(REPORT, report("Payments audit, December", "<input type='checkbox' id='c'>"));
   const signs = (type, count, buttons = 0) => frame(page).evaluate((e, [type, count, buttons]) => {
-    for (let n = 0; n < count; n++) e.dispatchEvent(new PointerEvent(type, { bubbles: true, isPrimary: true, buttons, clientX: n }));
+    const box = e.getBoundingClientRect();
+    for (let n = 0; n < count; n++) e.dispatchEvent(new PointerEvent(type, { bubbles: true, isPrimary: true, buttons, clientX: box.left + 20 + n, clientY: box.top + 20 }));
     return e.style.maxWidth !== "";
   }, [type, count, buttons]);
   const mark = () => inside(page).locator("html").evaluate((e) => { e.dataset.kept = "yes"; });
@@ -531,6 +532,34 @@ flow("own.dead-frame", desktop, async ({ page, go, shot }) => {
   await said.waitFor();
   assert.equal(await kept(), "yes");
   assert.equal(await inside(page).locator("#c").isChecked(), true);
+  // It works after all: the line goes.
+  await said.getByRole("button").focus();
+  await inside(page).locator("#c").click();
+  await eventually(async () => assert.equal(await said.count(), 0));
+});
+
+flow("own.dead-frame-edge", desktop, async ({ page }) => {
+  put(REPORT, report("Payments audit, December", "<input type='checkbox' id='c'>"));
+  const context = await page.context().browser().newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1.25, colorScheme: "dark" });
+  try {
+    const wide = await context.newPage();
+    await wide.goto(url("audit"));
+    await wide.locator(".dodd-project-document > [data-ready]").waitFor();
+    await wide.addStyleTag({ content: ".dodd-project-document { margin: 0.4px 0 0 0.3px !important; } .dodd-project-document iframe { height: 200.3px !important; }" });
+    await frame(wide).scrollIntoViewIfNeeded();
+    await wide.waitForTimeout(500);
+    await frame(wide).evaluate((e) => {
+      window.woken = 0;
+      new MutationObserver(() => { if (e.style.maxWidth) window.woken++; }).observe(e, { attributes: true, attributeFilter: ["style"] });
+    });
+    const { x, y, width, height } = await frame(wide).boundingBox();
+    for (const off of [-1, -0.6, -0.2, 0.2, 0.6, 1]) {
+      for (const at of [y + off, y + height - off]) { await wide.mouse.move(x + 40, at); await wide.mouse.move(x + 240, at, { steps: 12 }); }
+      for (const at of [x + off, x + width - off]) { await wide.mouse.move(at, y + 40); await wide.mouse.move(at, y + 160, { steps: 12 }); }
+    }
+    await wide.waitForTimeout(300);
+    assert.equal(await wide.evaluate(() => window.woken), 0, "a frame that works is left alone");
+  } finally { await context.close(); }
 });
 
 flow("own.questions", { server: "empty" }, async ({ page, phone, go, shot }) => {

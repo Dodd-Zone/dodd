@@ -268,7 +268,7 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, o
   /** The frame gets no presses, and nothing brought it back. */
   const [dead, setDead] = useState(false);
   // What the owner typed or pressed in it would be gone with the frame: then only the owner decides.
-  useDeadFrame(frame, ready && !left && !late, () => { if (focused.current || !onDead()) setDead(true); });
+  useDeadFrame(frame, ready && !left && !late, () => { if (focused.current || !onDead()) setDead(true); }, () => setDead(false));
   const it = mode === "app" ? "The app" : "The report";
   const [question] = questions;
   return (

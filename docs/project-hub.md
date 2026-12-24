@@ -172,7 +172,7 @@ The page shows it in `<iframe sandbox="allow-scripts" referrerpolicy="no-referre
   page never gives focus to a frame by itself, because that would count as the owner's input.
 - Now and then the browser sends every press to the page after a frame was shown, and the document gets none. How often depends on how the
   frame starts, which was counted and not explained: a report starts transparent and behind "Loading", an app hidden and with another height
-  than it gets. The page notices a dead frame by a press, or three moves in a row, that arrive at the `iframe` element. It makes the frame
+  than it gets. The page notices a dead frame by a press, or three moves in a row, that arrive at the `iframe` element, not at its very edge. It makes the frame
   narrower for a moment, twice at most, then takes a new one, once and only if the owner's input never reached the document. After that it says
   so and offers to reload the page. A press that arrived at the page gives the frame no focus and doesn't count as the owner's input.
 - A report with a script of its own is shown with a notice that what the script draws is missing.
