@@ -85,9 +85,12 @@ const here = (to: URL) => address(to) === address(window.location);
 const settled = () => new Set<object>([...[...guards].filter((g) => performance.now() <= g.freeUntil), ...kept]);
 /** The link that was pressed last, until the address changes. `had`: what was settled then, however long its page is waited for. */
 let link: { to: string; from: string; had: Set<object> } | null = null;
+/** Counts each move that somebody makes: a page that was asked for before the last one may have been left since. */
+let moves = 0;
 const isPressed = (to: URL) => link?.to === address(to) && link.from === window.location.href;
 /** A link was pressed. Next may wait for a read that it began before the press, so that nothing is asked for that could fail now. */
 export function pagePressed(to: URL): void {
+  moves++;
   link = { to: address(to), from: window.location.href, had: settled() };
   if (back) say();
 }
@@ -162,7 +165,7 @@ let installed = false;
 export function holdPages(readAgain: () => Promise<void>): void {
   if (installed || typeof window === "undefined") return;
   installed = true;
-  window.addEventListener("popstate", () => { link = null; moved = { to: window.location.href, at: performance.now() }; });
+  window.addEventListener("popstate", () => { moves++; link = null; moved = { to: window.location.href, at: performance.now() }; });
   const real = window.fetch;
   window.fetch = (input, init) => {
     const send = () => real.call(window, input, init);
@@ -175,15 +178,15 @@ export function holdPages(readAgain: () => Promise<void>): void {
     const read = (kind: "asked" | "ahead" | "moved") => readPage(send, to, kind, () => Boolean(init?.signal?.aborted), () => { late = true; });
     if (ahead) return read("ahead");
     if (isComing() && !here(to)) link = { to: address(to), from: window.location.href, had: settled() };
-    if (!here(to)) return read("asked");
-    // The address is there before its page: after Back, and after a link whose page has a loading screen.
-    const mine = window.location.href;
-    const isBack = moved?.to === mine && performance.now() - moved.at <= MOVED_MS;
+    const mine = window.location.href, before = moves;
+    const isBack = here(to) && moved?.to === mine && performance.now() - moved.at <= MOVED_MS;
     if (isBack) [moved, coming] = [null, mine];
     const over = () => { if (isBack && coming === mine) coming = null; };
     const answer = read(isBack ? "moved" : "asked");
+    // A link's page can have its loading screen: then its address is there by now, and Next takes the answer without a look at what came after.
+    const left = () => (isBack ? window.location.href !== mine || link?.from === mine : late && moves !== before && link?.to !== address(to));
     const next = () => {
-      if (!(isBack || late) || (window.location.href === mine && link?.from !== mine)) { over(); return answer; }
+      if (!left()) { over(); return answer; }
       // Somebody went on meanwhile. Next would put this answer in the place of the page that came after it, and without an answer it would wait
       // for good when somebody comes back here. What is read anew holds nothing of this one.
       void readAgain().finally(over);

@@ -159,6 +159,17 @@ flow("page.reads.project", { server: "empty" }, async ({ page, go, kind }) => {
   } finally {
     feedStatus = 200;
   }
+  // It fails, and Dodd goes away before the page has been read again: the failure is said all the same, and nothing seems to run.
+  const health = "**/api/health?scope=web", feeds = "**/api/projects/*/feeds";
+  await page.route(health, (route) => route.abort());
+  await page.route(feeds, (route) => route.fulfill({ status: 500, json: {} }));
+  await press(page, "Refresh feed values");
+  await page.locator(".dodd-toasts").getByText("Dodd isn't answering.").waitFor();
+  await page.getByText("Could not refresh the feed values: the dashboard answered with an error (500).").waitFor();
+  assert.equal(await page.getByText("Refreshing…").count(), 0);
+  await page.unroute(health);
+  await page.unroute(feeds);
+  await page.locator(".dodd-toasts").getByText("Dodd isn't answering.").waitFor({ state: "detached" });
   // Opened again it still says so, and not that there is no value yet.
   const failed = snapshot();
   assert.deepEqual(await opened(page, go, url), []);

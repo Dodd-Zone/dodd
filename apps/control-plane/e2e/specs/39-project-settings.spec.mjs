@@ -576,7 +576,8 @@ flow("settings.remove", desktop, async ({ page, go }) => {
 
   // Nobody answers any more, so it isn't known whether it was removed.
   await page.unroute("**/api/tasks/settings");
-  await go(url("ZEPHYR"));
+  put("content/tasks/settings.yaml", "projects:\n  - {key: LAST, name: The last one}\n");
+  await go(url("LAST"));
   let sent = false;
   await page.route("**/api/tasks/settings", (route) => {
     sent ||= route.request().method() !== "GET";
@@ -585,5 +586,5 @@ flow("settings.remove", desktop, async ({ page, go }) => {
   await remove.getByRole("button", { name: "Remove project" }).click();
   await remove.getByRole("button", { name: "Remove", exact: true }).press("Enter");
   await says(remove, /It isn't known whether the project was removed\. Dodd isn't answering\. If it doesn't come back in a minute, start Dodd again\. Then look in Projects\./);
-  assert.match(read("content/tasks/settings.yaml"), /ZEPHYR/);
+  assert.match(read("content/tasks/settings.yaml"), /LAST/);
 });

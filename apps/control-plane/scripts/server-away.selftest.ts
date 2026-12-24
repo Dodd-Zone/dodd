@@ -209,24 +209,31 @@ void (async () => {
     }
   });
 
-  await test("a page whose frame stood already is given up, too, once a link has led on; nobody else's read is", async () => {
-    for (const next of ["a link", "another address", "nothing"]) for (const waits of [true, false]) {
+  await test("a page that a link asked for is given up once another link or Back has led on; nobody else's read is", async () => {
+    const ROADMAPS = new URL("http://127.0.0.1:4000/roadmaps");
+    // `at`: Next asks for a page before its address is there, or after it, where the loading screen of the page stands already.
+    for (const at of ["before its address", "after it"]) for (const next of ["another link", "Back", "the same link", "a filter", "nothing"]) for (const waits of [true, false]) {
       fresh();
       anew = 0;
       let came = 0;
-      void (window.fetch(`${location.pathname}${location.search}&_rsc=a`, { headers: PAGE }) as Promise<unknown>).then(() => { came++; });
+      const to = at === "after it" ? new URL(location.href) : ROADMAPS;
+      pagePressed(to);
+      void (window.fetch(`${to.pathname}${to.search || "?a=1"}&_rsc=a`.replace("a=1&", ""), { headers: PAGE }) as Promise<unknown>).then(() => { came++; });
       if (waits) {
-        await end("/missions", gone);
+        await end(to.pathname, gone);
         await end("/api/health", gone);
       }
-      if (next === "a link") pagePressed(TASKS);
-      if (next === "another address") elsewhere();
+      if (next === "another link") pagePressed(TASKS);
+      if (next === "the same link") pagePressed(to);
+      if (next === "a filter" || next === "Back") elsewhere();
+      if (next === "Back") page.dispatchEvent(new Event("popstate"));
       if (waits) {
         await later();
         await end("/api/health", answer(200, { buildId: "another", roles: { web: { dev: false } } }));
       }
-      await end("/missions", answer());
-      assert.deepEqual([came, anew], waits && next !== "nothing" ? [0, 1] : [1, 0], `${next}, ${waits ? "after a wait" : "at once"}`);
+      await end(to.pathname, answer());
+      const left = waits && (next === "another link" || next === "Back");
+      assert.deepEqual([came, anew], left ? [0, 1] : [1, 0], `${at}: ${next}, ${waits ? "after a wait" : "at once"}`);
     }
   });
 
