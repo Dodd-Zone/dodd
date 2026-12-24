@@ -281,7 +281,7 @@ export function lessonTarget(id: unknown): ReviewTarget | null {
   return { id, title: typeof title === "string" && title ? title : id, expected: shownDigest("lesson-target", text) };
 }
 
-function askerOf(q: Decision, task: Task | undefined, jobs: Set<string>, onLog?: (file: string) => void): ReviewAskedBy {
+export function askerOf(q: Decision, task: Task | undefined, jobs: Set<string>, onLog?: (file: string) => void): ReviewAskedBy {
   const { kind, ref } = q.asked_by, name = lastPart(ref);
   if (kind === "job") return jobRef(name, jobs);
   if (kind === "task") return { kind, ref: name, label: task?.key ?? task?.id ?? name, href: task ? `/tasks?${new URLSearchParams({ task: task.id })}` : null };
@@ -294,6 +294,15 @@ export function sessionOf(id: string, onLog?: (file: string) => void): ReviewAsk
   // Only who wants every source pays for a look at every log.
   if (log && onLog) for (const { path } of [log, ...logs]) onLog(path);
   return (log && sessionRef(log.path, id)) || { kind: "session", ref: name, label: name, href: null };
+}
+
+/** The jobs there are now, so that only one of them gets a link. */
+export function jobNames(): Set<string> {
+  try {
+    return new Set(discoverJobDefinitions(ROOT, WORKSPACE_ROOT).jobs.map((j) => j.name));
+  } catch {
+    return new Set(); // none is known then, so none gets a link
+  }
 }
 
 /** What stands behind the last "/" or "\": "asked by" never shows a path. */
@@ -321,7 +330,7 @@ export function sessionRef(file: string, id?: string): ReviewAskedBy | null {
 
 const SOURCE_LABEL: Record<string, string> = { facts: "Session records", memory: "A memory file", migration: "Known issues and notes" };
 /** Where a candidate or an idea was found: a session's log, a job's report, or another source. */
-function sourceOf(source: QueueItem["source"], jobs: Set<string>): ReviewAskedBy {
+export function sourceOf(source: QueueItem["source"], jobs: Set<string>): ReviewAskedBy {
   const file = source.path.replaceAll("\\", "/"), session = sessionRef(file);
   if (session) return session;
   const job = /^(?:content\/)?ops-runs\/([^/]+)\//.exec(file)?.[1];

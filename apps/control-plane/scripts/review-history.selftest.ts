@@ -312,7 +312,7 @@ async function main() {
       "@dodd/lessons": ["activationsFile", "entryProblem", "readActivationState", "readProposals", "readQueue", "shownDigest", "lessonFromCandidate", "ProposalItem", "QueueItem"],
       "@dodd/project-context": ["createProjectContextService"], "@dodd/tasks": ["projectResolver", "readDecisions", "taskResolver", "Task", "Decision"],
       "@dodd/tasks/feedback": ["FeedbackReport", "dashboardAddress", "feedbackTitle", "getFeedback", "readFeedback"],
-      "@dodd/ui/document/html": ["CleanHtml"], "@/lib/data/inbound": ["buildInboundFeed"], "@/lib/data/tasks": ["taskStore"], "@/lib/data/review-history": ["loadReviewHistory", "loadReviewHistoryItem", "receiptKey", "rowWith"],
+      "@dodd/ui/document/html": ["CleanHtml"], "@/lib/data/inbound": ["buildInboundFeed"], "@/lib/data/tasks": ["taskStore", "workspaceTimeZone"], "@/lib/data/review-queue": ["askerOf", "jobNames", "sourceOf"], "@/lib/data/review-history": ["loadReviewHistory", "loadReviewHistoryItem", "receiptKey", "rowWith"],
       "@/lib/data/review-asked": ["candidateAsked", "commandLines", "ideaAsked"],
     };
     for (const rel of ["lib/review-history.ts", "lib/feedback-view.ts", "lib/data/review-history.ts", "lib/data/review-asked.ts", "lib/pages/review-history.ts", "app/api/review/history/route.ts", "app/api/review/history/record/route.ts"]) {
@@ -401,7 +401,7 @@ async function main() {
   await check("one decided item by its address: its texts and applied files, or why they are gone", async () => {
     const clean = snapshot();
     const item = async (id: string, when?: string) => (await loadReviewHistoryItem(id, when))!;
-    const panel = async (id: string) => (({ row, ...rest }) => (assert.equal(row.id, id), rest))(await item(id));
+    const panel = async (id: string) => (({ row, askedBy: _from, revision: _of, ...rest }) => (assert.equal(row.id, id), rest))(await item(id));
     const none = { summary: null, facts: [], texts: [], restore: null, sent: null, files: null, gone: null }, said = (label: string, value: string) => ({ label, value, code: false });
     const { restore: offer, ...two } = await panel(`update:BB/${set.id}`);
     assert.deepEqual([offer?.action, offer?.project, offer?.proposalId], ["propose-related-restore", "BB", set.id]);
@@ -431,6 +431,22 @@ async function main() {
     assert.deepEqual((await item("activation:check:AA/main")).files, [{ path: "Commands", before: null, after: "verify: pnpm test\n" }]);
     assert.deepEqual((await panel("activation:activation-paused")), { ...none, gone: "No single change is kept for this approval." });
 
+    // Who it came from, as while it waited, and only where its store keeps that.
+    const from = async (id: string) => (({ askedBy }) => askedBy && [askedBy.kind, askedBy.label, askedBy.href])(await item(id));
+    assert.deepEqual(await from(`question:${byTask.id}`), ["task", asking.key ?? asking.id, `/tasks?task=${asking.id}`]);
+    assert.deepEqual(await from(`question:${byJob.id}`), ["source", "nightly", null]);
+    assert.deepEqual(await from("candidate:c-take"), ["session", "x", null]);
+    assert.deepEqual((await from("proposal:p-reject"))?.[1], "dodd-improve");
+    assert.deepEqual(await from(`feedback:${keptReport}`), ["agent", "An agent", null]);
+    for (const id of [`update:AA/${single.id}`, "lesson:beta", "activation:skill:claude/two", "inbound:feed/deploy-1"]) assert.equal(await from(id), null, id);
+    // What the store keeps about a revision; a kind whose store keeps nothing has no such lines.
+    const lines = async (id: string) => (await item(id)).revision.map((r) => r.label);
+    assert.deepEqual(await lines(`update:AA/${single.id}`), ["Update", "Proposed", "File"]);
+    assert.deepEqual(await lines(`update:BB/${set.id}`), ["Update", "Proposed", "Files"]);
+    assert.deepEqual((await item("activation:skill:claude/two")).revision, [{ label: "Revision", value: "2" }]);
+    assert.deepEqual(await lines(`question:${byTask.id}`), []);
+    // Only an idea that was sent as an issue was posted where others read it.
+    assert.deepEqual((await loadReviewHistory()).rows.filter((r) => r.posted).map((r) => r.id), ["proposal:p-issue"]);
     const older = (await item("activation:skill:claude/one")).row;
     skill("one", "Third.");
     approve("skill:claude/one");

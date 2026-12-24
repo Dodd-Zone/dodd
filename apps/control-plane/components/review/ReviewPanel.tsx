@@ -8,7 +8,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useContext, useEffect, useRef, useState } from "react";
 import {
-  CodeBlock, Combobox, DecisionBar, Disclosure, Field, InlineAlert, LinkButton, NOTHING_TYPED, PanelSection, Path, RiskMark, RowFact, TabList, TabPanel, Tag, TextLink, timeWords,
+  CodeBlock, Combobox, DecisionBar, Field, InlineAlert, LinkButton, NOTHING_TYPED, PanelSection, Path, RiskMark, TabList, TabPanel, Tag, TextLink, timeWords,
   type Decision, type DecisionTyped, type RecordHeaderProps, type StatusName,
 } from "@dodd/ui";
 import { RecordFooter } from "@/components/page/DraftBar";
@@ -21,26 +21,23 @@ import type { OpenedItem, ReviewRow } from "@/lib/pages/review";
 import { historyHref, itemHref } from "@/lib/pages/review-links";
 import { counted } from "@/lib/pages/words";
 import { barOf, lookUp, NOT_POSTED, readPosting, requestOf, sendDecision, unshown, type Outcome, type Posting } from "@/lib/review-decision";
-import { ADVICE, askedWord, COUNTED, KIND_NAMES, READ_FIRST, type ReviewGroup, type ReviewQueueItem } from "@/lib/review-queue";
+import { ADVICE, COUNTED, KIND_NAMES, READ_FIRST, type ReviewGroup, type ReviewQueueItem } from "@/lib/review-queue";
 import type { ReviewRole } from "@/lib/review-state";
 import { cutAtAddresses } from "@/lib/safe-href";
 import { afterSending, useTyped } from "@/lib/typed-text";
 import { AtLeast, DecisionsContext } from "./decisions";
 import { decidedHeader } from "./ReviewHistory";
-import { Compare, Facts, Files, Panes, Since, Texts, useClock } from "./parts";
+import { Asked, Compare, Facts, Files, Panes, Revision, Since, Texts, useClock } from "./parts";
 
 const ROLE: Record<ReviewRole, StatusName> = { info: "todo", warn: "attention", danger: "blocked", ok: "done", muted: "off" };
 /** What the store says about an item, where that is more than that it waits. */
 export const statusOf = ({ state }: ReviewQueueItem) => (state.word === "Waiting" ? undefined : { kind: ROLE[state.role], label: state.word });
 
-/** An agent begins no sentence here: "Asked by an agent". Every other name is a title. */
-const askerOf = ({ kind, label }: NonNullable<ReviewQueueItem["askedBy"]>) => (kind === "agent" ? label.replace(/^A/, "a") : label);
-
 const headerOf = (item: ReviewQueueItem): RecordHeaderProps => ({
   title: item.title, recordKey: item.project ?? undefined, status: statusOf(item),
   facts: [
     <Tag key="kind" kind="kind" label={KIND_NAMES[item.kind][0]} />,
-    item.askedBy ? <span key="by" className="rq-by">{askedWord(item.kind)} <RowFact as={Link} text={askerOf(item.askedBy)} href={item.askedBy.href} /></span> : null,
+    item.askedBy ? <Asked key="by" kind={item.kind} by={item.askedBy} /> : null,
     item.waitingSince ? <Since key="since" value={item.waitingSince} format="waited" /> : null,
     item.risk ? <RiskMark key="risk" risk={item.risk} /> : null,
   ],
@@ -168,11 +165,7 @@ function Summary({ opened: { text, evidence: { references, sessions, said }, fac
           </ul>
         </PanelSection>
       ) : null}
-      {revision.length ? (
-        <div className="dodd-panel-section">
-          <Disclosure label="Revision details"><dl className="rq-facts">{revision.map((r) => <div key={r.label}><dt>{r.label}</dt><dd>{r.value}</dd></div>)}</dl></Disclosure>
-        </div>
-      ) : null}
+      <Revision revision={revision} />
     </>
   );
 }

@@ -27,13 +27,15 @@ import { withDeadline } from "@/lib/deadline";
 import { buildInboundFeed } from "@/lib/data/inbound";
 import { asArchivedDecision } from "@/lib/data/inbound-archive";
 import { candidateAsked, commandLines, ideaAsked } from "@/lib/data/review-asked";
-import { taskStore } from "@/lib/data/tasks";
+import { askerOf, jobNames, sourceOf } from "@/lib/data/review-queue";
+import { taskStore, workspaceTimeZone } from "@/lib/data/tasks";
 import { feedbackView, type Fact, type Text } from "@/lib/feedback-view";
 import { createReviewCache, type ReviewStamp } from "@/lib/review-index";
-import { ADVICE, type ReviewKind } from "@/lib/review-queue";
+import { ADVICE, appAsked, reporterOf, type ReviewAskedBy, type ReviewKind } from "@/lib/review-queue";
 import { readUpdate, restoreRefusal } from "@/lib/review-reader";
 import { restoreOffer } from "@/lib/review-state";
 import { visible } from "@/lib/unseen";
+import { dateInZone } from "@/lib/zone-time";
 import { activationRow, buildReviewHistory, candidateRow, CURRENT_SET, currentSetRow, declinedRow, document, feedbackRow, inboundRow, keyed, lessonRow, outcomeRow, proposalRow, questionRow, updateRow, type AppliedUpdate, type ReviewHistory, type ReviewHistoryFile, type ReviewHistoryItem, type ReviewRestore, type ReviewHistoryQuery, type ReviewHistoryRow, type ReviewHistoryUnread } from "@/lib/review-history";
 
 const INBOUND_WAIT_MS = 8_000;
@@ -82,11 +84,13 @@ export async function loadReviewHistoryItem(id: string, decidedAt?: string | nul
     return null;
   }
   const ref = row.id.slice(row.id.indexOf(":") + 1);
-  const item: ReviewHistoryItem = { row, summary: null, facts: [], texts: [], restore: null, sent: null, files: null, gone: null };
+  const item: ReviewHistoryItem = { row, summary: null, facts: [], texts: [], restore: null, sent: null, files: null, gone: null, askedBy: null, revision: [] };
   try {
-    const { facts = [], texts = [], ...panel } = PANEL[row.kind]?.(ref, row) ?? {};
+    const { facts = [], texts = [], askedBy = null, revision = [], ...panel } = PANEL[row.kind]?.(ref, row) ?? {};
     return {
       ...item, ...panel,
+      askedBy: askedBy && { ...askedBy, ref: visible(askedBy.ref).slice(0, 200), label: visible(askedBy.label).slice(0, 200) },
+      revision: revision.map(({ label, value }) => ({ label, value: visible(value) })),
       facts: facts.flatMap(({ label, value, href }) => (value ? [{ label, value: visible(value), href: href ?? null }] : [])),
       texts: texts.flatMap(({ label, value, code }) => (value?.trim() ? [{ label, value: visible(value), code: code ?? false }] : [])),
     };
@@ -129,6 +133,15 @@ const GONE = { gone: "The record of this decision is gone: only its outcome is k
 /** The texts of one item, one after the other. */
 const joined = (texts: readonly (string | null | undefined)[]) => document(texts.flatMap((t) => (t?.trim() ? [t.trim()] : [])).join("\n\n"));
 type Panel = Partial<Omit<ReviewHistoryItem, "row" | "facts" | "texts">> & { facts?: Fact[]; texts?: Text[] };
+/** Who it came from is one line of the panel: where it can't be told, the line is left out and the rest stays. */
+function asked(find: () => ReviewAskedBy | null): ReviewAskedBy | null {
+  try {
+    return find();
+  } catch {
+    return null;
+  }
+}
+
 /** What the panel shows beside the row, per kind, read from the one record. The row has its title and its reason cut, so they stand here whole. */
 const PANEL: Partial<Record<ReviewKind, (ref: string, row: ReviewHistoryRow) => Panel>> = {
   question: (ref, { title }) => {
@@ -136,13 +149,14 @@ const PANEL: Partial<Record<ReviewKind, (ref: string, row: ReviewHistoryRow) => 
     if (!q) return GONE;
     const whole = q.question.replace(/\s+/g, " ").trim() === title ? null : q.question;
     return {
+      askedBy: asked(() => askerOf(q, q.asked_by.kind === "task" ? taskStore().list().find((t) => t.id === q.asked_by.ref) : undefined, jobNames())),
       summary: document(q.context),
       texts: [{ label: "The whole question", value: whole }, ...(q.withdrawn ? [{ label: "Why it was withdrawn", value: q.withdrawn.reason }] : [{ label: "Answer", value: q.answer?.choice ?? null }, { label: "Note", value: q.answer?.note ?? null }])],
     };
   },
   candidate: (ref) => {
     const item = readQueue(WORKSPACE_ROOT).items.find((i) => i.cid === ref);
-    return item ? { summary: joined(candidateAsked(item).asked), texts: [{ label: "Reason", value: item.decisionNote ?? null }] } : GONE;
+    return item ? { summary: joined(candidateAsked(item).asked), texts: [{ label: "Reason", value: item.decisionNote ?? null }], askedBy: asked(() => sourceOf(item.source, jobNames())) } : GONE;
   },
   proposal: (ref, row) => {
     const item = readProposals(WORKSPACE_ROOT).items.find((i) => i.cid === ref);
@@ -152,13 +166,14 @@ const PANEL: Partial<Record<ReviewKind, (ref: string, row: ReviewHistoryRow) => 
     // Where one is built may be a text only, such as "#12", which the row has no link for. After an issue or a task the note says it, and `ref` is still that one.
     const place = row.outcome === "done" && !row.target && to && (!was || prev) ? to : null;
     return {
+      askedBy: asked(() => sourceOf(item.source, jobNames())),
       summary: joined(ideaAsked(item)), texts: [{ label: was && !prev ? "Where it was built" : "Reason", value: note ?? null }, { label: "Where it is built", value: place }],
       sent: status === "issue" || status === "task" ? { cid: ref, as: status, expectedSent: shownDigest("sent-proposal", item), advised } : null,
     };
   },
   feedback: (ref) => {
     const report = getFeedback(STATE_ROOT, ref);
-    return report ? feedbackView(report) : GONE;
+    return report ? { ...feedbackView(report), askedBy: reporterOf(report.by) } : GONE;
   },
   lesson: (ref, row) => {
     if (ref === "lessons-paused") return {}; // the first approval of all of them
@@ -173,21 +188,30 @@ const PANEL: Partial<Record<ReviewKind, (ref: string, row: ReviewHistoryRow) => 
     const id = ref.slice(ref.lastIndexOf("/") + 1);
     const file = path.join(UPDATES, `${id}.json`);
     if (!/^[0-9a-f-]{36}$/i.test(id)) return GONE;
-    let record: { reason?: string; files?: Partial<ReviewHistoryFile>[] } & Partial<ReviewHistoryFile>;
+    let record: { reason?: string; files?: Partial<ReviewHistoryFile>[]; createdAt?: unknown; origin?: unknown } & Partial<ReviewHistoryFile>;
     try {
       record = (readJson(file) ?? {}) as typeof record;
     } catch (error) {
       return (error as NodeJS.ErrnoException).code === "ENOENT" ? GONE : { gone: "The record of this update can't be read." };
     }
     const summary = document(record.reason);
+    const parts = Array.isArray(record.files) ? record.files : [record];
+    const paths = parts.flatMap((f) => (typeof f?.path === "string" ? [f.path] : [])), created = typeof record.createdAt === "string" && !Number.isNaN(Date.parse(record.createdAt)) ? record.createdAt : null;
+    const from = {
+      askedBy: typeof record.origin === "string" ? appAsked(record.origin) : null,
+      revision: [
+        { label: "Update", value: id },
+        ...(created ? [{ label: "Proposed", value: dateInZone(created, workspaceTimeZone()) }] : []),
+        ...(paths.length ? [{ label: paths.length === 1 ? "File" : "Files", value: paths.join(", ") }] : []),
+      ],
+    };
     if (row.outcome === "declined") { // it changed no file
       const { reason } = readJson(path.join(UPDATES, `${id}.receipt.json`)) as { reason?: unknown };
-      return { summary, texts: [{ label: "Reason", value: typeof reason === "string" ? reason : null }] };
+      return { ...from, summary, texts: [{ label: "Reason", value: typeof reason === "string" ? reason : null }] };
     }
     const { restore = null, gone = null } = restoreOf(ref.slice(0, -id.length - 1), id);
-    const parts = Array.isArray(record.files) ? record.files : [record];
-    if (!parts.every((f) => typeof f?.path === "string" && typeof f.before === "string" && typeof f.after === "string")) return { summary, restore, gone: "The record of this update doesn't hold the text of its files." };
-    return { summary, restore, gone, files: parts.map((f) => ({ path: f.path!, before: f.before!, after: f.after! })) };
+    if (!parts.every((f) => typeof f?.path === "string" && typeof f.before === "string" && typeof f.after === "string")) return { ...from, summary, restore, gone: "The record of this update doesn't hold the text of its files." };
+    return { ...from, summary, restore, gone, files: parts.map((f) => ({ path: f.path!, before: f.before!, after: f.after! })) };
   },
   activation: (ref, row) => {
     const group = ref.replace(/\|restore$/, ""), state = readActivation(WORKSPACE_ROOT);
@@ -199,7 +223,7 @@ const PANEL: Partial<Record<ReviewKind, (ref: string, row: ReviewHistoryRow) => 
     const revisions = [entry, ...entry.previous], at = revisions.findIndex((r) => r.receipt === receipt.id);
     const now = revisions[at], was = revisions[at + 1];
     if (!now || (!was && now.revision > 1)) return { gone: "The revision before this one isn't kept any more." };
-    return approvedFiles(was, now);
+    return { ...approvedFiles(was, now), revision: [{ label: "Revision", value: String(now.revision) }] };
   },
 };
 
