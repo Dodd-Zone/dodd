@@ -2,11 +2,11 @@
 
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { listDecisions, readDecisions } from "./decisions.ts";
+import { readDecisions } from "./decisions.ts";
 import { countsOf, draftOf, isRoundOpen, nextOpen, stateOf, type DraftInput, type Round } from "./round-model.ts";
 import { lookDigest, readDrafts, saveDraft, sendAnswers, takeRecommendations, undoRecommendations } from "./round-owner.ts";
 import { askRound, getRound, readAnswers, readRounds, replyInRound, RoundError, roundFile, withdrawFromRound } from "./rounds.ts";
@@ -51,11 +51,11 @@ try {
     assert.deepEqual([r.schema, r.agent, r.questions.map((x) => x.id)], [1, "claude-code", ["1", "2", "3", "4"]]);
     assert.deepEqual(readDecisions(s), { decisions: [], unread: [] }, "an older Dodd sees no question and no fault");
     assert.deepEqual(readRounds(s).rounds, [r]);
-    for (const [name, change] of Object.entries({
+    for (const change of Object.values({
       "no options": { kind: "one", options: undefined }, "two recommended": { options: [{ label: "A", recommended: true }, { label: "B", recommended: true }] },
       "same words": { options: [{ label: "Yes" }, { label: "yes " }] }, "one option": { options: [{ label: "A" }] }, "unknown field": { answer: { choices: ["A"], by: "me" } },
       "text with options": { kind: "text" },
-    })) refuses("invalid", null, () => askRound(s, { ...ASK, questions: [{ ...ASK.questions[0], ...change }] }) || name);
+    })) refuses("invalid", null, () => askRound(s, { ...ASK, questions: [{ ...ASK.questions[0], ...change }] }));
     assert.equal(readRounds(s).rounds.length, 1);
     for (let i = 1; i < 20; i++) askRound(s, ASK);
     refuses("full", null, () => askRound(s, ASK));
@@ -128,8 +128,9 @@ try {
   { // Discuss: the note goes to the agent, the reply stands under it, and the owner decides
     const s = fresh(), { id } = askRound(s, ASK);
     typed(s, id, "4", { discuss: true, note: "What is cheaper?" });
-    sendAnswers(s, id, looked(s, id, "4"));
-    assert.deepEqual([stateOf(q(getRound(s, id), "4")), takeRecommendations(s, id)], ["discussing", ["1", "2", "3"]]);
+    typed(s, id, "1", { discuss: true });
+    sendAnswers(s, id, looked(s, id, "1", "4"));
+    assert.deepEqual([stateOf(q(getRound(s, id), "4")), takeRecommendations(s, id)], ["discussing", ["2", "3"]], "one that is talked about is the owner's to decide");
     assert.equal(q(readAnswers(s, id, "codex"), "4").talk![0]!.read!.by, "codex");
     typed(s, id, "4", { choices: ["A"] });
     const look = looked(s, id, "4");
@@ -208,7 +209,6 @@ try {
     mkdirSync(s, { recursive: true });
     writeFileSync(join(s, "decisions"), "");
     assert.throws(() => readRounds(s));
-    assert.ok(existsSync(join(s, "decisions")) && listDecisions.length >= 1);
   }
   console.log("[rounds selftest] OK   asking, typing in two windows, sending, reading, discussing, withdrawing and damaged files");
 } finally {

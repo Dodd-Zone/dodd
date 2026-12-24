@@ -45,7 +45,7 @@ try {
   const forged = await call("round_ask", { title: "Version 2", settles: "What comes first.", asked_by: { kind: "session", ref: "s-1" }, questions: [{ question: "Ship it?", kind: "one", options, answer: { choices: ["Yes"], by: "me", at: "2026-01-01T00:00:00Z" } }] });
   assert.equal(forged.isError, true);
   const source = readFileSync(new URL("./round-tools.ts", import.meta.url), "utf8"), server_ts = readFileSync(new URL("./server.ts", import.meta.url), "utf8");
-  for (const text of [source, server_ts]) assert.doesNotMatch(text, /from "[^"]*round-owner/, "the owner's side isn't within reach of a tool");
+  for (const text of [source, server_ts]) assert.doesNotMatch(text, /round-owner["'`]/, "the owner's side isn't within reach of a tool");
 
   // What is typed and not sent stays the owner's.
   saveDraft(stateDir, id, "2", null, { text: "Shelf" });

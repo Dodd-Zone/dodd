@@ -633,6 +633,26 @@ already made, idempotently. A delivery that cannot complete is reported as
 
 These are not the Library's `vault/decisions/`, which are written-up decisions.
 
+## Rounds of questions
+
+Several questions that belong together, answered on one page. `decision_ask` stays the tool for a single one.
+
+**The page and the tools aren't switched on yet.** This is the store they use.
+
+- `.dodd/decisions/R-<id>.json` holds the round: its title, what it settles, 1 to 30 questions (a single choice, several, or
+  free text), and what was sent. `.dodd/decisions/R-<id>.draft.json` holds what you typed and haven't sent; no tool reads it.
+- Both have `schema: 1`. A file that is damaged, gone or from a newer Dodd is named with the reason, never shown as "no
+  questions" and never written over. An older Dodd reads only the `Q-` files there and leaves these alone.
+- Writers share the lock of the decisions queue, and each change is one atomic write.
+- **Sending** takes exactly what the look before it showed. When a question changed since, was withdrawn, or its answer was
+  read, nothing at all is sent, and the refusal names the question.
+- **A sent answer can be changed until an agent has read it.** The reading is written down first; when that fails, nothing is
+  handed out.
+- **Discuss before deciding** puts your note under the question, and the agent's reply below it. The question stays open.
+- "Take all recommendations" fills only questions that have no answer, no draft of one and nothing to discuss.
+- Only you answer. The tools can ask, read, reply and withdraw; none of them can answer, send or see a draft.
+- At most 20 rounds wait at a time. Nothing wakes an agent when you send: it reads the answers when its session goes on.
+
 ## Code work fields and PR drift
 
 A task worked in code records where: `repo`, `branch`, `worktree`, `pr`, and
