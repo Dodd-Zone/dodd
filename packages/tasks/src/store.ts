@@ -649,7 +649,7 @@ export function openTaskStore(opts: TaskStoreOptions) {
       } else {
         const changed = Object.keys(p).filter((k) => JSON.stringify((cur as unknown as Record<string, unknown>)[k]) !== JSON.stringify((next as unknown as Record<string, unknown>)[k]));
         if (changed.length) {
-          recordActivity(opts.stateDir, { kind: "task.edited", ref: id, title, detail: changed.map((k) => (k === "body" ? "notes" : k)).join(", "), href });
+          recordActivity(opts.stateDir, { kind: "task.edited", ref: id, title, detail: changed.map((k) => (k === "body" ? "notes" : k)).join(", "), href, ...(changed.includes("due") ? { due: { from: cur.due ?? null, to: next.due ?? null } } : {}) });
         }
       }
     }

@@ -31,6 +31,14 @@ export function enterRequest(ownPage: boolean): void {
   pageRequest.enterWith(ownPage);
 }
 
+export interface DueMove { from: string | null; to: string | null }
+/** The due date over two edits, the older one first: from before the first to after the last. Undefined where an edit of it doesn't say its dates, as those of older versions don't. */
+export function dueOver(older: { fields: readonly string[]; due?: DueMove }, newer: { fields: readonly string[]; due?: DueMove }): DueMove | undefined {
+  if (!newer.fields.includes("due")) return older.due;
+  if (!older.fields.includes("due")) return newer.due;
+  return older.due && newer.due && { from: older.due.from, to: newer.due.to };
+}
+
 export interface ActivityEvent {
   at: string;
   /** area.verb, e.g. task.created, task.status, inbox.captured, decision.answered, job.schedule. */
@@ -51,6 +59,8 @@ export interface ActivityEvent {
   captured?: string;
   /** inbox.edited: what changed, as a list: "name", "title", "text", "property:<name>". */
   fields?: string[];
+  /** task.edited, when `detail` has "due": the due date before and after, null for none. */
+  due?: DueMove;
   /** task.status: what each status counted as when it changed. */
   categories?: { from?: string; to?: string };
   /** decision.answered: written by a version that keeps a withdrawal apart. */
@@ -133,8 +143,10 @@ export function readActivity(stateDir: string, q: ActivityQuery = {}): ActivityE
       prev.ref === ev.ref &&
       Date.parse(prev.at) - Date.parse(ev.at) < COLLAPSE_MS
     ) {
-      const fields = new Set([...(prev.detail ?? "").split(", "), ...(ev.detail ?? "").split(", ")].filter(Boolean));
-      prev.detail = [...fields].join(", ");
+      const [newer, older] = [prev, ev].map((e) => ({ fields: (e.detail ?? "").split(", ").filter(Boolean), due: e.due }));
+      prev.detail = [...new Set([...newer.fields, ...older.fields])].join(", ");
+      prev.due = dueOver(older, newer);
+      if (!prev.due) delete prev.due;
       continue;
     }
     out.push({ ...ev });

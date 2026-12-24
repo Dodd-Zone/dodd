@@ -13,7 +13,7 @@ import { getJobsService } from "@/lib/jobs";
 import { packStates } from "@/lib/pack-state";
 import { directChild, inboxItemName } from "@/lib/safe-slug";
 import { NONE } from "@/lib/filter-params";
-import { MOST, readFeedAddress, sentence, SENTENCES, type Part } from "./feed-words";
+import { MOST, plain, readFeedAddress, sentence, SENTENCES, type Part } from "./feed-words";
 import { pageLoader } from "./page-view";
 import { streamAnchor } from "@/lib/roadmap-view";
 import { repoName } from "../../../../ops/scripts/lib/versions.mjs";
@@ -142,7 +142,7 @@ const attempt = <T>(read: () => T): T | undefined => {
 function packNames(): Record<string, string> {
   // The first has those that are off, too, the second those without a contract.
   const dirs = [() => packStates(ROOT, WORKSPACE_ROOT), listPacks].flatMap((read) => (attempt<{ dir: string }[]>(read) ?? []).map(({ dir }) => dir));
-  return Object.fromEntries(dirs.map((dir) => [repoName(dir), identityOf(dir).label]));
+  return Object.fromEntries(dirs.flatMap((dir) => attempt(() => [[repoName(dir), identityOf(dir).label]]) ?? []));
 }
 /** What a row's event is about, as the feed's data names its source, for a look that was refused. */
 const STORES: Record<string, string> = { task: "tasks", mission: "missions", roadmap: "roadmaps", decision: "questions", feedback: "feedback", session: "sessions", job: "jobs" };
@@ -156,12 +156,14 @@ export const loadFeedPage = pageLoader("Events", { rows: [], projects: [], read:
   const asked = broken.length ? (new URLSearchParams(address).get("project")?.split(",").filter((k) => k && k !== NONE) ?? []) : [];
   const projects = [...new Set([...settings.projects.map((p) => p.key), ...asked])].sort();
   const values = readFeedAddress(projects, address);
-  const { rows, next, unread } = await loadFeed({ ...values, since: values.since || null, limit: Math.min(MOST, Number(values.limit)) } as FeedQuery);
+  let packs: Record<string, string> | undefined;
+  // Only a release names packs.
+  const say = (row: Omit<FeedRow, "project">) => sentence({ ...row, project: null }, row.event === "release.installed" ? (packs ??= packNames()) : undefined);
+  const { rows, next, unread } = await loadFeed({ ...values, since: values.since || null, limit: Math.min(MOST, Number(values.limit)) } as FeedQuery, (row) => plain(say(row)));
   const partial = new Map(unread.map(({ source, reason }) => [source, reason]));
   const name = (source: string, reason: string) => { if (!partial.has(source)) partial.set(source, reason); };
   for (const source of broken) name(source, "Not all of it can be read, so the Project filter may miss some.");
   const record = recordsOf();
-  const packs = rows.some((r) => r.event === "release.installed") ? packNames() : undefined;
   return {
     rows: rows.map((row): FeedEvent => {
       let href: string | null = null;
@@ -172,7 +174,7 @@ export const loadFeedPage = pageLoader("Events", { rows: [], projects: [], read:
         const source = STORES[row.event.slice(0, row.event.indexOf("."))] ?? row.type;
         name(source, "It can't be read, so some rows don't lead to their record.");
       }
-      return { id: row.id, at: row.at, type: row.type, say: sentence(row, packs), who: row.who, by: row.whoLabel, href };
+      return { id: row.id, at: row.at, type: row.type, say: say(row), who: row.who, by: row.whoLabel, href };
     }),
     projects,
     read: JSON.stringify(values),

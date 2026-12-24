@@ -71,7 +71,7 @@ test("what the Feed page says", async (t) => {
     assert.equal(key, "ATLAS-1");
     assert.deepEqual((await says("type=task")), [
       `ATLAS-1 "Duplicate refund on retry" created | ${href}`,
-      `ATLAS-1 "Duplicate refund on retry" changed: due date, notes | ${href}`,
+      `ATLAS-1 "Duplicate refund on retry" due date moved to 31 Dec, also changed: notes | ${href}`,
       `ATLAS-1 "Duplicate refund on retry" moved to Doing | ${href}`,
       `ATLAS-1 "Duplicate refund on retry" linked to a session | ${href}`,
       `codex commented on ATLAS-1 "Duplicate refund on retry": Looks good: ship it, and mind the retry guard. | ${href}`,
@@ -165,6 +165,10 @@ test("what the Feed page says", async (t) => {
       ["task.created", "ATLAS-7 Retry payouts", { detail: "notes" }, 'ATLAS-7 "Retry payouts" created'],
       ["task.created", "T-0007 Retry payouts", { detail: "Atlas: phase 2" }, 'T-0007 "Retry payouts" created'],
       ["task.edited", "T-0007 Retry payouts", { detail: "due, notes", change: { fields: ["due", "notes"] } }, 'T-0007 "Retry payouts" changed: due date, notes'],
+      ["task.edited", "T-0007 Retry payouts", { at: "2026-12-19T09:00:00.000Z", change: { fields: ["due"], due: { from: "2026-12-20", to: "2026-12-24" } } }, 'T-0007 "Retry payouts" due date moved to 24 Dec'],
+      ["task.edited", "T-0007 Retry payouts", { at: "2026-12-19T09:00:00.000Z", change: { fields: ["due"], due: { from: null, to: "2027-01-08" } } }, 'T-0007 "Retry payouts" due date set to 8 Jan 2027'],
+      ["task.edited", "T-0007 Retry payouts", { at: "2026-12-19T09:00:00.000Z", change: { fields: ["title", "due", "notes"], due: { from: "2026-12-20", to: null } } }, 'T-0007 "Retry payouts" due date removed, also changed: title, notes'],
+      ["task.edited", "T-0007 Retry payouts", { at: "2026-12-19T09:00:00.000Z", change: { fields: ["due", "notes"], due: { from: "2026-12-20", to: "2026-12-20" } } }, 'T-0007 "Retry payouts" changed: due date, notes'],
       ["task.edited", "T-0007 Retry payouts", {}, 'T-0007 "Retry payouts" changed'],
       ["task.status", "T-0007 Retry payouts", { detail: "To do -> Doing", change: { from: "todo", to: "doing" } }, 'T-0007 "Retry payouts" moved to Doing'],
       ["task.status", "T-0007 Retry payouts", {}, 'T-0007 "Retry payouts" changed its status'],
@@ -265,6 +269,7 @@ test("what the Feed page says", async (t) => {
     const wide = "銀行の応答が遅いときに支払いをもう一度送るまでの待ち時間を決めて、記録に残す仕事";
     const said = phone("task.edited", `T-0007 ${wide}`, edited);
     assert.ok(said.endsWith('…" changed: notes') && [...said].filter((sign) => sign > "\u3000").length <= 24, `a wide sign takes the room of two: ${said}`);
+    assert.ok(phone("task.edited", `T-0007 ${"サーバー・".repeat(12)}`, edited).length < 55, "the long mark and the middle dot are wide, too");
     assert.equal(phone("inbox.archived", `${"a".repeat(23)}👩‍💻${"b".repeat(60)}`, { detail: "c".repeat(80) }), `Note archived "${"a".repeat(23)}…": ${"c".repeat(80)}`, "a sign of several characters is not cut in two");
     for (const at of [22, 23, 24, 25]) assert.doesNotMatch(sentence(made("inbox.archived", `${"a".repeat(at)}${"🙂".repeat(30)}`, { detail: "b".repeat(80) }))[0]!.text, /[\uD800-\uDBFF]$/, "no half sign");
 
@@ -313,6 +318,25 @@ test("what the Feed page says", async (t) => {
     assert.deepEqual(await says("type=release"), ["Team notebook 1.1.0 installed | /system?tab=versions"]);
     receipt(["core 0.60.0 -> 0.61.0", "dodd-pack-notes 1.0.0 -> 1.1.0", "dodd-pack-old 1.0.0 -> 1.1.0", "dodd-pack-gone 1.0.0 -> 2.0.0"]);
     assert.deepEqual(await says("type=release"), ["Dodd core 0.61.0 installed: Dodd core 0.60.0 to 0.61.0, Team notebook 1.0.0 to 1.1.0, Card box 1.0.0 to 1.1.0, Gone 1.0.0 to 2.0.0 | /system?tab=versions"], "one that does not run, one without a contract, one that is gone");
+    fs.rmSync(path.join(ws, ".dodd/updates/history/n.json"));
+    put("dodd.config.yaml", "moduleRoots: []\n");
+    recheckContributions();
+  });
+
+  await t.test("the search finds the words of a row, and a pack with a damaged file keeps the name of its repository", async () => {
+    put("packs/dodd-pack-torn/dodd.pack.yaml", "id: torn\n");
+    put("packs/dodd-pack-torn/package.json", "null\n");
+    put("packs/dodd-pack-torn/modules/torn/dodd.module.yaml", "name: torn\n");
+    put("dodd.config.yaml", `moduleRoots:\n  - ${JSON.stringify(path.join(ws, "packs", "dodd-pack-torn", "modules"))}\n`);
+    recheckContributions();
+    put(".dodd/updates/history/n.json", JSON.stringify({ schema: 1, source: "updater", attempt: "n1", state: "updated", startedAt: "2026-12-19T08:00:00.000Z", at: "2026-12-19T08:01:00.000Z", what: ["core 0.60.0 -> 0.61.0", "dodd-pack-torn 1.0.0 -> 1.1.0"] }));
+    const { id } = store.create({ title: "Rate table", due: "2026-12-30" });
+    await next(); store.update(id, { due: "2026-12-31" });
+    const row = `${id} "Rate table" due date moved to 31 Dec | /tasks?task=${id}`;
+    const release = "Dodd core 0.61.0 installed: Dodd core 0.60.0 to 0.61.0, Torn 1.0.0 to 1.1.0 | /system?tab=versions";
+    const found = (words: string, more = "") => says(`q=${encodeURIComponent(words)}${more}`);
+    assert.deepEqual([await found("dodd CORE"), await found("torn 1.1.0 installed"), await found("to 1.1.0")], [[release], [], [release]]);
+    assert.deepEqual([await found('"rate table" due date moved to 31 dec'), await found(`"rate table" created`)], [[row], [`${id} "Rate table" created | /tasks?task=${id}`]]);
     fs.rmSync(path.join(ws, ".dodd/updates/history/n.json"));
     put("dodd.config.yaml", "moduleRoots: []\n");
     recheckContributions();

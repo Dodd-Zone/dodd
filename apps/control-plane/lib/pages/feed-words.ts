@@ -4,6 +4,7 @@
 import type { FeedRow, FeedType, FeedWho } from "@dodd/tasks";
 import { many, one, projectFilter, readFilters, text, type FilterSource } from "@/lib/filter-params";
 import { called } from "@/lib/version-history";
+import { shortDay } from "@/lib/zone-time";
 
 export const TYPES: Record<FeedType, string> = { task: "Task", mission: "Mission", roadmap: "Roadmap", review: "Review", inbox: "Inbox", session: "Session", job: "Job", release: "Release" };
 export const WHO: Record<FeedWho, string> = { me: "Me", agent: "Agent", job: "Job" };
@@ -48,6 +49,14 @@ const key = (text: string): Part => ({ text, as: "key" });
 const movedTo = ({ change, detail }: FeedRow) => (change && "to" in change ? ` moved to ${/ -> (.+)$/.exec(detail ?? "")?.[1] ?? change.to}` : " changed its status");
 /** A property of a note is "property:<its name>". */
 const fields = ({ change }: FeedRow, names: Record<string, string>) => after(change && "fields" in change ? change.fields.map((f) => (Object.hasOwn(names, f) ? names[f] : f.replace(/^property:/, ""))).join(", ") : null);
+/** " due date moved to 24 Dec", with the other fields after it. A line that doesn't say the dates, or a date that is back where it was, is a changed field as every other. */
+function edited(row: FeedRow): string {
+  const change = row.change && "fields" in row.change ? row.change : null;
+  const due = change?.due;
+  if (!due || due.from === due.to) return ` changed${fields(row, FIELDS)}`;
+  const others = fields({ ...row, change: { fields: change.fields.filter((f) => f !== "due") } }, FIELDS);
+  return ` due date ${due.to ? `${due.from ? "moved" : "set"} to ${shortDay(due.to, row.at)}` : "removed"}${others && `, also changed${others}`}`;
+}
 /** "ATLAS-7 Its title", as the task store names a task. */
 const TASK = /^([A-Z][A-Z0-9]*-\d+)(?: (.*))?$/;
 function task({ title }: FeedRow): Say[] {
@@ -81,7 +90,7 @@ const plainly = ({ title, detail }: FeedRow): Say[] => [title, after(detail)];
 /** The sentence of each event. One that is not here, from a later version, is said by the entry's title. */
 export const SENTENCES: Record<string, (row: FeedRow, packs?: Record<string, string>) => Say[]> = {
   "task.created": ofTask(" created"),
-  "task.edited": ofTask((row) => ` changed${fields(row, FIELDS)}`),
+  "task.edited": ofTask(edited),
   "task.status": ofTask(movedTo),
   "task.closed": ofTask(" closed"),
   "task.reopened": ofTask(" reopened"),
@@ -153,7 +162,7 @@ export const SENTENCES: Record<string, (row: FeedRow, packs?: Record<string, str
 /** So many signs surely fit into the two lines of a phone, and so many of a title stay in any case. A wide one, such as a Japanese letter or an emoji, counts as two. */
 const ROOM = 72;
 const LEAST = 24;
-const WIDE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Emoji_Presentation}\u3000-\u303F\uFF01-\uFF60\uFFE0-\uFFE6]/u;
+const WIDE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Emoji_Presentation}\u3000-\u303F\u30FB\u30FC\uFF01-\uFF60\uFFE0-\uFFE6]/u;
 const signs = new Intl.Segmenter();
 const signsOf = (words: string) => Array.from(signs.segment(words), ({ segment }) => segment);
 const roomOf = (sign: string) => (WIDE.test(sign) ? 2 : 1);

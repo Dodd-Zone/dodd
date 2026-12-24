@@ -5,7 +5,7 @@
 // pages after the first are read as of the first one's time, so "Show more" neither repeats nor skips a row.
 
 import { createHash } from "node:crypto";
-import type { ActivityEvent } from "./activity.ts";
+import { dueOver, type ActivityEvent, type DueMove } from "./activity.ts";
 import { cutAtWord, plainWords, plainWordsOfCut } from "./excerpt.ts";
 
 export const FEED_TYPES = ["task", "mission", "roadmap", "review", "inbox", "session", "job", "release"] as const;
@@ -34,7 +34,8 @@ export interface FeedRow {
   /** What changed, where the record says it; a status by its id. */
   change: FeedChange;
 }
-export type FeedChange = { from: string; to: string } | { fields: string[] } | null;
+/** `due`: a task's due date before and after, where the line says it. */
+export type FeedChange = { from: string; to: string } | { fields: string[]; due?: DueMove } | null;
 export interface FeedUnread { source: string; reason: string }
 export interface Feed { rows: FeedRow[]; next: string | null; partial: boolean; unread: FeedUnread[] }
 export interface FeedQuery {
@@ -89,6 +90,13 @@ const STATUS_KINDS = new Set(["task.status", "mission.status", "roadmap.step"]);
 /** One word of an older note line: "title", "content" or a property's name. A rename holds spaces. */
 const NOTE_PART = /^[a-z][a-z0-9_-]*$/i;
 
+/** The dates of a due date that moved; a line that says them in another way says nothing. */
+function dueOf({ due }: ActivityEvent): DueMove | undefined {
+  if (!due || typeof due !== "object") return undefined;
+  const { from, to } = due;
+  return (from === null || typeof from === "string") && (to === null || (typeof to === "string" && /^\d{4}-\d{2}-\d{2}$/.test(to) && Number.isFinite(Date.parse(to)))) ? { from, to } : undefined;
+}
+
 /** What changed, where the line says it: a status from one to another, or the fields that were edited. */
 function changeOf(e: ActivityEvent): FeedChange {
   const detail = typeof e.detail === "string" ? e.detail : "";
@@ -96,7 +104,11 @@ function changeOf(e: ActivityEvent): FeedChange {
     const m = /^(.+?) -> (.+)$/.exec(detail);
     return m ? { from: m[1]!, to: m[2]! } : null;
   }
-  if (e.kind === "task.edited") return detail ? { fields: detail.split(", ") } : null;
+  if (e.kind === "task.edited") {
+    const fields = detail ? detail.split(", ") : [];
+    const due = fields.includes("due") ? dueOf(e) : undefined;
+    return fields.length ? { fields, ...(due ? { due } : {}) } : null;
+  }
   if (e.kind !== "inbox.edited") return null;
   if (Array.isArray(e.fields)) return { fields: e.fields.map(String) };
   // An older line has words only: split where they can mean one thing.
@@ -208,8 +220,10 @@ export function feedLogRows(text: string): FeedDraft[] {
   for (const { e, raw } of events) {
     const key = e.kind === "task.edited" ? JSON.stringify([e.ref, e.actor, e.via]) : null;
     if (burst && key === burst.key && Date.parse(e.at) - burst.from < COLLAPSE_MS) {
-      const fields = new Set([...(burst.row.detail ?? "").split(", "), ...String(e.detail ?? "").split(", ")].filter(Boolean));
-      Object.assign(burst.row, { title: line(e.title), detail: line([...fields].join(", ")), change: fields.size ? { fields: [...fields] } : null });
+      const [older, newer] = [burst.row.change, changeOf(e)].map((c) => (c && "fields" in c ? c : { fields: [] }));
+      const fields = [...new Set([...older!.fields, ...newer!.fields])].filter(Boolean);
+      const due = dueOver(older!, newer!);
+      Object.assign(burst.row, { title: line(e.title), detail: line(fields.join(", ")), change: fields.length ? { fields, ...(due ? { due } : {}) } : null });
       continue;
     }
     burst = null;
@@ -431,6 +445,9 @@ const NUMBERED = new Set<string>(["task", "session", "mission"]);
 /** A row's own words once more, by what its record says now: buildFeed asks it only for the rows it needs. */
 export type FeedNames = (d: FeedDraft) => FeedDraft;
 
+/** The words in which a page shows a row, for its search. */
+export type FeedSays = (row: Omit<FeedRow, "project">) => string;
+
 /** A status as people read it: the label the settings give it, else its id as words ("on-hold" is "On hold"). */
 export function statusWord(id: string, statuses: readonly { id: string; label: string }[] = []): string {
   const words = id.replace(/[-_]+/g, " ").trim();
@@ -464,7 +481,7 @@ function foldSessions(rows: FeedDraft[], projectOf: (d: FeedDraft) => string | n
 
 /** One page. `drafts` hold everything read, of which rows older than `readFrom` wait for a longer read. Of two
  *  with one id the first counts, but of two lines of the log that repeat one the newest. */
-export function buildFeed(drafts: FeedDraft[], unread: FeedUnread[], query: FeedQuery, projectOf: (about: FeedAbout) => string | null, now = new Date(), readFrom = EPOCH, nameOf: FeedNames = (d) => d): Feed {
+export function buildFeed(drafts: FeedDraft[], unread: FeedUnread[], query: FeedQuery, projectOf: (about: FeedAbout) => string | null, now = new Date(), readFrom = EPOCH, nameOf: FeedNames = (d) => d, saidOf: FeedSays = () => ""): Feed {
   const since = floorOf(query, now);
   const floor = since > readFrom ? since : readFrom;
   const after = query.before ? parseFeedCursor(query.before) : null;
@@ -495,9 +512,9 @@ export function buildFeed(drafts: FeedDraft[], unread: FeedUnread[], query: Feed
     const now = nameOf(d);
     return { ...now, title: line(now.title), detail: now.detail && line(now.detail) };
   };
-  /** What a search looks at: the row's words, and the number that a name has taken the place of. */
+  /** What a search looks at: the row's words, also as the page says them, and the number that a name has taken the place of. */
   const words = (was: FeedDraft, d: FeedDraft) =>
-    [d.title, d.detail, d.whoLabel, d.change && "to" in d.change ? d.change.to : "", d.about && NUMBERED.has(d.about.kind) ? d.ref : "", d.event === "inbox.triaged" ? was.detail : ""].join(" ").toLowerCase();
+    [saidOf(d), d.title, d.detail, d.whoLabel, d.change && "to" in d.change ? d.change.to : "", d.about && NUMBERED.has(d.about.kind) ? d.ref : "", d.event === "inbox.triaged" ? was.detail : ""].join(" ").toLowerCase();
   let rows = [...byId.values()].filter((d) => !d.hidden && !d.unlisted && d.at >= from
     && (!query.type?.length || query.type.includes(d.type))
     && (!query.who?.length || (d.who !== null && query.who.includes(d.who))));
