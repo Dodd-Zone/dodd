@@ -518,6 +518,9 @@ await check("size: a document that takes a height from its window gets the windo
     "placed by a share of the window": "<style>.box{position:absolute;top:20%}</style><div class='box'>x</div>",
     "a picture with 60vh in its attribute": "<svg height='60vh'></svg>",
     "a picture with 60dvh in its attribute": "<svg height='60dvh'></svg>",
+    "a picture with 60svh in its attribute": "<svg height='60svh'></svg>",
+    "a picture with 60lvh in its attribute": "<svg height='60lvh'></svg>",
+    "a picture with 60cqh in its attribute": "<svg height='60cqh'></svg>",
     "a share of a container that isn't there": "<style>:root{--desk:100cqh}</style><p>x</p>",
     "fixed, in one list with what is drawn before it": "<style>.bar,.bar::before{position:fixed}</style><p class='bar'>x</p>",
   };
