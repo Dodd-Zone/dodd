@@ -27,7 +27,7 @@ export function RecordPage<T extends object>({ kind, id, view, trail, events, ov
   /** The panel of a record that opens over this one: `useRecordPanel(kind, { form: "sheet" }).panel`. */
   over?: ReactNode;
 }) {
-  const read = useRecord<T>(kind.from, id, { first: view, follow: kind.follow });
+  const read = useRecord<T>(kind.from ?? "", id, { first: view, follow: kind.follow });
   // The stream stays open while the page is read again (`pageAsOf` is empty then): a change in that time would be lost.
   const { changed } = usePageRefresh(read.pageAsOf, read.asOf ? events : undefined, view);
   useAdoptedEntries();

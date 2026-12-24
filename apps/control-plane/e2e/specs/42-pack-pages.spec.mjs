@@ -7,11 +7,11 @@ import path from "node:path";
 import { after, before } from "node:test";
 import { fileURLToPath } from "node:url";
 import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
-import { damageSnapshot, DIGEST, writePackPages, writeSnapshot } from "../fixtures/pack-pages.mjs";
+import { damageSnapshot, DIGEST, writeFolders, writeLetters, writePackPages, writeSnapshot } from "../fixtures/pack-pages.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
-import { expectAccessible, focused } from "../lib/list-page.mjs";
+import { expectAccessible, expectCount, focused, links, rows } from "../lib/list-page.mjs";
 import { eventually } from "../lib/page.mjs";
-import { heading, panel } from "../lib/record.mjs";
+import { heading, openRow, panel, query } from "../lib/record.mjs";
 import { flow } from "../lib/spec.mjs";
 
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-pack-pages-")));
@@ -63,18 +63,8 @@ flow("packs.page", { server: "empty" }, async ({ page, phone, go }) => {
   await eventually(async () => assert.equal(await page.title(), "All letters · Mail · System · Dodd"));
   assert.equal(await tabs.getByRole("link", { name: "All letters" }).evaluate((e) => e === document.activeElement), true, "the focus stays on the tab");
   await expectNotClipped(page);
-  if (!phone) {
-    const row = page.locator("main tr[data-row-key]").filter({ hasText: "Two books are due" });
-    await row.getByRole("button", { name: "Details: Two books are due" }).press("Enter");
-    await page.getByText("A made-up letter.").waitFor();
-    await page.mouse.move(0, 0);
-    // The rule for the open row of the shared lists, on an element of its own.
-    const quietGreen = await page.evaluate(() => { const e = document.body.appendChild(document.createElement("i")); e.style.background = "var(--dodd-color-tint-emerald)"; const is = getComputedStyle(e).backgroundColor; e.remove(); return is; });
-    const look = (rows) => rows.evaluateAll((all) => all.map((r) => [getComputedStyle(r).backgroundColor, ...[r, ...r.children].map((e) => getComputedStyle(e).boxShadow)]));
-    await eventually(async () => assert.deepEqual(await look(row), [[quietGreen, ...Array(5).fill("none")]], "all of the open row is filled, and no line is at its edge"));
-    assert.ok((await look(page.locator("main tr[data-row-key]:not([data-state])"))).every(([fill]) => fill === "rgba(0, 0, 0, 0)"), "only the open row");
-    await expectAccessible(page);
-  }
+  await expectAccessible(page);
+  if (phone) await expectTargets(page, { scope: "main", allow: ".dodd-row" });
 
   await go(url("fx-one/board"));
   await page.getByText("One page has not written this page yet. It shows here as soon as the pack does.").waitFor();
@@ -109,9 +99,13 @@ flow("packs.states", desktop, async ({ page, go }) => {
 
   // A source that fails, one that no module has, and none at all are three different things.
   await go(url("fx-mail/letters"));
-  const torn = page.getByRole("region", { name: "Parcels" });
-  await torn.waitFor();
-  assert.doesNotMatch(await torn.innerText(), /Nothing waiting/, "one that can't be read is not empty");
+  const torn = page.locator(".dodd-source-says .dodd-alert");
+  await torn.getByText("Parcels can't be read, so its records are missing here. Retry, or wait until it is fetched again.").waitFor();
+  assert.equal(await page.getByText("Nothing waiting.").count(), 0, "one that can't be read is not empty");
+  assert.equal(await page.getByText("Two books are due").first().isVisible(), true, "the other source stays");
+  await torn.getByText("Details", { exact: true }).click();
+  await torn.getByText(/not valid JSON/).waitFor();
+  await expectAccessible(page);
   // Another pack here is off, and could have it. The page says so in its own words, and leads to where packs are turned on.
   const missing = page.locator(".dodd-pack-page > .dodd-alert");
   for (const [at, words] of [["half", "Some of this page is missing. It may be in a pack that doesn't run."], ["none", "Nothing to show. What belongs on this page may be in a pack that doesn't run."]]) {
@@ -145,6 +139,108 @@ flow("packs.states", desktop, async ({ page, go }) => {
   }
   await eventually(async () => { await unread.getByRole("button", { name: "Retry" }).press("Enter", { timeout: 1000 }).catch(() => {}); await page.getByText("Nothing to show").waitFor({ timeout: 1500 }); }, { timeout: 15_000 });
   assert.equal(await page.evaluate(() => document.activeElement === document.body), false, "the button is gone, the focus is not");
+});
+
+flow("packs.rows", { server: "empty" }, async ({ page, phone, go }) => {
+  const wrong = await onlyReads(page);
+  writeFolders(ws);
+  try {
+    await go(url("fx-mail/letters"));
+    assert.deepEqual(await expectCount(page), [700, 700]);
+    assert.equal(await rows(page).count(), 50);
+    const list = page.locator(".dodd-page > [data-part='list']");
+    await list.getByText(/· all projects/).waitFor();
+    await list.getByText("Nothing waiting.").waitFor(); // the other source was read, and has none
+    await list.getByRole("button", { name: "Show 50 more" }).waitFor();
+    assert.equal(await page.locator("main table").count(), 0, "the same rows as in the other lists");
+    await expectNotClipped(page);
+    await expectAccessible(page);
+
+    if (!phone) {
+      // From the search through all rows and out of the list: one stop for a row, and a link in it is none.
+      await list.getByRole("searchbox").focus();
+      let steps = 0;
+      const seen = new Set();
+      while (steps < 80 && (await list.evaluate((e) => e.contains(document.activeElement)))) {
+        await page.keyboard.press("Tab");
+        steps++;
+        seen.add(await focused(page));
+      }
+      assert.ok(steps < 80, "Tab leaves the list");
+      // The button has the words of its busy state in it, too.
+      assert.ok(seen.has("branch-1") && [...seen].some((name) => name.startsWith("Show 50 more")), `it came by the first row and the button for more: ${[...seen].slice(0, 6)} … ${[...seen].slice(-3)}`);
+    }
+
+    // Its record: beside the list, or the whole window of a phone. Escape and Back close it, on the row that opened it.
+    const url0 = page.url();
+    for (const leave of [phone ? null : () => page.keyboard.press("Escape"), () => page.goBack()].filter(Boolean)) {
+      await openRow(page, "branch-15");
+      assert.equal(query(page).get("row"), "fx-letters:folder-14");
+      await panel(page).getByText("C:/made-up/a-folder-with-a-long-name/project-0/branch-15").waitFor(); // the row has its end only
+      assert.equal(await panel(page).getByRole("link", { name: "#15" }).getAttribute("href"), "https://example.invalid/pull/15", "the link of the row, where the keys reach it");
+      if (phone) assert.equal(await rows(page).first().isVisible(), false, "the record is the page");
+      else assert.equal(await page.locator(".dodd-row[data-selected]").count(), 1, "its row is marked");
+      await expectNotClipped(page);
+      await expectAccessible(page);
+      if (phone) await expectTargets(page, { scope: ".dodd-panel" });
+      await page.mouse.move(0, 0);
+      await leave();
+      await panel(page).waitFor({ state: "detached" });
+      await eventually(async () => assert.deepEqual([page.url(), await focused(page)], [url0, "branch-15"]));
+    }
+
+    // The search and the source's own filter are in the address, and find in all 700.
+    await list.getByRole("searchbox").fill("branch-70");
+    await eventually(async () => { assert.deepEqual(await expectCount(page), [2, 700]); assert.deepEqual((await links(page).allTextContents()).sort(), ["branch-70", "branch-700"]); });
+    assert.equal(await list.getByText(/all projects/).count(), 0, "a part of them is not all");
+    await go(url("fx-mail/letters?tab=fx-letters&filter=answer"));
+    assert.deepEqual(await expectCount(page), [70, 700]);
+    await go(url("fx-mail/letters?q=nothing-like-it"));
+    await list.getByText(/No records match these filters/).waitFor();
+    assert.equal(await rows(page).count(), 0);
+
+    for (const width of phone ? [390, 360] : [1920, 1440, 1024, 768]) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const at of ["", "?row=fx-letters:folder-7"]) {
+        await go(url(`fx-mail/letters${at}`));
+        await (at ? heading(page) : links(page).first()).waitFor();
+        await expectNotClipped(page);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `nothing scrolls sideways at ${width}px${at}`);
+      }
+      // A link of several lines has its room for a finger outside its words, which stay under the name of their fact.
+      const link = await panel(page).getByRole("link", { name: /^The pull request whose name/ }).evaluate((a) => {
+        const words = document.createRange();
+        words.selectNodeContents(a.querySelector("[data-part='label']"));
+        const [box, dt] = [words.getBoundingClientRect(), a.closest("dd").parentElement.querySelector("dt")];
+        return { lines: new Set([...words.getClientRects()].map((r) => Math.round(r.top))).size, under: box.top - dt.getBoundingClientRect().bottom, inside: a.closest("dd").getBoundingClientRect().bottom - box.bottom };
+      });
+      if (phone) assert.ok(link.lines > 1, JSON.stringify(link));
+      assert.ok(link.under > -1 && link.inside > -1, `at ${width}px: ${JSON.stringify(link)}`);
+      if (phone) await expectTargets(page, { scope: ".dodd-panel" });
+    }
+    assert.deepEqual(wrong, []);
+  } finally {
+    writeLetters(ws);
+  }
+});
+
+flow("packs.jobs", desktop, async ({ page, go }) => {
+  // The same list under the jobs: each list has its own rows, record and keys.
+  await go(`${dashboard.base}/system`);
+  const bills = page.locator(".dodd-jobs-health");
+  await bills.getByText("The bill for water").waitFor();
+  assert.equal(await bills.getByRole("searchbox").count(), 0, "the search is the jobs' own");
+  await bills.getByRole("link", { name: "The bill for water" }).press("Enter");
+  await heading(page).filter({ hasText: "The bill for water" }).waitFor();
+  await eventually(async () => assert.equal(await heading(page).evaluate((h) => h === document.activeElement), true, "the record has the focus"));
+  await page.keyboard.press("j");
+  await heading(page).filter({ hasText: "The bill for light" }).waitFor();
+  assert.deepEqual([query(page).get("row"), query(page).get("job")], ["fx-bills:bill-2", null], "j goes on in the list of the record");
+  await expectNotClipped(page);
+  await expectAccessible(page);
+  await page.keyboard.press("Escape");
+  await panel(page).waitFor({ state: "detached" });
+  await eventually(async () => assert.equal(await focused(page), "The bill for light"));
 });
 
 flow("packs.missing", { server: "empty" }, async ({ page, phone, go }) => {

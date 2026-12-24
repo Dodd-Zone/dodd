@@ -463,7 +463,7 @@ found, as in CI.
 
 ### Provider presentation
 
-A `dashboardProvider` may return a version 1 `table` beside a source result. The table is JSON data: `columns`, `filters`, an `empty` message and per-row `items` containing a group, sort key, filter ids and cells (`text`, `link`, `chip` or `age`). The installed package owns those presentation choices. Core validates the shape, URL schemes, row coverage and filter ids, then renders the cells through its shared table primitives. Archive actions, keyboard navigation, responsive layout and row selection remain host behavior. Providers do not send React components or HTML across the boundary.
+A `dashboardProvider` may return a version 1 `table` beside a source result. The table is JSON data: `columns`, `filters`, an `empty` message and per-row `items` containing a group, sort key, filter ids and cells (`text`, `link`, `chip` or `age`). A chip may have a `tone`: `ok`, `warn`, `danger` or, for something that is still going on, `running`. The installed package owns those presentation choices. Core validates the shape, URL schemes, row coverage and filter ids, then draws the items as the rows of its lists: the `fill` column (else the first) is the row's title, the next eight at most its cells, and what has no room in the row stands in its open record. Archive actions, keyboard navigation, responsive layout and row selection remain host behavior. Providers do not send React components or HTML across the boundary.
 
 Keep the Inbound source ID, row keys and filter IDs stable across provider updates. Inbound uses the declared source ID and row key for archive entries, and the source ID and filter ID in saved `/inbound?tab=…&filter=…` links. A later activity timestamp can bring an archived row back with the same key.
 
@@ -480,11 +480,11 @@ The Inbound contract is `@dodd/core-lib/inbound-contract` (selftest: `node packa
 - **Outward actions.** An action that changes something outside Dodd declares `{ owner, repo, account }` before the owner approves it. Immediately before it runs, the caller reads the account and repository that would actually be used and passes both to `checkOutwardTarget`. An account or repository that cannot be read now is a refusal. Logins and names compare case-insensitively.
   `@dodd/core-lib/outward-action` does this for a GitHub action: `ghActingTarget({ owner, repo })` returns the environment the action will run with (the account `DODD_GH_ACCOUNTS` maps the owner to, else gh's active account, with nothing pinned to the declared account) and a `resolve()` that reads the acting login and the repository's current full name through that same environment. `runOutwardAction({ declared, resolve, execute })` resolves once, checks, and only then calls `execute` once with the verified owner and repository, which it must use. A renamed or transferred repository, a switched gh account, an edited mapping or an unreadable lookup each refuse the action and send nothing. Selftest: `node packages/core-lib/src/outward-action.selftest.mjs`, with a fake `gh` and a fake write.
 
-A chip cell may name an `icon` from the host's chip icons. In a `mono` column a text cell truncates with its full value as the tooltip, and wraps on a phone. Any cell may carry a `title` (at most 500 characters), its tooltip: a cell that shows a shortened value, such as a path's last folders, keeps the whole value there.
+A chip cell may name an `icon` from the host's chip icons, drawn where a chip stands in a record. A column's `mono`, `dim` and `optional` are still accepted and change nothing. Any cell may carry a `title` (at most 500 characters), its tooltip: a cell that shows a shortened value, such as a path's last folders, keeps the whole value there.
 
-On a pack page each source's filters are links to `?tab=<source id>&filter=<filter id>` on that page; the page reads them as Inbound does. Beside an open inspector (wider than 1240px) a provider table, on Inbound, a pack page or System > Jobs, hides its `mono`, `dim` and `optional` columns, never its `fill` column, which is the row's identity. System > Jobs applies a source's filter links the same way. A source whose read failed part-way shows its error, and the provider's `detail` folded under it, above the rows it returned (on Inbound in the warning above the list, and its group says "read in part").
+On a pack page `?tab=<source id>&filter=<filter id>` shows that source alone with that filter; the page reads them as Inbound does. Under System > Jobs only `filter` applies to the sources, because `tab` is the page's own. A source whose read failed part-way says so above the rows it returned, with its error and the provider's `detail` folded under it (on Inbound in the warning above the list, and its group says "read in part").
 
-An item may carry a `detail`, which the host draws in its Inspector beside the table (layout L1, register + inspector; a sheet at 1240px and below, a full page on a phone). The row gets a Details button. A detail is data only:
+An item may carry a `detail`, which the host draws in the row's open record, beside the list (a sheet at 1240px and below, a full page on a phone). Columns that had no room in the row, and links that the detail lacks, are added to its facts. A detail is data only:
 
 | Key | What | Limit |
 | --- | --- | --- |
@@ -494,7 +494,7 @@ An item may carry a `detail`, which the host draws in its Inspector beside the t
 | `commands` | `{label, text}`: one line each, shown with a Copy button. The page never runs them | 3 commands, 500 characters |
 | `note` | a closing line | 600 characters |
 
-Unknown keys, unsafe links, multi-line commands, unknown icons and anything over a limit make the table invalid, as for any other shape error. A pack that sends `detail`, attention lists or `taskChips` sets `host.core` to a core that has them (v0.50 or later); an older core rejects the table.
+Unknown keys, unsafe links, multi-line commands, unknown icons and anything over a limit make the table invalid, as for any other shape error. A pack that sends `detail`, attention lists or `taskChips` sets `host.core` to a core that has them (v0.50 or later); an older core rejects the table. The tone `running` came after v0.65: a core up to v0.65 rejects a table with it, so a pack that sends it needs a later one in `host.core`.
 
 ## Pack host contract (v0.50, fixture stage)
 
