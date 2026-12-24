@@ -17,11 +17,17 @@ function watchedDirs(): string[] {
 
 /** The file system refused a file. The right to read it can come back without a new date, so nothing read meanwhile is kept. */
 const refused = (error: string | undefined) => /^(?:Could not parse [^:]+: )?E[A-Z]+: |^(?:File|The folder) can't be read \(E/.test(error ?? "");
+/** A roadmap's folder; null for a name that would lead out of the roadmaps. */
+function folderOf(slug: string): string | null {
+  const root = path.resolve(CONTENT_ROOT, "roadmaps"), dir = path.resolve(root, slug);
+  return dir.startsWith(root + path.sep) ? dir : null;
+}
+
 /** Nothing says why a roadmap's project can't be read. It is only the damage in its own files when all of them can be opened and none names a
  *  mission: a repair gives them a new date. Else a file was refused, or a mission is damaged, which nothing here watches. */
 function damagedItself(slug: string): boolean {
-  const root = path.resolve(CONTENT_ROOT, "roadmaps"), dir = path.resolve(root, slug);
-  if (!dir.startsWith(root + path.sep)) return false;
+  const dir = folderOf(slug);
+  if (!dir) return false;
   try {
     const files = fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile() && /\.(?:ya?ml|json|md)$/i.test(e.name));
     return files.every((e) => !/\bmissions?\b/.test(fs.readFileSync(path.join(e.parentPath, e.name), "utf8")));
@@ -37,9 +43,10 @@ export const isRefused = (r: RoadmapSummary): boolean => readAgain(r, errorsOf(r
 /** A folder that can't be entered has no files for the store, which asks only whether they are there: it would be an empty
  *  roadmap. */
 function entered<R extends { slug: string; error?: string }>(r: R): R {
-  if (r.error) return r;
+  const dir = folderOf(r.slug);
+  if (r.error || !dir) return r;
   try {
-    fs.statSync(path.join(CONTENT_ROOT, "roadmaps", r.slug, "roadmap.yaml"));
+    fs.statSync(path.join(dir, "roadmap.yaml"));
   } catch (e) {
     const { code } = e as NodeJS.ErrnoException;
     if (code !== "ENOENT") return { ...r, error: `The folder can't be read (${code})` };
