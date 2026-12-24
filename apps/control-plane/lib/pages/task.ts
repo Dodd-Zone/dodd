@@ -26,6 +26,7 @@ import type { PageError } from "./page-view";
 import { recordLoader } from "./record-view";
 import { stateOf } from "./task-fields";
 import { notesOf, withoutChecklist } from "./task-text";
+import { isRefused } from "./words";
 
 export interface TaskNote extends Pick<TaskComment, "id" | "at" | "author" | "session" | "text"> {
   html: CleanHtml;
@@ -151,7 +152,7 @@ export const loadTask = recordLoader<TaskRecord>("Task", async (id) => {
     return trashed ? { trashed: trashed.title } : null;
   }
   const partial: PageError[] = [];
-  if (task.broken) partial.push({ name: `content/${task.path}`, reason: `${withoutPath(task.broken)}. Repair the file by hand; until then it can't be changed here.` });
+  if (task.broken) partial.push({ name: `content/${task.path}`, reason: `${withoutPath(task.broken)}. ${isRefused(task.broken) ? "Check the file" : "Repair the file by hand"}; until then it can't be changed here.` });
   const settings = store.settings(), settingsFile = "tasks/settings.yaml";
   try {
     statOf(at(settingsFile)); // as with the comments

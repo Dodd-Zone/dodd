@@ -46,8 +46,9 @@ function addressIn(found: string): string {
     found = found.slice(0, -1);
   }
 }
-/** A picture, or a link that is no web address: only the notes show where it leads. */
-const onlyInNotes = (text: string) => /\]\(|\]\[|\[\[/.test(withoutCode(text).rest.replace(LINK, " "));
+/** A picture, or a link that is no web address: only the notes show where it leads. `named`: they have lines "[name]: address"; without one,
+ *  "[P1][API]" is no link. */
+const onlyInNotes = (text: string, named: boolean) => (named ? /\]\(|\]\[|\[\[/ : /\]\(|\[\[/).test(withoutCode(text).rest.replace(LINK, " "));
 const wordsOf = (rest: string) => rest.replace(LINK, "$1").replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, "$1").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\*\*(.+?)\*\*/g, "$1");
 
 /** The words of an item without its Markdown, for the name of its box. */
@@ -81,7 +82,7 @@ export function tick(notes: string, index: number, { text, done }: ChecklistItem
 export function withoutChecklist(notes: string): string {
   const lines = notes.split("\n");
   const items = itemsIn(lines), at = items.map((item) => item.line);
-  if (!at.length || items.some((item) => onlyInNotes(item.text))) return notes;
+  if (!at.length || items.some((item) => onlyInNotes(item.text, /^ {0,3}\[[^\]]+\]:\s*\S/m.test(notes)))) return notes;
   const first = at[0]!, last = at.at(-1)!;
   const whole = lines.slice(first, last + 1).every((text, i) => !text.trim() || at.includes(first + i)) && !/^\s+\S/.test(lines[last + 1] ?? "");
   if (!whole) return notes;

@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { TaskSettingsSchema } from "@dodd/tasks";
-import { changesOf, draftOf, idsOf, madeOf, movedWords, newKey, problemsIn, refusalOf, rowsOfText, rowsOver, same, saveOf, textOfRows, unusable, untouched, whyNotRestored, type Draft, type ListName, type SettingRow } from "../components/tasks/settings/draft";
+import { changesOf, draftOf, idsOf, madeOf, movedWords, nameOf, newKey, problemsIn, refusalOf, rowsOfText, rowsOver, same, saveOf, shownId, textOfRows, typedName, unusable, untouched, whyNotRestored, type Draft, type ListName, type SettingRow } from "../components/tasks/settings/draft";
 import { ApiError, type LoadedSettings } from "../lib/tasks-client";
 
 const stored = {
@@ -34,6 +34,15 @@ test("a change that is taken back is no change", () => {
   assert.equal(typed("statuses", patch("todo", { label: "To do" })).statuses, before.statuses);
   assert.equal(typed("statuses", (rows) => patch("todo", { board: undefined })(patch("todo", { board: false })(rows))).statuses, before.statuses);
   assert.equal(typed("priorities", patch("p2", { tone: "none" })).priorities, before.priorities);
+});
+
+test("a priority is called as in the lists, and typing that name again is no change", () => {
+  const saved = { ...stored, priorities: [{ id: "p1", label: "p1 (urgent)" }, { id: "blocker", label: "Blocker" }] } as LoadedSettings;
+  assert.equal(nameOf(saved, "priorities", { key: "p1", label: "p1 (urgent)" }), "P1 (urgent)");
+  assert.deepEqual(["P1 (urgent)", "P1 (urgent", "p1"].map((text) => typedName(saved, "priorities", "p1", text)), ["p1 (urgent)", "P1 (urgent", "p1"]);
+  assert.equal(nameOf(saved, "priorities", { key: "p1", label: "p1" }), "p1", "what somebody types stays as it is typed");
+  assert.equal(typedName(saved, "statuses", "p1", "P1 (urgent)"), "P1 (urgent)");
+  assert.deepEqual([shownId("priorities", "p1"), shownId("priorities", "blocker"), shownId("statuses", "p1")], ["P1", "blocker", "p1"], "an id of one's own stands as the file has it");
 });
 
 test("a kept text that is damaged, or from another version, shows what is stored", () => {

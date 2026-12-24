@@ -657,7 +657,7 @@ export function ProjectName({ send }: { send: (name: string, over: string) => Pr
 | **Inline alert** | `tone` (`info`, `warning`, `error`, `partial`), `text`, `sources` (`name`, `reason`), `action`; in React also `onRetry` with `retrying`, `takeFocus`, `focusAfter` | `--alert-padding` | `band`, `main`, `glyph`, `text`, `spoken`, `unknown`, `action`, `sources`, `name`, `reason` |
 | **Freshness line** | `updatedAt`, `now`, `timeZone`, `staleAfter` (minutes), `refreshing`, `exact` | `--freshness-gap` | `glyph`, `text` |
 | **Form section**, **Form row** (React only) | `title`, `level`, `note` | `--form-section-padding`, `--form-section-gap`, `--form-section-column` | `head`, `title`, `note` |
-| **Save bar** (React only) | `state` (`clean`, `dirty`, `saving`, `saved`, `conflict`, `error`), `change`, `warns`, `message`, `savedAt`, `saveLabel`, `onSave` or `form`, `onDiscard`, `onKeep`, `layout` (`box`, `page`) | `--save-bar-bottom`, `--save-bar-width` | `text`, `status`, `glyph`, `change`, `consequence`, `time`, `actions` |
+| **Save bar** (React only) | `state` (`clean`, `dirty`, `saving`, `saved`, `conflict`, `error`, `blocked`), `change`, `warns`, `message`, `savedAt`, `saveLabel`, `onSave` or `form`, `onDiscard`, `onKeep`, `layout` (`box`, `page`) | `--save-bar-bottom`, `--save-bar-width` | `text`, `status`, `glyph`, `change`, `consequence`, `time`, `actions` |
 
 - One `Toasts` for each page, always mounted: a toast is announced when it is added to a place that was already there. It stands in the lower corner; give it more
   `--toast-bottom` above a tab bar. It lies under an open modal dialog, so a dialog shows its own errors.
@@ -670,8 +670,9 @@ export function ProjectName({ send }: { send: (name: string, over: string) => Pr
 - A Form section without a `title` is only the box: for a form whose dialog or page already names it. Fields in a `FormRow` stand side by side while each has 200px.
 - **Save bar** holds no values and never touches the fields: after an error or a conflict everything typed is still there, as long as the host leaves it alone. `change` says what will change and stays
   until it is saved; it is cut after three lines, and Save is described by it. With `warns` it is a consequence: amber, announced and never cut.
+- `blocked` is for a form that nobody can save now, such as over a settings file that is damaged: `message` says why, and only Discard is offered.
 - Pass `onKeep` and `onDiscard`, or a conflict has no way out. Keep the other text in view until one of the two is saved or discarded.
-- Keep the bar mounted while it is `clean`. It is as high as nothing then, but it announces the other states, and it takes the focus of a button that goes away. After Discard, and after "Discard mine", the focus goes back to the field it came from, or, where that is gone with what was typed, to a control beside it. Where nothing had the focus before, as after a reload, it goes to the field whose text was thrown away.
+- Keep the bar mounted while it is `clean`. It is as high as nothing then, but it announces the other states, and it takes the focus of a button that goes away. After Discard, and after "Discard mine", the focus goes back to the field it came from, or, where that is gone with what was typed, to a control beside it. Where nothing had the focus before, as after a reload, it goes to the field or the choice that was thrown away, never to one that can only be read.
 - Without `onSave` the button submits the form around the bar, or the one named by `form`; Enter in a field then saves too.
 - The bar sticks to the lower edge of the box that scrolls. Give that box a `scroll-padding-bottom` of about 64px, and 112px on a phone, where the buttons stand under the words, so that a field
   reached with Tab is not under it.

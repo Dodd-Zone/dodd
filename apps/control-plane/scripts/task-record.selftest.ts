@@ -96,6 +96,12 @@ test("each source that can't be read is named, and only a missing one is empty",
   fs.appendFileSync(at("content/tasks/comments/T-0001.jsonl"), '{"id":"C-2",\n');
   const half = await load("T-0001");
   assert.deepEqual([half.comments!.length, half.partial], [1, [{ name: "Comments", reason: "One line of content/tasks/comments/T-0001.jsonl can't be read. The others are shown." }]], "a damaged line is not passed over in silence");
+  // Kept back by the system is not damaged: there is nothing to repair in the file.
+  workspace();
+  fs.rmSync(at("content/tasks/T-0001-task.md"));
+  fs.mkdirSync(at("content/tasks/T-0001-task.md"));
+  assert.match((await load("T-0001")).partial[0]!.reason, /the system says EISDIR\. Check the file; until then it can't be changed here\.$/);
+  workspace();
   put("content/.trash/tasks", "");
   assert.equal((await load("T-0001")).task.title, "Mine", "a trash that can't be read is no fault of a task that is there");
   workspace();
@@ -121,8 +127,8 @@ test("the checklist in the notes", () => {
   assert.equal(withoutChecklist("Before\n\n- [ ] a\n- [x] b\n\nAfter"), "Before\n\nAfter");
   assert.equal(withoutChecklist("- [ ] a"), "");
   assert.equal(withoutChecklist("## List\n- [ ] a\n\nAnd more"), "## List\n\nAnd more", "a heading with text left under it stays");
-  for (const whole of ["## A\n- [ ] a\n## B\n- [ ] b", "- [ ] a\n  more about a\n- [ ] b", "- [ ] a\n  more about a", "- [ ] See [[plans/may|May]]", "- [ ] See [the log](../log.md)", "- [ ] See [the log][1] of `x`", "- [ ] ``a`b`` [x](../b.md) ``c``", "- [ ] ![A picture](https://example.com/a.png)", "- [ ] [![A picture](https://example.com/a.png)](https://example.com)"]) assert.equal(withoutChecklist(whole), whole, "nothing is lost");
-  for (const said of ["- [ ] See [the log](https://example.com)", "- [ ] Run `x` **now**\n- [ ] b", "- [ ] Turn `[a](b)` and `[[c]]` into links", "- [ ] https://example.com/a", '- [ ] [a](https://example.com "A title")', "- [ ] [a](<https://example.com>)", "- [ ] [PR [draft]](https://example.com)"]) assert.equal(withoutChecklist(said), "", "the list says all of it");
+  for (const whole of ["## A\n- [ ] a\n## B\n- [ ] b", "- [ ] a\n  more about a\n- [ ] b", "- [ ] a\n  more about a", "- [ ] See [[plans/may|May]]", "- [ ] See [the log](../log.md)", "- [ ] See [the log][1] of `x`\n\n[1]: ../log.md", "[1]: ../log.md\n\n- [ ] See [the log][1]", "- [ ] ``a`b`` [x](../b.md) ``c``", "- [ ] ![A picture](https://example.com/a.png)", "- [ ] [![A picture](https://example.com/a.png)](https://example.com)"]) assert.equal(withoutChecklist(whole), whole, "nothing is lost");
+  for (const said of ["- [ ] See [the log](https://example.com)", "- [ ] Run `x` **now**\n- [ ] b", "- [ ] Turn `[a](b)` and `[[c]]` into links", "- [ ] https://example.com/a", '- [ ] [a](https://example.com "A title")', "- [ ] [a](<https://example.com>)", "- [ ] [PR [draft]](https://example.com)", "- [ ] [P1][API] Pay out", "- [ ] https://example.com/s?f[a][b]=x"]) assert.equal(withoutChecklist(said), "", "the list says all of it");
   assert.deepEqual(linksIn("See [the `x` log](https://example.com/a_(b)), http://example.com/c?d=1. Not `https://example.com/code`, [[plans/may]] or [this](javascript:alert)"), [
     { label: "the x log", href: "https://example.com/a_(b)" }, { label: "example.com/c?d=1", href: "http://example.com/c?d=1" },
   ]);

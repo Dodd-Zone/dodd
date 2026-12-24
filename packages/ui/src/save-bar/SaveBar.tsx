@@ -10,12 +10,12 @@ import { timeWords, type TimeInput } from '../time/words.ts';
 import { useLostFocus } from '../use-lost-focus.ts';
 import { usePressGuard } from '../use-press-guard.ts';
 
-export const SAVE_STATES = ['clean', 'dirty', 'saving', 'saved', 'conflict', 'error'] as const;
+export const SAVE_STATES = ['clean', 'dirty', 'saving', 'saved', 'conflict', 'error', 'blocked'] as const;
 export type SaveState = (typeof SAVE_STATES)[number];
 const LAYOUTS = ['box', 'page'] as const;
 
 export interface SaveBarProps {
-  /** `clean` draws nothing; keep the bar mounted, so that the other states are announced. */
+  /** `clean` draws nothing; keep the bar mounted, so that the other states are announced. `blocked`: nothing can be saved now, whoever tries; `message` says why, and only Discard is left. */
   state: SaveState;
   /** What will change, in one plain line: "2 unsaved changes: description, default tab". It stays until the changes are saved. */
   change?: string | null;
@@ -39,7 +39,7 @@ export interface SaveBarProps {
   className?: string;
 }
 
-const WORDS: Partial<Record<SaveState, string>> = { saving: 'Saving…', saved: 'Saved', conflict: 'Changed elsewhere', error: 'Could not save changes' };
+const WORDS: Partial<Record<SaveState, string>> = { saving: 'Saving…', saved: 'Saved', conflict: 'Changed elsewhere', error: 'Could not save changes', blocked: "This can't be saved now" };
 
 /** Safari before 17.4 can't say it. */
 const seen = (e: HTMLElement): boolean => e.tabIndex >= 0 && (typeof e.checkVisibility !== 'function' || e.checkVisibility());
@@ -50,11 +50,17 @@ const beside = (gone: HTMLElement, place: HTMLElement): HTMLElement | undefined 
   return (gone.matches('input, textarea') ? all.filter((e) => e.matches(gone.tagName)).at(-1) : undefined) ?? all[0];
 };
 
+type Filled = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | HTMLButtonElement;
+/** What can be changed: a field that is only there to be read holds nothing that Discard could take. */
+const FILLED = "input:enabled:not([readonly]), textarea:enabled:not([readonly]), select:enabled, button[aria-haspopup='listbox']:enabled";
+/** What stands in it. A choice is a button with its words. */
+const inIt = (field: Filled): string => (field.matches('button') ? field.textContent ?? '' : field.matches("[type='checkbox'], [type='radio']") ? String((field as HTMLInputElement).checked) : field.value);
+
 /** The fields of what the bar stands in, never those outside its panel. */
-const fieldsAround = (bar: HTMLElement): (HTMLInputElement | HTMLTextAreaElement)[] => {
+const fieldsAround = (bar: HTMLElement): Filled[] => {
   const end = bar.closest('.dodd-panel, dialog, main') ?? document.body;
   for (let at = bar.parentElement; at && end.contains(at); at = at.parentElement) {
-    const fields = [...at.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input:enabled, textarea:enabled')].filter(seen);
+    const fields = [...at.querySelectorAll<Filled>(FILLED)].filter(seen);
     if (fields.length) return fields;
   }
   return [];
@@ -74,7 +80,7 @@ export function SaveBar(props: SaveBarProps): ReactElement {
   const before = useRef<HTMLElement[]>([]);
   const discarded = useRef(false);
   /** What stood in the fields when Discard was pressed. */
-  const typed = useRef<{ field: HTMLInputElement | HTMLTextAreaElement; text: string; way: HTMLElement[] }[]>([]);
+  const typed = useRef<{ field: Filled; text: string; way: HTMLElement[] }[]>([]);
   const wayTo = (from: HTMLElement) => {
     const way: HTMLElement[] = [];
     for (let at: HTMLElement | null = from; at && !at.contains(bar.current); at = at.parentElement) way.push(at);
@@ -83,7 +89,7 @@ export function SaveBar(props: SaveBarProps): ReactElement {
   /** Back to what was typed in, or to the place where that was. */
   const wayBack = () => {
     // Nothing had the focus before, as after a reload: to the field that lost its text, or to the first one.
-    if (!before.current.some((e) => e.isConnected)) before.current = (typed.current.find((e) => !e.field.isConnected || e.field.value !== e.text) ?? typed.current[0])?.way ?? [];
+    if (!before.current.some((e) => e.isConnected)) before.current = (typed.current.find((e) => !e.field.isConnected || inIt(e.field) !== e.text) ?? typed.current[0])?.way ?? [];
     const [from, ...around] = before.current;
     const place = from?.isConnected ? undefined : around.find((e) => e.isConnected);
     const back = from && place ? beside(from, place) : from?.isConnected ? from : undefined;
@@ -94,7 +100,8 @@ export function SaveBar(props: SaveBarProps): ReactElement {
   const keepFocus = useLostFocus(() => (discarded.current && state === 'clean' ? wayBack() : bar.current));
   useLayoutEffect(() => {
     // Something else is still typed: "Discard mine" is now "Discard", and a second press on it would take that, too.
-    if (discarded.current && state === 'dirty' && bar.current?.contains(document.activeElement)) wayBack()?.focus({ preventScroll: true });
+    // Safari gives the focus to the bar when a button in it is pressed, so nothing was lost there and nothing went back.
+    if (discarded.current && (state === 'dirty' || state === 'clean') && bar.current?.contains(document.activeElement)) wayBack()?.focus({ preventScroll: true });
     discarded.current = false;
   }, [state]);
   const comes = (e: FocusEvent) => {
@@ -105,7 +112,7 @@ export function SaveBar(props: SaveBarProps): ReactElement {
   };
   const discard = () => {
     // Now, because the form may close with what was typed.
-    typed.current = fieldsAround(bar.current!).map((field) => ({ field, text: field.value, way: wayTo(field) }));
+    typed.current = fieldsAround(bar.current!).map((field) => ({ field, text: inIt(field), way: wayTo(field) }));
     discarded.current = true;
     onDiscard?.();
   };
@@ -116,7 +123,7 @@ export function SaveBar(props: SaveBarProps): ReactElement {
     then?.();
   };
 
-  const failed = state === 'conflict' || state === 'error';
+  const failed = state === 'conflict' || state === 'error' || state === 'blocked';
   const own = WORDS[state];
   const words = own && textOr(message, own);
   const line = state === 'clean' || state === 'saved' ? '' : textOr(change, state === 'dirty' ? 'Unsaved changes' : '');
@@ -133,7 +140,7 @@ export function SaveBar(props: SaveBarProps): ReactElement {
       <div data-part="text">
         {/* Always there, so that it is announced when it fills. The line of changes stands outside it: it changes with every field. */}
         <span data-part="status" role="status">
-          {state === 'saved' || failed ? <span data-part="glyph" aria-hidden="true">{state === 'conflict' ? <Icon name="alert-triangle" /> : toReact(glyphTree(state === 'saved' ? 'done' : 'failed'))}</span> : null}
+          {state === 'saved' || failed ? <span data-part="glyph" aria-hidden="true">{state === 'conflict' || state === 'blocked' ? <Icon name="alert-triangle" /> : toReact(glyphTree(state === 'saved' ? 'done' : 'failed'))}</span> : null}
           {words ? <span dir="auto">{words}</span> : null}
         </span>
         {warns ? null : about}

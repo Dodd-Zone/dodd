@@ -20,6 +20,8 @@ for (const name of ["document", "location", "history", "localStorage", "sessionS
 // jsdom has no media queries and watches no sizes: the frame of a record asks for both. This is a wide screen.
 page.matchMedia = () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} });
 Object.assign(globalThis, { innerWidth: 1600, innerHeight: 900, requestAnimationFrame: (go: () => void) => setTimeout(go), cancelAnimationFrame: clearTimeout, matchMedia: page.matchMedia, ResizeObserver: class { observe() {} unobserve() {} disconnect() {} } });
+// Nor does it scroll.
+page.HTMLElement.prototype.scrollIntoView = () => {};
 // Nor a top layer: Capture is a <dialog>.
 Object.assign(page.HTMLDialogElement.prototype, { showModal(this: HTMLDialogElement) { this.open = true; }, close(this: HTMLDialogElement) { this.open = false; } });
 Object.assign(globalThis, { window: page, self: page, addEventListener: page.addEventListener.bind(page), removeEventListener: page.removeEventListener.bind(page), IS_REACT_ACT_ENVIRONMENT: true });
@@ -197,8 +199,16 @@ test("a conflict: what was written elsewhere is known until mine is saved, and D
   await form.read("Theirs, again.", "Here");
   assert.deepEqual(now(), ["conflict", ["note"], "Mine, and more.", "There"], "a later one is asked about again");
 
+  // Another field meanwhile: the bar asks about that one, and still says what the first choice does.
+  await act(() => form.now.draft.bar.onKeep!());
+  await form.read("Theirs, again.", "Elsewhere");
+  assert.deepEqual(now(), ["conflict", ["place", "note"], "Mine, and more.", "There"]);
+  assert.equal(form.now.draft.bar.change, "The place is now “Elsewhere”. Saving replaces the note “Theirs, again.”");
+  await form.read("Theirs, and more.", "Here");
+  assert.equal(form.now.draft.bar.change, "The note is now “Theirs, and more.”");
+
   await act(() => form.now.draft.bar.onDiscard!());
-  assert.deepEqual(now(), ["dirty", [], "Theirs, again.", "There"], "the other field stays typed");
+  assert.deepEqual(now(), ["dirty", [], "Theirs, and more.", "There"], "the other field stays typed");
   await act(() => form.now.draft.set("note", "Mine after all."));
   await form.read("Theirs, once more.", "Here");
   await act(() => form.now.draft.bar.onKeep!());
@@ -223,6 +233,48 @@ test("a conflict: what was written elsewhere is known until mine is saved, and D
   assert.equal(now()[0], "dirty");
   await act(() => form.now.draft.bar.onDiscard!());
   assert.deepEqual(now(), ["clean", [], "Mine after all.", "There again"]);
+});
+
+test("Discard goes back to what was thrown away, also a choice, and never to a field that can only be read", async () => {
+  const { React: { createElement: h }, act, open } = await parts;
+  const { Field, SaveBar, Select, TextField } = await import("@dodd/ui");
+  const { useDraft } = await import("@/components/page/use-draft");
+  let choose = (_: string) => {};
+  const Form = () => {
+    const { values, set, bar } = useDraft({ name: "Atlas", status: "active" }, { name: "name", status: "status" }, async () => {}, { keep: "project:ATLAS" });
+    choose = (to) => set("status", to);
+    return h("form", null, h(Field, { label: "Key" }, h(TextField, { value: "ATLAS", readOnly: true })), h(Field, { label: "Name" }, h(TextField, { value: values.name, onChange: (e: { target: { value: string } }) => set("name", e.target.value) })),
+      h(Field, { label: "Status" }, h(Select, { options: [{ value: "active", label: "Active" }, { value: "archived", label: "Archived" }], value: values.status, onValueChange: (to: string) => set("status", to) })), h(SaveBar, bar));
+  };
+  const form = await open();
+  const status = () => form.place.querySelector<HTMLElement>("[role=combobox]")!;
+  // Chrome gives the focus to the button that is pressed, Safari to the bar around it.
+  for (const pressed of ["button", "[role=group]"]) {
+    await form.draw(h(Form));
+    await act(() => choose("archived"));
+    await form.draw(h(Form, { key: pressed })); // as after a reload: nothing here has had the focus
+    assert.match(status().textContent!, /Archived/);
+    await act(() => form.place.querySelector<HTMLElement>(`.dodd-save-bar ${pressed === "button" ? pressed : ""}`.trim())!.focus());
+    await press("Discard");
+    assert.match(status().textContent!, /Active/);
+    assert.ok(document.activeElement === status(), `the focus after a press that gives it to ${pressed}`);
+  }
+});
+
+test("a smaller field of a task that was changed elsewhere opens the fold it is in", async () => {
+  const { React: { createElement: h }, act, open } = await parts;
+  const { TaskNotes } = await import("@/components/tasks/task/TaskNotes");
+  const form = await open();
+  const show = (estimate: string, updated = "2026-12-01T08:00:00.000Z") => form.draw(h(TaskNotes, { level: 3, record: { task: { id: "T-0011", title: "Mine", status: "todo", owner: "me", body: "", estimate, updated }, notes: "" } as never }));
+  const fold = () => form.place.querySelector("details")!;
+  await show("3h");
+  await press("Edit");
+  await type("Estimate", "5h");
+  assert.equal(fold().open, false, "nobody has opened it");
+  await show("8h", "2026-12-01T08:00:01.000Z");
+  assert.deepEqual([fold().open, /Estimate, as saved now/.test(fold().textContent!)], [true, true]);
+  await act(() => fold().querySelector("summary")!.click());
+  assert.equal(fold().open, false, "and it can be closed again");
 });
 
 test("typing on while a task is saved is no conflict with that save", async () => {

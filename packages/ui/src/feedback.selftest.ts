@@ -116,6 +116,7 @@ const bar = (props: Partial<SaveBarProps> = {}) => render(createElement(SaveBar,
 test('Save bar: what each state says and offers', () => {
   assert.deepEqual(SAVE_STATES.map((state) => words(bar({ state }))), [
     '', '1 change: name|Discard|Save', 'Saving…|1 change: name|Save', 'Saved', 'Changed elsewhere|1 change: name|Discard mine|Keep mine', 'Could not save changes|1 change: name|Discard|Retry',
+    'This can&#x27;t be saved now|1 change: name|Discard',
   ]);
   assert.match(bar({ state: 'saving' }), /<button[^>]* aria-busy="true" aria-disabled="true"/);
   assert.equal(words(bar({ state: 'saved', savedAt: { value: NOW, now: NOW, timeZone: ZONE } })), 'Saved|Just now');
@@ -141,7 +142,7 @@ test('Save bar: the button submits only without onSave, and Discard never resets
 
 test('Save bar: only what became of saving is announced, not every change', () => {
   const status = (state: SaveBarProps['state']) => words(/<span data-part="status" role="status">(.*?)<\/span>(?=<span (?:id="[^"]*" )?data-part="(?:change|consequence)")/.exec(bar({ state }))![1]);
-  assert.deepEqual(SAVE_STATES.map(status), ['', '', 'Saving…', 'Saved', 'Changed elsewhere', 'Could not save changes']);
+  assert.deepEqual(SAVE_STATES.map(status), ['', '', 'Saving…', 'Saved', 'Changed elsewhere', 'Could not save changes', 'This can&#x27;t be saved now']);
 });
 
 test('Save bar: Save says what it saves, and a consequence is announced', () => {

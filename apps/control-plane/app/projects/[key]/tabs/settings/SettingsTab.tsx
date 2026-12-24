@@ -13,7 +13,7 @@ import type { PageView } from "@/lib/pages/page-view";
 import type { TabProject } from "@/lib/pages/project-tab";
 import type { Issue, ProjectSettingsForm, SavedProjectSettings } from "@/lib/project-settings-form";
 import { AppAccess } from "./AppAccess";
-import { draftOf, NAMES, refusalOf, saveOf, typedFor, untouched, type Draft } from "./form";
+import { draftOf, NAMES, refusalOf, saveOf, shownAs, STATUS, typedFor, untouched, type Draft } from "./form";
 import { Folders } from "./Folders";
 import { LogoField } from "./LogoField";
 import { Places } from "./Places";
@@ -22,7 +22,6 @@ import { ToAnchor } from "./ToAnchor";
 import { useNewest } from "@/components/page/use-newest";
 import type { SettingsView } from ".";
 
-const STATUS = [{ value: "active", label: "Active" }, { value: "paused", label: "Paused" }, { value: "archived", label: "Archived" }];
 const EFFECT: Record<string, string> = {
   active: "It stands in the list of projects.",
   paused: "The list of projects shows it only under Paused. Its tasks, missions and files stay as they are.",
@@ -64,7 +63,9 @@ export function SettingsTab({ project, view }: { project: TabProject; view: Page
   }
 
   const stored = draftOf(form);
-  const { values, set, theirs, bar } = useDraft(stored, NAMES, save, { keep: typedFor(project.key) });
+  const { values, set, theirs, bar } = useDraft(stored, NAMES, save, { keep: typedFor(project.key), say: (name, value) => shownAs(name, value, first) });
+  /** What another save has put into a field whose own control can't show it beside what is chosen here. */
+  const now = (name: "status" | "logo" | "color" | "defaultTab") => <SavedNow show={theirs.includes(name)} label={`The ${NAMES[name]} as it is saved now`} text={shownAs(name, stored[name], first)} />;
   const change = (name: keyof Draft, value: string) => {
     setWrong(({ [name]: _, ...rest }) => rest);
     set(name, value);
@@ -97,6 +98,7 @@ export function SettingsTab({ project, view }: { project: TabProject; view: Page
         {may("status") ? (
           <FormSection title="Lifecycle">
             <Field {...field("status", "Status")} help={EFFECT[values.status]}><Select options={STATUS} value={values.status} onValueChange={(v) => change("status", v)} /></Field>
+            {now("status")}
           </FormSection>
         ) : null}
 
@@ -105,6 +107,8 @@ export function SettingsTab({ project, view }: { project: TabProject; view: Page
             {may("logo") ? <LogoField {...field("logo", "Logo")} value={values.logo} href={form.logo?.href ?? null} unread={view.partial.find((p) => p.name === "The logo")?.reason} onChange={(v) => change("logo", v)} onRefuse={(why) => setWrong((was) => ({ ...was, logo: why }))} /> : null}
             <Field {...field("color", "Colour")} help="For marks and lines on the pages of this project"><ColourField value={values.color} onValueChange={(v) => change("color", v)} disabled={!may("color")} /></Field>
           </FormRow>
+          {now("logo")}
+          {now("color")}
           {unused.map((why) => <p key={why} data-part="trouble">{why}</p>)}
         </FormSection>
 
@@ -113,6 +117,7 @@ export function SettingsTab({ project, view }: { project: TabProject; view: Page
             <Field {...field("defaultTab", "Default tab")} help="The project opens with it">
               <Select options={tabs.some((t) => t.value === values.defaultTab) ? tabs : [{ value: values.defaultTab, label: values.defaultTab === "settings" ? "Settings (the project opens with Overview)" : `${values.defaultTab} (not there now)` }, ...tabs]} value={values.defaultTab} onValueChange={(v) => change("defaultTab", v)} />
             </Field>
+            {now("defaultTab")}
             <dl data-part="shown">
               <dt>Widgets shown</dt>
               <dd>{widgets.join(", ") || "None"}</dd>

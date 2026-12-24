@@ -58,10 +58,10 @@ export function TaskSettings({ view }: { view?: Loading<TaskSettingsPage> }) {
     <div className="dodd-task-settings">
       {last.error ? <InlineAlert key="error" tone="error" text={good ? "The task settings can't be read now. This is from before." : "The task settings can't be read"} sources={[last.error]} {...retry} /> : null}
       {broken ? <InlineAlert key="broken" tone="error" text="Nothing can be saved until content/tasks/settings.yaml is repaired: it can't be used" sources={[{ name: "content/tasks/settings.yaml", reason: broken }]} {...retry} /> : null}
-      {projects ? <InlineAlert key="projects" tone="warning" text="Nothing can be saved until each project file can be read" sources={[{ name: "content/projects", reason: projectFileFault(projects) }]} {...retry} /> : null}
+      {projects ? <InlineAlert key="projects" tone="warning" text="Nothing can be saved until each project file can be used" sources={[{ name: "content/projects", reason: projectFileFault(projects) }]} {...retry} /> : null}
       {last.partial.length ? <InlineAlert key="partial" tone="partial" text={`Some of this page can't be read: ${firstNames([...new Set(last.partial.map((p) => p.name))])}`} sources={last.partial} {...retry} /> : null}
       {files ? <InlineAlert key="files" tone="warning" text={`${counted(files, "task file")} can't be read, so ${files === 1 ? "it is" : "they are"} in none of these numbers`} action={<TextLink as={Link} href="/tasks" label="Tasks" />} /> : null}
-      {good ? <SettingsForm page={good} usage={last.usage} locked={broken ? "This can't be saved until content/tasks/settings.yaml is repaired" : projects ? "This can't be saved until each project file can be read" : undefined}>{trash}</SettingsForm> : trash}
+      {good ? <SettingsForm page={good} usage={last.usage} locked={broken ? "This can't be saved until content/tasks/settings.yaml is repaired" : projects ? "This can't be saved until each project file can be used" : undefined}>{trash}</SettingsForm> : trash}
     </div>
   );
 }
@@ -88,9 +88,6 @@ function useAnchors(there: boolean) {
     return () => window.removeEventListener("hashchange", go);
   }, [router, there]);
 }
-
-/** The bar without Save: what is typed stays, and can be taken back. */
-const LOCKED = (message: string) => ({ state: "conflict", message, onReview: undefined, onKeep: undefined }) as const;
 
 /** Without the task files nobody knows what uses a status, and 0 would let it go without a question. */
 const countsOf = (usage: TaskSettingsPage["usage"]) => (usage && !usage.unread.some(({ source }) => source === "content/tasks") ? usage : null);
@@ -168,7 +165,7 @@ function SettingsForm({ page, usage: read, locked, children }: { page: Readable;
     return draftOf(answer.settings);
   }
 
-  const { values, set, dirty, moved, theirs, bar } = useDraft(draftOf(settings), NAMES, save, { keep: KEEP });
+  const { values, set, dirty, moved, theirs, bar, discard } = useDraft(draftOf(settings), NAMES, save, { keep: KEEP });
   // What was typed here is what is stored, apart from the keys of new entries: an answer that nobody waited for. Nothing is unsaved then.
   useEffect(() => {
     const there = draftOf(settings);
@@ -194,6 +191,8 @@ function SettingsForm({ page, usage: read, locked, children }: { page: Readable;
       </>
     );
   };
+  // Then there is nothing to choose between: what is typed stays, and can only be taken back, all of it.
+  const stuck = locked && dirty && bar.state !== "saving" ? { state: "blocked", message: locked, onDiscard: () => { setWrong(RIGHT); discard(); } } as const : {};
   const shown = bar.state === "conflict" ? `The ${moved.map((name) => NAMES[name]).join(" and the ")} changed elsewhere since you began`
     : bar.warns ? `Saving puts yours in the place of what was changed elsewhere: ${words.join(", ")}`
       : `Unsaved: ${words.join(", ") || "the order"}`;
@@ -215,7 +214,7 @@ function SettingsForm({ page, usage: read, locked, children }: { page: Readable;
         </FormSection>
       </section>
       {children}
-      <DraftBar bar={{ ...bar, change: shown, warns: bar.warns || (bar.state !== "conflict" && moves), saveLabel: "Save changes", onDiscard: () => { setWrong(RIGHT); bar.onDiscard?.(); }, ...(locked && dirty && bar.state !== "saving" ? LOCKED(locked) : {}) }} />
+      <DraftBar bar={{ ...bar, change: shown, warns: bar.warns || (bar.state !== "conflict" && moves), saveLabel: "Save changes", onDiscard: () => { setWrong(RIGHT); bar.onDiscard?.(); }, ...stuck }} />
     </>
   );
 }
