@@ -399,7 +399,7 @@ async function checkInbound(workspace, get, origin) {
   await checkPackPage(workspace, page, get);
 }
 
-/** A source a pack page lists: the page gets the filter its links carry, a cell keeps its title,
+/** A source a pack page lists: the page gets every row and the filters, a cell keeps its title,
  *  and the source's old Inbound address opens the page instead of the default tab. */
 async function checkPackPage(workspace, page, get) {
   const dir = installProvider(workspace, HOSTED_PACK, "hosted", `
@@ -430,18 +430,16 @@ async function checkPackPage(workspace, page, get) {
     const html = await page(at);
     const { sources, own, partial } = viewOf(html, '"own":');
     assert.deepEqual([sources.map((s) => s.tab.id), own, partial], [["hosted"], false, []]);
-    const query = JSON.parse(sentWith(html).match(/"query":(\{[^}]*\})/)[1]);
-    return { ...sources[0], keys: sources[0].rows.map((r) => r.key), query };
+    return { ...sources[0], keys: sources[0].rows.map((r) => r.key) };
   };
   const route = `/packs/${HOSTED_PACK}/queue`;
 
   const all = await hosted(route);
-  assert.deepEqual([all.keys, all.query.filter], [["alpha", "beta"], "$undefined"]);
+  assert.deepEqual(all.keys, ["alpha", "beta"]);
   assert.equal(all.tab.table.items.alpha.cells[1][0].title, "/work/trees/alpha", "a cell keeps its title");
   assert.deepEqual(all.tab.table.filters.map((f) => f.label), ["All", "Mine"]);
-  const mine = await hosted(`${route}?tab=hosted&filter=mine`);
-  assert.deepEqual([mine.keys, mine.query], [["alpha", "beta"], { tab: "hosted", filter: "mine" }], "every row, and the filter that the address names");
-  assert.deepEqual((await hosted(`${route}?tab=other&tab=hosted&filter=mine&filter=x`)).query, { tab: "other", filter: "mine" }, "the first of each counts");
+  // The list reads the address itself (e2e/specs/42-pack-pages.spec.mjs), so another filter needs no other answer.
+  assert.deepEqual((await hosted(`${route}?tab=hosted&filter=mine`)).keys, ["alpha", "beta"], "every row, whatever the address asks for");
 
   // Inbound streams behind its loading state, so the redirect may arrive in the page (a refresh meta) instead of a 307.
   const moved = await get("/inbound?tab=hosted&filter=mine", { redirect: "manual" });

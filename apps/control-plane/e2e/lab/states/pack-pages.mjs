@@ -1,7 +1,7 @@
 // P31, the pages that packs bring: the ones of frame 0065.
 import fs from "node:fs";
 import path from "node:path";
-import { damageSnapshot, MAIL, writeFolders, writeLetters, writePackPages, writeSnapshot } from "../../fixtures/pack-pages.mjs";
+import { damageSnapshot, MAIL, writeBills, writeFolders, writeLetters, writePackPages, writeSnapshot } from "../../fixtures/pack-pages.mjs";
 
 const at = (page) => `/packs/${page}`;
 const DOCUMENT = (words) => (page) => page.frameLocator(".dodd-document-frame iframe").getByText(words);
@@ -23,6 +23,11 @@ export const P31 = {
     empty: { url: at("fx-mail/none"), expect: ["Nothing to show. What belongs on this page may be in a pack that doesn't run.", "Look in Versions and updates"] },
     "no-match": { url: at("fx-mail/half?q=nothing-like-it"), expect: ["No records match these filters", "Clear filters"] },
     "source-unreadable": { url: at("fx-mail/letters?tab=fx-torn"), expect: "Parcels can't be read, so its records are missing here. Retry, or wait until it is fetched again.", never: "Two books are due" },
+    "source-never-read": { change: ({ ws }) => fs.rmSync(path.join(ws, ".dodd/cache/fx-torn.json")), url: at("fx-mail/letters?tab=fx-torn"), expect: "Parcels can't be read, so its records are missing here.", never: ["Two books are due", "Parcels · 0"] },
+    "source-old": { change: ({ ws }) => { const file = path.join(ws, ".dodd/cache/fx-letters.json"); fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, "utf8")), fetchedAt: new Date(Date.now() - 12 * 86_400_000).toISOString() })); }, url: at("fx-mail/letters?tab=fx-letters"), expect: ["Two books are due", "fetched 12 days ago"] },
+    "source-fetch-failed": { change: ({ put }) => put(".dodd/cache/fx-letters.status.json", JSON.stringify({ state: "failed", at: new Date().toISOString(), reason: "the mailbox did not answer" })), url: at("fx-mail/letters?tab=fx-letters"), expect: ["Two books are due", "last fetch failed", "the mailbox did not answer"] },
+    "source-in-part": { change: ({ ws }) => writeBills(ws, { error: "Only the first page could be read.", detail: "page 2: timed out" }), url: "/system", expect: ["Bills can only be read in part, so records may be missing here.", "The bill for water"] },
+    "under-jobs": { url: "/system?row=fx-bills:bill-1", expect: ["The bill for water", "The bill for light", "A made-up letter."] },
     open: { url: at("fx-mail/letters?row=fx-letters:letter-1"), expect: ["Two books are due", "A made-up letter."] },
     filtered: { url: at("fx-mail/letters?tab=fx-letters&filter=answer"), expect: "The invoice for December", never: "Two books are due" },
     unreadable: { change: ({ ws }) => damageSnapshot(ws), expect: ["Mail today can't be read", "Retry"], never: "has not written this page yet" },

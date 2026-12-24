@@ -22,8 +22,10 @@ export interface PulseHealthSource {
   freshness: FreshnessLine | null;
   /** Why it could not be read, or read in part, or what a source without rows says about itself. */
   error: string | null;
-  /** `error` is a failure. */
+  /** `error` is a failure: it can't be read, or it was never read here. */
   failed?: boolean;
+  /** The job here that fetches it. */
+  job?: string | null;
   /** The provider's own message behind `error`, folded under it. */
   detail?: string | null;
 }
@@ -35,7 +37,7 @@ const RECORD: RecordKind<SourceRow, SourceRow> = {
   words: { missing: "The source does not send this record any more. It may be gone, or the source can't be read now." },
   all: { href: "/system", label: "System" },
   of: (r) => r.id,
-  header: (r) => ({ title: r.title, record: r.id }),
+  header: (r) => ({ title: r.detail.title, record: r.id }),
   sections: ({ detail }, at) => (
     <PanelSection title="Details" {...at}>
       {detail.meta ? <p>{detail.meta}</p> : null}
@@ -69,7 +71,7 @@ export function HealthSources({ health, asOf, alone }: { health: PulseHealthSour
   const filters: Record<string, string> = {};
   for (const { tab } of health) for (const f of tab.table?.filters ?? []) if (f.id) filters[f.id] ??= f.label;
   const fields: ListFields<SourceRow> = !view.rows.length ? {} : {
-    ...(alone ? { q: search("Search records", (r) => [r.title, r.group, ...[r.beside, ...r.cells].flat().flatMap((c) => [c.text, c.title])]) } : {}),
+    ...(alone ? { q: search("Search records", (r) => [r.title, r.detail.title, r.group, ...[r.beside, ...r.cells].flat().flatMap((c) => [c.text, c.title])]) } : {}),
     ...(alone && health.length > 1 ? { tab: pick("Source", Object.fromEntries(health.map(({ tab }) => [tab.id, tab.label])), (r) => r.source) } : {}),
     ...(Object.keys(filters).length ? { filter: pick("Show", filters, (r) => r.filters) } : {}),
   };
@@ -93,17 +95,17 @@ export function HealthSources({ health, asOf, alone }: { health: PulseHealthSour
           stands: (id, values) => (!hides(values.tab ?? "") || values.tab === id) && (Boolean(sources.get(id)?.failed) || !(values.q || hides(values.filter ?? ""))),
           head: (id, rows, found) => {
             const h = sources.get(id)!;
-            const all = h.rows.length > 0 && found.length === rows.length && h.rows.some(isWorktree) ? "all projects" : null;
+            const all = !h.failed && h.rows.length > 0 && found.length === rows.length && h.rows.some(isWorktree) ? "all projects" : null;
             return {
               label: h.tab.label, level: 2, count: h.failed && !h.rows.length ? null : found.length, atLeast: h.failed,
               note: [h.freshness?.text, all].filter(Boolean).join(" · ") || null, warns: Boolean(h.freshness && h.freshness.tone !== "muted"),
             };
           },
           top: (id, alert) => {
-            const { tab, rows, error, failed, detail } = sources.get(id)!;
+            const { tab, rows, error, failed, detail, job } = sources.get(id)!;
             return (
               <div className="dodd-source-says">
-                {error && failed ? <InlineAlert tone={rows.length ? "partial" : "error"} text={`${tab.label} ${rows.length ? "can only be read in part, so records may be missing" : "can't be read, so its records are missing"} here. Retry, or wait until it is fetched again.`} sources={[{ name: tab.label, reason: [error, detail].filter(Boolean).join(" ") }]} {...alert} /> : null}
+                {error && failed ? <InlineAlert tone={rows.length ? "partial" : "error"} text={`${tab.label} ${rows.length ? "can only be read in part, so records may be missing" : "can't be read, so its records are missing"} here. ${job ? `Run the job ${job} under System > Jobs, then retry` : "Retry, or wait until it is fetched again"}.`} sources={[{ name: tab.label, reason: [error, detail].filter(Boolean).join(" ") }]} {...alert} /> : null}
                 {error && !failed ? <p>{error}</p> : null}
                 {!error && !rows.length ? <p>{tab.table?.empty ?? "The source did not supply a table, so its records can't be drawn."}</p> : null}
                 {tab.table?.note ? <p>{tab.table.note}</p> : null}

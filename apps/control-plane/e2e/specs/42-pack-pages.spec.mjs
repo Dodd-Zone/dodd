@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
 import { damageSnapshot, DIGEST, writeFolders, writeLetters, writePackPages, writeSnapshot } from "../fixtures/pack-pages.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
-import { expectAccessible, expectAll, expectCount, expectWholeScreen, focused, links, rows } from "../lib/list-page.mjs";
+import { expectAccessible, expectCount, focused, links, rows } from "../lib/list-page.mjs";
 import { eventually } from "../lib/page.mjs";
 import { heading, openRow, panel, query } from "../lib/record.mjs";
 import { flow } from "../lib/spec.mjs";
@@ -146,7 +146,8 @@ flow("packs.rows", { server: "empty" }, async ({ page, phone, go }) => {
   writeFolders(ws);
   try {
     await go(url("fx-mail/letters"));
-    await expectAll(page, 50);
+    assert.deepEqual(await expectCount(page), [700, 700]);
+    assert.equal(await rows(page).count(), 50);
     const list = page.locator(".dodd-page > [data-part='list']");
     await list.getByText(/· all projects/).waitFor();
     await list.getByText("Nothing waiting.").waitFor(); // the other source was read, and has none
@@ -176,7 +177,7 @@ flow("packs.rows", { server: "empty" }, async ({ page, phone, go }) => {
       assert.equal(query(page).get("row"), "fx-letters:folder-14");
       await panel(page).getByText("C:/made-up/a-folder-with-a-long-name/project-0/branch-15").waitFor(); // the row has its end only
       assert.equal(await panel(page).getByRole("link", { name: "#15" }).getAttribute("href"), "https://example.invalid/pull/15", "the link of the row, where the keys reach it");
-      if (phone) await expectWholeScreen(panel(page), "the record is the page");
+      if (phone) assert.equal(await rows(page).first().isVisible(), false, "the record is the page");
       else assert.equal(await page.locator(".dodd-row[data-selected]").count(), 1, "its row is marked");
       await expectNotClipped(page);
       await expectAccessible(page);
@@ -210,6 +211,25 @@ flow("packs.rows", { server: "empty" }, async ({ page, phone, go }) => {
   } finally {
     writeLetters(ws);
   }
+});
+
+flow("packs.jobs", desktop, async ({ page, go }) => {
+  // The same list under the jobs: each list has its own rows, record and keys.
+  await go(`${dashboard.base}/system`);
+  const bills = page.locator(".dodd-jobs-health");
+  await bills.getByText("The bill for water").waitFor();
+  assert.equal(await bills.getByRole("searchbox").count(), 0, "the search is the jobs' own");
+  await bills.getByRole("link", { name: "The bill for water" }).press("Enter");
+  await heading(page).filter({ hasText: "The bill for water" }).waitFor();
+  await eventually(async () => assert.equal(await heading(page).evaluate((h) => h === document.activeElement), true, "the record has the focus"));
+  await page.keyboard.press("j");
+  await heading(page).filter({ hasText: "The bill for light" }).waitFor();
+  assert.deepEqual([query(page).get("row"), query(page).get("job")], ["fx-bills:bill-2", null], "j goes on in the list of the record");
+  await expectNotClipped(page);
+  await expectAccessible(page);
+  await page.keyboard.press("Escape");
+  await panel(page).waitFor({ state: "detached" });
+  await eventually(async () => assert.equal(await focused(page), "The bill for light"));
 });
 
 flow("packs.missing", { server: "empty" }, async ({ page, phone, go }) => {

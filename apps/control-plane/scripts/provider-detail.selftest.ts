@@ -17,6 +17,7 @@ void (async () => {
 const { AppRouterContext } = await import("next/dist/shared/lib/app-router-context.shared-runtime");
 const { PathnameContext, SearchParamsContext } = await import("next/dist/shared/lib/hooks-client-context.shared-runtime");
 const { columnsOf, sourceRows } = await import("../lib/pages/source-rows");
+const { healthOf } = await import("../lib/pages/source-health");
 const { Cell } = await import("../components/inbound/ProviderParts");
 const { HealthSources } = await import("../components/pulse/HealthSources");
 const { markOf } = await import("../components/inbound/InboundRecordPanel");
@@ -110,7 +111,7 @@ check("rows: a source's records are the rows of a list: a title that opens the r
 check("rows: the open record has facts, blocks, commands to copy and the note", () => {
   const m = draw([source(table())], "row=fixture:alpha");
   const panel = m.slice(m.indexOf('<div data-part="panel">'));
-  for (const words of [/Item alpha|Alpha/, /fixture · alpha/, /<dt>Where<\/dt>/, /<pre class="pt-pre" tabindex="0">line one\nline two<\/pre>/, /<code class="pt-command-text">fixture run alpha --yes<\/code>/, /aria-label="Copy: Run it in a terminal"/, /role="status" aria-live="polite"/, /Nothing runs from this page\./]) assert.match(panel, words);
+  for (const words of [/<h2[^>]*>(?:<[^>]*>)*Item alpha</, /fixture · alpha/, /<dt>Where<\/dt>/, /<pre class="pt-pre" tabindex="0">line one\nline two<\/pre>/, /<code class="pt-command-text">fixture run alpha --yes<\/code>/, /aria-label="Copy: Run it in a terminal"/, /role="status" aria-live="polite"/, /Nothing runs from this page\./]) assert.match(panel, words);
   assert.match(m, /<li class="dodd-row" data-link="" data-selected="">/, "its row says that it is open");
 });
 check("rows: a record that is not sent any more says so, and shows nothing of another one", () => {
@@ -176,6 +177,21 @@ check("page of sources: a failure and its detail, as text, above the rows that a
   assert.match(alone, /Torn can&#x27;t be read/);
   assert.equal(titles(alone).length, 0, "only the source that the address names");
 });
+check("page of sources: one that was never read is no empty one, and its number is not known", () => {
+  const at = "2026-12-24T11:00:00.000Z", tab = { id: "fixture", label: "Fixture", renderer: "provider", table: two };
+  const read = (src: object | undefined) => healthOf(tab as never, src as never);
+  const hint = "No cache at .dodd/cache/fixture.json.", producer = { job: "fixture-fetch", enabled: true, managedBy: "jobs", lastSuccessAt: null, lastRunAt: null };
+  for (const [src, asks] of [[{ rows: [], cached: false, hint }, "Retry, or wait"], [{ rows: [], cached: false, hint, producer }, "Run the job fixture-fetch under System &gt; Jobs, then retry"],
+    [{ rows: [], cached: false, fetchStatus: { state: "failed", at, reason: "HTTP 401" } }, "Retry, or wait"], [undefined, "Retry, or wait"]] as const) {
+    for (const query of ["", "q=nothing"]) {
+      const m = draw([read(src), { ...source(two), tab: { id: "other", label: "Other", renderer: "provider", table: two } }], query);
+      assert.ok(m.includes(`Fixture can&#x27;t be read, so its records are missing here. ${asks}`), `${JSON.stringify(src)} ${query}`);
+      assert.doesNotMatch(m, /Fixture[^A-Z]*· 0/);
+    }
+  }
+  const none = read({ rows: [], cached: true, fetchedAt: at });
+  assert.equal(none.failed, false, "one that was read and has nothing keeps its 0");
+});
 check("page of sources: a source without records says so in its own words, beside how it was read", () => {
   const m = draw([source(two, { rows: [], freshness: { text: "fetched 4m ago", tone: "muted" } })]);
   assert.match(m, /Fixture.*fetched 4m ago.*Nothing here\./s);
@@ -200,6 +216,7 @@ check("worktrees: the list says that it shows all projects, as long as nothing n
   const all = source(trees, { rows: [rowOf("alpha", { type: "worktree" }), rowOf("beta", { type: "worktree" })], freshness: { text: "fetched 4m ago", tone: "muted" } });
   assert.match(draw([all]), /fetched 4m ago · all projects/);
   for (const query of ["filter=mine", "q=beta"]) assert.doesNotMatch(draw([all], query), /all projects/, query);
+  assert.doesNotMatch(draw([{ ...all, failed: true, error: "Only some rows could be read." }]), /all projects/, "nor where some may be missing");
   assert.doesNotMatch(draw([source(two)]), /all projects/, "other records say nothing about projects");
 });
 check("columns: one that says the same of every record is left out, and what has no room stands in the record", () => {
@@ -213,6 +230,8 @@ check("columns: one that says the same of every record is left out, and what has
   // The whole value of a short one: no tooltip on a phone or with the keys.
   const short = sourceRows({ id: "fixture", table: { ...two, items: { alpha: { ...two.items.alpha!, detail: { title: "alpha", facts: [] } }, beta: two.items.beta! } } as DashboardTable }, rows).find((r) => r.title === "alpha")!;
   assert.deepEqual(short.detail.facts!.flatMap((f) => f.cells.map((c) => c.text)), ["C:/fixture/alpha"]);
+  const tips = sourceRows({ id: "fixture", table: { ...two, items: { ...two.items, alpha: { ...two.items.alpha!, cells: [[{ text: "alpha" }], [{ text: "3d", kind: "age", title: "since Monday" }, { text: "#1", kind: "link", href: "https://example.invalid/1" }]], detail: { title: "alpha", facts: [{ label: "Address", cells: [{ text: "https://example.invalid/1" }] }] } } } } as DashboardTable }, rows).find((r) => r.title === "alpha")!;
+  assert.deepEqual(tips.detail.facts!.flatMap((f) => f.cells.map((c) => [c.text, c.href])), [["https://example.invalid/1", undefined], ["3d", undefined], ["since Monday", undefined], ["#1", "https://example.invalid/1"]], "a tooltip as words, and the link also where the detail has only its address");
   assert.ok(columnsOf([first!]).every((w) => w >= 48 && w <= 240));
 });
 
