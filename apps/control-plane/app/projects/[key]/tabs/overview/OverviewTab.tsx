@@ -5,7 +5,7 @@
 
 import Link from "next/link";
 import { useContext, useMemo, useState } from "react";
-import { CopyButton, Icon, MissionRow, Progress, Row, RowFact, RowList, Status, Tag, TaskRow, Time, ValueWidget, WorkingNow } from "@dodd/ui";
+import { CopyButton, Icon, Progress, Row, RowFact, RowList, Status, Tag, TaskRow, Time, ValueWidget, WorkingNow } from "@dodd/ui";
 import { isOpen } from "@dodd/tasks/derive";
 import type { Task } from "@dodd/tasks";
 import { FeedRow } from "@/components/activity/FeedRow";
@@ -27,6 +27,8 @@ import type { Fact, Overview } from "./load";
 const enc = encodeURIComponent;
 /** As many worktrees stand there until all are asked for. */
 const FEW = 5;
+/** These rows stand in a part of the page, so each column is as wide as what is in it, and the title has the rest. */
+const MISSION_COLUMNS = { progress: 128, figure: 68, wide: true } as const;
 /** A mission without a change for this long is quiet. */
 const QUIET_MS = 3 * 86_400_000;
 
@@ -68,7 +70,7 @@ function Worktree({ row }: { row: WorktreeRow }) {
     <Row
       title={repo} lead={null} note={<Tag kind="source" label={branch} />}
       meta={[
-        usedBy ? <Link key="used" className="dodd-focus" href={usedBy.href} aria-label={`Agent working now: ${repo}, ${branch ?? "no branch"}`}><Status kind="running" label="Agent working now" /></Link> : null,
+        usedBy ? <Link key="used" className="dodd-focus" data-part="used" href={usedBy.href} aria-label={`Agent working now: ${repo}, ${branch ?? "no branch"}`}><Status kind="running" label="Agent working now" /></Link> : null,
         <RowFact key="state" {...worktreeWords(row)} />,
         changedAt ? <Time key="at" value={changedAt} {...clock} format="ago" exact="row" /> : null,
       ]}
@@ -114,14 +116,19 @@ export function OverviewTab({ project: { key }, view }: { project: TabProject; v
           none={(v) => (active(v.rows).length ? null : v.rows.length ? noneActive(v.rows.length, "mission") : "No missions yet")}
         >
           {(v) => (
-            <RowList label="Active missions" layout="mission">
+            <RowList label="Active missions" layout={MISSION_COLUMNS}>
               {active(v.rows).map((m) => {
-                const tie = ties?.missions[m.slug], session = first(tie?.working);
+                const tie = ties?.missions[m.slug], session = first(tie?.working), waiting = waitingIn(tie, here.mission(m.slug).href);
+                const fresh = clock.now - Date.parse(m.lastActivity) < QUIET_MS;
+                // Who works on it stands in the place of how it is, as in the frame.
                 return (
-                  <MissionRow
-                    key={m.slug} {...clock} as={Link} {...here.mission(m.slug)} recordKey={key} title={m.title} progress={m.progress}
-                    session={session} waiting={waitingIn(tie, here.mission(m.slug).href)} lastActivity={m.lastActivity}
-                    status={session || clock.now - Date.parse(m.lastActivity) < QUIET_MS ? { kind: "done", label: "On track" } : { kind: "todo", label: "Quiet" }}
+                  <Row
+                    key={m.slug} as={Link} {...here.mission(m.slug)} recordKey={key} title={m.title} progress={m.progress.total ? { ...m.progress, label: "Checkpoints", figure: "of" } : null}
+                    meta={[
+                      session ? <WorkingNow key="state" {...session} {...clock} as={Link} of={m.title} /> : <Status key="state" kind={fresh ? "done" : "todo"} label={fresh ? "On track" : "Quiet"} />,
+                      waiting ? <RowFact key="waiting" text={`${waiting.count} waiting`} href={waiting.href} tone="attention" as={Link} of={m.title} /> : null,
+                      <Time key="at" value={m.lastActivity} {...clock} format="ago" exact="row" />,
+                    ]}
                   />
                 );
               })}
@@ -142,9 +149,9 @@ export function OverviewTab({ project: { key }, view }: { project: TabProject; v
         </Part>
         <Part id="tasks" title="Recent tasks" view={tasks} all={{ href: tab("tasks"), label: "All tasks", tab: true }} none={(v) => (v.rows.length ? null : "No tasks yet")} rows={5}>
           {(v) => (
-            <RowList label="Recent tasks" layout="task">
+            <RowList label="Recent tasks">
               {v.rows.map((t) => (
-                <TaskRow key={t.id} {...clock} {...here.task(t.id)} recordKey={t.key ?? t.id} title={t.title} owner={t.owner} due={isOpen(t as Task) ? t.due : null} status={stateOf(t as Task, v.statuses, dateInZone(clock.now, clock.timeZone))} />
+                <TaskRow key={t.id} {...clock} className="dodd-row-dated" {...here.task(t.id)} recordKey={t.key ?? t.id} title={t.title} owner={t.owner} due={isOpen(t as Task) ? t.due : null} status={stateOf(t as Task, v.statuses, dateInZone(clock.now, clock.timeZone))} />
               ))}
             </RowList>
           )}

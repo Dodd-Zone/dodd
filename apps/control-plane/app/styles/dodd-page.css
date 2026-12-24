@@ -52,7 +52,7 @@ main > .dodd-page { padding: var(--frame-pt) var(--frame-px) var(--dodd-space-xx
   /* Folded and open, the filters leave the rows more than half of the height, and scroll by themselves. */
   .dodd-page[data-panel] > [data-part='list'] > .dodd-toolbar [data-part='filters'][data-open] { max-height: 40cqb; overflow-y: auto; }
   .dodd-page[data-panel] > [data-part='list'] > [data-part='rows'] { scroll-margin-top: var(--toolbar-height, 0px); }
-  .dodd-page[data-panel] > [data-part='list'] :is(.dodd-row, .dodd-row a, summary) { scroll-margin-top: calc(var(--toolbar-height, 0px) + var(--dodd-space-xs)); }
+  .dodd-page[data-panel] > [data-part='list'] :is(.dodd-row, .dodd-row a, summary, .dodd-alert :is(a, button), .dodd-page-links a, [data-part='links'] button) { scroll-margin-top: calc(var(--toolbar-height, 0px) + var(--dodd-space-xs)); }
 }
 
 /* While several are chosen, what is done to them stays in view, however far down the rows are. */

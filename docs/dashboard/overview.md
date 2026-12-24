@@ -30,7 +30,8 @@ of their own.
 
 **Health.** One dot for each job, for its last run: also a weekly job's, however old it is. A bad run that nothing has followed keeps the
 dot until the job ends well. The words beside it count the runs of the last 24 hours. The first failing job is named there, and the name
-leads to that run. A run that ended but needs a look says "Check result". A job that ended well after a failure says "failed yesterday
+leads to that run. A run that ended but needs a look says why: "a tool was refused, check the result", or "its report can't be read, check the
+result". A job that ended well after a failure says "failed yesterday
 06:06, ok since", without a colour and without a check, and leads to the failed run. Three jobs beside the first failing one have a line of
 their own, or four when there are just four; the rest is one line: "2 more jobs · failed earlier, ok since". "scheduler is off" and "all
 jobs are paused" stand at the jobs when one is switched on that can't start.

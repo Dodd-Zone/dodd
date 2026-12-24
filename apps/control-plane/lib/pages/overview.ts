@@ -93,7 +93,7 @@ const ONE_NUMBER = new Set(["candidate", "lesson", "proposal", "inbound", "feedb
 /** Interrupted updates of a project that is gone. No file is damaged, so an alert with Retry has nothing to offer: the number says it, after what
  *  can't be read. One with a damaged record has its alert. */
 const ofGone = (u: CountsUnread) => u.source === "update" && Boolean(u.elsewhere) && !/ damaged\.$/.test(u.reason);
-const goneWords = (u: CountsUnread) => u.reason.replace(/ can't be shown: .+$/, " of a project that is gone");
+const goneWords = ({ reason }: CountsUnread) => { const n = parseInt(reason, 10); return `${counted(n, "update")} of ${n === 1 ? "a removed project" : "removed projects"}`; };
 /** The names that Review, Jobs and the page of a project have for these. Of a roadmap this page misses more than the owner's actions. */
 const SOURCES: Record<string, string> = { tasks: "Tasks", jobs: "Jobs", waiting: "Waiting", roadmap: "Roadmaps", project: "Projects of these items" };
 const nameOf = (source: string) => SOURCES[source] ?? KIND_NAMES[source as ReviewKind]?.[1] ?? source;

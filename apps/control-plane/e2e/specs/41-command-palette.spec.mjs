@@ -27,6 +27,11 @@ flow("palette.groups", {}, async ({ page, phone, go, shot }) => {
   await open(page, phone);
   // Without a word: the pages.
   assert.deepEqual(await groups(page), ["Go to"]);
+  // A destination has the icon of the menu.
+  const drawn = (rows) => rows.evaluateAll((all) => Object.fromEntries(all.map((row) => [(row.querySelector("[data-part=label], [data-part=title]") ?? row).textContent, row.querySelector("svg").innerHTML])));
+  const [menu, here] = [await drawn(page.locator(".dodd-rail a[data-page]")), await drawn(options(page))];
+  assert.equal(Object.keys(menu).length, 7);
+  for (const [name, icon] of Object.entries(menu)) assert.equal(here[name], icon, name);
   await shot("empty");
 
   await input(page).fill("runbook");
@@ -37,6 +42,16 @@ flow("palette.groups", {}, async ({ page, phone, go, shot }) => {
   await expectNotClipped(page, { scope: "#palette" });
   await expectAccessible(page, "#palette");
   await shot("found");
+
+  // Without a result the sentence stands right under the field, above a phone's keyboard.
+  await input(page).fill("nothing-like-it");
+  const none = box(page).locator("[data-part=none]").filter({ hasText: /^(No matches\. Try fewer words|Nothing found in what can be searched)/ });
+  await none.waitFor();
+  // Over it only the field, and the alert where a part of the workspace can't be searched.
+  const over = await box(page).locator(".dodd-palette > :is([data-part=head], .dodd-alert)").last().boundingBox();
+  const at = (await none.boundingBox()).y;
+  assert.ok(Math.abs(at - (over.y + over.height)) <= 1, `the sentence is at ${at}, what stands over it ends at ${over.y + over.height}`);
+  await shot("none");
 
   // "#" leaves the tasks alone.
   await input(page).fill("#runbook");

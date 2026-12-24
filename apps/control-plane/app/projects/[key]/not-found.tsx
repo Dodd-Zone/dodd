@@ -12,7 +12,7 @@ export default function NoProject() {
   return (
     <>
       <PageTitle title="Project not found" trail={[{ href: "/projects", label: "Projects" }]} />
-      <div className="dodd-page"><EmptyState text={`No project called “${key.slice(0, 40)}”`} action={<TextLink as={Link} href="/projects" label="All projects" />} /></div>
+      <div className="dodd-page"><EmptyState text={`No project called “${key.slice(0, 40)}”. It may have been renamed or removed.`} action={<TextLink as={Link} href="/projects" label="All projects" />} /></div>
     </>
   );
 }

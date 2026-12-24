@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { openRow, panel, settled } from "../../lib/record.mjs";
+import { broken, IN_FRAME, IN_PAGE } from "../../fixtures/broken.mjs";
 import { addQuestion } from "../../fixtures/review.mjs";
 import { fileOf, MINE, writeAround, writeTasks } from "../../fixtures/tasks.mjs";
 
@@ -110,8 +111,8 @@ export const S04 = {
       expect: kept,
     },
     "save-fails": {
-      act: noted(async (page) => { await fails(page, "/api/inbox", "The note could not be written to the Inbox folder (EACCES). Check that the folder can be written to, then save again."); await page.locator("#capture-text").press("Control+Enter"); }),
-      expect: ["The note could not be written to the Inbox folder (EACCES). Check that the folder can be written to, then save again. It is not among the waiting notes of the Inbox. Your text is still here.", kept],
+      act: noted(async (page) => { await fails(page, "/api/inbox", "The note could not be written to the Inbox folder: Dodd isn't allowed to write there. Check that the folder can be written to, then save again."); await page.locator("#capture-text").press("Control+Enter"); }),
+      expect: ["The note could not be written to the Inbox folder: Dodd isn't allowed to write there. Check that the folder can be written to, then save again. It is not among the waiting notes of the Inbox. Your text is still here.", kept],
     },
     "not-known": {
       act: noted(async (page) => { await fails(page, "/api/inbox", "The Inbox can't be reached now.", { reads: true }); await page.locator("#capture-text").press("Control+Enter"); }),
@@ -183,45 +184,25 @@ export const S09 = {
   url: "/taks",
   write,
   states: {
-    default: { expect: ["This address does not match a page", "Go to Overview"] },
+    default: { expect: ["There is no page at “/taks”: it may have moved, or the address has a typing error.", "Go to Overview"] },
     "typing-error": "the same as default",
     "old-address": "not on this page: every old address leads on to its new one (S12)",
     "deleted-record": { url: `/tasks/${MINE}`, change: ({ remove: take }) => take("content/tasks/T-0004-task.md"), expect: ["This task is not there any more.", "All tasks"] },
-    project: { url: "/projects/GONE", expect: ["No project called “GONE”", "All projects"] },
+    project: { url: "/projects/GONE", expect: ["No project called “GONE”. It may have been renamed or removed.", "All projects"] },
     roadmap: { url: "/roadmaps/gone", expect: ["No roadmap called “gone”. It may have been renamed or deleted.", "All roadmaps"] },
     "pack-page": { url: "/packs/gone/page", expect: ["There is no page “page” in a pack “gone”. Either may have been renamed or removed.", "Look in Versions and updates"] },
   },
 };
 
 // ---- a page that breaks ----------------------------------------------------------------------------------
-/** A component breaks when the browser draws it: whatever piece of the script brings it, it comes changed. */
-const broken = (name, text) => (page) => page.addInitScript(([name, text]) => {
-  const mistake = () => { throw new Error(text); };
-  const changed = new WeakSet();
-  const all = (self.webpackChunk_N_E = []);
-  let { push } = all;
-  // The app puts its own `push` in this place, and keeps the one that it finds there.
-  Object.defineProperty(all, "push", {
-    set: (own) => { push = own; },
-    get: () => { const now = push; return (piece) => {
-      if (!changed.has(piece)) for (const [id, make] of Object.entries(piece[1])) piece[1][id] = (module, ...rest) => {
-        make(module, ...rest);
-        if (module.exports && Object.hasOwn(module.exports, name)) module.exports = Object.create(module.exports, { [name]: { value: mistake } });
-      };
-      changed.add(piece);
-      return now.call(all, piece);
-    }; },
-  });
-}, [name, text]);
-const IN_PAGE = "A made-up mistake in this page", IN_FRAME = "A made-up mistake in the frame";
-
 export const S10 = {
   url: "/tasks",
   write,
   states: {
-    default: { before: broken("TasksList", IN_PAGE), breaks: IN_PAGE, expect: ["This page could not be shown", "Go to Overview"] },
+    default: { before: broken("TasksList", IN_PAGE), breaks: IN_PAGE, expect: [/^Dodd could not show this page\. /, "Go to Overview"] },
     "one-page": "the same as default",
-    "whole-app": { before: broken("Shell", IN_FRAME), breaks: IN_FRAME, expect: ["The dashboard could not start this page", "Reload from Overview"] },
+    details: { before: broken("TasksList", IN_PAGE), breaks: IN_PAGE, act: ({ page }) => page.locator("summary").filter({ hasText: "Details" }).click(), expect: [IN_PAGE, "Copy details"] },
+    "whole-app": { before: broken("Shell", IN_FRAME), breaks: IN_FRAME, expect: [/^Dodd could not show this page\. .* restart Dodd on its computer/, "Go to Overview"] },
     "not-reachable": "waits for a word on a dashboard that does not answer (RD-70)",
     restarting: "the same as restart of P28",
   },

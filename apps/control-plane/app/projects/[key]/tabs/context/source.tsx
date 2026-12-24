@@ -24,7 +24,7 @@ export function WaitingRow({ update: { id, title, effect, waitingSince, state } 
   return (
     <Row
       as={Link} href={`/review?item=${encodeURIComponent(id)}`} title={title} note={effect}
-      meta={[waitingSince ? <Time key="since" value={waitingSince} {...clock} format="ago" exact="row" /> : null, <Icon key="away" name="chevron-right" />]} status={state.role === "info" ? undefined : { kind: "attention", label: state.word }}
+      meta={[waitingSince ? <Time key="since" value={waitingSince} {...clock} format="ago" exact="row" /> : null]} status={state.role === "info" ? undefined : { kind: "attention", label: state.word }} actions={<Icon name="chevron-right" />}
     />
   );
 }
@@ -66,7 +66,8 @@ function Source({ source, level }: { source: OpenedSource; level: 2 | 3 }) {
     <>
       <div className="dodd-panel-section" data-part="source">
         {why ? <InlineAlert tone="error" text="This source can't be shown" sources={[{ name: path, reason: why }]} /> : null}
-        <Revision source={source} />
+        {/* Right after an alert it would be drawn as the alert's own fold. */}
+        <div><Revision source={source} /></div>
       </div>
       {waiting.length ? <PanelSection title="Waiting updates" count={waitingCount(waiting)} level={level}><RowList label="Waiting updates of this source">{waiting.map((u) => <WaitingRow key={u.id} update={u} />)}</RowList></PanelSection> : null}
       {why ? null : (

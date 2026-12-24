@@ -73,6 +73,8 @@ async function main() {
     const reports = await loadHealthProblem("reports-unread");
     assert.deepEqual([reports.count, reports.more, reports.items.map((i) => i.title)], [3, 0, ["Backup report", "Daily brief for NOVA", "Weekly review of ATLAS"]], "the oldest first");
     assert.match(reports.fixes, /^You /);
+    const types = await Promise.all(["reports-unread", "lessons", "mission-status", "inbox-old", "roadmaps", "project-files"].map(async (id) => (await loadHealthProblem(id)).items[0]!.type));
+    assert.deepEqual(types, ["Report", "Lesson", "Mission", "Note", "Roadmap", "Project"], "each says what kind of record it is");
     assert.ok(reports.items.every((i) => i.href?.startsWith("/library?item=ops-runs") && i.since));
     assert.deepEqual((await loadHealthProblem("wiki-links")).items.map((i) => i.detail), ["[[orbit-plan]] names no page", "[[helix-plan]] names no page"]);
     for (const { id, count } of first.rows) assert.equal((await loadHealthProblem(id)).items.length, count, id);

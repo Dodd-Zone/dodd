@@ -87,7 +87,7 @@ flow("overview.page", { server: "empty" }, async ({ page, phone, go, shot }) => 
   assert.match(await rowsOf(page, "projects").first().innerText(), /ATLAS[\s\S]*Payments platform/);
   assert.equal(await part(page, "projects").getByRole("link", { name: "and 4 quieter projects" }).getAttribute("href"), "/projects");
   assert.ok((await rowsOf(page, "coming").allInnerTexts()).some((t) => t.includes("Roadmap step: Multi-currency settlement cutover")));
-  assert.match(await part(page, "health").innerText(), /45 of 48 ok in 24h[\s\S]*Nightly review[\s\S]*Usage report[\s\S]*Check result[\s\S]*Link check · failed (yesterday )?\d\d:\d\d, ok since[\s\S]*3 current/);
+  assert.match(await part(page, "health").innerText(), /45 of 48 ok in 24h[\s\S]*Nightly review[\s\S]*Usage report · a tool was refused, check the result[\s\S]*Link check · failed (yesterday )?\d\d:\d\d, ok since[\s\S]*3 current/);
   assert.equal(await part(page, "health").locator(".dodd-run-dots").getAttribute("aria-label"), "The last run of each job, 4 runs: 2 ok, 1 failed, 1 degraded");
   assert.match(await part(page, "health").getByRole("link", { name: /^Nightly review/ }).getAttribute("href"), /^\/system\?job=nightly-review&run=\d+$/, "the failure leads to its run");
   assert.doesNotMatch(await part(page, "health").innerText(), /degraded/i);
@@ -124,7 +124,7 @@ flow("overview.quiet", { server: "empty" }, async ({ page, go, shot }) => {
     assert.equal(await value(page, label), "0", label);
     assert.equal(await number(page, label).getAttribute("data-tone") ?? "neutral", "neutral", `${label}: 0 has no colour`);
   }
-  for (const words of ["No project needs attention", "and 10 quieter projects", "Nothing is due in the next 7 days", "All healthy", "No release, mission, roadmap step or agent task was finished since yesterday"]) await page.getByText(words).waitFor();
+  for (const words of ["No project needs attention", "All 10 projects", "Nothing is due in the next 7 days", "All healthy", "No release, mission, roadmap step or agent task was finished since yesterday"]) await page.getByText(words).waitFor();
   assert.equal(await page.locator(".dodd-overview .dodd-alert").count(), 0);
   await expectAccessible(page);
 });
@@ -435,6 +435,13 @@ flow("overview.late", { server: "empty" }, async ({ page, go, shot }) => {
   await late(page).getByText("Not updated for 6 min").waitFor();
   await shot("late");
   const retry = late(page).getByRole("button", { name: "Retry" });
+  if (page.viewportSize().width < 700) {
+    const end = (l) => l.evaluate((e) => { const words = document.createRange(); words.selectNodeContents(e); return words.getBoundingClientRect().right; });
+    const [title, word, target, said] = [await end(page.locator(".topbar h1")), await end(retry.locator("[data-part='label']")), await retry.boundingBox(), await late(page).getByText("Not updated for 6 min").boundingBox()];
+    assert.ok(Math.abs(title - word) <= 8, `Retry ends where the title ends: ${title}, ${word}`);
+    assert.ok(target.width >= 44 && target.height >= 44, "as large as a finger");
+    assert.ok(target.x - said.x - said.width <= 16, "and it stands beside its line");
+  }
   await retry.press("Enter");
   await eventually(async () => assert.equal(await retry.isEnabled(), true));
   assert.equal(await value(page, "Due today"), "5", "without an answer the page keeps what it has");
