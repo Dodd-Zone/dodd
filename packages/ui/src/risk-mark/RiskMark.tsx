@@ -3,11 +3,12 @@ import { Icon } from '../icons/Icon.tsx';
 
 const RISKS = {
   public: { icon: 'world', label: 'Posts publicly' },
+  posted: { icon: 'world', label: 'Posted publicly' },
   outside: { icon: 'file-export', label: 'Writes outside the workspace' },
 } as const;
 
 export interface RiskMarkProps {
-  /** `public`: other people will see it. `outside`: it changes files outside the workspace. */
+  /** `public`: other people will see it. `posted`: they can already. `outside`: it changes files outside the workspace. */
   risk: keyof typeof RISKS;
   className?: string;
 }
