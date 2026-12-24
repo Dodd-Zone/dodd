@@ -241,6 +241,16 @@ flow("packs.height", { server: "empty" }, async ({ page, phone, go }) => {
     assert.equal(await inside(page).locator("summary").evaluate((e) => e === e.ownerDocument.activeElement), true, "the focus stays");
     await page.keyboard.press("Enter");
     await settledAt(page, (at) => at.height === short.height);
+    // A mark for a place is no link: a fold that has one in its heading, or stands in one that is never closed, opens by a press.
+    for (const html of [
+      `<details><summary><a name="part">More of it</a></summary><div style="height:1800px">Folded</div></details>`,
+      `<a name="part"><details><summary>More of it</summary><div style="height:1800px">Folded</div></details>`,
+    ]) {
+      await show(html);
+      await settledAt(page, (at) => at.height < 200);
+      await inside(page).getByText("More of it").click();
+      await settledAt(page, (at) => at.over === 0 && at.height > 1800);
+    }
     // The same in a part that floats, which the body's own size doesn't tell.
     await show(`<div style="float:left"><details><summary>More of it</summary><div style="height:1800px">Folded</div></details></div>`);
     await settledAt(page, (at) => at.height === short.height);

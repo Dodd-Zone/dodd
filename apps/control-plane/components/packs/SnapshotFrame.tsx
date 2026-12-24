@@ -21,7 +21,8 @@ const plain = (doc: Document): Document =>
 
 /**
  * The address of the link that was pressed; undefined for a press on anything else. A link can stand in a picture (SVG) or a formula, too.
- * Null for a link that has none written: an animation in a picture can give it one, which only the browser knows.
+ * Null for a link in a picture that has none written: an animation can give it one, which only the browser knows. In the text a link without an
+ * address is a mark for a place, and a fold or a field can stand in it.
  */
 function linkOf(e: Event): string | null | undefined {
   let link: null | undefined;
@@ -31,7 +32,7 @@ function linkOf(e: Event): string | null | undefined {
     if (!named && at.namespaceURI !== "http://www.w3.org/1998/Math/MathML") continue;
     const href = at.getAttribute("href") ?? at.getAttributeNS("http://www.w3.org/1999/xlink", "href");
     if (href !== null) return href;
-    if (named) link = null;
+    if (named && at.namespaceURI === "http://www.w3.org/2000/svg") link = null;
   }
   return link;
 }
