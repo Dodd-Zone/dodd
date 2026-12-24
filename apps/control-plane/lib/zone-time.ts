@@ -1,11 +1,9 @@
 // Dates and times in the workspace's time zone: the zone of the machine that holds the workspace, the one
 // workspaceToday() counts days in (lib/data/tasks.ts). The browser may be in another zone; every "today",
-// overdue check, capture time and day group goes through these helpers with that zone, so the server render
+// overdue check and capture time goes through these helpers with that zone, so the server render
 // and the browser agree. Pure and client-safe; pinned by scripts/zone-time.selftest.ts.
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const MONTHS_LONG = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 /** The zone if Intl can use it, else undefined. Node reports an unreadable TZ ("garbage", "UTC+4") as
  *  "Etc/Unknown", which Intl then refuses with a RangeError. */
@@ -100,31 +98,4 @@ export function zoneLabel(at: Date | string | number, timeZone?: string): string
 export function shortDay(day: string, today: string): string {
   const [y, m, d] = day.split("-").map(Number);
   return `${d} ${MONTHS[m - 1]}${day.slice(0, 4) !== today.slice(0, 4) ? ` ${y}` : ""}`;
-}
-
-/** A list group for the day an item belongs to, counted in the workspace's days: "Today · 15 Dec",
- *  "Yesterday · 14 Dec", "Sat 13 Dec" within a week (or ahead of today), then the month ("November", "December 2025"). The key
- *  sorts newest first as a string. */
-export function dayGroup(day: string, today: string): { key: string; label: string } {
-  const days = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${day}T00:00:00Z`)) / 86_400_000);
-  if (Number.isNaN(days)) return { key: "0000", label: "Date unknown" };
-  if (days === 0) return { key: day, label: `Today · ${shortDay(day, today)}` };
-  if (days === 1) return { key: day, label: `Yesterday · ${shortDay(day, today)}` };
-  // Within the past week, or after today (a clock that ran fast): its weekday and date, never a month group.
-  if (days < 7) return { key: day, label: `${DAYS[new Date(`${day}T00:00:00Z`).getUTCDay()]} ${shortDay(day, today)}` };
-  const month = MONTHS_LONG[Number(day.slice(5, 7)) - 1];
-  return { key: day.slice(0, 7), label: day.slice(0, 4) === today.slice(0, 4) ? month : `${month} ${day.slice(0, 4)}` };
-}
-
-/** Rows grouped by the workspace day of their own instant (`at`), newest group first, rows in their given
- *  order: a session resumed today that started on the 10th sits under the 10th (V60-68). */
-export function groupByDay<R>(rows: R[], at: (row: R) => string | undefined, today: string, timeZone?: string): { key: string; label: string; rows: R[] }[] {
-  const groups = new Map<string, { key: string; label: string; rows: R[] }>();
-  for (const row of rows) {
-    const when = at(row);
-    const g = when && !Number.isNaN(Date.parse(when)) ? dayGroup(dateInZone(when, timeZone), today) : { key: "0000", label: "Date unknown" };
-    if (!groups.has(g.key)) groups.set(g.key, { ...g, rows: [] });
-    groups.get(g.key)!.rows.push(row);
-  }
-  return [...groups.values()].sort((a, b) => (a.key < b.key ? 1 : a.key > b.key ? -1 : 0));
 }
