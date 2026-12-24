@@ -1,7 +1,7 @@
 // The Context tab reads what agents are given of the project at once, and the updates to it beside that: listing them takes longest.
 
 import { WORKSPACE_ROOT } from "@/lib/config";
-import { readKnowledge, readSource, type ProjectKnowledge, type SourceText } from "@/lib/data/project-context";
+import { openUpdates, readKnowledge, readSource, type ProjectKnowledge, type SourceText } from "@/lib/data/project-context";
 import { loadReviewHistory } from "@/lib/data/review-history";
 import { readStores } from "@/lib/data/review-queue";
 import { renderMarkdown } from "@/lib/markdown";
@@ -11,6 +11,7 @@ import { recordLoader } from "@/lib/pages/record-view";
 import { counted } from "@/lib/pages/words";
 import type { ReviewHistoryRow } from "@/lib/review-history";
 import { isCounted, reviewItem, updateWaits, type ReviewQueueItem } from "@/lib/review-queue";
+import { readReviewInput } from "@/lib/review-reader";
 import type { CleanHtml } from "@dodd/ui/document/html";
 
 /** How many decided updates stand under Recent. */
@@ -28,7 +29,7 @@ export interface ContextView extends Omit<ProjectKnowledge, "unread"> {
 
 /** Updates that wait, of this project. */
 async function waitingOf(key: string): Promise<{ items: (WaitingUpdate & { paths: string[] })[]; unread: PageError[] }> {
-  const { records, unread } = await readStores("update");
+  const { records, unread } = await readStores("update", { shared: readReviewInput(WORKSPACE_ROOT, openUpdates(WORKSPACE_ROOT)) });
   let damaged = 0;
   const items = records.flatMap((r) => {
     if (r.kind !== "update" || !updateWaits(r.record.update)) return [];

@@ -57,7 +57,7 @@ function removalOf(key: string): Removal {
 /** Only what is really missing: a project without a file is a whole project, too. */
 const hintOf = (oldFile: string | undefined) =>
   oldFile
-    ? `Its file ${oldFile} is an older Worktrees profile, which has no logo, repositories or tabs of its own for this page. Those need a project file: with "version: 1", "key" and "name", and for each repository an "id" and a "remote".`
+    ? `This project's file is in an older form: ${oldFile}. For a logo, repositories and tabs of its own here, ask an agent to bring the file up to date.`
     : "This project is kept in the task settings. A logo, repositories and tabs of its own need a file: content/projects/<name>/project.yaml.";
 
 const load = pageLoader("Settings", {} as SettingsView, (key: string) => {
