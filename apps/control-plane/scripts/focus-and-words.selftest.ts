@@ -830,3 +830,11 @@ test("Back closes the list that is open, then the sheet it is in, and a panel be
     Reflect.deleteProperty(globalThis, "CloseWatcher");
   }
 });
+
+test("a long title is cut between two characters, never inside one", async () => {
+  const { named } = await import("@/lib/pages/words");
+  assert.equal(named(`${"a".repeat(78)}🙂 and more`), `“${"a".repeat(78)}🙂…”`);
+  assert.equal(named(`${"a".repeat(78)}👩‍🚀 and more`), `“${"a".repeat(78)}👩‍🚀…”`);
+  assert.equal(named("🙂".repeat(80)), `“${"🙂".repeat(80)}”`);
+  assert.equal(named(`${"a".repeat(78)} bcd`), `“${"a".repeat(78)}…”`);
+});

@@ -47,7 +47,7 @@ export interface NameRecord {
   at: number;
 }
 /** A record with its names folded once, when it is loaded. */
-export interface PreparedName extends NameRecord { folded: string; foldedKeys: string[] }
+export interface PreparedName extends NameRecord { folded: string; foldedKeys: string[]; /** The title as the query that names it whole. */ whole: string }
 
 const ASCII = /^[\x00-\x7f]*$/;
 
@@ -69,7 +69,7 @@ export function fold(text: string): { text: string; map: [from: number, to: numb
 }
 
 export function prepareName(record: NameRecord): PreparedName {
-  return { ...record, folded: fold(record.title).text, foldedKeys: record.keys.filter(Boolean).map((k) => fold(k).text) };
+  return { ...record, folded: fold(record.title).text, whole: fold(cleanQuery(record.title)).text, foldedKeys: record.keys.filter(Boolean).map((k) => fold(k).text) };
 }
 
 /** A query as it is searched: at most 100 characters, one space between words. */
@@ -90,7 +90,7 @@ const WHOLE_NAME = -1;
 const NAMED: readonly NameKind[] = ["project", "mission", "roadmap"];
 
 function rankOf(name: PreparedName, query: string, words: string[]): number | null {
-  if (name.folded === query && NAMED.includes(name.kind)) return WHOLE_NAME;
+  if (name.whole === query && NAMED.includes(name.kind)) return WHOLE_NAME;
   if (name.foldedKeys.includes(query)) return 0;
   if (name.folded.startsWith(query)) return 1;
   if (words.every((w) => wordStart(name.folded, w) >= 0)) return 2;
@@ -102,7 +102,9 @@ function rankOf(name: PreparedName, query: string, words: string[]): number | nu
 function matchesOf(name: PreparedName, rank: number, query: string, words: string[]): NameHit["match"] {
   const found: [number, number][] = rank === 2
     ? words.map((w) => [wordStart(name.folded, w), w.length] as [number, number])
-    : name.folded.includes(query) ? [[name.folded.indexOf(query), query.length]] : [];
+    : name.folded.includes(query) ? [[name.folded.indexOf(query), query.length]]
+    // Written with other spaces than the query.
+    : rank === WHOLE_NAME ? [[0, name.folded.length]] : [];
   const { map } = fold(name.title);
   const parts = found.map(([at, length]): [number, number] => (map ? [map[at][0], map[at + length - 1][1]] : [at, at + length])).sort((a, b) => a[0] - b[0]);
   const joined: [number, number][] = [];
@@ -120,6 +122,8 @@ const byRank = (a: Ranked, b: Ranked) => byState(a, b) || b.name.at - a.name.at;
 /** The order of two kinds, by the best hit of each. */
 const byBest = (a: Ranked, b: Ranked) => byState(a, b) || (a.rank === WHOLE_NAME ? 0 : b.name.at - a.name.at);
 const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+/** "Step 2" before "Step 10". */
+const numbered = new Intl.Collator("en", { numeric: true });
 
 /** The hits of a query, by kind. An empty query has none. */
 export function searchNames(names: readonly PreparedName[], { q, limit = NAME_LIMIT, kind }: NameQuery): NameSearch["groups"] {
@@ -136,7 +140,7 @@ export function searchNames(names: readonly PreparedName[], { q, limit = NAME_LI
     else found.set(name.kind, [{ name, rank }]);
   }
   return [...found.entries()]
-    .map(([group, list]) => ({ group, list: list.sort((a, b) => byRank(a, b) || byText(a.name.folded, b.name.folded) || byText(a.name.id, b.name.id)) }))
+    .map(([group, list]) => ({ group, list: list.sort((a, b) => byRank(a, b) || numbered.compare(a.name.folded, b.name.folded) || byText(a.name.id, b.name.id)) }))
     .sort((a, b) => byBest(a.list[0], b.list[0]) || NAME_KINDS.indexOf(a.group) - NAME_KINDS.indexOf(b.group))
     .map(({ group, list }) => ({
       kind: group,

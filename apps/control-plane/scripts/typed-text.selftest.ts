@@ -703,6 +703,27 @@ test("an earlier note that is found saved while the dialog opens doesn't close i
   assert.equal(document.querySelector("#capture [role=status]")!.textContent, "Note: The earlier note is saved.");
 });
 
+test("Feedback opened again has nothing of the last opening from its first drawing on", async () => {
+  const { React, open, act } = await parts;
+  const { FeedbackDialog } = await import("@/components/shell/FeedbackDialog");
+  const { recentErrors, recordError } = await import("@/lib/page-errors");
+  const form = await open(), drawn: string[] = [];
+  /** What stands there as soon as it is drawn, before any effect. */
+  const Look = () => { React.useLayoutEffect(() => { drawn.push([document.querySelector(".dodd-feedback")?.textContent, ...[...document.querySelectorAll("textarea")].map((e) => e.value)].join("\n")); }); return null; };
+  const show = (from: string | null) => form.draw(React.createElement(React.Fragment, null, React.createElement(FeedbackDialog, { from, nav: [], onClose: () => {} }), React.createElement(Look)));
+  await show("/tasks");
+  await type("What happened", "The list is empty.");
+  await press("Cancel");
+  assert.match(document.body.textContent!, /Discard what you typed\?/);
+  await show(null);
+  await act(() => recordError(new Error("made up")));
+  drawn.length = 0;
+  await show("/tasks");
+  assert.match(drawn[0]!, /What happened/);
+  assert.doesNotMatch(drawn[0]!, /Discard what you typed/);
+  assert.ok(drawn[0]!.includes(recentErrors().at(-1)!), "and the errors of the page since then are in its details");
+});
+
 test("a page keeps the name of its tab to itself, so that a tab duplicated from it is another one", async () => {
   await import("@/lib/typed-text");
   page.dispatchEvent(new page.Event("pageshow"));
