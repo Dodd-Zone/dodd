@@ -388,6 +388,15 @@ test("a note of which only the answer was lost counts as saved and is not offere
   nothingSent();
 });
 
+test("an answer without the note's id is not called saved: the Inbox is asked", async () => {
+  await capture();
+  await (await send("Buy oats.")).answer({}, 200);
+  await waiting("/api/inbox").answer({ notes: [], skipped: [] });
+  assert.equal(captureBox()!.value, "Buy oats.");
+  assert.match(dialogSays(), /not among the waiting notes/);
+  assert.doesNotMatch(pageSays(), /Saved to Inbox ·/);
+});
+
 test("while the Inbox can't be read, it says that it isn't known, and looks again before anything is sent", async () => {
   await capture();
   await (await send("Buy oats.")).drop();

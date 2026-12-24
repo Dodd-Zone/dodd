@@ -162,7 +162,10 @@ export function CaptureModal() {
       const sent = { text: value, tab: tabId(), since: Date.now() };
       setOut(sent);
       try {
-        saved((await captureToInbox(value, "capture")).id, sent);
+        const made = await captureToInbox(value, "capture");
+        // An answer without the note's id says nothing about it: the Inbox is asked, as when no answer came.
+        if (!made?.id) throw new Error("The dashboard's answer could not be read.");
+        saved(made.id, sent);
       } catch (err) {
         const why = whyOf(err);
         // A refusal saved nothing. After anything else it may have been saved, with only the answer lost.

@@ -55,10 +55,14 @@ function Text({ title, text, level }: { title: string; text: string } & At) {
 
 function Picture({ id }: { id: string }) {
   const [broken, setBroken] = useState(false);
-  if (broken) return <p className="dodd-none">The picture can&apos;t be read.</p>;
   return (
-    // eslint-disable-next-line @next/next/no-img-element -- a picture of the workspace, not one to optimise
-    <img className="feedback-picture" src={`/api/feedback/${id}/image`} alt="The picture attached to the report" onError={() => setBroken(true)} />
+    <figure className="feedback-image">
+      <figcaption>Image</figcaption>
+      {broken ? <p className="dodd-none">The picture can&apos;t be read.</p> : (
+        // eslint-disable-next-line @next/next/no-img-element -- a picture of the workspace, not one to optimise
+        <img className="feedback-picture" src={`/api/feedback/${id}/image`} alt="The picture attached to the report" onError={() => setBroken(true)} />
+      )}
+    </figure>
   );
 }
 
@@ -95,14 +99,17 @@ function RejectUnread({ id, digest }: { id: string; digest: string }) {
   }, "The report was not rejected");
   return (
     <RecordFooter>
-      {error ? <InlineAlert tone="error" text={error} /> : null}
-      {record?.current ? (
-        <InlineConfirm
-          record={id} tone="destructive" layout="stacked" busy={busy} busyLabel="Rejecting…"
-          question="Delete this report for good? It can't be read, so there is no copy of it." confirmLabel="Reject" onConfirm={reject}
-          trigger={<Button variant="destructive">Reject</Button>}
-        />
-      ) : null}
+      {/* A column with room between: the button's focus ring stays clear of the error. */}
+      <div className="feedback-foot">
+        {error ? <InlineAlert tone="error" text={error} /> : null}
+        {record?.current ? (
+          <InlineConfirm
+            record={id} tone="destructive" layout="stacked" busy={busy} busyLabel="Rejecting…"
+            question="Delete this report for good? It can't be read, so there is no copy of it." confirmLabel="Reject" onConfirm={reject}
+            trigger={<Button variant="destructive">Reject</Button>}
+          />
+        ) : null}
+      </div>
     </RecordFooter>
   );
 }
