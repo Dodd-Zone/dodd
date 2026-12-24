@@ -22,8 +22,4 @@ summary: "A project's own reports and app show what is in the file now, take the
 **Both**
 - A report or app that has just opened takes presses. Before, it now and then did nothing until you loaded it again.
 - A link that Dodd can't open says what to do. A plain `http:` address is shown, with a button to copy it.
-
-**From 0.65**
-- A page of a project with the id `missions`, `roadmaps`, `context` or `configuration`, which are Dodd's own tabs now, keeps its name and its place under another id, and the project page says so.
-- An HTML file in the project's folder with such a name, such as `missions.html`, has another id too; `ui.defaultTab` still leads to it.
 - A project that opens with a page that can't be shown says why the Overview is there.
