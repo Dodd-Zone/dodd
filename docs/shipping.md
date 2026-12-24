@@ -582,7 +582,7 @@ repository's "Allow auto-merge" setting) and needs the reporter job running ("Se
    runner was assigned, so the job also reads the run's jobs
    (`ops/scripts/ci-summary.mjs`) and fails when a `checks` leg the run must have (Node 26 on a PR;
    24 and 26 otherwise) is missing or not success, or when a dashboard job the selected groups call for is
-   missing, skipped or not success (`checks-dashboard`, `dashboard-e2e-1` to `-4` and `dashboard-e2e` for
+   missing, skipped or not success (`checks-dashboard`, `checks-dashboard-2`, `dashboard-e2e-1` to `-6` and `dashboard-e2e` for
    `dashboard`, `checks-dashboard-scripts` for `scripts`). Every new job of `ci.yml` goes into its `needs`.
    When GitHub can't be reached or answers with a 5xx, it asks again twice, within two minutes;
    a list that shows a red or missing job, and a 4xx, fail at once.
@@ -1195,7 +1195,7 @@ Then, in order:
    attempt to find passing CI for the exact checked-out `HEAD`. Reuse requires
    a completed, successful push run of `.github/workflows/ci.yml` on `stage`
    in which successful jobs for that commit (`checks`, `checks-scripts`,
-   `checks-dashboard` and `checks-dashboard-scripts` run in parallel) together ran each command in the local replay.
+   `checks-dashboard`, `checks-dashboard-2` and `checks-dashboard-scripts` run in parallel) together ran each command in the local replay.
    When `HEAD` is a merge-train landing (`Merge train/<n>: ...` with the same tree
    as its second parent, the train head) or a train head itself, a passed push run
    of that train head on `train/<n>`, checked the same way, counts too ("Merge

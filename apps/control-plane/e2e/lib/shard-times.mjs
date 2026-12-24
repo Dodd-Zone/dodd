@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // A new SECONDS table for shard.mjs, run by hand when the browser parts of CI have become uneven. No network and no login:
-// save the logs of the four dashboard-e2e jobs of the last five green runs into one folder (*.log), then
+// save the logs of all the dashboard-e2e jobs of the last five green runs into one folder (*.log), then
 //
 //   node apps/control-plane/e2e/lib/shard-times.mjs <folder>
 //
