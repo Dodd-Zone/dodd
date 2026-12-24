@@ -33,6 +33,9 @@ export type ProjectTab<V extends object = object> = TabBase<V> & (
 /** The tab for the table, which holds tabs of every kind of data. The page only ever hands a tab what its own `load` gave. */
 export const projectTab = <V extends object>(tab: ProjectTab<V>) => tab as unknown as ProjectTab;
 
+/** Why a project has no tabs of its own though it has a file, and the way to them. The same sentence in Settings and at the address of a tab. */
+export const olderFile = (file: string) => `This project's file is in an older form: ${file}. For a logo, repositories and tabs of its own here, ask an agent to bring the file up to date.`;
+
 /**
  * Which tab opens: the one of the address, else the one that the project opens with, or none and `why`. One that can't show its page
  * (`closed`) says so in its own place, but no project opens there by itself. `moved`: ids that a page of the project had before.
