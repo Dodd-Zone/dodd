@@ -45,17 +45,18 @@ export function removesAnything(old: TaskSettings, saved: TaskSettings, remap: S
     || Object.keys(remap.projects ?? {}).some((label) => !findProject(saved, label));
 }
 
-/** What one task, as it is now, needs under the saved settings. */
+/** What one task, as it is now, needs under the saved settings: only a value that this save removes, or that the request names, moves. Any other
+ *  one that is in no list stays as it is. It may be a task that an earlier save left behind, and only a person knows where that belongs. */
 export function planTask(t: Task, old: TaskSettings, saved: TaskSettings, remap: SettingsRemap): { moves: PlannedMove[] } {
   const moves: PlannedMove[] = [];
   const add = (kind: MoveKind, stored: string, to: string | null, from = stored) => moves.push({ kind, from, stored, to });
-  if (!hasStatus(saved, t.status)) {
-    const to = asked(remap.statuses, t.status);
-    add("status", t.status, to && hasStatus(saved, to) ? to : defaultStatus(saved));
+  const toStatus = asked(remap.statuses, t.status);
+  if (!hasStatus(saved, t.status) && (hasStatus(old, t.status) || toStatus !== undefined)) {
+    add("status", t.status, toStatus && hasStatus(saved, toStatus) ? toStatus : defaultStatus(saved));
   }
-  if (t.priority && !hasPriority(saved, t.priority)) {
-    const to = asked(remap.priorities, t.priority);
-    add("priority", t.priority, to && hasPriority(saved, to) ? to : null);
+  const toPriority = t.priority ? asked(remap.priorities, t.priority) : undefined;
+  if (t.priority && !hasPriority(saved, t.priority) && (hasPriority(old, t.priority) || toPriority !== undefined)) {
+    add("priority", t.priority, toPriority && hasPriority(saved, toPriority) ? toPriority : null);
   }
   const label = t.project;
   if (label && !findProject(saved, label)) {

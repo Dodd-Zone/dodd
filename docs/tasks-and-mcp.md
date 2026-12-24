@@ -24,15 +24,17 @@ path. Project-context validation also reports that file.
 A save that drops a status, priority or project moves the tasks that used it:
 to the replacement, else to the default status, no priority or no project. A
 project that only gets a new name keeps its tasks. A label that is free text is
-never touched.
+never touched. A status or priority that was in no list before the save moves
+only when `remap` names it.
 
 A task that can't be moved stops no other one. After the moves the tasks are read
 once more, and every task that still holds a removed value is named in
 `notMoved` with where it was to go: the file is in use or damaged, the task was
 changed or made during the save, or the file is not the one of the id it names.
 Nothing is stored for later: **send the same `remap` again** to finish. The remap
-may name ids and labels no setting has any more; a project entry with `""` as its
-target clears the label. Add each `notMoved` project `from` as an entry when a
+may name ids and labels no setting has any more; a project or priority entry with
+`""` as its target clears it. Add an entry for each `notMoved` value that the first
+request did not name. Add each `notMoved` project `from` as an entry when a
 task stores something other than the removed key. A save that was cut short after
 writing the settings is finished the same way, with the same body.
 
