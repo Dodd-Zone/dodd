@@ -60,8 +60,28 @@ export const P15 = {
     default: { expect: ["Support mail", "Partner forms", PAYOUT, /can't be read: Partner forms/, "read in part", FORM, "Owner decision"] },
     "source-partly": "the same as default: the frame's usual page has one source that was read only in part",
     "source-failed": { write: (kit) => write(kit, { alerts: { rows: [], cached: false, error: "The token was refused." } }, WITH_ALERTS), expect: [/can't be read: .*Release alerts/, PAYOUT] },
-    promoted: "waits for the second pull request of RD-57: the record has no button for a task yet",
-    record: { url: open, expect: ["Archive in Dodd", "Hides it here and in Review until it shows new activity. Nothing changes at the source.", "Open at Support mail"] },
+    promoted: {
+      url: "/inbound?record=mail%3Am-2",
+      change: ({ put }) => put("content/tasks/T-0900-payout-day.md", "---\nid: T-0900\ntitle: Answer the question about the payout day\nstatus: todo\nsource: \"inbound:mail:m-2\"\ncreated: 2026-12-22T09:00:00.000Z\nupdated: 2026-12-22T09:00:00.000Z\n---\n"),
+      expect: ["Answer the question about the payout day", "Open T-0900", "Archive in Dodd"],
+      never: "Make a task",
+    },
+    record: { url: open, expect: ["Make a task", "Archive in Dodd", "A task gets a copy of its text and a link back. Archiving hides it here and in Review until it shows new activity. Nothing changes at the source.", "Open at Support mail"] },
+    "task-fails": {
+      url: open,
+      act: async ({ page }) => {
+        await page.route("**/api/inbound/promote", (route) => route.fulfill({ status: 409, json: { error: "locked", reason: "busy" } }));
+        await settled(page);
+        await button(page, "Make a task").press("Enter");
+      },
+      expect: "No task was made: something else is writing tasks.",
+    },
+    "tasks-unread": {
+      url: open,
+      // The damaged file names an item: it may be this record's task.
+      change: ({ put }) => put("content/tasks/T-0901-damaged.md", "---\nid: T-0901\n<<<<<<< ours\nsource: \"inbound:mail:m-1\"\n=======\ntitle: b\n>>>>>>> theirs\n---\n"),
+      expect: [/This record may have a task already: A task file can.t be read/, "Make a task"],
+    },
     loading: { hold: PAYOUT, expect: "Loading records", never: PAYOUT },
     empty: { write: (kit) => write(kit, { mail: { rows: [] }, forms: { rows: [] } }), expect: "Nothing arrived" },
     "no-match": { url: "/inbound?q=nothing-like-it", expect: ["No records match these filters", "Clear filters"] },
