@@ -1,14 +1,16 @@
 // listAllUpdates(): every registered project's proposals in one read-only pass.
 //
-// listUpdates builds a full snapshot (frontmatter discovery included) for each project and
-// three or four more for each record, so listing many projects took 19-24 s on a real
-// workspace (14 projects, 21 records), synchronously. listAllUpdates builds one snapshot.
+// listUpdates builds a snapshot for each project and one or two more for each record (all with the
+// whole frontmatter discovery when this was written: listing many projects took 19-24 s on a real
+// workspace of 14 projects and 21 records). listAllUpdates builds one snapshot.
 // These checks pin:
 //   - the same status listUpdates gives, for every state the engine can produce;
 //   - the cost, as snapshot counts through the `onSnapshot` seam, not timing alone: one
 //     snapshot and no frontmatter discovery when the registry places every record, and a
 //     discovered snapshot built at most once when it cannot;
 //   - a record on a frontmatter-discovered source still listed correctly;
+//   - one update by itself (getUpdate, and the list with `only`): the same counts;
+//   - that a discovery which looks for the updates' files alone says what the whole one says;
 //   - that nothing is written, locked or recovered, and that limits and the empty case hold;
 //   - a time bound on many records.
 import fs from "node:fs";
@@ -38,7 +40,7 @@ function make(name: string, discover = false) {
     registry.sources.push({ id, path: rel, owner: project }); save();
     return { id, file, rel };
   };
-  const service = (onSnapshot?: (discover: boolean) => void, onDiscover?: () => void) => createProjectContextService({ workspaceRoot: root, onSnapshot, onDiscover });
+  const service = (onSnapshot?: (discover: boolean) => void, onDiscover?: (only?: string[]) => void) => createProjectContextService({ workspaceRoot: root, onSnapshot, onDiscover });
   const stateDir = path.join(root, ".dodd", "knowledge-updates");
   const receipt = (id: string, body: unknown) => put(`.dodd/knowledge-updates/${id}.receipt.json`, JSON.stringify(body));
   return { root, put, registry, save, addSource, service, stateDir, receipt };
@@ -215,9 +217,78 @@ test("one snapshot and no frontmatter discovery when the registry places every r
   let legacyDiscoveries = 0;
   const legacy = x.service((d) => legacyCalls.push(d), () => legacyDiscoveries++);
   for (const project of ["AA", "BB", "CC"]) legacy.listUpdates({ project });
-  assert.ok(legacyCalls.length >= ids.length * 3, `listUpdates builds ${legacyCalls.length} snapshots for ${ids.length} records`);
-  assert.ok(legacyCalls.includes(true) && legacyDiscoveries >= ids.length, `and runs the discovery step ${legacyDiscoveries} times, which the seam sees`);
+  assert.deepEqual([legacyCalls.length, legacyDiscoveries], [3 + ids.length, 0], "listUpdates builds one per project and one per record");
   void svc;
+});
+
+/** What a read gives, or the code and the words of its refusal. */
+const outcome = (run: () => unknown) => { try { return run(); } catch (e) { assert.ok(e instanceof ProjectContextError, String(e)); return [e.code, e.message]; } };
+
+test("one update is read with one snapshot, and with a second one only where the registry can't place a file", () => {
+  const x = make("one", true), calls: boolean[] = [], looked: (string[] | undefined)[] = [];
+  const counted = (run: () => unknown) => { calls.length = looked.length = 0; const got = outcome(run); return [got, [...calls], [...looked]] as const; };
+  const svc = x.service((d) => calls.push(d), (only) => looked.push(only));
+  const note = x.put("content/missions/2026-01-01-alpha/README.md", "---\nproject: AA\n---\n# Alpha\nOriginal.\n");
+  const one = single(x, "AA", "one"), set = related(x, "BB", "set"), lost = related(x, "BB", "lost"), rel = "missions/2026-01-01-alpha/README.md";
+  const found = x.service().proposeUpdate({ project: "AA", sourceId: "2026-01-01-alpha", expectedDigest: hash(read(note)), text: read(note) + LINE, reason: "discovered" });
+  fs.rmSync(lost.files[1].file);
+  for (const { p } of [one, set]) assert.deepEqual(counted(() => svc.getUpdate({ project: p.project, proposalId: p.id })).slice(1), [[false], []], "listed in the registry");
+  const [got, ...cost] = counted(() => svc.getUpdate({ project: "AA", proposalId: found.id }));
+  assert.deepEqual([(got as { status: string }).status, ...cost], ["proposed", [false, true], [[rel]]]);
+  const [refused, ...tried] = counted(() => svc.getUpdate({ project: "BB", proposalId: lost.p.id }));
+  assert.deepEqual([(refused as string[])[0], ...tried], ["update_unavailable", [false, true], [lost.p.files.map((f) => f.path)]], "a file that is gone costs no more");
+  const [alone, ...listing] = counted(() => svc.listAllUpdates({ only: found.id }));
+  assert.deepEqual([(alone as { updates: unknown[] }).updates.length, ...listing], [1, [false, true], [[rel]]], "and listed alone the same way");
+});
+
+test("looking for the updates' files alone says what the whole discovery says, wherever they lie, and one update alone what the list says", () => {
+  const same = (x: Fixture, label: string) => {
+    const all = x.service().listAllUpdates();
+    for (const u of all.updates) {
+      const what = `${label}: ${u.reason}`, one = outcome(() => x.service().getUpdate({ project: u.project, proposalId: u.id })) as { status?: string };
+      assert.deepEqual(x.service().listAllUpdates({ only: u.id }).updates, [u], what);
+      assert.equal(one.status ?? "unavailable", u.status, what);
+      // The overview of a project is read with the whole discovery.
+      const whole = x.service().context({ project: u.project, maxChars: 16000 }), seen = whole.mode === "overview" ? whole.results.map((r) => r.source.path) : [];
+      if (u.status !== "declined") assert.equal(u.paths.every((p) => seen.includes(p)), u.status !== "unavailable", what);
+    }
+    return Object.fromEntries(all.updates.map((u) => [u.reason, u.status]));
+  };
+  assert.equal(Object.keys(same(states, "states")).length, Object.keys(want).length);
+
+  const x = make("places", true), tagged = (project: string, title: string) => `---\nproject: ${project}\n---\n# ${title}\n`;
+  const files: Record<string, string> = {
+    "missions/m-1/README.md": tagged("AA", "Mission"), "missions/m-1/sessions/s-1/summary.md": "# Takes the project of its mission\n", "missions/m-1/sessions/s-2/summary.md": tagged("AA", "Has its own"),
+    "missions/m-1/sessions/s-3/summary.md": "# Beside the others\n", "missions/none/sessions/s-1/summary.md": tagged("AA", "Its mission has none"), "projects/aa/deep/er/README.md": tagged("AA", "Deep"),
+    "missions/other/README.md": tagged("BB", "Another project's"), "missions/other/sessions/s-1/summary.md": tagged("AA", "In another project's mission"),
+  };
+  for (const [rel, text] of Object.entries(files)) x.put(`content/${rel}`, text);
+  const overview = x.service().context({ project: "AA" });
+  const sources = overview.mode === "overview" ? overview.results.map((r) => r.source) : [];
+  const own = Object.keys(files).filter((rel) => rel !== "missions/other/README.md");
+  for (const rel of own) {
+    const source = sources.find((s) => s.path === rel);
+    assert.ok(source, `${rel} is found`);
+    x.service().proposeUpdate({ project: "AA", sourceId: source.id, expectedDigest: hash(files[rel]), text: files[rel] + LINE, reason: rel });
+  }
+  const all = (status: string) => Object.fromEntries(own.map((rel) => [rel, status]));
+  assert.deepEqual(same(x, "found"), all("proposed"));
+  x.put("content/missions/m-1/README.md", tagged("BB", "Mission"));
+  assert.deepEqual(same(x, "the mission changed its project"), { ...all("proposed"), "missions/m-1/README.md": "unavailable", "missions/m-1/sessions/s-1/summary.md": "unavailable", "missions/m-1/sessions/s-3/summary.md": "unavailable" });
+  x.registry.discover.frontmatter = false; x.save();
+  assert.deepEqual(same(x, "nothing is discovered"), all("unavailable"));
+});
+
+test("listed alone, the numbers are about that update: another one that is damaged says nothing", () => {
+  const x = make("only"), { p } = single(x, "AA", "one"), gone = single(x, "CC", "gone"), bad = randomUUID();
+  fs.writeFileSync(path.join(x.stateDir, `${bad}.json`), "{");
+  x.put("content/tasks/settings.yaml", "projects:\n  - {key: AA, name: Atlas}\n  - {key: BB, name: Beacon}\n");
+  x.registry.sources = x.registry.sources.filter((s) => s.owner !== "CC"); x.save();
+  const only = (id: string) => { const { updates, ...rest } = x.service().listAllUpdates({ only: id }); return [updates.map((u) => u.id), rest]; };
+  assert.deepEqual(only(p.id), [[p.id], { total: 1, truncated: false }]);
+  assert.deepEqual(only(bad), [[], { total: 0, truncated: false, skipped: 1 }]);
+  assert.deepEqual(only(gone.p.id), [[], { total: 0, truncated: false, undecided: { unavailable: 0, unregistered: 1 } }]);
+  for (const none of [randomUUID(), "", "../settings", `${p.id}.receipt`]) assert.deepEqual(only(none), [[], { total: 0, truncated: false }], none);
 });
 
 test("records the registry cannot place cost one discovered snapshot in all, however many there are", () => {
@@ -226,12 +297,12 @@ test("records the registry cannot place cost one discovered snapshot in all, how
   const gone = ["g1", "g2", "g3", "g4"].map((label) => single(x, "BB", label));
   x.registry.sources = x.registry.sources.filter((item) => !gone.some((g) => g.s.id === item.id)); x.save();
   const calls: boolean[] = [];
-  let discoveries = 0;
-  const all = x.service((d) => calls.push(d), () => discoveries++).listAllUpdates();
+  const looked: (string[] | undefined)[] = [];
+  const all = x.service((d) => calls.push(d), (only) => looked.push(only)).listAllUpdates();
   assert.equal(all.updates.filter((u) => u.status === "unavailable").length, 4);
   assert.equal(calls.filter((d) => !d).length, 1, "one registry snapshot");
   assert.equal(calls.filter((d) => d).length, 1, "one discovered snapshot, not one per record");
-  assert.equal(discoveries, 1, "and the discovery step ran once");
+  assert.deepEqual(looked.map((only) => only?.sort()), [all.updates.map((u) => u.path).sort()], "and the discovery step ran once, for the files of the listed updates");
 });
 
 test("a record on a frontmatter-discovered source is listed with the same status as listUpdates", () => {
@@ -347,7 +418,7 @@ test("limit and truncation; no state folder is an empty list", () => {
   assert.deepEqual(empty, { updates: [], total: 0, truncated: false });
 });
 
-test("many records: one snapshot and well under a second or two, where listUpdates builds hundreds", () => {
+test("many records: one snapshot and well under a second or two, where listUpdates builds one for each", () => {
   const x = make("many", true);
   const n = 90;
   for (let i = 0; i < n; i++) single(x, ["AA", "BB", "CC"][i % 3], `m${i}`);
@@ -361,7 +432,7 @@ test("many records: one snapshot and well under a second or two, where listUpdat
   const legacyCalls: boolean[] = [];
   const legacy = x.service((d) => legacyCalls.push(d));
   for (const project of ["AA", "BB", "CC"]) legacy.listUpdates({ project, limit: 200 });
-  assert.ok(legacyCalls.length >= n * 3, `listUpdates built ${legacyCalls.length} snapshots for the same ${n} records`);
+  assert.equal(legacyCalls.length, 3 + n, "listUpdates builds one for each project and each record");
 });
 
 fs.rmSync(tmp, { recursive: true, force: true });

@@ -129,8 +129,9 @@ flow("typed.meanwhile", { server: "rw", kinds: ["desktop"] }, async ({ page, go 
     await task.getByRole("button", { name: "Creating…" }).waitFor();
     await line.press("Escape");
     await task.waitFor({ state: "detached" });
-    await page.getByRole("link", { name: "Inbox" }).first().click();
-    await page.waitForURL("**/inbox"); // before that, Back would leave the page before Tasks
+    // With the menu: a tab beside Tasks would take its entry.
+    await page.locator('.dodd-rail a[data-page="projects"]').click();
+    await page.waitForURL("**/projects"); // before that, Back would leave the page before Tasks
     await page.goBack();
     await page.waitForURL("**/tasks");
     await create.click();

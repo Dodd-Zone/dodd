@@ -29,7 +29,7 @@ import { isRefused, loadRoadmap, loadRoadmaps } from "@/lib/data/roadmaps";
 import { taskStore } from "@/lib/data/tasks";
 import { counted } from "@/lib/pages/words";
 import { pausedLine, pausedWords } from "@/lib/review-paused";
-import { readReviewInput, type ReviewSources } from "@/lib/review-reader";
+import { onlyUpdate, readReviewInput, type ReviewSources } from "@/lib/review-reader";
 import { isStaging } from "@/lib/staging";
 import { visible } from "@/lib/unseen";
 import { buildReviewQueue, clean, isAnswer, roadmapOwnerActions, type InboundRecord, type ReviewAskedBy, type ReviewEdit, type ReviewKind, type ReviewNotice, type ReviewOwnerAction, type ReviewQueue, type ReviewReach, type ReviewRecord, type ReviewSet, type ReviewTarget, type ReviewUnread } from "@/lib/review-queue";
@@ -42,6 +42,8 @@ export interface QueueOptions {
   inbound?: "cached";
   /** A caller's own read of the Review input, so it isn't read twice. */
   shared?: ReviewSources;
+  /** For the kind "update": reads the one with this id and no other, so `unread` is about it alone. */
+  update?: string;
   /** Told when a whole store couldn't be read (not one damaged record), so a caller doesn't keep the result. */
   storeFailed?: () => void;
   /** Leaves out the notices of a paused approval: they are never counted, and slow to read. */
@@ -117,7 +119,7 @@ export async function readStores(only?: ReviewKind, options: QueueOptions = {}):
     for (const u of skipped) unread.push({ source: "question", reason: `The question ${u.id} can't be shown: ${u.reason}.` });
   }, options.storeFailed);
 
-  const shared = wants("candidate", "update", "lesson", "activation") ? options.shared ?? readReviewInput(WORKSPACE_ROOT, wants("update") ? undefined : NO_UPDATES) : null;
+  const shared = wants("candidate", "update", "lesson", "activation") ? options.shared ?? readReviewInput(WORKSPACE_ROOT, !wants("update") ? NO_UPDATES : options.update === undefined ? undefined : onlyUpdate(WORKSPACE_ROOT, options.update)) : null;
   unread.push(...(shared?.unread ?? []).filter((u) => wants(u.source)));
   read("candidate", "The lesson candidates can't be read.", () => {
     const staging = isStaging(), lessonsOn = shared?.lessons?.on ?? false; // unknown: promise no approval
