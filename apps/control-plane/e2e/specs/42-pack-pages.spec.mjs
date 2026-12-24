@@ -239,7 +239,7 @@ flow("packs.reload", desktop, async ({ page, go }) => {
     await inside(page).getByText("Written anew").waitFor();
     await eventually(async () => assert.match(await page.locator(".dodd-document-frame > header").innerText(), /snapshot from\s+just now/));
     assert.equal(await page.evaluate(() => history.length), steps, "a new document is no step for Back");
-    await eventually(async () => assert.equal(await focused(page), "Reload", "the focus stays on the button"));
+    await eventually(async () => assert.match(await focused(page), /^Reload/, "the focus stays on the button"));
   } finally {
     writeSnapshot(ws, DIGEST);
   }

@@ -248,7 +248,8 @@ function sentWith(html) {
 /** A list is drawn in the browser from the page's data. Inbound's has `rows`, a pack page's `own`. */
 function viewOf(html, field = '"rows":[') {
   const lines = sentWith(html).split("\n");
-  const line = lines.find((l) => l.includes(field) && l.includes('"sources":['));
+  // A development build sends the same once more for React's tools, with "$Y" for what lies too deep.
+  const line = lines.find((l) => l.includes(field) && l.includes('"sources":[') && !l.includes('"$Y"'));
   assert.ok(line, "the page sends the list's data");
   // What stands in the data twice is sent once, and named by its line and the way to it: "$1f:sources:0:rows".
   const whole = (value) => {
