@@ -71,12 +71,14 @@ function SchedulerAlerts({ view: { rows, scheduler, paused, configError } }: { v
   const on = rows.filter(isOn);
   const jobs = rows.every((j) => j.state || j.restart) ? `${counted(on.length, "job")} ${on.length === 1 ? "is" : "are"} on and will not start by ${on.length === 1 ? "itself" : "themselves"}` : "no job starts by itself";
   const wrong = on.filter((j) => j.state!.scheduleError);
+  // As the open job has it: without its settings or its state no job can be run by hand either.
+  const byHand = !configError && rows.some((j) => j.state) ? " Run now still works." : "";
   return (
     <>
-      {configError ? <InlineAlert tone="error" text="dodd.config.yaml can't be used, so the jobs of the packs are not in this list, no agent job starts, the other jobs go by their defaults, and no switch can be changed. Correct the file." sources={[{ name: "dodd.config.yaml", reason: configError }]} /> : null}
-      {!scheduler.running ? <InlineAlert tone="warning" text={`The scheduler is off: ${jobs}. ${whyOff(scheduler)} Run now still works.`} sources={scheduler.message ? [{ name: "Scheduler", reason: scheduler.message }] : undefined} /> : null}
+      {configError ? <InlineAlert tone="error" text="dodd.config.yaml can't be used, so the jobs of the packs are not in this list, no agent job starts, the other jobs go by their defaults, no switch can be changed, and the jobs can't be paused or run by hand. Correct the file." sources={[{ name: "dodd.config.yaml", reason: configError }]} /> : null}
+      {!scheduler.running ? <InlineAlert tone="warning" text={`The scheduler is off: ${jobs}. ${whyOff(scheduler)}${byHand}`} sources={scheduler.message ? [{ name: "Scheduler", reason: scheduler.message }] : undefined} /> : null}
       {scheduler.running && scheduler.state === "standby" ? <InlineAlert tone="info" text="Another Dodd process starts the jobs of this workspace. This dashboard takes over when that one stops." /> : null}
-      {paused ? <InlineAlert tone="warning" text={`All jobs are paused. What falls due is skipped, not made up for. Run now still works.${goesOn(rows)}`} /> : null}
+      {paused ? <InlineAlert tone="warning" text={`All jobs are paused. What falls due is skipped, not made up for.${byHand}${goesOn(rows)}`} /> : null}
       {wrong.length ? <InlineAlert tone="warning" text={`${counted(wrong.length, "job")} ${wrong.length === 1 ? "is" : "are"} on, but the schedule can't be used: ${firstNames(wrong.map((j) => j.name))}`} sources={wrong.map((j) => ({ name: j.name, reason: j.state!.scheduleError }))} /> : null}
     </>
   );

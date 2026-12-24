@@ -16,7 +16,7 @@ import type { LibraryPage, ListedDocument } from "@/lib/pages/library";
 import { isUnread, libraryFields, typeLabel } from "@/lib/pages/library-fields";
 import type { PageView } from "@/lib/pages/page-view";
 import { counted, firstNames } from "@/lib/pages/words";
-import { isTypingTarget, pageKeyAllowed } from "@/lib/shortcuts";
+import { pageKeyAllowed } from "@/lib/shortcuts";
 import { DOCUMENT, OpenDocument } from "./DocumentPanel";
 import { useTextHits } from "./use-text-hits";
 
@@ -110,12 +110,9 @@ export function LibraryList({ view }: { view?: Loading<LibraryPage> }) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (isTypingTarget(e.target)) return;
-      if (!pageKeyAllowed(e)) return; // r, / and m can be switched off
-      if (e.key === "r") readAll();
-      else if (e.key === "/") document.querySelector<HTMLElement>(".dodd-page input[type='search']")?.focus();
-      else return;
+      if (e.key !== "r" || !pageKeyAllowed(e)) return; // the single keys can be switched off
       e.preventDefault();
+      readAll();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

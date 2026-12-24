@@ -86,6 +86,7 @@ export const ROUTES: readonly string[] = [
   "projects/[key]/settings",
   "projects/[key]/source",
   "projects/[key]/worktrees",
+  "projects/events",
   "proposals",
   "pulse",
   "reports",

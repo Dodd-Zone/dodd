@@ -144,7 +144,7 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
   const inOrder = [...grouped].sort(([a], [b]) => place(a) - place(b));
   const opened = record?.id ? found.find((r) => record.of(r) === record.id) : undefined;
   const changed = free.filter(([name, field]) => field.kind !== "sort" && isSet(field, values[name]!));
-  const { isOpen: unfolded, fold } = useGroupFolds(groups?.keep, opened && groups?.of(opened), record?.id ?? undefined, groups?.folded, changed.length > 0);
+  const { isOpen: unfolded, fold, openedByHand } = useGroupFolds(groups?.keep, opened && groups?.of(opened), record?.id ?? undefined, groups?.folded, changed.length > 0);
   const within = groups?.within;
   const outer = useGroupFolds(within?.keep, opened && within?.of(opened), record?.id ?? undefined);
   const outerOf = (id: string) => within?.of(grouped.get(id)![0]!) ?? "";
@@ -202,7 +202,7 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
     const all = grouped.get(id)!;
     const head = headOf(groups!, id, all);
     const folds = groups!.keep ? { open: unfolded(id), onOpenChange: folding(all.length, (open) => fold(id, open)) } : {};
-    return <GroupHeader key={id} {...head} {...folds}>{groups!.top?.(id, all)}{rowList(String(head.label), rows)}</GroupHeader>;
+    return <GroupHeader key={id} {...head} {...folds} {...(openedByHand(id) ? { className: "dodd-opened" } : {})}>{groups!.top?.(id, all)}{rowList(String(head.label), rows)}</GroupHeader>;
   };
   const partial = good?.partial ?? [];
   const retry = () => {

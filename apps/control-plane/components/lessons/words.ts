@@ -10,9 +10,12 @@ export const STATE: Record<LessonState, { kind: StatusName; label: string }> = {
   unknown: { kind: "unknown", label: "Unknown" },
   inactive: { kind: "skipped", label: "Not in use" },
 };
+/** A value of a lesson's file as a label: "topic" is "Topic". */
+export const labelOf = (value: string) => value.charAt(0).toUpperCase() + value.slice(1);
+
 /** Of one lesson: "Waiting" is short enough for a row, and one that is not in use says why. */
 export const statusOf = ({ state, status }: Pick<ListedLesson, "state" | "status">) =>
-  state === "inactive" ? { ...STATE.inactive, label: status.charAt(0).toUpperCase() + status.slice(1) } : state === "waiting" ? { ...STATE.waiting, label: "Waiting" } : STATE[state];
+  state === "inactive" ? { ...STATE.inactive, label: labelOf(status) } : state === "waiting" ? { ...STATE.waiting, label: "Waiting" } : STATE[state];
 
 /** How strongly a lesson is delivered, by its rung. */
 export const RUNG: Record<number, string> = { 1: "No trigger", 2: "On prompt", 3: "Before tool", 4: "Always", 5: "Guard" };
