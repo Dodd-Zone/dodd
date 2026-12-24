@@ -89,7 +89,8 @@ flow("phone.back", phone, async ({ page, go }) => {
   await settled(page);
   await tab("More").click();
   await back(page.getByRole("dialog", { name: "More" }), "More");
-  assert.equal(await tab("More").evaluate((e) => e === document.activeElement), true, "the focus is back on its button");
+  // The focus goes back a moment after the sheet has left the page.
+  await eventually(async () => assert.equal(await tab("More").evaluate((e) => e === document.activeElement), true, "the focus is back on its button"));
 });
 
 flow("phone.keyboard-clearance", phone, async ({ page, go }) => {
