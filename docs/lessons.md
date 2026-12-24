@@ -301,11 +301,18 @@ in Claude Code, `ask_question` in Antigravity), offering:
     `rate_limits.primary` (5h) / `secondary` (7d) from the newest
     `~/.codex/sessions/**/rollout-*.jsonl`, falling back to
     `~/.codex/config.toml`.
-- **Quota & scarce-pool redirects:** warns when the current harness's 5-hour
-  limit (`>= 80%` for medium/long tasks, `>= 90%` for short edits) or 7-day
-  limit (`>= 85%`) is near exhaustion and recommends a harness with healthy
-  headroom. Also flags scarce pools (`Fable` usage credits, `Argon` /
-  `Orchestrator` 7-day quota) on light or small-edit tasks.
+- **Small requests are not stopped:** a `lookup` or a `small-edit` gets no
+  question. The one exception is a model that spends a scarce pool (`Fable` usage
+  credits, `Argon` / `Orchestrator` 7-day quota): a cheaper one is offered. A short
+  request to write one record
+  (propose a lesson, make a roadmap, a handoff or a task) counts as a small edit,
+  unless it also orders work (implement, fix, investigate) or design.
+- **Quota redirects:** warns when the current harness's 5-hour limit (`>= 80%`)
+  or 7-day limit (`>= 85%`) is near exhaustion for medium or long work and
+  recommends a harness with healthy headroom.
+- **Claude Code's picker** is named only in Claude Desktop
+  (`CLAUDE_CODE_ENTRYPOINT=claude-desktop`); elsewhere the advice gives the
+  commands alone.
 - **Cadence & stopping:** the first prompt, then every 6 prompts (staying armed
   across unclear prompts up to the next scheduled check). At most 2 suggestions
   a session, never the same one twice. Saying `"keep this model"` or switching

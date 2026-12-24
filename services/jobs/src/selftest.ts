@@ -1048,6 +1048,7 @@ rmSync(svcDir, { recursive: true, force: true });
   check("switching on records the passed fire as skipped", switched.enabled === true && switched.skippedCatchup === true, JSON.stringify(switched));
   check("switching on runs nothing", nonSkipped() === 0);
   check("the skip says why", (on.store.getLastRun(name)?.error ?? "").includes("switched on"), on.store.getLastRun(name)?.error ?? "");
+  check("switching on leaves no missed run", on.store.recentRuns(name, 1000).every((r) => runOutcome(r) !== "missed"), runOutcome(on.store.getLastRun(name)!));
   const [settled] = planRuns([findJob(on, name)!], on.store, new Date(), () => true);
   check("after switching on, boot catch-up sees nothing to run", settled.reason === "handled", settled.reason);
   check("after switching on, the sweep does not fire", !sweepShouldFire(on.store, name, pending.prevFire!));

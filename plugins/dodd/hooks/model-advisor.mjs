@@ -298,6 +298,12 @@ const LIGHT = [
 const QUICK_RE = /\b(quick(ly)?|simple|just|briefly)\s+(research|check|look|question|lookup|search|find|scan|peek)\w*/i;
 const STACK_RE = /(^|\n)\s+at [\w.$<>]+ ?\(.*:\d+(:\d+)?\)|Traceback \(most recent call last\)|\b\w+(Error|Exception):|\bexit code [1-9]/;
 
+// A short request to write one record down (a lesson, a roadmap, a handoff, a task). Its words are often heavy
+// ("propose", "plan", "build"), but the work is one file.
+const RECORD_RE = /\bas a lesson\b|\b(make|create|add|write|draft|save|record|propose) (me |us )?(a |an |the |this |that )?(short |small |new )?(lesson|roadmap|handoff|task)\b(?![- ](manager|runner|queue|system|service|page|feature|module|api)\b)/i;
+/** A request to do the work itself, where a sentence or a clause starts. */
+const WORK_ORDER_RE = /(^|[.;:!?,]\s+|\b(and|then)\s+)(please\s+)?(implement|refactor|migrate|fix|build|investigate|debug)\b/i;
+
 // Capabilities: work another harness does natively, or that needs a different model family.
 const BROWSER_STRONG = /\b(localhost:\d{2,5}|in (the|a|my) browser|browser (tab|ui|subagent)|open (the )?(page|site|url|dashboard)|take a screenshot|screenshot of|gmail|google (calendar|docs?|sheets?|slides|drive)|chrome devtools|stitch)\b/i;
 const BROWSER_WEAK = /\b(click|screenshot|lcp|core web vitals|a11y|accessibility|cookie banner|page load|web ?page)\b/gi;
@@ -386,6 +392,11 @@ export function classify(prompt, { progress = 0, context = null, catalog = defau
   if (archetype) {
     clear = true;
     signals.push(archetype);
+  } else if (prose.length < 400 && items < 3 && !hasStack && RECORD_RE.test(prose) && !WORK_ORDER_RE.test(prose)) {
+    kind = "edit";
+    archetype = "small-edit";
+    clear = true;
+    signals.push("record");
   } else if (kind === "heavy") archetype = RCA_RE.test(prose) || hasStack ? "deep-rca-security" : FEATURE_RE.test(prose) ? "feature-code" : "deep-rca-security";
   else if (kind === "edit") archetype = "small-edit";
   else if (kind === "light") archetype = "lookup";
@@ -608,11 +619,12 @@ export function switchCommands(rec) {
 const describe = (c) => `${c.label ?? c.model ?? c.family ?? "the current model"}${c.effort ? ` at ${c.effort} effort` : ""}`;
 const targetText = (t, harness) => (harness === "claude-code" && t.family && !t.label ? [t.family ? titleCase(t.family) : null, t.effort ? `${t.effort} effort` : null].filter(Boolean).join(" at ") : `${t.label ?? titleCase(t.family ?? "")}${t.effort ? ` at ${t.effort} effort` : ""}`);
 
-/** How to make the in-harness switch, per harness. */
-export function switchHow(harness, t) {
+/** How to make the in-harness switch, per harness. `desktop`: the session runs in Claude Desktop, which has a picker. */
+export function switchHow(harness, t, { desktop = false } = {}) {
   if (harness === "claude-code") {
     const cmds = switchCommands(t);
-    return `in the model and effort picker under the prompt in Claude Desktop, choose ${pickerChoice(t)}; or paste ${cmds.length > 1 ? "these commands, each in its own code block" : "this command in its own code block"}: ${cmds.map((c) => `\`${c}\``).join(", then ")}`;
+    const paste = `paste ${cmds.length > 1 ? "these commands, each in its own code block" : "this command in its own code block"}: ${cmds.map((c) => `\`${c}\``).join(", then ")}`;
+    return desktop ? `in the model and effort picker under the prompt in Claude Desktop, choose ${pickerChoice(t)}; or ${paste}` : paste;
   }
   if (harness === "antigravity") {
     return `in the model picker under the prompt in Antigravity, choose **${t.label}**${t.effort ? ` and **${titleCase(t.effort)}** in its effort submenu (\`>\`)` : ""}`;
@@ -624,7 +636,7 @@ export function switchHow(harness, t) {
 const ASK_TOOL = { "claude-code": "AskUserQuestion", antigravity: "ask_question", codex: null };
 
 /** The additionalContext / systemMessage line for a v2 recommendation. */
-export function formatAdvice(current, rec, { costNote = false } = {}) {
+export function formatAdvice(current, rec, { costNote = false, desktop = false } = {}) {
   const { harness, inHarness, ideal, quota, verdict } = rec;
   const options = ['"Continue as is"', inHarness ? '"Switch first"' : null, ideal ? '"Switch harness"' : null].filter(Boolean);
   const optText = options.length === 2 ? `${options[0]} and ${options[1]}` : `${options.slice(0, -1).join(", ")} and ${options.at(-1)}`;
@@ -648,7 +660,7 @@ export function formatAdvice(current, rec, { costNote = false } = {}) {
       inHarness ? `Best in ${HARNESS_LABEL[harness]}: ${targetText(inHarness, harness)} (${inHarness.why}).` : `Best in ${HARNESS_LABEL[harness]}: the current model already fits.`,
     );
   }
-  if (inHarness) parts.push(`It gives the switch in this harness: ${switchHow(harness, inHarness)}.`);
+  if (inHarness) parts.push(`It gives the switch in this harness: ${switchHow(harness, inHarness, { desktop })}.`);
   if (ideal) parts.push(`On "Switch harness": give the user a one-line handoff prompt in its own code block to paste into a new ${HARNESS_LABEL[ideal.harness]} session (the request restated in one sentence, with the workspace path), then stop.`);
   parts.push(
     `On "Continue as is": carry on with the request at once.${inHarness ? ' On "Switch first": stop and wait; the user switches, then sends a short message such as "go", and the original request still stands (never ask them to repeat it).' : ""}`,
@@ -773,6 +785,12 @@ export function decide(state, prompt, readNow, now = new Date().toISOString(), o
     return null;
   }
   delete state.unknownModel;
+  // A small request is not stopped for a question: it is over sooner than a switch. Only a model that spends a
+  // scarce pool (credits, a weekly quota) is still offered a cheaper one.
+  if ((verdict.archetype === "lookup" || verdict.archetype === "small-edit") && !scarcePool(harness, current, catalog)) {
+    log({ action: "skip", why: "small", kind: verdict.kind, archetype: verdict.archetype, current: pick(current) });
+    return null;
+  }
   let quotas = null;
   try {
     quotas = opts.quotas ? opts.quotas() : null;
@@ -808,7 +826,7 @@ export function decide(state, prompt, readNow, now = new Date().toISOString(), o
     from: pick(current),
   });
   log({ action: "suggest", kind: verdict.kind, archetype: verdict.archetype, rec: rec.key, signals: verdict.signals, current: pick(current) });
-  return formatAdvice(current, rec, { costNote });
+  return formatAdvice(current, rec, { costNote, desktop: opts.desktop });
 }
 
 const pick = (c) => ({ model: c.model ?? null, family: c.family ?? null, effort: c.effort ?? null });
@@ -888,7 +906,7 @@ export function adviseForHook(input, env = process.env, { now = new Date().toISO
   const catalog = loadCatalog(home);
   const quotas = () => (memo ??= readQuotas({ env, current: harness, sessionId, transcriptPath: input.transcript_path, rawPrompt: input.raw_prompt ?? null, projectDirs: [input.cwd, home].filter(Boolean) }));
   const context = (text) => enrich(home, text, proseOf(text), sessionId);
-  const line = decide(state, input.prompt, readNow, now, { harness, quotas, context, catalog });
+  const line = decide(state, input.prompt, readNow, now, { harness, quotas, context, catalog, desktop: env.CLAUDE_CODE_ENTRYPOINT === "claude-desktop" });
   state.updated = now;
   state.harness = harness;
   if (timing || env.DODD_MODEL_ADVICE_TIMING === "1") state.lastMs = Number(process.hrtime.bigint() - t0) / 1e6;
