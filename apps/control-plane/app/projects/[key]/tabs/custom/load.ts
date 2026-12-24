@@ -7,7 +7,7 @@ import { approvedApp, viewCapabilities } from "@dodd/project-context/project-vie
 import { WORKSPACE_ROOT } from "@/lib/config";
 import { pageLoader } from "@/lib/pages/page-view";
 import { findProject, type OpenProject } from "@/lib/pages/project";
-import { appDocument, kitOverride, projectMounts, reportDocument, versionOf, type Mount } from "@/lib/project-documents";
+import { appDocument, projectMounts, reportDocument, versionOf, type Mount, type ReportDocument } from "@/lib/project-documents";
 import type { ViewCapabilitiesResult } from "@/lib/project-app-api";
 
 /** `shown`: the report as it is now, or nothing where it can't be shown; `reason` says why. */
@@ -17,7 +17,7 @@ export interface Report {
   path: string;
   reason?: string;
   missing?: boolean;
-  shown?: { version: string; provenance: NonNullable<Mount["provenance"]>; ownScript: boolean; kitNotice?: string };
+  shown?: Pick<ReportDocument, "version" | "provenance" | "ownScript" | "kitNotice">;
 }
 /** `version`: of the approved app; an app that may not run has none. `newer`: another version of it waits for approval, null: nobody can tell now. */
 export interface App { access: ViewCapabilitiesResult; version?: string; newer: boolean | null }
@@ -32,12 +32,13 @@ export const loadReport = pageLoader("This page", {} as Report, (key: string, id
   const record = recordOf(key);
   const mount = record && projectMounts(WORKSPACE_ROOT, record).mounts.find((m) => m.id === id);
   if (!mount) throw new Error("It is not in the project any more");
-  const { label, path: at, provenance, reason } = mount;
+  const { label, path: at, reason } = mount;
   const file = { id, label, path: at };
   if (mount.state !== "ok") return { ...file, reason, missing: mount.missing };
   const document = reportDocument(WORKSPACE_ROOT, record, id);
   if (!document.ok) return { ...file, reason: document.reason };
-  return { ...file, shown: { version: versionOf(document.html), provenance: provenance!, ownScript: document.ownScript, kitNotice: kitOverride(WORKSPACE_ROOT).notice } };
+  const { version, provenance, ownScript, kitNotice } = document;
+  return { ...file, shown: { version, provenance, ownScript, kitNotice } };
 });
 
 /** Only the folder of this app is looked at: a file of another project that can't be read doesn't take this one away. */

@@ -24,7 +24,7 @@ export function ReportTab({ project, view: { id, label, path, reason, missing, s
       {kitNotice ? <InlineAlert tone="warning" text={kitNotice} /> : null}
       {ownScript ? <InlineAlert tone="info" text="This report has a script of its own, and no report runs one here. What the script draws is missing." /> : null}
       <ProjectDocument
-        projectKey={project.key} tab={id} mode="report" label={label} version={version} src={`/api/projects/${encodeURIComponent(project.key)}/documents/${id}`}
+        projectKey={project.key} tab={id} mode="report" label={label} version={version} src={`/api/projects/${encodeURIComponent(project.key)}/documents/${id}?v=${version}`}
         about={
           <>
             <p data-part="source"><span><b>{label}</b> ·</span> <span>report from the project folder</span> <Path path={path} /></p>

@@ -5,6 +5,7 @@
 //
 //   node --conditions=react-server --import tsx scripts/project-own-tabs.selftest.ts
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
@@ -55,7 +56,7 @@ async function main() {
   const { loadApp, loadReport, ownTabs } = await import("../app/projects/[key]/tabs/custom/load");
   const { findProject } = await import("../lib/pages/project");
   const { whichTab } = await import("../lib/pages/project-tab");
-  const { bringsScript, versionOf } = await import("../lib/project-documents");
+  const { bringsScript, reportDocument, versionOf } = await import("../lib/project-documents");
   const { closedApp } = await import("../lib/project-access");
   const activation = await import("@dodd/activation");
   const own = () => {
@@ -93,12 +94,56 @@ async function main() {
     assert.match(versionOf("a"), /^[0-9a-f]{64}$/);
   });
 
+  await check("hash, size and time of a report are those of the version that is shown, also when the file changes while it is read", async () => {
+    const real = fs.openSync;
+    let n = 0, writing = false;
+    Object.assign(fs, { openSync: (file: fs.PathLike, ...rest: [never, never]) => {
+      if (!writing && String(file).endsWith("weekly.html")) {
+        writing = true;
+        put(WEEKLY, `<h1>Weekly report ${"I".repeat(++n)}</h1>`);
+        writing = false;
+      }
+      return real(file, ...rest);
+    } });
+    const { shown } = await loadReport("AA", "weekly").finally(() => Object.assign(fs, { openSync: real }));
+    assert.ok(n > 1, "it is read more than once");
+    const bytes = fs.readFileSync(at(WEEKLY)), found = findProject("AA");
+    assert.deepEqual([shown!.provenance.sha256, shown!.provenance.bytes], [createHash("sha256").update(bytes).digest("hex"), bytes.length]);
+    assert.ok("project" in found);
+    const asked = (version: string) => reportDocument(workspace, found.project.record!, "weekly", version);
+    const document = asked(shown!.version);
+    assert.ok(document.ok && document.html.includes("I".repeat(n)));
+    put(WEEKLY, "<h1>Weekly report</h1>");
+    const refused = asked(shown!.version);
+    assert.deepEqual([refused.ok, "status" in refused && refused.status], [false, 409], "a frame never gets another version than its page speaks of");
+  });
+
   await check("a script of the report's own is told from its data and from one that is commented out", async () => {
     for (const [markup, brings] of [
       ["<script>draw()</script>", true], ['<SCRIPT src="x.js"></SCRIPT>', true], ['<script type="module">draw()</script>', true], ['<script type="text/javascript">draw()</script>', true],
       ['<script type="application/json">{}</script>', false], ["<script id=a type=application/ld+json>{}</script>", false], ['<script type="text/template"><p></p></script>', false],
       ["<!-- <script>draw()</script> --><p>One</p>", false], ["<p>&lt;script&gt;</p>", false],
+      ["<!-- one --><script>draw()</script><!-- two -->", true], ["<!--><script>draw()</script>", true], ["<p>One</p><!-- <script>draw()</script>", false],
+      ['<script type="application/json">{"a":"<!-- <script>"}</script><p>One</p>', false], ['<script type="application/json">{"a":"<!--"}</script><script>draw()</script>', true],
     ] as const) assert.equal(bringsScript(markup), brings, markup);
+  });
+
+  await check("a large report is read fast", async () => {
+    const full = (text: string) => text.repeat(Math.floor((1024 * 1024) / text.length));
+    for (const [start, text, brings] of [
+      ["", "<!--", false], ["", "<!-- -->", false], ["", "<script type=text/plain ", false], ["", "<script type=text/plain>", false], ["", "<script type=text/plain></script>", false],
+      ["<script", " type=application/a+", true], ["<script type", " ", true],
+    ] as const) {
+      const markup = start + full(text), started = performance.now();
+      assert.equal(bringsScript(markup), brings, start + text);
+      const took = performance.now() - started;
+      assert.ok(took < 1000, `${start}${text}: ${Math.round(took)} ms`);
+    }
+    put(WEEKLY, full("<!--"));
+    const started = performance.now();
+    assert.ok((await loadReport("AA", "weekly")).shown);
+    assert.ok(performance.now() - started < 3000, "the page itself");
+    put(WEEKLY, "<h1>Weekly report</h1>");
   });
 
   await check("a page whose id is now one of Dodd's own keeps its name under a new id, and says so; Settings was never free", async () => {
