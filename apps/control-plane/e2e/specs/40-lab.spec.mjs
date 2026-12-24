@@ -6,7 +6,6 @@ import path from "node:path";
 import { after, before, test } from "node:test";
 import playwright from "playwright-core";
 import { launchBrowser } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
-import { RETRY } from "../fixtures/sessions.mjs";
 import { CACHES, openState, shows, STEADY } from "../lab/open.mjs";
 import { LAB } from "../lab/rows.mjs";
 import { resolveNav } from "../../lib/nav.ts";
@@ -24,9 +23,10 @@ const using = async (row, name, spec, body, own = browser) => {
   try { return await body(state); } finally { await state.close(); }
 };
 
-/** One record of each kind: a state of the row whose files have it, or its address. Where the usual state is a record, it is none of these. */
-const RECORDS = { P04: "question", P06: "page", P10: "mission", P14: "processed", P22: "unread-report", P23: "waiting", P24: "group-1", P25: `/sessions?session=${RETRY}`, P27: "failed", P28: "pack", P30: "waiting-for-approval" };
-/** Pages of the menu without states of their own yet. */
+/** One record of each kind: a state of the row whose files have it, opened without its `act`. Where the usual state is a record, it is none of these. */
+const RECORDS = { P04: "question", P06: "page", P10: "mission", P14: "processed", P22: "unread-report", P23: "waiting", P24: "group-1", P25: "open", P27: "failed", P28: "pack", P30: "waiting-for-approval" };
+/** Pages of the menu without states of their own yet, with words that only the page itself has. */
+const OTHERS = { "/inbound": "No Inbound sources are installed" };
 const others = resolveNav().pages.map((p) => p.href).filter((href) => !pages.some((r) => (r.states.default.spec.url ?? r.page.url) === href));
 
 test("lab.pages: each page shows its usual state, and that is none of its others", async (t) => {
@@ -40,8 +40,8 @@ test("lab.pages: each page shows its usual state, and that is none of its others
     await reads(page, row.page.url);
     const more = [RECORDS[row.row], ...(row.row === "P01" ? others : [])].filter(Boolean);
     for (const name of more) {
-      const spec = row.states[name]?.spec ?? { url: name, expect: (at) => at.locator("main") };
-      assert.ok(spec.url && !spec.change && !spec.write && !spec.act, `${name} is an address on the usual files`);
+      const spec = { ...(row.states[name]?.spec ?? { url: name, expect: OTHERS[name] }), act: undefined };
+      assert.ok(spec.url && spec.expect && !spec.change && !spec.write, `${name} is an address on the usual files, and says what it shows`);
       await reads(await state.open(390, spec), spec.url);
     }
   }));

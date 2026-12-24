@@ -212,25 +212,11 @@ export function phoneTabs(destinations: NavDestination[]): PhoneTab[] {
   return order.filter((t): t is PhoneTab => t !== null);
 }
 
-export interface MoreSection {
-  id: string;
-  label: string;
-  entries: NavPage[];
-}
-
-/** The phone More list (frame 0186), one section per destination that is not
- *  a phone tab, in rail order: its pages, or itself when it has none. Overview,
- *  Review and Work are tabs and have no section (Work's pages are its
- *  tabs); Projects has no tab on a phone, so it leads the list. The shell adds the installed packs and Work's Task settings. */
-export function moreSections(destinations: NavDestination[]): MoreSection[] {
+/** The places of the phone's More sheet (frame 0069): each destination that is not a phone tab, in the menu's
+ *  order, under the menu's name. Its pages are its tabs. The sheet adds Task settings, Search and Feedback. */
+export function moreDestinations(destinations: NavDestination[]): NavDestination[] {
   const tabbed = new Set(phoneTabs(destinations).filter((t) => t.kind === "page").map((t) => t.id));
-  const out: MoreSection[] = [];
-  for (const d of destinations) {
-    if (tabbed.has(d.id)) continue;
-    const { children, ...self } = d;
-    out.push({ id: d.id, label: d.label, entries: children.length ? children : [self] });
-  }
-  return out;
+  return destinations.filter((d) => !tabbed.has(d.id));
 }
 
 /** The destination a number key selects ("1" Overview ... "7" System, in rail order), or null:

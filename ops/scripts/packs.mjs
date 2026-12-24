@@ -270,7 +270,7 @@ export async function untrustPack({ id, stop = false, snapshot = processSnapshot
     try {
       await switchOff(ws, id);
     } catch (e) {
-      return refuse('stop-failed', `${r.message}\nThe pack could not be switched off (${e.message}). Switch it off on Dodd status, "Pack state"`, { id });
+      return refuse('stop-failed', `${r.message}\nThe pack could not be switched off (${e.message}). Switch it off on the dashboard: System > Versions and updates, the pack's switch`, { id });
     }
   }
   return { ...r, stopped: true, message: `${r.message}\nThe pack '${id}' is switched off. What it runs right now keeps running until the next Dodd start.` };

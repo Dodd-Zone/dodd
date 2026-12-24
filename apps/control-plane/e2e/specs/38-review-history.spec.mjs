@@ -211,7 +211,7 @@ flow("review.history-done", desktop, async ({ page, go, shot }) => {
   // None is left, and the filter still says its outcomes in words.
   await go(url("&outcome=issue,task"));
   await eventually(async () => assert.equal(await count(page), `0 of ${all}`));
-  assert.doesNotMatch(await page.locator(".dodd-page").innerText(), /has no “?"?issue/);
+  assert.doesNotMatch(await page.locator(".dodd-page").innerText(), /Outcome has no/);
 
   // The same without a press, when the page reads again; and a place that was saved although its answer was lost is no text that waits.
   const late = addIdea(ws, "p-late", "Late idea", { status: "issue", decided: ago(1), decidedBy: "me", outcome: { ref: "https://github.com/acme/orbit/issues/11" } });

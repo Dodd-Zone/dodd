@@ -27,7 +27,7 @@ import {
   activePageId,
   destinationForKey,
   isTabPath,
-  moreSections,
+  moreDestinations,
   phoneTabs,
   resolveNav,
   type NavDestination,
@@ -189,16 +189,10 @@ check("phone tabs fall back to Overview, Work, Capture, More without a Review de
   assert.deepEqual(phoneTabs(noReview).map((t) => t.id), ["today", "work", "capture", "more"]);
 });
 
-check("More (0186) lists the pages of the destinations that are not tabs", () => {
+check("More (0069) lists the destinations that are not tabs, under the menu's names", () => {
   const { destinations } = resolveNav();
-  const sections = moreSections(destinations);
-  assert.deepEqual(sections.map((s) => s.id), ["projects", "knowledge", "activity", "system"], "Overview, Review and Work are tabs");
-  const flat = sections.flatMap((s) => s.entries.map((e) => e.href));
-  assert.deepEqual(flat, ["/projects", "/library", "/library/lessons", "/library/health", "/sessions", "/activity", "/system", "/system?tab=versions", "/system?tab=providers", "/system?tab=feedback"]);
-  const noReview = moreSections(destinations.filter((d) => d.id !== "review"));
-  assert.ok(noReview.some((s) => s.id === "review") === false && noReview[0].id === "projects");
-  const withoutTabs = moreSections(destinations.filter((d) => d.id !== "review" && d.id !== "work"));
-  assert.deepEqual(withoutTabs.map((s) => s.id), ["projects", "knowledge", "activity", "system"]);
+  assert.deepEqual(moreDestinations(destinations).map((d) => [d.label, d.href]), [["Projects", "/projects"], ["Knowledge", "/library"], ["Activity", "/sessions"], ["System", "/system"]], "Overview, Review and Work are tabs");
+  assert.deepEqual(moreDestinations(destinations.filter((d) => d.id !== "review" && d.id !== "work")).map((d) => d.id), ["projects", "knowledge", "activity", "system"]);
 });
 
 check("the palette can tell a tab from others: one whose label needs its destination has a name of its own", () => {

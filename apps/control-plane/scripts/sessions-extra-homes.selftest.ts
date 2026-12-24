@@ -38,6 +38,45 @@ function codexTranscript(home: string, id: string, word: string) {
   ].map((r) => JSON.stringify(r)).join("\n") + "\n");
 }
 
+/** The reader of `home` never answers. Its 20 seconds are 4 here, and the clock is moved by hand. */
+async function hangingReader(workspace: string, home: string, work: (asked: (tree: boolean) => number, later: (ms: number) => void, repair: () => void) => Promise<void>) {
+  const hang = path.join(workspace, "hang.cjs"), log = path.join(workspace, "asked.log");
+  fs.writeFileSync(log, "");
+  fs.writeFileSync(hang, `if (process.env.CLAUDE_CONFIG_DIR === ${JSON.stringify(home)}) {
+  require("fs").appendFileSync(${JSON.stringify(log)}, process.argv.slice(2).join(" ") + "\\n");
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60_000);
+}\n`);
+  const options = process.env.NODE_OPTIONS, now = Date.now, timeout = globalThis.setTimeout;
+  const repair = () => {
+    if (options === undefined) delete process.env.NODE_OPTIONS;
+    else process.env.NODE_OPTIONS = options;
+  };
+  process.env.NODE_OPTIONS = `${options ?? ""} --require "${hang.replace(/\\/g, "/")}"`.trim();
+  globalThis.setTimeout = ((run: () => void, ms?: number, ...rest: []) => timeout(run, ms === 20_000 ? 4_000 : ms, ...rest)) as typeof setTimeout;
+  let moved = 0;
+  Date.now = () => now() + moved;
+  try {
+    await work(
+      (tree) => fs.readFileSync(log, "utf8").split("\n").filter((line) => line && line.includes("--tree") === tree).length,
+      (ms) => { moved += ms; },
+      repair,
+    );
+  } finally {
+    repair();
+    Date.now = now;
+    globalThis.setTimeout = timeout;
+  }
+}
+
+/** Waits for what happens beside an answer. */
+async function until(what: string, holds: () => boolean | Promise<boolean>) {
+  for (let i = 0; i < 100; i++) {
+    if (await holds()) return;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  assert.fail(what);
+}
+
 async function main() {
   const tmp = (name: string) => fs.mkdtempSync(path.join(os.tmpdir(), `dodd-extra-homes-${name}-`));
   const workspace = tmp("ws");
@@ -162,6 +201,54 @@ async function main() {
         const refs = feed.rows.map((r) => r.ref);
         assert.deepEqual([ID.onlyA, ID.onlyB, ID.codexB].map((id) => refs.includes(id)), [true, kept, true]);
       };
+      // A reader that runs into its time limit is waited for once. Then the answer comes at once, with what was read before, and the reader is asked beside it.
+      const slowReader = async (feed: typeof loadFeed) => {
+        const { forgetSessions } = await import("../lib/data/session-list");
+        assert.deepEqual(await ids("?limit=41"), [ID.onlyA, ID.onlyB, ID.dup].sort());
+        await hangingReader(workspace, claudeB, async (asked, later, repair) => {
+          const ask = async () => { forgetSessions(); await partly(true); };
+          await ask();
+          assert.equal(asked(true), 1);
+          await ask();
+          assert.equal(asked(true), 1, "not asked again at once");
+          later(31_000);
+          await ask();
+          await until("asked beside the answer", () => asked(true) === 2);
+          await ask();
+          assert.equal(asked(true), 2, "one at a time");
+
+          // The list of one agent, the same: the other folder's sessions, and no second wait.
+          const list = async (limitMs?: number) => assert.deepEqual((await untrackedSessions(limitMs)).map((s) => s.sessionId).sort(), [ID.onlyA, ID.dup].sort());
+          // A caller with a shorter limit says nothing about the reader, so the next one still waits for it.
+          later(31_000);
+          await list(3_000);
+          const before = asked(false);
+          later(31_000);
+          await list();
+          assert.equal(asked(false), before + 1);
+          later(31_000);
+          await list();
+          await until("the list's reader is asked beside the answer", () => asked(false) === before + 2);
+
+          // What it said before stays, and so it does for the one folder whose reader is slow. A list that was never read lacks that folder.
+          for (let twice = 0; twice < 2; twice++) {
+            later(31_000);
+            assert.deepEqual(await ids("?limit=41"), [ID.onlyA, ID.onlyB, ID.dup].sort());
+          }
+          assert.deepEqual(await ids("?limit=42"), [ID.onlyA, ID.dup].sort());
+
+          repair();
+          later(31_000);
+          await until("the reader that works again is found", async () => {
+            forgetSessions();
+            const found = await feed({ type: ["session"], limit: 50 });
+            later(31_000);
+            return !found.unread.length && found.rows.some((r) => r.ref === ID.onlyB);
+          });
+        });
+        forgetSessions();
+        assert.deepEqual((await feed({ type: ["session"], limit: 50 })).unread, []);
+      };
       // Its folder is whole, but the reader's process ends with an error.
       const crash = path.join(workspace, "crash.cjs");
       fs.writeFileSync(crash, `if (process.env.CLAUDE_CONFIG_DIR === ${JSON.stringify(claudeB)}) process.exit(1);\n`);
@@ -174,6 +261,7 @@ async function main() {
         else process.env.NODE_OPTIONS = options;
       }
       assert.deepEqual((await loadFeed({ type: ["session"], limit: 50 })).unread, [], "a reading that failed is not kept");
+      await slowReader(loadFeed);
       // The list of the further homes is damaged: which ones they are is not known. Repaired, the next answer has them.
       const homes = fs.readFileSync(machine);
       fs.writeFileSync(machine, "projects: [\n");

@@ -23,6 +23,8 @@ for (const name of [
   "requestAnimationFrame", "cancelAnimationFrame", "innerHeight", "AbortController", "AbortSignal",
 ]) Object.defineProperty(globalThis, name, { value: page[name], configurable: true, writable: true });
 Object.assign(globalThis, { window: page, self: page, addEventListener: page.addEventListener.bind(page), removeEventListener: page.removeEventListener.bind(page), IS_REACT_ACT_ENVIRONMENT: true });
+// jsdom has no top layer: the phone's More is a <dialog>.
+Object.assign(page.HTMLDialogElement.prototype, { showModal(this: HTMLDialogElement) { this.open = true; }, close(this: HTMLDialogElement) { this.open = false; } });
 // What jsdom leaves out.
 class Unseen { observe() {} unobserve() {} disconnect() {} }
 class Silent { addEventListener() {} removeEventListener() {} close() {} }
@@ -472,15 +474,15 @@ test("no single key acts while a dialog is open", async () => {
   assert.deepEqual([pageKeyAllowed({ key: "m", target: sheet }), singleKeyAllowed({ target: sheet })], [true, true]);
 });
 
-/** A list of these rows, with a search. `record`: its rows open beside it. */
-async function listOf(ids: string[], record?: { id: string | null; open: (id: string) => void }, noun: [string, string] = ["task", "tasks"]) {
+/** A list of these rows, with a search. `record`: its rows open beside it. `answers`: the server searches, and the rows are what it found for this. */
+async function listOf(ids: string[], record?: { id: string | null; open: (id: string) => void }, noun: [string, string] = ["task", "tasks"], answers?: string) {
   const { h } = await parts;
   const { ListPage } = await import("@/components/page/ListPage");
   const { search } = await import("@/lib/pages/list-spec");
   type One = { id: string };
   const view = { rows: ids.map((id) => ({ id })), partial: [], counts: {}, asOf: "2026-12-20T10:00:00.000Z" };
   return h(ListPage, {
-    view, noun, layout: "task", fields: { q: search<One>(`Search ${noun[1]}`, (r) => [r.id]) },
+    view, noun, layout: "task", answers, fields: { q: search<One>(`Search ${noun[1]}`, answers === undefined ? (r) => [r.id] : undefined) },
     row: ({ id }: One) => h("div", { key: id, className: "dodd-row" }, h("a", { "data-part": "title", href: `#${id}` }, id)),
     ...(record ? { record: { ...record, of: (r: One) => r.id } } : {}),
   } as never);
@@ -500,7 +502,101 @@ async function onWide(go: () => Promise<void>) {
   }
 }
 
-test("where a search has taken the open row away, j begins at the first one that is found", () => onWide(async () => {
+test("where the open row has left the list by itself, j and k go on from where it stood", () => onWide(async () => {
+  const { open, act } = await parts;
+  const all = ["a", "b", "c", "d"];
+  const steps = [["b", "j", "c"], ["b", "k", "a"], ["a", "j", "b"], ["a", "k", null], ["d", "k", "c"], ["d", "j", null]] as const;
+  // What was typed in the search before the row goes, one after the other: nothing; a word that keeps it; one that is cleared again; one that took it away.
+  for (const typed of [[], ["-1"], ["-1", ""], ["none", ""], ["none", "-1"]]) for (const [id, pressed, to] of steps) {
+    const opened: string[] = [];
+    const record = { id: `${id}-1`, open: (next: string) => { opened.push(next); } };
+    // The one that comes first in the list is left out by "-1": a place from before the search would be one too far.
+    const rows = ["first", ...all.map((one) => `${one}-1`)];
+    const at = await open();
+    await at.draw(await listOf(rows, record));
+    const search = at.place.querySelector<HTMLInputElement>("input[type='search']")!;
+    for (const words of typed) {
+      await type(search, words);
+      await at.draw(await listOf(rows, record));
+    }
+    await act(() => search.blur());
+    await at.draw(await listOf(rows.filter((one) => one !== `${id}-1`), record));
+    await key(document.body, pressed);
+    const before = typed.at(-1) === "-1" ? null : "first";
+    const next = to ? `${to}-1` : pressed === "k" ? before : null;
+    assert.deepEqual(opened, next ? [next] : [], `${pressed} where ${id} stood, after ${JSON.stringify(typed)}`);
+    await act(() => forms.pop()!.unmount());
+  }
+}));
+
+test("where the focus was on the open row, the row that takes it is the next one, unless the reader has moved since", () => onWide(async () => {
+  const { open, act } = await parts;
+  const rows = ["a", "b", "c", "d", "e"];
+  const steps = [
+    ["b", "c", "j", "c"], ["b", "c", "ArrowDown", "c"], ["b", "c", "k", "a"], ["b", "c", "ArrowUp", "a"],
+    ["a", "b", "j", "b"], ["a", "b", "k", null], ["e", "d", "k", "d"], ["e", "d", "j", null],
+  ] as const;
+  for (const [id, next, pressed, to] of steps) for (const moved of [false, true]) {
+    const opened: string[] = [];
+    const record = { id, open: (one: string) => { opened.push(one); } };
+    const at = await open();
+    const link = (one: string) => [...at.place.querySelectorAll<HTMLElement>(".dodd-row a")].find((a) => a.textContent === one)!;
+    await at.draw(await listOf(rows, record));
+    await act(() => link(id).focus());
+    await at.draw(await listOf(rows.filter((one) => one !== id), record));
+    assert.equal(focused(), link(next), `the focus after ${id} left`);
+    // The same row takes the focus again when the reader comes back from another window; from another row they go on from there.
+    await act(() => { link(next).blur(); link(next).focus(); if (moved) link("c").focus(); });
+    await key(focused()!, pressed);
+    const left = rows.filter((one) => one !== id), beside = left[left.indexOf("c") + (pressed === "j" || pressed === "ArrowDown" ? 1 : -1)]!;
+    const wanted = moved && next !== "c" ? beside : to;
+    assert.deepEqual(opened, wanted ? [wanted] : [], `${pressed} where ${id} stood${moved ? ", from c" : ""}`);
+    await act(() => forms.pop()!.unmount());
+  }
+}));
+
+test("a row that takes the focus and doesn't open beside the list holds nobody up", () => onWide(async () => {
+  const { open, act } = await parts;
+  // As in Review, where the owner's actions stand after what waits and lead to pages of their own.
+  for (const [pressed, walked] of [["j", ["x", "y", "z", "z"]], ["ArrowDown", ["x", "y", "z", "z"]], ["k", ["a", "a", "a", "a"]]] as const) {
+    const record = { id: "b", open: () => {} };
+    const at = await open();
+    await at.draw(await listOf(["a", "b", "x", "y", "z"], record));
+    await act(() => [...at.place.querySelectorAll<HTMLElement>(".dodd-row a")][1]!.focus());
+    await at.draw(await listOf(["a", "x", "y", "z"], record));
+    const went: (string | null)[] = [];
+    for (let i = 0; i < walked.length; i++) {
+      await key(focused()!, pressed);
+      went.push(focused()!.textContent);
+    }
+    assert.deepEqual(went, walked, pressed);
+    await act(() => forms.pop()!.unmount());
+  }
+}));
+
+test("where the server searches, the place counts only among the rows of one answer",() => onWide(async () => {
+  const { open, act } = await parts;
+  const before = ["s1", "s2", "s3", "s4", "s5"];
+  // What the search finds, and what is left of it once the open one has gone by itself.
+  for (const [answer, later, down, up] of [[["s7", "s8", "s9", "s10"], null, "s7", null], [["s2", "s3", "s4", "s5"], ["s2", "s4", "s5"], "s4", "s2"]] as const) for (const pressed of ["j", "k"]) {
+    const opened: string[] = [];
+    const list = (ids: readonly string[], answers: string) => listOf([...ids], { id: "s3", open: (one: string) => { opened.push(one); } }, undefined, answers);
+    const at = await open();
+    await at.draw(await list(before, ""));
+    const search = at.place.querySelector<HTMLInputElement>("input[type='search']")!;
+    await type(search, "word"); // the rows of before stay until the answer is there
+    await at.draw(await list(before, ""));
+    await at.draw(await list(answer, "word"));
+    if (later) await at.draw(await list(later, "word"));
+    await act(() => search.blur());
+    await key(document.body, pressed);
+    const to = pressed === "j" ? down : up;
+    assert.deepEqual(opened, to ? [to] : [], `${pressed} among ${(later ?? answer).join(", ")}`);
+    await act(() => forms.pop()!.unmount());
+  }
+}));
+
+test("where a search has taken the open row away, j begins at the first one that is found",() => onWide(async () => {
   const { open, act } = await parts;
   const all = ["apple-1", "apple-2", "apple-3", "pear-1", "pear-2"];
   for (const [id, words, to] of [["apple-3", "pear", "pear-1"], ["pear-2", "apple", "apple-1"], ["apple-2", "pear", "pear-1"], ["apple-2", "apple", "apple-3"]] as const) {
@@ -657,7 +753,7 @@ test("the phone's More says that the page is one of its own, and what each numbe
   const at = await open("/library");
   const none = () => {};
   const draw = (current: string) => at.draw(h(PhoneTabs, {
-    nav: resolveNav().destinations, current, currentPage: "", badges: { versions: 3 }, packs: [], owner: "o", date: "", counts: null, onCapture: none, onSearch: none, onRefresh: none, onFeedback: none,
+    nav: resolveNav().destinations, current, badges: { versions: 3 }, counted: false, onCapture: none, onSearch: none, onFeedback: none,
   }));
   const more = () => at.place.querySelector('[data-action="more"]')!;
   await draw("work");
@@ -666,7 +762,7 @@ test("the phone's More says that the page is one of its own, and what each numbe
   assert.equal(more().getAttribute("aria-current"), "true");
   await press(more());
   /** What a screen reader reads of each badge. */
-  const badges = [...document.querySelectorAll(".phone-more-row .nav-badge")].map((badge) => {
+  const badges = [...document.querySelectorAll(".dodd-more .dodd-count-badge")].map((badge) => {
     const read = badge.cloneNode(true) as Element;
     for (const hidden of read.querySelectorAll('[aria-hidden="true"]')) hidden.remove();
     return read.textContent;

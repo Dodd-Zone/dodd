@@ -83,7 +83,7 @@ export function readUpdateStatus(stateDir) {
 
 /**
  * The last one-click update and the last CLI upgrade, and whether a later run
- * superseded each: what Dodd status (/status) shows, and what the health widget
+ * superseded each: what System > Versions and updates shows, and what the health widget
  * reads through ops/scripts/update-status.mjs. `installed` is what runs now: the
  * core and each pack, as installedRevision gives them.
  */
