@@ -74,41 +74,34 @@ flow("phone.keyboard-clearance", phone, async ({ page, go }) => {
 // behind is inert while the sheet is open, Tab stays in the sheet, and closing the sheet gives the page back.
 flow("phone.sheet-inert", phone, async ({ page, go }) => {
   const inSheet = () => page.evaluate(() => [...document.querySelectorAll('[aria-modal="true"]')].pop()?.contains(document.activeElement) ?? false);
-  // A record of the page kit is no sheet on a phone but the page itself: spec 31.
-  for (const url of ["/sessions?id=c1a0de00-0000-4000-8000-000000000004"]) {
-    await go(url);
-    await page.locator('[role="dialog"][aria-modal="true"]').last().waitFor();
-    await eventually(async () => {
-      const behind = await page.evaluate(() => {
-        const sheet = [...document.querySelectorAll('[aria-modal="true"]')].pop();
-        const focusable = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
-        return [...document.querySelectorAll(focusable)]
-          .filter((el) => !sheet.contains(el) && !el.closest("[inert]") && el.getClientRects().length > 0)
-          .map((el) => el.outerHTML.slice(0, 80));
-      });
-      assert.deepEqual(behind, [], `${url}: controls behind the sheet can take focus`);
+  // A record of the page kit is no sheet on a phone but the page itself (spec 31). The details of Inbound are one.
+  const sheet = page.locator('[role="dialog"][aria-modal="true"]').last();
+  const details = page.getByRole("button", { name: /details/i }).first();
+  await go("/inbound");
+  await details.click();
+  await sheet.waitFor();
+  await eventually(async () => {
+    const behind = await page.evaluate(() => {
+      const top = [...document.querySelectorAll('[aria-modal="true"]')].pop();
+      const focusable = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+      return [...document.querySelectorAll(focusable)]
+        .filter((el) => !top.contains(el) && !el.closest("[inert]") && el.getClientRects().length > 0)
+        .map((el) => el.outerHTML.slice(0, 80));
     });
-    for (let i = 0; i < 30; i++) {
-      await page.keyboard.press("Tab");
-      assert.ok(await inSheet(), `${url}: Tab ${i + 1} left the sheet`);
-    }
-    for (let i = 0; i < 5; i++) {
-      await page.keyboard.press("Shift+Tab");
-      assert.ok(await inSheet(), `${url}: Shift+Tab ${i + 1} left the sheet`);
+    assert.deepEqual(behind, [], "controls behind the sheet can take focus");
+  });
+  for (const [key, times] of [["Tab", 30], ["Shift+Tab", 5]]) {
+    for (let i = 0; i < times; i++) {
+      await page.keyboard.press(key);
+      assert.ok(await inSheet(), `${key} ${i + 1} left the sheet`);
     }
   }
-  // Close goes back to the page before (D17), so make that the record's own list, not the last sheet above.
-  await go("/sessions");
-  await go("/sessions?id=c1a0de00-0000-4000-8000-000000000004");
-  await page.locator('[role="dialog"][aria-modal="true"]').last().waitFor();
   await page.keyboard.press("Escape");
-  await eventually(async () => {
-    assert.equal(new URL(page.url()).search, "", "closing the sheet did not return to the list");
-    assert.equal(await page.locator("[inert]").count(), 0, "closing the sheet left the page inert");
-  });
+  await sheet.waitFor({ state: "detached" });
+  await eventually(async () => assert.equal(await page.locator("[inert]").count(), 0, "closing the sheet left the page inert"));
   // Widening the window with the sheet open puts the record beside the list: nothing stays inert.
-  await go("/sessions?id=c1a0de00-0000-4000-8000-000000000004");
-  await page.locator('[role="dialog"][aria-modal="true"]').last().waitFor();
+  await details.click();
+  await sheet.waitFor();
   assert.ok((await page.locator("[inert]").count()) > 0, "the open sheet marks the page behind it inert");
   await page.setViewportSize({ width: 1440, height: 900 });
   await eventually(async () => assert.equal(await page.locator("[inert]").count(), 0, "a record beside the list left the page inert"));

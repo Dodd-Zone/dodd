@@ -210,6 +210,15 @@ async function main() {
     });
   });
 
+  check("a document named in the text opens in the Library, and a name that leads nowhere is no link", () => {
+    const named = "vault/learnings/held-payouts/README.md";
+    changed(`content/${named}`, "# Held payouts\n", () => changed(retryFile, "# Retry policy\n\nSee [[held-payouts]] and [[Nobody wrote this]].\n", () => {
+      const html = String(ask({ source: RETRY }).source!.html);
+      assert.ok(html.includes(`href="/library?item=${encodeURIComponent(named)}"`), html);
+      assert.match(html, /and Nobody wrote this \(no document has this name\)/);
+    }));
+  });
+
   check("the updates: a damaged and a shut store are said, and no number is a plain one then", () => {
     const store = ".dodd/knowledge-updates";
     const one = fs.readdirSync(at(store)).find((f) => f.endsWith(".receipt.json"))!;

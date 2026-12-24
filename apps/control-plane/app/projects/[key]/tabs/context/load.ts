@@ -5,6 +5,7 @@ import { readKnowledge, readSource, type ProjectKnowledge, type SourceText } fro
 import { loadReviewHistory } from "@/lib/data/review-history";
 import { readStores } from "@/lib/data/review-queue";
 import { renderMarkdown } from "@/lib/markdown";
+import { itemHref } from "@/lib/pages/library-fields";
 import { pageLoader, type PageError, type PageView } from "@/lib/pages/page-view";
 import { recordLoader } from "@/lib/pages/record-view";
 import { counted } from "@/lib/pages/words";
@@ -75,7 +76,7 @@ export const loadSource = (key: string) => recordLoader<OpenedSource>("This sour
   const { items, unread } = await waitingOf(key);
   const file = source.library && source.path.slice("content/".length);
   return {
-    ...rest, html: source.why ? null : renderMarkdown(body), partial: unread,
+    ...rest, html: source.why ? null : renderMarkdown(body, { itemHref }), partial: unread,
     waiting: items.flatMap(({ paths, ...item }) => (file && paths.includes(file) ? [item] : [])),
   };
 });

@@ -41,7 +41,7 @@ const FAST_READ_BYTES = 65536;
 // A long handover can push the first message past the fast read.
 const FAR_READ_BYTES = 262144;
 const {
-  parseArgs, maskSecrets, newSearch, searchChunk, searchResult, clip, capTimeline, topWords, processInChunks, linesOf, readHead, linesAfter, readTail, newestOf, unreadable, treeRow, finishList,
+  parseArgs, maskSecrets, newSearch, searchChunk, searchResult, clip, capTimeline, intoRun, topWords, processInChunks, linesOf, readHead, linesAfter, readTail, newestOf, unreadable, treeRow, finishList,
   startedBy, wantedBy, withoutT3Note, titleOf, ranIn,
 } = require('./sessions-shared.cjs');
 const { INJECTED_BLOCKS, isLocalEcho, isCleanContent, textBlocks, claudeTyped } = require('./sessions-said.cjs');
@@ -490,6 +490,8 @@ async function readSessionDeep(filePath, { timeline = false, terms = null, by = 
   // Tool calls in order, joined to their results by tool_use_id.
   const toolCalls = [];
   const callById = new Map();
+  /** With --tree: the run of the timeline that a call belongs to. */
+  const runOf = new Map();
 
   // Conversation timeline, built only for --detail.
   const messages = [];
@@ -598,12 +600,13 @@ async function readSessionDeep(filePath, { timeline = false, terms = null, by = 
             if (last && last.type === 'text' && !last.truncated) {
               Object.assign(last, clip(`${last.text}\n\n${c.text}`));
             } else {
-              turn.parts.push({ type: 'text', ...clip(c.text) });
+              turn.parts.push({ type: 'text', ...(opts.tree ? { timestamp: obj.timestamp || null } : {}), ...clip(c.text) });
             }
           } else {
             const tools = last && last.type === 'tools' ? last : turn.parts[turn.parts.push({ type: 'tools', calls: {} }) - 1];
             const name = c.name || '?';
             tools.calls[name] = (tools.calls[name] || 0) + 1;
+            if (opts.tree) runOf.set(c.id, tools);
           }
         }
       }
@@ -621,6 +624,7 @@ async function readSessionDeep(filePath, { timeline = false, terms = null, by = 
             blocked: false,
           };
           callById.set(c.id, call);
+          if (runOf.has(c.id)) intoRun(runOf.get(c.id), call);
           if (toolCalls.length < MAX_TOOL_CALLS) toolCalls.push(call);
         }
       }

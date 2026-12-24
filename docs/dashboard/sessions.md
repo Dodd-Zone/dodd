@@ -23,9 +23,23 @@ sessions". Secret-looking values are masked in it.
 
 No event says that a session began or went on, so the page reads the list again every minute while it is in view.
 
-**A session** opens beside the list: the conversation and its tool calls (a tablist: one Tab stop, the arrow keys, Home and End
-move between them), errors and blocked calls in full, one line of numbers (turns, errors, tokens), and a button that copies the command to resume
-it (`cd "<folder>"; claude --resume <id>`, or `codex resume <id>`). The text of the conversation is shown as written.
+**A session** opens beside the list (`components/sessions/SessionRecord.tsx`, `lib/pages/session.ts`, route `GET /api/sessions/record?id=`): in
+the middle what was said and done, on the right its details. From 1500px on these are three panes that scroll by themselves; in a narrower
+window the details are a fold above the transcript, and on a phone the session is the page.
+
+- **The transcript** shows the text as written. Who wrote what the agent was asked stands above it: Me, Another agent, Schedule, Job, or the
+  Main agent of a subagent. The tool calls between two answers are one line that unfolds, with the failed and the refused ones counted and
+  what came back from them: the first 100, and up to 100 later ones that failed or were refused. A subagent stands where it was started and leads to its own session. Of a very long session the middle is
+  left out, and the place says how many messages that are; the search finds nothing there.
+- **Search.** The words that the list was searched for are marked in the transcript, too, with previous and next; other words can be typed there.
+- **The details** are where it ran, its model, its start, how long it was worked on, its tokens and, for a job's run, its cost; then the links that
+  exist: project, task, mission, the roadmaps that the task is a step of, the session that started it, its session log in the Library.
+- An open session is read again when its row in the list says that something happened, so one that goes on stays in step. With three
+  panes its end stays in sight while you are there; in a narrower window it opens at its beginning.
+- A session without a transcript on this computer says so. Where a folder of sessions can't be read, it says that instead. A damaged file
+  of another session is named, too, because it may be a subagent or the session that started this one. What it belongs to
+  can miss a part: the session logs, the task files, the history of the job runs, the mission or the roadmaps that can't be read are named, and
+  the rest stays.
 
 **What can't be read is named** above the list, and the rest stays: a transcript folder, a file in one, the history of job runs, a task file,
 the session logs. A folder that does not exist (the agent never ran here) is no error. Sessions of Antigravity are not in this list.

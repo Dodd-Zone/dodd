@@ -110,9 +110,7 @@ time,
 .tab-count,
 .tbl-group-count,
 .tbl-num,
-.ac-row-when,
-.supersede-date,
-.sd-id {
+.ac-row-when {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }

@@ -156,8 +156,8 @@ export function buildSessionList(found: FoundSession[], query: SessionListQuery,
   const by = query.by ?? "me";
   const isLive = (at: string | null) => !!at && now - Date.parse(at) < LIVE_MS;
   const childLive = (c: Pick<FoundChild, "lastAt" | "outcome">) => c.outcome === null && isLive(c.lastAt);
-  // A session whose subagent works is at work, also when it only waits for it.
-  const live = (s: Pick<FoundSession, "lastAt" | "children">) => isLive(s.lastAt) || s.children.some(childLive);
+  // A session whose subagent works is at work, also when it only waits for it. A run that failed is over, however short ago.
+  const live = (s: Pick<FoundSession, "lastAt" | "outcome" | "children">) => s.outcome === null && (isLive(s.lastAt) || s.children.some(childLive));
   const shown = found.filter((s) =>
     (by === "all" || s.startedBy === (by === "agents" ? "agent" : "me"))
     && (!query.where?.length || query.where.includes(s.where))
@@ -173,7 +173,7 @@ export function buildSessionList(found: FoundSession[], query: SessionListQuery,
     rows: page.map(({ key, sessionId, children, ...s }) => ({
       ...s,
       id: `${s.where}:${sessionId}`,
-      live: live({ lastAt: s.lastAt, children }),
+      live: live({ ...s, children }),
       activeMs: index.activeMs(key),
       parent: null,
       children: children.map(({ key: childKey, ...c }) => ({ ...c, live: childLive(c), activeMs: index.activeMs(childKey), ...hit(childKey) })),

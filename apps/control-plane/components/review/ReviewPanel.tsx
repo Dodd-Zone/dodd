@@ -8,7 +8,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useContext, useEffect, useRef, useState } from "react";
 import {
-  CodeBlock, Combobox, DecisionBar, Disclosure, Document, Field, InlineAlert, LinkButton, NOTHING_TYPED, PanelSection, Path, RiskMark, RowFact, TabList, TabPanel, Tag, TextLink, timeWords,
+  CodeBlock, Combobox, DecisionBar, Disclosure, Field, InlineAlert, LinkButton, NOTHING_TYPED, PanelSection, Path, RiskMark, RowFact, TabList, TabPanel, Tag, TextLink, timeWords,
   type Decision, type DecisionTyped, type RecordHeaderProps, type StatusName,
 } from "@dodd/ui";
 import { RecordFooter } from "@/components/page/DraftBar";
@@ -16,7 +16,7 @@ import { ListContext, RecordContext } from "@/components/page/record-context";
 import type { RecordKind } from "@/components/page/RecordPanel";
 import { useKeptText } from "@/components/shell/leave-guard";
 import { toast } from "@/components/shell/ToastHost";
-import { watchPictures } from "@/lib/outside-pictures";
+import { RenderedDocument } from "@/components/ui/RenderedDocument";
 import type { OpenedItem, ReviewRow } from "@/lib/pages/review";
 import { historyHref, itemHref } from "@/lib/pages/review-links";
 import { counted } from "@/lib/pages/words";
@@ -133,14 +133,12 @@ function ToPost({ posting: { repo, title, body, findings, lines }, level }: { po
 function Summary({ opened: { text, evidence: { references, sessions, said }, facts, texts, changes, remark, revision, files }, item, level }: { opened: OpenedItem; item: ReviewQueueItem; level: 2 | 3 }) {
   const { changesAsked, suggested } = item;
   const clock = useClock();
-  const pictures = useRef<HTMLElement>(null);
-  useEffect(() => (pictures.current ? watchPictures(pictures.current) : undefined), [text]);
   const advised = suggested && (item.actions.find((a) => a.id === suggested.action)?.label ?? ADVICE[suggested.action]);
   return (
     <>
       {item.decidable ? null : <div className="dodd-panel-section"><InlineAlert tone="warning" text={item.effect} /></div>}
       {changesAsked ? <div className="dodd-panel-section"><InlineAlert tone="info" text={`You asked for changes ${timeWords({ value: changesAsked.at, ...clock, format: "ago" })?.text ?? ""}: “${changesAsked.note}”`} /></div> : null}
-      {text !== null ? <PanelSection title="What is asked" level={level}><Document ref={pictures} html={text} headingLevel={level === 2 ? 3 : 4} /></PanelSection> : null}
+      {text !== null ? <PanelSection title="What is asked" level={level}><RenderedDocument html={text} headingLevel={level === 2 ? 3 : 4} /></PanelSection> : null}
       {remark ? <div className="dodd-panel-section"><p className="rq-line rq-by">{remark}</p></div> : null}
       <Facts facts={facts} />
       <Texts texts={texts} level={level} />

@@ -13,13 +13,11 @@ import type {
   JobSummary,
   TriggerResponse,
   EnabledResponse,
-  RenderResponse,
   CreateResult,
   MoveMissionResult,
   ReportsResponse,
   InboundResponse,
   PulseResponse,
-  SessionDetail,
 } from "@/lib/types";
 
 async function fetchJSON<T>(url: string): Promise<T> {
@@ -63,10 +61,6 @@ export function searchItems(q: string, limit = 50): Promise<SearchResponse> {
   return fetchJSON<SearchResponse>(`/api/search?${params}`);
 }
 
-export function renderItem(id: string): Promise<RenderResponse> {
-  return fetchJSON<RenderResponse>(`/api/items/render?id=${encodeURIComponent(id)}`);
-}
-
 export function getViews(): Promise<View[]> {
   return fetchJSON<View[]>("/api/views");
 }
@@ -108,12 +102,6 @@ export function getInbound(): Promise<InboundResponse> {
 // Aggregate health/usage metrics (scheduler timeline, Claude usage, self stats).
 export function getPulse(): Promise<PulseResponse> {
   return fetchJSON<PulseResponse>("/api/pulse");
-}
-
-// Deep session detail (tokens, cost, topics, user messages). Never cached.
-export function getSessionDetail(id: string, agent = "claude"): Promise<SessionDetail> {
-  const a = agent !== "claude" ? `&agent=${encodeURIComponent(agent)}` : "";
-  return fetchJSON<SessionDetail>(`/api/sessions?detail=${encodeURIComponent(id)}${a}`);
 }
 
 // ----- Pulse: per-job health detail + controls -----
@@ -273,7 +261,3 @@ export async function saveInboxNote(save: InboxNoteSave): Promise<InboxNoteDoc &
   return data as InboxNoteDoc & { notRelinked?: string[] };
 }
 
-/** Add "- [[to|title]]" under "## Related" in the document `from`. */
-export function addLinkFrom(from: string, to: string): Promise<{ added: boolean; line: string }> {
-  return postJSON(`/api/items/link`, { from, to });
-}

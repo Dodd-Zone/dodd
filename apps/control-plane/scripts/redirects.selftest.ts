@@ -49,7 +49,7 @@ const ADDRESSES: [string, string, string][] = [
   ["/tasks/settings", "", ""],
   ["/tasks/T-0008", "", ""],
   ["/missions/2026-12-03-orbit", "", ""],
-  ["/library/item/missions/2026-12-03-orbit/README.md", "/library?item=missions%2F2026-12-03-orbit%2FREADME.md", ""],
+  ["/library/item/missions/2026-12-03-orbit/README.md", "", ""],
   ["/review", "", ""],
   ["/review?tab=history&item=question:Q1", "", ""],
   ["/review/question/Q-1", "", ""],
@@ -117,7 +117,7 @@ void (async () => {
 
   const now = await cfg.redirects();
   // After the redesign: each new page is there, each page a row replaces is gone.
-  const added = ["tasks/[id]/page.tsx", "missions/[slug]/page.tsx", "library/item/[...id]/page.tsx", "review/[kind]/[...id]/page.tsx"];
+  const added = ["tasks/[id]/page.tsx", "missions/[slug]/page.tsx", "(library)/library/item/[...id]/page.tsx", "review/[kind]/[...id]/page.tsx"];
   const gone = ROWS.flatMap((r) => (r.without && !added.includes(r.without) ? [r.without] : []));
   const later = [...routes.filter((f) => !gone.includes(f)), ...added];
 
