@@ -702,9 +702,14 @@ async function crash() {
     r = await a.run(['start', '-d'], waits('300'));
     assert.ok(r.status === 0 && await readyTimes(a.ws, n), r.output);
     write(file, JSON.stringify(body()));
+    const restarts = count(a.ws, '; restart '), starts = count(a.ws, 'adapter start, mode');
     left = kill();
-    check(`no restart during ${what}`, await until(() => !liveBackground(a.ws), 30_000) && await gone(left) === false ? false : !await until(() => count(a.ws, '[runner] background start') > n, 2000), logText(a.ws));
+    const ended = await until(() => !liveBackground(a.ws), 30_000);
+    await sleep(1500);
+    check(`no restart during ${what}`, ended && /an update or (restart|rollback) is at work\); the background start is over/.test(logText(a.ws).split('\n').slice(-6).join('\n')) &&
+      count(a.ws, '; restart ') === restarts && count(a.ws, 'adapter start, mode') === starts, logText(a.ws).slice(-1200));
     fs.rmSync(updates, { recursive: true, force: true });
+    // Left to the updater, which may be one of them (Linux and macOS; on Windows they ended with their parent).
     for (const row of left) if (sameProcess(row, processSnapshot().get(row.pid))) process.kill(row.pid, 'SIGKILL');
     await until(async () => !await listening(a.port));
   }

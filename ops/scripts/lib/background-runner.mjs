@@ -96,14 +96,15 @@ function run() {
       return masker;
     });
     const tree = new Map();
-    let readyAt = null, over = false, probe = null;
+    let readyAt = null, over = false, probe = null, wait = 500;
     // Restarting needs a proof that the dashboard was up, and its processes: a crash can leave some behind.
     const look = async () => {
       const answer = await askDashboard(ws, Number(port), { timeoutMs: 30_000 }).catch(() => null);
       let mine = false;
       try { mine = !!answer?.ours && chainTo(answer.pid, child.pid, processSnapshot()); } catch { /* unproven */ }
       if (over) return;
-      if (!mine) { probe = setTimeout(look, 500); return; }
+      // Ever slower: a proof that never comes must not read the process list twice a second for good.
+      if (!mine) { probe = setTimeout(look, wait = Math.min(wait * 1.2, 10_000)); return; }
       readyAt = Date.now();
       // What comes up later hangs under these, and is found from them.
       try { noteTree(tree, child.pid, runner); } catch { /* processes cannot be read */ }
