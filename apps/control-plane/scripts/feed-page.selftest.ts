@@ -45,6 +45,7 @@ test("what the Feed page says", async (t) => {
   const { loadFeedPage } = await import("../lib/pages/feed");
   const { plain, readFeedAddress, sentence, SENTENCES } = await import("../lib/pages/feed-words");
   const { renamedQuery } = await import("../lib/old-addresses");
+  const { recheckContributions } = await import("../lib/data/contributions");
   const at = { contentDir: path.join(ws, "content"), stateDir: path.join(ws, ".dodd") };
   const store = tasks.openTaskStore(at);
   const load = async (query = "") => {
@@ -237,7 +238,8 @@ test("what the Feed page says", async (t) => {
       ["job.schedule", "Backup: schedule changed", { detail: "0 3 * * * (UTC)" }, "Backup: schedule changed: 0 3 * * * (UTC)"],
       ["jobs.paused", "Scheduled jobs paused", {}, "Scheduled jobs paused"],
       ["jobs.resumed", "Scheduled jobs resumed", {}, "Scheduled jobs resumed"],
-      ["release.installed", "Installed core 0.61.0", { detail: "core 0.60.0 -> 0.61.0" }, "core 0.61.0 installed"],
+      ["release.installed", "Installed core 0.61.0", { detail: "core 0.60.0 -> 0.61.0" }, "Dodd core 0.61.0 installed"],
+      ["release.installed", "Installed core 0.61.0", { detail: "core 0.60.0 -> 0.61.0, dodd-pack-notes new -> 1.0.0" }, "Dodd core 0.61.0 installed: Dodd core 0.60.0 to 0.61.0, Notes new to 1.0.0"],
       ["release.installed", "Installed 2 pack releases", { detail: "one 1.0.0 -> 1.1.0, two new -> 2.0.0" }, "Installed 2 pack releases: one 1.0.0 to 1.1.0, two new to 2.0.0"],
     ];
     for (const [event, title, rest, words] of cases) assert.equal(say(event, title, rest), words);
@@ -246,6 +248,25 @@ test("what the Feed page says", async (t) => {
     assert.deepEqual(sentence(made("job.failed", "Backup failed", { detail: "exit 1" })).map((p) => p.as), ["key", undefined, "failed", undefined]);
     assert.deepEqual(sentence(made("job.failed", "Backup failed 41 of 90 times", { detail: "since 10:00: exit 1" })).map((p) => p.text), ["Backup", " ", "failed 41 of 90 times", " since 10:00: exit 1"]);
     for (const event of Object.keys(SENTENCES)) assert.doesNotMatch(say(event, "Bare"), /undefined|null/, event);
+
+    // On a phone a long title gives its end up for what happened, and only for that.
+    const long = "A title that goes on for as long as anybody could type it, and then for some more words";
+    const phone = (event: string, title: string, rest: Partial<FeedRow> = {}) => sentence(made(event, title, rest)).map((p) => (p.as === "rest" ? "…" : p.text)).join("");
+    const edited = { detail: "notes", change: { fields: ["notes"] } };
+    for (const [said, begins, ends] of [
+      [phone("task.edited", `T-0007 ${long}`, edited), 'T-0007 "A title that goes on for as long as', '…" changed: notes'],
+      [phone("task.comment", `T-0007 ${long}`, { detail: "me: Yes" }), 'Comment on T-0007 "A title that goes on for as', '…": Yes'],
+      [phone("mission.status", `ATLAS-7 ${long}`), '"ATLAS-7 A title that goes on for', '…" changed its status'], // a key at its beginning belongs to the title of a mission
+    ]) assert.ok(said!.startsWith(begins!) && said!.endsWith(ends!) && said!.length <= 73, said);
+    assert.equal(say("task.edited", `T-0007 ${long}`, edited), `T-0007 "${long}" changed: notes`, "the whole sentence is there");
+    assert.equal(phone("inbox.archived", long, { detail: "The same words stand in another note that is older than this one" }), 'Note archived "A title that goes on for…": The same words stand in another note that is older than this one');
+    assert.equal(phone("decision.asked", long), `Asked "${long}"`, "nothing is said after it");
+    assert.equal(phone("task.edited", "T-0007 Retry payouts", edited), 'T-0007 "Retry payouts" changed: notes', "it fits");
+    const wide = "銀行の応答が遅いときに支払いをもう一度送るまでの待ち時間を決めて、記録に残す仕事";
+    const said = phone("task.edited", `T-0007 ${wide}`, edited);
+    assert.ok(said.endsWith('…" changed: notes') && [...said].filter((sign) => sign > "\u3000").length <= 24, `a wide sign takes the room of two: ${said}`);
+    assert.equal(phone("inbox.archived", `${"a".repeat(23)}👩‍💻${"b".repeat(60)}`, { detail: "c".repeat(80) }), `Note archived "${"a".repeat(23)}…": ${"c".repeat(80)}`, "a sign of several characters is not cut in two");
+    for (const at of [22, 23, 24, 25]) assert.doesNotMatch(sentence(made("inbox.archived", `${"a".repeat(at)}${"🙂".repeat(30)}`, { detail: "b".repeat(80) }))[0]!.text, /[\uD800-\uDBFF]$/, "no half sign");
 
     // A new kind of line in the code that writes the log needs a sentence here.
     const repo = path.join(import.meta.dirname, "../../..");
@@ -275,6 +296,26 @@ test("what the Feed page says", async (t) => {
     const [failed] = feedRunRows([{ id: 1, job: "backup", name: "Backup", status: "failed", trigger: "cron", at: "2026-12-20T03:00:00.000Z", error: "ENOENT: no such file, open '/srv/made up/atlas/notes.md'\n    at /srv/made/up.js:1" }]);
     const words = plain(sentence({ ...made("", ""), ...failed! }));
     assert.equal(words, "Backup failed: ENOENT: no such file, open 'notes.md'");
+  });
+
+  await t.test("a release has the pack's own name, as on Versions", async () => {
+    const pack = (id: string, manifest: string) => {
+      put(`packs/dodd-pack-${id}/dodd.pack.yaml`, `id: ${id}\n${manifest}`);
+      put(`packs/dodd-pack-${id}/package.json`, `{ "name": "dodd-pack-${id}", "version": "1.1.0" }\n`);
+      put(`packs/dodd-pack-${id}/modules/${id}/dodd.module.yaml`, `name: ${id}\n`);
+      return `  - ${JSON.stringify(path.join(ws, "packs", `dodd-pack-${id}`, "modules"))}\n`;
+    };
+    const roots = pack("notes", 'label: Team notebook\nschema: dodd.pack/1\nversion: 1.1.0\npackApi: 1\nhost: { core: ">=0.41.0 <0.42.0" }\n') + pack("old", "label: Card box\n");
+    put("dodd.config.yaml", `moduleRoots:\n${roots}`);
+    recheckContributions();
+    const receipt = (what: string[]) => put(".dodd/updates/history/n.json", JSON.stringify({ schema: 1, source: "updater", attempt: "n1", state: "updated", startedAt: "2026-12-19T08:00:00.000Z", at: "2026-12-19T08:01:00.000Z", what }));
+    receipt(["dodd-pack-notes 1.0.0 -> 1.1.0"]);
+    assert.deepEqual(await says("type=release"), ["Team notebook 1.1.0 installed | /system?tab=versions"]);
+    receipt(["core 0.60.0 -> 0.61.0", "dodd-pack-notes 1.0.0 -> 1.1.0", "dodd-pack-old 1.0.0 -> 1.1.0", "dodd-pack-gone 1.0.0 -> 2.0.0"]);
+    assert.deepEqual(await says("type=release"), ["Dodd core 0.61.0 installed: Dodd core 0.60.0 to 0.61.0, Team notebook 1.0.0 to 1.1.0, Card box 1.0.0 to 1.1.0, Gone 1.0.0 to 2.0.0 | /system?tab=versions"], "one that does not run, one without a contract, one that is gone");
+    fs.rmSync(path.join(ws, ".dodd/updates/history/n.json"));
+    put("dodd.config.yaml", "moduleRoots: []\n");
+    recheckContributions();
   });
 
   await t.test("who: an empty Me knows since when it is recorded", async () => {

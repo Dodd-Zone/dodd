@@ -138,6 +138,20 @@ test("marking and searching", async () => {
 
   const ids = await (await search.GET(new Request("http://localhost/api/search?only=ids&q=zanzibar"))).json();
   assert.deepEqual(ids, { query: "zanzibar", ids: [report("03")] });
+
+  // A report that fails the rule of api/reports/read is not written: it is in `failed`, and the others are marked.
+  // Here one resolves to a place outside the reports folder, as a listing that is out of date could name it.
+  put(report("04"), "title: Health 04\nreviewed: false");
+  put(report("05"), "title: Health 05\nreviewed: false");
+  (await import("../lib/content-watch")).bumpContentGeneration();
+  const real = fs.realpathSync;
+  fs.realpathSync = ((p: string) => (p === at(report("04")) ? path.join(os.tmpdir(), "elsewhere.md") : real(p))) as typeof real;
+  try {
+    assert.deepEqual(await post({ ids: [report("04"), report("05")] }), [200, { marked: 1, failed: [report("04").replace("ops-runs/", "")] }]);
+  } finally {
+    fs.realpathSync = real;
+  }
+  assert.deepEqual(["04", "05"].map(reviewed), ["false", "true"]);
 });
 
 test("the event stream says that a document changed", async () => {
