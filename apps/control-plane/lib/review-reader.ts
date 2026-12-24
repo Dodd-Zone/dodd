@@ -79,7 +79,8 @@ export interface ReviewSources extends ReviewInput {
   unread: { source: "update" | "lesson" | "activation"; reason: string; elsewhere?: boolean }[];
 }
 
-export function readReviewInput(workspaceRoot: string, service?: Pick<ProjectContextService, "listAllUpdates">): ReviewSources {
+/** `alone`: the service lists one update (onlyUpdate), so the sentences are about "this" one. */
+export function readReviewInput(workspaceRoot: string, service?: Pick<ProjectContextService, "listAllUpdates">, alone = false): ReviewSources {
   const unchecked: string[] = [];
   const unread: ReviewSources["unread"] = [];
   let failed = false;
@@ -90,12 +91,13 @@ export function readReviewInput(workspaceRoot: string, service?: Pick<ProjectCon
     if (r.total > r.updates.length) unchecked.push(`knowledge updates: the newest ${r.updates.length} of ${r.total} are listed`);
     else if (r.truncated) unchecked.push("knowledge updates: the list was cut at the engine's read limit");
     if (unchecked.length) unread.push({ source: "update", reason: "Not every knowledge update is listed: there are too many to read at once." });
-    const several = (n: number) => (n === 1 ? "" : "s");
-    if (r.skipped) unread.push({ source: "update", reason: `${r.skipped} knowledge update${several(r.skipped)} can't be read.` });
-    const { unavailable = 0, unregistered = 0, interrupted = 0 } = r.undecided ?? {};
-    if (unavailable) unread.push({ source: "update", reason: `${unavailable} undecided knowledge update${several(unavailable)} can't be shown: ${unavailable === 1 ? "its record is" : "their records are"} damaged.` });
-    if (interrupted) unread.push({ source: "update", reason: `${interrupted} interrupted knowledge update${several(interrupted)} can't be shown: a file of ${interrupted === 1 ? "it" : "each"} can't be read here now. Bring it back, then reconcile the update.` });
-    if (unregistered) unread.push({ source: "update", reason: `${unregistered} undecided knowledge update${several(unregistered)} can't be shown: the project was renamed or removed.`, elsewhere: true });
+    const named = (n: number, state: string) => (alone ? `This ${state}knowledge update` : `${n} ${state}knowledge update${n === 1 ? "" : "s"}`);
+    if (r.skipped) unread.push({ source: "update", reason: `${named(r.skipped, "")} can't be read.` });
+    const { unavailable = 0, unregistered = 0, interrupted = 0, beyond = 0 } = r.undecided ?? {};
+    if (unavailable) unread.push({ source: "update", reason: `${named(unavailable, "undecided ")} can't be shown: ${unavailable === 1 ? "its record is" : "their records are"} damaged.` });
+    if (interrupted) unread.push({ source: "update", reason: `${named(interrupted, "interrupted ")} can't be shown: a file of ${interrupted === 1 ? "it" : "each"} can't be read here now. Bring it back, then reconcile the update.` });
+    if (beyond) unread.push({ source: "update", reason: `${named(beyond, "interrupted ")} can't be shown: the workspace has more files than one search looks through, and a file of ${beyond === 1 ? "it" : "each"} lies beyond them. List that file in project-context.yaml, then reconcile the update.` });
+    if (unregistered) unread.push({ source: "update", reason: `${named(unregistered, "undecided ")} can't be shown: the project was renamed or removed.`, elsewhere: true });
   } catch {
     unchecked.push("knowledge updates");
     unread.push({ source: "update", reason: "The knowledge updates can't be read." });

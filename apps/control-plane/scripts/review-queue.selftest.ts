@@ -9,6 +9,7 @@ import {
   type CandidateRecord, type FeedbackRecord, type InboundRecord, type ProposalRecord, type QuestionRecord, type ReviewAction, type ReviewOwnerAction, type ReviewRecord,
 } from "../lib/review-queue";
 import { renamedItem } from "../lib/pages/review-links";
+import { closable } from "../lib/review-several";
 import { cutAtAddresses, safeExternalHref } from "../lib/safe-href";
 
 let passed = 0;
@@ -304,16 +305,18 @@ check("updates: Apply only what was shown in full and still fits; Decline also w
   for (const [r, why, word, never, begun] of [
     [update("proposed", { complete: false }), /^A change in it is longer than Review shows/, /^Too long to show here$/, "here"], [update("conflict", { changedElsewhere: true }), /^A file changed since/, /^A file changed since$/, "any more"],
     [gone, /^A file it changes isn't available any more/, /^A file isn't available$/, "any more"], [out("large"), /^A file it changes is larger than 1 MiB now/, /^A file is too large$/, "here"], [out("other"), /^A file it changes can't be read or changed here now/, /^A file can't be changed here$/, "here"],
+    ...[{}, { begun: true }].map((more) => [out("beyond", more), /The workspace has more files than one search looks through, .* list that file in project-context\.yaml\./, /^A file isn't found here$/, "here", "begun" in more]),
     [changedSince, /A file changed since/, /^Interrupted, and the file changed since$/, "any more", true], [out("gone", { begun: true }), /A file it changes isn't available any more/, /^A file isn't available$/, "any more", true],
   ] as [ReviewRecord, RegExp, RegExp, string, boolean?][]) {
-    const i = reviewItem(r);
-    assert.deepEqual([i.title, i.leftover, isCounted(i), i.actions.some((a) => a.primary)], [`Can't be applied ${never}: "New port", for the knowledge of AA`, true, false, false], "its first words say so, and Decline isn't pressed on anybody");
+    const i = reviewItem(r), helped = /project-context\.yaml/.test(i.effect); // an entry there brings it back: it still waits, and isn't declined with the rest
+    assert.deepEqual([i.title, i.leftover, isCounted(i), i.actions.some((a) => a.primary)], [`Can't be applied ${never}: "New port", for the knowledge of AA`, !helped, helped, false], "its first words say so, and Decline isn't pressed on anybody");
     assert.deepEqual([ids(r), i.decidable, bodyOf(i.actions[0]), i.actions[0].optional], [["decline"], true, decline, ["reason"]]);
     assert.match(i.effect, why);
     assert.match(i.state.word, word);
     assert.equal(i.effect.startsWith("Applying it was interrupted, so part of it may be written. "), !!begun, i.effect);
     assert.match(i.effect, begun ? /Closes it for good: the file stays as it is now\.$/ : /Closes it for good without applying it: nothing in the project's knowledge changes\.$/);
   }
+  assert.deepEqual(closable(["gone", "beyond", "large", "other"].map((file) => reviewItem(out(file)))).map((i) => i.state.word), ["A file isn't available", "A file is too large", "A file can't be changed here"], "\"Decline all\" leaves out what an entry in project-context.yaml brings back");
   assert.ok(!reviewItem(changedSince).actions.some((a) => a.id === "ask-changes"), "a note on it would be refused");
   assert.match(action(update("proposed", { set: true }, { paths: ["a.md", "b.md"] }), "decline").effect, /all 2 files together/);
   assert.equal(reviewRequest(action(gone, "decline"), { reason: " Old " }).body.reason, "Old");

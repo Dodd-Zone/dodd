@@ -13,7 +13,7 @@ import { TextDecoder } from "node:util";
 import { loadTaskSettings, openTaskStore, recordActivity, taskFileData, type TaskProject } from "@dodd/tasks";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
-import { discoveryBudget, type Heads } from "./discovery.ts";
+import { discoveryBudget, MAX_ENTRIES, type Heads } from "./discovery.ts";
 import { addNote, lastNote, NOTES_MAX_BYTES, type ChangesAsked } from "./changes-asked.ts";
 import { createReceipt } from "./receipt-file.ts";
 import { takeUpdateLock } from "./update-lock.ts";
@@ -151,8 +151,9 @@ export interface ProjectUpdateSummary extends UpdateSummary {
    *  `file`: why it can't be applied. `begun`: applying it was interrupted, so part of it may be written. */
   declinable?: { digest: string; set: boolean; file: OutOfReach; begun?: true };
 }
-/** Why a file of an update can't be used: it is gone, larger than MAX_SOURCE_BYTES, or can't be read or changed here for another reason. */
-export type OutOfReach = "gone" | "large" | "other";
+/** Why a file of an update can't be used: it is gone, larger than MAX_SOURCE_BYTES, beyond what one discovery looks through (an entry of
+ *  its own in project-context.yaml helps), or can't be read or changed here for another reason. */
+export type OutOfReach = "gone" | "large" | "beyond" | "other";
 export interface UpdateReview {
   /** Several files approved together (applying an interrupted set needs a reconcile first). */
   set: boolean;
@@ -294,7 +295,8 @@ const idPart = (s: string) => s.replace(/[^a-zA-Z0-9._-]/g, "-").replace(/^[^a-z
 // is tagged (content/missions/general/sessions/). Opt-in through `discover.frontmatter`;
 // links, symlinks and unknown keys are skipped.
 // `only` looks for these content paths alone, by the same rules: it opens no folder that leads to none of them. It says
-// the same about them as the whole discovery, except that one the whole discovery stops before (its limits) is found.
+// the same about them as the whole discovery, except that one the whole discovery stops before (its limits) is found:
+// withinLimits tells whether there can be such a file.
 function* discoverFrontmatter(contentDir: string, areas: Set<string>, known: Set<string>, taken: Set<string>, heads?: Heads, only?: ReadonlySet<string>): Generator<void, { sources: Source[]; truncated: boolean }> {
   const out: Source[] = [];
   const onTheWay = only && new Set([...only].flatMap((rel) => rel.split("/").slice(0, -1).map((_, i, parts) => parts.slice(0, i + 1).join("/"))));
@@ -360,6 +362,31 @@ function* discoverFrontmatter(contentDir: string, areas: Set<string>, known: Set
     yield* walk(dir, area, 1);
   }
   return { sources: out, truncated: budget.truncated };
+}
+/** Whether discoverFrontmatter surely gets to the end of these areas, told from the names in their folders: it opens no file, which is
+ *  most of what a whole discovery costs. It counts a README or a session as a source, whoever's it is, so near a limit it says no.
+ *  Fewer than MAX_DISCOVERED heads are within the limits on files and bytes too. */
+function* withinLimits(contentDir: string, areas: Set<string>): Generator<void, boolean> {
+  let entries = 0, heads = 0;
+  const children = (dir: string) => { try { return fs.readdirSync(dir, { withFileTypes: true }); } catch { return []; } };
+  const over = () => entries > MAX_ENTRIES || heads >= MAX_DISCOVERED;
+  const walk = function* (dir: string, depth: number): Generator<void, void> {
+    yield;
+    const found = children(dir);
+    entries += found.length;
+    for (const e of found) {
+      if (over()) return;
+      if (e.name === "README.md") heads++;
+      if (!e.isDirectory() || e.name.startsWith(".") || e.name.startsWith("_")) continue;
+      if (e.name === "sessions") {
+        const runs = children(path.join(dir, e.name)).length;
+        entries += 2 * runs; // it is opened for the folder's README, and again by itself
+        heads += runs;
+      } else if (depth < 4 && !SECRET_DIR.test(e.name) && e.name !== "evidence") yield* walk(path.join(dir, e.name), depth + 1);
+    }
+  };
+  for (const area of areas) yield* walk(path.join(contentDir, area), 1);
+  return !over();
 }
 // Distinct query terms (phrase match counts extra), for ranking only.
 const termsOf = (q: string) => [...new Set(q.toLocaleLowerCase("en-US").split(/\s+/).filter(Boolean))].slice(0, 12);
@@ -1245,17 +1272,36 @@ export function createProjectContextService(options: { workspaceRoot: string; no
   const pathsOf = (record: z.infer<typeof Proposal> | RelatedRecord) => ("files" in record ? record.files.map((f) => f.path) : [record.path]);
   /** One update with its files, to read. Like the list (allUpdates) it needs one snapshot without discovery, and one with it
    *  only when the registry can't place a file, which then looks for this update's files alone: walking through all of
-   *  content/ takes most of the time. Applying reads everything again, whole and by itself. */
-  function getUpdate(args: { project: string; proposalId: string }) {
+   *  content/ takes most of the time. Applying reads everything again, whole and by itself, so one that it could never
+   *  reach is unavailable here too while nobody has decided it (beyondLimits). */
+  function getUpdate(args: { project: string; proposalId: string }) { return getUpdateIn(args, beyondLimits()); }
+  function getUpdateIn(args: { project: string; proposalId: string }, beyond: ReturnType<typeof beyondLimits>) {
     const unavailable = (error: unknown) => error instanceof ProjectContextError && error.code === "update_unavailable";
     const quick = snapshot(false);
     try { return getUpdateWith(args, quick); } catch (error) { if (!unavailable(error)) throw error; }
-    const complete = drain(snapshotSteps(true, undefined, new Set(pathsOf(storedRecord(resolveIn(quick, args.project), args.proposalId)))));
-    try { return getUpdateWith(args, complete); } catch (error) {
+    const paths = pathsOf(storedRecord(resolveIn(quick, args.project), args.proposalId)), complete = drain(snapshotSteps(true, undefined, new Set(paths)));
+    let found: ReturnType<typeof getUpdateWith>;
+    try { found = getUpdateWith(args, complete); } catch (error) {
       const declined = unavailable(error) ? declinedAndGone(args, complete) : undefined;
       if (declined) return declined;
       throw error;
     }
+    if (needsWholeWalk(found.status) && drain(beyond(paths, complete.areas))) throw new ProjectContextError("update_unavailable", BEYOND);
+    return found;
+  }
+  const BEYOND = `The workspace has more files than one discovery looks through, and a file of this update lies beyond them. List that file in ${REGISTRY_FILE} first.`;
+  /** The states whose next step, Apply or Reconcile, places the files with the whole discovery. */
+  const needsWholeWalk = (status: string) => status === "proposed" || status === "interrupted";
+  /** Whether the whole discovery misses one of these files, which a discovery for them alone has just found. The answer comes from
+   *  withinLimits unless the workspace is near the limits; only then is the whole discovery made, once for all the calls. */
+  function beyondLimits(heads?: Heads) {
+    let within: boolean | undefined, whole: Snapshot | undefined;
+    return function* (paths: string[], areas: Set<string>): Generator<void, boolean> {
+      within ??= yield* withinLimits(path.join(root, "content"), areas);
+      if (within) return false;
+      const all = (whole ??= yield* snapshotSteps(true, heads));
+      return all.discoveryTruncated && paths.some((p) => !all.sources.some((s) => s.path === p));
+    };
   }
   function getUpdateWith(args: { project: string; proposalId: string }, snap: Snapshot) {
     try {
@@ -1298,7 +1344,7 @@ export function createProjectContextService(options: { workspaceRoot: string; no
     const files = fs.readdirSync(dir).filter((n) => /^[0-9a-f-]{36}\.json$/i.test(n))
       .map((n) => { try { return { n, t: fs.lstatSync(path.join(dir, n)).mtimeMs }; } catch { return { n, t: 0 }; } })
       .sort((a, b) => b.t - a.t).slice(0, 1000);
-    const budget = { remaining: 64 * MAX_SOURCE_BYTES };
+    const budget = { remaining: 64 * MAX_SOURCE_BYTES }, beyond = beyondLimits();
     const updates: UpdateSummary[] = [];
     let total = 0, truncated = files.length >= 1000;
     for (const { n } of files) {
@@ -1311,7 +1357,7 @@ export function createProjectContextService(options: { workspaceRoot: string; no
        let status: UpdateSummary["status"] = "unavailable", appliedAt: string | undefined, declined: UpdateDecline | undefined, changesAsked: ChangesAsked | undefined;
        try {
          declined = declineOf(record.id, shownAs(record)); // whatever became of its source
-         const u = declined ? undefined : getUpdate({ project: p.key, proposalId: record.id });
+         const u = declined ? undefined : getUpdateIn({ project: p.key, proposalId: record.id }, beyond);
          status = u ? u.status as UpdateSummary["status"] : "declined";
          if (u) { appliedAt = "files" in u ? u.receipt?.appliedAt : u.appliedAt; changesAsked = u.changesAsked; }
        } catch { /* unavailable */ }
@@ -1324,7 +1370,8 @@ export function createProjectContextService(options: { workspaceRoot: string; no
   // Every registered project's proposals, newest first, in one pass: the Review page and its count.
   // This builds ONE snapshot for the whole listing, without discovery, where listUpdates builds one or
   // two per record. A record the registry cannot place is retried once against a discovered snapshot,
-  // built at most once, which looks for the files of the listed updates and no others. Status
+  // built at most once, which looks for the files of the listed updates and no others. Only in a workspace near the
+  // limits of a discovery is a whole one built as well, also once: what Apply can't reach isn't offered to be applied. Status
   // is exactly what listUpdates reports (same getUpdate, same snapshot rules). Read-only: no lock is
   // taken, nothing is recovered; a record that cannot be read or whose source is no longer its
   // project's shows as unavailable. A failed snapshot (a broken registry, settings file or content
@@ -1342,9 +1389,9 @@ export function createProjectContextService(options: { workspaceRoot: string; no
     /** Records that can't be read at all, so no project lists them. Absent when there are none. */
     skipped?: number;
     /** Records without a decision that nobody can decide now. Listed as unavailable without `declinable`: `unavailable`, whose record or
-     *  receipt is damaged, and `interrupted`, sets with a file that can't be read, which Reconcile needs. Not listed: `unregistered`, of a
-     *  project that isn't there any more. Absent when there are none. */
-    undecided?: { unavailable: number; unregistered: number; interrupted?: number };
+     *  receipt is damaged, and `interrupted`, sets with a file that can't be read, which Reconcile needs, or `beyond`, one that a discovery
+     *  doesn't reach (OutOfReach). Not listed: `unregistered`, of a project that isn't there any more. Absent when there are none. */
+    undecided?: { unavailable: number; unregistered: number; interrupted?: number; beyond?: number };
   }> {
     const limit = bound(args.limit, 200, 1, 500);
     const empty = { updates: [] as ProjectUpdateSummary[], total: 0, truncated: false };
@@ -1360,7 +1407,7 @@ export function createProjectContextService(options: { workspaceRoot: string; no
     const complete = function* () { return (discovered ??= yield* snapshotSteps(true, args.heads, new Set(listed.flatMap(pathsOf)))); };
     const registeredKeys = new Set(quick().projects.map((p) => p.key));
     const updates: ProjectUpdateSummary[] = [];
-    const undecided: { unavailable: number; unregistered: number; interrupted?: number } = { unavailable: 0, unregistered: 0 };
+    const undecided: { unavailable: number; unregistered: number; interrupted?: number; beyond?: number } = { unavailable: 0, unregistered: 0 }, isBeyond = beyondLimits(args.heads);
     let total = 0, skipped = 0, truncated = files.length >= 1000;
     for (const { n } of files) {
       yield;
@@ -1379,18 +1426,20 @@ export function createProjectContextService(options: { workspaceRoot: string; no
       try { declined = declineOf(record.id, shownAs(record)); } catch { /* the read says so */ }
       if (declined) status = "declined"; // whatever became of its source
       else try { read(quick()); } catch { try { read(yield* complete()); } catch (e) { unavailableReason = e instanceof ProjectContextError ? e.message : undefined; } }
+      const outside = !!discovered && needsWholeWalk(status) && (yield* isBeyond(pathsOf(record), discovered.areas));
+      if (outside) { status = "unavailable"; unavailableReason = BEYOND; appliedAt = receipt = review = changesAsked = undefined; }
       if (status === "unavailable" && !wasDecided(record)) {
         const begun = isWhole(record) ? wasBegun(record) : undefined;
         if (begun === undefined) undecided.unavailable++;
-        else if (begun && "files" in record) undecided.interrupted = (undecided.interrupted ?? 0) + 1;
-        else declinable = { digest: shownAs(record), set: "files" in record, file: outOfReach(record), ...(begun ? { begun: true } : {}) };
+        else if (begun && "files" in record) { const why = outside ? "beyond" : "interrupted"; undecided[why] = (undecided[why] ?? 0) + 1; }
+        else declinable = { digest: shownAs(record), set: "files" in record, file: outside ? "beyond" : outOfReach(record), ...(begun ? { begun: true } : {}) };
       }
       const sourceId = "files" in record ? record.files[0].sourceId : record.sourceId;
       const recordPath = "files" in record ? record.files[0].path : record.path;
       const paths = pathsOf(record);
       updates.push({ id: record.id, project: record.project, sourceId, path: recordPath, paths, reason: record.reason.slice(0, 300), createdAt: record.createdAt, status, appliedAt, ...(receipt ? { receipt } : {}), ...(unavailableReason ? { unavailableReason } : {}), ...(review ? { review } : {}), ...(declined ? { declined } : {}), ...(declinable ? { declinable } : {}), ...(changesAsked ? { changesAsked } : {}) });
     }
-    return { updates, total, truncated, ...(skipped ? { skipped } : {}), ...(undecided.unavailable || undecided.unregistered || undecided.interrupted ? { undecided } : {}) };
+    return { updates, total, truncated, ...(skipped ? { skipped } : {}), ...(Object.values(undecided).some(Boolean) ? { undecided } : {}) };
   }
   /** For one nobody decided: whether applying it has begun. Undefined when its receipt can't be read or is another revision's. */
   function wasBegun(record: z.infer<typeof Proposal> | RelatedRecord): boolean | undefined {

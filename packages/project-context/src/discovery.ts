@@ -1,7 +1,7 @@
 import fs from "node:fs";
 
 const HEAD_BYTES = 4096;
-const MAX_ENTRIES = 20_000;
+export const MAX_ENTRIES = 20_000;
 
 /** File heads a caller keeps from one discovery to the next; a file with the same date and size isn't read again. */
 export type Heads = Map<string, { stamp: string; used: number; text: string }>;
