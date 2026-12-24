@@ -305,14 +305,6 @@
       "count": 10
     }
   },
-  "apps/control-plane/components/sessions/CopyResume.tsx": {
-    "dodd/legacy-class": {
-      "count": 2
-    },
-    "dodd/raw-button": {
-      "count": 1
-    }
-  },
   "apps/control-plane/components/shell/AppDialog.tsx": {
     "dodd/legacy-class": {
       "count": 3
