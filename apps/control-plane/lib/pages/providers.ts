@@ -5,6 +5,7 @@
 import os from "node:os";
 import { FURTHER_MAX, homeNames, shortFolder, type HomeRead, type HomeState, type ShownFrom, type SkipReason } from "@/lib/data/session-homes";
 import { allAgentHomes, readHomeApart } from "@/lib/data/sessions";
+import { makeLogger } from "@/lib/logger";
 import { SESSION_AGENTS, type SessionAgentId } from "@/lib/session-agents";
 import { pageLoader, type PageError, type PageView } from "./page-view";
 import { counted } from "./words";
@@ -35,8 +36,9 @@ export interface ProvidersPage {
 export const loadProvidersPage = pageLoader("Homes", { rows: [], skipped: {}, settingsUnread: false } as ProvidersPage, async () => {
   try {
     return await readProviders();
-  } catch {
-    // The system's own words name a full path.
+  } catch (err) {
+    // The system's own words name a full path, so the log has only its code.
+    makeLogger("providers").error("homes not read", { code: (err as NodeJS.ErrnoException)?.code ?? "none" });
     throw new Error("The folders of the agent tools can't be read. Retry, or start Dodd again.");
   }
 });

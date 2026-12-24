@@ -8,4 +8,4 @@ summary: "System: a message names what is in the way and what to do, and Jobs, V
 - **Versions and updates:** an update's record, not its receipt, has the details, and a pack's "Checkout" is its "Code". On a phone the switch of a pack stands beside its state.
 - **Providers:** a home that can't be used says what to do. What isn't known is left out, and the name of the setting is in the fold.
 - **Jobs:** T3 Code has one name, a damaged file of another tool is called damaged, and on a phone the state of an open job no longer stands alone on its line.
-- **Feedback and Capture:** a save or a Reject that fails says why in words, such as "the disk is full", in place of a code.
+- **Feedback and Capture:** a save or a Reject that fails says why in words, such as "the disk is full", in place of a code. So does a job or a pack that can't be switched, and a note that can't be saved.

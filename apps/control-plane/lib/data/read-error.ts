@@ -2,7 +2,7 @@
 
 export const codeOf = (err: unknown) => (err as NodeJS.ErrnoException).code;
 
-const ofSystem = (err: unknown) => /^E[A-Z]+$/.test(codeOf(err) ?? "");
+const ofSystem = (err: unknown) => /^(E[A-Z0-9]+|UNKNOWN)$/.test(codeOf(err) ?? "");
 
 /** No path of this PC, which is in every message of the file system, and no words of the YAML parser. */
 export function why(err: unknown): string {
@@ -23,7 +23,14 @@ const STOPPED: Record<string, string> = {
   EACCES: "Dodd isn't allowed to write there", EPERM: "Dodd isn't allowed to write there", EROFS: "the folder can only be read", EBUSY: "another program uses the file", ENOSPC: "the disk is full",
 };
 /** The same in a sentence that a store ends with the code: "The report couldn't be saved (ENOSPC)." */
-export const inWords = (text: string): string => text.replace(/ \((E[A-Z0-9_]+)\)/g, (_, code: string) => (Object.hasOwn(STOPPED, code) ? `: ${STOPPED[code]}` : ""));
+export const inWords = (text: string): string => text.replace(/ \((E[A-Z0-9_]+|UNKNOWN)\)/g, (_, code: string) => (Object.hasOwn(STOPPED, code) ? `: ${STOPPED[code]}` : ""));
+
+/** Settings that the system did not let Dodd write, as a sentence; null for any other error. The system's own words name a path, so they are for the log. */
+export const settingsUnwritten = (whose: "workspace" | "computer", err: unknown): string | null => {
+  if (!ofSystem(err)) return null;
+  const code = codeOf(err)!;
+  return `The settings of this ${whose} can't be written${Object.hasOwn(STOPPED, code) ? `: ${STOPPED[code]}` : ""}. Check that their folder can be written to, then try again.`;
+};
 
 /** Why a change could not be written, for the page. The whole message goes into the log. */
 export const cantWrite = (what: string, err: unknown): string => `${what} can't be written now${ofSystem(err) ? ` (${codeOf(err)})` : ""}. Try again.`;

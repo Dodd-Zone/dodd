@@ -32,7 +32,7 @@ const STATE: Record<ListedHome["state"], { kind: StatusName; label: string }> = 
 const TODO: Partial<Record<ListedHome["state"], string>> = {
   missing: "Nothing is there. Use the tool with this home once, or correct its folder",
   noSessionFolder: "It has no folder for sessions. Use the tool with this home once, or correct its folder",
-  unreadable: "Dodd can't open this folder, or it did not answer. Check the folder, then load the page again",
+  unreadable: "Dodd can't open it. Check the folder, then load the page again",
 };
 const TOOLBAR = { view: <p key="about" className="homes-about">Saved on this computer only. Each home must hold the tool&apos;s session folder.</p> };
 
@@ -107,7 +107,7 @@ export function ProvidersList({ view, expected = {} }: { view?: Loading<Provider
               meta={[
                 <Tag key="reads" label="Sessions" />,
                 sessionsFound(home.sessions),
-                home.sessions === 0 ? "never" : home.sessions === null && home.last === null ? null : <Time key="last" value={home.last} {...clock} format="ago" exact="row" />,
+                home.sessions === 0 ? "never" : home.last === null ? null : <Time key="last" value={home.last} {...clock} format="ago" exact="row" />,
               ]}
             />
           )}

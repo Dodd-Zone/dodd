@@ -113,11 +113,13 @@ flow("feedback.list", { server: "rw" }, async ({ page, phone, kind, base, go, sh
       await panel(page).getByRole("button", { name: "Reject", exact: true }).click();
     };
     // Without an answer nobody knows whether it was rejected, so nothing is said of it.
-    await page.route(at, (route) => route.abort());
-    await again();
-    await panel(page).getByRole("alert").filter({ hasText: "The dashboard did not answer. Check the connection, then try again." }).waitFor();
-    assert.equal(await panel(page).getByText("Not rejected.").count(), 0);
-    await page.unroute(at);
+    for (const answer of [(route) => route.abort(), (route) => route.fulfill({ status: 502, body: "Bad gateway" })]) {
+      await page.route(at, answer);
+      await again();
+      await panel(page).getByRole("alert").filter({ hasText: "The dashboard did not answer. Check the connection, then try again." }).waitFor();
+      assert.equal(await panel(page).getByText("Not rejected.").count(), 0);
+      await page.unroute(at);
+    }
     await again();
     await page.getByText("Report rejected", { exact: true }).waitFor();
     await panel(page).waitFor({ state: "detached" });

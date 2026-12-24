@@ -96,6 +96,8 @@ function RejectUnread({ id, digest }: { id: string; digest: string }) {
   const reject = () => void change(async () => {
     answered.current = false;
     const res = await fetch(`/api/feedback/${id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "reject", expected: digest }) });
+    // A server in between speaks for itself, not for the dashboard.
+    if (res.status === 502 || res.status === 504) throw new Error("The dashboard did not answer. Check the connection, then try again.");
     answered.current = true;
     if (!res.ok) {
       const why = ((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? answeredWith(res.status);
