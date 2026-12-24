@@ -170,6 +170,31 @@ flow("task-settings.trash", { server: "empty", kinds: ["desktop", "phone"] }, as
   await page.locator(".dodd-panel").getByText("Duplicate rate check").first().waitFor();
 });
 
+// Two Restores one after the other: the page is read again for the first one before the answer to the second one is there.
+flow("task-settings.trash-overtaken", { server: "empty", kinds: ["desktop", "phone"] }, async ({ page }) => {
+  fresh();
+  await page.goto(url("#trash"));
+  let go;
+  const held = new Promise((open) => { go = open; });
+  await page.route((address) => address.pathname.startsWith("/api/"), async (route) => {
+    if (route.request().method() !== "POST" || !route.request().postData()?.includes("T-0092")) return route.fallback();
+    const response = await route.fetch();
+    await held;
+    await route.fulfill({ response });
+  });
+  await button(page, "Restore NOVA-71").press("Enter");
+  await eventually(() => assert.ok(there("content/tasks/T-0092-x.md")));
+  await page.evaluate(() => { window.focusWas = document.activeElement.getAttribute("aria-label"); });
+  assert.equal(await page.evaluate(() => window.focusWas), "Restore NOVA-71");
+  await button(page, "Restore An idea for the rate page").evaluate((other) => other.click()); // the focus stays at NOVA-71
+  await form(page).getByText("Duplicate rate check").waitFor({ state: "detached" });
+  assert.match(await page.evaluate(() => document.activeElement.getAttribute("aria-label") ?? document.activeElement.tagName), /^Restore /, "the row goes, the focus goes on");
+  go();
+  await page.getByText("Restored NOVA-71").waitFor();
+  await form(page).getByText("An idea for the rate page").waitFor({ state: "detached" });
+  assert.equal(await page.evaluate(() => document.activeElement.getAttribute("aria-label")), "Restore ATLAS-118", "and stays in the list");
+});
+
 // A review of #369: any save also moved the tasks whose status or priority is in no list.
 flow("task-settings.none", { server: "empty", kinds: ["desktop"] }, async ({ page }) => {
   fresh();
