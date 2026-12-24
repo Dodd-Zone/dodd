@@ -581,6 +581,21 @@ async function main() {
     assert.deepEqual(changed(before, snapshot()).filter((f) => f.startsWith("content/projects/")), [], "no file is put back by asking");
   }));
 
+  await check("an applied update beyond the limits of a search offers no restore and says why; its file in the registry brings it back", () => alone(async () => {
+    const id = `update:AA/${single.id}`, seen = async () => { const { restore: offer, gone, files, row } = (await loadReviewHistoryItem(id))!; return [offer?.action ?? null, gone, files?.length, row.canRestore, row.beyond]; };
+    const registry = (listed: typeof sources) => put("project-context.yaml", { version: 1, sources: listed, projects: {}, discover: { frontmatter: true } });
+    put(`content/${sources[0].path}`, "---\nproject: AA\n---\n# Notes\nEdited since.\n");
+    registry(sources.slice(1));
+    assert.deepEqual(await seen(), ["restore", null, 1, true, undefined], "found by its own head");
+    // Sorted before projects/, so one search takes these first.
+    for (let i = 0; i < 2010; i++) put(`content/missions/m-${i}/README.md`, "---\nproject: AA\n---\n# Filler\n");
+    const [offer, why, ...rest] = await seen();
+    assert.deepEqual([offer, rest], [null, [1, false, true]]);
+    assert.match(String(why), /^A restore can't be proposed: the workspace has more files than one search looks through.* List its files in project-context\.yaml, and it can\.$/);
+    registry(sources);
+    assert.deepEqual(await seen(), ["restore", null, 1, true, undefined], "what the sentence says helps");
+  }));
+
   await check("the panel gives a question's whole answer, and q finds what the row cut off", () => alone(async () => {
     const answer = `${"Long answer. ".repeat(40)}needle`;
     put(".dodd/decisions/Q-long0001.json", { id: "Q-long0001", question: "How long?", options: ["Yes", "No"], allow_other: true, context: "Some context.", asked_by: { kind: "job", ref: "nightly" }, created: DAY(1), answer: { choice: answer, note: "And a note.", at: DAY(2) } });

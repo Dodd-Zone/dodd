@@ -46,6 +46,8 @@ export interface ReviewHistoryRow {
   project: string | null;
   /** An applied knowledge update that today's route can restore. */
   canRestore: boolean;
+  /** Its files differ from how they were, and lie beyond what one search looks through, so a restore would be refused. Absent otherwise. */
+  beyond?: true;
 }
 export interface ReviewHistoryQuery {
   kind?: ReviewKind[] | null;
@@ -66,7 +68,7 @@ const line = (s: string, max = 300) => { const t = s.replace(/\s+/g, " ").trim()
 const iso = (v: string | null | undefined): string | null => { const ms = Date.parse(v ?? ""); return Number.isFinite(ms) ? new Date(ms).toISOString() : null; };
 const web = (url: string | null | undefined) => (url && /^https?:\/\//i.test(url) ? url : null);
 
-type Given = Pick<ReviewHistoryRow, "title" | "outcome"> & Partial<Pick<ReviewHistoryRow, "detail" | "target" | "decidedBy" | "project" | "canRestore">> & { decidedAt: string | null | undefined };
+type Given = Pick<ReviewHistoryRow, "title" | "outcome"> & Partial<Pick<ReviewHistoryRow, "detail" | "target" | "decidedBy" | "project" | "canRestore" | "beyond">> & { decidedAt: string | null | undefined };
 
 /** The whole title and detail of a row, for q: the row itself shows them cut. */
 const uncut = new WeakMap<ReviewHistoryRow, string>();
@@ -78,7 +80,7 @@ function row(kind: ReviewKind, ref: string, r: Given): ReviewHistoryRow {
     id: `${kind}:${ref}`, kind, title: line(r.title, kind === "question" ? 500 : 200), outcome: r.outcome,
     detail: r.detail ? line(r.detail) || null : null,
     target: r.target ? { label: line(r.target.label, 80), href: r.target.href } : null,
-    decidedBy: r.decidedBy ?? null, decidedAt: iso(r.decidedAt), project: r.project ?? null, canRestore: r.canRestore ?? false,
+    decidedBy: r.decidedBy ?? null, decidedAt: iso(r.decidedAt), project: r.project ?? null, canRestore: r.canRestore ?? false, ...(r.beyond ? { beyond: true as const } : {}),
   };
   uncut.set(made, line([r.title, r.detail].filter(Boolean).join(" "), Infinity));
   return made;
@@ -141,12 +143,12 @@ export function activationRow(r: Receipt, project: string | null): ReviewHistory
   });
 }
 
-export interface AppliedUpdate { id: string; project: string; reason: string; paths: string[]; appliedAt: string | null; canRestore: boolean }
+export interface AppliedUpdate { id: string; project: string; reason: string; paths: string[]; appliedAt: string | null; canRestore: boolean; beyond?: true }
 
 /** An applied or reconciled knowledge update. Its receipt doesn't say who applied it. */
 export function updateRow(u: AppliedUpdate, project: string | null): ReviewHistoryRow {
   return row("update", `${u.project}/${u.id}`, {
-    title: u.reason, project: project ?? u.project, outcome: "applied", decidedAt: u.appliedAt, canRestore: u.canRestore,
+    title: u.reason, project: project ?? u.project, outcome: "applied", decidedAt: u.appliedAt, canRestore: u.canRestore, beyond: u.beyond,
     detail: u.paths.length === 1 ? u.paths[0] : `${u.paths.length} files: ${u.paths.join(", ")}`,
   });
 }

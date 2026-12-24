@@ -88,7 +88,7 @@ function everyState(x: Fixture) {
   { const { files, p } = related(x, "BB", "r-declined"); svc.declineUpdate({ project: "BB", proposalId: p.id, expected: p.revisionSetDigest }); fs.rmSync(files[0].file); note("set declined, then a file removed", "BB", p.id, "declined"); }
   return want;
 }
-const strip = ({ project: _p, paths: _paths, receipt: _r, unavailableReason: _u, review: _v, declinable: _d, ...rest }: ProjectUpdateSummary): UpdateSummary => rest;
+const strip = ({ project: _p, paths: _paths, receipt: _r, unavailableReason: _u, review: _v, declinable: _d, noRestore: _n, ...rest }: ProjectUpdateSummary): UpdateSummary => rest;
 
 const states = make("states", true);
 const want = everyState(states);
@@ -352,29 +352,33 @@ test("beyond the limits of a discovery nothing is offered that Apply would refus
   const x = make("beyond", true), tagged = (title: string) => `---\nproject: AA\n---\n# ${title}\nOriginal.\n`;
   const late = (name: string) => { const rel = `vault/${name}/README.md`, file = x.put(`content/${rel}`, tagged(name)); return { sourceId: name, rel, file, expectedDigest: hash(read(file)), text: read(file) + LINE }; };
   const propose = (name: string) => { const { rel, file, ...args } = late(name); return { rel, file, p: x.service().proposeUpdate({ project: "AA", reason: name, ...args }) }; };
-  const waits = propose("waits"), begun = propose("begun"), other = propose("other"), done = propose("done"), changed = propose("changed");
+  const waits = propose("waits"), begun = propose("begun"), other = propose("other"), done = propose("done"), changed = propose("changed"), drifted = propose("drifted");
   const pair = [late("set-a"), late("set-b")], set = x.service().proposeRelatedUpdate({ project: "AA", reason: "set", files: pair.map(({ sourceId, expectedDigest, text }) => ({ sourceId, expectedDigest, text })) });
   const apply = ({ p }: typeof waits) => x.service().applyUpdate({ project: "AA", proposalId: p.id, reviewedDigest: p.nextDigest, confirmed: true });
   apply(done);
-  x.receipt(begun.p.id, { status: "intent", nextDigest: begun.p.nextDigest });
+  for (const { p } of [begun, drifted]) x.receipt(p.id, { status: "intent", nextDigest: p.nextDigest });
+  fs.appendFileSync(begun.file, LINE); // written, and stopped before its receipt said so
+  fs.appendFileSync(drifted.file, "- neither text\n");
   x.receipt(set.id, { status: "intent", revisionSetDigest: set.revisionSetDigest, files: set.files.map((f) => ({ path: f.path, nextDigest: f.nextDigest, outcome: "pending" })) });
   fs.appendFileSync(changed.file, "- an edit made elsewhere\n");
 
   const looked: (string[] | undefined)[] = [];
   const list = () => { looked.length = 0; const all = x.service(undefined, (only) => looked.push(only)).listAllUpdates(); return { ...all, states: Object.fromEntries(all.updates.map((u) => [u.reason, u.declinable ? [u.status, u.declinable.file, !!u.declinable.begun] : u.status])) }; };
-  const near = { waits: "proposed", begun: "interrupted", other: "proposed", done: "applied", changed: "conflict", set: "interrupted" };
-  // Sorted before vault/, so a whole discovery takes them first. The seven files above count as well.
+  const near = { waits: "proposed", begun: "interrupted", other: "proposed", done: "applied", changed: "conflict", drifted: "interrupted", set: "interrupted" };
+  // Sorted before vault/, so a whole discovery takes them first. The eight files above count as well.
   let made = 0;
-  const fill = (heads: number) => { while (made + 7 < heads) x.put(`content/missions/m-${made++}/README.md`, tagged("Filler")); };
+  const fill = (heads: number) => { while (made + 8 < heads) x.put(`content/missions/m-${made++}/README.md`, tagged("Filler")); };
   fill(1999);
-  assert.deepEqual([list().states, looked.map((only) => only?.length)], [near, [7]], "surely within the limits: no whole discovery");
+  assert.deepEqual([list().states, looked.map((only) => only?.length)], [near, [8]], "surely within the limits: no whole discovery");
   fill(2000);
-  assert.deepEqual([list().states, looked.map((only) => only?.length)], [near, [7, undefined]], "near them the whole one says it, made once");
+  assert.deepEqual([list().states, looked.map((only) => only?.length)], [near, [8, undefined]], "near them the whole one says it, made once");
 
   fill(2010);
   const far = list(), out = (begun: boolean) => ["unavailable", "beyond", begun], WHY = /more files than one discovery looks through.* List that file in project-context\.yaml first\.$/;
-  assert.deepEqual([far.states, far.undecided, looked.length], [{ ...near, waits: out(false), begun: out(true), other: out(false), set: "unavailable" }, { unavailable: 0, unregistered: 0, beyond: 1 }, 2]);
+  assert.deepEqual([far.states, far.undecided, looked.length], [{ ...near, waits: out(false), begun: out(true), other: out(false), set: "unavailable" }, { unavailable: 0, unregistered: 0, beyond: [set.id] }, 2], "one whose file was changed since says that: listing the file wouldn't help it");
   assert.deepEqual(x.service().listUpdates({ project: "AA" }).updates, far.updates.map(strip), "listUpdates says the same");
+  const restore = () => x.service().proposeRestore({ project: "AA", proposalId: done.p.id, expectedDigest: done.p.nextDigest, reason: "Back" });
+  assert.deepEqual([far.updates.filter((u) => u.noRestore).map((u) => u.reason), (outcome(restore) as string[])[0]], [["done"], "update_unavailable"], "an applied one there says that a restore would be refused");
   const before = [waits, begun, other].map(({ file }) => read(file));
   for (const u of far.updates.filter((u) => u.status === "unavailable")) {
     assert.match(u.unavailableReason ?? "", WHY);
@@ -385,15 +389,17 @@ test("beyond the limits of a discovery nothing is offered that Apply would refus
   assert.equal(x.service().getUpdate({ project: "AA", proposalId: done.p.id }).status, "applied", "a decided one is read as before");
 
   const decline = (id: string, expected: string) => x.service().declineUpdate({ project: "AA", proposalId: id, expected }).declined.warning;
-  assert.deepEqual([decline(waits.p.id, waits.p.nextDigest), decline(begun.p.id, begun.p.nextDigest)], [undefined, "Applying it had begun, so part of it may be written."]);
+  const HALF = "Applying it had begun, so part of it may be written.";
+  assert.deepEqual([waits, begun, drifted].map(({ p }) => decline(p.id, p.nextDigest)), [undefined, HALF, HALF]);
   assert.throws(() => decline(set.id, set.revisionSetDigest), /reconcile/, "part of a set may be written, so it stays named until it is reconciled");
   assert.deepEqual([waits, begun, other].map(({ file }) => read(file)), before, "nothing was written");
 
-  for (const { sourceId, rel } of [...pair, { sourceId: "other", rel: other.rel }]) x.registry.sources.push({ id: `listed-${sourceId}`, path: rel, owner: "AA" });
+  for (const { sourceId, rel } of [...pair, { sourceId: "other", rel: other.rel }, { sourceId: "done", rel: done.rel }]) x.registry.sources.push({ id: `listed-${sourceId}`, path: rel, owner: "AA" });
   x.save();
-  assert.deepEqual(list().states, { ...near, waits: "declined", begun: "declined" }, "what the sentence says helps");
+  assert.deepEqual(list().states, { ...near, waits: "declined", begun: "declined", drifted: "declined" }, "what the sentence says helps");
   assert.equal(x.service().reconcileUpdate({ project: "AA", proposalId: set.id }).status, "returned_to_review");
   assert.equal(apply(other).status, "applied");
+  assert.deepEqual([list().updates.filter((u) => u.noRestore), restore().status], [[], "proposed"]);
 });
 
 test("listed alone, the numbers are about that update: another one that is damaged says nothing", () => {

@@ -170,7 +170,8 @@ const PANEL: Partial<Record<ReviewKind, (ref: string, row: ReviewHistoryRow) => 
     const restore = row.canRestore ? restoreOf(ref.slice(0, -id.length - 1), id) : null;
     const parts = Array.isArray(record.files) ? record.files : [record];
     if (!parts.every((f) => typeof f?.path === "string" && typeof f.before === "string" && typeof f.after === "string")) return { summary, restore, gone: "The record of this update doesn't hold the text of its files." };
-    return { summary, restore, files: parts.map((f) => ({ path: f.path!, before: f.before!, after: f.after! })) };
+    const gone = row.beyond ? "A restore can't be proposed: the workspace has more files than one search looks through, and a file of this update lies beyond them. List its files in project-context.yaml, and it can." : null;
+    return { summary, restore, gone, files: parts.map((f) => ({ path: f.path!, before: f.before!, after: f.after! })) };
   },
   activation: (ref, row) => {
     const group = ref.replace(/\|restore$/, ""), state = readActivation(WORKSPACE_ROOT);
@@ -448,9 +449,9 @@ function readUpdates(): Stored {
     }, (name) => [name, name.replace(".receipt.json", ".json")].map((file) => path.join(UPDATES, file)));
     if (!applied.length) return;
     // Today's route restores an update whose sources it can still write; the engine's listing says which those are.
-    const open = new Set<string>();
+    const open = new Set<string>(), beyond = new Set<string>();
     read("update", "Which applied updates can be restored can't be checked.", () => {
-      for (const u of createProjectContextService({ workspaceRoot: WORKSPACE_ROOT }).listAllUpdates({ limit: 500 }).updates) if (u.status !== "unavailable") open.add(u.id);
+      for (const u of createProjectContextService({ workspaceRoot: WORKSPACE_ROOT }).listAllUpdates({ limit: 500 }).updates) if (u.status !== "unavailable") (u.noRestore ? beyond : open).add(u.id);
     });
     /** A source that holds its old text again has nothing to restore. */
     const changed = (f: { path: string; baseDigest: string }) => {
@@ -463,7 +464,10 @@ function readUpdates(): Stored {
         return false;
       }
     };
-    for (const { update, files } of applied) add(updateRow({ ...update, canRestore: open.has(update.id) && files.filter(changed).length > 0 }, projectKey(update.project)));
+    for (const { update, files } of applied) {
+      const differs = files.filter(changed).length > 0;
+      add(updateRow({ ...update, canRestore: open.has(update.id) && differs, ...(beyond.has(update.id) && differs ? { beyond: true as const } : {}) }, projectKey(update.project)));
+    }
   });
   return stored;
 }

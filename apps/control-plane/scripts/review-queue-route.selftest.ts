@@ -1139,9 +1139,10 @@ async function main() {
     restore(clean);
     // An interrupted set beyond the limits of a search: Reconcile can't reach its files. The engine's own test makes such a workspace.
     const { readReviewInput } = await import("../lib/review-reader");
-    const said = (beyond: number, alone?: boolean) => readReviewInput(workspace, { listAllUpdates: () => ({ updates: [], total: 0, truncated: false, undecided: { unavailable: 0, unregistered: 0, beyond } }) }, alone).unread.filter((u) => u.source === "update").map((u) => u.reason);
-    const why = "the workspace has more files than one search looks through, and a file of", help = "lies beyond them. List that file in project-context.yaml, then reconcile the update.";
-    assert.deepEqual([said(1), said(2), said(1, true)], [[`1 interrupted knowledge update can't be shown: ${why} it ${help}`], [`2 interrupted knowledge updates can't be shown: ${why} each ${help}`], [`This interrupted knowledge update can't be shown: ${why} it ${help}`]]);
+    const said = (beyond: string[], alone?: boolean) => readReviewInput(workspace, { listAllUpdates: () => ({ updates: [], total: 0, truncated: false, undecided: { unavailable: 0, unregistered: 0, beyond } }) }, alone).unread.filter((u) => u.source === "update").map((u) => u.reason);
+    const why = (them: string) => `the workspace has more files than one search looks through, and a file of ${them} lies beyond them. List the files of ${them} in project-context.yaml, then`;
+    assert.deepEqual([said(["u-1"]), said(["u-1"], true)], ["1", "This"].map((n) => [`${n} interrupted knowledge update can't be shown (u-1): ${why("it")} it can be reconciled here.`]));
+    assert.deepEqual(said(["u-1", "u-2", "u-3", "u-4"]), [`4 interrupted knowledge updates can't be shown (u-1, u-2, u-3 and more): ${why("each")} they can be reconciled here.`]);
   });
   await check("an update whose project is gone can be declined, and no page calls it unread; nothing else is offered or taken", async () => {
     const clean = snapshot(), label = `update:AA/${proposed.id}`;

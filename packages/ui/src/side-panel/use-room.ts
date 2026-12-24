@@ -32,8 +32,9 @@ export function useRoom(root: RefObject<HTMLElement | null>, header: RefObject<H
       const [top, bottom] = [header.current?.offsetHeight ?? 0, footer.current?.offsetHeight ?? 0];
       panel.style.setProperty('--_keyboard', `${keyboard()}px`);
       const room = Math.min(panel.clientHeight, innerHeight) - keyboard();
-      // Too little is left between them: then they scroll with the rest.
-      const [tallTop, tallBottom] = [top + bottom > room * 0.6, bottom > room * 0.5];
+      // Too little is left between them: then they scroll with the rest. What stands under the footer, such as a phone's tab bar, leaves less to read.
+      const under = footer.current ? Math.max(0, liftOf(footer.current) - keyboard()) : 0;
+      const [tallTop, tallBottom] = [top + bottom > room * 0.6, bottom > (room - under) * 0.4];
       panel.toggleAttribute('data-tall-header', tallTop);
       panel.toggleAttribute('data-tall-footer', tallBottom);
       panel.style.setProperty('--_header', `${tallTop ? 0 : top}px`);

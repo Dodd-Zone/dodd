@@ -1,4 +1,4 @@
-# Review: the History tab
+# Review: the History tab, and one addition to Waiting
 
 Part of [dashboard.md](../dashboard.md), section "Review `/review`". It replaces the paragraph "**History** holds the latest 20" there, and adds to what it says of `GET /api/review/history` and `loadReviewHistoryItem`. Of the Waiting tab it changes one sentence: after a decision the next item opens by itself only while the focus is still in the decision bar. Whoever has gone on to another place presses **Next**.
 
@@ -19,6 +19,10 @@ Part of [dashboard.md](../dashboard.md), section "Review `/review`". It replaces
 - **Apply** says whose knowledge changes with it: "This also changes the knowledge of BIKE and TRAIL, which share it." With more than four other projects it names three and counts the rest; the fact **Shared with** names all of them.
 - When applying a set was interrupted and only some of its files were written, **Reconcile** can't finish it. **Propose restore** beside it asks for a reason and makes an update that puts the old texts of the changed files back. It writes none of them: the new update waits like any other. Once it is applied, Reconcile brings the set back as it was proposed. A file whose change back is too long to show has to be put back by hand. While a file of the set is missing or can't be read, the page only names the set, and says that the file is needed first.
 - An undecided update whose project was renamed or removed stands under "Can't be applied", with **Decline** alone, and "Decline all" takes it, too. No page says any more that it can't be read. That is still said of an interrupted set of such a project, which needs the project back and then Reconcile, and of one whose record is damaged. In what `GET /api/review/queue` names under `unread`, this replaces "an undecided knowledge update whose project was renamed or removed" of dashboard.md.
+
+## Waiting: an update beyond the limits of a search
+
+One search looks through a limited number of files ([project-context.md](../project-context.md)). An update whose file lies beyond them can't be applied. It stays among what waits, says why, can be declined, and "Decline all" leaves it out, because an entry in `project-context.yaml` makes it applicable again. An interrupted set of files that lies there is named above the list with its id (`unread`), because it has to be reconciled first.
 
 ## Routes
 
