@@ -17,6 +17,7 @@ import type { PageView } from "@/lib/pages/page-view";
 import type { TabProject } from "@/lib/pages/project-tab";
 import { stateOf } from "@/lib/pages/task-fields";
 import { recordAt } from "@/lib/pages/project-records";
+import { countsTied } from "@/lib/mission-checkpoints";
 import { counted } from "@/lib/pages/words";
 import type { WorktreeRow } from "@/lib/project-worktrees";
 import type { Tie, TieAgent } from "@/lib/ties";
@@ -123,7 +124,7 @@ export function OverviewTab({ project: { key }, view }: { project: TabProject; v
                 // Who works on it stands in the place of how it is, as in the frame.
                 return (
                   <Row
-                    key={m.slug} as={Link} {...here.mission(m.slug)} recordKey={key} title={m.title} progress={m.progress.total ? { ...m.progress, label: "Checkpoints", figure: "of" } : null}
+                    key={m.slug} as={Link} {...here.mission(m.slug)} recordKey={key} title={m.title} progress={m.progress.total ? { ...countsTied(m.steps, ties?.steps), label: "Checkpoints", figure: "of" } : null}
                     meta={[
                       session ? <WorkingNow key="state" {...session} {...clock} as={Link} of={m.title} /> : <Status key="state" kind={fresh ? "done" : "todo"} label={fresh ? "On track" : "Quiet"} />,
                       waiting ? <RowFact key="waiting" text={`${waiting.count} waiting`} href={waiting.href} tone="attention" as={Link} of={m.title} /> : null,

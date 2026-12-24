@@ -10,6 +10,7 @@ import { ListPage } from "@/components/page/ListPage";
 import { useRecordPanel } from "@/components/page/RecordPanel";
 import type { Loading } from "@/components/page/use-page-view";
 import { TiesContext, TiesNote, useTies } from "@/components/page/use-ties";
+import { countsTied } from "@/lib/mission-checkpoints";
 import { missionFields, statusMark, type ListedMission, type MissionsView } from "@/lib/pages/mission-fields";
 import { MISSION } from "./MissionPanel";
 
@@ -45,7 +46,7 @@ export function MissionRows({ view, mission, project, above }: { view?: Loading<
           return (
             <MissionRow
               key={m.slug} as={Link} {...clock} {...mission.link(m.slug)} recordKey={anyProject(read) ? (m.project ?? null) : undefined} title={m.title}
-              className={m.progress.total ? undefined : "dodd-row-unplanned"} progress={m.progress} lastActivity={m.lastActivity} status={statusMark(m.status)}
+              className={m.progress.total ? undefined : "dodd-row-unplanned"} progress={countsTied(m.steps, ties.now?.steps)} lastActivity={m.lastActivity} status={statusMark(m.status)}
               waiting={{ count: tie?.waiting.length ?? 0 }}
               // The row only says that one works; how long is in the panel.
               session={agent && { startedAt: clock.now, href: agent.href }}

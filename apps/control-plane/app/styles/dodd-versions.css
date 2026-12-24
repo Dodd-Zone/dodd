@@ -13,6 +13,8 @@
   /* A note in place of a number goes on from the word before it. In line that word is not drawn, and the note begins the cell. */
   .dodd-version-note { text-transform: lowercase; }
   .dodd-row:has(.dodd-versions-switch) > [data-part='meta'] { flex: 1 1 0; min-width: 160px; }
+  /* A pack with a newer release has Update and its switch: one under the other, or both would not fit beside them. */
+  .dodd-row > [data-part='actions']:has(.dodd-versions-update):has(.dodd-versions-switch) { flex-direction: column; align-items: flex-end; gap: var(--dodd-space-sm); }
   /* Why it can't be switched stands under the knob: beside it, it would push the switch onto a line of its own. */
   .dodd-versions-switch[data-state='disabled'] { flex-direction: column; align-items: flex-end; }
   .dodd-versions-switch > [data-part='reason'] { margin-inline-start: 0; white-space: nowrap; }

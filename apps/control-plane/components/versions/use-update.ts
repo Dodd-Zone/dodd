@@ -2,7 +2,7 @@
 
 // Update, restart and clearing the message of the last update. They are the page's only way to start one, whichever button is pressed.
 // An update asks the server what it would do and what blocks it, asks the owner, and starts ops/scripts/update.mjs, which stops this
-// dashboard, upgrades the core and every pack, and starts it again. A job that runs would stop with it, so the question names that job, and
+// dashboard, upgrades the core and every pack (or one pack alone), and starts it again. A job that runs would stop with it, so the question names that job, and
 // the server starts nothing without a yes for it. While the dashboard is away this page keeps asking for it, and
 // loads again when it is back. One that somebody else started is followed the same way, and never started a second time.
 
@@ -60,9 +60,10 @@ async function start(by: "restart" | "update", body: object, failed: string, yes
   }
 }
 
-/** What an update would do, and what is at work by the server's own clock: null for nothing, undefined where the answer does not say. */
-async function ask(signal?: AbortSignal): Promise<Plan & { work?: AtWork | null }> {
-  const r = await fetch(ADDRESS, { cache: "no-store", signal });
+/** What an update would do, and what is at work by the server's own clock: null for nothing, undefined where the answer does not say.
+ *  `only`: the plan of an update of that pack alone. */
+async function ask(signal?: AbortSignal, only?: string): Promise<Plan & { work?: AtWork | null }> {
+  const r = await fetch(only ? `${ADDRESS}?only=${encodeURIComponent(only)}` : ADDRESS, { cache: "no-store", signal });
   const answer = (await r.json()) as Plan;
   return { ...answer, work: answer.status === undefined ? undefined : atWork(answer.status, Date.parse(r.headers.get("date") ?? "") || Date.now()) };
 }
@@ -97,6 +98,8 @@ async function comeBack(show: (work: AtWork) => void, quiet: () => void, stop: A
 /** `running`: what was at work when the page was read, started here or anywhere else. `names`: of the packs, by their name in the updater's answers. */
 export function useUpdate(running: AtWork | null, names: Record<string, string>) {
   const [step, setStep] = useState<UpdateStep>("idle");
+  /** The id of the row whose own Update was pressed; null for the update of everything. */
+  const [one, setOne] = useState<string | null>(null);
   /** What is followed, and whether a press on this page led to it. */
   const [work, setWork] = useState<(AtWork & { pressed: boolean }) | null>(null);
   const left = useRef<AbortController>(null);
@@ -142,12 +145,14 @@ export function useUpdate(running: AtWork | null, names: Record<string, string>)
     }
   };
 
-  const update = () => only("checking", "Cannot check the update", async () => {
-    const pre = await ask(left.current!.signal);
+  /** Everything, or `pack` alone: then the core and the other packs stay. */
+  const update = (pack?: { id: string; name: string }) => only("checking", "Cannot check the update", async () => {
+    setOne(pack?.id ?? null);
+    const pre = await ask(left.current!.signal, pack?.id);
     if (pre.work) return follow(pre.work, true);
     const wrong = pre.error || pre.plan?.error;
     if (wrong) return showNotice(wrong, { title: "Cannot check the update" });
-    if (pre.plan?.upToDate) return showNotice("Everything is on its newest release.", { title: "Up to date" });
+    if (pre.plan?.upToDate) return showNotice(pack ? `No newer release of ${pack.name} can be installed.` : "Everything is on its newest release.", { title: "Up to date" });
     if (pre.plan?.blockers?.length) return showNotice(lines(pre.plan.blockers), { title: "The update can't start yet" });
     const stopMcp = Boolean(pre.blockers?.length && pre.mcpOnly);
     if (stopMcp) {
@@ -162,7 +167,7 @@ export function useUpdate(running: AtWork | null, names: Record<string, string>)
     const { core, packs = [] } = pre.plan ?? {};
     const what = [...(core?.target ? [`the core from ${core.current} to ${core.target}`] : []), ...packs.filter((p) => p.target).map((p) => `${names[p.name] ?? p.name} from ${p.current} to ${p.target}`)].join(", ");
     const ok = await askConfirm(
-      `This updates ${what}.\n\nThe dashboard stops, the update is installed, and the dashboard starts again in its own window. A migration that needs your yes waits on this page. Scheduled jobs pause meanwhile. If the install fails, the code goes back to where it was.`,
+      `This updates ${what}.${pack ? " The core and the other packs stay as they are." : ""}\n\nThe dashboard stops, the update is installed, and the dashboard starts again in its own window. A migration that needs your yes waits on this page. Scheduled jobs pause meanwhile. If the install fails, the code goes back to where it was.`,
       { title: "Update now?", confirmLabel: "Update" },
     );
     if (!ok) return;
@@ -170,7 +175,7 @@ export function useUpdate(running: AtWork | null, names: Record<string, string>)
     // The question may have been open for long. It was answered with yes, so opening another page does not stop this look or the start after it.
     const { work: other } = await ask();
     if (other) return follow(other, true);
-    const started = await start("update", { stopMcp }, "The update did not start");
+    const started = await start("update", { stopMcp, ...(pack ? { only: pack.id } : {}) }, "The update did not start");
     if (started) await follow(started === true ? { kind: "update", what: [] } : started, true);
   });
 
@@ -192,6 +197,6 @@ export function useUpdate(running: AtWork | null, names: Record<string, string>)
     location.reload();
   });
 
-  return { step, work: step === "away" ? work : null, names, update, restart, clear };
+  return { step, one, work: step === "away" ? work : null, names, update, restart, clear };
 }
 export type Update = ReturnType<typeof useUpdate>;
