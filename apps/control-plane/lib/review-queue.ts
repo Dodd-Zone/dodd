@@ -656,7 +656,7 @@ const KIND_NOUN: Record<ReviewKind, string> = { question: "question", candidate:
 /** What the count over the list says in place of the list's own, which is of what waits. Filters find also what is only for information, so
  *  with one it is of all the rows. With nothing that waits and a kind that can't be read no number is known, as in the menu. */
 export const countOver = ({ narrowed, found, rows, waiting, atLeast }: { narrowed: boolean; found: number; rows: number; waiting: number; atLeast: boolean }): { atLeast: boolean; shown?: number | null; total?: number | null } =>
-  ({ atLeast, ...(narrowed ? { shown: found, total: rows } : atLeast && !waiting ? { shown: null, total: null } : {}) });
+  ({ atLeast, ...(atLeast && !(narrowed ? rows : waiting) ? { shown: null, total: null } : narrowed ? { shown: found, total: rows } : {}) });
 
 /** The items that are counted: they can be decided, and are more than what is left to close. */
 export const isCounted = (item: Pick<ReviewQueueItem, "decidable" | "leftover">) => item.decidable && !item.leftover;

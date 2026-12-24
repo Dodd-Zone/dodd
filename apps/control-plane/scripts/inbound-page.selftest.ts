@@ -201,11 +201,28 @@ void (async () => {
     try {
       await both();
       const { inbound, overview } = contributions().problems, said = [...inbound, ...overview].join("\n");
-      assert.match(said, /EBUSY: resource busy or locked, open 'feed\/dodd\.module\.yaml'/);
+      assert.match(said, /EBUSY: resource busy or locked, open 'the pack mods[\\/]feed[\\/]dodd\.module\.yaml'/);
       assert.ok(!said.includes(path.basename(root)), said);
     } finally {
       fs.readFileSync = real;
     }
+
+    // The same for a provider that can't be loaded, and for one that fails while it reads, also where no quotes stand around the path.
+    const provider = (code: string) => put("mods/late/provider.cjs", code), config = JSON.stringify(path.join(root, "mods/late/data.json"));
+    put("mods/late/package.json", "{}");
+    put("mods/late/dodd.module.yaml", "name: late\ndashboardProvider: { version: 1, entry: provider.cjs }\ncontributes:\n  inbound:\n    - { id: late, label: Late, reader: provider, renderer: github }\n");
+    provider(`throw new Error("Invalid config " + ${config} + ".");`);
+    await both();
+    for (const list of [contributions().problems.inbound, contributions().problems.overview]) {
+      const said = list.find((p) => p.startsWith("late: dashboard provider could not load")) ?? "";
+      assert.match(said, /Invalid config the pack mods[\\/]late[\\/]data\.json\.$/);
+    }
+    provider(`const fail = () => { throw new Error("Can't use " + ${config}); };\nexports.version = 1;\nexports.createDashboardProvider = () => ({ readSource: async () => fail(), cachedSource: fail });\n`);
+    recheckContributions();
+    const { inboundCachedDecisions } = await import("../lib/data/inbound");
+    assert.match((await buildInboundFeed()).sources.late!.error!, /^Can't use the pack mods[\\/]late[\\/]data\.json$/);
+    assert.ok(!JSON.stringify(inboundCachedDecisions()).includes(path.basename(root)), "nor from what is kept");
+    fs.rmSync(path.join(root, "mods/late"), { recursive: true });
 
     // A folder that may not be opened: its file isn't found, and asking for it is refused. Windows has no chmod, so the refusal is made up.
     fs.rmSync(manifest);

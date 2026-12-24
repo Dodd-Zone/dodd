@@ -593,6 +593,10 @@ async function main() {
   await check("a damaged archive file is left as it is, and one broken entry stops nothing", () => alone(async () => {
     feedRows([feedRow("a", asks("Approve"))]);
     put(archiveFile, "{ torn");
+    // Under Waiting, an address that only the archive could know says why it can't be found, not that it isn't there.
+    const { loadOpenedItem } = await import("../lib/pages/review");
+    const lost = await loadOpenedItem("inbound:feed/no-longer-sent");
+    assert.deepEqual([lost.missing, lost.error?.reason], [undefined, "The Inbound archive can't be read."]);
     for (const more of [{}, { archived: false }]) {
       const refused = await click("a", more);
       assert.deepEqual([refused.status, /can't be read, so nothing was changed/.test(refused.body.error!), read(archiveFile)], [409, true, "{ torn"]);

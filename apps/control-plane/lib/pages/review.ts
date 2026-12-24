@@ -73,8 +73,9 @@ export const loadOpenedItem = recordLoader<OpenedItem>("This item", async (id) =
   const view = await loadReviewItem(id);
   if (view.status === "unknown") {
     // What only History has, such as the first approval of all the lessons at once.
-    const past = await loadReviewHistoryItem(id).then((found) => found?.row ?? null, () => null);
-    return past && { ...NOTHING, item: null, decided: { at: past.decidedAt }, past };
+    // Where History can't be read, it throws the reason: then nobody knows whether the address is wrong.
+    const past = (await loadReviewHistoryItem(id))?.row;
+    return past ? { ...NOTHING, item: null, decided: { at: past.decidedAt }, past } : null;
   }
   if (view.status === "unread") throw new Error(view.reason);
   if (view.status === "decided") return { ...NOTHING, item: null, decided: { at: view.decidedAt }, past: await loadReviewHistoryItem(id).then((found) => found?.row ?? null, () => null) };

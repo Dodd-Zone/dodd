@@ -21,6 +21,7 @@ import { LOCK_FILE_NAME, readPacksLockFile } from "@dodd/core-lib/pack-host";
 import { jobSources, listModules, loadWorkspaceConfig, moduleContributions, packGateFiles, resolveModuleConfig, type PageContribution } from "@dodd/jobs";
 import { ROOT, WORKSPACE_ROOT, CACHE_ROOT } from "@/lib/config";
 import { codeOf } from "@/lib/data/read-error";
+import { bare, withoutFolders } from "@/lib/data/version-sources";
 import { loadDashboardProvider, type DashboardProvider } from "@/lib/dashboard-provider";
 import { definitionProblem, withoutContent } from "@/lib/format/invalid-file";
 import { resolveInboundSources, type InboundSource } from "@/lib/inbound-registry";
@@ -126,9 +127,6 @@ export const SOURCE_GAPS = {
   module: "A module doesn't load as it should, so requests may be missing.",
 };
 
-/** Words of a problem with the end of a path only: where on this computer a module lies is nothing for a page. */
-const withoutPlace = (words: string) => words.replace(/'((?:[A-Za-z]:)?[\\/].*)'/, (_, place: string) => `'${place.split(/[\\/]/).filter(Boolean).slice(-2).join("/")}'`);
-
 const line = (p: { module: string; source?: string; id?: string; message: string }) =>
   `${p.module}${p.source || p.id ? ` / ${p.source ?? p.id}` : ""}: ${p.message}`;
 
@@ -158,7 +156,7 @@ export function contributions(): Contributions {
   if (cached?.stamp === stamp) return cached.value;
 
   const { modules, errors } = listModules(moduleRoots, { coreVersion: coreVersion(ROOT), workspaceRoot: WORKSPACE_ROOT, coreRoot: ROOT });
-  const both = [...errors.map(definitionProblem).map((p) => `${p.job.replace(/^module:/, "")}: ${withoutPlace(p.words)}`), ...named.filter((r) => !moduleRoots.includes(r)).map((r) => `${path.basename(path.dirname(r))}: its folder can't be opened`)];
+  const both = [...errors.map(definitionProblem).map((p) => `${p.job.replace(/^module:/, "")}: ${withoutFolders(p.words)}`), ...named.filter((r) => !moduleRoots.includes(r)).map((r) => `${path.basename(path.dirname(r))}: its folder can't be opened`)];
   const problems = { inbound: [...both], overview: [...both] };
   const inboundDecls = [];
   const tileDecls = [];
@@ -168,7 +166,7 @@ export function contributions(): Contributions {
     const c = moduleContributions(m);
     for (const p of c.problems) {
       // A problem with the contributes block itself belongs to every page.
-      const words = withoutPlace(withoutContent(p.message));
+      const words = withoutContent(p.message);
       if (p.kind === "inbound" || p.kind === "module") problems.inbound.push(words);
       if (p.kind === "overview" || p.kind === "attention" || p.kind === "pages" || p.kind === "module") problems.overview.push(words);
     }
@@ -199,7 +197,7 @@ export function contributions(): Contributions {
       if (provider) providers[module.name] = provider;
     } catch (err) {
       unloaded = true;
-      const message = `${module.name}: dashboard provider could not load: ${withoutPlace(withoutContent((err as Error).message))}`;
+      const message = `${module.name}: dashboard provider could not load: ${bare((err as Error).message)}`;
       problems.inbound.push(message);
       problems.overview.push(message);
     }

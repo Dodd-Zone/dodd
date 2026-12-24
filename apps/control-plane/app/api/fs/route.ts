@@ -2,13 +2,15 @@
 //   { op: "list", path? }  one folder's entries (sub-folders, then files) and,
 //                           without a path, the places to start from
 //   { op: "stat", paths }   whether each path is a folder, a file, or missing
+//   { op: "reveal", path }  show a workspace or memory file in the file manager
+//                           (the source of a lesson or an idea)
 // Names and kinds only; no file is read. list answers 403 for a folder outside the workspace,
 // the org folder, the core and the repos beside it (DODD_FS_ROOTS adds more); stat reports
 // such a path as "outside" without looking at it (S-24). POST, so the write guard in
 // middleware.ts (loopback host, same origin) covers it.
 
 import { NextResponse } from "next/server";
-import { FsBrowseError, FsForbiddenError, listDir, places, statPaths } from "@/lib/data/fs-browse";
+import { FsBrowseError, FsForbiddenError, listDir, places, revealPath, statPaths } from "@/lib/data/fs-browse";
 
 export async function POST(req: Request) {
   let body: { op?: unknown; path?: unknown; paths?: unknown };
@@ -32,5 +34,15 @@ export async function POST(req: Request) {
       throw e;
     }
   }
-  return NextResponse.json({ error: 'op is "list" or "stat"' }, { status: 400 });
+  if (body.op === "reveal") {
+    if (typeof body.path !== "string" || !body.path.trim() || body.path.length > 1000) return NextResponse.json({ error: "path is required" }, { status: 400 });
+    try {
+      revealPath(body.path.trim());
+      return NextResponse.json({ ok: true });
+    } catch (e) {
+      if (e instanceof FsBrowseError) return NextResponse.json({ error: e.message }, { status: 400 });
+      throw e;
+    }
+  }
+  return NextResponse.json({ error: 'op is "list", "stat" or "reveal"' }, { status: 400 });
 }

@@ -104,6 +104,7 @@ check("the count over the list: of what waits, of all the rows with a filter, an
     for (const rows of [0, 2]) assert.deepEqual(countOver({ narrowed: false, found: rows, rows, waiting: 0, atLeast: true }), { atLeast: true, shown: null, total: null }, "nothing that waits, and a kind can't be read: –, as in the menu, not 0+");
     assert.deepEqual(countOver({ narrowed: true, found: 1, rows: 2, waiting: 0, atLeast: true }), { atLeast: true, shown: 1, total: 2 });
     assert.deepEqual(countOver({ narrowed: false, found: 0, rows: 0, waiting: 0, atLeast: false }), { atLeast: false }, "really nothing");
+    assert.deepEqual(countOver({ narrowed: true, found: 0, rows: 0, waiting: 0, atLeast: true }), { atLeast: true, shown: null, total: null }, "a filter over nothing that could be read: not 0 of 0+ either");
   });
 
 check("the line under every title: a sentence with its subject, what is asked or what the main choice does, and none that contradicts the title", () => {

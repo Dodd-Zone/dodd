@@ -30,6 +30,7 @@ import { inboundDecision, inboundItemId } from "@dodd/core-lib/inbound-contract"
 import { withoutContent } from "@/lib/format/invalid-file";
 import { makeLogger } from "@/lib/logger";
 import { contributions } from "@/lib/data/contributions";
+import { bare, withoutFolders } from "@/lib/data/version-sources";
 import { getJobsService, jobsWithState } from "@/lib/jobs";
 import { isArchived, isReturned, readArchive, type ArchiveStore } from "@/lib/data/inbound-archive";
 import { discoverJobDefinitions, effectiveEnabled, loadWorkspaceConfig, type JobDefinition, type JobWithState, type LoadedWorkspaceConfig } from "@dodd/jobs";
@@ -174,7 +175,7 @@ function readRowsFile(src: InboundSource): SourceResult {
     }
     return { rows, cached: true, ...freshness(src, data, stat) };
   } catch (err) {
-    const error = err instanceof SyntaxError ? "The cache file is not valid JSON." : withoutContent((err as Error).message);
+    const error = err instanceof SyntaxError ? "The cache file is not valid JSON." : bare((err as Error).message);
     log.warn("cache read failed", { source, error });
     return { rows: [], cached: false, error };
   }
@@ -209,7 +210,7 @@ function presentRowsFile(src: InboundSource): SourceResult {
     if (!presented.table) throw new Error("This cached source did not supply a dashboard table.");
     return { ...result, rows: presented.rows, table: presented.table, pastCount: presented.pastCount };
   } catch (err) {
-    return { ...result, rows: [], error: (err as Error).message };
+    return { ...result, rows: [], error: withoutFolders((err as Error).message) };
   }
 }
 
@@ -220,7 +221,7 @@ function readSourceRows(src: InboundSource): Promise<SourceResult> {
     case "provider": {
       const provider = contributions().providers[src.module];
       return provider?.readSource ? Promise.resolve().then(() => provider.readSource!(src.id)).catch(err => ({
-        rows: [], cached: false, error: (err as Error).message,
+        rows: [], cached: false, error: withoutFolders((err as Error).message),
       })) : Promise.resolve({ rows: [], cached: false, error: "This source's dashboard provider is unavailable." });
     }
     case "rows-file":
@@ -238,7 +239,7 @@ function cachedResult(src: InboundSource): SourceResult | null {
         const read = contributions().providers[src.module]?.cachedSource?.(src.id);
         return read && (read.cached || read.fetchedAt || read.error || read.rows.length) ? read : null;
       } catch (err) {
-        return { rows: [], cached: false, error: (err as Error).message };
+        return { rows: [], cached: false, error: withoutFolders((err as Error).message) };
       }
     }
     case "rows-file":
