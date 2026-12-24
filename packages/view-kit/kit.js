@@ -472,6 +472,8 @@
     wait(true);
     return true;
   }
+  /** Nothing scrolls inside, and at most a pixel is empty. One pixel too low would show a scrollbar. */
+  function fits(over) { return over === 0 || over === -1; }
   /** It rests: is its frame right? */
   function settle() {
     if (step && step.view === view && performance.now() - steppedAt < 1000) return wait(true); // the page hasn't answered yet
@@ -479,8 +481,8 @@
     step = null;
     if (was && was.view !== view) {
       var share = (height - was.height) / (view - was.view);
-      if (was.down && over > 1 && over <= was.height - was.view + 2) held = over;
-      else if (!was.down && Math.abs(over) > 1 && share > SHARE) {
+      if (was.down && over > 0 && over <= was.height - was.view + 2) held = over;
+      else if (!was.down && !fits(over) && share > SHARE) {
         held = was.height - was.view;
         back = was.height;
         return say(was.said);
@@ -495,7 +497,7 @@
         return go(to > windowHeight ? to : "fills", true);
       }
     }
-    if (Math.abs(over) <= 1 || (held !== null && Math.abs(over - held) <= 64)) return;
+    if (fits(over) || (held !== null && Math.abs(over - held) <= 64)) return;
     held = null;
     if (performance.now() - steppedAt > 1000) steps = 0;
     if (steps++ < STEPS) go(to);
@@ -504,7 +506,7 @@
     view = windowHeight = window.innerHeight;
     width = window.innerWidth;
     height = measure();
-    if (Math.abs(height - view) <= 1) post("resize", { height: view, fills: true });
+    if (fits(height - view)) post("resize", { height: view, fills: true });
     else if (height) go(height);
     window.addEventListener("resize", look);
     window.addEventListener("load", look);

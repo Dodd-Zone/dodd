@@ -123,21 +123,22 @@ flow("own.height", { server: "empty" }, async ({ page, go, shot }) => {
     return rests(`${name}, ${open ? "open" : "closed"}`);
   };
 
-  // As tall as what is in it.
+  // As tall as what is in it. A pixel may be empty, and none may scroll.
+  const fits = ({ view, body }) => view === body || view === body + 1;
   const short = await shows("short", fold);
-  assert.ok(short.view === short.body && short.body < window * 0.7, JSON.stringify(short));
+  assert.ok(fits(short) && short.body < window * 0.7, JSON.stringify(short));
   assert.ok(Math.abs((await opens("short", true)).view - short.view - 1800) < 8);
-  assert.equal((await opens("short", false)).view, short.view);
+  assert.ok(Math.abs((await opens("short", false)).view - short.view) <= 1);
   const long = await shows("long", text(4000));
-  assert.ok(long.view === long.body && long.body > 4000, JSON.stringify(long));
+  assert.ok(fits(long) && long.body > 4000, JSON.stringify(long));
   assert.equal((await shows("placed against the window", "<div style='position:absolute;top:0;height:1500px;width:9px'></div>")).view, 1500);
   for (const time of [".1s", ".2s", ".5s"]) {
     const first = await shows(`moves ${time}`, `<style>#b{max-height:0;overflow:hidden;transition:max-height ${time} linear}#c:checked~#b{max-height:1800px}</style><input type='checkbox' id='c'><div id='b'>${text(1800)}</div>`);
     await inside(page).locator("#c").setChecked(true);
     const open = await rests(`moves ${time}, open`);
-    assert.ok(open.view === open.body && open.view > 1800, JSON.stringify(open));
+    assert.ok(fits(open) && open.view > 1800, JSON.stringify(open));
     await inside(page).locator("#c").setChecked(false);
-    assert.equal((await rests(`moves ${time}, closed`)).view, first.view);
+    assert.ok(Math.abs((await rests(`moves ${time}, closed`)).view - first.view) <= 1);
   }
   // It takes its height from its window: a window's height, so the bar over it stays in sight, and it follows the window.
   const size = page.viewportSize();

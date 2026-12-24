@@ -273,6 +273,7 @@ try {
   await page.waitForSelector('.pj-doc[data-ready]', { timeout: 10000 });
   const caps2 = await page.evaluate(async () => (await fetch("/api/projects/ATLAS/app/capabilities")).json());
   const revoked = await grant({ actions: ["task.get"], saves: [], feeds: [], triggers: [], artifact: caps2.app.artifact, ifRevision: caps2.revision, confirmed: true });
+  await app.click("#probe"); // the first press of a script can be too quick for a write: the page then asks for another one
   await app.click("#save");
   await page.waitForSelector("[data-refused]", { timeout: 5000 }).catch(() => {});
   check("U3", "after a revoke the next call is refused, the banner shows and the app keeps running", revoked.status === 200 && Boolean(await page.$("[data-refused]")) && Boolean(await page.$('iframe[data-tab="app"]')));
