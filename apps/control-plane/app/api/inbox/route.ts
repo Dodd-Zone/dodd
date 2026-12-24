@@ -11,6 +11,9 @@ import { makeLogger } from "@/lib/logger";
 
 const log = makeLogger("inbox");
 
+/** The refusals of `captureNote` in the dialog's words. */
+const plain = (message: string) => (message.startsWith("note is longer than") ? "The note is longer than 20,000 characters. Make it shorter, then save again." : message);
+
 export async function GET() {
   const { notes, skipped } = inboxNotesChecked();
   return NextResponse.json({ notes, skipped });
@@ -30,6 +33,10 @@ export async function POST(req: Request) {
     log.info("captured", { id: note.id });
     return NextResponse.json(note, { status: 201 });
   } catch (e) {
-    return NextResponse.json({ error: (e as Error).message }, { status: 400 });
+    const err = e as NodeJS.ErrnoException;
+    if (!err.code) return NextResponse.json({ error: plain(err.message) }, { status: 400 });
+    // The disk refused: the path and the system's own words are for the log. 500, so that Capture looks whether the note is there.
+    log.error("capture failed", { error: err.message });
+    return NextResponse.json({ error: `The note could not be written to the Inbox folder (${err.code}). Check that the folder can be written to, then save again.` }, { status: 500 });
   }
 }

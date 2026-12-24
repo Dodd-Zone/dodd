@@ -78,27 +78,19 @@ flow("phone.back", phone, async ({ page, go }) => {
 
   await settled(page); // the second press of a double one is refused
   await tab("Capture").click();
-  const capture = page.getByRole("dialog", { name: "Quick capture" });
+  const capture = page.getByRole("dialog", { name: "Capture" });
   await capture.getByRole("textbox").fill("Half a thought");
   await back(capture, "Capture");
   await settled(page);
   await tab("Capture").click();
   assert.equal(await capture.getByRole("textbox").inputValue(), "Half a thought", "Back keeps what is typed");
-  // A question over it goes first.
-  await capture.getByRole("button", { name: "Cancel" }).click();
-  await back(page.getByRole("alertdialog"), "the question");
-  assert.equal(await capture.isVisible(), true, "one press closes one thing");
-  await capture.getByRole("button", { name: "More options" }).click();
-  const full = page.getByRole("dialog", { name: "Capture new item" });
-  await full.getByRole("button", { name: /^Kind/ }).click();
-  await back(page.getByRole("listbox", { name: "Kind" }), "the list of kinds");
-  assert.equal(await full.isVisible(), true, "the form around the list stays");
-  await back(full, "the full form");
+  await back(capture, "Capture once more");
 
   await settled(page);
   await tab("More").click();
   await back(page.getByRole("dialog", { name: "More" }), "More");
-  assert.equal(await tab("More").evaluate((e) => e === document.activeElement), true, "the focus is back on its button");
+  // The focus goes back a moment after the sheet has left the page.
+  await eventually(async () => assert.equal(await tab("More").evaluate((e) => e === document.activeElement), true, "the focus is back on its button"));
 });
 
 flow("phone.keyboard-clearance", phone, async ({ page, go }) => {

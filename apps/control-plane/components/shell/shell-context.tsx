@@ -7,11 +7,6 @@
 
 import { createContext, useContext, useCallback, useRef, useState, type ReactNode } from "react";
 
-export interface CapturePreset {
-  presetKind?: string;
-  presetSlug?: string;
-}
-
 interface ShellUI {
   // palette
   paletteOpen: boolean;
@@ -19,8 +14,7 @@ interface ShellUI {
   closePalette: () => void;
   // capture
   captureOpen: boolean;
-  capturePreset: CapturePreset;
-  openCapture: (preset?: CapturePreset) => void;
+  openCapture: () => void;
   closeCapture: () => void;
   // feedback: the address it was opened from, null while closed
   feedbackFrom: string | null;
@@ -42,7 +36,6 @@ export function useShellUI(): ShellUI {
 export function ShellUIProvider({ children }: { children: ReactNode }) {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [captureOpen, setCaptureOpen] = useState(false);
-  const [capturePreset, setCapturePreset] = useState<CapturePreset>({});
   const [feedbackFrom, setFeedbackFrom] = useState<string | null>(null);
 
   const refreshRef = useRef<(() => void) | null>(null);
@@ -50,10 +43,7 @@ export function ShellUIProvider({ children }: { children: ReactNode }) {
   const openPalette = useCallback(() => setPaletteOpen(true), []);
   const closePalette = useCallback(() => setPaletteOpen(false), []);
 
-  const openCapture = useCallback((preset: CapturePreset = {}) => {
-    setCapturePreset(preset);
-    setCaptureOpen(true);
-  }, []);
+  const openCapture = useCallback(() => setCaptureOpen(true), []);
   const closeCapture = useCallback(() => setCaptureOpen(false), []);
 
   const openFeedback = useCallback(() => setFeedbackFrom(window.location.pathname + window.location.search), []);
@@ -71,7 +61,6 @@ export function ShellUIProvider({ children }: { children: ReactNode }) {
     openPalette,
     closePalette,
     captureOpen,
-    capturePreset,
     openCapture,
     closeCapture,
     feedbackFrom,
