@@ -7,7 +7,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useContext, useMemo, useRef, useState, useTransition } from "react";
-import { EmptyState, GroupHeader, Key, Row, RowList, SearchField, SectionHeader, TextLink, Time } from "@dodd/ui";
+import { EmptyState, GroupHeader, Icon, Key, Row, RowList, SearchField, SectionHeader, TextLink, Time } from "@dodd/ui";
 import { ListContext } from "@/components/page/record-context";
 import { useRecordPanel } from "@/components/page/RecordPanel";
 import { Part } from "@/components/projects/Part";
@@ -130,7 +130,7 @@ export function ContextTab({ project, view }: { project: TabProject; view: PageV
             <SectionHeader level={2} title="Related projects" />
             {related.length ? (
               <RowList label="Related projects" layout={{ key: 88 }}>
-                {related.map((r, i) => <Row key={`${r.key} ${i}`} as={Link} href={`/projects/${enc(r.key)}?tab=context`} recordKey={r.key} title={r.name ?? r.key} note={r.why} />)}
+                {related.map((r, i) => <Row key={`${r.key} ${i}`} as={Link} href={`/projects/${enc(r.key)}?tab=context`} recordKey={r.key} title={r.name ?? r.key} note={r.why} meta={[<Icon key="away" name="chevron-right" />]} />)}
               </RowList>
             ) : <EmptyState text="No project is named as related" />}
             {moreRelated ? <p data-part="more">{moreRelated} more in project-context.yaml.</p> : null}
@@ -142,7 +142,7 @@ export function ContextTab({ project, view }: { project: TabProject; view: PageV
                 {updates.decided.map((u) => (
                   <Row
                     key={u.id} as={Link} href={`/review?tab=history&item=${enc(u.id)}`} title={u.title} status={{ kind: u.outcome === "applied" ? "done" : "off", label: u.outcome === "applied" ? "Applied" : "Declined" }}
-                    meta={[u.decidedBy ? BY[u.decidedBy] : null, u.decidedAt ? <Time key="at" value={u.decidedAt} {...clock} format="ago" exact="row" /> : null]}
+                    meta={[u.decidedBy ? BY[u.decidedBy] : null, u.decidedAt ? <Time key="at" value={u.decidedAt} {...clock} format="ago" exact="row" /> : null, <Icon key="away" name="chevron-right" />]}
                   />
                 ))}
               </RowList>

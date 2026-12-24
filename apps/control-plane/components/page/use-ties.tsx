@@ -28,7 +28,7 @@ export interface TiesRead {
   reading: boolean;
   read: () => void;
 }
-export const TiesContext = createContext<Ties | null>(null);
+export const TiesContext = createContext<Pick<Ties, "missions"> | null>(null);
 
 /** `query`: the part a page needs, as the route takes it: "roadmap=<slug>". */
 export function useTies(query = ""): TiesRead {

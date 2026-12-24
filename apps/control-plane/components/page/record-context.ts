@@ -1,13 +1,18 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { createContext, useContext, useEffect, useRef, useState, type RefObject } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type MouseEvent, type RefObject } from "react";
 import { toast } from "@/components/shell/ToastHost";
 import { refreshWhenBack } from "./use-refresh";
 
 /** What a page tells the record on it. ListPage and RecordPage provide it. `found`: the rows that the filters leave, in the order on the page.
  *  `changed`: something was changed, read the page again. */
 export const ListContext = createContext<{ list?: RefObject<HTMLElement | null>; rows: readonly unknown[]; found?: readonly unknown[]; asOf?: string; changed?: () => void }>({ rows: [] });
+
+/** The link of a row whose record opens on the page it stands on, as useRecordPanel() makes it. */
+export interface RecordLink { href: string; selected: boolean; linkProps: { onClick: (e: MouseEvent) => void } }
+/** A page on which tasks and missions open wherever one is named, also inside an open record: the page of a project. null: each has its usual address. */
+export const RecordLinks = createContext<Record<"task" | "mission", (id: string) => RecordLink> | null>(null);
 
 interface OpenedRecord {
   id: string;

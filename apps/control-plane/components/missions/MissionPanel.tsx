@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useContext } from "react";
 import { Disclosure, Key, PanelSection, Progress, Row, RowList, Status, TaskRow, TextLink, Time, WorkingNow, timeWords, type StatusName } from "@dodd/ui";
 import { LinkedRecords } from "@/components/page/LinkedRecords";
-import { ListContext } from "@/components/page/record-context";
+import { ListContext, RecordLinks } from "@/components/page/record-context";
 import type { RecordKind } from "@/components/page/RecordPanel";
 import { TiesContext } from "@/components/page/use-ties";
 import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
@@ -26,9 +26,12 @@ export const STEP: Record<Checkpoint["status"], { kind: StatusName; label: strin
   blocked: { kind: "blocked", label: "Blocked" }, todo: { kind: "todo", label: "To do" }, dropped: { kind: "skipped", label: "Dropped" },
 };
 
-/** The mission's own page, and on it a task or a section: a task opened from a mission opens beside it (page-specs 7.4). */
 const pageHref = (slug: string) => `/missions/${encodeURIComponent(slug)}`;
-const taskHref = (slug: string, id: string) => `${pageHref(slug)}?task=${encodeURIComponent(id)}`;
+/** The link of a task of the mission. It opens beside the mission's own page (page-specs 7.4), on the page of a project in the place of the mission. */
+function useTaskLink(slug: string) {
+  const here = useContext(RecordLinks);
+  return (id: string) => here?.task(id) ?? { href: `${pageHref(slug)}?task=${encodeURIComponent(id)}` };
+}
 export const streamHref = (s: MissionStream) => `/roadmaps/${encodeURIComponent(s.roadmap)}#stream-${s.id.replace(/[^a-zA-Z0-9_-]+/g, "-")}`;
 
 /** What is tied to the mission, and the clock for its times. The ties are read after the page, so something in them can be newer than that. */
@@ -82,6 +85,7 @@ export const noteOf = ({ ready, waitsOn, drift, owner, due }: Checkpoint, clock:
 /** Each stream is a fold. The first with work left is open: the next step is in it. */
 function Checkpoints({ mission: { slug, streams, partial }, ...at }: { mission: RecordView<MissionRecord> } & At) {
   const { clock } = useTie(slug);
+  const taskLink = useTaskLink(slug);
   const counts = streams.map((s) => progressOf(s.steps));
   const next = counts.findIndex((n) => n.done < n.total);
   return (
@@ -91,7 +95,7 @@ function Checkpoints({ mission: { slug, streams, partial }, ...at }: { mission: 
         <Disclosure key={`${s.roadmap}/${s.id}`} className="dodd-stream" label={`${s.title} · ${counts[i]!.done} of ${counts[i]!.total}`} defaultOpen={i === next}>
           <RowList label={s.title}>
             {s.steps.map((c) => (
-              <Row key={c.id} as={Link} lead={<Status {...STEP[c.status]} />} title={c.title} href={c.task && taskHref(slug, c.task.id)} note={noteOf(c, clock)} meta={[c.task?.key ? <Key value={c.task.key} /> : null]} />
+              <Row key={c.id} as={Link} lead={<Status {...STEP[c.status]} />} title={c.title} {...(c.task ? taskLink(c.task.id) : {})} note={noteOf(c, clock)} meta={[c.task?.key ? <Key value={c.task.key} /> : null]} />
             ))}
           </RowList>
           {/* The name says which stream: several can be of one roadmap. */}
@@ -104,11 +108,12 @@ function Checkpoints({ mission: { slug, streams, partial }, ...at }: { mission: 
 
 function OpenTasks({ mission: { slug, tasks, partial }, ...at }: { mission: RecordView<MissionRecord> } & At) {
   const { clock } = useTie(slug);
+  const taskLink = useTaskLink(slug);
   return (
     <PanelSection title="Open tasks" count={tasks.length || !partial.length ? tasks.length : undefined} {...at}>
       {tasks.length ? (
         <RowList label="Open tasks" layout={TASK_COLUMNS}>
-          {tasks.slice(0, FIRST_TASKS).map((t) => <TaskRow key={t.id} as={Link} {...clock} href={taskHref(slug, t.id)} recordKey={t.key ?? t.id} title={t.title} owner={t.owner} due={t.due} status={t.state} />)}
+          {tasks.slice(0, FIRST_TASKS).map((t) => <TaskRow key={t.id} as={Link} {...clock} {...taskLink(t.id)} recordKey={t.key ?? t.id} title={t.title} owner={t.owner} due={t.due} status={t.state} />)}
         </RowList>
       ) :<p className="dodd-none">{partial.length ? "None that can be read." : "No open task names this mission."}</p>}
       {tasks.length > FIRST_TASKS ? <TextLink as={Link} kind="more" href={`${pageHref(slug)}#tasks`} label={`All ${tasks.length} on the mission page`} /> : null}

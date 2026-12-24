@@ -228,12 +228,12 @@ await checkAsync("a page the user has already left again is not read", async () 
 });
 
 /** The hook on a page rendered for `url`, with the address at `live`: its open() and what it did. */
-function hook(url: string, shallow = false, live = url) {
+function hook(url: string, shallow = false, live = url, parts?: readonly string[]) {
   const b = browser([live]);
   const u = new URL(abs(url));
   let call: (id: string) => void = () => {};
   const Probe = () => {
-    call = useDetailParam("task", { shallow }).open;
+    call = useDetailParam("task", { shallow, parts }).open;
     return null;
   };
   renderToStaticMarkup(
@@ -245,8 +245,8 @@ function hook(url: string, shallow = false, live = url) {
 }
 
 /** One open() on such a page. */
-function open(url: string, id: string, shallow = false, live = url) {
-  const page = hook(url, shallow, live);
+function open(url: string, id: string, shallow = false, live = url, parts?: readonly string[]) {
+  const page = hook(url, shallow, live, parts);
   page.open(id);
   return page.calls;
 }
@@ -266,6 +266,9 @@ check("opening from the list pushes one entry; moving between records replaces i
   assert.deepEqual(open("/", "T-0001", true), ["pushState /?task=T-0001"]);
   assert.deepEqual(open("/?task=T-0001", "T-0002", true), ["replaceState /?task=T-0002"]);
   assert.deepEqual(open("/tasks?task=T-0001", "T-0001"), [], "the open record again is nothing");
+  const project = "/projects/ATLAS?tab=missions";
+  assert.deepEqual(open(`${project}&mission=payouts`, "T-0001", true, undefined, ["mission"]), [`replaceState ${project}&task=T-0001`], "in the place of a record of another kind");
+  assert.deepEqual(open(project, "T-0001", true, undefined, ["mission"]), [`pushState ${project}&task=T-0001`]);
 });
 
 check("push or replace follows the live address, not the parameters the page has rendered", () => {
