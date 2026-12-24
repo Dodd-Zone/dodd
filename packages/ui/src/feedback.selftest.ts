@@ -61,6 +61,9 @@ test('Inline alert: every tone says what it is, and only its words are announced
 test('Inline alert: a partial read names what is missing, or says that it is not known', () => {
   assert.equal(words(alert({ tone: 'partial', sources: [{ name: 'a.json', reason: 'timed out' }, { name: ' ' }] })), 'Incomplete: |Broken|Details|2 sources|a.json|timed out|Unnamed source|could not be read');
   assert.ok(alert({ sources: [{ name: 'a' }] }).includes('>1 source<'));
+  assert.ok(alert({ sources: [{ name: 'a' }, { name: 'b' }], sourceNoun: ['item', 'items'] }).includes('>2 items<'));
+  assert.ok(render(createElement(InlineAlert, { tone: 'error', text: 'x', sources: [{ name: 'a' }], sourceNoun: ['item', 'items'] })).includes('>1 item<'));
+  assert.equal(words(alert({ sources: [{ name: 'a', reason: 'b' }], sourceNoun: null })), 'Error: |Broken|Details|a|b');
   for (const sources of [undefined, null, []]) assert.equal(words(alert({ tone: 'partial', sources })), 'Incomplete: |Broken| · what is missing is not known');
   assert.equal(words(alert({ sources: null })), 'Error: |Broken');
   for (const odd of ODD) assert.ok(alert({ text: odd, sources: [{ name: odd, reason: odd }, null as never] }));

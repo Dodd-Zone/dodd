@@ -26,6 +26,7 @@ import type { ReviewRole } from "@/lib/review-state";
 import { cutAtAddresses } from "@/lib/safe-href";
 import { afterSending, useTyped } from "@/lib/typed-text";
 import { AtLeast, DecisionsContext } from "./decisions";
+import { decidedHeader } from "./ReviewHistory";
 import { Compare, Facts, Files, Panes, Since, Texts, useClock } from "./parts";
 
 const ROLE: Record<ReviewRole, StatusName> = { info: "todo", warn: "attention", danger: "blocked", ok: "done", muted: "off" };
@@ -47,6 +48,7 @@ const headerOf = (item: ReviewQueueItem): RecordHeaderProps => ({
 
 export const REVIEW_ITEM: RecordKind<OpenedItem, ReviewRow> = {
   noun: "item",
+  idIsNoName: true,
   param: "item",
   parts: ["pane", "file"],
   words: {
@@ -58,9 +60,9 @@ export const REVIEW_ITEM: RecordKind<OpenedItem, ReviewRow> = {
   page: itemHref,
   of: (row) => row.id,
   known: (row) => (row.item ? headerOf(row.item) : { title: row.action.title }),
-  header: ({ item, files }) => (item ? { ...headerOf(item), tabs: files.length ? <Panes files={files}><TabList label="Parts of this item" /></Panes> : undefined } : { title: "Already decided" }),
+  header: ({ item, files, past }) => (item ? { ...headerOf(item), tabs: files.length ? <Panes files={files}><TabList label="Parts of this item" /></Panes> : undefined } : past ? decidedHeader(past) : { title: "Already decided" }),
   barYields: ({ item }) => Boolean(item && READ_FIRST.has(item.kind)),
-  sections: (opened, at) => (opened.item ? <Item key={opened.item.id} opened={opened} item={opened.item} {...at} /> : <Decided at={opened.decided?.at ?? null} />),
+  sections: (opened, at) => (opened.item ? <Item key={opened.item.id} opened={opened} item={opened.item} {...at} /> : <Decided at={opened.decided?.at ?? opened.past?.decidedAt ?? null} />),
 };
 
 /** Something is typed: a field that was filled and emptied again holds nothing. */
@@ -236,7 +238,7 @@ function Bar({ opened, item, posting, onPosting }: { opened: OpenedItem; item: R
       decisions.decided(id, asOf);
       if (outcome.link) toast(`“${title}” is posted`, { action: { label: "Open", onSelect: () => window.open(outcome.link, "_blank", "noopener") } });
     }
-    if (here.current) decisions.set(id, { state: outcome.state, message, heed: outcome.state === "already" || (outcome.state === "applied" && outcome.heed), still: outcome.state === "failed" && outcome.still });
+    if (here.current) decisions.set(id, { state: outcome.state, message, heed: outcome.state === "already" || (outcome.state === "applied" && outcome.heed), still: outcome.state === "failed" && outcome.still, details: outcome.state === "failed" ? outcome.details : undefined });
     else {
       // Somebody has moved on: it is said, and changes nothing in the item that is open now.
       decisions.set(id, null);
@@ -282,7 +284,7 @@ function Bar({ opened, item, posting, onPosting }: { opened: OpenedItem; item: R
   return (
     <div className="rq-bar">
       <DecisionBar
-        {...bar} choices={choices} record={id} revision={opened.shown} state={shown?.state ?? "open"} message={shown?.message} onDecide={onDecide} typed={typed} onTyped={(now) => setTyped(withoutEmpty(now))}
+        {...bar} choices={choices} record={id} revision={opened.shown} state={shown?.state ?? "open"} message={shown?.message} details={sent?.details} onDecide={onDecide} typed={typed} onTyped={(now) => setTyped(withoutEmpty(now))}
         revisionNote={sent?.still ? sent.message?.replace(/\.$/, "") : undefined}
         onReview={() => {
           if (sent?.still) decisions.set(id, null);
@@ -293,7 +295,7 @@ function Bar({ opened, item, posting, onPosting }: { opened: OpenedItem; item: R
         after={{ nextLabel: same.length && item.leftover ? `Next · ${same.length} left to close` : undefined, waiting: left.length || (others || atLeast || !opened.decided ? undefined : 0), onNext: next, action: shown?.state === "already" ? <><LinkButton as={Link} href={historyHref(id)} label="Open in History" />{onward}</> : onward, onAnnounced: sent && !sent.heed ? () => setAnnounced(true) : undefined }}
       >
         {bar.picks ? (
-          <Field label="Merge into" help={target ? undefined : "Choose one, and what merging does stands beside its button."}>
+          <Field label="Merge into" help={target ? undefined : "Choose what to merge it into. The button “Merge” then appears."}>
             <Combobox
               placeholder="Search" value={picked} onValueChange={setPicked}
               options={[...opened.targets].sort((a, b) => Number(b.id === item.suggested?.target?.id) - Number(a.id === item.suggested?.target?.id)).map((t) => ({ value: t.id, label: t.title, hint: t.id === item.suggested?.target?.id ? "suggested" : undefined }))}

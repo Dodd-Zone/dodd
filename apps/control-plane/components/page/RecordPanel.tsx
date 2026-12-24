@@ -143,7 +143,7 @@ export function RecordFrame<T extends object>({ kind, id, read, known, panel }: 
   const header = record ? kind.header(record) : known ?? { title: state === "loading" || kind.idIsNoName ? undefined : id };
   const title = typeof header.title === "string" ? header.title : id;
   // The browser's tab: an id that is no name says nothing there, either.
-  useRecordName(id, header.title ?? (state === "missing" ? `${noun[0]!.toUpperCase()}${noun.slice(1)} not found` : undefined));
+  useRecordName(id, header.title ?? (state === "missing" || state === "error" ? `${noun[0]!.toUpperCase()}${noun.slice(1)} ${state === "missing" ? "not found" : "can't be read"}` : undefined));
   const current = state === "ready";
   const close = panel?.onClose;
   const away = useRef(() => {});

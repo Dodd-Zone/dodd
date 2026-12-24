@@ -3,7 +3,7 @@
 // What can still be asked for at a decision in Review's History: one line that says what the press does, and a question that has to be
 // answered first. What was typed is kept in this browser until it is sent. Pinned by e2e/specs/38-review-history.spec.mjs.
 
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { Button, Field, InlineAlert, Textarea } from "@dodd/ui";
 import { RecordContext, useChange } from "@/components/page/record-context";
 import { RecordFooter } from "@/components/page/DraftBar";
@@ -34,6 +34,7 @@ export function Asking({ name, label, busyLabel, effect, question, maxLength, ne
   const { current } = useContext(RecordContext)!;
   const [text, setText] = useTyped(name, "");
   const [open, setOpen] = useState(Boolean(text));
+  const button = useRef<HTMLButtonElement>(null);
   useKeptText(Boolean(text.trim()));
   const sendIt = async () => {
     if (!text.trim() || !(await onSend(text.trim()))) return;
@@ -47,8 +48,8 @@ export function Asking({ name, label, busyLabel, effect, question, maxLength, ne
       <div data-part="press">
         <p className="rq-line rq-by">{effect}</p>
         <div data-part="buttons">
-          {open ? <Button variant="quiet" disabledReason={busy ? "It is being sent" : undefined} onClick={() => setOpen(false)}>Cancel</Button> : null}
-          <Button busy={busy} busyLabel={busyLabel} disabledReason={!current ? "What you see is from before" : open && !text.trim() ? needs : undefined} onClick={() => (open ? void sendIt() : setOpen(true))}>{label}</Button>
+          {open ? <Button variant="quiet" disabledReason={busy ? "It is being sent" : undefined} onClick={() => { setOpen(false); button.current?.focus(); }}>Cancel</Button> : null}
+          <Button ref={button} busy={busy} busyLabel={busyLabel} disabledReason={!current ? "What you see is from before" : open && !text.trim() ? needs : undefined} onClick={() => (open ? void sendIt() : setOpen(true))}>{label}</Button>
         </div>
       </div>
     </div>

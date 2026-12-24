@@ -105,6 +105,8 @@ flow("review.history-item", both, async ({ page, phone, go, shot }) => {
   // Never decided; and a store that can't be read isn't "nothing".
   await go(at("question:Q-neverasked"));
   await text(page, "Nothing that was decided has this address.").waitFor();
+  await heading(page).filter({ hasText: "Not found" }).waitFor();
+  await page.waitForFunction(() => document.title.startsWith("Decision not found"));
   if (phone) return; // the workspace is one for both
   const file = fileOf(ws, ".dodd/proposals/queue.json"), kept = fs.readFileSync(file);
   put(ws, ".dodd/proposals/queue.json", "{");
@@ -136,6 +138,11 @@ flow("review.history-restore", desktop, async ({ page, go, shot }) => {
   await press.click();
   assert.equal(await press.getAttribute("aria-disabled"), "true", "it needs a reason");
   assert.ok(await reason.evaluate((field) => field === document.activeElement), "the reason can be typed at once");
+  await settled(page);
+  await panel(page).getByRole("button", { name: "Cancel", exact: true }).click();
+  assert.ok(await press.evaluate((button) => button === document.activeElement), "Cancel gives the focus back to the button that asked");
+  await settled(page);
+  await press.click();
   await reason.fill("Too many retries.");
   await settled(page);
   await shot("history-restore");
@@ -149,7 +156,7 @@ flow("review.history-restore", desktop, async ({ page, go, shot }) => {
   await eventually(async () => assert.notEqual(await press.getAttribute("aria-disabled"), "true"));
   await settled(page);
   await press.click();
-  await panel(page).getByText("The restore waits in Review.").waitFor();
+  await panel(page).getByText("The restore is under Waiting.").waitFor();
   assert.equal(fs.readFileSync(guide, "utf8"), `${now}\nOne more.\n`, "no file is put back by asking");
   await panel(page).getByRole("link", { name: "Open it" }).click();
   await page.waitForURL(/\/review\?item=update/);
