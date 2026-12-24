@@ -187,7 +187,7 @@ function Loaded({ view, failed }: { view: RecordView<RoadmapPageView>; failed: R
   const search = useRef<HTMLInputElement>(null);
   useSearchFocus(search);
   const panel = useTaskPanel();
-  const { list, watch } = useListFocus(Infinity, true, panel.record.id);
+  const { list, movedTo, watch } = useListFocus(Infinity, true, panel.record.id);
   const chosen = useToolbarInView(list, panel.record.id, values);
 
   // What is drawn: under a search only the streams that have a match; a stream that can't be read always.
@@ -252,7 +252,7 @@ function Loaded({ view, failed }: { view: RecordView<RoadmapPageView>; failed: R
   // What the panel is told of the page beside it: it reads its task again after a newer reading, and asks for one after a change.
   const beside = useMemo(() => ({ list, rows: [], asOf: view.asOf, changed }), [list, view.asOf, changed]);
   const linked = shown.flatMap(({ phases }) => phases.flatMap((p) => p.steps.flatMap((s) => (opens(s) ? [s.task!.id] : []))));
-  const stay = useListSteps(list, panel.record, linked);
+  const stay = useListSteps(list, panel.record, linked, JSON.stringify([status, q]), movedTo);
   // By hand: a link to a stream changes the filter, too, and leads to its own place.
   const choose = (to: Parameters<typeof set>[0]) => {
     chosen();
