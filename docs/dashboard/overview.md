@@ -50,7 +50,7 @@ kept in this browser (`dodd.overview.seen`), never in the workspace.
 Job runs, packs and backups show at the next read, every 2 minutes while the page is visible. After 5 minutes without a
 good read the top bar says "Not updated for 6 min" (then hours, then days), with Retry.
 
-**A source that can't be read** has one name and one line in the alert above the numbers, however many parts of the page miss something
+**A source that can't be read** has one name and one line in the alert above the numbers ("Some of this page can't be read: Questions"), however many parts of the page miss something
 for it: first the fault, then what is missing ("1 task file can't be read. What is due may be missing."), and Retry. The part that needs it
 says what isn't known, and the other parts stay. What only makes the decisions waiting uncertain (lesson candidates and changes, ideas,
 feedback reports, a tab of Inbound) is said at that number, without an alert. Only a source that does not exist counts as empty.
