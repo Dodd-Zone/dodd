@@ -22,7 +22,7 @@ Part of [dashboard.md](../dashboard.md), section "Review `/review`". It replaces
 
 ## Waiting: an update beyond the limits of a search
 
-One search looks through a limited number of files ([project-context.md](../project-context.md)). An update whose file lies beyond them can't be applied. It stays among what waits, says why, can be declined, and "Decline all" leaves it out, because an entry in `project-context.yaml` makes it applicable again. An interrupted set of files that lies there is named above the list with its id (`unread`), because it has to be reconciled first.
+One search looks through a limited number of files ([project-context.md](../project-context.md)). An update whose file lies beyond them can't be applied. It stays among what waits, says why, can be declined, and "Decline all" leaves it out, because an entry in `project-context.yaml` makes it applicable again. An interrupted set of files that lies there is named above the list with its id (`unread`; the first three of several), because it has to be reconciled first.
 
 ## Routes
 

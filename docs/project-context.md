@@ -275,7 +275,9 @@ sources:          # only what is shared, or needs review metadata
   reach the file of an undecided update, that update is `unavailable`: Review says
   why, offers Decline and no Apply. An interrupted set of files is only named there.
   List the files in `sources`, and the update can be applied or reconciled. One
-  whose file was changed since stays in conflict, because nothing applies it any more.
+  that nobody began to apply and whose file was changed since stays in conflict,
+  because nothing applies it any more; an interrupted update of one file stays
+  interrupted.
 
 `areas` lists the top-level `content/` folders sources may come from. The default
 is `projects, missions, vault, ops-runs`; a workspace with
