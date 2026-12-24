@@ -86,6 +86,21 @@ flow("project.header", { server: "empty" }, async ({ page, phone, go }) => {
   }
   await expectAccessible(page);
 
+  // Beside the Overview the four stand in one line, so the tab starts higher, and they lead where they led.
+  if (phone) {
+    const height = () => header(page).evaluate((e) => Math.round(e.getBoundingClientRect().height));
+    const whole = await height();
+    await tab(page, "Context").click();
+    await opened(page, "Context", "context");
+    const line = await header(page).locator(".dodd-metric").evaluateAll((all) => all.map((m) => Math.round(m.getBoundingClientRect().top)));
+    assert.deepEqual([line.length, new Set(line).size], [4, 1], "four numbers in one row");
+    assert.deepEqual(await header(page).locator("[data-part='metrics'] a").evaluateAll((a) => a.map((x) => x.getAttribute("href"))), links);
+    assert.equal(await header(page).locator(".dodd-metric [data-part='note']").filter({ visible: true }).count(), 0);
+    assert.ok(whole - (await height()) >= 100, `the header is ${whole} px on the Overview and ${await height()} px beside it`);
+    await expectTargets(page, { scope: ".dodd-record-header" });
+    await expectNotClipped(page, { scope: "main" });
+  }
+
   // A number leads to what it counts.
   await header(page).locator(".dodd-metric").filter({ hasText: "Overdue" }).click();
   await opened(page, "Tasks", "tasks");

@@ -408,7 +408,7 @@ function matchLineEndings(current: string, next: string): string {
   return next;
 }
 
-export function createProjectContextService(options: { workspaceRoot: string; now?: () => Date; /** File heads that a caller which reads again and again keeps: a discovery then opens only a file whose date or size has changed. */ heads?: Heads; /** Test seam: called for every snapshot built, with whether it includes frontmatter discovery. */ onSnapshot?: (discover: boolean) => void; /** Test seam: called each time frontmatter discovery actually runs (a snapshot built with discovery on a registry that enables it), with the paths it looks for when it isn't the whole one. */ onDiscover?: (only?: string[]) => void }) {
+export function createProjectContextService(options: { workspaceRoot: string; now?: () => Date; /** File heads that a caller which reads again and again keeps: a discovery then opens only a file that shows a change (Heads). */ heads?: Heads; /** Test seam: called for every snapshot built, with whether it includes frontmatter discovery. */ onSnapshot?: (discover: boolean) => void; /** Test seam: called each time frontmatter discovery actually runs (a snapshot built with discovery on a registry that enables it), with the paths it looks for when it isn't the whole one. */ onDiscover?: (only?: string[]) => void }) {
   const root = fs.realpathSync(path.resolve(options.workspaceRoot));
   const now = options.now ?? (() => new Date());
   function snapshot(discover = true): Snapshot { return drain(snapshotSteps(discover)); }

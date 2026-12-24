@@ -409,6 +409,20 @@ test("a service that is given the heads of earlier reads finds a new, a changed 
   fs.writeFileSync(file, note("AA", "Alpha, renamed"));
   assert.deepEqual(kept(), fresh());
   assert.ok(kept().includes("Alpha, renamed"));
+  // Another file of the same size and date takes its place: a copy that keeps the date does this.
+  const before = fs.statSync(file), swap = x.put("content/missions/2026-01-01-alpha/swap.md", note("BB", "Alpha, renamed"));
+  fs.utimesSync(swap, before.atime, before.mtime);
+  fs.renameSync(swap, file);
+  assert.equal(fs.statSync(file).size, before.size);
+  assert.deepEqual([kept(), fresh()], [["Beta"], ["Beta"]]);
+  // The right to read is taken, which leaves date and size alone. Root and Windows read it all the same.
+  if (process.platform !== "win32" && process.getuid?.() !== 0) {
+    const all = () => createProjectContextService({ workspaceRoot: x.root, heads }).get("AA");
+    fs.chmodSync(other, 0);
+    assert.deepEqual([all().sources.length, all().discoveryTruncated, x.service().get("AA").discoveryTruncated], [0, true, true]);
+    fs.chmodSync(other, 0o600);
+    assert.equal(all().sources.length, 1);
+  }
   fs.writeFileSync(file, note("BB", "Alpha, moved"));
   fs.rmSync(other);
   assert.deepEqual([kept(), fresh()], [[], []]);

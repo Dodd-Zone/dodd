@@ -7,10 +7,11 @@ release. Until then it counts where the two differ.
 opened. The number cards that lead to a tab and the "All …" links do the same, and so does a link in a report or app to another tab; **Waiting on me** leads to Review and adds an entry.
 
 **The numbers on a phone.** On every tab beside the Overview the four numbers stand in one line, each with its label and its
-number only, so the tab starts higher. The Overview keeps the whole cards.
+number only, so the tab starts higher. A note that says why a number is short stays. The Overview keeps the whole cards.
 
 **Context** finds the documents that name the project by the head of each file. The dashboard keeps these heads from one opening
-to the next and reads again only a file whose date or size has changed (`lib/data/context-heads.ts`); every opening still looks
+to the next and reads again only a file that shows a change, in its content, its rights or its size, or that is another file
+(`lib/data/context-heads.ts`); every opening still looks
 at every such file, so a new, removed or changed one is there at once.
 
 **Tasks, Missions and Roadmaps** are the lists of the pages of the same name, with this project and without its filter: the same
