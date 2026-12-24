@@ -107,9 +107,9 @@ try {
 // P1: no bar is allowed, also not on a selected row; the separators are none.
 assert.deepEqual(colouredEdges(fixture('good-edges.css'), 'a.css', policy.edges), []);
 assert.equal(colouredEdges(fixture('bad-edges.css'), 'a.css', policy.edges).filter((edge) => edge.onRow).length, 9);
-// Every stylesheet the linters read, whatever its class names; the old Review pages are the one exception, until they go.
+// Every stylesheet the linters read, whatever its class names, without an exception.
 const oldEdges = Object.keys(JSON.parse(fs.readFileSync(new URL('../gates/edges-suppressions.json', import.meta.url), 'utf8')));
-assert.deepEqual(oldEdges.filter((file) => file !== 'apps/control-plane/app/styles/review.css'), [], 'no other file may keep a coloured left edge');
+assert.deepEqual(oldEdges, [], 'no file may keep a coloured left edge');
 assert.equal(inlineEdges('<div style={{ borderLeft: "3px solid var(--warn)" }} />', 'a.tsx').length, 1);
 assert.deepEqual(inlineEdges('<div style={{ borderColor: "var(--line)" }} />', 'a.tsx'), []);
 

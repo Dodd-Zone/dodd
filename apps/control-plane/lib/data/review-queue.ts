@@ -386,7 +386,7 @@ async function inboundRequests(): Promise<{ records: InboundRecord[]; unread: Re
 function cachedRecords(cached: ReturnType<typeof inboundCachedDecisions>): InboundRecord[] {
   return cached.items.flatMap((i) => {
     const id = parseInboundDecisionId(i.key);
-    return id ? [{ ...id, sourceLabel: i.where ?? id.source, title: i.title, ask: i.word, url: null, activityAt: i.when }] : [];
+    return id ? [{ ...id, sourceLabel: i.where, title: i.title, ask: i.word, url: null, activityAt: i.when }] : [];
   });
 }
 
