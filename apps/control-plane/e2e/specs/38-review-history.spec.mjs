@@ -48,6 +48,8 @@ flow("review.history", both, async ({ page, phone, go, shot }) => {
   for (const words of [/^Answered Question/, /3h ago ORBIT$/]) assert.match(whole, words);
   for (const [title, outcome] of [["rerun the full suite", "Rejected"], ["Pause the ATLAS sync", "Withdrawn"], ["flaky date parser", "Sent as an issue"], ["Board columns", "Kept"], ["retry policy", "Applied"], ["another port", "Declined"], ["Quote the path twice", "Merged"]]) assert.ok((await row(page, title).innerText()).includes(outcome), `${title}: ${outcome}`);
   assert.match(await row(page, "rerun the full suite").innerText(), /\bMe\b/);
+  assert.match(await row(page, "flaky date parser").innerText(), /Posts publicly/);
+  assert.doesNotMatch(await row(page, "rerun the full suite").innerText(), /Posts publicly/);
   assert.doesNotMatch(await row(page, "Pause the ATLAS sync").innerText(), /\bMe\b/, "nobody is named where the store doesn't say");
   await expectAccessible(page);
   await expectNotClipped(page);
@@ -77,7 +79,7 @@ flow("review.history-item", both, async ({ page, phone, go, shot }) => {
   const writes = watchWrites(page);
   await go(url("&q=rate+table"));
   await openRow(page, "Ship the ORBIT rate table");
-  for (const words of ["Friday", "Only once the preview is green.", "After"]) await text(page, words).waitFor();
+  for (const words of ["Friday", "Only once the preview is green.", "After", "Asked by"]) await text(page, words).waitFor();
   assert.equal(await panel(page).getByRole("group", { name: "Decision" }).count(), 0, "nothing can be decided here");
   await settled(page);
   await shot("history-question");
@@ -100,6 +102,8 @@ flow("review.history-item", both, async ({ page, phone, go, shot }) => {
   await shot("history-feedback");
   await go(at("activation:activation-paused"));
   await text(page, "No single change is kept for this approval.").waitFor();
+  await go(at(applied));
+  await text(page, "Revision details").waitFor();
   assert.deepEqual(writes(), []);
 
   // Never decided; and a store that can't be read isn't "nothing".
