@@ -6,7 +6,9 @@ its tasks and of what happened in its missions) and how it stands. A row opens t
 (Active first) and `sort` are in the address.
 
 A project is listed when it has a `content/projects/<slug>/project.yaml`, or when only the task settings carry it.
-The line in the top bar counts the open tasks without a project and links to them. A task file that can't be read is
+The line in the top bar says how many projects need attention: "3+ need attention" or "none known to need attention" where
+something that can't be read could make it one more, which is never a paused or archived project. It also counts the open
+tasks without a project and links to them. A task file that can't be read is
 named above the list and is in none of the numbers. Above the rows are the labels on
 open tasks that are no project, each with a link to its tasks, and the project files that do not validate, with the
 file and the open tasks that wait on it.
@@ -20,10 +22,10 @@ Review for that project, not only questions. A source of it that can't be read i
 - A number that can't be read is a dash, never 0: the counter or the tasks can't be read, or none was found while something
   that could hold one can't be read (a knowledge update, an approval, a roadmap, or a question that this project could have
   asked).
-- A damaged record of approvals concerns the projects that have an app, or whose app or check the record or the open
-  requests still name. If an approved app's folder was removed and the damage took its name, too, its project says 0. The
-  list then says above its rows that what waits can't be counted, with a link to Review, and doesn't name it among what
-  can't be read.
+- While the record of approvals is damaged, the list says above its rows that what waits can't be counted, with a link to
+  Review, and doesn't name the record among what can't be read. This concerns the projects that have an app, or whose app
+  or check the record or the open requests still name. If an approved app's folder was removed and the damage took its
+  name, too, its project says 0.
 - A question that can't be read is named above the list with its file. It concerns the project of the task that asked it,
   or every project when the file can't say.
 
