@@ -2,7 +2,7 @@
 
 import { MissionPage } from "@/components/missions/MissionPage";
 import { RecordTitle } from "@/components/shell/RecordTitle";
-import { recordMeta } from "@/lib/page-titles";
+import { NOT_FOUND_TITLES, recordMeta } from "@/lib/page-titles";
 import { loadMissionPage } from "@/lib/pages/mission-page";
 import { idOf } from "@/lib/pages/words";
 
@@ -12,7 +12,8 @@ type Props = { params: Promise<{ slug: string }> };
 
 export async function generateMetadata({ params }: Props) {
   const slug = idOf((await params).slug);
-  return recordMeta("/missions", slug, (await loadMissionPage(slug)).title);
+  const { missing, title } = await loadMissionPage(slug);
+  return missing ? { title: NOT_FOUND_TITLES.mission } : recordMeta("/missions", slug, title);
 }
 
 export default async function Page({ params }: Props) {

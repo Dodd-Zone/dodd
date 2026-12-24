@@ -138,4 +138,6 @@ export function prWords(pr: PrLink, now: number, ago: (iso: string) => string): 
 }
 
 export const driftWords = (n: number) => `Drifting: ${n} ${n === 1 ? "step" : "steps"}`;
-export const driftTip = (n: number) => `${n === 1 ? "1 step says" : `${n} steps say`} something else than ${n === 1 ? "its task" : "their tasks"}. Choose Status: All, then the step says what.`;
+export const driftTip = (n: number) => (n === 1 ? "1 step says something else than its task. Press to go to it." : `${n} steps say something else than their tasks. Press to go through them.`);
+/** The steps that disagree with their task, in the order of the page: where a press on the warning leads. */
+export const driftingSteps = (streams: readonly Stream[]) => streams.flatMap((stream) => stepsOf(stream).filter((s) => s.drift).map((step) => ({ stream, step })));
