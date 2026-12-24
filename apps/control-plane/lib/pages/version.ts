@@ -61,7 +61,7 @@ export function coreCheckout(s: InstallStatus | null): Detail[] {
   if (!s || s.layout === "versions") return [];
   return [
     { label: "Branch", value: s.branch ?? "None: a single commit is checked out" },
-    { label: "Commits", value: s.behind === null ? "No origin/main here to compare with: releases arrive as bundles" : [s.ahead ? `${commits(s.ahead)} ahead of origin/main` : "", s.behind ? `${commits(s.behind)} behind ${s.ahead ? "it" : "origin/main"}` : ""].filter(Boolean).join(", ") || "The same as origin/main" },
+    { label: "Commits", value: s.behind === null ? "Nothing here to compare with: releases come as files" : [s.ahead ? `${commits(s.ahead)} ahead of origin/main` : "", s.behind ? `${commits(s.behind)} behind ${s.ahead ? "it" : "origin/main"}` : ""].filter(Boolean).join(", ") || "The same as origin/main" },
   ];
 }
 export function coreRelease(row: VersionRow, s: InstallStatus | null): Detail[] {

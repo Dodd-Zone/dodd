@@ -44,7 +44,7 @@ const panel = (page) => page.locator(".dodd-panel");
 const text = (page) => page.locator(".dodd-document > [data-part='text']");
 const search = (page) => page.getByRole("searchbox", { name: "Search the library" });
 const said = async (page, words) => (await row(page, words).innerText()).replace(/\s+/g, " ");
-const GONE = "This document no longer exists. It was moved, renamed or deleted.";
+const GONE = "This document is not there any more. It may have been moved, renamed or deleted.";
 const NOTE = "2026-12-20-reverse-charge";
 const VAULT_ITEM = "vault/decisions/ledger-rounding/README.md";
 /** A note of this test only: tests share the workspace. */

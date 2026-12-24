@@ -668,7 +668,7 @@ flow("own.questions", { server: "empty" }, async ({ page, phone, go, shot }) => 
   await inside(page).getByRole("button", { name: "Replay failed payouts" }).click();
   await dialog(page).getByText("Send this request?").waitFor();
   const said = (await dialog(page).innerText()).replace(/\s+/g, " ");
-  for (const words of [QUESTION.prompt.effect, QUESTION.prompt.destination, "Writes outside the workspace", "This leaves this PC"]) assert.ok(said.includes(words), said);
+  for (const words of [QUESTION.prompt.effect, QUESTION.prompt.destination, "Writes outside the workspace", "This leaves this computer"]) assert.ok(said.includes(words), said);
   assert.equal(await focused(page), "Cancel");
   await shot("question");
   await settled(page);

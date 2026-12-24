@@ -209,7 +209,7 @@ export function PathPicker(props: PathPickerProps): ReactElement {
         />
         <Icon name="folder" />
       </div>
-      {gone ? <span id={missingId} data-part="missing">This path no longer exists</span> : null}
+      {gone ? <span id={missingId} data-part="missing">This path is not there any more</span> : null}
       {posts}
       {list.view(<input {...typing} ref={inSheet} className="dodd-input dodd-focus" data-part="search" data-mono={mono} {...list.called} />)}
     </div>

@@ -103,7 +103,7 @@ export function attemptDetails({ lastUpdate: last, lastCliUpgrade: cli, lastUpda
   const out: Record<string, Detail[]> = {};
   if (last) {
     out[rowOf.dashboard(last)] = [
-      { label: "The upgrade", value: last.upgradeState && last.upgradeState !== last.state ? `Ended as "${last.upgradeState}" by itself` : null },
+      { label: "Command-line upgrade", value: last.upgradeState && last.upgradeState !== last.state ? (OUTCOME[last.upgradeState as UpdateOutcome]?.label ?? last.upgradeState) : null },
       { label: "Error", value: last.error },
       ...(last.blockers?.length ? [{ label: "Blocked by", list: last.blockers }] : []),
       { label: "Started", at: last.startedAt },
@@ -173,8 +173,8 @@ function problemInWords({ module, message }: InstallStatus["packProblems"][numbe
 
 /** What the check of the packs says that is no fault, in a sentence; `detail` has its files, or the check's own words where they say more. */
 export function noteInWords({ pack, message, stale }: InstallStatus["packNotes"][number]): { text: string; detail?: string } {
-  if (stale) return { text: "It is not installed on this PC, which still remembers that it was turned off.", detail: `To forget that, delete packOverrides.${pack} from .dodd/machine.yaml.` };
-  const { lead, detail } = plainProblem(message, /is not installed here/.test(message) ? "It is not installed on this PC." : "The pack has a note.");
+  if (stale) return { text: "It is not installed on this computer, which still remembers that it was turned off.", detail: `To forget that, delete packOverrides.${pack} from .dodd/machine.yaml.` };
+  const { lead, detail } = plainProblem(message, /is not installed here/.test(message) ? "It is not installed on this computer." : "The pack has a note.");
   return { text: lead, detail };
 }
 
