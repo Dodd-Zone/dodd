@@ -136,7 +136,7 @@ export function LibraryList({ view }: { view?: Loading<LibraryPage> }) {
         <>
           {lost !== null ? (
             <InlineAlert
-              tone="info" text="That view no longer exists; showing everything" focusAfter={focusAfter}
+              tone="info" text="The Library has no such view any more; showing everything" focusAfter={focusAfter}
               action={<Button onClick={() => {
                 const u = new URL(window.location.href);
                 u.searchParams.delete("view");

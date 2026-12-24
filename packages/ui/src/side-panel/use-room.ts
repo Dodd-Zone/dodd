@@ -1,4 +1,5 @@
 import { useLayoutEffect, type RefObject } from 'react';
+import { phoneNow } from './use-panel-form.ts';
 
 const TOASTS = '--toast-bottom';
 
@@ -19,9 +20,9 @@ function liftOf(footer: HTMLElement): number {
 
 /**
  * Measures the header, a notice over the record and the footer, which stay in view: the focused control must not end up under them, the footer stands above the
- * keyboard, and toasts stand above the footer.
+ * keyboard, and toasts stand above the footer. `yields`: on a phone the footer goes under the text sooner.
  */
-export function useRoom(root: RefObject<HTMLElement | null>, header: RefObject<HTMLElement | null>, notice: RefObject<HTMLElement | null>, footer: RefObject<HTMLElement | null>, hasNotice: boolean, hasFooter: boolean): void {
+export function useRoom(root: RefObject<HTMLElement | null>, header: RefObject<HTMLElement | null>, notice: RefObject<HTMLElement | null>, footer: RefObject<HTMLElement | null>, hasNotice: boolean, hasFooter: boolean, yields: boolean): void {
   useLayoutEffect(() => {
     const panel = root.current;
     if (!panel || !header.current) return;
@@ -32,8 +33,9 @@ export function useRoom(root: RefObject<HTMLElement | null>, header: RefObject<H
       const [top, bottom] = [header.current?.offsetHeight ?? 0, footer.current?.offsetHeight ?? 0];
       panel.style.setProperty('--_keyboard', `${keyboard()}px`);
       const room = Math.min(panel.clientHeight, innerHeight) - keyboard();
-      // Too little is left between them: then they scroll with the rest.
-      const [tallTop, tallBottom] = [top + bottom > room * 0.6, bottom > room * 0.5];
+      // Too little is left between them: then they scroll with the rest. One that yields counts what stands under it, too, such as a phone's tab bar.
+      const most = yields && footer.current && phoneNow() ? (room - Math.max(0, liftOf(footer.current) - keyboard())) * 0.4 : room * 0.5;
+      const [tallTop, tallBottom] = [top + bottom > room * 0.6, bottom > most];
       panel.toggleAttribute('data-tall-header', tallTop);
       panel.toggleAttribute('data-tall-footer', tallBottom);
       panel.style.setProperty('--_header', `${tallTop ? 0 : top}px`);
@@ -70,7 +72,7 @@ export function useRoom(root: RefObject<HTMLElement | null>, header: RefObject<H
       window.visualViewport?.removeEventListener('scroll', moved);
       if (ours && page.style.getPropertyValue(TOASTS) === ours) page.style.setProperty(TOASTS, before);
     };
-  }, [root, header, notice, footer, hasNotice, hasFooter]);
+  }, [root, header, notice, footer, hasNotice, hasFooter, yields]);
 
   // For a text field the browser brings only the caret into view, and knows nothing of the field's `scroll-margin`.
   useLayoutEffect(() => {

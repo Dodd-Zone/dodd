@@ -94,7 +94,7 @@ Repository map keys match the manifest IDs exactly. `dirs` and `base` are
 absolute paths on the current host. The account is a preference for GitHub
 tools. `agentHomes.claude.extraHomes` and `agentHomes.codex.extraHomes` are lists of
 absolute folders the Sessions page reads besides the default home
-([dashboard.md](dashboard.md), "Sessions"). Top-level `providers`, `agentHomes` and `packs`, project `packs`,
+([sessions.md](dashboard/sessions.md)). Top-level `providers`, `agentHomes` and `packs`, project `packs`,
 and repository `packs` are namespaced mappings to objects. Store account
 preferences and references to external credentials here. Keep credentials in
 their configured secret store. Pack namespaces at either level of the manifest
@@ -271,9 +271,13 @@ sources:          # only what is shared, or needs review metadata
   `sessions/*/summary.md` in those folders. The response carries
   `discoveryTruncated` when discovery is incomplete.
 - Reading or listing knowledge updates looks for the files of those updates only,
-  by the same rules. Applying one makes the full pass. An undecided update of a
-  file that the full pass doesn't reach is `unavailable`: Review says so, offers
-  Decline and no Apply. To apply it, list that file in `sources`.
+  by the same rules. Applying one makes the full pass. When it doesn't
+  reach the file of an undecided update, that update is `unavailable`: Review says
+  why, offers Decline and no Apply. An interrupted set of files is only named there.
+  List the files in `sources`, and the update can be applied or reconciled. One
+  that nobody began to apply and whose file was changed since stays in conflict,
+  because nothing applies it any more; an interrupted update of one file stays
+  interrupted.
 
 `areas` lists the top-level `content/` folders sources may come from. The default
 is `projects, missions, vault, ops-runs`; a workspace with
