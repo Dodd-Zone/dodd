@@ -31,6 +31,7 @@ import {
   type IntakeStatus,
 } from "@dodd/lessons";
 import { WORKSPACE_ROOT } from "@/lib/config";
+import { textOf } from "@/lib/data/doc-cache";
 import { resolveWikiLink } from "@/lib/links";
 
 export interface LessonRow extends Lesson {
@@ -101,8 +102,11 @@ export function getLessonsState(): LessonsState {
   };
 }
 
-/** Knowledge health, with wiki-links in `sources:` resolved through the Library's own index. */
+/** Knowledge health, with wiki-links in `sources:` resolved through the Library's own index, and the documents that are read already. */
 export function getKnowledgeHealth(): { report: KnowledgeHealth; count: number } {
-  const report = knowledgeHealth(WORKSPACE_ROOT, { linkExists: (name) => resolveWikiLink(name) !== null });
+  const report = knowledgeHealth(WORKSPACE_ROOT, {
+    linkExists: (name) => resolveWikiLink(name) !== null,
+    readText: (file) => textOf(file),
+  });
   return { report, count: healthProblemCount(report) };
 }

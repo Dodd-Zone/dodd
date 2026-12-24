@@ -27,6 +27,8 @@ export function externalModuleRoots(): ExternalModuleRoot[] {
 
 /** The real path of a logical id under an external module root, or null when the id is not one (or escapes it). */
 export function resolveExternalItem(id: string): string | null {
+  // The roots come from dodd.config.yaml, which is read for them: not once for every note.
+  if (!id.startsWith("packs/")) return null;
   for (const r of externalModuleRoots()) {
     if (!id.startsWith(r.prefix + "/")) continue;
     const filePath = path.resolve(r.dir, id.slice(r.prefix.length + 1));

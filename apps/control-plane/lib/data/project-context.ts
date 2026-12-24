@@ -118,7 +118,7 @@ export function readKnowledge(root: string, key: string, { query = "", wholeWord
     const { project, sources, totalSources, areas, relationships, totalRelationships, discovery, discoveryTruncated, unresolvedPrimary = [] } = service.get(key);
     const names = new Map(loadTaskSettings(path.join(root, "content")).projects.map((p) => [p.key, p.name]));
     const unread: PageError[] = [];
-    if (discoveryTruncated) unread.push({ name: "Some documents", reason: "A folder can't be opened, or there are more documents than are looked through. Which ones are missing here isn't known." });
+    if (discoveryTruncated) unread.push({ name: "Documents", reason: "A folder can't be opened, or there are more documents than are looked through. Which ones are missing here isn't known." });
     for (const id of unresolvedPrimary) unread.push({ name: id, reason: "project-context.yaml names it as a main source, but this project can't see it." });
     let found: ProjectKnowledge["found"] = null;
     /** The list only looks whether a file is there. The search reads it, and what it finds out goes on the row, too. */

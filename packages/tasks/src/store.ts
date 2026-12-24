@@ -247,24 +247,26 @@ interface Remembered {
   doc: SplitDoc;
 }
 
-/** Per tasks folder, for the whole process: callers open a store for every request. A file's entry holds only
- *  while its stamp is the same, and only list() reads it. */
-const remembered = new Map<string, Map<string, Remembered>>();
+/** Per tasks folder, for the whole process: callers open a store for every request, and the dashboard's startup code and its
+ *  pages are separate bundles, so it hangs on globalThis. A file's entry holds only while its stamp is the same, and only list()
+ *  reads it. `clockLead`: the furthest the wall clock has run ahead of the process's steady clock. */
+const MEMORY = Symbol.for("dodd.task-list");
+const memory = ((globalThis as Record<symbol, unknown>)[MEMORY] ??= { remembered: new Map(), clockLead: -Infinity }) as {
+  remembered: Map<string, Map<string, Remembered>>;
+  clockLead: number;
+};
 
 /** A file changed this shortly before it was read is not kept: a second save in the same tick of the file system's
  *  clock (2 seconds on the coarsest) would leave its dates as they are. */
 const SETTLED_MS = 2000;
 
-/** The furthest the wall clock has run ahead of the process's steady clock. */
-let clockLead = -Infinity;
-
 /** A clock set back can give a later save the dates of an earlier one, so nothing kept from before is used. */
 function forgetAfterClockStepBack(): void {
   const lead = Date.now() - performance.now();
-  if (lead < clockLead - 500) {
-    remembered.clear();
-    clockLead = lead;
-  } else clockLead = Math.max(clockLead, lead);
+  if (lead < memory.clockLead - 500) {
+    memory.remembered.clear();
+    memory.clockLead = lead;
+  } else memory.clockLead = Math.max(memory.clockLead, lead);
 }
 
 /** A file's dates, size and identity, and when it last changed; undefined when they can't be read. The change date
@@ -398,7 +400,7 @@ export function openTaskStore(opts: TaskStoreOptions) {
     if (opts.scopedReads) return listFromDisk();
     const s = settings();
     forgetAfterClockStepBack();
-    const known = remembered.get(dir);
+    const known = memory.remembered.get(dir);
     // Built anew each time, so a file that is gone is forgotten.
     const kept = new Map<string, Remembered>();
     const tasks = files().flatMap(({ id, file }) => {
@@ -419,7 +421,7 @@ export function openTaskStore(opts: TaskStoreOptions) {
         : undefined;
       return readAll(dir, "tasks", [{ id, file }], s, keep);
     });
-    remembered.set(dir, kept);
+    memory.remembered.set(dir, kept);
     return tasks;
   }
 

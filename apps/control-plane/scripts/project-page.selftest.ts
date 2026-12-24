@@ -319,7 +319,7 @@ async function main() {
     assert.deepEqual(wrong(ask("AA", [{ op: "readdirSync", match: ".dodd/presence" }])), { ties: ["Agents"] });
     const shut = ask("AA", [{ op: "readdirSync", match: ".dodd/decisions" }]);
     assert.ok(wrong(shut).facts?.includes("Questions"), JSON.stringify(wrong(shut)));
-    assert.ok(shut.figures.short.waiting || wrong(shut).figures?.includes("What waits for you"), JSON.stringify(shut.figures));
+    assert.ok(shut.figures.short.waiting || wrong(shut).figures?.includes("Waiting"), JSON.stringify(shut.figures));
     assert.ok(shut.figures.figures!.waiting.now === null || shut.figures.figures!.waiting.partial);
   });
   await check("the folders of this PC: no file sets none; damaged and shut are said", () => {

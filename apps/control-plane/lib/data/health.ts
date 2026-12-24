@@ -9,17 +9,18 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { pendingGroups } from "@dodd/activation";
+import type { ContentModel } from "@/lib/content-model-defaults";
 import { WORKSPACE_CONTENT_DIRS } from "@dodd/core-lib/content-model-defaults";
 import { readData, splitFrontmatter } from "@dodd/core-lib/frontmatter";
 import { readProjectDocuments, type InvalidProjectManifest } from "@dodd/core-lib/project-identity";
 import { loadLessons, memoryDirFor } from "@dodd/lessons";
 import { localDate } from "@dodd/tasks/derive";
-import { brokenMarkdownLinksAsync } from "../../../../ops/scripts/lib/markdown-link-check.mjs";
 import { CONTENT_DIRS, CONTENT_ROOT, WORKSPACE_ROOT } from "@/lib/config";
-import { loadContentModel } from "@/lib/content-model";
+import { contentModel, loadContentModel } from "@/lib/content-model";
 import { bumpContentGeneration, reuseWhileUnchanged } from "@/lib/content-watch";
 import { contentHealth, getContentHealth } from "@/lib/data/content-health";
-import { readDoc } from "@/lib/data/doc-cache";
+import { markNotesReadAhead, notesReadAhead, readDoc, readFilesAhead, type Texts } from "@/lib/data/doc-cache";
+import { checkFileLinks } from "@/lib/data/file-links";
 import { getKnowledgeHealth } from "@/lib/data/lessons";
 import { workspaceToday } from "@/lib/data/tasks";
 import { buildHealth, olderThanDays, type CheckId, type Health, type HealthItem, type HealthUnread } from "@/lib/health-checks";
@@ -50,7 +51,6 @@ const HELD: Record<string, string> = {
   alias: "It is a second link to another skill",
   "duplicate-key": "Two apps have the same name",
 };
-const linkCache = new Map<string, unknown>();
 
 // ---------------------------------------------------------------- what could not be read
 
@@ -73,13 +73,13 @@ const LINKS: CheckId[] = ["wiki-links", "file-links"];
 const SESSION_LOG = /^missions\/[^/]+\/sessions\/[^/]+\/(summary|interaction-log)\.md$/;
 
 /** The checks a file feeds, apart from the links. */
-function readersOf(file: string): CheckId[] {
+function readersOf(file: string, model: ContentModel): CheckId[] {
   if (SESSION_LOG.test(file)) return ["session-logs"];
   if (file === KNOWN_ISSUES) return ["known-issues", "vault-sources"];
   if (/^vault\/lessons\/[^/]+\/README\.md$/.test(file)) return ["lessons", "lessons-unverified"];
   if (file.startsWith("vault/")) return file.endsWith("/README.md") ? ["vault-sources"] : [];
   if (file.startsWith("roadmaps/") || file.startsWith("tasks/")) return ["roadmaps"];
-  const kind = classifyItem(file)?.kind;
+  const kind = classifyItem(file, model)?.kind;
   return kind === "mission" ? ["mission-status"] : kind === "report" ? ["reports-unread"] : kind === "inbox-item" ? ["inbox-old"] : [];
 }
 
@@ -121,6 +121,7 @@ function noticeFolders(): void {
 }
 
 function findGaps(): Gap[] {
+  const model = contentModel();
   const gaps: Gap[] = [];
   closed = new Set();
   const all = [...new Set([...Object.values(FOLDERS).flat(), ...LINKS])];
@@ -130,9 +131,9 @@ function findGaps(): Gap[] {
     return unreadableFolder("content", "The folder content/ can't be read.", all);
   }
   const file = (rel: string) => {
-    const readers = readersOf(rel);
+    const readers = readersOf(rel, model);
     // What no check reads is not opened.
-    if (!readers.length && !classifyItem(rel)) return;
+    if (!readers.length && !classifyItem(rel, model)) return;
     const source = /\/(README|summary|interaction-log)\.md$/.test(rel) ? path.posix.dirname(rel) : rel;
     const doc = readDoc(path.join(CONTENT_ROOT, rel));
     if (!doc) {
@@ -167,6 +168,30 @@ function findGaps(): Gap[] {
   }
   return gaps;
 }
+
+/** Every note that the checks read, opened several at once: for a page asked for before the notes were read ahead
+ *  (lib/data/read-ahead.ts), and in next dev. What can't be read here is left to the checks. */
+async function readAhead(): Promise<Texts> {
+  const model = contentModel();
+  const files: { file: string; document: boolean }[] = [];
+  const walk = async (rel: string): Promise<void> => {
+    const entries = await fs.promises.readdir(path.join(CONTENT_ROOT, rel), { withFileTypes: true }).catch(() => []);
+    await Promise.all(entries.map(async (entry) => {
+      if (entry.name.startsWith(".") || entry.name === "node_modules") return;
+      const at = `${rel}/${entry.name}`;
+      if (entry.isDirectory()) await walk(at);
+      else if (entry.name.endsWith(".md")) {
+        const document = classifyItem(at, model) !== null || readersOf(at, model).length > 0;
+        // The link check reads the others, except what nobody should edit.
+        if (document || !/(^ops-runs|\/evidence)\//.test(at)) files.push({ file: path.join(CONTENT_ROOT, at), document });
+      }
+    }));
+  };
+  await Promise.all([...CONTENT_DIRS].map(walk));
+  return readFilesAhead(files);
+}
+
+let opening: Promise<Texts | undefined> | null = null;
 
 /** Not there: also what would lie under a file, which Linux calls ENOTDIR and Windows ENOENT. Something that is
  *  there, such as a file where a folder belongs or a link to nothing, can't be read. */
@@ -327,8 +352,8 @@ function unapprovedLessons(): { reason: string; fixes: Partial<Record<CheckId, s
   };
 }
 
-async function fileLinks(gap: (source: string, reason: string) => void): Promise<HealthItem[]> {
-  const { broken, unread } = await brokenMarkdownLinksAsync(WORKSPACE_ROOT, { cache: linkCache });
+async function fileLinks(texts: Texts | undefined, gap: (source: string, reason: string) => void): Promise<HealthItem[]> {
+  const { broken, unread } = await checkFileLinks({ texts });
   for (const u of unread) {
     gap(/\/(README|summary|interaction-log)\.md$/.test(u.file) ? path.posix.dirname(u.file) : u.file,
       u.why === "too-large" ? "This file is over 2 MB and was not checked." : u.file.endsWith(".md") ? "This file can't be read." : "This folder can't be read.");
@@ -347,6 +372,9 @@ function projectFiles(): HealthItem[] {
 }
 
 export async function loadHealth(now = new Date()): Promise<Health> {
+  // The page and its open problem ask at the same time.
+  const texts = notesReadAhead() ? undefined : await (opening ??= readAhead().catch(() => undefined).finally(() => { opening = null; }));
+  markNotesReadAhead();
   const found: Partial<Record<CheckId, HealthItem[] | null>> = {};
   noticeFolders();
   const gaps = reuseWhileUnchanged("health-unread", [CONTENT_ROOT], findGaps);
@@ -387,7 +415,7 @@ export async function loadHealth(now = new Date()): Promise<Health> {
     }
   };
   await single("file-links", "links", "The links between files can't be checked.", () =>
-    fileLinks((source, reason) => gaps.push({ source, reason, ids: ["file-links"], whole: false })));
+    fileLinks(texts, (source, reason) => gaps.push({ source, reason, ids: ["file-links"], whole: false })));
   await single("project-files", "projects", "The project files can't be checked.", projectFiles);
   await single("activation", "activation", pausedWords("activation", true).why, () => {
     const { status, held } = pendingGroups(WORKSPACE_ROOT);
@@ -401,7 +429,7 @@ export async function loadHealth(now = new Date()): Promise<Health> {
   // Never "passing" for what was not read.
   const unread = new Map<string, HealthUnread>();
   for (const { source, reason, ids, whole } of gaps) {
-    const entry = unread.get(source) ?? { source: clean(titles.get(`${source}/README.md`) ?? titles.get(`${source}/summary.md`) ?? titles.get(source) ?? source), reason, checks: [] };
+    const entry = unread.get(source) ?? { source: clean(titles.get(`${source}/README.md`) ?? titles.get(`${source}/summary.md`) ?? titles.get(source) ?? source), place: clean(source), reason, checks: [] };
     unread.set(source, entry);
     entry.checks.push(...ids.filter((id) => !entry.checks.includes(id)));
     for (const id of ids) if (whole || found[id]?.length === 0) found[id] = null;

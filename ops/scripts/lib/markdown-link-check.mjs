@@ -4,7 +4,8 @@
 // comments, _template, node_modules and dot folders, report files under ops-runs/ that the content rules leave
 // out, and anything that leads out of the workspace: no file call follows such an address, so nothing outside is
 // touched and no other computer is asked.
-// It only reads. A `cache` map kept by the caller spares parsing a file again until its date or size changes.
+// It only reads. A `cache` map kept by the caller spares parsing a file again until its date or size changes, and
+// `readText` opening one whose text the caller has. `turn` is awaited between two pieces of the Async form.
 // The dashboard uses the Async form, which lets other requests through between short pieces of the work.
 import fs from "node:fs";
 import path from "node:path";
@@ -205,15 +206,19 @@ function finder(ws) {
     }
     return { state: exact ? "there" : "case", path: at };
   };
-  return find;
+  /** A folder the caller has just listed. */
+  const listed = (dir, entries) => listings.set(dir, { names: new Map(entries.map((e) => [e.name, e.isSymbolicLink()])), loose: null });
+  return { find, listed };
 }
 
+const textOf = (abs) => fs.readFileSync(abs, "utf8");
+
 /** The check in steps: it yields after each folder, file and link and inside a long file, and returns the result. */
-function* check(ws, cache) {
+function* check(ws, cache, readText) {
   const root = path.resolve(ws, "content");
   const modelFile = path.join(ws, "content.yaml");
   const { model } = readContentModel(modelFile, fs.existsSync(modelFile));
-  const find = finder(ws);
+  const { find, listed } = finder(ws);
   const unread = new Map();
   const skipped = (abs, why) => unread.set(path.relative(root, abs).split(path.sep).join("/"), why);
   /** The parsed file, or null when it was left out and named in `unread`. */
@@ -222,7 +227,7 @@ function* check(ws, cache) {
       const stat = fs.statSync(abs), stamp = `${stat.mtimeMs}:${stat.size}`;
       if (stat.size > MAX_FILE_BYTES) { skipped(abs, "too-large"); return null; }
       let hit = cache.get(abs);
-      if (hit?.stamp !== stamp) cache.set(abs, hit = { stamp, parsed: yield* parse(fs.readFileSync(abs, "utf8")) });
+      if (hit?.stamp !== stamp) cache.set(abs, hit = { stamp, parsed: yield* parse(readText(abs)) });
       return hit.parsed;
     } catch (e) {
       if (e.code !== "ENOENT") skipped(abs, "unreadable"); // else gone since the walk
@@ -234,6 +239,7 @@ function* check(ws, cache) {
     let entries;
     try {
       entries = fs.readdirSync(dir, { withFileTypes: true });
+      listed(dir, entries);
     } catch (e) {
       if (!rel) throw e;
       if (e.code !== "ENOENT") unread.set(rel, "unreadable");
@@ -299,7 +305,7 @@ function* check(ws, cache) {
 /** { broken: [{ file, title, target, kind: "missing" | "case" | "heading", anchor, targetTitle }], files,
  *    unread: [{ file, why: "unreadable" | "too-large" }] } */
 export function brokenMarkdownLinks(ws, { cache = new Map() } = {}) {
-  const steps = check(ws, cache);
+  const steps = check(ws, cache, textOf);
   let step = steps.next();
   while (!step.done) step = steps.next();
   return step.value;
@@ -309,21 +315,23 @@ export function brokenMarkdownLinks(ws, { cache = new Map() } = {}) {
 const SLICE_MS = 20;
 const running = new Map();
 
-async function inSlices(steps, sliceMs) {
+const nextTurn = () => new Promise((resolve) => setImmediate(resolve));
+
+async function inSlices(steps, sliceMs, turn) {
   let from = performance.now();
   for (let step = steps.next(); ; step = steps.next()) {
     if (step.done) return step.value;
     if (performance.now() - from >= sliceMs) {
-      await new Promise((resolve) => setImmediate(resolve));
+      await turn();
       from = performance.now();
     }
   }
 }
 
 /** The same result without holding the process; calls made while one is running share it. */
-export function brokenMarkdownLinksAsync(ws, { cache = new Map(), sliceMs = SLICE_MS } = {}) {
+export function brokenMarkdownLinksAsync(ws, { cache = new Map(), sliceMs = SLICE_MS, readText = textOf, turn = nextTurn } = {}) {
   const key = path.resolve(ws);
   let run = running.get(key);
-  if (!run) running.set(key, run = inSlices(check(ws, cache), sliceMs).finally(() => running.delete(key)));
+  if (!run) running.set(key, run = inSlices(check(ws, cache, readText), sliceMs, turn).finally(() => running.delete(key)));
   return run;
 }

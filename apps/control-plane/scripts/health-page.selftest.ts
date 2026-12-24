@@ -140,8 +140,8 @@ async function main() {
   for (const [folder, gone, own] of FOLDERS) {
     const rel = `content/${folder}`;
     await broken(`${folder}: missing`, ...moved(rel), gone, null);
-    await broken(`${folder}: a file in its place`, ...replaced(rel), { ...links, ...own }, new RegExp(`^${folder}|^known-issues|^vault/`));
-    if (RIGHTS) await broken(`${folder}: not allowed`, ...locked(rel, 0), { ...links, ...own }, new RegExp(`^${folder}|^known-issues|^vault/`));
+    await broken(`${folder}: a file in its place`, ...replaced(rel), { ...links, ...own }, new RegExp(`content/(${folder}|vault)\\b`));
+    if (RIGHTS) await broken(`${folder}: not allowed`, ...locked(rel, 0), { ...links, ...own }, new RegExp(`content/(${folder}|vault)\\b`));
   }
 
   // A folder whose names can be listed while its files can't be reached: no check that reads it says "all is well" or a whole number.
@@ -172,7 +172,7 @@ async function main() {
     try {
       bumpContentGeneration();
       await heard();
-      assert.match((await load()).partial.map((p) => p.name).join(), /^missions\/atlas-payments$/);
+      assert.match((await load()).partial.map((p) => `${p.name}: ${p.reason}`).join(), /^atlas-payments: content\/missions\/atlas-payments: This folder can't be read\./);
     } finally {
       open();
     }
@@ -199,13 +199,14 @@ async function main() {
     assert.deepEqual([said(after), after.partial], [sound, []], "right again on the next read");
   });
 
-  await check("a session with a damaged summary is called by its folder", async () => {
+  await check("a session with a damaged summary is counted in the sentence, and its folder is in the fold", async () => {
     const rel = "content/missions/nova-search/sessions/2026-01-05-search-index/summary.md";
     put(ws, rel, "---\ntitle: [\n---\nText, and [[verge-plan]].\n");
     await heard();
     try {
       const { partial } = await load();
-      assert.deepEqual(partial.map((p) => p.name), ["2026-01-05-search-index"]);
+      assert.deepEqual(partial.map((p) => p.name), ["1 session log"]);
+      assert.match(partial[0]!.reason, /^content\/missions\/nova-search\/sessions\/2026-01-05-search-index: The front matter of this file is damaged\./);
       assert.ok((await loadHealthProblem("wiki-links")).items.some((i) => i.title === "2026-01-05-search-index"));
     } finally {
       fs.rmSync(path.dirname(at(rel)), { recursive: true });
@@ -248,8 +249,8 @@ async function main() {
     // A project file that doesn't load is what its check is for: a row more.
     ["a project", "content/projects/orbit/project.yaml", { "project-files": "2" }, { "project-files": "2", activation: "1+" }, /projects\/orbit: /],
     ["content.yaml", "content.yaml", { "mission-status": "–" }, { "mission-status": "–" }, /^content\.yaml: /],
-    ["the approvals of lessons", ".dodd/lessons/activations.json", { "lessons-unverified": "–", lessons: some }, { "lessons-unverified": "–", lessons: some }, /^lessons: The record of approved lessons/],
-    ["the activation", ".dodd/activation/state.json", { activation: "–" }, { activation: "–" }, /^activation: /],
+    ["the approvals of lessons", ".dodd/lessons/activations.json", { "lessons-unverified": "–", lessons: some }, { "lessons-unverified": "–", lessons: some }, /^Lessons: The record of approved lessons/],
+    ["the activation", ".dodd/activation/state.json", { activation: "–" }, { activation: "–" }, /^Approved skills: /],
     ["CLAUDE.md", "CLAUDE.md", {}, { "loaded-size": "–" }, /^CLAUDE\.md: /],
   ];
   for (const [name, file, damaged, denied, named] of FILES) {

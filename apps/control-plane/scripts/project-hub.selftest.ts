@@ -360,7 +360,7 @@ void (async () => {
     const left = await listed();
     assert.deepEqual(await missing(), ["inbound", "update"]);
     assert.deepEqual([left.is("DUO"), left.of("DUO").atLeast, left.of("ATL").atLeast], [[0, "Quiet"], undefined, undefined]);
-    assert.ok(!left.view.partial.some((p) => p.name === "What waits for you"), JSON.stringify(left.view.partial));
+    assert.ok(!left.view.partial.some((p) => p.name === "Waiting"), JSON.stringify(left.view.partial));
     await samePage("DUO", "ATL");
     fs.renameSync(at("solo-away"), at("content/projects/solo"));
     fs.renameSync(at("context-away.yaml"), at("project-context.yaml"));
@@ -379,7 +379,7 @@ void (async () => {
     fs.writeFileSync(stateFile(root), "{");
     const part = await listed();
     assert.deepEqual(part.is("DUO"), [null, "Unknown"]);
-    assert.ok(part.view.partial.some((p) => p.name === "What waits for you"), JSON.stringify(part.view.partial));
+    assert.ok(part.view.partial.some((p) => p.name === "Waiting"), JSON.stringify(part.view.partial));
     await samePage("DUO");
     fs.rmSync(stateFile(root));
 
@@ -390,7 +390,7 @@ void (async () => {
       assert.ok(gone.view.rows.every((p) => p.decisions === null), JSON.stringify(gone.view.rows.map((p) => p.decisions)));
       assert.deepEqual([gone.of("SOLO").state, gone.of("ATL").state], ["Unknown", "Needs attention"]);
       assert.equal(gone.view.counts.attention, null);
-      assert.match(gone.view.partial.find((p) => p.name === "What waits for you")!.reason, /can't be read/);
+      assert.match(gone.view.partial.find((p) => p.name === "Waiting")!.reason, /can't be read/);
     } finally {
       noCounter.on = false;
     }
@@ -399,7 +399,7 @@ void (async () => {
     fs.renameSync(at("broken-away"), at("content/projects/broken"));
     const { is, view } = await listed();
     assert.deepEqual(is("DUO"), [null, "Unknown"]);
-    assert.ok(view.partial.some((p) => p.name === "What waits for you"), JSON.stringify(view.partial));
+    assert.ok(view.partial.some((p) => p.name === "Waiting"), JSON.stringify(view.partial));
     await samePage("DUO");
   });
   if (fs.existsSync(at("broken-away"))) fs.renameSync(at("broken-away"), at("content/projects/broken"));

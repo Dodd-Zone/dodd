@@ -55,7 +55,8 @@ test("the Library is read once and as it is", async () => {
   bumpContentGeneration();
   const half = await loadLibraryPage();
   assert.equal(own(half.rows), 8);
-  assert.deepEqual([half.headers.map((p) => p.name), half.partial.map((p) => p.name)], [["content/missions/2026-12-03-broken/README.md"], ["content/vault"]]);
+  assert.deepEqual([half.headers.map((p) => p.name), half.partial.map((p) => p.name)], [["2026-12-03-broken"], ["content/vault"]]);
+  assert.match(half.headers[0]!.reason, /^content\/missions\/2026-12-03-broken\/README\.md: the lines between the two "---" at the top aren't valid YAML \(.+\)\.$/);
   for (const { reason } of [...half.headers, ...half.partial]) assert.ok(reason && !reason.includes(root) && !reason.includes("\n"), reason);
   // As long as something can't be read the scan is kept all the same, for this page and every other. Retry reads again.
   const { POST } = await import("../app/api/library/events/route");

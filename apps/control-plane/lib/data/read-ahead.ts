@@ -1,7 +1,8 @@
 import "server-only";
 
 // After a start: read the Library's documents once, in small portions between requests, so that the first
-// page finds them read; then keep what was read (lib/data/kept.ts), at most once a minute.
+// page finds them read; then keep what was read (lib/data/kept.ts), at most once a minute. After that the
+// same for Health, which needs the whole text of every note and its links, not only what a list shows.
 // instrumentation.ts starts it before the server takes requests; not in next dev.
 
 import { subscribe } from "node:diagnostics_channel";
@@ -13,8 +14,10 @@ import path from "node:path";
 import { coreVersion } from "@dodd/core-lib";
 import { CACHE_ROOT, CONTENT_ROOT, DASHBOARD_DIR, OPS_RUNS_DIR, PORT, ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { lastContentChange } from "@/lib/content-watch";
-import { clearDocCache, readListing } from "@/lib/data/doc-cache";
+import { markNotesReadAhead, readDoc, readListing } from "@/lib/data/doc-cache";
+import { checkFileLinks } from "@/lib/data/file-links";
 import { keepDocuments, saveKept } from "@/lib/data/kept";
+import { taskStore } from "@/lib/data/tasks";
 import { classifyItem, itemRoots } from "@/lib/scan";
 
 /** After register() has returned and the server answers. */
@@ -40,15 +43,25 @@ function watchRequests(): void {
 const answering = () => [...open].some((r) => Date.now() - r.since < PAGE_MS);
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms).unref());
 
-/** Every .md below the Library's folders and ops-runs/, read as the lists read it. */
-export async function readAhead(): Promise<void> {
+/** Gives the turn back and goes on when no page is waited for. */
+async function nextTurn(): Promise<void> {
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  while (answering()) await pause(20);
+}
+
+/** To be awaited before each document: passes at once until the portion is used up. */
+function portions(): () => Promise<void> {
   let since = -Infinity;
-  const between = async () => {
+  return async () => {
     if (performance.now() - since < PORTION_MS) return;
-    await new Promise<void>((resolve) => setImmediate(resolve));
-    while (answering()) await pause(20);
+    await nextTurn();
     since = performance.now();
   };
+}
+
+/** Every .md below the Library's folders and ops-runs/, read as the lists read it. Returns their paths. */
+export async function readAhead(): Promise<Set<string>> {
+  const between = portions();
   const seen = new Set<string>();
   const walk = async (dir: string, prefix: string, wanted: (rel: string) => boolean): Promise<void> => {
     const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
@@ -67,6 +80,22 @@ export async function readAhead(): Promise<void> {
   for (const root of itemRoots()) await walk(root.dir, root.prefix, (rel) => !!classifyItem(rel));
   // The reports list also shows what the Library does not classify.
   if (fs.existsSync(OPS_RUNS_DIR)) await walk(OPS_RUNS_DIR, "ops-runs", () => true);
+  return seen;
+}
+
+/** What Health reads: the tasks (Today and Tasks need them as well), these documents whole, then the links of all of them. All
+ *  stay by the file's dates, so the page reads again only what changed. */
+export async function readAheadForHealth(documents: Iterable<string>): Promise<void> {
+  await nextTurn();
+  // In one piece, as the first page would do it.
+  taskStore().list();
+  const between = portions();
+  for (const file of documents) {
+    await between();
+    readDoc(file);
+  }
+  await checkFileLinks({ sliceMs: PORTION_MS, turn: nextTurn });
+  markNotesReadAhead();
 }
 
 /** Part of what tells one build's kept file from another's: a checkout can change without a new version. */
@@ -113,12 +142,11 @@ export function startKeptDocuments(): void {
   };
   setTimeout(() => {
     void (async () => {
-      await readAhead().catch(report("reading ahead stopped"));
-      // This bundle serves no page: what it read stays only as what is kept, not the texts a second time.
-      clearDocCache();
+      const documents = await readAhead().catch(report("reading ahead stopped"));
       await save(true);
       // What was deleted or changed is looked for when the watchers saw something, and once an hour.
       setInterval(() => void save(lastContentChange() !== saved || Date.now() - checked >= RECHECK_MS), SAVE_MS).unref();
+      if (documents) await readAheadForHealth(documents).catch(report("reading ahead for Health stopped"));
     })();
   }, START_MS).unref();
 }

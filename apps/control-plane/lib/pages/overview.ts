@@ -91,7 +91,7 @@ const flowOf = (flow: Counts["flow"]): OverviewDay[] | null => flow?.map(({ day,
 /** Kinds whose items belong to no project, and a tab of Inbound that isn't loaded yet: only the decisions waiting are uncertain then. */
 const ONE_NUMBER = new Set(["candidate", "lesson", "proposal", "inbound", "feedback"]);
 /** The names that Review, Jobs and the page of a project have for these. Of a roadmap this page misses more than the owner's actions. */
-const SOURCES: Record<string, string> = { tasks: "Tasks", jobs: "Jobs", waiting: "What waits for you", roadmap: "Roadmaps", project: "Projects of these items" };
+const SOURCES: Record<string, string> = { tasks: "Tasks", jobs: "Jobs", waiting: "Waiting", roadmap: "Roadmaps", project: "Projects of these items" };
 const nameOf = (source: string) => SOURCES[source] ?? KIND_NAMES[source as ReviewKind]?.[1] ?? source;
 
 export const loadOverviewPage = pageLoader("Overview", blank, async () => {

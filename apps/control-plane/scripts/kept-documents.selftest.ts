@@ -78,7 +78,9 @@ void (async () => {
   const { clearDocCache, docCacheStats, readListing } = await import("../lib/data/doc-cache");
   const { keepDocuments, saveKept, stopKeeping } = await import("../lib/data/kept");
   const { bumpContentGeneration, closeContentWatchers } = await import("../lib/content-watch");
-  const { readAhead, startKeptDocuments } = await import("../lib/data/read-ahead");
+  const { readAhead, readAheadForHealth, startKeptDocuments } = await import("../lib/data/read-ahead");
+  const { notesReadAhead, readDoc, readFilesAhead, textOf } = await import("../lib/data/doc-cache");
+  const { loadHealth } = await import("../lib/data/health");
 
   const file = at(".dodd/cache/kept/documents-1.json");
   const place = { file, version: "9.9.9+build", workspace: root };
@@ -317,6 +319,39 @@ void (async () => {
   const page = lists();
   assert.equal(docCacheStats().misses, ahead, "the lists open nothing after reading ahead");
   same(page, "after reading ahead");
+
+  // Reading ahead for Health: the page then opens only what changed, and says what a page that reads everything says.
+  stopKeeping();
+  const links = async () => JSON.stringify((await loadHealth()).checks.filter((c) => c.id === "file-links" || c.id === "wiki-links"));
+  const target = note("read-ahead");
+  const before = doc("read ahead");
+  put(target, before);
+  forget();
+  await readAheadForHealth(await readAhead());
+  assert.ok(notesReadAhead());
+  const parsed = docCacheStats().misses;
+  const sound = await links();
+  assert.equal(docCacheStats().misses, parsed, "Health parses no note again after reading ahead");
+  put(target, `${before}\nSee [gone](not-there.md) and [[no-such-page]].\n`);
+  closeContentWatchers();
+  const broken = await links();
+  assert.ok(broken !== sound && broken.includes("not-there.md") && broken.includes("no-such-page"), "a note that changed after it was read ahead is read again");
+  forget();
+  assert.equal(await links(), broken, "a page that reads everything itself finds the same");
+  put(target, before);
+  forget();
+  assert.equal(await links(), sound);
+
+  // A text that was read ahead counts only while the file is still that one.
+  forget();
+  const texts = await readFilesAhead([{ file: at(target), document: false }, { file: at("content/not-there.md"), document: false }]);
+  assert.deepEqual([[...texts.keys()], textOf(at(target), texts)], [[at(target)], before]);
+  put(target, `${before}\nOne line more.\n`);
+  assert.match(textOf(at(target), texts), /One line more/);
+  readDoc(at(target));
+  put(target, before);
+  assert.equal(textOf(at(target), texts), before, "also when the text comes from the parsed document");
+  assert.throws(() => textOf(at("content/not-there.md"), texts), { code: "ENOENT" });
 
   // What instrumentation.ts starts: reads ahead and writes the file by itself.
   stopKeeping();

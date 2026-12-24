@@ -1,10 +1,11 @@
 import "server-only";
 
 import fs from "node:fs";
+import { readFile } from "node:fs/promises";
 import { parseFrontmatter } from "@/lib/frontmatter.mjs";
 
 import { deriveCard, type Card } from "@/lib/fs-utils";
-import { forgetDocument, keepDocument, keptDocument, stampOf, type FileStamp } from "@/lib/data/kept";
+import { forgetDocument, keepDocument, keptDocument, stampOf, stampOfAsync, type FileStamp } from "@/lib/data/kept";
 
 /** Frontmatter is untyped by design: every content kind carries a
  *  different set of keys, and callers narrow what they need. */
@@ -54,13 +55,22 @@ interface Entry {
 /** What a list needs of a document. */
 export type Listing = Pick<ParsedDoc, "data" | "card" | "mtimeMs" | "headerError">;
 
-const cache = new Map<string, Entry>();
+// The startup code (lib/data/read-ahead.ts) and the pages are separate bundles, so what they share hangs on globalThis.
+const KEY = Symbol.for("dodd.documents");
+const shared = ((globalThis as Record<symbol, unknown>)[KEY] ??= { documents: new Map(), ahead: false }) as { documents: Map<string, Entry>; ahead: boolean };
+const cache = shared.documents;
 
-// Bound on entries. The vault is 314 documents today; the cap exists so
-// that a runaway walk cannot grow this without limit in a long-lived
-// dev server. Eviction is oldest-inserted-first, which for a Map means
-// simply dropping from the front of its insertion order.
-const MAX_ENTRIES = 4000;
+/** Whether every note was opened once since the start: then only what changed is left to read. */
+export const notesReadAhead = (): boolean => shared.ahead;
+export const markNotesReadAhead = (): void => void (shared.ahead = true);
+
+// Bound on entries. A workspace in daily use holds some 3000 documents; the cap
+// exists so that a runaway walk cannot grow this without limit in a long-lived
+// server. Below the number of documents every one of them would be read again
+// each time, because the first one is gone when the last one comes. Eviction is
+// oldest-inserted-first, which for a Map means simply dropping from the front of
+// its insertion order.
+const MAX_ENTRIES = 12_000;
 
 let hits = 0;
 let misses = 0;
@@ -92,7 +102,10 @@ function parsed(filePath: string, at: FileStamp, readAt: number): ParsedDoc | nu
   } catch {
     return gone(filePath);
   }
+  return keep(filePath, at, readAt, raw);
+}
 
+function keep(filePath: string, at: FileStamp, readAt: number, raw: string): ParsedDoc {
   let data: Frontmatter = {};
   let content = raw;
   let headerError: string | undefined;
@@ -140,6 +153,39 @@ export function readListing(filePath: string): Listing | null {
   return kept ? { data: kept.data, card: kept.card, mtimeMs: at.mtimeMs } : parsed(filePath, at, readAt);
 }
 
+/** Texts that were read before they were asked for, by path. */
+export type Texts = Map<string, { stamp: string; raw: string }>;
+
+/** The text of a file that is parsed here or was read ahead, while the file on disk is still that one; else it is read now. */
+export function textOf(filePath: string, texts?: Texts): string {
+  const known = cache.get(filePath);
+  const raw = known ? known.doc.raw : texts?.get(filePath)?.raw;
+  const stamp = known?.stamp ?? texts?.get(filePath)?.stamp;
+  return raw !== undefined && stamp === stampOf(filePath)?.stamp ? raw : fs.readFileSync(filePath, "utf8");
+}
+
+/** Opens these files, several at once: a page that needs all of them for the first time would wait seconds for one after the
+ *  other, and nobody else is answered meanwhile. Documents are parsed for readDoc(); of the other files the texts are returned.
+ *  What can't be read is left to whoever asks for it. */
+export async function readFilesAhead(files: readonly { file: string; document: boolean }[], atOnce = 16): Promise<Texts> {
+  const texts: Texts = new Map();
+  let next = 0;
+  const reader = async () => {
+    while (next < files.length) {
+      const { file, document } = files[next++]!;
+      const readAt = Date.now();
+      const at = await stampOfAsync(file);
+      if (!at || cache.get(file)?.stamp === at.stamp) continue;
+      const raw = await readFile(file, "utf8").catch(() => null);
+      if (raw === null) continue;
+      if (document) keep(file, at, readAt, raw);
+      else texts.set(file, { stamp: at.stamp, raw });
+    }
+  };
+  await Promise.all(Array.from({ length: atOnce }, reader));
+  return texts;
+}
+
 /** Cache counters, for the Pulse self-stats surface. */
 export function docCacheStats(): { entries: number; hits: number; misses: number } {
   return { entries: cache.size, hits, misses };
@@ -148,6 +194,7 @@ export function docCacheStats(): { entries: number; hits: number; misses: number
 /** For memory, tests and diagnostics: keying by the file handles invalidation on its own. */
 export function clearDocCache(): void {
   cache.clear();
+  shared.ahead = false;
   hits = 0;
   misses = 0;
 }
