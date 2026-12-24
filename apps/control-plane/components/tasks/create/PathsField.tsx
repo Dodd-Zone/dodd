@@ -6,7 +6,7 @@ import { useRef, useState } from "react";
 import { Button, Field, PathPicker } from "@dodd/ui";
 import { listFolder, type FsListing } from "@/lib/tasks-client";
 
-export function PathsField({ label, help, error, value, onChange }: { label: string; help?: string; error?: string; value: readonly string[]; onChange: (paths: string[]) => void }) {
+export function PathsField({ label, help, error, foldersOnly, value, onChange }: { label: string; help?: string; error?: string; foldersOnly?: boolean; value: readonly string[]; onChange: (paths: string[]) => void }) {
   const [listing, setListing] = useState<FsListing | null>(null);
   const [failed, setFailed] = useState<string>();
   const picker = useRef<HTMLInputElement>(null);
@@ -26,7 +26,7 @@ export function PathsField({ label, help, error, value, onChange }: { label: str
     <div className="dodd-paths-field">
       <Field label={label} help={help} error={error}>
         <PathPicker
-          ref={picker} value="" listing={listing} browseError={failed} onBrowse={(folder) => void browse(folder)}
+          ref={picker} value="" foldersOnly={foldersOnly} listing={listing} browseError={failed} onBrowse={(folder) => void browse(folder)}
           onValueChange={(path) => { if (path && !value.includes(path)) onChange([...value, path]); }}
         />
       </Field>
