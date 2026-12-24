@@ -10,6 +10,9 @@ destination's tabs (Library, Lessons, Health); Dodd's own install is System > Ve
 - **Search** matches every word, in the title, path, type, project and tags, and the whole search in the text of the
   documents, which the server looks up. It understands `kind:`, `status:`, `tag:` and `job:`. While it looks, the page
   says so, and not that nothing matches. When the texts can't be searched, an alert says so and the rest is still searched.
+- **A state** is said in words, never as the raw word of the file: a task has the words of the task settings ("Overdue" too), a mission and a
+  roadmap those of their pages, every other document its own word as a label ("In progress"). The open document and the filter
+  `status` say the same (`stateOfDocument` in `lib/pages/library-fields.ts`).
 - **Filters:** Type, Project and Updated. The links above the rows are ready-made ones with their numbers: Unread
   reports, Active missions (as `missions-active` in `views.yaml` defines them) and Last 7 days. `status`, `job` and
   `tag` have no control: a link sets them, and a button takes them away. A value that no document has (`?project=GONE`)
@@ -20,7 +23,7 @@ destination's tabs (Library, Lessons, Health); Dodd's own install is System > Ve
   damaged header is listed by its name and place. Retry looks at the files again (`POST /api/library/events`).
 - **The open document** (`?item=<id>`) stands beside the list above 1240px, in a sheet below that, and on a full page
   with Back on a phone. Opening it writes nothing. It is read again in place when its file changes. A link to one that
-  was moved or deleted says that it no longer exists; one in a folder that can't be read says that instead.
+  was moved or deleted says that it is not there any more; one in a folder that can't be read says that instead.
 - **Old addresses:** `?view=` and `?kind=` become the filters that show the same. For a view that no filter can say, such as
   Today or Stale watch, the page says that the Library has no such view any more, and shows everything. `GET /api/items?view=` still answers
   them. `?layout=feed` is the list itself. `?view=inbox` leads to the [Inbox](inbox.md), keeping `?item=` when it is an inbox note, and
@@ -31,7 +34,7 @@ workspace's content opens there, also one the list doesn't have, such as another
 except whether a report was read.
 
 - **Its header** has the title, type, age and place, which a press copies. A report says whether it was read, with **Mark
-  read** or **Mark unread** (or `m`); a failure says why. Everything else is changed where it is worked with, and the
+  read** or **Mark unread** (or `m`); a failure says what was not done, why, and what to do. Everything else is changed where it is worked with, and the
   header leads there: Open mission, Open in Inbox, Open in Lessons, Open roadmap, Open the task.
 - **Above the text** a line says what replaced it (`superseded_by:` there or `supersedes:` in the newer one). What else its
   header holds is in the fold Details.
@@ -88,6 +91,6 @@ have no real change date either, so there a file replaced by one of the same siz
 date is not seen until it changes again. That holds for the lists, the tasks and what Health checks: wiki links, session logs and the sources of the
 vault.
 
-The improvement ideas of sessions wait on [Review](../dashboard.md#review-review), and what was decided about them is in its
-History ([review.md](review.md)). Where they come from: [shipping.md](../shipping.md), "Ideas from
+The improvement ideas of sessions wait on [Review](review.md), and what was decided about them is in its
+[History](review.md#history). Where they come from: [shipping.md](../shipping.md), "Ideas from
 sessions".

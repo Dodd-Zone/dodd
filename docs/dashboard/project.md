@@ -40,13 +40,8 @@ to the next and reads again only a file that shows a change, in its content, its
 (`lib/data/context-heads.ts`); every opening still looks
 at every such file, so a new, removed or changed one is there at once.
 
-**The older review page of an update** (`/review/updates`; `/library/project-context/updates` leads there) says where the proposal stands in one word with a
-glyph (Pending: not attempted, Blocked: base changed, Changed since applied, Interrupted: needs
-reconciling, Applied, Reconciled), lists every file with its outcome (Written, Original kept, Not attempted,
-Changed elsewhere, or Unknown when an interrupted write may have started), shows each file's diff with the
-file's own line numbers, keeps the digests in a details panel, and has an explicit apply confirmation and
-separately reviewed restore proposals. A single file's interrupted apply is recovered by applying again; an
-interrupted set is reconciled first. **Open the technical workstation** (`&mode=workstation`, frame 0100) shows the same proposal and the same decision file by file: a navigator of the affected files with each outcome word and base, one file's diff at a time (**Unified** or **Split**, side by side; a phone is always unified), **Full digests** on request, and **Return to document review**.
+**A proposed update** is decided in Review (`/review?item=update:<KEY>/<id>`, [review.md](review.md#knowledge-updates)); `/review/updates` and
+`/library/project-context/updates` lead there.
 
 **Tasks, Missions and Roadmaps** are the lists of the pages of the same name, with this project and without its filter: the same
 search, filters, orders and rows, and "N of M" counts inside the project (`TaskRows`, `MissionRows`, `RoadmapsList`, each with
@@ -88,6 +83,10 @@ arrow at its end. An app's own link to a task leaves the project.
 
 What the table says of an app are the words of App access on the Settings tab (`closedApp` in `lib/project-access.ts`).
 
+Now and then a browser sends the presses to the page and not into the frame of a report or an app. The page starts such a frame anew by
+itself, unless you have used it already. When that doesn't help, or can't be done, it says "The report doesn't get your presses. Reload the page to use it.", with **Reload the page**
+([project-hub.md](../project-hub.md)).
+
 An app may write only after a press in its frame. The browser reports a very quick first press a few milliseconds after the
 app's request; the request is refused then, and a message asks to press again.
 
@@ -109,7 +108,9 @@ project.yaml has another id, and Settings offers it as the tab to open with, und
 `overview`, `tasks`, `settings`, `access` and `app` were never free.
 
 **A report** has a line over it with its name and path, when it changed, and in a fold its size and hash; **Reload** loads it
-anew. The line and the report are always from the same version of the file; a change shows when the page is read again. A report
+anew. The line and the report are always from the same version of the file. When the file changes while the report is open, a line above it says
+that there is a newer version, with **Show it**; the report you read is not replaced by itself. Show it and Reload keep the page where it is, and
+folds that you opened in the report close. When the file goes missing or can't be shown, the open report stays, under a line that says so. A report
 is as tall as what is in it; an app, and a report with styles that use its window (`100vh`), has the height of the browser's window and scrolls inside. How reports and apps are isolated: [project-hub.md](../project-hub.md).
 
 **A tab is a folder**, `app/projects/[key]/tabs/<tab>/`, and one line in the table `tabs/table.ts`. Its `index.ts` says its id, its
@@ -163,7 +164,7 @@ Only the dashboard page's own request may write.
 **Branding** is per field: the Carbon defaults first, then the project's `branding`, with no third layer.
 `accent` becomes `--project-accent` on the project's content region only: it colours markers and borders,
 never text, status colours, the rail or any Review control. `logo` is a path inside the project folder (no
-link in any component, up to 256 KiB, typed by its first bytes as PNG, JPEG, WebP, GIF or SVG) and is shown
+link in any component, up to 256 KB, typed by its first bytes as PNG, JPEG, WebP, GIF or SVG) and is shown
 only through `<img>`, served by `GET /api/projects/<KEY>/assets/logo` with `Content-Security-Policy:
 sandbox; default-src 'none'`, `nosniff` and `Cross-Origin-Resource-Policy: same-origin`, so an SVG opened
 directly cannot run script. `fonts.display|body|mono` may name a font the dashboard ships (Space Grotesk,

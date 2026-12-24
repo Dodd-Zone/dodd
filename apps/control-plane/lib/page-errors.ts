@@ -1,5 +1,5 @@
-// The page's recent errors, for the "Technical details" of a feedback report (docs/dashboard.md,
-// "Feedback"). Held in memory, gone with a reload, sent nowhere.
+// The page's recent errors, for the "Technical details" of a feedback report (docs/dashboard/feedback.md).
+// Held in memory, gone with a reload, sent nowhere.
 //
 // Those details must never hold a token, a folder, a person's name or the name of a task or project, and
 // no filter can promise that about free text. So a line is put together from words that are all known

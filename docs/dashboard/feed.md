@@ -77,7 +77,7 @@ load. A store that can't be read is named in `unread`.
   clock (UTC). Such a row stands at the time of its last event, its `detail` begins with "since 10:00", and its `id` stays
   while it grows (of sessions from the second on: one alone is its own row). It counts its whole span, also what lies before the range that was asked for.
   - Clean scheduled runs of a job: `ran 284 times`.
-  - Runs of a job that failed, were skipped or ran degraded, each with the same first line of the error as it is
+  - Runs of a job that failed, were skipped, or ran with a result to check ("ran, check the result"), each with the same first line of the error as it is
     stored, word for word: `failed 41 times`, `since 10:00: exit 1`. Where that line is empty or ends with ":", the next one
     that says something belongs to it ("Command failed: disk full"). Another error is a row of its own, also when only the
     folder of a path is another, which the row doesn't show. Runs that ended another way between the

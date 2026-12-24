@@ -4,7 +4,7 @@
 three groups that open and close: **Needs you**, **Agents can fix** and **For information**. A row is one check that
 found something, with how many things it found and how serious it is; a check that finds nothing has no row, and with
 nothing at all the page says "Nothing is wrong". A row opens its check in the panel (`?problem=<check>`): what it means,
-who fixes it and how, and the affected items (at most 200, the oldest first), each a link to where it is read or
+who fixes it and how, and the affected items (at most 200, the oldest first), each with a tag that says what kind it is and a link to where it is read or
 repaired.
 
 | Group | Checks (`?problem=`) |

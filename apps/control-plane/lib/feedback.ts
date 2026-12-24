@@ -1,4 +1,4 @@
-// What the feedback routes share (docs/dashboard.md, "Feedback"). The store is @dodd/tasks/feedback.
+// What the feedback routes share (docs/dashboard/feedback.md). The store is @dodd/tasks/feedback.
 // Nothing here logs a report's content.
 
 import { NextResponse } from "next/server";

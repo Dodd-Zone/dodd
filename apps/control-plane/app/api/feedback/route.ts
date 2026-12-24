@@ -1,7 +1,7 @@
 // GET  /api/feedback?kind=&who=&status=&q= — { reports, total, all, unread }, newest first
 // POST /api/feedback { kind, happened, expected?, page?, record?, details?, image?: { data } } — the
 // dashboard's own page only; 201 with the report. It is kept in the workspace; nothing is sent
-// (docs/dashboard.md, "Feedback").
+// (docs/dashboard/feedback.md).
 
 import { NextResponse } from "next/server";
 import { addFeedback, filterFeedback, parseFeedbackQuery, parseNewFeedback, readFeedback } from "@dodd/tasks/feedback";

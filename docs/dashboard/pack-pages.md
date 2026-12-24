@@ -33,7 +33,7 @@ that place, `#` to the top. Any other link does nothing. A shadow root in a docu
 | When | What stands there |
 | --- | --- |
 | The pack has written nothing yet | "Mail has not written this page yet. It shows here as soon as the pack does." |
-| The file is damaged, larger than 1 MiB, or can't be opened | An alert with the reason and Retry. After Reload the document from before stays under it |
+| The file is damaged, larger than 1 MB, or can't be opened | An alert with the reason and Retry. After Reload the document from before stays under it |
 | One of its sources is not installed | An alert: some of the page is missing, with the link "Look in Versions and updates". The rows of the others stay |
 | None of its sources is installed | The same alert with "Nothing to show" |
 | No module that runs has a source, and a pack is off or held | The same alerts with "It may be in a pack that doesn't run" |

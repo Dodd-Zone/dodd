@@ -49,7 +49,7 @@ void (async () => {
       "Expected at least one row", "Boom:\nat least one row is missing",
       "NetworkError when attempting to fetch resource.", "JSON.parse: unexpected character at line 1 column 1 of the JSON data",
       "ResizeObserver loop completed with undelivered notifications.",
-    ]) assert.equal(messageOf(new Error(said)), said.replace("\n", " "), said);
+    ]) assert.equal(messageOf(new Error(said)), said.replaceAll("\n", " "), said);
   });
 
   check("a message ends at the first thing that could be data", () => {
