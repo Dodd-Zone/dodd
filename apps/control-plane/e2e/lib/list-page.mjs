@@ -6,8 +6,8 @@ import { eventually } from "./page.mjs";
 
 /** The widths a page must work at (RD-26, check 5). */
 export const WIDTHS = [360, 390, 768, 1024, 1440, 1920, 2560];
-/** Not those of a record beside it. */
-const ROWS = ".dodd-page > [data-part='list'] .dodd-row";
+/** Not those of a record beside it, nor the last decisions under what waits. */
+const ROWS = ".dodd-page > [data-part='list'] .dodd-row:not(.rq-recent *)";
 const LINKS = `${ROWS} a[data-part='title']`;
 export const rows = (page) => page.locator(ROWS);
 export const links = (page) => page.locator(LINKS);

@@ -79,10 +79,10 @@ export function useNoteActions(note: NoteRecord) {
 
     archive: (reason: string) => run("archive", "was not archived", async () => {
       const { archivedAs } = await archiveInboxNote(note.file, reason.trim() || NO_REASON);
-      const undo = () => change(async () => {
+      const undo = (): Promise<boolean> => change(async () => {
         await unarchiveInboxNote(archivedAs);
         toast(`${name} is back in the Inbox`);
-      }, `${name} is still archived`);
+      }, `${name} is still archived`, undefined, () => void undo());
       toast(`${name} is archived`, { action: { label: "Undo", onSelect: () => void undo() } });
       leave();
     }),
@@ -96,10 +96,10 @@ export function useNoteActions(note: NoteRecord) {
 
     remove: () => run("delete", "was not deleted", async () => {
       const { trashedAs } = await deleteInboxNote(note.file);
-      const undo = () => change(async () => {
+      const undo = (): Promise<boolean> => change(async () => {
         await restoreFromTrash("note", trashedAs);
         toast(`${name} is back`);
-      }, `${name} is still in the trash`);
+      }, `${name} is still in the trash`, undefined, () => void undo());
       toast(`${name} is in the trash`, { action: { label: "Undo", onSelect: () => void undo() } });
       leave();
     }),

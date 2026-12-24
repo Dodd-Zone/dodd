@@ -241,8 +241,12 @@ flow("inbox.typed", desktop, async ({ page, go }) => {
     writeNote(ws, "typed", "A note to type about", { text: "Words of an agent.", captured: /captured: "(.*)"/.exec(fs.readFileSync(fileOf(ws, "typed"), "utf8"))[1] });
     await panel(page).getByText("The text of the note is now “Words of an agent.”").waitFor();
     assert.equal(await text.inputValue(), "The first words, and more.");
+    const theirs = panel(page).locator("pre").getByText("Words of an agent.");
+    assert.deepEqual([await theirs.isVisible(), await panel(page).getByText("Choose a text first").first().isVisible(), await button(page, "Discard mine").isVisible()], [true, true, true]);
     await settled(page);
-    await button(page, "Review").click();
+    await button(page, "Keep mine").click();
+    await panel(page).getByText("Saving replaces the text of the note “Words of an agent.”").waitFor();
+    assert.deepEqual([await theirs.isVisible(), await text.inputValue()], [true, "The first words, and more."], "both texts stay until one is saved");
     await settled(page);
     await afterWrite(page, dashboard.base, () => button(page, "Save").click());
     await panel(page).locator(".dodd-document").getByText("The first words, and more.").waitFor();
@@ -333,7 +337,7 @@ flow("inbox.actions", desktop, async ({ page, go }) => {
     assert.deepEqual([fileIn("inbox", "to-archive"), archivedNow("to-archive")], [true, false]);
     await openNote("to-delete");
     await button(page, "Delete").click();
-    await panel(page).getByText("Move to trash? You can restore it in Task settings.").waitFor();
+    await panel(page).getByText("Move “Note to-delete” to trash? You can restore it in Task settings.").waitFor();
     await settled(page);
     await afterWrite(page, dashboard.base, () => button(page, "Move to trash").click());
     await panel(page).waitFor({ state: "detached" });

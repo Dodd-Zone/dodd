@@ -5,10 +5,10 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useContext, useMemo, type ReactNode } from "react";
-import { Button, CodeBlock, CompareFiles, LocalTabs, PanelSection, TextLink, Time, type ComparedFile } from "@dodd/ui";
+import { Button, CodeBlock, CompareFiles, Disclosure, LocalTabs, PanelSection, RowFact, TextLink, Time, type ComparedFile } from "@dodd/ui";
 import { ListContext } from "@/components/page/record-context";
 import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
-import type { ReviewFile } from "@/lib/review-queue";
+import { askedWord, type ReviewAskedBy, type ReviewFile, type ReviewKind } from "@/lib/review-queue";
 
 /** The time of the page, which is when its list was read. */
 export function useClock() {
@@ -16,6 +16,21 @@ export function useClock() {
   return { now: asOf ?? new Date().toISOString(), timeZone: useWorkspaceZone() ?? "UTC" };
 }
 export const Since = ({ value, format }: { value: string; format: "waited" | "ago" }) => <Time value={value} {...useClock()} format={format} />;
+
+/** Who it came from, in the head of the panel. An agent begins no sentence here: "Asked by an agent". Every other name is a title. */
+export const Asked = ({ kind, by: { kind: who, label, href } }: { kind: ReviewKind; by: ReviewAskedBy }) => (
+  <span className="rq-by">{askedWord(kind)} <RowFact as={Link} text={who === "agent" ? label.replace(/^A/, "a") : label} href={href} /></span>
+);
+
+/** The fold with what the store keeps about this revision; nothing without any. `detail`: said beside its name. */
+export function Revision({ revision, detail }: { revision: readonly { label: string; value: string }[]; detail?: string }) {
+  if (!revision.length) return null;
+  return (
+    <div className="dodd-panel-section">
+      <Disclosure label="Revision details" detail={detail}><dl className="rq-facts">{revision.map((r) => <div key={r.label}><dt>{r.label}</dt><dd>{r.value}</dd></div>)}</dl></Disclosure>
+    </div>
+  );
+}
 
 /** Keeps a part of the open item in the address, without an entry in the history. */
 function setPart(name: "pane" | "file", value: string | null) {

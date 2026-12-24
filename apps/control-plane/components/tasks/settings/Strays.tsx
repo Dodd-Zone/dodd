@@ -6,7 +6,7 @@ import { useState } from "react";
 import { Button, Select, TextLink } from "@dodd/ui";
 import { refreshWhenBack } from "@/components/page/use-refresh";
 import { toast } from "@/components/shell/ToastHost";
-import { counted } from "@/lib/pages/words";
+import { counted, inWords } from "@/lib/pages/words";
 import { ApiError, type LoadedSettings } from "@/lib/tasks-client";
 import { draftOf, NO_PRIORITY, NOUN, saveOf, whyLeft, type ListName } from "./draft";
 import { saveSettings } from "./save-settings";
@@ -48,7 +48,7 @@ function Stray({ list, settings, id, count, onSaved }: Omit<Props, "unknown"> & 
       if (left.length) setError(`${left.map((task) => task.id).join(", ")} could not be moved: ${whyLeft(left[0]!.reason, "Try again in a moment.")}`);
       else toast(`${counted(answer.movedBy.find((m) => m.from === id && m.kind === NOUN[list])?.count ?? 0, "task")} moved to ${options.find((o) => o.value === to)!.label}`);
     } catch (e) {
-      setError(e instanceof TypeError ? "The dashboard did not answer. Check the connection, then try again." : e instanceof ApiError && e.status === 409 ? "The settings were changed elsewhere. They are read again; then try once more." : (e as Error).message);
+      setError(e instanceof TypeError ? "The dashboard did not answer. Check the connection, then try again." : e instanceof ApiError && e.status === 409 ? "The settings were changed elsewhere. They are read again; then try once more." : inWords((e as Error).message));
     } finally {
       setBusy(false);
       void refreshWhenBack(router);

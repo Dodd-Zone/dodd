@@ -165,7 +165,7 @@ export const S08 = {
         await dialog.waitFor({ state: "detached" });
         answer();
       },
-      expect: [(page) => toast(page, /Created T-\d+/), (page) => button(page.locator(".dodd-toasts"), "Open"), (page) => page.locator(".dodd-row").filter({ hasText: NOTE })],
+      expect: [(page) => toast(page, `Created “${NOTE}”`), (page) => button(page.locator(".dodd-toasts"), "Open"), (page) => page.locator(".dodd-row").filter({ hasText: NOTE })],
     },
     failed: {
       once: true,
@@ -174,7 +174,7 @@ export const S08 = {
         await fails(page, "/api/tasks/trash", "The task's file can't be moved out of the trash now, because another program uses the file. Try again in a moment.");
         await press(page, page.locator(".dodd-toasts"), "Undo");
       },
-      expect: (page) => page.locator('.dodd-toasts [data-tone="error"]').filter({ hasText: `“${TITLE}” is still in the trash: The task's file can't be moved out of the trash now, because another program uses the file. Try again in a moment.` }),
+      expect: [(page) => page.locator('.dodd-toasts [data-tone="error"]').filter({ hasText: `“${TITLE}” is still in the trash: The task's file can't be moved out of the trash now, because another program uses the file. Try again in a moment.` }), (page) => button(page.locator(".dodd-toasts"), "Retry")],
     },
   },
 };

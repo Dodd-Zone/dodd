@@ -436,8 +436,9 @@ flow("review.elsewhere", both, async ({ page, ctx, phone, go }) => {
   assert.equal(new URL(await bar(page).getByRole("link", { name: "Open in History" }).getAttribute("href"), dashboard.base).searchParams.get("item"), id, "the way to what was decided");
   await eventually(async () => assert.equal(await row(page, `Melon ${n}`).count(), 0, "the row is gone"));
 
-  // From a link: it says so in place of the choices, with a way on.
+  // From a link: it says so in place of the choices, with a way on, and is called what it was.
   await go(at(id));
+  await heading(page).filter({ hasText: `Melon ${n}?` }).waitFor();
   await panel(page).getByText(/^It was decided/).waitFor();
   assert.equal(await bar(page).count(), 0);
   await panel(page).getByRole("link", { name: "Open in History" }).waitFor();
@@ -618,7 +619,7 @@ flow("review.broken", both, async ({ page, phone, go }) => {
       await page.locator(".dodd-page .dodd-alert").filter({ hasText: `Some of this page can't be read: ${name}` }).waitFor();
       const left = (await queue()).count;
       assert.ok(left > 0 && left < q.count, `${name}: the other kinds are still there`);
-      await eventually(async () => assert.equal(await count(page), `${left} of ${left}`, name));
+      await eventually(async () => assert.equal(await count(page), `${left} of at least ${left}`, name));
       await eventually(async () => assert.equal(await menu(page, phone), `${left}+`, `${name}: at least`));
     } finally { put(ws, file, whole); }
   }
@@ -644,6 +645,11 @@ flow("review.gone", desktop, async ({ page, go }) => {
   await go(at("question:Q-neverasked"));
   await panel(page).getByText("Nothing waits under this address.").waitFor();
   await panel(page).getByRole("button", { name: "Close panel" }).waitFor();
+  await heading(page).filter({ hasText: "Not found" }).waitFor();
+  await page.waitForFunction(() => document.title.startsWith("Item not found"));
+  // The same on its own page, whose title the server makes of the address.
+  await go("/review/question/Q-neverasked");
+  await page.waitForFunction(() => document.title.startsWith("Item not found"));
   // Removed while it is open, without a decision.
   await go(at(addCandidate(ws, "c-prune", "Prune lesson")));
   await button(page, "Accept").waitFor();
@@ -953,6 +959,7 @@ flow("review.leftover-all", desktop, async ({ page, go }) => {
   await page.getByRole("button", { name: "Decline all 3", exact: true }).click();
   await page.getByText("Decline all 3? This closes them for good, and nothing more of them is written.").waitFor();
   assert.deepEqual(writes(), [], "the first press only asks");
+  assert.equal(await focused(page), "Cancel");
   // One fails: the others are done, and it is named.
   let first = true;
   await page.route((u) => u.pathname === "/api/knowledge-updates", (r) => (first ? (first = false, r.fulfill({ status: 500, json: { error: "The file is locked" } })) : r.fallback()));
@@ -969,6 +976,47 @@ flow("review.leftover-all", desktop, async ({ page, go }) => {
   await eventually(async () => assert.equal(await rows(page).count(), 0));
   await alertOf(page, "The file is locked.").getByRole("button", { name: "Hide" }).click();
   assert.equal(await alertOf(page, "The file is locked.").count(), 0);
+});
+
+flow("review.recent", both, async ({ page, phone, go, shot }) => {
+  const recent = page.getByRole("region", { name: "Recently decided" }), titles = recent.locator(".dodd-row a[data-part='title']");
+  await go("/review");
+  await page.getByText("Nothing waits for you").waitFor();
+  await page.waitForLoadState("networkidle");
+  assert.equal(await recent.count(), 0, "no heading where nothing was ever decided");
+
+  const n = phone ? "a" : "b", now = Date.now();
+  for (let i = 1; i <= 6; i++) put(ws, `.dodd/decisions/Q-rec${n}0${i}.json`, { id: `Q-rec${n}0${i}`, question: `Decided ${n}${i}?`, options: ["Yes", "No"], allow_other: false, asked_by: { kind: "task", ref: "T-0001" }, created: new Date(now - 86_400_000).toISOString(), answer: { choice: "Yes", at: new Date(now - i).toISOString() } }); // later than what the flows before have decided
+  await go(url());
+  await recent.waitFor();
+  assert.deepEqual(await titles.allInnerTexts(), [1, 2, 3, 4, 5].map((i) => `Decided ${n}${i}?`), "the last five, newest first");
+  const under = async () => (await recent.boundingBox()).y >= (await page.locator(".dodd-page > [data-part='list'] > [data-part='rows']").boundingBox()).y;
+  assert.ok(await under() && await rows(page).count() > 0, "under what waits");
+  assert.equal(await recent.getByRole("link", { name: "All history" }).getAttribute("href"), "/review?tab=history");
+  await recent.scrollIntoViewIfNeeded();
+  await settled(page);
+  await shot("recently-decided");
+  await expectNotClipped(page);
+  await expectAccessible(page);
+
+  // A kind that can't be read: the list says so with its count, and these are still there.
+  const file = fileOf(ws, ".dodd/proposals/queue.json"), kept = fs.readFileSync(file);
+  const bad = [7, 8].map((i) => `.dodd/decisions/Q-rec${n}0${i}.json`);
+  for (const rel of [".dodd/proposals/queue.json", ...bad]) put(ws, rel, "{");
+  try {
+    await go(url());
+    await recent.getByText(/^A newer decision may be missing: (Questions, Ideas|Ideas, Questions) can't be read\.$/).waitFor(); // each kind once
+    assert.equal(await titles.count(), 5);
+    assert.match(await count(page), /^(\d+) of at least \1$/, "as History says it");
+  } finally {
+    fs.writeFileSync(file, kept);
+    for (const rel of bad) fs.rmSync(fileOf(ws, rel), { force: true });
+  }
+
+  await go(url());
+  await titles.first().click();
+  await page.waitForURL(`**/review?tab=history&item=${encodeURIComponent(`question:Q-rec${n}01`)}`);
+  await heading(page).filter({ hasText: `Decided ${n}1?` }).waitFor();
 });
 
 flow("review.paused", both, async ({ page, go, shot }) => {

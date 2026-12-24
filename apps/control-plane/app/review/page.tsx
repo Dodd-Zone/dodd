@@ -7,7 +7,7 @@ import { RecordTitle } from "@/components/shell/RecordTitle";
 import { PageHeading } from "@/components/ui/PageFrame";
 import { pageMeta } from "@/lib/page-titles";
 import { loadReviewPage } from "@/lib/pages/review";
-import { loadHistoryPage, receiptHref, sharedHref } from "@/lib/pages/review-history";
+import { loadHistoryPage, loadRecentDecisions, receiptHref, sharedHref } from "@/lib/pages/review-history";
 import { renamedItem } from "@/lib/pages/review-links";
 
 export const dynamic = "force-dynamic";
@@ -17,11 +17,13 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
   const query = new URLSearchParams(Object.entries(await searchParams).flatMap(([name, value]) => [value ?? []].flat().map((v) => [name, v])));
   const moved = receiptHref(query) ?? sharedHref(query) ?? renamedItem(query);
   if (moved) redirect(moved);
+  const history = query.get("tab") === "history", waiting = history ? undefined : loadReviewPage();
   return (
     <>
       <RecordTitle />
       <PageHeading title="Review" />
-      {query.get("tab") === "history" ? <ReviewHistory view={loadHistoryPage()} /> : <ReviewQueue view={loadReviewPage()} />}
+      {/* The last decisions are read once the list is there: reading them would hold it up. */}
+      {history ? <ReviewHistory view={loadHistoryPage()} /> : <ReviewQueue view={waiting} recent={waiting?.then(() => loadRecentDecisions())} />}
     </>
   );
 }

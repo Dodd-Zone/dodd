@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState, type MouseEvent, type RefObject } from "react";
 import { toast } from "@/components/shell/ToastHost";
+import { inWords } from "@/lib/pages/words";
 import { refreshWhenBack } from "./use-refresh";
 
 /** What a page tells the record on it. ListPage and RecordPage provide it. `found`: the rows that the filters leave, in the order on the page.
@@ -46,7 +47,7 @@ export function useChange() {
 }
 
 /** Why a change failed, in words. A browser's own for "no answer" are "Failed to fetch" and the like. */
-export const reasonOf = (err: unknown): string => (err instanceof TypeError ? "The dashboard did not answer. Check the connection, then try again." : (err instanceof Error && err.message) || "The change did not go through");
+export const reasonOf = (err: unknown): string => (err instanceof TypeError ? "The dashboard did not answer. Check the connection, then try again." : (err instanceof Error && inWords(err.message)) || "The change did not go through");
 
 /** For the kit, which stands around the record. */
 export function useChangeOf(record: Pick<OpenedRecord, "id" | "title" | "read"> | null) {
@@ -60,15 +61,15 @@ export function useChangeOf(record: Pick<OpenedRecord, "id" | "title" | "read"> 
     here.current = id;
     return () => { here.current = null; };
   }, [id]);
-  /** `words`: how the toast begins, "“Payouts” was not changed"; a function where that depends on how it failed. `say`: how they stand with the reason; `notDone` also says to try again. */
-  const change = async (send: () => Promise<unknown>, words: string | (() => string) = record ? `“${record.title}” was not changed` : "The change was not saved", say = (what: string, why: string) => `${what}: ${why}`): Promise<boolean> => {
+  /** `words`: how the toast begins, "“Payouts” was not changed"; a function where that depends on how it failed. `say`: how they stand with the reason; `notDone` also says to try again. `again`: the toast then has Retry. */
+  const change = async (send: () => Promise<unknown>, words: string | (() => string) = record ? `“${record.title}” was not changed` : "The change was not saved", say = (what: string, why: string) => `${what}: ${why}`, again?: () => void): Promise<boolean> => {
     const mine = ++last.current;
     set({ busy: true, error: null });
     const failed = await send().then(() => null, reasonOf);
     if (changed) changed();
     else void refreshWhenBack(router);
     await record?.read();
-    if (failed !== null && here.current !== id) toast(say(typeof words === "function" ? words() : words, failed), { tone: "error" });
+    if (failed !== null && here.current !== id) toast(say(typeof words === "function" ? words() : words, failed), { tone: "error", action: again && { label: "Retry", onSelect: again } });
     if (mine === last.current) set({ busy: false, error: failed });
     return failed === null;
   };
